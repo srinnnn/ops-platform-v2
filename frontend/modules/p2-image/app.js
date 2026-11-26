@@ -13,7 +13,7 @@ function damResultImage(row) {
   if (!filename) return '<div class="dam-image-unavailable">无图片</div>';
   if (!row.dam_asset_id) return '<div class="dam-image-unavailable">图片尚未关联 DAM ID</div>';
   const source = '/api/vector/image?filename=' + encodeURIComponent(filename) + '&brand=' + encodeURIComponent(window.currentBrandCode || 'ANTA');
-  return `<img loading="lazy" src="${esc(source)}" alt="${esc(row.name || row.sku || filename)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="dam-image-unavailable" hidden>DAM 图片加载失败，请重试</div>`;
+  return `<img loading="lazy" src="${esc(window.p2Path?.(source) ?? source)}" alt="${esc(row.name || row.sku || filename)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="dam-image-unavailable" hidden>DAM 图片加载失败，请重试</div>`;
 }
 
 

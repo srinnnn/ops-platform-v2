@@ -14,6 +14,8 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 V2 无容器回归、固定离线输入、共用 P3 配置及容器入口见 [V2 本地验证与离线构建](V2_LOCAL_VERIFICATION.md)。 / See the [V2 verification guide](V2_LOCAL_VERIFICATION.md) for the local suites, pinned build inputs, and shared P3 configuration.
 
+使用 `Dockerfile.integration` 构建同提交系统验收镜像。启动器为 `delivery/integration/run.py`，采用 Core 测试夹具及 Portal 的验收证书。见 [系统验收构建和端口](V2_LOCAL_VERIFICATION.md)。 / Build the same-revision acceptance image with `Dockerfile.integration`. The launcher takes the Core fixture and Portal acceptance CA. See the [verification guide](V2_LOCAL_VERIFICATION.md) for build and runtime commands.
+
 上海 SIT 的碧柔镜像启动方式、Bee 变量和构建检查见 [P4 Bee 镜像构建](../delivery/p4/README.md#网页复查候选配置)。
 
 P4 轻镜像使用 `delivery/p4/runtime/SHA256SUMS` 和同目录的离线 APK、wheel。Bee 启动配置的 P4 回环验证由 `delivery/p4/smoke-first-pilots.py` 执行，配合 `delivery/p4/first-pilots-ci.json` 合成范围以及隔离环境中的独立测试凭据。它覆盖匿名鉴权及 BAPE multipart 解析。实际 SIT 需使用正式登记范围。

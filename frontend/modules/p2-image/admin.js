@@ -17,7 +17,7 @@
     document.title = title;
     document.querySelector('.brandtext strong').textContent = title;
     document.querySelector('.brandtext small').textContent = admin ? '商品、图片和向量数据维护' : '检索 · 货盘 · 拼图 · 线框';
-    if (!admin) {
+    if (!admin && !window.p2WorkbenchMounted) {
       const link = document.createElement('a');
       link.className = 'page-switch';
       link.textContent = '管理入口';

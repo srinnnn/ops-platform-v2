@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-11-26 · 同提交系统验收 / Same-commit system integration
+
+增加 Linux 三容器集成入口、仅用于验收的 P2 同源路径、临时 Core 合成身份与四域权限，以及无敏感会话值的运行回执。本地原生 Core 已实测两组工作区凭据的正向读写与跨域拒绝。最终同提交验收结果由 PR 的 `Same-commit system integration` 检查绑定。
+
+Added a three-container Linux integration entry, an acceptance-only same-origin P2 mount, temporary Core accounts and domain-scoped grants, and sanitized run receipts. Native Core exercised both workspace credentials and denied cross-scope access. The PR check binds the combined result to its tested feature SHA.
+
 ## 2026-11-26 · OPS_PLATFORM_V2_MONOREPO_MIGRATION
 
 建立私有目标仓，登记 ADR-024、七仓来源及三容器职责的迁移文档。七个隔离 Git 镜像通过连通性检查。目标分支保护返回 HTTP 403，生产部署及业务运行尚未验证。

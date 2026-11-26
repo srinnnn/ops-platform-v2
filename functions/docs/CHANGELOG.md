@@ -12,6 +12,12 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 变更记录
 
+## 2026-11-26 · Functions 系统验收镜像 / Functions system acceptance image
+
+增加独立 Linux 验收镜像和进程入口。镜像复用 P1/P4 共用监听器、P3 只读预览与 P2 Core 工作台。Windows 原生进程用实际 Core `65026ca` 验证 P2 员工鉴权、跨品牌拒绝、CSRF 拒绝和合成货盘切换读回。同提交三容器运行由隔离系统验收作业记录。
+
+Added the isolated Linux acceptance image and launcher for the existing P1/P4 listener, P3 preview, and P2 Core workbench. Native Windows verification used actual Core `65026ca` to check P2 employee grants, cross-brand and CSRF denials, and synthetic board selection with readback. The system acceptance job records the same-revision three-container result.
+
 ## 2026-11-26 · P3 只读预览共用入口 / Shared P3 read-only preview
 
 共用 Functions 入口可通过显式环境配置启用 P3，只读预览默认关闭。原 WSGI 和共用 ASGI 入口沿用相同的路由、Core 员工授权、Origin/CSRF 检查和预览流程。ASGI 读取请求时执行 2 MiB 上限及声明长度校验。Windows Python 3.12 通过 P1 碧柔 12 项、P1 ANF/HCO 4 项、P4 53 项、共用 P3 5 项和独立 P3 10 项。共用入口用合成 Core 权限回执验证零写入预览。目标镜像、Portal 路由和上海 SIT 的验证仍待执行。

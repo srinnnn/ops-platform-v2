@@ -17,7 +17,8 @@
   el('pl-table').innerHTML=records.length?`<table><thead><tr><th>序号</th>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}<th>操作</th></tr></thead><tbody>${records.map((record,index)=>`<tr><td>${index+1}<small>${esc(record.status)}</small></td>${headers.map((field,column)=>{
    if(field==='平台链接')return '<td class="pl-blank">暂不填写</td>';
    const input=`<input aria-label="第${index+1}行${esc(field)}" data-row="${index}" data-field="${esc(field)}" value="${esc(record.values[field])}" ${column>=4&&column<=7?'inputmode="decimal"':''} maxlength="${field==='图片'?5000:1000}">`;
-   return `<td class="${field==='图片'?'pl-image':field==='商品名称'?'pl-name':''}">${field==='图片'?`<img src="/api/vector/image?brand=${encodeURIComponent(window.currentBrandCode||'ANTA')}&filename=${encodeURIComponent(record.filename)}" alt="第${index+1}张选图" loading="lazy">`:''}${input}</td>`;
+   const image = `/api/vector/image?brand=${encodeURIComponent(window.currentBrandCode||'ANTA')}&filename=${encodeURIComponent(record.filename)}`;
+   return `<td class="${field==='图片'?'pl-image':field==='商品名称'?'pl-name':''}">${field==='图片'?`<img src="${esc(window.p2Path?.(image) ?? image)}" alt="第${index+1}张选图" loading="lazy">`:''}${input}</td>`;
   }).join('')}<td><button class="button" data-pl-remove="${index}" type="button">移除</button></td></tr>`).join('')}</tbody></table>`:'<p class="pl-empty">先在右侧选好图片，再点击“生成商品清单”。</p>';
   controls();summary();
  }

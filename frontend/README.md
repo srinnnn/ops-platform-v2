@@ -39,6 +39,9 @@ V2 preserves pre-migration build and release evidence with reserved example host
 
 ## 本地开发
 
+V2 合成 HTTPS 验收使用 [本地 Portal 容器](docs/V2_LOCAL_CONTAINER.md) 打开品牌工作台和 P2 选品工作台。
+Use the [local Portal container](docs/V2_LOCAL_CONTAINER.md) to open the Portal and P2 workbenches in the V2 synthetic HTTPS fixture.
+
 生命周期兼容修复已在公司构建和 SIT 验证：镜像补齐 vmuser=700:700，限定 sudo 为 Portal/SIT 日志初始化命令；`deploy/ops-portal` 入口把平台停止信号转为 Nginx 优雅退出。原始 postStart/preStop、权限拒绝及启动错误传播均在上传前隔离测试通过；共享平台模板、标准镜像设置及 Core 未改。
 
 最新成功构建为 BEE #6 / 1343628，源码与上海 ACR 镜像版本 `318c0a8`：201 项测试、静态构建及上传前验证通过。SIT 发布 1033226 成功，两个新 Pod Ready、重启数 0，复核时持续就绪超过 5 分钟；实际镜像 digest 与 push 回执一致。公司域名、UAC/Core 业务联调与生产 LIVE 尚未验收。完整地址、digest、两包 SHA256 及历史故障证据见 [交付报告](docs/DELIVERY_REPORT.md)。新分支单独编号，原分支 #11 镜像保留，旧 Jenkins 构建记录未恢复。

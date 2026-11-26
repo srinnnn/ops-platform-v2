@@ -10,7 +10,10 @@
     resolve: payload => structuredClone(payload.slot !== undefined ? slots[payload.slot] : payload.basket !== undefined ? basket[payload.basket] : rows.get(payload.id)),
   };
   const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const source = row => '/api/vector/image?filename=' + encodeURIComponent(row.filename || row.image_filename) + '&brand=' + encodeURIComponent(window.currentBrandCode || 'ANTA');
+  const source = row => {
+    const path = '/api/vector/image?filename=' + encodeURIComponent(row.filename || row.image_filename) + '&brand=' + encodeURIComponent(window.currentBrandCode || 'ANTA');
+    return window.p2Path?.(path) ?? path;
+  };
   window.collageAttributes = row => {
     const value = id(row); rows.set(value, structuredClone(row));
     return `draggable="true" data-collage-id="${e(value)}"`;

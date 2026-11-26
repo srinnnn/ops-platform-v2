@@ -6,6 +6,26 @@ permissions:
   contents: read
 
 jobs:
+  system:
+    needs: governance
+    if: ${{ needs.governance.outputs.targets != '[]' }}
+    name: Same-commit system integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.2'
+          cache-dependency-path: backend/go.sum
+      - name: Run Portal, Core and four Functions domains together
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash tests/system/run-linux.sh
+
   governance:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -1,8 +1,9 @@
 (async () => {
   const brand = new URL(location.href).searchParams.get('brand') || 'ANTA';
+  const login = '/login?brand=' + encodeURIComponent(brand);
   const identity = (async () => {
     const response = await fetch('/auth/me?brand=' + encodeURIComponent(brand), {cache:'no-store'});
-    if (response.status === 401) { location.assign('/login?brand=' + encodeURIComponent(brand)); return null; }
+    if (response.status === 401) { location.assign(window.p2Path?.(login) ?? login); return null; }
     return response.ok ? response.json() : null;
   })().catch(() => null);
   window.workbenchCoreMode = identity.then(user => user?.enabled === true && user.auth_mode === 'core');
@@ -30,11 +31,14 @@
   bar.style.cssText='display:flex;gap:16px;justify-content:flex-end;align-items:center;padding:8px 24px;background:#edf2fa;font:14px system-ui';
   const label = document.createElement('span');
   label.textContent = user.username + (user.role === 'admin' ? ' · 管理员' : ' · 同事账号');
-  const form = document.createElement('form'); form.method='post'; form.action='/auth/logout?brand=' + encodeURIComponent(brand);
-  const button = document.createElement('button'); button.type='submit'; button.textContent='退出登录';
-  form.append(button); bar.append(label);
+  bar.append(label);
   if (user.portal_url) {
     const portal = document.createElement('a'); portal.href = user.portal_url; portal.textContent = '返回中台'; bar.append(portal);
   }
-  bar.append(form); document.body.prepend(bar);
+  if (!window.p2WorkbenchMounted) {
+    const form = document.createElement('form'); form.method='post'; form.action='/auth/logout?brand=' + encodeURIComponent(brand);
+    const button = document.createElement('button'); button.type='submit'; button.textContent='退出登录';
+    form.append(button); bar.append(form);
+  }
+  document.body.prepend(bar);
 })();

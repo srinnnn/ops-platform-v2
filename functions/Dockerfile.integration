@@ -1,0 +1,64 @@
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS python-base
+
+FROM python-base AS p2-assets
+COPY p2-image/backend/deployment/assemble_frontend.py /src/deployment/
+COPY --from=p2_ui /*.html /*.css /*.js /p2-ui/
+RUN python /src/deployment/assemble_frontend.py --frontend /p2-ui
+
+FROM python-base AS integration
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.title="ops-functions-integration" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}"
+RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core libreoffice-calc python3-uno \
+    && rm -rf /var/lib/apt/lists/* \
+    && /usr/bin/python3 -c 'import uno; assert uno.getComponentContext()'
+
+COPY requirements-ci.txt /tmp/requirements-shared.txt
+COPY p2-image/backend/requirements-web.txt /tmp/requirements-p2.txt
+# httpx uses certifi even with trust_env=False in the domain clients.
+RUN set -eu; \
+    python -m pip --isolated download --disable-pip-version-check --index-url https://pypi.org/simple \
+        --only-binary=:all: --dest /tmp/wheels -r /tmp/requirements-shared.txt; \
+    for venv in /opt/functions-python /opt/p1-python; do \
+        python -m venv "$venv"; \
+        "$venv/bin/python" -m pip install --no-cache-dir --no-index --find-links /tmp/wheels \
+            -r /tmp/requirements-shared.txt; \
+        "$venv/bin/python" -m pip check; \
+    done; \
+    python -m venv /opt/p2-python; \
+    /opt/p2-python/bin/python -m pip --isolated install --disable-pip-version-check --no-cache-dir \
+        --index-url https://pypi.org/simple --only-binary=:all: -r /tmp/requirements-p2.txt; \
+    /opt/p2-python/bin/python -m pip check; \
+    for venv in /opt/functions-python /opt/p1-python /opt/p2-python; do \
+        certifi_bundle="$("$venv/bin/python" -c 'import certifi; print(certifi.where())')"; \
+        ln -sf /run/ops-integration/ca.pem "$certifi_bundle"; \
+    done; \
+    rm -rf /tmp/wheels /tmp/requirements-shared.txt /tmp/requirements-p2.txt
+
+WORKDIR /app
+COPY functions_listener.py platform_task_workspace.py /app/
+COPY p3/*.py /app/p3/
+COPY p4/*.py /app/p4/
+COPY p4/tools/biore/app/backend/biore_review/*.py /app/p4/tools/biore/app/backend/biore_review/
+COPY p1_platform/*.py /app/p1_platform/
+COPY biore-daily-report后端/src/ /app/biore/src/
+COPY biore-daily-report后端/config/*.yaml /app/biore/config/
+COPY biore-daily-report前端/public/ /app/biore/frontend/
+COPY p2-image/backend/*.py /app/p2/
+COPY p2-image/backend/image_naming_ui/*.py p2-image/backend/image_naming_ui/*.mjs /app/p2/image_naming_ui/
+COPY --from=p2-assets /src/image_naming_ui/dist/ /app/p2/image_naming_ui/dist/
+COPY delivery/p1/smoke-runtime.py /app/delivery/p1/
+COPY delivery/integration/*.py /app/delivery/integration/
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8
+RUN useradd --uid 10001 --create-home --no-log-init integration
+USER 10001:10001
+RUN BIORE_CONFIG_ROOT=/app/biore/config PYTHONPATH=/app:/app/biore/src \
+    /opt/p1-python/bin/python /app/delivery/p1/smoke-runtime.py
+
+EXPOSE 8080 8766
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=5 \
+    CMD ["python", "/app/delivery/integration/run.py", "--health"]
+ENTRYPOINT ["python", "/app/delivery/integration/run.py"]

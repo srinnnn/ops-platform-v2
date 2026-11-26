@@ -18,6 +18,12 @@ Functions 根级入口组合 P1、P4 及默认关闭的 P3 预览。获准环境
 
 The Functions entry point composes P1, P4, and default-disabled P3 preview. Where enabled, the P3 ASGI adapter reads `/api/p3/v1` requests within the declared length and a 2 MiB limit. WSGI and ASGI share Core employee authorization, Origin and CSRF checks, and read-only preview logic. See [P3 runtime instructions](../p3/README.md).
 
+## V2 隔离系统验收 / V2 isolated system acceptance
+
+验收用 Functions 镜像在同一容器内运行共用入口和 P2 Core 工作台，依赖分别安装。碧柔日报通过原网关启动只监听回环的 P1 worker。Portal 与实际 Core、Functions 共享隔离网络命名空间，Portal 提供唯一公共 HTTPS Origin。P4 的 HTTPS Core 请求经 Portal 反向代理，其他业务通过回环访问 Core。合成库按原授权核验员工和工作负载。见 [系统验收构建和端口](V2_LOCAL_VERIFICATION.md)。
+
+The acceptance image runs the shared listener and P2 Core workbench in a single Functions container with separate Python environments. The existing Bioré gateway starts the loopback P1 worker. Portal, Core and Functions share an isolated network namespace. Portal owns the single public HTTPS origin and proxies P4's TLS requests to Core. The other domains reach Core over loopback and all domains retain their original employee and workload checks.
+
 ## P4 短期授权复查收尾
 
 本机工具见证专用浏览器控制会话关闭，将该事实签名绑定至已执行的任务、资源、租约和原表。P4 校验证明并关联业务结果，Core 按当前围栏和授权决定是否释放店铺锁。关闭失败或无法确认时保留原锁。

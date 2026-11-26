@@ -53,6 +53,9 @@ SIT 发布 1032957 曾因 `/tmp/nginx.pid` 权限失败，另有平台附加钩�
 
 # 本地开发
 
+V2 三容器合成验收使用独立 HTTPS Portal 与单一 Core 员工会话。监听器、TLS 挂载和 P2 浏览器步骤见 [V2 本地容器](V2_LOCAL_CONTAINER.md#三容器-https-验收--three-container-https-acceptance)。
+The V2 three-container fixture uses a dedicated HTTPS Portal and one Core employee session. See the [V2 local container guide](V2_LOCAL_CONTAINER.md#三容器-https-验收--three-container-https-acceptance) for listeners, the TLS mount, and browser steps for P2.
+
 星系主题使用 Canvas 和 CSS。欢迎页与登录页自动旋转，支持拖动、方向键与减少动态效果，不再显示暂停、重播及右下角提示。工具集复用双轨品牌轮播。子页面 WorkspaceStars 调用欢迎页同一个 galaxy.js，以象牙白配色、300 秒周期缓慢旋转，最多 20 fps 绘制；后台及欢迎页暂停，减少动态效果时静止。定向验证可运行 `pnpm --dir frontend test src/layout/WorkspaceStars.test.jsx`；浏览器还需核对实际旋转、减少动态效果及两页均无星场工具栏。Apple 设备优先使用系统字体，Windows 回退到本机无衬线字体。
 
 登录视觉复用 HeroPage，匿名时不传 directoryPath，通过 loginArtwork 传入 26 个仅展示的本地 Logo；匿名、booting 和 error 状态均保留 Logo。`pnpm --dir frontend test --maxWorkers=2 src/auth/LoginPage.test.jsx src/auth/AuthProvider.test.jsx src/AppNavigation.test.jsx` 验证登录、防重复跳转、服务失败重试与导航。实际浏览器需分别检查匿名 `/me` 401、依赖失败、身份检查中和已登录页面；本地合成身份入口仅验证路径/呈现，不能标作公司 UAC PASS。全屏检查应读取实际 innerWidth 与 clientWidth，避免将 Windows 缩放后的配置宽度误作 CSS 宽度。

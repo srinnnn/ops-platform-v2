@@ -64,6 +64,33 @@ docker build --pull=false --network=none --target sit-pilots \
 
 These commands build local images. Mount the example profile read-only for synthetic smoke tests. The shared listener uses port 8080. The P1 pilot worker uses container loopback port 8002.
 
+## 同一提交的隔离系统验收 / Same-revision isolated system acceptance
+
+独立验收镜像使用固定的 Docker Official Python Debian 镜像、公共 PyPI 和 Debian 依赖。Functions 本身是独立上下文，P2 UI 由已登记的 Portal 源码通过命名上下文送入原装配器。镜像包含三个虚拟环境，分别服务共用入口、原 P1 碧柔 worker 和 P2 工作台。构建时运行已有 Calc/UNO 合成公式读回。
+
+The acceptance image uses a digest-pinned Docker Official Python Debian base, public PyPI and Debian dependencies. The Functions context uses the existing P2 assembler with the tracked Portal UI supplied as a named context. Separate virtual environments run the shared listener, the original P1 Bioré worker, and the P2 workbench. The build runs the existing Calc/UNO synthetic formula readback.
+
+```sh
+docker build --build-context p2_ui=frontend/modules/p2-image \
+  --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" \
+  -f functions/Dockerfile.integration -t "$functions_image" functions
+
+docker run -d --name "$functions_container" --network "container:$core_container" \
+  --env-file "$functions_env" \
+  --mount "type=bind,src=$acceptance_ca,dst=/run/ops-integration/ca.pem,readonly" \
+  "$functions_image"
+
+docker exec "$functions_container" python /app/delivery/integration/run.py --health
+```
+
+`functions_env` 由 Core 的隔离系统夹具生成，只提供合成的范围配置和三项独立工作负载凭据。`acceptance_ca` 是 Portal 验收 HTTPS 的公有证书信任文件，挂载到 Functions 后用于正常证书校验。Core 监听 `127.0.0.1:8000`。同一命名空间内共用 Functions 监听 `127.0.0.1:8080`，P1 worker 监听 `127.0.0.1:8002`，P2 监听 `127.0.0.1:8766`。Portal 转发主站的 P1、P3、P4 及 `/workbench/p2/`，公共 Origin 为 `https://localhost:18443`。P4 通过该 TLS 路径访问真实 Core。运行时日志使用 `docker logs "$functions_container"`。
+
+The isolated Core fixture generates `functions_env` with synthetic scope configuration and three distinct workload credentials. `acceptance_ca` is the public trust file for Portal's acceptance certificate. Core listens at `127.0.0.1:8000`, the shared Functions listener at `127.0.0.1:8080`, P1 at `127.0.0.1:8002`, and P2 at `127.0.0.1:8766` in the same network namespace. Portal serves the single HTTPS origin and forwards `/workbench/p2/` to the P2 workbench. P4 reaches the actual Core through that TLS proxy. Use `docker logs "$functions_container"` for launcher and application logs.
+
+验收工作台使用临时目录中的两个合成 Excel 货盘。P2 `requirements-web.txt` 覆盖工作台、权限及本地表格链路。模型、公司 DAM、真实登录和门店业务不纳入该镜像的验收。
+
+The acceptance workbench creates two synthetic Excel boards in temporary storage. P2 uses `requirements-web.txt` for the workbench, authorization, and local spreadsheet operations. ML, company DAM, live employee login, and store operations are outside this acceptance scope.
+
 ## P3 共用入口 / Shared P3 listener
 
 装好上文的 P1/P4 依赖后，在 `functions` 目录运行 `python -m functions_listener --config <synthetic-profile>`。本机进程默认监听回环地址。容器入口使用同一模块并监听 8080。共用入口默认对 `/api/p3/v1` 和子路径返回 404，即使已设置 Origin。获准环境须同时设定 `OPS_FUNCTIONS_P3_PREVIEW=1`、固定的 `OPS_P3_CORE_ORIGIN` 和同源的 `OPS_P3_PUBLIC_ORIGIN`。显式启用时缺少许可配置会导致启动失败。独立 WSGI 验证仍可在标准库运行。

@@ -14,6 +14,9 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 ## 中台 V2.0 迁移 / Ops Platform V2.0 migration
 
+- 隔离 Portal 容器增加单源 HTTPS 验收入口 `/workbench/p2/`。选品工作台同源初始化及会员请求使用前缀，原 Core 会话、品牌和 CSRF 校验继续生效。Node 定向合成测试 10 项通过。
+- The isolated Portal container adds `/workbench/p2/` to its single-origin HTTPS fixture. Workbench initialization and member requests use the prefix while retaining Core session, brand, and CSRF checks. All 10 targeted Node tests passed.
+
 - 公司 Portal 构建、SIT 路由的环境地址由受控部署参数提供。保留同源路径、固定转发 Host、SIT 服务名校验、最小权限及合成验证约束。P2 静态候选使用虚构的输入示例。
 - Managed configuration supplies Portal build and SIT routing addresses. Same-origin paths, pinned forwarded host, SIT service-name checks, least privilege, and synthetic verification still apply. P2 static examples use synthetic input.
 

@@ -16,6 +16,8 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 See [local verification and offline builds](docs/V2_LOCAL_VERIFICATION.md) for domain regressions, the combined P1/P4 build, and the default-disabled P3 preview. The source repository's development history follows.
 
+Linux 可构建独立的 [系统验收镜像](docs/V2_LOCAL_VERIFICATION.md#同一提交的隔离系统验收--same-revision-isolated-system-acceptance)，使用真实 Portal、Core、Functions 入口和合成数据。 / Linux can build the isolated system acceptance image for the real Portal, Core, and Functions entry points using synthetic data.
+
 # 源仓 ops-p1-data / Source repository history
 
 ## 本功能分支的 P4 本地适配专项

@@ -20,6 +20,9 @@ One V2 commit pins both sources. The standalone candidate's legacy SSO, local SQ
 工作台使用现有 `/auth/me` 响应确认 Core 模式。只有 P2 契约允许的同源会员 POST 从 `__Host-ops-core-csrf` 读取并发送 `X-CSRF-Token`，且拒绝跟随重定向。缺少 Cookie 时由后端拒绝该请求。GET、管理端、上传和独立模式仍沿用原行为。Core 退出由门户负责。
 The workbench uses the existing `/auth/me` response to confirm Core mode. Only same-origin member POST routes listed by the P2 contract send `X-CSRF-Token` from `__Host-ops-core-csrf`, with redirects disabled. The backend rejects requests without the cookie. GET, administration, upload, and standalone behavior are preserved. The Portal owns Core logout.
 
+三容器合成验收可通过同源 Portal 前缀打开成员工作台。见 [V2 本地容器](../../docs/V2_LOCAL_CONTAINER.md#三容器-https-验收--three-container-https-acceptance)。
+The three-container fixture serves the member workbench under a same-origin Portal prefix. See the [V2 local container guide](../../docs/V2_LOCAL_CONTAINER.md#三容器-https-验收--three-container-https-acceptance).
+
 ## 验证 / Verification
 
 从本目录运行 `node --test tests/test_core_csrf.cjs`，用合成请求验证 Core CSRF 行为。

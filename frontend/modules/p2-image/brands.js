@@ -135,6 +135,7 @@
     el('brand-scope-status').textContent = `当前品牌：${brand.name} · 导入、更新、上传与检索均在此品牌内进行`;
     el('brand-add-button').disabled = false;
     el('brand-settings-button').disabled = false;
+    if (window.p2WorkbenchMounted) return;
     el('dam-template').href = `/api/dam/template?brand=${encodeURIComponent(selected)}`;
     document.querySelectorAll('iframe[data-brand-src]').forEach(frame => {
       const url = new URL(frame.dataset.brandSrc, location.href);

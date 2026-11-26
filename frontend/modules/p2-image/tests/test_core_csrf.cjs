@@ -7,12 +7,15 @@ const { test } = require('node:test');
 const frontend = join(__dirname, '..');
 const brandScript = readFileSync(join(frontend, 'brands.js'), 'utf8');
 const authScript = readFileSync(join(frontend, 'auth-ui.js'), 'utf8');
+const pathScript = readFileSync(join(frontend, 'workbench-path.js'), 'utf8');
 const origin = 'https://portal.example.invalid';
+const fixtureOrigin = 'https://localhost:18443';
+const prefix = '/workbench/p2';
 const searchPath = '/api/vector/search';
 const csrfHeader = 'X-CSRF-Token';
 const csrfCookie = '__Host-ops-core-csrf';
 
-function workbench({ cookie = '', coreMode = true, account } = {}) {
+function workbench({ cookie = '', coreMode = true, account, mounted = false } = {}) {
   const requests = [];
   const elements = new Map();
   const element = () => ({
@@ -20,7 +23,7 @@ function workbench({ cookie = '', coreMode = true, account } = {}) {
   });
   const runtime = {
     URL, Request, Headers,
-    location: new URL(origin + '/?brand=FIXTURE'),
+    location: new URL((mounted ? fixtureOrigin + prefix : origin) + '/?brand=FIXTURE'),
     history: { replaceState() {} },
     document: {
       cookie,
@@ -35,11 +38,13 @@ function workbench({ cookie = '', coreMode = true, account } = {}) {
     },
     fetch(input, options = {}) {
       requests.push({ input, options });
-      if (input === '/auth/me?brand=FIXTURE' && account) return account;
+      if (new URL(input instanceof Request ? input.url : input, runtime.location).pathname ===
+          (mounted ? prefix : '') + '/auth/me' && account) return account;
       return Promise.resolve({ ok: true, json: async () => ({ brands: [] }) });
     },
   };
   runtime.window = runtime;
+  runInNewContext(pathScript, runtime);
   if (account) {
     runInNewContext(authScript, runtime);
   } else {
@@ -48,6 +53,7 @@ function workbench({ cookie = '', coreMode = true, account } = {}) {
   runInNewContext(brandScript, runtime);
   return {
     requests,
+    route: runtime.p2Path,
     async send(input, options) {
       await runtime.fetch(input, options);
       return requests.at(-1);
@@ -138,4 +144,49 @@ test('an early member POST waits for the existing identity response', async () =
   ready({ ok: true, json: async () => ({ enabled: true, auth_mode: 'core', role: 'member' }) });
   const request = await pending;
   assert.equal(request.options.headers.get(csrfHeader), 'fixture-core-4');
+});
+
+test('mounted app rebases identity, brand and authorized member POST to one origin', async () => {
+  const account = { ok: true, json: async () => ({ enabled: true, auth_mode: 'core', role: 'member' }) };
+  const client = workbench({ account, cookie: `${csrfCookie}=fixture-mounted`, mounted: true });
+  assert.equal(client.requests[0].input, fixtureOrigin + prefix + '/auth/me?brand=FIXTURE');
+  assert.equal(client.requests[1].input, fixtureOrigin + prefix + '/api/brands');
+  assert.equal(client.requests[1].options.headers.get(csrfHeader), null);
+  const req = await client.send(new Request(fixtureOrigin + searchPath, {
+    method: 'POST', body: '{"query":"fixture"}', headers: { 'Content-Type': 'application/json' },
+  }));
+  assert.equal(req.input.url, fixtureOrigin + prefix + searchPath);
+  assert.equal(req.input.method, 'POST');
+  assert.equal(await req.input.text(), '{"query":"fixture"}');
+  assert.equal(req.options.headers.get(csrfHeader), 'fixture-mounted');
+  assert.equal(req.options.headers.get('X-Brand-Code'), 'FIXTURE');
+  assert.equal(req.options.redirect, 'error');
+  assert.equal(req.options.credentials, 'same-origin');
+});
+
+test('mounted paths preserve direct Core and cross-origin requests and never widen the CSRF allowlist', async () => {
+  const client = workbench({ cookie: `${csrfCookie}=fixture-mounted`, mounted: true });
+  for (const path of ['/api/core/v1/me', 'https://other.invalid' + searchPath, '//other.invalid' + searchPath,
+    'https://user@localhost:18443' + searchPath, prefix + searchPath]) {
+    const req = await client.send(path, { method: 'POST' });
+    assert.equal(req.input, path);
+    assert.equal(new Headers(req.options.headers).get(csrfHeader), null);
+  }
+  const rejected = await client.send('/api/admin/create', { method: 'POST' });
+  assert.equal(rejected.input, fixtureOrigin + prefix + '/api/admin/create');
+  assert.equal(rejected.options.headers.get(csrfHeader), null);
+  const missing = await workbench({ mounted: true }).send(searchPath, { method: 'POST' });
+  assert.equal(missing.input, fixtureOrigin + prefix + searchPath);
+  assert.equal(missing.options.headers.get(csrfHeader), null);
+  assert.equal(missing.options.redirect, 'error');
+});
+
+test('mounted DOM paths preserve known query strings, fragments and the Portal Core location', () => {
+  const client = workbench({ mounted: true });
+  const path = '/api/vector/image?filename=fixture%20item.png#preview';
+  assert.equal(client.route(path), prefix + path);
+  assert.equal(client.route(prefix + path), prefix + path);
+  assert.equal(client.route('/api/core/v1/me'), '/api/core/v1/me');
+  assert.equal(client.route('//other.invalid/file.png'), '//other.invalid/file.png');
+  assert.equal(workbench().route(path), path);
 });

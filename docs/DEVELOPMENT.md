@@ -1,5 +1,9 @@
 # 本地验证 / Local verification
 
+同一提交的三容器集成验收覆盖 Portal、Core 与 P1–P4。固定提交、依赖、隔离环境和运行命令见[系统验收说明](../tests/system/README.md)。
+
+The [system integration guide](../tests/system/README.md) describes the pinned three-container run, prerequisites and verification commands for all six components.
+
 在仓库根目录执行 `python scripts/check_governance.py`、`python scripts/check_boundaries.py` 和 `python -m unittest discover -s scripts`。使用 `python scripts/select_builds.py --base <base-sha>` 检查哪些目标会因路径或契约发生变化而重新验证。
 
 Run `python scripts/check_governance.py`, `python scripts/check_boundaries.py`, and `python -m unittest discover -s scripts` from the repository root. Use `python scripts/select_builds.py --base <base-sha>` to inspect the targets affected by path or contract changes.

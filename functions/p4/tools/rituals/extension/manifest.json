@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Rituals 上架后核价（本机审计试点）",
+  "version": "0.6.0",
+  "description": "选择上新PDF页码、确认标准并只读核验已上架商品，审计保存在本机。",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://weisas-admin.baozun.com/*",
+    "https://store.weixin.qq.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开 Rituals 核价"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://weisas-admin.baozun.com/*"
+      ],
+      "js": [
+        "mini.js",
+        "widget.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://store.weixin.qq.com/*"
+      ],
+      "js": [
+        "wechat.js",
+        "widget.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

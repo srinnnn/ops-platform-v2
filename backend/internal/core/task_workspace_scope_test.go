@@ -1,0 +1,165 @@
+package core
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"testing"
+)
+
+func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
+	seed := seedBioreApp(t, "view", "execute")
+	const report = "daily"
+	const anf = "p4-anf-hco-review"
+	const bape = "p4-bape-price-verification"
+	const daily = "p1-biore-daily-report"
+	specs := []TaskWorkspaceScope{
+		{"P4", anf, "anf-fixture", "scope-anf", ""},
+		{"P4", anf, "hco-fixture", "scope-hco", ""},
+		{"P4", bape, "bape-fixture", "scope-bape", ""},
+		{"P1", daily, bioreToolkitBrand, "scope-daily", report},
+	}
+	for _, brand := range []string{"anf-fixture", "hco-fixture", "bape-fixture"} {
+		if err := seed.DB.Create(&Brand{ID: brand, Name: brand, Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	actions := []string{"view", "execute", "file.upload"}
+	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": anf, "module_id": "P4", "name": "ANF/HCO", "actions": actions}, 201)
+	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": bape, "module_id": "P4", "name": "BAPE", "actions": actions}, 201)
+	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": daily, "module_id": "P1", "name": "Daily report", "actions": []string{"view", "execute", "dictionary.read"}}, 201)
+	for i, scope := range specs {
+		brand, app, module := scope.BrandID, scope.ApplicationID, scope.ModuleID
+		mgWrite(t, seed, "PUT", "/brands/"+brand+"/applications/"+app, map[string]any{
+			"module_id": module, "enabled": true, "expected_revision": 0, "reason": "fixture",
+		}, 200)
+		if module == "P4" {
+			mgWrite(t, seed, "PUT", "/employees/user/brands/"+brand, map[string]any{"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "fixture"}, 200)
+		}
+		mgWrite(t, seed, "PUT", "/employees/user/brands/"+brand+"/modules/"+module, map[string]any{"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "fixture"}, 200)
+		pilotActions := actions
+		if module == "P1" {
+			pilotActions = []string{"view", "execute", "dictionary.read"}
+		}
+		mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{
+			"brand_id": brand, "module_id": module, "application_id": app,
+			"actions": pilotActions, "expected_revision": i + 1, "reason": "fixture",
+		}, 201)
+	}
+	cfg := seed.Config
+	cfg.EnableLocal = false
+	cfg.SharedWorkload = &SharedWorkloadConfig{
+		ServiceID: "fixture", VerifierRef: "archive-verify", SigningKeyRef: "archive-sign",
+		WorkspaceVerifierRef: "scope-biore", WorkspaceScopes: specs,
+		ReviewPilots: []ReviewPilotScope{{"anf-fixture", anf}, {"hco-fixture", anf}, {"bape-fixture", bape}},
+	}
+	key := func(value byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32)) }
+	vault := &MemoryVault{Values: map[string]string{
+		"archive-verify": textHash(key(1)), "scope-biore": textHash(key(2)), "scope-anf": textHash(key(3)),
+		"scope-hco": textHash(key(4)), "scope-bape": textHash(key(5)), "scope-daily": textHash(key(6)),
+	}}
+	if err := MigrateTaskBindings(seed.DB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewApp(cfg, seed.DB, vault, seed.Identity); err == nil || err.Error() != "TASK_WORKSPACE_MIGRATION_REQUIRED" {
+		t.Fatalf("expected 0011 prerequisite, got %v", err)
+	}
+	if err := MigrateTaskWorkspaces(seed.DB); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *App {
+		t.Helper()
+		a, err := NewApp(cfg, seed.DB, vault, seed.Identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	one, two := open(), open()
+	create := func(owner string) *bytes.Reader {
+		body, _ := json.Marshal(createWorkspaceRequest{
+			TaskID: "task-a", EmployeeID: owner, IdempotencyKey: "same-request", RequestSHA256: textHash("fixture"),
+			Payload: json.RawMessage(`{"state":"ready"}`), Summary: json.RawMessage(`{"state":"ready"}`),
+		})
+		return bytes.NewReader(body)
+	}
+	request := func(i int, scope TaskWorkspaceScope) {
+		t.Helper()
+		path := "/service-task-workspaces/" + scope.ModuleID + "/" + scope.ApplicationID + "/" + scope.BrandID + "/tasks"
+		token := key(byte(3 + i))
+		archiveTestRequest(t, one, "GET", path+"?employee_id=user", key(1), nil, nil, 401)
+		archiveTestRequest(t, one, "GET", path+"?employee_id=user", key(2), nil, nil, 403)
+		archiveTestRequest(t, one, "GET", path+"?employee_id=user", key(byte(3+(i+1)%len(specs))), nil, nil, 403)
+		archiveTestRequest(t, one, "POST", path, token, create("unknown-employee"), nil, 403)
+		created := archiveTestRequest(t, one, "POST", path, token, create("user"), nil, 201)
+		replayed := archiveTestRequest(t, two, "POST", path, token, create("user"), nil, 200)
+		if created["task_id"] != replayed["task_id"] || replayed["revision"] != float64(1) {
+			t.Fatalf("unexpected replay: %v", replayed)
+		}
+		archiveTestRequest(t, two, "GET", path+"/task-a", token, nil, nil, 200)
+	}
+	for i, scope := range specs {
+		request(i, scope)
+	}
+	for _, value := range []string{"different-report", report} {
+		data, _ := json.Marshal(map[string]any{"task_id": "task-a", "employee_id": "user", "module_id": "P1", "brand_id": bioreToolkitBrand, "application_id": daily, "report": value})
+		status := 409
+		if value == report {
+			status = 200
+		}
+		archiveTestRequest(t, two, "POST", "/service-task-intents", key(1), bytes.NewReader(data), nil, status)
+	}
+	for _, reused := range []byte{1, 2, 3} {
+		vault.Values["scope-hco"] = textHash(key(reused))
+		if _, err := NewApp(cfg, seed.DB, vault, seed.Identity); err == nil || err.Error() != "TASK_WORKSPACE_VERIFIER_UNAVAILABLE" {
+			t.Fatalf("reuse of verifier %d accepted: %v", reused, err)
+		}
+	}
+}
+
+func TestWorkspaceScopeConfigAndHADigest(t *testing.T) {
+	c := Config{Mode: "test", SharedWorkload: &SharedWorkloadConfig{
+		ServiceID: "service", VerifierRef: "archive-proof", SigningKeyRef: "service-sign",
+		WorkspaceVerifierRef: "biore-proof",
+	}}
+	row := HAContract{ConfigDigest: "legacy-config"}
+	signer := bytes.Repeat([]byte{1}, 32)
+	archive := textHash("archive")
+	biore := textHash("biore")
+	vault := &MemoryVault{Values: map[string]string{
+		"archive-proof": archive, "biore-proof": biore, "anf-proof": textHash("anf"),
+		"service-sign": base64.StdEncoding.EncodeToString(signer),
+	}}
+	legacy, err := withWorkloadConfigDigest(c, vault, row)
+	want := digest([]string{digest([]string{row.ConfigDigest, digest([]string{textHash(string(signer)), archive})}), biore})
+	if err != nil || legacy.ConfigDigest != want {
+		t.Fatalf("legacy HA digest changed: %v", err)
+	}
+	scope := TaskWorkspaceScope{"P4", "p4-anf-hco-review", "anf-fixture", "anf-proof", ""}
+	c.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{scope}
+	if err := c.validateSharedWorkload(); err == nil {
+		t.Fatal("accepted grant without a matching registered P4 pilot")
+	}
+	c.SharedWorkload.ReviewPilots = []ReviewPilotScope{{scope.BrandID, scope.ApplicationID}}
+	if err := c.validateSharedWorkload(); err != nil {
+		t.Fatal(err)
+	}
+	newHA, err := withWorkloadConfigDigest(c, vault, row)
+	if err != nil || newHA.ConfigDigest == legacy.ConfigDigest {
+		t.Fatalf("scoped configuration not bound into digest: %v", err)
+	}
+	vault.Values["anf-proof"] = textHash("rotated")
+	rotated, err := withWorkloadConfigDigest(c, vault, row)
+	if err != nil || rotated.ConfigDigest == newHA.ConfigDigest {
+		t.Fatalf("rotated verifier not bound into digest: %v", err)
+	}
+	c.SharedWorkload.WorkspaceScopes = append(c.SharedWorkload.WorkspaceScopes, scope)
+	if err := c.validateSharedWorkload(); err == nil {
+		t.Fatal("accepted repeated scope")
+	}
+	if !beeScopedWorkspaceRole.accepts("OPS_CORE_TASK_WORKSPACE_ANF_SECRET_SHA256") ||
+		beeScopedWorkspaceRole.accepts(string(beeWorkspaceVerifierRole)) ||
+		beeScopedWorkspaceRole.accepts("OPS_CORE_TASK_WORKSPACE_ANF_SECRET") {
+		t.Fatal("invalid BEE scoped workspace verifier role")
+	}
+}

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102c54">
+  <meta name="description" content="本地图片批量自动命名与向量验证工作台。">
+  <title>选品工作台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23102c54'/%3E%3Cpath d='M12 16h40v32H12z' fill='none' stroke='%23fff' stroke-width='4'/%3E%3Ccircle cx='25' cy='27' r='5' fill='%233da8ff'/%3E%3Cpath d='M16 44l11-10 8 6 8-12 6 16' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/brands.css">
+  <link rel="stylesheet" href="/huopan-config.css">
+  <link rel="stylesheet" href="/admin.css?v=20261014-release">
+  <script src="/admin.js?v=20261015-theme-v2"></script>
+  <script src="/brands.js?v=20261126-core-csrf" defer></script>
+  <script src="/app.js?v=20261012-dam-only" defer></script>
+  <script src="/catalog.js" defer></script>
+  <link rel="stylesheet" href="/collage.css?v=20261012-excel-only">
+  <script src="/client-download.js?v=20261012-excel-only" defer></script>
+  <script src="/collage.js?v=20261012-dam-only" defer></script>
+  <link rel="stylesheet" href="/wireframe.css?v=20261012-product-list">
+  <script src="/wireframe.js?v=20261012-product-list" defer></script>
+  <script src="/product-list.js?v=20261012-product-list" defer></script>
+<link rel="stylesheet" href="/brand-theme.css?v=20261015-horizontal-v3">
+</head>
+<body class="workbench-theme">
+  <header class="topbar">
+    <div class="brandmark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <div class="brandtext"><strong>选品工作台</strong><small>本地素材处理</small></div>
+    <div class="topright"><span class="local-dot"></span>仅在本机运行</div>
+  </header>
+
+  <section class="brand-toolbar" aria-label="品牌管理">
+    <label>当前品牌<select id="brand-picker" aria-label="选择品牌"><option value="ANTA">安踏 / ANTA</option></select></label>
+    <button id="brand-add-button" class="button primary" type="button" disabled>＋ 添加品牌</button>
+    <button id="brand-settings-button" class="button quiet" type="button" disabled>品牌设置</button>
+    <p id="brand-scope-status" class="brand-scope-status" role="status">正在读取品牌配置…</p>
+  </section>
+  <dialog id="brand-dialog" class="brand-dialog" aria-labelledby="brand-dialog-title">
+    <form id="brand-form">
+      <h2 id="brand-dialog-title">添加品牌</h2>
+      <label>品牌名称<input id="brand-name-input" required maxlength="80" placeholder="例如：李宁"></label>
+      <label>品牌编码<input id="brand-code-input" required maxlength="16" pattern="[A-Za-z][A-Za-z0-9]{1,15}" placeholder="例如：LINING；空品牌可更正"></label>
+      <label>品牌别名（可选，每行一个）<textarea id="brand-aliases-input" rows="3" placeholder="商品表中使用的其他品牌名称"></textarea></label>
+      <p id="brand-dialog-status" class="brand-dialog-status" role="status"></p>
+      <div id="brand-lifecycle" hidden style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><button id="brand-disable" type="button" class="button quiet">停用当前品牌</button><button id="brand-delete" type="button" class="button quiet">删除空品牌</button></div>
+      <details id="brand-inactive-area" hidden><summary>已停用 / 已删除品牌（可恢复）</summary><div id="brand-inactive-list" style="display:grid;gap:10px;margin:12px 0"></div></details>
+      <div class="brand-dialog-actions"><button id="brand-dialog-cancel" class="button quiet" type="button">取消</button><button id="brand-dialog-save" class="button primary" type="submit">保存</button></div>
+    </form>
+  </dialog>
+  <nav class="tabbar" aria-label="功能切换">
+    <button class="tab-item" data-tab="workbench" type="button" hidden>图片命名工作台</button>
+    <button class="tab-item active" data-tab="text-search" type="button">文字检索工作台</button>
+    <button class="tab-item" data-tab="image-search" type="button">图片检索工作台</button>
+    <button class="tab-item" data-tab="dam" type="button" hidden>DAM 联通与控制台</button>
+    <button class="tab-item" data-tab="huopan" type="button">货盘检索工作台</button>
+    <button class="tab-item" data-tab="collage" type="button">拼图工作台</button>
+    <button class="tab-item" data-tab="wireframe" type="button">线框工作台</button>
+  </nav>
+
+  <main id="tab-workbench" hidden>
+    <section id="rule-panel" hidden class="rule-panel panel" aria-labelledby="rule-title">
+      <div class="section-heading rule-heading">
+        <div><p class="eyebrow">命名规范 / V2</p><h1 id="rule-title">一套完整规则，逐图只写已知信息</h1></div>
+        <p>技术文件名用于本地追踪与向量库字段映射；DAM 中的展示名称由业务人员处理。</p>
+      </div>
+      <div class="rule-principles">
+        <div><strong>一行产品，多张图片</strong><p>先将图片自动匹配到 Excel 中对应的产品行，复用该行已有的产品信息；正面、背面、模特、细节等按每张图片分别判断，无须逐张填写产品编码。</p></div>
+        <div><strong>18 个可选字段，逐项省略</strong><p>字段有可靠来源才写入。某张图只确认了 10 项，就保留这 10 项；其余字段直接省略，不放空占位，也不因一项缺失而丢掉其他已知项。</p></div>
+        <div><strong>一图一名，一图一条记录</strong><p>序号保证技术名唯一；两张非常相似的图仍分别命名。图片向量与解析出的字段分别入库，取得 DAM ID 后再逐张关联。</p></div>
+      </div>
+      <div class="rule-format">
+        <div><strong>文件名结构</strong><small>4 段固定信息 + 0～18 个带字段码的可选信息 + 4 位序号</small></div>
+        <code>品牌码_素材族_V2_对象标识_[字段码-值]..._0001.jpg</code>
+      </div>
+      <p class="rule-explain">素材族：<code>PRD</code> 商品图，<code>CMP</code> 活动或搭配图，<code>BG</code> 背景图。商品图的对象标识来自匹配到的 Excel 产品行；活动图和背景图分别使用活动标识、场景标识。品牌码优先取 Excel 的「品牌码」，否则用完整品牌名生成安全代码；品牌或对象标识无法确认时标记待确认，不编造名称。</p>
+      <div class="rule-examples" aria-label="命名示例">
+        <div><span>产品正面图</span><code>BR01_PRD_V2_90851020001_CAT-OUTERWEAR_CLR-BLACK_SEA-AUTUMN_TYP-PRODUCT_VIEW-FRONT_0001.jpg</code></div>
+        <div><span>同一产品的细节图</span><code>BR01_PRD_V2_90851020001_CAT-OUTERWEAR_CLR-BLACK_SEA-AUTUMN_TYP-DETAIL_PART-ZIPPER_0002.jpg</code></div>
+      </div>
+      <h2 class="rule-subtitle">完整字段清单 <small>每项独立判断，可留空</small></h2>
+      <div class="rule-table-wrap">
+        <table class="rule-table">
+          <thead><tr><th scope="col">字段码</th><th scope="col">含义</th><th scope="col">主要来源与判断方式</th><th scope="col">字段码</th><th scope="col">含义</th><th scope="col">主要来源与判断方式</th></tr></thead>
+          <tbody>
+            <tr><td><code>CAT</code></td><td>品类</td><td>Excel 产品信息</td><td><code>SUB</code></td><td>子类</td><td>Excel 产品信息</td></tr>
+            <tr><td><code>CLR</code></td><td>商品颜色</td><td>Excel 产品信息</td><td><code>SEA</code></td><td>季节</td><td>Excel 或已确认标签</td></tr>
+            <tr><td><code>THM</code></td><td>主题</td><td>Excel 或已确认标签</td><td><code>OCC</code></td><td>使用场合</td><td>Excel 或已确认标签</td></tr>
+            <tr><td><code>STY</code></td><td>风格</td><td>Excel 或已确认标签</td><td><code>MAT</code></td><td>材质</td><td>Excel 产品信息</td></tr>
+            <tr><td><code>AUD</code></td><td>适用人群</td><td>Excel 产品信息</td><td><code>SER</code></td><td>系列</td><td>Excel 产品信息</td></tr>
+            <tr><td><code>YR</code></td><td>年份</td><td>Excel 产品信息</td><td><code>TECH</code></td><td>工艺或科技</td><td>Excel 产品信息</td></tr>
+            <tr><td><code>TYP</code></td><td>图片类型</td><td>逐图判断：产品、模特、细节等</td><td><code>VIEW</code></td><td>拍摄视角</td><td>逐图判断：正面、背面、侧面等</td></tr>
+            <tr><td><code>PART</code></td><td>细节部位</td><td>逐图判断：拉链、鞋底、标志等</td><td><code>COMP</code></td><td>画面构图</td><td>逐图判断：全身、局部、留白等</td></tr>
+            <tr><td><code>USE</code></td><td>业务用途</td><td>已确认的业务信息</td><td><code>TONE</code></td><td>画面色调</td><td>逐图判断，与商品颜色区分</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="rule-footnote">当前自动匹配主要验证图片与 Excel 产品行的关联；图片类型、视角、细节部位等若没有可靠识别结果就保持空白。字段清单是可用规则，不代表每批数据都会自动填满。正式批量处理前需用真实样图抽查匹配和属性判断。</p>
+      <p class="rule-footnote">长描述、自由标签及图片视觉向量独立保存在向量库，不硬塞进文件名。命名前检查字段代码、唯一性和文件名长度；超过文件系统限制的名称需人工核对，不能悄悄截断。上述示例仅说明格式，实际名称以命名预览为准。</p>
+      <p class="rule-footnote">历史 V1 图片和已回填的 DAM ID 保持原样；新的 V2 命名预览不会自动改写旧向量库。新批次需用对应的命名图片建库，再按该批次图片回填 DAM ID。</p>
+    </section>
+
+    <section id="catalog-panel" class="setup panel" aria-labelledby="catalog-title">
+      <div class="section-heading"><div><p class="eyebrow">商品目录 / 全量大表更新</p><h1 id="catalog-title">商品大表管理</h1></div><p>导入完整最新版，确认差异后增量更新商品、图片、向量和 DAM 关联。</p></div>
+      <p id="catalog-current" class="hint">正在读取大表版本…</p>
+      <div class="catalog-actions">
+        <label>最新版大表<input id="catalog-file" type="file" accept=".xlsx"></label>
+        <button id="catalog-preview" type="button" class="button primary">比较变化</button>
+        <button id="catalog-refresh" type="button" class="button quiet">刷新状态</button>
+      </div>
+      <p id="catalog-empty" class="hint">首次导入用于建立基准，此时“新增”表示加入商品目录。已有图片、向量和 DAM ID 会按品牌及货号接入。</p>
+      <div id="catalog-version-area" hidden>
+        <div class="catalog-actions">
+          <label class="catalog-version-select">大表版本<select id="catalog-versions"></select></label>
+          <label>差异分类<select id="catalog-kind"><option value="">全部变化</option><option value="new">新增商品</option><option value="changed">信息修改</option><option value="missing">本次未出现</option><option value="reappeared">重新出现</option><option value="unchanged">未变化</option></select></label>
+        </div>
+        <div id="catalog-summary" class="catalog-summary"></div>
+        <div id="catalog-detail"></div>
+        <div class="catalog-actions"><button id="catalog-prev" type="button" class="button quiet" disabled>上一页</button><span id="catalog-page"></span><button id="catalog-next" type="button" class="button quiet" disabled>下一页</button></div>
+        <p class="hint">确认后更新商品目录。本次未出现的商品保留历史资产；重复且一致的行自动合并，冲突行需先修正。</p>
+        <button id="catalog-confirm" type="button" class="button primary" disabled>确认更新商品目录</button>
+      </div>
+      <details id="catalog-processing" class="catalog-processing">
+        <summary>增量处理与失败重试</summary>
+        <p class="hint">处理当前已确认的大表版本：复用已有向量和 DAM ID，自动处理新增或变化的主图地址，扫描已命名图片。没有图片的商品进入待补图清单。新图片仅写入已知商品字段，不猜图片属性。</p>
+        <label class="catalog-option"><input id="catalog-recheck" type="checkbox"> 重新检查所有主图内容（包括地址未变化的图片，耗时较长）</label>
+        <label class="catalog-option"><input id="catalog-upload-dam" type="checkbox"> 同时将未关联图片上传到 DAM 并回填 ID</label>
+        <label id="catalog-folder-label" hidden>DAM 目标图池 ID<input id="catalog-folder" type="number" min="1" placeholder="使用已授权的图池"></label>
+        <label class="catalog-option"><input id="catalog-retry-unknown" type="checkbox"> 已在 DAM 核对，确认上次结果不明确的图片未上传，允许重新上传</label>
+        <button id="catalog-run" type="button" class="button dark" disabled>开始 / 继续增量处理</button>
+        <progress id="catalog-progress" hidden></progress>
+        <p id="catalog-job-status" role="status"></p>
+        <ul id="catalog-steps" class="catalog-steps"></ul>
+        <p id="catalog-task-summary" class="hint"></p>
+        <div id="catalog-pending"></div>
+      </details>
+    </section>
+
+    <section class="setup panel" aria-labelledby="setup-title">
+      <div class="section-heading"><div><p class="eyebrow">01 / 数据来源</p><h1 id="setup-title">载入图片和产品表</h1></div><p>选择图片文件夹和产品 Excel，导入后自动载入，原文件保持不变。</p></div>
+      <div class="uploadbar">
+        <span>选择图片文件夹和产品表：</span>
+        <label>图片文件夹<input id="upload-images" type="file" accept="image/jpeg,image/png" webkitdirectory multiple></label>
+        <label>产品 Excel<input id="upload-products" type="file" accept=".xlsx"></label>
+        <button id="upload-btn" class="button primary" type="button">导入并载入</button>
+        <span id="upload-status" role="status"></span>
+      </div>
+      <input id="images-dir" type="hidden">
+      <input id="product-file" type="hidden">
+      <div class="auto-bar"><input id="auto-model" type="hidden"><button id="auto-btn" class="button dark" type="button">自动匹配并生成预览</button></div>
+      <div class="auto-bar">
+        <label>图片分析服务商<select id="vision-provider"><option value="deepseek">DeepSeek</option><option value="qwen">Qwen（阿里云百炼）</option></select></label>
+        <label>图片分析模型<input id="vision-model" type="text" spellcheck="false" autocomplete="off" placeholder="例如 deepseek-flash / qwen3-vl-plus"></label>
+      </div>
+      <p class="rule-footnote"><label><input id="vision-enable" type="checkbox"> 使用所选云端模型分析图片（逐张发送；确定字段自动进入命名预览）</label>。<span id="vision-config-status">正在检查模型配置…</span></p>
+      <p id="auto-status" class="inline-status" role="status">尚未运行自动匹配</p>
+      <p id="load-status" class="inline-status" role="status"></p>
+    </section>
+
+    <section id="brand-import-panel" class="setup panel" aria-labelledby="brand-import-title">
+      <div class="section-heading"><div><p class="eyebrow">可选 / 品牌精确关联</p><h2 id="brand-import-title">商品表关联 → 图片属性识别</h2></div><p>货号按图片网址或文件名精确关联；模型只识别类型、角度等图片属性，不猜货号。</p></div>
+      <p class="rule-footnote">复用上方已导入的图片和产品 Excel。同一张原图可对应多个货号；相同图片内容只需识别一次，结果用于每条关联。原图和商品表不改动。</p>
+      <div class="paths">
+        <label>品牌字段映射 JSON<input id="brand-profile" type="text" spellcheck="false" autocomplete="off" placeholder="填写已授权的字段映射文件路径"></label>
+        <label>下载对照 CSV（可选）<input id="brand-download-map" type="text" spellcheck="false" autocomplete="off" placeholder="仅 download_map 模式需要"></label>
+        <button id="brand-check" class="button primary" type="button">核对表格与图片</button>
+      </div>
+      <div class="output-actions"><button id="brand-vision" class="button primary" type="button" disabled>识别图片类型与角度</button><button id="brand-copy" class="button dark" type="button" disabled>复制已命名图片</button><a id="brand-audit-link" hidden download>下载关联核对报告</a><a id="brand-vision-audit-link" hidden download>下载图片属性报告</a></div>
+      <p id="brand-status" class="inline-status" role="status">尚未核对；配置方法见《品牌图片接入_使用说明.md》。</p>
+      <div id="brand-issues" class="preview-list"></div>
+      <p class="rule-footnote">有可靠货号映射时走这里；没有时继续使用上方"自动匹配并生成预览"的原流程。两条入口最终使用同一套命名、向量库和 DAM ID 流程。属性识别会将不同图片发送给上方所选的云端模型，需先配置对应 API Key；请先用小批真实数据验证。</p>
+    </section>
+
+    <section id="brand-results-panel" class="setup panel" hidden aria-labelledby="brand-results-title">
+      <div class="section-heading"><div><p class="eyebrow">03 / 批量结果</p><h2 id="brand-results-title">商品与图片关联结果</h2></div><p>这里显示商品表精确关联的结果；不会重新运行视觉匹配或 DeepSeek。</p></div>
+      <div id="brand-results-summary" class="summary"></div>
+      <div class="paths"><label>查找货号、图片或商品名<input id="brand-results-search" type="search" autocomplete="off"></label></div>
+      <div id="brand-results-list" class="preview-list"></div>
+      <div class="pagination"><button id="brand-results-prev" class="button quiet" type="button">上一页</button><span id="brand-results-page"></span><button id="brand-results-next" class="button quiet" type="button">下一页</button></div>
+    </section>
+
+    <section id="workspace" class="workspace" hidden>
+      <aside class="products panel" aria-labelledby="products-title">
+        <div class="panel-heading"><div><p class="eyebrow">02 / 商品编码</p><h2 id="products-title">产品列表</h2></div><span id="product-count" class="count-pill">0</span></div>
+        <button id="all-products" class="product-item active" type="button"><span><strong>全部图片</strong><small>查看所有待处理素材</small></span><b id="all-count">0</b></button>
+        <div id="product-list" class="product-list"></div>
+        <p class="sidebar-note">Excel 每行是一件产品的信息；该产品的正面、背面、细节等图片分别生成技术名称。</p>
+      </aside>
+
+      <section class="assets panel" aria-labelledby="assets-title">
+        <div class="panel-heading asset-heading"><div><p class="eyebrow">03 / 批量结果</p><h2 id="assets-title">自动匹配结果</h2></div><div id="summary" class="summary"></div></div>
+        <div class="toolbar">
+          <label class="search-field"><span class="sr-only">搜索图片</span><input id="search" type="search" placeholder="搜索文件名或 SKU"></label>
+          <label class="filter-field"><span class="sr-only">关联状态</span><select id="status-filter"><option value="all">全部状态</option><option value="review">待处理匹配</option><option value="missing">待关联</option><option value="no-product">无对应产品</option><option value="assigned">已关联</option></select></label>
+          <span id="visible-count" class="visible-count"></span>
+        </div>
+        <div class="bulkbar" hidden>
+          <span id="selected-count">未选择图片</span>
+          <label>产品 <select id="bulk-product"><option value="">选择产品</option></select></label>
+          <label>类型 <select id="bulk-type"><option value="">保持原值</option><option value="PRODUCT">产品图</option><option value="MODEL">模特图</option><option value="DETAIL">细节图</option><option value="POSTER">海报图</option></select></label>
+          <button id="bulk-apply" class="button quiet" type="button">应用到选中图片</button>
+        </div>
+        <div id="image-grid" class="image-grid"></div>
+        <p id="metadata-status" class="inline-status" role="status">图片分析模型的确定字段会进入命名预览；需要时可人工纠正，并把结果保存到当前向量库。</p>
+        <div class="pagination"><button id="prev-page" class="button quiet" type="button">上一页</button><span id="page-label"></span><button id="next-page" class="button quiet" type="button">下一页</button></div>
+      </section>
+    </section>
+
+    <section id="output-panel" class="output panel" hidden aria-labelledby="output-title">
+      <div class="section-heading"><div><p class="eyebrow">04 / 命名结果</p><h2 id="output-title">批量命名结果</h2></div><p>匹配成功的图片按规则生成名称；原图保持不变。</p></div>
+      <div class="output-actions"><button id="preview-btn" class="button primary" type="button">生成命名预览</button><button id="copy-btn" class="button dark" type="button" disabled>复制已命名图片</button><span id="output-status" role="status"></span></div>
+      <div id="preview-summary" class="preview-summary" hidden></div>
+      <div id="preview-list" class="preview-list"></div>
+      <p id="result-path" class="result-path"></p>
+    </section>
+
+    <section id="vector-panel" class="output panel" hidden aria-labelledby="vector-title">
+      <div class="section-heading"><div><p class="eyebrow">05 / 图片向量库</p><h2 id="vector-title">生成图片向量</h2></div><p>每张图生成一个视觉向量，文件名与产品字段一起存为元数据。</p></div>
+      <div class="vector-inputs">
+        <label>已命名图片目录<input id="vector-images" type="text" spellcheck="false" placeholder="先复制已命名图片"></label>
+        <label>图片文字模型目录<input id="vector-model" type="text" spellcheck="false" placeholder="本地 Chinese-CLIP 模型目录"></label>
+        <button id="vector-build" class="button primary" type="button">开始向量化</button>
+      </div>
+      <div class="progress-line"><div id="vector-progress" class="progress-fill"></div></div>
+      <p id="vector-status" class="vector-status" role="status">尚未建立向量库</p>
+      <div id="index-summary" class="index-summary"></div>
+      <p class="hint"><label>当前检索与 DAM ID 使用的向量库：<select id="vector-database"><option value="">尚无向量库</option></select></label></p>
+    </section>
+
+    <section id="dam-panel" class="output panel" hidden aria-labelledby="dam-title">
+      <div class="section-heading"><div><p class="eyebrow">06 / DAM ID 关联</p><h2 id="dam-title">把 DAM ID 回填到向量库</h2></div><p>从已有的 DAM 平台复制 ID，在这里选图并直接填写。</p></div>
+      <div class="dam-direct">
+        <label>向量库中的图片<select id="dam-filename"><option value="">请先建立图片向量库</option></select></label>
+        <div class="dam-preview"><img id="dam-preview" alt="所选图片预览" hidden><span id="dam-current">选择图片后显示预览</span></div>
+        <label>DAM ID<input id="dam-id" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴这张图片在 DAM 中的 ID"></label>
+        <button id="dam-save" class="button primary" type="button" disabled>直接回填并验证</button>
+      </div>
+      <p class="hint">每次保存一张；已关联的图片会显示现有 ID。大量图片仍可用下方表格批量导入。</p>
+      <div class="dam-actions"><a id="dam-template" class="button quiet" href="/api/dam/template" download="dam_id_template.csv">下载待填对照表</a><label class="file-button">选择填好的 CSV / XLSX<input id="dam-file" type="file" accept=".csv,.xlsx"></label><button id="dam-import" class="button dark" type="button">导入 DAM ID</button></div>
+      <p class="hint">对照表需要 <code>technical_filename</code> 和 <code>dam_asset_id</code> 两列；尚未取得 ID 的行可以留空。重复或不匹配的 ID 会被拒绝。</p>
+      <div class="dam-actions">
+        <label>DAM 图池 ID<input id="dam-folder" type="number" min="1" step="1" placeholder="输入图池 ID" style="width:150px"></label>
+        <button id="dam-folder-add" class="button dark" type="button">添加图池 ID</button>
+        <button id="dam-push" class="button primary" type="button">一键上传未关联图片并自动回填 ID</button>
+      </div>
+      <p id="dam-folders-status" class="hint" role="status">正在读取已允许的图池 ID…</p>
+      <p class="hint">填写图池 ID 后点击“添加图池 ID”即可保存，随后可向该图池上传图片并自动回填 ID。</p>
+      <p class="hint">DAM 上传能力已集成在本服务内（无需再单独启动 8767 端口）。本按钮会把向量库里所有还没有 DAM ID 的图片批量上传到指定图池，上传成功后自动把 ID 写回向量库，无需再手动填表。</p>
+      <p id="dam-status" role="status"></p>
+    </section>
+
+    <section id="price-panel" class="output panel" aria-labelledby="price-title">
+      <div class="section-heading"><div><p class="eyebrow">07 / 商品价格</p><h2 id="price-title">同步实际售价</h2></div><p>价格按 SKU 保存变更历史，记录导入本地库的时间；图片向量无需重建。</p></div>
+      <div class="dam-actions">
+        <label>活动名称（可选）<input id="price-activity" type="text" maxlength="80" placeholder="例如：国庆活动"></label>
+        <button id="price-sync-current" class="button primary" type="button">同步当前商品表</button>
+        <label class="file-button">选择独立价格表 CSV / XLSX<input id="price-file" type="file" accept=".csv,.xlsx"></label>
+        <button id="price-sync-file" class="button dark" type="button">导入价格表</button>
+      </div>
+      <p class="hint">价格表至少包含"货号/SKU"和"实际售价"；新 SKU 还需品牌和商品名称。每次导入视为当前价格，重复导入相同售价不会新增改价记录。</p>
+      <p id="price-status" role="status">尚未同步价格</p>
+    </section>
+
+  </main>
+  <main id="tab-text-search" hidden>
+    <section id="search-panel" class="output panel" aria-labelledby="search-title">
+      <div class="section-heading"><div><p class="eyebrow">文字检索</p><h2 id="search-title">输入描述检索图片</h2></div><p>输入文字描述，按视觉相似度排序；实际售价从价格记录中读取。</p></div>
+      <div class="search-controls"><input id="vector-query" type="search" aria-label="检索描述" placeholder="例如：秋季黑色外套、徒步鞋"><button id="vector-search" class="button primary" type="button">检索</button></div>
+      <div class="topk-controls" role="group" aria-label="结果数量上限"><span class="topk-label">最多展示</span><button class="topk-button active" type="button" data-topk="10">10 张</button><button class="topk-button" type="button" data-topk="50">50 张</button><button class="topk-button" type="button" data-topk="100">100 张</button></div>
+      <p class="hint">也可询问"追风8的实际售价是多少"或"吊牌价和实际售价相差最多的是"。</p>
+      <label class="catalog-option"><input id="search-include-history" type="checkbox"> 找图时包含本次大表未出现的商品和历史图片</label>
+      <p id="search-status" role="status"></p>
+      <div id="search-results" class="search-results"></div>
+    </section>
+  </main>
+  <main id="tab-image-search" hidden>
+    <section class="output panel" aria-labelledby="image-search-title">
+      <div class="section-heading"><div><p class="eyebrow">以图搜图</p><h2 id="image-search-title">上传参考图找相似</h2></div><p>纯图片视觉比较，不用价格或商品文字字段参与排序。</p></div>
+      <div class="search-controls">
+        <label class="file-button image-search-upload">选择参考图<input id="image-search-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <button id="image-search-btn" class="button primary" type="button" disabled>开始比对</button>
+      </div>
+      <label class="catalog-option"><input id="image-include-history" type="checkbox"> 包含本次大表未出现的商品和历史图片</label>
+      <div id="image-search-preview-wrap" hidden>
+        <p class="hint">参考图：</p>
+        <img id="image-search-preview" alt="参考图预览" class="image-search-preview">
+      </div>
+      <p id="image-search-status" role="status"></p>
+      <div id="image-search-results" class="search-results"></div>
+    </section>
+  </main>
+  <div id="tab-dam" hidden>
+    <iframe id="dam-frame" src="about:blank" data-brand-src="/dam.html" title="DAM 联通与控制台"></iframe>
+  </div>
+  <main id="tab-huopan" hidden>
+    <section class="output panel" aria-labelledby="huopan-title">
+      <div class="section-heading"><div><p class="eyebrow">货盘检索</p><h2 id="huopan-title">货盘检索</h2></div><p>选择主题，按款号从商品表检索对应图片。货盘可随活动替换。</p></div>
+
+      <div class="huopan-toolbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0;padding:10px;background:#f7f7f8;border-radius:8px;">
+        <label style="margin:0;">当前货盘：
+          <select id="huopan-board-select" style="min-width:220px;padding:6px 8px;"></select>
+        </label>
+        <button id="huopan-import-btn" class="button" type="button">导入新货盘</button>
+        <button id="huopan-config-btn" class="button" type="button">配置货号列</button>
+        <button id="huopan-delete-btn" class="button" type="button">删除此货盘</button>
+      </div>
+
+      <div id="huopan-overview">
+        <div id="huopan-theme-grid" class="huopan-theme-grid"></div>
+        <p id="huopan-load-status" role="status"></p>
+      </div>
+      <div id="huopan-detail" hidden>
+        <button id="huopan-back" class="button" type="button">← 返回主题列表</button>
+        <h3 id="huopan-detail-title"></h3>
+        <div class="search-controls">
+          <input id="huopan-query" type="text" placeholder="输入款号检索，如 EXAMPLE-001">
+          <button id="huopan-search-btn" class="button primary" type="button">检索</button>
+        </div>
+        <p class="hint">本主题指定列中的货号 / 款号（点击即检索）：</p>
+        <div id="huopan-model-list" class="huopan-model-list"></div>
+        <p id="huopan-status" role="status"></p>
+        <div id="huopan-results" class="search-results"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="huopan-import-modal" role="dialog" aria-modal="true" aria-labelledby="huopan-modal-title" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100;display:flex;align-items:center;justify-content:center;">
+    <div style="background:#fff;border-radius:10px;padding:20px;width:min(720px,92vw);max-height:88vh;overflow:auto;">
+      <h3 id="huopan-modal-title" style="margin-top:0;">导入新货盘</h3>
+      <div id="huopan-file-select">
+      <label style="display:block;margin:8px 0;">选择货盘文件夹：
+        <input id="huopan-folder" type="file" webkitdirectory directory multiple style="display:block;margin-top:8px;">
+      </label>
+      <p class="hint">自动查找文件夹中的 Excel，货盘名称使用所选 Excel 的文件名。</p>
+      <label id="huopan-workbook-label" hidden style="display:block;margin:8px 0;">选择货盘 Excel：
+        <select id="huopan-workbook" style="width:100%;padding:6px;margin-top:4px;"></select>
+      </label>
+      </div>
+      <p id="huopan-selected-name" class="hint"></p>
+      <p id="huopan-inspect-status" role="status"></p>
+      <div id="huopan-sheet-config" style="border-top:1px solid #eee;margin-top:10px;padding-top:10px;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+        <button id="huopan-import-cancel" class="button" type="button">取消</button>
+        <button id="huopan-import-save" class="button primary" type="button" disabled>保存货盘</button>
+      </div>
+    </div>
+  </div>
+  <main id="tab-collage" hidden><section class="panel"><h2>拼图工作台</h2><p>图片按加入右侧选图框的顺序自动排列，从左到右、从上到下。拖拽格子可交换位置，图片保持原比例。</p><div class="collage-tools"><label class="collage-layout-label">拼图布局<select id="collage-layout" aria-label="拼图行数和列数"><option value="2x2">2 行 × 2 列（4 张）</option><option value="2x3">2 行 × 3 列（6 张）</option><option value="3x2">3 行 × 2 列（6 张）</option><option value="3x3" selected>3 行 × 3 列（9 张）</option></select></label><button id="collage-fill" class="button" type="button">按选图顺序填入</button><button id="collage-clear" class="button" type="button">清空拼图</button><button id="collage-download" class="button primary" type="button">下载到我的电脑</button></div><div id="collage-downloads" class="client-download-panel" hidden></div><p id="collage-status" role="status"></p><div id="collage-grid"></div></section></main>
+  <main id="tab-wireframe" hidden><section class="panel"><h2>首页线框工作台</h2><p class="wf-intro">按楼层设计纵向首页。先添加楼层，再从右侧拖入图片；点击楼层或图片占位编辑文案，楼层支持上移、下移和复制。</p><div id="wf-controls"><div class="wf-tools"><select id="wf-type" aria-label="楼层类型"><option value="hero">主视觉 KV</option><option value="grid2">双列商品区</option><option value="grid3">三列商品区</option><option value="grid4">四列商品区</option><option value="title">标题分区</option><option value="story">品牌介绍 / 图文区</option></select><button id="wf-add-module" class="button" type="button">添加楼层</button><button id="wf-template" class="button" type="button">载入首页示例</button><button id="wf-add-all" class="button" type="button">填入选图框图片</button><button id="wf-clear" class="button" type="button">清空版面</button><button id="wf-download" class="button primary" type="button">下载线框 Excel 到我的电脑</button></div><div id="wf-module-editor" class="wf-editor" hidden><strong id="wf-edit-label" class="wide"></strong><label>楼层标题<input id="wf-title" maxlength="500"></label><label>副标题<input id="wf-subtitle" maxlength="500"></label><label>楼层高度（像素）<input id="wf-height" type="number" min="100" max="1000" step="10"></label><label>背景颜色<input id="wf-background" type="color"></label><label id="wf-body-label" class="wide">介绍文案<textarea id="wf-body" maxlength="5000"></textarea></label></div><div id="wf-slot-editor" class="wf-editor" hidden><strong class="wide">编辑选中的图片占位</strong><label>商品名称<input id="wf-card-name" maxlength="500"></label><label>价格文案<input id="wf-card-price" maxlength="500"></label><label>按钮文案<input id="wf-card-button" maxlength="500"></label><label>备注<input id="wf-card-note" maxlength="500"></label><button id="wf-remove-picture" class="button" type="button">移除该占位图片</button><span class="wf-edit-hint">拖拽已放入的图片可交换占位，文案随图片移动。</span></div></div><div id="wf-downloads" class="client-download-panel" hidden></div><p id="wf-status" role="status"></p><div class="wf-scroll"><div id="wf-page" class="wf-page"></div></div><p class="wf-size">版心宽度 720 像素，高度随楼层增长。Excel 保留可编辑文案、图片、占位框和分区；商品信息从大表提取。</p></section><section class="panel pl-panel"><h2>商品清单（导入格式）</h2><p>选好图片后生成基本信息，可直接编辑再下载 Excel。平台ID默认取大表“产品ID”；活动价取“实际售价”。同货号保留最先选中的图片，平台链接暂留空。重新生成会替换当前清单。</p><div class="wf-tools"><label>选图来源 <select id="pl-source"><option value="basket">右侧选图框</option><option value="wireframe">线框里已放入的图片</option></select></label><label>平台ID <select id="pl-id-mode"><option value="product_id">使用大表产品ID</option><option value="blank">先留空，手动填写</option></select></label><button id="pl-generate" class="button" type="button">生成商品清单</button><button id="pl-download" class="button primary" type="button">下载商品清单 Excel</button></div><p id="pl-status" role="status"></p><p class="pl-hint">图片列使用所选图片链接，导出为 URL 文字。若使用工作台内网图片链接，访问图片时需要主机在线且能连接公司内网。到手价、前N到手价和自定义字段没有可靠数据时留空，可在表格中补充。</p><div id="pl-table" class="pl-table-scroll"></div><div id="pl-downloads" class="client-download-panel" hidden></div></section></main>
+  <aside id="collage-basket"><h3>选图框 <span id="collage-count">0</span></h3><p>将检索图片拖到这里，或点击图片下方“加入选图”。图片会按选择顺序自动排入当前拼图布局；可在拼图工作台选择行数和列数。</p><button id="collage-open" class="button" type="button">前往拼图工作台</button><button id="wireframe-open" class="button" type="button">前往线框工作台</button><button id="basket-clear" class="button" type="button">清空选图</button><div id="collage-items"></div></aside>
+  <div id="toast" class="toast" role="alert" hidden></div>
+  <script>
+    window.initializeWorkbenchPage();
+  </script>
+<script src="/auth-ui.js?v=20261126-core-csrf"></script>
+</body>
+</html>
+
+
+
+

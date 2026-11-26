@@ -1,0 +1,104 @@
+template:
+  code: T0
+  extensions: [.xlsx]
+  required_sheets:
+    - 日報
+    - 防晒
+    - 卸妆
+    - 洁面
+    - 销售明细
+    - 粉丝&会员
+    - SKU销售明细
+    - 数据源-订单
+    - 数据源-单品计算
+    - 数据源-店铺
+
+i1_core_daily:
+  code: I1
+  date_header: 统计日期
+  date_policy: contains_day
+  extensions: [.xlsx]
+  sheet: data
+  header_row: 1
+  minimum_columns: 62
+  # I1 metrics may be exported as formatted text; these are typed before XLSX writing.
+  default_field_type: decimal
+  field_types:
+    统计日期: date
+    店铺名称: text
+    跳失率: rate
+    下单转化率: rate
+    支付转化率: rate
+    下单-支付转化率: rate
+  required_headers:
+    - 统计日期
+    - 访客数
+    - 浏览量
+    - 支付金额
+    - 支付买家数
+    - 支付子订单数
+    - 支付件数
+    - 支付父订单数
+    - 关注店铺人数
+    - 会员总数
+    - 新增会员数
+    - 活跃会员数
+    - 会员成交金额
+    - 会员成交人数
+
+i2_item_rank:
+  code: I2
+  date_header: 统计日期
+  date_policy: single_day
+  extensions: [.xls]
+  header_row: 5
+  exact_columns: 38
+  required_headers:
+    - 统计日期
+    - 商品ID
+    - 商品名称
+    - 商品访客数
+    - 商品浏览量
+    - 商品详情页跳出率
+    - 商品收藏人数
+    - 商品加购件数
+    - 支付件数
+    - 支付金额
+    - 商品支付转化率
+    - 成功退款金额
+
+i3_child_orders:
+  code: I3
+  date_header: 订单付款时间
+  date_policy: single_day
+  extensions: [.xlsx]
+  header_row: 1
+  exact_columns: 35
+  first_header: 子订单编号
+  required_headers:
+    - 子订单编号
+    - 主订单编号
+    - 商品标题
+    - 商品价格
+    - 购买数量
+    - 商家编码
+    - 买家应付货款
+    - 订单付款时间
+    - 商品ID
+
+i4_parent_orders:
+  code: I4
+  date_header: 订单付款时间
+  date_policy: single_day
+  extensions: [.xlsx]
+  header_row: 1
+  exact_columns: 7
+  first_header: 订单编号
+  required_headers:
+    - 订单编号
+    - 买家实付金额
+    - 订单状态
+    - 订单付款时间
+    - 宝贝总数量
+    - 购物金信息
+    - 全域购物金信息

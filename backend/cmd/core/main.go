@@ -1,0 +1,558 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"github.com/srinnnn/ops-core/internal/core"
+	"github.com/srinnnn/ops-core/internal/logging"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+var sourceCommit = "unversioned"
+
+// startupFailure is constructed only from fixed codes at serve startup boundaries.
+type startupFailure string
+
+func (e startupFailure) Error() string { return string(e) }
+
+func stderrCode(err error) string {
+	if code, ok := err.(startupFailure); ok {
+		return string(code)
+	}
+	return "OPERATION_FAILED"
+}
+
+func main() {
+	if e := run(os.Args[1:]); e != nil {
+		// Configuration, driver and credential-provider errors are never printed.
+		fmt.Fprintln(os.Stderr, stderrCode(e))
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	core.RuntimeSourceVersion = sourceCommit
+	flags := flag.NewFlagSet("ops-core", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	config := flags.String("config", "", "Nonsecret configuration JSON path")
+	command := flags.String("command", "serve", "serve, bee-start, migrate, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, version")
+	listen := flags.String("listen", "127.0.0.1:8000", "HTTP bind IP and port (default loopback)")
+	allowNonLoopback := flags.Bool("allow-non-loopback", false, "Allow an explicitly configured non-loopback listener")
+	employee := flags.String("employee-id", "", "Verified employee identifier")
+	name := flags.String("name", "", "Employee display name")
+	issuer := flags.String("issuer", "", "Verified issuer")
+	subject := flags.String("subject", "", "Verified subject (not a token)")
+	domainAccount := flags.String("domain-account", "", "Verified employee domain account")
+	registrationID := flags.String("registration-id", "", "Exact version of the pending UAC registration")
+	reason := flags.String("reason", "", "Approved reason code")
+	dictionaryVersion := flags.String("dictionary-version", "", "Immutable dictionary version")
+	dictionarySource := flags.String("dictionary-source", "", "Local import descriptor JSON")
+	dictionaryActive := flags.String("expected-active-version", "", "Active dictionary version before the change")
+	dryRun := flags.Bool("dry-run", false, "Preview the brand master initialization")
+	execute := flags.Bool("execute", false, "Apply the brand master initialization")
+	expectedDatabase := flags.String("expected-database-fingerprint", "", "Approved target database fingerprint")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return errors.New("COMMAND_INVALID")
+	}
+	beeStart := *command == "bee-start"
+	if beeStart {
+		*command = "serve"
+	}
+	dictionaryCommand := *command == "import-field-dictionary" || *command == "publish-field-dictionary"
+	if *command == "initialize-brand-master" {
+		if *dryRun == *execute || (*execute && *expectedDatabase == "") {
+			return errors.New("BRAND_INITIALIZATION_MODE_REQUIRED")
+		}
+	} else if *dryRun || *execute || (!dictionaryCommand && *expectedDatabase != "") {
+		return errors.New("COMMAND_INVALID")
+	}
+	if !dictionaryCommand && (*dictionaryVersion != "" || *dictionarySource != "" || *dictionaryActive != "") {
+		return errors.New("COMMAND_INVALID")
+	}
+	if *command == "version" {
+		fmt.Println("ops-core Go source=" + sourceCommit)
+		return nil
+	}
+	if *command == "uac-operator-identity" {
+		identity, err := core.UACRegistrationOperator()
+		if err != nil {
+			return err
+		}
+		fmt.Println(identity)
+		return nil
+	}
+	if *config == "" {
+		if *command == "serve" {
+			return startupFailure("CONFIGURATION_REQUIRED")
+		}
+		return errors.New("CONFIGURATION_REQUIRED")
+	}
+	c, e := core.LoadConfig(*config)
+	if e != nil {
+		if *command == "serve" {
+			switch e.Error() {
+			case "CONFIGURATION_UNAVAILABLE":
+				return startupFailure("CONFIGURATION_UNAVAILABLE")
+			case "BEE_PUBLIC_ORIGIN_REQUIRED":
+				return startupFailure("BEE_PUBLIC_ORIGIN_REQUIRED")
+			case "BEE_PUBLIC_ORIGIN_INVALID":
+				return startupFailure("BEE_PUBLIC_ORIGIN_INVALID")
+			default:
+				return startupFailure("CONFIGURATION_INVALID")
+			}
+		}
+		return errors.New("CONFIGURATION_INVALID")
+	}
+	switch *command {
+	case "serve", "migrate", "cleanup-auth", "bootstrap-admin", "register-uac-domain-account", "uac-domain-account-registration", "revoke-uac-domain-account", "database-fingerprint", "register-ha-contract", "renew-ha-contract", "inspect-local-files", "recover-local-uploads", "initialize-brand-master", "import-field-dictionary", "publish-field-dictionary":
+	default:
+		return errors.New("UNKNOWN_COMMAND")
+	}
+
+	if *command == "initialize-brand-master" && *expectedDatabase != "" {
+		fingerprint, err := core.DatabaseFingerprint(c)
+		if err != nil || fingerprint != *expectedDatabase {
+			return errors.New("BRAND_INITIALIZATION_DATABASE_MISMATCH")
+		}
+	}
+	if *command == "serve" {
+		var release *beeReleaseStartup
+		if beeStart {
+			request := os.Getenv("OPS_CORE_SIT_FIRST_INIT")
+			admin := os.Getenv("OPS_CORE_SIT_FIRST_ADMIN")
+			release = &beeReleaseStartup{
+				renewal:             os.Getenv("OPS_CORE_SIT_SOURCE_RENEW"),
+				workspaceMode:       os.Getenv("OPS_CORE_SIT_WORKSPACE_MODE"),
+				workspaceActivation: os.Getenv("OPS_CORE_SIT_WORKSPACE_ACTIVATE"),
+			}
+			if err := release.validateWorkspaceRequest(request != "" || admin != ""); err != nil {
+				return err
+			}
+			if request != "" || admin != "" {
+				if (request != "" && admin != "") || release.renewal != "" {
+					return startupFailure("SIT_RELEASE_REQUEST_CONFLICT")
+				}
+				if _, err := validatedListenAddress(c, *listen, *allowNonLoopback); err != nil {
+					return err
+				}
+				if err := prepareFirstRelease(c, request, admin); err != nil {
+					return err
+				}
+			}
+		}
+		if release == nil {
+			return serve(c, *listen, *allowNonLoopback)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return serveReleaseContext(c, *listen, *allowNonLoopback, ctx, release)
+	}
+	if *command == "database-fingerprint" {
+		fingerprint, err := core.DatabaseFingerprint(c)
+		if err != nil {
+			return errors.New("DATABASE_CONFIGURATION_INVALID")
+		}
+		fmt.Println(fingerprint)
+		return nil
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *command == "inspect-local-files" {
+		if err := core.ValidateFileInventoryConfig(c); err != nil {
+			return err
+		}
+	}
+	if *command == "recover-local-uploads" {
+		if err := core.ValidateFileUploadRecoveryConfig(c); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var dictionaryActor string
+	if dictionaryCommand {
+		if *employee != "" {
+			return errors.New("COMMAND_INVALID")
+		}
+		dictionaryActor, e = authorizeDictionaryOperator(c, *expectedDatabase)
+		if e != nil {
+			return e
+		}
+	}
+	vault, e := core.NewSecretStore(c)
+	if e != nil {
+		return errors.New("SECRET_PROVIDER_UNAVAILABLE")
+	}
+	var db *gorm.DB
+	if *command == "initialize-brand-master" {
+		db, e = core.OpenBrandInitializationDB(c, vault, *dryRun)
+	} else {
+		db, e = core.OpenDB(c, vault)
+	}
+	if e != nil {
+		return errors.New("DATABASE_UNAVAILABLE")
+	}
+	if pool, err := db.DB(); err == nil {
+		defer pool.Close()
+	}
+	db = db.WithContext(ctx)
+	if *command == "inspect-local-files" {
+		keys, err := core.InspectLocalFiles(ctx, c, db)
+		if err != nil {
+			return errors.New("FILE_INVENTORY_UNAVAILABLE")
+		}
+		report := struct {
+			Disposition string   `json:"disposition"`
+			StorageKeys []string `json:"unindexed_storage_keys"`
+		}{"REVIEW_REQUIRED", keys}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	if *command == "recover-local-uploads" {
+		recovered, err := core.RecoverLocalUploads(ctx, c, db)
+		if err != nil {
+			return errors.New("FILE_UPLOAD_RECOVERY_INCOMPLETE")
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]int{"recovered": recovered})
+	}
+	if *command == "register-ha-contract" {
+		if e = core.InitializeHAContract(c, db, vault); e != nil {
+			return errors.New("HA_CONTRACT_REGISTRATION_FAILED")
+		}
+		fmt.Println("HA_CONTRACT_REGISTERED")
+		return nil
+	}
+	if *command == "renew-ha-contract" {
+		if e = core.RenewHAContract(c, db, vault); e != nil {
+			return errors.New("HA_CONTRACT_RENEWAL_FAILED")
+		}
+		fmt.Println("HA_CONTRACT_RENEWED")
+		return nil
+	}
+	if *command == "migrate" {
+		if e = core.Migrate(db); e != nil {
+			return errors.New("MIGRATION_FAILED")
+		}
+		if c.FieldDictionary != nil && c.FieldDictionary.Storage == "postgresql" {
+			if err := core.MigrateFieldDictionary(db); err != nil {
+				return errors.New("FIELD_DICTIONARY_MIGRATION_FAILED")
+			}
+		}
+		if c.SharedWorkload != nil && c.SharedWorkload.VerifierRef != "" {
+			if err := core.MigrateTaskBindings(db); err != nil {
+				return errors.New("TASK_BINDING_MIGRATION_FAILED")
+			}
+			if c.SharedWorkload.WorkspaceEnabled() {
+				if err := core.MigrateTaskWorkspaces(db); err != nil {
+					return errors.New("TASK_WORKSPACE_MIGRATION_FAILED")
+				}
+			}
+		}
+		if c.PortableReviewSessions {
+			if err := core.MigrateReviewSessions(db); err != nil {
+				return errors.New("REVIEW_SESSION_MIGRATION_FAILED")
+			}
+		}
+		fmt.Println("MIGRATION_APPLIED")
+		return nil
+	}
+	a, e := core.NewApp(c, db, vault, nil)
+	if e != nil {
+		return errors.New("APPLICATION_CONFIGURATION_INVALID")
+	}
+	if dictionaryCommand {
+		return manageFieldDictionary(db, *command, dictionaryActor, *dictionaryVersion, *dictionarySource, *dictionaryActive, *reason)
+	}
+	switch *command {
+	case "bootstrap-admin":
+		e = a.Bootstrap(*employee, *name, *issuer, *subject)
+	case "register-uac-domain-account":
+		version, err := a.RegisterUACDomainAccount(*employee, *domainAccount)
+		if err == nil {
+			fmt.Println("UAC_DOMAIN_ACCOUNT_REGISTERED", version)
+		}
+		return err
+	case "uac-domain-account-registration":
+		version, err := a.UACDomainAccountRegistration(*employee)
+		if err == nil {
+			fmt.Println("UAC_DOMAIN_ACCOUNT_REGISTRATION", version)
+		}
+		return err
+	case "revoke-uac-domain-account":
+		if e = a.RevokeUACDomainAccount(*employee, *registrationID, *reason); e == nil {
+			fmt.Println("UAC_DOMAIN_ACCOUNT_REVOKED")
+		}
+	case "initialize-brand-master":
+		report, err := a.InitializeBrandMaster(*execute, *expectedDatabase)
+		if report.TaskID != "" {
+			if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+				return err
+			}
+		}
+		return err
+	case "cleanup-auth":
+		e = a.CleanupAuth()
+	}
+	return e
+}
+
+func serve(c core.Config, listen string, allowNonLoopback bool) (serveErr error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serveContext(c, listen, allowNonLoopback, ctx)
+}
+
+func serveContext(c core.Config, listen string, allowNonLoopback bool, parent context.Context) (serveErr error) {
+	return serveReleaseContext(c, listen, allowNonLoopback, parent, nil)
+}
+
+func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, parent context.Context, bee *beeReleaseStartup) (serveErr error) {
+	listen, err := validatedListenAddress(c, listen, allowNonLoopback)
+	if err != nil {
+		return err
+	}
+	if c.Mode == "production" && c.Logging == nil {
+		return startupFailure("LOGGING_CONFIGURATION_REQUIRED")
+	}
+	base := c
+	var workspaceMode string
+	var successor core.Config
+	if bee != nil {
+		workspaceMode = bee.workspaceMode
+	}
+	if workspaceMode != "" {
+		switch workspaceMode {
+		case workspacePilotBridge, workspacePilotActive:
+			c, successor, err = core.SITPilotWorkspaceProfiles(base)
+		case workspacePortableBridge, workspacePortableActive:
+			c, successor, err = core.SITPortableReviewProfiles(base)
+		default:
+			successor, err = core.SITWorkspaceProfile(base)
+		}
+		if err != nil {
+			return startupFailure("WORKSPACE_ROLLOUT_CONFIG_INVALID")
+		}
+		if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive {
+			c = successor
+		}
+	}
+	ctx, stop := context.WithCancel(parent)
+	defer stop()
+	logs := &serviceLogs{stderr: os.Stderr, failed: stop}
+	if c.Logging != nil {
+		if err := c.Logging.Validate(c.Mode); err != nil {
+			return startupFailure("LOGGING_CONFIGURATION_INVALID")
+		}
+		if bee != nil && !c.Logging.LocalOnly && c.HA != nil && c.HA.ClusterID == "rsc-1zu-ops-core-sit" && c.HA.DeploymentEnvironment == "sit" && c.SecretProvider != nil && c.SecretProvider.Type == "bee-env" {
+			logs.logger, err = logging.NewBEESIT(ctx, *c.Logging, os.Getenv("POD_IP"))
+		} else {
+			logs.logger, err = logging.New(*c.Logging)
+		}
+		if err != nil {
+			return loggingStartupFailure(err)
+		}
+		defer func() {
+			if err := logs.logger.Close(); err != nil && serveErr == nil {
+				serveErr = errors.New("LOGGING_CLOSE_FAILED")
+			}
+		}()
+	}
+	if c.SharedNASRoot != "" {
+		// Verify NFS and atomic publication before the BEE rollout can
+		// advance the shared database contract.
+		if err := core.ProbeLocalUploadStorage(c); err != nil {
+			logs.emit(logging.Error, logging.DependencyFailed, "")
+			return startupFailure("FILE_STORAGE_UNSUPPORTED")
+		}
+	}
+	vault, err := core.NewSecretStore(c)
+	if err != nil {
+		logs.emit(logging.Error, logging.StartupFailed, "")
+		return startupFailure("SECRET_PROVIDER_UNAVAILABLE")
+	}
+	var successorVault core.SecretStore
+	if workspaceMode == workspaceBridge || workspaceMode == workspacePilotBridge || workspaceMode == workspacePortableBridge {
+		successorVault, err = core.NewSecretStore(successor)
+		if err != nil {
+			return startupFailure("WORKSPACE_ROLLOUT_SECRET_PROVIDER_UNAVAILABLE")
+		}
+		if _, err := core.ExpectedHAContract(successor, successorVault); err != nil {
+			return startupFailure("WORKSPACE_ROLLOUT_CONFIG_INVALID")
+		}
+	}
+	db, err := core.OpenDB(c, vault)
+	if err != nil {
+		logs.emit(logging.Error, logging.StartupFailed, "")
+		return startupFailure(core.DatabaseStartupCode(err))
+	}
+	if pool, e := db.DB(); e == nil {
+		defer pool.Close()
+	}
+	if bee != nil && bee.renewal != "" {
+		if err := bee.renewSource(ctx, c, db, vault); err != nil {
+			if bee.workspaceMode != workspaceBridge || err != startupFailure("SOURCE_RENEW_CONTRACT_MISMATCH") {
+				return err
+			}
+			// An existing bridge can restart after activation with its original
+			// source marker still in the Pod environment. The bridge constructor
+			// below must verify the exact approved legacy or successor contract.
+		}
+	}
+	if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive {
+		if err := bee.activateWorkspace(ctx, base, successor, db, vault); err != nil {
+			return err
+		}
+	}
+	var a *core.App
+	switch workspaceMode {
+	case workspaceBridge:
+		a, err = core.NewSITWorkspaceBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
+	case workspacePilotBridge:
+		a, err = core.NewSITPilotWorkspaceBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
+	case workspacePortableBridge:
+		a, err = core.NewSITPortableReviewBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
+	default:
+		a, err = core.NewApp(c, db.WithContext(ctx), vault, nil)
+	}
+	if err != nil {
+		logs.emit(logging.Error, logging.StartupFailed, "")
+		return startupFailure("APPLICATION_CONFIGURATION_INVALID")
+	}
+	if workspaceMode == workspacePortableBridge {
+		if err := bee.stagePortableToolkits(ctx, base, successor, db, vault, successorVault); err != nil {
+			return err
+		}
+	}
+	a.OnCredentialCleanupFailure = func(requestID string) {
+		logs.emit(logging.Error, logging.OperationFailed, requestID)
+	}
+	a.OnLoginDiagnostic = logs.emitLogin
+	a.OnMaintenanceFailure = func(failure core.MaintenanceFailure) {
+		logs.emitMaintenance(logging.MaintenanceDetail{
+			Operation:  failure.Operation,
+			StorageKey: failure.StorageKey,
+			ErrorCode:  failure.ErrorCode(),
+			Failures:   failure.Failures,
+			Recovered:  failure.Recovered,
+		})
+	}
+	localUploads := c.EnableLocal && c.Mode != "production"
+	if localUploads {
+		if err := core.ProbeLocalUploadStorage(a.Config); err != nil {
+			logs.emit(logging.Error, logging.DependencyFailed, "")
+			return startupFailure("FILE_STORAGE_UNSUPPORTED")
+		}
+	}
+	if localUploads || c.SharedNASRoot != "" {
+		// Reclaim upload slots abandoned by an earlier process before serving.
+		recovery, cancel := context.WithTimeout(ctx, 30*time.Second)
+		recovered, recoveryErr := core.RecoverLocalUploads(recovery, a.Config, a.DB)
+		cancel()
+		if recoveryErr != nil {
+			a.OnMaintenanceFailure(core.MaintenanceFailure{Operation: "upload.recover", Failures: 1, Recovered: recovered, Cause: recoveryErr})
+		}
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					sweep, cancel := context.WithTimeout(ctx, 30*time.Second)
+					recovered, sweepErr := core.RecoverLocalUploads(sweep, a.Config, a.DB)
+					cancel()
+					if sweepErr != nil {
+						a.OnMaintenanceFailure(core.MaintenanceFailure{Operation: "upload.recover", Failures: 1, Recovered: recovered, Cause: sweepErr})
+					}
+				}
+			}
+		}()
+	}
+	if c.OperationReceipts {
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				sweep, cancel := context.WithTimeout(ctx, 30*time.Second)
+				err := a.MaintainOperationReceipts(sweep)
+				cancel()
+				if err != nil && ctx.Err() == nil {
+					logs.emit(logging.Error, logging.DependencyFailed, "")
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+	s := &http.Server{Addr: listen, Handler: logs.handler(a), ErrorLog: log.New(logs, "", 0), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	listener, err := net.Listen("tcp", listen)
+	if err != nil {
+		logs.emit(logging.Error, logging.StartupFailed, "")
+		return startupFailure("LISTEN_FAILED")
+	}
+	defer listener.Close()
+	done := make(chan struct{})
+	shutdownDone := make(chan struct{})
+	defer func() { close(done); <-shutdownDone }()
+	go func() {
+		defer close(shutdownDone)
+		select {
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if s.Shutdown(shutdown) != nil {
+				_ = s.Close()
+			}
+		case <-done:
+		}
+	}()
+	// Do not accept requests if the startup log could not be persisted.
+	if logs.logger != nil {
+		if err = logs.logger.Log(logging.Info, logging.Started, ""); err != nil {
+			return loggingStartupFailure(err)
+		}
+	}
+	if bee != nil {
+		switch bee.workspaceMode {
+		case workspaceBridge:
+			fmt.Fprintln(os.Stdout, "WORKSPACE_ROLLOUT_BRIDGE_READY")
+		case workspacePilotBridge:
+			fmt.Fprintln(os.Stdout, "PILOT_WORKSPACE_BRIDGE_READY")
+		case workspacePilotActive:
+			fmt.Fprintln(os.Stdout, "PILOT_WORKSPACE_ACTIVE_READY")
+		case workspacePortableBridge:
+			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_BRIDGE_READY")
+		case workspacePortableActive:
+			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_ACTIVE_READY")
+		}
+	}
+	err = s.Serve(listener)
+	if err != nil && err != http.ErrServerClosed {
+		logs.emit(logging.Error, logging.OperationFailed, "")
+		return errors.New("SERVICE_FAILED")
+	}
+	if err == http.ErrServerClosed {
+		<-shutdownDone
+	}
+	logs.emit(logging.Info, logging.Stopped, "")
+	if logs.unavailable.Load() {
+		return errors.New("APPLICATION_LOGGING_FAILED")
+	}
+	return nil
+}

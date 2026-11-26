@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>库内管理 · 品牌向量库</title>
+<style>
+:root{font-family:"Microsoft YaHei",system-ui,sans-serif;color:#203047;background:#f5f7fa;font-synthesis:none}*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{cursor:pointer}.top{background:#fff;border-bottom:1px solid #e3e8ef;padding:19px 5%;display:flex;align-items:center;justify-content:space-between;gap:18px}.logo{display:flex;align-items:center;gap:12px;font-weight:700}.mark{background:#183d60;color:#fff;border-radius:9px;padding:7px 9px;font-size:13px}.preview{font-size:12px;background:#fff5df;color:#93600d;padding:6px 11px;border-radius:6px}main{max-width:1240px;margin:auto;padding:38px 32px 60px}.eyebrow{font-size:12px;color:#8290a1;margin:0 0 10px}h1{font-size:28px;letter-spacing:-1px;margin:0 0 12px}.intro{color:#718095;font-size:14px;line-height:1.8;margin:0}.heading{display:flex;justify-content:space-between;align-items:center;gap:20px}.legend{display:flex;gap:18px;align-items:center;font-size:12px;color:#68778b}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--signal);box-shadow:0 0 0 4px var(--halo),0 0 13px var(--halo);flex:none}.good{--signal:#20ae77;--halo:#20ae771c;--tint:#effaf5;--ink:#167c55}.warning{--signal:#e6a326;--halo:#e6a32623;--tint:#fffaef;--ink:#996b16}.empty{--signal:#e26066;--halo:#e2606620;--tint:#fff4f4;--ink:#ba454d}.legend span{display:flex;align-items:center;gap:9px}.summary{display:flex;gap:32px;border-bottom:1px solid #e2e7ee;padding:27px 0;margin-bottom:27px;font-size:13px;color:#718095}.summary b{font-size:20px;color:#203047;margin-right:7px;font-weight:600}.toolbar{display:flex;justify-content:space-between;gap:15px;align-items:center;margin-bottom:22px}.filters{display:flex;gap:6px;flex-wrap:wrap}.filters button{border:1px solid transparent;background:transparent;color:#6d7c90;padding:9px 14px;border-radius:7px;font-size:13px}.filters button.active{background:#183d60;color:#fff}.search{position:relative}.search input{width:235px;padding:10px 12px;border:1px solid #dfe5ec;border-radius:8px;background:#fff;font-size:13px;outline:none}.search input:focus{border-color:#5384b3;box-shadow:0 0 0 3px #5384b318}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.card{background:#fff;border:1px solid #e1e7ef;border-radius:14px;padding:25px;box-shadow:0 3px 12px #20304704;position:relative;overflow:hidden}.card:before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--signal);opacity:.75}.brand{display:flex;align-items:center;gap:12px}.brand .dot{width:12px;height:12px}.brand h2{font-size:19px;margin:0;font-weight:600}.code{font-size:11px;letter-spacing:1px;color:#96a1af;margin:7px 0 0 24px}.state{display:inline-flex;background:var(--tint);color:var(--ink);font-size:12px;padding:5px 10px;border-radius:5px;margin-top:22px}.metric{margin:23px 0 22px}.metric-label{font-size:12px;color:#7d899b}.number{font-size:37px;font-weight:600;letter-spacing:-1.4px;line-height:1.4;margin-top:4px;font-variant-numeric:tabular-nums}.number small{font-size:13px;font-weight:400;color:#8290a1;letter-spacing:0;margin-left:8px}.updated{border-top:1px solid #edf0f4;padding-top:18px;display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#8290a1}.updated time{color:#47576c;font-variant-numeric:tabular-nums}.reason{margin-top:18px;padding:12px;border-radius:7px;background:var(--tint);color:var(--ink);font-size:12px;line-height:1.7;min-height:63px}.reason b{font-weight:500}.note{margin-top:24px;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;font-size:12px;color:#8a97a8;line-height:1.8}.no-results{padding:55px;text-align:center;border:1px dashed #d7dfe8;border-radius:12px;color:#7d899b;background:#fff}.bottom{margin-top:36px;padding-top:23px;border-top:1px solid #e2e7ee;color:#8a97a8;font-size:12px;line-height:1.8}button:focus-visible{outline:3px solid #80a9cd;outline-offset:3px}@media(max-width:1000px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.heading{align-items:flex-start;flex-direction:column}}@media(max-width:640px){main{padding:28px 18px}.cards{grid-template-columns:1fr}.toolbar{align-items:stretch;flex-direction:column}.search input{width:100%}.summary{gap:18px;flex-wrap:wrap}.top{padding:15px 18px}.preview{font-size:10px}.legend{gap:16px}.updated{font-size:11px}}
+/* Brand list with breathing status lights. */
+.cards{display:flex;flex-direction:column;gap:0;border-top:1px solid #dfe5ed}
+.card{display:grid;grid-template-columns:minmax(160px,1.1fr) minmax(100px,.7fr) minmax(140px,1fr) minmax(200px,1.2fr);column-gap:25px;row-gap:8px;align-items:center;padding:30px 12px;border:0;border-bottom:1px solid #e0e6ed;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+.card:before{display:none}.brand{grid-column:1;grid-row:1;gap:17px}.brand .dot{width:14px;height:14px;animation:breathe 3s ease-in-out infinite;box-shadow:0 0 0 6px var(--halo),0 0 20px var(--signal)}
+.code{grid-column:1;grid-row:2;margin:0 0 0 31px}.state{grid-column:2;grid-row:1 / 3;margin:0;padding:0;background:transparent;font-size:14px}
+.metric{grid-column:3;grid-row:1 / 3;margin:0}.number{font-size:26px;letter-spacing:-.5px}.updated{grid-column:4;grid-row:1 / 3;border:0;padding:0;display:flex;flex-direction:column;gap:8px}.updated time{font-size:14px}
+.reason{grid-column:2 / -1;grid-row:3;margin:5px 0 0;padding:0;min-height:0;background:transparent;color:#8995a5}.warning .reason{color:#996b16}
+@keyframes breathe{0%,100%{opacity:.5;box-shadow:0 0 0 3px var(--halo),0 0 5px var(--signal)}50%{opacity:1;box-shadow:0 0 0 8px var(--halo),0 0 23px var(--signal)}}
+@media(prefers-reduced-motion:reduce){.brand .dot{animation:none}}
+@media(max-width:760px){.card{grid-template-columns:minmax(140px,1fr) 1fr;padding:26px 8px;column-gap:20px;row-gap:12px}.state{grid-column:2;grid-row:1 / 3;justify-self:end}.metric{grid-column:1;grid-row:3}.updated{grid-column:2;grid-row:3;align-items:flex-end}.updated time{font-size:12px}.reason{grid-column:1 / -1;grid-row:4}.number{font-size:25px}}
+.checks{grid-column:2 / -1;grid-row:3;display:flex;gap:24px;flex-wrap:wrap;font-size:12px;color:#718095;margin-top:9px}.checks strong{font-weight:500;color:#167c55;margin-left:7px}.checks .issue{color:#996b16}.checks .pending{color:#8995a5}.reason{grid-row:4;margin-top:3px}
+@media(max-width:760px){.checks{grid-column:1 / -1;grid-row:4;gap:16px}.reason{grid-row:5}}
+</style>
+<link rel="stylesheet" href="/brand-theme.css?v=20261015-horizontal-v3">
+</head>
+<body class="library-theme">
+<div id="connection" hidden>正在连接本地 DAM…</div>
+<main>
+<p class="eyebrow">库 / 图片　/　库内管理</p>
+<div class="heading"><div><h1>品牌向量库</h1><p class="intro">查看各品牌的向量库状态、已入库图片和最近更新时间。</p></div><div class="legend" aria-label="状态灯说明"><span class="good"><i class="dot" aria-hidden="true"></i>运行正常</span><span class="warning"><i class="dot" aria-hidden="true"></i>存在异常</span><span class="empty"><i class="dot" aria-hidden="true"></i>尚未建库</span></div></div>
+<div class="summary" id="summary"></div>
+<div class="toolbar"><div class="filters" role="group" aria-label="筛选向量库状态"><button class="active" data-filter="all" aria-pressed="true">全部品牌</button><button data-filter="good" aria-pressed="false">运行正常</button><button data-filter="warning" aria-pressed="false">存在异常</button><button data-filter="empty" aria-pressed="false">尚未建库</button></div><label class="search"><input id="search" type="search" placeholder="搜索品牌名称或编码" aria-label="搜索品牌"></label></div>
+<section class="cards" id="cards" aria-label="品牌向量库状态"></section>
+<p id="no-results" class="no-results" hidden>没有符合条件的品牌，试试其他名称或状态。</p>
+<div class="note"><span id="result-count" role="status"></span><span>呼吸灯缓慢明暗变化，颜色代表状态；开启减少动态效果时保持常亮。</span></div>
+<footer class="bottom">每 15 秒读取 DAM 状态。检查范围：当前库的向量记录与必要元数据，不包含模型推理或 DAM 在线联通。最近更新取向量和元数据成功更新时间中的较新值；历史库缺少记录时显示“暂无记录”。</footer>
+</main>
+<script>
+let brands=[];
+function escapeHTML(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function refresh(){
+ try{
+  const response=await fetch('/api/admin/library-status',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new Error(response.status===403?'需要管理员权限':response.status===401?'请先登录 DAM':'状态接口暂不可用');
+  const data=await response.json(); if(!Array.isArray(data.brands))throw new Error('状态数据格式无效');
+  brands=data.brands;
+  document.getElementById('connection').textContent='已连接 DAM · 每 15 秒刷新';
+  document.getElementById('connection').hidden=true;
+  const count=brands.reduce((n,b)=>n+(b.count??0),0);
+  const unknown=brands.some(b=>b.count===null);
+  document.getElementById('summary').innerHTML=`<span><b>${brands.length}</b>个品牌</span><span><b>${count.toLocaleString('en-US')}</b>张已入库图片${unknown?'（部分品牌未统计）':''}</span><span><b>${brands.filter(b=>b.state==='warning').length}</b>个品牌需关注</span>`;
+  render();
+ }catch(error){
+  document.getElementById('connection').textContent='状态获取失败 · '+error.message;
+  document.getElementById('connection').hidden=false;
+  document.getElementById('connection').setAttribute('role','alert');
+  brands=[];document.getElementById('summary').textContent='无法确认当前状态，请检查 DAM 服务或登录权限。';render();
+ }
+}
+let filter='all';
+function latestUpdate(brand){
+ const times=[brand.vectorUpdated,brand.metadataUpdated].map(value=>value?Date.parse(value):NaN).filter(Number.isFinite);
+ if(!times.length)return '暂无记录';
+ const parts=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(Math.max(...times)));
+ const value=type=>parts.find(part=>part.type===type).value;
+ return `${value('year')}-${value('month')}-${value('day')} ${value('hour')}:${value('minute')}`;
+}
+function render(){
+ const query=document.getElementById('search').value.trim().toLowerCase();
+ const list=brands.filter(b=>(filter==='all'||b.state===filter)&&`${b.name} ${b.code}`.toLowerCase().includes(query));
+ const cards=document.getElementById('cards');cards.replaceChildren();
+ for(const b of list){
+  const card=document.createElement('article');card.className=`card ${b.state}`;
+  const vectorText=b.vectorOK===null?'未检查':b.vectorOK?'正常':'存在异常';
+  const metadataText=b.metadataIssues===null?'未检查':b.metadataIssues>0?`${b.metadataIssues} 张待处理`:'正常';
+  card.innerHTML=`<div class="brand"><span class="dot" aria-hidden="true"></span><h2>${escapeHTML(b.name)}</h2></div><div class="code">${escapeHTML(b.code)}</div><div class="state">${escapeHTML(b.label)}</div><div class="metric"><div class="metric-label">已入库图片</div><div class="number">${b.count===null?'—':b.count.toLocaleString('en-US')}<small>张</small></div></div><div class="updated"><span title="向量或元数据最近成功更新的时间">最近更新</span><time>${latestUpdate(b)}</time></div><div class="checks"><span>向量检查<strong class="${b.vectorOK===null?'pending':!b.vectorOK?'issue':''}">${vectorText}</strong></span><span>元数据检查<strong class="${b.metadataIssues===null?'pending':b.metadataIssues>0?'issue':''}">${metadataText}</strong></span></div><div class="reason">${escapeHTML(b.reason)}</div>`;
+  cards.append(card);
+  if(b.timeSource){const source=document.createElement('small');source.textContent=b.timeSource;source.style.color='#8995a5';source.style.fontSize='11px';card.querySelector('.updated').append(source);}
+  // Keep normal rows concise; retain the cause when a brand has an actual warning.
+  if(b.state!=='warning')card.querySelector('.reason').remove();
+ }
+ document.getElementById('no-results').hidden=!!list.length;
+ document.getElementById('result-count').textContent=`显示 ${list.length} / ${brands.length} 个品牌`;
+}
+document.querySelectorAll('[data-filter]').forEach(button=>button.addEventListener('click',()=>{
+ filter=button.dataset.filter;
+ document.querySelectorAll('[data-filter]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button));});render();
+}));
+document.getElementById('search').addEventListener('input',render);refresh();setInterval(refresh,15000);
+</script>
+</body>
+</html>

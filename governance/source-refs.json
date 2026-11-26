@@ -1,0 +1,141 @@
+{
+  "ops-platform-docs": {
+    "repository": "srinnnn/ops-platform-docs",
+    "main": "b0182f6aafc7283f1633c4578684c82032810034",
+    "candidates": {},
+    "open_prs": {
+      "21": {
+        "source": "24e2149eeacd5573fc2554e7e58cd50d07a227c5",
+        "base": "main"
+      },
+      "20": {
+        "source": "d32b1867fcd6aa078cde9b7770983ee983b7f268",
+        "base": "main"
+      },
+      "19": {
+        "source": "b12de3007fe1a37603b0f69cc04986badd79d49e",
+        "base": "main"
+      }
+    },
+    "approved_decision_pr": {
+      "number": 32,
+      "source": "dd4eb7daf1d92eb940f7ecc4d28ddc859c204d77"
+    }
+  },
+  "ops-portal": {
+    "repository": "srinnnn/ops-portal",
+    "main": "e2f156f520a22349ef1838862bfa5cc9529880fa",
+    "candidates": {
+      "build/portal-bee-static-build": "ca0024b1f832e850930db5ac3635ab21b49e74ee"
+    },
+    "open_prs": {
+      "23": {
+        "source": "443ea14ffd1b80548e58ace85c94d029cc0320d2",
+        "base": "build/portal-bee-static-build"
+      },
+      "19": {
+        "source": "9f6aed6c9a5020c325b4d5e92a08bdae0f32553c",
+        "base": "build/portal-bee-static-build"
+      },
+      "18": {
+        "source": "efb2dccb3f510ce0c919d67080fd8be2ba361602",
+        "base": "build/portal-bee-static-build"
+      },
+      "5": {
+        "source": "f811af99a30f9db047d690f6db925a3575ca1395",
+        "base": "main"
+      },
+      "4": {
+        "source": "844da9a4597d0e52f700e74a9c1fd257b04a32a3",
+        "base": "main"
+      }
+    }
+  },
+  "ops-core": {
+    "repository": "srinnnn/ops-core",
+    "main": "65026ca183027269e687413326359e7913b1aa9e",
+    "candidates": {},
+    "open_prs": {
+      "73": {
+        "source": "50deeae588250665a5e8ab741e08811a6ccab5f4",
+        "base": "main"
+      },
+      "69": {
+        "source": "ec6b1ea0c7048330897bde69baeba261a6ae2931",
+        "base": "main"
+      },
+      "65": {
+        "source": "8b5bc810026c481ed0d52d71c55975d982ce2f07",
+        "base": "main"
+      },
+      "39": {
+        "source": "b3979ffe44930020706564f0c099c6573c7c9939",
+        "base": "main"
+      },
+      "18": {
+        "source": "1ccfa951b2aa57f89bac22bf60bcb721f496b549",
+        "base": "main"
+      }
+    }
+  },
+  "ops-p1-data": {
+    "repository": "srinnnn/ops-p1-data",
+    "main": "9de1c89a1e1f10c8d1e0760c3569c30f13d8d7da",
+    "candidates": {
+      "P4-core-integration-v1": "35e388203e78bf37d3c0528e91bde87096adade5",
+      "P1-core-integration-v1": "4e06bd69902cdcff93a8af2a94bcea8151984c22",
+      "codex/sync-p1-p4-sit-candidate": "7e2294fe64c0d88a61d70f4eba975242fb6f7f1c"
+    },
+    "open_prs": {
+      "18": {
+        "source": "2be064acb3db16be294906e7b6c806bb282863fc",
+        "base": "P4-core-integration-v1"
+      },
+      "16": {
+        "source": "d2d50ae7fac27cc16110104e40b59e955450e08e",
+        "base": "P4-core-integration-v1"
+      },
+      "14": {
+        "source": "8f8766fe207b847ad6d9080f7a0b940cf3a58f06",
+        "base": "P4-core-integration-v1"
+      },
+      "13": {
+        "source": "a27af062788d7346ff1bacbf11f9fd87b9d616b3",
+        "base": "codex/sync-p1-p4-sit-candidate"
+      },
+      "7": {
+        "source": "a78cb35202a659a0c269b1f6bc520bd63694f69e",
+        "base": "P1-core-integration-v1"
+      },
+      "6": {
+        "source": "35e388203e78bf37d3c0528e91bde87096adade5",
+        "base": "main"
+      }
+    }
+  },
+  "ops-p2-image": {
+    "repository": "srinnnn/ops-p2-image",
+    "main": "0eeedc5a9884107341172feae1af8b00cf4f69a4",
+    "candidates": {
+      "import/backend-api-20261110": "1fafce36618492e26024517d75ebe2e26ce96f1c"
+    },
+    "open_prs": {
+      "4": {
+        "source": "1fafce36618492e26024517d75ebe2e26ce96f1c",
+        "base": "main"
+      }
+    }
+  },
+  "ops-p3-config": {
+    "repository": "srinnnn/ops-p3-config",
+    "main": "11eddaecab8644395815b161331f82557caf8f02",
+    "candidates": {},
+    "open_prs": {}
+  },
+  "ops-p4-review": {
+    "repository": "srinnnn/ops-p4-review",
+    "main": "b8a89311b476b2854508b5cd6f0ea33e89181b48",
+    "candidates": {},
+    "open_prs": {}
+  }
+}

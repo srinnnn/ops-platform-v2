@@ -1,0 +1,76 @@
+report:
+  snapshot_policy: D+1固定时点采集并归档
+  amount_tolerance: 0.01
+  identifier_as_text: true
+
+shopping_card:
+  source_field: 购物金信息
+  match_text: 购物金充值本金
+  amount_patterns:
+    - '购物金充值本金[：:]?\s*([0-9]+(?:\.[0-9]+)?)'
+    - '充值本金[：:]?\s*([0-9]+(?:\.[0-9]+)?)'
+
+sku_calculation:
+  category_field: H
+  quantity_multiplier_field: I
+  amount_divisor_field: J
+  barcode_field: K
+  report_date_cell: L5
+  source_payment_date_field: R
+  source_merchant_code_field: K
+  source_quantity_field: E
+  source_amount_field: M
+  calculated_quantity: quantity_multiplier * matched_order_quantity
+  calculated_amount: matched_order_amount / amount_divisor
+
+category_groups:
+  防晒:
+    - 凝蜜10g
+    - 水润凝蜜（蓝管）
+    - 水润凝蜜（纸盒版）
+    - 水润凝蜜(IP)38
+    - 水凝露（蓝瓶）
+    - 水凝露（纸盒版）
+    - 小蓝盖
+    - 小蓝盖(IP)38
+    - 小蓝盖(IP)618
+    - 小蓝喷
+    - 小蓝喷（防水防汗）
+    - 小蓝喷(IP)618
+    - 鎏光10ml
+    - 鎏光
+    - 鎏光（防水防汗）
+    - 防晒其他
+  卸妆:
+    - 深层卸妆乳
+    - 自在乳（滋润）
+    - 自在乳（清爽）
+    - 自在油（滋润）
+    - 自在油（清爽）
+    - 深层卸妆油
+    - 深层卸妆油(IP)38
+    - 深层卸妆油(IP)618
+    - 洁颜油30ml
+    - 洁颜油
+    - 卸妆膏
+    - 卸妆泡沫
+    - 卸妆其它
+  洁面:
+    - 保湿
+    - 控油
+    - 舒缓
+    - 祛痘
+    - 保湿(IP)38
+    - 保湿(IP)618
+    - 毛孔熊
+    - 洁面其它
+
+member_buyer_share:
+  output: 粉丝&会员.R
+  numerator: 会员成交人数
+  denominator: 支付买家数
+  zero_denominator: blank
+
+known_warnings:
+  - code: SUNSCREEN_SMALL_BLUE_SPRAY_UNIT_PRICE_COLUMN_MISSING
+    location: 防晒单价区

@@ -1,0 +1,13 @@
+{
+  "name": "biore-review-local",
+  "version": "0.5.24",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build --config frontend/vite.config.ts && node scripts/build-extension.mjs",
+    "test": "vitest run",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {"react": "latest", "react-dom": "latest"},
+  "devDependencies": {"@types/react": "latest", "@types/react-dom": "latest", "@types/chrome": "latest", "@types/node": "latest", "@vitejs/plugin-react": "latest", "typescript": "latest", "vite": "latest", "vitest": "latest", "esbuild": "latest", "@playwright/test": "latest"}
+}

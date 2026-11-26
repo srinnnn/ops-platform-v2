@@ -1,0 +1,7 @@
+{
+  "mode": "test",
+  "enable_local_adapters": false,
+  "database_driver": "sqlite",
+  "database_dsn": "/tmp/ops-core-local.sqlite3",
+  "storage_root": "/tmp/ops-core-local-files"
+}

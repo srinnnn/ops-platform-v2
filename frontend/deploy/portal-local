@@ -1,0 +1,68 @@
+#!/bin/sh
+set -eu
+
+validate_upstream() {
+    [ -z "$1" ] || printf '%s\n' "$1" | awk -F: '
+        NF == 2 && length($1) <= 63 &&
+        ($1 == "127.0.0.1" || $1 ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) &&
+        $2 ~ /^[1-9][0-9]*$/ && length($2) <= 5 && $2 <= 65535 { valid=1 }
+        END { exit !valid }
+    '
+}
+
+core_origin=${PORTAL_CORE_UPSTREAM:-}
+functions_origin=${PORTAL_FUNCTIONS_UPSTREAM:-}
+if ! validate_upstream "$core_origin" || ! validate_upstream "$functions_origin"; then
+    echo 'Expected local service-name:port or 127.0.0.1:port in PORTAL_CORE_UPSTREAM or PORTAL_FUNCTIONS_UPSTREAM' >&2
+    exit 1
+fi
+
+route=/tmp/portal-nginx/core-route-local.conf
+: > "$route"
+if [ -n "$core_origin$functions_origin" ]; then
+    resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)
+    [ -n "$resolver" ] || { echo 'Missing local IPv4 DNS resolver' >&2; exit 1; }
+    printf 'resolver %s valid=15s ipv6=off;\n' "$resolver" >> "$route"
+fi
+
+write_proxy() {
+    path=$1
+    upstream=$2
+    limit=$3
+    timeout=$4
+    cat >> "$route" <<EOF
+location ^~ $path {
+    client_max_body_size $limit;
+    proxy_read_timeout $timeout;
+    proxy_pass http://$upstream\$request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host \$http_host;
+    proxy_set_header X-Forwarded-Host \$http_host;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_next_upstream off;
+    proxy_redirect off;
+    proxy_request_buffering off;
+}
+EOF
+}
+
+if [ -n "$core_origin" ]; then
+    write_proxy /api/core/v1/service-task-workspaces/ "$core_origin" 13m 60s
+    write_proxy /api/core/ "$core_origin" 11m 60s
+fi
+if [ -n "$functions_origin" ]; then
+    write_proxy /api/p4/ "$functions_origin" 10m 60s
+    write_proxy /p1/ "$functions_origin" 64m 100s
+else
+    cat >> "$route" <<'EOF'
+location ^~ /p1/ {
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    return 503 '{"code":"P1_ROUTING_NOT_CONFIGURED"}';
+}
+EOF
+fi
+
+exec /usr/sbin/nginx -c /etc/nginx/nginx.conf -g 'daemon off;'

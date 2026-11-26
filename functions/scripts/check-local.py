@@ -1,0 +1,87 @@
+"""Run the migrated Functions checks against isolated local fixtures."""
+
+import argparse
+import os
+from pathlib import Path
+from shutil import copytree, ignore_patterns
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path(__file__).resolve().parents[1]
+P1 = ROOT / "biore-daily-report后端"
+P2 = ROOT / "p2-image" / "backend"
+PORTAL_P2 = ROOT.parent / "frontend" / "modules" / "p2-image"
+
+P1_TESTS = (
+    "tests/unit/test_core_daily_reader.py",
+    "tests/unit/test_core_daily_workspace.py",
+    "tests/unit/test_core_dictionary.py",
+    "tests/unit/test_web_app.py",
+)
+P4_TESTS = (
+    "p4/tests/test_web_review.py",
+    "p4/tests/test_web_toolkits.py",
+    "p4/tests/test_biore_archive_worker.py",
+    "p4/tests/test_core_service_files.py",
+    "p4/tests/test_container_health.py",
+    "p4/tests/test_core_task_workspace_transport.py",
+    "p4/tests/test_web_employee_flow.py",
+    "p4/tests/test_pilot_core_workspace.py",
+    "p4/tests/test_first_pilots_profile.py",
+    "p4/tests/test_p4_stop_proof.py",
+    "tests/test_shared_p3_preview.py",
+)
+P2_TESTS = (
+    "tests/test_delivery_assembly.py",
+    "tests/test_brand_auth.py",
+    "tests/test_delivery_security.py",
+    "image_naming_ui/test_core_auth.py",
+)
+
+
+def run(cwd, args, *, search_path=()):
+    prefixes = ("OPS_", "P1_", "P2_", "P3_", "P4_", "BIORE_", "DAM_", "PORTAL_")
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.upper().startswith(prefixes)}
+    for name in ("PYTHONHOME", "PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
+        environment.pop(name, None)
+    if search_path:
+        environment["PYTHONPATH"] = os.pathsep.join(map(str, search_path))
+    environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    subprocess.run([sys.executable, "-B", "-X", "utf8", *args],
+                   cwd=cwd, env=environment, check=True)
+
+
+def pytest(cwd, tests, *, search_path=()):
+    with TemporaryDirectory(prefix="t") as directory:
+        run(cwd, ("-m", "pytest", "-q", "-p", "no:cacheprovider",
+                  "--basetemp", str(Path(directory) / "t"), *tests),
+            search_path=search_path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("suite", choices=("p1-p4", "p2", "p3"))
+    suite = parser.parse_args().suite
+    if suite == "p1-p4":
+        pytest(P1, P1_TESTS, search_path=(P1 / "src", ROOT))
+        pytest(ROOT, P4_TESTS, search_path=(ROOT, ROOT / "p4/tools/biore/app/backend", P1 / "src"))
+    elif suite == "p2":
+        # The inherited P2 tests serve generated assets and create loopback-only accounts.
+        # Keep the assembly, test databases and generated files outside the checkout.
+        with TemporaryDirectory(prefix="functions-p2-test-") as temporary:
+            backend = Path(temporary) / "backend"
+            copytree(P2, backend, ignore=ignore_patterns(
+                "dist", "data", "__pycache__", ".pytest_cache", ".env*", "*.sqlite*", "*.db",
+            ))
+            run(backend, ("deployment/assemble_frontend.py", "--frontend", str(PORTAL_P2)))
+            pytest(backend, P2_TESTS)
+    else:
+        run(ROOT, ("-m", "unittest", "discover", "-s", "p3/tests", "-v"))
+
+
+if __name__ == "__main__":
+    main()

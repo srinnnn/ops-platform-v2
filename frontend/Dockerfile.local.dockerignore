@@ -1,0 +1,16 @@
+**
+!Dockerfile.local
+!Dockerfile.local.dockerignore
+!deploy/
+!deploy/nginx.conf
+!deploy/portal-local
+!frontend/
+!frontend/THIRD_PARTY_NOTICES.md
+!frontend/index.html
+!frontend/package.json
+!frontend/pnpm-lock.yaml
+!frontend/pnpm-workspace.yaml
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/src/
+!frontend/src/**

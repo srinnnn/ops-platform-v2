@@ -1,0 +1,7 @@
+.floating-panel{position:fixed;z-index:1200;display:flex;flex-direction:column;min-height:0;padding:10px;border:1px solid #ccdee8;border-radius:15px;background:#fff;box-shadow:0 16px 48px #07314e26,0 4px 10px #07314e0d;color:#203e52;transform-origin:top left;overflow:hidden}
+.floating-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px 12px;border-bottom:1px solid #eaf0f4;color:var(--brand-navy);font-size:14px}
+.floating-panel-heading button{display:grid;place-items:center;min-width:30px;min-height:30px;border:0;border-radius:7px;background:#f1f6f9;color:#526d7f;font-size:22px;cursor:pointer}
+.floating-panel-scroll{overflow:auto;overscroll-behavior:contain;min-height:0;padding:6px}
+.floating-panel-search{width:100%;min-height:40px;margin-bottom:8px;border:1px solid #d9e6ee;border-radius:8px;padding:9px 12px;font:inherit;font-size:13px}
+.floating-panel button:focus-visible,.floating-panel a:focus-visible,.floating-panel input:focus-visible{outline:2px solid var(--brand-blue);outline-offset:2px}
+.floating-panel,.floating-panel *{box-sizing:border-box}

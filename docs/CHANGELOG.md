@@ -1,0 +1,15 @@
+# 变更记录 / Changelog
+
+## 2026-11-26 · OPS_PLATFORM_V2_MONOREPO_MIGRATION
+
+建立私有目标仓，登记 ADR-024、七仓来源及三容器职责的迁移文档。七个隔离 Git 镜像通过连通性检查。目标分支保护返回 HTTP 403，生产部署及业务运行尚未验证。
+
+Created the private target repository and documented ADR-024, the seven source repositories, and the three deployment responsibilities. All seven isolated Git mirrors passed connectivity checks. Branch protection returned HTTP 403. Production deployment and business workflows remain unverified.
+
+迁入 Portal、Core、P1/P4 共用入口、独立的 P2 后端与界面、P3 只读预览。增加基于路径的 GitHub 检查和 GitLab 子流水线。P2 前端候选变化同时选择 Functions 检查。源仓历史和工作树可按来源登记核对。构建包和现场配置通过受控位置提供。
+
+Imported the Portal, Core, shared P1/P4 entry point, separate P2 backend and UI, and P3 read-only preview. Added path-selected GitHub checks and a GitLab child pipeline. P2 candidate UI changes also select Functions verification. Source history and working copies can be checked against the source registers. Runtime packages and site configuration are supplied separately from controlled locations.
+
+Windows 独立验证中，Portal 284 项测试通过。Core 默认套件 346 项通过、8 项跳过，另用受控配置单独通过 3 项固定 SIT 断言。Core 原生二进制在隔离 SQLite 上完成迁移，健康接口返回 200、匿名员工接口返回 401；权限回归核对了 26 个品牌及无分配员工可见 0 个。Functions 合成回归通过 P1 12 项、P2 23 项、P3 10 项、P4 53 项，另通过一项 P3 共享监听器兼容性测试。此前三镜像烟测的 Functions 仅含 P4。当前外部离线输入版本的 Functions 构建及四域运行仍待验收。
+
+On Windows, 284 Portal tests passed. The default Core suite passed 346 and skipped eight. Three site-profile assertions passed separately with controlled input. The native Core binary migrated isolated SQLite, returned 200 on health and 401 on anonymous employee endpoints. Authorization regression verified 26 brands and zero visible to an unassigned employee. Synthetic Functions regression passed 12 P1, 23 P2, 10 P3 and 53 P4 tests, plus one P3 shared-listener compatibility test. The earlier three-image smoke used P4-only Functions. The current externally supplied offline build inputs and four-domain runtime await image verification.

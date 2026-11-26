@@ -1,0 +1,11 @@
+/* Keep entry-specific controls hidden, including before authentication finishes. */
+html[data-workbench-page="admin"] .topbar { display:none!important; }
+html[data-workbench-page="user"] #brand-add-button,
+html[data-workbench-page="user"] #brand-settings-button,
+html[data-workbench-page="user"] #huopan-import-btn,
+html[data-workbench-page="user"] #huopan-config-btn,
+html[data-workbench-page="user"] #huopan-delete-btn,
+html[data-workbench-page="admin"] #collage-basket { display:none!important; }
+html[data-workbench-page="admin"] body { padding-right:0!important; }
+.page-switch { color:#d8eaff; text-decoration:none; border:1px solid #6d91b8; border-radius:8px; padding:8px 12px; }
+.page-switch:hover { background:#264c76; color:white; }

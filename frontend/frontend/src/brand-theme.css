@@ -1,0 +1,17 @@
+/* Sampled from the supplied BAO ZUN reference image; see BRAND_COLORS.md. */
+:root {
+  --brand-green: #59dc9d;
+  --brand-blue: #3795d1;
+  --brand-navy: #014b7d;
+  --brand-gradient: linear-gradient(135deg, var(--brand-green), var(--brand-blue));
+  --brand-green-soft: #e9f9f1;
+  --brand-green-ink: #146e52;
+  --brand-green-glow: #59dc9d26;
+  --brand-blue-soft: #eef7fc;
+  --brand-blue-border: #c6e1f1;
+  --brand-blue-ink: #226f9a;
+  --brand-focus: #3795d133;
+  --brand-nav-hover: #075b8f;
+  --brand-nav-active: #086195;
+  --brand-nav-border: #ffffff26;
+}

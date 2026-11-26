@@ -1,0 +1,139 @@
+/* Homepage chart treatments; the maintenance page keeps its existing layout. */
+.analytics-page .analytics-hero {
+  min-height: 0;
+  align-items: center;
+  gap: 30px;
+  padding: 8px 0 22px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.analytics-page .analytics-hero::before,
+.analytics-page .analytics-hero::after { content: none; }
+.analytics-page .analytics-hero h2 { margin: 0 0 14px; font-size: clamp(30px, 3.1vw, 46px); }
+.analytics-page .analytics-hero-copy { min-width: 0; }
+.analytics-page .layout-text-flip-card {
+  min-height: 1.3em;
+  padding: .08em 0 .13em;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.analytics-page .analytics-hero-meta { display: flex; max-width: 290px; gap: 7px; }
+.analytics-page .analytics-hero-meta > strong { font-size: 14px; }
+.analytics-page .analytics-hero-meta > span { font-size: 9px; }
+.analytics-page .analytics-toolbar { margin-top: 20px; }
+.analytics-kpis article::before { content: none; }
+.rank-chart-scroll { height: 326px; max-height: 326px; overflow-y: auto; align-content: start; padding-right: 8px; scrollbar-gutter: stable; }
+.analytics-filters button.analytics-manage-link { border-color: var(--brand-blue-border); background: var(--brand-blue-soft); }
+.analytics-business-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.analytics-business-row > .analytics-development { margin-top: 0; }
+.analytics-business-row .development-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  max-height: 326px;
+  overflow-y: auto;
+  padding-right: 8px;
+  scrollbar-gutter: stable;
+}
+
+.analytics-page .stacked-track { position: relative; display: block; height: 11px; }
+.stacked-fill { position: relative; height: 100%; border-radius: 4px; }
+.stacked-segment { position: absolute; top: -6px; bottom: -6px; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.stacked-segment:focus-visible { outline-offset: 1px; border-radius: 3px; z-index: 1; }
+.analytics-page .stacked-value-tip { position: absolute; z-index: 2; right: 0; bottom: 16px; display: block; padding: 4px 7px; border: 1px solid #dce8ef; border-radius: 5px; background: #fff; box-shadow: 0 2px 8px #014b7d0d; color: #31576f; font-size: 9px; white-space: nowrap; pointer-events: none; }
+
+.treemap-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: -3px 0 20px; }
+.treemap-toolbar .chart-search { width: min(300px, 100%); margin: 0; }
+.treemap-toolbar p { display: flex; gap: 4px; margin: 0; color: #8398a7; font-size: 11px; }
+.treemap-toolbar p > span { margin-left: 14px; }
+.treemap-toolbar p b { color: #43657c; font-weight: 650; font-variant-numeric: tabular-nums; }
+.treemap-key { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 13px; }
+.treemap-key .chart-legend { margin: 0; }
+.treemap-key > span { color: #8fa2af; font-size: 10px; }
+.treemap-canvas { position: relative; width: 100%; height: 440px; border-radius: 11px; background: #f0f5f8; }
+.treemap-cell { position: absolute; display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: #fff; text-align: left; outline-offset: -2px; }
+.treemap-cell-inner { position: absolute; inset: var(--cell-gutter); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; overflow: hidden; padding: var(--cell-padding); border-radius: 6px; background: linear-gradient(145deg, #ffffff10, #ffffff00 70%), var(--cell-color); box-shadow: inset 0 0 0 1px #ffffff10; transition: filter .18s ease, box-shadow .18s ease; }
+.treemap-other-list { max-height: 245px; overflow: auto; margin-top: 10px; padding: 0 15px; border: 1px solid #e6edf2; border-radius: 10px; }
+.treemap-other-list > div { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #edf2f6; }
+.treemap-other-list strong { flex: 1; color: #607e91; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
+.treemap-other-list > div > span:last-child { color: #55788e; font-size: 11px; white-space: nowrap; }
+.dashboard-upload-notice { margin: 0 0 18px; padding: 12px 15px; border: 1px solid #cbe5dc; border-radius: 9px; background: #f1faf6; color: #286d59; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.dashboard-upload-notice.is-error { background: #fff7f5; border-color: #e9c9c7; color: #9f4a41; }
+.treemap-cell.is-selected .treemap-cell-inner { box-shadow: inset 0 0 0 2px #ffffffd9, inset 0 0 0 4px #014b7d44; filter: brightness(1.04); }
+.treemap-cell:hover .treemap-cell-inner { filter: brightness(1.07); }
+.treemap-cell:focus-visible { z-index: 1; outline: 2px solid #013958; outline-offset: -2px; border-radius: 7px; }
+.treemap-cell strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 100%; font-size: 11px; font-weight: 550; line-height: 1.6; overflow-wrap: anywhere; }
+.treemap-cell-inner > span { display: block; margin-top: 6px; white-space: nowrap; }
+.treemap-cell b { font-size: 19px; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+.treemap-cell small { opacity: .75; font-size: 9px; }
+.treemap-cell em { margin-top: 10px; font-size: 9px; font-style: normal; opacity: .7; }
+.treemap-cell.is-large strong { font-size: 13px; }
+.treemap-cell.is-large b { font-size: 27px; }
+.treemap-empty { display: grid; place-items: center; height: 100%; margin: 0; padding: 25px; color: #8298a7; font-size: 12px; text-align: center; }
+.treemap-detail { display: flex; align-items: center; justify-content: space-between; gap: 25px; min-height: 93px; margin-top: 17px; padding: 18px 20px; border: 1px solid #e2edf3; border-radius: 10px; background: #f8fbfd; }
+.treemap-detail > div { min-width: 0; }
+.treemap-detail-label { display: block; margin-bottom: 7px; color: #8fa4b2; font-size: 10px; }
+.treemap-detail > div > strong { color: #335a73; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.treemap-detail dl { display: flex; gap: 32px; flex-shrink: 0; margin: 0; }
+.treemap-detail dt { margin-bottom: 8px; color: #8b9eab; font-size: 10px; }
+.treemap-detail dd { margin: 0; color: var(--brand-navy); font-size: 19px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.treemap-detail dd small { color: #8da3b1; font-size: 10px; font-weight: 400; }
+
+.development-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
+.development-card { min-width: 0; padding: 18px; border: 1px solid #e3edf2; border-radius: 13px; background: linear-gradient(145deg, #fff, #f8fbfd); }
+.development-card-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.development-state { display: inline-flex; align-items: center; gap: 5px; color: #728999; font-size: 10px; line-height: 1.5; }
+.development-state i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--state-color); }
+.development-card-main { display: flex; align-items: center; gap: 15px; margin: 23px 0; }
+.progress-ring { position: relative; flex: none; width: 87px; height: 87px; }
+.progress-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.progress-ring circle { fill: none; stroke-width: 6; }
+.progress-ring-track { stroke: #e7eff4; }
+.progress-ring-value { stroke-linecap: round; transition: stroke-dasharray .35s ease; }
+.progress-ring.is-pending .progress-ring-track { stroke-dasharray: 3 4; }
+.progress-ring.is-pending .progress-ring-value { visibility: hidden; }
+.progress-ring > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.progress-ring b { color: var(--brand-navy); font-size: 21px; line-height: 1.15; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.progress-ring b small { margin-left: 1px; font-size: 10px; }
+.progress-ring span { color: #8fa2b0; font-size: 9px; }
+.development-card-copy { min-width: 0; }
+.development-card h4 { margin: 0; color: #36576d; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.development-card-copy p { margin: 9px 0 0; color: #90a3b1; font-size: 10px; }
+.development-card-copy p strong { display: inline-block; margin-left: 5px; color: #52778e; font-size: 13px; font-weight: 600; }
+.development-card-copy p strong small { font-size: 9px; font-weight: 400; }
+.development-dates { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 15px; border-top: 1px solid #e6eef3; }
+.development-dates > div { display: grid; gap: 6px; }
+.development-dates > div:last-child { text-align: right; }
+.development-dates span { color: #9aadb9; font-size: 9px; }
+.development-dates time { color: #607e93; font-size: 10px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1180px) { .development-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .analytics-business-row { grid-template-columns: minmax(0, 1fr); }
+  .analytics-page .analytics-hero { align-items: flex-start; flex-direction: column; gap: 22px; padding-bottom: 12px; }
+  .analytics-page .analytics-hero-meta { display: flex; align-items: flex-start; max-width: 100%; text-align: left; gap: 5px; }
+  .analytics-page .analytics-hero-meta > span, .analytics-page .analytics-hero-meta > strong { display: none; }
+  .treemap-detail { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .treemap-detail dl { width: 100%; justify-content: space-between; gap: 12px; }
+}
+@media (max-width: 620px) {
+  .development-cards { grid-template-columns: 1fr; }
+  .treemap-canvas { height: 360px; }
+  .treemap-toolbar { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .treemap-toolbar .chart-search { width: 100%; }
+  .treemap-toolbar p { font-size: 10px; }
+  .treemap-key > span { font-size: 9px; }
+  .treemap-detail { padding: 15px; }
+  .treemap-detail dd { font-size: 17px; }
+  .treemap-cell-inner { border-radius: 4px; }
+  .treemap-cell strong, .treemap-cell.is-large strong { font-size: 10px; }
+  .treemap-cell b, .treemap-cell.is-large b { font-size: 18px; }
+  .treemap-cell em { margin-top: 5px; font-size: 8px; }
+  .analytics-page .analytics-hero h2 { font-size: 30px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .treemap-cell-inner, .progress-ring-value { transition: none; }
+}

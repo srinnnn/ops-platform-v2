@@ -1,0 +1,15 @@
+# Isolated P1/P4 regression suite for Python 3.12.
+defusedxml==0.7.1
+fastapi==0.141.1
+httpx==0.28.1
+openpyxl==3.1.5
+pydantic==2.14.1
+pytest==8.4.2
+python-multipart==0.0.32
+PyYAML==6.0.3
+rich==14.3.4
+starlette==1.6.0
+tenacity==9.2.1
+typer==0.29.3
+uvicorn==0.54.0
+xlrd==2.0.2

@@ -1,0 +1,37 @@
+name: dam-workbench
+services:
+  workbench:
+    build: .
+    image: dam-workbench:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:19100:8766"
+    cpus: 2.0
+    mem_limit: 4g
+    pids_limit: 256
+    volumes:
+      - ${DAM_DEPLOY_ROOT:?Set an absolute deployment data directory}/runtime:/data
+      - ${DAM_DEPLOY_ROOT:?Set an absolute deployment data directory}/models:/models:ro
+    environment:
+      DAM_AUTH_REQUIRED: ${DAM_AUTH_REQUIRED:-1}
+      DAM_SHARED_MANAGEMENT: "0"
+      DAM_BRAND_ACCESS_FILE: /data/config/brand-access.local.json
+      DAM_AUTH_DB: /data/auth/accounts.sqlite
+      DAM_COOKIE_SECURE: ${DAM_COOKIE_SECURE:-1}
+      DAM_PUBLIC_ORIGIN: ${DAM_PUBLIC_ORIGIN:-}
+      DAM_PORTAL_URL: ${DAM_PORTAL_URL:-http://127.0.0.1:19104}
+      DAM_DATA_DIR: /data
+      DAM_WORKBOOK: /data/source/商品表.xlsx
+      DAM_HUOPAN_FILE: /data/source/安踏儿童中秋国庆货盘.xlsx
+      DAM_MODEL_DIR: /models/chinese-clip-vit-base-patch16
+      DAM_CONTROL_CONFIG: /data/config/dam_control.local.json
+      DAM_CONTROL_SERVER_PY: /app/dam_control_center/server.py
+      DAM_FONT_PATH: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+    networks:
+      default:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/healthz', timeout=10).read(1)"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3

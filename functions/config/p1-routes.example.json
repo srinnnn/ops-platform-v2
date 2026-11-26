@@ -1,0 +1,8 @@
+[
+  {
+    "brand_id": "brand-biore",
+    "application_id": "biore-report",
+    "upstream": "http://127.0.0.1:8002",
+    "frontend": "biore-daily-report前端/public"
+  }
+]

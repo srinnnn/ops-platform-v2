@@ -1,0 +1,46 @@
+/* Three Tone Design: sampled palette, independently organized semantic tokens. */
+:root {
+  --tt-structure: #014b7d;
+  --tt-action: #3795d1;
+  --tt-accent: #59dc9d;
+  --tt-gradient: linear-gradient(135deg, var(--tt-accent), var(--tt-action));
+  --tt-bg: #f5f8fa;
+  --tt-surface: #ffffff;
+  --tt-ink: #203e52;
+  --tt-muted: #526d7f;
+  --tt-line: #e3ebf0;
+  --tt-blue-soft: #eef7fc;
+  --tt-green-soft: #e9f9f1;
+  --tt-link: #226f9a;
+  --tt-success: #146e52;
+  --tt-warning: #805613;
+  --tt-danger: #ad4343;
+  --tt-focus: #226f9a;
+  --tt-on-dark: #ffffff;
+  --tt-on-dark-muted: #c3dceb;
+  --tt-font: "Segoe UI", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --tt-font-xs: 12px;
+  --tt-font-sm: 13px;
+  --tt-font-body: 14px;
+  --tt-font-title: clamp(28px, 3vw, 40px);
+  --tt-space-1: 4px;
+  --tt-space-2: 8px;
+  --tt-space-3: 12px;
+  --tt-space-4: 16px;
+  --tt-space-5: 20px;
+  --tt-space-6: 24px;
+  --tt-space-8: 32px;
+  --tt-space-10: 40px;
+  --tt-space-12: 48px;
+  --tt-space-16: 64px;
+  --tt-radius-control: 8px;
+  --tt-radius-card: 18px;
+  --tt-radius-tight: 10px;
+  --tt-radius-pill: 999px;
+  --tt-card-padding: 24px;
+  --tt-shadow: 0 5px 20px #014b7d08;
+  --tt-shadow-hover: 0 12px 28px #014b7d10;
+  --tt-fast: 180ms;
+  --tt-enter: 240ms;
+  --tt-ease: cubic-bezier(.2, .8, .2, 1);
+}

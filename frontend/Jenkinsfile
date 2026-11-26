@@ -1,0 +1,140 @@
+// Company GitLab -> BEE/Jenkins -> Shanghai ACR candidate. No deployment or email.
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '5', artifactNumToKeepStr: '5'))
+    }
+    stages {
+        stage('Select company Node toolchain') {
+            steps {
+                script {
+                    // BEE #5 verified this NVM installation. Selection is job-local.
+                    def nodeBin = sh(script: 'bash tools/bee-select-node.sh', returnStdout: true).trim()
+                    env.PATH = "${env.WORKSPACE}/tmp/bee-toolchain/node_modules/.bin:${nodeBin}:${env.PATH}"
+                }
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+node --version
+npm --version
+if ! command -v pnpm >/dev/null 2>&1 || [ "$(pnpm --version)" != '11.19.0' ]; then
+    # Pinned job-local package manager; never npm -g or change shared NVM installation.
+    test ! -L tmp
+    test ! -L tmp/bee-toolchain
+    npm install --prefix "$WORKSPACE/tmp/bee-toolchain" --ignore-scripts \\
+        --no-save --package-lock=false --no-audit --no-fund pnpm@11.19.0
+fi
+test "$(pnpm --version)" = '11.19.0'
+'''
+            }
+        }
+        stage('Verify company build environment') {
+            steps {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+test "$(uname -s)" = Linux
+test -z "$(git status --porcelain --untracked-files=normal)"
+test ! -L frontend/dist
+# Refuse hidden local build settings in a reused Jenkins workspace.
+for settings in frontend/.env frontend/.env.local frontend/.env.production frontend/.env.production.local; do
+    test ! -e "$settings"
+done
+command -v node
+command -v pnpm
+node --version
+pnpm --version
+node -e 'if (process.versions.node.split(".")[0] !== "24") throw new Error("Use an approved Node 24 toolchain on this build node")'
+test "$(pnpm --version)" = "11.19.0"
+test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
+'''
+            }
+        }
+        stage('Install locked dependencies') {
+            steps {
+                dir('frontend') {
+                    sh 'pnpm install --frozen-lockfile'
+                }
+            }
+        }
+        stage('Typecheck and test') {
+            steps {
+                dir('frontend') {
+                    sh '''#!/usr/bin/env bash
+set -euo pipefail
+pnpm typecheck
+pnpm test --maxWorkers=2
+'''
+                }
+            }
+        }
+        stage('Build static resources') {
+            steps {
+                // Do not inherit local fixture proxy, certificates or feature switches.
+                withEnv(['PORTAL_CORE_TARGET=http://127.0.0.1:19444',
+                         'PORTAL_TLS_CERT=', 'PORTAL_TLS_KEY=',
+                         'VITE_CORE_OPERATION_RECEIPTS=false',
+                         'VITE_CORE_OPERATION_RECEIPT_UPLOADS=false']) {
+                    dir('frontend') {
+                        sh 'pnpm build'
+                    }
+                }
+            }
+        }
+        stage('Archive this build') {
+            steps {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
+test -z "$(git status --porcelain --untracked-files=normal)"
+[[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]
+[[ "$GIT_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+test ! -L dist
+test ! -L dist/bee
+output="dist/bee/$BUILD_NUMBER-$GIT_COMMIT"
+test ! -e "$output"
+test -f frontend/dist/index.html
+cmp frontend/THIRD_PARTY_NOTICES.md frontend/dist/THIRD_PARTY_NOTICES.md
+if find frontend/dist -type l | grep -q .; then
+    echo 'Static output must not contain symbolic links.' >&2
+    exit 1
+fi
+mkdir -p "$output"
+# The company VM template expects a dist/ directory inside the package.
+tar -czf "$output/ops-portal.tar.gz" -C frontend dist
+# A separate context keeps the VM package compatible and includes all Docker inputs.
+tar -czf "$output/ops-portal-container-context.tar.gz" \\
+    Dockerfile .dockerignore deploy/nginx.conf deploy/core-sit.location deploy/ops-portal deploy/portal-sit-sudoers frontend/dist
+(
+    cd "$output"
+    sha256sum ops-portal.tar.gz ops-portal-container-context.tar.gz > ops-portal.sha256
+    md5sum ops-portal.tar.gz > ops-portal.md5
+    sha256sum -c ops-portal.sha256
+    cat ops-portal.sha256
+)
+printf 'source_commit=%s\\nnode=%s\\npnpm=%s\\noperation_receipts=false\\noperation_receipt_uploads=false\\n' \\
+    "$GIT_COMMIT" "$(node --version)" "$(pnpm --version)" > "$output/build-info.txt"
+sha256sum frontend/package.json frontend/pnpm-lock.yaml >> "$output/build-info.txt"
+sha256sum Dockerfile .dockerignore deploy/nginx.conf deploy/core-sit.location deploy/ops-portal deploy/portal-sit-sudoers tools/bee-build-image.sh >> "$output/build-info.txt"
+cat "$output/build-info.txt"
+printf 'static_file_count='
+find frontend/dist -type f | wc -l
+'''
+                archiveArtifacts artifacts: "dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/*",
+                    fingerprint: true, allowEmptyArchive: false
+            }
+        }
+        stage('Build, verify and push Shanghai ACR image') {
+            when { branch 'build/portal-bee-static-build' }
+            steps {
+                sh 'bash tools/bee-build-image.sh'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: "dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/image-*",
+                        fingerprint: true, allowEmptyArchive: true
+                }
+            }
+        }
+    }
+}

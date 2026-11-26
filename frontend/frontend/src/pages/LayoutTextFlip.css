@@ -1,0 +1,5 @@
+.layout-text-flip{display:inline-flex;align-items:center;flex-wrap:wrap;gap:.2em;max-width:100%;vertical-align:middle}
+.layout-text-flip-lead{white-space:nowrap}
+.layout-text-flip-card{display:inline-flex;align-items:center;min-height:1.3em;overflow:hidden;padding:.08em .21em .13em;border:1px solid var(--brand-blue-border);border-radius:.17em;background:var(--brand-blue-soft);color:var(--brand-navy);box-shadow:0 5px 16px #014b7d12;line-height:1.14}
+.layout-text-flip-word{display:inline-block;white-space:nowrap;letter-spacing:-.055em}
+@media(max-width:520px){.layout-text-flip{gap:.16em}.layout-text-flip-card{padding:.11em .19em .14em}}

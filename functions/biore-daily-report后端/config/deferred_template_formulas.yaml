@@ -1,0 +1,11 @@
+# Only unchanged, recognizable display formulas with no workbook consumers may defer.
+# Original formulas and visible errors are preserved. No blanket formula-error exemption.
+independent_display_formulas:
+  - sheet: 粉丝&会员
+    header_cell: P2
+    header: 会员活跃度
+    range: P3:P34
+  - sheet: 洁面
+    header_cell: AY2
+    header: 客单价TTL
+    range: AY4:AY4

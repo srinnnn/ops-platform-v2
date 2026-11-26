@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -eq 0 ]; then
+    case "${OPS_P4_CONTAINER_PROFILE:-}" in
+        '')
+            set -- --config /etc/ops-p4/ci.json
+            ;;
+        biore-web-shanghai-sit)
+            if [ "${ENV_ORIGIN:-}" != sit ]; then
+                echo "P4_SHANGHAI_SIT_PROFILE_ENV_MISMATCH" >&2
+                exit 1
+            fi
+            set -- --config /etc/ops-p4/biore-web-shanghai-sit.json
+            ;;
+        first-pilots-shanghai-sit)
+            if [ "${ENV_ORIGIN:-}" != sit ]; then
+                echo "P4_SHANGHAI_SIT_PROFILE_ENV_MISMATCH" >&2
+                exit 1
+            fi
+            set -- --first-pilots-from-env
+            ;;
+        *)
+            echo "P4_CONTAINER_PROFILE_UNKNOWN" >&2
+            exit 1
+            ;;
+    esac
+fi
+
+exec /opt/p4-python/bin/python3 -m p4.cli --container --port 8080 "$@"

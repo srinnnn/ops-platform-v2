@@ -1,0 +1,18 @@
+{
+  "brand_id": "b3fcfcc319ba669fae2a92780cc62601",
+  "application_id": "p4-bape-price-verification",
+  "items": [
+    {
+      "id": "bape-v24",
+      "version": "24-sit1",
+      "size": 62342347,
+      "sha256": "5bec694a8592e4007c11aa7cd6204059e2fcd99f9d9110333ae89349205774a3"
+    },
+    {
+      "id": "p4-pilot-worker",
+      "version": "1.0.0-5a0a3c3",
+      "size": 64566177,
+      "sha256": "474a4d00ae5054043b312476dfb99dd180cd1d450ae6662ab324e94bfeda5e75"
+    }
+  ]
+}

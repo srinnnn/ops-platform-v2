@@ -1,0 +1,16 @@
+{
+  "logging": {
+    "local_only": false,
+    "root": "/service/logs/app",
+    "env": "sit",
+    "project_name": "ops-platform",
+    "app_name": "ops-core",
+    "archive_dir": "/service/logs/archive/sit/ops-platform/ops-core",
+    "timezone": "Asia/Shanghai",
+    "max_bytes": 104857600,
+    "debug": false,
+    "operations_confirmation_ref": "OPS_CORE_LOGGING_POLICY_V1",
+    "include_event": true,
+    "include_request_id": true
+  }
+}

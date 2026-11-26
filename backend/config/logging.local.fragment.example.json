@@ -1,0 +1,16 @@
+{
+  "logging": {
+    "local_only": true,
+    "root": "./var/log/app",
+    "env": "sit",
+    "project_name": "synthetic-project",
+    "app_name": "synthetic-core",
+    "archive_dir": "./var/log/archive",
+    "timezone": "UTC",
+    "max_bytes": 10485760,
+    "debug": true,
+    "operations_confirmation_ref": "",
+    "include_event": true,
+    "include_request_id": true
+  }
+}

@@ -1,0 +1,7 @@
+{
+ "issuer": "",
+ "discovery_url": "",
+ "approval_ref": "",
+ "timeout_seconds": 5,
+ "proxy_mode": "direct"
+}

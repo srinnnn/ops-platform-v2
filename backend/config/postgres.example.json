@@ -1,0 +1,18 @@
+{
+  "mode": "local",
+  "database_driver": "postgres",
+  "database_dsn": "postgres://CORE_DATABASE_USER_REQUIRED@127.0.0.1:5432/CORE_DATABASE_NAME_REQUIRED?sslmode=require",
+  "database_secret_ref": "REPLACE_WITH_OS_VAULT_DATABASE_REFERENCE",
+  "storage_root": "./var/core/files",
+  "public_origin": "",
+  "oidc_issuer": "",
+  "oidc_client_id": "REGISTERED_CLIENT_ID_REQUIRED",
+  "oidc_secret_ref": "REPLACE_WITH_OS_VAULT_UAC_REFERENCE",
+  "oidc_redirect_uri": "",
+  "post_logout_redirect_uri": "",
+  "session_ttl_seconds": 3600,
+  "max_file_bytes": 10485760,
+  "lease_seconds": 60,
+  "heartbeat_timeout_seconds": 90,
+  "enable_local_adapters": true
+}

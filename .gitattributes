@@ -1,0 +1,6 @@
+# Normalise text used by Linux build contexts on Windows checkouts.
+* text=auto eol=lf
+*.apk -text
+*.whl -text
+*.zip -text
+*.xlsx -text

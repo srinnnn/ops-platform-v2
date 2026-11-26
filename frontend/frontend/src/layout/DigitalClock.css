@@ -1,0 +1,14 @@
+.internal-header>.header-tools{display:flex;align-items:center;gap:20px;min-width:0;margin-left:auto}
+.internal-header .header-tools .account-menu{margin-left:0}
+.digital-clock{position:relative;isolation:isolate;display:flex;flex:none;align-items:center;gap:18px;padding:4px 0;color:var(--brand-navy)}
+.digital-clock::before{content:'';position:absolute;z-index:-1;inset:1px 35% 1px -8px;pointer-events:none;background:linear-gradient(110deg,#59dc9d12,#3795d112);filter:blur(14px);border-radius:50%}
+.digital-clock-digits{display:flex;align-items:center;gap:0;font:600 24px/1.25 ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:0}
+.digital-clock-number{display:flex;width:2ch}
+.digital-clock-number:last-child{color:var(--brand-blue-ink)}
+.digital-clock-digit{position:relative;display:block;flex:0 0 1ch;height:1.25em;overflow:hidden}
+.digital-clock-digit>span{position:absolute;inset:0;display:block}
+.digital-clock-colon{flex:none;width:.5ch;margin:0 6px;text-align:center;color:#7c9caf;font-weight:400}
+.digital-clock-date{display:grid;gap:5px;color:#526d7f;font-size:11px;font-weight:500;line-height:1.1;letter-spacing:.015em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.digital-clock-date>span:last-child{color:var(--brand-blue-ink)}
+@media(max-width:800px){.internal-header>.header-tools{gap:12px}.digital-clock{gap:0;padding:4px 0}.digital-clock-date{display:none}.digital-clock-digits{font-size:19px}.digital-clock-colon{margin-inline:4px}.internal-header .header-tools .account-trigger{gap:6px}.header-tools .account-chevron{margin-left:2px}.header-tools .account-trigger-copy strong{max-width:64px}}
+@media(max-width:360px){.header-tools .account-trigger-copy{display:none}}

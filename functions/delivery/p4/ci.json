@@ -1,0 +1,6 @@
+{
+  "mode": "local_synthetic",
+  "core_url": "http://127.0.0.1:9",
+  "root": "/var/lib/ops-p4",
+  "identities": {}
+}

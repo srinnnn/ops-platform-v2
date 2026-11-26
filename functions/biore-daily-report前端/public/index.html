@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>碧柔日报</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./workbench.mjs"></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="page-heading"><h1>碧柔日报</h1></header>
+    <div class="workspace-grid">
+      <form id="run-form" class="panel form-panel">
+        <div class="panel-heading"><h2>创建日报</h2></div>
+        <div class="form-body">
+          <label class="field"><span>报告日期</span><input type="date" name="report_date" required></label>
+          <label class="field"><span>日报模板（Excel）</span><input type="file" name="template" accept=".xlsx" required></label>
+          <label class="field"><span>页面指标（Excel 或 JSON）</span><input type="file" name="page_input" accept=".xlsx,.json" required></label>
+          <label class="field"><span>四份后台导出文件（Excel）</span><input type="file" name="inputs" accept=".xls,.xlsx" multiple required></label>
+        </div>
+        <div class="form-footer">
+          <button type="submit" class="primary-button" disabled>生成日报</button>
+          <p id="form-status" role="status"></p>
+          <button type="button" class="quiet-button" id="new-attempt" hidden>使用新提交编号</button>
+        </div>
+      </form>
+      <section class="panel">
+        <div class="panel-heading"><h2>我的最近任务</h2><button type="button" class="quiet-button" id="refresh">刷新</button></div>
+        <div class="form-body">
+          <p id="history-status" role="status"></p>
+          <div id="jobs"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

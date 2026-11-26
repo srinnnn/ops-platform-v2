@@ -1,0 +1,5 @@
+# 写入固定使用 openpyxl；重算独立于业务 Core，默认使用 Linux 无界面引擎。
+backend: libreoffice
+executable: soffice
+python: /usr/bin/python3
+timeout_seconds: 240

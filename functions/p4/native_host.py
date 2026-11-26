@@ -1,0 +1,91 @@
+"""Additional Native Messaging host: com.ops.p4.agent. Existing brand hosts stay in use."""
+import json,struct,sys,argparse
+from pathlib import Path
+from .agent import Agent
+from .platform import Store,CoreClient
+from .external_archive import BrowserFileArchive
+from .rituals_archive import RitualsFileArchive
+from .file_archive import TaskFileArchive
+MAX=1024*1024
+def handle(agent,message,allowed_tool=None,archive_roots=None):
+    if not isinstance(message,dict) or message.get('op') not in ('health','context','result','binding_status','archive_inputs'):raise ValueError('UNSUPPORTED_OPERATION')
+    if message['op']=='health':return {'protocol':1,'scope':'LOCAL_SYNTHETIC_ONLY'}
+    task=agent.store.get(message.get('task_id',''))
+    if allowed_tool and task['tool']!=allowed_tool:raise ValueError('TOOL_ORIGIN_MISMATCH')
+    if message['op']=='binding_status':
+        if set(message)!={'op','task_id'}:raise ValueError('INVALID_MESSAGE')
+        if task['state']!='COMPLETED':return {'task_id':task['task_id'],'released':False}
+        if not task.get('execution_id') or agent.completion_client is None:raise ValueError('CORE_COMPLETION_NOT_CONFIRMED')
+        current=agent.completion_client.request('GET',f"/automation/executions/{task['execution_id']}",params={'brand_id':task['brand_id']})
+        ex=current.get('execution') or {}
+        released=(ex.get('execution_id')==task['execution_id'] and ex.get('task_id')==task['task_id'] and
+                  ex.get('source_application')=='ops-p4-review' and ex.get('dispatch_state')=='EXECUTION_COMPLETED' and current.get('result_ref')==task['task_id'])
+        return {'task_id':task['task_id'],'released':released}
+    if message['op']=='archive_inputs':
+        if set(message)!={'op','task_id','local_ref'}:raise ValueError('INVALID_MESSAGE')
+        proof=handle(agent,{'op':'context','task_id':task['task_id']},allowed_tool,archive_roots)
+        if not proof.get('archive_enabled'):raise ValueError('ARCHIVE_NOT_CONFIGURED_FOR_TASK')
+        archive = RitualsFileArchive if task['tool'] == 'rituals' else BrowserFileArchive
+        archive(agent.store,archive_roots[task['tool']]).prepare(task,message['local_ref'])
+        phase = TaskFileArchive(agent.store).snapshot(task['task_id'])['inputs']
+        return {'registered':bool(phase['files']), 'error':phase['error']}
+    if message['op']=='context':
+        if set(message)!={'op','task_id'} or task['state']!='RUNNING':raise ValueError('TASK_NOT_RUNNING')
+        if task.get('execution_id'):
+            assignment=task.get('assignment')
+            try:
+                if not isinstance(assignment,dict) or assignment.get('task_id')!=task['task_id'] or assignment.get('execution_id')!=task['execution_id'] or not assignment.get('lease_id'):
+                    raise ValueError('ASSIGNMENT_BINDING_MISMATCH')
+                agent.confirm_start(task,assignment)
+            except Exception:
+                # On an unconfirmed execution do not hand out task context.
+                agent.interrupt(task['task_id'])
+                raise
+            current=agent.store.get(task['task_id'])
+            if current['state']!='RUNNING' or current.get('execution_id')!=task['execution_id'] or current.get('assignment')!=assignment:
+                raise ValueError('TASK_NOT_RUNNING')
+            task=current
+        proof={k:task[k] for k in ('task_id','tool','standard_sha256')}
+        if (archive_roots and task['tool'] in archive_roots and
+                TaskFileArchive(agent.store).snapshot(task['task_id']) is not None):
+            proof['archive_enabled']=True
+        return proof
+    if set(message)!={'op','task_id','result'}:raise ValueError('INVALID_MESSAGE')
+    # A delayed renewal failure must not let a stale execution's first result
+    # be accepted merely because the local row has not been interrupted yet.
+    # Existing saved results retain Agent.accept's idempotent readback behavior.
+    if task['state']=='RUNNING' and task.get('execution_id'):
+        handle(agent,{'op':'context','task_id':task['task_id']},allowed_tool)
+    task=agent.accept(message['task_id'],message['result'])
+    return {'persisted':True,'task_id':task['task_id'],'revision':task['revision'],'state':task['state']}
+def serve(agent,stdin,stdout,allowed_tool=None,archive_roots=None):
+    while True:
+        header=stdin.read(4)
+        if not header:return
+        if len(header)!=4:raise ValueError('TRUNCATED_FRAME')
+        size=struct.unpack('<I',header)[0]
+        if size<1 or size>MAX:raise ValueError('FRAME_TOO_LARGE')
+        raw=stdin.read(size)
+        if len(raw)!=size:raise ValueError('TRUNCATED_FRAME')
+        try:reply={'ok':True,'result':handle(agent,json.loads(raw),allowed_tool,archive_roots)}
+        except Exception as e:reply={'ok':False,'error':str(e) if isinstance(e,ValueError) else 'LOCAL_DEPENDENCY_FAILURE'}
+        data=json.dumps(reply).encode();stdout.write(struct.pack('<I',len(data))+data);stdout.flush()
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--config',required=True);parser.add_argument('origin')
+    # Chromium on Windows supplies this even when the host has no UI.
+    parser.add_argument('--parent-window',type=int,default=0);args=parser.parse_args()
+    if args.parent_window<0:parser.error('INVALID_PARENT_WINDOW')
+    cfg=json.loads(Path(args.config).read_text(encoding='utf-8'))
+    if cfg.get('mode')!='local_synthetic' or args.origin not in cfg.get('origins',{}):raise SystemExit('UNAPPROVED_EXTENSION_ORIGIN')
+    tool=cfg['origins'][args.origin]
+    if tool not in ('rapido','rituals','columbia'):raise SystemExit('INVALID_TOOL')
+    if sys.platform=='win32':
+        import msvcrt,os
+        msvcrt.setmode(sys.stdin.fileno(),os.O_BINARY);msvcrt.setmode(sys.stdout.fileno(),os.O_BINARY)
+    client=CoreClient(cfg['core_url'],cfg.get('service_identity','service'),mode=cfg['mode']) if cfg.get('core_url') else None
+    try:serve(Agent(Store(cfg['root']),client),sys.stdin.buffer,sys.stdout.buffer,tool,cfg.get('archive_roots'))
+    finally:
+        if client:client.close()
+
+if __name__=='__main__':main()

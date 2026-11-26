@@ -21,6 +21,8 @@ version: 1.0
 | ops-p3-config | KEEP 原设计和文档基线。可运行的预览候选来自共享仓。 |
 | ops-p4-review | KEEP 原设计和文档基线。可运行的复查应用来自共享仓。 |
 
+共享仓 PR 16 的 ANF/HCO 日报候选单独迁入 `functions/p1_anf_daily/`。四项合成工作区测试通过；两品牌的运行凭据、Core 授权和 Portal 路由待验收。ANTA、Rituals、Columbia 的旧分支含已回退代码或外部运行依赖，按原 SHA 保留。ANTA 的官方表派生目录和已打包插件保存在原受控位置。
+
 <a id="rollback"></a>
 
 ## 切换前后的恢复

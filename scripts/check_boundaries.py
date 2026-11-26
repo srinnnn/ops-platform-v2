@@ -12,7 +12,7 @@ CONTEXTS = {
     "functions": ("Dockerfile", "p4/pyproject.toml"),
 }
 DOMAIN_ROOTS = {
-    "p1": ("p1_platform", "biore-daily-report后端/src"),
+    "p1": ("p1_platform", "biore-daily-report后端/src", "p1_anf_daily"),
     "p2": ("p2-image/backend/dam_control_center", "p2-image/backend/image_naming_ui"),
     "p3": ("p3",),
     "p4": ("p4",),
@@ -21,6 +21,7 @@ OWNERS = {
     "biore_daily_report": "p1",
     "ops_p1_data": "p1",
     "p1_platform": "p1",
+    "p1_anf_daily": "p1",
     "dam_control_center": "p2",
     "image_naming_ui": "p2",
     "p3": "p3",

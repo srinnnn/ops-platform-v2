@@ -68,6 +68,7 @@ def main():
     suite = parser.parse_args().suite
     if suite == "p1-p4":
         pytest(P1, P1_TESTS, search_path=(P1 / "src", ROOT))
+        pytest(ROOT, ("p1_anf_daily/tests/test_workspace.py",), search_path=(ROOT,))
         pytest(ROOT, P4_TESTS, search_path=(ROOT, ROOT / "p4/tools/biore/app/backend", P1 / "src"))
     elif suite == "p2":
         # The inherited P2 tests serve generated assets and create loopback-only accounts.

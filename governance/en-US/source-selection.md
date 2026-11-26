@@ -21,6 +21,8 @@ The [source register](../source-refs.json) identifies selected branches and open
 | ops-p3-config | KEEP the original design and documentation baseline. The executable preview candidate originates in the shared repository. |
 | ops-p4-review | KEEP the original design and documentation baseline. The executable review application originates in the shared repository. |
 
+The ANF/HCO daily reporting candidate from shared-source PR 16 is retained under `functions/p1_anf_daily/`. Four synthetic workspace tests passed. Runtime credentials, Core grants for both brands and Portal routing require verification. Earlier ANTA, Rituals and Columbia branches contain reverted code or depend on external runtime inputs and are preserved by original SHA. The ANTA catalog derived from the official input workbook and the packaged plugin remain at their controlled source locations.
+
 <a id="rollback"></a>
 
 ## Recovery before and after cutover

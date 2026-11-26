@@ -16,10 +16,13 @@ class BuildSelectionTests(unittest.TestCase):
 
     def test_p2_assets_are_used_by_the_functions_test(self):
         self.assertEqual(targets_for(["frontend/modules/p2-image/static/app.js"]), ["frontend", "functions"])
+        self.assertEqual(targets_for(["functions/p2-image/backend/image_naming_ui/core_auth.py"]),
+                         ["frontend", "functions"])
 
     def test_shared_contract(self):
         for path in ("governance/contracts/action.schema.json", "backend/docs/openapi.json",
-                     "functions/p4/contracts/task.yaml", "backend/docs/execution-envelope.schema.json"):
+                     "functions/p4/contracts/task.yaml", "backend/docs/execution-envelope.schema.json",
+                     "backend/cmd/openapi/main.go", "functions/p1_anf_daily/contract.py"):
             self.assertEqual(targets_for([path]), ["frontend", "backend", "functions"])
 
     def test_unknown_dependency_or_pipeline(self):

@@ -1,8 +1,8 @@
 # Functions 本地验证与离线构建 / Local Functions verification and offline builds
 
-当前共享入口保留原 P1 碧柔日报和 P4 试点的鉴权、持久化及路由。P2 素材工作台、P3 只读预览可分别执行隔离测试，各自保有原始业务与权限边界。
+当前共享入口保留原 P1 碧柔日报、P4 试点的鉴权、持久化及路由，并提供默认关闭的 P3 只读预览。P2 素材工作台和 P3 只读预览各有独立测试。
 
-The shared listener preserves the original P1 Bioré pilot and P4 application boundaries. P2 and P3 retain their own runnable verification suites.
+The shared listener preserves the original P1 Bioré pilot and P4 application boundaries and offers opt-in P3 read-only preview. P2 and P3 retain their own verification suites.
 
 ## 无容器回归 / Regression without containers
 
@@ -30,8 +30,9 @@ python3.12 -B functions/scripts/check-local.py p3
 
 For local use, set `RUNNER_TEMP` to a task-owned temporary directory. On Windows use each virtual environment's `Scripts/python.exe`. The P2 assembler, generated assets and test data run in a temporary copy.
 
+当前候选在 Windows Python 3.12 通过 P1 碧柔 12 项、P1 ANF/HCO 4 项、P4 53 项、共用 P3 5 项和独立 P3 10 项。此前独立 P2 回归通过 23 项。Linux CI 可运行同一组入口。
 
-目标工作树已在 Windows Python 3.12 通过 P1 12 项、P4 53 项、P2 23 项、P3 10 项。Linux CI 指令使用同一入口。 / The target worktree passed 12 P1, 53 P4, 23 P2, and 10 P3 tests on Windows Python 3.12. Linux CI uses the same entry point.
+On Windows Python 3.12, this candidate passed 12 P1 Bioré, 4 P1 ANF/HCO, 53 P4, 5 shared P3, and 10 standalone P3 tests. The earlier isolated P2 regression passed 23 tests. Linux CI can use the same entry points.
 
 ## 固定离线输入 / Pinned offline inputs
 
@@ -63,13 +64,18 @@ docker build --pull=false --network=none --target sit-pilots \
 
 These commands build local images. Mount the example profile read-only for synthetic smoke tests. The shared listener uses port 8080. The P1 pilot worker uses container loopback port 8002.
 
+## P3 共用入口 / Shared P3 listener
+
+装好上文的 P1/P4 依赖后，在 `functions` 目录运行 `python -m functions_listener --config <synthetic-profile>`。本机进程默认监听回环地址。容器入口使用同一模块并监听 8080。共用入口默认对 `/api/p3/v1` 和子路径返回 404，即使已设置 Origin。获准环境须同时设定 `OPS_FUNCTIONS_P3_PREVIEW=1`、固定的 `OPS_P3_CORE_ORIGIN` 和同源的 `OPS_P3_PUBLIC_ORIGIN`。显式启用时缺少许可配置会导致启动失败。独立 WSGI 验证仍可在标准库运行。
+
+After installing the P1/P4 dependencies above, run `python -m functions_listener --config <synthetic-profile>` from `functions`. The local process binds loopback by default. The container uses the same module on port 8080. The shared listener returns 404 for `/api/p3/v1` and its subpaths by default, including with the origins present. An approved environment must explicitly set `OPS_FUNCTIONS_P3_PREVIEW=1` and provide the fixed `OPS_P3_CORE_ORIGIN` and same-origin `OPS_P3_PUBLIC_ORIGIN`. Explicit enablement requires valid authorization configuration at startup. The standalone WSGI tests use the standard library.
+
+本地共用入口回归以合成 Core 权限回执验证 P4 与 P3 健康响应、匿名、错 Origin/CSRF、P1 权限拒绝及 P3 `view` 只读预览。JSON 请求须声明 `Content-Length`，上限 2 MiB。测试覆盖短读、超出声明、超限和断开。Portal 路由、目标镜像及上海 SIT 仍需在获准环境分别验证。
+
+The local shared listener suite uses synthetic Core grants to test P4 and P3 health, authentication and authorization denials, and a successful read-only P3 preview. JSON requests require `Content-Length` and a body of at most 2 MiB. The suite covers short, oversized and disconnected streams. Verify the Portal route, candidate image, and Shanghai SIT separately in an approved environment.
+
 ## 四域组合的前置条件 / Four-domain composition prerequisites
 
 P2 的完整候选要求 Python 3.13 Debian 及 CPU Torch、模型和同源静态装配，现有 P1/P4 依赖使用 Alpine Python 3.12。P2 Core 模式还要求 Portal 同源工作台路由、注册的品牌/应用/动作，以及成员 POST 的 Core CSRF 传递。现有 P2 HTTP 测试覆盖合成登录、原装配并单测 Core 权限适配，对应真实联合入口仍待验证。
 
-P3 原入口为 WSGI，透过 Core 独立核验员工权限。P1/P4 listener 按 ASGI 分发。P3 可在标准库里独立验证授权拒绝及只读预览。共用容器还需适配并验证 WSGI 请求边界、请求 Origin/Cookie 以及 Core 许可，之后才启用 Portal 路由。
-
-
-本地临时 WSGI 桥接通过真实回环 HTTP 验证 P4 与 P3 健康响应、匿名与错误 CSRF/Origin 拒绝、P1 权限不能进入 P3、合成 P3 view 权限只读预览返回成功。该探针不启用部署路由。 / A temporary loopback WSGI probe checked health, authorization denials and successful read-only preview. The shared deployment route remains pending.
-
-P2 requires a verified common runtime and same-origin integration with Core permissions and CSRF. P3 requires integration of its existing WSGI preview boundary with the shared ASGI listener while preserving per-request Core checks. The independent test suites give local evidence for each domain.
+P2 requires a verified common runtime and same-origin integration with Core permissions and CSRF. The upstream test suite covers synthetic HTTP login, native asset assembly, and Core authorization adapter behavior. The shared deployment path remains pending.

@@ -12,9 +12,9 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 中台 V2.0 Functions / Ops Platform V2.0 Functions
 
-查看 [V2 本地验证与离线构建](docs/V2_LOCAL_VERIFICATION.md) 以运行四个业务域的独立验证，或构建现有 P1/P4 组合。下文保留源仓的业务开发历史。实际启用范围以 V2 接入及验收记录为准。
+查看 [V2 本地验证与离线构建](docs/V2_LOCAL_VERIFICATION.md) 以验证各业务域、构建 P1/P4 组合或在获准环境显式启用 P3 只读预览。P3 共用入口默认关闭。下文保留源仓的业务开发历史。实际启用范围以 V2 接入及验收记录为准。
 
-See [local verification and offline builds](docs/V2_LOCAL_VERIFICATION.md). The source repository's development history follows.
+See [local verification and offline builds](docs/V2_LOCAL_VERIFICATION.md) for domain regressions, the combined P1/P4 build, and the default-disabled P3 preview. The source repository's development history follows.
 
 # 源仓 ops-p1-data / Source repository history
 

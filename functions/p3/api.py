@@ -2,8 +2,10 @@
 
 import json
 import os
+from dataclasses import dataclass
 from hashlib import sha256
 from http import HTTPStatus
+from typing import Callable
 
 from .auth import CoreEmployeeAuthorizer
 from .price_preview import price_preview
@@ -39,7 +41,7 @@ def _invalid_constant(value):
     raise ValueError("non-finite JSON value")
 
 
-def _read_request(environ):
+def _content_length(environ):
     if (environ.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower() != "application/json"
             or environ.get("HTTP_CONTENT_ENCODING", "identity").lower() != "identity"):
         raise PreviewError("JSON_REQUIRED", status=415)
@@ -48,63 +50,92 @@ def _read_request(environ):
         raise PreviewError("CONTENT_LENGTH_REQUIRED", status=411)
     if len(length) > 7 or int(length) > MAX_REQUEST_BYTES:
         raise PreviewError("REQUEST_TOO_LARGE", status=413)
-    raw = environ["wsgi.input"].read(int(length))
-    if len(raw) != int(length):
-        raise PreviewError("INVALID_JSON", status=400)
-    try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object, parse_constant=_invalid_constant)
-    except (ValueError, RecursionError) as exc:
-        raise PreviewError("INVALID_JSON", status=400) from exc
+    return int(length)
+
+
+@dataclass(frozen=True)
+class PreparedPreview:
+    brand_id: str
+    application_id: str
+    handler: Callable[[dict, str], dict]
+    content_length: int
+
+    def evaluate(self, raw: bytes | bytearray):
+        if len(raw) != self.content_length:
+            raise PreviewError("INVALID_JSON", status=400)
+        try:
+            request = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object, parse_constant=_invalid_constant)
+        except (ValueError, RecursionError) as exc:
+            raise PreviewError("INVALID_JSON", status=400) from exc
+        result = {
+            "brand_id": self.brand_id, "application_id": self.application_id, "source": "SUPPLIED_SNAPSHOT",
+            "writes_performed": 0, **self.handler(request, self.brand_id),
+        }
+        result["preview_sha256"] = sha256(_json_bytes(result)).hexdigest()
+        return result
+
+
+def prepare_preview(environ, authorize):
+    path = environ.get("PATH_INFO", "")
+    method = environ.get("REQUEST_METHOD", "")
+    if path == "/api/p3/v1/health" and method == "GET":
+        return {"status": "ok", "service": "p3-preview", "authorization_configured": authorize is not None}
+
+    prefix = "/api/p3/v1/brands/"
+    if not path.startswith(prefix):
+        raise PreviewError("RESOURCE_NOT_FOUND", status=404)
+    brand_id, _, route = path[len(prefix):].partition("/")
+    if route not in PREVIEWS or brand_id not in PREVIEWS[route][0]:
+        raise PreviewError("RESOURCE_NOT_FOUND", status=404)
+    _, application_id, handler = PREVIEWS[route]
+    if method != "POST":
+        raise PreviewError("METHOD_NOT_ALLOWED", status=405)
+    if authorize is None:
+        raise PreviewError("P3_AUTHORIZATION_UNAVAILABLE", status=503)
+    if not authorize(environ, brand_id, application_id):
+        raise PreviewError("PERMISSION_DENIED", status=403)
+    return PreparedPreview(brand_id, application_id, handler, _content_length(environ))
+
+
+def preview_response(result):
+    status, headers = 200, []
+    if isinstance(result, PreviewError):
+        status = result.status
+        if status == 405:
+            headers.append(("Allow", "POST"))
+        error = {"code": result.code}
+        if result.field:
+            error["field"] = result.field
+        result = {"error": error}
+    payload = _json_bytes(result)
+    headers.extend([("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(payload))),
+                    ("Cache-Control", "no-store")])
+    return status, headers, payload
 
 
 def create_application(authorize=None):
     """Use a trusted, per-request employee authorizer. Without it previews fail closed."""
 
     def app(environ, start_response):
-        status, headers = 200, []
-        path = environ.get("PATH_INFO", "")
-        method = environ.get("REQUEST_METHOD", "")
         try:
-            if path == "/api/p3/v1/health" and method == "GET":
-                result = {"status": "ok", "service": "p3-preview", "authorization_configured": authorize is not None}
-            else:
-                prefix = "/api/p3/v1/brands/"
-                if not path.startswith(prefix):
-                    raise PreviewError("RESOURCE_NOT_FOUND", status=404)
-                brand_id, _, route = path[len(prefix):].partition("/")
-                if route not in PREVIEWS or brand_id not in PREVIEWS[route][0]:
-                    raise PreviewError("RESOURCE_NOT_FOUND", status=404)
-                _, application_id, handler = PREVIEWS[route]
-                if method != "POST":
-                    headers.append(("Allow", "POST"))
-                    raise PreviewError("METHOD_NOT_ALLOWED", status=405)
-                if authorize is None:
-                    raise PreviewError("P3_AUTHORIZATION_UNAVAILABLE", status=503)
-                if not authorize(environ, brand_id, application_id):
-                    raise PreviewError("PERMISSION_DENIED", status=403)
-                result = {
-                    "brand_id": brand_id, "application_id": application_id, "source": "SUPPLIED_SNAPSHOT",
-                    "writes_performed": 0, **handler(_read_request(environ), brand_id),
-                }
-                result["preview_sha256"] = sha256(_json_bytes(result)).hexdigest()
+            result = prepare_preview(environ, authorize)
+            if isinstance(result, PreparedPreview):
+                result = result.evaluate(environ["wsgi.input"].read(result.content_length))
         except PreviewError as exc:
-            status = exc.status
-            error = {"code": exc.code}
-            if exc.field:
-                error["field"] = exc.field
-            result = {"error": error}
-        payload = _json_bytes(result)
-        headers.extend([("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(payload))),
-                        ("Cache-Control", "no-store")])
+            result = exc
+        status, headers, payload = preview_response(result)
         start_response(f"{status} {HTTPStatus(status).phrase}", headers)
         return [payload]
 
     return app
 
-
-def create_application_from_environment():
+def configured_authorizer():
     core = os.getenv("OPS_P3_CORE_ORIGIN")
     public = os.getenv("OPS_P3_PUBLIC_ORIGIN")
     if bool(core) != bool(public):
         raise ValueError("Both P3 origin settings are required to enable Core authorization")
-    return create_application(CoreEmployeeAuthorizer(core, public) if core else None)
+    return CoreEmployeeAuthorizer(core, public) if core else None
+
+
+def create_application_from_environment():
+    return create_application(configured_authorizer())

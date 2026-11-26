@@ -27,4 +27,4 @@ if [ "$#" -eq 0 ]; then
     esac
 fi
 
-exec /opt/p4-python/bin/python3 -m p4.cli --container --port 8080 "$@"
+exec /opt/p4-python/bin/python3 -m functions_listener --container --port 8080 "$@"

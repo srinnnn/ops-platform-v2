@@ -39,6 +39,8 @@ USER root
 WORKDIR /app
 COPY --from=dependencies /opt/p4-python/ /opt/p4-python/
 COPY p4/*.py /app/p4/
+COPY p3/*.py /app/p3/
+COPY functions_listener.py /app/
 COPY platform_task_workspace.py /app/
 COPY p4/validation/inventory_biore_workspace.py p4/validation/import_biore_workspace.py /app/p4/validation/
 COPY p4/tools/biore/app/backend/biore_review/*.py /app/p4/tools/biore/app/backend/biore_review/

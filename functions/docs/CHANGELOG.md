@@ -12,6 +12,12 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 变更记录
 
+## 2026-11-26 · P3 只读预览共用入口 / Shared P3 read-only preview
+
+共用 Functions 入口可通过显式环境配置启用 P3，只读预览默认关闭。原 WSGI 和共用 ASGI 入口沿用相同的路由、Core 员工授权、Origin/CSRF 检查和预览流程。ASGI 读取请求时执行 2 MiB 上限及声明长度校验。Windows Python 3.12 通过 P1 碧柔 12 项、P1 ANF/HCO 4 项、P4 53 项、共用 P3 5 项和独立 P3 10 项。共用入口用合成 Core 权限回执验证零写入预览。目标镜像、Portal 路由和上海 SIT 的验证仍待执行。
+
+The shared Functions listener supports explicit opt-in for P3 read-only previews and defaults to disabled. WSGI and ASGI use the same routing, Core employee authorization, Origin and CSRF checks, and preview dispatch. The ASGI reader enforces the declared length and a 2 MiB limit. Windows Python 3.12 passed 12 P1 Bioré, 4 P1 ANF/HCO, 53 P4, 5 shared P3, and 10 standalone P3 tests. The shared listener returned a zero-write preview under synthetic Core grants. The candidate image, Portal route, and Shanghai SIT still require verification.
+
 ## 2026-11-26 · V2.0 Functions 迁移候选 / V2.0 Functions migration candidate
 
 登记 P1/P4 组合的固定离线构建输入、容器配置挂载和各业务域的本地验证入口。P4 使用合成工作簿代替原数据夹具。Windows Python 3.12 中，P1 12 项、P4 53 项、P2 23 项、P3 10 项通过。临时回环 P3 兼容探针通过，验证共享监听器上的运行路径和 Core 权限校验。

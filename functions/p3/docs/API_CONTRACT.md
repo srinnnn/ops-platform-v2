@@ -4,7 +4,7 @@ title: "P3 只读预览 API"
 version: V1.0
 status: DRAFT
 created_at: 2026-11-25
-updated_at: 2026-11-25
+updated_at: 2026-11-26
 maintainer: "待用户指定"
 applications: "ops-core、ops-portal、P3"
 related_adrs: "ADR-019、ADR-022、ADR-023"
@@ -21,11 +21,11 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 ## 请求和响应
 
-路径品牌 ID 使用 Core 登记值。浏览器请求发送同源员工会话、`Origin`、与 Core CSRF cookie 相同的 `X-CSRF-Token`，以及最多 2 MiB 的 JSON 请求。服务端通过 Core 的 `/api/core/v1/me/permissions` 核对当前员工、同一品牌、`P3`、对应应用和 `view`。标准预览服务只向配置的 Core Origin 发送会话，不转发到重定向目标。当前入口不接受用户声明的员工 ID 或角色。
+路径品牌 ID 使用 Core 登记值。浏览器请求发送同源员工会话、`Origin` 和与 Core CSRF cookie 相同的 `X-CSRF-Token`。JSON 请求须声明准确的 `Content-Length`，上限 2 MiB。服务端通过 Core 的 `/api/core/v1/me/permissions` 核对当前员工、同一品牌、`P3`、对应应用和 `view`。标准预览服务只向配置的 Core Origin 发送会话，不转发到重定向目标。当前入口不接受用户声明的员工 ID 或角色。
 
 成功响应包含 `brand_id`、`application_id`、`source: "SUPPLIED_SNAPSHOT"`、`writes_performed: 0`、`status`、`summary`、`issues` 和业务明细。快照是调用方本次提供的参考，`observed_at` 是其声明的时间。服务端对响应对象中除 `preview_sha256` 外的字段按 UTF-8、字段名排序、紧凑 JSON 编码计算 SHA-256。相同预览结果产生相同摘要。
 
-`PREVIEW_READY` 表示本批预览没有待处理的问题。`NEEDS_INPUT` 表示可查看已计算结果和需要处理的问题。响应禁止缓存。错误响应结构为 `{"error":{"code":"...","field":"..."}}`，按条件携带字段名。常见状态为 400 无效 JSON、401 无会话、403 权限或防跨站检查拒绝、404 无该范围或端点、405 方法不支持、413 超过大小、415 类型不支持、422 输入字段不合规、503 Core 授权不可用。
+`PREVIEW_READY` 表示本批预览没有待处理的问题。`NEEDS_INPUT` 表示可查看已计算结果和需要处理的问题。响应禁止缓存。错误响应结构为 `{"error":{"code":"...","field":"..."}}`，按条件携带字段名。常见状态为 400 无效 JSON 或请求体长度不符、401 无会话、403 权限或防跨站检查拒绝、404 无该范围或端点、405 方法不支持、411 缺少有效的 `Content-Length`、413 超过大小、415 类型不支持、422 输入字段不合规、503 Core 授权不可用。共用入口未启用 P3 时返回 404。
 
 ## BAPE 价格预览
 

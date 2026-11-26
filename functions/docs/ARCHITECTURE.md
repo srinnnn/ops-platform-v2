@@ -12,6 +12,12 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 应用架构与职责
 
+## V2 P3 只读预览 / V2 P3 read-only preview
+
+Functions 根级入口组合 P1、P4 及默认关闭的 P3 预览。获准环境启用后，共用入口将 `/api/p3/v1` 请求交给 P3 的 ASGI 输入适配器，适配器按声明长度和 2 MiB 上限读取 JSON。独立 WSGI 和共用 ASGI 沿用 P3 的 Core 员工授权、Origin、CSRF 检查和预览计算。预览只处理单次请求内容，返回零写入。见 [P3 运行说明](../p3/README.md)。
+
+The Functions entry point composes P1, P4, and default-disabled P3 preview. Where enabled, the P3 ASGI adapter reads `/api/p3/v1` requests within the declared length and a 2 MiB limit. WSGI and ASGI share Core employee authorization, Origin and CSRF checks, and read-only preview logic. See [P3 runtime instructions](../p3/README.md).
+
 ## P4 短期授权复查收尾
 
 本机工具见证专用浏览器控制会话关闭，将该事实签名绑定至已执行的任务、资源、租约和原表。P4 校验证明并关联业务结果，Core 按当前围栏和授权决定是否释放店铺锁。关闭失败或无法确认时保留原锁。

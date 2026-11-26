@@ -1,6 +1,9 @@
 **
 !p4/
 !p4/*.py
+!p3/
+!p3/*.py
+!functions_listener.py
 !p4/validation/
 !p4/validation/inventory_biore_workspace.py
 !p4/validation/import_biore_workspace.py

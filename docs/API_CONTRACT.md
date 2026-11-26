@@ -10,3 +10,7 @@
 同源入口按路径把请求转发到对应服务。受保护的服务端端点按员工会话、品牌和相应操作复核权限。P3 向 P4 提供配置快照或任务引用，跨域交付还须验收对应契约和调用方。共享契约的变更触发三个目标的检查。
 
 The same-origin entry routes requests by path. Protected server endpoints verify the employee session, brand and operation. P3 supplies snapshots or task references to P4. Cross-domain delivery requires validation of the contract and its consumer. Shared contract changes select all three verification targets.
+
+P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
+
+The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.

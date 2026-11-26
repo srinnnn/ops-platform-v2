@@ -12,7 +12,7 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 开发流程
 
-V2 仓库中的无容器回归、固定离线输入及容器验证入口见 [V2 本地验证与离线构建](V2_LOCAL_VERIFICATION.md)。 / See the V2 verification guide for the local regression suites and pinned build inputs.
+V2 无容器回归、固定离线输入、共用 P3 配置及容器入口见 [V2 本地验证与离线构建](V2_LOCAL_VERIFICATION.md)。 / See the [V2 verification guide](V2_LOCAL_VERIFICATION.md) for the local suites, pinned build inputs, and shared P3 configuration.
 
 上海 SIT 的碧柔镜像启动方式、Bee 变量和构建检查见 [P4 Bee 镜像构建](../delivery/p4/README.md#网页复查候选配置)。
 

@@ -19,7 +19,7 @@ def enable_container_health(app):
         return await call_next(request)
 
 
-def main():
+def main(*, wrap_application=None):
     p=argparse.ArgumentParser(description='P4 coordinator')
     config_entry = p.add_mutually_exclusive_group(required=True)
     config_entry.add_argument("--config")
@@ -107,6 +107,8 @@ def main():
             app = SharedApplications(
                 app, review_pilots=review_pilots, daily_report=daily_report, portable_stop_proof=proof_status,
             )
+        if wrap_application is not None:
+            app = wrap_application(app)
         uvicorn.run(app, host='0.0.0.0' if args.container else '127.0.0.1',
                     port=args.port, workers=1, proxy_headers=False)
 if __name__=='__main__':main()

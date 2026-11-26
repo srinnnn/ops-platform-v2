@@ -2,6 +2,7 @@
 set -eu
 
 validate_upstream() {
+    case "$1" in *[!a-z0-9.:-]*) return 1;; esac
     [ -z "$1" ] || printf '%s\n' "$1" | awk -F: '
         NF == 2 && length($1) <= 63 &&
         ($1 == "127.0.0.1" || $1 ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) &&
@@ -53,6 +54,7 @@ if [ -n "$core_origin" ]; then
     write_proxy /api/core/ "$core_origin" 11m 60s
 fi
 if [ -n "$functions_origin" ]; then
+    write_proxy /api/p3/v1/ "$functions_origin" 2m 60s
     write_proxy /api/p4/ "$functions_origin" 10m 60s
     write_proxy /p1/ "$functions_origin" 64m 100s
 else

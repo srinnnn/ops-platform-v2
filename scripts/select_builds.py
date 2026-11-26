@@ -9,7 +9,7 @@ import sys
 
 TARGETS = ("frontend", "backend", "functions")
 DOCS = frozenset(("README.md", "AGENTS.md", "RULES-INDEX.md"))
-CONTRACT_FILENAMES = frozenset(("api_contract.md", "openapi.json", "openapi.yaml", "openapi.yml"))
+CONTRACT_FILENAMES = frozenset(("api_contract.md", "contract.py", "openapi.json", "openapi.yaml", "openapi.yml"))
 
 
 def targets_for(paths: list[str]) -> list[str]:
@@ -22,12 +22,16 @@ def targets_for(paths: list[str]) -> list[str]:
         scope = path.parts[:2]
         if (
             category in TARGETS
-            and ("contracts" in path.parts or path.name.lower() in CONTRACT_FILENAMES
+            and ("contracts" in path.parts or path.parts[:3] == ("backend", "cmd", "openapi")
+                 or path.name.lower() in CONTRACT_FILENAMES
                  or path.name.lower().endswith(".schema.json"))
         ):
             selected.update(TARGETS)
-        elif path.parts[:3] == ("frontend", "modules", "p2-image"):
-            # The P2 Functions compatibility test assembles this UI into the original backend.
+        elif path.parts[:3] == ("frontend", "modules", "p2-image") or raw in (
+            "functions/p2-image/backend/image_naming_ui/core_auth.py",
+            "functions/p2-image/backend/deployment/assemble_frontend.py",
+        ):
+            # The UI and its server share the member action and asset contracts.
             selected.update(("frontend", "functions"))
         elif category in TARGETS:
             selected.add(category)

@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = "1234567" + "a" * 33
 IMAGE = "sha256:" + "b" * 64
 TARGET = "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core:" + SOURCE[:7]
+DIGEST = "sha256:" + format(2, "064x")
+ROLLBACK = TARGET.rsplit(":", 1)[0] + "@" + DIGEST
 BASH = os.environ.get("BASH_TEST_EXECUTABLE", "bash")
 
 
@@ -96,10 +98,28 @@ case "$1" in
     [[ "$CASE" != version_failure ]] || exit 42
     if [[ "$CASE" = wrong_version ]]; then echo 'ops-core Go source=wrong'; else echo "ops-core Go source=$FIXTURE_SOURCE"; fi
     ;;
-  push) [[ "$CASE" != push_failure ]] || exit 43 ;;
+  push)
+    [[ "$CASE" != push_failure ]] || exit 43
+    printf '%s\\n' "$FIXTURE_DIGEST" > "$FIXTURE_ROOT/registered"
+    [[ "$CASE" = missing_push_digest ]] ||
+        printf '%s: digest: %s size: 1234\\n' "${FIXTURE_TARGET##*:}" "$FIXTURE_DIGEST"
+    ;;
   pull)
+    if [[ ! -f "$FIXTURE_ROOT/registered" ]]; then
+      if [[ "$CASE" = registry_unknown ]]; then echo 'unauthorized' >&2; exit 1; fi
+      echo "Error response from daemon: manifest for $2 not found: manifest unknown: manifest unknown" >&2
+      exit 1
+    fi
     [[ "$CASE" != pull_failure ]] || exit 44
+    [[ -f "$FIXTURE_ROOT/registered" ]]
+    if [[ "$2" == "$FIXTURE_ROLLBACK" ]]; then
+      [[ "$CASE" != rollback_pull_failure ]] || exit 45
+    else
+      [[ "$2" == "$FIXTURE_TARGET" ]]
+    fi
     touch "$FIXTURE_ROOT/pulled"
+    if [[ "$CASE" = wrong_pull_digest ]]; then printf 'Digest: sha256:%064d\\n' 3
+    else printf 'Digest: %s\\n' "$FIXTURE_DIGEST"; fi
     ;;
   *) exit 99 ;;
 esac
@@ -110,10 +130,11 @@ esac
         path.write_text(content, encoding="utf-8", newline="\n")
         path.chmod(0o755)
 
-    def run_case(self, case):
+    def run_case(self, case, revision=SOURCE):
         env = dict(os.environ, FIXTURE_ROOT=self.root.as_posix(),
-                   FIXTURE_SOURCE=SOURCE, FIXTURE_IMAGE=IMAGE, FIXTURE_TARGET=TARGET,
-                   GIT_COMMIT=SOURCE, GO_VERSION="go1.26", HARBOR_ADDR=self.registry,
+                   FIXTURE_SOURCE=revision, FIXTURE_IMAGE=IMAGE, FIXTURE_TARGET=TARGET,
+                   FIXTURE_DIGEST=DIGEST, FIXTURE_ROLLBACK=ROLLBACK,
+                   GIT_COMMIT=revision, GO_VERSION="go1.26", HARBOR_ADDR=self.registry,
                    PROJECT_NAME="rsc-1zu", APP_NAME="ops-core", DOCKER_NAME="Dockerfile", CASE=case)
         # Git Bash startup may prepend its own executables to PATH. Exported
         # functions keep all three external boundaries isolated in child Bash.
@@ -140,8 +161,9 @@ esac
                          "rollback_image=" + digest_ref)
         self.assertIn("--build-arg CORE_SOURCE_SHA=" + SOURCE, self.calls[package_index])
         self.assertEqual(self.calls.count("docker push " + TARGET), 1)
-        self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
-        self.assertLess(self.calls.index("docker push " + TARGET), self.calls.index("docker pull " + TARGET))
+        self.assertEqual(self.calls.count("docker pull " + TARGET), 2)
+        self.assertEqual(self.calls.count("docker pull " + ROLLBACK), 1)
+        self.assertLess(self.calls.index("docker push " + TARGET), self.calls.index("docker pull " + TARGET, self.calls.index("docker push " + TARGET)))
         self.assertIn("go mod verify", self.calls)
         self.assertIn("source_commit=" + SOURCE, (self.root / "dist/bee/build-info.txt").read_text())
         self.assertIn(SOURCE, (self.root / "dist/bee/config.json").read_text())
@@ -176,17 +198,45 @@ esac
         result = self.run_case("push_failure")
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(self.calls.count("docker push " + TARGET), 1)
-        self.assertNotIn("docker pull " + TARGET, self.calls)
+        self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
 
     def test_remote_readback_failure_or_mismatch_fails(self):
-        for case in ("pull_failure", "readback_mismatch", "missing_digest", "invalid_digest", "multiple_digests"):
+        for case in ("pull_failure", "readback_mismatch", "missing_digest", "invalid_digest", "multiple_digests",
+                     "wrong_pull_digest", "rollback_pull_failure"):
             with self.subTest(case=case):
                 (self.root / "calls").unlink(missing_ok=True)
                 (self.root / "pulled").unlink(missing_ok=True)
+                (self.root / "registered").unlink(missing_ok=True)
                 result = self.run_case(case)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertEqual(self.calls.count("docker push " + TARGET), 1)
-                self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
+                self.assertEqual(self.calls.count("docker pull " + TARGET), 2)
+
+    def test_existing_short_tag_is_not_overwritten_even_for_a_different_full_sha(self):
+        self.assertEqual(self.run_case("success").returncode, 0)
+        recorded = (self.root / "dist/bee/rollback-image.txt").read_bytes()
+        # Jenkins archives the artifact in a build-specific location.
+        archived = self.root / "archive-build-one.txt"
+        archived.write_bytes(recorded)
+        (self.root / "calls").unlink()
+        collision = self.run_case("success", revision=SOURCE[:7] + "c" * 33)
+        self.assertNotEqual(collision.returncode, 0, collision.stdout)
+        self.assertIn("release tag already exists", collision.stdout)
+        self.assertFalse(any(c.startswith("docker push ") for c in self.calls))
+        self.assertFalse((self.root / "dist/bee/rollback-image.txt").exists())
+        self.assertEqual(archived.read_text().strip(), f"rollback_image={ROLLBACK}")
+
+    def test_unknown_registry_state_fails_before_push(self):
+        result = self.run_case("registry_unknown")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(any(c.startswith("docker push ") for c in self.calls))
+
+    def test_missing_push_digest_fails_without_retry_or_archive(self):
+        result = self.run_case("missing_push_digest")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.calls.count("docker push " + TARGET), 1)
+        self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
+        self.assertFalse((self.root / "dist/bee/rollback-image.txt").exists())
 
 
 if __name__ == "__main__":

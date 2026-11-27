@@ -1,18 +1,48 @@
 diff --git a/Jenkinsfile b/Jenkinsfile
-index e98b719654fd04ff1d58530d065dfd52becb8984..c1ab0dd5ed34be8ce69c6087c93c5ca1dea17ea3 100644
+index e98b719654fd04ff1d58530d065dfd52becb8984..d90c37206504c60a18f228f5b2e9f525dfab531c 100644
 --- a/Jenkinsfile
 +++ b/Jenkinsfile
-@@ -107,6 +107,7 @@ pipeline {
+@@ -105,20 +105,58 @@ pipeline {
+                         export GOOS=linux GOARCH=amd64 GOAMD64=v1 GOFLAGS='' GOEXPERIMENT=''
+                         export GOPROXY=https://goproxy.cn GOSUMDB=sum.golang.org
                          export GOPRIVATE=none GONOPROXY=none GONOSUMDB=none GOINSECURE=none
++                        [[ "$GIT_COMMIT" =~ ^[0-9a-f]{40}$ ]]
                          test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
-                         go mod download
++                        [[ ! -L dist && ! -L dist/bee ]]
 +                        rm -f dist/bee/rollback-image.txt
+                         go mod download
                          bash scripts/build-bee.sh
  
-                         docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7} -f ${DOCKER_NAME} ./
-@@ -117,8 +118,21 @@ pipeline {
-                         # Read back the registry tag; never treat a local-only image as publishable.
-                         docker pull "$image"
+-                        docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7} -f ${DOCKER_NAME} ./
+-                        image="${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}"
++                        tag=${GIT_COMMIT:0:7}
++                        image="${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:$tag"
++                        docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t "$image" -f "${DOCKER_NAME}" ./
+                         image_id=$(docker image inspect --format '{{.Id}}' "$image")
++                        [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+                         test "$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$image_id" -command version)" = "ops-core Go source=$GIT_COMMIT"
+-                        docker push ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}
+-                        # Read back the registry tag; never treat a local-only image as publishable.
+-                        docker pull "$image"
++
++                        # The daemon pull preserves auth/transport failures separately from a missing tag.
++                        # Registry immutability must still protect the interval between this read and push.
++                        if incumbent=$(docker pull "$image" 2>&1); then
++                            echo 'Core release tag already exists; verify the recorded release artifact'
++                            exit 1
++                        fi
++                        case "$incumbent" in
++                            "Error response from daemon: manifest for $image not found: manifest unknown"|"Error response from daemon: manifest for $image not found: manifest unknown: manifest unknown") ;;
++                            *) echo 'Cannot verify that the Core release tag is unused'; exit 1 ;;
++                        esac
++                        test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
++                        push_result=$(docker push "$image")
++                        pushed_digest=$(echo "$push_result" | awk -v tag="$tag:" '$1 == tag && $2 == "digest:" && $4 == "size:" && NF == 5 { print $3 }')
++                        [[ "$pushed_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
++                        # Tie the daemon result to the registry acknowledgements for both references.
++                        pull_result=$(docker pull "$image")
++                        pulled_digest=$(echo "$pull_result" | awk '$1 == "Digest:" && NF == 2 { print $2 }')
++                        test "$pulled_digest" = "$pushed_digest"
                          test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
 -                        docker image inspect --format '{{json .RepoDigests}}' "$image"
 +                        repo="${image%:*}"
@@ -26,18 +56,22 @@ index e98b719654fd04ff1d58530d065dfd52becb8984..c1ab0dd5ed34be8ce69c6087c93c5ca1
 +                                    ;;
 +                            esac
 +                        done <<< "$digests"
-+                        test -n "$digest_ref"
++                        test "$digest_ref" = "$repo@$pushed_digest"
++                        rollback_result=$(docker pull "$digest_ref")
++                        rollback_digest=$(echo "$rollback_result" | awk '$1 == "Digest:" && NF == 2 { print $2 }')
++                        test "$rollback_digest" = "$pushed_digest"
++                        test "$(docker image inspect --format '{{.Id}}' "$digest_ref")" = "$image_id"
 +                        echo "rollback_image=$digest_ref" | tee dist/bee/rollback-image.txt
                      '''
-+                    archiveArtifacts artifacts: 'dist/bee/rollback-image.txt', fingerprint: true
++                    archiveArtifacts artifacts: 'dist/bee/rollback-image.txt, dist/bee/build-info.txt', fingerprint: true
                  }
              }
          }
 diff --git a/docs/CHANGELOG.md b/docs/CHANGELOG.md
-index c01d99981a0898b6b71ef1861104668683492702..f150b9a1142a84f7cfc9304661e4b52e5928a89b 100644
+index c01d99981a0898b6b71ef1861104668683492702..5f5cce273e04d9d38389d6746095bbeeca674308 100644
 --- a/docs/CHANGELOG.md
 +++ b/docs/CHANGELOG.md
-@@ -824,3 +824,9 @@ P4 启用准备为短期接单资源补充当前执行状态和租约回执。
+@@ -824,3 +824,11 @@ P4 启用准备为短期接单资源补充当前执行状态和租约回执。
  ## V2 本地候选 / Local delivery candidate
  
  保留仓根编译与现有发布流程，移除共享节点的批量镜像删除。 / Keep root compilation and remove the broad shared-node image cleanup.
@@ -47,11 +81,22 @@ index c01d99981a0898b6b71ef1861104668683492702..f150b9a1142a84f7cfc9304661e4b52e
 +现有镜像标签与仓根构建入口保留。流水线推送后回读镜像 ID，再归档对应镜像仓单一且完整的摘要引用。无匹配、格式异常或多条匹配均使流水线失败。本地替身测试通过，真实标签保护、构建与部署待验证。
 +
 +The existing tag and root build entry are preserved. After pushing, the pipeline checks the pulled image ID and archives a single full digest reference for the expected repository. Missing, malformed or ambiguous matches fail. Local stub tests passed. Actual tag protection, build and deployment remain unverified.
++
++保留七位发布标签。已有标签或无法确认缺失时停止，推送后核对 Registry 回执、按标签与摘要回读、随构建归档回滚引用和源码信息。真实 Registry 不可变策略仍待核。 / Keep the existing short tag. Stop on an existing tag or an uncertain missing response. Bind the push receipt, tag and digest pulls, and build-specific rollback and source artifacts. Registry immutability remains unverified.
 diff --git a/scripts/test_bee_host_pipeline.py b/scripts/test_bee_host_pipeline.py
-index f78bff1e2297404c54f84a7f4219daacff00dae7..f55d3328af43fad773b0f004442dc8a2b0029201 100644
+index f78bff1e2297404c54f84a7f4219daacff00dae7..33b5639209ad1e30283f4c46c008ad836e416e6c 100644
 --- a/scripts/test_bee_host_pipeline.py
 +++ b/scripts/test_bee_host_pipeline.py
-@@ -82,7 +82,14 @@ case "$1" in
+@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
+ SOURCE = "1234567" + "a" * 33
+ IMAGE = "sha256:" + "b" * 64
+ TARGET = "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core:" + SOURCE[:7]
++DIGEST = "sha256:" + format(2, "064x")
++ROLLBACK = TARGET.rsplit(":", 1)[0] + "@" + DIGEST
+ BASH = os.environ.get("BASH_TEST_EXECUTABLE", "bash")
+ 
+ 
+@@ -82,16 +84,41 @@ case "$1" in
        if [[ "$CASE" = readback_mismatch && -f "$FIXTURE_ROOT/pulled" ]]; then
          printf 'sha256:%064d\\n' 1
        else echo "$FIXTURE_IMAGE"; fi
@@ -67,7 +112,50 @@ index f78bff1e2297404c54f84a7f4219daacff00dae7..f55d3328af43fad773b0f004442dc8a2
      ;;
    run)
      [[ "$CASE" != version_failure ]] || exit 42
-@@ -125,6 +132,11 @@ esac
+     if [[ "$CASE" = wrong_version ]]; then echo 'ops-core Go source=wrong'; else echo "ops-core Go source=$FIXTURE_SOURCE"; fi
+     ;;
+-  push) [[ "$CASE" != push_failure ]] || exit 43 ;;
++  push)
++    [[ "$CASE" != push_failure ]] || exit 43
++    printf '%s\\n' "$FIXTURE_DIGEST" > "$FIXTURE_ROOT/registered"
++    [[ "$CASE" = missing_push_digest ]] ||
++        printf '%s: digest: %s size: 1234\\n' "${FIXTURE_TARGET##*:}" "$FIXTURE_DIGEST"
++    ;;
+   pull)
++    if [[ ! -f "$FIXTURE_ROOT/registered" ]]; then
++      if [[ "$CASE" = registry_unknown ]]; then echo 'unauthorized' >&2; exit 1; fi
++      echo "Error response from daemon: manifest for $2 not found: manifest unknown: manifest unknown" >&2
++      exit 1
++    fi
+     [[ "$CASE" != pull_failure ]] || exit 44
++    [[ -f "$FIXTURE_ROOT/registered" ]]
++    if [[ "$2" == "$FIXTURE_ROLLBACK" ]]; then
++      [[ "$CASE" != rollback_pull_failure ]] || exit 45
++    else
++      [[ "$2" == "$FIXTURE_TARGET" ]]
++    fi
+     touch "$FIXTURE_ROOT/pulled"
++    if [[ "$CASE" = wrong_pull_digest ]]; then printf 'Digest: sha256:%064d\\n' 3
++    else printf 'Digest: %s\\n' "$FIXTURE_DIGEST"; fi
+     ;;
+   *) exit 99 ;;
+ esac
+@@ -102,10 +129,11 @@ esac
+         path.write_text(content, encoding="utf-8", newline="\n")
+         path.chmod(0o755)
+ 
+-    def run_case(self, case):
++    def run_case(self, case, revision=SOURCE):
+         env = dict(os.environ, FIXTURE_ROOT=self.root.as_posix(),
+-                   FIXTURE_SOURCE=SOURCE, FIXTURE_IMAGE=IMAGE, FIXTURE_TARGET=TARGET,
+-                   GIT_COMMIT=SOURCE, GO_VERSION="go1.26", HARBOR_ADDR=self.registry,
++                   FIXTURE_SOURCE=revision, FIXTURE_IMAGE=IMAGE, FIXTURE_TARGET=TARGET,
++                   FIXTURE_DIGEST=DIGEST, FIXTURE_ROLLBACK=ROLLBACK,
++                   GIT_COMMIT=revision, GO_VERSION="go1.26", HARBOR_ADDR=self.registry,
+                    PROJECT_NAME="rsc-1zu", APP_NAME="ops-core", DOCKER_NAME="Dockerfile", CASE=case)
+         # Git Bash startup may prepend its own executables to PATH. Exported
+         # functions keep all three external boundaries isolated in child Bash.
+@@ -125,10 +153,16 @@ esac
          compile_index = next(i for i, c in enumerate(self.calls) if c.startswith("go build "))
          package_index = next(i for i, c in enumerate(self.calls) if c.startswith("docker build "))
          self.assertLess(compile_index, package_index)
@@ -78,13 +166,60 @@ index f78bff1e2297404c54f84a7f4219daacff00dae7..f55d3328af43fad773b0f004442dc8a2
 +                         "rollback_image=" + digest_ref)
          self.assertIn("--build-arg CORE_SOURCE_SHA=" + SOURCE, self.calls[package_index])
          self.assertEqual(self.calls.count("docker push " + TARGET), 1)
-         self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
-@@ -166,7 +178,7 @@ esac
-         self.assertNotIn("docker pull " + TARGET, self.calls)
+-        self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
+-        self.assertLess(self.calls.index("docker push " + TARGET), self.calls.index("docker pull " + TARGET))
++        self.assertEqual(self.calls.count("docker pull " + TARGET), 2)
++        self.assertEqual(self.calls.count("docker pull " + ROLLBACK), 1)
++        self.assertLess(self.calls.index("docker push " + TARGET), self.calls.index("docker pull " + TARGET, self.calls.index("docker push " + TARGET)))
+         self.assertIn("go mod verify", self.calls)
+         self.assertIn("source_commit=" + SOURCE, (self.root / "dist/bee/build-info.txt").read_text())
+         self.assertIn(SOURCE, (self.root / "dist/bee/config.json").read_text())
+@@ -163,17 +197,45 @@ esac
+         result = self.run_case("push_failure")
+         self.assertNotEqual(result.returncode, 0, result.stdout)
+         self.assertEqual(self.calls.count("docker push " + TARGET), 1)
+-        self.assertNotIn("docker pull " + TARGET, self.calls)
++        self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
  
      def test_remote_readback_failure_or_mismatch_fails(self):
 -        for case in ("pull_failure", "readback_mismatch"):
-+        for case in ("pull_failure", "readback_mismatch", "missing_digest", "invalid_digest", "multiple_digests"):
++        for case in ("pull_failure", "readback_mismatch", "missing_digest", "invalid_digest", "multiple_digests",
++                     "wrong_pull_digest", "rollback_pull_failure"):
              with self.subTest(case=case):
                  (self.root / "calls").unlink(missing_ok=True)
                  (self.root / "pulled").unlink(missing_ok=True)
++                (self.root / "registered").unlink(missing_ok=True)
+                 result = self.run_case(case)
+                 self.assertNotEqual(result.returncode, 0, result.stdout)
+                 self.assertEqual(self.calls.count("docker push " + TARGET), 1)
+-                self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
++                self.assertEqual(self.calls.count("docker pull " + TARGET), 2)
++
++    def test_existing_short_tag_is_not_overwritten_even_for_a_different_full_sha(self):
++        self.assertEqual(self.run_case("success").returncode, 0)
++        recorded = (self.root / "dist/bee/rollback-image.txt").read_bytes()
++        # Jenkins archives the artifact in a build-specific location.
++        archived = self.root / "archive-build-one.txt"
++        archived.write_bytes(recorded)
++        (self.root / "calls").unlink()
++        collision = self.run_case("success", revision=SOURCE[:7] + "c" * 33)
++        self.assertNotEqual(collision.returncode, 0, collision.stdout)
++        self.assertIn("release tag already exists", collision.stdout)
++        self.assertFalse(any(c.startswith("docker push ") for c in self.calls))
++        self.assertFalse((self.root / "dist/bee/rollback-image.txt").exists())
++        self.assertEqual(archived.read_text().strip(), f"rollback_image={ROLLBACK}")
++
++    def test_unknown_registry_state_fails_before_push(self):
++        result = self.run_case("registry_unknown")
++        self.assertNotEqual(result.returncode, 0, result.stdout)
++        self.assertFalse(any(c.startswith("docker push ") for c in self.calls))
++
++    def test_missing_push_digest_fails_without_retry_or_archive(self):
++        result = self.run_case("missing_push_digest")
++        self.assertNotEqual(result.returncode, 0, result.stdout)
++        self.assertEqual(self.calls.count("docker push " + TARGET), 1)
++        self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
++        self.assertFalse((self.root / "dist/bee/rollback-image.txt").exists())
+ 
+ 
+ if __name__ == "__main__":

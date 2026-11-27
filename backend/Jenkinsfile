@@ -106,18 +106,38 @@ pipeline {
                         export GOOS=linux GOARCH=amd64 GOAMD64=v1 GOFLAGS='' GOEXPERIMENT=''
                         export GOPROXY=https://goproxy.cn GOSUMDB=sum.golang.org
                         export GOPRIVATE=none GONOPROXY=none GONOSUMDB=none GOINSECURE=none
+                        [[ "$GIT_COMMIT" =~ ^[0-9a-f]{40}$ ]]
                         test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
-                        go mod download
+                        [[ ! -L dist && ! -L dist/bee ]]
                         rm -f dist/bee/rollback-image.txt
+                        go mod download
                         bash scripts/build-bee.sh
 
-                        docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7} -f ${DOCKER_NAME} ./
-                        image="${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}"
+                        tag=${GIT_COMMIT:0:7}
+                        image="${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:$tag"
+                        docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t "$image" -f "${DOCKER_NAME}" ./
                         image_id=$(docker image inspect --format '{{.Id}}' "$image")
+                        [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
                         test "$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$image_id" -command version)" = "ops-core Go source=$GIT_COMMIT"
-                        docker push ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}
-                        # Read back the registry tag; never treat a local-only image as publishable.
-                        docker pull "$image"
+
+                        # The daemon pull preserves auth/transport failures separately from a missing tag.
+                        # Registry immutability must still protect the interval between this read and push.
+                        if incumbent=$(docker pull "$image" 2>&1); then
+                            echo 'Core release tag already exists; verify the recorded release artifact'
+                            exit 1
+                        fi
+                        case "$incumbent" in
+                            "Error response from daemon: manifest for $image not found: manifest unknown"|"Error response from daemon: manifest for $image not found: manifest unknown: manifest unknown") ;;
+                            *) echo 'Cannot verify that the Core release tag is unused'; exit 1 ;;
+                        esac
+                        test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
+                        push_result=$(docker push "$image")
+                        pushed_digest=$(echo "$push_result" | awk -v tag="$tag:" '$1 == tag && $2 == "digest:" && $4 == "size:" && NF == 5 { print $3 }')
+                        [[ "$pushed_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+                        # Tie the daemon result to the registry acknowledgements for both references.
+                        pull_result=$(docker pull "$image")
+                        pulled_digest=$(echo "$pull_result" | awk '$1 == "Digest:" && NF == 2 { print $2 }')
+                        test "$pulled_digest" = "$pushed_digest"
                         test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
                         repo="${image%:*}"
                         digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")
@@ -130,10 +150,14 @@ pipeline {
                                     ;;
                             esac
                         done <<< "$digests"
-                        test -n "$digest_ref"
+                        test "$digest_ref" = "$repo@$pushed_digest"
+                        rollback_result=$(docker pull "$digest_ref")
+                        rollback_digest=$(echo "$rollback_result" | awk '$1 == "Digest:" && NF == 2 { print $2 }')
+                        test "$rollback_digest" = "$pushed_digest"
+                        test "$(docker image inspect --format '{{.Id}}' "$digest_ref")" = "$image_id"
                         echo "rollback_image=$digest_ref" | tee dist/bee/rollback-image.txt
                     '''
-                    archiveArtifacts artifacts: 'backend/dist/bee/rollback-image.txt', fingerprint: true
+                    archiveArtifacts artifacts: 'backend/dist/bee/rollback-image.txt, backend/dist/bee/build-info.txt', fingerprint: true
                 }
             }
         }

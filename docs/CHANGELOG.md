@@ -6,6 +6,10 @@
 
 The integration gate now checks both Portal upstream responses and all four Functions domains before running employee checks. The browser verifies the brand-scoped P2 identity request.
 
+修复就绪检查后，P1–P4 的员工接口用例全部通过。Chrome 的 P2 查询返回 200；浏览器回执现在按同一请求 ID 核对线上传输的品牌、Origin 与 CSRF 请求头。
+
+The employee API journey passed after the readiness fix. The P2 query returned HTTP 200 in Chrome. Its receipt now checks the actual request headers by network request ID.
+
 ## 2026-11-26 · 同提交系统验收 / Same-commit system integration
 
 增加 Linux 三容器集成入口、仅用于验收的 P2 同源路径、临时 Core 合成身份与四域权限，以及无敏感会话值的运行回执。本地原生 Core 已实测两组工作区凭据的正向读写与跨域拒绝。最终同提交验收结果由 PR 的 `Same-commit system integration` 检查绑定。

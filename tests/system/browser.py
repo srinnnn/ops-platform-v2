@@ -95,13 +95,23 @@ class BrowserTraffic:
         self.csrf = csrf
         self.pending = {}
         self.responses = {}
+        self.post_headers = {}
 
     def poll(self):
         for entry in self.browser.get_log("performance"):
             event = json.loads(entry["message"])["message"]
             kind, params = event["method"], event["params"]
             request_id = params.get("requestId")
-            if kind == "Network.requestWillBeSent":
+            if kind == "Network.requestWillBeSentExtraInfo":
+                # Chrome reports the wire headers separately and can deliver this event first.
+                headers = {name.lower(): value for name, value in params["headers"].items()}
+                if "origin" in headers or "x-csrf-token" in headers:
+                    self.post_headers[request_id] = {
+                        "brand_scoped": headers.get("x-brand-code") == BRAND,
+                        "same_origin": headers.get("origin") == ORIGIN,
+                        "csrf_valid": headers.get("x-csrf-token") == self.csrf,
+                    }
+            elif kind == "Network.requestWillBeSent":
                 request = params["request"]
                 url = urlsplit(request["url"])
                 key = request["method"], url.path
@@ -109,12 +119,7 @@ class BrowserTraffic:
                     continue
                 if key == ("GET", f"{P2}/auth/me") and parse_qs(url.query).get("brand") != [BRAND]:
                     continue
-                headers = {name.lower(): value for name, value in request["headers"].items()}
-                self.pending[request_id] = {
-                    "key": key,
-                    "brand_scoped": headers.get("x-brand-code") == BRAND,
-                    "csrf_same_origin": headers.get("origin") == ORIGIN and headers.get("x-csrf-token") == self.csrf,
-                }
+                self.pending[request_id] = {"key": key}
             elif request_id in self.pending:
                 receipt = self.pending[request_id]
                 if kind == "Network.responseReceived":
@@ -130,7 +135,13 @@ class BrowserTraffic:
 
         def received(_driver):
             self.poll()
-            return self.responses.get(key, False)
+            result = self.responses.get(key)
+            if result and method == "POST":
+                request_id, receipt = result
+                if request_id not in self.post_headers:
+                    return False
+                receipt.update(self.post_headers[request_id])
+            return result
 
         try:
             request_id, receipt = WebDriverWait(self.browser, 35).until(received)
@@ -203,7 +214,8 @@ def journey(browser, client):
     browser.find_element(By.ID, "vector-query").send_keys("FIXTURE-0001最新实际售价是多少")
     browser.find_element(By.ID, "vector-search").click()
     price, data = traffic.response("POST", f"{P2}/api/vector/search", "p2_price")
-    require(price["brand_scoped"] and price["csrf_same_origin"], "p2_price_csrf_origin")
+    for header_check in ("brand_scoped", "same_origin", "csrf_valid"):
+        require(price[header_check], f"p2_price_{header_check}")
     require(data.get("mode") == "price" and data["price_answer"]["kind"] == "not_ready", "p2_local_price_store")
     visible_text(browser, "#search-status", "p2_price_render", lambda text: text == "请先同步商品表中的实际售价")
     return {

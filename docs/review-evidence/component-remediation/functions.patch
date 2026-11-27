@@ -1,9 +1,9 @@
 diff --git a/Dockerfile.p2 b/Dockerfile.p2
 new file mode 100644
-index 0000000000000000000000000000000000000000..ccce08d3cd807206c54d18e7ac7910e57ef87e7d
+index 0000000000000000000000000000000000000000..168588593786b2b2f98ee081d68652923f97a5ea
 --- /dev/null
 +++ b/Dockerfile.p2
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,44 @@
 +FROM public.ecr.aws/docker/library/python@sha256:1284ed9f6807edb3fb05db99bce501971395b964ea445bc6d19d4eb5712ffeb6 AS base
 +ARG SOURCE_REVISION
 +LABEL org.opencontainers.image.title="ops-functions-p2" org.opencontainers.image.revision="${SOURCE_REVISION}"
@@ -41,6 +41,8 @@ index 0000000000000000000000000000000000000000..ccce08d3cd807206c54d18e7ac7910e5
 +ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 +    OMP_NUM_THREADS=2 DAM_DATA_DIR=/var/lib/ops-p2
 +USER 10001:10001
++RUN --network=none --mount=type=bind,source=delivery/p2/smoke.py,target=/tmp/smoke.py \
++    /opt/p2-python/bin/python /tmp/smoke.py
 +EXPOSE 8766
 +STOPSIGNAL SIGINT
 +HEALTHCHECK --interval=10s --timeout=3s --start-period=30s \
@@ -48,18 +50,19 @@ index 0000000000000000000000000000000000000000..ccce08d3cd807206c54d18e7ac7910e5
 +ENTRYPOINT ["/opt/p2-python/bin/python", "/app/run.py"]
 diff --git a/Dockerfile.p2.dockerignore b/Dockerfile.p2.dockerignore
 new file mode 100644
-index 0000000000000000000000000000000000000000..de85d7bcb1bf712ba5613a411e7bb7d5401d4663
+index 0000000000000000000000000000000000000000..8b42c845518c2fc0ee4dc4ca1dcb7390c65136ae
 --- /dev/null
 +++ b/Dockerfile.p2.dockerignore
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,6 @@
 +**
 +!delivery/
 +!delivery/p2/
 +!delivery/p2/run.py
 +!delivery/p2/runtime.SHA256SUMS
++!delivery/p2/smoke.py
 diff --git a/delivery/p2/run.py b/delivery/p2/run.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..e33cabae74d6f01b5f0276dd1341dcb3bd3ea9c0
+index 0000000000000000000000000000000000000000..263618415717ea6eef597913817480fd3417c5b5
 --- /dev/null
 +++ b/delivery/p2/run.py
 @@ -0,0 +1,24 @@
@@ -81,7 +84,7 @@ index 0000000000000000000000000000000000000000..e33cabae74d6f01b5f0276dd1341dcb3
 +    except (KeyError, ValueError) as exc:
 +        raise SystemExit(f"P2 delivery configuration invalid: {exc}") from None
 +
-+    args = [sys.executable, "-m", "image_naming_ui.server", "--host", "0.0.0.0", "--port", "8766"]
++    args = [sys.executable, "/app/image_naming_ui/server.py", "--host", "0.0.0.0", "--port", "8766"]
 +    os.execv(sys.executable, args)
 +
 +
@@ -147,11 +150,66 @@ index 0000000000000000000000000000000000000000..8fe4b9bb03b3b9d94118967eb77622ef
 +481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8  wheels/typing_extensions-4.16.0-py3-none-any.whl
 +bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39  wheels/typing_inspection-0.4.5-py3-none-any.whl
 +0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3  wheels/urllib3-2.8.0-py3-none-any.whl
+diff --git a/delivery/p2/smoke.py b/delivery/p2/smoke.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b212e4cf7ee9d01f5e4c143554d7740ce6223df1
+--- /dev/null
++++ b/delivery/p2/smoke.py
+@@ -0,0 +1,49 @@
++"""Validate the P2 delivery launcher in an isolated, networkless image build."""
++import json
++import os
++import signal
++import subprocess
++import sys
++from tempfile import TemporaryDirectory
++from time import monotonic, sleep
++from urllib.error import URLError
++from urllib.request import ProxyHandler, build_opener
++
++
++def main():
++    assert sys.version_info[:2] == (3, 13) and os.getuid() == 10001
++    command = [sys.executable, "/app/run.py"]
++    missing = subprocess.run(command, capture_output=True, text=True, timeout=5)
++    if missing.returncode != 1 or "P2_CORE_ORIGIN is required" not in missing.stderr:
++        raise RuntimeError("P2 must reject startup without Core")
++    with TemporaryDirectory(prefix="p2-image-smoke-") as data:
++        env = dict(os.environ, DAM_DATA_DIR=data, P2_CORE_ORIGIN="http://127.0.0.1:9",
++                   DAM_PUBLIC_ORIGIN="https://portal.example.invalid", P2_CORE_BRAND_CODE="FIXTURE",
++                   P2_CORE_BRAND_ID="fixture-p2", P2_CORE_APPLICATION_ID="fixture-app",
++                   P2_CORE_READ_ACTION="view")
++        child = subprocess.Popen(command, env=env)
++        http = build_opener(ProxyHandler({}))
++        try:
++            deadline = monotonic() + 15
++            while monotonic() < deadline:
++                if child.poll() is not None:
++                    raise RuntimeError(f"P2 launcher exited during startup ({child.returncode})")
++                try:
++                    with http.open("http://127.0.0.1:8766/healthz", timeout=1) as response:
++                        if json.load(response) != {"ok": True}:
++                            raise RuntimeError("Unexpected P2 health response")
++                    break
++                except URLError:
++                    sleep(0.25)
++            else:
++                raise RuntimeError("Timed out waiting for P2 health")
++        finally:
++            if child.poll() is None:
++                child.send_signal(signal.SIGINT)
++                if child.wait(timeout=8) != 0:
++                    raise RuntimeError("P2 did not shut down cleanly")
++    print("P2 launch, health and graceful shutdown passed")
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/docs/CHANGELOG.md b/docs/CHANGELOG.md
-index 5722b7291a1828d3d8c032b71e751bef30015bae..70749321817eac3352c11aae3317fb0e1bdc2194 100644
+index 5722b7291a1828d3d8c032b71e751bef30015bae..d3ea4e75b232392379c48413265d396003043c85 100644
 --- a/docs/CHANGELOG.md
 +++ b/docs/CHANGELOG.md
-@@ -194,3 +194,9 @@ P4 为短期复核验证受信工具的停止签名和当前任务归档，并
+@@ -194,3 +194,11 @@ P4 为短期复核验证受信工具的停止签名和当前任务归档，并
  ## 2026-11-27 · 三仓适配准备 / Local delivery preparation
  
  基于公司 master 的 P4 路径接入 V2 监听器、离线上下文与显式配置挂载，保留公司发布与回执流程。P3 只读预览默认关闭。 / Adapt the corporate P4 path to the V2 listener, pinned named build contexts and explicit profile mounts. Preserve registry receipts and keep the read-only P3 preview opt-in.
@@ -161,3 +219,5 @@ index 5722b7291a1828d3d8c032b71e751bef30015bae..70749321817eac3352c11aae3317fb0e
 +新增 `Dockerfile.p2`，使用固定 Debian/Python 3.13 基础镜像、经过哈希校验的 CPU 依赖及固定版本的源码和界面输入。P2 无 Core 配置时退出。P4-only 和 SIT pilot 入口继续独立；P3 默认关闭。Windows Docker 在离线安装期间因存储只读未能完成镜像导出。
 +
 +`Dockerfile.p2` uses a pinned Debian/Python 3.13 base, hash-verified CPU dependencies and pinned source and UI inputs. P2 refuses startup without Core configuration. The P4-only and SIT pilot targets remain independent, and P3 stays disabled by default. Read-only local Docker storage interrupted offline installation before image export.
++
++P2 沿用现有服务脚本启动方式。镜像构建中新增无网络冒烟，检查缺 Core 配置、健康和正常退出。 / P2 invokes the existing server script. A networkless build-time smoke checks missing Core configuration, health, and graceful exit.

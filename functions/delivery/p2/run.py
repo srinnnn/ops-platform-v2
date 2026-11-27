@@ -16,7 +16,7 @@ def main():
     except (KeyError, ValueError) as exc:
         raise SystemExit(f"P2 delivery configuration invalid: {exc}") from None
 
-    args = [sys.executable, "-m", "image_naming_ui.server", "--host", "0.0.0.0", "--port", "8766"]
+    args = [sys.executable, "/app/image_naming_ui/server.py", "--host", "0.0.0.0", "--port", "8766"]
     os.execv(sys.executable, args)
 
 

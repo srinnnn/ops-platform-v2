@@ -3,3 +3,4 @@
 !delivery/p2/
 !delivery/p2/run.py
 !delivery/p2/runtime.SHA256SUMS
+!delivery/p2/smoke.py

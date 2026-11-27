@@ -1,0 +1,745 @@
+{
+  "source_sha": "5f7123152cb2d9bba3d0b529a959e197868a4ea5",
+  "source_root_tree": "5b16822df67ef86a165566de5d4aadbb972450d5",
+  "components": [
+    {
+      "target": "ops-portal",
+      "target_branch": "build/portal-bee-static-build",
+      "source_directory": "frontend",
+      "source_tree_id": "6e5739ddf287f6aab7c8fb987f16536dc27fb825",
+      "target_base_sha": "b7280e59ac26254374eb823ec9bbf31544cf3d77",
+      "delivery_sha": "6e11b7f8924a155446ae66223cfd4d3b06ab57bc",
+      "delivery_status": "LOCAL_ONLY",
+      "added": 28,
+      "modified": 3,
+      "deleted": 0,
+      "company_only_paths": 0,
+      "company_only_paths_unchanged": 0,
+      "retention_inventory_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "changed_files": [
+        {
+          "target_path": "docs/CHANGELOG.md",
+          "source_path": "frontend/docs/CHANGELOG.md",
+          "source_blob": "100867cb411042866ddda8080f12bc310dad2f0b",
+          "base": {
+            "mode": "100644",
+            "oid": "cff2dc0542f84742378e2c7ddd28a2ab7bf9ffcb"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "96e0c53329706aff3eb83f2138061dd05a1166d8"
+          }
+        },
+        {
+          "target_path": "frontend/src/test/p3-local-routing.test.ts",
+          "source_path": "frontend/frontend/src/test/p3-local-routing.test.ts",
+          "source_blob": "fcc1e764b2ec365b0b4e4250e7b107ba432e4220",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "fcc1e764b2ec365b0b4e4250e7b107ba432e4220"
+          }
+        },
+        {
+          "target_path": "frontend/src/test/setup.ts",
+          "source_path": "frontend/frontend/src/test/setup.ts",
+          "source_blob": "46bb2a97ce96114a558f2fae4576c9300f2cd5ca",
+          "base": {
+            "mode": "100644",
+            "oid": "e4063ed1706936982d7d5deb7f84f016eb9c128d"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "46bb2a97ce96114a558f2fae4576c9300f2cd5ca"
+          }
+        },
+        {
+          "target_path": "frontend/vite.config.ts",
+          "source_path": "frontend/frontend/vite.config.ts",
+          "source_blob": "4eafc2783ff4f749c32a309aa7349c19e6015937",
+          "base": {
+            "mode": "100644",
+            "oid": "f13168e6a1abdfc2527f941319072b2360faea30"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "4eafc2783ff4f749c32a309aa7349c19e6015937"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/DELIVERY.md",
+          "source_path": "frontend/modules/p2-image/DELIVERY.md",
+          "source_blob": "715e71321c31feac3182e1f1bd1b58970b4d6b3e",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "715e71321c31feac3182e1f1bd1b58970b4d6b3e"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/admin.css",
+          "source_path": "frontend/modules/p2-image/admin.css",
+          "source_blob": "a69eb9809817b62dd1cb844022522625bc27391f",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "a69eb9809817b62dd1cb844022522625bc27391f"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/admin.js",
+          "source_path": "frontend/modules/p2-image/admin.js",
+          "source_blob": "92cab3d79b586e0f8d1259e6fcf128f02026a6dd",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "92cab3d79b586e0f8d1259e6fcf128f02026a6dd"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/app.js",
+          "source_path": "frontend/modules/p2-image/app.js",
+          "source_blob": "24f4321a3ee76d8f6a65e0afe94d120c2078260b",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "24f4321a3ee76d8f6a65e0afe94d120c2078260b"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/auth-ui.js",
+          "source_path": "frontend/modules/p2-image/auth-ui.js",
+          "source_blob": "876a97a9695dff6db8abe4498b82af51827f3318",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "876a97a9695dff6db8abe4498b82af51827f3318"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/brand-theme.css",
+          "source_path": "frontend/modules/p2-image/brand-theme.css",
+          "source_blob": "d8d226fdf6a66a5ad28358be1c098b436a6b0597",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "d8d226fdf6a66a5ad28358be1c098b436a6b0597"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/brands.css",
+          "source_path": "frontend/modules/p2-image/brands.css",
+          "source_blob": "c3d03e9158525ff248b31f4dcd6757a0c7d0a997",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "c3d03e9158525ff248b31f4dcd6757a0c7d0a997"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/brands.js",
+          "source_path": "frontend/modules/p2-image/brands.js",
+          "source_blob": "bddf2a68cbd4d7a4bcf813fe174e36ad93d548f4",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "bddf2a68cbd4d7a4bcf813fe174e36ad93d548f4"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/catalog.js",
+          "source_path": "frontend/modules/p2-image/catalog.js",
+          "source_blob": "ea21fbb5b4af8ad85c7f4850900a24f5b0451422",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "ea21fbb5b4af8ad85c7f4850900a24f5b0451422"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/client-download.js",
+          "source_path": "frontend/modules/p2-image/client-download.js",
+          "source_blob": "d33f190d283c66cce4f672daaeb3bcd56580db38",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "d33f190d283c66cce4f672daaeb3bcd56580db38"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/collage.css",
+          "source_path": "frontend/modules/p2-image/collage.css",
+          "source_blob": "397d877416c37bbbdcbb282ec33f522300c8842a",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "397d877416c37bbbdcbb282ec33f522300c8842a"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/collage.js",
+          "source_path": "frontend/modules/p2-image/collage.js",
+          "source_blob": "5845220f7c5809b26445cee3b4ccb47ad47c88d8",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "5845220f7c5809b26445cee3b4ccb47ad47c88d8"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/dam.html",
+          "source_path": "frontend/modules/p2-image/dam.html",
+          "source_blob": "2b567fc39cf8bb1735026523312a9461a7faeac5",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "2b567fc39cf8bb1735026523312a9461a7faeac5"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/huopan-config.css",
+          "source_path": "frontend/modules/p2-image/huopan-config.css",
+          "source_blob": "ac56103e8c5ee8e0cdfbf8ea16225ea6db45683a",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "ac56103e8c5ee8e0cdfbf8ea16225ea6db45683a"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/index.css",
+          "source_path": "frontend/modules/p2-image/index.css",
+          "source_blob": "00871589ed16ab1826782a3fa6ed3a499517e5bc",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "00871589ed16ab1826782a3fa6ed3a499517e5bc"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/index.html",
+          "source_path": "frontend/modules/p2-image/index.html",
+          "source_blob": "e4c92a9aade1eda8f62623d47d810abcea686ea7",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "e4c92a9aade1eda8f62623d47d810abcea686ea7"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/library-status.html",
+          "source_path": "frontend/modules/p2-image/library-status.html",
+          "source_blob": "9bc0ddbf6edc7e6d7ac625de904bc9be1a7d27d0",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "9bc0ddbf6edc7e6d7ac625de904bc9be1a7d27d0"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/login.html",
+          "source_path": "frontend/modules/p2-image/login.html",
+          "source_blob": "dfa3579158fb755371db1dbbd32fc6edda722162",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "dfa3579158fb755371db1dbbd32fc6edda722162"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/product-list.js",
+          "source_path": "frontend/modules/p2-image/product-list.js",
+          "source_blob": "2e52a82dde53c569a8c41324c244cd8e346b2cdb",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "2e52a82dde53c569a8c41324c244cd8e346b2cdb"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/styles.css",
+          "source_path": "frontend/modules/p2-image/styles.css",
+          "source_blob": "f020b16d6ed09242c0224559d36f8ce91ef28afe",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "f020b16d6ed09242c0224559d36f8ce91ef28afe"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/tests/smoke_browser.cjs",
+          "source_path": "frontend/modules/p2-image/tests/smoke_browser.cjs",
+          "source_blob": "99b1be445844bb3c1f3c2672aa37628dabc944c7",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "99b1be445844bb3c1f3c2672aa37628dabc944c7"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/tests/test_admin_page.cjs",
+          "source_path": "frontend/modules/p2-image/tests/test_admin_page.cjs",
+          "source_blob": "f1440b002e8079c43c7765a7d9d4f0977baf0057",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "f1440b002e8079c43c7765a7d9d4f0977baf0057"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/tests/test_core_csrf.cjs",
+          "source_path": "frontend/modules/p2-image/tests/test_core_csrf.cjs",
+          "source_blob": "0df1b0676e10134b66be44b4a816d0b5997647d4",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "0df1b0676e10134b66be44b4a816d0b5997647d4"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/tests/test_library_status_ui.cjs",
+          "source_path": "frontend/modules/p2-image/tests/test_library_status_ui.cjs",
+          "source_blob": "2326f2e3169fb3d31b704132516ca7c76f4f0ecc",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "2326f2e3169fb3d31b704132516ca7c76f4f0ecc"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/wireframe.css",
+          "source_path": "frontend/modules/p2-image/wireframe.css",
+          "source_blob": "3db8f34b48388f5af3c68100ee6f704f56820da3",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "3db8f34b48388f5af3c68100ee6f704f56820da3"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/wireframe.js",
+          "source_path": "frontend/modules/p2-image/wireframe.js",
+          "source_blob": "2f44826c0e6cac0742aa406ea87b8369294d2bf6",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "2f44826c0e6cac0742aa406ea87b8369294d2bf6"
+          }
+        },
+        {
+          "target_path": "modules/p2-image/workbench-path.js",
+          "source_path": "frontend/modules/p2-image/workbench-path.js",
+          "source_blob": "093b76185687a1af5b4594e4ca0d4b386aca4caf",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "093b76185687a1af5b4594e4ca0d4b386aca4caf"
+          }
+        }
+      ]
+    },
+    {
+      "target": "ops-core",
+      "target_branch": "main",
+      "source_directory": "backend",
+      "source_tree_id": "6a211fc622b01f6eeed9113cf8d5f2acc5398e75",
+      "target_base_sha": "a8e143dcf3c58693955359bd678b1981e7a57077",
+      "delivery_sha": "f073acfbcc7730f81bfefe7616d251cd9144ab5c",
+      "delivery_status": "LOCAL_ONLY",
+      "added": 0,
+      "modified": 3,
+      "deleted": 0,
+      "company_only_paths": 50,
+      "company_only_paths_unchanged": 50,
+      "retention_inventory_sha256": "fd667c1e088932c79510a27dea01fbbc1c931b27b95811621108bb046fa7b1d7",
+      "changed_files": [
+        {
+          "target_path": "Jenkinsfile",
+          "source_path": "backend/Jenkinsfile",
+          "source_blob": "c322e87666e3ef3dd1d2e0b99d9e10d1cd385a92",
+          "base": {
+            "mode": "100644",
+            "oid": "1e3197c49485eb4a62c950e8fe6763254a0b007e"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "e98b719654fd04ff1d58530d065dfd52becb8984"
+          }
+        },
+        {
+          "target_path": "docs/CHANGELOG.md",
+          "source_path": "backend/docs/CHANGELOG.md",
+          "source_blob": "d2112adbe95487deec68fa1909fa279d22eef377",
+          "base": {
+            "mode": "100644",
+            "oid": "5bd842a03c1a1b44177ef4c7ec74e4f3c46d422c"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "c01d99981a0898b6b71ef1861104668683492702"
+          }
+        },
+        {
+          "target_path": "scripts/test_bee_host_pipeline.py",
+          "source_path": "backend/scripts/test_bee_host_pipeline.py",
+          "source_blob": "2c458a0dbb7fb472e8c0ae99f17be26dea5520d2",
+          "base": {
+            "mode": "100644",
+            "oid": "2942299acd51c84c1ec2f14b1dd6b00638b95090"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "f78bff1e2297404c54f84a7f4219daacff00dae7"
+          }
+        }
+      ]
+    },
+    {
+      "target": "ops-p1-data",
+      "target_branch": "master",
+      "source_directory": "functions",
+      "source_tree_id": "741117a86e189f045cd92bc1142c8da7b5eb0ecd",
+      "target_base_sha": "9506c48e2dbac039004bf4e59f1264b1b16a88e3",
+      "delivery_sha": "32ebda0b277c7e8eab72092769f0f18d36bcf27d",
+      "delivery_status": "LOCAL_ONLY",
+      "added": 20,
+      "modified": 10,
+      "deleted": 0,
+      "company_only_paths": 36,
+      "company_only_paths_unchanged": 35,
+      "retention_inventory_sha256": "8d7b36391bb3e488bb1549f9cede19553c97ee5f0e57e397bd0198f754400cbe",
+      "changed_files": [
+        {
+          "target_path": ".dockerignore",
+          "source_path": "functions/.dockerignore",
+          "source_blob": "31872ccb3d112ab76e0add1482a6ac4b03255d51",
+          "base": {
+            "mode": "100644",
+            "oid": "0768d64b209b8838fb2dea4f927db224f4b46d58"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "31872ccb3d112ab76e0add1482a6ac4b03255d51"
+          }
+        },
+        {
+          "target_path": "Dockerfile",
+          "source_path": "functions/Dockerfile",
+          "source_blob": "3c68e5c448c54c8898fc224b08f9b8ddb409717b",
+          "base": {
+            "mode": "100644",
+            "oid": "a3abbc9321bc9f5fe7ea29a916046248314b1cb2"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "3c68e5c448c54c8898fc224b08f9b8ddb409717b"
+          }
+        },
+        {
+          "target_path": "delivery/p1/base-compat.SHA256SUMS",
+          "source_path": "functions/delivery/p1/base-compat.SHA256SUMS",
+          "source_blob": "11947f5daf82a9a43455b12a4c0cbdefcf46f9bf",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "11947f5daf82a9a43455b12a4c0cbdefcf46f9bf"
+          }
+        },
+        {
+          "target_path": "delivery/p1/prepare-runtime.sh",
+          "source_path": "functions/delivery/p1/prepare-runtime.sh",
+          "source_blob": "0daae1c72f234d42f28c011a0d692067e9fc486d",
+          "base": {
+            "mode": "100644",
+            "oid": "c116a655fa285078dd1481e341c79444c20479f2"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "0daae1c72f234d42f28c011a0d692067e9fc486d"
+          }
+        },
+        {
+          "target_path": "delivery/p4/build-bee.sh",
+          "source_path": null,
+          "source_blob": null,
+          "base": {
+            "mode": "100644",
+            "oid": "2312672bca5cffda5e8d380c49e0b4ead4d21391"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "d7d280f9a5125b27d0ec7e37e82d9599895478a4"
+          }
+        },
+        {
+          "target_path": "delivery/p4/container-entrypoint.sh",
+          "source_path": "functions/delivery/p4/container-entrypoint.sh",
+          "source_blob": "6a10b4db24eb44fed90f55799d2c20e78bebd377",
+          "base": {
+            "mode": "100644",
+            "oid": "4dd34fb53bc8a6c9bcaca14dd26effa16e7f90a1"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "6a10b4db24eb44fed90f55799d2c20e78bebd377"
+          }
+        },
+        {
+          "target_path": "docs/CHANGELOG.md",
+          "source_path": "functions/docs/CHANGELOG.md",
+          "source_blob": "0bc7fb04e9c24df50f6471221d59244a8d6ea393",
+          "base": {
+            "mode": "100644",
+            "oid": "7f115d8604bbc99be37c5e3b37dc90197de9ff53"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "5722b7291a1828d3d8c032b71e751bef30015bae"
+          }
+        },
+        {
+          "target_path": "docs/DEVELOPMENT.md",
+          "source_path": "functions/docs/DEVELOPMENT.md",
+          "source_blob": "026875767252544c7364a961ee11ea434a9dbc0e",
+          "base": {
+            "mode": "100644",
+            "oid": "13b74a9d4a9fde196eacb90297e81c02623f48a6"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "a822578db2593f9965e720f1c70903c2a6f66850"
+          }
+        },
+        {
+          "target_path": "functions_listener.py",
+          "source_path": "functions/functions_listener.py",
+          "source_blob": "71b8b0d03ff9428a26200d9d7f46ec8177662d8b",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "71b8b0d03ff9428a26200d9d7f46ec8177662d8b"
+          }
+        },
+        {
+          "target_path": "p1_platform/AGENTS.md",
+          "source_path": "functions/p1_platform/AGENTS.md",
+          "source_blob": "a0e3873e824df279e527074fd66c622ecc29753e",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "a0e3873e824df279e527074fd66c622ecc29753e"
+          }
+        },
+        {
+          "target_path": "p3/AGENTS.md",
+          "source_path": "functions/p3/AGENTS.md",
+          "source_blob": "c602eea43037011ded7f6d97f6f5a26f06e28a26",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "c602eea43037011ded7f6d97f6f5a26f06e28a26"
+          }
+        },
+        {
+          "target_path": "p3/README.md",
+          "source_path": "functions/p3/README.md",
+          "source_blob": "5b07de2859a36e8dbbea6973452c02fc63c0c0b8",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "5b07de2859a36e8dbbea6973452c02fc63c0c0b8"
+          }
+        },
+        {
+          "target_path": "p3/__init__.py",
+          "source_path": "functions/p3/__init__.py",
+          "source_blob": "2460e7a860a38a8e9b22c6a6ac582c3bac5f3586",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "2460e7a860a38a8e9b22c6a6ac582c3bac5f3586"
+          }
+        },
+        {
+          "target_path": "p3/__main__.py",
+          "source_path": "functions/p3/__main__.py",
+          "source_blob": "5f77ff41716676e9745fffd2a1f4e0019d3f888e",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "5f77ff41716676e9745fffd2a1f4e0019d3f888e"
+          }
+        },
+        {
+          "target_path": "p3/api.py",
+          "source_path": "functions/p3/api.py",
+          "source_blob": "fc633f6e2fea4026bee680dca3ec7b11901f2b91",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "fc633f6e2fea4026bee680dca3ec7b11901f2b91"
+          }
+        },
+        {
+          "target_path": "p3/asgi.py",
+          "source_path": "functions/p3/asgi.py",
+          "source_blob": "8fcf7d10adbe7e3c0163fd2400a3b9916428c910",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "8fcf7d10adbe7e3c0163fd2400a3b9916428c910"
+          }
+        },
+        {
+          "target_path": "p3/auth.py",
+          "source_path": "functions/p3/auth.py",
+          "source_blob": "406eed6e2a4de81bda144a5459720c74ede636a8",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "406eed6e2a4de81bda144a5459720c74ede636a8"
+          }
+        },
+        {
+          "target_path": "p3/docs/API_CONTRACT.md",
+          "source_path": "functions/p3/docs/API_CONTRACT.md",
+          "source_blob": "4d62513bfe6b9ae12bb301bc2946e1c4a7d7bdb6",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "4d62513bfe6b9ae12bb301bc2946e1c4a7d7bdb6"
+          }
+        },
+        {
+          "target_path": "p3/docs/CHANGELOG.md",
+          "source_path": "functions/p3/docs/CHANGELOG.md",
+          "source_blob": "b8417f9f633ad7f02da8b597d1e4096faad56453",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "b8417f9f633ad7f02da8b597d1e4096faad56453"
+          }
+        },
+        {
+          "target_path": "p3/price_preview.py",
+          "source_path": "functions/p3/price_preview.py",
+          "source_blob": "3906cdce030aa42959c6c51d90fe38f0d848d8f2",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "3906cdce030aa42959c6c51d90fe38f0d848d8f2"
+          }
+        },
+        {
+          "target_path": "p3/sort_preview.py",
+          "source_path": "functions/p3/sort_preview.py",
+          "source_blob": "d7679428e9a51b71b9cd36789fc7e380f285f8d5",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "d7679428e9a51b71b9cd36789fc7e380f285f8d5"
+          }
+        },
+        {
+          "target_path": "p3/tests/test_previews.py",
+          "source_path": "functions/p3/tests/test_previews.py",
+          "source_blob": "adf01ba2b3809f43681c96ce707b4b27ae22d6be",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "adf01ba2b3809f43681c96ce707b4b27ae22d6be"
+          }
+        },
+        {
+          "target_path": "p3/validation.py",
+          "source_path": "functions/p3/validation.py",
+          "source_blob": "71a1874e057b3f2987f396204489f49de2277c48",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "71a1874e057b3f2987f396204489f49de2277c48"
+          }
+        },
+        {
+          "target_path": "p4/AGENTS.md",
+          "source_path": "functions/p4/AGENTS.md",
+          "source_blob": "6eb58c627f85767d718d2d5bf05778941c19d8c3",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "6eb58c627f85767d718d2d5bf05778941c19d8c3"
+          }
+        },
+        {
+          "target_path": "p4/cli.py",
+          "source_path": "functions/p4/cli.py",
+          "source_blob": "b1efc14269f844eed0b509f351042dea22659a66",
+          "base": {
+            "mode": "100644",
+            "oid": "23b5d1101eb5c25dfa0f842ebbce9cc50bd72b82"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "b1efc14269f844eed0b509f351042dea22659a66"
+          }
+        },
+        {
+          "target_path": "p4/tests/test_p4_stop_proof.py",
+          "source_path": "functions/p4/tests/test_p4_stop_proof.py",
+          "source_blob": "06d7f862eb1a81e83f6ad6adea73a4c94a176386",
+          "base": {
+            "mode": "100644",
+            "oid": "878bea43f8528675154240a315cefe02427f75b1"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "06d7f862eb1a81e83f6ad6adea73a4c94a176386"
+          }
+        },
+        {
+          "target_path": "p4/tests/test_web_employee_flow.py",
+          "source_path": "functions/p4/tests/test_web_employee_flow.py",
+          "source_blob": "fdd0ec2953a554f48ee8b5bad4fcc99e0324558a",
+          "base": {
+            "mode": "100644",
+            "oid": "9d0ad14cb6c10e3f3bfa5472cddb8f8654f11764"
+          },
+          "delivery": {
+            "mode": "100644",
+            "oid": "fdd0ec2953a554f48ee8b5bad4fcc99e0324558a"
+          }
+        },
+        {
+          "target_path": "scripts/verify-offline-inputs.py",
+          "source_path": "functions/scripts/verify-offline-inputs.py",
+          "source_blob": "72ad86fdeb8e5b68b2db6bd38c7f2c86d07f522b",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "dd22415ae1eb07e2272a9244f16ddc4cffc5d9d9"
+          }
+        },
+        {
+          "target_path": "tests/test_offline_inputs.py",
+          "source_path": "functions/tests/test_offline_inputs.py",
+          "source_blob": "706371e3b05457636148deadc50291201462aaa9",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "706371e3b05457636148deadc50291201462aaa9"
+          }
+        },
+        {
+          "target_path": "tests/test_shared_p3_preview.py",
+          "source_path": "functions/tests/test_shared_p3_preview.py",
+          "source_blob": "470bdd3cea3d5eabaefb65bc4a32af84fb12156d",
+          "base": null,
+          "delivery": {
+            "mode": "100644",
+            "oid": "470bdd3cea3d5eabaefb65bc4a32af84fb12156d"
+          }
+        }
+      ]
+    }
+  ]
+}

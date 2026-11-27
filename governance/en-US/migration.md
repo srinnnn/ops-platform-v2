@@ -23,4 +23,4 @@ The main branches, candidates, and PRs under review in the [source register](../
 
 Trigger each target's checks independently according to actual dependencies. Verify the consumers of shared contract changes. Preserve each environment's verified deployment version and rollback steps. The existing approved one-way delivery process to company GitLab and production continues to apply.
 
-Migration is in progress locally. The GitHub branch protection API returned HTTP 403. Readback shows that target `main` is unprotected. The team must observe the PR process while private-repository protection remains unavailable.
+On 2026-11-27 PR #1 merged into `main` at `9eb7f29127a1483a928f66dc8ef6a37520a6f1f1`. Its source tree matches the accepted commit `f914a1251eb21a45e20f68f085b460f2886f86ad`. The documentation center registered ADR-024 at `d120494610f15a7ecb8da3e992ed91550ed428d1`. The branch API returned `protected: false`. The team continues to enforce its PR process. [Stabilization report](../../docs/POST_MERGE_STABILIZATION_REPORT.md)

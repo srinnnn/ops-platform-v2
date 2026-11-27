@@ -94,7 +94,8 @@ pipeline {
             when { anyOf{branch 'testing';branch 'ci';branch 'main'} }
             steps {
                 timeout(time: 20, unit: 'MINUTES') {
-                    sh '''#!/usr/bin/env bash
+                    dir('backend') {
+                        sh '''#!/usr/bin/env bash
                         set -e
                         source /service/software/gvm/gvm.sh || exit 1
                         gvm use ${GO_VERSION} || exit 1
@@ -109,7 +110,6 @@ pipeline {
                         go mod download
                         bash scripts/build-bee.sh
 
-                        docker images --filter="reference=${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:*" -q | xargs --no-run-if-empty docker rmi --force
                         docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7} -f ${DOCKER_NAME} ./
                         image="${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}"
                         image_id=$(docker image inspect --format '{{.Id}}' "$image")
@@ -119,7 +119,8 @@ pipeline {
                         docker pull "$image"
                         test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
                         docker image inspect --format '{{json .RepoDigests}}' "$image"
-                    '''
+                        '''
+                    }
                 }
             }
         }

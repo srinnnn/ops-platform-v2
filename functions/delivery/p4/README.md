@@ -8,14 +8,16 @@ See the V2 verification guide for build inputs and local commands. The source re
 
 系统信任库随签名的 Alpine ca-certificates 和 ca-certificates-bundle 20261020-r0 更新，覆盖使用系统 TLS 默认设置的调用。复核镜像组件时记录最终镜像中的 Python 与 APK 软件包，以及同一构建的镜像摘要。
 
-默认容器运行 P4 协调器的隔离配置，健康检查可由 Bee 探测，合成业务路由仅接受回环连接。正式 SIT 运行需要已接入的员工和 Agent 身份、交接入口、Bee 工作负载凭据，以及 Core 可信任务绑定、工作区及文件服务。构建镜像的过程不执行 SIT 发布。
+容器需要显式挂载配置或选择 SIT profile。可通过 Bee 探测健康检查。正式 SIT 运行需要已接入的员工和 Agent 身份、交接入口、Bee 工作负载凭据，以及 Core 可信任务绑定、工作区及文件服务。构建镜像的过程不执行 SIT 发布。
 
 ## 网页复查候选配置
 
-上海 Bee SIT 的发布变量 `OPS_P4_CONTAINER_PROFILE=biore-web-shanghai-sit` 选择通过挂载提供的上海配置。镜像期望只读文件路径 /etc/ops-p4/biore-web-shanghai-sit.json。入口校验 Bee 注入的 `ENV_ORIGIN=sit`。显式传入 `--config` 仍可用于已有挂载配置的环境。未选择发布配置的镜像启动仍使用隔离配置。
+上海 Bee SIT 的发布变量 `OPS_P4_CONTAINER_PROFILE=biore-web-shanghai-sit` 选择通过挂载提供的上海配置。镜像期望只读文件路径 /etc/ops-p4/biore-web-shanghai-sit.json。入口校验 Bee 注入的 `ENV_ORIGIN=sit`。显式传入 `--config` 仍可用于已有挂载配置的环境。缺少配置时入口退出。
 
 启用 ANF/HCO 和 BAPE 时，发布变量使用 `OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit`，`OPS_FIRST_PILOTS_CONFIG_JSON` 填正式登记的 `review_pilots`。使用 `p4-only` 时先只配置 P4 范围，`daily_report` 随组合镜像另行开启。各品牌的工作区密钥由 Bee 单独注入。仓库的 `first-pilots-ci.json` 只供无网络的合成检查。
 
-P4 服务以 `python -m p4.cli --container --port 8080 --config <挂载配置的路径>` 启动。按 [网页配置示例](biore-web.example.json) 设置 `mode=biore_web`、`public_origin` 员工访问 Portal 的 HTTPS 源地址、`biore_archive_core_origin` 受信 Core HTTPS 源地址。受控运行环境分别注入 `OPS_BUSINESS_CORE_WORKLOAD_SECRET` 用于归档和 `OPS_P4_BIORE_WORKSPACE_SECRET` 用于工作区。两个凭据各自使用独立 32 字节值的规范无填充 base64url 表示。网页运行只挂载配置文件，工作区由 Core 提供。同源入口将 `/api/p4/v2/*` 转发到 P4 并保留会话和 CSRF，`/api/core/v1/*` 继续转发到 Core。默认 `ci.json` 供隔离构建检查。
+P4 服务以 `python -m p4.cli --container --port 8080 --config <挂载配置的路径>` 启动。按 [网页配置示例](biore-web.example.json) 设置 `mode=biore_web`、`public_origin` 员工访问 Portal 的 HTTPS 源地址、`biore_archive_core_origin` 受信 Core HTTPS 源地址。受控运行环境分别注入 `OPS_BUSINESS_CORE_WORKLOAD_SECRET` 用于归档和 `OPS_P4_BIORE_WORKSPACE_SECRET` 用于工作区。两个凭据各自使用独立 32 字节值的规范无填充 base64url 表示。网页运行只挂载配置文件，工作区由 Core 提供。同源入口将 `/api/p4/v2/*` 转发到 P4 并保留会话和 CSRF，`/api/core/v1/*` 继续转发到 Core。本地检查可只读挂载 `ci.json` 并显式传入 `--config`。
+
+The image requires an explicit mounted configuration or a supported SIT profile. For isolated smoke tests, mount the synthetic CI configuration read-only and pass its path with `--config`.
 
 在干净的 Windows onedir 发布目录和 Chrome 扩展 dist 构建完成后执行 `python delivery/p4/package-toolkit.py --native <含BioreReview.exe的目录> --extension <dist目录> --output <独立品牌目录>`。Windows 包包含 Enable-BioreAssistant.ps1。员工首次解压到固定目录后运行它，即可注册本用户的登录启动项并启动助手。脚本打包两个不可变 ZIP，以 SHA-256 命名，并原子替换 catalog.json。发布者将目录内容发布到 Core 挂载的 NAS 工具目录，Portal 使用 Core 的品牌工具接口。空目录仍展示两个必需组件的待发布状态。真实员工凭据、浏览器配置及工作数据应存放在构建目录外。

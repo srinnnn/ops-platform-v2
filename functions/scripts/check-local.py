@@ -21,6 +21,7 @@ P1_TESTS = (
     "tests/unit/test_web_app.py",
 )
 P4_TESTS = (
+    "tests/test_offline_inputs.py",
     "p4/tests/test_web_review.py",
     "p4/tests/test_web_toolkits.py",
     "p4/tests/test_biore_archive_worker.py",

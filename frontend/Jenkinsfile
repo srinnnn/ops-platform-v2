@@ -11,18 +11,19 @@ pipeline {
             steps {
                 script {
                     // BEE #5 verified this NVM installation. Selection is job-local.
-                    def nodeBin = sh(script: 'bash tools/bee-select-node.sh', returnStdout: true).trim()
-                    env.PATH = "${env.WORKSPACE}/tmp/bee-toolchain/node_modules/.bin:${nodeBin}:${env.PATH}"
+                    def nodeBin = sh(script: 'bash frontend/tools/bee-select-node.sh', returnStdout: true).trim()
+                    env.PATH = "${env.WORKSPACE}/frontend/tmp/bee-toolchain/node_modules/.bin:${nodeBin}:${env.PATH}"
                 }
                 sh '''#!/usr/bin/env bash
 set -euo pipefail
+cd frontend
 node --version
 npm --version
 if ! command -v pnpm >/dev/null 2>&1 || [ "$(pnpm --version)" != '11.19.0' ]; then
     # Pinned job-local package manager; never npm -g or change shared NVM installation.
     test ! -L tmp
     test ! -L tmp/bee-toolchain
-    npm install --prefix "$WORKSPACE/tmp/bee-toolchain" --ignore-scripts \\
+    npm install --prefix "$PWD/tmp/bee-toolchain" --ignore-scripts \\
         --no-save --package-lock=false --no-audit --no-fund pnpm@11.19.0
 fi
 test "$(pnpm --version)" = '11.19.0'
@@ -33,6 +34,7 @@ test "$(pnpm --version)" = '11.19.0'
             steps {
                 sh '''#!/usr/bin/env bash
 set -euo pipefail
+cd frontend
 test "$(uname -s)" = Linux
 test -z "$(git status --porcelain --untracked-files=normal)"
 test ! -L frontend/dist
@@ -52,14 +54,14 @@ test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
         }
         stage('Install locked dependencies') {
             steps {
-                dir('frontend') {
+                dir('frontend/frontend') {
                     sh 'pnpm install --frozen-lockfile'
                 }
             }
         }
         stage('Typecheck and test') {
             steps {
-                dir('frontend') {
+                dir('frontend/frontend') {
                     sh '''#!/usr/bin/env bash
 set -euo pipefail
 pnpm typecheck
@@ -75,7 +77,7 @@ pnpm test --maxWorkers=2
                          'PORTAL_TLS_CERT=', 'PORTAL_TLS_KEY=',
                          'VITE_CORE_OPERATION_RECEIPTS=false',
                          'VITE_CORE_OPERATION_RECEIPT_UPLOADS=false']) {
-                    dir('frontend') {
+                    dir('frontend/frontend') {
                         sh 'pnpm build'
                     }
                 }
@@ -85,6 +87,7 @@ pnpm test --maxWorkers=2
             steps {
                 sh '''#!/usr/bin/env bash
 set -euo pipefail
+cd frontend
 test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
 test -z "$(git status --porcelain --untracked-files=normal)"
 [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]
@@ -120,18 +123,18 @@ cat "$output/build-info.txt"
 printf 'static_file_count='
 find frontend/dist -type f | wc -l
 '''
-                archiveArtifacts artifacts: "dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/*",
+                archiveArtifacts artifacts: "frontend/dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/*",
                     fingerprint: true, allowEmptyArchive: false
             }
         }
         stage('Build, verify and push Shanghai ACR image') {
             when { branch 'build/portal-bee-static-build' }
             steps {
-                sh 'bash tools/bee-build-image.sh'
+                sh 'cd frontend && bash tools/bee-build-image.sh'
             }
             post {
                 always {
-                    archiveArtifacts artifacts: "dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/image-*",
+                    archiveArtifacts artifacts: "frontend/dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/image-*",
                         fingerprint: true, allowEmptyArchive: true
                 }
             }

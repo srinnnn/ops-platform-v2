@@ -44,9 +44,9 @@ COPY functions_listener.py /app/
 COPY platform_task_workspace.py /app/
 COPY p4/validation/inventory_biore_workspace.py p4/validation/import_biore_workspace.py /app/p4/validation/
 COPY p4/tools/biore/app/backend/biore_review/*.py /app/p4/tools/biore/app/backend/biore_review/
-COPY delivery/p4/ci.json /etc/ops-p4/ci.json
 COPY delivery/p4/container-entrypoint.sh /usr/local/bin/ops-p4-entrypoint
-RUN mkdir -p /var/lib/ops-p4 && chown vmuser /var/lib/ops-p4
+RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
+    && mkdir -p /etc/ops-p4 /var/lib/ops-p4 && chown vmuser /var/lib/ops-p4
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER vmuser
 EXPOSE 8080
@@ -64,22 +64,22 @@ FROM p4-runtime AS sit-pilots
 USER root
 COPY delivery/p1/install-runtime.sh /tmp/install-p1-runtime.sh
 COPY delivery/p1/runtime.SHA256SUMS /tmp/p1-runtime.pin
+COPY delivery/p1/base-compat.SHA256SUMS /tmp/p1-base-compat.pin
 RUN --network=none --mount=type=bind,from=p1-dependency-inputs,source=/tmp/p1-runtime,target=/tmp/p1-runtime \
     --mount=type=bind,from=p1_base_compat,source=/,target=/tmp/p1-base-compat \
     manifest_sha256="$(sha256sum /tmp/p1-runtime.pin | cut -d ' ' -f 1)" \
-    && printf '%s\n' \
-        '2b8e8919faa2fc7b52d36eebe2b42844d8a9e19e7e833de8e29883dd4eb0d6c1  busybox-extras-1.37.0-r20.apk' \
-        '3e782736df7039c2b8da2ff9bb4c79a67aee9520561c63e746b1c22ebb0938fb  curl-8.14.1-r4.apk' \
-        | (cd /tmp/p1-base-compat && sha256sum -c -) \
+    && (cd /tmp/p1-runtime && LC_ALL=C sha256sum apk/*.apk wheels/*.whl > /tmp/p1-inputs.actual) \
+    && cmp /tmp/p1-inputs.actual /tmp/p1-runtime.pin && rm /tmp/p1-inputs.actual \
+    && (cd /tmp/p1-base-compat && sha256sum -c /tmp/p1-base-compat.pin) \
     && apk --no-network --repositories-file /dev/null verify /tmp/p1-runtime/apk/*.apk /tmp/p1-base-compat/busybox-extras-1.37.0-r20.apk /tmp/p1-base-compat/curl-8.14.1-r4.apk \
     && apk --no-network --repositories-file /dev/null add /tmp/p1-runtime/apk/busybox-1.37.0-r20.apk \
         /tmp/p1-runtime/apk/busybox-binsh-1.37.0-r20.apk /tmp/p1-runtime/apk/libcurl-8.14.1-r4.apk \
         /tmp/p1-base-compat/busybox-extras-1.37.0-r20.apk /tmp/p1-base-compat/curl-8.14.1-r4.apk \
     && sh /tmp/install-p1-runtime.sh /tmp/p1-runtime "$manifest_sha256" /opt/p1-python \
-    && rm /tmp/install-p1-runtime.sh /tmp/p1-runtime.pin
+    && rm /tmp/install-p1-runtime.sh /tmp/p1-runtime.pin /tmp/p1-base-compat.pin
 COPY p1_platform/*.py /app/p1_platform/
 COPY biore-daily-report后端/src/ /app/biore/src/
-COPY biore-daily-report后端/config/ /app/biore/config/
+COPY biore-daily-report后端/config/*.yaml /app/biore/config/
 COPY biore-daily-report前端/public/ /app/biore/frontend/
 RUN mkdir -p /var/lib/ops-p1 /var/lib/ops-p4-pilots \
     && chown vmuser /var/lib/ops-p1 /var/lib/ops-p4-pilots \

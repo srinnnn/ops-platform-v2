@@ -12,6 +12,8 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 开发流程
 
+使用 `scripts/verify-offline-inputs.py` 核验宿主机的三个受控包目录。正式镜像入口要求选择 SIT profile 或显式传入挂载配置。详见[镜像就绪报告](../../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md)。 / Use the host preflight for the three controlled package inputs; start the formal image with a supported SIT profile or explicit mounted configuration.
+
 V2 无容器回归、固定离线输入、共用 P3 配置及容器入口见 [V2 本地验证与离线构建](V2_LOCAL_VERIFICATION.md)。 / See the [V2 verification guide](V2_LOCAL_VERIFICATION.md) for the local suites, pinned build inputs, and shared P3 configuration.
 
 使用 `Dockerfile.integration` 构建同提交系统验收镜像。启动器为 `delivery/integration/run.py`，采用 Core 测试夹具及 Portal 的验收证书。见 [系统验收构建和端口](V2_LOCAL_VERIFICATION.md)。 / Build the same-revision acceptance image with `Dockerfile.integration`. The launcher takes the Core fixture and Portal acceptance CA. See the [verification guide](V2_LOCAL_VERIFICATION.md) for build and runtime commands.

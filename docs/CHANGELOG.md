@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-11-27 · 合并后稳定性检查 / Post-merge stabilization
+
+登记 PR #1 合并基线、ADR-024 主线及三目标构建状态。新增七仓逐文件核验，复核 1,298 条映射及后续 34 处路径变更。修正 Portal/Core Jenkins 模块路径和 Functions 正式配置选择，新增试点离线制品 SHA256 预检。八项品牌、权限和审计定向测试通过，337 项试点包哈希通过。四域正式镜像和 SIT 的外部前置条件详见[稳定性报告](POST_MERGE_STABILIZATION_REPORT.md)。
+
+Recorded the PR #1 merge, registered ADR-024 and the three build paths. Verified the original 1,298 mapped files and 34 subsequent path changes. Corrected Portal/Core Jenkins module paths and Functions profile selection, and added an offline package preflight. Eight targeted brand, permissions and audit tests passed, as did all 337 pilot package hashes. The [report](POST_MERGE_STABILIZATION_REPORT.md) records the remaining four-domain release image and SIT requirements.
+
 ## 2026-11-27 · 四域启动检查 / Four-domain readiness
 
 托管运行已构建三个镜像，Core 的四域授权均返回 200，首次 P1 员工请求返回 502。验收入口现在逐项检查 Portal 上游，并等待 Functions 内四个域全部就绪后才执行员工用例。浏览器按品牌匹配 P2 身份请求。

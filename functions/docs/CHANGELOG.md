@@ -12,6 +12,12 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 变更记录
 
+## 2026-11-27 · 正式镜像输入 / Formal image inputs
+
+核验 P1/P4 离线包和底座兼容包。正式入口要求显式配置，隔离测试配置由调用方挂载。本次补充安装前校验和宿主机预检。
+
+The formal image requires explicit configuration. Isolated tests may mount a fixture. Host preflight checks the three named build contexts, and the Dockerfile checks P1 inputs before the first package installation.
+
 ## 2026-11-26 · Functions 系统验收镜像 / Functions system acceptance image
 
 增加独立 Linux 验收镜像和进程入口。镜像复用 P1/P4 共用监听器、P3 只读预览与 P2 Core 工作台。Windows 原生进程用实际 Core `65026ca` 验证 P2 员工鉴权、跨品牌拒绝、CSRF 拒绝和合成货盘切换读回。同提交三容器运行由隔离系统验收作业记录。

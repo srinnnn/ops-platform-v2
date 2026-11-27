@@ -13,8 +13,9 @@ mkdir -p "$out/apk" "$out/wheels"
 python3 delivery/p1/fetch-apks.py delivery/p1/runtime.SHA256SUMS "$out/apk"
 apk --no-network --repositories-file /dev/null verify "$out"/apk/*.apk
 pipwheel=pip-26.3-py3-none-any.whl
-(cd delivery/p4/runtime && grep "  wheels/$pipwheel$" SHA256SUMS | sha256sum -c -)
-cp "delivery/p4/runtime/wheels/$pipwheel" "$out/wheels/"
+p4_runtime=${P4_RUNTIME_DIR:-"$root/delivery/p4/runtime"}
+cp "$p4_runtime/wheels/$pipwheel" "$out/wheels/"
+(cd "$out" && grep "  wheels/$pipwheel$" "$root/delivery/p4/runtime/SHA256SUMS" | sha256sum -c -)
 PIP_CONFIG_FILE=/dev/null PYTHONPATH="$out/wheels/$pipwheel" python3 -m pip --isolated download \
     --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes --no-cache-dir \
     --disable-pip-version-check --timeout 30 --retries 2 \

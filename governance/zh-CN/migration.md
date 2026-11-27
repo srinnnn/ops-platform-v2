@@ -23,4 +23,4 @@ Portal Shell 和 Runtime Remote 由 Frontend 承载。Backend 提供 Go Core 公
 
 根据实际依赖独立触发三个部署目标的检查。共享契约变更验证其下游。保留原有环境的已验证部署版本及回退步骤。生产和公司 GitLab 仍按现有单向交付与审批流程执行。
 
-当前尚在本地迁移。GitHub 分支保护接口返回 HTTP 403，目标 `main` 通过 API 回读为未受保护。PR 流程必须由团队执行，等待账号具备私有仓保护能力。
+2026-11-27，PR #1 合并到 `main`，提交为 `9eb7f29127a1483a928f66dc8ef6a37520a6f1f1`。其源码树与原验收提交 `f914a1251eb21a45e20f68f085b460f2886f86ad` 相同。文档中心已在 `d120494610f15a7ecb8da3e992ed91550ed428d1` 登记 ADR-024。分支接口返回 `protected: false`，继续由团队执行 PR 门禁。[稳定性报告](../../docs/POST_MERGE_STABILIZATION_REPORT.md)

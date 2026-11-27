@@ -94,9 +94,9 @@ pipeline {
             when { anyOf{branch 'testing';branch 'ci';branch 'main'} }
             steps {
                 timeout(time: 20, unit: 'MINUTES') {
-                    dir('backend') {
-                        sh '''#!/usr/bin/env bash
+                    sh '''#!/usr/bin/env bash
                         set -e
+                        cd backend
                         source /service/software/gvm/gvm.sh || exit 1
                         gvm use ${GO_VERSION} || exit 1
                         set -euo pipefail
@@ -119,8 +119,7 @@ pipeline {
                         docker pull "$image"
                         test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
                         docker image inspect --format '{{json .RepoDigests}}' "$image"
-                        '''
-                    }
+                    '''
                 }
             }
         }

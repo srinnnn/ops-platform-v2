@@ -1,8 +1,8 @@
 # 中台 V2.0 / Ops Platform V2.0
 
-中台员工门户、公共 Core 服务及 P1–P4 业务代码的统一源码仓。当前为迁移工作分支。使用前按迁移记录核对支持的入口和实际验证版本。
+中台员工门户、公共 Core 服务及 P1–P4 的统一源码仓。合并基线、三个构建入口、已验证的镜像及 SIT 前置条件见[合并后稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md)。
 
-Canonical source repository for the employee portal, shared Core services, and the P1–P4 business domains. This is a migration work branch. Check the migration record for the supported entry points and validated versions.
+Canonical source repository for the employee portal, shared Core services, and P1–P4. See the [post-merge stabilization report](docs/POST_MERGE_STABILIZATION_REPORT.md) for the merged baseline, build entries, tested images and SIT prerequisites.
 
 | 部署目标 / Deployment target | 构建上下文 / Build context |
 | --- | --- |

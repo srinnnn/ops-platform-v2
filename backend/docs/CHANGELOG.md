@@ -1,4 +1,8 @@
 ---
+
+## 2026-11-27 · 统一仓构建 / Monorepo build
+
+BEE 打包阶段在 backend 下执行，取消共享构建节点上的批量镜像删除。 BEE packaging runs in backend and preserves other images on the shared build node. [构建验证 / Build checks](../../docs/THREE_TARGET_BUILD_MATRIX.md)
 document_id: OPS-CORE-DOCS-CHANGELOG-MD
 title: "变更记录"
 version: V1.1

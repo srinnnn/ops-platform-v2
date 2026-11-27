@@ -9,7 +9,7 @@ The V2 combined build uses an approved pinned offline bundle. See the V2 build i
 在隔离 Alpine x86_64 环境中手工诊断时，可用系统 Python 3.12 从仓库根执行相同脚本。参数是全新的绝对目录。
 
 ```sh
-sh delivery/p1/prepare-runtime.sh /build-output/biore-runtime
+P4_RUNTIME_DIR=/mounted/p4-runtime sh delivery/p1/prepare-runtime.sh /build-output/biore-runtime
 ```
 
 根镜像从依赖准备阶段读取 `apk/`、`wheels/`、`SHA256SUMS`，以 Git 中锁定清单的 SHA-256 为预期值离线安装。P1 和 P4 各用独立 venv。准备脚本和安装脚本也可单独执行用于复查制品。
@@ -23,3 +23,7 @@ sh delivery/p1/install-runtime.sh /mounted/p1-runtime "$P1_RUNTIME_SHA256" /opt/
 ```sh
 /opt/p1-python/bin/python delivery/p1/smoke-runtime.py
 ```
+
+构建前的本地制品核验见[正式镜像就绪记录](../../../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md)。
+
+See the [formal image readiness report](../../../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md) for host-side input verification.

@@ -4,7 +4,8 @@ set -eu
 if [ "$#" -eq 0 ]; then
     case "${OPS_P4_CONTAINER_PROFILE:-}" in
         '')
-            set -- --config /etc/ops-p4/ci.json
+            echo "P4_CONTAINER_PROFILE_OR_MOUNTED_CONFIG_REQUIRED" >&2
+            exit 1
             ;;
         biore-web-shanghai-sit)
             if [ "${ENV_ORIGIN:-}" != sit ]; then

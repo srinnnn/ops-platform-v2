@@ -23,7 +23,9 @@ class HostPipelineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="core-host-pipeline-")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.workspace = Path(self.temp.name)
+        self.root = self.workspace / "backend"
+        self.root.mkdir()
         (self.root / "bin").mkdir()
         (self.root / "scripts").mkdir()
         (self.root / "config").mkdir()
@@ -38,6 +40,8 @@ class HostPipelineTests(unittest.TestCase):
         pipeline = (ROOT / "Jenkinsfile").read_text(encoding="utf-8")
         self.registry = re.search(r'^\s*HARBOR_ADDR\s*=\s*"([^"]+)"', pipeline, re.M).group(1)
         stage = pipeline.split("stage('打包&上传镜像')", 1)[1]
+        # A nested Jenkins dir places its active durable-task files inside the clean checkout.
+        self.assertNotRegex(stage.split("sh '''", 1)[0], r"\bdir\s*\(")
         shell = re.search(r"sh '''(.*?)'''", stage, re.S).group(1)
         self.assertEqual(shell.count("source /service/software/gvm/gvm.sh"), 1)
         shell = shell.replace("source /service/software/gvm/gvm.sh", 'source "$FIXTURE_ROOT/gvm.sh"')
@@ -109,8 +113,8 @@ esac
         cmd = 'export PATH=' + shlex.quote((self.root / "bin").as_posix()) + ':"$PATH"; '
         for name in ("git", "go", "docker"):
             cmd += name + '() { "$FIXTURE_ROOT/bin/' + name + '" "$@"; }; export -f ' + name + '; '
-        cmd += 'bash pipeline.sh'
-        result = subprocess.run([BASH, "-c", cmd], cwd=self.root, env=env, text=True,
+        cmd += 'bash backend/pipeline.sh'
+        result = subprocess.run([BASH, "-c", cmd], cwd=self.workspace, env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
         calls = self.root / "calls"
         self.calls = calls.read_text().splitlines() if calls.exists() else []

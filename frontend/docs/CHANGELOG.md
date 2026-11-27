@@ -1,4 +1,8 @@
 ---
+
+## 2026-11-27 · 统一仓构建 / Monorepo build
+
+BEE 流水线从统一仓根进入 Portal 的包、工具和归档目录。 The BEE pipeline selects Portal package, tool and archive paths from the monorepo root. [构建验证 / Build checks](../../docs/THREE_TARGET_BUILD_MATRIX.md)
 document_id: OPS-PORTAL-DOCS-CHANGELOG-MD
 title: "变更记录"
 version: V1.1

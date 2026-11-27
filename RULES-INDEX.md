@@ -3,7 +3,7 @@
 | 主题 / Topic | 入口 / Source |
 | --- | --- |
 | 全局开发 / Global development | [AGENTS](AGENTS.md) |
-| V2.0 架构决策 / V2.0 architecture decision | [ADR-024 documentation PR](https://github.com/srinnnn/ops-platform-docs/pull/32) |
+| V2.0 架构决策 / V2.0 architecture decision | [已登记 ADR-024 / Registered ADR-024](https://github.com/srinnnn/ops-platform-docs/blob/d120494610f15a7ecb8da3e992ed91550ed428d1/05_决策_DECISIONS/架构决策_ADR/ADR-024.md) |
 | 迁移、边界和证据 / Migration, boundaries, and evidence | [简体中文](governance/zh-CN/migration.md) · [English](governance/en-US/migration.md) |
 | 变更及验证 / Changes and verification | [Changelog](docs/CHANGELOG.md) |
 | 来源选择与回退 / Source selection and rollback | [中文](governance/zh-CN/source-selection.md) · [English](governance/en-US/source-selection.md) |

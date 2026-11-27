@@ -32,3 +32,11 @@ docker build --platform linux/amd64 --pull=false --network=none -f Dockerfile.p2
 ```
 
 `$p2Source` 指向固定 GitHub 源的 `functions/p2-image/backend`，`$p2Ui` 指向 Portal 子提交中的 `modules/p2-image`，`$p2Bundle` 包含已核验的 `debs/` 与 `wheels/`。 / These variables point to the pinned GitHub P2 backend, Portal child workbench source, and verified package bundle, respectively.
+
+## 第二轮 / Round 2
+
+**BLOCKED。** 最终公司候选仍为 `4f9c65c93fd3668172f42200864637f0af13fa5c`，无代码路径变更。 / The final company candidate remains the SHA above. No code paths changed in this round.
+
+- **本机故障 / Local blocker.** Docker Desktop 后台进程存在，Docker Engine 和 Buildx builder 查询超时。本机 Buildx 客户端为 0.37.1。Docker 数据 VHDX 位于 C 盘并约为 32.2 GB，检查期间 C 盘只余约 110–334 MB，D 盘约 38 GB。WSL 挂载表有 `rw`，实际构建存储可写性因 daemon 无响应为 UNKNOWN。历史本机日志已出现只读与 I/O 失败，现有证据支持存储空间不足是首要阻塞；未确认文件系统内部损坏。未删除、清理或移动 Docker 全局数据。 / Desktop processes existed while Engine and builder requests timed out. The Buildx client reported 0.37.1. The 32.2 GB Docker VHDX resides on C:, with roughly 110–334 MB free during inspection and about 38 GB free on D:. WSL lists the mount as rw, but daemon-side writeability is unknown. Prior read-only and I/O failures plus low free space block a safe build; internal corruption was not established. Global Docker data was not removed or relocated.
+- **本轮验收 / Verification.** 重新验证 P1/P4 的 337 个包和 P2 的 54 个包，19 项 Functions 本地测试通过。P2 与 P4-only 的独立镜像证据来自第一轮。P1/P4 组合构建、双运行单元实启、故障隔离和组合回退本轮未运行。 / Reverified the 337 shared inputs, the 54 P2 inputs and 19 local Functions checks. The independent P2 and P4-only image evidence is from Round 1. The combined build, simultaneous launch, failure isolation and pair rollback did not run this round.
+- **独立复审和 BEE / Independent review and BEE.** 组合镜像现有健康检查只覆盖 P4。双运行单元验收还需独立检查 P1、P4、P2，并以两个固定摘要连同挂载与配置做一次切回演练。公司模板对多镜像、独立探针与生命周期、只读挂载和组合回滚的能力为 UNKNOWN。 / The current combined image's Docker health probe covers P4. Pair acceptance also requires distinct P1, P4 and P2 probes, failure injection and rollback of two pinned digests with their configuration and mounts. Company template support remains unknown for multiple images, independent probes and lifecycle, read-only mounts, and pair rollback.

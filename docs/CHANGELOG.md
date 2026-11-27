@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-11-27 · 四域启动检查 / Four-domain readiness
+
+托管运行已构建三个镜像，Core 的四域授权均返回 200，首次 P1 员工请求返回 502。验收入口现在逐项检查 Portal 上游，并等待 Functions 内四个域全部就绪后才执行员工用例。浏览器按品牌匹配 P2 身份请求。
+
+The integration gate now checks both Portal upstream responses and all four Functions domains before running employee checks. The browser verifies the brand-scoped P2 identity request.
+
 ## 2026-11-26 · 同提交系统验收 / Same-commit system integration
 
 增加 Linux 三容器集成入口、仅用于验收的 P2 同源路径、临时 Core 合成身份与四域权限，以及无敏感会话值的运行回执。本地原生 Core 已实测两组工作区凭据的正向读写与跨域拒绝。最终同提交验收结果由 PR 的 `Same-commit system integration` 检查绑定。

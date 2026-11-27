@@ -15,6 +15,15 @@ core="$id-core"
 portal="$id-portal"
 functions="$id-functions"
 cleanup() {
+  local result=$?
+  if (( result != 0 )); then
+    for name in "$core" "$portal" "$functions"; do
+      if [[ "$(docker inspect -f '{{ index .Config.Labels "ops.system.run" }}' "$name" 2>/dev/null || true)" == "$id" ]]; then
+        docker inspect -f '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$name" || true
+        docker logs "$name" 2>&1 | grep -Eo "ModuleNotFoundError: No module named '[A-Za-z0-9_.]+'|[A-Za-z.]+Error: [A-Z_0-9]{4,}$|Functions integration child (shared|p2) exited \([0-9-]+\)|P1_DAILY_REPORT_WORKER_NOT_READY" | tail -n 8 || true
+      fi
+    done
+  fi
   for name in "$functions" "$portal" "$core"; do
     if [[ "$(docker inspect -f '{{ index .Config.Labels "ops.system.run" }}' "$name" 2>/dev/null || true)" == "$id" ]]; then
       docker rm -f "$name" >/dev/null || true
@@ -81,6 +90,7 @@ snapshot() {
 }
 pid=$(docker inspect -f '{{.State.Pid}}' "$core")
 origin=https://localhost:18443
+ready=false
 for ((i=0;i<90;i++)); do
   if ! snapshot | awk -v sha="$sha" '$5!="true" || $6!="0" || $7!=sha {bad=1} END{exit bad}'; then
     echo 'A component exited before readiness.'
@@ -90,10 +100,15 @@ for ((i=0;i<90;i++)); do
     done
     exit 1
   fi
-  if sudo nsenter -t "$pid" -n curl --noproxy '*' -fsS --max-time 2 --cacert "$run/tls/tls.crt" \
-       "$origin/api/p3/v1/health" "$origin/workbench/p2/healthz" >/dev/null 2>&1; then break; fi
+  if sudo nsenter -t "$pid" -n curl --noproxy '*' --fail-early -fsS --max-time 2 --cacert "$run/tls/tls.crt" \
+       "$origin/api/p3/v1/health" "$origin/workbench/p2/healthz" >/dev/null 2>&1 \
+     && docker exec "$functions" python /app/delivery/integration/run.py --health >/dev/null 2>&1; then
+    ready=true
+    break
+  fi
   sleep 1
 done
+[[ "$ready" == true ]] || { echo 'Timed out waiting for Portal HTTPS and all Functions workers'; exit 1; }
 snapshot >"$run/before"
 in_namespace=(sudo nsenter -t "$pid" -n --setuid "$(id -u)" --setgid "$(id -g)")
 "${in_namespace[@]}" python3 -B "$root/tests/system/verify.py" "$run"

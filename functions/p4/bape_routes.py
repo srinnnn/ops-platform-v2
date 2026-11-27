@@ -1,0 +1,93 @@
+"""Price verification facade over the scoped P4 pilot task and file APIs."""
+import hashlib
+import json
+from io import BytesIO
+from zipfile import BadZipFile, ZipFile
+from xml.etree.ElementTree import ParseError
+
+from fastapi import Form, Header, HTTPException, Request, UploadFile
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+
+from .bape_pilot import validate_parameters
+from .file_archive import MAX_FILE_BYTES
+
+PREFIX = "/api/p4/v1/bape/price-verifications"
+
+
+def _workbook(file):
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(422, "BAPE_TARGET_XLSX_REQUIRED")
+    content = file.file.read(MAX_FILE_BYTES + 1)
+    return content, inspect_source_bytes(content)
+
+
+def inspect_source_bytes(content):
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "BAPE_TARGET_TOO_LARGE")
+    try:
+        with ZipFile(BytesIO(content)) as archive:
+            entries = archive.infolist()
+            if len(entries) > 2000 or sum(item.file_size for item in entries) > 80 * 1024**2:
+                raise HTTPException(413, "BAPE_TARGET_TOO_LARGE")
+        book = load_workbook(BytesIO(content), read_only=True, data_only=False, keep_links=False)
+    except (BadZipFile, ValueError, KeyError, OSError, InvalidFileException, ParseError):
+        raise HTTPException(422, "BAPE_INVALID_WORKBOOK") from None
+    return book
+
+
+def install_bape_routes(app):
+    workspace = app.state.pilot
+
+    @app.post(PREFIX + "/inspection")
+    def inspect(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
+                shop_id: str = Form()):
+        workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
+        content, book = _workbook(file)
+        try:
+            sheets = []
+            if len(book.worksheets) > 64:
+                raise HTTPException(422, "BAPE_TOO_MANY_SHEETS")
+            for sheet in book.worksheets:
+                rows = []
+                for n, cells in enumerate(sheet.iter_rows(max_row=8, max_col=40, values_only=True), 1):
+                    values = [str(v)[:120] if v is not None else "" for v in cells]
+                    while values and not values[-1]:
+                        values.pop()
+                    if values:
+                        rows.append({"number": n, "values": values})
+                sheets.append({"name": sheet.title, "rows": rows})
+            return {"sha256": hashlib.sha256(content).hexdigest(), "sheets": sheets,
+                    "mapping_confirmation_required": True}
+        except (ValueError, KeyError, OSError, ParseError, BadZipFile):
+            raise HTTPException(422, "BAPE_INVALID_WORKBOOK") from None
+        finally:
+            book.close()
+
+    @app.post(PREFIX, status_code=202)
+    def create(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
+               shop_id: str = Form(), mapping: str = Form(),
+               key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
+        workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
+        try:
+            params = validate_parameters({"mapping": json.loads(mapping)})
+        except ValueError:
+            raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING") from None
+        content, book = _workbook(file)
+        try:
+            if params["mapping"]["sheet"] not in book.sheetnames:
+                raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
+        finally:
+            book.close()
+        task = workspace.create(request, {"tool": "bape", "operation": "price_review", "brand_id": brand_id,
+            "application_id": application_id, "shop_id": shop_id, "parameters": params,
+            "standard_sha256": hashlib.sha256(content).hexdigest()}, key)
+        if not task.get("execution_id"):
+            workspace.original(request, task["task_id"], content, file.filename)
+            workspace.dispatch(request, task["task_id"])
+        return workspace.detail(request, task["task_id"])
+
+    @app.get(PREFIX + "/{task_id}")
+    def detail(request: Request, task_id: str):
+        workspace.require_tool(task_id, "bape")
+        return workspace.detail(request, task_id)

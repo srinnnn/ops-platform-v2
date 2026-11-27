@@ -1,0 +1,2 @@
+*.sh text eol=lf
+runtime.SHA256SUMS text eol=lf

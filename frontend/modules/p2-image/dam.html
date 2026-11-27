@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DAM 联通与控制台</title>
+<style>
+:root{--ink:#1d1d1f;--sub:#6e6e73;--bg:#f5f5f7;--paper:#fff;--line:#d2d2d7;--blue:#0071e3;--blue-soft:#eaf4ff;--green:#16835a;--orange:#a45b00;--orange-soft:#fff7e9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif}.shell{max-width:1160px;margin:auto;padding:42px 25px 70px}.top{display:flex;justify-content:space-between;gap:16px;align-items:start}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--blue)}h1{font-size:43px;line-height:1.08;letter-spacing:-.05em;margin:10px 0}p{line-height:1.6}.sub{color:var(--sub);max-width:660px;margin:0}.status{font-size:13px;padding:8px 11px;border:1px solid var(--line);border-radius:999px;background:#fff;white-space:nowrap}.status.good{border-color:#bde2d0;background:#f2fff8;color:#11633f}.status.bad{border-color:#f0c891;background:var(--orange-soft);color:var(--orange)}
+.notice{margin:28px 0 20px;padding:14px 17px;border-radius:13px;background:var(--orange-soft);border-left:3px solid #e19a29;color:#79511d;font-size:14px}.notice b{color:var(--orange)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:19px;min-height:145px}.card small{color:var(--sub);display:block;font-size:12px}.card b{font-size:18px;letter-spacing:-.03em;display:block;margin:7px 0}.card p{font-size:13px;color:var(--sub);margin:0}.section{margin-top:44px}.section-head{display:flex;align-items:end;justify-content:space-between;gap:15px;margin-bottom:15px}.section h2{margin:0;font-size:27px;letter-spacing:-.04em}.section-head p{margin:0;color:var(--sub);font-size:14px}.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.flow-item{position:relative;background:#fff;border:1px solid var(--line);border-radius:15px;padding:15px;min-height:125px}.flow-item:not(:last-child):after{content:"→";position:absolute;right:-15px;top:50%;z-index:2;color:var(--blue);font-size:21px}.flow-item .no{font-size:12px;color:var(--blue);font-weight:700}.flow-item b{display:block;margin:16px 0 4px;font-size:14px}.flow-item span{font-size:12px;color:var(--sub)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden}.panel-bar{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:15px}.panel-bar h3{margin:0;font-size:17px}.panel-bar span{font-size:12px;color:var(--sub)}.panel-body{padding:20px}.split{display:grid;grid-template-columns:1.15fr .85fr;gap:19px}.form-row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.field{display:grid;gap:6px;flex:1;min-width:150px}.field label{font-size:12px;color:var(--sub)}input,select{height:40px;border:1px solid var(--line);border-radius:9px;padding:0 11px;font:inherit;color:var(--ink);background:#fff}input:focus,select:focus{outline:3px solid var(--blue-soft);border-color:var(--blue)}button{height:40px;border:0;border-radius:9px;padding:0 15px;background:var(--ink);color:#fff;font-weight:650;cursor:pointer;font:inherit}button.secondary{background:#fff;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}.help{font-size:12px;color:var(--sub);margin:12px 0 0}.readout{min-height:190px;background:#101012;border-radius:13px;color:#dfe7ef;padding:14px;overflow:auto;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap}.readout .ok{color:#75dea7}.readout .warn{color:#ffd07a}.readout .error{color:#ff9b9b}.folder-list{max-height:308px;overflow:auto;border:1px solid var(--line);border-radius:11px}.folder{display:flex;justify-content:space-between;gap:15px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:13px}.folder:last-child{border:0}.folder small{color:var(--sub)}.writebox{padding:20px;background:#fcfcfd;border-radius:14px;border:1px solid var(--line)}.writebox h3{margin:0 0 6px;font-size:17px}.writebox p{margin:0 0 14px;font-size:13px;color:var(--sub)}.writebox.disabled{background:#f6f6f7}.writebox.disabled .form-row{opacity:.55}.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:13px 0}.fact{border-radius:10px;background:#f5f5f7;padding:11px;font-size:12px}.fact b{display:block;font-size:16px;margin-top:4px}.footer{margin-top:30px;color:var(--sub);font-size:12px;text-align:center}
+@media(max-width:800px){.shell{padding:29px 15px 55px}.top,.section-head{display:block}.status{display:inline-block;margin-top:12px}.grid,.flow,.split,.facts{grid-template-columns:1fr}.flow-item:not(:last-child):after{content:"↓";left:50%;right:auto;top:auto;bottom:-20px}.flow{gap:23px}h1{font-size:36px}}
+</style>
+<link rel="stylesheet" href="/brand-theme.css?v=20261015-horizontal-v3">
+</head>
+<body class="dam-theme">
+<main class="shell">
+<div class="notice" style="border-left-color:#0071e3;background:var(--blue-soft);color:#1d3d66"><b>合并模式：</b>本页已并入「图片批量命名工作台」单端口（127.0.0.1:8765）。通过首页顶部 Tab 可在两个功能间切换；DAM 凭证与安全策略保持不变。</div>
+<header class="top"><div><div class="eyebrow">LOCALHOST → DAM OPENAPI</div><h1>DAM 联通与控制台</h1><p class="sub">用一个本机页面，把“接口是否打通、能看到哪些图池、素材查询结果是什么、是否允许安全写入”分别说清楚。浏览器不保存任何 DAM 凭证。</p></div><span class="status" id="serverStatus">正在检查本机服务…</span></header>
+<div class="notice"><b>当前安全模式：</b>默认只读。只有维护人员在本机配置启用写入，并将专属测试目录加入白名单后，创建图池和上传图片按钮才会真正调用 DAM 写接口。</div>
+<section class="grid">
+<div class="card"><small>环境</small><b id="env">未连接</b><p id="host">读取本机服务状态后显示。</p></div>
+<div class="card"><small>鉴权</small><b id="auth">未检测</b><p>通过 GET /bindings 验证 Key、Secret 和绑定上下文。</p></div>
+<div class="card"><small>目录读取</small><b id="folderState">未检测</b><p>读取 DAM 当前应用可见的根层图池目录。</p></div>
+<div class="card"><small>写入控制</small><b id="writeState">未检测</b><p>创建目录和真实上传受到两层本机安全开关保护。</p></div>
+</section>
+<section class="section">
+<div class="section-head"><div><h2>它如何真正控制 DAM</h2><p>前端从不直连 DAM。所有操作经过本机后端，后端保存凭证、做白名单判断，再调用 OpenAPI。</p></div></div>
+<div class="flow"><div class="flow-item"><div class="no">01</div><b>页面选择动作</b><span>查询图池、选择文件、创建目录</span></div><div class="flow-item"><div class="no">02</div><b>本机后端校验</b><span>凭证、写入开关、目录白名单、二次确认</span></div><div class="flow-item"><div class="no">03</div><b>DAM OpenAPI</b><span>绑定、目录、素材、STS、完成入库</span></div><div class="flow-item"><div class="no">04</div><b>OSS 直传</b><span>仅上传阶段保存图片字节</span></div><div class="flow-item"><div class="no">05</div><b>返回资产结果</b><span>保存 folderId、assetId、requestId</span></div></div>
+</section>
+<section class="section">
+<div class="section-head"><div><h2>一键联通诊断</h2><p>先验证事实：当前连接的是哪个环境、哪个租户与运营组、能看到多少图池。</p></div><button id="diagnoseBtn">运行只读诊断</button></div>
+<div class="panel"><div class="panel-bar"><h3>诊断结果</h3><span>只调用 bindings 与 folders/children，不产生 DAM 修改。</span></div><div class="panel-body split"><div><div class="facts"><div class="fact">租户<b id="tenant">—</b></div><div class="fact">运营组<b id="catalog">—</b></div><div class="fact">权限模式<b id="scope">—</b></div></div><div class="folder-list" id="folderList"><div class="folder"><span>尚未读取目录</span><small>—</small></div></div></div><div class="readout" id="diagnoseLog">等待执行只读诊断…</div></div></div>
+</section>
+<section class="section">
+<div class="section-head"><div><h2>素材读取验证</h2><p>目录显示的 <code>assetCount</code> 只是目录元数据；这里会实际调用 <code>POST /assets/query</code>，二者必须分开看。</p></div></div>
+<div class="panel"><div class="panel-bar"><h3>选择图池并查询</h3><span>最多显示 20 条；不会刷新签名链接或下载文件。</span></div><div class="panel-body"><div class="form-row"><div class="field"><label>图池 folderId</label><select id="folderSelect"><option value="">请先运行只读诊断</option></select></div><div class="field"><label>是否包含子目录</label><select id="subfolderSelect"><option value="false">仅当前图池</option><option value="true">包含子目录</option></select></div><button id="queryAssetsBtn" class="secondary">查询真实素材</button></div><p class="help">如果目录卡片显示素材数，但这里查询为 0，控制台会如实展示“目录元数据与实际查询不一致”，而不会误报成功。</p><div class="readout" id="assetLog">等待选择图池…</div></div></div>
+</section>
+<section class="section">
+<div class="section-head"><div><h2>受控写入演示</h2><p>只有在管理员已分配专属测试目录时才使用。请不要对业务正式目录启用这两个功能。</p></div><button id="uploadConfigBtn" class="secondary">读取上传限制</button></div>
+<div class="split">
+<div class="writebox disabled" id="createBox"><h3>建立测试图池</h3><p>调用 <code>POST /folders</code>。只允许在本机配置的父目录白名单下创建。</p><div class="form-row"><div class="field"><label>父目录 folderId</label><input id="parentId" placeholder="专属测试父目录 ID"></div><div class="field"><label>新图池名称</label><input id="folderName" placeholder="例如：安踏周报-UAT-20260911"></div><div class="field"><label>确认口令</label><input id="createConfirm" placeholder="输入 CREATE"></div><button id="createBtn">创建图池</button></div><p class="help" id="createHelp">读取本机配置后显示可写状态。</p></div>
+<div class="writebox disabled" id="uploadBox"><h3>上传一张测试图片</h3><p>调用 STS init → OSS 直传 → STS complete。上传后返回 assetId，再回查确认。</p><div class="form-row"><div class="field"><label>目标图池 folderId</label><input id="uploadFolderId" placeholder="专属测试图池 ID"></div><div class="field"><label>选择文件</label><input id="fileInput" type="file" accept="image/*"></div><div class="field"><label>确认口令</label><input id="uploadConfirm" placeholder="输入 UPLOAD"></div><button id="uploadBtn">上传到 DAM</button></div><p class="help" id="uploadHelp">单文件本机演示上限 50MB；真实上传依赖 OSS SDK。</p></div>
+</div>
+<div class="panel" style="margin-top:16px"><div class="panel-bar"><h3>写入与上传结果</h3><span>返回数据会自动脱敏，不显示 Key、Secret、STS 或完整签名链接。</span></div><div class="panel-body"><div class="readout" id="writeLog">写入功能尚未调用。</div></div></div>
+</section>
+<section class="section">
+<div class="section-head"><div><h2>全功能验证台</h2><p>覆盖 flow HTML 第 9~12 步及附加接口：素材详情、签名刷新、标签查询与绑定、STS 状态与刷新。</p></div></div>
+
+<div class="panel" style="margin-bottom:14px"><div class="panel-bar"><h3>素材详情与签名刷新</h3><span>GET /assets/{id} · POST /assets/urls/refresh</span></div>
+<div class="panel-body">
+<div class="form-row">
+<div class="field"><label>素材 assetId</label><input id="detailAssetId" placeholder="例如 18976"></div>
+<button id="detailBtn" class="secondary">查询素材详情</button>
+<button id="refreshUrlBtn" class="secondary">刷新预签名URL</button>
+</div>
+<div class="readout" id="detailLog">等待操作…</div>
+</div></div>
+
+<div class="panel" style="margin-bottom:14px"><div class="panel-bar"><h3>标签查询与绑定</h3><span>GET /tags/tree · GET /tags/folder-scoped · POST /assets/{id}/tags</span></div>
+<div class="panel-body">
+<div class="form-row">
+<div class="field"><label>文件夹 collectionId</label><input id="tagCollectionId" placeholder="例如 6649"></div>
+<button id="tagTreeBtn" class="secondary">查全局标签树</button>
+<button id="tagFolderBtn" class="secondary">查文件夹可用标签</button>
+</div>
+<div class="form-row" style="margin-top:10px">
+<div class="field"><label>素材 assetId</label><input id="bindAssetId" placeholder="要绑定标签的素材ID"></div>
+<div class="field"><label>标签 tagIds（逗号分隔）</label><input id="bindTagIds" placeholder="例如 13"></div>
+<div class="field"><label>确认口令</label><input id="bindConfirm" placeholder="输入 TAG"></div>
+<button id="bindTagBtn">绑定标签</button>
+</div>
+<div class="readout" id="tagLog">等待操作…</div>
+</div></div>
+
+<div class="panel"><div class="panel-bar"><h3>STS 上传运维</h3><span>GET /upload/sts/status · POST /upload/sts/refresh</span></div>
+<div class="panel-body">
+<div class="form-row">
+<div class="field"><label>上传批次 uploadBatchId</label><input id="stsBatchId" placeholder="上传后返回的 batchId"></div>
+<button id="stsStatusBtn" class="secondary">查询STS状态</button>
+<button id="stsRefreshBtn">刷新STS凭证</button>
+<div class="field"><label>刷新确认口令</label><input id="stsConfirm" placeholder="输入 REFRESH" style="max-width:140px"></div>
+</div>
+<div class="readout" id="stsLog">等待操作…</div>
+</div></div>
+</section>
+
+<div class="footer">本控制台只监听 127.0.0.1。前端不接收 Open Secret；请先轮换任何曾出现在脚本、截图或终端记录中的 Secret。</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let health=null;
+let wbToken='';
+function text(el,value){$(el).textContent=value}
+function log(id,label,value,kind=""){const area=$(id);area.innerHTML='<span class="'+kind+'">'+label+'</span>\n'+escapeHtml(typeof value==="string"?value:JSON.stringify(value,null,2));}
+function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}
+async function api(path,options={}){const headers={"Content-Type":"application/json"};if(wbToken)headers["X-Workbench-Token"]=wbToken;const response=await fetch("/dam"+path,{headers,...options});const body=await response.json();if(!response.ok||!body.ok)throw new Error((body.code?body.code+": ":"")+body.message);return body;}
+function setWriteState(){const active=Boolean(health&&health.writeEnabled);text("writeState",active?"已启用（受限）":"默认只读");["createBox","uploadBox"].forEach(id=>$(id).classList.toggle("disabled",!active));["createBtn","uploadBtn"].forEach(id=>$(id).disabled=!active);const parents=(health?.allowedParentIds||[]).join(", ")||"未配置";const folders=(health?.allowedFolderIds||[]).join(", ")||"未配置";text("createHelp",active?"允许的测试父目录："+parents:"写入未启用：请在本机配置 write_enabled=true，并限定专属测试父目录。");text("uploadHelp",active?"允许上传的测试图池："+folders+"；单文件演示上限 50MB。":"写入未启用：上传按钮已锁定。");}
+async function init(){try{const cfgResp=await fetch("/api/config");const cfg=await cfgResp.json();wbToken=cfg.token||"";health=await api("/api/health");text("env",health.environment);text("host",health.host);text("writeState",health.writeEnabled?"已启用（受限）":"默认只读");const s=$("serverStatus");s.textContent="本机服务已就绪";s.className="status good";setWriteState();}catch(err){const s=$("serverStatus");s.textContent="本机服务不可用";s.className="status bad";text("host",err.message);}}
+function renderFolders(folders){const list=$("folderList"),select=$("folderSelect");list.innerHTML="";select.innerHTML='<option value="">请选择一个图池</option>';if(!folders.length){list.innerHTML='<div class="folder"><span>当前范围内没有根层目录</span><small>—</small></div>';return;}folders.forEach(f=>{const row=document.createElement("div");row.className="folder";row.innerHTML="<span>"+escapeHtml(f.name||"未命名")+" <small>#"+escapeHtml(f.id)+"</small></span><small>目录素材数："+escapeHtml(f.assetCount??0)+(f.hasChildren?" · 有子目录":"")+"</small>";list.appendChild(row);const opt=document.createElement("option");opt.value=f.id;opt.textContent="#"+f.id+" · "+(f.name||"未命名")+"（目录素材数 "+(f.assetCount??0)+"）";select.appendChild(opt);});}
+$("diagnoseBtn").onclick=async()=>{text("diagnoseLog","正在请求 /bindings 与 /folders/children…");try{const r=await api("/api/diagnose",{method:"POST",body:"{}"});text("auth","已连通");text("folderState","已读取 "+r.rootFolders.length+" 个");text("tenant",r.binding.tenantCode||"—");text("catalog",r.binding.catalogCode||"—");text("scope",r.binding.scopeMode||"—");renderFolders(r.rootFolders);log("diagnoseLog","✓ 诊断通过",r); }catch(err){text("auth","失败");log("diagnoseLog","✕ 诊断失败",err.message,"error");}};
+$("queryAssetsBtn").onclick=async()=>{const folderId=$("folderSelect").value;if(!folderId){log("assetLog","提示","请先选择图池。","warn");return;}text("assetLog","正在调用 POST /assets/query…");try{const r=await api("/api/assets/query",{method:"POST",body:JSON.stringify({folderId:Number(folderId),includeSubfolders:$("subfolderSelect").value==="true"})});const total=r.result?.total??0;const count=(r.result?.list||[]).length;log("assetLog","✓ 实际素材查询成功","total="+total+"，本次返回="+count+" 条\n\n"+JSON.stringify(r.result,null,2));}catch(err){log("assetLog","✕ 素材查询失败",err.message,"error");}};
+$("uploadConfigBtn").onclick=async()=>{try{const r=await api("/api/upload-config");log("writeLog","✓ 上传配置（只读）",r.config);}catch(err){log("writeLog","✕ 上传预检失败",err.message,"error");}};
+$("createBtn").onclick=async()=>{try{const r=await api("/api/folders/create",{method:"POST",body:JSON.stringify({parentId:Number($("parentId").value),name:$("folderName").value,confirmation:$("createConfirm").value})});log("writeLog","✓ 图池创建成功",r);}catch(err){log("writeLog","✕ 创建图池未执行",err.message,"error");}};
+$("uploadBtn").onclick=async()=>{const file=$("fileInput").files[0];if(!file){log("writeLog","提示","请选择图片文件。","warn");return;}const form=new FormData();form.append("folderId",$("uploadFolderId").value);form.append("confirmation",$("uploadConfirm").value);form.append("file",file);text("writeLog","正在执行 STS init → OSS 上传 → STS complete，请勿关闭页面…");try{const headers={};if(wbToken)headers["X-Workbench-Token"]=wbToken;const response=await fetch("/dam/api/upload",{method:"POST",headers,body:form});const r=await response.json();if(!response.ok||!r.ok)throw new Error((r.code?r.code+": ":"")+r.message);log("writeLog","✓ 图片已入库，请按 assetId 回查",r);}catch(err){log("writeLog","✕ 上传未完成",err.message,"error");}};
+$("detailBtn").onclick=async()=>{const id=$("detailAssetId").value.trim();if(!id){log("detailLog","提示","请输入素材 assetId。","warn");return;}text("detailLog","正在调用 GET /assets/"+id+"…");try{const r=await api("/api/assets/"+id);log("detailLog","✓ 素材详情",r.asset);}catch(err){log("detailLog","✕ 详情查询失败",err.message,"error");}};
+$("refreshUrlBtn").onclick=async()=>{const raw=$("detailAssetId").value.trim();if(!raw){log("detailLog","提示","请先在上方输入素材 assetId（多个用逗号分隔）。","warn");return;}const ids=raw.split(",").map(s=>Number(s.trim())).filter(n=>!isNaN(n));text("detailLog","正在调用 POST /assets/urls/refresh…");try{const r=await api("/api/assets/urls/refresh",{method:"POST",body:JSON.stringify({assetIds:ids})});log("detailLog","✓ 预签名URL已刷新",r.result);}catch(err){log("detailLog","✕ 刷新失败",err.message,"error");}};
+$("tagTreeBtn").onclick=async()=>{text("tagLog","正在调用 GET /tags/tree…");try{const r=await api("/api/tags/tree");log("tagLog","✓ 全局标签树（共 "+(r.tags?.length||0)+" 个根标签）",r.tags);}catch(err){log("tagLog","✕ 标签树查询失败",err.message,"error");}};
+$("tagFolderBtn").onclick=async()=>{const cid=$("tagCollectionId").value.trim();if(!cid){log("tagLog","提示","请输入文件夹 collectionId。","warn");return;}text("tagLog","正在调用 GET /tags/folder-scoped…");try{const r=await api("/api/tags/folder-scoped?collectionId="+cid);log("tagLog","✓ 文件夹可用标签（"+(r.tags?.length||0)+" 个）",r.tags);}catch(err){log("tagLog","✕ 文件夹标签查询失败",err.message,"error");}};
+$("bindTagBtn").onclick=async()=>{const aid=$("bindAssetId").value.trim();const tids=$("bindTagIds").value.trim();if(!aid||!tids){log("tagLog","提示","请填写素材 assetId 和标签 tagIds。","warn");return;}const tagIds=tids.split(",").map(s=>Number(s.trim())).filter(n=>!isNaN(n));text("tagLog","正在调用 POST /assets/"+aid+"/tags…");try{const r=await api("/api/assets/"+aid+"/tags",{method:"POST",body:JSON.stringify({tagIds:tagIds,confirmation:$("bindConfirm").value})});log("tagLog","✓ 标签已绑定",r.asset);}catch(err){log("tagLog","✕ 标签绑定失败",err.message,"error");}};
+$("stsStatusBtn").onclick=async()=>{const bid=$("stsBatchId").value.trim();if(!bid){log("stsLog","提示","请输入 uploadBatchId。","warn");return;}text("stsLog","正在调用 GET /upload/sts/status…");try{const r=await api("/api/upload/sts/status?uploadBatchId="+encodeURIComponent(bid));log("stsLog","✓ STS状态",r.status);}catch(err){log("stsLog","✕ STS状态查询失败",err.message,"error");}};
+$("stsRefreshBtn").onclick=async()=>{const bid=$("stsBatchId").value.trim();if(!bid){log("stsLog","提示","请输入 uploadBatchId。","warn");return;}text("stsLog","正在调用 POST /upload/sts/refresh…");try{const r=await api("/api/upload/sts/refresh",{method:"POST",body:JSON.stringify({uploadBatchId:bid,confirmation:$("stsConfirm").value})});log("stsLog","✓ STS凭证已刷新",r.result);}catch(err){log("stsLog","✕ STS刷新失败",err.message,"error");}};
+init();
+</script>
+</body>
+</html>

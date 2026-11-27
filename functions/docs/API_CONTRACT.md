@@ -1,0 +1,160 @@
+---
+document_id: OPS-P1-DATA-DOCS-API-CONTRACT-MD
+title: "API 契约状态"
+version: V1.1
+status: DRAFT
+created_at: 2026-11-05
+updated_at: 2026-11-23
+maintainer: "待用户指定（角色：ops-p1-data 文档维护负责人）"
+applications: "ops-p1-data"
+related_adrs: "见文档中心 ADR_INDEX.md"
+---
+
+# API 契约状态
+
+## 上海 SIT P4 停止回执就绪状态
+
+`GET /api/health` 兼容既有探针。上海 SIT 的 `first-pilots-shanghai-sit` 配置显式启用 `OPS_P4_REQUIRE_PORTABLE_PROOF=0` 或 `1` 时，HTTP 200 保留 `status` 和 `service`，增加 `portable_stop_proof`，其 `anf`、`hco`、`bape` 字段均为布尔值。品牌已配置试点，且该品牌的每个已登记应用与店铺范围均有可用的停止回执验签配置时，对应字段为 `true`。该接口只读出 P4 服务端配置状态。默认响应继续为 `{"status":"ok","service":"p4"}`。
+
+## ADR-023 碧柔 P1 单日报
+
+选用 Core 工作区后，`POST /api/runs` 使用必填的 `Idempotency-Key` 和输入文件 SHA-256 新建或恢复同一任务。当前员工可用 `POST /api/runs/{job_id}/resume` 恢复本次运行，原字典恢复接口兼容同一动作。越权任务按不可见处理。同提交标识的日期或输入内容发生变化时返回 409。已有文件和仍不明确的提交先按原操作 ID 核对回执。
+
+下载授权只对已经核准并登记到 Core 的产物签发，文件摘要或大小不符时拒绝交付。试点启动配置仅装载单日报 API。
+
+P1 worker 使用同范围工作区凭据通过 `PUT /api/core/v1/service-task-workspaces/P1/{application_id}/{brand_id}/tasks/{task_id}/files/{operation_id}` 归档原表和结果。GET 原操作地址回读回执，GET 其 `/content` 仅回读已提交原件。回执的任务范围、文件角色、文件名、大小、SHA-256 及文件 ID 均受校验。员工读取结果仍走现有文件授权。
+
+## 2026-11-19 P4 五套工具隔离文件归档
+
+2026-11-23 碧柔服务归档消费 [Core PR #62 的固定契约](https://github.com/srinnnn/ops-core/blob/7b7a3794c4666ab1532ad35a63767fa3f77b1f49/docs/API_CONTRACT.md#共享容器签发与-p4-文件归档)。P4 用工作负载凭据调用 `POST /api/core/v1/service-credentials`，再用短期任务凭据调用 `PUT` 和 `GET /api/core/v1/service-file-uploads/{operation_id}`。PUT 传原始字节、文件角色、文件名、大小和 SHA-256。P4 核对回执的任务范围、操作 ID、文件角色、文件名、大小和 SHA-256。只有明确的回执未找到允许按原操作 ID 补传。两个阶段均取得匹配的已提交回执时，服务归档标为 `VERIFIED`。员工按既有授权下载接口另行核对字节。
+
+碧柔隔离交接启用后，由本机员工端调用 `PUT /api/p4/v1/tasks/{task_id}/biore-archive-handoff`，以 `application/zip` 提交已有任务证据包，并携带 `X-P4-Identity`、`X-P4-Execution-Id` 和 `X-P4-Archive-Sha256`。成功返回暂存时的归档状态。启用服务传输后，P4 在暂存提交后开始归档，员工可查询任务跟踪结果。员工及业务权限错误返回 401 或 403，错误执行或同任务变更文件返回 409，包大小或格式错误分别返回 413、415 或 422。此接口在隔离回环协调器中显式启用，远程格式待 PR #19 评审。
+
+协调器启用后台归档时，交接响应仍表示 P4 已持久暂存。Core 超时、限流及 5xx 由 P4 后台用原操作 ID 恢复。权限拒绝、操作冲突或文件校验拒绝暂停自动重试，错误沿用 `file_archive` 对应阶段字段。
+
+碧柔本机 UI 令牌保护三个归档入口，供已绑定任务的 P4 本机 Agent 使用。
+
+- `GET /api/v1/p4-standards/{plan_id}/source-files` 返回冻结清单摘要及文件 ID、名称、大小和 MIME。
+- `GET /api/v1/p4-standards/{plan_id}/source-files/{artifact_id}` 返回清单内的原始字节。
+- `GET /api/v1/p4-standards/{plan_id}/runs/{run_id}/evidence-package` 返回该清单下已完成证据生成的运行 ZIP。
+
+ANF/HCO 由配置启用的 `/api/p4-archive/workbooks/{workbook_id}`、`/runs/{review_id}` 及对应文件子路径提供本机读取。归档结果读取同时校验工作簿、品牌、活动及标准摘要，使用独立本机 Bearer 令牌。
+
+P4 Native Host 在配置启用的任务 context 返回可选 `archive_enabled`。扩展以 `archive_inputs` 提交当前任务的本机批次或标准引用，P4 Native Host 核对来源、任务绑定和 Core 执行状态后从受限本机目录读取；扩展的结果消息携带落盘摘要。Rituals Native Host 生成任务专属证据清单。
+
+P4 消费既有 Core 文件上传、元数据、下载授权、内容和操作回执查询/确认。既有 `GET /api/p4/v1/tasks/{id}` 在试点任务上追加可选 `file_archive` 字段，包含总体状态和两个阶段的状态、错误、文件角色、文件 ID、操作 ID、大小和 SHA-256。权限沿用任务查询的员工归属和 Core 授权。试点范围为本机合成环境。
+
+## 2026-11-17 P4 本地消费者整改
+
+无公共 HTTP、Core API 或 Envelope 变更。哥伦比亚/Rituals 扩展新增消费既有 Native `binding_status`，与 RAPIDO 一样只在本地和 Core 完成、归属与 result_ref 全部匹配后解除待协调标记。三套插件本地 P4 RPC 15 秒无响应则拒绝，不自动重试或清除标记；超时不等于未执行。Rituals `inspect_batch` 的平台任务在原本机引擎调用前验证绑定、Core 与标准摘要，原独立流程无待协调任务时保持兼容。已有未协调任务会保守阻止同扩展独立流程，需完成协调。见 [范围与验证](../p4/validation/P4_SIDE_FIXES_20261117.md)。
+
+P4 本地 Native Messaging 新增只读 `binding_status`（`op`、`task_id`），返回任务 ID 与 `released`；仅配置的扩展及工具可调用。本地与 Core 完成状态、来源、结果引用均确认才允许解除 RAPIDO 待协调记录；不改变公共 HTTP 或冻结 Envelope。见 [验证记录](../p4/validation/RAPIDO_RESTART_20261116.md)。
+
+## 2026-11-16 本地启动保护
+
+未新增或修改公共 HTTP API。本机 HTTP 工具创建请求和租约失败登记以同一锁串行，后续轮询不持有该锁。绑定 Core 的扩展通过 Native Host 请求 `context` 时，合成环境需配置 `core_url`，由服务身份读回 Core 执行/租约并再次检查本地任务绑定和状态；缺少确认客户端拒绝。Rituals 显式带 `p4_task` 的采集入口先取 context。配置旧合成 Host 的消费者需增加 `core_url`；无 Core 执行 ID 的原本地测试路径保持原处理。扩展 URL 发布检查与回调仍可竞争，状态读回不保证后续执行持续有效；真实设备身份和直接使用 Agent 的消费者仍待评审。
+
+## P4 启动前查询
+
+新增对现有 Core GET /api/core/v1/automation/executions/{execution_id}?brand_id=... 的本地合成消费：校验 RUNNING、execution_id、task_id、source_application、lease_id 与非空未来 lease_expires_at。查询失败、取消、过期和错绑不启动，P4 记录 UNKNOWN。Core API 与冻结 Envelope 未变；服务身份及租约语义的正式契约仍待确认。
+
+## 2026-11-13 P4 完成确认消费者修正
+
+消费者为p4/agent.py及p4/runtime.py；复用GET /api/core/v1/automation/executions/{execution_id}?brand_id=原任务品牌，不新增或修改Core API。查询使用P4服务owner身份，不能以执行端事件回执代替状态回读。响应execution的execution_id/task_id/source_application须匹配原P4任务，dispatch_state须为EXECUTION_COMPLETED，顶层result_ref须为已绑定本机结果的task_id。任何不一致、查询失败或缺少确认客户端均不得写COMPLETED；保留UNKNOWN供协调，禁止盲重放事件或重跑业务。直接调用Agent的集成方须提供completion_client；原本机无Core任务路径不受影响。
+
+## 2026-11-13 P4 消费者复核
+
+Core固定e465139。P4本地API身份/授权查询收到上游5xx时，保留上游状态码，detail分别改为CORE_IDENTITY_UNAVAILABLE/CORE_AUTHORIZATION_UNAVAILABLE；401/403等拒绝仍保留原REJECTED标签。这样不把依赖故障提示为撤权。没有新增Core公开API或P4业务写入。
+
+Core开启operation_receipts/operation_receipt_uploads时，指定管理写入和文件上传须携带稳定Operation-Id及Idempotency-Key；重放可能返回COMMITTED回执，不能按首次业务对象解析。读回/确认由/operations契约约束。P4运行时的调度、执行事件和正式审计不在本次受保护路由清单内；文件仍只做合成契约测试，未自动上传原证据。新增测试显式开启回执并验证上传/回放/读回/确认；不是Portal消费者真实浏览器验收。
+
+## 2026-11-11 P4 本地联调接口
+
+仅 p4/ 专项实现：POST /api/p4/v1/tasks、GET /api/p4/v1/tasks/{id}、POST /api/p4/v1/tasks/{id}/dispatch；身份来自测试配置映射，当前品牌/员工/应用权限逐次查询 Core；创建使用 Idempotency-Key。工具范围 anf/biore/rapido/rituals/columbia。新增原工具只读标准端点：ANF GET /api/p4-standards/{workbook_id}，碧柔 GET /api/v1/p4-standards/{plan_id}，返回 standard_sha256，消费者为本机 P4 HTTP 适配器，原接口保持兼容。Native host context/result 仅接受配置的扩展来源及对应工具；输入/结果必须匹配任务、工具和标准摘要。见 ../p4/README.md。真实服务/设备身份未接入，不对外开放；P1 接口历史状态不变。
+
+P1 初始化基线实现状态：NOT_STARTED。P4 本地合成接口以本文件的 P4 专项记录为准。
+
+后续契约必须明确 owner、消费者、版本、用户/品牌/板块/应用/操作权限、请求响应、空值/精度、错误、幂等/事务/重试、审计和兼容验证。
+
+模板：[API_CONTRACT_TEMPLATE](https://github.com/srinnnn/ops-platform-docs/blob/main/07_TEMPLATES/API_CONTRACT_TEMPLATE.md)。不得把规划示例视为已实现接口。
+
+## V1.1 执行协议依赖
+
+P1 通过 [统一协议草案](https://github.com/srinnnn/ops-platform-docs/blob/main/docs/contracts/V1_1_EXECUTION_PROTOCOL.md) 与 [Runtime A/B 契约](https://github.com/srinnnn/ops-platform-docs/blob/main/docs/contracts/V1_1_RUNTIME_CONTRACT.md) 申请执行资源；协议方向已由用户确认采用 EMPLOYEE_AGENT / SERVER_WORKER / SERVER_EPHEMERAL_BROWSER 与 payload_ref；Envelope 结构已有限冻结，完整运行契约与 ARM 新 API 草案未冻结；不另造 API 或扩大冻结范围。P1 持有业务任务/指标/校验规则与最终结果，core 仅路由/租约/执行审计；执行成功不等于报表或入仓成功。
+实施前先确认一个品牌/店铺的指标、模板、来源粒度、时区、幂等/数仓回读与授权测试数据集；不把空值转零，不修改日周月独立口径。无 endpoint、数据库迁移、客户端或实际契约测试；T1-T4 均 NOT_TESTED。
+
+## 2026-11-06 用户澄清：BASELINE 与协议方向
+
+当前阶段为 BASELINE：先评审并冻结契约，再决定开发范围；尚无 DEVELOPMENT/发布授权。执行目标采用 V1.1 正文 EMPLOYEE_AGENT / SERVER_WORKER / SERVER_EPHEMERAL_BROWSER，并使用 payload_ref；Envelope 结构已获用户有限冻结批准（协议 `1.1-draft.1`），ENVELOPE_STATUS=FROZEN_AFTER_APPROVAL；FULL_CONTRACT_STATUS=NOT_FROZEN；AUTH_STATUS=PENDING；LEASE_STATUS=PENDING；DATABASE_STATUS=PENDING；B2_SECURITY_STATUS=PENDING；CONSUMER_CONFIRMATION=PENDING。运行语义和 ARM 新 API 草案仍待分别评审，不授予业务实现或临时浏览器真实登录权限。
+
+
+## Envelope 有限冻结记录与责任人状态
+
+协议 `1.1-draft.1` 的已审核字段/类型、条件及 payload_ref 结构按用户批准有限冻结，精确文件身份与168项结构用例绑定见 [ENVELOPE_FREEZE_RECORD](https://github.com/srinnnn/ops-platform-docs/blob/main/docs/contracts/ENVELOPE_FREEZE_RECORD.md)。ENVELOPE_STATUS=FROZEN_AFTER_APPROVAL；FULL_CONTRACT_STATUS=NOT_FROZEN；AUTH_STATUS=PENDING；LEASE_STATUS=PENDING；DATABASE_STATUS=PENDING；B2_SECURITY_STATUS=PENDING；CONSUMER_CONFIRMATION=PENDING。
+岗位按用户指定登记：API Owner 为 ops-core 后端技术负责人；P1-P4 各技术负责人、Windows Agent/Server Worker 技术负责人分别承担消费者职责，最终批准岗位为项目负责人。实际姓名均须核实，OWNER_UNCONFIRMED；portal 独立岗位仍待指定。见 [OWNER_REGISTER](https://github.com/srinnnn/ops-platform-docs/blob/main/docs/contracts/OWNER_REGISTER.md) 与 [CONSUMER_CONFIRMATION_MATRIX](https://github.com/srinnnn/ops-platform-docs/blob/main/docs/contracts/CONSUMER_CONFIRMATION_MATRIX.md)，本仓未代替任何消费者签署。完整运行契约、真实身份/租约/数据库/B2 安全及 ARM-01 至 ARM-10 新 API 草案均不在此次冻结范围，见 [REMAINING_CONTRACT_GATES](https://github.com/srinnnn/ops-platform-docs/blob/main/docs/contracts/REMAINING_CONTRACT_GATES.md)。仍为 BASELINE，无 DEVELOPMENT/发布授权。
+
+## BIORE_WEB_REVIEW_V1 联调接口
+
+下列路径以 `/api/p4/v2` 为前缀。范围固定为 `P4 / f394db42f21dc0b14546113c6bad3224 / p4-biore-review`。Portal 经员工同源会话访问，写请求带原始 Origin 和 CSRF。员工身份来自 Core。P4 在每次员工请求复核对应品牌、应用的 view 或 execute 权限。
+
+| 方法与路径 | 输入及结果 |
+| --- | --- |
+| POST /inputs?filename=... | 原始 XLSX 字节。返回 upload_id、name、sha256、size、sheets、options、recommended_id。|
+| GET /inputs/{upload_id} | 当前员工的上传摘要与工作表候选。|
+| POST /inputs/{upload_id}/preview | sheet、start_row、end_row、columns、absent_fields、phase_start、phase_end、shop_id。可选 phase、price_tolerance、stock_remaining、gift_rule_sources。返回 input_manifest_ref、standard、entries、gift_rules、warnings。时间使用 ISO 8601。|
+| GET /standards | 当前员工已生成的标准摘要列表。|
+| GET /device | 当前员工设备的 state 与 message。|
+| POST /tasks | 提交预览的 standard、input_manifest_ref、shop_id、tool=biore、operation=review、brand_id、application_id，带 Idempotency-Key。先持久创建，再向 Core 登记可信任务，返回本任务。|
+| POST /tasks/drafts | 员工选择 XLSX，提交 filename、size、sha256 和 Idempotency-Key。登记 Core 任务意图并返回 task_id、AWAITING_UPLOAD、source。重试沿用任务，同键不同原表返回 409。|
+| PUT /tasks/{task_id}/original | Portal 用本员工绑定 Core 后，以 application/octet-stream 提交与草稿完全一致的原表字节。Core 回执确认后进入 AWAITING_CONFIRMATION，返回 source 的 file_id、name、size、sha256、sheets、options、recommended_id。|
+| POST /tasks/{task_id}/preview | 使用既有工作表映射格式，从 Core 读取并校验同一任务的原表，再返回原有预览结构。|
+| PUT /tasks/{task_id}/confirmation | 提交本任务的 input_manifest_ref，保存冻结标准并进入 PREPARED。用同一预览引用重试返回当前任务。|
+| GET /tasks 或 /tasks/{task_id} | 列表支持 cursor、idempotency_key。详情提供 execution_state、progress、review_outcome、findings、archive_state、original_file_id、result_file_id。新链路任务同时提供 source，确认前标准摘要为空。|
+| POST /tasks/{task_id}/intent | 上次登记回执未取得时，向 Core 幂等重送已持久化的任务意图。随后 Portal 用当前员工会话 PUT Core 的 service-task-bindings/{task_id}。|
+| POST /tasks/{task_id}/dispatch | 已完成规则确认且 Core 绑定有效才能派发，重放使用同一任务与原始 issued_at。|
+| GET /tasks/{task_id}/input 或 /input/files/{sha256} | 已核验员工设备租约可取得本次 plan、standard_sha256、files 清单及对应字节。|
+| POST /tasks/{task_id}/progress | execution_id、channel (merchant/oms)、status (WAITING/RUNNING/WAITING_LOGIN/COMPLETED/UNKNOWN/FAILED)。|
+| POST /tasks/{task_id}/results | execution_id、result_id、result，绑定 task_id、tool、standard_sha256，载有既有引擎 details.run 及归一化 complete/outcome。|
+| GET /tasks/{task_id}/result-receipts/{result_id} | 按原标识找回含 result_sha256 的回执。|
+| PUT /tasks/{task_id}/archive | 结果落库后提交原始 ZIP 及 X-P4-Archive-Sha256，内含与冻结任务一致的原表、计划与本轮证据。新链路只在验证 Core 结果回执后返回双文件已确认台账。|
+| GET /toolkits?brand_id=... 或 /toolkits/{id}/content | 仅隔离模式使用。Portal 网页模式通过 Core 的 /api/core/v1/brand-toolkits/{brand_id} 查看和下载安装包。 |
+
+设备专用接口使用 Bearer 凭据及 X-P4-Resource-Id、X-P4-Resource-Generation、X-P4-Execution-Id、X-P4-Lease-Id、X-P4-Fencing-Token；由服务端向 Core 逐次验证任务与员工归属、资源代次及有效租约。归档状态 PENDING、PARTIAL、ARCHIVED 分别表示无已确认文件、部分已有回执、两份独立文件均收到回执。结果包下载由 Core 按员工当前权限办理。
+
+新链路为 Portal 与员工助手扩展。Portal 设置任务草稿后自动绑定再上传，确认后才调用派发。员工助手的任务输入响应带 `workspace_storage: "core"`，归档要求双文件已确认。P4 使用同任务 Bearer 调用 `GET /api/core/v1/service-file-uploads/{operation_id}/content` 读取原表，并校验响应长度、SHA-256 头和实际内容。旧 Portal 的 /inputs、POST /tasks 和标准列表仅适用于隔离旧链路。正式切换前按开发说明先核对需要保留的任务。
+
+P4 使用独立工作区凭据 `OPS_P4_BIORE_WORKSPACE_SECRET` 调用 `/api/core/v1/service-task-workspaces/P4/{application_id}/{brand_id}/tasks`。创建提交 `task_id`、`employee_id`、`idempotency_key`、`request_sha256`、`payload`、`summary`，同员工、同键、同摘要返回已建立的任务。同键异摘要返回 409。详情保留完整工作区，列表按员工及可选幂等键读取摘要，并透传 Core 的数字分页标记。更新提交 `expected_revision`、`payload` 和 `summary`。并发冲突时回读后尝试同一变更，达到上限返回 409。工作区大小上限为 12 MiB，摘要上限为 128 KiB。业务结果与原始文件的读写仍使用各自的设备及文件凭据。
+
+同一未确认任务的最新预览可被确认，跨标签页提交过时预览返回 409。已经确认的同一预览可重复提交并返回当前任务。
+
+工作表候选的 `item_rows` 为商品行数。有效商品行之间有间隔时，候选同时提供 `row_numbers`，其中是按升序排列的实际行号。预览可将这些行号直接用于本次核对范围。
+
+员工机本地控制面使用助手进程的 UI 访问令牌。PUT `/api/v1/p4-web-tasks/{task_id}/run` 接受 execution_id、standard_sha256 和已冻结 plan。重试返回相同 plan_id/run_id。GET 同路径下的 `/result`、`/evidence-package` 分别返回本轮冻结结果和证据 ZIP。GET `/api/v1/p4-device-status` 汇总当前版本扩展的配对与在线状态。原 v1 采集接口保留。
+
+## P4 试点员工端短期任务授权
+
+Portal 对已排队的 ANF/HCO 活动复核、BAPE 价格核验任务提供 `ops-p4-review://start?brand_id=…&application_id=…&task_id=…`。员工端把本次生成的随机校验值的 SHA-256 摘要，通过 Portal 页 `/p4/connect#brand_id=…&application_id=…&task_id=…&code_challenge=…` 交给员工确认。Portal 以员工会话和 CSRF 调用 Core `POST /api/core/v1/automation/my-review-session-grants`。
+
+员工端调用同源 Core `POST /api/core/v1/automation/review-session-grants/redeem`，JSON 仅含 `code_verifier`。授权前返回 404，员工端在有界窗口内重试。成功回执的 `brand_id`、`application_id`、`task_id` 必须与启动链接一致，同时提供 `device_bearer`、`resource_id`、`resource_generation`、`expires_at`。员工端继续使用既有资源、租约、任务输入、结果与回执接口，拒绝领取或恢复其他任务。已登记的执行端保持原接口与启动参数。
+
+短期授权执行端在提交结束事件前使用当次租约读回 `GET /api/p4/v1/tasks/{task_id}/input`。读回须匹配任务、应用、品牌、执行编号、结果回执及已验证输出文件的摘要和大小。Core 事件响应以 `event_id`、`dispatch_state`、`lease_current` 和 `execution_revision` 表示执行状态和修订。最终事件保留 `business_validation_required`。持有有效租约且业务读回通过后按下列流程处理停止证明。Core 核验结束前，由执行端将清理状态记为 `PENDING`。
+
+## ANF/HCO 本机停止回执
+
+现有本机 `POST /api/reviews` 支持可选的 `p4_execution` 对象，供 P4 短期授权执行端使用。传入此对象须提供现有本机归档 Bearer。启动绑定 `task_id`、`execution_id`、`brand_id`、`application_id`、`store_id`、`resource_id`、`resource_generation`、`lease_id`、`fencing_token` 及 `input_sha256`。工具核对品牌 UUID、店铺和原表字节，生成本机 `review_id`。同一任务和执行 ID 的相同请求读回原本机任务，对绑定的修改返回 409。普通本机复查继续使用原请求格式。
+
+同一 Bearer 可调用 `GET /api/p4-stop-receipts/capabilities`，以 `scopes` 返回配置了签发方的品牌 UUID 和店铺。`POST /api/p4-stop-receipts` 接受启动绑定及 `local_run_id`。浏览器控制会话关闭、执行线程结束且本机复查快照已保存后，返回 `{payload, signature}`。载荷含同一绑定及 `version=P4_STOP_V1`、`key_id`、UTC `stopped_at`、`active_operations=0` 和 `control_channel=CLOSED`。签名为规范化 UTF-8 JSON（键排序、紧凑分隔、不转义 Unicode）的 HMAC-SHA256 十六进制小写值，key 为独立配置的 32 字节。绑定不符返回 404，关闭未确认返回 409。进程重启后，工具拒绝重复执行已领取的本机请求。已取得的签名可从 P4 执行端日志状态按原请求继续提交。
+
+## P4 受信工具停止证明
+
+获得同一次有效任务租约后，`GET /api/p4/v1/tasks/{task_id}/input` 在对应品牌、应用和店铺已配置受信签名者时包含 `stop_proof_required: true`。短期员工端在本机复核启动前检查本机工具声明的停止证明范围，并在启动时绑定任务、执行、设备代次、租约、栅栏编号及原表 SHA-256。已登记设备继续使用原启动协议。
+
+执行端取得本机工具签发的 `{payload,signature}` 后，调用 `POST /api/p4/v1/tasks/{task_id}/stop-proof`。请求使用同一次设备租约。签名为 HMAC-SHA256 的小写十六进制，内容为 UTF-8 编码、键排序、无空格的 `P4_STOP_V1` JSON payload。签名绑定 `key_id,task_id,execution_id,brand_id,application_id,store_id,resource_id,resource_generation,lease_id,fencing_token,local_run_id,input_sha256,stopped_at,active_operations,control_channel`。有效回执要求原工具正在处理的活动数为 0 且控制通道为 `CLOSED`。P4 校验配置信任、当次租约、结果与已核验归档后，通过 Core 的任务级服务凭据登记证明。成功响应为 `{task_id,execution_id,proof_sha256,state:'RECORDED'}`，摘要覆盖完整签名回执。
+
+短期执行端完成事件的 `result_ref` 为本次持久化结果编号。直到 Core 明确返回 `closure_state=RECEIVED`，任务保持待核对状态。ANF/HCO 工具暂时返回 `409 P4_STOP_NOT_CONFIRMED` 时，员工端在授权时间内继续等同一份回执。
+
+## BAPE 本机停止回执
+
+受控侧车的 `/api/v1/brands/BAPE/prices/status` 增加 `capabilities.p4_stop_proof` 和 `p4_stop_proof_brand_id`。员工端在下载和上传原表前核对该能力、品牌和店铺。`POST /verifications` 使用原有本机 Bearer、任务 ID 作为 `Idempotency-Key`，并携带与 ANF/HCO 相同的 `p4_execution`。侧车按已登记文件摘要、专用店铺和发起范围保存绑定，再调用固定 V24 核价。完全相同的启动请求读回原批次。绑定不一致返回 409。
+
+同一路由前缀下的 `POST /p4-stop-receipts` 接受 `p4_execution` 的全部字段和 V24 `local_run_id`。只有导出和报告完成、该运行从队列退出且专用 Chrome 会话关闭后，才返回 `P4_STOP_V1` 签名回执。未知运行返回 404，未能确认关闭返回 `409 P4_STOP_NOT_CONFIRMED`。同一运行可重新读回已签发的原回执。未配置签名时，侧车继续支持既有 `/verifications` 请求。

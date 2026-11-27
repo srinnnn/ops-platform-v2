@@ -1,0 +1,9 @@
+# Only independent, directly written daily fields may be delivered as blank.
+fields:
+  member_aov: {sheet: '粉丝&会员', column: O, required_before_next: false}
+  old_coupon_claims: {sheet: '粉丝&会员', column: S, required_before_next: false}
+  old_coupon_gmv: {sheet: '粉丝&会员', column: T, required_before_next: false}
+  new_coupon_claims: {sheet: '粉丝&会员', column: U, required_before_next: false}
+  new_coupon_gmv: {sheet: '粉丝&会员', column: V, required_before_next: false}
+# Cross-day basis must be complete before another date can be made.
+next_report_dependencies: [total_fans, previous_total_fans]

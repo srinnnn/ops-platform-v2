@@ -1,0 +1,12 @@
+{
+  "ha": {
+    "replicas": 2,
+    "cluster_id": "APPROVED_CLUSTER_ID_REQUIRED",
+    "config_version": "REVIEWED_CONFIG_VERSION_REQUIRED",
+    "source_version": "FIXED_BINARY_SOURCE_SHA_REQUIRED",
+    "signing_secret_ref": "APPROVED_OS_SIGNING_KEY_REFERENCE",
+    "encryption_secret_ref": "APPROVED_OS_ENCRYPTION_KEY_REFERENCE",
+    "shared_storage_id": "APPROVED_SHARED_STORAGE_ID_REQUIRED",
+    "expected_database_fingerprint": "COMPUTE_FROM_REVIEWED_NONSECRET_DATABASE_CONFIGURATION"
+  }
+}

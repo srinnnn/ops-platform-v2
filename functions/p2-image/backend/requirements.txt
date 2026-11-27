@@ -1,0 +1,13 @@
+# DAM workbench dependencies, verified with Python 3.13.9 on Windows.
+# Install: python -m pip install -r requirements.txt
+# Chinese-CLIP model weights are NOT a pip package; see deployment/LOCAL_DELIVERY.md.
+# Current inference code runs on CPU even if a CUDA-enabled torch is installed.
+numpy==2.3.5
+Pillow==12.0.0
+openpyxl==3.1.5
+torch==2.11.0
+transformers==5.14.1
+openai==2.52.0
+requests==2.32.5
+multipart==2.0.0
+alibabacloud-oss-v2==1.4.0

@@ -1,0 +1,33 @@
+import {chromium,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const project=fileURLToPath(new URL('..',import.meta.url));
+const root=process.env.BIORE_ACCEPTANCE_ROOT||resolve(project,'../_research/acceptance-20261021');
+const giftFile=process.env.BIORE_GIFT_FILE||'单品买赠_150567435903_202610210950.xlsx';
+const timestamp=giftFile.match(/_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})\.xlsx$/);
+if(!timestamp)throw Error('官方导出文件名缺少真实导出时间');
+const exportedAt=`${timestamp[1]}-${timestamp[2]}-${timestamp[3]}T${timestamp[4]}:${timestamp[5]}`;
+const ctx=JSON.parse(await readFile(resolve(root,process.env.BIORE_CONTEXT_FILE||'context.private.json'),'utf8'));
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const page=await browser.newPage({viewport:{width:1500,height:1000}});
+try{
+ await page.goto('http://127.0.0.1:19112/#token='+encodeURIComponent(ctx.ui_token));
+ await expect(page.getByText('本地服务已连接',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'报告',exact:true}).click();
+ const viewed=page.waitForResponse(r=>r.url().endsWith('/view')&&r.request().method()==='POST');
+ await page.getByRole('button',{name:'查看',exact:true}).first().click();
+ await viewed;
+ await page.getByRole('button',{name:'执行',exact:true}).click();
+ if(ctx.gift_target_run_id||ctx.dual_profile_run_id)await expect(page.getByText(ctx.gift_target_run_id||ctx.dual_profile_run_id,{exact:true})).toBeVisible();
+ const card=page.locator('.card').filter({has:page.getByRole('heading',{name:'导入商品买赠官方导出',exact:true})});
+ await card.locator('input[type=file]').setInputFiles(resolve(root,giftFile));
+ await card.getByLabel('真实导出时间',{exact:true}).fill(exportedAt);
+ await card.getByLabel('活动生效开始',{exact:true}).fill('2026-10-13T00:00');
+ await card.getByLabel('活动生效结束',{exact:true}).fill('2026-11-13T23:59:59');
+ await card.getByLabel('已确认本期全部关联商品买赠活动均在该导出中').check();
+ await card.getByRole('button',{name:'提交官方导出证据',exact:true}).click();
+ await expect(page.getByText('已导入 16 条赠品配置。',{exact:true})).toBeVisible();
+ await page.screenshot({path:resolve(root,'gift-upload-ui.png'),fullPage:true});
+ console.log('GIFT_REAL_UI_OK: 当前官方导出16行，目标清单已通过真实UI提交');
+}catch(e){await page.screenshot({path:resolve(root,'gift-upload-failure.png'),fullPage:true});console.error(e);process.exitCode=1;}finally{await browser.close();}

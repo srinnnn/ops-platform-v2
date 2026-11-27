@@ -1,0 +1,96 @@
+name: Migration checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  system:
+    needs: governance
+    if: ${{ needs.governance.outputs.targets != '[]' }}
+    name: Same-commit system integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.2'
+          cache-dependency-path: backend/go.sum
+      - name: Run Portal, Core and four Functions domains together
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash tests/system/run-linux.sh
+
+  governance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify governance, architecture and build selection
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 scripts/check_governance.py --base "$BASE"
+          python3 scripts/check_boundaries.py
+          python3 -m unittest discover -s scripts
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 scripts/select_builds.py --base "$BASE" | jq -cr '"targets=" + (.targets | tojson)' >> "$GITHUB_OUTPUT"
+      - name: Scan proposed commits for secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci-security.sh "$BASE"
+
+  components:
+    needs: governance
+    if: ${{ needs.governance.outputs.targets != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.governance.outputs.targets) }}
+    name: Verify ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: matrix.target == 'frontend'
+        with:
+          node-version: '24.19.0'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        if: matrix.target == 'backend'
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        if: matrix.target == 'functions'
+        with:
+          python-version: '3.12'
+      - name: Test selected component
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash scripts/ci-target.sh "$TARGET"
+      - name: Build local-equivalent Portal image
+        if: matrix.target == 'frontend'
+        run: docker build -f frontend/Dockerfile.local -t ops-portal:ci frontend
+      - name: Core publishing-script fixture tests
+        if: matrix.target == 'backend'
+        working-directory: backend
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+      - name: Build local-equivalent Core image
+        if: matrix.target == 'backend'
+        run: docker build -f backend/Dockerfile.local --build-arg CORE_SOURCE_SHA="$(git rev-parse HEAD)" -t ops-core:ci backend

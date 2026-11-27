@@ -1,0 +1,1050 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ops.invalid/brand-master-candidates-v1.schema.json",
+  "title": "Owner-confirmed brand candidates V1; never a database migration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "data_kind",
+    "verification_basis",
+    "third_party_official_verification",
+    "automatic_database_write",
+    "brands",
+    "alias_relationships"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "data_kind": {
+      "const": "CANDIDATE_ONLY"
+    },
+    "verification_basis": {
+      "const": "PROJECT_OWNER_CONFIRMED"
+    },
+    "third_party_official_verification": {
+      "const": "NOT_PERFORMED"
+    },
+    "automatic_database_write": {
+      "const": false
+    },
+    "brands": {
+      "type": "array",
+      "minItems": 26,
+      "maxItems": 26,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "display_name",
+          "official_name",
+          "aliases",
+          "verification_status"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "enum": [
+              "Abercrombie & Fitch",
+              "Hollister",
+              "华润零售",
+              "爱茉莉",
+              "Calvin Klein",
+              "Nike",
+              "Rituals",
+              "碧柔",
+              "罗森",
+              "Coach",
+              "Columbia",
+              "Nespresso",
+              "Swisse",
+              "BAPE",
+              "Rapido",
+              "Vans",
+              "AAPE",
+              "Crocs",
+              "香港迪士尼",
+              "博世",
+              "Thom Browne",
+              "Loro Piana",
+              "Armani",
+              "PNS",
+              "Tommy Hilfiger",
+              "DESCENTE（迪桑特）"
+            ]
+          },
+          "official_name": {
+            "type": "null"
+          },
+          "aliases": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "verification_status": {
+            "const": "VERIFIED"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Abercrombie & Fitch"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "AF&HCO"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Hollister"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "AF&HCO"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "华润零售"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "华润"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "爱茉莉"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "爱茉莉&coach"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Calvin Klein"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "CK"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Nike"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "NIKE"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Rituals"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "碧柔"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "罗森"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Coach"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "爱茉莉&coach"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Columbia"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "哥伦比亚"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Nespresso"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Swisse"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "SWISSE"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "BAPE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "Bape"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Rapido"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Vans"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "AAPE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "Aape"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Crocs"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "CROCS"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "香港迪士尼"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "港迪"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "博世"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "博西"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Thom Browne"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "TB"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Loro Piana"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "LP"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Armani"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "阿玛尼"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "PNS"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "Tommy Hilfiger"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "enum": [
+                      "Tommy"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "display_name": {
+                  "const": "DESCENTE（迪桑特）"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "aliases": {
+                  "minItems": 0,
+                  "maxItems": 0,
+                  "items": false
+                }
+              }
+            }
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Abercrombie & Fitch"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Hollister"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "华润零售"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "爱茉莉"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Calvin Klein"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Nike"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Rituals"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "碧柔"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "罗森"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Coach"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Columbia"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Nespresso"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Swisse"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "BAPE"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Rapido"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Vans"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "AAPE"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Crocs"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "香港迪士尼"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "博世"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Thom Browne"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Loro Piana"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Armani"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "PNS"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "Tommy Hilfiger"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "display_name": {
+                "const": "DESCENTE（迪桑特）"
+              }
+            },
+            "required": [
+              "display_name"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      ]
+    },
+    "alias_relationships": {
+      "const": [
+        {
+          "alias": "AF&HCO",
+          "source_kind": "HISTORICAL_COMBINATION",
+          "related_display_names": [
+            "Abercrombie & Fitch",
+            "Hollister"
+          ]
+        },
+        {
+          "alias": "爱茉莉&coach",
+          "source_kind": "HISTORICAL_COMBINATION",
+          "related_display_names": [
+            "爱茉莉",
+            "Coach"
+          ]
+        }
+      ]
+    }
+  }
+}

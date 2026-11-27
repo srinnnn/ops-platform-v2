@@ -1,0 +1,91 @@
+/* Shared typography, palette, controls and shell come from ../app.css. */
+.workbench-nav{flex-wrap:wrap}
+.workbench-nav a{font-size:12px;text-decoration:none;background:#e8edf2;border:1px solid #dbe4eb;border-radius:4px;padding:7px 12px;color:#263e50}
+.workbench-nav a:hover{background:#edf4f7}
+.workbench-nav a.active{background:#dfedef;border-color:#89b7be;color:#146773;font-weight:600}
+.coupon-intro{align-items:flex-start;gap:16px}
+.intro-actions{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.intro-actions button{font-size:12px}
+section{background:#fff;border:1px solid #d1dde6;border-radius:5px;padding:16px;margin:0 0 14px}
+section p{font-size:12px;color:#627c90}
+input,select,textarea{font:inherit;color:inherit}
+textarea{display:block;width:100%;resize:vertical;border:1px solid #bccdda;border-radius:3px;padding:6px;margin-top:5px;background:#fff}
+#limit{width:75px}
+#search{min-width:210px}
+button{font-size:12px}
+button.secondary,button.text{background:#fff;color:#263e50}
+button:hover,button.secondary:hover,button.text:hover{background:#edf4f7}
+#start,#saveRules{background:#1a6d76;border-color:#1a6d76;color:#fff;font-weight:600;padding:9px 17px}
+button.pass{background:#3a8271;border-color:#3a8271;color:#fff}
+button.danger{background:#fff1ee;border-color:#e1b8af;color:#a83f31}
+a:focus-visible,textarea:focus-visible{outline:2px solid #25868e;outline-offset:2px}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0;font-size:12px}
+.hint,small{font-size:11px;color:#71879a}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stats>div{background:#f3f7fa;border:1px solid #e2e9ee;border-radius:4px;padding:12px;color:#71879a;font-size:11px}
+.stats strong{display:block;font-size:24px;color:#263e50;margin-top:5px}
+.phase{background:#f1f7f8;border-left:3px solid #8db8bd;padding:10px 12px;font-size:12px;color:#3f6375;margin:14px 0;overflow-wrap:anywhere}
+#message{color:#ae4437;white-space:pre-wrap;font-size:12px}
+.preview-notice{padding:10px 12px;background:#fff9e9;border-left:3px solid #be8a28;color:#92631a;font-size:12px;margin:0 0 14px}
+.results{max-height:none}
+.coupon{border:1px solid #d1dde6;border-radius:5px;margin:14px 0;overflow:visible}
+.coupon-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#e9eef3;padding:12px 14px;border-radius:4px 4px 0 0}
+.coupon-heading h3{font-size:14px;margin:0 0 3px}
+.coupon-heading p{margin:0;font-size:11px}
+.coupon-grid{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(340px,1fr);gap:16px;padding:14px}
+.coupon-grid>div{min-width:0}
+.review-box{border-left:1px solid #dfe7ed;padding-left:16px;position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;font-size:12px}
+.review-box h3{font-size:13px;margin:0 0 10px}
+.review-box label{font-size:12px}
+.review-status{padding:4px 9px;border-radius:4px;background:#e8edf2;color:#627c90;white-space:nowrap;font-size:11px}
+.review-status.passed{background:#e5f4ec;color:#3a8271}
+.review-status.problem{background:#fff1ee;color:#a83f31}
+.review-status.stale{background:#fff9e9;color:#92631a}
+details{margin:8px 0}
+.field-list{margin:12px 0}
+.field{display:grid;grid-template-columns:minmax(135px,36%) minmax(0,1fr);gap:12px;padding:9px 8px;border-bottom:1px solid #dde6ed}
+.field dt{font-size:11px;color:#73899b;margin:0}
+.field dd{font-size:12px;line-height:1.7;max-height:240px;overflow:auto}
+.field.warning{background:#fff9e9}
+.check{border:1px solid #dfe7ed;border-radius:4px;padding:10px;margin:8px 0;font-size:12px}
+.check strong{display:block;font-size:12px}
+.check.different,.check.unknown{background:#fff9e9;border-color:#e5ce9a;color:#92631a}
+.empty-note{background:#f3f7fa;padding:10px;border-radius:4px}
+.warning-note{color:#92631a}
+.save-status{color:#3a8271;min-height:20px;font-size:11px}
+.pictures{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.pictures figure{margin:0;flex:1 1 230px;max-width:400px}
+.pictures img{width:100%;height:auto;max-height:220px;object-fit:contain}
+.pictures figcaption{font-size:11px;color:#71879a;margin:5px 0}
+.rule-settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rule-settings label{display:flex;flex-direction:column;gap:5px;font-size:12px}
+#rulesMessage{font-size:11px;color:#3a8271}
+pre{background:#f3f7fa;color:#647f92;padding:10px;max-height:200px;overflow:auto;font:11px/1.9 "Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+@media(max-width:1050px){.coupon-grid{grid-template-columns:1fr}.review-box{position:static;max-height:none;overflow:visible;border-left:0;border-top:1px solid #dfe7ed;padding:12px 0 0}.rule-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.coupon-intro{flex-wrap:wrap}.intro-actions{width:100%;flex-direction:row;justify-content:space-between;align-items:center}section{padding:13px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.coupon-heading{align-items:flex-start;flex-direction:column}.coupon-grid{padding:12px}.rule-settings,.field{grid-template-columns:1fr}.field{display:grid;gap:3px;margin-bottom:0}#search{min-width:0;width:100%}}
+
+.coupon-workbench{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.coupon-main{min-width:0}.coupon-sidebar{min-width:0;position:sticky;top:16px}
+.coupon-sidebar .section-heading select{max-width:155px}
+.coupon-sidebar .pagination{justify-content:flex-end}
+.coupon-sidebar .issue-scroll table{min-width:0;width:100%}
+.coupon-sidebar .issue-scroll td:first-child{width:76px}
+.coupon-sidebar .issue-scroll tr{cursor:pointer}
+.coupon-sidebar .issue-scroll td{max-width:none}
+.coupon-issue-detail{font-size:12px;color:#627c90;border-top:1px solid #dfe7ed;margin-top:12px;padding-top:10px;overflow-wrap:anywhere}
+.coupon-issue-detail dl{margin:0}.coupon-issue-detail dl>div{margin:6px 0}
+.issue-target{outline:2px solid #25868e;outline-offset:2px;background:#f1f7f8}
+@media(max-width:1390px){.coupon-grid{grid-template-columns:1fr}.review-box{position:static;max-height:none;overflow:visible;border-left:0;border-top:1px solid #dfe7ed;padding:12px 0 0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rule-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1050px){.coupon-workbench{grid-template-columns:1fr}.coupon-sidebar{position:static}.coupon-sidebar{display:grid;grid-template-columns:1fr 1fr;gap:14px}.coupon-sidebar section{min-width:0}.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:650px){.coupon-sidebar{display:block}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.rule-settings{grid-template-columns:1fr}}
+@media(max-width:1050px){.coupon-sidebar{display:block}}
+/* Coupon details: two clear columns within the main review area. */
+.coupon-grid{grid-template-columns:1fr}.coupon-field-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:12px}.coupon-field-group{min-width:0;border:1px solid #dfe7ed;border-radius:4px;padding:12px}.coupon-field-group h4{font-size:14px;margin:0 0 5px}.coupon-standard{border-top:3px solid #25868e}.coupon-pending{border-top:3px solid #be8a28}.standard-check{display:block;font-size:11px;margin-top:4px}.standard-check.match{color:#3a8271}.standard-check.different,.standard-check.unknown{color:#a83f31}.time-window-note{font-size:11px;background:#fff9e9;padding:8px;border-radius:3px;overflow-wrap:anywhere}.coupon-grid>.review-box{position:static;border-left:0;border-top:1px solid #dfe7ed;padding:12px 0 0;max-height:none}.coupon-time-panel .time-table-scroll{overflow:auto;max-height:480px;border:1px solid #d4dfe7}.coupon-time-panel table{min-width:700px}.coupon-time-panel td{white-space:pre-wrap;max-width:270px}.coupon-time-panel tr{cursor:default}.coupon-time-panel td button{padding:3px 0;text-align:left;border:0;color:#146773}.time-summary{font-size:12px;font-weight:600}.time-overlap{background:#fff9e9}.time-boundary{background:#f1f7f8}.time-check-row{padding:10px 0;border-bottom:1px solid #dfe7ed}.time-check-row p{overflow-wrap:anywhere}.coupon-time-panel input{max-width:100%;min-width:180px}
+@media(max-width:750px){.coupon-field-columns{grid-template-columns:1fr}}
+/* Full-width cards with compact exceptions and a balanced field grid. */
+.coupon-workbench{display:block}.coupon-field-columns{display:block}.coupon-field-group{padding:0;border:0;border-radius:0}.coupon-standard{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#f3f7fa;border:1px solid #dfe7ed;border-radius:5px;margin-bottom:18px}.coupon-standard h4{font-size:12px;margin:0}.coupon-standard .standard-summary{margin:0;flex:1}.coupon-standard .standard-normal-details{border:0;padding:0;margin-left:auto}.coupon-standard .standard-normal-details[open]{flex-basis:100%;margin:0;border-top:1px solid #dfe7ed;padding-top:10px}.coupon-standard .standard-normal-details:not([open])>.field-list{display:none}.coupon-standard .standard-issue-fields{width:100%;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.coupon-standard .standard-issue-fields .field{border:1px solid #e5ce9a;border-radius:4px}.coupon-standard.has-standard-issues{background:#fffaf0;border-color:#e5ce9a}.coupon-pending{margin-bottom:6px}.coupon-pending h4{font-size:13px;margin:0 0 4px}.coupon-pending>.hint{margin:0 0 8px}.coupon-pending .pending-field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:8px 0}.coupon-pending .field{grid-template-columns:minmax(120px,34%) minmax(0,1fr);gap:12px;padding:11px 6px;align-items:start}.coupon-pending .field dd{max-height:200px}.coupon-pending .time-window-note{display:inline-block;margin:3px 0 7px;padding:5px 9px;background:#f1f7f8;color:#44657a}.empty-field-details{margin:10px 0}.empty-field-details summary,.read-warning-details summary{font-size:11px}.read-warning-details{margin:12px 0}.coupon-grid>.review-box{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;padding-top:14px}.review-box h3{grid-column:1/-1;margin:0}.review-box .actions{align-self:end;margin:8px 0}.review-box .save-status{grid-column:1/-1;margin:0}.read-failures{background:#fff1ee;border:1px solid #e1b8af;border-radius:4px;padding:10px;color:#a83f31}.coupon .coupon-grid{padding:16px}.coupon .pictures{margin:12px 0}
+@media(max-width:800px){.coupon-pending .pending-field-grid,.coupon-standard .standard-issue-fields,.coupon-grid>.review-box{grid-template-columns:1fr}.coupon-standard .standard-normal-details{margin-left:0}.coupon-pending .field{grid-template-columns:minmax(110px,35%) minmax(0,1fr)}.review-box .actions{justify-content:flex-start}}
+.coupon-standard .standard-normal-details{order:2}.coupon-standard .standard-normal-details[open]{order:4}.coupon-standard .standard-issue-fields{order:3}.coupon-standard .standard-issue-fields>.field:only-child{grid-column:1/-1;grid-template-columns:minmax(160px,25%) minmax(0,1fr)}
+.coupon-review-grid{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:16px;align-items:start}.coupon-review-list{min-width:0}.coupon-quick-nav{position:sticky;top:12px;border:1px solid #d1dde6;border-radius:5px;padding:12px;background:#f8fafb}.coupon-quick-nav h3{font-size:13px;margin:0 0 5px}.quick-nav-list{max-height:56vh;overflow:auto;margin-top:10px}.quick-nav-item{display:block;width:100%;border:1px solid #e2e7eb;border-radius:4px;padding:9px;text-align:left;background:#fff;margin-bottom:7px;white-space:normal}.quick-nav-item strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px}.quick-nav-item .sub{font-size:10px;color:#73899b;opacity:1}.quick-nav-field{display:block;font-size:11px;margin-top:5px;color:#3d596b}.quick-nav-difference{display:block;font-size:11px;color:#a45921;margin-top:2px}.quick-nav-item.selected{border-color:#25868e;background:#eef7f7}.coupon-quick-nav .pagination{gap:5px;font-size:10px}.coupon-quick-nav .pagination button{font-size:10px;padding:3px 5px}
+@media(max-width:1050px){.coupon-review-grid{grid-template-columns:1fr}.coupon-quick-nav{grid-row:1;position:static}.quick-nav-list{display:flex;gap:8px;max-height:170px;overflow:auto}.quick-nav-item{flex:0 0 240px;margin:0}.coupon-quick-nav .pagination{justify-content:flex-end}}
+.coupon-quick-nav,.quick-nav-list{min-width:0;max-width:100%}@media(max-width:1050px){.coupon-review-grid{grid-template-columns:minmax(0,1fr)}}

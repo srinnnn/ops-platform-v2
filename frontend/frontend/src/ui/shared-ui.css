@@ -1,0 +1,11 @@
+.stateful-button{display:inline-flex;align-items:center;justify-content:center;gap:9px;cursor:pointer}
+.stateful-button:disabled{cursor:wait;opacity:.65}
+.stateful-button-icon,.stateful-button-icon>span{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none}
+.stateful-button-icon svg{display:block;width:18px;height:18px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.stateful-spinner{animation:stateful-spin .8s linear infinite}
+@keyframes stateful-spin{to{transform:rotate(360deg)}}
+.portal-spotlight{position:relative;isolation:isolate;overflow:hidden}
+.portal-spotlight::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(320px circle at var(--spotlight-x,50%) var(--spotlight-y,50%),#3795d11c,transparent 75%);opacity:0;transition:opacity .2s ease;pointer-events:none}
+@media(hover:hover) and (pointer:fine){.portal-spotlight:hover::before{opacity:1}}
+.portal-spotlight:focus-visible::before{opacity:1}
+@media(prefers-reduced-motion:reduce){.portal-spotlight::before{transition:none}.stateful-spinner{animation:none}}

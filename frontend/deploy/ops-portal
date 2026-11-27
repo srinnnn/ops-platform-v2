@@ -1,0 +1,62 @@
+#!/bin/sh
+# BEE targets the application name in preStop. Keep that process as PID 1 and
+# translate its TERM (or Docker's QUIT) into Nginx's graceful QUIT signal.
+nginx_pid=''
+stopping=0
+stop_nginx() {
+    if [ -z "$nginx_pid" ]; then
+        stopping=1
+        return
+    fi
+    trap '' TERM INT QUIT
+    kill -QUIT "$nginx_pid" 2>/dev/null || :
+    wait "$nginx_pid"
+    exit "$?"
+}
+trap stop_nginx TERM INT QUIT
+# Resolve the headless service again as its pods are replaced.
+route=/tmp/portal-nginx/core-route.conf
+if [ "${ENV_ORIGIN:-}" = sit ]; then
+    dns=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ {print $2; exit}' /etc/resolv.conf)
+    [ -n "$dns" ] || { echo 'Missing IPv4 DNS resolver for SIT Core' >&2; exit 1; }
+    validate_sit_service() {
+        printf '%s\n' "$1" | awk -F: '
+            NF == 2 && $1 ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.sit\.svc\.cluster\.local$/ &&
+            length($1) <= 85 && $2 ~ /^[1-9][0-9]*$/ && length($2) <= 5 && $2 <= 65535 { ok=1 }
+            END { exit !ok }'
+    }
+    validate_sit_hostname() {
+        printf '%s\n' "$1" | awk -F. '
+            NF >= 2 && length($0) <= 253 {
+                for (i = 1; i <= NF; i++)
+                    if (length($i) > 63 || $i !~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) exit 1
+                ok=1
+            }
+            END { exit !ok }'
+    }
+    core_service="${CORE_SIT_SERVICE:-}"
+    portal_hostname="${PORTAL_SIT_SERVER_NAME:-}"
+    # Inputs come from the deployment environment. The character check also
+    # blocks multiline values before awk can evaluate individual records.
+    case "$core_service" in *[!a-z0-9.:-]*) echo 'Invalid CORE_SIT_SERVICE' >&2; exit 1;; esac
+    case "$portal_hostname" in *[!a-z0-9.-]*) echo 'Invalid PORTAL_SIT_SERVER_NAME' >&2; exit 1;; esac
+    validate_sit_service "$core_service" || { echo 'Expected a SIT Service DNS name and port in CORE_SIT_SERVICE' >&2; exit 1; }
+    validate_sit_hostname "$portal_hostname" || { echo 'Expected a DNS hostname in PORTAL_SIT_SERVER_NAME' >&2; exit 1; }
+
+    p4_origin=''
+    if [ -n "${P4_SIT_SERVICE:-}" ]; then
+        case "$P4_SIT_SERVICE" in *[!a-z0-9.:-]*) echo 'Invalid P4_SIT_SERVICE' >&2; exit 1;; esac
+        validate_sit_service "$P4_SIT_SERVICE" ||
+            { echo 'Expected a SIT Service DNS name and port in P4_SIT_SERVICE' >&2; exit 1; }
+        p4_origin="http://$P4_SIT_SERVICE"
+    fi
+    printf 'resolver %s valid=15s ipv6=off;\nset $core_origin "http://%s";\nset $portal_server_name "%s";\nset $p4_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' \
+        "$dns" "$core_service" "$portal_hostname" "$p4_origin" > "$route" || exit 1
+else
+    rm -f "$route" || exit 1
+fi
+/usr/sbin/nginx "$@" &
+nginx_pid=$!
+if [ "$stopping" = 1 ]; then stop_nginx; fi
+wait "$nginx_pid"
+exit "$?"

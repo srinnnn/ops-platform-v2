@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "哥伦比亚复核工具",
+  "version": "2.5.1",
+  "description": "哥伦比亚五项复核、素材索引与选品汇总；本机处理，统一三色主题。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://master.weimob.com/*"
+  ],
+  "action": {
+    "default_title": "打开品牌复核工作台"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self';"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmcuxnlb4Cp1ZMvVXjp18uAjXaJ62pSyB0fNEOrWU2knxmNJU89ucvpPHlfmqzEIb0yntB9GltzL60hTkcI4bxA+QEWjA/Rp31qTcKefzPwZjlk9RVtoF/3T1Hafs2TYhagJJMAEfU5OQjuhXLwMuShboiaOBxdSG8vyoPoazdbFU4HWn9sxWcTnDGVFKrcmEMMMUdpIc5h9+1LWZ7OwX9uHlE2hAlv9e4KijccmSQvqrC5lE97tMggtQpI9piyr8RITpkgB437l1PrQJB+rnslU4MxO56Y8o7+3mKCOsWRf1gCjEP/saE50yv2I0xy2eObWRWFaFeyaFrDg6tBQQGwIDAQAB"
+}

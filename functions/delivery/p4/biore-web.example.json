@@ -1,0 +1,5 @@
+{
+  "mode": "biore_web",
+  "public_origin": "https://portal-sit.example.invalid",
+  "biore_archive_core_origin": "https://core-sit.example.invalid"
+}

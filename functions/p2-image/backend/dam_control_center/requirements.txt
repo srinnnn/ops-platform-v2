@@ -1,0 +1,3 @@
+requests>=2.31.0
+alibabacloud-oss-v2>=1.0.0
+multipart>=2.0.0

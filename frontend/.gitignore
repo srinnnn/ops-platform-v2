@@ -1,0 +1,40 @@
+# Credentials and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets/
+# Local/runtime/build files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/
+build/
+coverage/
+.pytest_cache/
+*.log
+logs/
+tmp/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+# Production configuration and real business evidence (never commit)
+config/production.*
+data/
+evidence/
+downloads/
+uploads/
+!frontend/src/downloads/
+!frontend/src/downloads/**
+.local/
+.vite/
+*.tsbuildinfo
+*.sqlite
+*.sqlite3

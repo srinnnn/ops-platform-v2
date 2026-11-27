@@ -1,0 +1,57 @@
+required_sheets:
+  visible:
+    - 日報
+    - SKU销售明细
+    - 防晒
+    - 卸妆
+    - 洁面
+    - 销售明细
+    - 粉丝&会员
+  hidden:
+    - 数据源-邮件
+    - 数据源-单品计算
+    - 数据源-订单
+    - 数据源-店铺
+
+date_anchors:
+  日報: A
+  防晒: A
+  卸妆: A
+  洁面: A
+  粉丝&会员: A
+
+source_areas:
+  data_source_orders:
+    sheet: 数据源-订单
+    raw_columns: A:AI
+    helper_date_column: AJ
+    helper_formula: '=TEXT(R{row},"yyyy/m/dd")'
+  sku_calculation:
+    sheet: 数据源-单品计算
+    report_date_cell: L5
+    mapping_first_row: 7
+  store_source:
+    sheet: 数据源-店铺
+  sales_detail:
+    sheet: 销售明细
+    columns: A:AL
+
+formula_policy:
+  authorized_repairs:
+    - sheet: 防晒
+      column: AP
+      formula: '=IFERROR(H{row}/Y{row},"")'
+      blank_history_ratio: [H, Y]
+    - sheet: 数据源-邮件
+      cell: C4
+      formula: "='数据源-单品计算'!$L$5"
+    - sheet: SKU销售明细
+      column: AU
+      source_formula: '=(AT{row}+AR{row})/AS{row}'
+      formula: '=IF(AS{row}=0,"",IF(AND(ISNUMBER(AT{row}),OR(ISNUMBER(AR{row}),AR{row}="")),(AT{row}+AR{row})/AS{row},""))'
+  legacy_repairs: legacy_formula_repairs.yaml
+  confirmed_output:
+    - sheet: 粉丝&会员
+      column: R
+      formula: '会员成交人数 / 全店支付买家数'
+      zero_denominator: blank

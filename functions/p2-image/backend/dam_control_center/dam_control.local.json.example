@@ -1,0 +1,10 @@
+{
+  "host": "https://YOUR_DAM_API_HOST",
+  "key_id": "REPLACE_ME",
+  "secret": "REPLACE_ME",
+  "tenant": "REPLACE_ME",
+  "catalog": "REPLACE_ME",
+  "write_enabled": false,
+  "allowed_parent_ids": [],
+  "allowed_folder_ids": []
+}

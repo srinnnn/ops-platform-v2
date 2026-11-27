@@ -1,0 +1,55 @@
+# Credentials and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets/
+# Local/runtime/build files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/
+build/
+coverage/
+.pytest_cache/
+*.log
+logs/
+tmp/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+# Production configuration and real business evidence (never commit)
+config/production.*
+data/
+evidence/
+downloads/
+uploads/
+*.sqlite
+*.sqlite3
+
+# Retain the manifests in Git. Supply vetted runtime packages as build contexts.
+/delivery/p4/runtime/apk/
+/delivery/p4/runtime/wheels/
+
+# Keep original registry publishing and site configuration in the source mirror.
+/Jenkinsfile
+/delivery/p4/build-bee.sh
+/delivery/p4/biore-web-shanghai-sit.json
+
+# The V2 tests use new synthetic data. Historical fixtures and reports stay local.
+/p4/integration/fixtures/biore-web-review.xlsx
+/p4/validation/integration.xml
+/p4/validation/live-synthetic-evidence.json
+/p4/validation/reproduce_start_check_gap.py
+
+# Historical access instructions contain actual host/account references.
+/p2-image/backend/deployment/README.md
+/p2-image/backend/deployment/FIRST_DEPLOYMENT_HISTORY.md
+/p2-image/backend/deployment/正式入口接入说明.md

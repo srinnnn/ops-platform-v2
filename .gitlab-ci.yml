@@ -1,0 +1,37 @@
+# Verification on the approved one-way GitLab mirror. No deployment jobs.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+
+stages: [select, verify]
+select:
+  stage: select
+  image: python:3.12-bookworm
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_COMMIT_BEFORE_SHA:-}}"
+      if [ -n "$base" ] && ! echo "$base" | grep -Eq '^0+$'; then
+        python scripts/select_builds.py --base "$base" > selection.json
+        python scripts/check_governance.py --base "$base"
+        bash scripts/ci-security.sh "$base"
+      else
+        python scripts/select_builds.py .gitlab-ci.yml > selection.json
+        python scripts/check_governance.py
+        bash scripts/ci-security.sh --all
+      fi
+    - python scripts/check_boundaries.py
+    - python -m unittest discover -s scripts
+    - python scripts/gitlab_child.py selection.json > child.yml
+  artifacts:
+    paths: [child.yml]
+    expire_in: 1 day
+verify:
+  stage: verify
+  trigger:
+    include:
+      - artifact: child.yml
+        job: select
+    strategy: depend

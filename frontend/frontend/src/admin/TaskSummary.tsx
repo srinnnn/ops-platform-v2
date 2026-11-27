@@ -1,0 +1,118 @@
+import React, { useEffect, useState } from 'react';
+import { ApiError, coreRequest } from '../api/core';
+
+const metrics = [
+  ['created_task_count', '今日新建任务'],
+  ['queued_task_count', '当前排队任务'],
+  ['running_application_count', '有运行任务的应用数'],
+] as const;
+type Metric = typeof metrics[number][0];
+type Values = Partial<Record<Metric, number | null>>;
+type Coverage = {
+  source?: string; brand_id?: string; application_id?: string; platform_wide?: boolean;
+  metrics?: Partial<Record<Metric, string>>;
+};
+type Source = Values & {
+  module_id: string; source: string; brand_id: string; application_id: string;
+  status: string; as_of: string | null; coverage?: Coverage;
+};
+type Summary = {
+  date: string; timezone: string; sources: Source[]; totals: Values; coverage: Coverage;
+};
+const pilots = { P1: 'ops-p1-data', P4: 'ops-p4-review' } as const;
+const modules = ['P1', 'P4'] as const;
+const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
+const timestamp = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
+
+function availableValue(values: Values | undefined, coverage: Coverage | undefined, metric: Metric) {
+  const value = values?.[metric];
+  return coverage?.platform_wide === false && coverage.metrics?.[metric] === 'AVAILABLE' &&
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function sourceRow(summary: Summary | null, module: keyof typeof pilots, now: number) {
+  const matches = summary?.sources.filter(item => item?.module_id === module);
+  const row = matches?.length === 1 && matches[0].source === pilots[module] ? matches[0] : undefined;
+  const snapshot = row?.as_of ? Date.parse(row.as_of) : NaN;
+  const scope = typeof row?.brand_id === 'string' && row.brand_id && typeof row.application_id === 'string' && row.application_id &&
+    row.coverage?.source === row.source && row.coverage.brand_id === row.brand_id && row.coverage.application_id === row.application_id;
+  const current = Number.isFinite(snapshot) && snapshot <= now + 15_000 && now - snapshot <= 300_000 &&
+    summary?.timezone === 'Asia/Shanghai' && day.format(now) === summary.date && day.format(snapshot) === summary.date;
+  const values = metrics.map(([key]) => {
+    if (!scope || !current || !['AVAILABLE', 'PARTIAL'].includes(row.status)) return null;
+    const value = availableValue(row, row.coverage, key);
+    return key === 'running_application_count' && value !== null && value > 1 ? null : value;
+  });
+  return { module, row, scope, snapshot, values };
+}
+
+export default function TaskSummary() {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let request: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    function suspend() {
+      request?.abort();
+      clearTimeout(timer);
+      setSummary(null);
+      setError('');
+      setLoading(true);
+    }
+    async function load() {
+      suspend();
+      if (document.hidden) return;
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const data = await coreRequest<Summary>('/statistics/task-summary', { signal: controller.signal });
+        if (!Array.isArray(data?.sources)) throw new ApiError(200, 'INVALID_RESPONSE');
+        if (!controller.signal.aborted) {
+          setSummary(data);
+          const endOfDay = Date.parse(day.format(Date.now()) + 'T00:00:00+08:00') + 86400000;
+          const now = Date.now();
+          const expiries = data.sources.map(source => Date.parse(source?.as_of ?? '') + 300001 - now).filter(ms => ms > 0);
+          timer = setTimeout(load, Math.max(1, Math.min(60000, endOfDay - now, ...expiries)));
+        }
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof ApiError && [401, 403].includes(failure.status)
+          ? failure.message : '任务统计暂不可用。');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    function restore(event: PageTransitionEvent) { if (event.persisted) void load(); }
+    void load();
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      request?.abort();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', load);
+      window.removeEventListener('pagehide', suspend);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, [refresh]);
+  const rows = modules.map(module => sourceRow(summary, module, Date.now()));
+  return <section aria-label="P1／P4 任务看板">
+    <h3>P1／P4 任务看板</h3>
+    {loading && <p role="status">正在读取任务统计…</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="admin-table-scroll"><table>
+      <thead><tr><th scope="col">来源</th><th scope="col">覆盖范围</th><th scope="col">统计时点（北京时间）</th>
+        {metrics.map(([key,label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
+      <tbody>{rows.map(({ module, row, scope, snapshot, values }) =>
+        <tr key={module}><th scope="row">{module}</th><td>{scope && row ? `${row.brand_id} / ${row.application_id}` : '待确认'}</td>
+          <td>{Number.isFinite(snapshot) ? <time dateTime={row?.as_of ?? undefined}>{timestamp.format(snapshot)}</time> : '待确认'}</td>
+          {values.map((value, i) => <td key={metrics[i][0]}>{value ?? '待确认'}</td>)}</tr>)}</tbody>
+      <tfoot><tr><th scope="row" colSpan={3}>两项试点合计</th>{metrics.map(([key], i) =>
+        <td key={key}>{rows.every(row => row.values[i] !== null) ?
+          availableValue(summary?.totals, summary?.coverage, key) ?? '待确认' : '待确认'}</td>)}</tr></tfoot>
+    </table></div>
+    <button type="button" disabled={loading} onClick={() => setRefresh(value => value + 1)}>刷新任务看板</button>
+  </section>;
+}

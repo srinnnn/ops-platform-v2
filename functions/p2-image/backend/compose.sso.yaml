@@ -1,0 +1,12 @@
+# Legacy SSO integration is opt-in; this is not a verified ops-core UAC adapter.
+services:
+  workbench:
+    env_file:
+      - ${PORTAL_SSO_DAM_ENV_FILE:?Set the legacy SSO environment file}
+    networks:
+      default:
+      portal_auth:
+networks:
+  portal_auth:
+    external: true
+    name: brand-platform-auth

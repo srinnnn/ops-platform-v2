@@ -1,0 +1,28 @@
+title = "Ops Platform migration secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated source checksums in the retained P4 source manifest"
+condition = "AND"
+paths = ['(?:^|/)functions/p4/source-manifest\.json$']
+regexes = ['^[a-f0-9]{64}$']
+
+[[allowlists]]
+description = "Git object IDs in the migration source and history registers"
+condition = "AND"
+paths = ['(?:^|/)governance/source-(?:refs|history)\.json$']
+regexes = ['^[a-f0-9]{40}$']
+
+[[allowlists]]
+description = "Public RSA SubjectPublicKeyInfo in the retained Chrome manifests"
+condition = "AND"
+paths = ['(?:^|/)functions/p4/tools/(?:columbia|rapido)/manifest\.json$']
+regexes = ['^MIIBIjANBgkqhkiG9w0BAQEFAAO[A-Za-z0-9+/]+=*$']
+
+[[allowlists]]
+description = "Synthetic request idempotency IDs in the archived P4 protocol evidence"
+condition = "AND"
+paths = ['(?:^|/)functions/p4/validation/live-synthetic-evidence\.json$']
+regexes = ['^[a-f0-9]{32}$']

@@ -1,0 +1,43 @@
+version: '4'
+empty_month_turnover:
+  AU90:
+    formula: '=(AT90+AR90)/AS90'
+    guarded: '=IF(AS90=0,"",IF(AND(ISNUMBER(AT90),OR(ISNUMBER(AR90),AR90="")),(AT90+AR90)/AS90,""))'
+output_columns: {日報: 51, 防晒: 87, 卸妆: 62, 洁面: 50, 粉丝&会员: 23}
+# Supported existing 31-slot template. Never insert rows or shift unrelated formulas.
+sheets:
+  日報: {first_row: 5, slots: 31, date_column: 1, required_values: [N, O, P, Q, R]}
+  防晒: {first_row: 5, slots: 31, date_column: 1, required_values: [E, X]}
+  卸妆: {first_row: 5, slots: 31, date_column: 1, required_values: [E, U]}
+  洁面: {first_row: 5, slots: 31, date_column: 1, required_values: [E, P]}
+  粉丝&会员:
+    first_row: 3
+    slots: 31
+    date_column: 1
+    required_values: [E, F, J, K, L, M, N, O, S, T, U, V]
+weekly_labels:
+  日報: [37, 38, 39, 40, 41, 42]
+  防晒: [38, 39, 40, 41, 42, 43]
+  卸妆: [38, 39, 40, 41, 42, 43]
+month_clear_columns:
+  # In these registered old-input columns only, numeric arithmetic such as
+  # =10.50 or =1+2+3 is user-confirmed old input. Reference formulas stay.
+  日報: [J, K, L, M, T, V, W, X, Y, Z, AA, AB, AC, AD, AE, AF, AG, AH, AI, AJ, AK, AL, AM, AN, AO, AP, AQ, AR, AS, AT, AU, AV, AW, AX, AY, AZ, BA]
+  防晒: [B, C, BE, BF, BG, BH, BI, BJ, BK, BL, BM, BN, BO, BP, BQ, BR, BS, BT, BU, BV, BW, BX, BY, BZ, CA, CB, CC, CD, CE, CF, CG, CH, CI]
+  卸妆: [B, C, AV, AW, AX, AY, AZ, BA, BB, BC, BD, BE, BF, BG, BH, BI, BJ]
+  洁面: [B, C, AH, AI, AJ, AK, AL, AM, AN, AO, AP, AQ, AR, AS, AT, AU, AV, AW, AX]
+  粉丝&会员: [H, I, R, W]
+sku: {sheet: SKU销售明细, header_row: 1, first_column: 8, slots: 31, purchase_column: AR, stock_column: AT}
+fans_seed: {row: 34, column: 5}
+source_sheets: [数据源-店铺, 数据源-订单, 销售明细]
+mail_calendar: {sheet: 数据源-邮件, first_row: 17, slots: 31, date_column: 2, target_column: 3}
+month_formula_guards:
+  AIPL: [B16:AF16, B18:AF18]
+  数据源-店铺: [DC2:DC34]
+  日報: [U37:U43]
+  SKU销售明细: [AN2:AN129, AQ2:AQ129]
+  防晒: [E1, D4, G4, H43:W43]
+  卸妆: [E1, D4, G4]
+  洁面: [E1, D4, G4, Y4:AG4]
+  数据源-邮件: [D5:G11, D17:G47]
+  数据源-单品计算: [S4]

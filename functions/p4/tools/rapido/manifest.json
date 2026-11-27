@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "RAPIDO 品牌复核工作台",
+  "version": "1.3.1",
+  "description": "商品上架复核、调价复核、优惠券后台读取与人工复核。",
+  "action": {
+    "default_title": "打开RAPIDO 品牌复核工作台"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "scripting",
+    "alarms",
+    "nativeMessaging"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  },
+  "host_permissions": [
+    "https://innoadmin.innourl.cn/*",
+    "https://innoimage.innourl.cn/*"
+  ],
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlFiw9qkehpv+Zl4nnjHEN1nidomvxRUHYHiq+0RLtkRom0fTOi3G2/mSMx0mySFnuNCrhuQsKXYyMjTOPtADCrpYbK4ygc0CSzy4BV/5BLv/ud6sOTD7HE2S/RgBRjHvZsFFp3QEnNdbAsnAJxWLJ27rYuwNuNjv7F/yLm64NJrLa/cwg7DtXMvqyMp/iIzulDgPQJgHB3RDOpUWLKkP6K7zlEqgqB5rveFZgw2k0b7hbwI1jt7L4BgIG3ozl1lXDySu7k6k9w0C/4Wybr7/ZF4LFHcdrNmzGAmCimwCGJC2zd2izVBRfxEdZcZ+S3aEjzXdkIrEJ5laVdk5yvRjgwIDAQAB"
+}

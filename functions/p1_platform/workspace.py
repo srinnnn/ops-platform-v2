@@ -1,0 +1,88 @@
+"""The authoritative record for a P1 single-day run and its Core references."""
+
+from copy import deepcopy
+from fastapi import HTTPException
+
+from platform_task_workspace import WorkspaceError
+
+
+class DailyWorkspaces:
+    def __init__(self, client):
+        self.client = client
+
+    @staticmethod
+    def _call(call, *args, **kwargs):
+        try:
+            return call(*args, **kwargs)
+        except WorkspaceError as exc:
+            status = exc.status_code if exc.status_code in {403, 404, 409, 413, 422} else 503
+            raise HTTPException(status, exc.code if status != 503 else "P1_WORKSPACE_UNAVAILABLE") from exc
+
+    @staticmethod
+    def _summary(payload):
+        run = payload["run"]
+        return {field: run.get(field) for field in
+                ("job_id", "owner_id", "created_at", "state", "report_date")}
+
+    def create(self, owner, key, fingerprint, run):
+        payload = {"run": run, "files": {}, "work": {}}
+        result = self._call(self.client.create, run["job_id"], owner, key,
+                            fingerprint, payload, self._summary(payload))
+        if (
+            result["employee_id"] != owner or result["idempotency_key"] != key
+            or result["request_sha256"] != fingerprint
+        ):
+            raise HTTPException(503, "P1_WORKSPACE_RESPONSE_INVALID")
+        return self._check(result, owner)
+
+    def _check(self, result, owner):
+        if result["employee_id"] != owner:
+            raise HTTPException(404, "RESOURCE_NOT_FOUND")
+        run = result.get("payload", {}).get("run")
+        if not isinstance(run, dict) or run.get("job_id") != result["task_id"] or run.get("owner_id") != owner:
+            raise HTTPException(503, "P1_WORKSPACE_RESPONSE_INVALID")
+        return result
+
+    def get(self, task_id, owner):
+        return self._check(self._call(self.client.get, task_id), owner)
+
+    def list(self, owner):
+        page = self._call(self.client.list, owner, "0")
+        return [
+            self.get(row["task_id"], owner)
+            for row in page["items"][:20]
+            if row["employee_id"] == owner
+        ]
+
+    def change(self, task_id, owner, transition):
+        for _ in range(5):
+            document = self.get(task_id, owner)
+            previous = document["payload"]
+            payload = deepcopy(previous)
+            transition(payload)
+            if payload == previous:
+                return document
+            try:
+                result = self.client.replace(task_id, document["revision"], payload, self._summary(payload))
+            except WorkspaceError as exc:
+                if exc.code == "TASK_WORKSPACE_REVISION_CONFLICT":
+                    continue
+                status = exc.status_code if exc.status_code in {403, 404, 409, 413, 422} else 503
+                raise HTTPException(status, exc.code if status != 503 else "P1_WORKSPACE_UNAVAILABLE") from exc
+            return self._check(result, owner)
+        raise HTTPException(409, "TASK_WORKSPACE_REVISION_CONFLICT")
+
+    def file(self, task_id, owner, kind):
+        return self.get(task_id, owner)["payload"]["files"].get(kind)
+
+    def record_file(self, task_id, owner, kind, receipt, previous):
+        def save(payload):
+            files = payload["files"]
+            existing = files.get(kind)
+            if existing == receipt:
+                return
+            if existing != previous:
+                raise HTTPException(409, "P1_FILE_VERSION_CHANGED")
+            files[kind] = receipt
+
+        self.change(task_id, owner, save)

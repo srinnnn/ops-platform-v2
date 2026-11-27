@@ -1,0 +1,7 @@
+# Only the observed Portal SIT log hook. No shell, arbitrary command or path.
+# sudo 1.9.13p3 in the pinned company Nginx image supports anchored regex args.
+Defaults:vmuser !fqdn
+vmuser ALL=(root) NOPASSWD: /usr/bin/rm ^-rvf /service/logs/app/sit/rsc-1zu/ops-portal /service/logs/app/production/rsc-1zu/ops-portal$
+vmuser ALL=(root) NOPASSWD: /usr/bin/mkdir ^-pv /service/mount/app/sit/rsc-1zu/ops-portal/[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+ /service/logs/app/sit/rsc-1zu$
+vmuser ALL=(root) NOPASSWD: /usr/bin/chown ^-R vmuser:vmuser /service/mount/app/sit/rsc-1zu/ops-portal/[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$
+vmuser ALL=(root) NOPASSWD: /usr/bin/ln ^-s /service/mount/app/sit/rsc-1zu/ops-portal/[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+ /service/logs/app/sit/rsc-1zu/ops-portal$

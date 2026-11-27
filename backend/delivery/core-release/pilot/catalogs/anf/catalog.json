@@ -1,0 +1,18 @@
+{
+  "brand_id": "e4df136a99874a164cf5910e8f8921c9",
+  "application_id": "p4-anf-hco-review",
+  "items": [
+    {
+      "id": "anf-hco-review-tool",
+      "version": "sit-73bcab464121",
+      "size": 53989823,
+      "sha256": "d6c3c8abca0dab345ee8e5a792d33309404f0423991b0df874f09db11c0bd229"
+    },
+    {
+      "id": "p4-pilot-worker",
+      "version": "1.0.0-sit1",
+      "size": 64529425,
+      "sha256": "c93a6329e9efa8968c50bc4950f173e7a5c4d1d8e4d01764227eb0a04536d847"
+    }
+  ]
+}

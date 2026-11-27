@@ -1,0 +1,40 @@
+{
+  "mode": "production",
+  "enable_local_adapters": false,
+  "database_secret_ref": "bee-db",
+  "oidc_secret_ref": "bee-oidc",
+  "uac_domain_account_mapping": true,
+  "uac_domain_account_active_key": "v1",
+  "uac_domain_account_key_refs": {
+    "v1": "bee-domain-v1"
+  },
+  "audit_dashboard": {
+    "active_cursor_key": "v1",
+    "cursor_key_refs": {
+      "v1": "bee-cursor-v1"
+    },
+    "verified_business_actors": false
+  },
+  "secret_provider": {
+    "type": "bee-env",
+    "bindings": {
+      "bee-db": "OPS_CORE_DB_PASSWORD",
+      "bee-oidc": "OPS_CORE_OIDC_CLIENT_SECRET",
+      "bee-sign-v1": "OPS_CORE_SIGNING_KEY_V1",
+      "bee-encrypt-v1": "OPS_CORE_ENCRYPTION_KEY_V1",
+      "bee-domain-v1": "OPS_CORE_DOMAIN_HMAC_KEY_V1",
+      "bee-cursor-v1": "OPS_CORE_AUDIT_CURSOR_KEY_V1"
+    }
+  },
+  "ha": {
+    "deployment_environment": "sit",
+    "replicas": 1,
+    "cluster_id": "APPROVED_SIT_CLUSTER_ID_REQUIRED",
+    "config_version": "REVIEWED_CONFIG_VERSION_REQUIRED",
+    "source_version": "FIXED_BINARY_SOURCE_SHA_REQUIRED",
+    "signing_secret_ref": "bee-sign-v1",
+    "encryption_secret_ref": "bee-encrypt-v1",
+    "shared_storage_id": "APPROVED_STORAGE_ID_REQUIRED",
+    "expected_database_fingerprint": "COMPUTE_FROM_REVIEWED_NONSECRET_DATABASE_CONFIGURATION"
+  }
+}

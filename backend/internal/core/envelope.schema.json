@@ -1,0 +1,514 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "V1.1 execution envelope candidate - not frozen",
+  "description": "BASELINE schema proposal only; approval, authorization and resource lifecycle require runtime validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?![\\s\\S])"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?![\\s\\S])"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z(?![\\s\\S])"
+    },
+    "nullableId": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "properties": {
+    "protocol_version": {
+      "const": "1.1-draft.1"
+    },
+    "message_type": {
+      "enum": [
+        "EXECUTION_REQUEST",
+        "EXECUTION_ASSIGNMENT",
+        "EXECUTION_REPORT"
+      ]
+    },
+    "source_application": {
+      "enum": [
+        "ops-p1-data",
+        "ops-p2-image",
+        "ops-p3-config",
+        "ops-p4-review"
+      ]
+    },
+    "execution_id": {
+      "$ref": "#/$defs/id"
+    },
+    "task_id": {
+      "$ref": "#/$defs/id"
+    },
+    "task_type": {
+      "$ref": "#/$defs/id"
+    },
+    "brand_id": {
+      "$ref": "#/$defs/id"
+    },
+    "application_id": {
+      "$ref": "#/$defs/id"
+    },
+    "target_account_ref": {
+      "$ref": "#/$defs/id"
+    },
+    "execution_target": {
+      "enum": [
+        "EMPLOYEE_AGENT",
+        "SERVER_WORKER",
+        "SERVER_EPHEMERAL_BROWSER"
+      ]
+    },
+    "payload_schema_version": {
+      "$ref": "#/$defs/version"
+    },
+    "payload_ref": {
+      "$ref": "#/$defs/id"
+    },
+    "issued_at": {
+      "$ref": "#/$defs/time"
+    },
+    "expires_at": {
+      "$ref": "#/$defs/time"
+    },
+    "idempotency_key": {
+      "$ref": "#/$defs/id"
+    },
+    "required_runtime_capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "required_agent_version": {
+      "$ref": "#/$defs/version"
+    },
+    "required_worker_version": {
+      "$ref": "#/$defs/version"
+    },
+    "lease_id": {
+      "$ref": "#/$defs/id"
+    },
+    "fencing_token": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "event_id": {
+      "$ref": "#/$defs/id"
+    },
+    "event_revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "status": {
+      "enum": [
+        "CLAIMED",
+        "RUNNING",
+        "UPLOAD_PENDING",
+        "VALIDATING",
+        "EXECUTION_COMPLETED",
+        "WAITING_FOR_USER",
+        "AUTH_EXPIRED",
+        "CANCEL_REQUESTED",
+        "CANCELLED",
+        "EXPIRED",
+        "FAILED",
+        "OUTCOME_UNKNOWN",
+        "CLEANUP_PENDING"
+      ]
+    },
+    "progress": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "result_ref": {
+      "$ref": "#/$defs/nullableId"
+    },
+    "error_code": {
+      "$ref": "#/$defs/nullableId"
+    },
+    "browser_session_ref": {
+      "$ref": "#/$defs/id"
+    },
+    "security_approval_ref": {
+      "$ref": "#/$defs/id"
+    },
+    "operator_handoff_ref": {
+      "$ref": "#/$defs/id"
+    }
+  },
+  "required": [
+    "protocol_version",
+    "message_type",
+    "source_application",
+    "task_id",
+    "task_type",
+    "brand_id",
+    "application_id",
+    "target_account_ref",
+    "execution_target",
+    "payload_schema_version",
+    "payload_ref",
+    "issued_at",
+    "expires_at",
+    "idempotency_key",
+    "required_runtime_capabilities"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "execution_target": {
+            "const": "EMPLOYEE_AGENT"
+          }
+        },
+        "required": [
+          "execution_target"
+        ]
+      },
+      "then": {
+        "required": [
+          "required_agent_version"
+        ],
+        "not": {
+          "required": [
+            "required_worker_version"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "required_worker_version"
+        ],
+        "not": {
+          "required": [
+            "required_agent_version"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "message_type": {
+            "const": "EXECUTION_REQUEST"
+          }
+        },
+        "required": [
+          "message_type"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "execution_id"
+              ]
+            },
+            {
+              "required": [
+                "lease_id"
+              ]
+            },
+            {
+              "required": [
+                "fencing_token"
+              ]
+            },
+            {
+              "required": [
+                "event_id"
+              ]
+            },
+            {
+              "required": [
+                "event_revision"
+              ]
+            },
+            {
+              "required": [
+                "status"
+              ]
+            },
+            {
+              "required": [
+                "progress"
+              ]
+            },
+            {
+              "required": [
+                "result_ref"
+              ]
+            },
+            {
+              "required": [
+                "error_code"
+              ]
+            },
+            {
+              "required": [
+                "browser_session_ref"
+              ]
+            },
+            {
+              "required": [
+                "operator_handoff_ref"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "message_type": {
+            "const": "EXECUTION_ASSIGNMENT"
+          }
+        },
+        "required": [
+          "message_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "execution_id",
+          "lease_id",
+          "fencing_token"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "event_id"
+              ]
+            },
+            {
+              "required": [
+                "event_revision"
+              ]
+            },
+            {
+              "required": [
+                "status"
+              ]
+            },
+            {
+              "required": [
+                "progress"
+              ]
+            },
+            {
+              "required": [
+                "result_ref"
+              ]
+            },
+            {
+              "required": [
+                "error_code"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "message_type": {
+            "const": "EXECUTION_REPORT"
+          }
+        },
+        "required": [
+          "message_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "execution_id",
+          "lease_id",
+          "fencing_token",
+          "event_id",
+          "event_revision",
+          "status",
+          "progress",
+          "result_ref",
+          "error_code"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_target": {
+            "const": "SERVER_EPHEMERAL_BROWSER"
+          }
+        },
+        "required": [
+          "execution_target"
+        ]
+      },
+      "then": {
+        "required": [
+          "security_approval_ref"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "security_approval_ref"
+              ]
+            },
+            {
+              "required": [
+                "browser_session_ref"
+              ]
+            },
+            {
+              "required": [
+                "operator_handoff_ref"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_target": {
+            "const": "SERVER_EPHEMERAL_BROWSER"
+          },
+          "message_type": {
+            "enum": [
+              "EXECUTION_ASSIGNMENT",
+              "EXECUTION_REPORT"
+            ]
+          }
+        },
+        "required": [
+          "execution_target",
+          "message_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "browser_session_ref"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_target": {
+            "const": "SERVER_EPHEMERAL_BROWSER"
+          },
+          "message_type": {
+            "const": "EXECUTION_REPORT"
+          },
+          "status": {
+            "enum": [
+              "RUNNING",
+              "UPLOAD_PENDING",
+              "VALIDATING",
+              "EXECUTION_COMPLETED"
+            ]
+          }
+        },
+        "required": [
+          "execution_target",
+          "message_type",
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "operator_handoff_ref"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "message_type": {
+            "const": "EXECUTION_REPORT"
+          },
+          "status": {
+            "const": "EXECUTION_COMPLETED"
+          }
+        },
+        "required": [
+          "message_type",
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "progress": {
+            "const": 100
+          },
+          "result_ref": {
+            "$ref": "#/$defs/id"
+          },
+          "error_code": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "message_type": {
+            "const": "EXECUTION_REPORT"
+          },
+          "status": {
+            "enum": [
+              "FAILED",
+              "AUTH_EXPIRED",
+              "OUTCOME_UNKNOWN",
+              "CLEANUP_PENDING"
+            ]
+          }
+        },
+        "required": [
+          "message_type",
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "error_code": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    }
+  ]
+}

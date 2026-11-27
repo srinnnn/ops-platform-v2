@@ -1,0 +1,10 @@
+{
+  "brand_code": "ANTA",
+  "match_mode": "sku_filename",
+  "columns": {
+    "sku": "货号",
+    "name": "标题",
+    "image_urls": ["商品主图"],
+    "list_price": "吊牌价"
+  }
+}

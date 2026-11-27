@@ -1,0 +1,17 @@
+{
+  "brand_id": "f394db42f21dc0b14546113c6bad3224",
+  "items": [
+    {
+      "id": "biore-worker",
+      "version": "0.5.24",
+      "sha256": "2e382741b7f98179494b662d83255fb6b6238f1e90fe668d9feb661841665054",
+      "size": 20582747
+    },
+    {
+      "id": "biore-chrome",
+      "version": "0.5.24",
+      "sha256": "9a67f316578e49c3c9bb12df21f5ce8eb56ee2b14441d175f60bc968a905a0f5",
+      "size": 21294
+    }
+  ]
+}

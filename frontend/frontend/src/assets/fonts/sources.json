@@ -1,0 +1,10 @@
+{
+  "rsc-noto-serif-sc-700.woff2": {
+    "font": "Noto Serif SC",
+    "weight": 700,
+    "subset": "RSC运营一组",
+    "source": "https://fonts.googleapis.com/css2?family=Noto+Serif+SC%3Awght%40700&text=RSC%E8%BF%90%E8%90%A5%E4%B8%80%E7%BB%84&display=swap",
+    "license": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifsc/OFL.txt",
+    "sha256": "ab5ba9948f5f785d88fb528874acf4f485985a3d0965bdd2d01f2882c6bb18ae"
+  }
+}

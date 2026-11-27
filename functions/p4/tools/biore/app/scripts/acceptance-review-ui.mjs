@@ -1,0 +1,36 @@
+import {chromium,expect} from '@playwright/test';
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const project=fileURLToPath(new URL('..',import.meta.url));
+const root=process.env.BIORE_ACCEPTANCE_ROOT||resolve(project,'../_research/acceptance-20261021');
+const ctx=JSON.parse(await readFile(resolve(root,'context.private.json'),'utf8'));
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const page=await browser.newPage({viewport:{width:1500,height:1000}});
+try{
+ await page.goto('http://127.0.0.1:19112/#token='+encodeURIComponent(ctx.ui_token));
+ await expect(page.getByText('本地服务已连接',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'报告',exact:true}).click();
+ await page.getByRole('button',{name:'查看',exact:true}).first().click();
+ await expect(page.locator('.result-banner')).toContainText('应检 12 · 已核验 10 · 异常 0 · 无法判断 2');
+ await page.locator('details').first().locator('summary').click();
+ await expect(page.locator('details').first()).toContainText('预期值');
+ const finding=page.locator('.finding').first();
+ await finding.locator('select').selectOption('HANDLING');
+ const note='只读端到端验收：独立买家配置的页面没有约定的优惠后价，会员及个性化券资格未完整确认，保留采价缺口；价差不能直接归因店铺配置，处理记录不代表问题已修复。';
+ await finding.locator('input').fill(note);
+ await finding.getByRole('button',{name:'追加处理记录',exact:true}).click();
+ await expect(finding).toContainText(note);
+ await expect(page.locator('.result-banner')).toContainText('无法判断 2');
+ const pending=page.waitForEvent('download');
+ await page.getByRole('button',{name:'导出完整证据包',exact:true}).click();
+ await (await pending).saveAs(resolve(root,'live-evidence.zip'));
+ await page.screenshot({path:resolve(root,'live-report-ui.png'),fullPage:true});
+ await page.getByRole('button',{name:'审计',exact:true}).click();
+ const ack=page.getByRole('button',{name:'明确确认已看到',exact:true}).first();
+ if(await ack.count())await ack.click();
+ await expect(page.locator('.timeline')).toContainText('FINDING_ACTION');
+ await page.screenshot({path:resolve(root,'live-audit-ui.png'),fullPage:true});
+ await writeFile(resolve(root,'review-ui-acceptance.json'),JSON.stringify({at:new Date().toISOString(),checks:['真实报告12项10通过2缺口','实际对照明细可打开','处理说明经UI追加且原结论不变','证据包可下载','提醒显式确认可追加']},null,2));
+ console.log('LIVE_REVIEW_UI_OK: 明细、追加处理、原结论保留、证据导出与明确提醒确认');
+}catch(e){await page.screenshot({path:resolve(root,'review-failure.png'),fullPage:true});console.error(e);process.exitCode=1;}finally{await browser.close();}

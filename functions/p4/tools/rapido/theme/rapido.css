@@ -1,0 +1,38 @@
+/* RAPIDO-specific surfaces on the same Three Tone theme as Columbia. */
+.topbar{height:auto;min-height:76px;flex-wrap:wrap;gap:12px}.topbar>strong{font-size:18px;font-weight:650;color:var(--tt-structure)}
+.topbar-actions{display:flex;flex-wrap:wrap;gap:10px}.topbar-actions button{background:var(--tt-blue-soft);border-color:var(--tt-line);color:var(--tt-structure);font-size:13px}
+.topbar-actions button:hover:not(:disabled){background:var(--tt-green-soft);border-color:var(--tt-action)}
+.listing-shell{max-width:1600px;padding:24px 32px 0}.listing-heading{margin-bottom:20px}.listing-heading h1{font-size:28px;line-height:1.35;color:var(--tt-structure)}
+nav{flex-wrap:wrap}.main-nav,.workbench-nav{gap:8px;margin-bottom:24px}
+.main-nav a,.workbench-nav a{display:inline-flex;align-items:center;min-height:44px;padding:10px 16px;border:1px solid transparent;border-radius:var(--tt-radius-control);background:transparent;color:var(--tt-muted);font-size:13px;text-decoration:none;transition:background var(--tt-fast),border-color var(--tt-fast)}
+.main-nav a:hover,.workbench-nav a:hover{background:var(--tt-blue-soft);border-color:var(--tt-action)}
+.main-nav a.active,.workbench-nav a.active{background:var(--tt-structure);color:var(--tt-on-dark);border-color:var(--tt-structure);box-shadow:inset 0 -3px 0 var(--tt-accent)}
+.listing-switch{border-bottom-color:var(--tt-line);gap:16px}.listing-switch [role=tab]{font-size:13px;padding:12px 18px;color:var(--tt-muted);border-radius:var(--tt-radius-control) var(--tt-radius-control) 0 0}
+.listing-switch [role=tab][aria-selected=true]{background:var(--tt-blue-soft);border-bottom-color:var(--tt-action);color:var(--tt-structure)}
+.listing-hint,.hint,.field small,.required,.summary small,.sub,dt,footer,.version,.eyebrow,.intro p,.intro .eyebrow{color:var(--tt-muted);font-size:12px}
+.listing-track iframe{background:var(--tt-bg)}.embedded-review>.shell{padding-top:8px}.embedded-review .intro h1{font-size:24px}
+table{font-size:12px}.table-toolbar input,.table-toolbar select,.section-heading button,.section-heading select,.pagination,.pagination button,#status{font-size:12px}
+.field label,.mapping-grid label,.confirmation{font-size:13px}.rule-callout{background:var(--tt-blue-soft);border-left-color:var(--tt-action);border-radius:var(--tt-radius-tight)}
+.rule-callout p,summary,.logs pre,dialog pre,#generation-status,.result-location .sub{color:var(--tt-muted);font-size:12px}
+.summary.good{border-left-color:var(--tt-success)}.summary.bad{border-left-color:var(--tt-danger)}.summary.bad h2{color:var(--tt-danger)}.summary.wait{border-left-color:var(--tt-warning)}.summary.wait h2{color:var(--tt-warning)}
+.show-handled-label,.issue-handling-label,.handled-badge{font-size:12px}.result-handled{color:var(--tt-muted)}input[type=radio]{min-height:auto;accent-color:var(--tt-structure)}
+.coupon-main>section{background:var(--tt-surface);border-color:var(--tt-line);border-radius:var(--tt-radius-card);padding:22px;margin-bottom:20px;box-shadow:var(--tt-shadow)}
+.coupon-main>section>h2{font-size:17px}.coupon-main section p{color:var(--tt-muted);font-size:13px}
+.coupon-intro h1{color:var(--tt-structure);font-size:28px}.coupon-main button{font-size:13px}
+.coupon-main #start,.coupon-main #saveRules{background:var(--tt-structure);border-color:var(--tt-structure);color:var(--tt-on-dark)}
+.coupon-main #start:hover:not(:disabled),.coupon-main #saveRules:hover:not(:disabled){background:#075e95}
+button.secondary,button.text{color:var(--tt-ink);border-color:var(--tt-line)}button.pass{background:var(--tt-success);border-color:var(--tt-success);color:white}button.danger{color:var(--tt-danger)}
+.coupon-main .stats>div{background:var(--tt-blue-soft);border-color:var(--tt-line);border-radius:var(--tt-radius-tight);padding:16px;font-size:12px;color:var(--tt-muted)}
+.coupon-main .stats strong{color:var(--tt-structure);font-size:28px;font-variant-numeric:tabular-nums}
+.coupon-main .phase{background:var(--tt-blue-soft);border-left-color:var(--tt-action);color:var(--tt-muted);border-radius:var(--tt-radius-tight)}
+.coupon{border-color:var(--tt-line);border-radius:var(--tt-radius-tight)}.coupon-heading{background:var(--tt-blue-soft);border-radius:var(--tt-radius-tight) var(--tt-radius-tight) 0 0}.coupon-heading h3{color:var(--tt-structure);font-size:16px}.coupon-heading p{font-size:12px}
+.coupon-standard{background:var(--tt-blue-soft);border-color:var(--tt-line);border-radius:var(--tt-radius-tight)}
+.coupon .field dt,.coupon .standard-check,.coupon .review-status,.coupon .save-status,.coupon .pictures figcaption,.coupon-main small,#rulesMessage{font-size:12px}
+.coupon .field dt,.coupon .pictures figcaption{color:var(--tt-muted)}.coupon .field dd{font-size:13px}
+.review-status.passed,.standard-check.match,.save-status,#rulesMessage{color:var(--tt-success)}.review-status.problem,.standard-check.different,.standard-check.unknown,#message{color:var(--tt-danger)}.review-status.stale,.warning-note,.check.different,.check.unknown{color:var(--tt-warning)}
+textarea{border-color:var(--tt-line);border-radius:var(--tt-radius-control);padding:10px;font-size:14px;line-height:1.7}
+a:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--tt-focus);outline-offset:3px}.issue-target{outline-color:var(--tt-focus)}
+.coupon-time-panel .time-table-scroll{border-color:var(--tt-line);border-radius:var(--tt-radius-tight)}.coupon-time-panel td button{color:var(--tt-structure)}
+@media(max-width:700px){.topbar{padding:14px 16px;min-height:70px}.topbar>strong{font-size:16px}.topbar-actions{gap:6px}.topbar-actions button{font-size:12px}.listing-shell{padding:16px 16px 0}.listing-heading h1,.coupon-intro h1{font-size:24px}.main-nav a,.workbench-nav a{padding:8px 12px;font-size:12px}.listing-switch [role=tab]{padding:10px 8px;font-size:12px}.listing-switch{gap:8px}.coupon-main>section{padding:16px}.listing-viewport{height:calc(100dvh - 310px)}.embedded-review .intro h1{font-size:22px}}
+@media(max-width:650px){.listing-switch{flex-wrap:wrap}.listing-switch [role=tablist]{width:100%;min-width:0}.listing-switch [role=tab]{flex:1;min-width:0;line-height:1.5}.listing-switch .page-controls{margin-left:auto}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

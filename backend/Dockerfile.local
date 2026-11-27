@@ -1,0 +1,13 @@
+# Isolated Core acceptance image. The Bee release uses Dockerfile.
+ARG RUNTIME_IMAGE=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+FROM ${RUNTIME_IMAGE}
+ARG CORE_SOURCE_SHA
+COPY --chmod=0555 dist/v2-local/ops-core /ops-core
+COPY --chmod=0444 config/local-container.example.json /ops-core-local.json
+USER 17001:17001
+WORKDIR /tmp
+RUN test -r /ops-core-local.json && test -n "${CORE_SOURCE_SHA}" && /ops-core -command version | grep -F "${CORE_SOURCE_SHA}"
+LABEL org.opencontainers.image.revision="${CORE_SOURCE_SHA}"
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=5 CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health/ready"]
+ENTRYPOINT ["/bin/sh", "-ec"]
+CMD ["/ops-core -command migrate -config /ops-core-local.json; exec /ops-core -command serve -config /ops-core-local.json -listen 127.0.0.1:8000"]

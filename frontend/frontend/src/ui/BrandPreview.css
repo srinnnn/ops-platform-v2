@@ -1,0 +1,10 @@
+.brand-preview{display:block;max-width:100%;min-width:0;cursor:help}
+.brand-preview:focus-visible{outline:2px solid var(--brand-blue);outline-offset:4px;border-radius:8px}
+.brand-preview-details>strong{display:block;margin:6px 2px 16px;color:var(--brand-navy);font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+.brand-preview-details .brand-logo-set{gap:10px}
+.brand-preview-details .brand-logo-set.is-download[data-group]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.brand-preview-details .brand-logo-member{min-height:100px;padding:14px 10px;gap:10px}
+.brand-preview-details .brand-logo-artwork{height:36px}
+.brand-logo-set.is-preview[data-group=AMORE]{display:flex;gap:8px}
+.brand-logo-set.is-preview[data-group=AMORE]>.brand-logo-artwork{flex:1;min-width:0;height:36px}
+.brand-logo-more{flex:none;color:#527488;font-size:23px;font-weight:700;line-height:1}

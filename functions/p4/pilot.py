@@ -1,0 +1,607 @@
+"""Employee-session API for explicitly enrolled P4 pilot workspaces."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import hashlib
+import re
+from datetime import datetime, timezone
+from urllib.parse import quote, unquote
+from typing import Literal
+
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from .adapters import normalize_http
+from .core_files import FileArchiveError, ServiceFileArchive, file_scope
+from .file_archive import ArchiveFile, MAX_FILE_BYTES
+from .pilot_state import CorePilotState, LocalPilotState, public_task
+from .platform import TaskInput, digest
+from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json
+
+PREFIX = "/api/p4/v1"
+APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification"}
+OPERATIONS = {"anf": "activity_review", "bape": "price_review"}
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+SHA = re.compile(r"[a-f0-9]{64}")
+ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
+
+
+class Creation(TaskInput):
+    parameters: dict
+
+
+class Progress(BaseModel, extra="forbid", strict=True):
+    revision: int = Field(ge=1)
+    status: Literal["RUNNING", "WAITING_FOR_USER", "AUTH_EXPIRED", "UNKNOWN"]
+
+
+class Result(BaseModel, extra="forbid"):
+    result_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    details: dict
+
+
+class Column(BaseModel, extra="forbid", strict=True):
+    column_index: int = Field(ge=0)
+    values: list[str] = Field(min_length=1, max_length=20000)
+
+
+class Sheet(BaseModel, extra="forbid", strict=True):
+    sheet_name: str = Field(min_length=1)
+    price_flags: list[str] = Field(default_factory=lambda: ["RL"], min_length=1)
+    columns: list[Column] = Field(default_factory=list, max_length=30)
+
+
+class AnfPlan(BaseModel, extra="forbid", strict=True):
+    activity_id: str = Field(pattern=r"^P[0-9]+$", max_length=80)
+    sheets: list[str] = Field(min_length=1, max_length=255)
+    baseline_sheet: str | None = None
+    filters: list[Sheet] = Field(default_factory=list)
+    product_source: Literal["DATA_QUERY", "PAGE"] = "DATA_QUERY"
+    workbook_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def safe_name(name, suffix):
+    if (
+        not isinstance(name, str)
+        or len(name) > 180
+        or not name.lower().endswith(suffix)
+        or any(c in name for c in "/\\")
+        or any(ord(c) < 32 for c in name)
+    ):
+        raise HTTPException(422, "INVALID_ARTIFACT_NAME")
+    return name
+
+
+class Workspace:
+    def __init__(self, root, authority, pilots, service, workspace_clients, stop_proof_verifier):
+        self.authority, self.service = authority, service
+        self.stop_proof_verifier = stop_proof_verifier or StopProofVerifier({})
+        self.scopes = {}
+        for row in pilots:
+            tool, brand = row["tool"], row["brand"]
+            key = row["brand_id"], row["application_id"], row["shop_id"]
+            if (
+                key in self.scopes
+                or not all(isinstance(v, str) and v.strip() for v in key)
+                or key[1] != APPS.get(tool)
+                or brand not in (("ANF", "HCO") if tool == "anf" else ("BAPE",))
+            ):
+                raise ValueError("INVALID_P4_PILOT_SCOPE")
+            self.scopes[key] = dict(row)
+        if workspace_clients is None:
+            self.state = LocalPilotState(root)
+        else:
+            scopes = {key[:2] for key in self.scopes}
+            if root is not None or service is None or not scopes or set(workspace_clients) != scopes:
+                raise ValueError("INVALID_P4_WORKSPACE_CONFIGURATION")
+            self.state = CorePilotState(workspace_clients)
+
+    def employee(self, request, brand, app, shop, tool, action):
+        scope = self.scopes.get((brand, app, shop))
+        if not scope or scope["tool"] != tool:
+            raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
+        return self.authority.employee(request, brand, app, action)
+
+    def require_tool(self, tid, tool=None):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", tid):
+            raise HTTPException(404, "TASK_NOT_FOUND")
+        task = self.state.get(tid)
+        scope = self.scopes.get((task["brand_id"], task["application_id"], task["shop_id"]))
+        if (
+            not scope
+            or task.get("pilot") != 1
+            or scope["brand"] != task["brand"]
+            or scope["tool"] != task["tool"]
+            or tool
+            and task["tool"] != tool
+        ):
+            raise HTTPException(404, "TASK_NOT_FOUND")
+        return task
+
+    def owned(self, request, tid, action):
+        task = self.require_tool(tid)
+        who = self.employee(
+            request, task["brand_id"], task["application_id"], task["shop_id"], task["tool"], action
+        )
+        if who != task["employee_id"]:
+            raise HTTPException(404, "TASK_NOT_FOUND")
+        return task
+
+    def changes(self, tid, fields, *, immutable=()):
+        def transition(task):
+            for key in immutable:
+                if task.get(key) is not None and task[key] != fields[key]:
+                    raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
+            task.update(fields)
+
+        return self.state.mutate(tid, transition)
+
+    def create(self, request, body, key):
+        try:
+            form = Creation.model_validate(body)
+            employee = self.employee(
+                request, form.brand_id, form.application_id, form.shop_id, form.tool, "execute"
+            )
+            scope = self.scopes[(form.brand_id, form.application_id, form.shop_id)]
+            if form.operation != OPERATIONS[form.tool] or not key or len(key) > 160:
+                raise HTTPException(422, "INVALID_PILOT_REQUEST")
+            if form.tool == "anf":
+                params = AnfPlan.model_validate(form.parameters).model_dump(exclude_none=True)
+            else:
+                from .bape_pilot import validate_parameters
+
+                params = validate_parameters(form.parameters)
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(422, "INVALID_PILOT_PARAMETERS") from exc
+        body = {**form.model_dump(), "brand": scope["brand"], "parameters": params, "pilot": 1}
+        task = self.state.create(employee, digest([form.brand_id, form.application_id, form.shop_id, key]), body)
+        return self.public(task)
+
+    def public(self, task):
+        return public_task(task, self.state.snapshot(task))
+
+    def detail(self, request, tid):
+        return self.public(self.owned(request, tid, "view"))
+
+    def stage(self, task, phase, ref, item):
+        if self.service is None:
+            raise HTTPException(503, "CORE_FILE_SERVICE_UNAVAILABLE")
+        return self.state.stage(task, phase, ref, item, ServiceFileArchive(self.service))
+
+    def original(self, request, tid, content, name):
+        task = self.owned(request, tid, "execute")
+        if (
+            not content
+            or len(content) > MAX_FILE_BYTES
+            or hashlib.sha256(content).hexdigest() != task["standard_sha256"]
+        ):
+            raise HTTPException(422, "ORIGINAL_HASH_MISMATCH")
+        from .bape_routes import inspect_source_bytes
+
+        book = inspect_source_bytes(content)
+        try:
+            params = task["parameters"]
+            if task["tool"] == "anf":
+                sheets = params["sheets"]
+                baseline = params.get("baseline_sheet")
+                selected = sheets + ([baseline] if baseline else [])
+                if (
+                    len(set(selected)) != len(selected)
+                    or not set(selected).issubset(book.sheetnames)
+                    or any(f["sheet_name"] not in selected for f in params["filters"])
+                ):
+                    raise HTTPException(422, "ANF_SHEET_SELECTION_MISMATCH")
+            else:
+                mapping = params["mapping"]
+                if mapping["sheet"] not in book.sheetnames:
+                    raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
+                sheet = book[mapping["sheet"]]
+                sheet.reset_dimensions()
+                header = next(
+                    sheet.iter_rows(
+                        min_row=mapping["header_row"], max_row=mapping["header_row"], values_only=True
+                    ),
+                    (),
+                )
+                columns = [mapping["code_column"], mapping["price_column"]]
+                if "product_column" in mapping:
+                    columns.append(mapping["product_column"])
+                if any(col > len(header) or header[col - 1] is None for col in columns):
+                    raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING")
+        finally:
+            book.close()
+        self.authority.bind(request, task)
+        snapshot = self.stage(
+            task,
+            "inputs",
+            tid,
+            ArchiveFile("original", "frozen_plan_source", safe_name(name, ".xlsx"), XLSX, content),
+        )
+        if snapshot["inputs"]["state"] != "VERIFIED":
+            raise HTTPException(503, "ORIGINAL_RECEIPT_PENDING")
+        return self.public(self.require_tool(tid))
+
+    def dispatch(self, request, tid):
+        task = self.owned(request, tid, "execute")
+        self.authority.bind(request, task)
+        if self.state.snapshot(task)["inputs"]["state"] != "VERIFIED":
+            raise HTTPException(409, "ORIGINAL_RECEIPT_REQUIRED")
+        if not task.get("execution_id"):
+            if not task.get("dispatch_issued_at"):
+                try:
+                    task = self.changes(
+                        tid, {"dispatch_issued_at": stamp()}, immutable=["dispatch_issued_at"]
+                    )
+                except HTTPException as exc:
+                    if exc.status_code != 409:
+                        raise
+                    task = self.require_tool(tid)
+            devices = self.authority.devices(task["brand_id"], task["application_id"])
+            eid = devices.dispatch(request, task)
+            if not isinstance(eid, str) or not ID.fullmatch(eid):
+                raise HTTPException(503, "DISPATCH_RECEIPT_MISMATCH")
+            def record(current):
+                if not current.get("execution_id"):
+                    current.update(state="QUEUED", execution_id=eid)
+                elif current["execution_id"] != eid:
+                    raise HTTPException(409, "DISPATCH_CONFLICT")
+
+            task = self.state.mutate(tid, record)
+        return self.public(task)
+
+    def leased_with_receipt(self, request, tid):
+        task = self.require_tool(tid)
+        if not task.get("execution_id"):
+            raise HTTPException(409, "TASK_NOT_DISPATCHED")
+        lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
+        return task, lease
+
+    def leased(self, request, tid):
+        task, _ = self.leased_with_receipt(request, tid)
+        return task
+
+    def certify_stop(self, request, tid, proof):
+        task, lease = self.leased_with_receipt(request, tid)
+        if self.service is None or not self.stop_proof_verifier.supports(task):
+            raise HTTPException(503, "STOP_PROOF_TRUST_UNAVAILABLE")
+        snapshot = self.state.snapshot(task)
+        files = snapshot["output"]["files"]
+        receipt, result = task.get("result_receipt"), task.get("result")
+        if (
+            snapshot["state"] != "VERIFIED" or snapshot["output"]["state"] != "VERIFIED"
+            or not receipt or not result or len(files) != 1
+            or not isinstance(files[0].get("file_id"), str) or not ID.fullmatch(files[0]["file_id"])
+            or files[0].get("sha256") != result["output_sha256"]
+            or files[0].get("size") != result["output_size"]
+        ):
+            raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
+        expected = {
+            "task_id": tid, "execution_id": task["execution_id"], "brand_id": task["brand_id"],
+            "application_id": task["application_id"], "store_id": task["shop_id"],
+            "local_run_id": receipt["result_id"], "input_sha256": task["standard_sha256"],
+            **{key: lease[key] for key in ("resource_id", "resource_generation", "lease_id", "fencing_token")},
+        }
+        try:
+            proof_hash = self.stop_proof_verifier.verify(proof, expected, dispatched_at=task["dispatch_issued_at"])
+        except ValueError as exc:
+            raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+        ack = self.service.certify_review_stop(file_scope(task), {
+            key: expected[key] for key in ("brand_id", "application_id", "execution_id", "resource_id",
+                                          "resource_generation", "lease_id", "fencing_token")
+        } | {"result_id": receipt["result_id"], "result_sha256": receipt["result_sha256"],
+             "output_file_id": files[0]["file_id"], "output_sha256": files[0]["sha256"],
+             "proof_sha256": proof_hash})
+        expected_ack = {"task_id": tid, "execution_id": task["execution_id"], "proof_sha256": proof_hash}
+        if ack != expected_ack:
+            raise HTTPException(503, "STOP_PROOF_RECEIPT_MISMATCH")
+        return {**expected_ack, "state": "RECORDED"}
+
+
+async def read_body(req):
+    content = bytearray()
+    async for chunk in req.stream():
+        if len(content) + len(chunk) > MAX_FILE_BYTES:
+            raise HTTPException(413, "FILE_SIZE_LIMIT")
+        content.extend(chunk)
+    if not content:
+        raise HTTPException(422, "EMPTY_ARTIFACT")
+    return bytes(content)
+
+
+def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients=None, stop_proof_verifier=None):
+    workspace = Workspace(root, authority, pilots, service, workspace_clients, stop_proof_verifier)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        try:
+            yield
+        finally:
+            workspace.state.close()
+
+    app = FastAPI(
+        title="P4 pilot tasks", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+    )
+    app.state.pilot = workspace
+
+    @app.exception_handler(httpx.HTTPError)
+    async def upstream(_, exc):
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 503
+        return JSONResponse(
+            {"detail": "CORE_REQUEST_REJECTED"},
+            status_code=status if status in (401, 403, 404, 409, 413, 422) else 503,
+        )
+
+    @app.exception_handler(FileArchiveError)
+    async def archive_error(_, exc):
+        known = {
+            "FILE_SIZE_LIMIT": 413,
+            "STAGED_FILE_CHANGED": 409,
+            "ARCHIVE_ALREADY_STAGED_OR_WRONG_SCOPE": 409,
+        }
+        return JSONResponse({"detail": "ARCHIVE_REQUEST_REJECTED"}, status_code=known.get(str(exc), 503))
+
+    @app.get(PREFIX + "/pilot-shops")
+    def shops(request: Request, brand_id: str, application_id: str):
+        authority.employee(request, brand_id, application_id, "view")
+        return {
+            "items": [
+                {"shop_id": shop, "label": row.get("label", shop)}
+                for (brand, app_id, shop), row in workspace.scopes.items()
+                if (brand, app_id) == (brand_id, application_id)
+            ]
+        }
+
+    @app.get(PREFIX + "/device")
+    def device(request: Request, brand_id: str, application_id: str):
+        if not any(key[:2] == (brand_id, application_id) for key in workspace.scopes):
+            raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
+        employee = authority.employee(request, brand_id, application_id, "execute")
+        return authority.devices(brand_id, application_id).device(request, employee)
+
+    @app.get(PREFIX + "/tasks")
+    def listing(request: Request, brand_id: str, application_id: str, cursor: int = 0):
+        if cursor < 0 or cursor > 2**63 - 1:
+            raise HTTPException(422, "INVALID_CURSOR")
+        owner = authority.employee(request, brand_id, application_id, "view")
+        shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
+        return workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+
+    @app.post(PREFIX + "/tasks", status_code=201)
+    def create(
+        request: Request, body: Creation, idempotency_key: str = Header(min_length=1, max_length=160)
+    ):
+        return workspace.create(request, body.model_dump(), idempotency_key)
+
+    @app.get(PREFIX + "/tasks/{tid}")
+    def detail(request: Request, tid: str):
+        return workspace.detail(request, tid)
+
+    @app.put(PREFIX + "/tasks/{tid}/original")
+    async def original(request: Request, tid: str, x_p4_filename: str = Header()):
+        await run_in_threadpool(workspace.owned, request, tid, "execute")
+        return await run_in_threadpool(
+            workspace.original, request, tid, await read_body(request), unquote(x_p4_filename)
+        )
+
+    @app.post(PREFIX + "/tasks/{tid}/dispatch")
+    def dispatch(request: Request, tid: str):
+        return workspace.dispatch(request, tid)
+
+    @app.get(PREFIX + "/tasks/{tid}/input")
+    def task_input(request: Request, tid: str):
+        task = workspace.leased(request, tid)
+        result = workspace.public(task)
+        if workspace.stop_proof_verifier.supports(task):
+            result["stop_proof_required"] = True
+        return result
+
+    @app.post(PREFIX + "/tasks/{tid}/stop-proof")
+    async def stop_proof(request: Request, tid: str):
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAX_PROOF_BYTES:
+                raise HTTPException(413, "STOP_PROOF_TOO_LARGE")
+            raw.extend(chunk)
+        try:
+            proof = strict_json(raw)
+        except (ValueError, RecursionError) as exc:
+            raise HTTPException(422, "INVALID_STOP_PROOF") from exc
+        return await run_in_threadpool(workspace.certify_stop, request, tid, proof)
+
+    @app.post(PREFIX + "/tasks/{tid}/progress")
+    def progress(request: Request, tid: str, form: Progress):
+        workspace.leased(request, tid)
+
+        def advance(task):
+            revision = task.get("progress_revision", 0)
+            if form.revision == revision and task.get("progress_status") == form.status:
+                return
+            if task.get("result_receipt") or form.revision != revision + 1:
+                raise HTTPException(409, "PROGRESS_REVISION_CONFLICT")
+            task.update(
+                state=form.status,
+                progress_status=form.status,
+                progress_revision=form.revision,
+            )
+
+        workspace.state.mutate(tid, advance)
+        return form.model_dump()
+
+    @app.get(PREFIX + "/tasks/{tid}/input/content")
+    def source(request: Request, tid: str):
+        task = workspace.leased(request, tid)
+        if workspace.service is None:
+            raise HTTPException(503, "CORE_FILE_SERVICE_UNAVAILABLE")
+        original = workspace.state.snapshot(task)["inputs"]
+        if original["state"] != "VERIFIED" or len(original["files"]) != 1:
+            raise HTTPException(409, "ORIGINAL_RECEIPT_REQUIRED")
+        item = original["files"][0]
+        data = service.read_original(
+            file_scope(task),
+            item["operation_id"],
+            expected_size=item["size"],
+            expected_sha256=task["standard_sha256"],
+        )
+        return Response(data, media_type=XLSX, headers={"Cache-Control": "no-store"})
+
+    @app.post(PREFIX + "/tasks/{tid}/results")
+    def results(request: Request, tid: str, form: Result):
+        task = workspace.leased(request, tid)
+        details = form.details
+        if (
+            not SHA.fullmatch(str(details.get("output_sha256", "")))
+            or type(details.get("output_size")) is not int
+            or not 0 < details["output_size"] <= MAX_FILE_BYTES
+        ):
+            raise HTTPException(422, "INVALID_OUTPUT_BINDING")
+        try:
+            if task["tool"] == "anf":
+                raw = details["review"]
+                plan = task["parameters"]
+                local = raw["request"]
+                if (
+                    raw["review_id"] != form.result_id
+                    or raw["brand"] != task["brand"]
+                    or raw["file_sha256"] != task["standard_sha256"]
+                    or local["activity_id"] != plan["activity_id"]
+                    or local["sheets"] != plan["sheets"]
+                    or any(
+                        local.get(k, v) != plan.get(k, v)
+                        for k, v in (
+                            ("baseline_sheet", None),
+                            ("filters", []),
+                            ("product_source", "DATA_QUERY"),
+                        )
+                    )
+                    or plan.get("workbook_id")
+                    and local["workbook_id"] != plan["workbook_id"]
+                ):
+                    raise ValueError("STANDARD_MISMATCH")
+                review = normalize_http("anf", raw)
+                normalized = {
+                    "outcome": review["outcome"],
+                    "complete": review["complete"],
+                    "output_sha256": details["output_sha256"],
+                    "output_size": details["output_size"],
+                }
+            else:
+                from .bape_pilot import validate_result
+
+                normalized = validate_result(task, details)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise HTTPException(422, "INVALID_REVIEW_RESULT") from exc
+        receipt = {
+            "result_id": form.result_id,
+            "result_sha256": digest(details),
+            "task_id": tid,
+            "execution_id": task["execution_id"],
+        }
+        workspace.changes(
+            tid,
+            {
+                "state": "ARCHIVE_PENDING",
+                "result": normalized,
+                "review_outcome": normalized["outcome"],
+                "result_receipt": receipt,
+            },
+            immutable=["result_receipt"],
+        )
+        return receipt
+
+    @app.put(PREFIX + "/tasks/{tid}/archive/output")
+    async def output(
+        request: Request, tid: str, x_p4_filename: str = Header(), x_p4_sha256: str = Header()
+    ):
+        task = await run_in_threadpool(workspace.leased, request, tid)
+        result = task.get("result")
+        if not result:
+            raise HTTPException(409, "RESULT_REQUIRED")
+        content = await read_body(request)
+        if (
+            len(content) != result["output_size"]
+            or hashlib.sha256(content).hexdigest() != result["output_sha256"]
+            or x_p4_sha256 != result["output_sha256"]
+        ):
+            raise HTTPException(422, "OUTPUT_BINDING_MISMATCH")
+        suffix, mime = (".csv", "text/csv") if task["tool"] == "bape" else (".zip", "application/zip")
+        item = ArchiveFile(
+            "result", "audit_package", safe_name(unquote(x_p4_filename), suffix), mime, content
+        )
+        snapshot = await run_in_threadpool(
+            workspace.stage, task, "output", task["result_receipt"]["result_id"], item
+        )
+        if snapshot["state"] != "VERIFIED":
+            raise HTTPException(503, "OUTPUT_RECEIPT_PENDING")
+        return snapshot
+
+    @app.post(PREFIX + "/tasks/{tid}/archive/retry")
+    def retry_archive(request: Request, tid: str):
+        task = workspace.owned(request, tid, "execute")
+        if workspace.service is None:
+            raise HTTPException(503, "CORE_FILE_SERVICE_UNAVAILABLE")
+        authority.bind(request, task)
+        snapshot = workspace.state.retry(task, ServiceFileArchive(workspace.service))
+        if any(snapshot[phase]["state"] == "PENDING" for phase in ("inputs", "output")):
+            raise HTTPException(503, "FILE_RECEIPT_PENDING")
+        return workspace.public(workspace.require_tool(tid))
+
+    @app.get(PREFIX + "/tasks/{tid}/audit")
+    def audit(request: Request, tid: str):
+        task = workspace.detail(request, tid)
+        return {
+            k: task.get(k)
+            for k in (
+                "task_id",
+                "revision",
+                "state",
+                "employee_id",
+                "standard_sha256",
+                "execution_id",
+                "dispatch_issued_at",
+                "result_receipt",
+                "review_outcome",
+                "file_archive",
+            )
+        }
+
+    def saved(request, tid, file_id):
+        task = workspace.owned(request, tid, "view")
+        snapshot = workspace.state.snapshot(task)
+        for phase in ("inputs", "output"):
+            for item in snapshot[phase]["files"]:
+                if item.get("file_id") == file_id:
+                    return task, item
+        raise HTTPException(404, "FILE_NOT_FOUND")
+
+    @app.post(PREFIX + "/tasks/{tid}/files/{file_id}/access-authorizations")
+    def grant(request: Request, tid: str, file_id: str):
+        return authority.download(request, *saved(request, tid, file_id))
+
+    @app.get(PREFIX + "/tasks/{tid}/files/{file_id}")
+    def download(request: Request, tid: str, file_id: str, authorization_id: str):
+        task, item = saved(request, tid, file_id)
+        content = authority.download(request, task, item, authorization_id)
+        if len(content) != item["size"] or hashlib.sha256(content).hexdigest() != item["sha256"]:
+            raise HTTPException(503, "FILE_INTEGRITY_FAILED")
+        return Response(
+            content,
+            media_type=item["mime"],
+            headers={
+                "Content-Disposition": "attachment; filename*=UTF-8''" + quote(item["name"], safe=""),
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    from .bape_routes import install_bape_routes
+
+    install_bape_routes(app)
+    return app

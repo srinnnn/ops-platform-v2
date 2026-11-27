@@ -1,0 +1,74 @@
+"""Bridge the P4 web API to employee- and resource-scoped Core operations."""
+from datetime import datetime, timedelta
+import re
+
+import httpx
+from fastapi import HTTPException
+
+from .platform import digest
+from .web_authority import APP, BRAND, CSRF, SESSION, https_origin
+
+
+class CoreReviewDevices:
+    def __init__(self, origin, *, brand=BRAND, application=APP, transport=None):
+        self.brand, self.application, self.transport = brand, application, transport
+        self.url = https_origin(origin) + "/api/core/v1/automation/"
+
+    def session(self, request):
+        cookies = {key: request.cookies[key] for key in (SESSION, CSRF) if key in request.cookies}
+        return httpx.Client(base_url=self.url, transport=self.transport, cookies=cookies, trust_env=False, timeout=10,
+                            headers={k: request.headers[k] for k in ("Origin", "X-CSRF-Token") if k in request.headers})
+
+    def device(self, request, employee):
+        with self.session(request) as client:
+            result = client.get("my-review-resources", params={"brand_id": self.brand, "application_id": self.application})
+            result.raise_for_status()
+            rows = result.json()["resources"]
+        if self.application != APP:
+            return {"state": "READY" if rows else "OFFLINE", "message": "复核设备已连接" if rows else "等待已授权员工设备连接"}
+        if rows:
+            return {"state": "READY", "message": "碧柔复查助手和 Chrome 插件已连接"}
+        return {"state": "OFFLINE", "message": "请从碧柔品牌工具集安装助手和 Chrome 插件，完成配对后打开 Chrome。"}
+
+    def dispatch(self, request, task):
+        tid = task["task_id"]
+        issued = datetime.fromisoformat(task["dispatch_issued_at"].replace("Z", "+00:00"))
+        body = {"protocol_version": "1.1-draft.1", "message_type": "EXECUTION_REQUEST",
+                "task_id": tid, "idempotency_key": tid, "task_type": "review",
+                "source_application": "ops-p4-review", "application_id": self.application, "brand_id": self.brand,
+                "execution_target": "EMPLOYEE_AGENT", "target_account_ref": digest([self.brand, task["shop_id"]]),
+                "payload_schema_version": "1.0.0", "payload_ref": tid, "issued_at": task["dispatch_issued_at"],
+                "expires_at": (issued + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+                "required_runtime_capabilities": ["review"], "required_agent_version": "1.0.0"}
+        with self.session(request) as client:
+            result = client.get("my-review-executions/" + tid, params={"brand_id": self.brand, "application_id": self.application})
+            if result.status_code == 404:
+                result = client.post("my-review-executions", json=body)
+            result.raise_for_status()
+            receipt = result.json()
+        if receipt.get("task_id") != tid or receipt.get("source_application") != "ops-p4-review":
+            raise HTTPException(503, "DISPATCH_RECEIPT_MISMATCH")
+        return receipt["execution_id"]
+
+    def lease(self, request, task):
+        h = request.headers
+        auth = h.get("Authorization", "")
+        rid = h.get("X-P4-Resource-Id", "")
+        eid = task["execution_id"]
+        if (not auth.startswith("Bearer ") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", rid)
+                or h.get("X-P4-Execution-Id") != eid):
+            raise HTTPException(403, "DEVICE_LEASE_REQUIRED")
+        try:
+            scope = {"task_id": task["task_id"], "application_id": self.application, "brand_id": self.brand,
+                     "lease_id": h["X-P4-Lease-Id"], "fencing_token": int(h["X-P4-Fencing-Token"]),
+                     "resource_id": rid, "resource_generation": int(h["X-P4-Resource-Generation"])}
+        except (ValueError, KeyError):
+            raise HTTPException(403, "DEVICE_LEASE_REQUIRED")
+        with httpx.Client(base_url=self.url, transport=self.transport, headers={"Authorization": auth}, trust_env=False, timeout=8) as client:
+            response = client.post(f"executions/{eid}/lease-checks", json=scope)
+            response.raise_for_status()
+            verified = response.json()
+        expected = {**scope, "employee_id": task["employee_id"], "execution_id": eid, "execution_target": "EMPLOYEE_AGENT"}
+        if any(verified.get(k) != v for k, v in expected.items()):
+            raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
+        return verified

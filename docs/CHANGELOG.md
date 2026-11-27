@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-11-27 · 本地组件交付与远程访问 / Local component delivery and remote access
+
+登记 Windows 开发与服务器终端只读规则、三个独立公司仓的本地交付 SHA、文件映射与 BEE 触发证据。Functions 增加按目标核验离线输入的选项及原公司脚本适配补丁。337 项依赖 SHA256 核验通过；公司构建与镜像交付仍待批准。见[本轮报告](REMOTE_ACCESS_AND_COMPONENT_DELIVERY_REPORT.md)。
+
+Recorded three Windows-prepared delivery commits, file mappings and observed trigger evidence. Added target-scoped offline verification and a patch for the corporate Functions builder. All 337 package checksums matched. Corporate build and publication require independent authorization.
+
 ## 2026-11-27 · 合并后稳定性检查 / Post-merge stabilization
 
 登记 PR #1 合并基线、ADR-024 主线及三目标构建状态。新增七仓逐文件核验，复核 1,298 条映射及后续 34 处路径变更。修正 Portal/Core Jenkins 模块路径和 Functions 正式配置选择，新增试点离线制品 SHA256 预检。八项品牌、权限和审计定向测试通过，337 项试点包哈希通过。四域正式镜像和 SIT 的外部前置条件详见[稳定性报告](POST_MERGE_STABILIZATION_REPORT.md)。

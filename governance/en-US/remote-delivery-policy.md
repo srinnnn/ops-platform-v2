@@ -1,0 +1,41 @@
+---
+document_id: OPS_PLATFORM_V2_REMOTE_ACCESS_AND_DELIVERY_POLICY_V1
+version: V1
+---
+
+# Remote access and component delivery for V2.0
+
+<a id="authority"></a>
+## Authority and execution environment
+
+This policy applies to Codex, development agents and all V2 deliveries. The source repository is `srinnnn/ops-platform-v2`, recorded at `5f7123152cb2d9bba3d0b529a959e197868a4ea5`. Author, review, modify and execute development scripts on local Windows. Use local workspaces for tests, dependency checks, file reconciliation, commits, audit records and rollback preparation. Authorized local clients may read corporate GitLab, Jenkins, BEE, ACR and necessary server health, state and logs, within existing permissions and rate limits.
+
+Server terminals reached by SSH, VNC or remote desktop allow explicit read-only inspection. Creating, writing, replacing or removing files, shell redirection, writing heredocs, script-based file writes, changing environment variables or configuration, and installing or updating software are prohibited on servers. This boundary covers Jenkins, Nginx, Docker, deployment and database administration.
+
+<a id="targets"></a>
+## Repositories and build branches
+
+| Directory | Corporate GitLab repository | Existing BEE/Jenkins build branch |
+| --- | --- | --- |
+| frontend/ | ops-portal | build/portal-bee-static-build |
+| backend/ | ops-core | main |
+| functions/ | ops-p1-data | master |
+
+Reconcile approved files against each verified corporate base. Preserve corporate assets, history and rollback versions. Never replace a component repository with the whole monorepo. Portal retains its root build, Node 24, pnpm 11.19.0, Nginx, SIT and registry parameters. Review P2 asset assembly and P2/P3 same-origin routes. Core retains its 50 registered company-only paths, SIT profile, release files and root build context and adopts the shared-node image cleanup correction. Keep the Functions P4 pilot, verify P1 offline inputs, review formal P2 dependencies and workbench assembly separately, and retain opt-in P3 and Core authorization. Record P4-only, P1/P4 pilots, four-domain integration and formal four-domain delivery independently.
+
+<a id="gates"></a>
+## Risks and stop conditions
+
+Never use a test branch, merge request, webhook delivery or intentional build event to probe automation. Never repeat a command with possible resource or release effects. On HTTP 403, rate limiting, timeout, authentication failure or unexpected trigger activity, stop the affected operation immediately, preserve evidence and do not retry automatically. Record unreadable settings as UNKNOWN. Block writes while their effects are uncertain.
+
+GitLab pushes, remote branches and MRs, hook or job changes, BEE triggers, Harbor/ACR writes and tag changes, deployment, database and runtime changes each require verified effects and corresponding authorization. Establish effective BEE triggers before a GitLab push and registry writers, tag protections and consumers before publishing an image. A one-time GitHub review branch/Draft PR authorization applies only to its specified GitHub review.
+
+<a id="audit"></a>
+## Sequence, audit and rollback
+
+1. Read the fixed source and component trees locally. Read each remote target branch and HEAD, prepare the file map, adapt and test on Windows.
+2. Create an independent delivery commit on each verified target parent. Submit to ChatGPT for independent technical review. Check for drift since approval, effective triggers and write risks.
+3. Obtain separate authorization for the target before a formal GitLab write. Build through the existing BEE/Jenkins chain. Read back the checkout SHA, build number and full manifest digest for every registry destination. ChatGPT determines whether to advance.
+4. Retain SOURCE_SHA, SOURCE_TREE_ID, TARGET_BASE_SHA, DELIVERY_SHA, the file map, corporate-file retention, actual build SHA and number, full digest, risk result and rollback plan per component. Record local checks, historical receipts and the current BEE build separately. Roll back using a reviewed revert after rechecking triggers and authorization. Image and deployment rollback use separately verified digests.
+
+Current corporate authorization is `REMOTE_READ_ONLY=ALLOWED`, `LOCAL_SCRIPT_DEVELOPMENT=ALLOWED`, `SERVER_TERMINAL_WRITE=FORBIDDEN`, `REMOTE_WRITE=CONTROLLED`, `GITLAB_PUSH=NOT_AUTHORIZED`, `BEE_TRIGGER=NOT_AUTHORIZED`, `ACR_PUSH=NOT_AUTHORIZED`, `SIT_DEPLOYMENT=NOT_AUTHORIZED`, `PRODUCTION_RELEASE=NOT_GRANTED`, `PRODUCTION_DEPLOYED=NOT_RUN` and `LIVE=NOT_RUN`.

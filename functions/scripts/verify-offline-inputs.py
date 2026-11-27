@@ -30,13 +30,17 @@ def verify(bundle, manifest, patterns):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("--p4-runtime", "--p1-runtime", "--p1-base-compat"):
-        parser.add_argument(option, type=Path, required=True)
+    parser.add_argument("--target", choices=("p4-only", "sit-pilots"), default="sit-pilots")
+    parser.add_argument("--p4-runtime", type=Path, required=True)
+    parser.add_argument("--p1-runtime", type=Path)
+    parser.add_argument("--p1-base-compat", type=Path)
     args = parser.parse_args()
+    if args.target == "sit-pilots" and (args.p1_runtime is None or args.p1_base_compat is None):
+        parser.error("sit-pilots requires --p1-runtime and --p1-base-compat")
     try:
-        for directory, pin in ((args.p4_runtime, "p4/runtime/SHA256SUMS"),
-                               (args.p1_runtime, "p1/runtime.SHA256SUMS")):
-            verify(directory, DELIVERY / pin, ("apk/*.apk", "wheels/*.whl"))
-        verify(args.p1_base_compat, DELIVERY / "p1/base-compat.SHA256SUMS", ("*.apk",))
+        verify(args.p4_runtime, DELIVERY / "p4/runtime/SHA256SUMS", ("apk/*.apk", "wheels/*.whl"))
+        if args.target == "sit-pilots":
+            verify(args.p1_runtime, DELIVERY / "p1/runtime.SHA256SUMS", ("apk/*.apk", "wheels/*.whl"))
+            verify(args.p1_base_compat, DELIVERY / "p1/base-compat.SHA256SUMS", ("*.apk",))
     except (ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")

@@ -106,3 +106,11 @@ The local shared listener suite uses synthetic Core grants to test P4 and P3 hea
 P2 的完整候选要求 Python 3.13 Debian 及 CPU Torch、模型和同源静态装配，现有 P1/P4 依赖使用 Alpine Python 3.12。P2 Core 模式还要求 Portal 同源工作台路由、注册的品牌/应用/动作，以及成员 POST 的 Core CSRF 传递。现有 P2 HTTP 测试覆盖合成登录、原装配并单测 Core 权限适配，对应真实联合入口仍待验证。
 
 P2 requires a verified common runtime and same-origin integration with Core permissions and CSRF. The upstream test suite covers synthetic HTTP login, native asset assembly, and Core authorization adapter behavior. The shared deployment path remains pending.
+
+## 公司仓构建入口适配 / Corporate builder adaptation
+
+适配对象为公司 Functions 仓的已审 master 提交 `9506c48e2dbac039004bf4e59f1264b1b16a88e3`。在本地 Windows 的独立公司仓候选分支，从公司仓根核对 `git hash-object delivery/p4/build-bee.sh` 必须为 `2312672bca5cffda5e8d380c49e0b4ead4d21391`，再对[适配补丁](../delivery/p4/company-build-adapter.patch)执行 `git apply --check <patch>`，核对通过后在本地应用。该补丁是公司文件的审核材料，不进入镜像。保留公司仓本身的 Jenkinsfile、试点输入及两镜像仓的 digest 回读。 / On a local corporate candidate checkout, verify the exact base script blob, check the patch and apply it locally. Retain the existing Jenkinsfile, pilot inputs and dual-registry verification. Put the updated verifier at the component root's `scripts/verify-offline-inputs.py` alongside the mapped Functions files.
+
+BEE 执行条件包括 BuildKit、本机 Linux/amd64 镜像构建与 bind mount 支持、Python 3.11 及以上，以及受控的只读依赖。使用上方的 `FUNCTIONS_BASE_IMAGE`、`P4_RUNTIME_DIR`、`P1_RUNTIME_DIR`、`P1_BASE_COMPAT_DIR`。仓内若已保留 P4 包，P4 目录默认采用 `delivery/p4/runtime`。P4-only 仅验证 29 项；sit-pilots 额外验证 P1 的 306 项和 2 项兼容包。三个 SIT smoke 进程只读挂载原公司配置，首个隔离 smoke 显式挂载合成配置。运行前核对构建节点能以相同路径挂载工作目录。 / Supply approved digest-pinned base and local contexts. Verification uses Python 3.11+ before building. All SIT-profile smoke containers need the corporate profile mounted read-only, including the first-pilots paths; the isolated test uses a separately mounted synthetic fixture.
+
+正式 P4 路径要求 multibranch Job 提供 `BRANCH_NAME=master` 且无 `CHANGE_ID`。该要求只限制此构建脚本的发布路径；事件入队、ACR 写入和部署仍分别需要授权。P1/P4 试点保留本地校验标签。P2 正式工作台和依赖须单独装配，P3 预览仍然默认关闭并经 Core 授权。 / Only the master branch job may run the P4 publication path. P1/P4 pilot validation exits before registry publication. Confirm effective job triggers, both registries and downstream consumers before authorizing a build. Four-domain delivery and synthetic integration images remain separate.

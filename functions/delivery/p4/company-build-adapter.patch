@@ -1,0 +1,64 @@
+diff --git a/delivery/p4/build-bee.sh b/delivery/p4/build-bee.sh
+index 2312672bca5cffda5e8d380c49e0b4ead4d21391..d7d280f9a5125b27d0ec7e37e82d9599895478a4
+--- a/delivery/p4/build-bee.sh
++++ b/delivery/p4/build-bee.sh
+@@ -5,3 +5,2 @@
+ [[ "$revision" =~ ^[0-9a-f]{40}$ && "$revision" == "$P4_SOURCE_REVISION" ]]
+-[[ "$(docker info --format '{{.OSType}}')" == linux ]]
+ image_path="rsc-1zu/rsc-1zu_ops-p1-data:${revision:0:7}"
+@@ -12,3 +11,4 @@
+     p4-only)
+-        network=none
++        [[ "${BRANCH_NAME:-}" == master && -z "${CHANGE_ID:-}" ]] ||
++            { echo 'P4 publication requires the master branch job' >&2; exit 1; }
+         build_image=$image
+@@ -18,3 +18,2 @@
+         # Keep the local validation artifact outside the release tag and archive.
+-        network=default
+         build_image="ops-p1-data-sit-pilots-validation:$revision"
+@@ -24,2 +23,20 @@
+ esac
++# Verify the exact package inventories before constructing the named local contexts.
++base=${FUNCTIONS_BASE_IMAGE:?Set FUNCTIONS_BASE_IMAGE to the approved digest reference}
++[[ "$base" =~ ^[a-z0-9][a-z0-9./:_-]*@sha256:1c609a6aef501553804ae2c2f84e91f82025839b49faeb820314cbd327c85b73$ ]] ||
++    { echo 'Invalid Functions base image' >&2; exit 1; }
++p4=$(cd -- "${P4_RUNTIME_DIR:-delivery/p4/runtime}" && pwd -P)
++verify=(--target "$target" --p4-runtime "$p4")
++contexts=(--build-context "p4_runtime=$p4")
++if [[ "$target" == sit-pilots ]]; then
++    p1=$(cd -- "${P1_RUNTIME_DIR:?Set P1_RUNTIME_DIR}" && pwd -P)
++    compat=$(cd -- "${P1_BASE_COMPAT_DIR:?Set P1_BASE_COMPAT_DIR}" && pwd -P)
++    verify+=(--p1-runtime "$p1" --p1-base-compat "$compat")
++    contexts+=(--build-context "p1_runtime=$p1" --build-context "p1_base_compat=$compat")
++fi
++python3 -B scripts/verify-offline-inputs.py "${verify[@]}"
++test -r delivery/p4/ci.json
++test -r delivery/p4/biore-web-shanghai-sit.json
++sit_mount=(--mount "type=bind,src=$PWD/delivery/p4/biore-web-shanghai-sit.json,dst=/etc/ops-p4/biore-web-shanghai-sit.json,readonly")
++[[ "$(docker info --format '{{.OSType}}')" == linux ]]
+ mkdir -p "$output"
+@@ -35,3 +52,4 @@
+
+-DOCKER_BUILDKIT=1 docker build --network="$network" --target "$target" \
++DOCKER_BUILDKIT=1 docker build --pull=false --network=none --target "$target" \
++    --build-arg "BASE_IMAGE=$base" "${contexts[@]}" \
+     --build-arg "SOURCE_REVISION=$revision" -t "$build_image" .
+@@ -54,3 +72,5 @@
+
+-container=$(docker run -d --network none "$image_id")
++container=$(docker run -d --network none \
++    --mount "type=bind,src=$PWD/delivery/p4/ci.json,dst=/etc/ops-p4/smoke.json,readonly" \
++    "$image_id" --config /etc/ops-p4/smoke.json)
+ wait_for_health
+@@ -67,2 +87,3 @@
+ container=$(docker run -d --network none \
++    "${sit_mount[@]}" \
+     -e ENV_ORIGIN=sit -e OPS_P4_CONTAINER_PROFILE=biore-web-shanghai-sit \
+@@ -90,2 +111,3 @@
+ container=$(docker run -d --network none \
++    "${sit_mount[@]}" \
+     -e ENV_ORIGIN=sit -e OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit \
+@@ -107,2 +129,3 @@
+     container=$(docker run -d --network none \
++        "${sit_mount[@]}" \
+         -e ENV_ORIGIN=sit -e OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit \

@@ -5,3 +5,5 @@
 ADR-024 defines the three targets and migration scope. The local Portal Nginx routes Core and Functions over an isolated network. The existing company build definition remains available. Local Core verification uses a synthetic configuration and isolated SQLite. Production configuration is supplied through the existing company release process. The Functions entry point retains the P1/P4 handlers and can explicitly enable P3 read-only preview per environment. P3 uses its original Core authorization and preview logic and enforces the existing 2 MiB limit as it receives the request body. P2 retains its backend and static asset assembly; its formal same-origin mount and full runtime dependencies await verification.
 
 [详细迁移治理 / Migration governance](../governance/en-US/migration.md)
+
+P2 交付候选使用独立的 Debian/Python 3.13 镜像，P1/P4 与按需启用的 P3 保持原 Alpine/Python 3.12 运行。公司模板绑定两个运行单元的能力待验证。 / The P2 candidate uses a separate Debian/Python 3.13 image. P1/P4 and opt-in P3 retain the Alpine/Python 3.12 runtime. Binding both units in the company template remains unverified. [Functions verification](FUNCTIONS_FOUR_DOMAIN_READINESS.md)

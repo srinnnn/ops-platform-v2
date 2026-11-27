@@ -1,0 +1,42 @@
+FROM public.ecr.aws/docker/library/python@sha256:1284ed9f6807edb3fb05db99bce501971395b964ea445bc6d19d4eb5712ffeb6 AS base
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.title="ops-functions-p2" org.opencontainers.image.revision="${SOURCE_REVISION}"
+RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$'
+WORKDIR /app
+
+FROM base AS assets
+COPY --from=p2_source /deployment/assemble_frontend.py /app/deployment/
+COPY --from=p2_ui /*.html /*.css /*.js /p2-ui/
+RUN --network=none python /app/deployment/assemble_frontend.py --frontend /p2-ui
+
+FROM base AS runtime
+COPY delivery/p2/runtime.SHA256SUMS /tmp/runtime.SHA256SUMS
+COPY --from=p2_source /requirements.txt /tmp/p2-requirements.txt
+# The named context is mounted read-only. No wheels, package cache or resolver
+# credentials enter the image layers.
+RUN --network=none --mount=type=bind,from=p2_runtime,target=/bundle \
+    set -eu; \
+    cd /bundle; \
+    LC_ALL=C sha256sum debs/*.deb wheels/*.whl > /tmp/runtime.actual; \
+    cmp /tmp/runtime.actual /tmp/runtime.SHA256SUMS; \
+    dpkg -i debs/*.deb; \
+    python -m venv /opt/p2-python; \
+    /opt/p2-python/bin/python -m pip --isolated install --no-cache-dir --no-index --only-binary=:all: \
+        --find-links=/bundle/wheels -r /tmp/p2-requirements.txt; \
+    /opt/p2-python/bin/python -m pip check; \
+    /opt/p2-python/bin/python -c 'import torch, transformers, alibabacloud_oss_v2; assert torch.version.cuda is None'; \
+    rm /tmp/runtime.actual
+COPY --from=p2_source /*.py /app/
+COPY --from=p2_source /image_naming_ui/*.py /image_naming_ui/*.mjs /app/image_naming_ui/
+COPY --from=assets /app/image_naming_ui/dist/ /app/image_naming_ui/dist/
+COPY delivery/p2/run.py /app/run.py
+RUN useradd --uid 10001 --no-create-home --no-log-init p2 \
+    && install -d -o 10001 -g 10001 -m 0700 /var/lib/ops-p2
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+    OMP_NUM_THREADS=2 DAM_DATA_DIR=/var/lib/ops-p2
+USER 10001:10001
+EXPOSE 8766
+STOPSIGNAL SIGINT
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s \
+    CMD ["/opt/p2-python/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/healthz', timeout=2).close()"]
+ENTRYPOINT ["/opt/p2-python/bin/python", "/app/run.py"]

@@ -14,3 +14,9 @@
 !frontend/vite.config.ts
 !frontend/src/
 !frontend/src/**
+
+!modules/
+!modules/p2-image/
+!modules/p2-image/*.html
+!modules/p2-image/*.css
+!modules/p2-image/*.js

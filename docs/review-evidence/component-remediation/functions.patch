@@ -1,0 +1,163 @@
+diff --git a/Dockerfile.p2 b/Dockerfile.p2
+new file mode 100644
+index 0000000000000000000000000000000000000000..ccce08d3cd807206c54d18e7ac7910e57ef87e7d
+--- /dev/null
++++ b/Dockerfile.p2
+@@ -0,0 +1,42 @@
++FROM public.ecr.aws/docker/library/python@sha256:1284ed9f6807edb3fb05db99bce501971395b964ea445bc6d19d4eb5712ffeb6 AS base
++ARG SOURCE_REVISION
++LABEL org.opencontainers.image.title="ops-functions-p2" org.opencontainers.image.revision="${SOURCE_REVISION}"
++RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$'
++WORKDIR /app
++
++FROM base AS assets
++COPY --from=p2_source /deployment/assemble_frontend.py /app/deployment/
++COPY --from=p2_ui /*.html /*.css /*.js /p2-ui/
++RUN --network=none python /app/deployment/assemble_frontend.py --frontend /p2-ui
++
++FROM base AS runtime
++COPY delivery/p2/runtime.SHA256SUMS /tmp/runtime.SHA256SUMS
++COPY --from=p2_source /requirements.txt /tmp/p2-requirements.txt
++# The named context is mounted read-only. No wheels, package cache or resolver
++# credentials enter the image layers.
++RUN --network=none --mount=type=bind,from=p2_runtime,target=/bundle \
++    set -eu; \
++    cd /bundle; \
++    LC_ALL=C sha256sum debs/*.deb wheels/*.whl > /tmp/runtime.actual; \
++    cmp /tmp/runtime.actual /tmp/runtime.SHA256SUMS; \
++    dpkg -i debs/*.deb; \
++    python -m venv /opt/p2-python; \
++    /opt/p2-python/bin/python -m pip --isolated install --no-cache-dir --no-index --only-binary=:all: \
++        --find-links=/bundle/wheels -r /tmp/p2-requirements.txt; \
++    /opt/p2-python/bin/python -m pip check; \
++    /opt/p2-python/bin/python -c 'import torch, transformers, alibabacloud_oss_v2; assert torch.version.cuda is None'; \
++    rm /tmp/runtime.actual
++COPY --from=p2_source /*.py /app/
++COPY --from=p2_source /image_naming_ui/*.py /image_naming_ui/*.mjs /app/image_naming_ui/
++COPY --from=assets /app/image_naming_ui/dist/ /app/image_naming_ui/dist/
++COPY delivery/p2/run.py /app/run.py
++RUN useradd --uid 10001 --no-create-home --no-log-init p2 \
++    && install -d -o 10001 -g 10001 -m 0700 /var/lib/ops-p2
++ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
++    OMP_NUM_THREADS=2 DAM_DATA_DIR=/var/lib/ops-p2
++USER 10001:10001
++EXPOSE 8766
++STOPSIGNAL SIGINT
++HEALTHCHECK --interval=10s --timeout=3s --start-period=30s \
++    CMD ["/opt/p2-python/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/healthz', timeout=2).close()"]
++ENTRYPOINT ["/opt/p2-python/bin/python", "/app/run.py"]
+diff --git a/Dockerfile.p2.dockerignore b/Dockerfile.p2.dockerignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..de85d7bcb1bf712ba5613a411e7bb7d5401d4663
+--- /dev/null
++++ b/Dockerfile.p2.dockerignore
+@@ -0,0 +1,5 @@
++**
++!delivery/
++!delivery/p2/
++!delivery/p2/run.py
++!delivery/p2/runtime.SHA256SUMS
+diff --git a/delivery/p2/run.py b/delivery/p2/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e33cabae74d6f01b5f0276dd1341dcb3bd3ea9c0
+--- /dev/null
++++ b/delivery/p2/run.py
+@@ -0,0 +1,24 @@
++"""Start the delivery P2 service with mandatory Core authorization."""
++import os
++from pathlib import Path
++import sys
++
++from image_naming_ui.core_auth import CoreAccess
++
++
++def main():
++    try:
++        if CoreAccess.from_environment() is None:
++            raise ValueError("P2_CORE_ORIGIN is required")
++        data = Path(os.environ["DAM_DATA_DIR"])
++        if not data.is_absolute() or not data.is_dir() or not os.access(data, os.W_OK | os.X_OK):
++            raise ValueError("A writable P2 data directory is required")
++    except (KeyError, ValueError) as exc:
++        raise SystemExit(f"P2 delivery configuration invalid: {exc}") from None
++
++    args = [sys.executable, "-m", "image_naming_ui.server", "--host", "0.0.0.0", "--port", "8766"]
++    os.execv(sys.executable, args)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/delivery/p2/runtime.SHA256SUMS b/delivery/p2/runtime.SHA256SUMS
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fe4b9bb03b3b9d94118967eb77622ef689f773f
+--- /dev/null
++++ b/delivery/p2/runtime.SHA256SUMS
+@@ -0,0 +1,54 @@
++4a2515eb6db3978b897fef9709ed0d2b1f4c6c4df4d83d6c4ef65f71f1b1f502  debs/fonts-noto-cjk_1%3a20220127+repack1-1_all.deb
++48fec46bda7f5b1638b9e959889bfbc20491247d402d120bb152687eb48143d7  debs/libgomp1_12.2.0-14+deb12u1_amd64.deb
++c0226aca0dfc59a3f12d895dabfc4e2af3c3a6f7136847418bb1bfd7e4ddcba9  wheels/alibabacloud_oss_v2-1.4.0-py3-none-any.whl
++6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6  wheels/annotated_doc-0.0.7-py3-none-any.whl
++f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0  wheels/annotated_types-0.8.0-py3-none-any.whl
++c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026  wheels/anyio-4.16.0-py3-none-any.whl
++7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f  wheels/certifi-2026.11.20-py3-none-any.whl
++656b9744bac4493561d28b56d7d646afd7a8471254ef7004d849aa8368020037  wheels/charset_normalizer-3.5.3-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
++8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37  wheels/click-8.5.1-py3-none-any.whl
++2f06347c9b1eeb7ed40262cec5c658fcaf189b5f213a446aacf1d3da545522da  wheels/crcmod_plus-2.3.6-cp311-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
++7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2  wheels/distro-1.9.0-py3-none-any.whl
++7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa  wheels/et_xmlfile-2.0.0-py3-none-any.whl
++79e43df8e9fe509cd83a3899a7c186c8077cbbe4d200a1ed3705c2f3bb6bc487  wheels/filelock-4.3.1-py3-none-any.whl
++8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f  wheels/fsspec-2026.9.0-py3-none-any.whl
++63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86  wheels/h11-0.16.0-py3-none-any.whl
++29dab7c904cd1914a0439c6e1306c12c7497c8bd32290fbe563ebf51ca4b6d6d  wheels/hf_xet-1.8.0-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
++2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55  wheels/httpcore-1.0.9-py3-none-any.whl
++6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1  wheels/httpx-0.29.0-py3-none-any.whl
++04e434b06e100eddbce9a6e817d72693a7884b10a79bd67ab48080d5c07eb899  wheels/huggingface_hub-1.33.0-py3-none-any.whl
++ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c  wheels/idna-3.20-py3-none-any.whl
++85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67  wheels/jinja2-3.1.6-py3-none-any.whl
++3b27d6bec319dc17cdced13e495f90ce066676ca296fc56f2dd2128f6a7599ed  wheels/jiter-0.19.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
++7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa  wheels/markdown_it_py-4.3.0-py3-none-any.whl
++434139499bb20b502ed3baa1f169e618f924a97e7a777fea1a49446d80106cf6  wheels/markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
++84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8  wheels/mdurl-0.1.2-py3-none-any.whl
++a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c  wheels/mpmath-1.3.0-py3-none-any.whl
++b3d4d473c4b96bb43e0d54b76fcc3b89b904df28387daf54e08405eb2123a081  wheels/multipart-2.0.0-py3-none-any.whl
++e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0  wheels/networkx-3.7-py3-none-any.whl
++11e06aa0af8c0f05104d56450d6093ee639e15f24ecf62d417329d06e522e017  wheels/numpy-2.3.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
++f97e231d9a8fa69ab55897df1080f02d99913fb0a30e3ee56ea16a1eb6c2d434  wheels/openai-2.52.0-py3-none-any.whl
++5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2  wheels/openpyxl-3.1.5-py2.py3-none-any.whl
++81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2  wheels/packaging-26.4-py3-none-any.whl
++f4f1231b7dec408e8670264ce63e9c71409d9583dd21d32c163e25213ee2a344  wheels/pillow-12.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
++b82b105408dc80872fb5dd2003867e2e3e641d5a014bc655ba27d28fc5adef1b  wheels/pycryptodome-4.6.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
++653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc  wheels/pydantic-2.14.4-py3-none-any.whl
++cbfde3ad127786f1dea1a6cd89a5eb824a16203f24743ad2b4e07506f43bc844  wheels/pydantic_core-2.50.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
++2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9  wheels/pygments-2.21.0-py3-none-any.whl
++50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794  wheels/pyyaml-6.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
++2e15e2991c4bcb5e52cbdd4660c60fc73d805671aa70b4cf5800167ed5e1caf9  wheels/regex-2026.11.25-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
++2462f94637a34fd532264295e186976db0f5d453d1cdd31473c85a6a161affb6  wheels/requests-2.32.5-py3-none-any.whl
++33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb  wheels/rich-15.0.0-py3-none-any.whl
++fd6f3f93c9a0a7cc2788ee63fb763353d4bd2e89b0751bc78fcf7dda00bea774  wheels/safetensors-0.8.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
++fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6  wheels/setuptools-81.0.0-py3-none-any.whl
++7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686  wheels/shellingham-1.5.4-py2.py3-none-any.whl
++2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2  wheels/sniffio-1.3.1-py3-none-any.whl
++e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5  wheels/sympy-1.14.0-py3-none-any.whl
++369cc9fc8cc10cb24143873a0d95438bb8ee257bb80c71989e3ee290e8d72c67  wheels/tokenizers-0.22.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
++45025d7752dbc6b4c784c03afaee9c5f19730ce084b2e43fc9a2fe1677d9ff86  wheels/torch-2.11.0+cpu-cp313-cp313-manylinux_2_28_x86_64.whl
++c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73  wheels/tqdm-4.70.1-py3-none-any.whl
++9db974c4079ede2d1a3ea7ca5a240df33f2cc26fc2b36ba64c5f2a4f43b6e725  wheels/transformers-5.14.1-py3-none-any.whl
++1fd37275046faecc86caa2e0e313978c10db71533fc0fe1a48f4e03a60efc23c  wheels/typer-0.29.3-py3-none-any.whl
++481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8  wheels/typing_extensions-4.16.0-py3-none-any.whl
++bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39  wheels/typing_inspection-0.4.5-py3-none-any.whl
++0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3  wheels/urllib3-2.8.0-py3-none-any.whl
+diff --git a/docs/CHANGELOG.md b/docs/CHANGELOG.md
+index 5722b7291a1828d3d8c032b71e751bef30015bae..70749321817eac3352c11aae3317fb0e1bdc2194 100644
+--- a/docs/CHANGELOG.md
++++ b/docs/CHANGELOG.md
+@@ -194,3 +194,9 @@ P4 为短期复核验证受信工具的停止签名和当前任务归档，并
+ ## 2026-11-27 · 三仓适配准备 / Local delivery preparation
+ 
+ 基于公司 master 的 P4 路径接入 V2 监听器、离线上下文与显式配置挂载，保留公司发布与回执流程。P3 只读预览默认关闭。 / Adapt the corporate P4 path to the V2 listener, pinned named build contexts and explicit profile mounts. Preserve registry receipts and keep the read-only P3 preview opt-in.
++
++### P2 离线镜像候选 / P2 offline image candidate
++
++新增 `Dockerfile.p2`，使用固定 Debian/Python 3.13 基础镜像、经过哈希校验的 CPU 依赖及固定版本的源码和界面输入。P2 无 Core 配置时退出。P4-only 和 SIT pilot 入口继续独立；P3 默认关闭。Windows Docker 在离线安装期间因存储只读未能完成镜像导出。
++
++`Dockerfile.p2` uses a pinned Debian/Python 3.13 base, hash-verified CPU dependencies and pinned source and UI inputs. P2 refuses startup without Core configuration. The P4-only and SIT pilot targets remain independent, and P3 stays disabled by default. Read-only local Docker storage interrupted offline installation before image export.

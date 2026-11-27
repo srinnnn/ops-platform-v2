@@ -49,3 +49,7 @@ Seven P2 same-origin CSRF client tests passed. Added the independent ANF/HCO P1 
 接入可选的 P3 只读预览共享监听器和 Portal 本地代理，默认关闭。原 WSGI 与 ASGI 复用同一授权和预览处理。P2 与真实本地 Core 经隔离 HTTPS 代理的 29 项检查通过，使用合成员工和会话。
 
 Added the opt-in P3 shared preview listener and local Portal proxy, disabled by default. The WSGI and ASGI entries share authorization and preview dispatch. All 29 P2 checks against real local Core passed through an isolated HTTPS proxy using fixture employees and sessions.
+
+### 三组件交付准备 / Component delivery preparation
+
+本地候选和验证边界见[交付矩阵](V2_COMPONENT_DELIVERY_FINAL_MATRIX.md)。本轮保留既有权限、审计与操作回执契约。 / See the [delivery matrix](V2_COMPONENT_DELIVERY_FINAL_MATRIX.md) for local candidates and test scope. The existing access, audit and operation-receipt contracts are preserved.

@@ -13,3 +13,5 @@ Canonical source repository for the employee portal, shared Core services, and P
 - [规则索引 / Rules index](RULES-INDEX.md)
 - [迁移与架构 / Migration and architecture](governance/zh-CN/migration.md) · [English](governance/en-US/migration.md)
 - [变更记录 / Changelog](docs/CHANGELOG.md)
+
+本轮三组件本地候选及审批门禁见[交付矩阵](docs/V2_COMPONENT_DELIVERY_FINAL_MATRIX.md)。 / See the [delivery matrix](docs/V2_COMPONENT_DELIVERY_FINAL_MATRIX.md) for the three local candidates and approval gates.

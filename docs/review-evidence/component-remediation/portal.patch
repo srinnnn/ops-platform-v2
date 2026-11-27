@@ -1,0 +1,203 @@
+diff --git a/Dockerfile b/Dockerfile
+index a354d6cfb909cda74f7609b18f339254d502db05..a7185ff16163a9d223f1abcd88ff62aeffc307ec 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -22,6 +22,7 @@ RUN command -v curl \
+     && test "$(id -u vmuser)" = 700 \
+     && test "$(id -g vmuser)" = 700 \
+     && test -s /opt/portal/index.html \
++    && test -s /opt/portal/workbench/p2/index.html \
+     && test -s /opt/portal/THIRD_PARTY_NOTICES.md \
+     && chmod -R a+rX /opt/portal \
+     && mkdir -p /tmp/portal-nginx \
+diff --git a/deploy/core-sit.location b/deploy/core-sit.location
+index e98b7e4bae8676e9ccb1d3fea27b481cd42501e8..32e610c7cbcd5ae781dcb3b421a09befd7b07f83 100644
+--- a/deploy/core-sit.location
++++ b/deploy/core-sit.location
+@@ -50,3 +50,59 @@ location ^~ /p1/ {
+     proxy_next_upstream off;
+     proxy_redirect off;
+ }
++
++location ^~ /api/p3/v1/ {
++    default_type application/json;
++    add_header Cache-Control "no-store" always;
++    if ($p3_origin = "") { return 503 '{"code":"P3_ROUTING_NOT_CONFIGURED"}'; }
++    client_max_body_size 2m;
++    proxy_pass $p3_origin$request_uri;
++    proxy_http_version 1.1;
++    proxy_set_header Connection "";
++    proxy_set_header Host rscsiyu-sit.baozun.com;
++    proxy_set_header X-Forwarded-Host rscsiyu-sit.baozun.com;
++    proxy_set_header X-Forwarded-Proto https;
++    proxy_set_header X-Forwarded-For $remote_addr;
++    proxy_next_upstream off;
++    proxy_redirect off;
++}
++
++location = /workbench/p2 {
++    default_type application/json;
++    add_header Cache-Control "no-store" always;
++    if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
++    return 308 /workbench/p2/$is_args$args;
++}
++location = /workbench/p2/dam.html { return 403; }
++location = /workbench/p2/healthz { return 404; }
++location = /workbench/p2/api/core { return 404; }
++location ^~ /workbench/p2/api/core/ { return 404; }
++
++location ^~ /workbench/p2/ {
++    default_type application/json;
++    add_header Cache-Control "no-store" always;
++    if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
++    client_max_body_size 10m;
++    proxy_read_timeout 60s;
++    rewrite ^/workbench/p2(/.*)$ $1 break;
++    proxy_pass $p2_origin;
++    proxy_http_version 1.1;
++    proxy_set_header Connection "";
++    proxy_set_header Host rscsiyu-sit.baozun.com;
++    proxy_set_header X-Forwarded-Host rscsiyu-sit.baozun.com;
++    proxy_set_header X-Forwarded-Proto https;
++    proxy_set_header X-Forwarded-For $remote_addr;
++    proxy_set_header Accept-Encoding "";
++    proxy_next_upstream off;
++    proxy_redirect off;
++    sub_filter_once off;
++    sub_filter 'src="/' 'src="/workbench/p2/';
++    sub_filter 'href="/' 'href="/workbench/p2/';
++    sub_filter 'action="/' 'action="/workbench/p2/';
++
++    # Only shipped JS and CSS are public. HTML and business routes are authorized by P2.
++    location ~ ^/workbench/p2/[a-zA-Z0-9_-]+\.(css|js)$ {
++        if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
++        try_files $uri =404;
++    }
++}
+diff --git a/deploy/nginx.conf b/deploy/nginx.conf
+index f2108ebb610f77c62c9e1ebfb9a6515ae423845e..99319ed17d12d79c842e63e7bb1a9c427379d7ff 100644
+--- a/deploy/nginx.conf
++++ b/deploy/nginx.conf
+@@ -63,6 +63,13 @@ http {
+             add_header Cache-Control "no-store" always;
+         }
+ 
++        # The SIT route, when present, takes precedence over this prefix fallback.
++        location ~ ^/workbench/p2(?:/|$) {
++            default_type application/json;
++            add_header Cache-Control "no-store" always;
++            return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}';
++        }
++
+         # React Router deep links remain usable after refresh.
+         location / {
+             try_files $uri $uri/ /index.html;
+diff --git a/deploy/ops-portal b/deploy/ops-portal
+index 4858d01a16e9328ecebc5cfcce7efdfaffa2ee31..ba303bc2ee7e8cdd39c3002463a76b50ac545831 100644
+--- a/deploy/ops-portal
++++ b/deploy/ops-portal
+@@ -21,19 +21,23 @@ if [ "${ENV_ORIGIN:-}" = sit ]; then
+     [ -n "$dns" ] || { echo 'Missing IPv4 DNS resolver for SIT Core' >&2; exit 1; }
+     # The deployment supplies the verified shared business Service and port.
+     # An unset target keeps only P4 unavailable while Core stays usable.
+-    p4_origin=''
+-    if [ -n "${P4_SIT_SERVICE:-}" ]; then
+-        case "$P4_SIT_SERVICE" in *[!a-z0-9.:-]*) echo 'Invalid P4_SIT_SERVICE' >&2; exit 1;; esac
+-        if ! printf '%s\n' "$P4_SIT_SERVICE" | awk -F: '
++    service_origin() {
++        [ -n "$2" ] || return 0
++        case "$2" in *[!a-z0-9.:-]*) echo "Invalid $1" >&2; return 1;; esac
++        if ! printf '%s\n' "$2" | awk -F: '
+             NF == 2 && $1 ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.sit\.svc\.cluster\.local$/ &&
+             length($1) <= 85 && $2 ~ /^[1-9][0-9]*$/ && length($2) <= 5 && $2 <= 65535 { ok=1 }
+             END { exit !ok }'; then
+-            echo 'Expected a Shanghai SIT Service DNS name and port in P4_SIT_SERVICE' >&2
+-            exit 1
++            echo "Expected a Shanghai SIT Service DNS name and port in $1" >&2
++            return 1
+         fi
+-        p4_origin="http://$P4_SIT_SERVICE"
+-    fi
+-    printf 'resolver %s valid=15s ipv6=off;\nset $p4_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' "$dns" "$p4_origin" > "$route" || exit 1
++        printf 'http://%s' "$2"
++    }
++    p4_origin=$(service_origin P4_SIT_SERVICE "${P4_SIT_SERVICE:-}") || exit 1
++    p2_origin=$(service_origin P2_SIT_SERVICE "${P2_SIT_SERVICE:-}") || exit 1
++    p3_origin=$(service_origin P3_SIT_SERVICE "${P3_SIT_SERVICE:-}") || exit 1
++    printf 'resolver %s valid=15s ipv6=off;\nset $p4_origin "%s";\nset $p2_origin "%s";\nset $p3_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' \
++        "$dns" "$p4_origin" "$p2_origin" "$p3_origin" > "$route" || exit 1
+ else
+     rm -f "$route" || exit 1
+ fi
+diff --git a/docs/CHANGELOG.md b/docs/CHANGELOG.md
+index 96e0c53329706aff3eb83f2138061dd05a1166d8..5b13e2261dea6e2e9ced457d7e25c05a117b25ba 100644
+--- a/docs/CHANGELOG.md
++++ b/docs/CHANGELOG.md
+@@ -365,3 +365,9 @@ HTTP 202 写入保留原幂等键与 UNKNOWN 锁。自撤超管后按本人身
+ ## V2 本地候选 / Local delivery candidate
+ 
+ 加入待装配的 P2 模块源码及 P3 本地同源代理，保留公司 Jenkins、Nginx 与 SIT 发布配置。 / Stage P2 module sources and P3 local development routing; preserve corporate Jenkins, Nginx and SIT delivery settings.
++
++### P2/P3 本地交付适配 / P2 and P3 local delivery preparation
++
++生产静态构建将 P2 工作台纳入 `dist/workbench/p2`。SIT 候选接受独立的 `P2_SIT_SERVICE` 与 `P3_SIT_SERVICE`，缺少上游时拒绝访问；P2 页面与 API 由后端授权。Windows 生产构建与合成 HTTPS 路由测试通过。公司镜像与真实 SIT 待验证。
++
++The production static build includes the P2 workbench under `dist/workbench/p2`. The SIT candidate accepts separate `P2_SIT_SERVICE` and `P3_SIT_SERVICE` upstreams and fails closed when they are absent. P2 authorizes HTML and API requests. The Windows build and synthetic HTTPS route checks passed. Company image and SIT verification remain pending.
+diff --git a/frontend/vite.config.ts b/frontend/vite.config.ts
+index 4eafc2783ff4f749c32a309aa7349c19e6015937..6256349b4e4a3feecf2d2ac0d00f7abd831e8df4 100644
+--- a/frontend/vite.config.ts
++++ b/frontend/vite.config.ts
+@@ -1,5 +1,5 @@
+ import { defineConfig } from 'vitest/config';
+-import { readFileSync, copyFileSync } from 'node:fs';
++import { readFileSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+ import { resolve } from 'node:path';
+ 
+ function loopbackTarget(target: string, originOnly = false) {
+@@ -28,6 +28,21 @@ export default defineConfig(({command,mode})=>{
+           response.end('{"code":"API_ROUTING_NOT_CONFIGURED"}');
+         });
+       },
++    },{
++      name:'portal-p2-workbench',
++      apply:'build',
++      writeBundle({dir}) {
++        const source = resolve(__dirname, '../modules/p2-image');
++        const destination = resolve(dir ?? 'dist', 'workbench/p2');
++        mkdirSync(destination, {recursive:true});
++        for (const entry of readdirSync(source, {withFileTypes:true})) {
++          if (entry.isFile() && /\.(html|css|js)$/.test(entry.name)) {
++            copyFileSync(resolve(source, entry.name), resolve(destination, entry.name));
++          }
++        }
++        // Fail the production build if either bootstrap file is absent.
++        for (const name of ['index.html', 'workbench-path.js']) readFileSync(resolve(destination, name));
++      },
+     },{
+       name:'portal-third-party-notices',
+       apply:'build',
+diff --git a/modules/p2-image/tests/test_core_csrf.cjs b/modules/p2-image/tests/test_core_csrf.cjs
+index 0df1b0676e10134b66be44b4a816d0b5997647d4..855a3297715c38f4b1e432bd8734ff726c1b752c 100644
+--- a/modules/p2-image/tests/test_core_csrf.cjs
++++ b/modules/p2-image/tests/test_core_csrf.cjs
+@@ -9,7 +9,7 @@ const brandScript = readFileSync(join(frontend, 'brands.js'), 'utf8');
+ const authScript = readFileSync(join(frontend, 'auth-ui.js'), 'utf8');
+ const pathScript = readFileSync(join(frontend, 'workbench-path.js'), 'utf8');
+ const origin = 'https://portal.example.invalid';
+-const fixtureOrigin = 'https://localhost:18443';
++const fixtureOrigin = 'https://portal.company.example.invalid';
+ const prefix = '/workbench/p2';
+ const searchPath = '/api/vector/search';
+ const csrfHeader = 'X-CSRF-Token';
+diff --git a/modules/p2-image/workbench-path.js b/modules/p2-image/workbench-path.js
+index 093b76185687a1af5b4594e4ca0d4b386aca4caf..6291958f2a0c4376eacf6bfd496892eb70214d37 100644
+--- a/modules/p2-image/workbench-path.js
++++ b/modules/p2-image/workbench-path.js
+@@ -1,6 +1,6 @@
+ (() => {
+   const prefix = '/workbench/p2';
+-  const mounted = location.origin === 'https://localhost:18443' && location.pathname.startsWith(prefix + '/');
++  const mounted = location.protocol === 'https:' && location.pathname.startsWith(prefix + '/');
+ 
+   function route(path) {
+     if (!mounted || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return path;

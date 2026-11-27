@@ -14,3 +14,5 @@ The same-origin entry routes requests by path. Protected server endpoints verify
 P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
 
 The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.
+
+公司 Portal 候选提供 `/workbench/p2/` 和 `/api/p3/v1/`，未设置上游时返回 503。P2 只有静态 JS/CSS 由 Portal 直接提供，HTML 和业务请求仍由 P2 授权。现有会话、品牌、权限、Origin 与 CSRF 契约保持。 / The company Portal candidate adds `/workbench/p2/` and `/api/p3/v1/` and returns 503 for missing upstreams. Portal serves static JS/CSS while P2 authorizes HTML and business requests. Existing session, brand, permissions, Origin and CSRF contracts are preserved. [Portal verification](PORTAL_PRODUCTION_DELIVERY_READINESS.md)

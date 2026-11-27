@@ -23,9 +23,7 @@ class HostPipelineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="core-host-pipeline-")
         self.addCleanup(self.temp.cleanup)
-        self.workspace = Path(self.temp.name)
-        self.root = self.workspace / "backend"
-        self.root.mkdir()
+        self.root = Path(self.temp.name)
         (self.root / "bin").mkdir()
         (self.root / "scripts").mkdir()
         (self.root / "config").mkdir()
@@ -38,11 +36,13 @@ class HostPipelineTests(unittest.TestCase):
         for name in ("go.mod", "go.sum"):
             (self.root / name).write_text("offline fixture\n")
         pipeline = (ROOT / "Jenkinsfile").read_text(encoding="utf-8")
+        self.assertNotIn("docker rmi --force", pipeline)
         self.registry = re.search(r'^\s*HARBOR_ADDR\s*=\s*"([^"]+)"', pipeline, re.M).group(1)
         stage = pipeline.split("stage('打包&上传镜像')", 1)[1]
         # A nested Jenkins dir places its active durable-task files inside the clean checkout.
         self.assertNotRegex(stage.split("sh '''", 1)[0], r"\bdir\s*\(")
         shell = re.search(r"sh '''(.*?)'''", stage, re.S).group(1)
+        shell = shell.replace("cd backend\n", "", 1)
         self.assertEqual(shell.count("source /service/software/gvm/gvm.sh"), 1)
         shell = shell.replace("source /service/software/gvm/gvm.sh", 'source "$FIXTURE_ROOT/gvm.sh"')
         (self.root / "pipeline.sh").write_text(shell, encoding="utf-8", newline="\n")
@@ -83,7 +83,14 @@ case "$1" in
       if [[ "$CASE" = readback_mismatch && -f "$FIXTURE_ROOT/pulled" ]]; then
         printf 'sha256:%064d\\n' 1
       else echo "$FIXTURE_IMAGE"; fi
-    else printf '["%s@sha256:%064d"]\\n' "${FIXTURE_TARGET%:*}" 2; fi
+    else
+      case "$CASE" in
+        missing_digest) printf 'unrelated.example/repo@sha256:%064d\\n' 2 ;;
+        invalid_digest) printf '%s@sha256:bad\\n' "${FIXTURE_TARGET%:*}" ;;
+        multiple_digests) printf '%s@sha256:%064d\\n' "${FIXTURE_TARGET%:*}" 2 "${FIXTURE_TARGET%:*}" 3 ;;
+        *) printf '%s@sha256:%064d\\n' "${FIXTURE_TARGET%:*}" 2 ;;
+      esac
+    fi
     ;;
   run)
     [[ "$CASE" != version_failure ]] || exit 42
@@ -113,8 +120,8 @@ esac
         cmd = 'export PATH=' + shlex.quote((self.root / "bin").as_posix()) + ':"$PATH"; '
         for name in ("git", "go", "docker"):
             cmd += name + '() { "$FIXTURE_ROOT/bin/' + name + '" "$@"; }; export -f ' + name + '; '
-        cmd += 'bash backend/pipeline.sh'
-        result = subprocess.run([BASH, "-c", cmd], cwd=self.workspace, env=env, text=True,
+        cmd += 'bash pipeline.sh'
+        result = subprocess.run([BASH, "-c", cmd], cwd=self.root, env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
         calls = self.root / "calls"
         self.calls = calls.read_text().splitlines() if calls.exists() else []
@@ -126,6 +133,11 @@ esac
         compile_index = next(i for i, c in enumerate(self.calls) if c.startswith("go build "))
         package_index = next(i for i, c in enumerate(self.calls) if c.startswith("docker build "))
         self.assertLess(compile_index, package_index)
+        self.assertTrue(self.calls[package_index].endswith(' -f Dockerfile ./'))
+        self.assertFalse(any(c.startswith(('docker images ', 'docker rmi ')) for c in self.calls))
+        digest_ref = TARGET.rsplit(':',1)[0] + '@sha256:' + format(2,'064x')
+        self.assertEqual((self.root / "dist/bee/rollback-image.txt").read_text().strip(),
+                         "rollback_image=" + digest_ref)
         self.assertIn("--build-arg CORE_SOURCE_SHA=" + SOURCE, self.calls[package_index])
         self.assertEqual(self.calls.count("docker push " + TARGET), 1)
         self.assertEqual(self.calls.count("docker pull " + TARGET), 1)
@@ -167,7 +179,7 @@ esac
         self.assertNotIn("docker pull " + TARGET, self.calls)
 
     def test_remote_readback_failure_or_mismatch_fails(self):
-        for case in ("pull_failure", "readback_mismatch"):
+        for case in ("pull_failure", "readback_mismatch", "missing_digest", "invalid_digest", "multiple_digests"):
             with self.subTest(case=case):
                 (self.root / "calls").unlink(missing_ok=True)
                 (self.root / "pulled").unlink(missing_ok=True)

@@ -6,6 +6,7 @@ COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml 
 RUN pnpm install --frozen-lockfile
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/THIRD_PARTY_NOTICES.md ./
 COPY frontend/src ./src
+COPY modules/p2-image /modules/p2-image
 ENV VITE_CORE_OPERATION_RECEIPTS=false VITE_CORE_OPERATION_RECEIPT_UPLOADS=false
 RUN pnpm typecheck && pnpm build
 

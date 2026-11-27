@@ -49,3 +49,59 @@ location ^~ /p1/ {
     proxy_next_upstream off;
     proxy_redirect off;
 }
+
+location ^~ /api/p3/v1/ {
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    if ($p3_origin = "") { return 503 '{"code":"P3_ROUTING_NOT_CONFIGURED"}'; }
+    client_max_body_size 2m;
+    proxy_pass $p3_origin$request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $portal_server_name;
+    proxy_set_header X-Forwarded-Host $portal_server_name;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_next_upstream off;
+    proxy_redirect off;
+}
+
+location = /workbench/p2 {
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
+    return 308 /workbench/p2/$is_args$args;
+}
+location = /workbench/p2/dam.html { return 403; }
+location = /workbench/p2/healthz { return 404; }
+location = /workbench/p2/api/core { return 404; }
+location ^~ /workbench/p2/api/core/ { return 404; }
+
+location ^~ /workbench/p2/ {
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
+    client_max_body_size 10m;
+    proxy_read_timeout 60s;
+    rewrite ^/workbench/p2(/.*)$ $1 break;
+    proxy_pass $p2_origin;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $portal_server_name;
+    proxy_set_header X-Forwarded-Host $portal_server_name;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Accept-Encoding "";
+    proxy_next_upstream off;
+    proxy_redirect off;
+    sub_filter_once off;
+    sub_filter 'src="/' 'src="/workbench/p2/';
+    sub_filter 'href="/' 'href="/workbench/p2/';
+    sub_filter 'action="/' 'action="/workbench/p2/';
+
+    # Only shipped JS and CSS are public. HTML and business routes are authorized by P2.
+    location ~ ^/workbench/p2/[a-zA-Z0-9_-]+\.(css|js)$ {
+        if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
+        try_files $uri =404;
+    }
+}

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { readFileSync, copyFileSync } from 'node:fs';
+import { readFileSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 function loopbackTarget(target: string, originOnly = false) {
@@ -27,6 +27,21 @@ export default defineConfig(({command,mode})=>{
           response.writeHead(503, {'Content-Type':'application/json','Cache-Control':'no-store'});
           response.end('{"code":"API_ROUTING_NOT_CONFIGURED"}');
         });
+      },
+    },{
+      name:'portal-p2-workbench',
+      apply:'build',
+      writeBundle({dir}) {
+        const source = resolve(__dirname, '../modules/p2-image');
+        const destination = resolve(dir ?? 'dist', 'workbench/p2');
+        mkdirSync(destination, {recursive:true});
+        for (const entry of readdirSync(source, {withFileTypes:true})) {
+          if (entry.isFile() && /\.(html|css|js)$/.test(entry.name)) {
+            copyFileSync(resolve(source, entry.name), resolve(destination, entry.name));
+          }
+        }
+        // Fail the production build if either bootstrap file is absent.
+        for (const name of ['index.html', 'workbench-path.js']) readFileSync(resolve(destination, name));
       },
     },{
       name:'portal-third-party-notices',

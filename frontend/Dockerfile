@@ -22,6 +22,7 @@ RUN command -v curl \
     && test "$(id -u vmuser)" = 700 \
     && test "$(id -g vmuser)" = 700 \
     && test -s /opt/portal/index.html \
+    && test -s /opt/portal/workbench/p2/index.html \
     && test -s /opt/portal/THIRD_PARTY_NOTICES.md \
     && chmod -R a+rX /opt/portal \
     && mkdir -p /tmp/portal-nginx \

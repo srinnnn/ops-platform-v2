@@ -16,3 +16,5 @@ Run `python scripts/check_governance.py`, `python scripts/check_boundaries.py`, 
 Linux 工作节点从根目录运行 `bash scripts/ci-target.sh frontend`、`backend` 或 `functions`。GitHub PR 检查使用同一入口。GitLab 的上游作业读取合并基线或前一提交并生成子流水线，新分支没有可用基线时验证所有目标。共享契约变化验证三个目标。公司环境的 Functions 构建须提供该环境获批的底座和离线依赖；远端通用工作节点仅运行其隔离源码回归。
 
 On Linux workers run `bash scripts/ci-target.sh frontend`, substituting `backend` or `functions` for the other targets. GitHub PR checks use the same entry point. GitLab generates a child pipeline from the merge base or previous commit, and verifies all targets on a new branch without a comparison base. Shared contract changes verify all three targets. Company Functions image builds require the approved base and offline inputs. General-purpose remote workers run its isolated source regression.
+
+本轮公司候选的本地构建、校验、回退与公司环境待验项见[交付矩阵](V2_COMPONENT_DELIVERY_FINAL_MATRIX.md)。 / See the [delivery matrix](V2_COMPONENT_DELIVERY_FINAL_MATRIX.md) for candidate builds, verification, rollback and pending company checks.

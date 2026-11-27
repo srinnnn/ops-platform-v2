@@ -108,6 +108,7 @@ pipeline {
                         export GOPRIVATE=none GONOPROXY=none GONOSUMDB=none GOINSECURE=none
                         test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
                         go mod download
+                        rm -f dist/bee/rollback-image.txt
                         bash scripts/build-bee.sh
 
                         docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7} -f ${DOCKER_NAME} ./
@@ -118,8 +119,21 @@ pipeline {
                         # Read back the registry tag; never treat a local-only image as publishable.
                         docker pull "$image"
                         test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
-                        docker image inspect --format '{{json .RepoDigests}}' "$image"
+                        repo="${image%:*}"
+                        digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")
+                        digest_ref=''
+                        while IFS= read -r ref; do
+                            case "$ref" in
+                                "$repo"@*)
+                                    [[ -z "$digest_ref" && "${ref#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
+                                    digest_ref="$ref"
+                                    ;;
+                            esac
+                        done <<< "$digests"
+                        test -n "$digest_ref"
+                        echo "rollback_image=$digest_ref" | tee dist/bee/rollback-image.txt
                     '''
+                    archiveArtifacts artifacts: 'backend/dist/bee/rollback-image.txt', fingerprint: true
                 }
             }
         }

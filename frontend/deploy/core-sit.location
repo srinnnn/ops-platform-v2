@@ -78,6 +78,7 @@ location = /workbench/p2/api/core { return 404; }
 location ^~ /workbench/p2/api/core/ { return 404; }
 
 location ^~ /workbench/p2/ {
+    if ($uri ~ /[.]) { return 404; }
     default_type application/json;
     add_header Cache-Control "no-store" always;
     if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }

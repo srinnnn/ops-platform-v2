@@ -101,7 +101,8 @@ location = /workbench/p2 {
 location = /workbench/p2/dam.html { return 403; }
 location = /workbench/p2/api/core { return 404; }
 location ^~ /workbench/p2/api/core/ { return 404; }
-location /workbench/p2/ {
+location ^~ /workbench/p2/ {
+    if ($uri ~ /[.]) { return 404; }
     if ($http_host != "localhost:18443") { return 421; }
     # Keep P2's explicit query and header validation. Only supply the fixture's
     # default brand when neither is present, including for CSS and JS requests.

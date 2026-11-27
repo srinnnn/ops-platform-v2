@@ -11,10 +11,10 @@ index a354d6cfb909cda74f7609b18f339254d502db05..a7185ff16163a9d223f1abcd88ff62ae
      && chmod -R a+rX /opt/portal \
      && mkdir -p /tmp/portal-nginx \
 diff --git a/deploy/core-sit.location b/deploy/core-sit.location
-index e98b7e4bae8676e9ccb1d3fea27b481cd42501e8..32e610c7cbcd5ae781dcb3b421a09befd7b07f83 100644
+index e98b7e4bae8676e9ccb1d3fea27b481cd42501e8..151fbd6310001d10a52e6728149c46076bfb622c 100644
 --- a/deploy/core-sit.location
 +++ b/deploy/core-sit.location
-@@ -50,3 +50,59 @@ location ^~ /p1/ {
+@@ -50,3 +50,60 @@ location ^~ /p1/ {
      proxy_next_upstream off;
      proxy_redirect off;
  }
@@ -47,6 +47,7 @@ index e98b7e4bae8676e9ccb1d3fea27b481cd42501e8..32e610c7cbcd5ae781dcb3b421a09bef
 +location ^~ /workbench/p2/api/core/ { return 404; }
 +
 +location ^~ /workbench/p2/ {
++    if ($uri ~ /[.]) { return 404; }
 +    default_type application/json;
 +    add_header Cache-Control "no-store" always;
 +    if ($p2_origin = "") { return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}'; }
@@ -75,10 +76,10 @@ index e98b7e4bae8676e9ccb1d3fea27b481cd42501e8..32e610c7cbcd5ae781dcb3b421a09bef
 +    }
 +}
 diff --git a/deploy/nginx.conf b/deploy/nginx.conf
-index f2108ebb610f77c62c9e1ebfb9a6515ae423845e..99319ed17d12d79c842e63e7bb1a9c427379d7ff 100644
+index f2108ebb610f77c62c9e1ebfb9a6515ae423845e..8a31e6d84dd145cd33b50df846084f90d63a3f13 100644
 --- a/deploy/nginx.conf
 +++ b/deploy/nginx.conf
-@@ -63,6 +63,13 @@ http {
+@@ -63,6 +63,19 @@ http {
              add_header Cache-Control "no-store" always;
          }
  
@@ -87,6 +88,12 @@ index f2108ebb610f77c62c9e1ebfb9a6515ae423845e..99319ed17d12d79c842e63e7bb1a9c42
 +            default_type application/json;
 +            add_header Cache-Control "no-store" always;
 +            return 503 '{"code":"P2_ROUTING_NOT_CONFIGURED"}';
++        }
++
++        location ~ ^/p1(?:/|$) {
++            default_type application/json;
++            add_header Cache-Control "no-store" always;
++            return 503 '{"code":"P1_ROUTING_NOT_CONFIGURED"}';
 +        }
 +
          # React Router deep links remain usable after refresh.
@@ -130,10 +137,10 @@ index 4858d01a16e9328ecebc5cfcce7efdfaffa2ee31..ba303bc2ee7e8cdd39c3002463a76b50
      rm -f "$route" || exit 1
  fi
 diff --git a/docs/CHANGELOG.md b/docs/CHANGELOG.md
-index 96e0c53329706aff3eb83f2138061dd05a1166d8..5b13e2261dea6e2e9ced457d7e25c05a117b25ba 100644
+index 96e0c53329706aff3eb83f2138061dd05a1166d8..cba831a85c68dbb4f6990c9de937e782db2e74e3 100644
 --- a/docs/CHANGELOG.md
 +++ b/docs/CHANGELOG.md
-@@ -365,3 +365,9 @@ HTTP 202 写入保留原幂等键与 UNKNOWN 锁。自撤超管后按本人身
+@@ -365,3 +365,11 @@ HTTP 202 写入保留原幂等键与 UNKNOWN 锁。自撤超管后按本人身
  ## V2 本地候选 / Local delivery candidate
  
  加入待装配的 P2 模块源码及 P3 本地同源代理，保留公司 Jenkins、Nginx 与 SIT 发布配置。 / Stage P2 module sources and P3 local development routing; preserve corporate Jenkins, Nginx and SIT delivery settings.
@@ -143,6 +150,8 @@ index 96e0c53329706aff3eb83f2138061dd05a1166d8..5b13e2261dea6e2e9ced457d7e25c05a
 +生产静态构建将 P2 工作台纳入 `dist/workbench/p2`。SIT 候选接受独立的 `P2_SIT_SERVICE` 与 `P3_SIT_SERVICE`，缺少上游时拒绝访问；P2 页面与 API 由后端授权。Windows 生产构建与合成 HTTPS 路由测试通过。公司镜像与真实 SIT 待验证。
 +
 +The production static build includes the P2 workbench under `dist/workbench/p2`. The SIT candidate accepts separate `P2_SIT_SERVICE` and `P3_SIT_SERVICE` upstreams and fails closed when they are absent. P2 authorizes HTML and API requests. The Windows build and synthetic HTTPS route checks passed. Company image and SIT verification remain pending.
++
++P1 上游缺失时返回 503，避免通用 SPA 回退返回 HTML。已用同版本 Windows Nginx、合成 Core 和 P2/P3 应用复核。 / P1 returns 503 without its upstream instead of falling back to SPA HTML. Verified with the same Nginx version on Windows, synthetic Core and the P2/P3 applications.
 diff --git a/frontend/vite.config.ts b/frontend/vite.config.ts
 index 4eafc2783ff4f749c32a309aa7349c19e6015937..6256349b4e4a3feecf2d2ac0d00f7abd831e8df4 100644
 --- a/frontend/vite.config.ts

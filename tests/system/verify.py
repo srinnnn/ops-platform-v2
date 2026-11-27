@@ -75,6 +75,7 @@ def verify(run):
     p2 = "/workbench/p2"
     brand = "?brand=FIXTURE"
     assert "选品工作台" in request("P2 member workbench", p2 + "/" + brand, 200, member, html=True)
+    request("P2 rejects hidden paths", p2 + "/.hidden" + brand, 404, member, html=True)
     request("P2 denies anonymous", p2 + "/auth/me" + brand, 401)
     actor = request("P2 employee and brand", p2 + "/auth/me" + brand, 200, member)
     assert actor["username"] == client["employee_id"] and actor["auth_mode"] == "core" and actor["role"] == "member"

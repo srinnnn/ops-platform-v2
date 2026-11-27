@@ -1,5 +1,9 @@
 # V2.0 三仓本地适配与远程访问审核 / Local component delivery and remote access review
 
+代码审核基线为 `913271b2e61e473ad2a5b022165a04005a35e446`。新增的[复审证据目录](review-evidence/pr-3/README.md)提供三份真实差异、提交与文件校验清单、Functions 原始和适配脚本以及 BEE 只读记录。三个补丁均已从公司父树回放并精确还原候选树。P2 工作台产物、P2/P3 正式代理、BEE 有效触发规则及镜像仓标签策略仍待完成或核实。
+
+The [review packet](review-evidence/pr-3/README.md) binds all three replayed patches to the fixed candidate trees. It includes full Functions builder snapshots and distinguishes historical BEE evidence from current access and policy gaps. The P2 build output and formal P2/P3 proxy routes remain open.
+
 `OPS_PLATFORM_V2_REMOTE_ACCESS_AND_DELIVERY_POLICY_V1` · 2026-11-27 北京时间 / Asia/Shanghai
 
 **本地候选已准备，独立审核待办，公司写入阻断。 / Local candidates prepared; independent review pending; corporate writes blocked.** GitHub 统一源 `srinnnn/ops-platform-v2:main` 为 `5f7123152cb2d9bba3d0b529a959e197868a4ea5`，根 tree 为 `5b16822df67ef86a165566de5d4aadbb972450d5`。通过已认证的 GitLab 分支 API 分别回读三个构建分支的当前提交，与既有审定基线全部一致。复用上轮 293 条差异清单，在 Windows 上准备了本轮选定的文件变更。 / All three live corporate build refs matched their reviewed bases. This preparation uses the existing 293-path reconciliation.

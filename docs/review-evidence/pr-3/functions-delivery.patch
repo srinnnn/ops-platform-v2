@@ -1,0 +1,1927 @@
+diff --git a/.dockerignore b/.dockerignore
+index 0768d64b209b8838fb2dea4f927db224f4b46d58..31872ccb3d112ab76e0add1482a6ac4b03255d51 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -1,17 +1,18 @@
+ **
+ !p4/
+ !p4/*.py
++!p3/
++!p3/*.py
++!functions_listener.py
+ !p4/validation/
+ !p4/validation/inventory_biore_workspace.py
+ !p4/validation/import_biore_workspace.py
+ !platform_task_workspace.py
+ !delivery/
+ !delivery/p4/
+-!delivery/p4/ci.json
+-!delivery/p4/biore-web-shanghai-sit.json
+ !delivery/p4/container-entrypoint.sh
+ !delivery/p4/runtime/
+-!delivery/p4/runtime/**
++!delivery/p4/runtime/SHA256SUMS
+ 
+ !p4/tools/
+ !p4/tools/biore/
+@@ -21,20 +22,22 @@
+ !p4/tools/biore/app/backend/biore_review/*.py
+ 
+ !delivery/p1/
+-!delivery/p1/prepare-runtime.sh
+-!delivery/p1/fetch-apks.py
+-!delivery/p1/file-runtime.lock
+ !delivery/p1/install-runtime.sh
+ !delivery/p1/runtime.SHA256SUMS
++!delivery/p1/base-compat.SHA256SUMS
+ !p1_platform/
+ !p1_platform/*.py
+ !biore-daily-report后端/
+ !biore-daily-report后端/src/
+-!biore-daily-report后端/src/**
++biore-daily-report后端/src/**
++!biore-daily-report后端/src/**/*.py
+ !biore-daily-report后端/config/
+ !biore-daily-report后端/config/*.yaml
+ !biore-daily-report前端/
+ !biore-daily-report前端/public/
+-!biore-daily-report前端/public/**
++biore-daily-report前端/public/**
++!biore-daily-report前端/public/*.mjs
++!biore-daily-report前端/public/*.css
++!biore-daily-report前端/public/*.html
+ **/__pycache__/
+ **/*.pyc
+diff --git a/Dockerfile b/Dockerfile
+index a3abbc9321bc9f5fe7ea29a916046248314b1cb2..3c68e5c448c54c8898fc224b08f9b8ddb409717b 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,9 +1,19 @@
+-ARG BASE_IMAGE=ic-harbor.baozun.com/ic/base-norm:3.22.1@sha256:1c609a6aef501553804ae2c2f84e91f82025839b49faeb820314cbd327c85b73
++ARG BASE_IMAGE
+ FROM ${BASE_IMAGE} AS inputs
++ARG BASE_IMAGE
+ 
+ USER root
+-COPY delivery/p4/runtime/ /tmp/p4-runtime/
+-RUN cd /tmp/p4-runtime && sha256sum -c SHA256SUMS
++RUN case "$BASE_IMAGE" in \
++      *@sha256:1c609a6aef501553804ae2c2f84e91f82025839b49faeb820314cbd327c85b73) ;; \
++      *) echo "Functions base image digest does not match the approved input" >&2; exit 1 ;; \
++    esac
++COPY --from=p4_runtime /apk/*.apk /tmp/p4-runtime/apk/
++COPY --from=p4_runtime /wheels/*.whl /tmp/p4-runtime/wheels/
++COPY delivery/p4/runtime/SHA256SUMS /tmp/p4-runtime/SHA256SUMS
++RUN cd /tmp/p4-runtime \
++    && LC_ALL=C sha256sum apk/*.apk wheels/*.whl > /tmp/p4-runtime.actual \
++    && cmp /tmp/p4-runtime.actual SHA256SUMS \
++    && apk --no-network --repositories-file /dev/null verify apk/*.apk
+ 
+ FROM ${BASE_IMAGE} AS runtime
+ USER root
+@@ -29,13 +39,14 @@ USER root
+ WORKDIR /app
+ COPY --from=dependencies /opt/p4-python/ /opt/p4-python/
+ COPY p4/*.py /app/p4/
++COPY p3/*.py /app/p3/
++COPY functions_listener.py /app/
+ COPY platform_task_workspace.py /app/
+ COPY p4/validation/inventory_biore_workspace.py p4/validation/import_biore_workspace.py /app/p4/validation/
+ COPY p4/tools/biore/app/backend/biore_review/*.py /app/p4/tools/biore/app/backend/biore_review/
+-COPY delivery/p4/ci.json /etc/ops-p4/ci.json
+-COPY delivery/p4/biore-web-shanghai-sit.json /etc/ops-p4/biore-web-shanghai-sit.json
+ COPY delivery/p4/container-entrypoint.sh /usr/local/bin/ops-p4-entrypoint
+-RUN mkdir -p /var/lib/ops-p4 && chown vmuser /var/lib/ops-p4
++RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
++    && mkdir -p /etc/ops-p4 /var/lib/ops-p4 && chown vmuser /var/lib/ops-p4
+ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ USER vmuser
+ EXPOSE 8080
+@@ -43,26 +54,32 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=10s \
+   CMD ["/opt/p4-python/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=2).close()"]
+ ENTRYPOINT ["/bin/sh", "/usr/local/bin/ops-p4-entrypoint"]
+ 
+-FROM runtime AS p1-dependency-inputs
+-WORKDIR /build
+-COPY delivery/p1/prepare-runtime.sh delivery/p1/fetch-apks.py delivery/p1/file-runtime.lock delivery/p1/runtime.SHA256SUMS delivery/p1/
+-COPY --from=inputs /tmp/p4-runtime/SHA256SUMS delivery/p4/runtime/SHA256SUMS
+-COPY --from=inputs /tmp/p4-runtime/wheels/pip-26.3-py3-none-any.whl delivery/p4/runtime/wheels/
+-RUN sh delivery/p1/prepare-runtime.sh /tmp/p1-runtime
++FROM scratch AS p1-dependency-inputs
++COPY --from=p1_runtime /apk/*.apk /tmp/p1-runtime/apk/
++COPY --from=p1_runtime /wheels/*.whl /tmp/p1-runtime/wheels/
++COPY delivery/p1/runtime.SHA256SUMS /tmp/p1-runtime/SHA256SUMS
+ 
+-# Only the download stage needs dependency network access. Keep both app
+-# environments separate and install the verified P1 bundle offline.
++# Keep the two app environments separate and install the verified P1 bundle offline.
+ FROM p4-runtime AS sit-pilots
+ USER root
+ COPY delivery/p1/install-runtime.sh /tmp/install-p1-runtime.sh
+ COPY delivery/p1/runtime.SHA256SUMS /tmp/p1-runtime.pin
++COPY delivery/p1/base-compat.SHA256SUMS /tmp/p1-base-compat.pin
+ RUN --network=none --mount=type=bind,from=p1-dependency-inputs,source=/tmp/p1-runtime,target=/tmp/p1-runtime \
++    --mount=type=bind,from=p1_base_compat,source=/,target=/tmp/p1-base-compat \
+     manifest_sha256="$(sha256sum /tmp/p1-runtime.pin | cut -d ' ' -f 1)" \
++    && (cd /tmp/p1-runtime && LC_ALL=C sha256sum apk/*.apk wheels/*.whl > /tmp/p1-inputs.actual) \
++    && cmp /tmp/p1-inputs.actual /tmp/p1-runtime.pin && rm /tmp/p1-inputs.actual \
++    && (cd /tmp/p1-base-compat && sha256sum -c /tmp/p1-base-compat.pin) \
++    && apk --no-network --repositories-file /dev/null verify /tmp/p1-runtime/apk/*.apk /tmp/p1-base-compat/busybox-extras-1.37.0-r20.apk /tmp/p1-base-compat/curl-8.14.1-r4.apk \
++    && apk --no-network --repositories-file /dev/null add /tmp/p1-runtime/apk/busybox-1.37.0-r20.apk \
++        /tmp/p1-runtime/apk/busybox-binsh-1.37.0-r20.apk /tmp/p1-runtime/apk/libcurl-8.14.1-r4.apk \
++        /tmp/p1-base-compat/busybox-extras-1.37.0-r20.apk /tmp/p1-base-compat/curl-8.14.1-r4.apk \
+     && sh /tmp/install-p1-runtime.sh /tmp/p1-runtime "$manifest_sha256" /opt/p1-python \
+-    && rm /tmp/install-p1-runtime.sh /tmp/p1-runtime.pin
++    && rm /tmp/install-p1-runtime.sh /tmp/p1-runtime.pin /tmp/p1-base-compat.pin
+ COPY p1_platform/*.py /app/p1_platform/
+ COPY biore-daily-report后端/src/ /app/biore/src/
+-COPY biore-daily-report后端/config/ /app/biore/config/
++COPY biore-daily-report后端/config/*.yaml /app/biore/config/
+ COPY biore-daily-report前端/public/ /app/biore/frontend/
+ RUN mkdir -p /var/lib/ops-p1 /var/lib/ops-p4-pilots \
+     && chown vmuser /var/lib/ops-p1 /var/lib/ops-p4-pilots \
+diff --git a/delivery/p1/base-compat.SHA256SUMS b/delivery/p1/base-compat.SHA256SUMS
+new file mode 100644
+index 0000000000000000000000000000000000000000..11947f5daf82a9a43455b12a4c0cbdefcf46f9bf
+--- /dev/null
++++ b/delivery/p1/base-compat.SHA256SUMS
+@@ -0,0 +1,2 @@
++2b8e8919faa2fc7b52d36eebe2b42844d8a9e19e7e833de8e29883dd4eb0d6c1  busybox-extras-1.37.0-r20.apk
++3e782736df7039c2b8da2ff9bb4c79a67aee9520561c63e746b1c22ebb0938fb  curl-8.14.1-r4.apk
+diff --git a/delivery/p1/prepare-runtime.sh b/delivery/p1/prepare-runtime.sh
+index c116a655fa285078dd1481e341c79444c20479f2..0daae1c72f234d42f28c011a0d692067e9fc486d 100644
+--- a/delivery/p1/prepare-runtime.sh
++++ b/delivery/p1/prepare-runtime.sh
+@@ -13,8 +13,9 @@ mkdir -p "$out/apk" "$out/wheels"
+ python3 delivery/p1/fetch-apks.py delivery/p1/runtime.SHA256SUMS "$out/apk"
+ apk --no-network --repositories-file /dev/null verify "$out"/apk/*.apk
+ pipwheel=pip-26.3-py3-none-any.whl
+-(cd delivery/p4/runtime && grep "  wheels/$pipwheel$" SHA256SUMS | sha256sum -c -)
+-cp "delivery/p4/runtime/wheels/$pipwheel" "$out/wheels/"
++p4_runtime=${P4_RUNTIME_DIR:-"$root/delivery/p4/runtime"}
++cp "$p4_runtime/wheels/$pipwheel" "$out/wheels/"
++(cd "$out" && grep "  wheels/$pipwheel$" "$root/delivery/p4/runtime/SHA256SUMS" | sha256sum -c -)
+ PIP_CONFIG_FILE=/dev/null PYTHONPATH="$out/wheels/$pipwheel" python3 -m pip --isolated download \
+     --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes --no-cache-dir \
+     --disable-pip-version-check --timeout 30 --retries 2 \
+diff --git a/delivery/p4/build-bee.sh b/delivery/p4/build-bee.sh
+index 2312672bca5cffda5e8d380c49e0b4ead4d21391..d7d280f9a5125b27d0ec7e37e82d9599895478a4 100644
+--- a/delivery/p4/build-bee.sh
++++ b/delivery/p4/build-bee.sh
+@@ -3,25 +3,42 @@ set -Eeuo pipefail
+ 
+ revision=$(git rev-parse HEAD)
+ [[ "$revision" =~ ^[0-9a-f]{40}$ && "$revision" == "$P4_SOURCE_REVISION" ]]
+-[[ "$(docker info --format '{{.OSType}}')" == linux ]]
+ image_path="rsc-1zu/rsc-1zu_ops-p1-data:${revision:0:7}"
+ image="ic-harbor.baozun.com/$image_path"
+ shanghai_image="alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/$image_path"
+ target=${BUSINESS_BUILD_TARGET:-p4-only}
+ case "$target" in
+     p4-only)
+-        network=none
++        [[ "${BRANCH_NAME:-}" == master && -z "${CHANGE_ID:-}" ]] ||
++            { echo 'P4 publication requires the master branch job' >&2; exit 1; }
+         build_image=$image
+         output=dist/p4-bee
+         ;;
+     sit-pilots)
+         # Keep the local validation artifact outside the release tag and archive.
+-        network=default
+         build_image="ops-p1-data-sit-pilots-validation:$revision"
+         output=dist/p4-bee-validation
+         ;;
+     *) echo 'Invalid BUSINESS_BUILD_TARGET' >&2; exit 1 ;;
+ esac
++# Verify the exact package inventories before constructing the named local contexts.
++base=${FUNCTIONS_BASE_IMAGE:?Set FUNCTIONS_BASE_IMAGE to the approved digest reference}
++[[ "$base" =~ ^[a-z0-9][a-z0-9./:_-]*@sha256:1c609a6aef501553804ae2c2f84e91f82025839b49faeb820314cbd327c85b73$ ]] ||
++    { echo 'Invalid Functions base image' >&2; exit 1; }
++p4=$(cd -- "${P4_RUNTIME_DIR:-delivery/p4/runtime}" && pwd -P)
++verify=(--target "$target" --p4-runtime "$p4")
++contexts=(--build-context "p4_runtime=$p4")
++if [[ "$target" == sit-pilots ]]; then
++    p1=$(cd -- "${P1_RUNTIME_DIR:?Set P1_RUNTIME_DIR}" && pwd -P)
++    compat=$(cd -- "${P1_BASE_COMPAT_DIR:?Set P1_BASE_COMPAT_DIR}" && pwd -P)
++    verify+=(--p1-runtime "$p1" --p1-base-compat "$compat")
++    contexts+=(--build-context "p1_runtime=$p1" --build-context "p1_base_compat=$compat")
++fi
++python3 -B scripts/verify-offline-inputs.py "${verify[@]}"
++test -r delivery/p4/ci.json
++test -r delivery/p4/biore-web-shanghai-sit.json
++sit_mount=(--mount "type=bind,src=$PWD/delivery/p4/biore-web-shanghai-sit.json,dst=/etc/ops-p4/biore-web-shanghai-sit.json,readonly")
++[[ "$(docker info --format '{{.OSType}}')" == linux ]]
+ mkdir -p "$output"
+ container=''
+ 
+@@ -33,7 +50,8 @@ cleanup() {
+ }
+ trap cleanup EXIT
+ 
+-DOCKER_BUILDKIT=1 docker build --network="$network" --target "$target" \
++DOCKER_BUILDKIT=1 docker build --pull=false --network=none --target "$target" \
++    --build-arg "BASE_IMAGE=$base" "${contexts[@]}" \
+     --build-arg "SOURCE_REVISION=$revision" -t "$build_image" .
+ image_id=$(docker image inspect --format '{{.Id}}' "$build_image")
+ [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$build_image")" == "$revision" ]]
+@@ -52,7 +70,9 @@ wait_for_health() {
+     done
+ }
+ 
+-container=$(docker run -d --network none "$image_id")
++container=$(docker run -d --network none \
++    --mount "type=bind,src=$PWD/delivery/p4/ci.json,dst=/etc/ops-p4/smoke.json,readonly" \
++    "$image_id" --config /etc/ops-p4/smoke.json)
+ wait_for_health
+ docker exec "$container" /opt/p4-python/bin/python3 -c \
+     "import json,os,urllib.request; assert os.getuid() != 0; r=urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=2); assert json.load(r)=={'status':'ok','service':'p4'}"
+@@ -65,6 +85,7 @@ container=''
+ 
+ # Select the deployed startup path in an isolated, networkless smoke test.
+ container=$(docker run -d --network none \
++    "${sit_mount[@]}" \
+     -e ENV_ORIGIN=sit -e OPS_P4_CONTAINER_PROFILE=biore-web-shanghai-sit \
+     -e "OPS_BUSINESS_CORE_WORKLOAD_SECRET=$(printf '%032d' 0 | base64 | tr -d '=\n')" \
+     -e "OPS_P4_BIORE_WORKSPACE_SECRET=$(printf '%032d' 1 | base64 | tr -d '=\n')" \
+@@ -88,6 +109,7 @@ container=''
+ 
+ # Enable all three P4 scopes without P1. These fixture inputs never enter the image.
+ container=$(docker run -d --network none \
++    "${sit_mount[@]}" \
+     -e ENV_ORIGIN=sit -e OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit \
+     -e "OPS_FIRST_PILOTS_CONFIG_JSON=$(< delivery/p4/first-pilots-ci.json)" \
+     -e "OPS_BUSINESS_CORE_WORKLOAD_SECRET=$(printf '%032d' 0 | base64 | tr -d '=\n')" \
+@@ -105,6 +127,7 @@ if [[ "$target" == sit-pilots ]]; then
+     docker rm -f "$container" >/dev/null
+     container=''
+     container=$(docker run -d --network none \
++        "${sit_mount[@]}" \
+         -e ENV_ORIGIN=sit -e OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit \
+         -e 'OPS_FIRST_PILOTS_CONFIG_JSON={"daily_report":{"brand_id":"biore-smoke","application_id":"p1-biore-daily-report"}}' \
+         -e "OPS_BUSINESS_CORE_WORKLOAD_SECRET=$(printf '%032d' 0 | base64 | tr -d '=\n')" \
+diff --git a/delivery/p4/container-entrypoint.sh b/delivery/p4/container-entrypoint.sh
+index 4dd34fb53bc8a6c9bcaca14dd26effa16e7f90a1..6a10b4db24eb44fed90f55799d2c20e78bebd377 100644
+--- a/delivery/p4/container-entrypoint.sh
++++ b/delivery/p4/container-entrypoint.sh
+@@ -4,7 +4,8 @@ set -eu
+ if [ "$#" -eq 0 ]; then
+     case "${OPS_P4_CONTAINER_PROFILE:-}" in
+         '')
+-            set -- --config /etc/ops-p4/ci.json
++            echo "P4_CONTAINER_PROFILE_OR_MOUNTED_CONFIG_REQUIRED" >&2
++            exit 1
+             ;;
+         biore-web-shanghai-sit)
+             if [ "${ENV_ORIGIN:-}" != sit ]; then
+@@ -27,4 +28,4 @@ if [ "$#" -eq 0 ]; then
+     esac
+ fi
+ 
+-exec /opt/p4-python/bin/python3 -m p4.cli --container --port 8080 "$@"
++exec /opt/p4-python/bin/python3 -m functions_listener --container --port 8080 "$@"
+diff --git a/docs/CHANGELOG.md b/docs/CHANGELOG.md
+index 7f115d8604bbc99be37c5e3b37dc90197de9ff53..5722b7291a1828d3d8c032b71e751bef30015bae 100644
+--- a/docs/CHANGELOG.md
++++ b/docs/CHANGELOG.md
+@@ -190,3 +190,7 @@ PR #1 已合并。本轮将原治理基线之后的 3 个 V1.1 独有提交 reba
+ ## 2026-11-25 · P4_PORTABLE_REVIEW_SESSION_V1 停止证明
+ 
+ P4 为短期复核验证受信工具的停止签名和当前任务归档，并在结束事件前取得 Core 持久回执。员工端在释放前使用相同证据恢复。本地合成验证覆盖 ANF/HCO 启动范围、旧 BAPE V24 挡住短期启动、错误签名及 Core 应答丢失。真实签名者发放、SIT 全链与物理停止证据留待员工机和服务器验证。
++
++## 2026-11-27 · 三仓适配准备 / Local delivery preparation
++
++基于公司 master 的 P4 路径接入 V2 监听器、离线上下文与显式配置挂载，保留公司发布与回执流程。P3 只读预览默认关闭。 / Adapt the corporate P4 path to the V2 listener, pinned named build contexts and explicit profile mounts. Preserve registry receipts and keep the read-only P3 preview opt-in.
+diff --git a/docs/DEVELOPMENT.md b/docs/DEVELOPMENT.md
+index 13b74a9d4a9fde196eacb90297e81c02623f48a6..a822578db2593f9965e720f1c70903c2a6f66850 100644
+--- a/docs/DEVELOPMENT.md
++++ b/docs/DEVELOPMENT.md
+@@ -108,3 +108,9 @@ ANF/HCO 本机工具由受控启动配置设置 `ANF_P4_STOP_SIGNERS_JSON`。配
+ 上海 SIT 共享容器的开关和健康读回见 [首批试点配置](SIT_FIRST_PILOTS.md)。本地运行 `python -B -m pytest p4/tests/test_first_pilots_profile.py` 验证默认健康接口兼容、只读配置检查、范围覆盖和启动门禁。
+ 
+ BAPE 受控侧车使用 `P4_BAPE_STOP_SIGNER_JSON`，包含 `brand_id`、`store_id`、`key_id`、`key_file`。密钥文件由受控侧车进程独立读取，使用和 P4 验证侧一致的无填充 base64url 编码。设置独立目录并保留本机访问 Bearer 配置。工具对已批准的 V24 SIT 发行清单执行原校验。设置 `P4_TEST_V24_RELEASE` 和 `P4_TEST_V24_FIXTURES` 后运行 `python -B -m pytest p4/tests/test_bape_v24_combined.py`，覆盖固定模式、短期模式和浏览器关闭失败。
++
++## V2 Functions 本地交付 / Local component delivery
++
++公司仓根构建保留 P4 与 P1/P4 试点；正式 P4 仅走 master 的现有 Job。获得构建授权前，使用本地 Python 运行 `scripts/verify-offline-inputs.py --target p4-only --p4-runtime delivery/p4/runtime`。P1/P4 另需提供 `--p1-runtime` 与 `--p1-base-compat`。核实已批准的 digest 基础镜像、本地依赖目录和只读配置挂载后，方可进入 BEE 构建审批。P3 默认关闭。
++
++The corporate root keeps its P4 release and local P1/P4 pilot targets. Verify the pinned base, offline package inventories and read-only profile mounts before requesting a BEE build. The existing master job is the P4 release path. Four-domain integration and P2 formal delivery have separate acceptance scopes.
+diff --git a/functions_listener.py b/functions_listener.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..71b8b0d03ff9428a26200d9d7f46ec8177662d8b
+--- /dev/null
++++ b/functions_listener.py
+@@ -0,0 +1,46 @@
++"""Compose the shared Functions HTTP listener across domain boundaries."""
++
++import os
++
++from starlette.responses import JSONResponse
++
++from p3.api import configured_authorizer
++from p3.asgi import create_asgi_application
++from p4.cli import main as run_p1_p4
++
++
++P3_PREFIX = "/api/p3/v1"
++
++
++def compose_listener(p1_p4):
++    enabled = os.getenv("OPS_FUNCTIONS_P3_PREVIEW", "0")
++    if enabled not in {"0", "1"}:
++        raise ValueError("OPS_FUNCTIONS_P3_PREVIEW must be 0 or 1")
++    preview = None
++    if enabled == "1":
++        authorizer = configured_authorizer()
++        if authorizer is None:
++            raise ValueError("Enable the P3 preview with both OPS_P3_CORE_ORIGIN and OPS_P3_PUBLIC_ORIGIN")
++        preview = create_asgi_application(authorizer)
++
++    async def listener(scope, receive, send):
++        if scope["type"] == "http":
++            path = scope["path"]
++            if path == P3_PREFIX or path.startswith(P3_PREFIX + "/"):
++                if preview is None:
++                    await JSONResponse({"error": {"code": "RESOURCE_NOT_FOUND"}}, status_code=404,
++                                       headers={"Cache-Control": "no-store"})(scope, receive, send)
++                    return
++                await preview(scope, receive, send)
++                return
++        await p1_p4(scope, receive, send)
++
++    return listener
++
++
++def main():
++    run_p1_p4(wrap_application=compose_listener)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/p1_platform/AGENTS.md b/p1_platform/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0e3873e824df279e527074fd66c622ecc29753e
+--- /dev/null
++++ b/p1_platform/AGENTS.md
+@@ -0,0 +1,5 @@
++# P1 数据 / P1 Data
++
++将报表定义、采集证据和 P1 执行保留在本业务域内。使用 Core API 获取已发布字典和受控存储。区分空值与零，保留操作恢复语义。
++
++Keep report definitions, collection evidence, and P1 execution within this domain. Use Core APIs for published dictionaries and controlled storage. Keep missing values distinct from zero and preserve operation recovery semantics.
+diff --git a/p3/AGENTS.md b/p3/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c602eea43037011ded7f6d97f6f5a26f06e28a26
+--- /dev/null
++++ b/p3/AGENTS.md
+@@ -0,0 +1,5 @@
++# P3 配置 / P3 Config
++
++此目录维护现有只读预览候选。保留预览和审批契约，未来进行任何写入前核验明确授权。以版本化任务引用或已批准快照向 P4 提供输入。
++
++This is the existing read-only preview candidate. Preserve the preview and approval contract, and verify the explicit authorization before any future write execution. Provide P4 with versioned task references or approved snapshots.
+diff --git a/p3/README.md b/p3/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b07de2859a36e8dbbea6973452c02fc63c0c0b8
+--- /dev/null
++++ b/p3/README.md
+@@ -0,0 +1,30 @@
++# P3 只读预览
++
++本地候选提供 BAPE 基础售价调整、单品直降和 ANF/HCO 新品排序的差异预览。P3 根据员工有权查看的品牌、已整理的数据和本次提供的业务快照计算结果。共用 Functions 入口支持显式启用预览。Portal 路由和上海 SIT 的部署仍待验证。接口详情及可用样例见 [P3 只读预览 V1](docs/API_CONTRACT.md)。
++
++## 独立运行 / Standalone runtime
++
++在 `functions` 目录使用 Python 3.12 标准库。 / Run from `functions` with the Python 3.12 standard library.
++
++```powershell
++py -3.12 -m unittest discover -s p3/tests -v
++py -3.12 -m p3 --port 8733
++```
++
++本地命令仅监听 `127.0.0.1`，健康检查路径为 `/api/p3/v1/health`。本地启动默认关闭员工预览请求。通过测试中的合成 Core 权限回执执行两条预览正向链路和错品牌拒绝。
++
++The standalone WSGI command listens on `127.0.0.1` and exposes `/api/p3/v1/health`. Employee previews require authorization configuration. The suite exercises both preview paths and a brand denial with synthetic permissions.
++
++## 共用入口 / Shared listener
++
++共用 Functions 入口默认对 `/api/p3/v1` 及其子路径返回 404。获准的环境需显式设定 `OPS_FUNCTIONS_P3_PREVIEW=1`，并同时配置 `OPS_P3_CORE_ORIGIN` 和 `OPS_P3_PUBLIC_ORIGIN`。部署 Origin 使用 HTTPS。许可配置缺失或无效时，显式启用会使入口启动报错。
++
++The shared Functions listener returns 404 for `/api/p3/v1` and its subpaths by default. An approved environment can set `OPS_FUNCTIONS_P3_PREVIEW=1` and configure both `OPS_P3_CORE_ORIGIN` and `OPS_P3_PUBLIC_ORIGIN`. Use HTTPS for deployed origins. Explicit enablement fails at startup if authorization configuration is incomplete or invalid.
++
++两个入口沿用同一套 P3 权限和预览逻辑。员工请求须满足同源与 CSRF 校验。授权适配器只向固定 Core 权限端点转发员工会话。JSON 请求须声明 `Content-Length`，上限 2 MiB。根据 ADR-022，Portal 转发 `/api/p3/v1` 前需核对两项 Core 应用注册、品牌开通、员工 `view` 权限和同源联调。
++
++Both entry points use the same P3 authorization and preview logic. Employee requests must pass same-origin and CSRF checks. The authorizer sends the employee session to the configured Core permission endpoint. JSON requests require `Content-Length` and are limited to 2 MiB. Under ADR-022, verify both Core application registrations, brand enablement, employee `view` grants and same-origin integration before enabling Portal forwarding.
++
++预览仅用单次请求的内存数据。后续如需保留原表、快照文件、任务或结果，需接入 ADR-023 的 Core 持久化。
++
++Previews use in-memory request data. Persistence of original sheets, snapshots, tasks or results requires the Core boundary defined in ADR-023.
+diff --git a/p3/__init__.py b/p3/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2460e7a860a38a8e9b22c6a6ac582c3bac5f3586
+--- /dev/null
++++ b/p3/__init__.py
+@@ -0,0 +1 @@
++"""P3 configuration preview service."""
+diff --git a/p3/__main__.py b/p3/__main__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f77ff41716676e9745fffd2a1f4e0019d3f888e
+--- /dev/null
++++ b/p3/__main__.py
+@@ -0,0 +1,18 @@
++"""Run the local fail-closed preview API for health and wiring checks."""
++
++from argparse import ArgumentParser
++from wsgiref.simple_server import make_server
++
++from .api import create_application
++
++
++def main():
++    parser = ArgumentParser(description=__doc__)
++    parser.add_argument("--port", type=int, default=8733)
++    args = parser.parse_args()
++    with make_server("127.0.0.1", args.port, create_application()) as server:
++        server.serve_forever()
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/p3/api.py b/p3/api.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc633f6e2fea4026bee680dca3ec7b11901f2b91
+--- /dev/null
++++ b/p3/api.py
+@@ -0,0 +1,141 @@
++"""Stateless, read-only P3 preview HTTP entry."""
++
++import json
++import os
++from dataclasses import dataclass
++from hashlib import sha256
++from http import HTTPStatus
++from typing import Callable
++
++from .auth import CoreEmployeeAuthorizer
++from .price_preview import price_preview
++from .sort_preview import sort_preview
++from .validation import PreviewError
++
++
++BAPE_BRAND = "b3fcfcc319ba669fae2a92780cc62601"
++ANF_BRAND = "e4df136a99874a164cf5910e8f8921c9"
++HCO_BRAND = "ac21743329a6a4f80f7be4438c19c5ef"
++PRICE_APP = "p3-bape-price-adjustment"
++SORT_APP = "p3-anf-hco-new-product-sort"
++MAX_REQUEST_BYTES = 2 * 1024 * 1024
++
++PREVIEWS = {
++    "bape-price-previews": ({BAPE_BRAND}, PRICE_APP, price_preview),
++    "anf-hco-sort-previews": ({ANF_BRAND, HCO_BRAND}, SORT_APP, sort_preview),
++}
++
++
++def _json_bytes(value):
++    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False).encode("utf-8")
++
++
++def _json_object(pairs):
++    result = dict(pairs)
++    if len(result) != len(pairs):
++        raise ValueError("duplicate JSON field")
++    return result
++
++
++def _invalid_constant(value):
++    raise ValueError("non-finite JSON value")
++
++
++def _content_length(environ):
++    if (environ.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower() != "application/json"
++            or environ.get("HTTP_CONTENT_ENCODING", "identity").lower() != "identity"):
++        raise PreviewError("JSON_REQUIRED", status=415)
++    length = environ.get("CONTENT_LENGTH", "")
++    if not length or not length.isascii() or not length.isdecimal():
++        raise PreviewError("CONTENT_LENGTH_REQUIRED", status=411)
++    if len(length) > 7 or int(length) > MAX_REQUEST_BYTES:
++        raise PreviewError("REQUEST_TOO_LARGE", status=413)
++    return int(length)
++
++
++@dataclass(frozen=True)
++class PreparedPreview:
++    brand_id: str
++    application_id: str
++    handler: Callable[[dict, str], dict]
++    content_length: int
++
++    def evaluate(self, raw: bytes | bytearray):
++        if len(raw) != self.content_length:
++            raise PreviewError("INVALID_JSON", status=400)
++        try:
++            request = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object, parse_constant=_invalid_constant)
++        except (ValueError, RecursionError) as exc:
++            raise PreviewError("INVALID_JSON", status=400) from exc
++        result = {
++            "brand_id": self.brand_id, "application_id": self.application_id, "source": "SUPPLIED_SNAPSHOT",
++            "writes_performed": 0, **self.handler(request, self.brand_id),
++        }
++        result["preview_sha256"] = sha256(_json_bytes(result)).hexdigest()
++        return result
++
++
++def prepare_preview(environ, authorize):
++    path = environ.get("PATH_INFO", "")
++    method = environ.get("REQUEST_METHOD", "")
++    if path == "/api/p3/v1/health" and method == "GET":
++        return {"status": "ok", "service": "p3-preview", "authorization_configured": authorize is not None}
++
++    prefix = "/api/p3/v1/brands/"
++    if not path.startswith(prefix):
++        raise PreviewError("RESOURCE_NOT_FOUND", status=404)
++    brand_id, _, route = path[len(prefix):].partition("/")
++    if route not in PREVIEWS or brand_id not in PREVIEWS[route][0]:
++        raise PreviewError("RESOURCE_NOT_FOUND", status=404)
++    _, application_id, handler = PREVIEWS[route]
++    if method != "POST":
++        raise PreviewError("METHOD_NOT_ALLOWED", status=405)
++    if authorize is None:
++        raise PreviewError("P3_AUTHORIZATION_UNAVAILABLE", status=503)
++    if not authorize(environ, brand_id, application_id):
++        raise PreviewError("PERMISSION_DENIED", status=403)
++    return PreparedPreview(brand_id, application_id, handler, _content_length(environ))
++
++
++def preview_response(result):
++    status, headers = 200, []
++    if isinstance(result, PreviewError):
++        status = result.status
++        if status == 405:
++            headers.append(("Allow", "POST"))
++        error = {"code": result.code}
++        if result.field:
++            error["field"] = result.field
++        result = {"error": error}
++    payload = _json_bytes(result)
++    headers.extend([("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(payload))),
++                    ("Cache-Control", "no-store")])
++    return status, headers, payload
++
++
++def create_application(authorize=None):
++    """Use a trusted, per-request employee authorizer. Without it previews fail closed."""
++
++    def app(environ, start_response):
++        try:
++            result = prepare_preview(environ, authorize)
++            if isinstance(result, PreparedPreview):
++                result = result.evaluate(environ["wsgi.input"].read(result.content_length))
++        except PreviewError as exc:
++            result = exc
++        status, headers, payload = preview_response(result)
++        start_response(f"{status} {HTTPStatus(status).phrase}", headers)
++        return [payload]
++
++    return app
++
++def configured_authorizer():
++    core = os.getenv("OPS_P3_CORE_ORIGIN")
++    public = os.getenv("OPS_P3_PUBLIC_ORIGIN")
++    if bool(core) != bool(public):
++        raise ValueError("Both P3 origin settings are required to enable Core authorization")
++    return CoreEmployeeAuthorizer(core, public) if core else None
++
++
++def create_application_from_environment():
++    return create_application(configured_authorizer())
+diff --git a/p3/asgi.py b/p3/asgi.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8fcf7d10adbe7e3c0163fd2400a3b9916428c910
+--- /dev/null
++++ b/p3/asgi.py
+@@ -0,0 +1,62 @@
++"""Adapt P3's shared preview dispatch to bounded ASGI request streaming."""
++
++from starlette.concurrency import run_in_threadpool
++from starlette.requests import ClientDisconnect, Request
++from starlette.responses import Response
++
++from .api import MAX_REQUEST_BYTES, PreparedPreview, prepare_preview, preview_response
++from .validation import PreviewError
++
++
++INPUT_HEADERS = {
++    b"content-type": "CONTENT_TYPE",
++    b"content-length": "CONTENT_LENGTH",
++    b"content-encoding": "HTTP_CONTENT_ENCODING",
++    b"cookie": "HTTP_COOKIE",
++    b"origin": "HTTP_ORIGIN",
++    b"x-csrf-token": "HTTP_X_CSRF_TOKEN",
++}
++
++
++def request_fields(scope):
++    fields = {"PATH_INFO": scope["path"], "REQUEST_METHOD": scope["method"]}
++    for name, raw in scope["headers"]:
++        field = INPUT_HEADERS.get(name.lower())
++        if field is None:
++            continue
++        value = raw.decode("latin-1")
++        if field in fields:
++            # HTTP/2 may split cookies. P3 still rejects duplicate auth cookie
++            # names. Every other header checked here must have one value.
++            value = f"{fields[field]}; {value}" if field == "HTTP_COOKIE" else ""
++        fields[field] = value
++    return fields
++
++
++async def read_body(request, length):
++    body = bytearray()
++    async for chunk in request.stream():
++        size = len(body) + len(chunk)
++        if size > MAX_REQUEST_BYTES:
++            raise PreviewError("REQUEST_TOO_LARGE", status=413)
++        if size > length:
++            raise PreviewError("INVALID_JSON", status=400)
++        body.extend(chunk)
++    return body
++
++
++def create_asgi_application(authorize):
++    async def app(scope, receive, send):
++        try:
++            result = await run_in_threadpool(prepare_preview, request_fields(scope), authorize)
++            if isinstance(result, PreparedPreview):
++                raw = await read_body(Request(scope, receive=receive), result.content_length)
++                result = await run_in_threadpool(result.evaluate, raw)
++        except ClientDisconnect:
++            return
++        except PreviewError as exc:
++            result = exc
++        status, headers, payload = preview_response(result)
++        await Response(payload, status_code=status, headers=dict(headers))(scope, receive, send)
++
++    return app
+diff --git a/p3/auth.py b/p3/auth.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..406eed6e2a4de81bda144a5459720c74ede636a8
+--- /dev/null
++++ b/p3/auth.py
+@@ -0,0 +1,90 @@
++"""Core employee-session permission check for a same-origin preview request."""
++
++import json
++import re
++from hmac import compare_digest
++from urllib.error import HTTPError, URLError
++from urllib.parse import urlencode, urlsplit
++from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
++
++from .validation import PreviewError
++
++
++SESSION_COOKIE = "__Host-ops-core-session"
++CSRF_COOKIE = "__Host-ops-core-csrf"
++TOKEN = re.compile(r"[A-Za-z0-9_-]{1,256}")
++EMPLOYEE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
++MAX_CORE_RESPONSE = 64 * 1024
++
++
++def _origin(value, *, allow_loopback=False):
++    url = urlsplit(value)
++    loopback = url.hostname in {"127.0.0.1", "::1", "localhost"}
++    if (not url.hostname or url.username is not None or url.password is not None
++            or url.path not in {"", "/"} or url.query or url.fragment
++            or (url.scheme != "https" and not (allow_loopback and loopback and url.scheme == "http"))):
++        raise ValueError("Expected a fixed HTTPS origin or an explicitly allowed loopback HTTP upstream")
++    if url.port == 0 or any(not char.isprintable() or char.isspace() for char in value):
++        raise ValueError("Invalid Core or Portal origin")
++    return value.rstrip("/")
++
++
++def _cookie(header, name):
++    values = []
++    for pair in header.split(";"):
++        key, separator, value = pair.strip().partition("=")
++        if separator and key == name:
++            values.append(value)
++    return values[0] if len(values) == 1 and TOKEN.fullmatch(values[0]) else ""
++
++
++class _NoRedirects(HTTPRedirectHandler):
++    def redirect_request(self, req, fp, code, msg, headers, newurl):
++        return None
++
++
++class CoreEmployeeAuthorizer:
++    """Forward the request session only to the configured Core permissions route."""
++
++    def __init__(self, core_origin, public_origin, *, open_request=None):
++        self.core_origin = _origin(core_origin, allow_loopback=True)
++        self.public_origin = _origin(public_origin)
++        self.open_request = open_request or build_opener(ProxyHandler({}), _NoRedirects()).open
++
++    def __call__(self, environ, brand_id, application_id):
++        cookies = environ.get("HTTP_COOKIE", "")
++        session = _cookie(cookies, SESSION_COOKIE)
++        if not session:
++            raise PreviewError("UNAUTHENTICATED", status=401)
++        csrf = environ.get("HTTP_X_CSRF_TOKEN", "")
++        if (environ.get("HTTP_ORIGIN") != self.public_origin or not TOKEN.fullmatch(csrf)
++                or not compare_digest(csrf, _cookie(cookies, CSRF_COOKIE))):
++            raise PreviewError("CSRF_FAILED", status=403)
++        query = urlencode({"brand_id": brand_id, "module_id": "P3", "application_id": application_id})
++        request = Request(
++            self.core_origin + "/api/core/v1/me/permissions?" + query,
++            headers={"Cookie": f"{SESSION_COOKIE}={session}", "Accept": "application/json"}, method="GET",
++        )
++        try:
++            with self.open_request(request, timeout=5) as response:
++                raw = response.read(MAX_CORE_RESPONSE + 1)
++                if response.status != 200 or len(raw) > MAX_CORE_RESPONSE:
++                    raise PreviewError("CORE_UNAVAILABLE", status=503)
++                grants = json.loads(raw)
++        except HTTPError as exc:
++            with exc:
++                if exc.code in {401, 403, 404}:
++                    code = {401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED", 404: "RESOURCE_NOT_FOUND"}[exc.code]
++                    raise PreviewError(code, status=exc.code) from exc
++                raise PreviewError("CORE_UNAVAILABLE", status=503) from exc
++        except (URLError, OSError, ValueError) as exc:
++            raise PreviewError("CORE_UNAVAILABLE", status=503) from exc
++        employee = grants.get("employee_id") if isinstance(grants, dict) else None
++        if (not isinstance(employee, str) or not EMPLOYEE_ID.fullmatch(employee)
++                or grants.get("brand_id") != brand_id or not isinstance(grants.get("permissions"), list)):
++            raise PreviewError("INVALID_CORE_IDENTITY_RESPONSE", status=503)
++        required = {"module_id": "P3", "application_id": application_id, "action": "view"}
++        if not any(isinstance(grant, dict) and all(grant.get(key) == val for key, val in required.items())
++                   for grant in grants["permissions"]):
++            raise PreviewError("PERMISSION_DENIED", status=403)
++        return employee
+diff --git a/p3/docs/API_CONTRACT.md b/p3/docs/API_CONTRACT.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d62513bfe6b9ae12bb301bc2946e1c4a7d7bdb6
+--- /dev/null
++++ b/p3/docs/API_CONTRACT.md
+@@ -0,0 +1,84 @@
++---
++document_id: OPS-P3-READONLY-PREVIEW-V1
++title: "P3 只读预览 API"
++version: V1.0
++status: DRAFT
++created_at: 2026-11-25
++updated_at: 2026-11-26
++maintainer: "待用户指定"
++applications: "ops-core、ops-portal、P3"
++related_adrs: "ADR-019、ADR-022、ADR-023"
++---
++
++# P3 只读预览 V1
++
++本地候选服务已实现以下 JSON 接口，由 Portal 消费。每次请求仅生成预览，返回 `writes_performed: 0`。当前发布范围为隔离验证。
++
++| 品牌范围 | 方法和路径 | Core 应用 |
++|---|---|---|
++| BAPE | `POST /api/p3/v1/brands/{brand_id}/bape-price-previews` | `p3-bape-price-adjustment` |
++| ANF 或 HCO | `POST /api/p3/v1/brands/{brand_id}/anf-hco-sort-previews` | `p3-anf-hco-new-product-sort` |
++
++## 请求和响应
++
++路径品牌 ID 使用 Core 登记值。浏览器请求发送同源员工会话、`Origin` 和与 Core CSRF cookie 相同的 `X-CSRF-Token`。JSON 请求须声明准确的 `Content-Length`，上限 2 MiB。服务端通过 Core 的 `/api/core/v1/me/permissions` 核对当前员工、同一品牌、`P3`、对应应用和 `view`。标准预览服务只向配置的 Core Origin 发送会话，不转发到重定向目标。当前入口不接受用户声明的员工 ID 或角色。
++
++成功响应包含 `brand_id`、`application_id`、`source: "SUPPLIED_SNAPSHOT"`、`writes_performed: 0`、`status`、`summary`、`issues` 和业务明细。快照是调用方本次提供的参考，`observed_at` 是其声明的时间。服务端对响应对象中除 `preview_sha256` 外的字段按 UTF-8、字段名排序、紧凑 JSON 编码计算 SHA-256。相同预览结果产生相同摘要。
++
++`PREVIEW_READY` 表示本批预览没有待处理的问题。`NEEDS_INPUT` 表示可查看已计算结果和需要处理的问题。响应禁止缓存。错误响应结构为 `{"error":{"code":"...","field":"..."}}`，按条件携带字段名。常见状态为 400 无效 JSON 或请求体长度不符、401 无会话、403 权限或防跨站检查拒绝、404 无该范围或端点、405 方法不支持、411 缺少有效的 `Content-Length`、413 超过大小、415 类型不支持、422 输入字段不合规、503 Core 授权不可用。共用入口未启用 P3 时返回 404。
++
++## BAPE 价格预览
++
++```json
++{
++  "mode": "DIRECT",
++  "grain": "PLU",
++  "targets": [{"source_row": 2, "code": "EXAMPLECODE01", "target_price": "10.00"}],
++  "snapshot": {
++    "brand_id": "b3fcfcc319ba669fae2a92780cc62601",
++    "observed_at": "2026-11-24T12:00:00+08:00",
++    "prices": [{
++      "product_code": "EXAMPLECODE01",
++      "sku_code": "EXAMPLECODE01RED",
++      "product_id": "example-product",
++      "sku_id": "example-red",
++      "sale_price": "10.01",
++      "tag_price": "20.00",
++      "sku_status": "启用中",
++      "price_type": "标准价格"
++    }]
++  }
++}
++```
++
++沿用 V24 的 `DIRECT` 和 `PROMOTION` 两种模式。基础售价模式可附带 `effective_at`，使用 `+08:00`。单品直降传 `promotion`，包含非空 `name`、`starts_at`、`ends_at`、`audience: "ALL"` 和 `stores: "ALL"`，时间为 `+08:00` 且结束晚于开始。日期参数显示在预览中。
++
++`grain: "PLU"` 展开指定款号的各 SKU。`grain: "SKU"` 精确匹配 SKU，可附 `product_code` 核对所属款号。销售价、吊牌价和目标价为正金额的小数字符串，保留到分。空值、浮点输入和不足一分的金额不会被转换为零或四舍五入。身份冲突、缺少 SKU、非启用及非标准价格、重复目标逐项列在 `issues`。响应 `rows` 返回原行号、商品及 SKU 标识、`current_price`、`target_price`、`tag_price`、目标减当前的 `difference`、`state`。上述样例输出价差 `"-0.01"`；相同基础售价为 `UNCHANGED`。促销价等于基础售价时仍保留该促销候选。
++
++## ANF/HCO 新品排序预览
++
++```json
++{
++  "listing_date": "2026-11-24",
++  "groups": [{
++    "category": "女上",
++    "snapshot": {
++      "brand_id": "e4df136a99874a164cf5910e8f8921c9",
++      "observed_at": "2026-11-24T12:00:00+08:00",
++      "rule_code": "example-rule",
++      "published": true,
++      "order": ["OLD-A", "NEW-WHITE", "OLD-B"]
++    },
++    "new_products": [
++      {"code": "NEW-WHITE", "source_row": 2, "grade": "WHITE"},
++      {"code": "NEW-SCENE", "source_row": 3, "grade": "SCENE_MODEL"}
++    ]
++  }]
++}
++```
++
++调用方为同一个品牌提供所选日期已确认分类与分级的新品行，分类为「男上、男下、女上、女下、裙装」。新品按场景模特、模特、白底分级置顶，同等级按原始来源行排序。已在规则内的新品移动到前面，其他商品相对顺序不变。响应 `groups` 包含每组的 `rule_code`、`published`、`observed_at`、`new_products`、`before_order`、`proposed_order`、`changed`。上述样例的新顺序为 `["NEW-SCENE","NEW-WHITE","OLD-A","OLD-B"]`。已有规则未发布时标记 `RULE_NOT_PUBLISHED`，该组的 `proposed_order` 和 `changed` 为 `null`。品牌串用、原序重复、未分级和同批新品重复按输入错误拒绝。
++
++## 接入状态
++
++算法依据为 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。只读候选复用行为与脱敏输入样例，输入至此模块前仍由来源侧完成表格解析、分类确认及快照采集。独立的实际后台读取、快照真实性核对和写入不属于本地结果。两项预览不创建后端任务或第二份持久化事实源。
+diff --git a/p3/docs/CHANGELOG.md b/p3/docs/CHANGELOG.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8417f9f633ad7f02da8b597d1e4096faad56453
+--- /dev/null
++++ b/p3/docs/CHANGELOG.md
+@@ -0,0 +1,7 @@
++# P3 变更记录
++
++## 2026-11-25 · P3_READONLY_PREVIEWS_V1
++
++- 新增 BAPE 基础售价、单品直降和 ANF/HCO 新品排序的只读 JSON 预览，使用本次提供的快照。P3 预览不持久化任务或文件。
++- 使用固定 Core 权限接口检查员工、当前品牌、P3 应用和 `view`，缺少授权配置时返回 503。现有 P1/P4 和容器路由由各自范围管理。
++- Python 3.12 的 10 项定向测试、模块编译和本地环回检查已通过。Portal 同源接入、目标环境 Core 应用登记、真实后台数据和业务验收待后续验证。
+diff --git a/p3/price_preview.py b/p3/price_preview.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3906cdce030aa42959c6c51d90fe38f0d848d8f2
+--- /dev/null
++++ b/p3/price_preview.py
+@@ -0,0 +1,153 @@
++"""BAPE V24 adjustment comparisons over supplied normalized rows."""
++
++import re
++from collections import Counter, defaultdict
++from datetime import timedelta
++from decimal import Decimal
++
++from .validation import PreviewError, fields, sequence, source_row, text, timestamp
++
++
++PRODUCT = re.compile(r"[A-Z0-9]{13}")
++SKU = re.compile(r"[A-Z0-9]{14,64}")
++AMOUNT = re.compile(r"[0-9]{1,12}(?:\.[0-9]{1,2})?")
++OBSERVATION_FIELDS = (
++    "product_code", "sku_code", "product_id", "sku_id", "sale_price", "tag_price", "sku_status", "price_type",
++)
++
++
++def amount(value, field):
++    if not isinstance(value, str) or not AMOUNT.fullmatch(value) or Decimal(value) <= 0:
++        raise PreviewError("INVALID_PRICE", field)
++    return format(Decimal(value), ".2f")
++
++
++def _beijing_time(value, field):
++    if timestamp(value, field).utcoffset() != timedelta(hours=8):
++        raise PreviewError("BEIJING_TIME_REQUIRED", field)
++
++
++def _settings(body):
++    mode = body["mode"]
++    effective_at, promotion = body.get("effective_at"), body.get("promotion")
++    if mode == "DIRECT" and promotion is None:
++        if effective_at is not None:
++            _beijing_time(effective_at, "effective_at")
++    elif mode == "PROMOTION" and effective_at is None:
++        fields(promotion, "promotion", ("name", "starts_at", "ends_at", "audience", "stores"))
++        text(promotion["name"], "promotion.name", limit=100)
++        _beijing_time(promotion["starts_at"], "promotion.starts_at")
++        _beijing_time(promotion["ends_at"], "promotion.ends_at")
++        if timestamp(promotion["starts_at"], "promotion.starts_at") >= timestamp(promotion["ends_at"], "promotion.ends_at"):
++            raise PreviewError("PROMOTION_WINDOW_INVALID", "promotion")
++        if promotion["audience"] != "ALL" or promotion["stores"] != "ALL":
++            raise PreviewError("PROMOTION_SCOPE_UNSUPPORTED", "promotion")
++    else:
++        raise PreviewError("INVALID_PRICE_MODE_SETTINGS", "mode")
++    return effective_at, promotion
++
++
++def _source_targets(raw, grain):
++    result, seen_rows = [], set()
++    pattern = PRODUCT if grain == "PLU" else SKU
++    for row in sequence(raw, "targets", limit=5000, minimum=1):
++        fields(row, "targets", ("source_row", "code", "target_price"), ("product_code",))
++        number = source_row(row["source_row"], "targets.source_row")
++        if number in seen_rows:
++            raise PreviewError("DUPLICATE_SOURCE_ROW", "targets.source_row")
++        seen_rows.add(number)
++        code = text(row["code"], "targets.code", limit=64)
++        if not pattern.fullmatch(code):
++            raise PreviewError("INVALID_PRODUCT_CODE" if grain == "PLU" else "INVALID_SKU_CODE", "targets.code")
++        product = row.get("product_code")
++        if product is not None:
++            if (not PRODUCT.fullmatch(text(product, "targets.product_code", limit=13))
++                    or not code.startswith(product)):
++                raise PreviewError("SKU_PRODUCT_CONFLICT", "targets.product_code")
++        result.append((number, code, product, amount(row["target_price"], "targets.target_price")))
++    return result
++
++
++def _observations(value):
++    by_product, by_sku = defaultdict(list), defaultdict(list)
++    product_ids = defaultdict(set)
++    for raw in sequence(value, "snapshot.prices", limit=20000):
++        row = fields(raw, "snapshot.prices", OBSERVATION_FIELDS)
++        product = text(row["product_code"], "snapshot.prices.product_code", limit=13)
++        sku = text(row["sku_code"], "snapshot.prices.sku_code", limit=64)
++        if not PRODUCT.fullmatch(product) or not SKU.fullmatch(sku):
++            raise PreviewError("INVALID_SNAPSHOT_IDENTITY", "snapshot.prices")
++        try:
++            identity = text(row["product_id"], "snapshot.prices.product_id")
++        except PreviewError:
++            identity = None
++        product_ids[product].add(identity)
++        by_product[product].append(row)
++        by_sku[sku].append(row)
++    conflicting_products = {product for product, ids in product_ids.items() if len(ids) != 1 or None in ids}
++    return by_product, by_sku, conflicting_products
++
++
++def _observation_issue(observed, source_product, by_sku, conflicting_products):
++    product, sku = observed["product_code"], observed["sku_code"]
++    try:
++        text(observed["sku_id"], "snapshot.prices.sku_id")
++    except PreviewError:
++        return "BACKEND_IDENTITY_CONFLICT"
++    if not sku.startswith(product) or len(by_sku[sku]) != 1 or product in conflicting_products:
++        return "BACKEND_IDENTITY_CONFLICT"
++    if source_product is not None and source_product != product:
++        return "BACKEND_IDENTITY_CONFLICT"
++    if observed["sku_status"] != "启用中" or observed["price_type"] != "标准价格":
++        return "SKU_STATUS_OR_PRICE_TYPE_UNSUPPORTED"
++    return None
++
++
++def price_preview(body, brand_id):
++    fields(body, "request", ("mode", "grain", "targets", "snapshot"), ("effective_at", "promotion"))
++    mode, grain = body["mode"], body["grain"]
++    if grain not in ("PLU", "SKU"):
++        raise PreviewError("INVALID_PRICE_GRAIN", "grain")
++    effective_at, promotion = _settings(body)
++    snapshot = fields(body["snapshot"], "snapshot", ("brand_id", "observed_at", "prices"))
++    if snapshot["brand_id"] != brand_id:
++        raise PreviewError("SNAPSHOT_BRAND_MISMATCH", "snapshot.brand_id")
++    timestamp(snapshot["observed_at"], "snapshot.observed_at")
++    targets = _source_targets(body["targets"], grain)
++    by_product, by_sku, conflicting_products = _observations(snapshot["prices"])
++    rows, issues = [], []
++    target_counts = Counter(code for _, code, _, _ in targets)
++    for number, code, source_product, target in targets:
++        target_issue = {"source_row": number, "code": code}
++        matches = (by_product if grain == "PLU" else by_sku).get(code, [])
++        if target_counts[code] > 1:
++            issues.append({**target_issue, "reason": "TARGET_SKU_DUPLICATE"})
++            continue
++        if not matches:
++            issues.append({**target_issue, "reason": "NOT_FOUND"})
++        for observed in matches:
++            reason = _observation_issue(observed, source_product, by_sku, conflicting_products)
++            if reason is None:
++                try:
++                    sale = amount(observed["sale_price"], "snapshot.prices.sale_price")
++                    tag = amount(observed["tag_price"], "snapshot.prices.tag_price")
++                except PreviewError:
++                    reason = "BACKEND_PRICE_INVALID"
++            if reason:
++                issues.append({"source_row": number, "code": observed["sku_code"], "reason": reason})
++                continue
++            rows.append({
++                "source_row": number, "product_code": observed["product_code"], "sku_code": observed["sku_code"],
++                "product_id": observed["product_id"], "sku_id": observed["sku_id"],
++                "current_price": sale, "target_price": target, "tag_price": tag,
++                "difference": format(Decimal(target) - Decimal(sale), ".2f"),
++                "state": "UNCHANGED" if mode == "DIRECT" and sale == target else "CHANGE",
++            })
++    changed = sum(row["state"] == "CHANGE" for row in rows)
++    return {
++        "mode": mode, "grain": grain, "status": "NEEDS_INPUT" if issues else "PREVIEW_READY",
++        "observed_at": snapshot["observed_at"], "effective_at": effective_at, "promotion": promotion,
++        "rows": rows, "issues": issues,
++        "summary": {"input_rows": len(targets), "matched_skus": len(rows), "changed_skus": changed,
++                    "unchanged_skus": len(rows) - changed, "issues": len(issues)},
++    }
+diff --git a/p3/sort_preview.py b/p3/sort_preview.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7679428e9a51b71b9cd36789fc7e380f285f8d5
+--- /dev/null
++++ b/p3/sort_preview.py
+@@ -0,0 +1,91 @@
++"""ANF/HCO category rule preview over confirmed new products and supplied order."""
++
++from datetime import date
++
++from .validation import PreviewError, fields, sequence, source_row, text, timestamp
++
++
++CATEGORIES = ("男上", "男下", "女上", "女下", "裙装")
++IMAGE_PRIORITY = {"SCENE_MODEL": 0, "MODEL": 1, "WHITE": 2}
++
++
++def _code(value, field):
++    if isinstance(value, str):
++        value = value.strip()
++    code = text(value, field)
++    if code.startswith("#"):
++        raise PreviewError("INVALID_PRODUCT_CODE", field)
++    return code
++
++
++def _date(value):
++    try:
++        listing_date = date.fromisoformat(value)
++    except (TypeError, ValueError) as exc:
++        raise PreviewError("INVALID_LISTING_DATE", "listing_date") from exc
++    if value != listing_date.isoformat():
++        raise PreviewError("INVALID_LISTING_DATE", "listing_date")
++    return value
++
++
++def _new_products(raw, seen_codes, seen_rows):
++    products = []
++    for item in sequence(raw, "groups.new_products", limit=5000, minimum=1):
++        fields(item, "groups.new_products", ("code", "source_row", "grade"))
++        code = _code(item["code"], "groups.new_products.code")
++        row = source_row(item["source_row"], "groups.new_products.source_row")
++        grade = item["grade"]
++        if not isinstance(grade, str) or grade not in IMAGE_PRIORITY:
++            raise PreviewError("IMAGE_GRADE_UNCONFIRMED", "groups.new_products.grade")
++        if code in seen_codes:
++            raise PreviewError("DUPLICATE_NEW_PRODUCT", "groups.new_products.code")
++        if row in seen_rows:
++            raise PreviewError("DUPLICATE_SOURCE_ROW", "groups.new_products.source_row")
++        seen_codes.add(code)
++        seen_rows.add(row)
++        products.append({"code": code, "source_row": row, "grade": grade})
++    return sorted(products, key=lambda p: (IMAGE_PRIORITY[p["grade"]], p["source_row"]))
++
++
++def sort_preview(body, brand_id):
++    fields(body, "request", ("listing_date", "groups"))
++    listing_date = _date(body["listing_date"])
++    seen_categories, seen_codes, seen_source_rows = set(), set(), set()
++    groups, issues = [], []
++    for group in sequence(body["groups"], "groups", limit=len(CATEGORIES), minimum=1):
++        fields(group, "groups", ("category", "new_products", "snapshot"))
++        category = group["category"]
++        if category not in CATEGORIES:
++            raise PreviewError("INVALID_SORT_CATEGORY", "groups.category")
++        if category in seen_categories:
++            raise PreviewError("DUPLICATE_SORT_CATEGORY", "groups.category")
++        seen_categories.add(category)
++        snapshot = fields(group["snapshot"], "groups.snapshot", ("brand_id", "observed_at", "rule_code", "published", "order"))
++        if snapshot["brand_id"] != brand_id:
++            raise PreviewError("SNAPSHOT_BRAND_MISMATCH", "groups.snapshot.brand_id")
++        timestamp(snapshot["observed_at"], "groups.snapshot.observed_at")
++        rule_code = text(snapshot["rule_code"], "groups.snapshot.rule_code")
++        if type(snapshot["published"]) is not bool:
++            raise PreviewError("INVALID_RULE_STATUS", "groups.snapshot.published")
++        before = [_code(code, "groups.snapshot.order") for code in sequence(snapshot["order"], "groups.snapshot.order", limit=10000)]
++        if len(set(before)) != len(before):
++            raise PreviewError("DUPLICATE_RULE_PRODUCT", "groups.snapshot.order")
++        products = _new_products(group["new_products"], seen_codes, seen_source_rows)
++        new_order = [product["code"] for product in products]
++        new_codes = set(new_order)
++        published = snapshot["published"]
++        if not published:
++            issues.append({"category": category, "reason": "RULE_NOT_PUBLISHED"})
++        proposed = new_order + [code for code in before if code not in new_codes] if published else None
++        groups.append({
++            "category": category, "rule_code": rule_code, "published": published,
++            "observed_at": snapshot["observed_at"], "new_products": products,
++            "before_order": before, "proposed_order": proposed,
++            "changed": proposed != before if published else None,
++        })
++    return {
++        "listing_date": listing_date, "status": "NEEDS_INPUT" if issues else "PREVIEW_READY",
++        "groups": groups, "issues": issues,
++        "summary": {"groups": len(groups), "new_products": len(seen_codes),
++                    "changed_groups": sum(group["changed"] is True for group in groups), "issues": len(issues)},
++    }
+diff --git a/p3/tests/test_previews.py b/p3/tests/test_previews.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..adf01ba2b3809f43681c96ce707b4b27ae22d6be
+--- /dev/null
++++ b/p3/tests/test_previews.py
+@@ -0,0 +1,251 @@
++import copy
++import io
++import json
++import socket
++import threading
++import unittest
++from http.server import BaseHTTPRequestHandler, HTTPServer
++from unittest.mock import patch
++from urllib.parse import parse_qs, urlsplit
++from wsgiref.util import setup_testing_defaults
++from wsgiref.validate import validator
++
++from p3.api import ANF_BRAND, BAPE_BRAND, HCO_BRAND, PRICE_APP, SORT_APP, create_application
++from p3.auth import CoreEmployeeAuthorizer
++
++
++PRICE = f"/api/p3/v1/brands/{BAPE_BRAND}/bape-price-previews"
++SORT = f"/api/p3/v1/brands/{ANF_BRAND}/anf-hco-sort-previews"
++PORTAL = "https://portal.example.test"
++PRODUCT = "EXAMPLECODE01"
++SKU_RED = PRODUCT + "RED"
++SKU_BLUE = PRODUCT + "BLUE"
++OBSERVED = "2026-11-24T12:00:00+08:00"
++
++
++def price_request():
++    price = {
++        "product_code": PRODUCT, "product_id": "fixture-product", "sku_status": "启用中", "price_type": "标准价格",
++        "tag_price": "20.00",
++    }
++    return {
++        "mode": "DIRECT", "grain": "PLU",
++        "targets": [{"source_row": 2, "code": PRODUCT, "target_price": "10.00"}],
++        "snapshot": {"brand_id": BAPE_BRAND, "observed_at": OBSERVED, "prices": [
++            {**price, "sku_code": SKU_RED, "sku_id": "fixture-red", "sale_price": "10.01"},
++            {**price, "sku_code": SKU_BLUE, "sku_id": "fixture-blue", "sale_price": "10.00"},
++        ]},
++    }
++
++
++def sort_request(brand=ANF_BRAND):
++    return {"listing_date": "2026-11-24", "groups": [{
++        "category": "女上",
++        "snapshot": {"brand_id": brand, "observed_at": OBSERVED, "rule_code": "fixture-rule",
++                     "published": True, "order": ["OLD2", "WHITE", "OLD1"]},
++        "new_products": [
++            {"code": "WHITE", "source_row": 2, "grade": "WHITE"},
++            {"code": "MODEL2", "source_row": 9, "grade": "MODEL"},
++            {"code": "SCENE", "source_row": 8, "grade": "SCENE_MODEL"},
++            {"code": "MODEL1", "source_row": 3, "grade": "MODEL"},
++        ],
++    }]}
++
++
++def invoke(app, path, body=None, *, method="POST", raw=None, **headers):
++    payload = raw if raw is not None else json.dumps(body).encode()
++    env = {
++        "REQUEST_METHOD": method, "SCRIPT_NAME": "", "PATH_INFO": path, "QUERY_STRING": "",
++        "CONTENT_TYPE": "application/json",
++        "CONTENT_LENGTH": str(len(payload)), "wsgi.input": io.BytesIO(payload),
++        "HTTP_COOKIE": "__Host-ops-core-session=fixture-session; __Host-ops-core-csrf=fixture-csrf; other=omitted",
++        "HTTP_X_CSRF_TOKEN": "fixture-csrf", "HTTP_ORIGIN": PORTAL, **headers,
++    }
++    setup_testing_defaults(env)
++    reply = {}
++
++    def start(status, headers):
++        reply.update(status=int(status[:3]), headers=dict(headers))
++
++    result = validator(app)(env, start)
++    try:
++        reply["payload"] = json.loads(b"".join(result))
++    finally:
++        result.close()
++    return reply["status"], reply["payload"], reply["headers"]
++
++
++class CoreReply(io.BytesIO):
++    status = 200
++
++    def __init__(self, body):
++        super().__init__(json.dumps(body).encode())
++
++
++class PreviewTests(unittest.TestCase):
++    def setUp(self):
++        self.calls = []
++        self.permissions = {
++            (BAPE_BRAND, PRICE_APP, "P3", "view"),
++            (ANF_BRAND, SORT_APP, "P3", "view"),
++        }
++
++        def core(request, timeout):
++            parts = urlsplit(request.full_url)
++            self.assertEqual((request.method, parts.netloc, parts.path, timeout),
++                             ("GET", "core.example.test", "/api/core/v1/me/permissions", 5))
++            self.assertEqual(request.get_header("Cookie"), "__Host-ops-core-session=fixture-session")
++            self.assertIsNone(request.get_header("X-csrf-token"))
++            query = parse_qs(parts.query)
++            scope = tuple(query[name][0] for name in ("brand_id", "application_id", "module_id"))
++            self.calls.append(scope)
++            return CoreReply({"employee_id": "fixture-user", "brand_id": scope[0], "permissions": [
++                {"module_id": module, "application_id": app, "action": action}
++                for brand, app, module, action in self.permissions if brand == scope[0]
++            ]})
++
++        self.app = create_application(CoreEmployeeAuthorizer("https://core.example.test", PORTAL, open_request=core))
++
++    def test_price_plu_exact_delta_and_repeat_without_writes(self):
++        request = price_request()
++        original = copy.deepcopy(request)
++        with patch.object(socket.socket, "connect", side_effect=AssertionError("unexpected network call")):
++            status, result, headers = invoke(self.app, PRICE, request)
++            again_status, again, _ = invoke(self.app, PRICE, request)
++        self.assertEqual((status, again_status), (200, 200))
++        self.assertEqual(result, again)
++        self.assertEqual(original, request)
++        self.assertEqual(headers["Cache-Control"], "no-store")
++        self.assertEqual(result["status"], "PREVIEW_READY")
++        self.assertEqual(result["writes_performed"], 0)
++        self.assertEqual(result["source"], "SUPPLIED_SNAPSHOT")
++        self.assertEqual([(row["difference"], row["state"]) for row in result["rows"]],
++                         [("-0.01", "CHANGE"), ("0.00", "UNCHANGED")])
++
++    def test_promotion_requires_explicit_scope_and_time(self):
++        request = price_request()
++        request["mode"] = "PROMOTION"
++        self.assertEqual(invoke(self.app, PRICE, request)[0], 422)
++        request["promotion"] = {"name": "Fixture promo", "starts_at": "2026-11-25T12:00:00+08:00",
++                                "ends_at": "2026-11-27T12:00:00+08:00", "audience": "ALL", "stores": "ALL"}
++        status, result, _ = invoke(self.app, PRICE, request)
++        self.assertEqual(status, 200)
++        self.assertEqual(result["summary"]["changed_skus"], 2)
++        request["promotion"]["stores"] = "SOME"
++        self.assertEqual(invoke(self.app, PRICE, request)[1]["error"]["code"], "PROMOTION_SCOPE_UNSUPPORTED")
++        request["promotion"]["stores"] = "ALL"
++        request["promotion"]["ends_at"] = "2026-11-27T12:00:00Z"
++        self.assertEqual(invoke(self.app, PRICE, request)[1]["error"]["code"], "BEIJING_TIME_REQUIRED")
++
++    def test_price_never_treats_absent_or_subcent_values_as_zero(self):
++        request = price_request()
++        request["snapshot"]["prices"][0]["sale_price"] = None
++        status, result, _ = invoke(self.app, PRICE, request)
++        self.assertEqual(status, 200)
++        self.assertEqual(result["status"], "NEEDS_INPUT")
++        self.assertEqual(result["issues"], [{"source_row": 2, "code": SKU_RED, "reason": "BACKEND_PRICE_INVALID"}])
++        self.assertEqual(len(result["rows"]), 1)
++        for value in [None, "", 10.0, "10.001", "NaN", "1e2", "0"]:
++            request["targets"][0]["target_price"] = value
++            status, result, _ = invoke(self.app, PRICE, request)
++            self.assertEqual((status, result["error"]["code"]), (422, "INVALID_PRICE"))
++
++    def test_price_sku_scope_and_backend_duplicate_identity(self):
++        request = price_request()
++        request["grain"] = "SKU"
++        request["targets"][0].update(code=SKU_RED, product_code=PRODUCT)
++        status, result, _ = invoke(self.app, PRICE, request)
++        self.assertEqual(status, 200)
++        self.assertEqual([target["sku_code"] for target in result["rows"]], [SKU_RED])
++        request["snapshot"]["prices"].append(request["snapshot"]["prices"][0].copy())
++        status, result, _ = invoke(self.app, PRICE, request)
++        self.assertEqual(status, 200)
++        self.assertEqual(result["status"], "NEEDS_INPUT")
++        self.assertEqual(result["rows"], [])
++        self.assertEqual({issue["reason"] for issue in result["issues"]}, {"BACKEND_IDENTITY_CONFLICT"})
++
++    def test_conflicting_duplicate_and_missing_targets_are_visible(self):
++        request = price_request()
++        request["targets"] += [{"source_row": 3, "code": PRODUCT, "target_price": "9.99"},
++                               {"source_row": 4, "code": "OTHER00000001", "target_price": "20.00"}]
++        status, result, _ = invoke(self.app, PRICE, request)
++        self.assertEqual(status, 200)
++        self.assertEqual(result["rows"], [])
++        self.assertEqual([item["reason"] for item in result["issues"]],
++                         ["TARGET_SKU_DUPLICATE", "TARGET_SKU_DUPLICATE", "NOT_FOUND"])
++
++    def test_sort_proposed_order_is_stable_and_unpublished_rule_is_blocked(self):
++        request = sort_request()
++        status, result, _ = invoke(self.app, SORT, request)
++        self.assertEqual(status, 200)
++        self.assertEqual(result["groups"][0]["proposed_order"], ["SCENE", "MODEL1", "MODEL2", "WHITE", "OLD2", "OLD1"])
++        self.assertEqual(result["groups"][0]["before_order"], ["OLD2", "WHITE", "OLD1"])
++        self.assertEqual(result["application_id"], SORT_APP)
++        request["groups"][0]["snapshot"]["published"] = False
++        status, result, _ = invoke(self.app, SORT, request)
++        self.assertEqual(status, 200)
++        self.assertEqual(result["status"], "NEEDS_INPUT")
++        self.assertEqual(result["issues"], [{"category": "女上", "reason": "RULE_NOT_PUBLISHED"}])
++        self.assertIsNone(result["groups"][0]["proposed_order"])
++
++    def test_sort_rejects_wrong_brand_ambiguous_grade_and_duplicate_current(self):
++        self.assertEqual(invoke(self.app, SORT, sort_request(HCO_BRAND))[1]["error"]["code"], "SNAPSHOT_BRAND_MISMATCH")
++        request = sort_request()
++        request["groups"][0]["new_products"][0]["grade"] = "UNREVIEWED"
++        self.assertEqual(invoke(self.app, SORT, request)[1]["error"]["code"], "IMAGE_GRADE_UNCONFIRMED")
++        request["groups"][0]["snapshot"]["order"].append("OLD2")
++        self.assertEqual(invoke(self.app, SORT, request)[1]["error"]["code"], "DUPLICATE_RULE_PRODUCT")
++
++    def test_authorization_checks_brand_module_app_action_and_request_origin(self):
++        hco_path = SORT.replace(ANF_BRAND, HCO_BRAND)
++        request = sort_request(HCO_BRAND)
++        self.permissions.add((HCO_BRAND, SORT_APP, "P4", "view"))
++        self.permissions.add((HCO_BRAND, "other-app", "P3", "view"))
++        self.permissions.add((HCO_BRAND, SORT_APP, "P3", "execute"))
++        self.assertEqual(invoke(self.app, hco_path, request)[0], 403)
++        self.permissions.add((HCO_BRAND, SORT_APP, "P3", "view"))
++        self.assertEqual(invoke(self.app, hco_path, request)[0], 200)
++        self.assertEqual(self.calls, [(HCO_BRAND, SORT_APP, "P3")] * 2)
++        self.assertEqual(invoke(self.app, hco_path, request, HTTP_ORIGIN="https://other.example.test")[0], 403)
++        self.assertEqual(invoke(self.app, hco_path, request, HTTP_COOKIE="", HTTP_X_SYNTHETIC_IDENTITY="admin")[0], 401)
++        self.assertEqual(invoke(self.app, PRICE.replace(BAPE_BRAND, ANF_BRAND), price_request())[0], 404)
++        self.assertEqual(invoke(self.app, PRICE + "/execute", price_request())[0], 404)
++        self.assertEqual(invoke(self.app, PRICE, price_request(), method="PUT")[0], 405)
++        self.assertEqual(len(self.calls), 2)
++
++    def test_missing_authorizer_and_bad_json_fail_closed(self):
++        self.assertEqual(invoke(create_application(), PRICE, price_request())[0], 503)
++        self.assertEqual(invoke(self.app, PRICE, raw=b'{"mode":"DIRECT","mode":"PROMOTION"}')[0], 400)
++        self.assertEqual(invoke(self.app, PRICE, raw=b'{"targets":NaN}')[0], 400)
++        self.assertEqual(invoke(self.app, PRICE, raw=b"{}", CONTENT_LENGTH="2097153")[0], 413)
++        self.assertEqual(invoke(self.app, PRICE, raw=b"{}", HTTP_CONTENT_ENCODING="gzip")[0], 415)
++
++    def test_core_lookup_never_follows_redirects(self):
++        paths = []
++
++        class RedirectingCore(BaseHTTPRequestHandler):
++            def do_GET(self):
++                paths.append(self.path)
++                self.send_response(302)
++                self.send_header("Location", "/other-handler")
++                self.end_headers()
++
++            def log_message(self, format, *args):
++                pass
++
++        with HTTPServer(("127.0.0.1", 0), RedirectingCore) as server:
++            worker = threading.Thread(target=server.serve_forever, daemon=True)
++            worker.start()
++            try:
++                authorize = CoreEmployeeAuthorizer(f"http://127.0.0.1:{server.server_port}", PORTAL)
++                status, response, _ = invoke(create_application(authorize), PRICE, price_request())
++                self.assertEqual((status, response["error"]["code"]), (503, "CORE_UNAVAILABLE"))
++                self.assertEqual(len(paths), 1)
++                self.assertTrue(paths[0].startswith("/api/core/v1/me/permissions?"))
++            finally:
++                server.shutdown()
++                worker.join()
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/p3/validation.py b/p3/validation.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..71a1874e057b3f2987f396204489f49de2277c48
+--- /dev/null
++++ b/p3/validation.py
+@@ -0,0 +1,49 @@
++"""JSON boundary validation shared by the two P3 previews."""
++
++import re
++from datetime import datetime
++
++
++class PreviewError(ValueError):
++    def __init__(self, code, field=None, status=422):
++        super().__init__(code)
++        self.code = code
++        self.field = field
++        self.status = status
++
++
++def fields(value, field, required, optional=()):
++    if not isinstance(value, dict) or set(value) - set(required) - set(optional) or set(required) - set(value):
++        raise PreviewError("INVALID_FIELDS", field)
++    return value
++
++
++def sequence(value, field, *, limit, minimum=0):
++    if not isinstance(value, list) or not minimum <= len(value) <= limit:
++        raise PreviewError("INVALID_LIST", field)
++    return value
++
++
++def text(value, field, *, limit=160):
++    if (not isinstance(value, str) or not 1 <= len(value) <= limit or value != value.strip()
++            or any(ord(char) < 32 or ord(char) == 127 or 0xD800 <= ord(char) <= 0xDFFF for char in value)):
++        raise PreviewError("INVALID_TEXT", field)
++    return value
++
++
++def source_row(value, field):
++    if type(value) is not int or not 2 <= value <= 1048576:
++        raise PreviewError("INVALID_SOURCE_ROW", field)
++    return value
++
++
++def timestamp(value, field):
++    if (not isinstance(value, str) or not re.fullmatch(
++            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})",
++            value,
++    )):
++        raise PreviewError("INVALID_TIMESTAMP", field)
++    try:
++        return datetime.fromisoformat(value)
++    except ValueError as exc:
++        raise PreviewError("INVALID_TIMESTAMP", field) from exc
+diff --git a/p4/AGENTS.md b/p4/AGENTS.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6eb58c627f85767d718d2d5bf05778941c19d8c3
+--- /dev/null
++++ b/p4/AGENTS.md
+@@ -0,0 +1,5 @@
++# P4 复查 / P4 Review
++
++P4 管理本域复查规则、证据和结论。使用已批准的 Core 文件和任务 API，以及已批准的 P3 引用。分别验证独立 P4 入口和 Functions 组合入口。
++
++Keep P4 review rules, evidence, and outcome ownership within P4. Use approved Core file and task APIs and approved P3 references. Verify the independent P4 and composed Functions entry points.
+diff --git a/p4/cli.py b/p4/cli.py
+index 23b5d1101eb5c25dfa0f842ebbce9cc50bd72b82..b1efc14269f844eed0b509f351042dea22659a66 100644
+--- a/p4/cli.py
++++ b/p4/cli.py
+@@ -19,7 +19,7 @@ def enable_container_health(app):
+         return await call_next(request)
+ 
+ 
+-def main():
++def main(*, wrap_application=None):
+     p=argparse.ArgumentParser(description='P4 coordinator')
+     config_entry = p.add_mutually_exclusive_group(required=True)
+     config_entry.add_argument("--config")
+@@ -107,6 +107,8 @@ def main():
+             app = SharedApplications(
+                 app, review_pilots=review_pilots, daily_report=daily_report, portable_stop_proof=proof_status,
+             )
++        if wrap_application is not None:
++            app = wrap_application(app)
+         uvicorn.run(app, host='0.0.0.0' if args.container else '127.0.0.1',
+                     port=args.port, workers=1, proxy_headers=False)
+ if __name__=='__main__':main()
+diff --git a/p4/tests/test_p4_stop_proof.py b/p4/tests/test_p4_stop_proof.py
+index 878bea43f8528675154240a315cefe02427f75b1..06d7f862eb1a81e83f6ad6adea73a4c94a176386 100644
+GIT binary patch
+literal 14359
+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
+Sh-5S_I1r<IXsy2N?EMESDRbWd
+
+diff --git a/p4/tests/test_web_employee_flow.py b/p4/tests/test_web_employee_flow.py
+index 9d0ad14cb6c10e3f3bfa5472cddb8f8654f11764..fdd0ec2953a554f48ee8b5bad4fcc99e0324558a 100644
+--- a/p4/tests/test_web_employee_flow.py
++++ b/p4/tests/test_web_employee_flow.py
+@@ -3,13 +3,14 @@ from base64 import urlsafe_b64encode
+ from contextlib import ExitStack
+ from datetime import datetime, timedelta, timezone
+ from hashlib import sha256
++from io import BytesIO
+ import json
+-from pathlib import Path
+ 
+ import httpx
+ import pytest
+ from fastapi import HTTPException
+ from fastapi.testclient import TestClient
++from openpyxl import Workbook
+ 
+ from biore_review.api import create_app
+ from p4.core_files import FileArchiveError, ServiceFileReceipt
+@@ -106,6 +107,22 @@ class CoreWorkspaceFixture:
+         return httpx.Response(200, json=document)
+ 
+ 
++def synthetic_workbook():
++    book = Workbook()
++    sheet = book.active
++    sheet.title = "活动"
++    sheet.append(["商品ID", "SKU", "活动价", "实际到手价"])
++    sheet.append(["900001", "990001", 100, 100])
++    sheet.append(["900002", "990002", 100, 90])
++    sheet.append(["900003", "990003", 100, 100])
++    data = BytesIO()
++    try:
++        book.save(data)
++        return data.getvalue()
++    finally:
++        book.close()
++
++
+ @pytest.mark.parametrize("storage", ["legacy", "core-file-only", "core-workspace"])
+ def test_web_upload_drives_the_separate_employee_engine(tmp_path, storage):
+     in_core = storage != "legacy"
+@@ -132,7 +149,7 @@ def test_web_upload_drives_the_separate_employee_engine(tmp_path, storage):
+ 
+         web_app, remote = new_web_runtime()
+         local = stack.enter_context(TestClient(desktop, headers={"Authorization": "Bearer test-ui"}))
+-        workbook = (Path(__file__).resolve().parents[1] / "integration/fixtures/biore-web-review.xlsx").read_bytes()
++        workbook = synthetic_workbook()
+         base = "/api/p4/v2"
+         hdr = {"Idempotency-Key":"synthetic-web-flow"}
+         if in_core:
+diff --git a/scripts/verify-offline-inputs.py b/scripts/verify-offline-inputs.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd22415ae1eb07e2272a9244f16ddc4cffc5d9d9
+--- /dev/null
++++ b/scripts/verify-offline-inputs.py
+@@ -0,0 +1,46 @@
++"""Verify the named local BuildKit input directories against the tracked package pins."""
++
++import argparse
++import hashlib
++from pathlib import Path
++
++
++DELIVERY = Path(__file__).resolve().parents[1] / "delivery"
++
++
++def verify(bundle, manifest, patterns):
++    pins = {}
++    for line in manifest.read_text(encoding="utf-8").splitlines():
++        digest, name = line.split("  ")
++        if name in pins:
++            raise ValueError(f"duplicate entry in {manifest.name}: {name}")
++        pins[name] = digest
++    files = {p.relative_to(bundle).as_posix(): p for pat in patterns for p in bundle.glob(pat)}
++    if files.keys() != pins.keys():
++        raise ValueError(f"{manifest.name} inventory mismatch: "
++                         f"{len(pins.keys() - files.keys())} missing, {len(files.keys() - pins.keys())} extra")
++    for name, path in files.items():
++        if path.resolve().parent != (bundle.resolve() / name).parent or path.is_symlink() or not path.is_file():
++            raise ValueError(f"expected regular bundle file: {name}")
++        with path.open("rb") as stream:
++            if hashlib.file_digest(stream, "sha256").hexdigest() != pins[name]:
++                raise ValueError(f"SHA256 mismatch: {name}")
++    print(f"{manifest.name}: {len(files)} SHA256 checks passed")
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--target", choices=("p4-only", "sit-pilots"), default="sit-pilots")
++    parser.add_argument("--p4-runtime", type=Path, required=True)
++    parser.add_argument("--p1-runtime", type=Path)
++    parser.add_argument("--p1-base-compat", type=Path)
++    args = parser.parse_args()
++    if args.target == "sit-pilots" and (args.p1_runtime is None or args.p1_base_compat is None):
++        parser.error("sit-pilots requires --p1-runtime and --p1-base-compat")
++    try:
++        verify(args.p4_runtime, DELIVERY / "p4/runtime/SHA256SUMS", ("apk/*.apk", "wheels/*.whl"))
++        if args.target == "sit-pilots":
++            verify(args.p1_runtime, DELIVERY / "p1/runtime.SHA256SUMS", ("apk/*.apk", "wheels/*.whl"))
++            verify(args.p1_base_compat, DELIVERY / "p1/base-compat.SHA256SUMS", ("*.apk",))
++    except (ValueError, OSError) as exc:
++        parser.exit(1, f"{exc}\n")
+diff --git a/tests/test_offline_inputs.py b/tests/test_offline_inputs.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..706371e3b05457636148deadc50291201462aaa9
+--- /dev/null
++++ b/tests/test_offline_inputs.py
+@@ -0,0 +1,42 @@
++"""Exercise the formal image's host-side package preflight without bundled packages."""
++
++import hashlib
++from pathlib import Path
++import runpy
++import tempfile
++import unittest
++
++
++verify = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/verify-offline-inputs.py"))["verify"]
++
++
++class OfflineInputsTest(unittest.TestCase):
++    def setUp(self):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.bundle = Path(tmp.name)
++        self.package = self.bundle / "example.apk"
++        self.package.write_bytes(b"example")
++        self.lock = self.bundle / "pins"
++        self.lock.write_text(f"{hashlib.sha256(b'example').hexdigest()}  example.apk\n", encoding="utf-8")
++
++    def check(self):
++        verify(self.bundle, self.lock, ("*.apk",))
++
++    def test_valid(self):
++        self.check()
++
++    def test_tampered(self):
++        self.package.write_bytes(b"changed")
++        with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
++            self.check()
++
++    def test_unexpected(self):
++        (self.bundle / "extra.apk").write_bytes(b"")
++        with self.assertRaisesRegex(ValueError, "1 extra"):
++            self.check()
++
++    def test_missing(self):
++        self.package.unlink()
++        with self.assertRaisesRegex(ValueError, "1 missing"):
++            self.check()
+diff --git a/tests/test_shared_p3_preview.py b/tests/test_shared_p3_preview.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..470bdd3cea3d5eabaefb65bc4a32af84fb12156d
+--- /dev/null
++++ b/tests/test_shared_p3_preview.py
+@@ -0,0 +1,211 @@
++"""Synthetic loopback P3 proof using the real shared Functions listener and Core authorizer."""
++
++import asyncio
++import json
++from contextlib import ExitStack, closing
++from http.server import BaseHTTPRequestHandler, HTTPServer
++from pathlib import Path
++import socket
++from tempfile import TemporaryDirectory
++from threading import Thread
++from time import monotonic, sleep
++from urllib.parse import parse_qs, urlsplit
++
++import httpx
++import pytest
++import uvicorn
++from starlette.responses import JSONResponse
++from fastapi.testclient import TestClient
++
++from functions_listener import compose_listener, main as run_functions
++from p3.api import BAPE_BRAND, MAX_REQUEST_BYTES, PREVIEWS, PRICE_APP
++from p3.asgi import create_asgi_application
++from p3.tests.test_previews import PRICE, price_request
++from p4.cli import enable_container_health
++from p4.platform import create_app
++from p4.sit_container import SharedApplications
++
++
++ORIGIN = "https://portal.example.invalid"
++SESSION = "__Host-ops-core-session=local-fixture-session"
++CSRF = "__Host-ops-core-csrf=local-fixture-csrf"
++AUTH_HEADERS = {
++    "Cookie": f"{SESSION}; {CSRF}; omitted=local-fixture-extra",
++    "Origin": ORIGIN,
++    "X-CSRF-Token": "local-fixture-csrf",
++}
++
++
++class CoreFixture(BaseHTTPRequestHandler):
++    def log_message(self, *_):
++        pass
++
++    def do_GET(self):
++        url = urlsplit(self.path)
++        query = parse_qs(url.query)
++        request = (url.path, query, self.headers.get("Cookie"), self.headers.get("X-CSRF-Token"))
++        self.server.requests.append(request)
++        body = json.dumps({
++            "employee_id": "local-fixture-employee",
++            "brand_id": BAPE_BRAND,
++            "permissions": [{"module_id": self.server.module, "application_id": PRICE_APP, "action": "view"}],
++        }).encode("utf-8")
++        self.send_response(200)
++        self.send_header("Content-Length", str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
++
++
++def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch):
++    with ExitStack() as resources:
++        state = Path(resources.enter_context(TemporaryDirectory(prefix="p3-p4-")))
++        core = resources.enter_context(HTTPServer(("127.0.0.1", 0), CoreFixture))
++        core.module = "P1"
++        core.requests = []
++        thread = Thread(target=core.serve_forever, daemon=True)
++        thread.start()
++        resources.callback(lambda: (core.shutdown(), thread.join(5)))
++
++        p4 = create_app("http://127.0.0.1:9", state, {})
++        enable_container_health(p4)
++        resources.callback(p4.state.store.db.close)
++        monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
++        monkeypatch.setenv("OPS_P3_CORE_ORIGIN", f"http://127.0.0.1:{core.server_port}")
++        monkeypatch.setenv("OPS_P3_PUBLIC_ORIGIN", ORIGIN)
++        listener_app = compose_listener(SharedApplications(p4))
++
++        listener = resources.enter_context(socket.socket())
++        listener.bind(("127.0.0.1", 0))
++        listener.listen(16)
++        host, port = listener.getsockname()
++        server = uvicorn.Server(uvicorn.Config(
++            listener_app, log_level="warning", access_log=False, proxy_headers=False, lifespan="off"))
++        worker = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
++        worker.start()
++
++        def shutdown():
++            server.should_exit = True
++            worker.join(10)
++            assert not worker.is_alive(), "Local Functions listener did not stop"
++
++        resources.callback(shutdown)
++        deadline = monotonic() + 10
++        while not server.started and worker.is_alive() and monotonic() < deadline:
++            sleep(0.05)
++        assert server.started
++        with httpx.Client(base_url=f"http://{host}:{port}", timeout=5, trust_env=False) as client:
++            assert client.get("/api/health").json() == {"status": "ok", "service": "p4"}
++            assert client.get("/api/p3/v1/health").json()["authorization_configured"]
++            assert client.post(PRICE, json=price_request()).status_code == 401
++            assert client.post(PRICE, json=price_request(), headers={**AUTH_HEADERS, "Origin": "https://wrong.invalid"}).status_code == 403
++            assert client.post(PRICE, json=price_request(), headers={**AUTH_HEADERS, "X-CSRF-Token": "wrong-csrf"}).status_code == 403
++            assert core.requests == []
++            denied = client.post(PRICE, json=price_request(), headers=AUTH_HEADERS)
++            assert denied.status_code == 403 and denied.json()["error"]["code"] == "PERMISSION_DENIED"
++            core.module = "P3"
++            approved = client.post(PRICE, json=price_request(), headers=AUTH_HEADERS)
++            assert approved.status_code == 200 and approved.json()["writes_performed"] == 0
++            expected = ("/api/core/v1/me/permissions",
++                        {"brand_id": [BAPE_BRAND], "module_id": ["P3"], "application_id": [PRICE_APP]},
++                        SESSION, None)
++            assert core.requests == [expected, expected]
++            payload = json.dumps(price_request()).encode("utf-8")
++            chunked = client.post(PRICE, headers={**AUTH_HEADERS, "Content-Type": "application/json"},
++                                  content=iter((payload[:12], payload[12:])))
++            assert chunked.status_code == 411
++            oversized = client.post(PRICE, headers={**AUTH_HEADERS, "Content-Type": "application/json"},
++                                    content=b" " * (MAX_REQUEST_BYTES + 1))
++            assert oversized.status_code == 413
++
++
++def test_default_p3_namespace_stays_closed_without_forwarding(monkeypatch):
++    monkeypatch.delenv("OPS_FUNCTIONS_P3_PREVIEW", raising=False)
++    monkeypatch.setenv("OPS_P3_CORE_ORIGIN", "http://127.0.0.1:9")
++    monkeypatch.setenv("OPS_P3_PUBLIC_ORIGIN", ORIGIN)
++
++    async def existing_listener(scope, receive, send):
++        assert scope["path"] != "/api/p3/v1"
++        assert not scope["path"].startswith("/api/p3/v1/")
++        await JSONResponse({"service": "existing"})(scope, receive, send)
++
++    with closing(TestClient(compose_listener(existing_listener))) as client:
++        assert client.get("/api/health").json() == {"service": "existing"}
++        assert client.get("/api/p3/v1").status_code == 404
++        assert client.get("/api/p3/v1/health").status_code == 404
++        assert client.post(PRICE, json=price_request()).json() == {"error": {"code": "RESOURCE_NOT_FOUND"}}
++
++
++def test_p3_enabled_requires_both_origin_settings(monkeypatch):
++    monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
++    monkeypatch.delenv("OPS_P3_CORE_ORIGIN", raising=False)
++    monkeypatch.delenv("OPS_P3_PUBLIC_ORIGIN", raising=False)
++    with pytest.raises(ValueError, match="both OPS_P3_CORE_ORIGIN and OPS_P3_PUBLIC_ORIGIN"):
++        compose_listener(None)
++    monkeypatch.setenv("OPS_P3_CORE_ORIGIN", "http://127.0.0.1:9")
++    with pytest.raises(ValueError, match="Both P3 origin settings"):
++        compose_listener(None)
++
++
++def test_functions_boot_wraps_the_real_p4_entry(tmp_path, monkeypatch):
++    config = tmp_path / "functions.json"
++    config.write_text(json.dumps({"mode": "local_synthetic", "core_url": "http://127.0.0.1:9",
++                                  "root": str(tmp_path / "p4"), "identities": {}}), encoding="utf-8")
++    monkeypatch.delenv("OPS_FUNCTIONS_P3_PREVIEW", raising=False)
++    monkeypatch.setattr("sys.argv", ["functions_listener", "--container", "--config", str(config)])
++
++    def verify_startup(app, **options):
++        assert options["host"] == "0.0.0.0"
++        with TestClient(app) as client:
++            assert client.get("/api/health").json() == {"status": "ok", "service": "p4"}
++            assert client.get("/api/p3/v1/health").status_code == 404
++
++    monkeypatch.setattr(uvicorn, "run", verify_startup)
++    run_functions()
++
++
++def test_streamed_p3_body_stops_at_the_validated_size(monkeypatch):
++    payload = json.dumps(price_request()).encode("utf-8")
++    route = PRICE.rsplit("/", 1)[-1]
++    brands, application, preview = PREVIEWS[route]
++    computed = []
++
++    def record_preview(request, brand):
++        computed.append(brand)
++        return preview(request, brand)
++
++    monkeypatch.setitem(PREVIEWS, route, (brands, application, record_preview))
++    app = create_asgi_application(lambda *_: True)
++
++    def check(length, events, expected_status, expected_reads):
++        scope = {"type": "http", "method": "POST", "path": PRICE,
++                 "headers": [(b"content-type", b"application/json"), (b"content-length", str(length).encode())]}
++        output = []
++        requests = iter(events)
++        reads = 0
++
++        async def receive():
++            nonlocal reads
++            reads += 1
++            return next(requests)
++
++        async def send(message):
++            output.append(message)
++
++        asyncio.run(app(scope, receive, send))
++        assert reads == expected_reads
++        if expected_status is None:
++            assert output == []
++        else:
++            assert output[0]["status"] == expected_status
++
++    def message(chunk, more_body=False):
++        return {"type": "http.request", "body": chunk, "more_body": more_body}
++
++    check(len(payload), [message(payload[:8], True), message(payload[8:])], 200, 2)
++    check(MAX_REQUEST_BYTES, [message(payload.ljust(MAX_REQUEST_BYTES, b" "))], 200, 1)
++    check(len(payload), [message(payload[:-1])], 400, 1)
++    check(len(payload), [message(payload + b" ", True)], 400, 1)
++    check(MAX_REQUEST_BYTES, [message(b" " * MAX_REQUEST_BYTES, True), message(b" ", True)], 413, 2)
++    check(MAX_REQUEST_BYTES + 1, [], 413, 0)
++    check(len(payload), [message(payload[:8], True), {"type": "http.disconnect"}], None, 2)
++    assert computed == [BAPE_BRAND, BAPE_BRAND]

@@ -62,7 +62,7 @@ def browser_options(profile, certificate):
     for flag in (
         "--headless", "--window-size=1440,1000", "--disable-background-networking",
         "--disable-sync", "--no-default-browser-check", "--no-first-run", "--no-proxy-server",
-        "--host-resolver-rules=MAP localhost 127.0.0.1",
+        "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND",
         f"--user-data-dir={profile}",
         f"--ignore-certificate-errors-spki-list={spki(certificate)}",
     ):
@@ -107,10 +107,12 @@ class BrowserTraffic:
                 key = request["method"], url.path
                 if f"{url.scheme}://{url.netloc}" != ORIGIN or key not in self.watched:
                     continue
+                if key == ("GET", f"{P2}/auth/me") and parse_qs(url.query).get("brand") != [BRAND]:
+                    continue
                 headers = {name.lower(): value for name, value in request["headers"].items()}
                 self.pending[request_id] = {
                     "key": key,
-                    "brand": parse_qs(url.query).get("brand", []),
+                    "brand_scoped": headers.get("x-brand-code") == BRAND,
                     "csrf_same_origin": headers.get("origin") == ORIGIN and headers.get("x-csrf-token") == self.csrf,
                 }
             elif request_id in self.pending:
@@ -182,8 +184,7 @@ def journey(browser, client):
                  lambda text: portal_employee["name"] in text and "已登录" in text)
 
     browser.get(f"{ORIGIN}{P2}/?brand={BRAND}")
-    identity, p2_employee = traffic.response("GET", f"{P2}/auth/me", "p2_core_identity")
-    require(identity["brand"] == [BRAND], "p2_identity_brand")
+    _, p2_employee = traffic.response("GET", f"{P2}/auth/me", "p2_core_identity")
     require(
         p2_employee.get("auth_mode") == "core" and p2_employee.get("role") == "member"
         and p2_employee.get("username") == client["employee_id"] and p2_employee.get("brand") == BRAND,
@@ -202,7 +203,7 @@ def journey(browser, client):
     browser.find_element(By.ID, "vector-query").send_keys("FIXTURE-0001最新实际售价是多少")
     browser.find_element(By.ID, "vector-search").click()
     price, data = traffic.response("POST", f"{P2}/api/vector/search", "p2_price")
-    require(price["brand"] == [BRAND] and price["csrf_same_origin"], "p2_price_csrf_origin")
+    require(price["brand_scoped"] and price["csrf_same_origin"], "p2_price_csrf_origin")
     require(data.get("mode") == "price" and data["price_answer"]["kind"] == "not_ready", "p2_local_price_store")
     visible_text(browser, "#search-status", "p2_price_render", lambda text: text == "请先同步商品表中的实际售价")
     return {

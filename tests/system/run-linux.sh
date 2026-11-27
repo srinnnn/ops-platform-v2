@@ -9,6 +9,7 @@ sha=$(git rev-parse HEAD)
   { echo 'Expected a clean checkout at the pinned source commit'; exit 1; }
 run=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ops-system.XXXXXXXX")
 id=${run##*/}
+id=${id,,}
 net="$id-net"
 core="$id-core"
 portal="$id-portal"

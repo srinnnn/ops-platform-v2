@@ -1,10 +1,18 @@
 """Regression tests for selection of independent deployment builds."""
+from contextlib import redirect_stdout
+import io
+import json
 import unittest
 
-from select_builds import targets_for
+from select_builds import main, targets_for
 
 
 class BuildSelectionTests(unittest.TestCase):
+    def test_main_build_selects_every_target(self):
+        with redirect_stdout(io.StringIO()) as output:
+            main(["--all"])
+        self.assertEqual(json.loads(output.getvalue()), {"targets": ["frontend", "backend", "functions"]})
+
     def test_only_changed_target(self):
         self.assertEqual(targets_for(["frontend/frontend/src/main.tsx"]), ["frontend"])
         self.assertEqual(targets_for(["backend/internal/core/operation.go"]), ["backend"])

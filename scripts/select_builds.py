@@ -48,11 +48,16 @@ def targets_for(paths: list[str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", help="Base commit for comparing changes to HEAD")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--base", help="Base commit for comparing changes to HEAD")
+    source.add_argument("--all", action="store_true", help="Select every deployment target for a main-branch build")
     parser.add_argument("path", nargs="*", help="Repository-relative paths, for a dry-run")
     args = parser.parse_args(argv)
-    if args.base and args.path:
-        parser.error("Use either --base or explicit paths")
+    if (args.base or args.all) and args.path:
+        parser.error("Use --base, --all or explicit paths")
+    if args.all:
+        print(json.dumps({"targets": list(TARGETS)}))
+        return
     if args.base:
         args.path = subprocess.check_output(
             ["git", "diff", "--name-only", "--no-renames", "-z", f"{args.base}...HEAD"]

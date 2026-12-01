@@ -1,31 +1,16 @@
-name: Migration checks
+name: Build and test
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  system:
-    needs: governance
-    if: ${{ needs.governance.outputs.targets != '[]' }}
-    name: Same-commit system integration
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version: '1.26.2'
-          cache-dependency-path: backend/go.sum
-      - name: Run Portal, Core and four Functions domains together
-        env:
-          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash tests/system/run-linux.sh
-
   governance:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -34,24 +19,34 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify governance, architecture and build selection
+      - name: Verify governance, architecture and proposed commits
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          python3 scripts/check_governance.py --base "$BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            python3 scripts/check_governance.py --base "$BASE"
+            bash scripts/ci-security.sh "$BASE"
+          else
+            test "$GITHUB_EVENT_NAME" = push
+            python3 scripts/check_governance.py
+            bash scripts/ci-security.sh --all
+          fi
           python3 scripts/check_boundaries.py
           python3 -m unittest discover -s scripts
       - id: select
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          python3 scripts/select_builds.py --base "$BASE" | jq -cr '"targets=" + (.targets | tojson)' >> "$GITHUB_OUTPUT"
-      - name: Scan proposed commits for secrets
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/ci-security.sh "$BASE"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            selection=$(python3 scripts/select_builds.py --all)
+          else
+            selection=$(python3 scripts/select_builds.py --base "$BASE")
+          fi
+          jq -er '"targets=" + (.targets | tojson)' <<< "$selection" >> "$GITHUB_OUTPUT"
 
   components:
     needs: governance
@@ -66,6 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: matrix.target == 'frontend'
@@ -80,17 +76,108 @@ jobs:
         if: matrix.target == 'functions'
         with:
           python-version: '3.12'
-      - name: Test selected component
+      - name: Test and build selected component
         env:
           TARGET: ${{ matrix.target }}
-        run: bash scripts/ci-target.sh "$TARGET"
+          PORTAL_CORE_TARGET: http://127.0.0.1:19444
+          VITE_CORE_OPERATION_RECEIPTS: 'false'
+          VITE_CORE_OPERATION_RECEIPT_UPLOADS: 'false'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/ci-target.sh "$TARGET"
       - name: Build local-equivalent Portal image
         if: matrix.target == 'frontend'
-        run: docker build -f frontend/Dockerfile.local -t ops-portal:ci frontend
+        run: |
+          test -s frontend/frontend/dist/index.html
+          docker build -f frontend/Dockerfile.local -t ops-portal:ci frontend
       - name: Core publishing-script fixture tests
         if: matrix.target == 'backend'
         working-directory: backend
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+      - name: Build Core with the company packaging script and fixture
+        if: matrix.target == 'backend'
+        run: |
+          # Mirror the company packaging contract with the same mock profile
+          # used by the packaging-script regression tests.
+          profile=backend/config/bee-sit.json
+          (set -o noclobber; printf '%s\n' '{"source_version":"@CORE_SOURCE_SHA@"}' > "$profile")
+          trap 'rm -f -- "$profile"' EXIT
+          bash backend/scripts/build-bee.sh
+          (
+            cd backend/dist/bee
+            sha256sum --check ops-core.sha256 config.json.sha256
+            ./ops-core -command version | grep -F "$GITHUB_SHA"
+          )
       - name: Build local-equivalent Core image
         if: matrix.target == 'backend'
-        run: docker build -f backend/Dockerfile.local --build-arg CORE_SOURCE_SHA="$(git rev-parse HEAD)" -t ops-core:ci backend
+        run: docker build -f backend/Dockerfile.local --build-arg CORE_SOURCE_SHA="$GITHUB_SHA" -t ops-core:ci backend
+
+  system:
+    needs: governance
+    if: ${{ needs.governance.outputs.targets != '[]' }}
+    name: Same-commit system integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.2'
+          cache-dependency-path: backend/go.sum
+      - name: Build and exercise Portal, Core and four Functions domains
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.sha }}
+        run: bash tests/system/run-linux.sh
+
+  build-result:
+    name: GitHub build result
+    needs: [governance, components, system]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require passing builds and system integration
+        env:
+          TARGETS: ${{ needs.governance.outputs.targets }}
+          GOVERNANCE: ${{ needs.governance.result }}
+          COMPONENTS: ${{ needs.components.result }}
+          SYSTEM: ${{ needs.system.result }}
+        run: |
+          test "$GOVERNANCE" = success
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$TARGETS" == '[]' ]]; then
+            echo 'Documentation-only change. No build receipt.'
+            exit 0
+          fi
+          test -n "$TARGETS"
+          test "$TARGETS" != '[]'
+          test "$COMPONENTS" = success
+          test "$SYSTEM" = success
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: needs.governance.outputs.targets != '[]'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record the built source and its component trees
+        if: needs.governance.outputs.targets != '[]'
+        env:
+          TARGETS: ${{ needs.governance.outputs.targets }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          jq -n --arg revision "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
+            --arg run_id "$GITHUB_RUN_ID" --arg run_attempt "$GITHUB_RUN_ATTEMPT" --arg event "$GITHUB_EVENT_NAME" --argjson targets "$TARGETS" \
+            --arg frontend "$(git rev-parse HEAD:frontend)" --arg backend "$(git rev-parse HEAD:backend)" \
+            --arg functions "$(git rev-parse HEAD:functions)" \
+            '{schema_version:1, repository:$repository, source_commit:$revision, run_id:$run_id, run_attempt:$run_attempt,
+              event:$event, tested_components:$targets, component_trees:{frontend:$frontend,backend:$backend,functions:$functions},
+              github_system_integration:"PASS_SYNTHETIC", company_build:"NOT_RUN"}' \
+            > "$RUNNER_TEMP/github-build-result.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.governance.outputs.targets != '[]'
+        with:
+          name: github-build-result-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/github-build-result.json
+          if-no-files-found: error
+          retention-days: 14

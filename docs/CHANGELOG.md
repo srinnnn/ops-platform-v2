@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-12-01 · GitHub 同版本构建 / GitHub builds at one revision
+
+拉取请求使用同一份拟合并源码构建并跑整站联调。合入主线后重新执行三个组件的检查，并用 Core 公司打包脚本构建、核验二进制与版本。通过时生成包含三模块源码树的回执。GitLab 交付核对时，使用与待交付主线提交一致的成功回执。回执记录 GitHub 构建结果，公司构建在各自环境单独登记。
+
+Pull request jobs build and run system integration at the same proposed merge revision. The main branch runs all three component checks again, including the Core company packaging script and binary verification. Passing runs record the exact source commit and the three component trees. Use the successful main-branch receipt for the revision selected for the GitLab handoff. Company build results are recorded separately from GitHub CI.
+
 ## 2026-11-27 · 本地组件交付与远程访问 / Local component delivery and remote access
 
 登记 Windows 开发与服务器终端只读规则、三个独立公司仓的本地交付 SHA、文件映射与 BEE 触发证据。Functions 增加按目标核验离线输入的选项及原公司脚本适配补丁。337 项依赖 SHA256 核验通过；公司构建与镜像交付仍待批准。见[本轮报告](REMOTE_ACCESS_AND_COMPONENT_DELIVERY_REPORT.md)。

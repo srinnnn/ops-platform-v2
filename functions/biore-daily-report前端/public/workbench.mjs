@@ -11,6 +11,7 @@ const states = {awaiting_inputs: "等待补传原文件", awaiting_dictionary: "
 const files = {report: "日报", exceptions: "异常清单", manifest: "制作记录"};
 let timer;
 let refreshNumber = 0;
+let linkedRun = location.hash.startsWith("#run-") ? location.hash.slice(1) : "";
 
 async function download(job, kind, button, status) {
   button.disabled = true;
@@ -35,6 +36,7 @@ async function download(job, kind, button, status) {
 
 function renderJob(job) {
   const row = document.createElement("article");
+  row.id = "run-" + job.job_id;
   const title = document.createElement("strong");
   title.textContent = job.report_date + " · " + (states[job.state] || job.state);
   row.append(title);
@@ -89,6 +91,11 @@ async function refresh() {
     const jobs = await api.list();
     if (number !== refreshNumber) return;
     document.querySelector("#jobs").replaceChildren(...jobs.map(renderJob));
+    if (linkedRun) {
+      const linked = document.getElementById(linkedRun);
+      if (linked) { linked.tabIndex = -1; linked.focus(); }
+      linkedRun = "";
+    }
     historyStatus.textContent = jobs.length ? "" : "暂无单日制表任务";
     if (jobs.some(job => ["queued", "running", "validating"].includes(job.state))) {
       timer = setTimeout(refresh, 3000);

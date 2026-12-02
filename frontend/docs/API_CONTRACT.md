@@ -176,3 +176,9 @@ Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `exec
 员工确认后，Portal 用公司登录的同源会话及 CSRF 头调用 `POST /api/core/v1/automation/my-review-session-grants`，发送四个字段 `brand_id`、`application_id`、`task_id`、`code_challenge`。成功响应含 RFC 3339 格式的 `expires_at`。Core 核验员工当前授权及任务状态。执行程序凭自身持有的验证值单独领证。Portal 无设备凭据或领证响应。
 
 遇到 `409 REVIEW_TASK_NOT_QUEUED` 或 `503 REVIEW_CLOSURE_TRUST_UNAVAILABLE`，页面提供原任务的进度入口。保留原任务 ID，授权请求超时或回执无效时先回原任务核对，前端不自动重复提交。授权页的「返回任务」打开 `/brands/{brand_id}/applications/{application_id}?task_id={task_id}`，工作台通过 P4 再查同一任务及同一范围。碧柔复查沿用现有 P4 v2 入口。
+
+## 员工工作台
+
+Portal 以当前员工在对应品牌、应用上的操作权限显示入口。碧柔日报由其品牌应用路径下的 api/runs 提供近期记录，以 job_id 打开原记录。ANF/HCO 使用同品牌应用下 api/daily-reports 查询和提交；写入需要 execute 和 file.upload，创建携带 Idempotency-Key，恢复通过 POST 到原 task_id 的 resume。配置冲突须核对原任务。仅 TASK_WORKSPACE_IDEMPOTENCY_CONFLICT 允许人工确认后换提交编号。
+
+安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。

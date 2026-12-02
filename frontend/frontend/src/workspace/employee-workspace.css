@@ -164,3 +164,7 @@ a.dw-quick:hover strong { color: var(--dw-link); }
   .dw-task-tabs button { padding-inline: 7px; }
 }
 .dw-brand-links { padding: 16px; } .dw-brand-links button { margin: 0 8px 8px 0; }
+.dw-config-preview {padding:20px;margin:16px 0}
+.dw-config-preview label,.dw-config-preview textarea {display:block;width:100%;box-sizing:border-box}
+.dw-config-preview textarea {margin:8px 0;padding:10px;font:13px monospace;border:1px solid var(--dw-line);border-radius:6px}
+.dw-config-preview .dw-button {margin:4px 8px 0 0}

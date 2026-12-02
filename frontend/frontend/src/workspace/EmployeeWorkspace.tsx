@@ -8,6 +8,10 @@ import { operationReceiptsEnabled } from '../api/operations';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { allowedActions, readBrandAccess } from './brandAccess';
 import { applicationPath, brandName, dailyReportPath, modules, type Application, type Brand } from './catalog';
+import DailyTaskList from './DailyTaskList';
+import StoreDailyReport, {isDailyReport,isReportBrand} from './StoreDailyReport';
+import AssetSearch, { canSearchAssets } from './AssetSearch';
+import ConfigPreview, { configRoute } from './ConfigPreview';
 import BioreReview from './BioreReview';
 import { reviewPath } from './reviewNavigation';
 import { executionStates } from './reviewExecution';
@@ -31,7 +35,7 @@ async function readScope(brands: Brand[], brandId: string, user: CoreEmployee, s
 
   const access = await readBrandAccess(user.employee_id, brand.brand_id, user.is_superadmin, signal);
   const apps = access.membershipEffective
-    ? access.apps.filter(app => app.active === true && allowedActions(app, access.permission).length > 0)
+    ? access.apps.filter(app => app.active === true).map(app => ({ ...app, actions: allowedActions(app, access.permission) })).filter(app => app.actions.length > 0)
     : [];
   const review = apps.find(app => app.module_id === 'P4' && app.application_id === bioreApp);
   const scope = { ...noScope, brand, apps };
@@ -238,7 +242,9 @@ function AppList({ apps, brand, message }: { apps: Application[]; brand: Brand |
   return <ul className="dw-app-list">
     {apps.map(app => {
       const daily = dailyReportPath(brand.brand_id, app);
-      const path = daily ?? (brand.brand_id === bioreBrand && app.application_id === bioreApp
+      const config = configRoute(brand.brand_id, app);
+      const modulePage = config ? '/workspace/p3' : isDailyReport(brand.brand_id,app) ? '/workspace/p1' : canSearchAssets(brand.brand_id,app) ? '/workspace/p2' : '';
+      const path = daily ?? (modulePage ? modulePage + '?' + new URLSearchParams({brand_id:brand.brand_id}) : brand.brand_id === bioreBrand && app.application_id === bioreApp
         ? reviewPath() : applicationPath(brand.brand_id, app.application_id));
       return <li key={app.application_id}><Link to={path} reloadDocument={Boolean(daily)}>
         <span><strong>{app.name}</strong><small>{app.module_id} · {brandName(brand)}</small></span><UiIcon name="arrow"/>
@@ -247,11 +253,37 @@ function AppList({ apps, brand, message }: { apps: Application[]; brand: Brand |
   </ul>;
 }
 
+function ReportHistory({brands,user,filter}:{brands:Brand[];user:CoreEmployee;filter?:string}) {
+  const [allowed,setAllowed]=useState<{brand:string;app:Application}[]>([]);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    const c=new AbortController();setAllowed([]);setError(false);
+    const job='p1-anf-hco-daily-report';
+    const relevant=brands.filter(brand=>isReportBrand(brand.brand_id));
+    Promise.all(relevant.map(async brand=>{
+      try{
+        const info=await readBrandAccess(user.employee_id,brand.brand_id,user.is_superadmin,c.signal);
+        const entry=info.apps.find(app=>app.active && app.application_id===job && app.module_id==='P1');
+        if(!entry || !info.membershipEffective)return [];
+        const app={...entry,actions:allowedActions(entry,info.permission)};
+        return isDailyReport(brand.brand_id,app)?[{brand:brand.brand_id,app}]:[];
+      }catch(e){if(!c.signal.aborted && !(e instanceof ApiError && e.status===403))setError(true);return [];}
+    })).then(groups=>{if(!c.signal.aborted)setAllowed(groups.flat());});
+    return ()=>c.abort();
+  },[brands,user]);
+  return <>{error && <p role="alert">部分品牌报数范围无法读取。</p>}{allowed.map(item=><StoreDailyReport key={item.brand} {...item} employee={user.employee_id} listOnly historyFilter={filter}/>)}</>;
+}
+
 function WorkOverview({ user, brandId, selectBrand, section }: {
   user: CoreEmployee; brandId: string; selectBrand: (id: string) => void; section: string;
 }) {
   const inReview = section === 'p4' && brandId === bioreBrand;
-  const { brands, scope, refresh } = useWorkspace(user, brandId, inReview);
+  const { brands, scope, refresh } = useWorkspace(user, brandId, inReview || ['p1','p2','p3'].includes(section));
+  const dailyApp = scope?.apps.find(app => app.actions.includes('view') && scope.brand && dailyReportPath(scope.brand.brand_id,app));
+  const dailyPath = dailyApp && scope?.brand && dailyReportPath(scope.brand.brand_id,dailyApp);
+  const storeReport = scope?.apps.find(app=>isDailyReport(brandId,app));
+  const assetApp = scope?.apps.find(app => canSearchAssets(brandId,app));
+  const configApp = scope?.apps.find(app => configRoute(brandId,app));
   const [denied,setDenied] = useState(false);
   const reportDenied = useCallback((error:unknown) => {
     if (error instanceof ApiError && [401,403].includes(error.status)) setDenied(true);
@@ -304,7 +336,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
       <section aria-labelledby="dw-quick-title">
         <div className="dw-section-head"><h2 id="dw-quick-title">快速操作</h2><span>常用操作，一步开始</span></div>
         <div className="dw-quickbar">
-          <QuickAction path={brandId === bioreBrand && scope?.reviewAccess === 'execute' ? reviewPath({mode:'create'}) : scoped('/workspace/apps')} icon="plus" title="创建任务" description="从已授权的工作台开始"/>
+          <QuickAction path={scoped('/workspace/apps')} icon="plus" title="创建任务" description="从已授权的工作台开始"/>
           <QuickAction path={scoped('/workspace/templates')} icon="layers" title="从模板创建" description="工作流模板待接入"/>
           <QuickAction icon="brands" title="批量创建" description="批量任务待接入"/>
           <QuickAction icon="resume" title="继续上次工作"
@@ -312,6 +344,9 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
         </div>
       </section>
       <TaskQueue tasks={tasks} pending={scope === null} input={search} brand={taskBrand}/>
+      {dailyPath && <DailyTaskList path={dailyPath}/>}
+      {storeReport && <StoreDailyReport listOnly brand={brandId} app={storeReport} employee={user.employee_id}/>}
+      {!brandId && <ReportHistory brands={brands} user={user}/>}
       <div className="dw-section-head"><h2>常用工作流</h2><Link className="dw-text-link" to={scoped('/workspace/templates')}>查看全部 →</Link></div>
       <div className="dw-surface"><p className="dw-empty">工作流模板待接入。</p></div>
       <div className="dw-employee-lower">
@@ -331,7 +366,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
       <DeskPageHeading eyebrow={subpage?.eyebrow ?? (module ? module + ' · WORKSPACE' : 'WORKSPACE APPS')} title={current}
         subtitle={selected ? '当前品牌为' + brandName(selected) : '使用品牌筛选查看已授权的工作范围。'}/>
       {section==='apps' && scope?.reviewAccess === 'execute' && <Link className="dw-button" to={reviewPath({mode:'create'})}>创建碧柔复查</Link>}
-      {inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
+      {section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <AssetSearch name={assetApp.name}/> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
         : scope?.reviewAccess ? <BioreReview employee={user.employee_id} canCreate={scope.reviewAccess==='execute'} onDenied={reportDenied}/>
         : <p role="status">{scope?.message || (scope ? '当前账号无碧柔复查访问权限。' : '正在核对复查授权…')}</p>
         : <>
@@ -352,6 +387,10 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
           </div> : <AppList apps={(scope?.apps ?? []).filter(app => !module || app.module_id === module)}
             brand={scope?.brand} message={scope?.message || (scope === null ? '正在核对品牌授权…' : '当前范围暂无可用应用。')}/>}
       </div>
+      {section==='history' && storeReport && <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id} historyFilter={tab}/>}
+      {section==='history' && !brandId && <ReportHistory brands={brands} user={user} filter={tab}/>}
+      {dailyPath && (section === 'p1' || section === 'history') &&
+        <DailyTaskList path={dailyPath} historyFilter={section === 'history' ? tab : undefined}/>}
       </>}
     </section>}
   </DigitalWorkspaceShell>;

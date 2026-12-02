@@ -1,10 +1,14 @@
+import {createAnfPreview} from './anf-preview.mjs';
+import { createDailyPreview } from './daily-preview.mjs';
+import { searchPreviewAssets } from './asset-preview.mjs';
+import { handleConfigPreview } from './config-preview.mjs';
 import {reviewFixture} from './review-fixture.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const rolePage = await readFile(new URL('./roles.html',import.meta.url),'utf8');
@@ -31,8 +35,27 @@ const employee = 'fixture-employee';
 const adminEmployee = 'fixture-admin';
 const brands = [
   { brand_id: biore, name: '碧柔', status: 'ACTIVE', revision: 1, access_epoch: 1 },
+  { brand_id:'demo-anta', name:'安踏（合成）', status:'ACTIVE',revision:1,access_epoch:1 },
   { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 }
 ];
+const configBrands = [
+  ['b3fcfcc319ba669fae2a92780cc62601','BAPE','p3-bape-price-adjustment','价格调整预览','bape-price-previews'],
+  ['e4df136a99874a164cf5910e8f8921c9','ANF','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
+  ['ac21743329a6a4f80f7be4438c19c5ef','HCO','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
+];
+for (const [brand_id,name] of configBrands) brands.push({ brand_id,name,status:'ACTIVE',revision:1,access_epoch:1 });
+function applications(brand,isAdmin) {
+  const entry = (module_id, application_id, name, actions) => ({module_id,application_id,name,actions,active:true,revision:1});
+  const config = configBrands.find(([id]) => id === brand);
+  if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
+  if (config) {
+    const apps=[entry('P3',config[2],config[3],['view'])];
+    if(config[1]==='ANF') apps.push(entry('P1','p1-anf-hco-daily-report','ANF 每日报数',isAdmin?['view']:['view','execute','file.upload']));
+    return apps;
+  }
+  if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute']),entry('P1','p1-biore-daily-report','碧柔日报',isAdmin?['view']:['view','execute'])];
+  return brand === alternate ? [entry('P1','daily','品牌日报',['view'])] : [];
+}
 const page = items => ({ items, next_cursor: null });
 
 function auditSnapshot() {
@@ -55,25 +78,28 @@ function auditSnapshot() {
   };
 }
 
-function metrics(rows) {
+function metrics(reviewRows, dailyRows) {
   const now = new Date();
   const date = dayFormat.format(now);
-  const scope = { brand_id: biore, application_id: reviewApp, source: 'ops-p4-review' };
-  const source = {
-    ...scope, module_id: 'P4', as_of: now.toISOString(), status: 'AVAILABLE',
-    created_task_count: rows.filter(row => (row.created_at ? dayFormat.format(new Date(row.created_at)) : row.created_day) === date).length,
-    queued_task_count: rows.filter(row => row.execution_state === 'QUEUED').length,
-    running_application_count: Number(rows.some(row => row.execution_state === 'RUNNING')),
-    coverage: { ...scope, platform_wide: false, metrics: {
-      created_task_count: 'AVAILABLE', queued_task_count: 'AVAILABLE', running_application_count: 'AVAILABLE'
-    } }
-  };
-  return { date, timezone: 'Asia/Shanghai', sources: [source] };
+  function source(module_id, sourceName, application_id, rows) {
+    const scope = {brand_id:biore, application_id, source:sourceName};
+    return {...scope, module_id, as_of:now.toISOString(), status:'AVAILABLE',
+      created_task_count:rows.filter(row=>(row.created_at ? dayFormat.format(new Date(row.created_at)) : row.created_day)===date).length,
+      queued_task_count:rows.filter(row=>(row.execution_state || row.state)?.toUpperCase()==='QUEUED').length,
+      running_application_count:Number(rows.some(row=>(row.execution_state || row.state)?.toUpperCase()==='RUNNING')),
+      coverage:{...scope,platform_wide:false,metrics:{created_task_count:'AVAILABLE',queued_task_count:'AVAILABLE',running_application_count:'AVAILABLE'}}};
+  }
+  const sources=[source('P4','ops-p4-review',reviewApp,reviewRows),source('P1','ops-p1-data','p1-biore-daily-report',dailyRows)];
+  const coverage={platform_wide:false,metrics:sources[0].coverage.metrics};
+  const totals=Object.fromEntries(Object.keys(coverage.metrics).map(key=>[key,sources[0][key]+sources[1][key]]));
+  return { date, timezone:'Asia/Shanghai', sources, coverage, totals };
 }
 
-const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19683);
+const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19685);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
-const stamp = createHash('sha256').update(await readFile(new URL('./review-fixture.mjs',import.meta.url))).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const helpers = ['review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
+const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
+const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
 if (ensure) {
   async function probe(port) {
@@ -99,11 +125,14 @@ else {
   const employeeReview = reviewFixture({ employee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-tasks.json') });
   const adminReview = reviewFixture({ employee: adminEmployee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-admin-tasks.json') });
   const allTasks = () => [...employeeReview.snapshot(), ...adminReview.snapshot()];
-  startRoleServer(basePort, false, employeeReview, allTasks);
-  startRoleServer(basePort + 1, true, adminReview, allTasks);
+  const daily = createDailyPreview({storePath:resolve(dist,'..','preview-daily.json')});
+  const anf=createAnfPreview({storePath:resolve(dist,'..','preview-anf.json'),brandId:configBrands.find(row=>row[1]==='ANF')[0]});
+  const csrf = randomUUID();
+  startRoleServer(basePort, false, employeeReview, allTasks, daily, csrf, anf);
+  startRoleServer(basePort + 1, true, adminReview, allTasks, daily, csrf, anf);
 }
 
-function startRoleServer(port, isAdmin, review, allTasks) {
+function startRoleServer(port, isAdmin, review, allTasks, daily, csrf, anf) {
   let denied = false;
   let signedOut = false;
   createServer(async (req, res) => {
@@ -133,16 +162,44 @@ function startRoleServer(port, isAdmin, review, allTasks) {
     const id = isAdmin ? adminEmployee : employee;
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
+    res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
+    if (req.method==='POST' && (path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
+        (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
+    if (await anf(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut})) return;
+    if (path === '/workbench/p2/api/vector/search') {
+      if (signedOut || denied) return json({error:'PERMISSION_DENIED'},signedOut?401:403);
+      if (req.method!=='POST' || url.searchParams.get('brand')!=='ANTA') return json({error:'INVALID_SCOPE'},403);
+      const chunks=[];let size=0;
+      for await (const chunk of req) {size+=chunk.length;if(size>4096)return json({error:'INPUT_TOO_LARGE'},413);chunks.push(chunk);}
+      let input;
+      try {input=JSON.parse(Buffer.concat(chunks));} catch {return json({error:'INVALID_INPUT'},400);}
+      if(input?.exact_product!==true) return json({error:'INVALID_SEARCH'},422);
+      try {return json(await searchPreviewAssets(input.query));}
+      catch (error) {return json({error:'素材服务未返回结果'},error instanceof RangeError?422:503);}
+    }
+    if (path.startsWith('/api/p3/v1/')) {
+      const allowed = configBrands.some(([id,,, ,route]) => path === '/api/p3/v1/brands/'+id+'/'+route);
+      return handleConfigPreview(req,res,url,json,{denied:denied || !allowed,signedOut});
+    }
     if (path.startsWith('/p1/')) {
       if (signedOut || denied) return json({detail:'请登录具有碧柔日报查看权限的账号。'}, signedOut ? 401 : 403);
       if (!path.startsWith(dailyPrefix)) return json({detail:'日报不存在。'}, 404);
-      if (req.method !== 'GET') return json({detail:'本机预览仅开放日报查看。'}, 403);
+      if (path.startsWith(dailyPrefix+'samples/') || path.startsWith(dailyPrefix+'api/')) {
+        return daily(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut});
+      }
+      if (req.method !== 'GET') return json({detail:'不支持此操作。'}, 405);
       const name = path.slice(dailyPrefix.length) || 'index.html';
-      if (name === 'api/runs') return json([]);
+
+      if (name==='sample-inputs.mjs') {
+        res.writeHead(200,{'Content-Type':'text/javascript'});
+        return res.end(await readFile(new URL('./sample-inputs.mjs',import.meta.url)));
+      }
       const contents = dailyFiles.get(name);
       if (!contents) return json({detail:'资源不存在。'}, 404);
       res.writeHead(200, {'Content-Type': name.endsWith('.mjs') ? 'text/javascript' : mime[extname(name)]});
       if (name === 'index.html') {
+        if (!isAdmin) return res.end(contents.toString().replace('<div class="form-body">',
+          '<div class="form-body"><button id="load-samples" type="button">载入本机验收样表</button><script type="module" src="sample-inputs.mjs"></script>'));
         return res.end(contents.toString()
           .replace('<div class="form-body">', '<fieldset disabled style="border:0;margin:0;padding:0"><legend>本机预览仅开放日报查看。</legend><div class="form-body">')
           .replace('</form>', '</fieldset></form>'));
@@ -168,16 +225,13 @@ function startRoleServer(port, isAdmin, review, allTasks) {
       if (path === '/api/core/v1/admin/brands' && (!isAdmin || denied)) return json({error:{code:'PERMISSION_DENIED'}},403);
       if (path === '/api/core/v1/brands' || path === '/api/core/v1/admin/brands') return json(page(denied ? [] : brands));
       if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);
-      if (path === '/api/core/v1/applications') return json(page(brand === biore
-        ? [{ application_id: reviewApp, name: '碧柔促销复查', module_id: 'P4', active: true, actions: ['view','execute'], revision: 1 },
-           { application_id: 'p1-biore-daily-report', name: '碧柔日报', module_id: 'P1', active: true, actions: ['view'], revision: 1 }]
-        : [{ application_id: 'daily', name: '品牌日报', module_id: 'P1', active: true, actions: ['view'], revision: 1 }]));
-      if (path === '/api/core/v1/me/permissions') return json({ employee_id: id, brand_id: brand, authorization_revision: 1, permissions: brand === biore
-        ? [{ module_id: 'P4', application_id: reviewApp, action: 'view' }, {module_id:'P4',application_id:reviewApp,action:'execute'}, { module_id: 'P1', application_id: 'p1-biore-daily-report', action: 'view' }] : [{ module_id: 'P1', application_id: 'daily', action: 'view' }] });
+      if (path === '/api/core/v1/applications') return json(page(applications(brand,isAdmin)));
+      if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:1,
+        permissions:applications(brand,isAdmin).flatMap(app=>app.actions.map(action=>({module_id:app.module_id,application_id:app.application_id,action}))) });
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
         if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
-        if (path.endsWith('/statistics/task-summary')) return json(metrics(allTasks()));
+        if (path.endsWith('/statistics/task-summary')) return json(metrics(allTasks(),daily.snapshot()));
         if (path.endsWith('/statistics/audit-summary')) return json(auditSnapshot());
         if (path.endsWith('/audit-events')) return json(page([{
           event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,

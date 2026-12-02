@@ -196,3 +196,21 @@ it.each([false,true])('在工作站复查页按独立执行权限展示输入区
   expect(Boolean(screen.queryByRole('region',{name:'准备复查'}))).toBe(execute);
   expect(transport.mock.calls.some(([url])=>url.includes('/dispatch'))).toBe(false);
 });
+
+
+it.each(['/workspace/apps','/workspace/p1'])('碧柔日报在 %s 直达同源日报页面', async entry => {
+  const brand = 'f394db42f21dc0b14546113c6bad3224';
+  const app = { application_id:'p1-biore-daily-report', module_id:'P1', name:'碧柔日报', actions:['view'], active:true };
+  vi.stubGlobal('fetch', vi.fn(async raw => {
+    const path = new URL(raw, location.origin).pathname;
+    const employee = 'employee-daily';
+    const body = path.endsWith('/me') ? {employee_id:employee,name:'员工',status:'ACTIVE',revision:1,is_superadmin:false}
+      : path.endsWith('/permissions') ? {employee_id:employee,brand_id:brand,permissions:[{...app,action:'view'}]}
+      : {items:path.endsWith('/applications') ? [app] : [{brand_id:brand,name:'碧柔',status:'ACTIVE'}],next_cursor:null};
+    return Response.json(body);
+  }));
+  window.history.replaceState({},'',entry+'?brand_id='+brand);
+  render(<App/>);
+  const link = await screen.findByRole('link',{name:/碧柔日报/});
+  expect(link.getAttribute('href')).toBe('/p1/'+brand+'/p1-biore-daily-report/');
+});

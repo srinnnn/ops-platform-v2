@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider.jsx';
 import UiIcon from '../ui/UiIcon.jsx';
 import BrandLogo, { hasBrandArtwork } from '../ui/BrandLogo.jsx';
 import type { Brand, Application, Permissions } from './catalog';
-import { applicationPath, brandName, modules } from './catalog';
+import { applicationPath, brandName, dailyReportPath, modules } from './catalog';
 import { allowedActions, readBrandAccess } from './brandAccess';
 
 type DirectoryState = { scope:string; status:'loading'|'error'|'success'; error:string; brands:Brand[] };
@@ -89,9 +89,9 @@ function Workspace({employeeId, isAdmin, initialQuery = '', onQueryChange}: {emp
   const isBioreReview = (app: Application) => brandId === bioreBrand && app.module_id === 'P4' && app.application_id === bioreApp;
   const isPilotReview = (app: Application) => app.module_id === 'P4' &&
     ['p4-anf-hco-review', 'p4-bape-price-verification'].includes(app.application_id);
-  const isDailyPilot = (app: Application) => brandId === bioreBrand &&
-    app.module_id === 'P1' && app.application_id === 'p1-biore-daily-report';
   const selectedApp = availableApps.find(app => app.application_id === applicationId);
+  const daily = selectedApp ? dailyReportPath(brandId, selectedApp) : null;
+  useEffect(() => { if (daily && current) window.location.replace(daily); }, [daily, current]);
   const availableModules = Object.entries(modules).filter(([id]) => availableApps.some(app => app.module_id === id));
   const directoryEmpty = directory.status === 'success' && directory.brands.length === 0;
   const directoryError = denied ? denial.message : listing.status === 'error' ? listing.error : '';
@@ -177,8 +177,8 @@ function Workspace({employeeId, isAdmin, initialQuery = '', onQueryChange}: {emp
         ? <PilotReview key={JSON.stringify([authorizationScope,selectedApp.application_id,openTask])}
             brandId={brandId} applicationId={selectedApp.application_id} employeeId={employeeId}
             canCreate={actionsFor(selectedApp).includes('execute')} openTask={openTask}/>
-        : isDailyPilot(selectedApp)
-        ? <a href={`/p1/${encodeURIComponent(brandId)}/${encodeURIComponent(selectedApp.application_id)}/`}>打开碧柔日报</a>
+        : daily
+        ? <a href={daily}>打开碧柔日报</a>
         : <div className="workbench-empty">
             <h3>{selectedApp.name}</h3><p>此应用尚未接入业务后端。入口授权已读取，业务功能未完成。</p>
             <p>可用操作：{actionsFor(selectedApp).join('、')}</p>
@@ -188,8 +188,8 @@ function Workspace({employeeId, isAdmin, initialQuery = '', onQueryChange}: {emp
         <h3>{id} · {name}</h3>
         <ul className="workspace-app-list">
           {availableApps.filter(app=>app.module_id===id).map(app=><li key={app.application_id}>
-            <span><b>{app.name}</b><small>{isBioreReview(app) || isPilotReview(app) ? '复查任务' : isDailyPilot(app) ? '单日报' : '业务后端待接入'}</small></span>
-            <button type="button" onClick={()=>navigate(applicationPath(brandId,app.application_id))}>查看应用入口</button>
+            <span><b>{app.name}</b><small>{isBioreReview(app) || isPilotReview(app) ? '复查任务' : dailyReportPath(brandId, app) ? '单日报' : '业务后端待接入'}</small></span>
+            {dailyReportPath(brandId, app) ? <a href={dailyReportPath(brandId, app)!}>打开碧柔日报</a> : <button type="button" onClick={()=>navigate(applicationPath(brandId,app.application_id))}>查看应用入口</button>}
           </li>)}
         </ul>
       </section>)}

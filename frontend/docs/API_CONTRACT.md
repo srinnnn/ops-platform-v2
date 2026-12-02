@@ -159,7 +159,7 @@ Portal 在员工有权访问的碧柔品牌详情使用同源 Core 接口。Core
 
 品牌工作区经 Core 应用目录和当前权限决定入口。P4 应用 `p4-anf-hco-review` 分别按 ANF 与 HCO 的品牌授权使用 `/api/p4/v1/tasks`，由员工执行端处理活动复查。应用 `p4-bape-price-verification` 使用 `/api/p4/v1/bape/price-verifications` 的表头预览、文件提交及任务读回。两项均按品牌和应用从 `/api/p4/v1/pilot-shops` 读取店铺。查看与交付时核对任务范围，文件由 P4 申请 Core 授权后下载。
 
-碧柔 P1 应用 `p1-biore-daily-report` 转到同源 `/p1/{brand_id}/{application_id}/`。Portal 上海 SIT 配置将此路径转至现有共享业务 upstream。P4 v2 碧柔路由继续由同一 upstream 处理。
+碧柔 P1 应用 `p1-biore-daily-report` 从工作站应用目录和数据工作台直接打开同源 `/p1/{brand_id}/{application_id}/`。旧品牌详情链接在核对当前授权后也进入日报。Portal 上海 SIT 配置将此路径转至现有共享业务 upstream。P4 v2 碧柔路由继续由同一 upstream 处理。
 
 P4 已暂存文件的回执未确认时，工作台可调用 `POST /api/p4/v1/tasks/{task_id}/archive/retry` 补交，保持原 task_id 和 operation_id。
 

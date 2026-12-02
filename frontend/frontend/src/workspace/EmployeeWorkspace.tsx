@@ -7,7 +7,7 @@ import UiIcon from '../ui/UiIcon.jsx';
 import { operationReceiptsEnabled } from '../api/operations';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { allowedActions, readBrandAccess } from './brandAccess';
-import { applicationPath, brandName, modules, type Application, type Brand } from './catalog';
+import { applicationPath, brandName, dailyReportPath, modules, type Application, type Brand } from './catalog';
 import BioreReview from './BioreReview';
 import { reviewPath } from './reviewNavigation';
 import { executionStates } from './reviewExecution';
@@ -236,9 +236,14 @@ const sectionHeadings = {
 function AppList({ apps, brand, message }: { apps: Application[]; brand: Brand | undefined; message: string }) {
   if (!apps.length || !brand) return <p className="dw-empty" role="status">{message}</p>;
   return <ul className="dw-app-list">
-    {apps.map(app => <li key={app.application_id}><Link to={brand.brand_id === bioreBrand && app.application_id === bioreApp ? reviewPath() : applicationPath(brand.brand_id, app.application_id)}>
-      <span><strong>{app.name}</strong><small>{app.module_id} · {brandName(brand)}</small></span><UiIcon name="arrow"/>
-    </Link></li>)}
+    {apps.map(app => {
+      const daily = dailyReportPath(brand.brand_id, app);
+      const path = daily ?? (brand.brand_id === bioreBrand && app.application_id === bioreApp
+        ? reviewPath() : applicationPath(brand.brand_id, app.application_id));
+      return <li key={app.application_id}><Link to={path} reloadDocument={Boolean(daily)}>
+        <span><strong>{app.name}</strong><small>{app.module_id} · {brandName(brand)}</small></span><UiIcon name="arrow"/>
+      </Link></li>;
+    })}
   </ul>;
 }
 

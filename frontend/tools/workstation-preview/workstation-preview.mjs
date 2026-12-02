@@ -14,6 +14,18 @@ const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': '
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
 const biore = 'f394db42f21dc0b14546113c6bad3224';
 const reviewApp = 'p4-biore-review';
+const dailyPrefix = '/p1/' + biore + '/p1-biore-daily-report/';
+const dailyFiles = new Map();
+for (const name of ['index.html', 'styles.css', 'workbench.mjs', 'client.mjs']) {
+  let contents;
+  try {
+    contents = await readFile(new URL('./daily-report/' + name, import.meta.url));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    contents = await readFile(new URL('../../../functions/biore-daily-report前端/public/' + name, import.meta.url));
+  }
+  dailyFiles.set(name, contents);
+}
 const alternate = 'synthetic-brand';
 const employee = 'fixture-employee';
 const adminEmployee = 'fixture-admin';
@@ -61,7 +73,7 @@ function metrics(rows) {
 
 const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19683);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
-const stamp = createHash('sha256').update(await readFile(new URL('./review-fixture.mjs',import.meta.url))).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const stamp = createHash('sha256').update(await readFile(new URL('./review-fixture.mjs',import.meta.url))).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
 if (ensure) {
   async function probe(port) {
@@ -119,6 +131,22 @@ function startRoleServer(port, isAdmin, review) {
     const id = isAdmin ? adminEmployee : employee;
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
+    if (path.startsWith('/p1/')) {
+      if (signedOut || denied) return json({detail:'请登录具有碧柔日报查看权限的账号。'}, signedOut ? 401 : 403);
+      if (!path.startsWith(dailyPrefix)) return json({detail:'日报不存在。'}, 404);
+      if (req.method !== 'GET') return json({detail:'本机预览仅开放日报查看。'}, 403);
+      const name = path.slice(dailyPrefix.length) || 'index.html';
+      if (name === 'api/runs') return json([]);
+      const contents = dailyFiles.get(name);
+      if (!contents) return json({detail:'资源不存在。'}, 404);
+      res.writeHead(200, {'Content-Type': name.endsWith('.mjs') ? 'text/javascript' : mime[extname(name)]});
+      if (name === 'index.html') {
+        return res.end(contents.toString()
+          .replace('<div class="form-body">', '<fieldset disabled style="border:0;margin:0;padding:0"><legend>本机预览仅开放日报查看。</legend><div class="form-body">')
+          .replace('</form>', '</fieldset></form>'));
+      }
+      return res.end(contents);
+    }
     if (path==='/__fixture/sample.xlsx' && !isAdmin && !signedOut && !denied) return await review.handle(req,res,url,json);
     if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {
       if (path === '/api/core/v1/auth/login' && req.method === 'GET') {

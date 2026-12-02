@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+test('granted review access is effective for both identities and tasks remain private', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'workstation-roles-'));
+  const dist = join(root, 'dist');
+  await mkdir(dist);
+  await writeFile(join(dist, 'index.html'), '');
+  const port = 30000 + process.pid % 30000;
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./workstation-preview/workstation-preview.mjs', import.meta.url)), dist], {
+    env: { ...process.env, PORTAL_FIXTURE_BASE_PORT: String(port) }, stdio: 'ignore',
+  });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    child.kill();
+    await exited;
+    for (const file of ['preview-tasks.json', 'preview-admin-tasks.json', 'dist/index.html']) await rm(join(root, file), { force: true });
+    await rmdir(dist);
+    await rmdir(root);
+  });
+  const employee = 'http://127.0.0.1:' + port;
+  const admin = 'http://127.0.0.1:' + (port + 1);
+  for (let n = 0; n < 100; n++) {
+    if (child.exitCode !== null) throw Error('Preview failed to start');
+    if (await fetch(admin + '/__fixture/id').then(r => r.ok, () => false)) break;
+    await pause(50);
+  }
+  const brand = 'f394db42f21dc0b14546113c6bad3224';
+  const scope = '?brand_id=' + brand + '&application_id=p4-biore-review';
+  const path = '/api/p4/v2/tasks';
+  const body = Buffer.from(await (await fetch(admin + '/__fixture/sample.xlsx')).arrayBuffer());
+  const key = randomUUID();
+  for (const host of [employee, admin]) {
+    const me = await (await fetch(host + '/api/core/v1/me')).json();
+    const grants = await (await fetch(host + '/api/core/v1/me/permissions' + scope)).json();
+    assert.ok(grants.permissions.some(p => p.application_id === 'p4-biore-review' && p.action === 'execute'));
+    const draft = await fetch(host + path + '/drafts', {
+      method: 'POST', headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ filename: 'sample.xlsx', size: body.length, sha256: createHash('sha256').update(body).digest('hex') }),
+    });
+    assert.equal(draft.status, 200);
+    const row = await draft.json();
+    assert.equal(row.employee_id, me.employee_id);
+    const listing = await (await fetch(host + path + scope)).json();
+    assert.deepEqual(listing.items.map(item => item.task_id), [row.task_id]);
+    const other = host === admin ? employee : admin;
+    assert.equal((await fetch(other + path + '/' + row.task_id + scope)).status, 404);
+  }
+  const stats = await (await fetch(admin + '/api/core/v1/statistics/task-summary')).json();
+  assert.equal(stats.sources[0].created_task_count, 2);
+  await fetch(admin + '/__fixture/role?denied=yes', { method: 'POST' });
+  assert.equal((await fetch(admin + path + scope)).status, 403);
+  await fetch(admin + '/__fixture/role?denied=no', { method: 'POST' });
+  assert.equal((await fetch(admin + path + scope)).status, 200);
+});

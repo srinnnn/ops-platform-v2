@@ -96,12 +96,14 @@ if (ensure) {
   if (!ready) throw new Error('预览启动失败，请检查本地端口。');
 }
 else {
-  const review = reviewFixture({ employee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-tasks.json') });
-  startRoleServer(basePort, false, review);
-  startRoleServer(basePort + 1, true, review);
+  const employeeReview = reviewFixture({ employee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-tasks.json') });
+  const adminReview = reviewFixture({ employee: adminEmployee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-admin-tasks.json') });
+  const allTasks = () => [...employeeReview.snapshot(), ...adminReview.snapshot()];
+  startRoleServer(basePort, false, employeeReview, allTasks);
+  startRoleServer(basePort + 1, true, adminReview, allTasks);
 }
 
-function startRoleServer(port, isAdmin, review) {
+function startRoleServer(port, isAdmin, review, allTasks) {
   let denied = false;
   let signedOut = false;
   createServer(async (req, res) => {
@@ -147,7 +149,7 @@ function startRoleServer(port, isAdmin, review) {
       }
       return res.end(contents);
     }
-    if (path==='/__fixture/sample.xlsx' && !isAdmin && !signedOut && !denied) return await review.handle(req,res,url,json);
+    if (path==='/__fixture/sample.xlsx' && !signedOut && !denied) return await review.handle(req,res,url,json);
     if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {
       if (path === '/api/core/v1/auth/login' && req.method === 'GET') {
         signedOut = false; res.writeHead(303,{Location:'/'}); return res.end();
@@ -158,7 +160,7 @@ function startRoleServer(port, isAdmin, review) {
         return json({ logged_out: true, upstream_revoked: true });
       }
       if (path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
-        if(isAdmin || denied)return json({error:{code:'PERMISSION_DENIED'}},403);
+        if(denied)return json({error:{code:'PERMISSION_DENIED'}},403);
         return await review.handle(req,res,url,json);
       }
       if (req.method !== 'GET') return json({error:{code:'READ_ONLY_PREVIEW'}},405);
@@ -175,7 +177,7 @@ function startRoleServer(port, isAdmin, review) {
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
         if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
-        if (path.endsWith('/statistics/task-summary')) return json(metrics(review.snapshot()));
+        if (path.endsWith('/statistics/task-summary')) return json(metrics(allTasks()));
         if (path.endsWith('/statistics/audit-summary')) return json(auditSnapshot());
         if (path.endsWith('/audit-events')) return json(page([{
           event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,

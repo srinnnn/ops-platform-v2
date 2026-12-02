@@ -7,7 +7,7 @@ import './UserMenu.css';
 
 const logoutIcon = <svg viewBox="0 0 24 24" fill="none"><path d="M9 5H5v14h4M13 8l4 4-4 4M8 12h12" /></svg>;
 
-export default function UserMenu() {
+export default function UserMenu({ compact = false } = {}) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,7 @@ export default function UserMenu() {
     }
   };
 
-  return <div className="account-menu" ref={root} onKeyDown={keyDown}>
+  return <div className="account-menu" data-compact={compact || undefined} ref={root} onKeyDown={keyDown}>
     <button className={`account-trigger${open ? ' is-open' : ''}`} ref={trigger} type="button" aria-label={`账户菜单：${username}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} disabled={busy} onClick={() => setOpen(value => !value)}>
       <span className="account-avatar" aria-hidden="true">{initial}<i /></span>
       <span className="account-trigger-copy"><strong title={username}>{username}</strong><small>已登录</small></span>

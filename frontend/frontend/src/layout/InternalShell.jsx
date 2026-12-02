@@ -6,6 +6,7 @@ import DigitalClock from './DigitalClock.jsx';
 import './space.css';
 
 const navigation = [
+  { page: 'workspace', label: '员工数字工作站' },
   { page: 'workbench', label: '品牌工作台' },
   { page: 'downloads', label: '品牌工具集' },
 ];
@@ -17,8 +18,8 @@ export default function InternalShell({ page, onNavigate, children, isAdmin = fa
     ...(receiptsEnabled ? [{ page: 'operations', label: '我的操作' }] : []),
     ...(isAdmin ? [{ page: 'admin', label: '管理中台' }] : []),
   ];
-  return <div className="space-shell" data-area={page} data-surface={welcome ? 'welcome' : page === 'admin' ? 'admin' : ['workbench','downloads','operations'].includes(page) ? 'daylight' : 'workspace'}>
-    {page !== 'downloads' && page !== 'admin' && <WorkspaceStars active={!welcome && page !== 'workbench'} />}
+  return <div className="space-shell" data-area={page} data-surface={welcome ? 'welcome' : page === 'admin' ? 'admin' : ['workspace','workbench','downloads','operations'].includes(page) ? 'daylight' : 'workspace'}>
+    {!['workspace', 'downloads', 'admin'].includes(page) && <WorkspaceStars active={!welcome && page !== 'workbench'} />}
     <header className="space-header">
       <button className="space-brand" type="button" aria-label="宝尊RSC一组，返回首页" onClick={() => onNavigate('hero')}>
         <img src={baozunLogo} alt="" /><span>宝尊RSC一组</span>

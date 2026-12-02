@@ -1,0 +1,173 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+
+const rolePage = await readFile(new URL('./roles.html',import.meta.url),'utf8');
+const ensure = process.argv[2] === '--ensure';
+const dist = resolve(process.argv[ensure ? 3 : 2] ?? fileURLToPath(new URL('./dist', import.meta.url)));
+const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
+const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
+const biore = 'f394db42f21dc0b14546113c6bad3224';
+const reviewApp = 'p4-biore-review';
+const alternate = 'synthetic-brand';
+const employee = 'fixture-employee';
+const adminEmployee = 'fixture-admin';
+const brands = [
+  { brand_id: biore, name: '碧柔', status: 'ACTIVE', revision: 1, access_epoch: 1 },
+  { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 }
+];
+const review = { task_id: 'demo-task-07', employee_id: employee, brand_id: biore, application_id: reviewApp, execution_state: 'COMPLETED', review_outcome: 'FAIL' };
+const pending = { ...review, task_id: 'demo-task-09', execution_state: 'AWAITING_CONFIRMATION', review_outcome: null };
+const page = items => ({ items, next_cursor: null });
+
+function auditSnapshot() {
+  const now = new Date();
+  const date = dayFormat.format(now);
+  const start = Date.parse(date + 'T00:00:00+08:00');
+  const activeHour = Math.floor((now.getTime() - start) / 3_600_000);
+  const totals = { audit_event_count: 5, audited_employee_count: 2, failed_audit_event_count: 1 };
+  return {
+    date, timezone: 'Asia/Shanghai', as_of: now.toISOString(),
+    window_start: new Date(start).toISOString(), window_end: new Date(start + 86_400_000).toISOString(),
+    coverage: { source: 'CORE_STORED_AUDIT', employee_scope: 'VERIFIED_BUSINESS_ACTORS', complete: true },
+    totals,
+    hourly: Array.from({ length: 24 }, (_, hour) => ({
+      audit_event_count: hour > activeHour ? null : hour === activeHour ? 5 : 0,
+      audited_employee_count: hour > activeHour ? null : hour === activeHour ? 2 : 0,
+      failed_audit_event_count: hour > activeHour ? null : hour === activeHour ? 1 : 0,
+      start_at: new Date(start + hour * 3_600_000).toISOString(), is_partial: hour === activeHour,
+    })),
+  };
+}
+
+function metrics(queued) {
+  const scope = { brand_id: biore, application_id: 'p1-biore-daily-report', source: 'ops-p1-data' };
+  return {
+    date: dayFormat.format(new Date()), timezone: 'Asia/Shanghai',
+    sources: [{
+      ...scope, module_id: 'P1', as_of: new Date().toISOString(), status: 'AVAILABLE',
+      created_task_count: 7, queued_task_count: queued, running_application_count: 1,
+      coverage: { ...scope, platform_wide: false,
+        metrics: { created_task_count: 'AVAILABLE', queued_task_count: 'AVAILABLE', running_application_count: 'AVAILABLE' } },
+    }],
+  };
+}
+
+const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19681);
+if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
+const stamp = createHash('sha256').update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const origin = port => 'http://127.0.0.1:' + port;
+if (ensure) {
+  async function probe(port) {
+    try {
+      const res = await fetch(origin(port) + '/__fixture/id', {redirect:'error', signal:AbortSignal.timeout(1500)});
+      return (await res.text()) === stamp ? 'ready' : 'occupied';
+    } catch (err) { return err.cause?.code === 'ECONNREFUSED' ? 'free' : 'occupied'; }
+  }
+  const states = () => Promise.all([probe(basePort),probe(basePort + 1)]);
+  const initial = await states();
+  if (initial.every(s => s === 'free')) {
+    const child = spawn(process.execPath,[fileURLToPath(import.meta.url),dist],{detached:true,windowsHide:true,stdio:'ignore'});
+    child.unref();
+  } else if (!initial.every(s => s === 'ready')) throw new Error('验收端口已被其他程序或其他版本占用。');
+  let ready = false;
+  for (let i=0;i<40;i++) {
+    if ((await states()).every(s=>s==='ready')) { ready = true; break; }
+    await new Promise(done=>setTimeout(done,125));
+  }
+  if (!ready) throw new Error('预览启动失败，请检查本地端口。');
+}
+else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
+  let taskReads = 0;
+  let denied = false;
+  let signedOut = false;
+  createServer(async (req, res) => {
+    const expectedHost = '127.0.0.1:' + port;
+    if (req.headers.host !== expectedHost || (req.headers.origin && req.headers.origin !== origin(port)) || req.headers['sec-fetch-site'] === 'cross-site' && req.method !== 'GET') {
+      res.writeHead(403); return res.end();
+    }
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Content-Security-Policy', `default-src 'self'; frame-src ${origin(basePort)} ${origin(basePort+1)}; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'`);
+    if (req.url === '/__fixture/id') return res.end(stamp);
+    if (req.url === '/__preview') {
+      res.writeHead(200,{'Content-Type':mime['.html']});
+      return res.end(rolePage.replaceAll('EMPLOYEE_ORIGIN',origin(basePort)).replaceAll('ADMIN_ORIGIN',origin(basePort+1)));
+    }
+    const url = new URL(req.url, 'http://localhost');
+    const json = (body, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(body));
+    };
+    if (url.pathname === '/__fixture/role') {
+      if (req.method === 'POST') {
+        denied = url.searchParams.get('denied') === 'yes';
+        signedOut = false;
+      }
+      return json({ denied, signedOut, isAdmin });
+    }
+    const id = isAdmin ? adminEmployee : employee;
+    const brand = url.searchParams.get('brand_id');
+    const path = url.pathname;
+    if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {
+      if (path === '/api/core/v1/auth/login' && req.method === 'GET') {
+        signedOut = false; res.writeHead(303,{Location:'/'}); return res.end();
+      }
+      if (signedOut) return json({ error: { code: 'UNAUTHENTICATED' } }, 401);
+      if (path === '/api/core/v1/auth/logout' && req.method === 'POST') {
+        signedOut = true;
+        return json({ logged_out: true, upstream_revoked: true });
+      }
+      if (req.method !== 'GET') return json({error:{code:'READ_ONLY_PREVIEW'}},405);
+      if (path === '/api/core/v1/me') return json({ employee_id: id, name: isAdmin ? '合成超管' : '合成员工', is_superadmin: isAdmin && !denied, revision: 1, status: 'ACTIVE' });
+      if (path === '/api/core/v1/admin/brands' && (!isAdmin || denied)) return json({error:{code:'PERMISSION_DENIED'}},403);
+      if (path === '/api/core/v1/brands' || path === '/api/core/v1/admin/brands') return json(page(denied ? [] : brands));
+      if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);
+      if (path === '/api/core/v1/applications') return json(page(brand === biore
+        ? [{ application_id: reviewApp, name: '碧柔促销复查', module_id: 'P4', active: true, actions: ['view'], revision: 1 },
+           { application_id: 'p1-biore-daily-report', name: '碧柔日报', module_id: 'P1', active: true, actions: ['view'], revision: 1 }]
+        : [{ application_id: 'daily', name: '品牌日报', module_id: 'P1', active: true, actions: ['view'], revision: 1 }]));
+      if (path === '/api/core/v1/me/permissions') return json({ employee_id: id, brand_id: brand, authorization_revision: 1, permissions: brand === biore
+        ? [{ module_id: 'P4', application_id: reviewApp, action: 'view' }, { module_id: 'P1', application_id: 'p1-biore-daily-report', action: 'view' }] : [{ module_id: 'P1', application_id: 'daily', action: 'view' }] });
+      if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
+      if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
+        if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
+        if (path.endsWith('/statistics/task-summary')) return json(metrics(taskReads++ % 2 ? 3 : 0));
+        if (path.endsWith('/statistics/audit-summary')) return json(auditSnapshot());
+        if (path.endsWith('/audit-events')) return json(page([{
+          event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,
+          brand_id: biore, application_id: reviewApp, action: 'fixture.review.read', status: 'FAILED', receipt_id: 'fixture-receipt-01',
+        }]));
+      }
+      if (path.startsWith('/api/p4/v2/')) {
+        if (denied || isAdmin || brand !== biore || url.searchParams.get('application_id') !== reviewApp) return json({}, 403);
+        if (path === '/api/p4/v2/tasks') return json(page([pending, review]));
+        if (path === '/api/p4/v2/tasks/demo-task-07') return json(review);
+        if (path === '/api/p4/v2/tasks/demo-task-09') return json(pending);
+      }
+      return json({error:{code:'PREVIEW_NOT_CONFIGURED'}},404);
+    }
+    if (url.pathname === '/__fixture/viewport') {
+      const width = url.searchParams.get('width') === '390' ? 390 : 1440;
+      const target = isAdmin ? '/admin/cockpit' : '/workspace';
+      res.writeHead(200, { 'Content-Type': mime['.html'] });
+      return res.end('<!doctype html><meta charset="utf-8"><title>隔离布局验收</title><style>html,body{margin:0;overflow:hidden;background:#e2e5ea}iframe{display:block;border:0;transform-origin:0 0}</style><iframe title="门户" width="' + width + '" src="' + target + '"></iframe><script>const frame=document.querySelector("iframe");function fit(){const zoom=Math.min(1,innerWidth/frame.width);frame.style.transform="scale("+zoom+")";frame.style.height=(innerHeight/zoom)+"px"}addEventListener("resize",fit);fit()</script>');
+    }
+    const relative = path.startsWith('/assets/') ? path.slice(1) : 'index.html';
+    if (!/^assets\/[A-Za-z0-9_.-]+$|^index\.html$/.test(relative)) {
+      res.writeHead(404);
+      return res.end();
+    }
+    try {
+      const data = await readFile(resolve(dist, relative));
+      res.writeHead(200, { 'Content-Type': mime[extname(relative)] ?? 'application/octet-stream' });
+      res.end(data);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  }).listen(port, '127.0.0.1', () => console.log('Synthetic fixture on http://127.0.0.1:' + port));
+}

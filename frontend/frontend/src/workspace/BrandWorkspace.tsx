@@ -3,13 +3,13 @@ import BioreReview from './BioreReview';
 import { bioreApp, bioreBrand } from '../api/p4';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, coreAll, coreRequest } from '../api/core';
-import { readBrandMembership } from '../api/management';
+import { ApiError, coreAll } from '../api/core';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import UiIcon from '../ui/UiIcon.jsx';
 import BrandLogo, { hasBrandArtwork } from '../ui/BrandLogo.jsx';
 import type { Brand, Application, Permissions } from './catalog';
 import { applicationPath, brandName, modules } from './catalog';
+import { allowedActions, readBrandAccess } from './brandAccess';
 
 type DirectoryState = { scope:string; status:'loading'|'error'|'success'; error:string; brands:Brand[] };
 type AuthorizationState = { scope:string; status:'loading'|'error'|'success'; error:string; apps:Application[]; permission:Permissions|null; membershipEffective:boolean };
@@ -70,14 +70,9 @@ function Workspace({employeeId, isAdmin, initialQuery = '', onQueryChange}: {emp
     setAuthorization({scope:authorizationScope,status:brandId?'loading':'success',error:'',apps:[],permission:null,membershipEffective:false});
     if (denied) return;
     const controller = new AbortController();
-    if (brandId) Promise.all([
-      coreAll<Application>(`/applications?brand_id=${encodeURIComponent(brandId)}`,controller.signal),
-      coreRequest<Permissions>(`/me/permissions?brand_id=${encodeURIComponent(brandId)}`,{signal:controller.signal}),
-      isAdmin ? readBrandMembership(employeeId,brandId,controller.signal) : null
-    ]).then(([apps,permission,membership]) => {
+    if (brandId) readBrandAccess(employeeId, brandId, isAdmin, controller.signal).then(access => {
       if (!controller.signal.aborted) {
-        if(permission.brand_id!==brandId || permission.employee_id!==employeeId || !Array.isArray(permission.permissions)) throw new Error('授权响应与当前员工或品牌不一致，已拒绝显示。');
-        setAuthorization({scope:authorizationScope,status:'success',error:'',apps,permission,membershipEffective:!isAdmin || membership?.effective === true});
+        setAuthorization({scope:authorizationScope,status:'success',error:'',...access});
       }
     }).catch(error => {
       if (controller.signal.aborted) return;
@@ -89,10 +84,8 @@ function Workspace({employeeId, isAdmin, initialQuery = '', onQueryChange}: {emp
   },[brandId,employeeId,isAdmin,authorizationScope,denied,reportDenial]);
   const state = !denied && authorization.scope === authorizationScope ? authorization : pending;
   const current = directory.brands.find(b=>b.brand_id===brandId);
-  const allowedActions = (app: Application) => state.permission?.permissions
-    .filter(permission => permission.module_id === app.module_id && permission.application_id === app.application_id && app.actions.includes(permission.action))
-    .map(permission => permission.action) ?? [];
-  const availableApps = state.membershipEffective ? state.apps.filter(app => app.active === true && Array.isArray(app.actions) && allowedActions(app).length > 0) : [];
+  const actionsFor = (app: Application) => allowedActions(app, state.permission);
+  const availableApps = state.membershipEffective ? state.apps.filter(app => app.active === true && actionsFor(app).length > 0) : [];
   const isBioreReview = (app: Application) => brandId === bioreBrand && app.module_id === 'P4' && app.application_id === bioreApp;
   const isPilotReview = (app: Application) => app.module_id === 'P4' &&
     ['p4-anf-hco-review', 'p4-bape-price-verification'].includes(app.application_id);
@@ -179,16 +172,16 @@ function Workspace({employeeId, isAdmin, initialQuery = '', onQueryChange}: {emp
       {applicationId && !selectedApp && <p role="alert">应用不存在、未开通或当前员工无权访问。</p>}
       {selectedApp && (isBioreReview(selectedApp)
         ? <BioreReview key={authorizationScope} employee={employeeId}
-            canCreate={allowedActions(selectedApp).includes('execute')} onDenied={reportDenial}/>
+            canCreate={actionsFor(selectedApp).includes('execute')} onDenied={reportDenial}/>
         : isPilotReview(selectedApp)
         ? <PilotReview key={JSON.stringify([authorizationScope,selectedApp.application_id,openTask])}
             brandId={brandId} applicationId={selectedApp.application_id} employeeId={employeeId}
-            canCreate={allowedActions(selectedApp).includes('execute')} openTask={openTask}/>
+            canCreate={actionsFor(selectedApp).includes('execute')} openTask={openTask}/>
         : isDailyPilot(selectedApp)
         ? <a href={`/p1/${encodeURIComponent(brandId)}/${encodeURIComponent(selectedApp.application_id)}/`}>打开碧柔日报</a>
         : <div className="workbench-empty">
             <h3>{selectedApp.name}</h3><p>此应用尚未接入业务后端。入口授权已读取，业务功能未完成。</p>
-            <p>可用操作：{allowedActions(selectedApp).join('、')}</p>
+            <p>可用操作：{actionsFor(selectedApp).join('、')}</p>
             <button onClick={()=>navigate(`/brands/${encodeURIComponent(brandId)}`)}>返回品牌空间</button>
           </div>)}
       {!applicationId && availableModules.map(([id,name])=><section key={id} className="workspace-module">

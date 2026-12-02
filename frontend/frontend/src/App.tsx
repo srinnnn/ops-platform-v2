@@ -19,6 +19,9 @@ import { legacyRoute, type Brand } from './workspace/catalog';
 import './portal.css';
 import './layout/portal-daylight.css';
 
+import EmployeeWorkspace from './workspace/EmployeeWorkspace';
+import StationCockpit from './admin/StationCockpit';
+
 function DownloadWorkspace() {
   const [brands,setBrands] = useState<Brand[]>([]);
   const [loading,setLoading] = useState(true);
@@ -60,26 +63,34 @@ function AuthenticatedApplication() {
   if(auth.status==='booting' || auth.status==='anonymous' || auth.status==='error') {
     return <LoginPage beforeLogin={connectingPilot ? () => rememberPilotLogin(location.hash) : clearPilotLogin}/>;
   }
-  if(location.pathname==='/login') return <Navigate to="/brands" replace/>;
-  if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={pendingPilotLoginPath() ?? '/brands'} replace/>;
+  const landing = auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace';
+  if(location.pathname==='/login' || location.pathname==='/home') return <Navigate to={landing} replace/>;
+  if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={pendingPilotLoginPath() ?? landing} replace/>;
+  if (/^\/(workspace|admin\/cockpit)(?:\/|$)/.test(location.pathname) && auth.user) {
+    const denied = <section className="workbench-empty" role="alert">当前员工无系统管理权限。 <Link to="/workspace">返回工作总览</Link></section>;
+    return <Routes>
+      <Route path="/workspace/:section?" element={<EmployeeWorkspace key={scope} user={auth.user}/>}/>
+      <Route path="/admin/cockpit/:section?" element={auth.user.is_superadmin ? <StationCockpit key={scope} user={auth.user}/> : denied}/>
+      <Route path="*" element={<Navigate to={landing} replace/>}/>
+    </Routes>;
+  }
   const page=location.pathname==='/welcome' ? 'hero' : location.pathname.startsWith('/brands') ? 'workbench' : location.pathname.startsWith('/admin') ? 'admin' : location.pathname.slice(1);
   const receiptsEnabled = operationReceiptsEnabled();
   const admin = auth.user?.is_superadmin === true;
   const previousWorkspace=workspace.current.scope === scope ? workspace.current : null;
   const workspaceProps={initialQuery:previousWorkspace?.query || '',onQueryChange:(query:string)=>{workspace.current.query=query;}};
-  const destinations:Record<string,string>={hero:'/welcome',workbench:previousWorkspace?.brandPath || '/brands',downloads:'/downloads',admin:'/admin/audit',operations:'/operations'};
+  const destinations:Record<string,string>={hero:'/welcome',workspace:'/workspace',workbench:previousWorkspace?.brandPath || '/brands',downloads:'/downloads',admin:'/admin/cockpit',operations:'/operations'};
   return <InternalShell key={auth.user?.employee_id} page={page} isAdmin={admin} receiptsEnabled={receiptsEnabled} onNavigate={(next:string)=>navigate(destinations[next] || '/brands')}>
     <Routes>
       <Route path="/" element={null}/>
       <Route path="/welcome" element={<HeroPage key={scope} onEnter={()=>navigate(workspace.current.brandPath)}/>}/>
-      <Route path="/home" element={<Navigate to={admin ? '/admin/audit' : '/brands'} replace/>}/>
       <Route path="/brands" element={<BrandWorkspace {...workspaceProps}/>}/>
       <Route path="/brands/:brandId" element={<BrandWorkspace {...workspaceProps}/>}/>
       <Route path="/brands/:brandId/applications/:applicationId" element={<BrandWorkspace {...workspaceProps}/>}/>
       <Route path="/downloads" element={<DownloadWorkspace/>}/>
       <Route path={pilotConnectPath} element={<PilotHandoffPage key={location.hash} handoff={parsePilotHandoff(location.hash)}/>}/>
       <Route path="/assets" element={<Navigate to={admin ? '/admin/assets' : '/brands'} replace/>}/>
-      <Route path="/admin" element={<Navigate to="/admin/audit" replace/>}/>
+      <Route path="/admin" element={<Navigate to="/admin/cockpit" replace/>}/>
       <Route path="/admin/:section" element={<AdminRoute/>}/>
       {receiptsEnabled && auth.user && <Route path="/operations" element={<OperationReceiptsPage key={auth.user.employee_id} employeeId={auth.user.employee_id}/>}/>}
       <Route path="*" element={<section className="workbench-empty"><h2>页面不存在</h2><button onClick={()=>navigate('/brands')}>返回品牌工作空间</button></section>}/>

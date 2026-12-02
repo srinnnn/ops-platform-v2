@@ -73,8 +73,8 @@ it('shows the current administration group on direct entry and preserves navigat
 });
 it('ignores arbitrary prototype return URLs',async()=>{
  backend();window.history.replaceState({},'', '/?return_brand=alpha&return_app=https://example.invalid');render(<App/>);
- await screen.findByRole('button',{name:'选择品牌：合成品牌'});
- expect(window.location.pathname).toBe('/brands');
+ await screen.findByRole('heading',{name:'今天，把重要的工作交给系统。'});
+ expect(window.location.pathname).toBe('/workspace');
 });
 
 it('refreshes the authenticated identity after the administrator demotes themself', async () => {
@@ -123,4 +123,33 @@ it('restores the tab-scoped pilot challenge after SSO without automatically auth
   expect(window.location.pathname).toBe('/p4/connect');
   expect(pendingPilotLoginPath()).toBeNull();
   expect(fetch.mock.calls.some(([url])=>url.includes('/my-review-session-grants'))).toBe(false);
+});
+
+it.each([
+  [false, '/workspace', '今天，把重要的工作交给系统。', 8],
+  [true, '/admin/cockpit', '综合驾驶舱', 7],
+])('按岗位进入数字工作站且只显示一套导航（超管=%s）', async (admin, path, title, count) => {
+  backend(admin);
+  render(<App/>);
+  await screen.findByRole('heading',{name:title,level:1});
+  expect(location.pathname).toBe(path);
+  expect(document.querySelectorAll('.dw-nav a')).toHaveLength(count);
+  expect(document.querySelector('.space-shell')).toBeNull();
+  const picker = screen.getByRole('combobox',{name:'品牌范围'});
+  await screen.findByRole('option',{name:'合成品牌'});
+  fireEvent.change(picker,{target:{value:'alpha'}});
+  const link = screen.getByRole('link',{name:admin?'品牌运营':'数据工作台'});
+  fireEvent.click(link);
+  await screen.findByRole('heading',{name:admin?'品牌运营分析':'数据工作台',level:1});
+  expect(new URLSearchParams(location.search).get('brand_id')).toBe('alpha');
+  expect(screen.getByRole('link',{name:admin?'品牌运营':'数据工作台'}).getAttribute('aria-current')).toBe('page');
+});
+
+it('普通员工直达驾驶舱子页时无管理数据读取',async()=>{
+  const request=backend();
+  window.history.replaceState({},'', '/admin/cockpit/security');
+  render(<App/>);
+  await screen.findByRole('alert');
+  expect(document.querySelector('.digital-admin')).toBeNull();
+  expect(request.mock.calls.some(([url])=>url.includes('/admin/'))).toBe(false);
 });

@@ -22,7 +22,7 @@ test('granted review access is effective for both identities and tasks remain pr
   t.after(async () => {
     child.kill();
     await exited;
-    for (const file of ['preview-tasks.json', 'preview-admin-tasks.json', 'dist/index.html']) await rm(join(root, file), { force: true });
+    for (const file of ['automation-'+(port+1)+'-grant.json','preview-review-'+port+'.json', 'preview-review-'+(port+1)+'.json', 'dist/index.html']) await rm(join(root, file), { force: true });
     await rmdir(dist);
     await rmdir(root);
   });
@@ -56,8 +56,8 @@ test('granted review access is effective for both identities and tasks remain pr
   }
   const stats = await (await fetch(admin + '/api/core/v1/statistics/task-summary')).json();
   assert.equal(stats.sources[0].created_task_count, 2);
-  await fetch(admin + '/__fixture/role?denied=yes', { method: 'POST' });
+  await fetch(admin + '/__fixture/role?denied=yes', { method: 'POST', headers:{origin:admin} });
   assert.equal((await fetch(admin + path + scope)).status, 403);
-  await fetch(admin + '/__fixture/role?denied=no', { method: 'POST' });
+  await fetch(admin + '/__fixture/role?denied=no', { method: 'POST', headers:{origin:admin} });
   assert.equal((await fetch(admin + path + scope)).status, 200);
 });

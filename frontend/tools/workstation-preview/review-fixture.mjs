@@ -35,7 +35,7 @@ const sample=zip({
 const standard={standard_id:'demo-standard',version:'1',sha256:digest('demo-standard'),name:'合成复查标准',available:true};
 const columns={item_id:'A',label:'B',activity_price:'C',target_price:'D'};
 const option={id:'demo-sheet',sheet:'商品',start_row:2,end_row:2,item_rows:1,columns,period:{start:'2026-12-01T00:00',end:'2026-12-31T23:59'}};
-export function reviewFixture({employee,biore,reviewApp,storePath}) {
+export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>false,now=Date.now}) {
   const tasks=new Map(),keys=new Map(),grants=new Map();
   if (storePath) {
     try {
@@ -50,10 +50,27 @@ export function reviewFixture({employee,biore,reviewApp,storePath}) {
     writeFileSync(storePath + '.tmp', JSON.stringify([...tasks.values()]));
     renameSync(storePath + '.tmp', storePath);
   }
+  const schedulesPath='/api/core/v1/automation/my-review-schedules';
+  const authorized=()=>hasGrant(employee,biore,reviewApp)===true;
+  function dispatch(rec) {
+    if(!rec.bound || rec.row.execution_state!=='PREPARED' || !rec.row.input_manifest_ref || rec.dispatched)return false;
+    rec.dispatched=now();rec.row.execution_state='WAITING_LOGIN';return true;
+  }
+  function tick() {
+    for(const rec of tasks.values()){
+      const plan=rec.schedule;
+      if(!plan || plan.status!=='SCHEDULED' || Date.parse(plan.due_at)>now())continue;
+      if(authorized() && rec.row.brand_id===biore && rec.row.application_id===reviewApp && rec.row.employee_id===employee && rec.row.input_manifest_ref===rec.scheduledManifest && dispatch(rec)){
+        plan.execution_id=rec.row.task_id;plan.status='DISPATCHED';
+      }else plan.status='BLOCKED';
+      save();
+    }
+  }
+  const timer=setInterval(tick,250);timer.unref();
   function currentRow(rec) {
     const row = rec.row;
     if(rec.dispatched){
-      const elapsed=Date.now()-rec.dispatched;
+      const elapsed=now()-rec.dispatched;
       row.execution_state=elapsed<8000?'WAITING_LOGIN':elapsed<13000?'RUNNING':'COMPLETED';
       row.progress={merchant:row.execution_state,oms:row.execution_state};
       if(row.execution_state==='COMPLETED')Object.assign(row,{review_outcome:'PASS',archive_state:'ARCHIVED',result_file_id:'result-'+row.task_id,original_file_id:row.source.file_id,findings:[{item_id:'DEMO-1',expected:10,actual:10,status:'PASS',reason:'合成验收，两侧金额一致'}]});
@@ -73,6 +90,18 @@ export function reviewFixture({employee,biore,reviewApp,storePath}) {
       for await(const chunk of req){size+=chunk.length;if(size>100_000)return fail(413,'仅使用验收样表');parts.push(chunk);}
       bytes=Buffer.concat(parts);
       if(bytes.length&&!path.endsWith('/original')){try{body=JSON.parse(bytes.toString());}catch{return fail(400,'无效输入');}}
+    }
+    if(path===schedulesPath && verb==='GET'){
+      return json({items:[...tasks.values()].filter(r=>r.row.employee_id===employee && r.schedule).map(r=>r.schedule)});
+    }
+    if(path.startsWith(schedulesPath+'/') && verb==='POST'){
+      const suffix=path.slice(schedulesPath.length+1).split('/');
+      if(suffix.length!==2 || suffix[1]!=='cancellations')return fail(404,'未找到执行计划');
+      const rec=[...tasks.values()].find(r=>r.row.employee_id===employee && r.schedule?.schedule_id===suffix[0]);
+      if(!rec)return fail(404,'未找到执行计划');
+      if(rec.schedule.status==='CANCELLED')return json(rec.schedule);
+      if(rec.schedule.status!=='SCHEDULED')return fail(409,'计划已处理');
+      rec.schedule.status='CANCELLED';save();return json(rec.schedule);
     }
     if(path.endsWith('/standards')&&verb==='GET'&&scoped)return json({items:[standard]});
     if(path.endsWith('/device')&&verb==='GET'&&scoped)return json({state:'READY',message:'合成验收设备在线'});
@@ -103,7 +132,7 @@ export function reviewFixture({employee,biore,reviewApp,storePath}) {
     }
     const match=path.match(/^\/api\/p4\/v2\/tasks\/([\w-]+)(?:\/([\w-]+))?$/);
     const bind=path.match(/^\/api\/core\/v1\/service-task-bindings\/([\w-]+)$/);
-    const rec=tasks.get(match?.[1]??bind?.[1]);if(!rec)return fail(404,'未找到合成任务');
+    const rec=tasks.get(match?.[1]??bind?.[1]);if(!rec||rec.row.employee_id!==employee)return fail(404,'未找到合成任务');
     const row=rec.row,action=match?.[2];
     if(bind && verb==='PUT' && body.brand_id===biore&&body.application_id===reviewApp){
       rec.bound=true;return json({binding_id:'bind-'+row.task_id,revision:1,expires_at:new Date(Date.now()+600000).toISOString()});
@@ -123,10 +152,24 @@ export function reviewFixture({employee,biore,reviewApp,storePath}) {
     if(action==='confirmation'&&verb==='PUT'&&row.execution_state==='AWAITING_CONFIRMATION'&&rec.manifest&&body.input_manifest_ref===rec.manifest){
       row.input_manifest_ref=rec.manifest;row.execution_state='PREPARED';return json(row);
     }
-    if(action==='dispatch'&&verb==='POST'&&rec.bound&&row.execution_state==='PREPARED'&&!rec.dispatched){
-      rec.dispatched=Date.now();row.execution_state='WAITING_LOGIN';return json({task_id:row.task_id});
+    if(action==='schedule' && verb==='POST'){
+      if(!authorized() || row.employee_id!==employee)return fail(403,'复查授权已失效');
+      if(typeof body.due_at!=='string' || !/(Z|[+-]\d\d:\d\d)$/.test(body.due_at) || !Number.isFinite(Date.parse(body.due_at)))return fail(422,'请核对执行时间');
+      const due=new Date(body.due_at).toISOString();
+      if(rec.schedule && rec.schedule.status!=='CANCELLED'){
+        if(rec.schedule.due_at===due)return json(rec.schedule);
+        return fail(409,'原任务已有执行计划');
+      }
+      if(Date.parse(due)<=now())return fail(422,'请选择将来的执行时间');
+      if(!rec.bound || row.execution_state!=='PREPARED' || !row.input_manifest_ref || rec.dispatched)return fail(409,'请先确认复查输入');
+      rec.scheduledManifest=row.input_manifest_ref;
+      rec.schedule={schedule_id:randomUUID(),task_id:row.task_id,brand_id:biore,application_id:reviewApp,due_at:due,status:'SCHEDULED',execution_id:null};
+      save();return json(rec.schedule,201);
+    }
+    if(action==='dispatch'&&verb==='POST'&&rec.schedule?.status!=='SCHEDULED'&&dispatch(rec)){
+      return json({task_id:row.task_id});
     }
     return fail(409,'当前阶段不支持该操作');
   };
-  return { handle, snapshot };
+  return { handle, snapshot,close:()=>clearInterval(timer) };
 }

@@ -270,7 +270,7 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	if err := db.Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) < 8 || len(rows) > 12 {
+	if len(rows) < 8 || len(rows) > 13 {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 	}
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
@@ -299,6 +299,10 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 			}
 		case workspaceSchema:
 			if err := validateTaskWorkspaceSchema(db); err != nil {
+				return err
+			}
+		case scheduleSchema:
+			if err := validateScheduleSchema(db); err != nil {
 				return err
 			}
 		case reviewSessionSchema:

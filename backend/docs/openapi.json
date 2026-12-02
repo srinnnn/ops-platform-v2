@@ -1466,6 +1466,110 @@
         }
       }
     },
+    "/api/core/v1/automation/my-review-schedules": {
+      "get": {
+        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "due_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "envelope": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Persisted schedule receipt, including stable schedule_id and execution_id"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations": {
+      "post": {
+        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/automation/my-review-session-grants": {
       "post": {
         "description": "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee.",

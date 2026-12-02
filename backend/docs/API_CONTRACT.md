@@ -793,3 +793,7 @@ Core 核对任务绑定、员工权限、登录、资源心跳、有效租约和
 Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负载，并独立核对当前指派、任务绑定、归档与店铺锁。上海 SIT 的 `portable-active` 配置限定 ANF 和 BAPE。其他已登记试点继续使用各自已有授权模式。旧通用关闭验证器与本接口独立。正式场景启用前须核对 P4 服务端和员工工具的签名配置。
 
 受限审计读取接口 `GET /api/core/v1/audit-events` 新增可见事件 `identity.login.success`，分类为 `AUTHENTICATION`。管理员可按 `actor_id` 筛选；详情含员工系统 ID、回调请求 ID 和匹配方式。Portal 及其他审计消费者沿用现有字段和分页。登录与回调的 HTTP 错误码、响应结构和 Cookie 校验规则保持原契约。
+
+## 员工碧柔复查定时派发
+
+POST /api/core/v1/automation/my-review-schedules 使用员工会话与 CSRF。请求包含 due_at 和原已确认任务的执行 envelope。计划时间必须晚于现在、早于原绑定和执行请求的有效截止时间。返回 201，包含 schedule_id、task_id、brand_id、application_id、due_at、status 和预留的 execution_id。相同请求可重放；变更同一任务的计划请求返回 409。GET 同路径列出当前员工自己的 items。POST /api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations 取消尚未派发的本人计划。状态为 SCHEDULED、DISPATCHED、CANCELLED 或 BLOCKED；实际执行结果继续使用已有复查回执读取。

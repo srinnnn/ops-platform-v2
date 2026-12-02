@@ -5,6 +5,13 @@ import "net/http"
 func sharedIntegrationOperation(op map[string]any, method, path string, params []any) {
 	responses := op["responses"].(map[string]any)
 	switch path {
+	case "/api/core/v1/automation/my-review-schedules", "/api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations":
+		op["description"] = "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes."
+		if method == "post" && path == "/api/core/v1/automation/my-review-schedules" {
+			responses["201"] = map[string]string{"description": "Persisted schedule receipt, including stable schedule_id and execution_id"}
+			delete(responses, "200")
+		}
+
 	case "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks",
 		"/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}":
 		workspaceOperation(op, responses, method, path, params)

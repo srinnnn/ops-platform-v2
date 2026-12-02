@@ -186,6 +186,11 @@ func (a *App) registerSharedWorkload() {
 		a.Mux.HandleFunc("POST /api/core/v1/service-credentials", a.issueSharedCredential)
 		if a.Config.SharedWorkload.VerifierRef != "" {
 			a.Mux.HandleFunc("POST /api/core/v1/service-task-intents", a.taskIntent)
+			if a.ReviewSchedulesAvailable() {
+				a.Auth("POST /api/core/v1/automation/my-review-schedules", a.createReviewSchedule)
+				a.Auth("GET /api/core/v1/automation/my-review-schedules", a.listReviewSchedules)
+				a.Auth("POST /api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations", a.cancelReviewSchedule)
+			}
 			a.Auth("GET /api/core/v1/automation/my-review-resources", a.myReviewResources)
 			a.Auth("POST /api/core/v1/automation/my-review-executions", a.submitMyReview)
 			a.Auth("GET /api/core/v1/automation/my-review-executions/{task_id}", a.myReviewReceipt)

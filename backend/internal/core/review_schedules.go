@@ -1,0 +1,184 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+const scheduleSchema = "0013_review_schedules"
+
+type reviewSchedule struct {
+	ID              string    `gorm:"primaryKey;size:128" json:"schedule_id"`
+	EmployeeID      string    `gorm:"index;size:128;not null" json:"-"`
+	TaskID          string    `gorm:"uniqueIndex;size:128;not null" json:"task_id"`
+	BrandID         string    `gorm:"size:128;not null" json:"brand_id"`
+	ApplicationID   string    `gorm:"size:128;not null" json:"application_id"`
+	BindingRevision int64     `json:"-"`
+	DueAt           time.Time `gorm:"index:schedule_due;not null" json:"due_at"`
+	Status          string    `gorm:"index:schedule_due;size:24;not null" json:"status"`
+	ExecutionID     string    `gorm:"size:128;not null" json:"execution_id"`
+	RequestHash     string    `gorm:"size:64;not null" json:"-"`
+}
+
+func validateScheduleSchema(db *gorm.DB) error {
+	for _, k := range []string{"ID", "EmployeeID", "TaskID", "BrandID", "ApplicationID", "BindingRevision", "DueAt", "Status", "ExecutionID", "RequestHash"} {
+		if !db.Migrator().HasColumn(&reviewSchedule{}, k) {
+			return errors.New("REVIEW_SCHEDULE_SCHEMA_INCOMPLETE")
+		}
+	}
+	return nil
+}
+func (a *App) ReviewSchedulesAvailable() bool {
+	return a.Config.SharedWorkload != nil && a.Config.SharedWorkload.VerifierRef != "" && a.DB.Migrator().HasTable(&reviewSchedule{})
+}
+func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if p.Kind != "employee" {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	var b struct {
+		DueAt    time.Time      `json:"due_at"`
+		Envelope map[string]any `json:"envelope"`
+	}
+	r.Body = http.MaxBytesReader(nil, r.Body, 18000)
+	if err := decode(r, &b); err != nil {
+		return nil, err
+	}
+	brand, app, task := mapString(b.Envelope, "brand_id"), mapString(b.Envelope, "application_id"), mapString(b.Envelope, "task_id")
+	if brand != bioreToolkitBrand || app != "p4-biore-review" {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	scope := SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task}
+	bound, err := a.activeReviewBinding(tx, scope)
+	if err != nil {
+		return nil, err
+	}
+	if bound.EmployeeID != p.EmployeeID {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if err = authorize(tx, p, brand, "P4", app, "execute"); err != nil {
+		return nil, err
+	}
+	hash := digest(b)
+	var old reviewSchedule
+	err = tx.Where("task_id = ? AND employee_id = ?", task, p.EmployeeID).Take(&old).Error
+	if err == nil {
+		if old.RequestHash != hash {
+			return nil, fail("IDEMPOTENCY_CONFLICT", 409)
+		}
+		return Result{Status: 201, Body: old}, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if !b.DueAt.After(now()) || !bound.ExpiresAt.After(b.DueAt) {
+		return nil, fail("REVIEW_SCHEDULE_OUTSIDE_BINDING", 422)
+	}
+	expiry, err := parseEnvelope(b.Envelope, "EXECUTION_REQUEST")
+	if err != nil {
+		return nil, err
+	}
+	if !expiry.After(b.DueAt) {
+		return nil, fail("REVIEW_SCHEDULE_OUTSIDE_ENVELOPE", 422)
+	}
+	receipt, err := a.submitExecutionBody(tx, p, true, b.Envelope, "SCHEDULED", "automation.schedule")
+	if err != nil {
+		return nil, err
+	}
+	exID := mapString(receipt.(Result).Body.(map[string]any), "execution_id")
+	row := reviewSchedule{ID: newID(), EmployeeID: p.EmployeeID, TaskID: task, BrandID: brand, ApplicationID: app, BindingRevision: bound.Revision, DueAt: b.DueAt.UTC(), Status: "SCHEDULED", ExecutionID: exID, RequestHash: hash}
+	if err := tx.Create(&row).Error; err != nil {
+		return nil, err
+	}
+	return Result{Status: 201, Body: row}, nil
+}
+func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if p.Kind != "employee" {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	rows := []reviewSchedule{}
+	if err := authorize(tx, p, bioreToolkitBrand, "P4", "p4-biore-review", "view"); err != nil {
+		var denied *APIError
+		if errors.As(err, &denied) && (denied.Status == 403 || denied.Status == 404) {
+			return map[string]any{"items": rows}, nil
+		}
+		return nil, err
+	}
+	err := tx.Where("employee_id = ? AND brand_id = ? AND application_id = ?", p.EmployeeID, bioreToolkitBrand, "p4-biore-review").Order("due_at desc,id").Find(&rows).Error
+	return map[string]any{"items": rows}, err
+}
+func (a *App) cancelReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if p.Kind != "employee" {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	var row reviewSchedule
+	if err := authorizationLookup(lock(tx).Where("employee_id = ?", p.EmployeeID).Take(&row, "id = ?", r.PathValue("schedule_id")).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+		return nil, err
+	}
+	if row.Status == "CANCELLED" {
+		return row, nil
+	}
+	if row.Status != "SCHEDULED" {
+		return nil, fail("REVIEW_SCHEDULE_CONFLICT", 409)
+	}
+	err := transitionSchedule(tx, &row, "CANCELLED", "CANCELLED")
+	return row, err
+}
+func transitionSchedule(tx *gorm.DB, row *reviewSchedule, status, state string) error {
+	result := tx.Model(&Execution{}).Where("id = ? AND state = ?", row.ExecutionID, "SCHEDULED").Updates(map[string]any{"state": state, "revision": gorm.Expr("revision + 1")})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return fail("REVIEW_SCHEDULE_CONFLICT", 409)
+	}
+	row.Status = status
+	return tx.Model(row).Update("status", status).Error
+}
+func (a *App) DispatchReviewSchedules(ctx context.Context) error {
+	db := a.DB.WithContext(ctx)
+	var ids []string
+	if err := db.Model(&reviewSchedule{}).Where("status = ? AND due_at <= ?", "SCHEDULED", now()).Order("due_at,id").Limit(100).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := coreTransaction(db, func(tx *gorm.DB) error {
+			var row reviewSchedule
+			if err := lock(tx).First(&row, "id = ?", id).Error; err != nil {
+				return err
+			}
+			if row.Status != "SCHEDULED" || row.DueAt.After(now()) {
+				return nil
+			}
+			var ex Execution
+			if err := lock(tx).First(&ex, "id = ?", row.ExecutionID).Error; err != nil {
+				return err
+			}
+			if ex.State != "SCHEDULED" {
+				return tx.Model(&row).Update("status", "BLOCKED").Error
+			}
+			b, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: row.BrandID, ApplicationID: row.ApplicationID, TaskID: row.TaskID})
+			if err == nil && (b.EmployeeID != row.EmployeeID || b.Revision != row.BindingRevision || b.ExecutionID != ex.ID || !b.matchesExecution(ex) || !ex.ExpiresAt.After(now())) {
+				err = fail("PERMISSION_DENIED", 403)
+			}
+			if err == nil {
+				err = armReauthorize(tx, ex)
+			}
+			if err != nil {
+				var ae *APIError
+				if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404) {
+					return transitionSchedule(tx, &row, "BLOCKED", "CANCELLED")
+				}
+				return err
+			}
+			return transitionSchedule(tx, &row, "DISPATCHED", "QUEUED")
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

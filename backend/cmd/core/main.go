@@ -500,6 +500,22 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			}
 		}()
 	}
+	if a.ReviewSchedulesAvailable() {
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := a.DispatchReviewSchedules(ctx); err != nil && ctx.Err() == nil {
+						logs.emit(logging.Error, logging.DependencyFailed, "")
+					}
+				}
+			}
+		}()
+	}
 	s := &http.Server{Addr: listen, Handler: logs.handler(a), ErrorLog: log.New(logs, "", 0), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {

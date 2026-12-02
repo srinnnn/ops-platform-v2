@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import {cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
 import App from './App.tsx';
 import { pendingPilotLoginPath, rememberPilotLogin } from './workspace/pilotHandoff';
@@ -150,7 +150,7 @@ it.each(['', '/business', '/brands'])('驾驶舱正常入口 %s 读取当天的�
   window.history.replaceState({}, '', '/admin/cockpit' + section + '?window=today');
   render(<App/>);
   await screen.findByRole('region', {name:'今日任务快照'});
-  expect(request.mock.calls.some(([url]) => url.endsWith('/statistics/task-summary'))).toBe(true);
+  await waitFor(()=>expect(request.mock.calls.some(([url]) => url.endsWith('/statistics/task-summary'))).toBe(true));
 });
 
 it('普通员工直达驾驶舱子页时无管理数据读取',async()=>{

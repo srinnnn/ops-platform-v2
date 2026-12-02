@@ -36,7 +36,12 @@ func MigrateTaskBindings(db *gorm.DB) error {
 		if err := checkHASchema(conn); err != nil {
 			return err
 		}
-		return conn.Transaction(migrateTaskBindings)
+		return conn.Transaction(func(tx *gorm.DB) error {
+			if err := migrateTaskBindings(tx); err != nil {
+				return err
+			}
+			return installTaskWorkspaceSchema(tx, &reviewSchedule{}, scheduleSchema, validateScheduleSchema)
+		})
 	})
 }
 

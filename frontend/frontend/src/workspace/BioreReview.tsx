@@ -8,7 +8,7 @@ import {
   bindAndDispatch,
   bindTask,
   confirmReview,
-  dispatchTask,
+  dispatchTask, scheduleReview,
   referenceId,
   reviewState,
   taskDetail,
@@ -216,7 +216,13 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     rememberUpload(task);
     setNotice('已查回本次复查任务。');
   }
-  async function advance(task: ReviewTask, signal: AbortSignal) {
+  async function advance(task: ReviewTask, signal: AbortSignal, dueAt?:string) {
+    if(dueAt && reviewState(task)==='PREPARED'){
+      await bindTask(task.task_id,signal);
+      await scheduleReview(task.task_id,dueAt,signal);
+      if(!signal.aborted){confirm(task);setNotice('定时复查已登记，可在执行计划中查看。');}
+      return;
+    }
     if (reviewState(task) === 'PREPARED') {
       if (task.source) {
         await bindTask(task.task_id, signal);
@@ -260,7 +266,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     const task = await taskDetail(page.items[0].task_id, employee, signal);
     if (!signal.aborted) await advance(task, signal);
   }
-  async function submit(id: string, preview: Preview) {
+  async function submit(id: string, preview: Preview, dueAt?:string) {
     const signal = active.current?.signal;
     const { input_manifest_ref: input } = preview;
     if (
@@ -287,7 +293,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
         }
         localStorage.setItem(
           storageKey + ':confirmation',
-          JSON.stringify({ id, input }),
+          JSON.stringify({ id, input, dueAt }),
         );
         localStorage.setItem(storageKey, id);
       } catch {
@@ -297,7 +303,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       }
       setPending(id);
       const task = await confirmReview(id, input, employee, signal);
-      if (!signal.aborted) await advance(task, signal);
+      if (!signal.aborted) await advance(task, signal, dueAt);
     } catch (error) {
       if (!signal.aborted) {
         onDenied(error);
@@ -327,7 +333,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           setNotice('该任务已确认了另一份预览，请先核对当前任务。');
           return;
         }
-        if (!signal.aborted) await advance(task, signal);
+        if (!signal.aborted) await advance(task, signal, confirmation.dueAt);
       } else await lookup(pending, signal, true);
     } catch (error) {
       if (!signal.aborted) {
@@ -405,7 +411,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
             onDenied={onDenied}
             onDraft={selectTask}
             onUpload={rememberUpload}
-            start={(id, preview) => void submit(id, preview)}
+            start={(id, preview, dueAt) => void submit(id, preview, dueAt)}
           />
         )}
         <section className="biore-card biore-tasks" aria-labelledby="biore-tasks-title">

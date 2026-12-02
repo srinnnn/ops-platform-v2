@@ -279,6 +279,11 @@ export async function bindTask(id: string, signal: AbortSignal) {
   return Date.parse(binding.expires_at);
 }
 
+export async function scheduleReview(id:string,dueAt:string,signal:AbortSignal) {
+  if(!referenceId(id)||!Number.isFinite(Date.parse(dueAt)))throw invalid();
+  await request('tasks/'+encodeURIComponent(id)+'/schedule',{},signal,{key:id,body:{due_at:dueAt}});
+}
+
 export async function dispatchTask(id: string, signal: AbortSignal) {
   if (!referenceId(id)) throw invalid();
   await request('tasks/' + encodeURIComponent(id) + '/dispatch', {}, signal, { key: id, body: {} });

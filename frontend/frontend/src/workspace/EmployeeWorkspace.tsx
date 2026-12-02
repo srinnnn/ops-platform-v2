@@ -8,10 +8,13 @@ import { operationReceiptsEnabled } from '../api/operations';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { allowedActions, readBrandAccess } from './brandAccess';
 import { applicationPath, brandName, dailyReportPath, modules, type Application, type Brand } from './catalog';
+import {readReportQueue,type ReportRow} from './reportQueue';
 import DailyTaskList from './DailyTaskList';
 import StoreDailyReport, {isDailyReport,isReportBrand} from './StoreDailyReport';
+import AutomationDesk, {planLabels,type Plan} from './AutomationDesk';
 import AssetSearch, { canSearchAssets } from './AssetSearch';
 import ConfigPreview, { configRoute } from './ConfigPreview';
+import ReviewSchedules from './ReviewSchedules';
 import BioreReview from './BioreReview';
 import { reviewPath } from './reviewNavigation';
 import { executionStates } from './reviewExecution';
@@ -183,7 +186,14 @@ function TaskRows({ items, brand }: { items: ReviewTask[]; brand: string }) {
   </ul>;
 }
 
-function TaskQueue({ tasks, pending, input, brand }: {
+function planMatches(filter:string,state:string){
+  return filter==='all' || (filter==='pending' && ['SCHEDULED','PENDING'].includes(state)) ||
+    (filter==='running' && state==='RUNNING') || (filter==='confirmation' && state==='AWAITING_APPROVAL') ||
+    (filter==='failed' && state==='FAILED');
+}
+function planLink(id:string){return '/workspace/plans?brand_id='+encodeURIComponent(import.meta.env.VITE_P2_ANTA_BRAND_ID)+'#plan-'+encodeURIComponent(id);}
+export function TaskQueue({ tasks, pending, input, brand,plans,planError,reports,reportErrors=[],reportPending=false }: {
+  plans?:Plan[]|null;planError:string;reports?:ReportRow[];reportErrors?:string[];reportPending?:boolean;
   tasks: TaskReading; pending: boolean; input: React.RefObject<HTMLInputElement | null>; brand: string;
 }) {
   const [query, setQuery] = useState('');
@@ -193,11 +203,14 @@ function TaskQueue({ tasks, pending, input, brand }: {
     .some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
   const active = taskFilters.find(item => item.id === filter) ?? taskFilters[0];
   const filtered = found.filter(row => active.matches(reviewState(row)));
-  const feedback = unavailable(tasks, pending);
+  const planRows=plans??[];
+  const searchedPlans=planRows.filter(row=>planMatches(filter,row.status)&&[row.sku,row.id,'安踏 素材查询 P2'].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())));
+  const reportMatches=(reports??[]).filter(row=>planMatches(filter,row.state)&&[row.id,row.brandName,row.title,'P1 日报'].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())));
+  const feedback = (plans!==undefined || reports!==undefined || reportErrors.length || reportPending) && tasks.status==='outside' ? '' : unavailable(tasks, pending);
 
   return <section aria-labelledby="dw-queue-title" id="dw-task-queue">
     <div className="dw-queue-head">
-      <div><h2 id="dw-queue-title">我的任务</h2><p>{tasks.status === 'ready' ? '碧柔复查 · 最近任务' : '查看已接入的任务与处理状态'}</p></div>
+      <div><h2 id="dw-queue-title">我的任务</h2><p>{tasks.status === 'ready' && plans===undefined && !reports ? '碧柔复查 · 最近任务' : '查看已接入的任务与处理状态'}</p></div>
       <div className="dw-queue-tools">
         <input ref={input} type="search" aria-label="搜索任务或品牌" placeholder="搜索任务或品牌"
           value={query} onChange={event => setQuery(event.target.value)}/>
@@ -207,13 +220,19 @@ function TaskQueue({ tasks, pending, input, brand }: {
     <div className="dw-task-tabs" role="group" aria-label="任务状态筛选">
       {taskFilters.map(item => <button type="button" key={item.id} aria-pressed={filter === item.id}
         onClick={() => setFilter(item.id)}>
-        {item.label}{tasks.status === 'ready' && <span>{rows.filter(task => item.matches(reviewState(task))).length}</span>}
+        {item.label}{(tasks.status === 'ready'||plans!=null||reports!==undefined) && <span>{rows.filter(task => item.matches(reviewState(task))).length+planRows.filter(row=>planMatches(item.id,row.status)).length+(reports??[]).filter(row=>planMatches(item.id,row.state)).length}</span>}
       </button>)}
     </div>
     <div className="dw-surface">
-      {feedback ? <p className="dw-empty" role={tasks.status === 'denied' || tasks.status === 'unavailable' ? 'alert' : 'status'}>{feedback}</p> :
-        filtered.length ? <TaskRows items={filtered.slice(0, queueLimit)} brand={brand}/> :
-          <p className="dw-empty" role="status">{rows.length ? '没有匹配的近期任务。' : '暂无复查任务。'}</p>}
+      {reportErrors.map(error=><p key={error} role="alert">{error}</p>)}
+      {reportPending && <p role="status">正在读取报数任务…</p>}
+      {!!reportMatches.length && <ul className="dw-task-list">{reportMatches.slice(0,queueLimit).map(row=><li key={row.brandId+':'+row.id}><Link reloadDocument={row.external} to={row.href} className="dw-task-row"><span className="dw-task-text"><strong>{row.title}</strong><small>{row.brandName} · 日报</small></span><span className="dw-task-state">{row.label}</span><span className="dw-row-button">查看记录</span></Link></li>)}</ul>}
+      {feedback && <p className="dw-empty" role="status">{feedback}</p>}
+      {planError && <p role="alert">{planError}</p>}
+      {plans===null && !planError && <p>正在读取素材查询任务…</p>}
+      {!!filtered.length && <TaskRows items={filtered.slice(0, queueLimit)} brand={brand}/>}
+      {!!searchedPlans.length && <ul className="dw-task-list">{searchedPlans.slice(0,queueLimit).map(row=><li key={row.id}><Link className="dw-task-row" to={planLink(row.id)}><span className="dw-task-text"><strong>{row.sku}</strong><small>安踏 · 素材查询</small></span><span className="dw-task-state" data-tone={row.status==='FAILED'?'red':row.status==='SUCCEEDED'?'green':'blue'}>{planLabels[row.status]||row.status}</span><span className="dw-row-button">查看任务</span></Link></li>)}</ul>}
+      {!reportErrors.length && !reportPending && !reportMatches.length && !feedback && !planError && plans!==null && !filtered.length && !searchedPlans.length && <p className="dw-empty" role="status">{rows.length||planRows.length||reports?.length?'没有匹配的近期任务。':plans===undefined && reports===undefined?'暂无复查任务。':'暂无个人任务。'}</p>}
     </div>
     {tasks.status === 'ready' && <div className="dw-queue-more"><Link className="dw-text-link"
       to={reviewPath()}>查看全部复查任务 →</Link></div>}
@@ -232,8 +251,8 @@ const employeeGroups = [
   ] },
 ];
 const sectionHeadings = {
-  templates: { title: '我的工作流', eyebrow: 'MY WORKFLOWS', empty: '工作流模板待接入。' },
-  plans: { title: '执行计划', eyebrow: 'SCHEDULED EXECUTION', empty: '当前范围的服务端排期待接入。' },
+  templates: { title: '我的工作流', eyebrow: 'MY WORKFLOWS', empty: '当前范围没有工作流模板。' },
+  plans: { title: '执行计划', eyebrow: 'SCHEDULED EXECUTION', empty: '当前范围没有执行计划。' },
   history: { title: '执行记录', eyebrow: 'EXECUTION HISTORY', empty: '暂无已结束的复查任务。' },
 };
 
@@ -294,7 +313,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
   const selected = brands.find(brand => brand.brand_id === brandId);
   const tasks = scope?.tasks ?? noScope.tasks;
   const recent = tasks.status === 'ready' ? tasks.items : [];
-  const waiting = recent.filter(task => taskFilters[3].matches(reviewState(task))).slice(0, 3);
+  const waiting = recent.filter(task => taskFilters[3].matches(reviewState(task)) || ['FAILED','UNKNOWN'].includes(reviewState(task)??'')).slice(0, 3);
   const brandPath = selected ? '/brands/' + encodeURIComponent(selected.brand_id) : '/brands';
   const taskBrand = scope?.brand ? brandName(scope.brand) : '碧柔';
   const moduleId = section.toUpperCase() as keyof typeof modules;
@@ -305,6 +324,30 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
   const groups = employeeGroups.map(group => ({
     ...group, links: group.links.map(link => ({ ...link, path: scoped(link.path) })),
   }));
+  const [planData,setPlanData]=useState<{plans:Plan[]|null;error:string}>({plans:null,error:''});
+  const receivePlans=useCallback((plans:Plan[]|null,error:string)=>setPlanData({plans,error}),[]);
+  const automationBrand=import.meta.env.VITE_P2_ANTA_BRAND_ID;
+  const [assetError,setAssetError]=useState('');
+  const [allAssets,setAllAssets]=useState<Brand[]|null>(null);
+  useEffect(()=>{
+    setAllAssets(null);setAssetError('');
+    if(brandId || !automationBrand || !brands.some(b=>b.brand_id===automationBrand))return;
+    const c=new AbortController();
+    readBrandAccess(user.employee_id,automationBrand,user.is_superadmin,c.signal).then(access=>{
+      if(!c.signal.aborted && access.membershipEffective && access.apps.some(app=>app.active && canSearchAssets(automationBrand,{...app,actions:allowedActions(app,access.permission)})))setAllAssets(brands);
+    }).catch(e=>{if(!c.signal.aborted && !(e instanceof ApiError && e.status===403))setAssetError('安踏素材查询授权暂时无法读取。');});return ()=>c.abort();
+  },[brands,brandId,automationBrand,user]);
+  const automationAvailable=brandId ? Boolean(assetApp) : allAssets===brands;
+  const [reportLoad,setReportLoad]=useState<{directory:Brand[];items:ReportRow[];errors:string[];supported:boolean}|null>(null);
+  useEffect(()=>{
+    if(section!=='home'||!brands.length)return;
+    const c=new AbortController();
+    readReportQueue(brands.filter(b=>!brandId||b.brand_id===brandId),user,c.signal).then(data=>{if(!c.signal.aborted)setReportLoad({directory:brands,...data});})
+      .catch(()=>{if(!c.signal.aborted)setReportLoad({directory:brands,items:[],errors:['日报任务暂时无法读取。'],supported:false});});
+    return ()=>c.abort();
+  },[brands,section,brandId,user]);
+  const reportData=reportLoad?.directory===brands?reportLoad:null;
+  const attentionReports=reportData?.items.filter(row=>row.attention)??[];
   const extraLinks = [
     { path: brandPath, label: '品牌工作台' },
     { path: '/downloads', label: '品牌工具集' },
@@ -332,50 +375,54 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
     {section === 'home' ? <section aria-labelledby="dw-employee-heading">
       <DeskPageHeading id="dw-employee-heading" eyebrow="MY WORKSPACE" title="今天，把重要的工作交给系统。"
         subtitle="快速安排任务，系统自动执行；需要你判断时，再提醒你介入。" meta={dateFormat.format(new Date())}/>
+      {assetError && <p role="alert">{assetError}</p>}
       {scope?.message && <p className="dw-scope-message" role="alert">{scope.message}</p>}
       <section aria-labelledby="dw-quick-title">
         <div className="dw-section-head"><h2 id="dw-quick-title">快速操作</h2><span>常用操作，一步开始</span></div>
         <div className="dw-quickbar">
           <QuickAction path={scoped('/workspace/apps')} icon="plus" title="创建任务" description="从已授权的工作台开始"/>
-          <QuickAction path={scoped('/workspace/templates')} icon="layers" title="从模板创建" description="工作流模板待接入"/>
-          <QuickAction icon="brands" title="批量创建" description="批量任务待接入"/>
-          <QuickAction icon="resume" title="继续上次工作"
-            description="最近处理记录待接入"/>
+          <QuickAction path={scoped('/workspace/templates')} icon="layers" title="从模板创建" description="使用工作流配置"/>
+          <QuickAction path={automationAvailable?scoped('/workspace/plans'):undefined} icon="brands" title="批量创建" description={automationAvailable?"一次安排多个货号":"当前品牌未接入批量执行"}/>
+          <QuickAction path={automationAvailable?scoped('/workspace/plans')+'#latest':scoped('/workspace/history')} icon="resume" title="继续上次工作"
+            description={automationAvailable?"查看最近的执行计划":"查看最近的执行记录"}/>
         </div>
       </section>
-      <TaskQueue tasks={tasks} pending={scope === null} input={search} brand={taskBrand}/>
-      {dailyPath && <DailyTaskList path={dailyPath}/>}
-      {storeReport && <StoreDailyReport listOnly brand={brandId} app={storeReport} employee={user.employee_id}/>}
-      {!brandId && <ReportHistory brands={brands} user={user}/>}
+      <TaskQueue reports={reportData?.supported?reportData.items:undefined} reportPending={brands.length>0 && !reportData} reportErrors={reportData?.errors} plans={automationAvailable?planData.plans:undefined} planError={automationAvailable?planData.error:''} tasks={tasks} pending={scope === null} input={search} brand={taskBrand}/>
       <div className="dw-section-head"><h2>常用工作流</h2><Link className="dw-text-link" to={scoped('/workspace/templates')}>查看全部 →</Link></div>
-      <div className="dw-surface"><p className="dw-empty">工作流模板待接入。</p></div>
+      <Link className="dw-text-link" to={scoped('/workspace/templates')}>使用个人或公共模板</Link>
       <div className="dw-employee-lower">
         <section>
           <div className="dw-section-head"><h2>执行计划</h2><Link className="dw-text-link" to={scoped('/workspace/plans')}>查看日程 →</Link></div>
-          <div className="dw-surface"><p className="dw-empty">当前范围的服务端排期待接入。</p></div>
+          {scope?.reviewAccess && <ReviewSchedules brand={brandId}/>}
+          {automationAvailable ? <AutomationDesk section="home" onPlans={receivePlans}/> : scope?.reviewAccess ? null : <p>当前品牌没有可安排的自动任务。</p>}
         </section>
         <section className="dw-surface dw-attention" aria-labelledby="employee-waiting">
           <h3 id="employee-waiting"><UiIcon name="alert"/>需要你处理</h3>
+          {attentionReports.map(row=><Link key={row.brandId+row.id} reloadDocument={row.external} className="dw-note-row" to={row.href}><strong>{row.title}</strong><small>{row.brandName} · {row.label}</small></Link>)}
+          {automationAvailable && planData.plans?.filter(p=>['FAILED','UNKNOWN','AWAITING_APPROVAL','BLOCKED'].includes(p.status)).map(p=><Link className="dw-note-row" key={p.id} to={planLink(p.id)}><strong>{p.sku}</strong><small>{planLabels[p.status]}</small></Link>)}
           {waiting.length ? waiting.map(task => <Link className="dw-note-row" key={task.task_id} to={taskPath(task)}>
             <strong>{task.source?.name || '碧柔复查'}</strong><small>{task.task_id} · {executionStates.get(reviewState(task) ?? '')?.label}</small>
-          </Link>) : <p>{unavailable(tasks, scope === null) || '近期复查任务无需确认。'}</p>}
+          </Link>) : automationAvailable || attentionReports.length ? null : reportData?.errors.length ? <p>部分品牌任务读取失败。</p> : reportData?.supported ? <p>当前没有需要处理的任务。</p> : <p>{unavailable(tasks, scope === null) || '近期复查任务无需确认。'}</p>}
         </section>
       </div>
       <button type="button" className="dw-button dw-workspace-refresh" onClick={refresh} disabled={scope === null}>刷新工作站</button>
     </section> : <section>
       <DeskPageHeading eyebrow={subpage?.eyebrow ?? (module ? module + ' · WORKSPACE' : 'WORKSPACE APPS')} title={current}
         subtitle={selected ? '当前品牌为' + brandName(selected) : '使用品牌筛选查看已授权的工作范围。'}/>
+      {section==='apps' && automationAvailable && <Link className="dw-button" to={scoped('/workspace/plans')}>安排定时任务</Link>}
       {section==='apps' && scope?.reviewAccess === 'execute' && <Link className="dw-button" to={reviewPath({mode:'create'})}>创建碧柔复查</Link>}
-      {section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <AssetSearch name={assetApp.name}/> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
+      {section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <><AssetSearch name={assetApp.name}/><AutomationDesk section="p2"/></> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
         : scope?.reviewAccess ? <BioreReview employee={user.employee_id} canCreate={scope.reviewAccess==='execute'} onDenied={reportDenied}/>
         : <p role="status">{scope?.message || (scope ? '当前账号无碧柔复查访问权限。' : '正在核对复查授权…')}</p>
         : <>
-      {(section==='templates' || section==='plans') && <button className="dw-button" disabled title="模板与排期在工作流节点接入">{section==='templates'?'创建个人模板':'安排任务'}</button>}
+
       {(section === 'history' || section === 'templates') && <div className="dw-task-tabs" aria-label="列表筛选">
         {(section==='history' ? ['全部','已完成','失败','结果待核实'] : ['全部','我的模板','公司公共模板']).map(label=>
           <button key={label} aria-pressed={tab===label} onClick={()=>setTab(label)}>{label}</button>)}
       </div>}
-      <div className="dw-section-head"><h2>{section === 'history' ? '近期复查结果' : section === 'plans' ? '即将执行' : section === 'templates' ? '可用模板' : '可用应用'}</h2></div>
+      {section==='plans' && scope?.reviewAccess && <ReviewSchedules brand={brandId}/>}
+      {['plans','templates','history'].includes(section) && (automationAvailable ? <AutomationDesk section={section} filter={tab} admin={user.is_superadmin}/> : section!=='history' && !(section==='plans' && scope?.reviewAccess) && <p>当前品牌没有可安排的自动任务。</p>)}
+      {!['templates','plans'].includes(section) && (section!=='history' || tasks.status!=='outside' || (!automationAvailable && !dailyPath && !storeReport)) && <><div className="dw-section-head"><h2>{section === 'history' ? '近期复查结果' : section === 'plans' ? '即将执行' : section === 'templates' ? '可用模板' : '可用应用'}</h2></div>
       <div className="dw-surface">
         {section === 'history' ? (() => {
           const completed = recent.filter(task => (historyStates[tab] || ['COMPLETED','SUCCEEDED','FAILED','CANCELLED','UNKNOWN']).includes(reviewState(task) ?? ''));
@@ -387,6 +434,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
           </div> : <AppList apps={(scope?.apps ?? []).filter(app => !module || app.module_id === module)}
             brand={scope?.brand} message={scope?.message || (scope === null ? '正在核对品牌授权…' : '当前范围暂无可用应用。')}/>}
       </div>
+      </>}
       {section==='history' && storeReport && <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id} historyFilter={tab}/>}
       {section==='history' && !brandId && <ReportHistory brands={brands} user={user} filter={tab}/>}
       {dailyPath && (section === 'p1' || section === 'history') &&

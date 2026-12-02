@@ -116,7 +116,7 @@ interface Props {
   onDenied: (error: unknown) => void;
   onDraft: (id: string) => void;
   onUpload: (task: ReviewTask) => void;
-  start: (id: string, preview: Preview) => void;
+  start: (id: string, preview: Preview, dueAt?:string) => void;
 }
 
 interface PendingUpload extends SourceFile {
@@ -149,6 +149,8 @@ function sameFile(a: SourceFile | undefined, b: SourceFile) {
 export default function BiorePreparation({
   draftKey, linkedTask, employee, task, disabled, onDenied, onDraft, onUpload, start,
 }: Props) {
+  const [scheduled,setScheduled]=useState(false);
+  const [dueAt,setDueAt]=useState('');
   const [upload, setUpload] = useState<Upload | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
   const [mapping, setMapping] = useState<Mapping>(emptyMapping);
@@ -628,13 +630,15 @@ export default function BiorePreparation({
             {preview.warnings.map((s, i) => (
               <p key={i}>{s}</p>
             ))}
+            <label>执行方式<select value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>
+            {scheduled && <label>复查执行时间（本机时区）<input type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
             <button
               type="button"
               className="biore-primary"
-              disabled={!task || !preview.entries.length || device?.state !== 'READY'}
-              onClick={() => task && start(task.task_id, preview)}
+              disabled={(scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || device?.state !== 'READY'}
+              onClick={() => task && start(task.task_id, preview, scheduled?new Date(dueAt).toISOString():undefined)}
             >
-              确认并开始复查
+              {scheduled?'确认并安排复查':'确认并开始复查'}
             </button>
           </>
         )}

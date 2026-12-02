@@ -1,3 +1,4 @@
+import {createAutomationApi} from './automation-api.mjs';
 import {createAnfPreview} from './anf-preview.mjs';
 import { createDailyPreview } from './daily-preview.mjs';
 import { searchPreviewAssets } from './asset-preview.mjs';
@@ -5,6 +6,7 @@ import { handleConfigPreview } from './config-preview.mjs';
 import {reviewFixture} from './review-fixture.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,9 +97,9 @@ function metrics(reviewRows, dailyRows) {
   return { date, timezone:'Asia/Shanghai', sources, coverage, totals };
 }
 
-const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19685);
+const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19687);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
-const helpers = ['review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
+const helpers = ['automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
 const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
@@ -122,19 +124,24 @@ if (ensure) {
   if (!ready) throw new Error('预览启动失败，请检查本地端口。');
 }
 else {
-  const employeeReview = reviewFixture({ employee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-tasks.json') });
-  const adminReview = reviewFixture({ employee: adminEmployee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-admin-tasks.json') });
-  const allTasks = () => [...employeeReview.snapshot(), ...adminReview.snapshot()];
+  const reviews=[];
+  const allTasks = () => reviews.flatMap(review=>review.snapshot());
   const daily = createDailyPreview({storePath:resolve(dist,'..','preview-daily.json')});
   const anf=createAnfPreview({storePath:resolve(dist,'..','preview-anf.json'),brandId:configBrands.find(row=>row[1]==='ANF')[0]});
   const csrf = randomUUID();
-  startRoleServer(basePort, false, employeeReview, allTasks, daily, csrf, anf);
-  startRoleServer(basePort + 1, true, adminReview, allTasks, daily, csrf, anf);
+  startRoleServer(basePort, false, reviews, allTasks, daily, csrf, anf);
+  startRoleServer(basePort + 1, true, reviews, allTasks, daily, csrf, anf);
 }
 
-function startRoleServer(port, isAdmin, review, allTasks, daily, csrf, anf) {
-  let denied = false;
+function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
+  const grantFile=resolve(dist,'..','automation-'+port+'-grant.json');
+  let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
   let signedOut = false;
+  const owner=isAdmin?adminEmployee:employee;
+  const review=reviewFixture({employee:owner,biore,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
+    hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand,isAdmin).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
+  reviews.push(review);
+  const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-anta',isAdmin).some(app=>app.actions.includes('asset.search'))});
   createServer(async (req, res) => {
     const expectedHost = '127.0.0.1:' + port;
     if (req.headers.host !== expectedHost || (req.headers.origin && req.headers.origin !== origin(port)) || req.headers['sec-fetch-site'] === 'cross-site' && req.method !== 'GET') {
@@ -154,7 +161,10 @@ function startRoleServer(port, isAdmin, review, allTasks, daily, csrf, anf) {
     };
     if (url.pathname === '/__fixture/role') {
       if (req.method === 'POST') {
-        denied = url.searchParams.get('denied') === 'yes';
+        if(req.headers.origin!==origin(port))return json({detail:'无权修改本机验收身份。'},403);
+        const next=url.searchParams.get('denied')==='yes';
+        writeFileSync(grantFile+'.tmp',JSON.stringify({denied:next}),{flush:true});renameSync(grantFile+'.tmp',grantFile);
+        denied=next;
         signedOut = false;
       }
       return json({ denied, signedOut, isAdmin });
@@ -163,8 +173,9 @@ function startRoleServer(port, isAdmin, review, allTasks, daily, csrf, anf) {
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
-    if (req.method==='POST' && (path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
+    if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
+    if(path==='/api/workstation/automation')return automation(req,res,url,json,{signedOut,denied});
     if (await anf(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut})) return;
     if (path === '/workbench/p2/api/vector/search') {
       if (signedOut || denied) return json({error:'PERMISSION_DENIED'},signedOut?401:403);
@@ -216,7 +227,7 @@ function startRoleServer(port, isAdmin, review, allTasks, daily, csrf, anf) {
         signedOut = true;
         return json({ logged_out: true, upstream_revoked: true });
       }
-      if (path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
+      if (path==='/api/core/v1/automation/my-review-schedules' || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
         if(denied)return json({error:{code:'PERMISSION_DENIED'}},403);
         return await review.handle(req,res,url,json);
       }

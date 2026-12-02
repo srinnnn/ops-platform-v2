@@ -10,7 +10,7 @@ export function isDailyReport(brand:string,app:Application) {
   return Object.hasOwn(brands,brand) && app.module_id==='P1' && app.application_id==='p1-anf-hco-daily-report' && app.actions.includes('view');
 }
 type Run={task_id:string;brand:string;report_date:string;state:string;archive_status:string;report_text?:string|null};
-function readResult(run:Run,brand:string) {
+export function readResult(run:Run,brand:string) {
   if(!run || run.brand!==brands[brand] || typeof run.task_id!=='string' || !/^[\w-]{1,128}$/.test(run.task_id) || !['PENDING','COMPLETED','PARTIAL','FAILED'].includes(run.state) || !['PENDING','ARCHIVED','NOT_APPLICABLE'].includes(run.archive_status) ||
     typeof run.report_date!=='string' || (run.report_text!=null && typeof run.report_text!=='string')) throw Error('返回的日报范围不匹配。');
   return run;
@@ -39,6 +39,16 @@ export default function StoreDailyReport({brand,app,employee,historyFilter,listO
   const [keyConflict,setKeyConflict]=useState(false);
   const keyName='daily:create:'+JSON.stringify([employee,brand]);
   const [reading,setReading]=useState(true);
+  useEffect(()=>{
+    function openTarget(){
+      const id=window.location.hash.slice(1);
+      if(!id.startsWith('report-'))return;
+      const detail=document.getElementById(id);
+      if(detail instanceof HTMLDetailsElement){detail.open=true;detail.scrollIntoView?.();}
+    }
+    openTarget();window.addEventListener('hashchange',openTarget);
+    return ()=>window.removeEventListener('hashchange',openTarget);
+  },[runs,reading]);
   const active=useRef<AbortController|null>(null);
   useEffect(()=>()=>active.current?.abort(),[]);
   const headers=()=>({'X-CSRF-Token':csrfValue()});
@@ -110,7 +120,7 @@ export default function StoreDailyReport({brand,app,employee,historyFilter,listO
     </fieldset>}
     {message && <p role="status">{message}</p>}
     <h3>我的报数记录</h3>
-    {reading ? <p>正在读取…</p> : visible.length ? visible.map(run=><details key={run.task_id}>
+    {reading ? <p>正在读取…</p> : visible.length ? visible.map(run=><details key={run.task_id} id={'report-'+run.task_id}>
       <summary>{run.report_date} · {run.state==='COMPLETED'?'已完成':run.state==='FAILED'?'失败':run.state==='PARTIAL'?'部分完成':run.state==='PENDING'?'等待处理':run.state} · {run.task_id}</summary>
       <p>{run.archive_status==='ARCHIVED'?'已归档':'归档状态：'+run.archive_status}</p>
       {canCreate && run.archive_status==='PENDING' && ['PENDING','COMPLETED','PARTIAL'].includes(run.state) && <button className="dw-button" disabled={busy} onClick={()=>perform(signal=>resume(signal,run.task_id))}>继续处理原任务</button>}

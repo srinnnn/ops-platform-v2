@@ -4,6 +4,7 @@ import { coreAll, type CoreEmployee } from '../api/core';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { brandName, type Brand } from '../workspace/catalog';
+import TaskSummary from './TaskSummary';
 import { cockpitPages } from './cockpitPages';
 import './station-cockpit.css';
 
@@ -13,6 +14,7 @@ const icons = {overview:'brands',efficiency:'clock',brands:'package',business:'a
 const root = '/admin/cockpit';
 const path = (key: Page) => key === 'overview' ? root : root + '/' + key;
 const windows: Record<string,string> = {today:'今天','7d':'近 7 天','30d':'近 30 天',custom:'自定义'};
+const shanghaiDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
 const health = ['服务在线','API 请求量','5xx 错误率','API P95 延迟','数据库连接','事件采集延迟'];
 
 function Panel({heading,metrics,children}: {heading:string;metrics?:string[];children?:ReactNode}) {
@@ -78,6 +80,10 @@ export default function StationCockpit({user}: {user:CoreEmployee}) {
       <button className="dw-button">重置筛选</button>
     </fieldset>;
   }
+  const today = shanghaiDay.format(new Date());
+  const includesToday = range !== 'custom' || (start && end && start <= today && today <= end);
+  const taskSnapshot = Boolean(includesToday) && !directory && (!selected || context) &&
+    <TaskSummary compact brand={selected} moduleId={key === 'business' && module !== '全部' ? module : ''}/>;
   const noSource=<p className="station-pending">统计来源待接入</p>;
   function table(title:string,columns:readonly string[],rows?:Brand[]) {
     return <section><div className="dw-section-head"><h2>{title}</h2></div><div className="dw-surface station-table"><table><thead><tr>{columns.map((v,i)=><th key={i}>{v}</th>)}</tr></thead><tbody>
@@ -97,15 +103,15 @@ export default function StationCockpit({user}: {user:CoreEmployee}) {
     {selected && !context && !directory && <p role="alert">该品牌不存在或已不在当前管理范围内。</p>}
     {key==='overview' && <>
       <div className="station-pair"><Panel heading="平台健康" metrics={health}><Link to={scoped(path('system'))}>查看系统监控 →</Link></Panel>
-      <Panel heading="业务经营" metrics={['业务任务总量','已完成','待执行','明确失败','UNKNOWN','活跃员工']}><Link to={scoped(path('business'))}>查看业务运行 →</Link></Panel></div>
+      <Panel heading="业务经营" metrics={['业务任务总量','已完成','待执行','明确失败','UNKNOWN','活跃员工']}>{taskSnapshot}<Link to={scoped(path('business'))}>查看业务运行 →</Link></Panel></div>
       <div className="station-split"><Panel heading="业务运行趋势">{noSource}</Panel><Panel heading="需要管理员关注">{noSource}</Panel></div>
       {table('品牌运行概览',page.columns,shown.slice(0,5))}<Link className="dw-text-link" to={scoped(path('brands'))}>进入品牌运营分析 →</Link></>}
-    {key==='brands' && <><div className="station-split"><Panel heading="品牌任务量对比">{noSource}</Panel><Panel heading="品牌数据说明">
+    {key==='brands' && <><div className="station-split"><Panel heading="品牌任务量对比">{taskSnapshot}</Panel><Panel heading="品牌数据说明">
       <p>当前可见品牌 {directory ? '—' : brands.length}</p><p>品牌任务与活跃员工按已接入的业务事件统计。</p></Panel></div><div className="station-controls"><input aria-label="搜索品牌" placeholder="搜索品牌名称" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="品牌状态" value={status} onChange={e=>setStatus(e.target.value)}>{['全部','ACTIVE','DISABLED'].map(s=><option key={s}>{s}</option>)}</select></div>
       {table('品牌运营对比',page.columns,shown)}</>}
     {key==='business' && <><div className="dw-task-tabs">{['全部','P1','P2','P3','P4'].map(m=><button key={m} aria-pressed={module===m} onClick={()=>setModule(m)}>{m}</button>)}</div>
-      <div className="station-pair"><Panel heading={module==='全部'?'全业务任务状态':module+' 任务状态'} metrics={['任务总量','已完成','待执行','失败','UNKNOWN','完成率']}/><Panel heading="业务状态边界"><p>任务执行、业务结果和证据归档分别核实。</p></Panel></div>
+      <div className="station-pair"><Panel heading={module==='全部'?'全业务任务状态':module+' 任务状态'} metrics={['任务总量','已完成','待执行','失败','UNKNOWN','完成率']}>{taskSnapshot}</Panel><Panel heading="业务状态边界"><p>任务执行、业务结果和证据归档分别核实。</p></Panel></div>
       <div className="station-split"><Panel heading="业务趋势">{noSource}</Panel><Panel heading="异常明细">{noSource}</Panel></div>{table('P1–P4 业务域对比',page.columns)}</>}
     {key==='system' && <><div className="station-pair"><Panel heading="API 运行指标" metrics={['请求总量','2xx 比例','4xx 比例','5xx 比例','P50 延迟','P95 / P99']}/>
       <Panel heading="数据库运行指标" metrics={['当前连接','活跃连接','等待连接','查询失败','查询 P95','最近成功探测']}/></div><Panel heading="服务与基础设施状态">{noSource}</Panel>{table('运行异常',page.columns)}</>}

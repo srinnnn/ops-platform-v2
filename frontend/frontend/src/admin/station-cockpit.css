@@ -18,3 +18,7 @@
 @media(max-width:760px){.station-controls select{max-width:90px}.digital-admin .dw-topbar{height:auto;min-height:58px;gap:4px;flex-wrap:wrap}.station-panel{padding:14px}.station-controls{gap:3px}}
 
 .station-pending-filters { margin: 16px 0; padding: 0; border: 0; }
+
+.station-panel section[aria-label="今日任务快照"] {border-top:1px solid var(--dw-line);padding:12px 0}
+.station-panel section h3 {font-size:15px;margin:0 0 10px}
+.station-panel section h4 {font-size:13px;margin:10px 0 6px}

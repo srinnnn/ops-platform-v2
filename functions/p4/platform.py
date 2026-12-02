@@ -51,7 +51,7 @@ class Store:
                     raise ValueError("IDEMPOTENCY_CONFLICT")
                 return json.loads(row[1])
             task = {**body, "task_id": uuid.uuid4().hex, "employee_id": owner, "state": state,
-                    "revision": 1, "review_outcome": None}
+                    "revision": 1, "review_outcome": None, "created_at": datetime.now(timezone.utc).isoformat()}
             db.execute("INSERT INTO tasks VALUES(?,?,?,?,?)", (task["task_id"], owner, key, h, json.dumps(task)))
             return task
     def get(self,tid):

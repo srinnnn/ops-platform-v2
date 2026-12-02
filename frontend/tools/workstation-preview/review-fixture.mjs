@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createHash,randomUUID } from 'node:crypto';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -34,8 +35,21 @@ const sample=zip({
 const standard={standard_id:'demo-standard',version:'1',sha256:digest('demo-standard'),name:'合成复查标准',available:true};
 const columns={item_id:'A',label:'B',activity_price:'C',target_price:'D'};
 const option={id:'demo-sheet',sheet:'商品',start_row:2,end_row:2,item_rows:1,columns,period:{start:'2026-12-01T00:00',end:'2026-12-31T23:59'}};
-export function reviewFixture({employee,biore,reviewApp}) {
+export function reviewFixture({employee,biore,reviewApp,storePath}) {
   const tasks=new Map(),keys=new Map(),grants=new Map();
+  if (storePath) {
+    try {
+      for (const record of JSON.parse(readFileSync(storePath, 'utf8'))) {
+        tasks.set(record.row.task_id, record);
+        keys.set(record.row.idempotency_key, record.row.task_id);
+      }
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  function save() {
+    if (!storePath) return;
+    writeFileSync(storePath + '.tmp', JSON.stringify([...tasks.values()]));
+    renameSync(storePath + '.tmp', storePath);
+  }
   function currentRow(rec) {
     const row = rec.row;
     if(rec.dispatched){
@@ -46,8 +60,10 @@ export function reviewFixture({employee,biore,reviewApp}) {
     }
     return row;
   }
-  return async function handle(req,res,url,json) {
+  function snapshot() { return [...tasks.values()].map(currentRow); }
+  async function handle(req,res,url,json) {
     const path=url.pathname,verb=req.method, scoped=url.searchParams.get('brand_id')===biore && url.searchParams.get('application_id')===reviewApp;
+    if (verb !== 'GET') res.once('finish', save);
     const fail=(status,detail)=>json({detail,outcome:'NOT_APPLIED'},status);
     const send=(bytes,type,name)=>{res.writeHead(200,{'Content-Type':type,'Content-Disposition':'attachment; filename="'+name+'"'});res.end(bytes);};
     if(path==='/__fixture/sample.xlsx')return send(sample,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','biore-sample.xlsx');
@@ -68,7 +84,7 @@ export function reviewFixture({employee,biore,reviewApp}) {
       if(body.sha256!==digest(sample)||body.size!==sample.length)return fail(422,'请使用验收入口提供的合成样表');
       const key=req.headers['idempotency-key'];if(!key)return fail(400,'缺少创建标识');
       if(keys.has(key))return json(tasks.get(keys.get(key)).row);
-      const id='demo-'+randomUUID(),row={task_id:id,employee_id:employee,brand_id:biore,application_id:reviewApp,idempotency_key:key,execution_state:'AWAITING_UPLOAD',source:{name:body.filename,size:sample.length,sha256:digest(sample)},archive_state:'PENDING',original_file_id:null,result_file_id:null};
+      const id='demo-'+randomUUID(),row={created_at:new Date().toISOString(),task_id:id,employee_id:employee,brand_id:biore,application_id:reviewApp,idempotency_key:key,execution_state:'AWAITING_UPLOAD',source:{name:body.filename,size:sample.length,sha256:digest(sample)},archive_state:'PENDING',original_file_id:null,result_file_id:null};
       keys.set(key,id);tasks.set(id,{row});return json(row);
     }
     const file=path.match(/^\/api\/core\/v1\/files\/([\w-]+)\/(access-authorizations|content)$/);
@@ -112,4 +128,5 @@ export function reviewFixture({employee,biore,reviewApp}) {
     }
     return fail(409,'当前阶段不支持该操作');
   };
+  return { handle, snapshot };
 }

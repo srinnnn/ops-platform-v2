@@ -1,6 +1,7 @@
 """Remote storage for Bioré web state. P4 still decides every task transition."""
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import hmac
 import json
 import re
@@ -125,7 +126,7 @@ class CoreWorkspace:
     def create(self, owner, key, fields, projection, *, state):
         task = {
             **fields, "task_id": uuid4().hex, "employee_id": owner,
-            "state": state, "review_outcome": None,
+            "state": state, "review_outcome": None, "created_at": datetime.now(timezone.utc).isoformat(),
         }
         request_sha = digest(fields)
         payload = {"task": task}
@@ -250,6 +251,7 @@ def review_response(task, archive, findings):
     } | {
         "state": task["state"],
         "execution_state": task["state"],
+        "created_at": task.get("created_at"),
         "execution_id": task.get("execution_id"),
         "plan_id": task.get("plan_id"),
         "run_id": task.get("run_id"),

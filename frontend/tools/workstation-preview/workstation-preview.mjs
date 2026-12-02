@@ -43,17 +43,20 @@ function auditSnapshot() {
   };
 }
 
-function metrics(queued) {
-  const scope = { brand_id: biore, application_id: 'p1-biore-daily-report', source: 'ops-p1-data' };
-  return {
-    date: dayFormat.format(new Date()), timezone: 'Asia/Shanghai',
-    sources: [{
-      ...scope, module_id: 'P1', as_of: new Date().toISOString(), status: 'AVAILABLE',
-      created_task_count: 7, queued_task_count: queued, running_application_count: 1,
-      coverage: { ...scope, platform_wide: false,
-        metrics: { created_task_count: 'AVAILABLE', queued_task_count: 'AVAILABLE', running_application_count: 'AVAILABLE' } },
-    }],
+function metrics(rows) {
+  const now = new Date();
+  const date = dayFormat.format(now);
+  const scope = { brand_id: biore, application_id: reviewApp, source: 'ops-p4-review' };
+  const source = {
+    ...scope, module_id: 'P4', as_of: now.toISOString(), status: 'AVAILABLE',
+    created_task_count: rows.filter(row => (row.created_at ? dayFormat.format(new Date(row.created_at)) : row.created_day) === date).length,
+    queued_task_count: rows.filter(row => row.execution_state === 'QUEUED').length,
+    running_application_count: Number(rows.some(row => row.execution_state === 'RUNNING')),
+    coverage: { ...scope, platform_wide: false, metrics: {
+      created_task_count: 'AVAILABLE', queued_task_count: 'AVAILABLE', running_application_count: 'AVAILABLE'
+    } }
   };
+  return { date, timezone: 'Asia/Shanghai', sources: [source] };
 }
 
 const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19683);
@@ -80,9 +83,13 @@ if (ensure) {
   }
   if (!ready) throw new Error('预览启动失败，请检查本地端口。');
 }
-else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
-  const reviewHandler=reviewFixture({employee,biore,reviewApp});
-  let taskReads = 0;
+else {
+  const review = reviewFixture({ employee, biore, reviewApp, storePath: resolve(dist, '..', 'preview-tasks.json') });
+  startRoleServer(basePort, false, review);
+  startRoleServer(basePort + 1, true, review);
+}
+
+function startRoleServer(port, isAdmin, review) {
   let denied = false;
   let signedOut = false;
   createServer(async (req, res) => {
@@ -112,7 +119,7 @@ else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
     const id = isAdmin ? adminEmployee : employee;
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
-    if (path==='/__fixture/sample.xlsx' && !isAdmin && !signedOut && !denied) return await reviewHandler(req,res,url,json);
+    if (path==='/__fixture/sample.xlsx' && !isAdmin && !signedOut && !denied) return await review.handle(req,res,url,json);
     if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {
       if (path === '/api/core/v1/auth/login' && req.method === 'GET') {
         signedOut = false; res.writeHead(303,{Location:'/'}); return res.end();
@@ -124,7 +131,7 @@ else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
       }
       if (path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
         if(isAdmin || denied)return json({error:{code:'PERMISSION_DENIED'}},403);
-        return await reviewHandler(req,res,url,json);
+        return await review.handle(req,res,url,json);
       }
       if (req.method !== 'GET') return json({error:{code:'READ_ONLY_PREVIEW'}},405);
       if (path === '/api/core/v1/me') return json({ employee_id: id, name: isAdmin ? '合成超管' : '合成员工', is_superadmin: isAdmin && !denied, revision: 1, status: 'ACTIVE' });
@@ -140,7 +147,7 @@ else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
         if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
-        if (path.endsWith('/statistics/task-summary')) return json(metrics(taskReads++ % 2 ? 3 : 0));
+        if (path.endsWith('/statistics/task-summary')) return json(metrics(review.snapshot()));
         if (path.endsWith('/statistics/audit-summary')) return json(auditSnapshot());
         if (path.endsWith('/audit-events')) return json(page([{
           event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,

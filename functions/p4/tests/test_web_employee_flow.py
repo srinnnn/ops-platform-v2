@@ -161,8 +161,12 @@ def test_web_upload_drives_the_separate_employee_engine(tmp_path, storage):
             tid = task["task_id"]
             path = base+"/tasks/"+tid
             assert task["state"] == "AWAITING_UPLOAD" and task["execution_id"] is None
-            assert remote.get(base+"/tasks",params={"idempotency_key":hdr["Idempotency-Key"]}).json()["items"][0]["task_id"] == tid
-            assert remote.post(draft_path,json=form,headers=hdr).json()["task_id"] == tid
+            created = task["created_at"]
+            assert datetime.fromisoformat(created).utcoffset() == timedelta(0)
+            listed = remote.get(base+"/tasks", params={"idempotency_key":hdr["Idempotency-Key"]}).json()["items"][0]
+            replay = remote.post(draft_path,json=form,headers=hdr).json()
+            for item in (listed, replay):
+                assert (item["task_id"], item["created_at"]) == (tid, created)
             assert remote.post(draft_path,json={**form,"filename":"other.xlsx"},headers=hdr).status_code == 409
             assert remote.post(path+"/dispatch").status_code == 409
             authority.owner = "another-employee"

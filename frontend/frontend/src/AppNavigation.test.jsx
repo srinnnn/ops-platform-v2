@@ -145,13 +145,21 @@ it.each([
   expect(screen.getByRole('link',{name:admin?'品牌运营':'数据工作台'}).getAttribute('aria-current')).toBe('page');
 });
 
+it.each(['', '/business', '/brands'])('驾驶舱正常入口 %s 读取当天的任务统计', async section => {
+  const request = backend(true);
+  window.history.replaceState({}, '', '/admin/cockpit' + section + '?window=today');
+  render(<App/>);
+  await screen.findByRole('region', {name:'今日任务快照'});
+  expect(request.mock.calls.some(([url]) => url.endsWith('/statistics/task-summary'))).toBe(true);
+});
+
 it('普通员工直达驾驶舱子页时无管理数据读取',async()=>{
   const request=backend();
   window.history.replaceState({},'', '/admin/cockpit/security');
   render(<App/>);
   await screen.findByRole('alert');
   expect(document.querySelector('.digital-admin')).toBeNull();
-  expect(request.mock.calls.some(([url])=>url.includes('/admin/'))).toBe(false);
+  expect(request.mock.calls.some(([url])=>url.includes('/admin/') || url.includes('/statistics/'))).toBe(false);
 });
 
 it('仅为重新登录的原员工恢复复查编号，并重新核对品牌范围', async()=>{

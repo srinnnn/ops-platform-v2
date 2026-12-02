@@ -179,6 +179,28 @@ it.each([
   await expect(taskDetail(row.task_id, employee, new AbortController().signal)).rejects.toThrow();
 });
 
+it.each(['draft-a', undefined])('preserves an explicit task when an older upload is pending (%s)', async (taskId) => {
+  const key = 'portal:p4:create:' + JSON.stringify([employee, bioreBrand, bioreApp]) + ':input';
+  localStorage.setItem(key, JSON.stringify({ ...source, key: 'old-upload', task_id: taskId }));
+  const calls: URL[] = [];
+  vi.stubGlobal('fetch', (path: string) => {
+    const url = new URL(path, 'https://portal.invalid');
+    calls.push(url);
+    if (url.pathname.endsWith('/' + row.task_id)) return resolveJson(row);
+    return resolveJson({ items: [], next_cursor: null });
+  });
+  render(
+    <MemoryRouter initialEntries={['/workspace/p4?task_id=review-1']}>
+      <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
+      <CurrentLocation />
+    </MemoryRouter>,
+  );
+  await screen.findByText('未通过');
+  expect(screen.getByTestId('location').textContent).toBe('?task_id=review-1');
+  expect(calls.some(url => url.pathname.endsWith('/draft-a') || url.searchParams.has('idempotency_key'))).toBe(false);
+  expect(localStorage.getItem(key)).toBeTruthy();
+});
+
 it('opens a task deep link, refreshes its status and ignores a late response to an earlier read', async () => {
   let reads = 0;
   let release: (response: Response) => void = () => {};

@@ -19,6 +19,7 @@ import type { Preview } from '../api/biore-types';
 import BiorePreparation, { EvidenceRows } from './BiorePreparation';
 import ReviewArchive from './ReviewArchive';
 import UiIcon from '../ui/UiIcon.jsx';
+import { saveReviewLogin } from './reviewNavigation';
 import { executionStates } from './reviewExecution';
 import './biore-review.css';
 
@@ -81,7 +82,13 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       return '';
     }
   });
-  const selected = query.get('task_id') || lastTask;
+  const linkedTask = query.get('task_id');
+  const selected = linkedTask || (query.get('mode') === 'create' ? '' : lastTask);
+  useEffect(() => {
+    function expired() { if (selected) saveReviewLogin(employee, selected); }
+    window.addEventListener('portal-auth-expired', expired);
+    return () => window.removeEventListener('portal-auth-expired', expired);
+  }, [employee, selected]);
   const [formVersion, setFormVersion] = useState(0);
   const [pending, setPending] = useState(() => {
     try {
@@ -144,6 +151,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     }
     setQuery((previous) => {
       const params = new URLSearchParams(previous);
+      params.delete('mode');
       params.set('task_id', id);
       return params;
     });
@@ -332,12 +340,12 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     }
   }
   useEffect(() => {
-    if (!pending || !canCreate || pending === 'storage-unavailable') return;
+    if (!pending || !canCreate || pending === 'storage-unavailable' || (linkedTask && linkedTask !== pending)) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void recover();
     }, 8000);
     return () => clearInterval(timer);
-  }, [pending, employee, canCreate, generation]);
+  }, [pending, employee, canCreate, generation, linkedTask]);
   async function more() {
     const signal = active.current?.signal;
     if (!next || reading || !signal) return;
@@ -363,12 +371,14 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
   }
 
   return (
-    <section className="biore-review" aria-label="碧柔 P4 复查">
+    <section className="biore-review" aria-label="碧柔 P4 复查"
+      data-result-first={Boolean(selected && detail?.task_id === selected &&
+        !['AWAITING_UPLOAD','AWAITING_CONFIRMATION'].includes(reviewState(detail) ?? ''))}>
       <header className="biore-heading">
         <h3>碧柔 P4 复查</h3>
         <p>核对促销机制、查看复查结果和归档文件。</p>
       </header>
-      {pending && (
+      {pending && (!linkedTask || linkedTask === pending || pending === 'storage-unavailable') && (
         <div className="biore-feedback" role="status">
           {pending === 'storage-unavailable' ? (
             '浏览器无法保存提交标识，操作已暂停。'
@@ -387,10 +397,11 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
         {canCreate && (
           <BiorePreparation
             key={formVersion}
+            linkedTask={linkedTask}
             draftKey={storageKey + ':input'}
             employee={employee}
             task={detail?.task_id === selected ? detail : null}
-            disabled={busy || !!pending}
+            disabled={busy || !!pending || Boolean(linkedTask && detail?.task_id !== linkedTask)}
             onDenied={onDenied}
             onDraft={selectTask}
             onUpload={rememberUpload}
@@ -448,6 +459,8 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           {detail && detail.task_id === selected && (
             <>
               <ExecutionProgress state={reviewState(detail)} />
+              {reviewState(detail) === 'WAITING_LOGIN' && <p role="status">请在员工电脑完成对应渠道的登录。助手会继续当前任务，本页自动更新进度。</p>}
+              {reviewState(detail) === 'UNKNOWN' && <p role="status">执行结果仍待核实。请查看本次任务的采集记录和证据。</p>}
               <dl>
                 <dt>复查结论</dt>
                 <dd>{outcomes.get(detail.review_outcome || '') || '待确认'}</dd>

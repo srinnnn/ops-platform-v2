@@ -36,16 +36,17 @@ iframe{flex:1;width:100%;border:0;background:#F7F8FA}
 <div class="shell">
  <div class="bar">
   <div class="title">
-   <span>数字工作站 · 节点 1 验收</span>
+   <span>数字工作站 · 节点 2 验收</span>
    <span class="badge">本机合成数据</span>
   </div>
   <div class="switcher" id="switcher">
-   <button class="active" data-src="ADMIN_ORIGIN/">超级管理员综合驾驶舱</button>
-   <button data-src="EMPLOYEE_ORIGIN/">员工数字工作站</button>
+   <button data-src="ADMIN_ORIGIN/">超级管理员综合驾驶舱</button>
+   <button class="active" data-src="EMPLOYEE_ORIGIN/">员工数字工作站</button>
   </div>
-  <a class="ext" id="openDirect" href="ADMIN_ORIGIN/" target="_blank" rel="noopener">新窗口打开 ↗</a>
+  <a class="ext" href="EMPLOYEE_ORIGIN/__fixture/sample.xlsx" download>下载合成样表</a>
+  <a class="ext" id="openDirect" href="EMPLOYEE_ORIGIN/" target="_blank" rel="noopener">新窗口打开 ↗</a>
  </div>
- <iframe id="frame" src="ADMIN_ORIGIN/" title="数字工作站预览"></iframe>
+ <iframe id="frame" src="EMPLOYEE_ORIGIN/" title="数字工作站预览"></iframe>
 </div>
 <script>
 const frame=document.getElementById('frame');

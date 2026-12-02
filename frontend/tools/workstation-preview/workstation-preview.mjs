@@ -1,3 +1,4 @@
+import {reviewFixture} from './review-fixture.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
@@ -20,8 +21,6 @@ const brands = [
   { brand_id: biore, name: '碧柔', status: 'ACTIVE', revision: 1, access_epoch: 1 },
   { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 }
 ];
-const review = { task_id: 'demo-task-07', employee_id: employee, brand_id: biore, application_id: reviewApp, execution_state: 'COMPLETED', review_outcome: 'FAIL' };
-const pending = { ...review, task_id: 'demo-task-09', execution_state: 'AWAITING_CONFIRMATION', review_outcome: null };
 const page = items => ({ items, next_cursor: null });
 
 function auditSnapshot() {
@@ -57,9 +56,9 @@ function metrics(queued) {
   };
 }
 
-const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19681);
+const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19683);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
-const stamp = createHash('sha256').update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const stamp = createHash('sha256').update(await readFile(new URL('./review-fixture.mjs',import.meta.url))).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
 if (ensure) {
   async function probe(port) {
@@ -82,6 +81,7 @@ if (ensure) {
   if (!ready) throw new Error('预览启动失败，请检查本地端口。');
 }
 else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
+  const reviewHandler=reviewFixture({employee,biore,reviewApp});
   let taskReads = 0;
   let denied = false;
   let signedOut = false;
@@ -112,6 +112,7 @@ else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
     const id = isAdmin ? adminEmployee : employee;
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
+    if (path==='/__fixture/sample.xlsx' && !isAdmin && !signedOut && !denied) return await reviewHandler(req,res,url,json);
     if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {
       if (path === '/api/core/v1/auth/login' && req.method === 'GET') {
         signedOut = false; res.writeHead(303,{Location:'/'}); return res.end();
@@ -121,17 +122,21 @@ else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
         signedOut = true;
         return json({ logged_out: true, upstream_revoked: true });
       }
+      if (path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
+        if(isAdmin || denied)return json({error:{code:'PERMISSION_DENIED'}},403);
+        return await reviewHandler(req,res,url,json);
+      }
       if (req.method !== 'GET') return json({error:{code:'READ_ONLY_PREVIEW'}},405);
       if (path === '/api/core/v1/me') return json({ employee_id: id, name: isAdmin ? '合成超管' : '合成员工', is_superadmin: isAdmin && !denied, revision: 1, status: 'ACTIVE' });
       if (path === '/api/core/v1/admin/brands' && (!isAdmin || denied)) return json({error:{code:'PERMISSION_DENIED'}},403);
       if (path === '/api/core/v1/brands' || path === '/api/core/v1/admin/brands') return json(page(denied ? [] : brands));
       if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);
       if (path === '/api/core/v1/applications') return json(page(brand === biore
-        ? [{ application_id: reviewApp, name: '碧柔促销复查', module_id: 'P4', active: true, actions: ['view'], revision: 1 },
+        ? [{ application_id: reviewApp, name: '碧柔促销复查', module_id: 'P4', active: true, actions: ['view','execute'], revision: 1 },
            { application_id: 'p1-biore-daily-report', name: '碧柔日报', module_id: 'P1', active: true, actions: ['view'], revision: 1 }]
         : [{ application_id: 'daily', name: '品牌日报', module_id: 'P1', active: true, actions: ['view'], revision: 1 }]));
       if (path === '/api/core/v1/me/permissions') return json({ employee_id: id, brand_id: brand, authorization_revision: 1, permissions: brand === biore
-        ? [{ module_id: 'P4', application_id: reviewApp, action: 'view' }, { module_id: 'P1', application_id: 'p1-biore-daily-report', action: 'view' }] : [{ module_id: 'P1', application_id: 'daily', action: 'view' }] });
+        ? [{ module_id: 'P4', application_id: reviewApp, action: 'view' }, {module_id:'P4',application_id:reviewApp,action:'execute'}, { module_id: 'P1', application_id: 'p1-biore-daily-report', action: 'view' }] : [{ module_id: 'P1', application_id: 'daily', action: 'view' }] });
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
         if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
@@ -141,12 +146,6 @@ else for (const [port, isAdmin] of [[basePort, false], [basePort + 1, true]]) {
           event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,
           brand_id: biore, application_id: reviewApp, action: 'fixture.review.read', status: 'FAILED', receipt_id: 'fixture-receipt-01',
         }]));
-      }
-      if (path.startsWith('/api/p4/v2/')) {
-        if (denied || isAdmin || brand !== biore || url.searchParams.get('application_id') !== reviewApp) return json({}, 403);
-        if (path === '/api/p4/v2/tasks') return json(page([pending, review]));
-        if (path === '/api/p4/v2/tasks/demo-task-07') return json(review);
-        if (path === '/api/p4/v2/tasks/demo-task-09') return json(pending);
       }
       return json({error:{code:'PREVIEW_NOT_CONFIGURED'}},404);
     }

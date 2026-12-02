@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, coreAll, type CoreEmployee } from '../api/core';
@@ -8,6 +8,8 @@ import { operationReceiptsEnabled } from '../api/operations';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { allowedActions, readBrandAccess } from './brandAccess';
 import { applicationPath, brandName, modules, type Application, type Brand } from './catalog';
+import BioreReview from './BioreReview';
+import { reviewPath } from './reviewNavigation';
 import { executionStates } from './reviewExecution';
 import './employee-workspace.css';
 
@@ -15,7 +17,7 @@ type TaskReading =
   | { status: 'outside' | 'unavailable' | 'denied' }
   | { status: 'ready'; items: ReviewTask[]; next: string | null };
 
-type Scope = { brand: Brand | undefined; apps: Application[]; tasks: TaskReading; message?: string };
+type Scope = { reviewAccess?: 'view' | 'execute'; brand: Brand | undefined; apps: Application[]; tasks: TaskReading; message?: string };
 
 const noScope: Scope = { brand: undefined, apps: [], tasks: { status: 'outside' } };
 const moduleIcons = { P1: 'data', P2: 'image', P3: 'settings', P4: 'check' };
@@ -23,7 +25,7 @@ const moduleLabels = { P1: '数据工作台', P2: '素材工作台', P3: '配置
 const queueLimit = 8;
 const scopeRefreshMs = 60_000;
 
-async function readScope(brands: Brand[], brandId: string, user: CoreEmployee, signal: AbortSignal): Promise<Scope> {
+async function readScope(brands: Brand[], brandId: string, user: CoreEmployee, signal: AbortSignal, readQueue: boolean): Promise<Scope> {
   const brand = brands.find(item => item.brand_id === (brandId || bioreBrand));
   if (!brand) return brandId ? { ...noScope, message: '该品牌不存在或当前账号无权访问。' } : noScope;
 
@@ -37,18 +39,20 @@ async function readScope(brands: Brand[], brandId: string, user: CoreEmployee, s
     return scope;
   }
 
+  const reviewAccess = allowedActions(review, access.permission).includes('execute') ? 'execute' : 'view';
+  if (!readQueue) return { ...scope, reviewAccess };
   try {
     const page = await taskPage(user.employee_id, signal);
-    return { ...scope, tasks: { status: 'ready', ...page } };
+    return { ...scope, reviewAccess, tasks: { status: 'ready', ...page } };
   } catch (error) {
     if (error instanceof ApiError && [401, 403].includes(error.status)) {
       return { ...scope, apps: apps.filter(app => app !== review), tasks: { status: 'denied' } };
     }
-    return { ...scope, tasks: { status: 'unavailable' } };
+    return { ...scope, reviewAccess, tasks: { status: 'unavailable' } };
   }
 }
 
-function useWorkspace(user: CoreEmployee, brandId: string) {
+function useWorkspace(user: CoreEmployee, brandId: string, inReview: boolean) {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [reading, setReading] = useState<{ brandId: string; scope: Scope } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -72,7 +76,8 @@ function useWorkspace(user: CoreEmployee, brandId: string) {
 
     async function load() {
       cancel();
-      setReading(null);
+      // Keep an open input form mounted during a background permission check.
+      if (!inReview) setReading(null);
       if (document.hidden) return;
       const controller = new AbortController();
       request = controller;
@@ -84,7 +89,7 @@ function useWorkspace(user: CoreEmployee, brandId: string) {
         const active = result.filter(brand => brand.status === 'ACTIVE');
         directoryLoaded = true;
         setBrands(active);
-        const selection = await readScope(active, brandId, user, signal);
+        const selection = await readScope(active, brandId, user, signal, !inReview);
         if (!signal.aborted) {
           setReading({ brandId, scope: selection });
           if (selection.tasks.status !== 'denied') timer = setTimeout(load, scopeRefreshMs);
@@ -119,7 +124,7 @@ function useWorkspace(user: CoreEmployee, brandId: string) {
       window.removeEventListener('pagehide', suspend);
       window.removeEventListener('pageshow', restore);
     };
-  }, [user, brandId, revision]);
+  }, [user, brandId, revision, inReview]);
 
   function refresh() {
     setReading(null);
@@ -129,7 +134,7 @@ function useWorkspace(user: CoreEmployee, brandId: string) {
 }
 
 function taskPath(task: ReviewTask) {
-  return applicationPath(task.brand_id, task.application_id) + '?' + new URLSearchParams({ task_id: task.task_id });
+  return reviewPath({task_id: task.task_id});
 }
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -207,7 +212,7 @@ function TaskQueue({ tasks, pending, input, brand }: {
           <p className="dw-empty" role="status">{rows.length ? '没有匹配的近期任务。' : '暂无复查任务。'}</p>}
     </div>
     {tasks.status === 'ready' && <div className="dw-queue-more"><Link className="dw-text-link"
-      to={applicationPath(bioreBrand, bioreApp)}>查看全部复查任务 →</Link></div>}
+      to={reviewPath()}>查看全部复查任务 →</Link></div>}
   </section>;
 }
 
@@ -231,7 +236,7 @@ const sectionHeadings = {
 function AppList({ apps, brand, message }: { apps: Application[]; brand: Brand | undefined; message: string }) {
   if (!apps.length || !brand) return <p className="dw-empty" role="status">{message}</p>;
   return <ul className="dw-app-list">
-    {apps.map(app => <li key={app.application_id}><Link to={applicationPath(brand.brand_id, app.application_id)}>
+    {apps.map(app => <li key={app.application_id}><Link to={brand.brand_id === bioreBrand && app.application_id === bioreApp ? reviewPath() : applicationPath(brand.brand_id, app.application_id)}>
       <span><strong>{app.name}</strong><small>{app.module_id} · {brandName(brand)}</small></span><UiIcon name="arrow"/>
     </Link></li>)}
   </ul>;
@@ -240,7 +245,12 @@ function AppList({ apps, brand, message }: { apps: Application[]; brand: Brand |
 function WorkOverview({ user, brandId, selectBrand, section }: {
   user: CoreEmployee; brandId: string; selectBrand: (id: string) => void; section: string;
 }) {
-  const { brands, scope, refresh } = useWorkspace(user, brandId);
+  const inReview = section === 'p4' && brandId === bioreBrand;
+  const { brands, scope, refresh } = useWorkspace(user, brandId, inReview);
+  const [denied,setDenied] = useState(false);
+  const reportDenied = useCallback((error:unknown) => {
+    if (error instanceof ApiError && [401,403].includes(error.status)) setDenied(true);
+  },[]);
   const search = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState('全部');
   const historyStates: Record<string, string[]> = {已完成:['COMPLETED','SUCCEEDED'],失败:['FAILED'],结果待核实:['UNKNOWN']};
@@ -289,7 +299,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
       <section aria-labelledby="dw-quick-title">
         <div className="dw-section-head"><h2 id="dw-quick-title">快速操作</h2><span>常用操作，一步开始</span></div>
         <div className="dw-quickbar">
-          <QuickAction path={scoped('/workspace/apps')} icon="plus" title="创建任务" description="从已授权的工作台开始"/>
+          <QuickAction path={brandId === bioreBrand && scope?.reviewAccess === 'execute' ? reviewPath({mode:'create'}) : scoped('/workspace/apps')} icon="plus" title="创建任务" description="从已授权的工作台开始"/>
           <QuickAction path={scoped('/workspace/templates')} icon="layers" title="从模板创建" description="工作流模板待接入"/>
           <QuickAction icon="brands" title="批量创建" description="批量任务待接入"/>
           <QuickAction icon="resume" title="继续上次工作"
@@ -315,6 +325,11 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
     </section> : <section>
       <DeskPageHeading eyebrow={subpage?.eyebrow ?? (module ? module + ' · WORKSPACE' : 'WORKSPACE APPS')} title={current}
         subtitle={selected ? '当前品牌为' + brandName(selected) : '使用品牌筛选查看已授权的工作范围。'}/>
+      {section==='apps' && scope?.reviewAccess === 'execute' && <Link className="dw-button" to={reviewPath({mode:'create'})}>创建碧柔复查</Link>}
+      {inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
+        : scope?.reviewAccess ? <BioreReview employee={user.employee_id} canCreate={scope.reviewAccess==='execute'} onDenied={reportDenied}/>
+        : <p role="status">{scope?.message || (scope ? '当前账号无碧柔复查访问权限。' : '正在核对复查授权…')}</p>
+        : <>
       {(section==='templates' || section==='plans') && <button className="dw-button" disabled title="模板与排期在工作流节点接入">{section==='templates'?'创建个人模板':'安排任务'}</button>}
       {(section === 'history' || section === 'templates') && <div className="dw-task-tabs" aria-label="列表筛选">
         {(section==='history' ? ['全部','已完成','失败','结果待核实'] : ['全部','我的模板','公司公共模板']).map(label=>
@@ -332,6 +347,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
           </div> : <AppList apps={(scope?.apps ?? []).filter(app => !module || app.module_id === module)}
             brand={scope?.brand} message={scope?.message || (scope === null ? '正在核对品牌授权…' : '当前范围暂无可用应用。')}/>}
       </div>
+      </>}
     </section>}
   </DigitalWorkspaceShell>;
 }
@@ -351,6 +367,6 @@ export default function EmployeeWorkspace({ user }: { user: CoreEmployee }) {
   const brandId = params.get('brand_id') ?? '';
   if (section !== 'home' && section !== 'apps' && !moduleLinks.some(link => link.path === '/workspace/' + section) &&
       !Object.hasOwn(sectionHeadings, section)) return <Navigate to="/workspace" replace/>;
-  return <WorkOverview key={JSON.stringify([user.employee_id, user.is_superadmin, user.revision, section])} user={user} brandId={brandId}
+  return <WorkOverview key={JSON.stringify([user.employee_id, user.is_superadmin, user.revision, section, brandId])} user={user} brandId={brandId}
     section={section} selectBrand={id => setParams(id ? { brand_id: id } : {})}/>;
 }

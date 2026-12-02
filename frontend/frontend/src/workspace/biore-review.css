@@ -298,3 +298,13 @@
 .biore-progress-steps [data-complete="true"]::before { background: #527b83; }
 .biore-progress-steps [data-current="true"]::before { background: var(--biore-primary); }
 .biore-progress-steps [data-current="true"] { color: var(--biore-primary); font-weight: 700; }
+
+.digital-workspace .biore-review {
+  --biore-line: var(--dw-line);
+  --biore-panel: var(--dw-white);
+  --biore-ink: var(--dw-ink);
+  --biore-muted: var(--dw-muted);
+  --biore-primary: var(--dw-link);
+  --biore-tint: var(--dw-blue-soft);
+}
+.digital-workspace .biore-review[data-result-first="true"] .biore-columns { order: 1; }

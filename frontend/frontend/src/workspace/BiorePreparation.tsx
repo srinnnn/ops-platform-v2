@@ -108,6 +108,7 @@ export function EvidenceRows({ rows }: { rows: unknown[] }) {
 }
 
 interface Props {
+  linkedTask: string | null;
   draftKey: string;
   employee: string;
   task: ReviewTask | null;
@@ -146,7 +147,7 @@ function sameFile(a: SourceFile | undefined, b: SourceFile) {
   return a?.sha256 === b.sha256 && a.name === b.name && a.size === b.size;
 }
 export default function BiorePreparation({
-  draftKey, employee, task, disabled, onDenied, onDraft, onUpload, start,
+  draftKey, linkedTask, employee, task, disabled, onDenied, onDraft, onUpload, start,
 }: Props) {
   const [upload, setUpload] = useState<Upload | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
@@ -231,7 +232,7 @@ export default function BiorePreparation({
   useEffect(() => {
     const c = new AbortController();
     async function restore() {
-      if (restored.current) return;
+      if (linkedTask || restored.current) return;
       try {
         const pending = pendingUpload(draftKey);
         if (!pending) return;
@@ -254,7 +255,7 @@ export default function BiorePreparation({
       if (!c.signal.aborted) restored.current = true;
     });
     return () => c.abort();
-  }, [draftKey, employee, onDenied, onDraft, onUpload, task]);
+  }, [draftKey, linkedTask, employee, onDenied, onDraft, onUpload, task]);
   useEffect(() => () => operation.current?.abort(), []);
   async function readFile(file: File) {
     operation.current?.abort();
@@ -280,7 +281,8 @@ export default function BiorePreparation({
       if (c.signal.aborted) return;
       const source = { name: file.name, size: file.size, sha256 };
       original = source;
-      const pending = pendingUpload(draftKey);
+      const previous = pendingUpload(draftKey);
+      const pending = linkedTask && previous?.task_id !== linkedTask ? null : previous;
       if (task && reviewState(task) === 'AWAITING_UPLOAD' && sameFile(task.source, source)) id = task.task_id;
       if (pending && !pending.task_id && !sameFile(pending, source)) {
         throw Error('请先重新选择上次的机制表，核对原上传任务。');

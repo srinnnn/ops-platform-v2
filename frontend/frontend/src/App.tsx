@@ -20,6 +20,7 @@ import './portal.css';
 import './layout/portal-daylight.css';
 
 import EmployeeWorkspace from './workspace/EmployeeWorkspace';
+import { clearReviewLogin, pendingReviewLogin } from './workspace/reviewNavigation';
 import StationCockpit from './admin/StationCockpit';
 
 function DownloadWorkspace() {
@@ -58,14 +59,17 @@ function AuthenticatedApplication() {
   useEffect(()=>{window.scrollTo?.(0,0);},[location.pathname]);
   const connectingPilot = location.pathname === pilotConnectPath;
   useEffect(() => {
-    if (connectingPilot && auth.status === 'authenticated') clearPilotLogin();
-  }, [connectingPilot, auth.status]);
+    if (auth.status !== 'authenticated') return;
+    if (connectingPilot) clearPilotLogin();
+    if (location.pathname !== '/' && location.pathname !== '/login') clearReviewLogin();
+  }, [connectingPilot, auth.status, location.pathname]);
   if(auth.status==='booting' || auth.status==='anonymous' || auth.status==='error') {
     return <LoginPage beforeLogin={connectingPilot ? () => rememberPilotLogin(location.hash) : clearPilotLogin}/>;
   }
   const landing = auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace';
-  if(location.pathname==='/login' || location.pathname==='/home') return <Navigate to={landing} replace/>;
-  if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={pendingPilotLoginPath() ?? landing} replace/>;
+  if(location.pathname==='/home') return <Navigate to={landing} replace/>;
+  if(location.pathname==='/login') return <Navigate to={pendingReviewLogin(auth.user?.employee_id) ?? landing} replace/>;
+  if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={pendingPilotLoginPath() ?? pendingReviewLogin(auth.user?.employee_id) ?? landing} replace/>;
   if (/^\/(workspace|admin\/cockpit)(?:\/|$)/.test(location.pathname) && auth.user) {
     const denied = <section className="workbench-empty" role="alert">当前员工无系统管理权限。 <Link to="/workspace">返回工作总览</Link></section>;
     return <Routes>

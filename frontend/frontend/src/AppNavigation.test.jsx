@@ -153,3 +153,38 @@ it('普通员工直达驾驶舱子页时无管理数据读取',async()=>{
   expect(document.querySelector('.digital-admin')).toBeNull();
   expect(request.mock.calls.some(([url])=>url.includes('/admin/'))).toBe(false);
 });
+
+it('仅为重新登录的原员工恢复复查编号，并重新核对品牌范围', async()=>{
+  const {saveReviewLogin,pendingReviewLogin}=await import('./workspace/reviewNavigation');
+  const brand='f394db42f21dc0b14546113c6bad3224';
+  saveReviewLogin('synthetic-employee','test-review-03');
+  expect(pendingReviewLogin('other')).toBeNull();
+  backend();
+  render(<App/>);
+  await screen.findByText('该品牌不存在或当前账号无权访问。');
+  expect(location.pathname).toBe('/workspace/p4');
+  expect(new URLSearchParams(location.search).get('task_id')).toBe('test-review-03');
+  expect(new URLSearchParams(location.search).get('brand_id')).toBe(brand);
+  expect(screen.queryByRole('region',{name:'碧柔 P4 复查'})).toBeNull();
+  expect(pendingReviewLogin('synthetic-employee')).toBeNull();
+});
+
+it.each([false,true])('在工作站复查页按独立执行权限展示输入区（执行=%s）',async execute=>{
+  const {bioreBrand:brand,bioreApp:app}=await import('./api/p4');
+  const actions=execute?['view','execute']:['view'];
+  const user={employee_id:'fixture',name:'员工',status:'ACTIVE',revision:1,is_superadmin:false};
+  const transport=vi.fn(async(path)=>{
+    const url=new URL(path,location.origin);
+    if(url.pathname.endsWith('/me')) return Response.json(user);
+    if(url.pathname.endsWith('/brands')) return Response.json({items:[{brand_id:brand,name:'碧柔',status:'ACTIVE'}],next_cursor:null});
+    if(url.pathname.endsWith('/applications')) return Response.json({items:[{application_id:app,name:'碧柔复查',module_id:'P4',active:true,actions:['view','execute']}],next_cursor:null});
+    if(url.pathname.endsWith('/permissions')) return Response.json({brand_id:brand,employee_id:user.employee_id,permissions:actions.map(action=>({application_id:app,module_id:'P4',action}))});
+    return Response.json({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  window.history.replaceState({},'', '/workspace/p4?brand_id='+brand);
+  render(<App/>);
+  await screen.findByRole('region',{name:'碧柔 P4 复查'});
+  expect(Boolean(screen.queryByRole('region',{name:'准备复查'}))).toBe(execute);
+  expect(transport.mock.calls.some(([url])=>url.includes('/dispatch'))).toBe(false);
+});

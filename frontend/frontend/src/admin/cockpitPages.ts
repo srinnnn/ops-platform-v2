@@ -1,4 +1,5 @@
 export const cockpitPages = {
+  "dictionary": {label:"数据字典",title:"数据字典",eyebrow:"FIELD DICTIONARY",subtitle:"按品牌查看字段来源和业务口径。",columns:[]},
   "overview": {
     "label": "综合驾驶舱",
     "title": "综合驾驶舱",

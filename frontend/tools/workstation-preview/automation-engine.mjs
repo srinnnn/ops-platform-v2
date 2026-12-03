@@ -34,8 +34,9 @@ export function createAutomationEngine({storePath,authorize,execute,now=Date.now
     return row;
   }
   function create(owner,input) {
-    const {brand,application,action,inputRef,dueAt,batchId=null,requestId=null,requiresApproval=false}=input;
+    const {brand,application,action,inputRef,dueAt,batchId=null,requestId=null,runMode='scheduled',requiresApproval=false}=input;
     for(const value of [owner,brand,application,action,inputRef,dueAt]) field(value);
+    if(!['now','scheduled'].includes(runMode)) fail(422,'执行方式无效。');
     if(batchId!==null) field(batchId);
     if(typeof requiresApproval!=='boolean' || !/(Z|[+-]\d\d:\d\d)$/.test(dueAt) || !Number.isFinite(Date.parse(dueAt))) fail(422,'请核对执行时间和确认要求。');
     if(requestId!==null) {
@@ -43,12 +44,12 @@ export function createAutomationEngine({storePath,authorize,execute,now=Date.now
       const old=records.find(row=>row.owner===owner && row.requestId===requestId);
       if(old){
         if(old.brand!==brand || old.application!==application || old.action!==action || old.inputRef!==inputRef ||
-           old.batchId!==batchId || old.dueAt!==new Date(dueAt).toISOString() || old.requiresApproval!==requiresApproval)
+           (old.runMode??'scheduled')!==runMode || old.batchId!==batchId || old.dueAt!==new Date(dueAt).toISOString() || old.requiresApproval!==requiresApproval)
           fail(409,'该提交编号已用于其他计划。');
         return structuredClone(old);
       }
     }
-    const row={id:randomUUID(),owner,brand,application,action,inputRef,batchId,requestId,
+    const row={id:randomUUID(),owner,brand,application,action,inputRef,batchId,requestId,runMode,
       dueAt:new Date(dueAt).toISOString(),createdAt:clock(),updatedAt:clock(),
       status:requiresApproval?'AWAITING_APPROVAL':'SCHEDULED',requiresApproval,
       notice:requiresApproval?'请确认计划后执行。':null,result:null};
@@ -73,11 +74,13 @@ export function createAutomationEngine({storePath,authorize,execute,now=Date.now
       catch { allowed=false; }
       if(records.find(item=>item.id===id)!==row) continue;
       if(allowed!==true) {update(row,{status:'BLOCKED',notice:'请核对当前品牌和应用授权。'});continue;}
-      const claim=update(row,{status:'RUNNING'});
+      const startedAt=clock();
+      const claim=update(row,{status:'RUNNING',startedAt});
       let outcome;
       try { outcome=await execute(row.owner,claim); } catch { outcome=null; }
       const status=['SUCCEEDED','FAILED'].includes(outcome?.status)?outcome.status:'UNKNOWN';
-      update(row,{status,result:outcome?.result??null,notice:{SUCCEEDED:'任务已完成。',FAILED:'任务执行失败，请查看结果。',UNKNOWN:'执行结果待核实，请检查原任务。'}[status]});
+      const finishedAt=status==='UNKNOWN'?null:clock();
+      update(claim,{status,finishedAt,result:outcome?.result??null,notice:{SUCCEEDED:'任务已完成。',FAILED:'任务执行失败，请查看结果。',UNKNOWN:'执行结果待核实，请检查原任务。'}[status]});
     }
   }
   let pending;
@@ -85,5 +88,11 @@ export function createAutomationEngine({storePath,authorize,execute,now=Date.now
     if(!pending) pending=dispatch().finally(()=>{pending=null;});
     return pending;
   }
-  return {create,approve,cancel,tick,list:owner=>structuredClone(records.filter(row=>row.owner===owner).reverse())};
+  return {create,approve,cancel,tick,list:owner=>structuredClone(records.filter(row=>row.owner===owner).reverse().map(row=>{
+    const span=start=>{
+      const ms=Date.parse(row.finishedAt)-Date.parse(start);
+      return Number.isSafeInteger(ms) && ms>=0 ? ms : null;
+    };
+    return {...row,timing:{executionMs:span(row.startedAt),deliveryMs:span(row.dueAt)}};
+  }))};
 }

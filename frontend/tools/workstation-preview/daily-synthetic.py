@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from datetime import date
+from datetime import date, datetime, timezone
+from time import monotonic_ns
 from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZipInfo
 
@@ -61,11 +62,14 @@ elif sys.argv[1] == "run":
 
         for name, raw in files.items():
             (root / name).write_bytes(raw)
+        started = monotonic_ns()
         result = run_pipeline(DAY, root / "template.xlsx", root, root / "output", root / "page.json")
+        duration = (monotonic_ns() - started) // 1_000_000
+        finished = datetime.now(timezone.utc).isoformat()
         if result.report_path is not None or result.status.value != "failed":
             raise ValueError("Unexpected unapproved report output")
         print(json.dumps({
-            "state": "failed",
+            "state": "failed", "executionMs": duration, "executionFinishedAt": finished,
             "issues": [{"code": issue.code, "message": issue.message} for issue in result.issues],
             "artifacts": {"exceptions": b64(result.exception_path.read_bytes()), "manifest": b64(result.manifest_path.read_bytes())},
         }))

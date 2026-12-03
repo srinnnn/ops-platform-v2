@@ -40,7 +40,7 @@ export function createAutomationApi({storePath,owner,hasGrant,isAdmin=false,shar
   function snapshot(){
     return {reminders:reminders.list(),templates:[publicTemplate,...shared(),...state.templates],plans:engine.list(owner).map(row=>({
       id:row.id,sku:row.inputRef,dueAt:row.dueAt,status:row.status,message:row.notice || row.result?.message,
-      result:row.result,batchId:row.batchId,requiresApproval:row.requiresApproval,
+      finishedAt:row.finishedAt??null,timing:row.timing,result:row.result,batchId:row.batchId,requiresApproval:row.requiresApproval,
     }))};
   }
   async function handle(req,res,url,json,{signedOut,denied}){
@@ -55,16 +55,19 @@ export function createAutomationApi({storePath,owner,hasGrant,isAdmin=false,shar
         const skus=skuList(body.skus);
         if(typeof body.requestId!=='string'||!/^[\w-]{1,80}$/.test(body.requestId)||typeof body.dueAt!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(body.dueAt)||!Number.isFinite(Date.parse(body.dueAt))||
           (body.requiresApproval!==undefined && typeof body.requiresApproval!=='boolean'))throw invalid(422,'日期或提交编号无效。');
+        const runMode=body.runMode===undefined?'scheduled':body.runMode;
+        if(!['now','scheduled'].includes(runMode))throw invalid(422,'执行方式无效。');
         const dueAt=new Date(body.dueAt).toISOString(),requiresApproval=body.requiresApproval===true;
         const remindAt=body.remindAt || null;
         if(remindAt && (typeof remindAt!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(remindAt)||!Number.isFinite(Date.parse(remindAt))||Date.parse(remindAt)>Date.parse(dueAt)))throw invalid(422,'提醒时间须早于或等于执行时间。');
-        const fingerprint=JSON.stringify([skus,dueAt,requiresApproval,remindAt]);
+        const fingerprint=JSON.stringify([skus,dueAt,requiresApproval,remindAt,...(runMode==='now'?['now']:[])]);
         const old=state.submissions.find(x=>x.id===body.requestId);
         if(old && old.fingerprint!==fingerprint)throw invalid(409,'原提交编号已用于另一项计划。');
-        if(!old)save({...state,submissions:[...state.submissions,{id:body.requestId,fingerprint}]});
+        const acceptedAt=old?.acceptedAt??new Date().toISOString();
+        if(!old)save({...state,submissions:[...state.submissions,{id:body.requestId,fingerprint,acceptedAt}]});
         for(const [index,inputRef] of skus.entries()){
           const requestId=createHash('sha256').update(JSON.stringify([owner,body.requestId,index])).digest('hex').slice(0,32);
-          const row=engine.create(owner,{...target,inputRef,dueAt,requiresApproval,requestId,batchId:body.requestId});
+          const row=engine.create(owner,{...target,inputRef,dueAt:runMode==='now'?acceptedAt:dueAt,runMode,requiresApproval,requestId,batchId:body.requestId});
           if(remindAt)reminders.record(row.id,remindAt);
         }
       }else if(body.operation==='saveTemplate'){
@@ -98,6 +101,7 @@ export function createAutomationApi({storePath,owner,hasGrant,isAdmin=false,shar
     }catch(error){const status=Number(error.status||error.statusCode)||503;json({detail:status>=500?'计划服务暂时无法完成请求。':error.message},status);}
     return true;
   }
+  handle.timingRows=()=>snapshot().plans;
   handle.close=()=>clearInterval(timer);
   return handle;
 }

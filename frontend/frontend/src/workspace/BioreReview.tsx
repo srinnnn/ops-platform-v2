@@ -1,3 +1,4 @@
+import {TaskTiming} from './TaskTiming';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/core';
@@ -398,7 +399,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           )}
         </div>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status">{notice}</p>}{selected && detail?.task_id===selected && <TaskTiming timing={detail.timing}/>}
       <div className="biore-columns" data-can-create={canCreate}>
         {canCreate && (
           <BiorePreparation

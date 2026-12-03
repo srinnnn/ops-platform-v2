@@ -17,6 +17,7 @@ export interface Standard {
   available: boolean;
 }
 export interface ReviewTask {
+  timing?:import('../workspace/TaskTiming').Timing;
   task_id: string;
   brand_id: string;
   application_id: string;

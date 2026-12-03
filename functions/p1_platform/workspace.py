@@ -1,9 +1,35 @@
 """The authoritative record for a P1 single-day run and its Core references."""
 
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from time import monotonic_ns
 from fastapi import HTTPException
 
 from platform_task_workspace import WorkspaceError
+
+
+def report_timing(run, delivered):
+    duration = None
+    try:
+        start = datetime.fromisoformat(run["created_at"])
+        end = datetime.fromisoformat(delivered)
+        if start.utcoffset() is not None and end.utcoffset() is not None and end >= start:
+            duration = (end - start) // timedelta(milliseconds=1)
+    except (TypeError, KeyError, ValueError):
+        pass
+    return {"executionMs": run.get("compute_ms") if run.get("compute_attempts") == 1 else None,
+            "deliveryMs": duration}
+
+
+def timed_compute(function, *args):
+    start = monotonic_ns()
+    result = function(*args)
+    return result, (monotonic_ns() - start) // 1_000_000, datetime.now(timezone.utc).isoformat()
+
+
+def begin_compute(payload):
+    run = payload["run"]
+    run["compute_attempts"] = run.get("compute_attempts", 0) + 1
 
 
 class DailyWorkspaces:
@@ -18,11 +44,17 @@ class DailyWorkspaces:
             status = exc.status_code if exc.status_code in {403, 404, 409, 413, 422} else 503
             raise HTTPException(status, exc.code if status != 503 else "P1_WORKSPACE_UNAVAILABLE") from exc
 
-    @staticmethod
-    def _summary(payload):
+    def _summary(self, payload):
         run = payload["run"]
+        delivered = run.get("finished_at") if run.get("state") == "FAILED" else run.get("delivered_at")
+        timing = report_timing(run, delivered)
         return {field: run.get(field) for field in
-                ("job_id", "owner_id", "created_at", "state", "report_date")}
+                ("job_id", "owner_id", "created_at", "state", "report_date")} | {
+            "task_id": run["job_id"], "brand_id": self.client.brand_id,
+            "application_id": self.client.application_id, "timing": timing,
+            "executionFinishedAt": run.get("compute_finished_at") if timing["executionMs"] is not None else None,
+            "deliveryFinishedAt": delivered if timing["deliveryMs"] is not None else None,
+        }
 
     def create(self, owner, key, fingerprint, run):
         payload = {"run": run, "files": {}, "work": {}}
@@ -84,5 +116,7 @@ class DailyWorkspaces:
             if existing != previous:
                 raise HTTPException(409, "P1_FILE_VERSION_CHANGED")
             files[kind] = receipt
+            if kind == "report-text":
+                payload["run"]["delivered_at"] = datetime.now(timezone.utc).isoformat()
 
         self.change(task_id, owner, save)

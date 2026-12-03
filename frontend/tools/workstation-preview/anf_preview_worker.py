@@ -20,7 +20,8 @@ def main():
     data = json.loads(Path(sample_path).read_text(encoding="utf-8"))
     files = {slot: (f"ANF-{slot}.xlsx", base64.b64decode(content, validate=True))
              for slot, content in data["files"].items()}
-    with TemporaryDirectory() as root, client(Path(root), CoreFixture(), employee=employee) as app:
+    core = CoreFixture()
+    with TemporaryDirectory() as root, client(Path(root), core, employee=employee) as app:
         created = app.post("/api/daily-reports", data={"manifest": json.dumps(data["manifest"])},
                            files=files, headers={"Idempotency-Key": key})
         created.raise_for_status()
@@ -34,6 +35,9 @@ def main():
         result.raise_for_status()
         if result.content != row["report_text"].encode("utf-8"):
             raise ValueError("Archived report content differs")
+        summary = core.tasks[("store-anf", row["task_id"])]["summary"]
+        for name in ("executionFinishedAt", "deliveryFinishedAt"):
+            row[name] = summary.get(name)
         return row
 
 

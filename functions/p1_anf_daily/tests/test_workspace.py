@@ -205,6 +205,11 @@ def test_report_survives_core_response_loss_and_restart(tmp_path, lost):
         assert resumed.status_code == 200, resumed.text
         report = resumed.json()
         assert report["state"] == "COMPLETED" and report["archive_status"] == "ARCHIVED"
+        assert report["timing"]["executionMs"] >= 0 and report["timing"]["deliveryMs"] >= 0
+        assert restarted.get(task_path).json()["timing"] == report["timing"]
+        summary = core.tasks[("store-anf", task_id)]["summary"]
+        assert (summary["task_id"], summary["application_id"], summary["brand_id"]) == (task_id, APP_ID, "store-anf")
+        assert summary["timing"] == report["timing"] and summary["executionFinishedAt"] and summary["deliveryFinishedAt"]
         assert report["comparison_date"] == "2025-10-29"
         assert Decimal(report["results"]["current"]["sales"]) == Decimal("50.10")
         assert Decimal(report["results"]["current"]["gross_metrics"]["sales"]) == Decimal("95.20")

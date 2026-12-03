@@ -63,7 +63,7 @@ export function createAnfPreview({storePath, brandId='store-anf'}) {
   }
   const records = readJson(storePath, []);
   const pending = new Map();
-  return async function handle(req,res,url,json,{employee,canExecute,denied,signedOut}) {
+  async function handle(req,res,url,json,{employee,canExecute,denied,signedOut}) {
     const path = url.pathname;
     if (!(path === base || path.startsWith(base + '/') || path.startsWith(samplePrefix))) return false;
     const reply = (body, status=200) => { json(body, status); return true; };
@@ -106,5 +106,10 @@ export function createAnfPreview({storePath, brandId='store-anf'}) {
       console.error('ANF 本机验收失败', error.code || error.name);
       return reply({detail:'本机 ANF 计算服务暂不可用，请核对预览的 Python 环境。'},503);
     }
-  };
+  }
+  handle.timingRows = () => records.map(({row}) => ({
+    brand: brandId, timing: row.timing, executionFinishedAt: row.executionFinishedAt,
+    deliveryFinishedAt: row.deliveryFinishedAt,
+  }));
+  return handle;
 }

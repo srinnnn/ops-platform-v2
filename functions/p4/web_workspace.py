@@ -1,7 +1,7 @@
 """Remote storage for Bioré web state. P4 still decides every task transition."""
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hmac
 import json
 import re
@@ -237,6 +237,20 @@ def record_archive_file(payload, phase, local_ref, item, file_id):
     archived[phase] = receipt
 
 
+def review_timing(task, archived):
+    delivery = None
+    if archived and task.get("state") == "COMPLETED":
+        try:
+            start = datetime.fromisoformat(task["delivery_origin_at"].replace("Z", "+00:00"))
+            end = datetime.fromisoformat(task["delivered_at"].replace("Z", "+00:00"))
+            if start.utcoffset() is not None and end.utcoffset() is not None and end >= start:
+                delivery = (end - start) // timedelta(milliseconds=1)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            pass
+    # Device progress does not identify each active attempt or its human-wait intervals.
+    return {"executionMs": None, "deliveryMs": delivery}
+
+
 def review_response(task, archive, findings):
     def confirmed_id(phase):
         files = archive[phase]["files"] if archive and phase in archive else []
@@ -251,6 +265,8 @@ def review_response(task, archive, findings):
     } | {
         "state": task["state"],
         "execution_state": task["state"],
+        "timing": review_timing(task, archived),
+        "deliveryFinishedAt": task.get("delivered_at") if archived and task["state"] == "COMPLETED" else None,
         "created_at": task.get("created_at"),
         "execution_id": task.get("execution_id"),
         "plan_id": task.get("plan_id"),

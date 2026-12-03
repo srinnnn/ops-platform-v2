@@ -18,6 +18,7 @@ import yaml
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
+from p1_platform.workspace import begin_compute, report_timing, timed_compute
 from p1_platform.dictionary import DictionaryPending, read_dictionary
 
 from ..application.pipeline import CONFIG_ROOT, run_pipeline
@@ -173,7 +174,7 @@ class DailyRunner:
             files[kind] = receipt["file_id"]
 
         def finish(payload):
-            payload["run"].update(**draft["result"], files=files, error=None)
+            payload["run"].update(**draft["result"], files=files, error=None, delivered_at=clock().isoformat())
             payload.pop("lease", None)
             if draft["result"]["state"] == "succeeded":
                 payload["work"].setdefault("audit.report-completed", {
@@ -197,9 +198,9 @@ class DailyRunner:
                 context = current_aliases.set(aliases)
                 try:
                     async with self.compute_slot:
-                        await self.guarded(task_id, actor, token, lambda _: None)
-                        result = await run_in_threadpool(
-                            self.runner, date.fromisoformat(run["report_date"]),
+                        await self.guarded(task_id, actor, token, begin_compute)
+                        result, compute_ms, compute_finished_at = await run_in_threadpool(
+                            timed_compute, self.runner, date.fromisoformat(run["report_date"]),
                             scratch / "template.xlsx", scratch / "inputs", scratch / "output",
                             scratch / run["page_name"],
                         )
@@ -217,7 +218,7 @@ class DailyRunner:
                 }
                 artifacts = {kind: {"name": path.name} for kind, path in output_paths.items()}
                 if draft is None:
-                    draft = {"result": {**outcome, "finished_at": clock().isoformat()}, "artifacts": artifacts}
+                    draft = {"result": {**outcome, "finished_at": clock().isoformat(), "compute_ms": compute_ms, "compute_finished_at": compute_finished_at}, "artifacts": artifacts}
                     await self.guarded(task_id, actor, token, lambda payload: payload.update(output=draft))
                 elif draft["artifacts"] != artifacts or any(draft["result"][k] != v for k, v in outcome.items()):
                     raise HTTPException(409, "P1_REPORT_ARTIFACT_REPLAY_MISMATCH")
@@ -266,7 +267,7 @@ def create_core_daily_app(boundary, runner, save_upload, record_payload):
             lease = payload.get("lease")
             if lease is None or datetime.fromisoformat(lease["expires"]) <= clock():
                 record.state = "awaiting_resume"
-        return record_payload(record, public_path)
+        return record_payload(record, public_path) | {"timing": report_timing(payload["run"], payload["run"].get("delivered_at"))}
 
     async def start(request, background, actor, task_id):
         doc, token = await service.claim(task_id, actor)

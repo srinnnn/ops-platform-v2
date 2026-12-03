@@ -127,13 +127,14 @@ it('restores the tab-scoped pilot challenge after SSO without automatically auth
 
 it.each([
   [false, '/workspace', '今天，把重要的工作交给系统。', 8],
-  [true, '/admin/cockpit', '综合驾驶舱', 7],
+  [true, '/admin/cockpit', '综合驾驶舱', 8],
 ])('按岗位进入数字工作站且只显示一套导航（超管=%s）', async (admin, path, title, count) => {
   backend(admin);
   render(<App/>);
   await screen.findByRole('heading',{name:title,level:1});
   expect(location.pathname).toBe(path);
   expect(document.querySelectorAll('.dw-nav a')).toHaveLength(count);
+  if(admin)expect(screen.getByRole('link',{name:'数据字典'}).getAttribute('href')).toContain('/admin/cockpit/dictionary');
   expect(document.querySelector('.space-shell')).toBeNull();
   const picker = screen.getByRole('combobox',{name:'品牌范围'});
   await screen.findByRole('option',{name:'合成品牌'});

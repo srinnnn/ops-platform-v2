@@ -44,8 +44,8 @@ async function matchesSamples(req, samples) {
   return true;
 }
 
-const publicRun = ({ job_id, report_date, created_at, state, issues, artifacts }) => ({
-  job_id, report_date, created_at, state, issues, downloads: Object.fromEntries(Object.keys(artifacts).map(kind => [kind, true])),
+const publicRun = ({ job_id, report_date, created_at, state, issues, artifacts, timing }) => ({
+  job_id, report_date, created_at, state, issues, timing, downloads: Object.fromEntries(Object.keys(artifacts).map(kind => [kind, true])),
 });
 
 export function createDailyPreview({ storePath }) {
@@ -82,8 +82,10 @@ export function createDailyPreview({ storePath }) {
         if (prior) return json(publicRun(prior), 202);
         const id = JSON.stringify([employee, key]);
         if (!inflight.has(id)) {
+          const createdAt = new Date();
           inflight.set(id, engine('run').then(result => {
-            const job = { ...result, employee, key, job_id: randomUUID(), created_at:new Date().toISOString(), report_date: '2035-01-08' };
+            const job = { ...result, employee, key, job_id: randomUUID(), created_at:createdAt.toISOString(), deliveryFinishedAt:new Date().toISOString(), report_date: '2035-01-08' };
+            job.timing = {executionMs:result.executionMs, deliveryMs:Date.parse(job.deliveryFinishedAt) - createdAt.getTime()};
             const next = [job, ...jobs];
             writeFileSync(storePath + '.tmp', JSON.stringify(next));
             renameSync(storePath + '.tmp', storePath);
@@ -112,5 +114,7 @@ export function createDailyPreview({ storePath }) {
       return fail(405, '不支持此操作。');
     } catch { return fail(503, '本机日报引擎不可用，请检查预览包的 Python 环境。'); }
   };
-  return Object.assign(handle, {snapshot: () => jobs.map(({created_at,state}) => ({created_at,state}))});
+  return Object.assign(handle, {timingRows: () => jobs.map(({timing,executionFinishedAt,deliveryFinishedAt}) => ({
+    brand:base.split('/')[2], timing, executionFinishedAt, deliveryFinishedAt,
+  })),snapshot: () => jobs.map(({created_at,state}) => ({created_at,state}))});
 }

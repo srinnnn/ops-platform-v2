@@ -496,7 +496,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 record = payload.get("preview")
                 if not record or record["input_manifest_ref"] != form.input_manifest_ref:
                     raise HTTPException(409, "FROZEN_STANDARD_MISMATCH")
-                current.update(state="PREPARED", shop_id=record["plan"]["shop_name"],
+                current.update(state="PREPARED", confirmed_at=dispatch_time(), shop_id=record["plan"]["shop_name"],
                                standard=record["standard"], standard_sha256=record["standard"]["sha256"],
                                input_manifest_ref=form.input_manifest_ref)
 
@@ -513,7 +513,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 source_id, standard, plan = manifest(form.input_manifest_ref, task["employee_id"])
                 if source_id != f"task:{tid}":
                     raise HTTPException(409, "FROZEN_STANDARD_MISMATCH")
-                update_task(db, task, state="PREPARED", shop_id=plan["shop_name"],
+                update_task(db, task, state="PREPARED", confirmed_at=dispatch_time(), shop_id=plan["shop_name"],
                             standard=standard, standard_sha256=standard["sha256"],
                             input_manifest_ref=form.input_manifest_ref)
         return public(task)
@@ -613,7 +613,8 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 raise HTTPException(409, "DISPATCH_CONFLICT")
             if not current.get("execution_id") or current["state"] == "SCHEDULED":
                 current["state"] = {"DISPATCHED":"QUEUED"}.get(receipt["status"], receipt["status"])
-            current.update(execution_id=receipt["execution_id"], schedule_id=receipt["schedule_id"])
+            current.update(execution_id=receipt["execution_id"], schedule_id=receipt["schedule_id"],
+                           delivery_origin_at=receipt.get("due_at"))
 
         update_dispatch_task(tid, remember)
         return receipt
@@ -621,14 +622,20 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
     @app.post(PREFIX + "/tasks/{tid}/dispatch")
     def dispatch(tid: str, request: Request):
         employee_task(request, tid, "execute")
-        task = update_dispatch_task(tid, reserve_dispatch)
+        def reserve_immediate(current, payload):
+            first = not current.get("dispatch_issued_at") and not current.get("execution_id")
+            reserve_dispatch(current, payload)
+            if first:
+                current["delivery_origin_at"] = current.get("confirmed_at")
+
+        task = update_dispatch_task(tid, reserve_immediate)
         if task.get("schedule_id"):
             raise HTTPException(409,"TASK_ALREADY_SCHEDULED")
         if not task.get("execution_id"):
             execution = checked_dispatch(request, task)
             def assign(current, _payload):
                 if not current.get("execution_id"):
-                    current.update(state="QUEUED", execution_id=execution)
+                    current.update(state="QUEUED", execution_id=execution, delivery_origin_at=current.get("confirmed_at"))
                 elif current["execution_id"] != execution:
                     raise HTTPException(409,"DISPATCH_CONFLICT")
             task = update_dispatch_task(tid, assign)
@@ -786,8 +793,11 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         if file_id == task["source"]["file_id"]:
             raise HTTPException(409, "ARCHIVE_DISTINCT_FILES_REQUIRED")
         if workspace is not None:
-            def attach_result(_current, payload):
+            def attach_result(current, payload):
+                first_output = "output" not in payload.get("archive", {})
                 record_archive_file(payload, "output", run_id, item, file_id)
+                if first_output:
+                    current["delivered_at"] = dispatch_time()
 
             return archive_snapshot(mutate(tid, attach_result)["_workspace"])
         with store.lock, store.db as db:

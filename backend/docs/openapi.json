@@ -155,6 +155,102 @@
         }
       }
     },
+    "/api/core/v1/admin/execution-timing": {
+      "get": {
+        "description": "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. No task or employee details are returned.",
+        "parameters": [
+          {
+            "description": "Inclusive start date",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive end date",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "delivery_avg_ms": {
+                      "description": "Rounded mean in milliseconds, null when no samples qualify",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "delivery_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "execution_avg_ms": {
+                      "description": "Rounded mean in milliseconds, null when no samples qualify",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "execution_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "execution_count",
+                    "execution_avg_ms",
+                    "delivery_count",
+                    "delivery_avg_ms",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped timing samples"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid date range, brand identifier, repeated or unknown parameter"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}": {
       "get": {
         "description": "Employee session and current P4 view permission. Read the ANF, HCO or BAPE toolkit catalogue scoped to the brand and application.",
@@ -3155,6 +3251,9 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "brand_difference": {
+                            "type": "string"
+                          },
                           "category": {
                             "type": "string"
                           },
@@ -3168,6 +3267,15 @@
                             "type": "string"
                           },
                           "mapping_id": {
+                            "type": "string"
+                          },
+                          "null_meaning": {
+                            "type": "string"
+                          },
+                          "physical_column": {
+                            "type": "string"
+                          },
+                          "physical_table": {
                             "type": "string"
                           },
                           "report": {

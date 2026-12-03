@@ -1,3 +1,5 @@
+import {executionTiming} from './execution-timing.mjs';
+import {fieldDictionaryPreview} from './field-dictionary-preview.mjs';
 import {createAutomationApi} from './automation-api.mjs';
 import {createAnfPreview} from './anf-preview.mjs';
 import { createDailyPreview } from './daily-preview.mjs';
@@ -52,10 +54,10 @@ function applications(brand,isAdmin) {
   if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
   if (config) {
     const apps=[entry('P3',config[2],config[3],['view'])];
-    if(config[1]==='ANF') apps.push(entry('P1','p1-anf-hco-daily-report','ANF 每日报数',isAdmin?['view']:['view','execute','file.upload']));
+    if(config[1]==='ANF') apps.push(entry('P1','p1-anf-hco-daily-report','ANF 每日报数',isAdmin?['view','dictionary.read']:['view','dictionary.read','execute','file.upload']));
     return apps;
   }
-  if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute']),entry('P1','p1-biore-daily-report','碧柔日报',isAdmin?['view']:['view','execute'])];
+  if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute']),entry('P1','p1-biore-daily-report','碧柔日报',isAdmin?['view','dictionary.read']:['view','execute','dictionary.read'])];
   return brand === alternate ? [entry('P1','daily','品牌日报',['view'])] : [];
 }
 const page = items => ({ items, next_cursor: null });
@@ -99,7 +101,8 @@ function metrics(reviewRows, dailyRows) {
 
 const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19687);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
-const helpers = ['automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
+const timingSources=[];
+const helpers = ['execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
 const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
@@ -128,6 +131,7 @@ else {
   const allTasks = () => reviews.flatMap(review=>review.snapshot());
   const daily = createDailyPreview({storePath:resolve(dist,'..','preview-daily.json')});
   const anf=createAnfPreview({storePath:resolve(dist,'..','preview-anf.json'),brandId:configBrands.find(row=>row[1]==='ANF')[0]});
+  timingSources.push(anf.timingRows, daily.timingRows);
   const csrf = randomUUID();
   startRoleServer(basePort, false, reviews, allTasks, daily, csrf, anf);
   startRoleServer(basePort + 1, true, reviews, allTasks, daily, csrf, anf);
@@ -142,6 +146,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand,isAdmin).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
   reviews.push(review);
   const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-anta',isAdmin).some(app=>app.actions.includes('asset.search'))});
+  timingSources.push(()=>automation.timingRows().map(row=>({...row,brand:'demo-anta'})));
   createServer(async (req, res) => {
     const expectedHost = '127.0.0.1:' + port;
     if (req.headers.host !== expectedHost || (req.headers.origin && req.headers.origin !== origin(port)) || req.headers['sec-fetch-site'] === 'cross-site' && req.method !== 'GET') {
@@ -236,10 +241,23 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       if (path === '/api/core/v1/admin/brands' && (!isAdmin || denied)) return json({error:{code:'PERMISSION_DENIED'}},403);
       if (path === '/api/core/v1/brands' || path === '/api/core/v1/admin/brands') return json(page(denied ? [] : brands));
       if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);
+      const dictionary=/^\/api\/core\/v1\/brands\/([^/]+)\/field-dictionary$/.exec(path);
+      if(dictionary){
+        const brandId=dictionary[1],applicationId=url.searchParams.get('application_id');
+        const authorized=applications(brandId,isAdmin).some(app=>app.application_id===applicationId && app.actions.includes('dictionary.read'));
+        const result=fieldDictionaryPreview({brandId,applicationId,report:url.searchParams.get('report'),catalogVersion:url.searchParams.get('catalog_version'),authorized});
+        return json(result.body,result.status);
+      }
       if (path === '/api/core/v1/applications') return json(page(applications(brand,isAdmin)));
       if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:1,
         permissions:applications(brand,isAdmin).flatMap(app=>app.actions.map(action=>({module_id:app.module_id,application_id:app.application_id,action}))) });
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
+      if(path==='/api/core/v1/admin/execution-timing'){
+        if(!isAdmin || denied)return json({error:{code:'PERMISSION_DENIED'}},403);
+        const rows=[...timingSources.flatMap(read=>read()),...allTasks().map(row=>({...row,brand:row.brand_id}))];
+        const stats=executionTiming(url.searchParams,rows);
+        return stats?json(stats):json({error:{code:'VALIDATION_ERROR'}},422);
+      }
       if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
         if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
         if (path.endsWith('/statistics/task-summary')) return json(metrics(allTasks(),daily.snapshot()));

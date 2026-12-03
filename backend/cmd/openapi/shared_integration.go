@@ -132,6 +132,22 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		}
 		responses["404"] = map[string]any{"description": "No original receipt visible for this authorized task"}
 		delete(responses, "409")
+	case "/api/core/v1/admin/execution-timing":
+		op["description"] = "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. No task or employee details are returned."
+		date := map[string]any{"type": "string", "format": "date"}
+		op["parameters"] = []any{
+			map[string]any{"name": "from", "in": "query", "required": true, "description": "Inclusive start date", "schema": date},
+			map[string]any{"name": "to", "in": "query", "required": true, "description": "Inclusive end date", "schema": date},
+			map[string]any{"name": "brand_id", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
+		}
+		count := map[string]any{"type": "integer", "minimum": 0}
+		mean := map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "description": "Rounded mean in milliseconds, null when no samples qualify"}
+		result := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"execution_count", "execution_avg_ms", "delivery_count", "delivery_avg_ms", "source"}, "properties": map[string]any{
+			"execution_count": count, "execution_avg_ms": mean, "delivery_count": count, "delivery_avg_ms": mean, "source": map[string]any{"type": "string"},
+		}}
+		responses["200"] = map[string]any{"description": "Scoped timing samples", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["422"] = map[string]string{"description": "Invalid date range, brand identifier, repeated or unknown parameter"}
+		delete(responses, "409")
 	case "/api/core/v1/statistics/task-summary":
 		op["description"] = "Employee session and active Core superadmin required. P1 and P4 observations carry separate time, scope and coverage. Zero is observed zero. Null is unknown."
 		responses["200"] = map[string]any{"description": "At least one source returned a verifiable snapshot; check its coverage and freshness"}

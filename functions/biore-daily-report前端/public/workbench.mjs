@@ -44,6 +44,10 @@ function renderJob(job) {
   detail.className = "history-id";
   detail.textContent = job.job_id;
   row.append(detail);
+  const duration = document.createElement("p");
+  const seconds = value => Number.isFinite(value) && value >= 0 ? (value / 1000).toLocaleString("zh-CN", {maximumFractionDigits:3}) + " 秒" : "暂无耗时数据";
+  duration.textContent = "执行耗时：" + seconds(job.timing?.executionMs) + "；交付用时：" + seconds(job.timing?.deliveryMs);
+  row.append(duration);
   if (job.dictionary?.catalog_version) {
     const info = document.createElement("p");
     info.textContent = "字典版本 " + job.dictionary.catalog_version + " · SHA256 " + job.dictionary.catalog_sha256;

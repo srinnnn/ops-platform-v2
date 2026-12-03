@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {TaskTiming,type Timing} from './TaskTiming';
 import {Link} from 'react-router-dom';
 import {csrfValue} from '../api/http.js';
 
-export type Plan={id:string;sku:string;dueAt:string;status:string;message?:string;result?:{count?:number;files?:string[];message?:string};batchId?:string};
+export type Plan={timing?:Timing;id:string;sku:string;dueAt:string;status:string;message?:string;result?:{count?:number;files?:string[];message?:string};batchId?:string};
 type Template={id:string;name:string;skus:string[];shared:boolean};
 type Data={plans:Plan[];templates:Template[];reminders?:{id:string;planId:string;message:string;deliveredAt:string}[]};
 const endpoint='/api/workstation/automation';
@@ -49,10 +50,10 @@ export default function AutomationDesk({section,filter='全部',admin=false,onPl
         {timed && <label>执行时间（本机时区）<input type="datetime-local" value={when} onChange={e=>{setWhen(e.target.value);request.current='';}}/></label>}
         <label><input type="checkbox" checked={confirm} onChange={e=>{setConfirm(e.target.checked);request.current='';}}/>执行前由我确认</label>
         {timed && <label>站内提醒时间（可选）<input type="datetime-local" value={reminder} max={when} onChange={e=>{setReminder(e.target.value);request.current='';}}/></label>}
-        <button className="dw-button" disabled={!skus.length||(timed && !!reminder && Date.parse(reminder)>Date.parse(when))||(timed&&!(Date.parse(when)>Date.now()))} onClick={()=>{if(!request.current){request.current=crypto.randomUUID();requestTime.current=new Date().toISOString();}void mutate({operation:'schedule',requestId:request.current,skus,requiresApproval:confirm,...(timed&&reminder?{remindAt:new Date(reminder).toISOString()}:{}),dueAt:timed?new Date(when).toISOString():requestTime.current});}}>确认安排</button>
+        <button className="dw-button" disabled={!skus.length||(timed && !!reminder && Date.parse(reminder)>Date.parse(when))||(timed&&!(Date.parse(when)>Date.now()))} onClick={()=>{if(!request.current){request.current=crypto.randomUUID();requestTime.current=new Date().toISOString();}void mutate({operation:'schedule',requestId:request.current,runMode:timed?'scheduled':'now',skus,requiresApproval:confirm,...(timed&&reminder?{remindAt:new Date(reminder).toISOString()}:{}),dueAt:timed?new Date(when).toISOString():requestTime.current});}}>确认安排</button>
       </fieldset>}
       {section!=='templates' && data.plans.filter(p=>section!=='history'||(filter==='全部'? !['SCHEDULED','PENDING','RUNNING','AWAITING_APPROVAL'].includes(p.status):planLabels[p.status]===filter)).map(p=><details id={'plan-'+p.id} key={p.id} open={window.location.hash==='#plan-'+p.id || (window.location.hash==='#latest' && p.id===latest?.id) || undefined}><summary>{p.sku} · {planLabels[p.status]||p.status} · {new Date(p.dueAt).toLocaleString('zh-CN')}</summary>
-        <p>任务编号 {p.id}</p>{p.batchId && <p>所属批次 {p.batchId}</p>}{p.message && <p>{p.message}</p>}{p.result && <div>{p.result.message && <p>{p.result.message}</p>}{typeof p.result.count==='number' && <p>匹配素材 {p.result.count} 份</p>}{p.result.files?.map(file=><p key={file}>{file}</p>)}</div>}
+        <p>任务编号 {p.id}</p><TaskTiming timing={p.timing}/>{p.batchId && <p>所属批次 {p.batchId}</p>}{p.message && <p>{p.message}</p>}{p.result && <div>{p.result.message && <p>{p.result.message}</p>}{typeof p.result.count==='number' && <p>匹配素材 {p.result.count} 份</p>}{p.result.files?.map(file=><p key={file}>{file}</p>)}</div>}
         {p.status==='AWAITING_APPROVAL' && <button className="dw-button" disabled={busy} onClick={()=>mutate({operation:'approve',id:p.id})}>确认执行</button>}
         {['AWAITING_APPROVAL','PENDING','SCHEDULED'].includes(p.status) && <button className="dw-button" disabled={busy} onClick={()=>mutate({operation:'cancel',id:p.id})}>取消计划</button>}</details>)}
       {!!data.reminders?.length && section!=='templates' && <section><h3>我的站内提醒</h3>{data.reminders.map(n=><p key={n.id}>{new Date(n.deliveredAt).toLocaleString('zh-CN')} · {n.message} <a href={'#plan-'+n.planId}>查看计划</a></p>)}</section>}

@@ -54,3 +54,14 @@ test('retried create is idempotent within one employee and rejects changed input
   assert.throws(()=>engine.create('me',{...plan,inputRef:'different'}),{status:409});
   assert.notEqual(engine.create('other',plan).id,first.id);
 });
+test('execution excludes approval and delivery starts at the original due time',async t=>{
+  const {options,open}=setup(t);
+  let clock=Date.parse(input.dueAt)-5000;
+  options.now=()=>clock;
+  options.execute=async()=>{clock+=39;return {status:'SUCCEEDED'};};
+  const engine=open(),row=engine.create('me',{...input,requiresApproval:true});
+  assert.deepEqual(engine.list('me')[0].timing,{executionMs:null,deliveryMs:null});
+  clock+=8000;engine.approve('me',row.id);await engine.tick();
+  assert.deepEqual(open().list('me')[0].timing,{executionMs:39,deliveryMs:3039});
+  clock+=5000;await engine.tick();assert.deepEqual(engine.list('me')[0].timing,{executionMs:39,deliveryMs:3039});
+});

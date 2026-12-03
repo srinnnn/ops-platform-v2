@@ -10,7 +10,7 @@ from shutil import which
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
@@ -85,8 +85,6 @@ class BrowserTraffic:
 
     watched = {
         ("GET", "/api/core/v1/me"),
-        ("GET", f"{P2}/auth/me"),
-        ("GET", f"{P2}/api/brands"),
         ("POST", f"{P2}/api/vector/search"),
     }
 
@@ -116,8 +114,6 @@ class BrowserTraffic:
                 url = urlsplit(request["url"])
                 key = request["method"], url.path
                 if f"{url.scheme}://{url.netloc}" != ORIGIN or key not in self.watched:
-                    continue
-                if key == ("GET", f"{P2}/auth/me") and parse_qs(url.query).get("brand") != [BRAND]:
                     continue
                 self.pending[request_id] = {"key": key}
             elif request_id in self.pending:
@@ -204,26 +200,32 @@ def journey(browser, client):
           const request = (path, options) => fetch(prefix + path + scope, options);
           const oldPage = await request('/');
           const oldAsset = await request('/app.js');
-          await request('/auth/me');
-          await request('/api/brands');
+          const me = await request('/auth/me');
+          const employee = await me.json();
+          const directory = await request('/api/brands');
+          const brands = await directory.json();
           const config = await (await request('/api/config')).json();
-          await request('/api/vector/search', {
+          const price = await request('/api/vector/search', {
             method: 'POST',
             headers: {'Content-Type':'application/json', 'X-Brand-Code':brand,
                       'X-CSRF-Token':csrf, 'X-Workbench-Token':config.token},
             body: JSON.stringify({query:'FIXTURE-0001最新实际售价是多少', top_k:10})
           });
-          done([oldPage.status, oldAsset.status]);
-        })().catch(() => done([]));
+          await price.json();
+          done({retired:[oldPage.status,oldAsset.status], identity:me.status, employee,
+                directory:directory.status, brands});
+        })().catch(() => done({}));
     """, P2, BRAND, client["csrf"])
-    require(checks == [404, 404], "p2_standalone_retired")
-    _, p2_employee = traffic.response("GET", f"{P2}/auth/me", "p2_core_identity")
+    require(checks.get("retired") == [404, 404], "p2_standalone_retired")
+    require(checks["identity"] == 200, "p2_identity_status")
+    p2_employee = checks["employee"]
     require(
         p2_employee.get("auth_mode") == "core" and p2_employee.get("role") == "member"
         and p2_employee.get("username") == client["employee_id"] and p2_employee.get("brand") == BRAND,
         "p2_employee",
     )
-    _, brand_directory = traffic.response("GET", f"{P2}/api/brands", "p2_brand_directory")
+    require(checks["directory"] == 200, "p2_directory_status")
+    brand_directory = checks["brands"]
     require([brand["code"] for brand in brand_directory["brands"]] == [BRAND], "p2_authorized_brand")
     price, data = traffic.response("POST", f"{P2}/api/vector/search", "p2_price")
     for header_check in ("brand_scoped", "same_origin", "csrf_valid"):

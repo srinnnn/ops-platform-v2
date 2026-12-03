@@ -12,10 +12,10 @@ EXPECTED_SOURCE_SHA="$(git rev-parse HEAD)" bash tests/system/run-linux.sh
 
 Portal, Core and Functions are built from the same commit. The containers share an isolated loopback network namespace. Filesystems and processes are independent. Only the Portal HTTPS origin is used for employee requests. Before/after inspection binds the live container identities and image IDs to the source revision.
 
-使用原生 Core 迁移建立全新 SQLite，再登记合成员工、会话和按品牌的授权。用同一员工会话访问 P1 工作区、P2 工作台、P3 只读预览和 P4 复查草稿；拒绝错误 CSRF 后核对 P2 状态，再经授权写入并读回。重复创建 P4 草稿必须返回同一任务，P1 列表保持自己的数据范围。Chrome 实际打开 Portal 与 P2 并检查页面业务响应。
+使用原生 Core 迁移建立全新 SQLite，再登记合成员工、会话和按品牌的授权。用同一员工会话访问 P1 工作区、P2 工作台、P3 只读预览和 P4 复查草稿；拒绝错误 CSRF 后核对 P2 状态，再经授权写入并读回。重复创建 P4 草稿必须返回同一任务，P1 列表保持自己的数据范围。Chrome 从员工工作站进入素材工作台，核查素材服务接口并确认旧页面已关闭。
 
-The fixture migrates a fresh SQLite database with the actual Core CLI and provisions a synthetic member session and scoped grants. Checks cover the P1 workspace, the P2 workbench and persisted board selection, the P3 read-only preview, and P4 draft persistence, idempotency and domain isolation. Chrome exercises the real Portal and P2 client. Receipt logs contain status checks and immutable IDs. Private fixture values stay on the temporary runner.
+The fixture migrates a fresh SQLite database with the actual Core CLI and provisions a synthetic member session and scoped grants. Checks cover the P1 workspace, the employee materials workspace, P2 identity and persisted board selection, the P3 read-only preview, and P4 draft persistence, idempotency and domain isolation. Chrome exercises the employee Portal and its same-origin P2 APIs. Receipt logs contain status checks and immutable IDs. Private fixture values stay on the temporary runner.
 
-Functions 的验收镜像采用公共 Debian/Python 依赖，并装配原 P1 worker、P2 Web、P3 和 P4。公司离线镜像、真实 UAC 登录、外部 DAM/模型及生产发布分别验收。此处 `/workbench/p2/` 仅在显式启用的本地 HTTPS 验收配置中挂载。
+Functions 的验收镜像采用公共 Debian/Python 依赖，并装配原 P1 worker、P2 Web、P3 和 P4。公司离线镜像、真实 UAC 登录、外部 DAM/模型及生产发布分别验收。本地 HTTPS 验收保留素材服务的接口与健康探针，旧页面及其脚本返回 404。
 
-The integration Functions image uses public Debian/Python inputs and the original P1 worker, P2 web, P3 and P4 implementations. The company offline image, corporate UAC, external DAM/ML and production delivery have separate acceptance requirements. The P2 prefix is enabled by the isolated Portal HTTPS configuration.
+The integration Functions image uses public Debian/Python inputs and the original P1 worker, P2 web, P3 and P4 implementations. The company offline image, corporate UAC, external DAM/ML and production delivery have separate acceptance requirements. The isolated Portal exposes P2 APIs and local health checks. Retired P2 pages return 404.

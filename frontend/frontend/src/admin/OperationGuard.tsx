@@ -369,7 +369,7 @@ export function MutationFeedback() {
     const needsManualReview = operationReceiptsEnabled() && operation?.phase === 'unknown' && operation.stored?.phase === 'unverified';
     return <>
         {status && <p role="status" className="admin-notice">{status}{operationReceiptsEnabled() && !operation && <> <Link to="/operations">查看我的操作</Link></>}{operation?.stored?.target && <span> 已保存记录：{operation.stored.target.id}</span>}</p>}
-        {needsManualReview && <p className="admin-notice">请保留此标签页。请在原业务列表核对原操作，或<Link to="/admin/audit">查看管理审计</Link>。如仍无法确认，请联系负责人处理。</p>}
+        {needsManualReview && <p className="admin-notice">请保留此标签页。请在原业务列表核对原操作，或<Link to="/admin/cockpit/security">查看审计记录</Link>。如仍无法确认，请联系负责人处理。</p>}
         {operation?.phase === 'awaiting' && operation.readback && <button type="button" disabled={busy} onClick={() => void verifyReadback()}>重新读取已保存结果</button>}
     </>;
 }

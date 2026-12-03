@@ -12,6 +12,12 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 # Portal消费的Core契约
 
+## 当前页面与接口边界
+
+员工页面统一使用员工数字工作站，超级管理员页面统一使用管理中心。原品牌工作台和工具集的独立页面已退出导航。员工访问管理路径仍须通过超级管理员检查，服务端继续独立核对身份与权限。原审计和员工概览书签分别进入现有操作审计与员工管理。
+
+本次只调整 Portal 对页面的组织。Core 与 Functions 的资源、任务、回执、文件及业务 API 继续遵循已登记的契约，无数据库变更。旧品牌书签收敛到员工工作站。独立业务页面与设备授权页面已从 Portal 移除。
+
 审计页消费已冻结的 [Core 管理中台审计汇总与明细筛选 V1](https://github.com/srinnnn/ops-platform-docs/blob/4e3ff4a6055aeeced27e88e043082ee0ba30c2ee/docs/contracts/OPS_CORE_AUDIT_DASHBOARD_READ_CONTRACT_V1.md)，Core 合并基线为 `138792565819ffdd4f7844e5dde9a0496892efa4`。
 
 - `GET /statistics/audit-summary` 返回北京时间日期、数据库查询时间、覆盖状态、三个总量及 24 小时桶。员工数为 null 时显示「暂不可统计」，未来小时留空。汇总错误时可独立重试。
@@ -27,7 +33,7 @@ Cookie由Core持有，JS只读__Host-ops-core-csrf并发X-CSRF-Token；请求sam
 
 列表items + next_cursor，目录遍历到null；检测重复游标与100页上限，超限报错不静默截断。GET brands与applications?brand_id、me/permissions?brand_id形成品牌空间；校验权限响应员工和品牌绑定。
 
-品牌目录和当前品牌应用/权限使用独立loading/error/success状态。目录失败不等于空品牌；当前品牌入口要求目录读取成功、品牌存在、应用有效，且当前授权含该应用在同一板块登记的至少一个动作。卡片与应用深链接共享此判定。员工/品牌变化时立即隐藏旧上下文，取消旧请求，并拒绝迟到成功或失败覆盖；重新读取只发GET，不重放管理写入。
+品牌目录和当前品牌应用/权限使用独立loading/error/success状态。目录失败不等于空品牌；当前品牌入口要求目录读取成功、品牌存在、应用有效，且当前授权含该应用在同一板块登记的 view 动作。应用授权清单和旧应用书签共享此判定。员工/品牌变化时立即隐藏旧上下文，取消旧请求，并拒绝迟到成功或失败覆盖；重新读取只发GET，不重放管理写入。
 
 既有管理 POST/PATCH/PUT 使用 Idempotency-Key，修改带读取的 expected_revision。写请求收到 HTTP 202 时以 UNKNOWN 结束本次请求，保留门禁与原幂等键，等待可信的最终状态。Portal 不自动重试。自撤超管成功时按本人标识与安全整数版本通过 GET /me 核验，并刷新客户端身份。目录读回的 revision 必须是安全整数。HTTP 409 保留输入，UNKNOWN、断网和写请求中断不重放。开通及成员关系的修改须对应 PUT 契约正式批准后接入。
 
@@ -63,15 +69,9 @@ SIT 浏览器继续使用同源 `/api/core/`。Portal Nginx 保留原始路径�
 
 待跨仓契约包括资源与执行列表、数仓数据集与字段目录、可信 identity ref 来源、看板后端和工具包发行。
 
-## 工作台品牌目录
+## 工作站品牌授权
 
-登录页和已登录欢迎页均从随包素材渲染 26 个星场 Logo。品牌工作台和管理目录仍通过 Core 核验访问权限。审计筛选输入聚焦时读取现有品牌、员工或应用目录，显示名称建议，提交值仍为原编号。
-
-本次验证的 Core main 为 `e59a1ae83b096dadcf0b72a722ffd4ba7db78cdd`。两个目录返回 `items/next_cursor`，工作台读到游标结束后才展示结果。品牌投影包含 `brand_id/name/display_name/official_name/aliases/status/brand_status/verification_status/access_epoch/revision`。展示名称优先取 `display_name`，兼容旧 `name`。搜索使用 Core 的 `q`，历史组合别名按 Core 返回的独立品牌 ID 展示。
-
-工作台按已认证的 `is_superadmin` 选择目录接口。超管当前品牌的应用入口额外读取现有 `GET /employees/{employee_id}/brand-memberships?brand_id=…` 并要求 `effective=true`。两种身份均继续通过 `GET /applications?brand_id=…` 与 `GET /me/permissions?brand_id=…` 的匹配结果显示入口。Core 仍为 API 鉴权最终判定方。新增的是 Portal 消费逻辑，Core API 和数据结构沿用现有版本。
-
-员工或超管身份变化时丢弃上一工作台状态。工作台请求收到 401/403 时清空目录、搜索和授权结果并取消在途读取。401 继续经过现有全局登录失效处理。
+工作站通过 Core 的 `GET /brands` 读取有效品牌。选定品牌后，查询该品牌的应用和当前员工权限。超管还须核对员工与该品牌的有效成员关系。展示范围按已开通应用、板块与应用上的查看权限决定。切换员工或品牌时重新核对授权。
 
 ## 管理读取专项 V1.1
 
@@ -110,7 +110,22 @@ PR #7 及尚未接入持久回执的写入沿用标签页兼容路径。发送 P
 
 Portal 按对象类型及作用域读取当前业务对象，并核对提交版本。自撤超管通过本人 `/me` 核对身份与版本，同版本超管标志由 Core 在确认事务内对照原提交证据。只有 Core 返回允许的结果知悉方式时展示知悉确认。查询失败或结果未知时保留限制，读回不会自动重发写入或确认。上传使用浏览器 FormData，元数据在前，唯一文件在最后，普通文件名中的字面百分号按 `%25` 发送。
 
-## 碧柔 P4 消费端与任务统计
+## 员工工作站与管理中心
+
+碧柔复查应用的授权员工可从执行计划查看本人的 Core 排程。列表使用 `GET /api/core/v1/automation/my-review-schedules`，取消待执行计划使用 `POST /api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations`。取消后重新读取列表。
+
+员工数据工作台及管理中心的数据字典复用 Core 品牌字段字典 API，需要品牌、P1 应用及 dictionary.read 授权。按品牌展示独立版本和映射，可搜索字段名、源字段、数仓表列及所属报表；未登记的物理表、物理列、空值含义和品牌差异显示待确认。
+
+执行详情读取 timing.executionMs 与 timing.deliveryMs，单位为毫秒。缺少可靠时间证据时显示“暂无耗时数据”。效率分析按当前管理范围、北京时间完成日期和可用样本分别展示平均值和样本数。实际执行耗时不采用包含人工等待的交付时长代算。
+员工通过 /api/core/v1/me/feedback 提交使用问题或改进建议，并分页读取本人的记录和处理回复。管理中心通过 /api/core/v1/admin/feedback 查看和处理，列表隐藏提交人身份。反馈列表显示历史提交。员工可提交工作站通用反馈，或选择品牌及具有查看权限的应用；后一种提交一并发送 brand_id 和 application_id。列表按 Core 回传的提交时名称显示品牌及应用。
+
+员工从工作总览或执行记录进入“我的平台派发记录”。Portal 使用 GET /api/core/v1/me/platform-tasks，按品牌和应用筛选，游标每页 50 条。重新核对授权时隐藏旧数据，拒绝访问和成功读取空列表分别显示。管理员驾驶舱使用 GET /api/core/v1/admin/platform-task-summary，按北京时间创建日期统计；每个执行编号计一次，按品牌、应用及当前状态分组。两端使用 core_executions 来源。原生业务结果和按完成时间计算的耗时各有独立口径。
+
+## 历史业务页面及接口约定
+
+下面保留既有业务接口、参数和交接协议，供维护服务端和其他消费者时查阅。这里的工作台、工具集、任务页和本机授权页描述的是已下线版本的行为。
+
+### 碧柔 P4 消费端与任务统计
 
 Portal 根据本轮授权实现候选接口。P4 的标准、分页、回查及归档字段须在 SIT 启用前与提供方逐项核对。下表记录 Portal 实际读写格式。评审依据为 [P4 任务草案 #19](https://github.com/srinnnn/ops-platform-docs/pull/19)、[归档约定 #23](https://github.com/srinnnn/ops-platform-docs/pull/23)、[P1 指标 #20](https://github.com/srinnnn/ops-platform-docs/pull/20) 和 [P4 指标 #21](https://github.com/srinnnn/ops-platform-docs/pull/21)。
 
@@ -128,7 +143,7 @@ Portal 根据本轮授权实现候选接口。P4 的标准、分页、回查及�
 超管会话读取 `GET /api/core/v1/statistics/task-summary`。响应消费 date、timezone、sources、coverage、totals。每源使用 module_id、source、brand_id、application_id、as_of、status 和 coverage.metrics。三个计数为 created_task_count、queued_task_count、running_application_count。来源范围匹配、统计时点属于上海当天且在五分钟内、该指标标为 AVAILABLE 时才显示非负整数。试点总计取 Core totals，各源未完整确认的指标保留待确认。当前映射按 Core 的 `codex/core-p1-p4-sit-v1` 开发工作树核对，SIT 版本待固定。
 
 
-### BIORE_WEB_REVIEW_V1 员工网页接口
+#### BIORE_WEB_REVIEW_V1 员工网页接口
 
 以下是三仓功能分支联调使用的 P4 v2 接口，位于同源 `/api/p4/v2`。写请求携带 `X-CSRF-Token`，员工身份来自已验证的会话。P4 本机 v1 维持兼容。
 
@@ -144,7 +159,7 @@ Portal 根据本轮授权实现候选接口。P4 的标准、分页、回查及�
 
 权限及文件内容由服务端核验。旧任务保持详情兼容。旧标签页若已提交旧版创建请求，仍可按原键查询、用原输入重试并沿既有链路恢复。
 
-### BIORE_CORE_PERSISTENCE_V1 品牌工具集接口
+#### BIORE_CORE_PERSISTENCE_V1 品牌工具集接口
 
 Portal 在员工有权访问的碧柔品牌详情使用同源 Core 接口。Core 使用当前会话核验对应品牌与应用权限。
 
@@ -155,7 +170,7 @@ Portal 在员工有权访问的碧柔品牌详情使用同源 Core 接口。Core
 
 上海 SIT 先部署 Core 工具集接口及安装包，再更新 Portal。新版 Portal 使用 Core 目录及下载链接。旧链路保留期间，旧 Portal 继续依赖原 P4 接口。切换 P4 网页运行配置后，生产下载统一走 Core。
 
-## 首批上海 SIT 试点
+### 首批上海 SIT 试点
 
 品牌工作区经 Core 应用目录和当前权限决定入口。P4 应用 `p4-anf-hco-review` 分别按 ANF 与 HCO 的品牌授权使用 `/api/p4/v1/tasks`，由员工执行端处理活动复查。应用 `p4-bape-price-verification` 使用 `/api/p4/v1/bape/price-verifications` 的表头预览、文件提交及任务读回。两项均按品牌和应用从 `/api/p4/v1/pilot-shops` 读取店铺。查看与交付时核对任务范围，文件由 P4 申请 Core 授权后下载。
 
@@ -167,7 +182,7 @@ ANF、HCO 和 BAPE 的复查工作区链接到各自品牌的工具集。Portal 
 
 Portal 核对品牌、应用、组件、文件版本、大小、SHA-256 和同源下载路径后展示下载。目录出现意外组件、重复组件或跨品牌路径时整体拒绝。Core 下载时复核当前员工权限和文件字节。
 
-## ANF/HCO 与 BAPE 跨电脑复查
+### ANF/HCO 与 BAPE 跨电脑复查
 
 Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `execute` 权限且状态为 `QUEUED` 的任务，Portal 以当前品牌和应用调用 `GET /api/core/v1/automation/my-review-resources?brand_id=…&application_id=…`。只有返回布尔值 `portable_review_available: true` 才显示本机入口。旧 Core 未返回该字段、响应失败或品牌未开启短期授权时，任务查看和本品牌工具集继续可用。
 
@@ -177,15 +192,9 @@ Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `exec
 
 遇到 `409 REVIEW_TASK_NOT_QUEUED` 或 `503 REVIEW_CLOSURE_TRUST_UNAVAILABLE`，页面提供原任务的进度入口。保留原任务 ID，授权请求超时或回执无效时先回原任务核对，前端不自动重复提交。授权页的「返回任务」打开 `/brands/{brand_id}/applications/{application_id}?task_id={task_id}`，工作台通过 P4 再查同一任务及同一范围。碧柔复查沿用现有 P4 v2 入口。
 
-## 员工工作台
+### 业务接口
 
 Portal 以当前员工在对应品牌、应用上的操作权限显示入口。碧柔日报由其品牌应用路径下的 api/runs 提供近期记录，以 job_id 打开原记录。ANF/HCO 使用同品牌应用下 api/daily-reports 查询和提交；写入需要 execute 和 file.upload，创建携带 Idempotency-Key，恢复通过 POST 到原 task_id 的 resume。配置冲突须核对原任务。仅 TASK_WORKSPACE_IDEMPOTENCY_CONFLICT 允许人工确认后换提交编号。
 
 安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
 本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
-员工数据工作台及管理中心的数据字典复用 Core 品牌字段字典 API，需要品牌、P1 应用及 dictionary.read 授权。按品牌展示独立版本和映射，可搜索字段名、源字段、数仓表列及所属报表；未登记的物理表、物理列、空值含义和品牌差异显示待确认。
-
-执行详情读取 timing.executionMs 与 timing.deliveryMs，单位为毫秒。缺少可靠时间证据时显示“暂无耗时数据”。效率分析按当前管理范围、北京时间完成日期和可用样本分别展示平均值和样本数。实际执行耗时不采用包含人工等待的交付时长代算。
-员工通过 /api/core/v1/me/feedback 提交使用问题或改进建议，并分页读取本人的记录和处理回复。管理中心通过 /api/core/v1/admin/feedback 查看和处理，列表隐藏提交人身份。反馈列表显示历史提交。员工可提交工作站通用反馈，或选择品牌及具有查看权限的应用；后一种提交一并发送 brand_id 和 application_id。列表按 Core 回传的提交时名称显示品牌及应用。
-
-员工从“我的任务”或“执行记录”进入“我的平台派发记录”。Portal 使用 GET /api/core/v1/me/platform-tasks，按品牌和应用筛选，游标每页 50 条。重新核对授权时隐藏旧数据，拒绝访问和成功读取空列表分别显示。管理员驾驶舱使用 GET /api/core/v1/admin/platform-task-summary，按北京时间创建日期统计；每个执行编号计一次，按品牌、应用及当前状态分组。两端使用 core_executions 来源。原生业务结果和按完成时间计算的耗时各有独立口径。

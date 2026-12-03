@@ -76,7 +76,7 @@ describe('UAC 登录名登记', () => {
         render(<AdminPage section="employees"/>);
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: '合成新员工' } });
         const login = screen.getByLabelText('UAC 登录名');
-        const submit = screen.getByRole('button', { name: '保存员工管理' });
+        const submit = screen.getByRole('button', { name: '保存员工' });
         fireEvent.change(login, { target: { value: 'Fixture.Pinyin' } });
         fireEvent.click(submit);
         expect(await screen.findByText(/请填写员工实际的小写/)).toBeTruthy();
@@ -132,11 +132,11 @@ describe('Core management trust and recovery', () => {
         mocks.request.mockRejectedValue(Object.assign(new Error('合成断线'), { status: 503, outcome: 'UNKNOWN' }));
         const page = render(<AdminPage section="employees"/>);
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: '待核验员工' } });
-        fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+        fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
         await screen.findByText(/提交结果未知/);
         page.rerender(<AdminPage section="brands"/>);
         if (target === 'employees') page.rerender(<AdminPage section="employees"/>);
-        const save = screen.getByRole('button', { name: target === 'brands' ? '保存品牌管理' : '保存员工管理' });
+        const save = screen.getByRole('button', { name: target === 'brands' ? '保存品牌' : '保存员工' });
         expect(save.disabled || save.closest('fieldset').disabled).toBe(true);
         fireEvent.submit(save.closest('form'));
         expect(mocks.request).toHaveBeenCalledTimes(1);
@@ -149,7 +149,7 @@ describe('Core management trust and recovery', () => {
         const page = render(<AdminPage section="employees"/>);
         await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1));
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: employee.name } });
-        fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+        fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
         await screen.findByText(/已锁定再次提交/);
         page.rerender(<AdminPage section="brands"/>);
         fireEvent.click(screen.getByRole('button', { name: '重新读取已保存结果' }));
@@ -161,7 +161,7 @@ describe('Core management trust and recovery', () => {
         mocks.request.mockRejectedValueOnce(Object.assign(new Error('合成断线'), { status: 503, outcome: 'UNKNOWN' }));
         const page = render(<AdminPage section="employees"/>);
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: '只在表单中的名字' } });
-        fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+        fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
         await screen.findByText(/提交结果未知/);
         const storageKey = sessionStorage.key(0);
         const raw = sessionStorage.getItem(storageKey);
@@ -170,7 +170,7 @@ describe('Core management trust and recovery', () => {
         page.unmount();
         render(<AdminPage section="employees"/>);
         await screen.findByText(/提交结果未知/);
-        const save = screen.getByRole('button', { name: '保存员工管理' });
+        const save = screen.getByRole('button', { name: '保存员工' });
         expect(save.disabled || save.closest('fieldset').disabled).toBe(true);
         fireEvent.submit(save.closest('form'));
         expect(mocks.request).toHaveBeenCalledTimes(1);
@@ -184,9 +184,9 @@ describe('Core management trust and recovery', () => {
         });
         const page = render(<AdminPage section="employees"/>);
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: employee.name } });
-        fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+        fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
         page.rerender(<AdminPage section="brands"/>);
-        fireEvent.submit(screen.getByRole('button', { name: '保存品牌管理' }).closest('form'));
+        fireEvent.submit(screen.getByRole('button', { name: '保存品牌' }).closest('form'));
         expect(mocks.request).toHaveBeenCalledTimes(1);
         finish(Object.assign(new Error('Core 明确拒绝'), { status: 422, outcome: 'NOT_APPLIED' }));
         await screen.findByText('Core 明确拒绝');
@@ -197,7 +197,7 @@ describe('Core management trust and recovery', () => {
         try {
             render(<AdminPage section="employees"/>);
             fireEvent.change(screen.getByLabelText('名称'), { target: { value: employee.name } });
-            fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+            fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
             await screen.findByText(/无法安全读取或更新/);
             expect(mocks.request).not.toHaveBeenCalled();
         } finally {
@@ -213,7 +213,7 @@ describe('Core management trust and recovery', () => {
         const page = render(<AdminPage section="employees"/>);
         await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1));
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: saved.name } });
-        fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+        fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
         await screen.findByText(/已锁定再次提交/);
         const key = sessionStorage.key(0);
         expect(JSON.parse(sessionStorage.getItem(key))).toEqual({ key: mocks.request.mock.calls[0][1].idempotencyKey, type: 'employees', phase: 'applied', target: { id: saved.employee_id, version: 8 } });
@@ -340,17 +340,17 @@ describe('Core management trust and recovery', () => {
         expect(screen.queryByRole('button',{name:'加载更多审计明细'})).toBeNull();
     });
     it('does not request admin records for a non-admin', () => { mocks.user = { is_superadmin: false }; render(<AdminPage section="employees"/>); expect(screen.getByRole('alert').textContent).toContain('无管理权限'); expect(mocks.list).not.toHaveBeenCalled(); });
-    it('uses loaded revision, writes once, and reads back automatically', async () => { mocks.request.mockResolvedValue({ ...employee, revision: 8 }); mocks.list.mockResolvedValueOnce({ items: [employee], next_cursor: null }).mockResolvedValue({ items: [{ ...employee, revision: 8 }], next_cursor: null }); render(<AdminPage section="employees"/>); fireEvent.click(await screen.findByRole('button', { name: '编辑 合成员工' })); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '更新姓名' } }); fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '合成验证' } }); fireEvent.click(screen.getByRole('button', { name: '保存员工管理' })); await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1)); expect(mocks.request.mock.calls[0][0]).toBe('/employees/employee-one'); expect(mocks.request.mock.calls[0][1]).toMatchObject({ method: 'PATCH', body: { expected_revision: 7, name: '更新姓名', reason: '合成验证' } }); expect(mocks.request.mock.calls[0][1].idempotencyKey).toBeTruthy(); await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2)); });
+    it('uses loaded revision, writes once, and reads back automatically', async () => { mocks.request.mockResolvedValue({ ...employee, revision: 8 }); mocks.list.mockResolvedValueOnce({ items: [employee], next_cursor: null }).mockResolvedValue({ items: [{ ...employee, revision: 8 }], next_cursor: null }); render(<AdminPage section="employees"/>); fireEvent.click(await screen.findByRole('button', { name: '编辑 合成员工' })); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '更新姓名' } }); fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '合成验证' } }); fireEvent.click(screen.getByRole('button', { name: '保存员工' })); await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1)); expect(mocks.request.mock.calls[0][0]).toBe('/employees/employee-one'); expect(mocks.request.mock.calls[0][1]).toMatchObject({ method: 'PATCH', body: { expected_revision: 7, name: '更新姓名', reason: '合成验证' } }); expect(mocks.request.mock.calls[0][1].idempotencyKey).toBeTruthy(); await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2)); });
     it('locks a confirmed create after readback failure and retries only its GET',async()=>{
         mocks.list.mockResolvedValueOnce({items:[],next_cursor:null}).mockRejectedValueOnce(Object.assign(new Error('读取失败'),{status:503,outcome:'NOT_APPLIED'})).mockResolvedValueOnce({items:[{...employee,name:'新增姓名'}],next_cursor:null});
         mocks.request.mockResolvedValue({...employee,name:'新增姓名'});
         render(<AdminPage section="employees"/>);
         await waitFor(()=>expect(mocks.list).toHaveBeenCalledTimes(1));
         fireEvent.change(screen.getByLabelText('名称'),{target:{value:'新增姓名'}});
-        fireEvent.click(screen.getByRole('button',{name:'保存员工管理'}));
+        fireEvent.click(screen.getByRole('button',{name:'保存员工'}));
         await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('已锁定再次提交'));
         expect(screen.getByRole('status').textContent).toContain('employee-one');
-        const save=screen.getByRole('button',{name:'保存员工管理'});
+        const save=screen.getByRole('button',{name:'保存员工'});
         expect(save.disabled||save.closest('fieldset').disabled).toBe(true);
         fireEvent.click(save);fireEvent.submit(save.closest('form'));
         expect(mocks.request).toHaveBeenCalledTimes(1);
@@ -360,13 +360,13 @@ describe('Core management trust and recovery', () => {
         expect(mocks.list).toHaveBeenCalledTimes(3);
         expect(screen.getByLabelText('名称').value).toBe('');
     });
-    it('preserves inputs after revision conflict', async () => { mocks.request.mockRejectedValue(Object.assign(new Error('版本冲突'), { status: 409, code: 'REVISION_CONFLICT', outcome: 'NOT_APPLIED' })); render(<AdminPage section="employees"/>); fireEvent.click(await screen.findByRole('button', { name: '编辑 合成员工' })); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '保留编辑' } }); fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '验证冲突' } }); fireEvent.click(screen.getByRole('button', { name: '保存员工管理' })); await waitFor(() => expect(screen.getByRole('status').textContent).toContain('输入已保留')); expect(screen.getByLabelText('名称').value).toBe('保留编辑'); expect(mocks.request).toHaveBeenCalledTimes(1); });
-    it.each([false, true])('locks unknown writes without blind replay when retryable=%s', async retryable => { mocks.request.mockRejectedValue(Object.assign(new Error('连接断开'), { status: 503, outcome: 'UNKNOWN', retryable })); render(<AdminPage section="employees"/>); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新增合成人员' } }); fireEvent.click(screen.getByRole('button', { name: '保存员工管理' })); await waitFor(() => expect(screen.getByRole('status').textContent).toContain('结果未知')); const button = screen.getByRole('button', { name: '保存员工管理' }); expect(button.disabled || button.closest('fieldset').disabled).toBe(true); fireEvent.click(button); fireEvent.submit(button.closest('form')); expect(mocks.request).toHaveBeenCalledTimes(1); });
+    it('preserves inputs after revision conflict', async () => { mocks.request.mockRejectedValue(Object.assign(new Error('版本冲突'), { status: 409, code: 'REVISION_CONFLICT', outcome: 'NOT_APPLIED' })); render(<AdminPage section="employees"/>); fireEvent.click(await screen.findByRole('button', { name: '编辑 合成员工' })); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '保留编辑' } }); fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '验证冲突' } }); fireEvent.click(screen.getByRole('button', { name: '保存员工' })); await waitFor(() => expect(screen.getByRole('status').textContent).toContain('输入已保留')); expect(screen.getByLabelText('名称').value).toBe('保留编辑'); expect(mocks.request).toHaveBeenCalledTimes(1); });
+    it.each([false, true])('locks unknown writes without blind replay when retryable=%s', async retryable => { mocks.request.mockRejectedValue(Object.assign(new Error('连接断开'), { status: 503, outcome: 'UNKNOWN', retryable })); render(<AdminPage section="employees"/>); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新增合成人员' } }); fireEvent.click(screen.getByRole('button', { name: '保存员工' })); await waitFor(() => expect(screen.getByRole('status').textContent).toContain('结果未知')); const button = screen.getByRole('button', { name: '保存员工' }); expect(button.disabled || button.closest('fieldset').disabled).toBe(true); fireEvent.click(button); fireEvent.submit(button.closest('form')); expect(mocks.request).toHaveBeenCalledTimes(1); });
     it('does not automatically resubmit a retryable NOT_APPLIED write', async () => {
         mocks.request.mockRejectedValue(Object.assign(new Error('依赖服务暂不可用'), { status: 503, outcome: 'NOT_APPLIED', retryable: true }));
         render(<AdminPage section="employees"/>);
         fireEvent.change(screen.getByLabelText('名称'), { target: { value: '保留合成输入' } });
-        fireEvent.click(screen.getByRole('button', { name: '保存员工管理' }));
+        fireEvent.click(screen.getByRole('button', { name: '保存员工' }));
         await waitFor(() => expect(screen.getByRole('status').textContent).toContain('依赖服务暂不可用'));
         expect(screen.getByLabelText('名称').value).toBe('保留合成输入');
         expect(mocks.request).toHaveBeenCalledTimes(1);
@@ -480,9 +480,9 @@ it('keeps a saved employee locked when Core returns the readback revision as a s
     mocks.list.mockResolvedValue({ items: [{ ...employee, revision: String(employee.revision) }], next_cursor: null });
     render(<AdminPage section="employees"/>);
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: employee.name } });
-    fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form'));
+    fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form'));
     await screen.findByText(/已锁定再次提交/);
-    expect(screen.getByRole('button', { name: '新增员工管理' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: '新增员工' }).disabled).toBe(true);
     expect(mocks.request).toHaveBeenCalledTimes(1);
 });
 

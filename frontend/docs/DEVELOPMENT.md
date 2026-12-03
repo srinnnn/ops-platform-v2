@@ -56,17 +56,15 @@ SIT 发布 1032957 曾因 `/tmp/nginx.pid` 权限失败，另有平台附加钩�
 V2 三容器合成验收使用独立 HTTPS Portal 与单一 Core 员工会话。监听器、TLS 挂载和 P2 浏览器步骤见 [V2 本地容器](V2_LOCAL_CONTAINER.md#三容器-https-验收--three-container-https-acceptance)。
 The V2 three-container fixture uses a dedicated HTTPS Portal and one Core employee session. See the [V2 local container guide](V2_LOCAL_CONTAINER.md#三容器-https-验收--three-container-https-acceptance) for listeners, the TLS mount, and browser steps for P2.
 
-星系主题使用 Canvas 和 CSS。欢迎页与登录页自动旋转，支持拖动、方向键与减少动态效果，不再显示暂停、重播及右下角提示。工具集复用双轨品牌轮播。子页面 WorkspaceStars 调用欢迎页同一个 galaxy.js，以象牙白配色、300 秒周期缓慢旋转，最多 20 fps 绘制；后台及欢迎页暂停，减少动态效果时静止。定向验证可运行 `pnpm --dir frontend test src/layout/WorkspaceStars.test.jsx`；浏览器还需核对实际旋转、减少动态效果及两页均无星场工具栏。Apple 设备优先使用系统字体，Windows 回退到本机无衬线字体。
-
 登录视觉复用 HeroPage，匿名时不传 directoryPath，通过 loginArtwork 传入 26 个仅展示的本地 Logo；匿名、booting 和 error 状态均保留 Logo。`pnpm --dir frontend test --maxWorkers=2 src/auth/LoginPage.test.jsx src/auth/AuthProvider.test.jsx src/AppNavigation.test.jsx` 验证登录、防重复跳转、服务失败重试与导航。实际浏览器需分别检查匿名 `/me` 401、依赖失败、身份检查中和已登录页面；本地合成身份入口仅验证路径/呈现，不能标作公司 UAC PASS。全屏检查应读取实际 innerWidth 与 clientWidth，避免将 Windows 缩放后的配置宽度误作 CSS 宽度。
 
 完整命令见README及tools/README。Windows x64 / Node v24.19.0 / pnpm11.19.0；React19.1.0、Vite6.3.5、Motion14.1.0、GSAP3.15.0、OGL1.0.11沿用原型。新增路由7.18.5、TypeScript5.9.3及类型依赖精确锁定。
 
 本地全站界面演示可以运行 `node tools/ui-lab/portal-preview.mjs <构建目录> <Core候选品牌JSON绝对路径> 29474`。候选文件取自固定 Core `e59a1ae83b096dadcf0b72a722ffd4ba7db78cdd` 的 `data/brand_master_candidates_v1.json`。查看操作回执需在构建时启用现有回执开关。服务仅绑定本地回环地址，品牌目录、审计、回执和身份均为本地演示数据。
 
-品牌目录定向回归运行 `pnpm --dir frontend test --maxWorkers=2 src/workspace/BrandWorkspace.test.tsx src/AppNavigation.test.jsx`。隔离联调固定 Core `e59a1ae83b096dadcf0b72a722ffd4ba7db78cdd`，在独立 SQLite 中使用 Core 自带初始化流程生成品牌，再用合成 OIDC 分别验证未配置品牌成员关系的超管与有单品牌关系的员工。建议检查目录游标遍历和 `q` 的返回值，以及超管应用已开通但工作台不出现可操作入口的场景。浏览器需要信任隔离 HTTPS 证书，证书阻断应单独记录。
+品牌目录定向回归运行 `pnpm --dir frontend test --maxWorkers=2 src/workspace/WorkspaceAccess.test.tsx src/AppNavigation.test.jsx`。隔离联调固定 Core `e59a1ae83b096dadcf0b72a722ffd4ba7db78cdd`，在独立 SQLite 中使用 Core 自带初始化流程生成品牌，再用合成 OIDC 分别验证未配置品牌成员关系的超管与有单品牌关系的员工。建议检查目录游标遍历和 `q` 的返回值，以及超管应用已开通但工作台不出现可操作入口的场景。浏览器需要信任隔离 HTTPS 证书，证书阻断应单独记录。
 
-前端构建输出 frontend/dist，Vite 将仓库的 THIRD_PARTY_NOTICES.md 同步到 dist 根目录，构建后核对声明文件和源码哈希一致。公司负责人仍需确认实际内部中台分发范围。构建过程不复制node_modules、证书、凭据、Core运行目录或合成数据。UI 实验入口位于 tools，默认生产构建仅使用 index.html 作为 HTML 入口。
+前端构建输出 frontend/dist，Vite 将仓库的 THIRD_PARTY_NOTICES.md 同步到 dist 根目录，构建后核对声明文件和源码哈希一致。公司负责人仍需确认实际内部中台分发范围。构建过程不复制node_modules、证书、凭据、Core运行目录或合成数据。生产构建使用 index.html 作为唯一 HTML 入口。
 
 PORTAL_TLS_CERT / PORTAL_TLS_KEY是开发证书文件路径；PORTAL_CORE_TARGET限loopback。缺证书时dev拒绝启动，不静默降级认证。真实生产变量/服务URL未配置。修改代理不修改Core Origin/CSRF语义。
 
@@ -78,7 +76,7 @@ PR #7 历史收尾证据使用 Core `5b97e4b8833ab0283e5fc8e116851d48849206ac`�
 
 工具终端Ctrl+C停止自己启动的服务。保留本任务证据、源码和恢复目录；不自动清理其他进程/历史产物。升级用固定源码构建新静态包；回退旧静态包前检查Core契约兼容，无Portal数据库迁移。
 
-原型基线只登记相对文件名和摘要。从任意目录调用脚本时，`--source` 或 `PORTAL_PROTOTYPE_SOURCE` 的相对路径均以当前目录为准，应指向原型的 `frontend` 目录。`--source` 优先。未配置、目录无效或校验失败均返回非零退出码。成功须比对全部 104 个源文件、检查迁移目标存在，并核对 12 个关键动效文件。显式重命名仅包含 src/App.jsx → src/App.tsx 与 vite.config.js → vite.config.ts。动效比对继续兼容 LF 和 CRLF 的差别。
+原型基线只登记相对文件名和摘要。从任意目录调用脚本时，`--source` 或 `PORTAL_PROTOTYPE_SOURCE` 的相对路径均以当前目录为准，应指向原型的 `frontend` 目录。`--source` 优先。未配置、目录无效或校验失败均返回非零退出码。成功须比对全部 104 个源文件、检查迁移目标存在，并核对 12 个关键动效文件。原型文件与现用组件、测试的对应关系由 tools/check-prototype.py 校验。动效比对继续兼容 LF 和 CRLF 的差别。
 
 ```powershell
 python -B -X utf8 tools/check-prototype.py --source '../brand-business-platform/frontend'
@@ -95,25 +93,8 @@ python -B -X utf8 -m unittest discover -s tools -p test_check_prototype.py -v
 
 同一 `check-core-integration.mjs` 依据夹具模式执行回执专项。运行验证包含独立 Cookie 容器、业务提交回执丢失、自撤超管重新登录及文件名百分号单次解码。Node 探针使用本次私有测试证书信任；Chromium 需认可本机开发证书，浏览器阻断独立登记。
 
-## 碧柔复查联调
+## 工作站与服务路由联调
 
-本地沿用 HTTPS 开发入口和 Core 回环配置。设置 `PORTAL_P4_TARGET` 为隔离 P4 服务的回环 HTTP(S) 地址后启动 Vite，浏览器始终从同源 /api/p4/ 请求。未设置时该路径返回 503。品牌工具集通过现有 /api/core/ 代理读取 Core 目录和安装包。隔离联调可关闭 P4，分别核对品牌工具集的目录及同源下载。组件测试命令为 `pnpm --dir frontend test --maxWorkers=2`。
+登录后分别以员工和超级管理员身份访问 `/workspace` 与 `/admin/cockpit`。从员工工作站选品牌，核对员工可见的授权范围及管理入口的权限判断。旧的品牌书签进入员工工作站。已下线的 P1 业务页面、P2 工作台 HTML 与旧静态资源应返回 404。
 
-上海 SIT 镜像沿用 `ENV_ORIGIN=sit`。在必填的 `CORE_SIT_SERVICE` 和 `PORTAL_SIT_SERVER_NAME` 之外，部署方可将 `P4_SIT_SERVICE` 设置为已核验的共享业务 Service 完整 DNS 与端口，格式为 `<service>.sit.svc.cluster.local:<port>`。未配置时 P4 返回 503，Core 转发仍生效。启用后按原路径、查询、会话及 CSRF 头转发，Nginx 不自动重放写入。仅 Core 工作区服务路径在代理层允许 13 MiB 请求，以容纳 Core 的 12 MiB 工作区、128 KiB 摘要和封装字段。构建脚本在隔离网络以合成上游检查两条路由；本轮本地 Nginx 代理演练与公司镜像验收分别记录。
-
-### 上海 SIT 单笔验收
-
-1. 固定三方版本，核对 P4 回查和归档字段，开通碧柔应用及普通员工权限。准备脱敏原表、已知规则与差异、预期文件摘要，以及已授权的员工设备和对应品牌的两个实际安装包。超管记录 P4 统计时点及今日新建基线，在可排除其他新增的试点范围执行。
-2. 普通员工选择工作簿后记录任务 ID、Core 原表 file_id 和原表 SHA-256，确认此时尚未派发。刷新或通过工具集配对后，在同一任务恢复原表和预览。员工确认范围与规则并点击开始后，核对派发只产生一个执行记录，记录规则摘要和员工机版本。
-3. 工具处理后，由共享容器归档。回到任务链接检查执行状态、业务结论、归档状态及两个不同的 file_id。分别下载并核对原表、结果包的 SHA-256。用缺少授权的测试身份验证拒绝。
-4. 超管刷新使用统计，比较同一上海自然日、同一来源和覆盖范围的新快照，核对 P4 今日新建增量为 1。下载、补传和回查均不应再增加逻辑任务数。保留脱敏回执和快照时点。
-
-## 首批试点联调
-
-本地 `PORTAL_P4_TARGET` 和上海 SIT `P4_SIT_SERVICE` 同时服务 `/api/p4/` 和 `/p1/`。本地目标使用回环地址，SIT 使用已核验的共享业务 Service。用对应授权核对 ANF、HCO 和 BAPE 的品牌工具集，检查下载路径中的品牌和应用、版本及摘要。工具下载走 Core 同源代理。BAPE 旧版 V24 目录可以在 Portal 滚动切换期间继续使用。
-
-## 跨电脑复查接入
-
-上海 SIT 与已开启短期授权的 ANF 和 BAPE 配套验收。使用当前员工同源登录会话，从待领取任务打开本机工具。若系统未从该链接打开程序，从当前品牌工具集安装。授权确认只覆盖该任务。不同电脑用原工号读回原任务，旧电脑已领取或正在运行时显示其进度。待领取任务的回查和原始提交仍走 P4。切换到 HCO 或旧 Core 时，核对任务和工具集仍可用。
-
-隔离验收使用合成员工和任务跑 `pnpm --dir frontend test --maxWorkers=2 PilotHandoffPage PilotReview AppNavigation`，覆盖跨电脑打开任务、授权前主动确认、CSRF、登录回跳及拒绝跨范围。真实 Windows 程序唤起、Core 发证及员工试点需在配套环境核验。
+用已授权的测试请求逐项核对 Core 及 P1 至 P4 的既有 API。私有接口仍须验证会话、品牌与操作权限，接口可用性和设备接单另行验证。Portal 镜像构建时通过 `tools/bee-build-image.sh` 在隔离网络中核对页面与服务接口的实际返回。

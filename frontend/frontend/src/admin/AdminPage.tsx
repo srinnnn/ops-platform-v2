@@ -23,6 +23,7 @@ function matchesReceipt(row: Row, receipt: Row, idField: string) {
 }
 const sections: Record<string, string> = { employees: '员工管理', brands: '品牌管理', applications: '应用目录', roles: '角色模板', grants: '员工授权', audit: '操作审计', statistics: '使用统计', files: '文件访问', automation: '自动化资源', warehouse: '受控数仓' };
 const entities: Record<string, {
+    label: string;
     path: string;
     id: string;
     columns: [
@@ -30,10 +31,10 @@ const entities: Record<string, {
         string
     ][];
 }> = {
-    employees: { path: '/employees', id: 'employee_id', columns: [['name', '姓名'], ['employee_id', '系统 ID'], ['status', '状态'], ['uac_registration', 'UAC 登录状态'], ['is_superadmin', '超级管理员'], ['revision', '版本']] },
-    brands: { path: '/admin/brands', id: 'brand_id', columns: [['name', '品牌'], ['brand_id', '品牌编号'], ['status', '状态'], ['access_epoch', '授权代次'], ['revision', '版本']] },
-    applications: { path: '/applications', id: 'application_id', columns: [['name', '应用'], ['application_id', '应用编号'], ['module_id', '板块'], ['active', '启用'], ['actions', '操作集合'], ['revision', '版本']] },
-    roles: { path: '/roles', id: 'role_id', columns: [['name', '角色'], ['role_id', '角色编号'], ['permissions', '权限'], ['revision', '版本']] }
+    employees: { label: '员工', path: '/employees', id: 'employee_id', columns: [['name', '姓名'], ['employee_id', '系统 ID'], ['status', '状态'], ['uac_registration', 'UAC 登录状态'], ['is_superadmin', '超级管理员'], ['revision', '版本']] },
+    brands: { label: '品牌', path: '/admin/brands', id: 'brand_id', columns: [['name', '品牌'], ['brand_id', '品牌编号'], ['status', '状态'], ['access_epoch', '授权代次'], ['revision', '版本']] },
+    applications: { label: '应用', path: '/applications', id: 'application_id', columns: [['name', '应用'], ['application_id', '应用编号'], ['module_id', '板块'], ['active', '启用'], ['actions', '操作集合'], ['revision', '版本']] },
+    roles: { label: '角色模板', path: '/roles', id: 'role_id', columns: [['name', '角色'], ['role_id', '角色编号'], ['permissions', '权限'], ['revision', '版本']] }
 };
 function Blocked({ children }: {
     children: React.ReactNode;
@@ -189,7 +190,7 @@ function EntityManager({ kind }: {
             target, editing ? 'PATCH' : 'POST', body, receipt => verifySaved(receipt, withUac));
     }
     const managementAction = kind === 'brands' ? '查看应用开通' : kind === 'employees' ? '查看成员关系' : '';
-    return <><div className="admin-toolbar"><button onClick={() => void load()} disabled={loading || mutation.busy}>重新读取列表</button><button onClick={() => select(null)} disabled={mutation.busy || mutation.unknown}>新增{sections[kind]}</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">正在读取…</p>}
+    return <><div className="admin-toolbar"><button onClick={() => void load()} disabled={loading || mutation.busy}>重新读取列表</button><button onClick={() => select(null)} disabled={mutation.busy || mutation.unknown}>新增{def.label}</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">正在读取…</p>}
  {(!error && !loading || rows.length > 0) && <Table rows={rows} columns={def.columns} renderCell={(key,row)=>kind === 'brands' && key === 'brand_id' ?
    <details className="admin-record-id"><summary>查看编号</summary><code>{row.brand_id}</code></details> :
    key === 'uac_registration' ? registrationLabel(row.employee_id) : undefined} actions={row => <>
@@ -202,7 +203,7 @@ function EntityManager({ kind }: {
      {kind === 'brands' && <BrandOpenings brand={{ brand_id: managementRow.brand_id, name: managementRow.name }}/>}
      {kind === 'employees' && <EmployeeMemberships key={managementRow.employee_id} employee={{ employee_id: managementRow.employee_id, name: managementRow.name, status: managementRow.status }} mutation={mutation}/>}
  </div>}
- <form className="admin-form" onSubmit={save}><h3>{editing ? '编辑' : '新增'}{sections[kind]}{editing && ` · 版本 ${editing.revision}`}</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>名称<input required maxLength={200} value={name} onChange={e => setName(e.target.value)}/></label>
+ <form className="admin-form" onSubmit={save}><h3>{editing ? '编辑' : '新增'}{def.label}{editing && ` · 版本 ${editing.revision}`}</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>名称<input required maxLength={200} value={name} onChange={e => setName(e.target.value)}/></label>
  {kind === 'employees' && editing && <>
    <label>系统 ID<input readOnly value={editing.employee_id}/></label>
    <p>UAC 登录状态 · {registrationLabel(editing.employee_id)}</p>
@@ -221,7 +222,7 @@ function EntityManager({ kind }: {
  {kind === 'roles' && <PermissionPicker apps={apps} value={permissions} onChange={setPermissions}/>}
  {editing && kind !== 'roles' && <label>状态<select value={status} onChange={e => setStatus(e.target.value)}><option value="ACTIVE">启用</option><option value="INACTIVE">停用</option></select></label>}{editing && <label>变更原因<textarea required maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/></label>}
  {kind === 'brands' && !editing && <p>新品牌创建为停用状态，后续编辑启用。</p>}
- <ActionButton type="submit" busy={mutation.busy} disabled={mutation.unknown}>保存{sections[kind]}</ActionButton>
+ <ActionButton type="submit" busy={mutation.busy} disabled={mutation.unknown}>保存{def.label}</ActionButton>
  {kind === 'employees' && canRegister && <button type="button" disabled={!uacLogin || !reason.trim()} onClick={() => void registerLogin()}>保存登录名</button>}
  {kind === 'employees' && editing && <div className="admin-super"><label><input type="checkbox" checked={superadmin} onChange={e => setSuperadmin(e.target.checked)}/>超级管理员权限</label><button type="button" disabled={!reason.trim() || superadmin === editing.is_superadmin} onClick={() => void mutation.run('employees', `/employees/${enc(editing.employee_id)}/superadmin`, 'PUT', { enabled: superadmin, expected_revision: editing.revision, reason }, verifySaved)}>确认变更管理员权限</button></div>}
  </fieldset></form>
@@ -543,8 +544,9 @@ function Lookup({ kind }: {
         </div>}
     </>;
 }
-export default function AdminPage({ section }: {
+export default function AdminPage({ section, showHeading=true }: {
     section: string;
+    showHeading?: boolean;
 }) {
     const { user } = useAuth() as {
         user: Row | null;
@@ -552,5 +554,5 @@ export default function AdminPage({ section }: {
     if (!user?.is_superadmin)
         return <section className="admin-page"><h2>系统管理</h2><p role="alert">当前账号无管理权限。服务端仍会逐次验证访问权限。</p></section>;
     const valid = section in sections;
-    return <section className="admin-page"><header><span className="section-kicker">PLATFORM ADMINISTRATION</span><h2>{sections[section] || '系统管理'}</h2><p>统一维护公共资料，操作结果以 Core 读回为准。</p></header><MutationFeedback/>{!valid ? <p>请选择管理菜单。</p> : entities[section] ? <EntityManager key={JSON.stringify([user.employee_id, section])} kind={section}/> : section === 'grants' ? <Grants key={user.employee_id} /> : section === 'audit' ? <AuditDashboard key={user.employee_id}/> : section === 'statistics' ? <UsageStatistics key={user.employee_id}/> : <Lookup key={section} kind={section}/>}</section>;
+    return <section className="admin-page">{showHeading && <header><h1>{sections[section] || '系统管理'}</h1></header>}<MutationFeedback/>{!valid ? <p>请选择管理菜单。</p> : entities[section] ? <EntityManager key={JSON.stringify([user.employee_id, section])} kind={section}/> : section === 'grants' ? <Grants key={user.employee_id} /> : section === 'audit' ? <AuditDashboard key={user.employee_id}/> : section === 'statistics' ? <UsageStatistics key={user.employee_id}/> : <Lookup key={section} kind={section}/>}</section>;
 }

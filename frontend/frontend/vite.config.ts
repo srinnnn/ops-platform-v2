@@ -18,6 +18,20 @@ export default defineConfig(({command,mode})=>{
   return {plugins:[{
       name:'local-functions-routes',
       configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const path = new URL(request.url || '/', 'http://localhost').pathname;
+          if (/^\/workbench\/p2\/(?:api|dam\/api)\//.test(path) || path === '/workbench/p2/auth/me') {
+            response.writeHead(503, {'Content-Type':'application/json','Cache-Control':'no-store'});
+            response.end('{"code":"P2_ROUTING_NOT_CONFIGURED"}');
+            return;
+          }
+          if (/^\/(?:p1|workbench)(?:\/|$)/.test(path) &&
+              !/^\/p1\/[^/]+\/[^/]+\/api\//.test(path)) {
+            response.writeHead(404).end();
+            return;
+          }
+          next();
+        });
         if (!p4) for (const prefix of ['/api/p4/', '/p1/']) server.middlewares.use(prefix, (_request, response) => {
           response.writeHead(503, {'Content-Type':'application/json','Cache-Control':'no-store'});
           response.end('{"code":"P4_ROUTING_NOT_CONFIGURED"}');

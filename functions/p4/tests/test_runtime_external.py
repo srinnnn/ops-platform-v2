@@ -30,7 +30,7 @@ def ritual_receipt(root):
     ('rapido',False,False),('columbia',False,False),('rituals',False,False),
     ('rapido',True,False),('rapido',False,True),
 ])
-def test_core_runtime_original_app_native_and_final_confirmation(core,tmp_path,tool,revoke,archive):
+def test_core_runtime_original_app_native_and_final_confirmation(core,tmp_path,tool,revoke,archive,monkeypatch):
     if archive:
         core['control']('receipts')
     standard=tmp_path/'standard.xlsx';book=Workbook();book.active.append(['SYNTHETIC']);book.save(standard)
@@ -70,9 +70,21 @@ def test_core_runtime_original_app_native_and_final_confirmation(core,tmp_path,t
                 if archive:
                     cmd.append('archive')
             p=subprocess.run(cmd,capture_output=True,text=True,encoding='utf-8',timeout=30);assert p.returncode==0,p.stderr
-            if not archive:
-                assert app.state.store.get(tid)['state']=='RESULT_SAVED'
-            if revoke:r('PUT',f"/employees/user/brands/{core['brand']}/modules/P4",json={'active':False,'expected_revision':1,'expected_brand_epoch':1,'reason':'revoke during review'})
+
+        states_before_confirmation = []
+        finalize = runtime.agent.finalize_external
+
+        def observe_confirmation(task_id, lease):
+            state = app.state.store.get(task_id)['state']
+            if revoke:
+                r('PUT', f"/employees/user/brands/{core['brand']}/modules/P4", json={
+                    'active': False, 'expected_revision': 1, 'expected_brand_epoch': 1,
+                    'reason': 'revoke during review',
+                })
+            states_before_confirmation.append(state)
+            return finalize(task_id, lease)
+
+        monkeypatch.setattr(runtime.agent, 'finalize_external', observe_confirmation)
         mailbox=SimpleQueue();launch_errors=[]
         def consume_launch():
             try:launch(mailbox.get(timeout=30))
@@ -92,3 +104,4 @@ def test_core_runtime_original_app_native_and_final_confirmation(core,tmp_path,t
         finally:
             worker.join(timeout=30);runtime.close()
         assert not worker.is_alive() and not launch_errors,launch_errors
+        assert states_before_confirmation == ['RESULT_SAVED']

@@ -31,8 +31,8 @@ func migrateCore(db *gorm.DB) error {
 	}
 	hasLedger := db.Migrator().HasTable(&SchemaMigration{})
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
-	bindings, reviewSessions := false, false
-	dictionary := false
+	bindings, reviewSessions, schedules := false, false, false
+	dictionary, workspaces := false, false
 	if hasLedger {
 		var rows []SchemaMigration
 		if err = db.Find(&rows).Error; err != nil {
@@ -58,6 +58,27 @@ func migrateCore(db *gorm.DB) error {
 				current = true
 			case bindingSchema:
 				bindings = true
+			case feedbackScopeSchema:
+				if err := validateFeedbackScope(db); err != nil {
+					return err
+				}
+				if err := db.Take(&SchemaMigration{}, "version = ?", feedbackSchema).Error; err != nil {
+					return err
+				}
+			case feedbackSchema:
+				if err := validateFeedbackSchema(db); err != nil {
+					return err
+				}
+			case workspaceSchema:
+				workspaces = true
+				if err := validateTaskWorkspaceSchema(db); err != nil {
+					return err
+				}
+			case scheduleSchema:
+				schedules = true
+				if err := validateScheduleSchema(db); err != nil {
+					return err
+				}
 			case reviewSessionSchema:
 				reviewSessions = true
 			case FieldDictionarySchemaVersion:
@@ -80,8 +101,8 @@ func migrateCore(db *gorm.DB) error {
 	base := append(modelList(), &SchemaMigration{})
 	extra := []any{&CursorConsumption{}, &HAContract{}, &HASecret{}}
 	allowed := map[string]bool{}
-	knownModels := append(append(base, extra...), &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
-	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{})
+	knownModels := append(append(base, extra...), &employeeFeedback{}, &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
+	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{}, &reviewSchedule{}, &serviceTaskWorkspace{})
 	knownModels = append(knownModels, operationReceiptModels()...)
 	for _, model := range append(knownModels, fieldDictionaryModels()...) {
 		st := &gorm.Statement{DB: db}
@@ -110,6 +131,12 @@ func migrateCore(db *gorm.DB) error {
 		}
 	} else if db.Migrator().HasTable(&serviceTaskBinding{}) {
 		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	if workspaces && !bindings || !workspaces && db.Migrator().HasTable(&serviceTaskWorkspace{}) {
+		return errors.New("TASK_WORKSPACE_MIGRATION_INCONSISTENT")
+	}
+	if schedules && !bindings || !schedules && db.Migrator().HasTable(&reviewSchedule{}) {
+		return errors.New("REVIEW_SCHEDULE_MIGRATION_INCONSISTENT")
 	}
 	if reviewSessions {
 		if !bindings {

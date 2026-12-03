@@ -30,16 +30,50 @@ class CoreReviewDevices:
             return {"state": "READY", "message": "碧柔复查助手和 Chrome 插件已连接"}
         return {"state": "OFFLINE", "message": "请从碧柔品牌工具集安装助手和 Chrome 插件，完成配对后打开 Chrome。"}
 
-    def dispatch(self, request, task):
+    def envelope(self, task, due=None):
         tid = task["task_id"]
         issued = datetime.fromisoformat(task["dispatch_issued_at"].replace("Z", "+00:00"))
-        body = {"protocol_version": "1.1-draft.1", "message_type": "EXECUTION_REQUEST",
+        return {"protocol_version": "1.1-draft.1", "message_type": "EXECUTION_REQUEST",
                 "task_id": tid, "idempotency_key": tid, "task_type": "review",
                 "source_application": "ops-p4-review", "application_id": self.application, "brand_id": self.brand,
                 "execution_target": "EMPLOYEE_AGENT", "target_account_ref": digest([self.brand, task["shop_id"]]),
                 "payload_schema_version": "1.0.0", "payload_ref": tid, "issued_at": task["dispatch_issued_at"],
-                "expires_at": (issued + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+                "expires_at": ((due or issued) + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
                 "required_runtime_capabilities": ["review"], "required_agent_version": "1.0.0"}
+
+    def schedules(self, request):
+        with self.session(request) as client:
+            result = client.get("my-review-schedules")
+            result.raise_for_status()
+            rows = result.json().get("items")
+        if not isinstance(rows, list):
+            raise HTTPException(503, "SCHEDULE_RECEIPT_MISMATCH")
+        return {row["execution_id"]: row for row in rows if isinstance(row,dict) and
+                isinstance(row.get("execution_id"),str) and row.get("brand_id")==self.brand
+                and row.get("application_id")==self.application}
+
+    def schedule(self, request, task, due):
+        timestamp = due.isoformat()
+        with self.session(request) as client:
+            result = client.post("my-review-schedules", json={"envelope": self.envelope(task, due), "due_at": timestamp})
+            result.raise_for_status()
+            receipt = result.json()
+        if (not isinstance(receipt, dict) or receipt.get("task_id") != task["task_id"]
+                or receipt.get("brand_id") != self.brand or receipt.get("application_id") != self.application
+                or receipt.get("status") not in {"SCHEDULED","DISPATCHED","CANCELLED","BLOCKED"}
+                or not all(isinstance(receipt.get(k),str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}",receipt[k])
+                           for k in ("schedule_id","execution_id"))):
+            raise HTTPException(503, "SCHEDULE_RECEIPT_MISMATCH")
+        try:
+            if datetime.fromisoformat(receipt["due_at"].replace("Z","+00:00")) != due:
+                raise ValueError
+        except (AttributeError,KeyError,TypeError,ValueError):
+            raise HTTPException(503, "SCHEDULE_RECEIPT_MISMATCH")
+        return receipt
+
+    def dispatch(self, request, task):
+        tid = task["task_id"]
+        body = self.envelope(task)
         with self.session(request) as client:
             result = client.get("my-review-executions/" + tid, params={"brand_id": self.brand, "application_id": self.application})
             if result.status_code == 404:
@@ -48,6 +82,8 @@ class CoreReviewDevices:
             receipt = result.json()
         if receipt.get("task_id") != tid or receipt.get("source_application") != "ops-p4-review":
             raise HTTPException(503, "DISPATCH_RECEIPT_MISMATCH")
+        if receipt.get("dispatch_state") == "SCHEDULED":
+            raise HTTPException(409,"TASK_ALREADY_SCHEDULED")
         return receipt["execution_id"]
 
     def lease(self, request, task):

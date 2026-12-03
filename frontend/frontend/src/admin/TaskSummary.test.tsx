@@ -51,3 +51,17 @@ it('rejects incomplete coverage per metric and removes prior numbers after loss 
   expect((await screen.findByRole('alert')).textContent).toContain('权限');
   expect(cells('P4').slice(-3)).toEqual(['待确认','待确认','待确认']);
 });
+
+it('keeps the cockpit snapshot scoped to the selected brand and module after refresh', async () => {
+  const data = sample();
+  vi.mocked(coreRequest).mockResolvedValueOnce(data)
+    .mockResolvedValueOnce({ ...data, sources: [{ ...data.sources[1], created_task_count: 2 }] });
+  const view = render(<TaskSummary compact brand="brand" moduleId="P4"/>);
+  await screen.findByText('1');
+  expect(screen.queryByText('P1 数据')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name:'刷新任务看板'}));
+  await screen.findByText('2');
+  view.rerender(<TaskSummary compact brand="other" moduleId="P4"/>);
+  expect(screen.queryByText('2')).toBeNull();
+  expect(screen.getByText('当前范围暂无已接入的任务统计。')).toBeTruthy();
+});

@@ -1,0 +1,12 @@
+.fb-section { display: grid; gap: 16px; max-width: 960px; }
+.fb-card { padding: clamp(16px, 3vw, 28px); overflow-wrap: anywhere; }
+.fb-card header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
+.fb-card time { margin-inline-start: auto; font-size: .85em; }
+.fb-card p { white-space: pre-wrap; }
+.fb-card form, form.fb-card, .fb-card label { display: grid; gap: 8px; }
+.fb-card form, form.fb-card { gap: 16px; }
+.fb-card details form { margin-top: 16px; }
+.fb-card summary, .fb-card button { cursor: pointer; }
+.fb-card button, .fb-card select { justify-self: start; }
+.fb-card textarea, .fb-card select { font: inherit; color: inherit; padding: 10px; border: 1px solid #bbc4cf; border-radius: 8px; background: var(--dw-surface, white); }
+.fb-card textarea { width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box; }

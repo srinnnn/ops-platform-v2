@@ -91,6 +91,17 @@ class WebAuthority:
         self.service._credential(file_scope(task))
         return self.devices.dispatch(request, task)
 
+    def schedules(self, request):
+        if self.devices is None:
+            raise HTTPException(503,"DEVICE_AUTHORITY_UNAVAILABLE")
+        return self.devices.schedules(request)
+
+    def schedule(self, request, task, due):
+        if self.devices is None:
+            raise HTTPException(503, "DEVICE_AUTHORITY_UNAVAILABLE")
+        self.service._credential(file_scope(task))
+        return self.devices.schedule(request, task, due)
+
     def lease(self, request, task):
         if self.devices is None:
             raise HTTPException(503, "DEVICE_AUTHORITY_UNAVAILABLE")

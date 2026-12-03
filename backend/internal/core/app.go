@@ -478,6 +478,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerFiles()
 	a.registerTaskWorkspaces()
 	a.registerAuditing()
+	a.registerEmployeeFeedback()
 	a.Mux.HandleFunc("GET /api/core/v1/statistics/task-summary", a.readTaskSummary)
 	return a, nil
 }

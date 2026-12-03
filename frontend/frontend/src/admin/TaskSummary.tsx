@@ -46,7 +46,8 @@ function sourceRow(summary: Summary | null, module: keyof typeof pilots, now: nu
   return { module, row, scope, snapshot, values };
 }
 
-export default function TaskSummary() {
+type Filters = { brand?: string; moduleId?: string; compact?: boolean };
+export default function TaskSummary({ brand = '', moduleId = '', compact = false }: Filters = {}) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -98,6 +99,17 @@ export default function TaskSummary() {
     };
   }, [refresh]);
   const rows = modules.map(module => sourceRow(summary, module, Date.now()));
+  const visible = rows.filter(item => (!brand || (item.scope && item.row?.brand_id === brand)) &&
+    (!moduleId || moduleId === item.module));
+  if (compact) return <section aria-label="今日任务快照">
+    <h3>今日任务快照（北京时间）</h3>
+    {error && <p role="alert">{error}</p>}
+    {loading ? <p role="status">正在读取任务统计…</p> : visible.length ? visible.map(item =>
+      <div key={item.module}><h4>{item.module === 'P4' ? 'P4 复查' : 'P1 数据'}</h4>
+        <dl>{metrics.map(([key, label], i) => <div key={key}><dt>{label}</dt><dd>{item.values[i] ?? '待确认'}</dd></div>)}</dl>
+      </div>) : <p>当前范围暂无已接入的任务统计。</p>}
+    <button className="dw-button" type="button" disabled={loading} onClick={() => setRefresh(value => value + 1)}>刷新任务看板</button>
+  </section>;
   return <section aria-label="P1／P4 任务看板">
     <h3>P1／P4 任务看板</h3>
     {loading && <p role="status">正在读取任务统计…</p>}

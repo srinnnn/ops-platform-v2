@@ -1,5 +1,26 @@
 # 变更记录 / Changelog
 
+## 员工使用反馈
+
+员工可在工作站提交使用问题与改进建议，查看自己的处理进展。员工可选择具体品牌和应用，也可提交工作站通用反馈。管理员可在管理中心查看反馈对象、回复并标记处理状态。
+
+
+## 节点 6 后续 · 执行耗时与品牌数据字典
+
+员工可在任务详情查看已记录的耗时；管理员可在效率分析查看有效样本。数据工作台和管理中心可按品牌权限查询数仓字段及口径。公司测试环境交付、数据库迁移及回退继续单独验收。
+
+## 工作站整体验收
+
+员工总览按品牌展示已授权的日报、素材自动任务和复查。碧柔复查支持以当前员工和原任务绑定预约执行。管理驾驶舱保留统计来源与覆盖范围提示。本机入口分别为员工工作站和管理员综合驾驶舱。
+
+## 数字工作站节点 3 · 本机候选
+
+员工可以按授权进入日报、货号素材查询、价格和排序预览、碧柔复查。个人记录可打开原日报、查看已归档报数、续办未完成归档的报数任务。公司服务接入及正式业务样本尚待联调。
+
+## 2026-12-02 · 数字工作站碧柔复查
+
+节点 1 已验收。员工可在碧柔品牌下创建复查、核对机制表、跟踪执行并查看归档结果。执行记录和重新登录可返回同一任务。节点 2 已提供本机合成验收入口。综合驾驶舱、业务运行和品牌运营读取 Core 今日任务统计。本机合成复查在这三个入口共用同一份任务记录。
+
 ## 2026-12-01 · GitHub 同版本构建 / GitHub builds at one revision
 
 拉取请求使用同一份拟合并源码构建并跑整站联调。合入主线后重新执行三个组件的检查，并用 Core 公司打包脚本构建、核验二进制与版本。通过时生成包含三模块源码树的回执。GitLab 交付核对时，使用与待交付主线提交一致的成功回执。回执记录 GitHub 构建结果，公司构建在各自环境单独登记。
@@ -55,3 +76,7 @@ Seven P2 same-origin CSRF client tests passed. Added the independent ANF/HCO P1 
 接入可选的 P3 只读预览共享监听器和 Portal 本地代理，默认关闭。原 WSGI 与 ASGI 复用同一授权和预览处理。P2 与真实本地 Core 经隔离 HTTPS 代理的 29 项检查通过，使用合成员工和会话。
 
 Added the opt-in P3 shared preview listener and local Portal proxy, disabled by default. The WSGI and ASGI entries share authorization and preview dispatch. All 29 P2 checks against real local Core passed through an isolated HTTPS proxy using fixture employees and sessions.
+
+- 数字工作站节点 1 接入两种角色的独立路由和品牌上下文，保留现有品牌、管理、P4 和登录回跳入口。使用现有 Core 与 P4 读取契约，数据表和写入契约沿用既有定义。 / Workstation milestone 1 adds role-scoped navigation and brand context using existing Core and P4 read contracts.
+
+员工工作站支持查询本人有权查看的平台派发记录；管理中心展示同一来源的派发次数，可按品牌、应用和创建日期核对。重复派发分别计数。Core 复用已有执行记录和权限，本次接口无需数据库迁移。

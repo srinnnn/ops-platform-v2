@@ -161,8 +161,12 @@ def test_web_upload_drives_the_separate_employee_engine(tmp_path, storage):
             tid = task["task_id"]
             path = base+"/tasks/"+tid
             assert task["state"] == "AWAITING_UPLOAD" and task["execution_id"] is None
-            assert remote.get(base+"/tasks",params={"idempotency_key":hdr["Idempotency-Key"]}).json()["items"][0]["task_id"] == tid
-            assert remote.post(draft_path,json=form,headers=hdr).json()["task_id"] == tid
+            created = task["created_at"]
+            assert datetime.fromisoformat(created).utcoffset() == timedelta(0)
+            listed = remote.get(base+"/tasks", params={"idempotency_key":hdr["Idempotency-Key"]}).json()["items"][0]
+            replay = remote.post(draft_path,json=form,headers=hdr).json()
+            for item in (listed, replay):
+                assert (item["task_id"], item["created_at"]) == (tid, created)
             assert remote.post(draft_path,json={**form,"filename":"other.xlsx"},headers=hdr).status_code == 409
             assert remote.post(path+"/dispatch").status_code == 409
             authority.owner = "another-employee"
@@ -214,6 +218,17 @@ def test_web_upload_drives_the_separate_employee_engine(tmp_path, storage):
                 "input_manifest_ref":frozen["input_manifest_ref"],"standard":frozen["standard"]}).json()
             tid = task["task_id"]
             path = base+"/tasks/"+tid
+        if remote_state:
+            original_dispatch = authority.dispatch
+            def lose_reply(request, task):
+                original_dispatch(request, task)
+                raise HTTPException(503, "DISPATCH_UNCONFIRMED")
+            authority.dispatch = lose_reply
+            assert remote.post(path+"/dispatch").status_code == 503
+            authority.dispatch = original_dispatch
+            remote.get(path+"/input", headers={"X-P4-Execution-Id":"execution-1"}).raise_for_status()
+            doc = provider.documents[tid]["payload"]["task"]
+            assert doc["execution_id"] == "execution-1" and doc["delivery_origin_at"] == doc["confirmed_at"]
         remote.post(path+"/dispatch").raise_for_status()
         a = {"task_id":tid,"payload_ref":tid,"execution_id":"execution-1","lease_id":"lease-1",
              "fencing_token":1,"execution_target":"EMPLOYEE_AGENT"}

@@ -245,6 +245,9 @@ func run(args []string) error {
 		if e = core.Migrate(db); e != nil {
 			return errors.New("MIGRATION_FAILED")
 		}
+		if err := core.MigrateEmployeeFeedback(db); err != nil {
+			return errors.New("FEEDBACK_MIGRATION_FAILED")
+		}
 		if c.FieldDictionary != nil && c.FieldDictionary.Storage == "postgresql" {
 			if err := core.MigrateFieldDictionary(db); err != nil {
 				return errors.New("FIELD_DICTIONARY_MIGRATION_FAILED")
@@ -496,6 +499,22 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
+				}
+			}
+		}()
+	}
+	if a.ReviewSchedulesAvailable() {
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := a.DispatchReviewSchedules(ctx); err != nil && ctx.Err() == nil {
+						logs.emit(logging.Error, logging.DependencyFailed, "")
+					}
 				}
 			}
 		}()

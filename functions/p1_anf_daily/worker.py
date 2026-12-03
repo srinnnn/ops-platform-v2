@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from starlette.datastructures import UploadFile
 
 from p1_platform.boundary import CORE_PREFIX, CoreBoundary, origin
-from p1_platform.workspace import DailyWorkspaces
+from p1_platform.workspace import DailyWorkspaces, begin_compute, report_timing, timed_compute
 from platform_task_workspace import TaskWorkspaceClient
 
 from .calculate import calculate_report
@@ -36,7 +36,7 @@ RESULT_NAME = "daily-report.txt"
 
 
 def _now():
-    return datetime.now(SHANGHAI).isoformat(timespec="seconds")
+    return datetime.now(SHANGHAI).isoformat(timespec="microseconds")
 
 
 def _xlsx(content: bytes):
@@ -112,6 +112,7 @@ def _public(row):
         "task_id": row["task_id"],
         "source": "OPERATOR_CONFIRMED_FILES",
         "archive_status": archive_status,
+        "timing": report_timing(run, run.get("finished_at") if run["state"] == "FAILED" else run.get("delivered_at")),
     }
 
 
@@ -167,17 +168,19 @@ def _create_app(boundary: CoreBoundary, brand: str, refund_store_code: str, *, c
                     else:
                         content = await files.read_archive_original(actor, task_id, kind, expected)
                         paths[slot] = _path(root, slot, expected["name"], content)
-                try:
-                    outcome = await run_in_threadpool(calculate_report, brand,
-                                                      ReportInput.model_validate(run["manifest"]), paths,
-                                                      refund_store_code)
-                except ReviewError as exc:
-                    outcome = {"state": "FAILED", "error": str(exc)}
+                await run_in_threadpool(workspace.change, task_id, actor.employee_id, begin_compute)
+                def calculate():
+                    try:
+                        return calculate_report(brand, ReportInput.model_validate(run["manifest"]), paths, refund_store_code)
+                    except ReviewError as exc:
+                        return {"state": "FAILED", "error": str(exc)}
+
+                outcome, compute_ms, compute_finished_at = await run_in_threadpool(timed_compute, calculate)
 
                 def finish(payload):
                     current = payload["run"]
                     if current["state"] == "PENDING":
-                        current.update(outcome, finished_at=_now())
+                        current.update(outcome, finished_at=_now(), compute_ms=compute_ms, compute_finished_at=compute_finished_at)
 
                 row = await run_in_threadpool(workspace.change, task_id, actor.employee_id, finish)
                 run = row["payload"]["run"]

@@ -1,15 +1,54 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"sort"
+)
 
 func sharedIntegrationOperation(op map[string]any, method, path string, params []any) {
 	responses := op["responses"].(map[string]any)
 	switch path {
+	case "/api/core/v1/me/feedback/applications":
+		op["parameters"] = append(params, map[string]any{"name": "brand_id", "in": "query", "required": true, "schema": map[string]any{"type": "string"}})
+		field := map[string]any{"type": "string"}
+		item := map[string]any{"type": "object", "required": []string{"application_id", "name"}, "properties": map[string]any{"application_id": field, "name": field}}
+		response := map[string]any{"type": "object", "required": []string{"items"}, "properties": map[string]any{"items": map[string]any{"type": "array", "items": item}}}
+		responses["200"] = map[string]any{"description": "Applications available for employee feedback under current view grants", "content": map[string]any{"application/json": map[string]any{"schema": response}}}
+	case "/api/core/v1/me/feedback", "/api/core/v1/admin/feedback", "/api/core/v1/admin/feedback/{id}":
+		field := map[string]any{"type": "string"}
+		text := map[string]any{"type": "string", "minLength": 1, "maxLength": 2000}
+		id := map[string]any{"type": "string", "format": "uuid"}
+		category := map[string]any{"type": "string", "enum": []string{"problem", "suggestion"}}
+		record := map[string]any{"type": "object", "required": []string{"id", "category", "content", "status", "reply", "created_at"}, "properties": map[string]any{"id": id, "category": category, "content": text, "reply": field, "status": map[string]any{"type": "string", "enum": []string{"new", "reviewing", "resolved"}}, "created_at": map[string]any{"type": "string", "format": "date-time"}}}
+		for _, k := range []string{"brand_id", "brand_name", "application_id", "application_name"} {
+			record["properties"].(map[string]any)[k] = field
+		}
+		var result any = record
+		if method == "get" {
+			op["parameters"] = append(params, map[string]any{"name": "cursor", "in": "query", "schema": id})
+			result = map[string]any{"type": "object", "required": []string{"items", "next_cursor"}, "properties": map[string]any{"items": map[string]any{"type": "array", "items": record}, "next_cursor": field}}
+		} else {
+			keys := []string{"id", "category", "content"}
+			props := map[string]any{"id": id, "category": category, "content": text, "brand_id": field, "application_id": field}
+			if method == "patch" {
+				keys = []string{"status", "reply"}
+				props = map[string]any{"status": map[string]any{"type": "string", "enum": []string{"reviewing", "resolved"}}, "reply": text}
+			}
+			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": keys, "properties": props}}}}
+		}
+		responses["200"] = map[string]any{"description": "Feedback without employee identity", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+	case "/api/core/v1/automation/my-review-schedules", "/api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations":
+		op["description"] = "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes."
+		if method == "post" && path == "/api/core/v1/automation/my-review-schedules" {
+			responses["201"] = map[string]string{"description": "Persisted schedule receipt, including stable schedule_id and execution_id"}
+			delete(responses, "200")
+		}
+
 	case "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks",
 		"/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}":
 		workspaceOperation(op, responses, method, path, params)
 	case "/api/core/v1/brand-toolkits/{brand_id}", "/api/core/v1/application-toolkits/{brand_id}/{application_id}":
-		op["description"] = "Employee session and current Bioré P4 view permission. Read the Core NAS toolkit catalogue for the brand."
+		op["description"] = "Employee session and current Bior茅 P4 view permission. Read the Core NAS toolkit catalogue for the brand."
 		description := "Toolkit catalogue. Unpublished components have null version, size, sha256 and path."
 		properties := map[string]any{
 			"brand_id": map[string]any{"type": "string"},
@@ -32,7 +71,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		delete(responses, "409")
 		delete(responses, "422")
 	case "/api/core/v1/brand-toolkits/{brand_id}/{component}/content", "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content":
-		op["description"] = "Employee session and current Bioré P4 view permission. Verify and stream the published Core NAS installation package."
+		op["description"] = "Employee session and current Bior茅 P4 view permission. Verify and stream the published Core NAS installation package."
 		if path == "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content" {
 			op["description"] = "Employee session and current P4 view permission. Verify and stream the published ANF, HCO or BAPE installation package for the brand and application."
 		}
@@ -124,6 +163,66 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			},
 		}
 		responses["404"] = map[string]any{"description": "No original receipt visible for this authorized task"}
+		delete(responses, "409")
+	case "/api/core/v1/me/platform-tasks", "/api/core/v1/admin/platform-task-summary":
+		field := map[string]any{"type": "string"}
+		count := map[string]any{"type": "integer", "minimum": 0}
+		date := map[string]any{"type": "string", "format": "date"}
+		admin := path == "/api/core/v1/admin/platform-task-summary"
+		properties := map[string]any{"source": map[string]any{"const": "core_executions"}}
+		row := map[string]any{"brand_id": field, "application_id": field, "state": field}
+		keys := []string{"brand_id", "application_id"}
+		if admin {
+			keys = append(keys, "from", "to")
+			properties["from"] = date
+			properties["to"] = date
+			properties["total"] = count
+			row["count"] = count
+			op["description"] = "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai) and current raw state, excluding unknown sources or missing scope."
+		} else {
+			keys = append(keys, "cursor")
+			properties["next_cursor"] = field
+			row["execution_id"] = field
+			row["created_at"] = map[string]string{"type": "string", "format": "date-time"}
+			row["task_id"] = field
+			op["description"] = "Employee-owned authorized dispatch records, descending by creation time and execution ID; up to 50 rows. Empty cursor ends pagination."
+		}
+		for _, key := range keys {
+			isDate := key == "from" || key == "to"
+			s := field
+			if isDate {
+				s = date
+			}
+			params = append(params, map[string]any{"in": "query", "name": key, "required": isDate, "schema": s})
+		}
+		op["parameters"] = params
+		makeObject := func(p map[string]any) map[string]any {
+			req := []string{}
+			for k := range p {
+				req = append(req, k)
+			}
+			sort.Strings(req)
+			return map[string]any{"type": "object", "properties": p, "additionalProperties": false, "required": req}
+		}
+		properties["items"] = map[string]any{"type": "array", "items": makeObject(row)}
+		responses["200"] = map[string]any{"description": "Core execution projection", "content": map[string]any{"application/json": map[string]any{"schema": makeObject(properties)}}}
+		responses["422"] = map[string]string{"description": "Invalid query parameters"}
+		delete(responses, "409")
+	case "/api/core/v1/admin/execution-timing":
+		op["description"] = "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. No task or employee details are returned."
+		date := map[string]any{"type": "string", "format": "date"}
+		op["parameters"] = []any{
+			map[string]any{"name": "from", "in": "query", "required": true, "description": "Inclusive start date", "schema": date},
+			map[string]any{"name": "to", "in": "query", "required": true, "description": "Inclusive end date", "schema": date},
+			map[string]any{"name": "brand_id", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
+		}
+		count := map[string]any{"type": "integer", "minimum": 0}
+		mean := map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "description": "Rounded mean in milliseconds, null when no samples qualify"}
+		result := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"execution_count", "execution_avg_ms", "delivery_count", "delivery_avg_ms", "source"}, "properties": map[string]any{
+			"execution_count": count, "execution_avg_ms": mean, "delivery_count": count, "delivery_avg_ms": mean, "source": map[string]any{"type": "string"},
+		}}
+		responses["200"] = map[string]any{"description": "Scoped timing samples", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["422"] = map[string]string{"description": "Invalid date range, brand identifier, repeated or unknown parameter"}
 		delete(responses, "409")
 	case "/api/core/v1/statistics/task-summary":
 		op["description"] = "Employee session and active Core superadmin required. P1 and P4 observations carry separate time, scope and coverage. Zero is observed zero. Null is unknown."

@@ -131,6 +131,23 @@ func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
 	if _, exists := listed[0].(map[string]any)["payload"]; exists {
 		t.Fatal("list includes full payload")
 	}
+	// A timing receipt travels through the same CAS write as the task summary.
+	end := now()
+	summary, _ := json.Marshal(map[string]any{"task_id": first.TaskID, "brand_id": bioreToolkitBrand, "application_id": bioreToolkitApp, "deliveryFinishedAt": end, "timing": map[string]any{"deliveryMs": 1234}})
+	timingWrite := replaceWorkspaceRequest{ExpectedRevision: 2, Payload: winner.Payload, Summary: summary}
+	parse(write(apps[0], http.MethodPut, item, timingWrite), 200)
+	date := taskMetricWindow(end).Date
+	timingPath := "/admin/execution-timing?from=" + date + "&to=" + date
+	mgRequest(t, apps[1], "GET", timingPath, "user", "", nil, 403)
+	measured := mgRequest(t, apps[1], "GET", timingPath+"&brand_id="+bioreToolkitBrand, "admin", "", nil, 200)
+	if measured["delivery_count"] != float64(1) || measured["delivery_avg_ms"] != float64(1234) || measured["execution_avg_ms"] != nil || len(measured) != 5 {
+		t.Fatalf("unexpected timing response %v", measured)
+	}
+	other := mgRequest(t, apps[1], "GET", timingPath+"&brand_id=another", "admin", "", nil, 200)
+	if other["delivery_count"] != float64(0) || other["delivery_avg_ms"] != nil {
+		t.Fatal(other)
+	}
+	mgRequest(t, apps[1], "GET", timingPath+"&to="+date, "admin", "", nil, 422)
 	for i := range workspacePageSize {
 		id := fmt.Sprintf("paging-%02d", i)
 		parse(write(apps[0], http.MethodPost, url, create(id, "user", id, "paging")), 201)

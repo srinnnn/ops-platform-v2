@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import {cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
 import App from './App.tsx';
 import { pendingPilotLoginPath, rememberPilotLogin } from './workspace/pilotHandoff';
@@ -73,8 +73,8 @@ it('shows the current administration group on direct entry and preserves navigat
 });
 it('ignores arbitrary prototype return URLs',async()=>{
  backend();window.history.replaceState({},'', '/?return_brand=alpha&return_app=https://example.invalid');render(<App/>);
- await screen.findByRole('button',{name:'选择品牌：合成品牌'});
- expect(window.location.pathname).toBe('/brands');
+ await screen.findByRole('heading',{name:'今天，把重要的工作交给系统。'});
+ expect(window.location.pathname).toBe('/workspace');
 });
 
 it('refreshes the authenticated identity after the administrator demotes themself', async () => {
@@ -123,4 +123,95 @@ it('restores the tab-scoped pilot challenge after SSO without automatically auth
   expect(window.location.pathname).toBe('/p4/connect');
   expect(pendingPilotLoginPath()).toBeNull();
   expect(fetch.mock.calls.some(([url])=>url.includes('/my-review-session-grants'))).toBe(false);
+});
+
+it.each([
+  [false, '/workspace', '今天，把重要的工作交给系统。', 9],
+  [true, '/admin/cockpit', '综合驾驶舱', 9],
+])('按岗位进入数字工作站且只显示一套导航（超管=%s）', async (admin, path, title, count) => {
+  backend(admin);
+  render(<App/>);
+  await screen.findByRole('heading',{name:title,level:1});
+  expect(location.pathname).toBe(path);
+  expect(document.querySelectorAll('.dw-nav a')).toHaveLength(count);
+  if(admin)expect(screen.getByRole('link',{name:'数据字典'}).getAttribute('href')).toContain('/admin/cockpit/dictionary');
+  expect(document.querySelector('.space-shell')).toBeNull();
+  const picker = screen.getByRole('combobox',{name:'品牌范围'});
+  await screen.findByRole('option',{name:'合成品牌'});
+  fireEvent.change(picker,{target:{value:'alpha'}});
+  const link = screen.getByRole('link',{name:admin?'品牌运营':'数据工作台'});
+  fireEvent.click(link);
+  await screen.findByRole('heading',{name:admin?'品牌运营分析':'数据工作台',level:1});
+  expect(new URLSearchParams(location.search).get('brand_id')).toBe('alpha');
+  expect(screen.getByRole('link',{name:admin?'品牌运营':'数据工作台'}).getAttribute('aria-current')).toBe('page');
+});
+
+it.each(['', '/business', '/brands'])('驾驶舱正常入口 %s 读取当天的任务统计', async section => {
+  const request = backend(true);
+  window.history.replaceState({}, '', '/admin/cockpit' + section + '?window=today');
+  render(<App/>);
+  await screen.findByRole('region', {name:'今日任务快照'});
+  await waitFor(()=>expect(request.mock.calls.some(([url]) => url.endsWith('/statistics/task-summary'))).toBe(true));
+});
+
+it('普通员工直达驾驶舱子页时无管理数据读取',async()=>{
+  const request=backend();
+  window.history.replaceState({},'', '/admin/cockpit/security');
+  render(<App/>);
+  await screen.findByRole('alert');
+  expect(document.querySelector('.digital-admin')).toBeNull();
+  expect(request.mock.calls.some(([url])=>url.includes('/admin/') || url.includes('/statistics/'))).toBe(false);
+});
+
+it('仅为重新登录的原员工恢复复查编号，并重新核对品牌范围', async()=>{
+  const {saveReviewLogin,pendingReviewLogin}=await import('./workspace/reviewNavigation');
+  const brand='f394db42f21dc0b14546113c6bad3224';
+  saveReviewLogin('synthetic-employee','test-review-03');
+  expect(pendingReviewLogin('other')).toBeNull();
+  backend();
+  render(<App/>);
+  await screen.findByText('该品牌不存在或当前账号无权访问。');
+  expect(location.pathname).toBe('/workspace/p4');
+  expect(new URLSearchParams(location.search).get('task_id')).toBe('test-review-03');
+  expect(new URLSearchParams(location.search).get('brand_id')).toBe(brand);
+  expect(screen.queryByRole('region',{name:'碧柔 P4 复查'})).toBeNull();
+  expect(pendingReviewLogin('synthetic-employee')).toBeNull();
+});
+
+it.each([false,true])('在工作站复查页按独立执行权限展示输入区（执行=%s）',async execute=>{
+  const {bioreBrand:brand,bioreApp:app}=await import('./api/p4');
+  const actions=execute?['view','execute']:['view'];
+  const user={employee_id:'fixture',name:'员工',status:'ACTIVE',revision:1,is_superadmin:false};
+  const transport=vi.fn(async(path)=>{
+    const url=new URL(path,location.origin);
+    if(url.pathname.endsWith('/me')) return Response.json(user);
+    if(url.pathname.endsWith('/brands')) return Response.json({items:[{brand_id:brand,name:'碧柔',status:'ACTIVE'}],next_cursor:null});
+    if(url.pathname.endsWith('/applications')) return Response.json({items:[{application_id:app,name:'碧柔复查',module_id:'P4',active:true,actions:['view','execute']}],next_cursor:null});
+    if(url.pathname.endsWith('/permissions')) return Response.json({brand_id:brand,employee_id:user.employee_id,permissions:actions.map(action=>({application_id:app,module_id:'P4',action}))});
+    return Response.json({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  window.history.replaceState({},'', '/workspace/p4?brand_id='+brand);
+  render(<App/>);
+  await screen.findByRole('region',{name:'碧柔 P4 复查'});
+  expect(Boolean(screen.queryByRole('region',{name:'准备复查'}))).toBe(execute);
+  expect(transport.mock.calls.some(([url])=>url.includes('/dispatch'))).toBe(false);
+});
+
+
+it.each(['/workspace/apps','/workspace/p1'])('碧柔日报在 %s 直达同源日报页面', async entry => {
+  const brand = 'f394db42f21dc0b14546113c6bad3224';
+  const app = { application_id:'p1-biore-daily-report', module_id:'P1', name:'碧柔日报', actions:['view'], active:true };
+  vi.stubGlobal('fetch', vi.fn(async raw => {
+    const path = new URL(raw, location.origin).pathname;
+    const employee = 'employee-daily';
+    const body = path.endsWith('/me') ? {employee_id:employee,name:'员工',status:'ACTIVE',revision:1,is_superadmin:false}
+      : path.endsWith('/permissions') ? {employee_id:employee,brand_id:brand,permissions:[{...app,action:'view'}]}
+      : {items:path.endsWith('/applications') ? [app] : [{brand_id:brand,name:'碧柔',status:'ACTIVE'}],next_cursor:null};
+    return Response.json(body);
+  }));
+  window.history.replaceState({},'',entry+'?brand_id='+brand);
+  render(<App/>);
+  const link = await screen.findByRole('link',{name:/碧柔日报/});
+  expect(link.getAttribute('href')).toBe('/p1/'+brand+'/p1-biore-daily-report/');
 });

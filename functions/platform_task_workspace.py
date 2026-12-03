@@ -52,6 +52,8 @@ class TaskWorkspaceClient:
             for value in (application_id, brand_id)
         ):
             raise ValueError("INVALID_TASK_WORKSPACE_SCOPE")
+        self.brand_id = brand_id
+        self.application_id = application_id
         self.http = http
         self.bearer = bearer
         self.path = f"service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks"

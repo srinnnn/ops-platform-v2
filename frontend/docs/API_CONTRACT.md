@@ -159,7 +159,7 @@ Portal 在员工有权访问的碧柔品牌详情使用同源 Core 接口。Core
 
 品牌工作区经 Core 应用目录和当前权限决定入口。P4 应用 `p4-anf-hco-review` 分别按 ANF 与 HCO 的品牌授权使用 `/api/p4/v1/tasks`，由员工执行端处理活动复查。应用 `p4-bape-price-verification` 使用 `/api/p4/v1/bape/price-verifications` 的表头预览、文件提交及任务读回。两项均按品牌和应用从 `/api/p4/v1/pilot-shops` 读取店铺。查看与交付时核对任务范围，文件由 P4 申请 Core 授权后下载。
 
-碧柔 P1 应用 `p1-biore-daily-report` 转到同源 `/p1/{brand_id}/{application_id}/`。Portal 上海 SIT 配置将此路径转至现有共享业务 upstream。P4 v2 碧柔路由继续由同一 upstream 处理。
+碧柔 P1 应用 `p1-biore-daily-report` 从工作站应用目录和数据工作台直接打开同源 `/p1/{brand_id}/{application_id}/`。旧品牌详情链接在核对当前授权后也进入日报。Portal 上海 SIT 配置将此路径转至现有共享业务 upstream。P4 v2 碧柔路由继续由同一 upstream 处理。
 
 P4 已暂存文件的回执未确认时，工作台可调用 `POST /api/p4/v1/tasks/{task_id}/archive/retry` 补交，保持原 task_id 和 operation_id。
 
@@ -176,3 +176,16 @@ Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `exec
 员工确认后，Portal 用公司登录的同源会话及 CSRF 头调用 `POST /api/core/v1/automation/my-review-session-grants`，发送四个字段 `brand_id`、`application_id`、`task_id`、`code_challenge`。成功响应含 RFC 3339 格式的 `expires_at`。Core 核验员工当前授权及任务状态。执行程序凭自身持有的验证值单独领证。Portal 无设备凭据或领证响应。
 
 遇到 `409 REVIEW_TASK_NOT_QUEUED` 或 `503 REVIEW_CLOSURE_TRUST_UNAVAILABLE`，页面提供原任务的进度入口。保留原任务 ID，授权请求超时或回执无效时先回原任务核对，前端不自动重复提交。授权页的「返回任务」打开 `/brands/{brand_id}/applications/{application_id}?task_id={task_id}`，工作台通过 P4 再查同一任务及同一范围。碧柔复查沿用现有 P4 v2 入口。
+
+## 员工工作台
+
+Portal 以当前员工在对应品牌、应用上的操作权限显示入口。碧柔日报由其品牌应用路径下的 api/runs 提供近期记录，以 job_id 打开原记录。ANF/HCO 使用同品牌应用下 api/daily-reports 查询和提交；写入需要 execute 和 file.upload，创建携带 Idempotency-Key，恢复通过 POST 到原 task_id 的 resume。配置冲突须核对原任务。仅 TASK_WORKSPACE_IDEMPOTENCY_CONFLICT 允许人工确认后换提交编号。
+
+安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
+本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
+员工数据工作台及管理中心的数据字典复用 Core 品牌字段字典 API，需要品牌、P1 应用及 dictionary.read 授权。按品牌展示独立版本和映射，可搜索字段名、源字段、数仓表列及所属报表；未登记的物理表、物理列、空值含义和品牌差异显示待确认。
+
+执行详情读取 timing.executionMs 与 timing.deliveryMs，单位为毫秒。缺少可靠时间证据时显示“暂无耗时数据”。效率分析按当前管理范围、北京时间完成日期和可用样本分别展示平均值和样本数。实际执行耗时不采用包含人工等待的交付时长代算。
+员工通过 /api/core/v1/me/feedback 提交使用问题或改进建议，并分页读取本人的记录和处理回复。管理中心通过 /api/core/v1/admin/feedback 查看和处理，列表隐藏提交人身份。反馈列表显示历史提交。员工可提交工作站通用反馈，或选择品牌及具有查看权限的应用；后一种提交一并发送 brand_id 和 application_id。列表按 Core 回传的提交时名称显示品牌及应用。
+
+员工从“我的任务”或“执行记录”进入“我的平台派发记录”。Portal 使用 GET /api/core/v1/me/platform-tasks，按品牌和应用筛选，游标每页 50 条。重新核对授权时隐藏旧数据，拒绝访问和成功读取空列表分别显示。管理员驾驶舱使用 GET /api/core/v1/admin/platform-task-summary，按北京时间创建日期统计；每个执行编号计一次，按品牌、应用及当前状态分组。两端使用 core_executions 来源。原生业务结果和按完成时间计算的耗时各有独立口径。

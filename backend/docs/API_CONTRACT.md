@@ -671,6 +671,8 @@ SHA-256 `ac342a4824342242b3806b5a85f54f9b2b3ee8a923f2861575fe00f6e65ff9cb`
 
 成功返回 `brand_id`、`schema_version`、`catalog_sha256` 和 `mappings` 数组。对象格式示例见 [字典配置](DEVELOPMENT.md#p1-字段字典配置)。`mapping_id` 是来源映射 ID，`field_id` 是目标字段 ID。消费者需同时保留报表上下文和审核状态。对于 `scoped` 字段，应在其品牌及报表内解释。对于 `shared_candidate` 字段，应逐条确认语义后再跨来源使用。`draft` 可供核对，`confirmed` 表示该条映射已获业务确认。原始类型单位中的“待确认”及空口径均应原样处理。取数任务可记录响应的摘要以追溯使用的快照。
 
+目录可逐条登记可选字段 `physical_table`（数仓物理表）、`physical_column`（物理列）、`null_meaning`（空值业务含义）、`brand_difference`（该品牌的口径差异）。未登记的键省略。报表列、逻辑数据集、来源位置均不自动转换为物理表或列。已有文件和已发布版本可继续读取，版本摘要仍按原文计算。
+
 已获授权但缺少品牌字典配置返回 404 `FIELD_DICTIONARY_NOT_CONFIGURED`。已配置品牌的报表无匹配，返回 200 和空数组。非法查询参数返回 422 `VALIDATION_ERROR`。鉴权错误沿用现有 Core 规则。此端点是增量接口，首个消费者为 P1，现有调用方无需修改。
 
 ### PostgreSQL 版本与 P1 任务读取
@@ -793,3 +795,27 @@ Core 核对任务绑定、员工权限、登录、资源心跳、有效租约和
 Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负载，并独立核对当前指派、任务绑定、归档与店铺锁。上海 SIT 的 `portable-active` 配置限定 ANF 和 BAPE。其他已登记试点继续使用各自已有授权模式。旧通用关闭验证器与本接口独立。正式场景启用前须核对 P4 服务端和员工工具的签名配置。
 
 受限审计读取接口 `GET /api/core/v1/audit-events` 新增可见事件 `identity.login.success`，分类为 `AUTHENTICATION`。管理员可按 `actor_id` 筛选；详情含员工系统 ID、回调请求 ID 和匹配方式。Portal 及其他审计消费者沿用现有字段和分页。登录与回调的 HTTP 错误码、响应结构和 Cookie 校验规则保持原契约。
+
+## 员工碧柔复查定时派发
+
+POST /api/core/v1/automation/my-review-schedules 使用员工会话与 CSRF。请求包含 due_at 和原已确认任务的执行 envelope。计划时间必须晚于现在、早于原绑定和执行请求的有效截止时间。返回 201，包含 schedule_id、task_id、brand_id、application_id、due_at、status 和预留的 execution_id。相同请求可重放；变更同一任务的计划请求返回 409。GET 同路径列出当前员工自己的 items。POST /api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations 取消尚未派发的本人计划。状态为 SCHEDULED、DISPATCHED、CANCELLED 或 BLOCKED；实际执行结果继续使用已有复查回执读取。
+
+### 管理员执行耗时读取
+
+`GET /api/core/v1/admin/execution-timing?from=YYYY-MM-DD&to=YYYY-MM-DD` 仅允许有效超管，可另传 `brand_id`。两个日期均包含在内，以各项完成回执的北京时间归属统计。响应仅含 `execution_count`、`execution_avg_ms`、`delivery_count`、`delivery_avg_ms`、`source`。两项指标使用各自的有效样本；毫秒均值取整，无样本返回 null。
+
+应用可在原工作区 summary 提供公共计时投影。任务、应用及品牌标识与写入权限范围须一致。`timing.executionMs` 对应顶层 `executionFinishedAt`，`timing.deliveryMs` 对应顶层 `deliveryFinishedAt`。耗时为非负安全整数，完成时间为带时区的 RFC3339 时间戳。缺失回执的旧任务不计入对应样本。Core 不读取任务内容或解释业务状态。
+
+The active superadmin reads independent execution and delivery sample counts and mean durations in milliseconds. The optional authorized workspace projection supplies each duration and its completion instant. The inclusive date range uses Asia/Shanghai. Missing evidence yields no sample and an empty mean is null.
+
+### 员工反馈
+
+员工会话在 `/api/core/v1/me/feedback` 使用 POST 提交、GET 查询自己的记录。POST 提交客户端生成的小写 UUID（id）、problem 或 suggestion（category）、1 至 2000 字的 content。同一员工重试同一编号和内容返回原记录，冲突返回 409。超管使用 GET /api/core/v1/admin/feedback 查看记录，PATCH /api/core/v1/admin/feedback/{id} 提交 reviewing 或 resolved 及 1 至 2000 字的 reply。new 可进入 reviewing 或 resolved，reviewing 可进入 resolved；相同处理可重试，已完成的记录保留最终答复。两种写入均返回 200 和当前记录。两种列表均按提交时间倒序，每页最多 50 条，next_cursor 为空时结束，否则使用 ?cursor= 读取下一页。接口仅返回反馈编号、类别、正文、状态、答复及提交时间，不返回提交人标识。登录及写请求使用现有员工会话与 CSRF 校验。
+POST 可同时传入 brand_id 与 application_id 定位具体品牌应用，省略两项为平台反馈。Core 按当前员工的品牌、模块成员关系以及应用 view 授权校验，超管提交品牌反馈也需要该业务授权。服务器从品牌、应用目录记录名称快照；各读写响应的应用反馈包含 brand_id、application_id、brand_name、application_name。平台反馈及升级前记录省略这些字段。同编号重试必须保持对象不变，改对象返回 409。
+GET /api/core/v1/me/feedback/applications?brand_id={id} 返回可提交应用反馈的 items，每项含 application_id 和 name。不可见品牌、不存在的品牌、没有实际 view 授权均返回空列表。
+
+### 员工工作台和管理中心的 Core 派发记录
+
+GET /api/core/v1/me/platform-tasks 支持 brand_id、application_id 和 cursor。按创建时间及执行编号降序，每页最多 50 条。员工只能查询本人的执行摘要，需具备当前品牌及应用的 view 权限，受托复查还要具备 execute 权限和有效任务绑定。超管使用员工入口同样执行上述检查。指定未知、停用或未授权品牌，以及同时指定品牌和无权应用，均返回 403；其他列表筛除不可见记录；查询失败有独立的错误响应。下一页游标为空时结束。仅返回执行编号、可选的原任务编号（缺失时为空串）、品牌、应用、原始派发状态及创建时间。
+
+GET /api/core/v1/admin/platform-task-summary 限有效超管，from 与 to 为必填的北京时间日期，两端均包含；可按 brand_id、application_id 筛选。每条执行按当前派发状态、品牌及应用计数，total 为本次覆盖范围的执行数。重复派发同一任务会产生多条执行记录。两端使用 core_executions 来源，只覆盖 Core 接收的派发记录；缺失品牌、应用或无法辨认派发来源的历史数据排除。创建日期与执行完成日期的口径不同。上述读取均不包含业务载荷、员工编号、文件、令牌及回执引用。

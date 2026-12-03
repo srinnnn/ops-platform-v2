@@ -24,21 +24,25 @@ type FieldDictionaryConfig struct {
 }
 
 type fieldMapping struct {
-	MappingID      string `json:"mapping_id"`
-	FieldID        string `json:"field_id"`
-	Scope          string `json:"scope"`
-	FieldName      string `json:"field_name"`
-	Report         string `json:"report"`
-	Category       string `json:"category"`
-	SourceField    string `json:"source_field"`
-	Definition     string `json:"definition"`
-	TypeUnit       string `json:"type_unit"`
-	Rule           string `json:"rule"`
-	SourceLocation string `json:"source_location"`
-	Status         string `json:"status"`
+	MappingID       string `json:"mapping_id"`
+	FieldID         string `json:"field_id"`
+	Scope           string `json:"scope"`
+	FieldName       string `json:"field_name"`
+	Report          string `json:"report"`
+	Category        string `json:"category"`
+	SourceField     string `json:"source_field"`
+	Definition      string `json:"definition"`
+	TypeUnit        string `json:"type_unit"`
+	Rule            string `json:"rule"`
+	SourceLocation  string `json:"source_location"`
+	Status          string `json:"status"`
+	PhysicalTable   string `json:"physical_table,omitempty"`
+	PhysicalColumn  string `json:"physical_column,omitempty"`
+	NullMeaning     string `json:"null_meaning,omitempty"`
+	BrandDifference string `json:"brand_difference,omitempty"`
 }
 
-// Require the exact v1 keys and string values. An explicitly empty source
+// Require every original v1 key. Published catalogs may additionally document warehouse lineage. An explicitly empty source
 // rule is meaningful and must survive a round trip without being synthesized.
 func (m *fieldMapping) UnmarshalJSON(raw []byte) error {
 	var values map[string]*string
@@ -50,6 +54,20 @@ func (m *fieldMapping) UnmarshalJSON(raw []byte) error {
 		"field_name": &m.FieldName, "report": &m.Report, "category": &m.Category,
 		"source_field": &m.SourceField, "definition": &m.Definition, "type_unit": &m.TypeUnit,
 		"rule": &m.Rule, "source_location": &m.SourceLocation, "status": &m.Status,
+	}
+	for key, output := range map[string]*string{
+		"physical_table": &m.PhysicalTable, "physical_column": &m.PhysicalColumn,
+		"null_meaning": &m.NullMeaning, "brand_difference": &m.BrandDifference,
+	} {
+		if value, present := values[key]; present {
+			if value == nil || strings.TrimSpace(*value) == "" {
+				return errDictionaryFile
+			}
+			*output = *value
+			delete(values, key)
+		} else {
+			*output = ""
+		}
 	}
 	if len(values) != len(dest) {
 		return errDictionaryFile

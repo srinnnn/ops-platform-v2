@@ -47,7 +47,8 @@ def example():
     return stream.getvalue()
 
 
-def test_web_task_from_real_xlsx(tmp_path):
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_web_task_from_real_xlsx(tmp_path, scheduled):
     trust = Authority()
     app = create_web_app(tmp_path, trust)
     with TestClient(app) as client:
@@ -99,7 +100,24 @@ def test_web_task_from_real_xlsx(tmp_path):
         assert client.get(task).status_code == 404
         assert client.get(path).status_code == 404
         trust.owner = "employee-1"
-        assert client.post(task + "/dispatch").status_code == 200
+        if scheduled:
+            def schedule(request, row, due):
+                assert row["input_manifest_ref"] == frozen["input_manifest_ref"]
+                return {"task_id":tid,"execution_id":"execution-1","schedule_id":"schedule-1","status":"SCHEDULED"}
+            trust.schedule = schedule
+            form = {"due_at":"2030-01-01T01:00:00Z"}
+            trust.owner="employee-2"
+            assert client.post(task + "/schedule", json=form).status_code==404
+            trust.owner="employee-1"
+            assert client.post(task + "/schedule", json={**form, "employee_id":"other"}).status_code==422
+            for _ in range(2):
+                assert client.post(task + "/schedule", json=form).json()["schedule_id"]=="schedule-1"
+            trust.schedules=lambda request: {"execution-1":{"task_id":tid,"status":"CANCELLED"}}
+            assert client.get(task).json()["state"]=="CANCELLED"
+            assert client.get(api+"/tasks").json()["items"][0]["execution_state"]=="CANCELLED"
+            assert client.post(task + "/dispatch").status_code==409
+        else:
+            assert client.post(task + "/dispatch").status_code == 200
         assert client.get(task + "/input").status_code == 403
         auth = {"Authorization": "Bearer isolated-device"}
         snapshot = client.get(task + "/input", headers=auth).json()
@@ -194,3 +212,63 @@ def test_report_surfaces_only_the_matching_observation_metadata():
     assert report_findings(run) == [
         {**row, **{k: matched[k] for k in ("evidence_id", "captured_at", "shop_name", "provenance")}}
     ]
+
+def test_schedule_proxy_freezes_scope_and_validates_receipt():
+    from datetime import datetime
+    import json
+    import httpx
+    from p4.web_device_authority import CoreReviewDevices
+    from p4.web_authority import CSRF, SESSION
+
+    task = {"task_id":"a-task","shop_id":"test-shop","dispatch_issued_at":"2030-01-01T00:00:00Z"}
+    due = datetime.fromisoformat("2030-01-01T12:00:00+00:00")
+    request = SimpleNamespace(cookies={SESSION:"sample", CSRF:"example","extra":"private"}, headers={"X-CSRF-Token":"example"})
+    wrong = False
+
+    def core(req):
+        assert req.method=="POST" and req.url.path.endswith("/automation/my-review-schedules")
+        assert "private" not in req.headers["cookie"] and req.headers["x-csrf-token"]=="example"
+        payload = json.loads(req.content)
+        env = payload["envelope"]
+        assert env["idempotency_key"]==env["task_id"]==env["payload_ref"]=="a-task"
+        assert env["brand_id"]==BRAND and env["application_id"]==APP and env["expires_at"]=="2030-01-01T14:00:00Z"
+        return httpx.Response(201,json={"schedule_id":"s","execution_id":"e","task_id":"wrong" if wrong else "a-task",
+                                       "brand_id":BRAND,"application_id":APP,"status":"SCHEDULED","due_at":payload["due_at"]})
+
+    devices = CoreReviewDevices("https://core.example.test",transport=httpx.MockTransport(core))
+    assert devices.schedule(request,task,due)["execution_id"]=="e"
+    wrong = True
+    with pytest.raises(HTTPException) as error:
+        devices.schedule(request,task,due)
+    assert error.value.status_code==503
+
+@pytest.mark.parametrize("advanced", ["RUNNING", "COMPLETED", "FAILED"])
+def test_late_schedule_receipt_only_attaches_metadata(tmp_path, advanced):
+    trust = Authority()
+    app = create_web_app(tmp_path, trust)
+    store = app.state.store
+    task = store.create(trust.owner, "test", {"brand_id":BRAND,"application_id":APP,"tool":"biore","input_manifest_ref":"frozen"})
+    tid = task["task_id"]
+    path = "/api/p4/v2/tasks/"+tid+"/schedule"
+    form = {"due_at":"2030-01-01T01:00:00Z"}
+    receipt = {"task_id":tid,"execution_id":"ex","schedule_id":"sc","status":"DISPATCHED"}
+    def delayed(request, row, due):
+        # A verified device advanced the same task before HTTP returned.
+        current = store.get(tid)
+        store.update({**current,"execution_id":"ex","state":advanced},current["revision"])
+        return receipt
+    trust.schedule = delayed
+    with TestClient(app) as client:
+        assert client.post(path,json=form).status_code == 200
+        current = store.get(tid)
+        assert (current["state"],current["schedule_id"]) == (advanced,"sc")
+        current.pop("schedule_id")
+        store.update(current,current["revision"])
+        # An ordinary immediate execution has no trusted schedule record.
+        trust.schedules = lambda request: {}
+        assert client.post(path,json=form).status_code == 409
+        assert "schedule_id" not in store.get(tid)
+        trust.schedules = lambda request: {"ex":receipt}
+        assert client.post(path,json=form).status_code == 200
+        current = store.get(tid)
+        assert (current["state"],current["schedule_id"]) == (advanced,"sc")

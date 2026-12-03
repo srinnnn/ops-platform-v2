@@ -155,6 +155,452 @@
         }
       }
     },
+    "/api/core/v1/admin/execution-timing": {
+      "get": {
+        "description": "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. No task or employee details are returned.",
+        "parameters": [
+          {
+            "description": "Inclusive start date",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive end date",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "delivery_avg_ms": {
+                      "description": "Rounded mean in milliseconds, null when no samples qualify",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "delivery_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "execution_avg_ms": {
+                      "description": "Rounded mean in milliseconds, null when no samples qualify",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "execution_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "execution_count",
+                    "execution_avg_ms",
+                    "delivery_count",
+                    "delivery_avg_ms",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped timing samples"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid date range, brand identifier, repeated or unknown parameter"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/feedback": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "application_name": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "brand_name": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": [
+                              "problem",
+                              "suggestion"
+                            ],
+                            "type": "string"
+                          },
+                          "content": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "reply": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "new",
+                              "reviewing",
+                              "resolved"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "category",
+                          "content",
+                          "status",
+                          "reply",
+                          "created_at"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Feedback without employee identity"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/feedback/{id}": {
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reply": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "reviewing",
+                      "resolved"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "reply"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "application_name": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "brand_name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "enum": [
+                        "problem",
+                        "suggestion"
+                      ],
+                      "type": "string"
+                    },
+                    "content": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "reply": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "new",
+                        "reviewing",
+                        "resolved"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "category",
+                    "content",
+                    "status",
+                    "reply",
+                    "created_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Feedback without employee identity"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/platform-task-summary": {
+      "get": {
+        "description": "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai) and current raw state, excluding unknown sources or missing scope.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "state": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "application_id",
+                          "brand_id",
+                          "count",
+                          "state"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "source": {
+                      "const": "core_executions"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "total": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "items",
+                    "source",
+                    "to",
+                    "total"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Core execution projection"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}": {
       "get": {
         "description": "Employee session and current P4 view permission. Read the ANF, HCO or BAPE toolkit catalogue scoped to the brand and application.",
@@ -1466,6 +1912,110 @@
         }
       }
     },
+    "/api/core/v1/automation/my-review-schedules": {
+      "get": {
+        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "due_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "envelope": {
+                    "additionalProperties": {},
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Persisted schedule receipt, including stable schedule_id and execution_id"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations": {
+      "post": {
+        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/automation/my-review-session-grants": {
       "post": {
         "description": "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee.",
@@ -1928,7 +2478,7 @@
     },
     "/api/core/v1/brand-toolkits/{brand_id}": {
       "get": {
-        "description": "Employee session and current Bioré P4 view permission. Read the Core NAS toolkit catalogue for the brand.",
+        "description": "Employee session and current Bior茅 P4 view permission. Read the Core NAS toolkit catalogue for the brand.",
         "parameters": [
           {
             "in": "path",
@@ -2034,7 +2584,7 @@
     },
     "/api/core/v1/brand-toolkits/{brand_id}/{component}/content": {
       "get": {
-        "description": "Employee session and current Bioré P4 view permission. Verify and stream the published Core NAS installation package.",
+        "description": "Employee session and current Bior茅 P4 view permission. Verify and stream the published Core NAS installation package.",
         "parameters": [
           {
             "in": "path",
@@ -3051,6 +3601,9 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "brand_difference": {
+                            "type": "string"
+                          },
                           "category": {
                             "type": "string"
                           },
@@ -3064,6 +3617,15 @@
                             "type": "string"
                           },
                           "mapping_id": {
+                            "type": "string"
+                          },
+                          "null_meaning": {
+                            "type": "string"
+                          },
+                          "physical_column": {
+                            "type": "string"
+                          },
+                          "physical_table": {
                             "type": "string"
                           },
                           "report": {
@@ -4427,6 +4989,301 @@
         }
       }
     },
+    "/api/core/v1/me/feedback": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "application_name": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "brand_name": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "enum": [
+                              "problem",
+                              "suggestion"
+                            ],
+                            "type": "string"
+                          },
+                          "content": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "reply": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "new",
+                              "reviewing",
+                              "resolved"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "category",
+                          "content",
+                          "status",
+                          "reply",
+                          "created_at"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Feedback without employee identity"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "application_id": {
+                    "type": "string"
+                  },
+                  "brand_id": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "enum": [
+                      "problem",
+                      "suggestion"
+                    ],
+                    "type": "string"
+                  },
+                  "content": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "category",
+                  "content"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "application_name": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "brand_name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "enum": [
+                        "problem",
+                        "suggestion"
+                      ],
+                      "type": "string"
+                    },
+                    "content": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "reply": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "new",
+                        "reviewing",
+                        "resolved"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "category",
+                    "content",
+                    "status",
+                    "reply",
+                    "created_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Feedback without employee identity"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/feedback/applications": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "application_id",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Applications available for employee feedback under current view grants"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/me/permissions": {
       "get": {
         "responses": {
@@ -4444,6 +5301,111 @@
           },
           "422": {
             "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/platform-tasks": {
+      "get": {
+        "description": "Employee-owned authorized dispatch records, descending by creation time and execution ID; up to 50 rows. Empty cursor ends pagination.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "execution_id": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "task_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "application_id",
+                          "brand_id",
+                          "created_at",
+                          "execution_id",
+                          "state",
+                          "task_id"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "const": "core_executions"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Core execution projection"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid query parameters"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"

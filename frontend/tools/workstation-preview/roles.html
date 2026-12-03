@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>节点 6 · 数字工作站整体验收</title>
+<style>
+:root{
+  --bg:#F7F8FA;--ink:#17191D;--muted:#777F8C;--brand:#3478F6;--line:rgba(23,25,29,.08);
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:var(--sans);background:var(--bg);color:var(--ink)}
+.shell{height:100%;display:flex;flex-direction:column}
+.bar{
+  height:48px;flex:0 0 auto;background:#ffffff;color:var(--ink);
+  display:flex;align-items:center;justify-content:space-between;padding:0 20px;
+  border-bottom:1px solid var(--line);font-size:12.5px;
+}
+.title{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.01em}
+.badge{font-size:10.5px;background:#f3f5f4;color:var(--muted);padding:2px 9px;border-radius:999px;font-weight:500;border:1px solid var(--line)}
+.switcher{display:flex;gap:4px;background:#f3f4f6;padding:3px;border-radius:9px;border:1px solid var(--line)}
+.switcher button{
+  border:0;background:transparent;color:var(--muted);padding:5px 14px;border-radius:6px;
+  font-size:12px;font-weight:500;cursor:pointer;transition:.15s;
+}
+.switcher button.active{background:#ffffff;color:var(--brand);font-weight:650;box-shadow:0 1px 3px rgba(23,25,29,.08)}
+.switcher button:hover:not(.active){color:var(--ink)}
+.ext{color:var(--muted);text-decoration:none;font-size:12px;padding:5px 10px;border-radius:7px;transition:.15s;border:1px solid var(--line)}
+.ext:hover{background:#f3f4f6;color:var(--ink)}
+iframe{flex:1;width:100%;border:0;background:#F7F8FA}
+@media(max-width:760px){.bar{height:auto;flex-wrap:wrap;gap:6px;padding:8px}.title .badge{display:none}.switcher button{padding:5px 7px}}
+</style>
+</head>
+<body>
+<div class="shell">
+ <div class="bar">
+  <div class="title">
+   <span>节点 6 · 数字工作站整体验收</span>
+   <span class="badge">本机合成数据</span>
+  </div>
+  <div class="switcher" id="switcher">
+   <button data-src="ADMIN_ORIGIN/admin/cockpit">超级管理员综合驾驶舱</button>
+   <button class="active" data-src="EMPLOYEE_ORIGIN/">员工数字工作站</button>
+  </div>
+  <a class="ext" href="EMPLOYEE_ORIGIN/__fixture/sample.xlsx" download>下载合成样表</a>
+  <a class="ext" id="openDirect" href="EMPLOYEE_ORIGIN/" target="_blank" rel="noopener">新窗口打开 ↗</a>
+ </div>
+ <iframe id="frame" src="EMPLOYEE_ORIGIN/" title="数字工作站预览"></iframe>
+</div>
+<script>
+const frame=document.getElementById('frame');
+const openDirect=document.getElementById('openDirect');
+document.querySelectorAll('#switcher button').forEach(btn=>{
+ btn.addEventListener('click',()=>{
+  document.querySelectorAll('#switcher button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  frame.src=btn.dataset.src;
+  openDirect.href=btn.dataset.src;
+ });
+});
+</script>
+</body>
+</html>

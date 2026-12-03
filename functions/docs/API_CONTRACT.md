@@ -109,7 +109,7 @@ P1 通过 [统一协议草案](https://github.com/srinnnn/ops-platform-docs/blob
 | PUT /tasks/{task_id}/original | Portal 用本员工绑定 Core 后，以 application/octet-stream 提交与草稿完全一致的原表字节。Core 回执确认后进入 AWAITING_CONFIRMATION，返回 source 的 file_id、name、size、sha256、sheets、options、recommended_id。|
 | POST /tasks/{task_id}/preview | 使用既有工作表映射格式，从 Core 读取并校验同一任务的原表，再返回原有预览结构。|
 | PUT /tasks/{task_id}/confirmation | 提交本任务的 input_manifest_ref，保存冻结标准并进入 PREPARED。用同一预览引用重试返回当前任务。|
-| GET /tasks 或 /tasks/{task_id} | 列表支持 cursor、idempotency_key。详情提供 execution_state、progress、review_outcome、findings、archive_state、original_file_id、result_file_id。新链路任务同时提供 source，确认前标准摘要为空。|
+| GET /tasks 或 /tasks/{task_id} | 列表支持 cursor、idempotency_key。新建碧柔复查返回 UTC 创建时间 created_at，重试沿用首次时间。历史记录可能缺少此字段或返回 null。详情提供 execution_state、progress、review_outcome、findings、archive_state、original_file_id、result_file_id。新链路任务同时提供 source，确认前标准摘要为空。|
 | POST /tasks/{task_id}/intent | 上次登记回执未取得时，向 Core 幂等重送已持久化的任务意图。随后 Portal 用当前员工会话 PUT Core 的 service-task-bindings/{task_id}。|
 | POST /tasks/{task_id}/dispatch | 已完成规则确认且 Core 绑定有效才能派发，重放使用同一任务与原始 issued_at。|
 | GET /tasks/{task_id}/input 或 /input/files/{sha256} | 已核验员工设备租约可取得本次 plan、standard_sha256、files 清单及对应字节。|

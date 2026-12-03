@@ -1,3 +1,4 @@
+import {TaskTiming} from './TaskTiming';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/core';
@@ -8,7 +9,7 @@ import {
   bindAndDispatch,
   bindTask,
   confirmReview,
-  dispatchTask,
+  dispatchTask, scheduleReview,
   referenceId,
   reviewState,
   taskDetail,
@@ -19,24 +20,11 @@ import type { Preview } from '../api/biore-types';
 import BiorePreparation, { EvidenceRows } from './BiorePreparation';
 import ReviewArchive from './ReviewArchive';
 import UiIcon from '../ui/UiIcon.jsx';
+import { saveReviewLogin } from './reviewNavigation';
+import { executionStates } from './reviewExecution';
 import './biore-review.css';
 
 const executionSteps = ['任务准备', '等待执行', '执行复查', '执行结束'];
-
-const executionStates = new Map<string, { label: string; step?: number; tone?: 'waiting' | 'interrupted' }>([
-  ['AWAITING_UPLOAD', { label: '待保存原表', step: 1 }],
-  ['AWAITING_CONFIRMATION', { label: '待核对并开始', step: 1 }],
-  ['PREPARED', { label: '待绑定与派发', step: 1 }],
-  ['DISPATCHING', { label: '正在确认派发', step: 2 }],
-  ['QUEUED', { label: '排队中', step: 2 }],
-  ['PENDING', { label: '待执行', step: 2 }],
-  ['WAITING_LOGIN', { label: '等待登录', tone: 'waiting' }],
-  ['RUNNING', { label: '执行中', step: 3 }],
-  ['COMPLETED', { label: '执行完成', step: 4 }],
-  ['SUCCEEDED', { label: '执行成功', step: 4 }],
-  ['FAILED', { label: '执行失败', tone: 'interrupted' }],
-  ['CANCELLED', { label: '已取消', tone: 'interrupted' }],
-]);
 
 function ExecutionProgress({ state }: { state?: string }) {
   const { label, step, tone } = executionStates.get(state ?? '') ?? { label: '待确认' };
@@ -95,7 +83,13 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       return '';
     }
   });
-  const selected = query.get('task_id') || lastTask;
+  const linkedTask = query.get('task_id');
+  const selected = linkedTask || (query.get('mode') === 'create' ? '' : lastTask);
+  useEffect(() => {
+    function expired() { if (selected) saveReviewLogin(employee, selected); }
+    window.addEventListener('portal-auth-expired', expired);
+    return () => window.removeEventListener('portal-auth-expired', expired);
+  }, [employee, selected]);
   const [formVersion, setFormVersion] = useState(0);
   const [pending, setPending] = useState(() => {
     try {
@@ -158,6 +152,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     }
     setQuery((previous) => {
       const params = new URLSearchParams(previous);
+      params.delete('mode');
       params.set('task_id', id);
       return params;
     });
@@ -222,7 +217,13 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     rememberUpload(task);
     setNotice('已查回本次复查任务。');
   }
-  async function advance(task: ReviewTask, signal: AbortSignal) {
+  async function advance(task: ReviewTask, signal: AbortSignal, dueAt?:string) {
+    if(dueAt && reviewState(task)==='PREPARED'){
+      await bindTask(task.task_id,signal);
+      await scheduleReview(task.task_id,dueAt,signal);
+      if(!signal.aborted){confirm(task);setNotice('定时复查已登记，可在执行计划中查看。');}
+      return;
+    }
     if (reviewState(task) === 'PREPARED') {
       if (task.source) {
         await bindTask(task.task_id, signal);
@@ -266,7 +267,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     const task = await taskDetail(page.items[0].task_id, employee, signal);
     if (!signal.aborted) await advance(task, signal);
   }
-  async function submit(id: string, preview: Preview) {
+  async function submit(id: string, preview: Preview, dueAt?:string) {
     const signal = active.current?.signal;
     const { input_manifest_ref: input } = preview;
     if (
@@ -293,7 +294,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
         }
         localStorage.setItem(
           storageKey + ':confirmation',
-          JSON.stringify({ id, input }),
+          JSON.stringify({ id, input, dueAt }),
         );
         localStorage.setItem(storageKey, id);
       } catch {
@@ -303,7 +304,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       }
       setPending(id);
       const task = await confirmReview(id, input, employee, signal);
-      if (!signal.aborted) await advance(task, signal);
+      if (!signal.aborted) await advance(task, signal, dueAt);
     } catch (error) {
       if (!signal.aborted) {
         onDenied(error);
@@ -333,7 +334,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           setNotice('该任务已确认了另一份预览，请先核对当前任务。');
           return;
         }
-        if (!signal.aborted) await advance(task, signal);
+        if (!signal.aborted) await advance(task, signal, confirmation.dueAt);
       } else await lookup(pending, signal, true);
     } catch (error) {
       if (!signal.aborted) {
@@ -346,12 +347,12 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     }
   }
   useEffect(() => {
-    if (!pending || !canCreate || pending === 'storage-unavailable') return;
+    if (!pending || !canCreate || pending === 'storage-unavailable' || (linkedTask && linkedTask !== pending)) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void recover();
     }, 8000);
     return () => clearInterval(timer);
-  }, [pending, employee, canCreate, generation]);
+  }, [pending, employee, canCreate, generation, linkedTask]);
   async function more() {
     const signal = active.current?.signal;
     if (!next || reading || !signal) return;
@@ -377,12 +378,14 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
   }
 
   return (
-    <section className="biore-review" aria-label="碧柔 P4 复查">
+    <section className="biore-review" aria-label="碧柔 P4 复查"
+      data-result-first={Boolean(selected && detail?.task_id === selected &&
+        !['AWAITING_UPLOAD','AWAITING_CONFIRMATION'].includes(reviewState(detail) ?? ''))}>
       <header className="biore-heading">
         <h3>碧柔 P4 复查</h3>
         <p>核对促销机制、查看复查结果和归档文件。</p>
       </header>
-      {pending && (
+      {pending && (!linkedTask || linkedTask === pending || pending === 'storage-unavailable') && (
         <div className="biore-feedback" role="status">
           {pending === 'storage-unavailable' ? (
             '浏览器无法保存提交标识，操作已暂停。'
@@ -396,19 +399,20 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           )}
         </div>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status">{notice}</p>}{selected && detail?.task_id===selected && <TaskTiming timing={detail.timing}/>}
       <div className="biore-columns" data-can-create={canCreate}>
         {canCreate && (
           <BiorePreparation
             key={formVersion}
+            linkedTask={linkedTask}
             draftKey={storageKey + ':input'}
             employee={employee}
             task={detail?.task_id === selected ? detail : null}
-            disabled={busy || !!pending}
+            disabled={busy || !!pending || Boolean(linkedTask && detail?.task_id !== linkedTask)}
             onDenied={onDenied}
             onDraft={selectTask}
             onUpload={rememberUpload}
-            start={(id, preview) => void submit(id, preview)}
+            start={(id, preview, dueAt) => void submit(id, preview, dueAt)}
           />
         )}
         <section className="biore-card biore-tasks" aria-labelledby="biore-tasks-title">
@@ -462,6 +466,8 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           {detail && detail.task_id === selected && (
             <>
               <ExecutionProgress state={reviewState(detail)} />
+              {reviewState(detail) === 'WAITING_LOGIN' && <p role="status">请在员工电脑完成对应渠道的登录。助手会继续当前任务，本页自动更新进度。</p>}
+              {reviewState(detail) === 'UNKNOWN' && <p role="status">执行结果仍待核实。请查看本次任务的采集记录和证据。</p>}
               <dl>
                 <dt>复查结论</dt>
                 <dd>{outcomes.get(detail.review_outcome || '') || '待确认'}</dd>

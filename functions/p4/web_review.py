@@ -12,7 +12,7 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from .adapters import normalize_http
 from .biore_archive_worker import BioreArchiveWorker
@@ -43,6 +43,10 @@ class DraftInput(BaseModel, extra="forbid"):
     filename: str
     size: int = Field(ge=1, le=MAX_FILE_BYTES, strict=True)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class ReviewScheduleInput(BaseModel, extra="forbid"):
+    due_at: AwareDatetime
 
 
 class Confirmation(BaseModel, extra="forbid"):
@@ -213,7 +217,18 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
     def leased(req, tid):
         task = get_task(tid)
         if not task.get("execution_id"):
-            raise HTTPException(409, "EXECUTION_NOT_ASSIGNED")
+            execution = req.headers.get("X-P4-Execution-Id", "")
+            if not task.get("dispatch_issued_at") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", execution):
+                raise HTTPException(409, "EXECUTION_NOT_ASSIGNED")
+            # Core can commit before the scheduling caller receives its response.
+            # Verify the scoped lease before attaching that execution locally.
+            authority.lease(req, {**task, "execution_id": execution})
+            def recover(current, _payload):
+                if current.get("execution_id") not in (None, execution):
+                    raise HTTPException(409, "DISPATCH_CONFLICT")
+                if not current.get("execution_id"):
+                    current.update(execution_id=execution, state="QUEUED")
+            return update_dispatch_task(tid, recover)
         authority.lease(req, task)
         return task
 
@@ -481,7 +496,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 record = payload.get("preview")
                 if not record or record["input_manifest_ref"] != form.input_manifest_ref:
                     raise HTTPException(409, "FROZEN_STANDARD_MISMATCH")
-                current.update(state="PREPARED", shop_id=record["plan"]["shop_name"],
+                current.update(state="PREPARED", confirmed_at=dispatch_time(), shop_id=record["plan"]["shop_name"],
                                standard=record["standard"], standard_sha256=record["standard"]["sha256"],
                                input_manifest_ref=form.input_manifest_ref)
 
@@ -498,10 +513,21 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 source_id, standard, plan = manifest(form.input_manifest_ref, task["employee_id"])
                 if source_id != f"task:{tid}":
                     raise HTTPException(409, "FROZEN_STANDARD_MISMATCH")
-                update_task(db, task, state="PREPARED", shop_id=plan["shop_name"],
+                update_task(db, task, state="PREPARED", confirmed_at=dispatch_time(), shop_id=plan["shop_name"],
                             standard=standard, standard_sha256=standard["sha256"],
                             input_manifest_ref=form.input_manifest_ref)
         return public(task)
+
+    def project_schedules(request, items):
+        scheduled = [row for row in items if row.get("state")=="SCHEDULED"]
+        if scheduled:
+            receipts = authority.schedules(request)
+            states = {"SCHEDULED":"SCHEDULED", "DISPATCHED":"QUEUED", "BLOCKED":"BLOCKED", "CANCELLED":"CANCELLED"}
+            for row in scheduled:
+                receipt = receipts.get(row.get("execution_id"))
+                if not receipt or receipt.get("task_id")!=row["task_id"] or receipt.get("status") not in states:
+                    raise HTTPException(503,"SCHEDULE_RECEIPT_MISMATCH")
+                row["state"]=row["execution_state"]=states[receipt["status"]]
 
     @app.get(PREFIX + "/tasks")
     def tasks(request: Request, idempotency_key: str | None = None, cursor: str = "0"):
@@ -509,7 +535,9 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         if not re.fullmatch(r"[0-9]{1,19}", cursor) or int(cursor) > 2**63 - 1:
             raise HTTPException(422, "INVALID_CURSOR")
         if workspace is not None:
-            return workspace.list(owner, idempotency_key, cursor)
+            result=workspace.list(owner, idempotency_key, cursor)
+            project_schedules(request,result["items"])
+            return result
         offset = int(cursor)
         with store.lock:
             rows = store.db.execute(
@@ -524,11 +552,14 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             {**public(json.loads(raw), include_findings=False), "idempotency_key": key}
             for raw, key in rows[:50]
         ]
+        project_schedules(request,items)
         return {"items": items, "next_cursor": str(offset + 50) if len(rows) > 50 else None}
 
     @app.get(PREFIX + "/tasks/{tid}")
     def detail(tid: str, request: Request):
-        return public(employee_task(request, tid, "view"))
+        row=public(employee_task(request, tid, "view"))
+        project_schedules(request,[row])
+        return row
 
     @app.post(PREFIX + "/tasks/{tid}/intent")
     def intent(tid: str, request: Request):
@@ -545,49 +576,69 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             raise HTTPException(503, "DISPATCH_UNCONFIRMED")
         return execution
 
-    @app.post(PREFIX + "/tasks/{tid}/dispatch")
-    def dispatch(tid: str, request: Request):
-        task = employee_task(request, tid, "execute")
-        # Reserve one dispatch timestamp before calling Core; every worker and retry
-        # must send the same envelope when the previous HTTP outcome is unknown.
+    def update_dispatch_task(tid, transition):
         if workspace is not None:
-            def reserve(current, _payload):
-                if not current.get("input_manifest_ref"):
-                    raise HTTPException(409, "TASK_CONFIRMATION_REQUIRED")
-                if not current.get("execution_id") and not current.get("dispatch_issued_at"):
-                    current["dispatch_issued_at"] = dispatch_time()
-
-            task = mutate(tid, reserve)
-            if not task.get("execution_id"):
-                execution = checked_dispatch(request, task)
-
-                def assign(current, _payload):
-                    if not current.get("execution_id"):
-                        current.update(state="QUEUED", execution_id=execution)
-                    elif current["execution_id"] != execution:
-                        raise HTTPException(409, "DISPATCH_CONFLICT")
-
-                task = mutate(tid, assign)
-            return public(task)
+            return mutate(tid, transition)
         with store.lock, store.db as db:
             db.execute("BEGIN IMMEDIATE")
             task = get_task(tid)
-            if not task.get("input_manifest_ref"):
-                raise HTTPException(409, "TASK_CONFIRMATION_REQUIRED")
-            if not task.get("execution_id") and not task.get("dispatch_issued_at"):
-                task["dispatch_issued_at"] = dispatch_time()
+            before = task.copy()
+            transition(task, None)
+            if task != before:
                 task["revision"] += 1
                 db.execute("UPDATE tasks SET body=? WHERE id=?", (json.dumps(task), tid))
+            return task
+
+    def reserve_dispatch(current, _payload):
+        if not current.get("input_manifest_ref"):
+            raise HTTPException(409, "TASK_CONFIRMATION_REQUIRED")
+        if not current.get("execution_id") and not current.get("dispatch_issued_at"):
+            current["dispatch_issued_at"] = dispatch_time()
+
+    @app.post(PREFIX + "/tasks/{tid}/schedule")
+    def schedule(tid: str, request: Request, form: ReviewScheduleInput):
+        employee_task(request, tid, "execute")
+        task = update_dispatch_task(tid, reserve_dispatch)
+        if task.get("execution_id") and not task.get("schedule_id"):
+            # The device can recover the execution while the create response is in flight.
+            prior = authority.schedules(request).get(task["execution_id"])
+            if not prior or prior.get("task_id") != tid:
+                raise HTTPException(409, "TASK_ALREADY_DISPATCHED")
+        receipt = authority.schedule(request, task, form.due_at.astimezone(timezone.utc))
+
+        def remember(current, _payload):
+            if current.get("execution_id") not in (None, receipt["execution_id"]):
+                raise HTTPException(409, "DISPATCH_CONFLICT")
+            if current.get("schedule_id") not in (None, receipt["schedule_id"]):
+                raise HTTPException(409, "DISPATCH_CONFLICT")
+            if not current.get("execution_id") or current["state"] == "SCHEDULED":
+                current["state"] = {"DISPATCHED":"QUEUED"}.get(receipt["status"], receipt["status"])
+            current.update(execution_id=receipt["execution_id"], schedule_id=receipt["schedule_id"],
+                           delivery_origin_at=receipt.get("due_at"))
+
+        update_dispatch_task(tid, remember)
+        return receipt
+
+    @app.post(PREFIX + "/tasks/{tid}/dispatch")
+    def dispatch(tid: str, request: Request):
+        employee_task(request, tid, "execute")
+        def reserve_immediate(current, payload):
+            first = not current.get("dispatch_issued_at") and not current.get("execution_id")
+            reserve_dispatch(current, payload)
+            if first:
+                current["delivery_origin_at"] = current.get("confirmed_at")
+
+        task = update_dispatch_task(tid, reserve_immediate)
+        if task.get("schedule_id"):
+            raise HTTPException(409,"TASK_ALREADY_SCHEDULED")
         if not task.get("execution_id"):
             execution = checked_dispatch(request, task)
-            with store.lock, store.db as db:
-                db.execute("BEGIN IMMEDIATE")
-                task = get_task(tid)
-                if not task.get("execution_id"):
-                    task.update(state="QUEUED", execution_id=execution, revision=task["revision"] + 1)
-                    db.execute("UPDATE tasks SET body=? WHERE id=?", (json.dumps(task), tid))
-                elif task["execution_id"] != execution:
-                    raise HTTPException(409, "DISPATCH_CONFLICT")
+            def assign(current, _payload):
+                if not current.get("execution_id"):
+                    current.update(state="QUEUED", execution_id=execution, delivery_origin_at=current.get("confirmed_at"))
+                elif current["execution_id"] != execution:
+                    raise HTTPException(409,"DISPATCH_CONFLICT")
+            task = update_dispatch_task(tid, assign)
         return public(task)
 
     @app.get(PREFIX + "/tasks/{tid}/input")
@@ -641,7 +692,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             raise HTTPException(422, "INVALID_PROGRESS")
         if workspace is not None:
             def save_progress(current, _payload):
-                if current["state"] in ("QUEUED", "RUNNING"):
+                if current["state"] in ("SCHEDULED", "QUEUED", "RUNNING"):
                     current.update(
                         state="RUNNING", progress={**current.get("progress", {}), form["channel"]: form["status"]},
                     )
@@ -651,7 +702,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         with store.lock, store.db as db:
             db.execute("BEGIN IMMEDIATE")
             task = get_task(tid)
-            if task["state"] in ("QUEUED", "RUNNING"):
+            if task["state"] in ("SCHEDULED", "QUEUED", "RUNNING"):
                 progress = {**task.get("progress", {}), form["channel"]: form["status"]}
                 task.update(progress=progress, state="RUNNING", revision=task["revision"] + 1)
                 db.execute("UPDATE tasks SET body=? WHERE id=?", (json.dumps(task), tid))
@@ -742,8 +793,11 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         if file_id == task["source"]["file_id"]:
             raise HTTPException(409, "ARCHIVE_DISTINCT_FILES_REQUIRED")
         if workspace is not None:
-            def attach_result(_current, payload):
+            def attach_result(current, payload):
+                first_output = "output" not in payload.get("archive", {})
                 record_archive_file(payload, "output", run_id, item, file_id)
+                if first_output:
+                    current["delivered_at"] = dispatch_time()
 
             return archive_snapshot(mutate(tid, attach_result)["_workspace"])
         with store.lock, store.db as db:

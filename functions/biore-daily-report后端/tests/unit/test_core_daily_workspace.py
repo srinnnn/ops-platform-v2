@@ -16,6 +16,9 @@ from biore_daily_report.web.core_daily import create_core_daily_app
 
 
 class MockWorkspace:
+    brand_id = "biore"
+    application_id = "p1-biore-daily-report"
+
     http = httpx.Client()
 
     @staticmethod
@@ -177,7 +180,17 @@ def test_core_resume_with_new_scratch_and_authorized_download(
     second = client(tmp_path / "new")
     assert second.get("/api/runs").json()[0]["job_id"] == task_id
     assert second.post(f"/api/runs/{task_id}/resume").status_code == 202
-    assert second.get(f"/api/runs/{task_id}").json()["state"] == "succeeded"
+    complete = second.get(f"/api/runs/{task_id}").json()
+    assert complete["state"] == "succeeded"
+    projection = backing.documents[task_id]["summary"]
+    assert (projection["task_id"], projection["application_id"], projection["brand_id"]) == (task_id, "p1-biore-daily-report", "biore")
+    assert projection["timing"] == complete["timing"] and projection["deliveryFinishedAt"]
+    assert bool(projection["executionFinishedAt"]) == (complete["timing"]["executionMs"] is not None)
+    assert complete["timing"]["deliveryMs"] >= 0
+    if len(pipeline_calls) == 1:
+        assert complete["timing"]["executionMs"] >= 0
+    else:
+        assert complete["timing"]["executionMs"] is None
     assert submit(second).json()["job_id"] == task_id
     assert submit(second, "2026-11-21").status_code == 409
     assert len(pipeline_calls) == (2 if lose_before_commit else 1) and len(files.commits) == 9

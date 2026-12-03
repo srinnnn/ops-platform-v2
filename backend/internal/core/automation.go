@@ -419,6 +419,9 @@ func (a *App) registerAutomation() {
 		if e := armOwner(tx, p, ex, b.BrandID); e != nil {
 			return nil, e
 		}
+		if ex.State == "SCHEDULED" {
+			return nil, fail("USE_REVIEW_SCHEDULE_CANCELLATION", 409)
+		}
 		return idem(tx, p, b.Key, "cancel:"+ex.ID, b, func() (any, error) {
 			if e := revision(ex.Revision, b.Revision); e != nil {
 				return nil, e
@@ -1152,11 +1155,14 @@ func armSortedIDs[V any](rows map[string]V) []string {
 }
 
 func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myReview bool) (any, error) {
-	source := p.SourceApplication
 	var body map[string]any
 	if e := decode(r, &body); e != nil {
 		return nil, e
 	}
+	return a.submitExecutionBody(tx, p, myReview, body, "QUEUED", "automation.submit")
+}
+func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string) (any, error) {
+	source := p.SourceApplication
 	if myReview {
 		source = "ops-p4-review"
 		// A session can only dispatch its already confirmed review. Its principal
@@ -1194,11 +1200,11 @@ func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myRevie
 	if mapString(body, "execution_target") == "SERVER_EPHEMERAL_BROWSER" {
 		return nil, fail("B2_SECURITY_APPROVAL_REQUIRED", 403)
 	}
-	ex := Execution{ID: newID(), SourceApplication: source, EmployeeID: p.EmployeeID, BrandID: mapString(body, "brand_id"), AccountRef: mapString(body, "target_account_ref"), Kind: mapString(body, "execution_target"), Envelope: body, State: "QUEUED", Revision: 1, ExpiresAt: expires, CreatedAt: now()}
+	ex := Execution{ID: newID(), SourceApplication: source, EmployeeID: p.EmployeeID, BrandID: mapString(body, "brand_id"), AccountRef: mapString(body, "target_account_ref"), Kind: mapString(body, "execution_target"), Envelope: body, State: state, Revision: 1, ExpiresAt: expires, CreatedAt: now()}
 	if e := armReauthorize(tx, ex); e != nil {
 		return nil, e
 	}
-	out, err := idem(tx, p, mapString(body, "idempotency_key"), "automation.submit", body, func() (any, error) {
+	out, err := idem(tx, p, mapString(body, "idempotency_key"), operation, body, func() (any, error) {
 		if e := a.linkReviewExecution(tx, ex); e != nil {
 			return nil, e
 		}

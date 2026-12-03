@@ -77,6 +77,20 @@ func TestReviewScheduleLifecycle(t *testing.T) {
 	if len(mgRequest(t, a, "GET", endpoint, "user", "", nil, 200)["items"].([]any)) != 3 {
 		t.Fatal("owner list")
 	}
+	rows := mgRequest(t, a, "GET", "/me/platform-tasks", "user", "", nil, 200)["items"].([]any)
+	if len(rows) != 3 {
+		t.Fatalf("expected three owned executions, got %v", rows)
+	}
+	if err := db.Model(&serviceTaskBinding{}).Where("execution_id = ?", blocked["execution_id"]).Update("revoked", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows = mgRequest(t, a, "GET", "/me/platform-tasks", "user", "", nil, 200)["items"].([]any)
+	if len(rows) != 2 {
+		t.Fatal("revoked binding still visible", rows)
+	}
+	if err := db.Model(&serviceTaskBinding{}).Where("execution_id = ?", blocked["execution_id"]).Update("revoked", false).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Model(&Grant{}).Where("id = ?", "execute-grant").Update("status", "REVOKED").Error; err != nil {
 		t.Fatal(err)
 	}

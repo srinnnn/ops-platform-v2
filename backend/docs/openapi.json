@@ -483,6 +483,124 @@
         }
       }
     },
+    "/api/core/v1/admin/platform-task-summary": {
+      "get": {
+        "description": "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai) and current raw state, excluding unknown sources or missing scope.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "state": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "application_id",
+                          "brand_id",
+                          "count",
+                          "state"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "source": {
+                      "const": "core_executions"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "total": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "items",
+                    "source",
+                    "to",
+                    "total"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Core execution projection"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}": {
       "get": {
         "description": "Employee session and current P4 view permission. Read the ANF, HCO or BAPE toolkit catalogue scoped to the brand and application.",
@@ -5183,6 +5301,111 @@
           },
           "422": {
             "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/platform-tasks": {
+      "get": {
+        "description": "Employee-owned authorized dispatch records, descending by creation time and execution ID; up to 50 rows. Empty cursor ends pagination.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "execution_id": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "task_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "application_id",
+                          "brand_id",
+                          "created_at",
+                          "execution_id",
+                          "state",
+                          "task_id"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "const": "core_executions"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Core execution projection"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid query parameters"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"

@@ -1,4 +1,5 @@
 import {handleFeedback} from './feedback-preview.mjs';
+import {platformTasks} from './platform-tasks.mjs';
 import {executionTiming} from './execution-timing.mjs';
 import {fieldDictionaryPreview} from './field-dictionary-preview.mjs';
 import {createAutomationApi} from './automation-api.mjs';
@@ -103,7 +104,7 @@ function metrics(reviewRows, dailyRows) {
 const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19687);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
 const timingSources=[];
-const helpers = ['feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
+const helpers = ['platform-tasks.mjs','feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
 const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
@@ -250,6 +251,15 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       if (path === '/api/core/v1/me') return json({ employee_id: id, name: isAdmin ? '合成超管' : '合成员工', is_superadmin: isAdmin && !denied, revision: 1, status: 'ACTIVE' });
       if (path === '/api/core/v1/admin/brands' && (!isAdmin || denied)) return json({error:{code:'PERMISSION_DENIED'}},403);
       if (path === '/api/core/v1/brands' || path === '/api/core/v1/admin/brands') return json(page(denied ? [] : brands));
+      if(path==='/api/core/v1/me/platform-tasks'||path==='/api/core/v1/admin/platform-task-summary'){
+        const summary=path.includes('/admin/');
+        if(summary && (!isAdmin || denied))return json({error:{code:'PERMISSION_DENIED'}},403);
+        const result=platformTasks(reviews.flatMap(r=>r.executions()),url.searchParams,summary,id,
+          (brandId,appId)=>!denied && brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') &&
+            (!appId || applications(brandId,isAdmin).some(a=>a.application_id===appId && a.active && a.actions.includes('view') &&
+              (appId!==reviewApp || a.actions.includes('execute')))));
+        return json(result.body,result.status);
+      }
       if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);
       const dictionary=/^\/api\/core\/v1\/brands\/([^/]+)\/field-dictionary$/.exec(path);
       if(dictionary){

@@ -1,10 +1,10 @@
 import React,{useEffect,useState} from 'react';
 import {coreRequest} from '../api/core';
+import {dispatchDates} from '../api/platformTasks';
 import {formatDuration} from '../workspace/TaskTiming';
 type Summary={source:string;execution_count:number;execution_avg_ms:number|null;delivery_count:number;delivery_avg_ms:number|null};
 export default function EfficiencyTiming({brand,range,start,end}:{brand:string;range:string;start:string;end:string}){
-  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short'}).format(new Date());
-  const to=range==='custom'?end:today,from=range==='custom'?start:new Date(Date.parse(today)-(range==='30d'?29:range==='7d'?6:0)*86400000).toISOString().slice(0,10);
+  const {from,to}=dispatchDates(range,start,end);
   const [data,setData]=useState<Summary|null>(null),[message,setMessage]=useState('');
   useEffect(()=>{const c=new AbortController();setData(null);setMessage('');
     if(!from||!to||from>to){setMessage('请选择有效日期范围。');return;}

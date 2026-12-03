@@ -7,6 +7,7 @@ import { brandName, type Brand } from '../workspace/catalog';
 import EmployeeFeedback from '../workspace/EmployeeFeedback';
 import FieldDictionary from '../workspace/FieldDictionary';
 import EfficiencyTiming from './EfficiencyTiming';
+import DispatchSummary from './DispatchSummary';
 import TaskSummary from './TaskSummary';
 import { cockpitPages } from './cockpitPages';
 import './station-cockpit.css';
@@ -107,6 +108,7 @@ export default function StationCockpit({user}: {user:CoreEmployee}) {
     {key==='feedback' && <EmployeeFeedback key={user.employee_id} admin/>}
     {key==='dictionary' && !directory && (!selected||context) && <FieldDictionary key={user.employee_id+selected} brands={shown} user={user}/>}
     {key==='efficiency' && !directory && (!selected||context) && <EfficiencyTiming brand={selected} range={range} start={start} end={end}/>}
+    {key==='overview' && !directory && (!selected||context) && <DispatchSummary key={JSON.stringify([user.employee_id,selected,range,start,end])} brand={selected} brands={brands} range={range} start={start} end={end}/>}
     {key==='overview' && <>
       <div className="station-pair"><Panel heading="平台健康" metrics={health}><Link to={scoped(path('system'))}>查看系统监控 →</Link></Panel>
       <Panel heading="业务经营" metrics={['业务任务总量','已完成','待执行','明确失败','UNKNOWN','活跃员工']}>{taskSnapshot}<Link to={scoped(path('business'))}>查看业务运行 →</Link></Panel></div>

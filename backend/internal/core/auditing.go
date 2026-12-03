@@ -31,6 +31,8 @@ type auditInput struct {
 }
 
 func (a *App) registerAuditing() {
+	a.Auth("GET /api/core/v1/me/platform-tasks", a.platformTasks)
+	a.managementReadAuth("GET /api/core/v1/admin/platform-task-summary", a.platformTaskSummary)
 	a.managementReadAuth("GET /api/core/v1/admin/execution-timing", a.readExecutionTiming)
 	a.Auth("POST /api/core/v1/audit-events", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if e := requireService(p, "audit.event.append"); e != nil {

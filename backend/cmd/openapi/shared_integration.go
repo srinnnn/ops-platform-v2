@@ -1,6 +1,9 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"sort"
+)
 
 func sharedIntegrationOperation(op map[string]any, method, path string, params []any) {
 	responses := op["responses"].(map[string]any)
@@ -160,6 +163,50 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			},
 		}
 		responses["404"] = map[string]any{"description": "No original receipt visible for this authorized task"}
+		delete(responses, "409")
+	case "/api/core/v1/me/platform-tasks", "/api/core/v1/admin/platform-task-summary":
+		field := map[string]any{"type": "string"}
+		count := map[string]any{"type": "integer", "minimum": 0}
+		date := map[string]any{"type": "string", "format": "date"}
+		admin := path == "/api/core/v1/admin/platform-task-summary"
+		properties := map[string]any{"source": map[string]any{"const": "core_executions"}}
+		row := map[string]any{"brand_id": field, "application_id": field, "state": field}
+		keys := []string{"brand_id", "application_id"}
+		if admin {
+			keys = append(keys, "from", "to")
+			properties["from"] = date
+			properties["to"] = date
+			properties["total"] = count
+			row["count"] = count
+			op["description"] = "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai) and current raw state, excluding unknown sources or missing scope."
+		} else {
+			keys = append(keys, "cursor")
+			properties["next_cursor"] = field
+			row["execution_id"] = field
+			row["created_at"] = map[string]string{"type": "string", "format": "date-time"}
+			row["task_id"] = field
+			op["description"] = "Employee-owned authorized dispatch records, descending by creation time and execution ID; up to 50 rows. Empty cursor ends pagination."
+		}
+		for _, key := range keys {
+			isDate := key == "from" || key == "to"
+			s := field
+			if isDate {
+				s = date
+			}
+			params = append(params, map[string]any{"in": "query", "name": key, "required": isDate, "schema": s})
+		}
+		op["parameters"] = params
+		makeObject := func(p map[string]any) map[string]any {
+			req := []string{}
+			for k := range p {
+				req = append(req, k)
+			}
+			sort.Strings(req)
+			return map[string]any{"type": "object", "properties": p, "additionalProperties": false, "required": req}
+		}
+		properties["items"] = map[string]any{"type": "array", "items": makeObject(row)}
+		responses["200"] = map[string]any{"description": "Core execution projection", "content": map[string]any{"application/json": map[string]any{"schema": makeObject(properties)}}}
+		responses["422"] = map[string]string{"description": "Invalid query parameters"}
 		delete(responses, "409")
 	case "/api/core/v1/admin/execution-timing":
 		op["description"] = "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. No task or employee details are returned."

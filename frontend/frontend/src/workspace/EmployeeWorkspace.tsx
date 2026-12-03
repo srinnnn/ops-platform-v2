@@ -9,6 +9,7 @@ import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspa
 import { allowedActions, readBrandAccess } from './brandAccess';
 import { applicationPath, brandName, dailyReportPath, modules, type Application, type Brand } from './catalog';
 import {readReportQueue,type ReportRow} from './reportQueue';
+import PlatformDispatches from './PlatformDispatches';
 import DailyTaskList from './DailyTaskList';
 import StoreDailyReport, {isDailyReport,isReportBrand} from './StoreDailyReport';
 import AutomationDesk, {planLabels,type Plan} from './AutomationDesk';
@@ -61,7 +62,7 @@ async function readScope(brands: Brand[], brandId: string, user: CoreEmployee, s
   }
 }
 
-function useWorkspace(user: CoreEmployee, brandId: string, inReview: boolean) {
+function useWorkspace(user: CoreEmployee, brandId: string, inReview: boolean, dispatches=false) {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [reading, setReading] = useState<{ brandId: string; scope: Scope } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -98,7 +99,7 @@ function useWorkspace(user: CoreEmployee, brandId: string, inReview: boolean) {
         const active = result.filter(brand => brand.status === 'ACTIVE');
         directoryLoaded = true;
         setBrands(active);
-        const selection = await readScope(active, brandId, user, signal, !inReview);
+        const selection = dispatches && !brandId ? noScope : await readScope(active, brandId, user, signal, !inReview && !dispatches);
         if (!signal.aborted) {
           setReading({ brandId, scope: selection });
           if (selection.tasks.status !== 'denied') timer = setTimeout(load, scopeRefreshMs);
@@ -133,7 +134,7 @@ function useWorkspace(user: CoreEmployee, brandId: string, inReview: boolean) {
       window.removeEventListener('pagehide', suspend);
       window.removeEventListener('pageshow', restore);
     };
-  }, [user, brandId, revision, inReview]);
+  }, [user, brandId, revision, inReview, dispatches]);
 
   function refresh() {
     setReading(null);
@@ -194,8 +195,8 @@ function planMatches(filter:string,state:string){
     (filter==='failed' && state==='FAILED');
 }
 function planLink(id:string){return '/workspace/plans?brand_id='+encodeURIComponent(import.meta.env.VITE_P2_ANTA_BRAND_ID)+'#plan-'+encodeURIComponent(id);}
-export function TaskQueue({ tasks, pending, input, brand,plans,planError,reports,reportErrors=[],reportPending=false }: {
-  plans?:Plan[]|null;planError:string;reports?:ReportRow[];reportErrors?:string[];reportPending?:boolean;
+export function TaskQueue({ tasks, pending, input, brand,plans,planError,reports,reportErrors=[],reportPending=false,dispatchesPath }: {
+  dispatchesPath?:string;plans?:Plan[]|null;planError:string;reports?:ReportRow[];reportErrors?:string[];reportPending?:boolean;
   tasks: TaskReading; pending: boolean; input: React.RefObject<HTMLInputElement | null>; brand: string;
 }) {
   const [query, setQuery] = useState('');
@@ -214,6 +215,7 @@ export function TaskQueue({ tasks, pending, input, brand,plans,planError,reports
     <div className="dw-queue-head">
       <div><h2 id="dw-queue-title">我的任务</h2><p>{tasks.status === 'ready' && plans===undefined && !reports ? '碧柔复查 · 最近任务' : '查看已接入的任务与处理状态'}</p></div>
       <div className="dw-queue-tools">
+        {dispatchesPath && <Link className="dw-text-link" to={dispatchesPath}>查看我的平台派发记录 →</Link>}
         <input ref={input} type="search" aria-label="搜索任务或品牌" placeholder="搜索任务或品牌"
           value={query} onChange={event => setQuery(event.target.value)}/>
         <button className="dw-button" type="button" onClick={() => { setQuery(''); setFilter('all'); }}>重置</button>
@@ -254,6 +256,7 @@ const employeeGroups = [
   ] },
 ];
 const sectionHeadings = {
+  dispatches:{title:'平台派发记录',eyebrow:'EXECUTION HISTORY',empty:''},
   feedback:{title:'使用反馈',eyebrow:'FEEDBACK',empty:''},
   dictionary:{title:'数据字典',eyebrow:'FIELD DICTIONARY',empty:'请选择品牌查看字典。'},
   templates: { title: '我的工作流', eyebrow: 'MY WORKFLOWS', empty: '当前范围没有工作流模板。' },
@@ -302,7 +305,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
   user: CoreEmployee; brandId: string; selectBrand: (id: string) => void; section: string;
 }) {
   const inReview = section === 'p4' && brandId === bioreBrand;
-  const { brands, scope, refresh } = useWorkspace(user, brandId, inReview || ['p1','p2','p3'].includes(section));
+  const { brands, scope, refresh } = useWorkspace(user, brandId, inReview || ['p1','p2','p3'].includes(section), section==='dispatches');
   const dailyApp = scope?.apps.find(app => app.actions.includes('view') && scope.brand && dailyReportPath(scope.brand.brand_id,app));
   const dailyPath = dailyApp && scope?.brand && dailyReportPath(scope.brand.brand_id,dailyApp);
   const storeReport = scope?.apps.find(app=>isDailyReport(brandId,app));
@@ -392,7 +395,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
             description={automationAvailable?"查看最近的执行计划":"查看最近的执行记录"}/>
         </div>
       </section>
-      <TaskQueue reports={reportData?.supported?reportData.items:undefined} reportPending={brands.length>0 && !reportData} reportErrors={reportData?.errors} plans={automationAvailable?planData.plans:undefined} planError={automationAvailable?planData.error:''} tasks={tasks} pending={scope === null} input={search} brand={taskBrand}/>
+      <TaskQueue reports={reportData?.supported?reportData.items:undefined} reportPending={brands.length>0 && !reportData} reportErrors={reportData?.errors} plans={automationAvailable?planData.plans:undefined} planError={automationAvailable?planData.error:''} tasks={tasks} pending={scope === null} input={search} brand={taskBrand} dispatchesPath={scoped('/workspace/dispatches')}/>
       <div className="dw-section-head"><h2>常用工作流</h2><Link className="dw-text-link" to={scoped('/workspace/templates')}>查看全部 →</Link></div>
       <Link className="dw-text-link" to={scoped('/workspace/templates')}>使用个人或公共模板</Link>
       <div className="dw-employee-lower">
@@ -417,7 +420,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
       {section==='p1' && <Link className="dw-button" to={scoped('/workspace/dictionary')}>查看数据字典</Link>}
       {section==='apps' && automationAvailable && <Link className="dw-button" to={scoped('/workspace/plans')}>安排定时任务</Link>}
       {section==='apps' && scope?.reviewAccess === 'execute' && <Link className="dw-button" to={reviewPath({mode:'create'})}>创建碧柔复查</Link>}
-      {section === 'feedback' ? <EmployeeFeedback key={user.employee_id} brands={brands} currentBrandId={brandId} directoryError={!brands.length ? scope?.message : undefined} retryDirectory={refresh}/> : section === 'dictionary' ? <FieldDictionary user={user} brands={brandId?brands.filter(b=>b.brand_id===brandId):brands}/> : section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <><AssetSearch name={assetApp.name}/><AutomationDesk section="p2"/></> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
+      {section === 'dispatches' ? (scope?.message ? <p role="alert">{scope.message} <button className="dw-button" onClick={refresh}>刷新权限</button></p> : <PlatformDispatches brand={brandId} brands={brands} apps={scope?.apps??[]} ready={scope!==null}/>) : section === 'feedback' ? <EmployeeFeedback key={user.employee_id} brands={brands} currentBrandId={brandId} directoryError={!brands.length ? scope?.message : undefined} retryDirectory={refresh}/> : section === 'dictionary' ? <FieldDictionary user={user} brands={brandId?brands.filter(b=>b.brand_id===brandId):brands}/> : section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <><AssetSearch name={assetApp.name}/><AutomationDesk section="p2"/></> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
         : scope?.reviewAccess ? <BioreReview employee={user.employee_id} canCreate={scope.reviewAccess==='execute'} onDenied={reportDenied}/>
         : <p role="status">{scope?.message || (scope ? '当前账号无碧柔复查访问权限。' : '正在核对复查授权…')}</p>
         : <>
@@ -441,6 +444,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
             brand={scope?.brand} message={scope?.message || (scope === null ? '正在核对品牌授权…' : '当前范围暂无可用应用。')}/>}
       </div>
       </>}
+      {section==='history' && <Link className="dw-text-link" to={scoped('/workspace/dispatches')}>查看我的平台派发记录 →</Link>}
       {section==='history' && storeReport && <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id} historyFilter={tab}/>}
       {section==='history' && !brandId && <ReportHistory brands={brands} user={user} filter={tab}/>}
       {dailyPath && (section === 'p1' || section === 'history') &&

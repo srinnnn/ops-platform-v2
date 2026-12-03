@@ -813,3 +813,9 @@ The active superadmin reads independent execution and delivery sample counts and
 员工会话在 `/api/core/v1/me/feedback` 使用 POST 提交、GET 查询自己的记录。POST 提交客户端生成的小写 UUID（id）、problem 或 suggestion（category）、1 至 2000 字的 content。同一员工重试同一编号和内容返回原记录，冲突返回 409。超管使用 GET /api/core/v1/admin/feedback 查看记录，PATCH /api/core/v1/admin/feedback/{id} 提交 reviewing 或 resolved 及 1 至 2000 字的 reply。new 可进入 reviewing 或 resolved，reviewing 可进入 resolved；相同处理可重试，已完成的记录保留最终答复。两种写入均返回 200 和当前记录。两种列表均按提交时间倒序，每页最多 50 条，next_cursor 为空时结束，否则使用 ?cursor= 读取下一页。接口仅返回反馈编号、类别、正文、状态、答复及提交时间，不返回提交人标识。登录及写请求使用现有员工会话与 CSRF 校验。
 POST 可同时传入 brand_id 与 application_id 定位具体品牌应用，省略两项为平台反馈。Core 按当前员工的品牌、模块成员关系以及应用 view 授权校验，超管提交品牌反馈也需要该业务授权。服务器从品牌、应用目录记录名称快照；各读写响应的应用反馈包含 brand_id、application_id、brand_name、application_name。平台反馈及升级前记录省略这些字段。同编号重试必须保持对象不变，改对象返回 409。
 GET /api/core/v1/me/feedback/applications?brand_id={id} 返回可提交应用反馈的 items，每项含 application_id 和 name。不可见品牌、不存在的品牌、没有实际 view 授权均返回空列表。
+
+### 员工工作台和管理中心的 Core 派发记录
+
+GET /api/core/v1/me/platform-tasks 支持 brand_id、application_id 和 cursor。按创建时间及执行编号降序，每页最多 50 条。员工只能查询本人的执行摘要，需具备当前品牌及应用的 view 权限，受托复查还要具备 execute 权限和有效任务绑定。超管使用员工入口同样执行上述检查。指定未知、停用或未授权品牌，以及同时指定品牌和无权应用，均返回 403；其他列表筛除不可见记录；查询失败有独立的错误响应。下一页游标为空时结束。仅返回执行编号、可选的原任务编号（缺失时为空串）、品牌、应用、原始派发状态及创建时间。
+
+GET /api/core/v1/admin/platform-task-summary 限有效超管，from 与 to 为必填的北京时间日期，两端均包含；可按 brand_id、application_id 筛选。每条执行按当前派发状态、品牌及应用计数，total 为本次覆盖范围的执行数。重复派发同一任务会产生多条执行记录。两端使用 core_executions 来源，只覆盖 Core 接收的派发记录；缺失品牌、应用或无法辨认派发来源的历史数据排除。创建日期与执行完成日期的口径不同。上述读取均不包含业务载荷、员工编号、文件、令牌及回执引用。

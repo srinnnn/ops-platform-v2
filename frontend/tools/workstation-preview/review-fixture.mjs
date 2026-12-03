@@ -78,6 +78,17 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     return row;
   }
   function snapshot() { return [...tasks.values()].map(currentRow); }
+  function executions() {
+    return [...tasks.values()].filter(rec=>rec.dispatched).map(rec=>{
+      const row=currentRow(rec);
+      return {
+        execution_id:row.task_id,task_id:row.task_id,employee_id:row.employee_id,
+        brand_id:row.brand_id,application_id:row.application_id,
+        created_at:new Date(rec.dispatched).toISOString(),
+        state:row.execution_state==='COMPLETED'?'EXECUTION_COMPLETED':row.execution_state==='RUNNING'?'RUNNING':'QUEUED',
+      };
+    });
+  }
   async function handle(req,res,url,json) {
     const path=url.pathname,verb=req.method, scoped=url.searchParams.get('brand_id')===biore && url.searchParams.get('application_id')===reviewApp;
     if (verb !== 'GET') res.once('finish', save);
@@ -171,5 +182,5 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     }
     return fail(409,'当前阶段不支持该操作');
   };
-  return { handle, snapshot,close:()=>clearInterval(timer) };
+  return { handle, snapshot,executions,close:()=>clearInterval(timer) };
 }

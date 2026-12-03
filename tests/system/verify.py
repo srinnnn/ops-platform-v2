@@ -74,7 +74,9 @@ def verify(run):
 
     p2 = "/workbench/p2"
     brand = "?brand=FIXTURE"
-    assert "选品工作台" in request("P2 member workbench", p2 + "/" + brand, 200, member, html=True)
+    request("P2 standalone page retired", p2 + "/" + brand, 404, member)
+    request("P2 standalone script retired", p2 + "/app.js", 404, member)
+    assert request("P2 local worker health", p2 + "/healthz", 200) == {"ok": True}
     request("P2 denies anonymous", p2 + "/auth/me" + brand, 401)
     actor = request("P2 employee and brand", p2 + "/auth/me" + brand, 200, member)
     assert actor["username"] == client["employee_id"] and actor["auth_mode"] == "core" and actor["role"] == "member"

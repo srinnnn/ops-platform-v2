@@ -1,5 +1,4 @@
 import React,{useEffect,useState} from 'react';
-import {Link} from 'react-router-dom';
 import {apiFetch} from '../api/http.js';
 import {bioreBrand} from '../api/p4';
 
@@ -39,7 +38,7 @@ export default function ReviewSchedules({brand}:{brand?:string}) {
   const visible=items?.filter(row=>!brand||brand==='all'||row.brand_id===brand);
   return <section className="dw-surface dw-config-preview" aria-label="复查执行计划"><h2>复查执行计划</h2>
     {error && <p role="alert">{error}</p>}{visible?.map(row=><div key={row.schedule_id}>
-      <Link to={'/workspace/p4?brand_id='+encodeURIComponent(row.brand_id)+'&task_id='+encodeURIComponent(row.task_id)}>碧柔复查 · {row.task_id}</Link>
+      <strong>碧柔复查 · {row.task_id}</strong>
       <p>{new Date(row.due_at).toLocaleString('zh-CN')} · {statusLabels[row.status]}</p>
       {row.status==='SCHEDULED' && <button className="dw-button" disabled={!!cancelling} onClick={()=>void cancel(row.schedule_id)}>取消复查计划</button>}
     </div>)}{visible?.length===0 && <p>当前没有复查计划。</p>}

@@ -29,7 +29,9 @@ class PrototypeCheckTests(unittest.TestCase):
             content = f'{path}\r\n'.encode()
             self.files.append({'path': path, 'sha256': hashlib.sha256(content).hexdigest()})
             for directory, data in [(self.source, content), (self.repo / 'frontend', content.replace(b'\r\n', b'\n'))]:
-                target = {'src/App.jsx': 'src/App.tsx', 'vite.config.js': 'vite.config.ts'}.get(path, path)
+                target = {'src/App.jsx': 'src/App.tsx', 'vite.config.js': 'vite.config.ts',
+                   'src/layout/InternalShell.jsx': 'src/layout/DigitalWorkspaceShell.tsx',
+                   'src/layout/InternalShell.test.jsx': 'src/AppNavigation.test.jsx'}.get(path, path)
                 file = directory / (path if directory == self.source else target)
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(data)

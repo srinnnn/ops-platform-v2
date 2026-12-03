@@ -98,7 +98,16 @@ check_http() {
 }
 check_http /customize_health 200
 test "$(docker exec "$container" cat /tmp/check-body)" = ok
-check_http /brands/example 200
+check_http /p1/fixture/daily/api/health 503
+docker exec "$container" grep -q P1_ROUTING_NOT_CONFIGURED /tmp/check-body
+check_http /workbench/p2/auth/me 503
+check_http /workbench/p2/dam/api/health 503
+for old in /workbench/p2/ /workbench/p2/healthz /workbench/p2/login /workbench/p2/auth/me.js /workbench/anf/index.html /workbench/anf-sort/index.html /workbench/bape/index.html /p1/fixture/daily/ /p1/fixture/daily/static/daily.js; do
+    check_http "$old" 404
+done
+check_http /admin 200
+docker exec "$container" cmp /tmp/check-body /opt/portal/index.html
+check_http /workspace/p4 200
 docker exec "$container" cmp /tmp/check-body /opt/portal/index.html
 check_http /index.html 200
 docker exec "$container" grep -qi 'cache-control: no-store' /tmp/check-headers

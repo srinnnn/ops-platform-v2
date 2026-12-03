@@ -190,11 +190,33 @@ def journey(browser, client):
         portal_employee["employee_id"] == client["employee_id"] and portal_employee["is_superadmin"] is False,
         "portal_employee",
     )
-    visible_text(browser, "h1#workspace-title", "portal_shell", lambda text: text == "品牌工作台")
-    visible_text(browser, "button.account-trigger", "portal_account",
-                 lambda text: portal_employee["name"] in text and "已登录" in text)
+    visible_text(browser, ".dw-crumb [aria-current='page']", "portal_shell", lambda text: text == "工作总览")
+    require(urlsplit(browser.current_url).path == "/workspace", "legacy_brand_redirect")
+    visible_text(browser, ".dw-side-account strong", "portal_account", lambda text: text == portal_employee["name"])
+    browser.find_element(By.CSS_SELECTOR, "a[href^='/workspace/p2']").click()
+    visible_text(browser, ".dw-page-head h1", "portal_p2_shell", lambda text: text == "素材工作台")
 
-    browser.get(f"{ORIGIN}{P2}/?brand={BRAND}")
+    # Exercise the preserved same-origin JSON interfaces from the employee shell.
+    checks = browser.execute_async_script("""
+        const [prefix, brand, csrf, done] = arguments;
+        (async () => {
+          const scope = '?brand=' + encodeURIComponent(brand);
+          const request = (path, options) => fetch(prefix + path + scope, options);
+          const oldPage = await request('/');
+          const oldAsset = await request('/app.js');
+          await request('/auth/me');
+          await request('/api/brands');
+          const config = await (await request('/api/config')).json();
+          await request('/api/vector/search', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json', 'X-Brand-Code':brand,
+                      'X-CSRF-Token':csrf, 'X-Workbench-Token':config.token},
+            body: JSON.stringify({query:'FIXTURE-0001最新实际售价是多少', top_k:10})
+          });
+          done([oldPage.status, oldAsset.status]);
+        })().catch(() => done([]));
+    """, P2, BRAND, client["csrf"])
+    require(checks == [404, 404], "p2_standalone_retired")
     _, p2_employee = traffic.response("GET", f"{P2}/auth/me", "p2_core_identity")
     require(
         p2_employee.get("auth_mode") == "core" and p2_employee.get("role") == "member"
@@ -203,25 +225,14 @@ def journey(browser, client):
     )
     _, brand_directory = traffic.response("GET", f"{P2}/api/brands", "p2_brand_directory")
     require([brand["code"] for brand in brand_directory["brands"]] == [BRAND], "p2_authorized_brand")
-    visible_text(browser, "#brand-scope-status", "p2_brand_scope", lambda text: text.startswith("当前品牌："))
-    require(
-        browser.title == "选品工作台" and browser.execute_script("return window.workbenchRole") == "member",
-        "p2_shell",
-    )
-    require(browser.find_element(By.ID, "tab-text-search").is_displayed(), "p2_search_panel")
-
-    # A supported structured price question uses the synthetic local price store.
-    browser.find_element(By.ID, "vector-query").send_keys("FIXTURE-0001最新实际售价是多少")
-    browser.find_element(By.ID, "vector-search").click()
     price, data = traffic.response("POST", f"{P2}/api/vector/search", "p2_price")
     for header_check in ("brand_scoped", "same_origin", "csrf_valid"):
         require(price[header_check], f"p2_price_{header_check}")
     require(data.get("mode") == "price" and data["price_answer"]["kind"] == "not_ready", "p2_local_price_store")
-    visible_text(browser, "#search-status", "p2_price_render", lambda text: text == "请先同步商品表中的实际售价")
     return {
-        "portal_core_identity": 200, "portal_shell": True,
-        "p2_core_identity": 200, "p2_brand_directory": 200, "p2_initialization": True,
-        "p2_price_request": 200, "p2_price_csrf_origin": True, "p2_price_rendered": True,
+        "portal_core_identity": 200, "portal_shell": True, "portal_p2_shell": True,
+        "p2_core_identity": 200, "p2_brand_directory": 200, "p2_standalone": 404,
+        "p2_price_request": 200, "p2_price_csrf_origin": True,
     }
 
 

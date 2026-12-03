@@ -94,17 +94,15 @@ EOF
 fi
 
 if [ -n "$p2_origin" ]; then
+    # Permit the loopback worker-health probe only for the isolated TLS fixture.
+    sed -i '/map [$]uri [$]retired_workspace_page {/a\        ~^/workbench/p2/healthz$ 0;' "$config"
     cat >> "$route" <<'EOF'
-location = /workbench/p2 {
-    return 308 /workbench/p2/$is_args$args;
-}
-location = /workbench/p2/dam.html { return 403; }
 location = /workbench/p2/api/core { return 404; }
 location ^~ /workbench/p2/api/core/ { return 404; }
-location /workbench/p2/ {
+location ^~ /workbench/p2/ {
     if ($http_host != "localhost:18443") { return 421; }
     # Keep P2's explicit query and header validation. Only supply the fixture's
-    # default brand when neither is present, including for CSS and JS requests.
+    # default brand when neither is present, including for workspace searches.
     set $p2_brand $http_x_brand_code;
     set $p2_explicit_brand "$arg_brand:$http_x_brand_code";
     if ($p2_explicit_brand = ":") { set $p2_brand FIXTURE; }
@@ -122,16 +120,10 @@ location /workbench/p2/ {
     proxy_set_header Accept-Encoding "";
     proxy_next_upstream off;
     proxy_redirect off;
-    # Rebase first-party HTML assets. JS requests are rebased by workbench-path.js.
-    sub_filter_once off;
-    sub_filter 'src="/' 'src="/workbench/p2/';
-    sub_filter 'href="/' 'href="/workbench/p2/';
-    sub_filter 'action="/' 'action="/workbench/p2/';
 }
 EOF
 else
     cat >> "$route" <<'EOF'
-location = /workbench/p2 { return 503; }
 location ^~ /workbench/p2/ { return 503; }
 EOF
 fi

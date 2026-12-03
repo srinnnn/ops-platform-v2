@@ -97,6 +97,8 @@ test ! -L dist/bee
 output="dist/bee/$BUILD_NUMBER-$GIT_COMMIT"
 test ! -e "$output"
 test -f frontend/dist/index.html
+test ! -e frontend/dist/workbench
+test "$(find frontend/dist -type f -name '*.html' | wc -l)" -eq 1
 cmp frontend/THIRD_PARTY_NOTICES.md frontend/dist/THIRD_PARTY_NOTICES.md
 if find frontend/dist -type l | grep -q .; then
     echo 'Static output must not contain symbolic links.' >&2

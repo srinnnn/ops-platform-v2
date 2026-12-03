@@ -46,7 +46,7 @@ export default function DigitalWorkspaceShell({ kind, user, current, groups, chi
     <main className="dw-main">
       <header className="dw-topbar">
         <nav className="dw-crumb" aria-label="当前位置">
-          {admin && <><Link to="/workspace">运营中台</Link><span aria-hidden="true">/</span></>}
+          {admin && <><Link to="/workspace">员工工作站</Link><span aria-hidden="true">/</span></>}
           <Link to={home}>{admin ? '管理中心' : '员工工作站'}</Link><span aria-hidden="true">/</span>
           <strong aria-current="page">{current}</strong>
         </nav>

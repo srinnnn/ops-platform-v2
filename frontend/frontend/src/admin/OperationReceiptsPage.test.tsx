@@ -49,7 +49,7 @@ it('allows an active former admin to recover on a clean page and confirms only a
     render(<App/>);
     expect(await screen.findByRole('heading', { name: '我的操作' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '系统管理' })).toBeNull();
-    expect(screen.getByRole('button', { name: '我的操作' })).toBeTruthy();
+    expect(screen.getByRole('link', {name:'我的操作', hidden:true}).getAttribute('href')).toBe('/operations');
     expect(fetch.mock.calls.some(([path]) => path === ack)).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: '核验并确认' }));
     await screen.findByText('对象已核验');
@@ -128,12 +128,12 @@ it('sends the independent UUID pair and keeps an unobserved write locked without
     const storage = vi.spyOn(Storage.prototype, 'setItem');
     window.history.replaceState({}, '', '/admin/employees');
     render(<App/>);
-    const add = await screen.findByRole('button', { name: '新增员工管理' });
+    const add = await screen.findByRole('button', { name: '新增员工' });
     await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(add);
     const name = await screen.findByLabelText('名称');
     fireEvent.change(name, { target: { value: '合成回执员工' } });
-    const save = screen.getByRole('button', { name: '保存员工管理' });
+    const save = screen.getByRole('button', { name: '保存员工' });
     fireEvent.submit(save.closest('form')!);
     await screen.findByText(/当前还未找到回执/);
     const writes = () => fetch.mock.calls.filter(([url, opts]) => url === '/api/core/v1/employees' && opts?.method === 'POST');
@@ -186,15 +186,15 @@ it('preserves an unverified legacy record across receipt-mode reloads and blocks
     sessionStorage.setItem(legacyStorageKey, record);
     const fetch = legacyAdminFetch();
     const app = renderLegacyAdmin();
-    const add = await screen.findByRole('button', { name: '新增员工管理' });
+    const add = await screen.findByRole('button', { name: '新增员工' });
     await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith('/operations'))).toBe(true));
     expect((add as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('link', { name: '查看管理审计' }).getAttribute('href')).toBe('/admin/audit');
+    expect(screen.getByRole('link', { name: '查看审计记录' }).getAttribute('href')).toBe('/admin/cockpit/security');
     expect(screen.queryByRole('button', { name: '重新读取已保存结果' })).toBeNull();
-    fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form')!);
     app.unmount();
     renderLegacyAdmin();
-    expect((await screen.findByRole('button', { name: '新增员工管理' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((await screen.findByRole('button', { name: '新增员工' }) as HTMLButtonElement).disabled).toBe(true);
     expect(sessionStorage.getItem(legacyStorageKey)).toBe(record);
     expect(fetch.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
 });
@@ -205,7 +205,7 @@ it('clears an applied legacy record only after a matching object readback in rec
     let revision = 2;
     const fetch = legacyAdminFetch(() => [{ ...actor, employee_id: 'saved', revision }]);
     renderLegacyAdmin();
-    const add = await screen.findByRole('button', { name: '新增员工管理' });
+    const add = await screen.findByRole('button', { name: '新增员工' });
     expect((add as HTMLButtonElement).disabled).toBe(true);
     expect(sessionStorage.getItem(legacyStorageKey)).toBe(record);
     const readback = screen.getByRole('button', { name: '重新读取已保存结果' });
@@ -227,7 +227,7 @@ it('fails closed in receipt mode if the legacy record cannot be read safely', as
     renderLegacyAdmin();
     await screen.findByText(/无法安全读取或更新/);
     await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.endsWith('/operations'))).toBe(true));
-    const save = await screen.findByRole('button', { name: '保存员工管理' });
+    const save = await screen.findByRole('button', { name: '保存员工' });
     expect((save as HTMLButtonElement).disabled).toBe(true);
     fireEvent.submit(save.closest('form')!);
     expect(sessionStorage.getItem(legacyStorageKey)).toBe('{invalid');
@@ -237,13 +237,13 @@ it('fails closed in receipt mode if the legacy record cannot be read safely', as
 it('checks the legacy store again before a protected write if it was empty at mount', async () => {
     const fetch = legacyAdminFetch();
     renderLegacyAdmin();
-    const add = await screen.findByRole('button', { name: '新增员工管理' });
+    const add = await screen.findByRole('button', { name: '新增员工' });
     await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '可能重复的合成员工' } });
     const record = JSON.stringify({ key: operationID, type: 'employees', phase: 'unverified' });
     sessionStorage.setItem(legacyStorageKey, record);
-    fireEvent.submit(screen.getByRole('button', { name: '保存员工管理' }).closest('form')!);
-    await screen.findByRole('link', { name: '查看管理审计' });
+    fireEvent.submit(screen.getByRole('button', { name: '保存员工' }).closest('form')!);
+    await screen.findByRole('link', { name: '查看审计记录' });
     expect((add as HTMLButtonElement).disabled).toBe(true);
     expect(sessionStorage.getItem(legacyStorageKey)).toBe(record);
     expect(fetch.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);

@@ -6,7 +6,9 @@ import os
 from pathlib import Path, PurePosixPath
 
 SOURCE_COUNT = 104
-RENAMED_TARGETS = {'src/App.jsx': 'src/App.tsx', 'vite.config.js': 'vite.config.ts'}
+RENAMED_TARGETS = {'src/App.jsx': 'src/App.tsx', 'vite.config.js': 'vite.config.ts',
+                   'src/layout/InternalShell.jsx': 'src/layout/DigitalWorkspaceShell.tsx',
+                   'src/layout/InternalShell.test.jsx': 'src/AppNavigation.test.jsx'}
 MOTION_FILES = {
     'src/auth/GradientWaves.jsx', 'src/auth/LoginBackdrop.jsx',
     'src/layout/StaggeredMenu.jsx', 'src/layout/DigitalClock.jsx',

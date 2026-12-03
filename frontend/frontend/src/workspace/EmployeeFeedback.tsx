@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ApiError, coreRequest, type CorePage } from '../api/core';
+import {brandName, type Brand} from './catalog';
 import './feedback.css';
 
 const categories = {problem: '使用问题', suggestion: '改进建议'};
@@ -13,6 +14,10 @@ interface Entry {
   status: Status;
   reply: string;
   created_at: string;
+  brand_id?: string;
+  application_id?: string;
+  brand_name?: string;
+  application_name?: string;
 }
 
 function FeedbackRecord({entry, admin, onSave}: {
@@ -39,6 +44,9 @@ function FeedbackRecord({entry, admin, onSave}: {
   return <article className="dw-surface fb-card">
     <header><strong>{categories[entry.category]}</strong><span>{statuses[entry.status]}</span>
       <time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString('zh-CN')}</time></header>
+    <p className="fb-target">{entry.application_id
+      ? [entry.brand_name || entry.brand_id, entry.application_name || entry.application_id].join(' · ')
+      : '未关联具体应用'}</p>
     <p>{entry.content}</p>
     {entry.reply && <p><strong>处理回复　</strong>{entry.reply}</p>}
     {admin && entry.status !== 'resolved' && <details>
@@ -55,7 +63,39 @@ function FeedbackRecord({entry, admin, onSave}: {
   </article>;
 }
 
-export default function EmployeeFeedback({admin=false}: {admin?: boolean}) {
+type FeedbackApplication = {application_id:string;name:string};
+interface FeedbackProps {
+  admin?: boolean;
+  brands?: Brand[];
+  currentBrandId?: string;
+  directoryError?: string;
+  retryDirectory?: () => void;
+}
+const noBrands: Brand[] = [];
+export default function EmployeeFeedback({admin=false,brands=noBrands,currentBrandId='',directoryError,retryDirectory}: FeedbackProps) {
+  const [brandId, setBrandId] = useState(currentBrandId);
+  const [appId, setAppId] = useState('');
+  const [catalog, setCatalog] = useState<{brand:string; apps:FeedbackApplication[]; error?:string} | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const selectedBrand = brands.find(b=>b.brand_id===brandId);
+  useEffect(()=>{
+    if (!selectedBrand) {setCatalog(null);return;}
+    const c = new AbortController();
+    const query = new URLSearchParams({brand_id:selectedBrand.brand_id});
+    coreRequest<{items:FeedbackApplication[]}>('/me/feedback/applications?'+query,{signal:c.signal}).then(({items:apps})=>{
+      if (c.signal.aborted) return;
+      setCatalog({brand:selectedBrand.brand_id,apps});
+      setAppId(previous=>apps.some(app=>app.application_id===previous)?previous:'');
+    }).catch(()=>{
+      if (!c.signal.aborted) setCatalog({brand:selectedBrand.brand_id,apps:[],error:'应用目录暂时无法读取。'});
+    });
+    return ()=>c.abort();
+  },[selectedBrand,attempt]);
+  const appList = selectedBrand && catalog?.brand===brandId ? catalog : null;
+  const application = appList?.apps.find(app=>app.application_id===appId);
+  const general = brandId===':workstation';
+  const targetReady = general || Boolean(application);
+
   const path = admin ? '/admin/feedback' : '/me/feedback';
   const [rows, setRows] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<string|null>(null);
@@ -97,14 +137,15 @@ export default function EmployeeFeedback({admin=false}: {admin?: boolean}) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !content.trim()) return;
-    const key = JSON.stringify([category,content.trim()]);
+    if (sending || !content.trim() || !targetReady) return;
+    const target = application ? {brand_id:brandId, application_id:application.application_id} : {};
+    const key = JSON.stringify([category,content.trim(),target]);
     if (submission.current?.key !== key) submission.current = {key,id:crypto.randomUUID()};
     setSending(true);
     setNotice('');
     setSubmitError('');
     try {
-      await coreRequest<Entry>(path, {method:'POST',body:{id:submission.current.id,category,content:content.trim()}});
+      await coreRequest<Entry>(path, {method:'POST',body:{id:submission.current.id,category,content:content.trim(),...target}});
       submission.current=null;
       setContent('');
       setNotice('反馈已提交，可在下方查看处理进展。');
@@ -115,12 +156,23 @@ export default function EmployeeFeedback({admin=false}: {admin?: boolean}) {
   }
   return <div className="fb-section">
     {!admin && <form className="dw-surface fb-card" onSubmit={submit}>
+      <label>反馈范围<select required disabled={sending} value={brandId} onChange={e=>{setBrandId(e.target.value);setAppId('');setCatalog(null);}}>
+        <option value="" disabled>请选择品牌或工作站</option><option value=":workstation">工作站通用</option>
+        {brandId && !general && !selectedBrand && <option value={brandId} disabled>当前品牌不可用</option>}
+        {brands.map(brand=><option key={brand.brand_id} value={brand.brand_id}>{brandName(brand)}</option>)}
+      </select></label>
+      {directoryError && <p role="status">{directoryError} <button type="button" className="dw-button" onClick={retryDirectory}>刷新品牌</button></p>}
+      {brandId && !general && <label>涉及应用<select required value={appId} disabled={sending || !appList?.apps.length} onChange={e=>setAppId(e.target.value)}>
+        <option value="" disabled>{!selectedBrand?'请选择可用品牌':!appList?'正在读取应用…':appList.error?'读取失败':appList.apps.length?'请选择应用':'当前品牌暂无可选应用'}</option>
+        {appList?.apps.map(app=><option key={app.application_id} value={app.application_id}>{app.name}</option>)}
+      </select></label>}
+      {appList?.error && <p role="alert">{appList.error} <button type="button" className="dw-button" onClick={()=>setAttempt(n=>n+1)}>重新读取应用</button></p>}
       <label>反馈类型<select disabled={sending} value={category} onChange={e=>setCategory(e.target.value as Category)}>
         <option value="problem">使用问题</option><option value="suggestion">改进建议</option>
       </select></label>
       <label>反馈内容<textarea disabled={sending} required maxLength={2000} value={content} onChange={e=>setContent(e.target.value)}
         placeholder="在哪个页面，遇到了什么问题，或者希望怎样改进？"/></label>
-      <button className="dw-button" disabled={sending || !content.trim()}>{sending?'正在提交…':'提交反馈'}</button>
+      <button className="dw-button" disabled={sending || !content.trim() || !targetReady}>{sending?'正在提交…':'提交反馈'}</button>
       {submitError && <p role="alert">{submitError}</p>}
     </form>}
     {notice && <p role="status">{notice}</p>}

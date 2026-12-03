@@ -5,19 +5,28 @@ import "net/http"
 func sharedIntegrationOperation(op map[string]any, method, path string, params []any) {
 	responses := op["responses"].(map[string]any)
 	switch path {
+	case "/api/core/v1/me/feedback/applications":
+		op["parameters"] = append(params, map[string]any{"name": "brand_id", "in": "query", "required": true, "schema": map[string]any{"type": "string"}})
+		field := map[string]any{"type": "string"}
+		item := map[string]any{"type": "object", "required": []string{"application_id", "name"}, "properties": map[string]any{"application_id": field, "name": field}}
+		response := map[string]any{"type": "object", "required": []string{"items"}, "properties": map[string]any{"items": map[string]any{"type": "array", "items": item}}}
+		responses["200"] = map[string]any{"description": "Applications available for employee feedback under current view grants", "content": map[string]any{"application/json": map[string]any{"schema": response}}}
 	case "/api/core/v1/me/feedback", "/api/core/v1/admin/feedback", "/api/core/v1/admin/feedback/{id}":
 		field := map[string]any{"type": "string"}
 		text := map[string]any{"type": "string", "minLength": 1, "maxLength": 2000}
 		id := map[string]any{"type": "string", "format": "uuid"}
 		category := map[string]any{"type": "string", "enum": []string{"problem", "suggestion"}}
 		record := map[string]any{"type": "object", "required": []string{"id", "category", "content", "status", "reply", "created_at"}, "properties": map[string]any{"id": id, "category": category, "content": text, "reply": field, "status": map[string]any{"type": "string", "enum": []string{"new", "reviewing", "resolved"}}, "created_at": map[string]any{"type": "string", "format": "date-time"}}}
+		for _, k := range []string{"brand_id", "brand_name", "application_id", "application_name"} {
+			record["properties"].(map[string]any)[k] = field
+		}
 		var result any = record
 		if method == "get" {
 			op["parameters"] = append(params, map[string]any{"name": "cursor", "in": "query", "schema": id})
 			result = map[string]any{"type": "object", "required": []string{"items", "next_cursor"}, "properties": map[string]any{"items": map[string]any{"type": "array", "items": record}, "next_cursor": field}}
 		} else {
 			keys := []string{"id", "category", "content"}
-			props := map[string]any{"id": id, "category": category, "content": text}
+			props := map[string]any{"id": id, "category": category, "content": text, "brand_id": field, "application_id": field}
 			if method == "patch" {
 				keys = []string{"status", "reply"}
 				props = map[string]any{"status": map[string]any{"type": "string", "enum": []string{"reviewing", "resolved"}}, "reply": text}
@@ -36,7 +45,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		"/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}":
 		workspaceOperation(op, responses, method, path, params)
 	case "/api/core/v1/brand-toolkits/{brand_id}", "/api/core/v1/application-toolkits/{brand_id}/{application_id}":
-		op["description"] = "Employee session and current Bioré P4 view permission. Read the Core NAS toolkit catalogue for the brand."
+		op["description"] = "Employee session and current Bior茅 P4 view permission. Read the Core NAS toolkit catalogue for the brand."
 		description := "Toolkit catalogue. Unpublished components have null version, size, sha256 and path."
 		properties := map[string]any{
 			"brand_id": map[string]any{"type": "string"},
@@ -59,7 +68,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		delete(responses, "409")
 		delete(responses, "422")
 	case "/api/core/v1/brand-toolkits/{brand_id}/{component}/content", "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content":
-		op["description"] = "Employee session and current Bioré P4 view permission. Verify and stream the published Core NAS installation package."
+		op["description"] = "Employee session and current Bior茅 P4 view permission. Verify and stream the published Core NAS installation package."
 		if path == "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content" {
 			op["description"] = "Employee session and current P4 view permission. Verify and stream the published ANF, HCO or BAPE installation package for the brand and application."
 		}

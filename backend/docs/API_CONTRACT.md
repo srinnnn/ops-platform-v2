@@ -811,3 +811,5 @@ The active superadmin reads independent execution and delivery sample counts and
 ### 员工反馈
 
 员工会话在 `/api/core/v1/me/feedback` 使用 POST 提交、GET 查询自己的记录。POST 提交客户端生成的小写 UUID（id）、problem 或 suggestion（category）、1 至 2000 字的 content。同一员工重试同一编号和内容返回原记录，冲突返回 409。超管使用 GET /api/core/v1/admin/feedback 查看记录，PATCH /api/core/v1/admin/feedback/{id} 提交 reviewing 或 resolved 及 1 至 2000 字的 reply。new 可进入 reviewing 或 resolved，reviewing 可进入 resolved；相同处理可重试，已完成的记录保留最终答复。两种写入均返回 200 和当前记录。两种列表均按提交时间倒序，每页最多 50 条，next_cursor 为空时结束，否则使用 ?cursor= 读取下一页。接口仅返回反馈编号、类别、正文、状态、答复及提交时间，不返回提交人标识。登录及写请求使用现有员工会话与 CSRF 校验。
+POST 可同时传入 brand_id 与 application_id 定位具体品牌应用，省略两项为平台反馈。Core 按当前员工的品牌、模块成员关系以及应用 view 授权校验，超管提交品牌反馈也需要该业务授权。服务器从品牌、应用目录记录名称快照；各读写响应的应用反馈包含 brand_id、application_id、brand_name、application_name。平台反馈及升级前记录省略这些字段。同编号重试必须保持对象不变，改对象返回 409。
+GET /api/core/v1/me/feedback/applications?brand_id={id} 返回可提交应用反馈的 items，每项含 application_id 和 name。不可见品牌、不存在的品牌、没有实际 view 授权均返回空列表。

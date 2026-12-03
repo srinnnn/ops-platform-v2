@@ -9,7 +9,7 @@ function load(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); }
   catch (e) { if (e.code === 'ENOENT') return []; throw e; }
 }
-export async function handleFeedback(req, url, json, {employee, isAdmin, denied, signedOut, csrf, origin, store}) {
+export async function handleFeedback(req, url, json, {employee, isAdmin, denied, signedOut, csrf, origin, feedbackApplications, store}) {
   const route = url.pathname.match(/^\/api\/core\/v1\/(me|admin)\/feedback(?:\/([^/]+))?$/);
   if (!route) return false;
   function send(status, body) { json(body, status); return true; }
@@ -18,6 +18,13 @@ export async function handleFeedback(req, url, json, {employee, isAdmin, denied,
   const [, scope, id] = route;
   if (denied || (scope === 'admin' && !isAdmin)) return error(403, 'PERMISSION_DENIED');
   try {
+    if (req.method === 'GET' && scope === 'me' && id === 'applications') {
+      const brandId = url.searchParams.get('brand_id');
+      if (!brandId || [...url.searchParams].length !== 1) return error(422,'VALIDATION_ERROR');
+      const targets = feedbackApplications(brandId,isAdmin);
+      if (!targets) return error(403,'PERMISSION_DENIED');
+      return send(200,{items:targets.map(t => ({application_id:t.application_id,name:t.application_name}))});
+    }
     if (req.method === 'GET' && !id) {
       const rows = load(store).filter(row => scope === 'admin' || row.owner === employee);
       const cursor = url.searchParams.get('cursor');
@@ -42,15 +49,21 @@ export async function handleFeedback(req, url, json, {employee, isAdmin, denied,
     const rows = load(store);
     let row;
     if (creating) {
-      if (Object.keys(body).length !== 3 || !uuid.test(body.id) || !['problem','suggestion'].includes(body.category) ||
+      const scoped = Object.hasOwn(body,'brand_id') || Object.hasOwn(body,'application_id');
+      const validId = v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(v);
+      if (scoped && (!validId(body.brand_id) || !validId(body.application_id))) return error(422,'VALIDATION_ERROR');
+      if (Object.keys(body).length !== (scoped ? 5 : 3) || !uuid.test(body.id) || !['problem','suggestion'].includes(body.category) ||
           !textField(body.content) || !body.content.trim()) return error(422,'VALIDATION_ERROR');
       const content = body.content.trim();
       row = rows.find(r => r.id === body.id);
       if (row) {
-        if (row.owner !== employee || row.category !== body.category || row.content !== content) return error(409,'IDEMPOTENCY_CONFLICT');
+        if (row.owner !== employee || row.category !== body.category || row.content !== content ||
+            (row.brand_id || '') !== (body.brand_id || '') || (row.application_id || '') !== (body.application_id || '')) return error(409,'IDEMPOTENCY_CONFLICT');
         return send(200, visible(row));
       }
-      row = {owner:employee,id:body.id,category:body.category,content,status:'new',reply:'',created_at:new Date().toISOString()};
+      const target = scoped ? feedbackApplications(body.brand_id,isAdmin)?.find(app => app.application_id === body.application_id) : {};
+      if (!target) return error(403,'PERMISSION_DENIED');
+      row = {...target,owner:employee,id:body.id,category:body.category,content,status:'new',reply:'',created_at:new Date().toISOString()};
       rows.unshift(row);
     } else {
       if (Object.keys(body).length !== 2 || !['reviewing','resolved'].includes(body.status) || !textField(body.reply) || !body.reply.trim())

@@ -138,6 +138,14 @@ else {
   startRoleServer(basePort + 1, true, reviews, allTasks, daily, csrf, anf);
 }
 
+function feedbackApplications(brandId, isAdmin) {
+  const brand = brands.find(b => b.brand_id === brandId && b.status === 'ACTIVE');
+  if (!brand) return null;
+  return applications(brandId, isAdmin).filter(a => a.active && a.actions.includes('view')).map(app => ({
+    brand_id:brandId,brand_name:brand.name,application_id:app.application_id,application_name:app.name,
+  }));
+}
+
 function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
   const grantFile=resolve(dist,'..','automation-'+port+'-grant.json');
   let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
@@ -181,7 +189,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
     if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
-    if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
+    if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),feedbackApplications,store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
     if(path==='/api/workstation/automation')return automation(req,res,url,json,{signedOut,denied});
     if (await anf(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut})) return;
     if (path === '/workbench/p2/api/vector/search') {

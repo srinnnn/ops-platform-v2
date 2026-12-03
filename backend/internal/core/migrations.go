@@ -58,6 +58,13 @@ func migrateCore(db *gorm.DB) error {
 				current = true
 			case bindingSchema:
 				bindings = true
+			case feedbackScopeSchema:
+				if err := validateFeedbackScope(db); err != nil {
+					return err
+				}
+				if err := db.Take(&SchemaMigration{}, "version = ?", feedbackSchema).Error; err != nil {
+					return err
+				}
 			case feedbackSchema:
 				if err := validateFeedbackSchema(db); err != nil {
 					return err

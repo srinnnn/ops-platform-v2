@@ -237,6 +237,10 @@ func isAuthorizationDenial(err error) bool {
 }
 
 func authorize(tx *gorm.DB, p Principal, bid, module, aid, action string) error {
+	return authorizeAccess(tx, p, bid, module, aid, action, true)
+}
+
+func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, allowAdminOverride bool) error {
 	var e Employee
 	var b Brand
 	var a Application
@@ -250,7 +254,7 @@ func authorize(tx *gorm.DB, p Principal, bid, module, aid, action string) error 
 	if err := authorizationLookup(tx.First(&b, "id = ?", bid).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return err
 	}
-	if !e.Superadmin {
+	if !(e.Superadmin && allowAdminOverride) {
 		var m BrandMembership
 		if err := authorizationLookup(tx.First(&m, "employee_id = ? AND brand_id = ?", e.ID, bid).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 			return err
@@ -277,7 +281,7 @@ func authorize(tx *gorm.DB, p Principal, bid, module, aid, action string) error 
 	if !contains(a.Actions, action) {
 		return fail("PERMISSION_DENIED", 403)
 	}
-	if e.Superadmin {
+	if e.Superadmin && allowAdminOverride {
 		return nil
 	}
 	var m ModuleMembership

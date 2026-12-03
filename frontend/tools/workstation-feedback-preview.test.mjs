@@ -40,14 +40,29 @@ test('employee feedback persists across restart, respects identity and reaches t
   assert.equal((await write(employee,mine,'POST',{...draft,content:'不同反馈'})).status,409);
   assert.equal((await fetch(employee+queue)).status,403);
   assert.deepEqual((await (await fetch(admin+mine)).json()).items,[]);
+  const scoped = {...draft,id:randomUUID(),brand_id:'demo-anta',application_id:'demo-anta-assets'};
+  assert.equal((await write(employee,mine,'POST',{...draft,id:randomUUID(),brand_id:'demo-anta'})).status,422);
+  assert.equal((await write(employee,mine,'POST',{...scoped,application_id:'daily'})).status,403);
+  assert.equal((await write(employee,mine,'POST',{...scoped,brand_name:'伪造品牌'})).status,422);
+  for(const host of [employee,admin]){
+    const directory=await (await fetch(host+mine+'/applications?brand_id=demo-anta')).json();
+    assert.deepEqual(directory.items,[{application_id:scoped.application_id,name:'按货号查询素材'}]);
+    assert.equal((await fetch(host+mine+'/applications?brand_id=unknown')).status,403);
+  }
+  const placed=await (await write(employee,mine,'POST',scoped)).json();
+  assert.deepEqual([placed.brand_id,placed.brand_name,placed.application_id,placed.application_name],
+    ['demo-anta','安踏（合成）','demo-anta-assets','按货号查询素材']);
+  assert.equal((await write(employee,mine,'POST',{...scoped,brand_id:'synthetic-brand',application_id:'daily'})).status,409);
   await stop();await start();
   const list=await (await fetch(admin+queue)).json();
-  assert.equal(list.items.length,1);assert.equal(list.items[0].content,draft.content);
+  assert.equal(list.items.length,2);assert.deepEqual(list.items.find(r=>r.id===scoped.id),placed);assert.equal(list.items[0].content,draft.content);
   assert.ok(!('owner' in list.items[0]));
   for (const status of ['reviewing','resolved','resolved']){
     assert.equal((await write(admin,queue+'/'+draft.id,'PATCH',{status,reply:'已记录并核对'})).status,200);
   }
   assert.equal((await write(admin,queue+'/'+draft.id,'PATCH',{status:'reviewing',reply:'退回'})).status,409);
   const {items}=await (await fetch(employee+mine)).json();
-  assert.equal(items[0].reply,'已记录并核对');assert.equal(items[0].status,'resolved');
+  const platform=items.find(r=>r.id===draft.id);
+  assert.equal(platform.reply,'已记录并核对');assert.equal(platform.status,'resolved');
+  assert.deepEqual(items.find(r=>r.id===scoped.id),placed);
 });

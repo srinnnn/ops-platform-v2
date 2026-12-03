@@ -272,6 +272,18 @@
                     "items": {
                       "items": {
                         "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "application_name": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "brand_name": {
+                            "type": "string"
+                          },
                           "category": {
                             "enum": [
                               "problem",
@@ -395,6 +407,18 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "application_name": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "brand_name": {
+                      "type": "string"
+                    },
                     "category": {
                       "enum": [
                         "problem",
@@ -2336,7 +2360,7 @@
     },
     "/api/core/v1/brand-toolkits/{brand_id}": {
       "get": {
-        "description": "Employee session and current Bioré P4 view permission. Read the Core NAS toolkit catalogue for the brand.",
+        "description": "Employee session and current Bior茅 P4 view permission. Read the Core NAS toolkit catalogue for the brand.",
         "parameters": [
           {
             "in": "path",
@@ -2442,7 +2466,7 @@
     },
     "/api/core/v1/brand-toolkits/{brand_id}/{component}/content": {
       "get": {
-        "description": "Employee session and current Bioré P4 view permission. Verify and stream the published Core NAS installation package.",
+        "description": "Employee session and current Bior茅 P4 view permission. Verify and stream the published Core NAS installation package.",
         "parameters": [
           {
             "in": "path",
@@ -4868,6 +4892,18 @@
                     "items": {
                       "items": {
                         "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "application_name": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "brand_name": {
+                            "type": "string"
+                          },
                           "category": {
                             "enum": [
                               "problem",
@@ -4950,6 +4986,12 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "application_id": {
+                    "type": "string"
+                  },
+                  "brand_id": {
+                    "type": "string"
+                  },
                   "category": {
                     "enum": [
                       "problem",
@@ -4984,6 +5026,18 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "application_name": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "brand_name": {
+                      "type": "string"
+                    },
                     "category": {
                       "enum": [
                         "problem",
@@ -5029,6 +5083,70 @@
               }
             },
             "description": "Feedback without employee identity"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/feedback/applications": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "application_id",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Applications available for employee feedback under current view grants"
           },
           "401": {
             "description": "No trusted identity"

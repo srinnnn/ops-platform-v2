@@ -1,3 +1,4 @@
+import {handleFeedback} from './feedback-preview.mjs';
 import {executionTiming} from './execution-timing.mjs';
 import {fieldDictionaryPreview} from './field-dictionary-preview.mjs';
 import {createAutomationApi} from './automation-api.mjs';
@@ -102,7 +103,7 @@ function metrics(reviewRows, dailyRows) {
 const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19687);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
 const timingSources=[];
-const helpers = ['execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
+const helpers = ['feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
 const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
@@ -180,6 +181,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
     if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
+    if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
     if(path==='/api/workstation/automation')return automation(req,res,url,json,{signedOut,denied});
     if (await anf(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut})) return;
     if (path === '/workbench/p2/api/vector/search') {

@@ -245,6 +245,9 @@ func run(args []string) error {
 		if e = core.Migrate(db); e != nil {
 			return errors.New("MIGRATION_FAILED")
 		}
+		if err := core.MigrateEmployeeFeedback(db); err != nil {
+			return errors.New("FEEDBACK_MIGRATION_FAILED")
+		}
 		if c.FieldDictionary != nil && c.FieldDictionary.Storage == "postgresql" {
 			if err := core.MigrateFieldDictionary(db); err != nil {
 				return errors.New("FIELD_DICTIONARY_MIGRATION_FAILED")

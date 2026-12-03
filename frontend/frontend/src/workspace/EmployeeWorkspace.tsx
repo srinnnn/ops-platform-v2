@@ -14,6 +14,7 @@ import StoreDailyReport, {isDailyReport,isReportBrand} from './StoreDailyReport'
 import AutomationDesk, {planLabels,type Plan} from './AutomationDesk';
 import AssetSearch, { canSearchAssets } from './AssetSearch';
 import ConfigPreview, { configRoute } from './ConfigPreview';
+import EmployeeFeedback from './EmployeeFeedback';
 import FieldDictionary from './FieldDictionary';
 import ReviewSchedules from './ReviewSchedules';
 import BioreReview from './BioreReview';
@@ -249,9 +250,11 @@ const employeeGroups = [
     { path: '/workspace/templates', label: '我的工作流', icon: 'layers' },
     { path: '/workspace/plans', label: '执行计划', icon: 'clock' },
     { path: '/workspace/history', label: '执行记录', icon: 'history' },
+    { path: '/workspace/feedback', label: '使用反馈', icon: 'help' },
   ] },
 ];
 const sectionHeadings = {
+  feedback:{title:'使用反馈',eyebrow:'FEEDBACK',empty:''},
   dictionary:{title:'数据字典',eyebrow:'FIELD DICTIONARY',empty:'请选择品牌查看字典。'},
   templates: { title: '我的工作流', eyebrow: 'MY WORKFLOWS', empty: '当前范围没有工作流模板。' },
   plans: { title: '执行计划', eyebrow: 'SCHEDULED EXECUTION', empty: '当前范围没有执行计划。' },
@@ -359,7 +362,7 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
 
   return <DigitalWorkspaceShell kind="employee" user={user} current={current} groups={groups}
     toolsLabel="帮助" extraLinks={extraLinks}
-    sidebar={<div className="dw-brand-picker">
+    sidebar={section!=='feedback' && <div className="dw-brand-picker">
       <label htmlFor="dw-employee-brand">品牌范围</label>
       <div className="dw-brand-choice">
         <span>当前品牌</span>
@@ -410,11 +413,11 @@ function WorkOverview({ user, brandId, selectBrand, section }: {
       <button type="button" className="dw-button dw-workspace-refresh" onClick={refresh} disabled={scope === null}>刷新工作站</button>
     </section> : <section>
       <DeskPageHeading eyebrow={subpage?.eyebrow ?? (module ? module + ' · WORKSPACE' : 'WORKSPACE APPS')} title={current}
-        subtitle={selected ? '当前品牌为' + brandName(selected) : '使用品牌筛选查看已授权的工作范围。'}/>
+        subtitle={section==='feedback'?'向管理员反馈使用问题或提出改进建议。':selected ? '当前品牌为' + brandName(selected) : '使用品牌筛选查看已授权的工作范围。'}/>
       {section==='p1' && <Link className="dw-button" to={scoped('/workspace/dictionary')}>查看数据字典</Link>}
       {section==='apps' && automationAvailable && <Link className="dw-button" to={scoped('/workspace/plans')}>安排定时任务</Link>}
       {section==='apps' && scope?.reviewAccess === 'execute' && <Link className="dw-button" to={reviewPath({mode:'create'})}>创建碧柔复查</Link>}
-      {section === 'dictionary' ? <FieldDictionary user={user} brands={brandId?brands.filter(b=>b.brand_id===brandId):brands}/> : section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <><AssetSearch name={assetApp.name}/><AutomationDesk section="p2"/></> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
+      {section === 'feedback' ? <EmployeeFeedback key={user.employee_id}/> : section === 'dictionary' ? <FieldDictionary user={user} brands={brandId?brands.filter(b=>b.brand_id===brandId):brands}/> : section === 'p1' && storeReport ? <StoreDailyReport brand={brandId} app={storeReport} employee={user.employee_id}/> : section === 'p2' && assetApp ? <><AssetSearch name={assetApp.name}/><AutomationDesk section="p2"/></> : section === 'p3' && configApp ? <ConfigPreview key={configApp.application_id} brand={brandId} app={configApp}/> : inReview ? denied ? <div role="alert">当前复查授权已失效。 <button className="dw-button" onClick={()=>{refresh();setDenied(false);}}>重新读取授权</button></div>
         : scope?.reviewAccess ? <BioreReview employee={user.employee_id} canCreate={scope.reviewAccess==='execute'} onDenied={reportDenied}/>
         : <p role="status">{scope?.message || (scope ? '当前账号无碧柔复查访问权限。' : '正在核对复查授权…')}</p>
         : <>

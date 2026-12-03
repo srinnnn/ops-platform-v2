@@ -4,6 +4,7 @@ import { coreAll, type CoreEmployee } from '../api/core';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { brandName, type Brand } from '../workspace/catalog';
+import EmployeeFeedback from '../workspace/EmployeeFeedback';
 import FieldDictionary from '../workspace/FieldDictionary';
 import EfficiencyTiming from './EfficiencyTiming';
 import TaskSummary from './TaskSummary';
@@ -11,8 +12,8 @@ import { cockpitPages } from './cockpitPages';
 import './station-cockpit.css';
 
 type Page = keyof typeof cockpitPages;
-const order: Page[] = ['overview','efficiency','brands','dictionary','business','system','security','employees'];
-const icons = {dictionary:'data',overview:'brands',efficiency:'clock',brands:'package',business:'activity',system:'monitor',security:'shield',employees:'people'};
+const order: Page[] = ['overview','efficiency','brands','dictionary','business','system','security','employees','feedback'];
+const icons = {feedback:'help',dictionary:'data',overview:'brands',efficiency:'clock',brands:'package',business:'activity',system:'monitor',security:'shield',employees:'people'};
 const root = '/admin/cockpit';
 const path = (key: Page) => key === 'overview' ? root : root + '/' + key;
 const windows: Record<string,string> = {today:'今天','7d':'近 7 天','30d':'近 30 天',custom:'自定义'};
@@ -95,14 +96,15 @@ export default function StationCockpit({user}: {user:CoreEmployee}) {
   }
   return <DigitalWorkspaceShell kind="admin" user={user} current={page.label} groups={[{label:'全平台管理',links}]} toolsLabel="管理入口"
     extraLinks={[{path:'/workspace',label:'员工数字工作站'},{path:'/admin/audit',label:'操作审计'},{path:'/admin/employees',label:'员工与授权'},{path:'/admin/brands',label:'品牌管理'}]}
-    actions={<div className="station-controls">
+    actions={key!=='feedback' && <div className="station-controls">
       {key!=='dictionary' && <select aria-label="时间范围" value={range} onChange={e=>change('window',e.target.value)}>{Object.entries(windows).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>}
       <select aria-label="品牌范围" value={selected} onChange={e=>change('brand_id',e.target.value)}><option value="">全部品牌</option>
         {selected && !context && <option value={selected}>当前范围不可用</option>}{brands.map(b=><option key={b.brand_id} value={b.brand_id}>{brandName(b)}</option>)}</select></div>}>
-    <DeskPageHeading title={page.title} eyebrow={page.eyebrow} subtitle={page.subtitle} meta={key==='dictionary'?undefined:windowText}/>
-    {key!=='dictionary' && range==='custom' && <div className="station-controls"><label>开始日期 <input type="date" value={start} onChange={e=>change('from',e.target.value)}/></label><label>结束日期 <input type="date" value={end} onChange={e=>change('to',e.target.value)}/></label>{invalid&&<span role="alert">结束日期不能早于开始日期。</span>}</div>}
-    {directory && <p role="status">{directory}</p>}
-    {selected && !context && !directory && <p role="alert">该品牌不存在或已不在当前管理范围内。</p>}
+    <DeskPageHeading title={page.title} eyebrow={page.eyebrow} subtitle={page.subtitle} meta={key==='dictionary'||key==='feedback'?undefined:windowText}/>
+    {key!=='feedback' && key!=='dictionary' && range==='custom' && <div className="station-controls"><label>开始日期 <input type="date" value={start} onChange={e=>change('from',e.target.value)}/></label><label>结束日期 <input type="date" value={end} onChange={e=>change('to',e.target.value)}/></label>{invalid&&<span role="alert">结束日期不能早于开始日期。</span>}</div>}
+    {key!=='feedback' && directory && <p role="status">{directory}</p>}
+    {key!=='feedback' && selected && !context && !directory && <p role="alert">该品牌不存在或已不在当前管理范围内。</p>}
+    {key==='feedback' && <EmployeeFeedback key={user.employee_id} admin/>}
     {key==='dictionary' && !directory && (!selected||context) && <FieldDictionary key={user.employee_id+selected} brands={shown} user={user}/>}
     {key==='efficiency' && !directory && (!selected||context) && <EfficiencyTiming brand={selected} range={range} start={start} end={end}/>}
     {key==='overview' && <>

@@ -1,4 +1,5 @@
 export const cockpitPages = {
+  feedback: {label:"员工反馈",title:"员工反馈",eyebrow:"FEEDBACK",subtitle:"查看员工的使用问题和改进建议，回复处理进展。",columns:[]},
   "dictionary": {label:"数据字典",title:"数据字典",eyebrow:"FIELD DICTIONARY",subtitle:"按品牌查看字段来源和业务口径。",columns:[]},
   "overview": {
     "label": "综合驾驶舱",

@@ -126,8 +126,8 @@ it('restores the tab-scoped pilot challenge after SSO without automatically auth
 });
 
 it.each([
-  [false, '/workspace', '今天，把重要的工作交给系统。', 8],
-  [true, '/admin/cockpit', '综合驾驶舱', 8],
+  [false, '/workspace', '今天，把重要的工作交给系统。', 9],
+  [true, '/admin/cockpit', '综合驾驶舱', 9],
 ])('按岗位进入数字工作站且只显示一套导航（超管=%s）', async (admin, path, title, count) => {
   backend(admin);
   render(<App/>);

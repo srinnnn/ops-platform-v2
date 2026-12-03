@@ -5,6 +5,26 @@ import "net/http"
 func sharedIntegrationOperation(op map[string]any, method, path string, params []any) {
 	responses := op["responses"].(map[string]any)
 	switch path {
+	case "/api/core/v1/me/feedback", "/api/core/v1/admin/feedback", "/api/core/v1/admin/feedback/{id}":
+		field := map[string]any{"type": "string"}
+		text := map[string]any{"type": "string", "minLength": 1, "maxLength": 2000}
+		id := map[string]any{"type": "string", "format": "uuid"}
+		category := map[string]any{"type": "string", "enum": []string{"problem", "suggestion"}}
+		record := map[string]any{"type": "object", "required": []string{"id", "category", "content", "status", "reply", "created_at"}, "properties": map[string]any{"id": id, "category": category, "content": text, "reply": field, "status": map[string]any{"type": "string", "enum": []string{"new", "reviewing", "resolved"}}, "created_at": map[string]any{"type": "string", "format": "date-time"}}}
+		var result any = record
+		if method == "get" {
+			op["parameters"] = append(params, map[string]any{"name": "cursor", "in": "query", "schema": id})
+			result = map[string]any{"type": "object", "required": []string{"items", "next_cursor"}, "properties": map[string]any{"items": map[string]any{"type": "array", "items": record}, "next_cursor": field}}
+		} else {
+			keys := []string{"id", "category", "content"}
+			props := map[string]any{"id": id, "category": category, "content": text}
+			if method == "patch" {
+				keys = []string{"status", "reply"}
+				props = map[string]any{"status": map[string]any{"type": "string", "enum": []string{"reviewing", "resolved"}}, "reply": text}
+			}
+			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": keys, "properties": props}}}}
+		}
+		responses["200"] = map[string]any{"description": "Feedback without employee identity", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
 	case "/api/core/v1/automation/my-review-schedules", "/api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations":
 		op["description"] = "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes."
 		if method == "post" && path == "/api/core/v1/automation/my-review-schedules" {

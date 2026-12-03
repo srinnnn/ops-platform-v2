@@ -58,6 +58,10 @@ func migrateCore(db *gorm.DB) error {
 				current = true
 			case bindingSchema:
 				bindings = true
+			case feedbackSchema:
+				if err := validateFeedbackSchema(db); err != nil {
+					return err
+				}
 			case workspaceSchema:
 				workspaces = true
 				if err := validateTaskWorkspaceSchema(db); err != nil {
@@ -90,7 +94,7 @@ func migrateCore(db *gorm.DB) error {
 	base := append(modelList(), &SchemaMigration{})
 	extra := []any{&CursorConsumption{}, &HAContract{}, &HASecret{}}
 	allowed := map[string]bool{}
-	knownModels := append(append(base, extra...), &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
+	knownModels := append(append(base, extra...), &employeeFeedback{}, &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
 	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{}, &reviewSchedule{}, &serviceTaskWorkspace{})
 	knownModels = append(knownModels, operationReceiptModels()...)
 	for _, model := range append(knownModels, fieldDictionaryModels()...) {

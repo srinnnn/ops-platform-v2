@@ -807,3 +807,7 @@ POST /api/core/v1/automation/my-review-schedules 使用员工会话与 CSRF。�
 应用可在原工作区 summary 提供公共计时投影。任务、应用及品牌标识与写入权限范围须一致。`timing.executionMs` 对应顶层 `executionFinishedAt`，`timing.deliveryMs` 对应顶层 `deliveryFinishedAt`。耗时为非负安全整数，完成时间为带时区的 RFC3339 时间戳。缺失回执的旧任务不计入对应样本。Core 不读取任务内容或解释业务状态。
 
 The active superadmin reads independent execution and delivery sample counts and mean durations in milliseconds. The optional authorized workspace projection supplies each duration and its completion instant. The inclusive date range uses Asia/Shanghai. Missing evidence yields no sample and an empty mean is null.
+
+### 员工反馈
+
+员工会话在 `/api/core/v1/me/feedback` 使用 POST 提交、GET 查询自己的记录。POST 提交客户端生成的小写 UUID（id）、problem 或 suggestion（category）、1 至 2000 字的 content。同一员工重试同一编号和内容返回原记录，冲突返回 409。超管使用 GET /api/core/v1/admin/feedback 查看记录，PATCH /api/core/v1/admin/feedback/{id} 提交 reviewing 或 resolved 及 1 至 2000 字的 reply。new 可进入 reviewing 或 resolved，reviewing 可进入 resolved；相同处理可重试，已完成的记录保留最终答复。两种写入均返回 200 和当前记录。两种列表均按提交时间倒序，每页最多 50 条，next_cursor 为空时结束，否则使用 ?cursor= 读取下一页。接口仅返回反馈编号、类别、正文、状态、答复及提交时间，不返回提交人标识。登录及写请求使用现有员工会话与 CSRF 校验。

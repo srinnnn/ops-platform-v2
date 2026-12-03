@@ -270,7 +270,7 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	if err := db.Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) < 8 || len(rows) > 13 {
+	if len(rows) < 8 || len(rows) > 14 {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 	}
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
@@ -295,6 +295,10 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 			current = true
 		case bindingSchema:
 			if err := validateTaskBindingSchema(db); err != nil {
+				return err
+			}
+		case feedbackSchema:
+			if err := validateFeedbackSchema(db); err != nil {
 				return err
 			}
 		case workspaceSchema:

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "delivery_scope": "V2 base platform Portal + Core, not deployed",
+  "delivery_scope": "V2 base platform Portal + Core; Portal RSC/brand-image update built; SIT runtime acceptance recorded separately",
   "upstream_baseline": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
   "components": {
     "core": {
@@ -34,21 +34,21 @@
     },
     "portal": {
       "source_prefix": "frontend/",
-      "company_sha": "06d902657ba7e0ac4a293302414e6946d7432866",
+      "company_sha": "15df362956b58a80d175372254fec9cb09880ca3",
       "company_branch": "build/portal-bee-static-build",
-      "mr": 46,
-      "files_verified_by_git_blob_and_mode": 370,
+      "mr": 47,
+      "files_verified_by_git_blob_and_mode": 374,
       "BEE": {
-        "number": 66,
-        "id": 1355057,
-        "source": "06d902657ba7e0ac4a293302414e6946d7432866",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/66/",
+        "number": 67,
+        "id": 1355140,
+        "source": "15df362956b58a80d175372254fec9cb09880ca3",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/67/",
         "result": "SUCCESS"
       },
-      "local_sha": "ef1fa8e011eebb810122563bcc6526e0ac0cd2f6",
-      "image_id": "sha256:9a668fffcbc131611ef62a16b04d33c78b97af742247613965be170d9ba9cfd6",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:49a600d40e0e7d215babc4573213bbf92e7fd84ec09a5f4d4e04c19eebc2ed21",
-      "company_exact_files": 366,
+      "local_sha": "b4937f3b1005ea9581e33d61700830d438beadf8",
+      "image_id": "sha256:43d479033f1b3041a47e44e9674ab4685c7f87590ad3d9504c00b0004d77e068",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:fd1a37b2fd2b343a55efebb421b4efc3d220cdb4298c6951406c96d7820a912e",
+      "company_exact_files": 369,
       "controlled_delivery_adaptations": [
         {
           "path": "Jenkinsfile",
@@ -3160,7 +3160,7 @@
       "component": "frontend",
       "path": "frontend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
-      "git_object_id": "4f9e15e77d9f67897fe4a08c8e4dc26b524417a6",
+      "git_object_id": "439002f2a05876336c9051e172dc74fafb38b5a2",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3344,7 +3344,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/AppNavigation.test.jsx",
       "component_path": "frontend/src/AppNavigation.test.jsx",
-      "git_object_id": "c4636b731c51696de8fd992ca10f007917fc7fb5",
+      "git_object_id": "8f3654ecbba0e1c7e387aa576d8723adbd04cbfa",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3608,7 +3608,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/admin/StationCockpit.tsx",
       "component_path": "frontend/src/admin/StationCockpit.tsx",
-      "git_object_id": "ddf5ce106d37278cf4b47c76f8fbc2468e87ad68",
+      "git_object_id": "0977de3d0328d9a49b56cf7903f03310d1ec9a88",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4600,7 +4600,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/layout/DigitalWorkspaceShell.test.tsx",
       "component_path": "frontend/src/layout/DigitalWorkspaceShell.test.tsx",
-      "git_object_id": "3f8c45e7d62fbc8db4b69a46a37881652c695bcd",
+      "git_object_id": "719d46e9b34058f905b4e98bf39a9d71d7cd3a38",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4608,7 +4608,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/layout/DigitalWorkspaceShell.tsx",
       "component_path": "frontend/src/layout/DigitalWorkspaceShell.tsx",
-      "git_object_id": "005a3de0dc9d3ffe1a2ee33d42f24ea35013ec37",
+      "git_object_id": "c0945221d4e87a9cf34b14988614d2d8f1b5fed8",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4672,7 +4672,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/layout/digital-workspace.css",
       "component_path": "frontend/src/layout/digital-workspace.css",
-      "git_object_id": "f7bc0ebf32a7811c832b2159f405e0bd86dd6103",
+      "git_object_id": "30dae8536e7110c6dc55f84e312fc14a29e2bc95",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4878,6 +4878,22 @@
     },
     {
       "component": "frontend",
+      "path": "frontend/frontend/src/ui/BrandSelect.test.tsx",
+      "component_path": "frontend/src/ui/BrandSelect.test.tsx",
+      "git_object_id": "92d348dfec7dad01ad4ac717285ed75d2f23ec0f",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/ui/BrandSelect.tsx",
+      "component_path": "frontend/src/ui/BrandSelect.tsx",
+      "git_object_id": "5999f8c1bb73bf4c3747e2a5c0f5821eefbbd45b",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
       "path": "frontend/frontend/src/ui/FloatingPanel.css",
       "component_path": "frontend/src/ui/FloatingPanel.css",
       "git_object_id": "12dd7132f7f10ed6d220c44fe215b5a2ff710044",
@@ -4969,6 +4985,14 @@
       "path": "frontend/frontend/src/ui/WorkspaceHeading.jsx",
       "component_path": "frontend/src/ui/WorkspaceHeading.jsx",
       "git_object_id": "33406f1d27e0602a8b416899e357c3a72f1a9230",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/ui/brand-select.css",
+      "component_path": "frontend/src/ui/brand-select.css",
+      "git_object_id": "ceec00a3ed07a6c04f20af06dc5bcd59499e5287",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -5160,7 +5184,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/EmployeeWorkspace.tsx",
       "component_path": "frontend/src/workspace/EmployeeWorkspace.tsx",
-      "git_object_id": "210aba0f9f8b57a3739e85bb02571858ea7e6ae6",
+      "git_object_id": "504b36018cf3981612b1d740be3bbbbed12fd0bf",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -6032,7 +6056,7 @@
     ]
   },
   "company_only_configuration_and_release_assets": "retained in their original controlled repositories; not copied into GitHub",
-  "acceptance": "Runtime source bytes and modes match the fixed locally verified implementation. One generated OpenAPI document is synchronized to its actual generator output. Company CI/config adaptations are explicit; runtime, real UAC and database migration acceptance remain separate.",
+  "acceptance": "UI-only Portal update retains the approved layout and all company configuration. Canonical file blobs and modes match the fixed company Portal67 and unchanged Core76 builds; runtime/UAC/database acceptance remain separate.",
   "deployment_executed": false,
   "generated_contract_correction": {
     "path": "backend/docs/openapi.json",

@@ -72,16 +72,11 @@
 }
 
 .dw-logo {
-  display: grid;
-  place-items: center;
+  display: block;
   flex: none;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: var(--dw-nav-action);
-  color: var(--dw-white);
-  font-size: 16px;
-  font-weight: 700;
+  object-fit: contain;
 }
 
 .dw-brandmark strong { display: block; font-size: 15px; line-height: 1.4; }

@@ -15,6 +15,7 @@ import BusinessOperations from './BusinessOperations';
 import SystemMonitoring from './SystemMonitoring';
 import { AdminAreaWorkspace } from './AdminDetailWorkspace';
 import { cockpitPages } from './cockpitPages';
+import BrandSelect from '../ui/BrandSelect';
 import { adminGroups, adminTools, cockpitPath as path } from './adminNavigation';
 import './station-cockpit.css';
 
@@ -105,8 +106,8 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     error:missingBrand?brandUnavailable:directory===directoryUnavailable?directoryUnavailable:''};
   const scopeLabel=context?brandName(context):selected?'当前范围不可用':'全部品牌';
   const summaryKey=JSON.stringify([user.employee_id,selected,range,start,end]);
-  const brandFilter=<select aria-label="品牌范围" value={selected} onChange={e=>change('brand_id',e.target.value)}><option value="">全部品牌</option>
-    {selected && !context && <option value={selected}>当前范围不可用</option>}{brands.map(b=><option key={b.brand_id} value={b.brand_id}>{brandName(b)}</option>)}</select>;
+  const brandFilter=<BrandSelect aria-label="品牌范围" value={selected} onChange={value=>change('brand_id',value)}
+    options={[{value:'',label:'全部品牌'},...(selected&&!context?[{value:selected,label:'当前范围不可用'}]:[]),...brands.map(b=>({value:b.brand_id,label:brandName(b)}))]}/>;
 
   const dateFields=range==='custom' && <div className="station-date-range" role="group" aria-label="自定义日期">
     <label>开始日期 <input type="date" value={start} onChange={event=>change('from',event.target.value)}/></label>

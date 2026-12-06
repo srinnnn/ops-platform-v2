@@ -606,6 +606,23 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 	if err := a.ValidateTaskNotificationRuntime(); err != nil {
 		return startupFailure("TASK_NOTIFICATION_CONFIGURATION_INVALID")
 	}
+	if err := a.ValidatePlatformValidationRuntime(); err != nil {
+		return startupFailure("PLATFORM_VALIDATION_CONFIGURATION_INVALID")
+	}
+	if a.Config.PlatformValidation != nil {
+		go func() {
+			for ctx.Err() == nil {
+				if err := a.RunPlatformValidationWorker(ctx); err != nil && ctx.Err() == nil {
+					logs.emit(logging.Error, logging.DependencyFailed, "")
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(5 * time.Second):
+				}
+			}
+		}()
+	}
 	if a.Config.TaskNotifications != nil {
 		go func() {
 			for ctx.Err() == nil {

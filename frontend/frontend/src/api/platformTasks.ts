@@ -1,4 +1,5 @@
 import {validExecutionName} from './executionNames';
+export const platformTasksChanged = 'portal-platform-tasks-changed';
 export interface DispatchRow {
   execution_id: string;
   task_id: string;

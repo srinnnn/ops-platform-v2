@@ -17,6 +17,18 @@ import (
 var types = map[string]ast.Expr{}
 var functions = map[string]*ast.BlockStmt{}
 
+// These HTTP handlers now delegate to shared internal implementations. Keep
+// their original request contracts instead of silently dropping requestBody.
+func handlerBody(name string) *ast.BlockStmt {
+	switch name {
+	case "armClaim":
+		name = "armClaimScoped"
+	case "armClose":
+		name = "armCloseWithVerifier"
+	}
+	return functions[name]
+}
+
 func schema(t ast.Expr, depth int) map[string]any {
 	if depth > 10 {
 		return map[string]any{}
@@ -174,7 +186,7 @@ func main() {
 			case *ast.FuncLit:
 				body = h.Body
 			case *ast.SelectorExpr:
-				body = functions[h.Sel.Name]
+				body = handlerBody(h.Sel.Name)
 			}
 			if s := requestSchema(body); s != nil {
 				op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": s}}}

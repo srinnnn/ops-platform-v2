@@ -245,3 +245,11 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 创建弹窗的名称随原准备记录和confirmation journal保存。取得原执行号后先保存名称、读回COMMITTED回执和同执行名称，并确认OBJECT_VERIFIED释放门禁，再保存该任务的提醒。名称请求和提醒请求分别持有原Operation-Id/Idempotency-Key；UNKNOWN只能查原操作，不重新派发业务。名称回执operation_type为execution.display-name.update，result_ref.type为execution-display-name、id为执行号。`/me/platform-tasks`、详情及搜索使用Core返回的display_name；旧执行无名称时保留原任务编号显示。通知正文采用Core保存的名称。配对Core须显式完成0024迁移，前端不操作数据库。
 
 原名称或提醒操作回执明确为NOT_APPLIED时，页面保留原任务并提供对应重新登记动作。点击后再次读取原回执，仅仍为NOT_APPLIED才先持久保存该未应用步骤的新Operation-Id和Idempotency-Key，再向同一执行登记同一内容；原失败回执由Core继续保留。PENDING或UNKNOWN不能换键、重送或再次派发。
+
+### 基础平台合成验收应用（A23候选）
+
+仅当原工作台入口返回 `entry=PLATFORM_VALIDATION`、`reason=AVAILABLE`，且当前应用为 `platform-validation` 时，原创建弹窗向 `/me/platform-validation/tasks` 提交 `{task_id,display_name,run_at?,require_confirmation,notification?:{recipient_id,remind_at?}}`。固定来源 `ops-platform-validation`，不接收员工、品牌或外部业务参数。通知和任务属于同一操作回执及事务，不再单独提交通知。本人目录 UUID、立即/定时语义不变。
+
+任务和确认均先保存原 Operation-Id/Idempotency-Key，首次查原回执明确404时才允许一次提交；已尝试提交或结果未知后只读核对。COMMITTED 先用服务端 `result_ref` 读同一任务，核对本人、品牌、应用、任务及通知偏好，再确认 OBJECT_VERIFIED。`POST .../{execution_id}/confirmation` 仅发送已读 `expected_revision`，同一等待事件的续租不应使合法确认失效。明确 NOT_APPLIED 时只核对原操作号及类型，以 OUTCOME_ACKNOWLEDGED 确认后保存本地历史再解除待核对状态，不自动创建新任务或再次确认；任何读取、确认或存储失败均保留原凭证。
+
+详情以 `synthetic_acceptance=true` 明示合成验收，展示确定性摘要凭据，不将其表示为真实品牌业务结果。通用历史仍按既有分页读取。最终部署、本人飞书送达及真实公司 UAC 验收不能由这些本机接口测试代替。

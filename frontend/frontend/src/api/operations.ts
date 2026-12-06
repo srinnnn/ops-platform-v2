@@ -3,7 +3,7 @@ import { ApiError, coreList, coreRequest, type CorePage } from './core';
 export type AcknowledgementMode = 'OBJECT_VERIFIED' | 'OUTCOME_ACKNOWLEDGED';
 type OperationState = 'PENDING' | 'UNKNOWN' | 'COMMITTED' | 'NOT_APPLIED';
 type Reference = {
-    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name';
+    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name' | 'platform-validation-task';
     id: string;
     employee_id?: string;
     execution_id?: string;
@@ -124,6 +124,15 @@ async function findObject(path: string, matches: (row: Row) => boolean, signal: 
 async function verifyObject(actor: string, row: OperationReceipt, signal: AbortSignal) {
     const ref = row.result_ref;
     if (!ref || !validID(ref.id)) throw new Error('回执缺少有效的对象引用。');
+    if(ref.type==='platform-validation-task' && ref.employee_id===actor && validID(ref.brand_id) &&
+        ref.application_id==='platform-validation' && ref.module_id==='P1' && positive(ref.revision) &&
+        ['platform-validation.task.create','platform-validation.task.confirm'].includes(row.operation_type)) {
+        const object=await coreRequest<Row>(`/me/platform-validation/tasks/${enc(ref.id)}`,{signal});
+        if(object?.execution_id===ref.id && object.employee_id===actor && object.brand_id===ref.brand_id &&
+            object.application_id===ref.application_id && object.source_application==='ops-platform-validation' &&
+            object.synthetic_acceptance===true && positive(object.revision) && object.revision>=ref.revision)return;
+        throw new Error('验收任务或所属范围与回执不匹配，确认未提交。');
+    }
     if(ref.type==='task-notification' && validID(ref.execution_id) && ref.employee_id===actor && positive(ref.revision)) {
         const object=await coreRequest<Row>(`/me/executions/${enc(ref.execution_id)}/notifications`,{signal});
         if(object?.notification_id===ref.id && object.execution_id===ref.execution_id &&
@@ -158,7 +167,7 @@ async function verifyObject(actor: string, row: OperationReceipt, signal: AbortS
                     object => object.grant_id === ref.id && object.employee_id === ref.employee_id && object.brand_id === ref.brand_id &&
                         object.module_id === ref.module_id && object.application_id === ref.application_id && versionMatches(object) &&
                         (object.revision !== revision || object.status === (row.operation_type === 'employee.grant.revoke' ? 'REVOKED' : 'ACTIVE')), signal)) return;
-            } else if (ref.type !== 'file' && ref.type !== 'grant' && ref.type !== 'task-notification' && ref.type !== 'execution-display-name' && Object.hasOwn(targets, ref.type)) {
+            } else if (ref.type !== 'file' && ref.type !== 'grant' && ref.type !== 'task-notification' && ref.type !== 'execution-display-name' && ref.type !== 'platform-validation-task' && Object.hasOwn(targets, ref.type)) {
                 const [path, key] = targets[ref.type];
                 if (await findObject(path, object => object[key] === ref.id && versionMatches(object) &&
                     (ref.type !== 'application' || object.module_id === ref.module_id), signal)) return;

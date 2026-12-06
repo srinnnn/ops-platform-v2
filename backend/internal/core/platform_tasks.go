@@ -275,10 +275,8 @@ func (a *App) platformTasks(db *gorm.DB, r *http.Request, p Principal) (any, err
 	if !pastAnchor {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if q.Get("status") == "scheduled" {
-		if err := readPlatformScheduleTimes(db, p.EmployeeID, items); err != nil {
-			return nil, err
-		}
+	if err := readPlatformScheduleTimes(db, p.EmployeeID, items); err != nil {
+		return nil, err
 	}
 	result := map[string]any{"source": platformExecutionSource, "items": items, "next_cursor": next}
 	if includeCounts {
@@ -290,7 +288,7 @@ func (a *App) platformTasks(db *gorm.DB, r *http.Request, p Principal) (any, err
 func readPlatformScheduleTimes(db *gorm.DB, employee string, items []platformTask) error {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
-		if item.Brand == bioreToolkitBrand && item.App == bioreToolkitApp {
+		if item.State == "SCHEDULED" {
 			ids = append(ids, item.ID)
 		}
 	}
@@ -306,8 +304,8 @@ func readPlatformScheduleTimes(db *gorm.DB, employee string, items []platformTas
 		return err
 	}
 	var rows []reviewSchedule
-	if err := db.Select("execution_id,task_id,due_at").Where("employee_id = ? AND brand_id = ? AND application_id = ? AND status = ? AND execution_id IN ?",
-		employee, bioreToolkitBrand, bioreToolkitApp, "SCHEDULED", ids).Find(&rows).Error; err != nil {
+	if err := db.Select("execution_id,task_id,brand_id,application_id,due_at").Where("employee_id = ? AND status = ? AND execution_id IN ?",
+		employee, "SCHEDULED", ids).Find(&rows).Error; err != nil {
 		return err
 	}
 	byID := make(map[string]reviewSchedule, len(rows))
@@ -315,7 +313,8 @@ func readPlatformScheduleTimes(db *gorm.DB, employee string, items []platformTas
 		byID[row.ExecutionID] = row
 	}
 	for i := range items {
-		if row, ok := byID[items[i].ID]; ok && row.TaskID == items[i].Task && !row.DueAt.IsZero() {
+		if row, ok := byID[items[i].ID]; ok && items[i].State == "SCHEDULED" && row.TaskID == items[i].Task &&
+			row.BrandID == items[i].Brand && row.ApplicationID == items[i].App && !row.DueAt.IsZero() {
 			due := row.DueAt.UTC()
 			items[i].ScheduledFor = &due
 		}

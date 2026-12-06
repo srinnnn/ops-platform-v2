@@ -61,7 +61,8 @@ type DataBatch struct {
 	Rows                               []map[string]any
 }
 type Config struct {
-	TaskNotifications *TaskNotificationConfig `json:"task_notifications,omitempty"`
+	PlatformValidation *PlatformValidationConfig `json:"platform_validation,omitempty"`
+	TaskNotifications  *TaskNotificationConfig   `json:"task_notifications,omitempty"`
 
 	AntaImageBrandID              string                 `json:"anta_image_brand_id,omitempty"`
 	BioreRuleOperators            map[string]string      `json:"biore_rule_operators,omitempty"`
@@ -246,7 +247,7 @@ func requireService(p Principal, scope string) error {
 	return nil
 }
 
-var serviceModules = map[string]string{"ops-p1-data": "P1", "ops-p2-image": "P2", "ops-p3-config": "P3", "ops-p4-review": "P4"}
+var serviceModules = map[string]string{"ops-p1-data": "P1", "ops-p2-image": "P2", "ops-p3-config": "P3", "ops-p4-review": "P4", platformValidationSource: "P1"}
 
 func authorizationLookup(err error, missingCode string, missingStatus int) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {

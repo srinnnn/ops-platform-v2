@@ -324,3 +324,7 @@ TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌�
 显式 migrate 调用 MigrateExecutionDisplayNames 新建 execution_display_names，execution_id 为唯一主键，其他字段为 display_name、revision、updated_at。名称为独立展示元数据，不向 executions 新增字段，不改变既有执行版本、租约、信封或历史迁移。首次名称版本为 1，同名请求不修改版本和时间，不同名称仅增加本表版本。
 
 迁移沿用全局迁移锁和账本，首次拒绝未知同名表；重复迁移只校验字段及主键。名称表和账本缺一时拒绝自动修复。既有库升级不回填或改写旧执行，也不删历史数据；旧库未安装 0024 时原有列表详情仍可按原契约读取，新接口写入返回迁移门禁。回退需选用能识别 0024 账本的版本或已验证数据库恢复路径，不删除账本实现回退。本次仅在隔离合成数据库验证。
+
+## 基础平台合成验收应用候选
+
+本应用无新增数据库迁移，复用 executions、resources、account_locks、resource_events、review_schedules、execution_display_names、审计及操作回执表。可选通知沿用0022/0023，任务与偏好、请求摘要、审计在同一受保护事务提交。历史读取以持久化员工/品牌/应用/逻辑来源/账户范围校验；配置停用不删除记录。真实 SIT 原17账本升级到含0022/0023的19账本须按独立授权及现场证据执行，不由本机测试推断完成。

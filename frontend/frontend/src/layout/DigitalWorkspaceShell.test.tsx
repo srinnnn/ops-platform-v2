@@ -5,6 +5,7 @@ import {afterEach, expect, it, vi} from 'vitest';
 import type {CoreEmployee} from '../api/core';
 import DigitalWorkspaceShell from './DigitalWorkspaceShell';
 import {adminGroups} from '../admin/adminNavigation';
+import rscLogo from '../assets/baozun-rsc.png';
 
 vi.mock('./UserMenu.jsx',()=>({default:()=> <button>合成账户</button>}));
 afterEach(cleanup);
@@ -20,6 +21,7 @@ it('confirmed employee glyphs retain accessible labels and feedback after execut
   expect(nav.getAllByRole('link').map(link=>link.querySelector('[aria-hidden=true]')?.textContent))
     .toEqual(['⌂','▤','▧','⚙','✓','▧','◷','↺','✎']);
   expect(screen.getByRole('link',{name:'管理中心'}).getAttribute('href')).toBe('/admin/cockpit');
+  expect(screen.getByRole('link',{name:'员工数字工作站'}).querySelector('img')?.getAttribute('src')).toBe(rscLogo);
 });
 
 it('confirmed admin glyphs retain one cockpit and a return path with problem handling last',()=>{
@@ -31,4 +33,5 @@ it('confirmed admin glyphs retain one cockpit and a return path with problem han
   expect(nav.getAllByRole('link').map(link=>link.querySelector('[aria-hidden=true]')?.textContent))
     .toEqual(['▦','◴','◇','⌘','⌁','⬡','♙','✎']);
   expect(screen.getByRole('link',{name:'返回员工工作站'}).getAttribute('href')).toBe('/workspace');
+  expect(within(screen.getByRole('complementary')).getByRole('link',{name:'管理中心'}).querySelector('img')?.getAttribute('src')).toBe(rscLogo);
 });

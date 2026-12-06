@@ -1,0 +1,20 @@
+.brand-select{display:inline-flex;min-width:0;max-width:100%;vertical-align:middle}
+.brand-select-trigger{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:34px;padding:5px 9px;border:1px solid var(--dw-border,#d8dde6);border-radius:8px;background:#fff;color:var(--dw-ink,#17191d);font:inherit;text-align:left;cursor:pointer}
+.brand-select-trigger:focus-visible{outline:2px solid var(--dw-blue,#3478f6);outline-offset:2px}
+.brand-select-trigger:disabled{opacity:.55;cursor:default}
+.brand-select-art{display:flex;align-items:center;justify-content:center;flex:0 0 40px;width:40px;height:24px;overflow:hidden;background:#fff;border-radius:4px}
+.brand-select-art .brand-logo-monogram{font-size:13px}
+.brand-select-all{color:#6b7482;font-size:19px}
+.brand-select-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.brand-select-chevron{margin-left:auto;color:#6b7482;font-size:16px}
+.brand-select-list{position:fixed;z-index:10000;box-sizing:border-box;margin:0;padding:5px;overflow:auto;overscroll-behavior:contain;list-style:none;border:1px solid #d8dde6;border-radius:10px;background:#fff;color:#17191d;box-shadow:0 8px 28px #17252e20;font:13px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.brand-select-list>li{display:flex;align-items:center;gap:12px;min-height:42px;padding:6px 10px;border-radius:6px;cursor:pointer}
+.brand-select-list>li.is-active{background:#eaf2ff}
+.brand-select-list>li[aria-selected=true]{color:#245fcc;font-weight:600}
+.brand-select-list>li[aria-disabled=true]{opacity:.5;cursor:default}
+.brand-select-option-label{flex:1;min-width:0;overflow-wrap:anywhere}
+.brand-select-check{width:16px;color:#245fcc}
+.dw-brand-choice .brand-select{display:flex;width:100%}
+.dw-brand-choice .brand-select-trigger{border:0;padding:3px 0;background:transparent;font-size:13px;font-weight:620}
+.dw-top-actions .brand-select{max-width:240px}
+@media(max-width:760px){.dw-brand-picker .brand-select-art{flex-basis:28px;width:28px;height:22px}.dw-brand-picker .brand-select-value,.dw-brand-picker .brand-select-chevron{display:none}.dw-brand-picker .brand-select-trigger{justify-content:center;padding:3px 0}}

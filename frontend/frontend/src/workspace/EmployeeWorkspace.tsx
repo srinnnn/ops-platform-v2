@@ -6,6 +6,7 @@ import {operationReceiptsEnabled} from '../api/operations';
 import DigitalWorkspaceShell, {DeskPageHeading} from '../layout/DigitalWorkspaceShell';
 import {allowedActions, readBrandAccess} from './brandAccess';
 import {brandName, type Application, type Brand} from './catalog';
+import BrandSelect from '../ui/BrandSelect';
 import EmployeeFeedback from './EmployeeFeedback';
 import HomePreviews from './HomePreviews';
 import ResumeWork from './ResumeWork';
@@ -126,9 +127,8 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   return <DigitalWorkspaceShell kind="employee" user={user} current={current} groups={groups} toolsLabel="帮助"
     extraLinks={[{path:scoped('/workspace/feedback'),label:'使用反馈'},...(receipts?[{path:'/operations',label:'我的操作'}]:[])]}
     sidebar={<div className="dw-brand-picker"><label htmlFor="dw-employee-brand">品牌范围</label><div className="dw-brand-choice"><span>当前品牌</span>
-      <select id="dw-employee-brand" aria-label="品牌范围" value={brandId} onChange={e=>setParams(e.target.value?{brand_id:e.target.value}:{})}>
-        <option value="">全部品牌</option>{brandId && !brands.some(b=>b.brand_id===brandId) && <option value={brandId} disabled>当前品牌</option>}
-        {brands.map(b=><option key={b.brand_id} value={b.brand_id}>{brandName(b)}</option>)}</select></div></div>}
+      <BrandSelect id="dw-employee-brand" aria-label="品牌范围" value={brandId} onChange={value=>setParams(value?{brand_id:value}:{})}
+        options={[{value:'',label:'全部品牌'},...(brandId&&!brands.some(b=>b.brand_id===brandId)?[{value:brandId,label:'当前品牌',disabled:true}]:[]),...brands.map(b=>({value:b.brand_id,label:brandName(b)}))]}/></div></div>}
     actions={<button type="button" className="dw-button" aria-label="搜索" onClick={()=>{
       const field=document.getElementById('dw-home-task-search');
       if(section==='home' && field instanceof HTMLInputElement && !field.disabled){field.focus();return;}

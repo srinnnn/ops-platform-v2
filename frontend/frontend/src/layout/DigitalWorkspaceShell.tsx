@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import type { CoreEmployee } from '../api/core';
 import UiIcon from '../ui/UiIcon.jsx';
 import UserMenu from './UserMenu.jsx';
+import rscLogo from '../assets/baozun-rsc.png';
 import './digital-workspace.css';
 
 export type DeskLink = { path: string; label: string; icon: string; badge?: string };
@@ -32,7 +33,7 @@ export default function DigitalWorkspaceShell({ kind, user, current, groups, chi
   return <div className={`digital-workspace digital-${kind}`}>
     <aside className="dw-sidebar">
       <Link to={home} className="dw-brandmark" aria-label={workspace}>
-        <span className="dw-logo" aria-hidden="true">O</span>
+        <img className="dw-logo" src={rscLogo} alt="" aria-hidden="true"/>
         <span><strong>{workspace}</strong><small>{admin ? 'SUPER ADMIN CONSOLE' : 'EMPLOYEE WORKSPACE'}</small></span>
       </Link>
       {sidebar}

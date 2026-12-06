@@ -217,7 +217,8 @@ it('效率分析按品牌、业务域和实际日期请求 Core，重置恢复�
  expect(screen.getByRole('table',{name:'业务操作耗时明细'}).textContent).toContain('暂无可核验');
  const days=filter=>(Date.parse(filter.get('to'))-Date.parse(filter.get('from')))/86400000+1;
  expect(days(requested.at(-1))).toBe(30);
- fireEvent.change(screen.getByRole('combobox',{name:'品牌范围'}),{target:{value:'alpha'}});
+ fireEvent.click(screen.getByRole('combobox',{name:'品牌范围'}));
+ fireEvent.click(screen.getByRole('option',{name:'合成品牌'}));
  fireEvent.change(screen.getByRole('combobox',{name:'业务域'}),{target:{value:'P4'}});
  expect(await screen.findByText('4 秒')).toBeTruthy();
  const machineTotal=()=>within(screen.getByRole('heading',{name:'累计节省人工工时'}).closest('section')).getByText('自动化机器耗时',{selector:'dt'}).parentElement.querySelector('dd').textContent;
@@ -412,8 +413,8 @@ it.each([
   }
   expect(document.querySelector('.space-shell')).toBeNull();
   const picker = screen.getByRole('combobox',{name:'品牌范围'});
-  await screen.findByRole('option',{name:'合成品牌'});
-  fireEvent.change(picker,{target:{value:'alpha'}});
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole('option',{name:'合成品牌'}));
   const link = screen.getByRole('link',{name:admin?'品牌运营':'执行记录'});
   fireEvent.click(link);
   await screen.findByRole('heading',{name:admin?'品牌运营分析':'执行记录',level:1});
@@ -440,8 +441,8 @@ it('工作总览核对品牌权限及切换范围时只有一个我的任务区'
     expect(screen.getAllByRole('heading', {name:'我的任务', level:2})).toHaveLength(1);
 
     const picker = screen.getByRole('combobox', {name:'品牌范围'});
-    await screen.findByRole('option', {name:'合成品牌'});
-    fireEvent.change(picker, {target:{value:'alpha'}});
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole('option', {name:'合成品牌'}));
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('brand_id')).toBe('alpha'));
     expect(await screen.findByRole('heading', {name:'常用工作流'})).toBeTruthy();
     expect(screen.getAllByRole('heading', {name:'我的任务', level:2})).toHaveLength(1);

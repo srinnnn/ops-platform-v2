@@ -89,6 +89,9 @@ done
 # intentionally unauthorized; a static HTML fallback cannot satisfy this check.
 "${curl_base[@]}" --fail https://localhost:18443/ > "$run/index.html"
 grep -q '<div id="root">' "$run/index.html"
+# curl enters the network namespace as root. Create its response file as the
+# runner first so the existing 0600 owner can read it without widening access.
+: > "$run/api.json"
 for path in /api/core/v1/brands /api/core/v1/operations/550e8400-e29b-41d4-a716-446655440018; do
   code=$("${curl_base[@]}" -o "$run/api.json" -w '%{http_code}' "https://localhost:18443$path")
   [[ "$code" == 401 ]] || { echo "Expected protected Core route 401: $path ($code)"; exit 1; }

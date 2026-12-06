@@ -39,6 +39,7 @@ class BasePipelineContractTests(unittest.TestCase):
             self.assertIn(fragment,script)
         self.assertNotIn('functions/Dockerfile',script)
         self.assertNotIn('config/bee-sit.json',script)
+        self.assertLess(script.index(': > "$run/api.json"'), script.index('-o "$run/api.json"'))
         dockerfile=(ROOT/'frontend/Dockerfile.local').read_text(encoding='utf-8')
         self.assertIn('ARG VITE_CORE_OPERATION_RECEIPTS=true',dockerfile)
         self.assertIn('ARG VITE_CORE_OPERATION_RECEIPT_UPLOADS=true',dockerfile)

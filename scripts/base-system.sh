@@ -14,7 +14,14 @@ cleanup() {
   local result=$?
   for name in "$portal" "$core"; do
     if [[ "$(docker inspect -f '{{ index .Config.Labels "ops.base.run" }}' "$name" 2>/dev/null || true)" == "$id" ]]; then
-      if (( result != 0 )); then docker inspect -f '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}}' "$name" || true; fi
+      if (( result != 0 )); then
+        docker inspect -f '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}}' "$name" || true
+        # Only known local startup diagnostics; never print arbitrary Core logs,
+        # request bodies, environment values, cookies or synthetic credentials.
+        docker logs "$name" 2>&1 |
+          grep -E '^sed: /etc/nginx/nginx.conf: Permission denied$|^Missing local IPv4 DNS resolver$|^Expected readable tls.crt and tls.key in /run/portal-fixture-tls$|nginx: \[(emerg|alert|crit|error)\]' |
+          sed -E 's#https?://[^ ]+#[REDACTED_ORIGIN]#g' | tail -n 12 || true
+      fi
       docker rm -f "$name" >/dev/null || true
     fi
   done
@@ -74,6 +81,7 @@ curl_base=(sudo nsenter -t "$pid" -n curl --noproxy '*' --silent --show-error --
 ready=false
 for ((i=0;i<30;i++)); do
   if "${curl_base[@]}" --fail https://localhost:18443/customize_health >/dev/null 2>&1; then ready=true; break; fi
+  [[ "$(docker inspect -f '{{.State.Running}}' "$portal")" == true ]] || { echo 'Portal exited before HTTPS readiness'; exit 1; }
   sleep 1
 done
 [[ "$ready" == true ]] || { echo 'Portal HTTPS readiness timed out'; exit 1; }

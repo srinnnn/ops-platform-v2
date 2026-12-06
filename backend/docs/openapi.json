@@ -7374,6 +7374,287 @@
         }
       }
     },
+    "/api/core/v1/me/executions/{execution_id}/display-name": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "display_name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/me/executions/{execution_id}/notifications": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "recipient_id": {
+                    "type": "string"
+                  },
+                  "remind_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/me/executions/{execution_id}/notifications/cancellations": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
     "/api/core/v1/me/feedback": {
       "get": {
         "parameters": [
@@ -8748,6 +9029,9 @@
                                   "employee_id": {
                                     "type": "string"
                                   },
+                                  "execution_id": {
+                                    "type": "string"
+                                  },
                                   "id": {
                                     "type": "string"
                                   },
@@ -8941,6 +9225,9 @@
                               "type": "string"
                             },
                             "employee_id": {
+                              "type": "string"
+                            },
+                            "execution_id": {
                               "type": "string"
                             },
                             "id": {
@@ -9144,6 +9431,9 @@
                               "type": "string"
                             },
                             "employee_id": {
+                              "type": "string"
+                            },
+                            "execution_id": {
                               "type": "string"
                             },
                             "id": {

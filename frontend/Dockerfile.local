@@ -14,7 +14,7 @@ RUN pnpm typecheck && pnpm build
 FROM nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
 USER root
 RUN mkdir -p /tmp/portal-nginx && chown 101:101 /tmp/portal-nginx && chmod 0700 /tmp/portal-nginx
-COPY deploy/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=0444 deploy/nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=0755 deploy/portal-local /usr/local/bin/portal-local
 COPY --from=portal-build /build/dist/ /opt/portal/
 USER 101:101

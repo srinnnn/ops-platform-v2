@@ -42,6 +42,7 @@ class BasePipelineContractTests(unittest.TestCase):
         dockerfile=(ROOT/'frontend/Dockerfile.local').read_text(encoding='utf-8')
         self.assertIn('ARG VITE_CORE_OPERATION_RECEIPTS=true',dockerfile)
         self.assertIn('ARG VITE_CORE_OPERATION_RECEIPT_UPLOADS=true',dockerfile)
+        self.assertIn('COPY --chmod=0444 deploy/nginx.conf /etc/nginx/nginx.conf',dockerfile)
         legacy=(ROOT/'tests/system/run-linux.sh').read_text(encoding='utf-8')
         self.assertIn('--build-arg VITE_CORE_OPERATION_RECEIPTS=false --build-arg VITE_CORE_OPERATION_RECEIPT_UPLOADS=false',legacy)
 

@@ -5,21 +5,21 @@
   "components": {
     "core": {
       "source_prefix": "backend/",
-      "company_sha": "9a7bf455d259015277bbc61e9d1879106ce2b829",
+      "company_sha": "622562db655af9aced2fbd2279129c98b1d03f9e",
       "company_branch": "main",
-      "mr": 53,
+      "mr": 54,
       "files_verified_by_git_blob_and_mode": 492,
       "BEE": {
-        "number": 74,
-        "id": 1355055,
-        "source": "9a7bf455d259015277bbc61e9d1879106ce2b829",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/74/",
+        "number": 76,
+        "id": 1355077,
+        "source": "622562db655af9aced2fbd2279129c98b1d03f9e",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/76/",
         "result": "SUCCESS"
       },
       "local_sha": "9fc78f15e8aec80f025df96da2eb6202c465fb96",
-      "image_id": "sha256:f0b2239ec72e2f3acff106010429e0a7f26c6638664775075342196ac4dfd377",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:3a58881462bda6f1b83497483de8a7c490153b833fefb680340732ce5c8cd038",
-      "readback_build": 75,
+      "image_id": "sha256:cae9baa88f5fb0bc83e191f22975ba505c7cfd00c9fa3a734e92a65ef2d849ad",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:0369c2566e7c7cd9e27c4a10770b8be7c0fe4fab22faac40d5958dd67537126d",
+      "readback_build": 77,
       "company_exact_files": 370,
       "controlled_delivery_adaptations": [
         {
@@ -784,7 +784,7 @@
       "component": "backend",
       "path": "backend/docs/openapi.json",
       "component_path": "docs/openapi.json",
-      "git_object_id": "244ee5a4ebccb941c616e410b825b16a8ab5665a",
+      "git_object_id": "6a6688b8d5aeee04147f0c7e096cf4791975bf88",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -6032,6 +6032,15 @@
     ]
   },
   "company_only_configuration_and_release_assets": "retained in their original controlled repositories; not copied into GitHub",
-  "acceptance": "Application source bytes and modes match the fixed locally verified source. Company CI/config adaptations are explicit. Cloud runtime, real UAC and database migration acceptance remain separate.",
-  "deployment_executed": false
+  "acceptance": "Runtime source bytes and modes match the fixed locally verified implementation. One generated OpenAPI document is synchronized to its actual generator output. Company CI/config adaptations are explicit; runtime, real UAC and database migration acceptance remain separate.",
+  "deployment_executed": false,
+  "generated_contract_correction": {
+    "path": "backend/docs/openapi.json",
+    "generator_runtime_source": "9fc78f15e8aec80f025df96da2eb6202c465fb96",
+    "git_object_id": "6a6688b8d5aeee04147f0c7e096cf4791975bf88",
+    "sha256": "6661bb83626e021cd62fb43daa6430e9b31e57f767c2787ce1212f38d53e4828",
+    "reason": "The fixed runtime already implements these routes and fields; the checked-in generated OpenAPI document was stale. Regenerated without changing Go source, configuration, permissions or database.",
+    "company_merge_request": 54,
+    "company_build": 76
+  }
 }

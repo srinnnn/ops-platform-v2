@@ -6,13 +6,15 @@ COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml 
 RUN pnpm install --frozen-lockfile
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/THIRD_PARTY_NOTICES.md ./
 COPY frontend/src ./src
-ENV VITE_CORE_OPERATION_RECEIPTS=false VITE_CORE_OPERATION_RECEIPT_UPLOADS=false
+ARG VITE_CORE_OPERATION_RECEIPTS=true
+ARG VITE_CORE_OPERATION_RECEIPT_UPLOADS=true
+ENV VITE_CORE_OPERATION_RECEIPTS=${VITE_CORE_OPERATION_RECEIPTS} VITE_CORE_OPERATION_RECEIPT_UPLOADS=${VITE_CORE_OPERATION_RECEIPT_UPLOADS}
 RUN pnpm typecheck && pnpm build
 
 FROM nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
 USER root
 RUN mkdir -p /tmp/portal-nginx && chown 101:101 /tmp/portal-nginx && chmod 0700 /tmp/portal-nginx
-COPY deploy/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=0444 deploy/nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=0755 deploy/portal-local /usr/local/bin/portal-local
 COPY --from=portal-build /build/dist/ /opt/portal/
 USER 101:101

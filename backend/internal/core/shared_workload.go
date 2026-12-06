@@ -25,6 +25,7 @@ type SharedWorkloadConfig struct {
 	WorkspaceVerifierRef string               `json:"workspace_verifier_ref,omitempty"`
 	ReviewPilots         []ReviewPilotScope   `json:"review_pilots,omitempty"`
 	WorkspaceScopes      []TaskWorkspaceScope `json:"workspace_scopes,omitempty"`
+	RapidoCollection     *ReviewPilotScope    `json:"rapido_collection,omitempty"`
 }
 
 func (c Config) validateSharedWorkload() error {

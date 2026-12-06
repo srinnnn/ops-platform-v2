@@ -48,9 +48,13 @@ func reviewCapability(brand, app string) string {
 }
 
 func (a *App) activeReviewBinding(tx *gorm.DB, scope SharedTaskScope) (serviceTaskBinding, error) {
+	return readActiveReviewBinding(lock(tx), a.Config.SharedWorkload.ServiceID, scope)
+}
+
+func readActiveReviewBinding(db *gorm.DB, service string, scope SharedTaskScope) (serviceTaskBinding, error) {
 	var row serviceTaskBinding
-	id := bindingID(a.Config.SharedWorkload.ServiceID, scope.TaskID)
-	if err := authorizationLookup(lock(tx).First(&row, "id = ?", id).Error, "PERMISSION_DENIED", 403); err != nil {
+	id := bindingID(service, scope.TaskID)
+	if err := authorizationLookup(db.First(&row, "id = ?", id).Error, "PERMISSION_DENIED", 403); err != nil {
 		return row, err
 	}
 	if row.SharedTaskScope != scope || row.Revoked || row.ExpiresAt == nil || !row.ExpiresAt.After(now()) {
@@ -94,6 +98,10 @@ func (a *App) submitMyReview(tx *gorm.DB, r *http.Request, p Principal) (any, er
 
 func (a *App) myReviewResources(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	brand, app := r.URL.Query().Get("brand_id"), r.URL.Query().Get("application_id")
+	taskType := r.URL.Query().Get("task_type")
+	if taskType != "" && taskType != "review" && (taskType != anfActivityList || !anfActivityScope(brand, app)) {
+		return nil, fail("VALIDATION_ERROR", 422)
+	}
 	if p.Kind != "employee" || !a.reviewScopeEnabled(brand, app) || !validID(brand) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
@@ -107,13 +115,15 @@ func (a *App) myReviewResources(tx *gorm.DB, r *http.Request, p Principal) (any,
 	}
 	resources := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		if !reviewResourceEligible(row, brand, app) {
+		if !reviewResourceEligible(row, brand, app) || (taskType == anfActivityList &&
+			(!versionAtLeast(row.RuntimeVersion, anfActivityAgent) || !contains(row.Capabilities, anfActivityList))) {
 			continue
 		}
 		resources = append(resources, map[string]any{"resource_id": row.ID, "resource_generation": row.Generation, "runtime_version": row.RuntimeVersion, "state": row.State, "last_heartbeat": row.LastHeartbeat})
 	}
+	gate := a.hcoGateFor(brand, app)
 	return map[string]any{
-		"resources": resources, "portable_review_available": a.requirePortableReviewTrust(brand, app) == nil,
+		"resources": resources, "portable_review_available": (gate == nil || gate.accepting) && a.requirePortableReviewTrust(brand, app) == nil,
 	}, nil
 }
 

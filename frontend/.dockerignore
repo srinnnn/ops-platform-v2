@@ -1,11 +1,14 @@
 # Allow only the runtime configuration and the already-built static bundle.
 **
 !Dockerfile
+!Dockerfile.base
 !.dockerignore
 !deploy/
 !deploy/nginx.conf
 !deploy/core-sit.location
+!deploy/core-base.location
 !deploy/ops-portal
+!deploy/ops-portal-base
 !deploy/portal-sit-sudoers
 !frontend/
 !frontend/dist/

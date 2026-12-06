@@ -1,0 +1,11 @@
+.business-outcome-chart { min-width:0; }
+.business-outcome-chart svg { width:100%; display:block; }
+.business-outcome-chart text { font-size:9px; fill:#79867b; }
+.outcome-grid { stroke:#e8ece7; fill:none; }
+.business-outcome-chart [data-color=completed],.outcome-key [data-series=completed] { color:#5e896b; }
+.business-outcome-chart [data-color=failed],.outcome-key [data-series=failed] { color:#a78b51; }
+.business-outcome-chart [data-color=unknown],.outcome-key [data-series=unknown] { color:#6f8fa9; }
+.business-outcome-chart path[data-series] { fill:none; stroke:currentColor; stroke-width:2; }
+.business-outcome-chart circle { fill:currentColor; }
+.outcome-key { display:flex; gap:16px; font-size:11px; }
+.outcome-key span::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; margin-right:4px; }

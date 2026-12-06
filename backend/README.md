@@ -12,6 +12,14 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # ops-core
 
+基础版工作站可读取已登记的个人历史复查摘要。部署参数与现有员工授权、任务绑定的核对方式见[历史复查](docs/API_CONTRACT.md#员工工作台和管理中心的-core-派发记录)。
+
+工作总览可按任务编号、执行编号或品牌展示名查询本人授权派发记录，并保留状态、品牌和应用筛选。
+
+工作站可使用 Core 保存、查询和归档个人或公司模板，见[员工工作流模板](docs/API_CONTRACT.md#员工工作流模板)。
+
+管理中心可按当前反馈状态查询全量分页结果，见[员工反馈契约](docs/API_CONTRACT.md#员工反馈)。
+
 有效超级管理员可以通过员工管理 API 给新建或已有员工预登记 UAC 登录名，并查询首次登录绑定状态。[员工 UAC 登录名预登记](docs/API_CONTRACT.md#员工-uac-登录名预登记)
 
 Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、审计统计、文件、受控数仓及自动化资源管理。不管理 P1-P4 业务任务生命周期、业务重试或最终成功，不跨库。
@@ -47,11 +55,6 @@ Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、�
 
 `storage_root=./var/core/files` 相对于进程工作目录解析。应固定专属工作目录或配置获准的绝对路径；`/var/` 已从 Git 排除。本地文件适配器不是 NAS，生产模式禁止启用。UAC 的实际 Issuer、Client、回调、凭据及可信域账号映射按批准的目标配置提供；通用示例只表达格式；按用户授权新增的 config/bee-sit.json 保存已确认 SIT 非秘密参数，域名由运行变量提供，不代表真实 UAC 已验收。
 
-### V2 本地容器 / V2 local container
-
-`Dockerfile.local` 从相同的 `cmd/core` 构建产物启动隔离的 SQLite 测试实例。运行步骤见 [本地容器验证](docs/DEVELOPMENT.md#v2-local-container)。
-
-`Dockerfile.local` starts an isolated SQLite test instance using the same `cmd/core` binary. See the [local container procedure](docs/DEVELOPMENT.md#v2-local-container).
 ## 工程入口
 
 `cmd/core` 提供服务及显式运维命令：
@@ -136,3 +139,12 @@ Core 提供工作负载使用的任务工作区持久化接口。首个接入范
 P4 跨电脑接单候选的本地验证与配置见 [开发说明](docs/DEVELOPMENT.md#p4-跨电脑接单候选验证)。
 
 登录失败时，用页面上的 `request_id` 在 Core 应用日志中搜索 `login_diagnostic`。[登录诊断字段和查询步骤](docs/LOGGING_POLICY_V1.md#登录诊断)
+
+碧柔 P1 日报支持由 Functions 通过已有任务工作区读取 PostgreSQL 中的版本化业务规则。接口、迁移与兼容顺序见 [接口契约](docs/API_CONTRACT.md) 和 [数据库](docs/DATABASE.md)。
+
+
+通用飞书任务提醒候选的配置、迁移和验证入口见 docs/DEVELOPMENT.md「A15 自动触发接线候选」，接口和状态见 docs/API_CONTRACT.md「通用任务飞书提醒」。公司发布状态以固定交付证据为准。
+
+立即提醒可省略 remind_at，显式迁移须安装 0023 请求语义账本；旧提醒记录保持原值。定时与立即模式共享现有回执、队列及发送器。
+
+任务中文名称通过本人执行显示名接口保存于独立 0024 表；列表、详情、搜索及新提醒正文优先展示名称。名称修改不改变执行信封、状态或租约。

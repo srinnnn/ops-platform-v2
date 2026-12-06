@@ -1,8 +1,4 @@
 ---
-
-## 2026-11-27 · 统一仓构建 / Monorepo build
-
-BEE 流水线从统一仓根进入 Portal 的包、工具和归档目录。 The BEE pipeline selects Portal package, tool and archive paths from the monorepo root. [构建验证 / Build checks](../../docs/THREE_TARGET_BUILD_MATRIX.md)
 document_id: OPS-PORTAL-DOCS-CHANGELOG-MD
 title: "变更记录"
 version: V1.1
@@ -16,13 +12,90 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 变更记录
 
-## 中台 V2.0 迁移 / Ops Platform V2.0 migration
+## 2026-12-06 · A17 确认版页面对齐
 
-- 隔离 Portal 容器增加单源 HTTPS 验收入口 `/workbench/p2/`。选品工作台同源初始化及会员请求使用前缀，原 Core 会话、品牌和 CSRF 校验继续生效。Node 定向合成测试 10 项通过。
-- The isolated Portal container adds `/workbench/p2/` to its single-origin HTTPS fixture. Workbench initialization and member requests use the prefix while retaining Core session, brand, and CSRF checks. All 10 targeted Node tests passed.
+恢复员工与管理导航、搜索及快捷操作的确认版字符图标，恢复窄屏完整面包屑、顶栏换行和快捷操作尺寸。工作站不再预留全局滚动条空槽，欢迎首页原样保留。反馈范围选择、管理员所属范围显示及所有服务端权限和回执契约保留。验收使用固定 Demo、UI.md、实际构建产物与本机合成接口，真实 UAC 和 SIT 另验。
 
-- 公司 Portal 构建、SIT 路由的环境地址由受控部署参数提供。保留同源路径、固定转发 Host、SIT 服务名校验、最小权限及合成验证约束。P2 静态候选使用虚构的输入示例。
-- Managed configuration supplies Portal build and SIT routing addresses. Same-origin paths, pinned forwarded host, SIT service-name checks, least privilege, and synthetic verification still apply. P2 static examples use synthetic input.
+## 2026-12-06 · 审计概览专用计数
+
+新版审计概览使用 Core 的管理操作事件和成功权限变更计数。旧 Core 未返回计数时标为暂不可统计，原审计趋势和小时统计继续使用原字段。本机类型检查、管理页与 Core 请求定向测试 70 项通过。
+
+## 2026-12-06 · 员工与审计概览布局
+
+员工概况和审计概览共用双列指标与分隔线布局。用确认版 Demo 与本机产物对照 1366、1440 和 1920 三种桌面宽度，核对分栏、边框、间距及溢出。审计指标继续显示 Core 已提供的统计口径，管理操作事件与权限变更计数待接口提供。
+
+## 2026-12-06 · 员工目录按需编辑
+
+管理中心的员工目录首次打开时只显示新增和编辑入口。选择操作后显示原有员工表单并聚焦名称，取消后清除草稿并返回入口。员工列表失去访问权限时关闭表单。
+
+本机验证覆盖管理与操作回执共 49 项测试、类型检查、生产构建和隔离浏览器交互。员工写入接口、回执及 UAC 读回逻辑沿用现有实现，上海环境待验。
+
+## 2026-12-06 · 工作台布局及本机任务联验
+
+- 修复工作总览在品牌权限加载后偶发重复显示「我的任务」的问题。
+- 对齐确认版的工作流页头、模板范围切换与执行计划分区标题，沿用现有读写接口。
+- 执行记录用确认版的四个常用筛选呈现，其他状态和应用筛选仍可使用。
+- 工作流、执行计划和执行记录按照确认版使用分列行布局。任务详情、真实排期时间和模板授权沿用原有接口。
+- 效率分析恢复三项平均耗时横条，使用真实统计并保留缺数状态和独立交付耗时。
+- 管理中心将自定义日期放回时间范围旁，保留原日期约束和查询语义。
+- 审计常用筛选集中显示，并注明即时筛选与查询后的生效范围。
+
+- 顶栏、侧栏宽度及反馈弹窗和抽屉位置对齐确认版。
+- P1–P4 工作台的页头与确认版对齐，创建按钮打开已有的任务申请弹窗并预选工作台，菜单和面包屑仍显示模块编号。四个工作台的应用区、任务区和创建按钮采用确认版列表样式；品牌授权与创建入口保持原有判断。
+- 本机隔离构建可以从已确认的创建入口打开既有复查准备表单，先校验当前授权和应用。正式基础构建的专项入口继续保持关闭。
+
+## 2026-12-05 · 自动化机器耗时
+
+效率分析在确认版已有的字段显示有效机器运行耗时合计，沿用品牌、业务域和日期筛选。旧接口缺字段时显示空值。
+
+## 2026-12-05 · 品牌运营和业务运行对齐确认版
+
+- 品牌运营和业务运行恢复确认版的统计字段、图表区域、筛选和下钻。业务数据缺少可信来源时保留原字段并显示空态。派发明细在右侧抽屉从同一次 Core 汇总读取，品牌下钻保留所选日期，分域依据 Core 保存的派发来源。
+
+## 2026-12-05 · 效率分析对齐确认版
+
+- 恢复业务域、品牌、近 30 天及重置等筛选。统计范围交由 Core 核对。总览、单次耗时、趋势、提效贡献和业务操作明细采用原型区块顺序，缺少可信来源时显示空态。
+
+## 2026-12-05 · 对齐已确认的管理中心导航
+
+- 左栏恢复已确认原型的顺序和名称，问题处理在末位。管理工具归入原有顶栏入口，保留访问地址、权限及品牌范围。顶栏提供返回员工工作站的直接入口。
+- 员工使用反馈与管理中心问题处理恢复为表格。员工提交和详情使用弹窗，管理员处理在右侧打开。反馈仍由 Core 读取和保存，未知结果保留原先提交内容。
+- 创建任务从现有总览、工作台或模板入口打开弹窗。关闭回到原工作区，旧书签仍可打开。应用按当前品牌和工作台重新核权，基础版未发布的业务不可提交。
+
+## 2026-12-05 · 全部品牌工作台应用
+
+P1 至 P4 工作台在「全部品牌」下可查看按品牌分组的授权应用，从品牌进入单品牌列表后继续由 Core 核对任务入口。
+
+## 2026-12-05 · 工作总览搜索
+
+支持按任务编号、执行编号或品牌展示名搜索本人授权派发。跨页保留当前关键词和筛选，清除关键词回到第一页。
+
+## 2026-12-05 · 工作站应用撤权后的列表恢复
+
+执行记录与执行计划在所选应用离开授权目录后自动清除旧应用和分页位置，保留品牌与任务状态，回到当前可见记录的第一页。
+
+## 2026-12-05 · 反馈列表翻页
+
+其他管理员同时处理反馈导致分页失效时，管理中心保留所选状态、重新读取列表，便于继续翻页。
+
+## 2026-12-05 · 从工作流模板进入创建任务
+
+员工可以用有权访问的个人或公司模板带入品牌、工作台和应用。任务入口重新核对应用权限及模板状态，切换范围会清除旧模板选择。
+
+## 2026-12-05 · 管理中心监控与效率数据
+
+系统监控展示当前 Portal 探针、Core 配置、数据库连接池及当前 Core 的最近成功数据库探测时间。效率分析保留自动化耗时与人工工时，区分已接入、无样本和未接入。品牌运营可以按有效或停用状态查看对应的历史派发。
+
+## 2026-12-04 · 工作台应用、创建入口与执行计划
+
+员工按品牌查看四类工作台的可用应用，可按工作台选择任务所属的应用。Core 确认入口可用后才加载对应任务表单。执行计划读取个人已排期记录与已记录的计划时间，未经发布的历史应用保持隔离。
+
+ANF 与 HCO 的活动复核页、ANF 新品排序页进入后直接显示业务内容。设备检查结果显示在复核表单里。
+
+### BAPE 员工工具
+
+价格核验和价格调整从各自工作台获取同一安装程序。采集任务通过 BAPE 专用入口打开，价格比较与调价预览由中台生成。
+
 
 ## 2026-11-25 · 上海 SIT P4 短期授权范围
 
@@ -131,7 +204,7 @@ SIT 增加同源 Core 代理，在公司推送镜像前验证匿名 401、路径
 
 ## 2026-11-19 · PORTAL_BEE_BUILD_V1（上海 ACR 与 CLI 构建）
 
-- 按用户要求，将 Portal 镜像目标切换为 `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal`，tag 使用源码 SHA 前 7 位，与 Core / BEE 标准版本一致；完整 SHA 仍记录在 OCI revision 与归档。
+- 按用户要求，将 Portal 镜像目标切换为 `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal`，tag 使用源码 SHA 前 7 位，与 Core / BEE 标准版本一致；完整 SHA 仍记录在 OCI revision 与归档。
 - 保留公司 Harbor Nginx 固定底座及上传前测试，不增加上传后检测，不部署。bee CLI 实际触发 #2 / ID 1343365，源码 `bd7ad8ab61a0f8924a009536ac1a8062c2bc3661`，slave-node211，SUCCESS：26 文件 / 201 项、TypeScript、Vite、22 静态文件和上传前运行验证通过。
 - 上海镜像 `bd7ad8a` 推送成功，digest `sha256:7d71349eab4fd2bd1a4e33f93e1dd2e14fa1450e18df7915e6a9f302db7c4b90`；完整源码与两包 SHA256、日志和 CLI 构建状态绑定到交付报告。最终文档提交不冒充镜像实测源码。
 - README、ARCHITECTURE、DEVELOPMENT、目标卡同步；API_CONTRACT / DATABASE 无变化。本地不执行生产构建。
@@ -373,3 +446,29 @@ HTTP 202 写入保留原幂等键与 UNKNOWN 锁。自撤超管后按本人身�
 ## 2026-11-24 · 首批 SIT 试点入口
 
 增加 ANF/HCO 活动复查、BAPE 价格核验以及碧柔日报品牌入口，使用 Core 应用开通及员工权限。新增同源 P1 路径转发。
+
+## V2 本地候选 / Local delivery candidate
+
+加入待装配的 P2 模块源码及 P3 本地同源代理，保留公司 Jenkins、Nginx 与 SIT 发布配置。 / Stage P2 module sources and P3 local development routing; preserve corporate Jenkins, Nginx and SIT delivery settings.
+
+### P2/P3 本地交付适配 / P2 and P3 local delivery preparation
+
+生产静态构建将 P2 工作台纳入 `dist/workbench/p2`。上海 SIT 的 P2、P3 通过 `FUNCTIONS_SIT_SERVICE` 访问同一个已核对版本的 Functions 服务，缺少此配置时返回 503；P2 页面与 API 由后端授权。Windows 生产构建与合成 HTTPS 路由测试通过。公司镜像与真实 SIT 待验证。
+
+The production static build includes the P2 workbench under `dist/workbench/p2`. The SIT candidate uses `FUNCTIONS_SIT_SERVICE` for P2 and P3 after the unified image is verified and returns 503 when this setting is absent. P2 authorizes HTML and API requests. The Windows build and synthetic HTTPS route checks passed. Company image and SIT verification remain pending.
+
+P1 上游缺失时返回 503，避免通用 SPA 回退返回 HTML。已用同版本 Windows Nginx、合成 Core 和 P2/P3 应用复核。 / P1 returns 503 without its upstream instead of falling back to SPA HTML. Verified with the same Nginx version on Windows, synthetic Core and the P2/P3 applications.
+
+### 业务运行数据
+
+确认版业务运行页的任务状态和业务域对比已接入 Core 的业务结果只读接口。可区分已核实的零值、尚未接入及读取失败。
+
+## 2026-12-06 · A17 创建任务提醒接线
+
+创建弹窗所选接收人与提醒时间传至原任务，立即提醒不再需要前端伪造时间。断线后按原操作回执查回并确认对象；完成确认后释放员工写入门禁。恢复丢失响应的草稿时保留原准备设置，准备页不能修改入口已确认的执行时间。默认历史Functions门禁、已确认Demo布局与CSS不变。本机证据与未接线字段见DEVELOPMENT；未宣称SIT通过。
+
+## 2026-12-06 · A17 任务名称接线
+
+创建任务名称不再被忽略。名称与原准备设置及恢复凭证一起保存，Core按执行独立持久化，列表、首页、详情及通知使用该名称并保留原编号。名称提交结果未知时先核对原操作，再继续通知登记；不重新派发原任务。敏感操作仍按应用审批未接入状态阻止创建，已确认布局与CSS未改变。
+
+名称与提醒的明确失败不再无限显示核对中。只有重新读取确认NOT_APPLIED后才允许员工重新登记该项，保留原失败回执与原执行；结果未知仍禁止重送。

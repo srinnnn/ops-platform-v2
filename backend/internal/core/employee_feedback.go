@@ -56,13 +56,15 @@ func MigrateEmployeeFeedback(db *gorm.DB) error {
 		if err := checkHASchema(conn); err != nil {
 			return err
 		}
-		return conn.Transaction(func(tx *gorm.DB) error {
-			if err := installTaskWorkspaceSchema(tx, &FeedbackRecord{}, feedbackSchema, validateFeedbackSchema); err != nil {
-				return err
-			}
-			return migrateFeedbackScope(tx)
-		})
+		return conn.Transaction(migrateEmployeeFeedback)
 	})
+}
+
+func migrateEmployeeFeedback(tx *gorm.DB) error {
+	if err := installTaskWorkspaceSchema(tx, &FeedbackRecord{}, feedbackSchema, validateFeedbackSchema); err != nil {
+		return err
+	}
+	return migrateFeedbackScope(tx)
 }
 
 var feedbackScopeColumns = []string{"BrandID", "ApplicationID", "BrandName", "ApplicationName"}
@@ -132,20 +134,67 @@ func feedbackApplications(tx *gorm.DB, r *http.Request, p Principal) (any, error
 	}
 	return map[string]any{"items": items}, nil
 }
+
+// feedbackForOwner retains status without disclosing the former scope or reply
+// after the owner loses access. Operational failures must fail the request.
+func feedbackForOwner(tx *gorm.DB, p Principal, row employeeFeedback) (any, error) {
+	if row.BrandID == "" && row.ApplicationID == "" {
+		return row, nil
+	}
+	var employee Employee
+	if err := tx.First(&employee, "id = ?", p.EmployeeID).Error; err != nil {
+		return nil, err
+	}
+	if employee.Superadmin {
+		return row, nil
+	}
+	var err error
+	if row.BrandID == "" {
+		err = fail("PERMISSION_DENIED", 403)
+	} else if row.ApplicationID == "" {
+		_, err = mgBrandAccess(tx, p, row.BrandID)
+	} else {
+		var app Application
+		err = authorizationLookup(tx.First(&app, "id = ?", row.ApplicationID).Error, "PERMISSION_DENIED", 403)
+		if err == nil {
+			err = authorizeAccess(tx, p, row.BrandID, app.ModuleID, row.ApplicationID, "view", false)
+		}
+	}
+	if err == nil {
+		return row, nil
+	}
+	if !isAuthorizationDenial(err) {
+		return nil, err
+	}
+	return map[string]any{"id": row.ID, "status": row.Status, "created_at": row.CreatedAt, "scope_redacted": true}, nil
+}
+
 func feedbackList(admin bool) coreHandler {
 	return func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if p.Kind != "employee" {
 			return nil, fail("PERMISSION_DENIED", 403)
 		}
 		query := tx.Model(&employeeFeedback{})
+		params := r.URL.Query()
 		if admin {
 			if err := requireAdmin(tx, p); err != nil {
 				return nil, err
 			}
+			if values, exists := params["status"]; exists {
+				if len(values) != 1 {
+					return nil, fail("VALIDATION_ERROR", 422)
+				}
+				switch values[0] {
+				case "new", "reviewing", "resolved":
+					query = query.Where("status = ?", values[0])
+				default:
+					return nil, fail("VALIDATION_ERROR", 422)
+				}
+			}
 		} else {
 			query = query.Where("owner = ?", p.EmployeeID)
 		}
-		cursor := r.URL.Query().Get("cursor")
+		cursor := params.Get("cursor")
 		if cursor != "" {
 			if !feedbackUUID.MatchString(cursor) {
 				return nil, fail("VALIDATION_ERROR", 422)
@@ -165,7 +214,18 @@ func feedbackList(admin bool) coreHandler {
 			rows = rows[:50]
 			next = rows[49].ID
 		}
-		return map[string]any{"items": rows, "next_cursor": next}, nil
+		if admin {
+			return map[string]any{"items": rows, "next_cursor": next}, nil
+		}
+		items := make([]any, 0, len(rows))
+		for _, row := range rows {
+			item, err := feedbackForOwner(tx, p, row)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, item)
+		}
+		return map[string]any{"items": items, "next_cursor": next}, nil
 	}
 }
 func createFeedback(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -184,18 +244,21 @@ func createFeedback(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !feedbackUUID.MatchString(b.ID) || (b.Category != "problem" && b.Category != "suggestion") || !feedbackText(b.Content) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if (b.BrandID == nil) != (b.ApplicationID == nil) || b.BrandID != nil && (!validID(*b.BrandID) || !validID(*b.ApplicationID)) {
+	if b.ApplicationID != nil && b.BrandID == nil || b.BrandID != nil && !validID(*b.BrandID) || b.ApplicationID != nil && !validID(*b.ApplicationID) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	row := employeeFeedback{FeedbackRecord: FeedbackRecord{ID: b.ID, Owner: p.EmployeeID, Category: b.Category, Content: b.Content, Status: "new", CreatedAt: now()}}
 	if b.BrandID != nil {
-		row.BrandID, row.ApplicationID = *b.BrandID, *b.ApplicationID
+		row.BrandID = *b.BrandID
+		if b.ApplicationID != nil {
+			row.ApplicationID = *b.ApplicationID
+		}
 	}
 	replay := func(saved employeeFeedback) (any, error) {
 		if saved.Owner != row.Owner || saved.Category != row.Category || saved.Content != row.Content || saved.BrandID != row.BrandID || saved.ApplicationID != row.ApplicationID {
 			return nil, fail("IDEMPOTENCY_CONFLICT", 409)
 		}
-		return saved, nil
+		return feedbackForOwner(tx, p, saved)
 	}
 	var prior employeeFeedback
 	err := tx.Take(&prior, "id = ?", b.ID).Error
@@ -205,7 +268,17 @@ func createFeedback(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	if row.BrandID != "" {
+	if row.BrandID != "" && row.ApplicationID == "" {
+		brand, err := mgBrandAccess(tx, p, row.BrandID)
+		if err != nil {
+			if isAuthorizationDenial(err) {
+				return nil, fail("PERMISSION_DENIED", 403)
+			}
+			return nil, err
+		}
+		row.BrandName = brand.Name
+	}
+	if row.ApplicationID != "" {
 		var app Application
 		if err := authorizationLookup(tx.Take(&app, "id = ?", row.ApplicationID).Error, "PERMISSION_DENIED", 403); err != nil {
 			return nil, err
@@ -222,8 +295,14 @@ func createFeedback(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		}
 		row.BrandName, row.ApplicationName = brand.Name, app.Name
 	}
-	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
-		return nil, err
+	created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if created.Error != nil {
+		return nil, created.Error
+	}
+	if created.RowsAffected == 1 {
+		if err := audit(tx, p, "feedback.create", row.BrandID, row.ApplicationID, "success", map[string]any{"feedback_id": row.ID}); err != nil {
+			return nil, err
+		}
 	}
 	var saved employeeFeedback
 	if err := lock(tx).Take(&saved, "id = ?", b.ID).Error; err != nil {
@@ -241,7 +320,7 @@ func updateFeedback(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	}
 	b.Reply = strings.TrimSpace(b.Reply)
 	id := r.PathValue("id")
-	if !feedbackUUID.MatchString(id) || !feedbackText(b.Reply) || (b.Status != "reviewing" && b.Status != "resolved") {
+	if !feedbackUUID.MatchString(id) || (b.Reply != "" && !feedbackText(b.Reply)) || (b.Status != "reviewing" && b.Status != "resolved") {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	var row employeeFeedback
@@ -260,6 +339,9 @@ func updateFeedback(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	}
 	if result.RowsAffected != 1 {
 		return nil, fail("REVISION_CONFLICT", 409)
+	}
+	if err := audit(tx, p, "feedback.update", row.BrandID, row.ApplicationID, "success", map[string]any{"feedback_id": row.ID, "status": b.Status}); err != nil {
+		return nil, err
 	}
 	row.Status, row.Reply = b.Status, b.Reply
 	return row, nil

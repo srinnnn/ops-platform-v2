@@ -1,3 +1,4 @@
+import {dispatchDates} from '../api/platformTasks';
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { coreAll, type CoreEmployee } from '../api/core';
@@ -7,8 +8,11 @@ import { brandName, type Brand } from '../workspace/catalog';
 import EmployeeFeedback from '../workspace/EmployeeFeedback';
 import FieldDictionary from '../workspace/FieldDictionary';
 import EfficiencyTiming from './EfficiencyTiming';
-import DispatchSummary from './DispatchSummary';
-import TaskSummary from './TaskSummary';
+import DispatchSummary, {type DispatchSummaryView} from './DispatchSummary';
+import DashboardOverview from './DashboardOverview';
+import BrandOperations from './BrandOperations';
+import BusinessOperations from './BusinessOperations';
+import SystemMonitoring from './SystemMonitoring';
 import { AdminAreaWorkspace } from './AdminDetailWorkspace';
 import { cockpitPages } from './cockpitPages';
 import { adminGroups, adminTools, cockpitPath as path } from './adminNavigation';
@@ -17,7 +21,11 @@ import './station-cockpit.css';
 type Page = keyof typeof cockpitPages;
 const root = '/admin/cockpit';
 const windows: Record<string,string> = {today:'今天','7d':'近 7 天','30d':'近 30 天',custom:'自定义'};
-const shanghaiDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
+const efficiencyWindows: Record<string,string> = {'30d':'近 30 天','7d':'近 7 天','90d':'近 90 天',all:'全部时间'};
+const efficiencyModules: Record<string,string> = {P1:'P1 · 数据',P2:'P2 · 素材',P3:'P3 · 配置',P4:'P4 · 复查'};
+const directoryLoading='正在核对管理范围…';
+const directoryUnavailable='管理范围暂不可用。';
+const brandUnavailable='该品牌不存在或已不在当前管理范围内。';
 export default function StationCockpit({user}: {user:CoreEmployee}) {
   const {section='overview'}=useParams();
   const [params]=useSearchParams();
@@ -32,13 +40,14 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
   const [params,setParams]=useSearchParams();
   const {refresh}=useAuth();
   const [brands,setBrands]=useState<Brand[]>([]);
-  const [directory,setDirectory]=useState('正在核对管理范围…');
+  const [directory,setDirectory]=useState(directoryLoading);
   const [query,setQuery]=useState('');
-  const [module,setModule]=useState('全部');
   const [status,setStatus]=useState('全部');
+  const needsBrands=section!=='system' && section!=='feedback';
   useEffect(()=>{
+    if(!needsBrands)return;
     let controller:AbortController;
-    function clear(){controller?.abort();setBrands([]);setDirectory('正在核对管理范围…');}
+    function clear(){controller?.abort();setBrands([]);setDirectory(directoryLoading);}
     async function load(){
       clear();
       if(document.hidden)return;
@@ -48,7 +57,7 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
         const records=await coreAll<Brand>('/admin/brands',signal);
         if(!signal.aborted){setBrands(records);setDirectory('');}
       } catch {
-        if(!signal.aborted){setDirectory('管理范围暂不可用。');void refresh();}
+        if(!signal.aborted){setDirectory(directoryUnavailable);void refresh();}
       }
     }
     void load();
@@ -57,72 +66,105 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     window.addEventListener('pageshow',load);
     window.addEventListener('pagehide',clear);
     return ()=>{controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load);window.removeEventListener('pageshow',load);window.removeEventListener('pagehide',clear);};
-  },[refresh,user.employee_id]);
-  useEffect(()=>{setQuery('');setModule('全部');setStatus('全部');},[section]);
+  },[refresh,user.employee_id,needsBrands]);
+  useEffect(()=>{setQuery('');setStatus('全部');},[section]);
   const key=section as Page;
   const page=cockpitPages[key];
   const selected=params.get('brand_id') || '';
-  const range=params.get('window') || '7d';
+  const isEfficiency=key==='efficiency';
+  const requestedWindow=params.get('window') || '';
+  const efficiencyRanges=Object.hasOwn(windows,requestedWindow) && !Object.hasOwn(efficiencyWindows,requestedWindow)
+    ? {...efficiencyWindows,[requestedWindow]:windows[requestedWindow]} : efficiencyWindows;
+  const range=isEfficiency
+    ? Object.hasOwn(efficiencyRanges,requestedWindow) ? requestedWindow : '30d'
+    : Object.hasOwn(windows,requestedWindow) ? requestedWindow : '7d';
+  const requestedModule=params.get('module_id') || '';
+  const moduleId=Object.hasOwn(efficiencyModules,requestedModule)?requestedModule:'';
   const start=params.get('from') || '',end=params.get('to') || '';
   const invalid=Boolean(start && end && start>end);
-  const windowText=range==='custom' && start && end && !invalid ? start+' 至 '+end : windows[range] || windows['7d'];
+  const windowText=range==='custom' && start && end && !invalid
+    ? start+' 至 '+end : (isEfficiency?efficiencyRanges:windows)[range];
   function change(name:string,value:string){
     const next=new URLSearchParams(params);
     if(value)next.set(name,value);else next.delete(name);
     if(name==='window' && value!=='custom'){next.delete('from');next.delete('to');}
     setParams(next);
   }
+  function resetEfficiency(){
+    const next=new URLSearchParams(params);
+    for(const key of ['brand_id','module_id','window','from','to'])next.delete(key);
+    setParams(next);
+  }
   const scoped=(p:string)=>p+(params.size?'?'+params:'');
   const shown=brands.filter(b=>(!selected||b.brand_id===selected)&&(status==='全部'||b.status===status)&&brandName(b).toLowerCase().includes(query.toLowerCase().trim()));
   const context=brands.find(b=>b.brand_id===selected);
-  const today = shanghaiDay.format(new Date());
-  const includesToday = range !== 'custom' || (start && end && start <= today && today <= end);
-  const taskSnapshot = Boolean(includesToday) && !directory && (!selected || context) &&
-    <TaskSummary compact brand={selected} moduleId={key === 'business' && module !== '全部' ? module : ''}/>;
+  const ready=!directory && (!selected||Boolean(context));
+  const isOperations=key==='brands'||key==='business';
+  const missingBrand=Boolean(selected&&!context&&!directory);
+  const unavailableSummary:DispatchSummaryView={rows:[],total:null,
+    error:missingBrand?brandUnavailable:directory===directoryUnavailable?directoryUnavailable:''};
+  const scopeLabel=context?brandName(context):selected?'当前范围不可用':'全部品牌';
+  const summaryKey=JSON.stringify([user.employee_id,selected,range,start,end]);
+  const brandFilter=<select aria-label="品牌范围" value={selected} onChange={e=>change('brand_id',e.target.value)}><option value="">全部品牌</option>
+    {selected && !context && <option value={selected}>当前范围不可用</option>}{brands.map(b=><option key={b.brand_id} value={b.brand_id}>{brandName(b)}</option>)}</select>;
 
-  function brandTable(rows:Brand[]) {
-    return <section className="dw-surface station-table" aria-label="品牌清单">
-      <table><thead><tr><th>品牌</th><th>状态</th><th>工作站</th></tr></thead><tbody>
-        {rows.map(brand => <tr key={brand.brand_id}><td>{brandName(brand)}</td>
-          <td>{brand.status === 'ACTIVE' ? '有效' : '停用'}</td>
-          <td><Link to={'/workspace?brand_id='+encodeURIComponent(brand.brand_id)}>进入工作站</Link></td></tr>)}
-        {!rows.length && <tr><td colSpan={3}>{directory || '没有符合条件的品牌。'}</td></tr>}
-      </tbody></table>
-    </section>;
+  const dateFields=range==='custom' && <div className="station-date-range" role="group" aria-label="自定义日期">
+    <label>开始日期 <input type="date" value={start} onChange={event=>change('from',event.target.value)}/></label>
+    <label>结束日期 <input type="date" value={end} onChange={event=>change('to',event.target.value)}/></label>
+    {invalid && <span role="alert">结束日期不能早于开始日期。</span>}
+  </div>;
+
+  function businessLink(brandId:string) {
+    const next=new URLSearchParams(params);
+    next.set('brand_id',brandId);
+    return path('business')+'?'+next;
   }
+  const brandOperations=(summary:DispatchSummaryView)=><BrandOperations application={params.get('application_id')||undefined} summary={summary} brands={shown} scope={ready ? dispatchDates(range,start,end) : undefined}
+    scopeLabel={scopeLabel} activeBrandCount={directory?null:brands.filter(b=>b.status==='ACTIVE').length}
+    businessLink={businessLink}
+    filters={<div className="station-controls">
+      <input aria-label="搜索品牌" placeholder="搜索品牌名称" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <select aria-label="品牌状态" value={status} onChange={e=>setStatus(e.target.value)}>
+        <option>全部</option><option value="ACTIVE">有效</option><option value="INACTIVE">停用</option>
+      </select>
+    </div>}/>;
+  const businessOperations=(summary:DispatchSummaryView)=><BusinessOperations summary={summary} scopeLabel={scopeLabel} detailsDisabled={!ready}
+    scope={ready ? {brand:selected,...dispatchDates(range,start,end)} : undefined}/>;
   return <DigitalWorkspaceShell kind="admin" user={user} current={page.label} groups={adminGroups(params)} toolsLabel="管理入口"
-    extraLinks={adminTools()}
-    actions={key!=='feedback' && <div className="station-controls">
+    extraLinks={adminTools(params)}
+    actions={key!=='feedback' && !isEfficiency && <div className="station-controls">
       {key!=='dictionary' && <select aria-label="时间范围" value={range} onChange={e=>change('window',e.target.value)}>{Object.entries(windows).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>}
-      <select aria-label="品牌范围" value={selected} onChange={e=>change('brand_id',e.target.value)}><option value="">全部品牌</option>
-        {selected && !context && <option value={selected}>当前范围不可用</option>}{brands.map(b=><option key={b.brand_id} value={b.brand_id}>{brandName(b)}</option>)}</select></div>}>
-    <DeskPageHeading title={page.title} eyebrow={page.eyebrow} subtitle={page.subtitle} meta={key==='dictionary'||key==='feedback'?undefined:windowText}/>
-    {key!=='feedback' && key!=='dictionary' && range==='custom' && <div className="station-controls"><label>开始日期 <input type="date" value={start} onChange={e=>change('from',e.target.value)}/></label><label>结束日期 <input type="date" value={end} onChange={e=>change('to',e.target.value)}/></label>{invalid&&<span role="alert">结束日期不能早于开始日期。</span>}</div>}
-    {key!=='feedback' && directory && <p role="status">{directory}</p>}
-    {key!=='feedback' && selected && !context && !directory && <p role="alert">该品牌不存在或已不在当前管理范围内。</p>}
+      {key!=='dictionary' && dateFields}{needsBrands && brandFilter}</div>}>
+    {key!=='feedback' && <DeskPageHeading title={page.title} eyebrow={page.eyebrow}
+      subtitle={key==='overview'?'查看平台健康与派发情况，按品牌和时段核对。':page.subtitle}
+      meta={key==='dictionary'?undefined:key==='overview'?'统计窗口：'+windowText:windowText}/>}
+    {isEfficiency && <div className="station-controls efficiency-filters" role="group" aria-label="效率分析筛选">
+      {brandFilter}
+      <select aria-label="业务域" value={moduleId} onChange={e=>change('module_id',e.target.value)}><option value="">全部业务域</option>
+        {Object.entries(efficiencyModules).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>
+      <select aria-label="时间范围" value={range} onChange={e=>change('window',e.target.value)}>
+        {Object.entries(efficiencyRanges).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>
+      {dateFields}
+      <button className="dw-button" onClick={resetEfficiency}>重置筛选</button>
+    </div>}
+
+    {needsBrands && !isOperations && directory && <p role="status">{directory}</p>}
+    {needsBrands && !isOperations && missingBrand && <p role="alert">{brandUnavailable}</p>}
+    {key==='system' && <SystemMonitoring key={JSON.stringify([user.employee_id,range,start,end])} range={range} start={start} end={end}/>}
     {key==='feedback' && <EmployeeFeedback key={user.employee_id} admin/>}
     {key==='dictionary' && !directory && (!selected||context) && <FieldDictionary key={user.employee_id+selected} brands={shown} user={user}/>}
-    {key==='efficiency' && !directory && (!selected||context) && <EfficiencyTiming brand={selected} range={range} start={start} end={end}/>}
-    {key==='overview' && !directory && (!selected||context) && <DispatchSummary key={JSON.stringify([user.employee_id,selected,range,start,end])} brand={selected} brands={brands} range={range} start={start} end={end}/>}
-    {key==='overview' && <>
-      {taskSnapshot}
-      <div className="dw-section-head"><h2>品牌清单</h2><Link to={scoped(path('brands'))}>全部品牌</Link></div>
-      {brandTable(shown.slice(0,5))}
-    </>}
-    {key==='brands' && <>
-      {taskSnapshot}
-      <div className="station-controls">
-        <input aria-label="搜索品牌" placeholder="搜索品牌名称" value={query} onChange={e=>setQuery(e.target.value)}/>
-        <select aria-label="品牌状态" value={status} onChange={e=>setStatus(e.target.value)}>
-          <option>全部</option><option value="ACTIVE">有效</option><option value="DISABLED">停用</option>
-        </select>
-      </div>
-      {brandTable(shown)}
-    </>}
-    {key==='business' && <>
-      <div className="dw-task-tabs">{['全部','P1','P2','P3','P4'].map(m=><button key={m}
-        aria-pressed={module===m} onClick={()=>setModule(m)}>{m}</button>)}</div>
-      {taskSnapshot || (!includesToday && <p role="status">任务快照仅提供当天数据。</p>)}
-    </>}
+    {key==='efficiency' && !directory && (!selected||context) &&
+      <EfficiencyTiming key={JSON.stringify([user.employee_id,selected,moduleId,range,start,end])}
+        brand={selected} moduleId={moduleId} range={range} start={start} end={end}/>}
+    {key==='overview' && <DashboardOverview key={JSON.stringify([user.employee_id,selected,range,start,end])}
+      ready={!directory && (!selected||Boolean(context))} brand={selected} brands={selected?(context?[context]:[]):brands}
+      range={range} start={start} end={end} systemsLink={scoped(path('system'))}
+      businessLink={scoped(path('business'))} brandsLink={scoped(path('brands'))}/>}
+    {key==='brands' && (ready ? <DispatchSummary key={summaryKey} brand={selected} brands={shown}
+      range={range} start={start} end={end} restrictToBrands showDetails={false} overview={brandOperations}/>
+      : brandOperations(unavailableSummary))}
+    {key==='business' && (ready ? <DispatchSummary key={summaryKey} brand={selected} brands={brands}
+      range={range} start={start} end={end} showDetails={false} overview={businessOperations}/>
+      : businessOperations(unavailableSummary))}
   </DigitalWorkspaceShell>;
 }

@@ -42,7 +42,7 @@ func (a *App) loadArchiveOriginal(ctx context.Context, access serviceArchiveAcce
 		return row, err
 	}
 	if row.Size != receipt.Size || row.SHA256 != receipt.SHA256 || row.OriginalName != receipt.Filename ||
-		row.Size < 0 || row.Size > a.Config.MaxFileBytes || !validSHA256(row.SHA256) {
+		row.Size < 0 || row.Size > a.archiveFileLimit(access) || !validSHA256(row.SHA256) {
 		return row, fail("FILE_INTEGRITY_ERROR", 503)
 	}
 	return row, nil
@@ -74,12 +74,23 @@ func (a *App) readServiceArchiveOriginal(w http.ResponseWriter, r *http.Request)
 		a.error(w, err)
 		return
 	}
-	if !a.reviewScopeEnabled(claim.Scope.BrandID, claim.Scope.ApplicationID) {
+	rapido := a.Config.SharedWorkload.RapidoCollection
+	readRapido := rapido != nil && rapido.BrandID == claim.Scope.BrandID && rapido.ApplicationID == claim.Scope.ApplicationID
+	if !readRapido && !a.reviewScopeEnabled(claim.Scope.BrandID, claim.Scope.ApplicationID) {
 		a.error(w, fail("PERMISSION_DENIED", 403))
 		return
 	}
 	access := a.serviceArchiveAccess(claim)
 	access.authorize = func(db *gorm.DB) error { return a.authorizeArchiveOriginal(db, claim) }
+	if readRapido {
+		base := access
+		access.authorize = func(db *gorm.DB) error {
+			if err := a.authorizeArchiveOriginal(db, claim); err != nil {
+				return err
+			}
+			return authorizeRapidoStandard(db, base, operation)
+		}
+	}
 	a.readArchiveOriginal(w, r, access, operation)
 }
 

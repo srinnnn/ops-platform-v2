@@ -959,24 +959,42 @@ document.querySelectorAll('.topk-button').forEach((button) => button.addEventLis
 }));
 
 let imageSearchFile = null;
+let imageSearchId = '';
 $('image-search-file').addEventListener('change', (event) => {
   const file = event.target.files[0];
-  if (!file) { imageSearchFile = null; $('image-search-btn').disabled = true; $('image-search-preview-wrap').hidden = true; return; }
+  imageSearchFile = null;
+  imageSearchId = '';
+  $('image-search-btn').disabled = true;
+  $('image-search-preview-wrap').hidden = true;
+  $('image-search-status').textContent = '';
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) {
+    event.target.value = '';
+    $('image-search-status').textContent = '图片超过 10 MiB，请选择较小的参考图。';
+    return;
+  }
   imageSearchFile = file;
   $('image-search-btn').disabled = false;
   const reader = new FileReader();
-  reader.onload = (e) => { $('image-search-preview').src = e.target.result; $('image-search-preview-wrap').hidden = false; };
+  reader.onload = (e) => {
+    if (imageSearchFile !== file) return;
+    $('image-search-preview').src = e.target.result;
+    $('image-search-preview-wrap').hidden = false;
+  };
   reader.readAsDataURL(file);
 });
 
 $('image-search-btn').addEventListener('click', async () => {
-  if (!imageSearchFile) return;
+  const selected = imageSearchFile;
+  if (!selected) return;
   $('image-search-btn').disabled = true;
   $('image-search-status').textContent = '正在计算图片相似度…';
   $('image-search-results').innerHTML = '';
   try {
+    imageSearchId ||= crypto.randomUUID().replaceAll('-', '');
     const form = new FormData();
-    form.append('image', imageSearchFile);
+    form.append('image', selected);
+    form.append('image_id', imageSearchId);
     form.append('top_k', '10');
     form.append('include_history', String($('image-include-history').checked));
     const response = await fetch('/api/vector/image-search', {
@@ -984,8 +1002,11 @@ $('image-search-btn').addEventListener('click', async () => {
       headers: { 'X-Workbench-Token': state.token },
       body: form,
     });
+    if (response.status === 413) throw new Error('服务器未接收这张图片，请缩小文件后重试。');
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '请求失败');
+    if (imageSearchFile !== selected) return;
+    imageSearchId = '';
     $('image-search-status').textContent = `找到 ${data.count} 张相似图片`;
     $('image-search-results').innerHTML = data.results.map((row) => {
       const meta = row.metadata || {};
@@ -1000,10 +1021,12 @@ $('image-search-btn').addEventListener('click', async () => {
     </article>`;
     }).join('');
   } catch (error) {
-    $('image-search-status').textContent = error.message;
-    notify(error.message, true);
+    if (imageSearchFile === selected) {
+      $('image-search-status').textContent = error.message;
+      notify(error.message, true);
+    }
   } finally {
-    $('image-search-btn').disabled = false;
+    if (imageSearchFile === selected) $('image-search-btn').disabled = false;
   }
 });
 $('price-sync-current').addEventListener('click', syncCurrentPrices);

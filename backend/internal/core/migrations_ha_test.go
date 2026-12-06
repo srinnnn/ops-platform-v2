@@ -14,6 +14,15 @@ func TestHAMigrationUpgradeAndUnknownRefusal(t *testing.T) {
 	if err = db.AutoMigrate(append(modelList(), &SchemaMigration{})...); err != nil {
 		t.Fatal(err)
 	}
+	if err = db.Migrator().DropColumn(&ModuleMembership{}, "Confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Migrator().DropColumn(&BrandMembership{}, "Confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Migrator().DropColumn(&Grant{}, "StartsAt"); err != nil {
+		t.Fatal(err)
+	}
 	if err = db.Create(&SchemaMigration{Version: "0001_core_go", AppliedAt: now()}).Error; err != nil {
 		t.Fatal(err)
 	}

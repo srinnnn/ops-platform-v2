@@ -31,7 +31,7 @@ func SITPilotWorkspaceProfiles(bundled Config) (Config, Config, error) {
 		{TaskWorkspaceScope{ModuleID: "P4", BrandID: "e4df136a99874a164cf5910e8f8921c9", ApplicationID: "p4-anf-hco-review", VerifierRef: "bee-pilot-anf"}, "OPS_CORE_TASK_WORKSPACE_ANF_SECRET_SHA256"},
 		{TaskWorkspaceScope{ModuleID: "P4", BrandID: "ac21743329a6a4f80f7be4438c19c5ef", ApplicationID: "p4-anf-hco-review", VerifierRef: "bee-pilot-hco"}, "OPS_CORE_TASK_WORKSPACE_HCO_SECRET_SHA256"},
 		{TaskWorkspaceScope{ModuleID: "P4", BrandID: "b3fcfcc319ba669fae2a92780cc62601", ApplicationID: "p4-bape-price-verification", VerifierRef: "bee-pilot-bape"}, "OPS_CORE_TASK_WORKSPACE_BAPE_SECRET_SHA256"},
-		{TaskWorkspaceScope{ModuleID: "P1", BrandID: bioreToolkitBrand, ApplicationID: "p1-biore-daily-report", VerifierRef: "bee-pilot-biore-p1"}, "OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256"},
+		{TaskWorkspaceScope{ModuleID: "P1", BrandID: bioreToolkitBrand, ApplicationID: bioreDailyApp, VerifierRef: "bee-pilot-biore-p1"}, "OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256"},
 	}
 	for _, scope := range scopes {
 		if _, exists := provider.Bindings[scope.config.VerifierRef]; exists {

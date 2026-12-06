@@ -80,6 +80,16 @@ func installTaskWorkspaceSchema(tx *gorm.DB, model any, version string, validate
 	return tx.Create(&SchemaMigration{Version: version, AppliedAt: now()}).Error
 }
 func checkBindingEnrollment(c Config, db *gorm.DB) error {
+	if c.HistoricalReviewAccess != nil {
+		ready, err := taskWorkspaceMigrationStatus(db, &serviceTaskBinding{}, bindingSchema, validateTaskBindingSchema)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return errors.New("TASK_BINDING_MIGRATION_REQUIRED")
+		}
+		return nil
+	}
 	if c.SharedWorkload == nil || c.SharedWorkload.VerifierRef == "" {
 		return nil
 	}

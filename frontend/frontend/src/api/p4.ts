@@ -18,11 +18,14 @@ export interface Standard {
 }
 export interface ReviewTask {
   timing?:import('../workspace/TaskTiming').Timing;
+  execution_id?: string;
   task_id: string;
   brand_id: string;
   application_id: string;
   employee_id: string;
   state?: string;
+  calculation_owner?: 'functions';
+  standard_sha256?: string;
   source?: SourceFile & Partial<Upload>;
   input_manifest_ref?: string | null;
   idempotency_key?: string;
@@ -105,6 +108,8 @@ async function request(
     window.dispatchEvent(new CustomEvent('portal-auth-expired'));
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
+    if (response.status === 409 && path.endsWith('/source-review') && failure?.detail?.code === 'BIORE_SOURCE_RECEIPT_CONFLICT')
+      throw Error('重采数据与此前提交的原件不一致，已保留原件。请重新领取采集单查看待补项目。');
     if (response.status === 422 && /(?:^inputs|\/preview$|\/original$)/.test(path) && typeof failure?.detail === 'string')
       throw new Error(
         failure.detail === 'INVALID_WORKBOOK'
@@ -162,6 +167,37 @@ export async function taskDetail(id: string, employee: string, signal: AbortSign
   if (task.task_id !== id) throw invalid();
   return task;
 }
+type SourceRow = {entry_id?: string; item_id?: string; sku_id?: string; module?: string; status: string; reason?: string};
+export type SourceReport = {sources:{merchant:string; oms:string}; report:{results:SourceRow[]; gift_rule_results?:SourceRow[]};
+  retained_originals?: {source:'merchant'|'oms';item_id?:string}[]};
+export async function sourcePacket(task:ReviewTask, signal:AbortSignal) {
+  const data = await request('tasks/'+encodeURIComponent(task.task_id)+'/source-review/requests',{},signal,{body:{}});
+  if (data?.task_id!==task.task_id || data?.standard_sha256!==task.standard_sha256 ||
+      !/^[a-f0-9]{32}$/.test(data.request_id) || !Array.isArray(data.entries)) throw invalid();
+  const pending = data.pending_sources;
+  if (pending === undefined ? !data.entries.length : !Array.isArray(pending) ||
+      new Set(pending).size!==pending.length || !pending.every((v:unknown)=>v==='merchant'||v==='oms') ||
+      pending.includes('merchant')!==(data.entries.length>0)) throw invalid();
+  return data;
+}
+export async function sourceReport(task:ReviewTask, signal:AbortSignal, file?:File):Promise<SourceReport|null> {
+  const path='tasks/'+encodeURIComponent(task.task_id)+'/source-review';
+  if(file && (!file.size || file.size>3*1024*1024)) throw Error('请选择 3 MiB 以内的采集回执。');
+  let data;
+  try {data=await request(path,{},signal,file?{body:file}:undefined);}
+  catch(error){if(!file && error instanceof ApiError && error.status===404)return null;throw error;}
+  const rowsValid=(rows:unknown)=>Array.isArray(rows) && rows.every(row=>row && typeof row.status==='string' &&
+    [row.reason,row.item_id,row.sku_id,row.module,row.entry_id].every(v=>v===undefined||v===null||typeof v==='string'));
+  if(data?.task_id!==task.task_id || data.standard_sha256!==task.standard_sha256 ||
+    data.scope!=='seller_price_and_oms_order_gifts' || data.whole_task_complete!==false || data.archive_eligible!==false ||
+    data.final_status!=='SOURCE_UNAUTHENTICATED' ||
+    typeof data.sources?.merchant!=='string' || typeof data.sources?.oms!=='string' ||
+    !rowsValid(data.report?.results) || (data.report.gift_rule_results && !rowsValid(data.report.gift_rule_results)) ||
+    (data.retained_originals!==undefined && (!Array.isArray(data.retained_originals) ||
+      !data.retained_originals.every((r:{source?:string;item_id?:string}|null)=>r && (r.source==='oms' ||
+        (r.source==='merchant' && typeof r.item_id==='string' && /^\d{5,30}$/.test(r.item_id)))))))throw invalid();
+  return data;
+}
 export async function createTask(
   standard: Standard,
   shop: string,
@@ -187,7 +223,11 @@ export async function createTask(
 export async function draftTask(source: SourceFile, key: string, signal: AbortSignal): Promise<string> {
   const data = await request('tasks/drafts', {}, signal, {
     key,
-    body: { filename: source.name, size: source.size, sha256: source.sha256 },
+    body: {
+      filename: source.name, size: source.size, sha256: source.sha256,
+      // The isolated desktop worker uses the existing P4 v2 draft contract before calculation ownership was added.
+      ...(import.meta.env.MODE === 'local-biore' ? {} : {calculation_owner:'functions'}),
+    },
   });
   if (
     !referenceId(data?.task_id) ||
@@ -295,8 +335,11 @@ async function registerTaskIntent(id: string, signal: AbortSignal) {
   await request('tasks/' + encodeURIComponent(id) + '/intent', {}, signal, { key: id, body: {} });
 }
 
-export async function bindAndDispatch(id: string, signal: AbortSignal) {
+export async function bindAndDispatch(id: string, signal: AbortSignal, assertCanWrite: () => void) {
+  assertCanWrite();
   await registerTaskIntent(id, signal);
+  assertCanWrite();
   await bindTask(id, signal);
+  assertCanWrite();
   await dispatchTask(id, signal);
 }

@@ -1,29 +1,111 @@
-// Company GitLab -> BEE/Jenkins -> Shanghai ACR candidate. No deployment or email.
+// Company GitLab -> BEE/Jenkins base platform build and verification.
 pipeline {
-    agent any
+    agent {
+        label "${params.PUBLISH_PORTAL_BUILD_46 == true ? 'slave-node214' : ''}"
+    }
     options {
         disableConcurrentBuilds()
         timeout(time: 30, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '5', artifactNumToKeepStr: '5'))
     }
+    parameters {
+        booleanParam(name: 'PUBLISH_PORTAL_BUILD_46', defaultValue: false, description: 'Only publish the verified archive from Portal build #46 when authorized.')
+    }
+    environment {
+        PORTAL_RELEASE_RECEIPTS = 'true'
+        PORTAL_RELEASE_RECEIPT_UPLOADS = 'true'
+    }
     stages {
+        stage('Publish verified Portal build #46') {
+            when { expression { params.PUBLISH_PORTAL_BUILD_46 } }
+            steps {
+                script {
+                    if (env.BRANCH_NAME != 'build/portal-bee-static-build') {
+                        error('Portal archive publication is allowed only on the company build branch.')
+                    }
+                }
+                dir("portal-release-${env.BUILD_NUMBER}") {
+                    sh """#!/usr/bin/env bash
+set -euo pipefail
+test "\$NODE_NAME" = slave-node214
+source_dir=/service/jenkins/slave_agent/workspace/al_build_portal-bee-static-build/dist/bee/46-7c545c2c0105ced04d501c928bbceabc17fe77e9
+source_available=true
+for file in image-verified.tar.gz image-verified.sha256 image-result.txt; do
+    test ! -e "\$file"
+    if [[ ! -f "\$source_dir/\$file" || -L "\$source_dir/\$file" ]]; then
+        source_available=false
+    fi
+done
+if [[ "\$source_available" = true ]]; then
+    for file in image-verified.tar.gz image-verified.sha256 image-result.txt; do
+        cp -- "\$source_dir/\$file" "\$file"
+    done
+else
+    id=sha256:f39e143c932a858a47207f410e0b0f03844058da9ff9fa9d44d06be8020f3c40
+    revision=7c545c2c0105ced04d501c928bbceabc17fe77e9
+    test "\$(docker image inspect --format '{{.Id}}' "\$id")" = "\$id"
+    test "\$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "\$id")" = "\$revision"
+    test "\$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "\$id")" = https://git.baozun.com/rsc-1zu/ops-portal
+    test "\$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "\$id")" = linux/amd64
+    echo 'Portal #46 original image ID verified in the build node cache; saving the existing image.'
+    docker image save "\$id" | gzip -n > image-verified.tar.gz
+    sha256sum image-verified.tar.gz > image-verified.sha256
+    printf 'source_commit=%s\\nlocal_image_id=%s\\nprofile=base-platform\\nregistry_publication=NOT_RUN\\n' "\$revision" "\$id" > image-result.txt
+fi
+bash ../tools/bee-publish-portal-46.sh "\$PWD"
+"""
+                }
+                archiveArtifacts artifacts: "portal-release-${env.BUILD_NUMBER}/new-image-digest.txt",
+                    fingerprint: true, allowEmptyArchive: false
+            }
+        }
+        stage('Verify approved delivery branch') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 } }
+            steps {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+case "${BRANCH_NAME:-}" in
+    build/portal-bee-static-build|codex/v2-base-portal) ;;
+    *) echo PORTAL_BASE_WRONG_BRANCH >&2; exit 1 ;;
+esac
+'''
+                script {
+                    // Jenkins may need one run to register the new parameter. A release-tooling-only
+                    // commit directly after the approved #46 source does not recreate its image.
+                    def archiveToolingOnly = sh(
+                        returnStatus: true,
+                        script: '''#!/usr/bin/env bash
+set -euo pipefail
+test "$BRANCH_NAME" = build/portal-bee-static-build
+test "$(git rev-parse HEAD^1)" = 7c545c2c0105ced04d501c928bbceabc17fe77e9
+actual=$(git diff --no-renames --name-only HEAD^1 HEAD | LC_ALL=C sort)
+expected=$(printf '%s\n' Jenkinsfile tools/bee-publish-portal-46.sh tools/verify-portal-image-archive.py)
+test "$actual" = "$expected"
+''') == 0
+                    if (archiveToolingOnly) {
+                        env.PORTAL_ARCHIVE_SETUP_ONLY = 'true'
+                        echo 'Portal #46 archive publication parameter registered; no image rebuilt.'
+                    }
+                }
+            }
+        }
         stage('Select company Node toolchain') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
                 script {
                     // BEE #5 verified this NVM installation. Selection is job-local.
-                    def nodeBin = sh(script: 'bash frontend/tools/bee-select-node.sh', returnStdout: true).trim()
-                    env.PATH = "${env.WORKSPACE}/frontend/tmp/bee-toolchain/node_modules/.bin:${nodeBin}:${env.PATH}"
+                    def nodeBin = sh(script: 'bash tools/bee-select-node.sh', returnStdout: true).trim()
+                    env.PATH = "${env.WORKSPACE}/tmp/bee-toolchain/node_modules/.bin:${nodeBin}:${env.PATH}"
                 }
                 sh '''#!/usr/bin/env bash
 set -euo pipefail
-cd frontend
 node --version
 npm --version
 if ! command -v pnpm >/dev/null 2>&1 || [ "$(pnpm --version)" != '11.19.0' ]; then
     # Pinned job-local package manager; never npm -g or change shared NVM installation.
     test ! -L tmp
     test ! -L tmp/bee-toolchain
-    npm install --prefix "$PWD/tmp/bee-toolchain" --ignore-scripts \\
+    npm install --prefix "$WORKSPACE/tmp/bee-toolchain" --ignore-scripts \\
         --no-save --package-lock=false --no-audit --no-fund pnpm@11.19.0
 fi
 test "$(pnpm --version)" = '11.19.0'
@@ -31,10 +113,10 @@ test "$(pnpm --version)" = '11.19.0'
             }
         }
         stage('Verify company build environment') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
                 sh '''#!/usr/bin/env bash
 set -euo pipefail
-cd frontend
 test "$(uname -s)" = Linux
 test -z "$(git status --porcelain --untracked-files=normal)"
 test ! -L frontend/dist
@@ -53,15 +135,17 @@ test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
             }
         }
         stage('Install locked dependencies') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
-                dir('frontend/frontend') {
+                dir('frontend') {
                     sh 'pnpm install --frozen-lockfile'
                 }
             }
         }
         stage('Typecheck and test') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
-                dir('frontend/frontend') {
+                dir('frontend') {
                     sh '''#!/usr/bin/env bash
 set -euo pipefail
 pnpm typecheck
@@ -71,23 +155,24 @@ pnpm test --maxWorkers=2
             }
         }
         stage('Build static resources') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
                 // Do not inherit local fixture proxy, certificates or feature switches.
                 withEnv(['PORTAL_CORE_TARGET=http://127.0.0.1:19444',
                          'PORTAL_TLS_CERT=', 'PORTAL_TLS_KEY=',
-                         'VITE_CORE_OPERATION_RECEIPTS=false',
-                         'VITE_CORE_OPERATION_RECEIPT_UPLOADS=false']) {
-                    dir('frontend/frontend') {
+                         "VITE_CORE_OPERATION_RECEIPTS=${env.PORTAL_RELEASE_RECEIPTS}",
+                         "VITE_CORE_OPERATION_RECEIPT_UPLOADS=${env.PORTAL_RELEASE_RECEIPT_UPLOADS}"]) {
+                    dir('frontend') {
                         sh 'pnpm build'
                     }
                 }
             }
         }
         stage('Archive this build') {
+            when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
                 sh '''#!/usr/bin/env bash
 set -euo pipefail
-cd frontend
 test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
 test -z "$(git status --porcelain --untracked-files=normal)"
 [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]]
@@ -109,7 +194,7 @@ mkdir -p "$output"
 tar -czf "$output/ops-portal.tar.gz" -C frontend dist
 # A separate context keeps the VM package compatible and includes all Docker inputs.
 tar -czf "$output/ops-portal-container-context.tar.gz" \\
-    Dockerfile .dockerignore deploy/nginx.conf deploy/core-sit.location deploy/ops-portal deploy/portal-sit-sudoers frontend/dist
+    Dockerfile.base .dockerignore deploy/nginx.conf deploy/core-base.location deploy/ops-portal-base deploy/portal-sit-sudoers frontend/dist
 (
     cd "$output"
     sha256sum ops-portal.tar.gz ops-portal-container-context.tar.gz > ops-portal.sha256
@@ -117,26 +202,32 @@ tar -czf "$output/ops-portal-container-context.tar.gz" \\
     sha256sum -c ops-portal.sha256
     cat ops-portal.sha256
 )
-printf 'source_commit=%s\\nnode=%s\\npnpm=%s\\noperation_receipts=false\\noperation_receipt_uploads=false\\n' \\
-    "$GIT_COMMIT" "$(node --version)" "$(pnpm --version)" > "$output/build-info.txt"
+printf 'company_commit=%s\\nnode=%s\\npnpm=%s\\noperation_receipts=%s\\noperation_receipt_uploads=%s\\ngithub_mapping=NOT_VERIFIED\\nprevious_running_digest=NOT_VERIFIED\\n' \\
+    "$GIT_COMMIT" "$(node --version)" "$(pnpm --version)" \\
+    "$PORTAL_RELEASE_RECEIPTS" "$PORTAL_RELEASE_RECEIPT_UPLOADS" > "$output/build-info.txt"
 sha256sum frontend/package.json frontend/pnpm-lock.yaml >> "$output/build-info.txt"
-sha256sum Dockerfile .dockerignore deploy/nginx.conf deploy/core-sit.location deploy/ops-portal deploy/portal-sit-sudoers tools/bee-build-image.sh >> "$output/build-info.txt"
+sha256sum Dockerfile.base .dockerignore deploy/nginx.conf deploy/core-base.location deploy/ops-portal-base deploy/portal-sit-sudoers tools/bee-build-base-image.sh >> "$output/build-info.txt"
 cat "$output/build-info.txt"
 printf 'static_file_count='
 find frontend/dist -type f | wc -l
 '''
-                archiveArtifacts artifacts: "frontend/dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/*",
+                archiveArtifacts artifacts: "dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/*",
                     fingerprint: true, allowEmptyArchive: false
             }
         }
-        stage('Build, verify and push Shanghai ACR image') {
-            when { branch 'build/portal-bee-static-build' }
+        stage('Build and verify base Portal image') {
+            when {
+                allOf {
+                    expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' }
+                    anyOf { branch 'build/portal-bee-static-build'; branch 'codex/v2-base-portal' }
+                }
+            }
             steps {
-                sh 'cd frontend && bash tools/bee-build-image.sh'
+                sh 'bash tools/bee-build-base-image.sh'
             }
             post {
                 always {
-                    archiveArtifacts artifacts: "frontend/dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/image-*",
+                    archiveArtifacts artifacts: "dist/bee/${env.BUILD_NUMBER}-${env.GIT_COMMIT}/image-*",
                         fingerprint: true, allowEmptyArchive: true
                 }
             }

@@ -1,5 +1,11 @@
 name: Build and test
 on:
+  workflow_dispatch:
+    inputs:
+      legacy_functions:
+        description: Explicit historical four-domain verification (not a release)
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
   push:
@@ -31,20 +37,23 @@ jobs:
             python3 scripts/check_governance.py --base "$BASE"
             bash scripts/ci-security.sh "$BASE"
           else
-            test "$GITHUB_EVENT_NAME" = push
+            [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
             python3 scripts/check_governance.py
             bash scripts/ci-security.sh --all
           fi
+          python3 scripts/check_delivery_source.py
           python3 scripts/check_boundaries.py
           python3 -m unittest discover -s scripts
       - id: select
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "${{ github.event_name }}" == workflow_dispatch && "${{ inputs.legacy_functions }}" == true ]]; then
             selection=$(python3 scripts/select_builds.py --all)
+          elif [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            selection=$(python3 scripts/select_builds.py --base-platform --all)
           else
-            selection=$(python3 scripts/select_builds.py --base "$BASE")
+            selection=$(python3 scripts/select_builds.py --base-platform --base "$BASE")
           fi
           jq -er '"targets=" + (.targets | tojson)' <<< "$selection" >> "$GITHUB_OUTPUT"
 
@@ -80,37 +89,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           PORTAL_CORE_TARGET: http://127.0.0.1:19444
-          VITE_CORE_OPERATION_RECEIPTS: 'false'
-          VITE_CORE_OPERATION_RECEIPT_UPLOADS: 'false'
+          VITE_CORE_OPERATION_RECEIPTS: 'true'
+          VITE_CORE_OPERATION_RECEIPT_UPLOADS: 'true'
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          bash scripts/ci-target.sh "$TARGET"
-      - name: Build local-equivalent Portal image
-        if: matrix.target == 'frontend'
-        run: |
-          test -s frontend/frontend/dist/index.html
-          docker build -f frontend/Dockerfile.local -t ops-portal:ci frontend
-      - name: Core publishing-script fixture tests
-        if: matrix.target == 'backend'
-        working-directory: backend
-        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
-      - name: Build Core with the company packaging script and fixture
-        if: matrix.target == 'backend'
-        run: |
-          # Mirror the company packaging contract with the same mock profile
-          # used by the packaging-script regression tests.
-          profile=backend/config/bee-sit.json
-          (set -o noclobber; printf '%s\n' '{"source_version":"@CORE_SOURCE_SHA@"}' > "$profile")
-          trap 'rm -f -- "$profile"' EXIT
-          bash backend/scripts/build-bee.sh
-          (
-            cd backend/dist/bee
-            sha256sum --check ops-core.sha256 config.json.sha256
-            ./ops-core -command version | grep -F "$GITHUB_SHA"
-          )
-      - name: Build local-equivalent Core image
-        if: matrix.target == 'backend'
-        run: docker build -f backend/Dockerfile.local --build-arg CORE_SOURCE_SHA="$GITHUB_SHA" -t ops-core:ci backend
+          scope=--base-platform
+          if [[ "${{ github.event_name }}" == workflow_dispatch && "${{ inputs.legacy_functions }}" == true ]]; then scope=--legacy; fi
+          bash scripts/ci-target.sh "$TARGET" "$scope"
 
   system:
     needs: governance
@@ -127,7 +112,13 @@ jobs:
         with:
           go-version: '1.26.2'
           cache-dependency-path: backend/go.sum
-      - name: Build and exercise Portal, Core and four Functions domains
+      - name: Build and exercise independent Portal and Core
+        if: github.event_name != 'workflow_dispatch' || !inputs.legacy_functions
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.sha }}
+        run: bash scripts/base-system.sh
+      - name: Historical four-domain system verification (explicit manual selection)
+        if: github.event_name == 'workflow_dispatch' && inputs.legacy_functions
         env:
           EXPECTED_SOURCE_SHA: ${{ github.sha }}
         run: bash tests/system/run-linux.sh
@@ -148,7 +139,7 @@ jobs:
         run: |
           test "$GOVERNANCE" = success
           if [[ "$GITHUB_EVENT_NAME" == pull_request && "$TARGETS" == '[]' ]]; then
-            echo 'Documentation-only change. No build receipt.'
+            echo 'No base-platform target changed. No build receipt; historical modules require explicit manual verification.'
             exit 0
           fi
           test -n "$TARGETS"

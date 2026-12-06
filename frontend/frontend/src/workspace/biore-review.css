@@ -299,6 +299,41 @@
 .biore-progress-steps [data-current="true"]::before { background: var(--biore-primary); }
 .biore-progress-steps [data-current="true"] { color: var(--biore-primary); font-weight: 700; }
 
+.biore-review .bape-mapping details {
+  padding: clamp(.8rem, 2cqi, 1.25rem);
+  border: 1px solid var(--biore-line);
+  border-radius: 12px;
+  background: var(--biore-panel);
+}
+.biore-review .bape-mapping summary { cursor: pointer; font-weight: 650; }
+.biore-review .bape-mapping :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding-inline: .65rem;
+  font: inherit;
+  color: inherit;
+  background: var(--biore-panel);
+  border: 1px solid var(--biore-line);
+  border-radius: 6px;
+}
+.biore-review .bape-mapping tr[data-header="true"] { background: var(--biore-tint); font-weight: 650; }
+.biore-review .bape-mapping .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem 1rem;
+  margin-block: 1rem;
+}
+.biore-review .bape-mapping label:not([hidden]) { display: grid; gap: .3rem; }
+.biore-review .bape-mapping label[hidden] { display: none; }
+.biore-review .bape-mapping .table-wrap { max-width: 100%; overflow-x: auto; }
+.biore-review .bape-mapping table { border-collapse: collapse; width: 100%; }
+.biore-review .bape-mapping :is(th, td) {
+  text-align: start;
+  padding: .4rem .65rem;
+  border-bottom: 1px solid var(--biore-border, #c6d3d4);
+}
+
 .digital-workspace .biore-review {
   --biore-line: var(--dw-line);
   --biore-panel: var(--dw-white);

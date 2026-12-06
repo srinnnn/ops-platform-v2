@@ -85,6 +85,7 @@ type mgGrant struct {
 	Application string     `json:"application_id"`
 	Role        *string    `json:"role_id"`
 	Actions     []string   `json:"actions"`
+	Starts      *time.Time `json:"starts_at,omitempty"`
 	Expires     *time.Time `json:"expires_at"`
 	Expected    int64      `json:"expected_revision"`
 	Reason      string     `json:"reason"`
@@ -190,7 +191,7 @@ func mgBrandAccess(tx *gorm.DB, p Principal, bid string) (Brand, error) {
 		if err := authorizationLookup(tx.First(&m, "employee_id = ? AND brand_id = ?", p.EmployeeID, bid).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 			return b, err
 		}
-		if !m.Active || m.Epoch != b.Epoch {
+		if !m.Active || !m.Confirmed || m.Epoch != b.Epoch {
 			return b, fail("RESOURCE_NOT_FOUND", 404)
 		}
 	}
@@ -753,13 +754,13 @@ func (a *App) mgMembership(tx *gorm.DB, r *http.Request, p Principal) (any, erro
 				if b.Expected != 0 {
 					return nil, fail("REVISION_CONFLICT", 409)
 				}
-				row = BrandMembership{EmployeeID: eid, BrandID: bid, Epoch: brand.Epoch, Active: *b.Active, Revision: 1}
+				row = BrandMembership{EmployeeID: eid, BrandID: bid, Epoch: brand.Epoch, Active: *b.Active, Confirmed: *b.Active, Revision: 1}
 				err = tx.Create(&row).Error
 			} else if err == nil {
 				if e := revision(row.Revision, b.Expected); e != nil {
 					return nil, e
 				}
-				row.Active, row.Epoch, row.Revision = *b.Active, brand.Epoch, row.Revision+1
+				row.Active, row.Epoch, row.Revision, row.Confirmed = *b.Active, brand.Epoch, row.Revision+1, *b.Active
 				err = saveRevision(tx, &row)
 			}
 			if err != nil {
@@ -775,7 +776,7 @@ func (a *App) mgMembership(tx *gorm.DB, r *http.Request, p Principal) (any, erro
 			if err := authorizationLookup(tx.First(&parent, "employee_id = ? AND brand_id = ?", eid, bid).Error, "BRAND_MEMBERSHIP_REQUIRED", 403); err != nil {
 				return nil, err
 			}
-			if !parent.Active || parent.Epoch != brand.Epoch {
+			if !parent.Active || !parent.Confirmed || parent.Epoch != brand.Epoch {
 				return nil, fail("BRAND_MEMBERSHIP_REQUIRED", 403)
 			}
 		}
@@ -785,13 +786,13 @@ func (a *App) mgMembership(tx *gorm.DB, r *http.Request, p Principal) (any, erro
 			if b.Expected != 0 {
 				return nil, fail("REVISION_CONFLICT", 409)
 			}
-			row = ModuleMembership{EmployeeID: eid, BrandID: bid, ModuleID: module, Epoch: brand.Epoch, Active: *b.Active, Revision: 1}
+			row = ModuleMembership{EmployeeID: eid, BrandID: bid, ModuleID: module, Epoch: brand.Epoch, Active: *b.Active, Confirmed: *b.Active, Revision: 1}
 			err = tx.Create(&row).Error
 		} else if err == nil {
 			if e := revision(row.Revision, b.Expected); e != nil {
 				return nil, e
 			}
-			row.Active, row.Epoch, row.Revision = *b.Active, brand.Epoch, row.Revision+1
+			row.Active, row.Epoch, row.Revision, row.Confirmed = *b.Active, brand.Epoch, row.Revision+1, *b.Active
 			err = saveRevision(tx, &row)
 		}
 		if err != nil {
@@ -835,13 +836,13 @@ func (a *App) mgGrant(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if err := authorizationLookup(tx.First(&member, "employee_id = ? AND brand_id = ?", eid, brand.ID).Error, "PARENT_MEMBERSHIP_REQUIRED", 403); err != nil {
 		return nil, err
 	}
-	if !member.Active || member.Epoch != brand.Epoch {
+	if !member.Active || !member.Confirmed || member.Epoch != brand.Epoch {
 		return nil, fail("PARENT_MEMBERSHIP_REQUIRED", 403)
 	}
 	if err := authorizationLookup(tx.First(&module, "employee_id = ? AND brand_id = ? AND module_id = ?", eid, brand.ID, b.Module).Error, "PARENT_MEMBERSHIP_REQUIRED", 403); err != nil {
 		return nil, err
 	}
-	if !module.Active || module.Epoch != brand.Epoch {
+	if !module.Active || !module.Confirmed || module.Epoch != brand.Epoch {
 		return nil, fail("PARENT_MEMBERSHIP_REQUIRED", 403)
 	}
 	if app.ModuleID != b.Module || !app.Active {
@@ -885,10 +886,13 @@ func (a *App) mgGrant(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		}
 	}
 	out, e := idem(tx, p, r.Header.Get("Idempotency-Key"), "grants:"+eid+":"+strconv.FormatInt(brand.Epoch, 10), b, func() (any, error) {
+		if b.Starts == nil || b.Starts.IsZero() || (b.Expires != nil && !b.Expires.After(*b.Starts)) {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
 		if e := revision(emp.Revision, b.Expected); e != nil {
 			return nil, e
 		}
-		row := Grant{ID: newID(), EmployeeID: eid, BrandID: brand.ID, Epoch: brand.Epoch, ModuleID: b.Module, ApplicationID: app.ID, RoleID: b.Role, Actions: b.Actions, ExpiresAt: b.Expires, Status: "ACTIVE", Reason: b.Reason, GrantedBy: p.EmployeeID, Revision: 1}
+		row := Grant{ID: newID(), EmployeeID: eid, BrandID: brand.ID, Epoch: brand.Epoch, ModuleID: b.Module, ApplicationID: app.ID, RoleID: b.Role, Actions: b.Actions, StartsAt: b.Starts, ExpiresAt: b.Expires, Status: "ACTIVE", Reason: b.Reason, GrantedBy: p.EmployeeID, Revision: 1}
 		if e := tx.Create(&row).Error; e != nil {
 			return nil, e
 		}

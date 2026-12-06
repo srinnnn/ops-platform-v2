@@ -16,7 +16,7 @@ func TestReviewScheduleLifecycle(t *testing.T) {
 	brand := bioreToolkitBrand
 	a.Config.SharedWorkload = &SharedWorkloadConfig{ServiceID: "schedule-test", VerifierRef: "fixture"}
 	a.registerSharedWorkload()
-	for _, m := range []any{&Brand{ID: brand, Status: "ACTIVE", Epoch: 1}, &Application{ID: app, ModuleID: "P4", Active: true, Actions: []string{"execute", "view"}}, &BrandApplication{BrandID: brand, ApplicationID: app, Active: true}, &BrandMembership{EmployeeID: "user", BrandID: brand, Epoch: 1, Active: true}, &ModuleMembership{EmployeeID: "user", BrandID: brand, ModuleID: "P4", Epoch: 1, Active: true}, &Grant{ID: "execute-grant", EmployeeID: "user", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: app, Actions: []string{"execute", "view"}, Status: "ACTIVE"}} {
+	for _, m := range []any{&Brand{ID: brand, Status: "ACTIVE", Epoch: 1}, &Application{ID: app, ModuleID: "P4", Active: true, Actions: []string{"execute", "view"}}, &BrandApplication{BrandID: brand, ApplicationID: app, Active: true}, &BrandMembership{Confirmed: true, EmployeeID: "user", BrandID: brand, Epoch: 1, Active: true}, &ModuleMembership{Confirmed: true, EmployeeID: "user", BrandID: brand, ModuleID: "P4", Epoch: 1, Active: true}, &Grant{StartsAt: syntheticGrantStart(), ID: "execute-grant", EmployeeID: "user", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: app, Actions: []string{"execute", "view"}, Status: "ACTIVE"}} {
 		if err := db.Create(m).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -52,6 +52,21 @@ func TestReviewScheduleLifecycle(t *testing.T) {
 	if len(mgRequest(t, a, "GET", endpoint, "admin", "", nil, 200)["items"].([]any)) != 0 {
 		t.Fatal("foreign rows")
 	}
+	plansPath := "/me/platform-tasks?status=scheduled&brand_id=" + brand + "&application_id=" + app
+	plans := mgRequest(t, a, "GET", plansPath, "user", "", nil, 200)["items"].([]any)
+	if len(plans) != 2 {
+		t.Fatalf("expected two visible plans, got %v", plans)
+	}
+	for _, item := range plans {
+		row := item.(map[string]any)
+		want := blocked
+		if row["execution_id"] == queued["execution_id"] {
+			want = queued
+		}
+		if row["execution_id"] != want["execution_id"] || row["scheduled_for"] != want["due_at"] || row["state"] != "SCHEDULED" {
+			t.Fatalf("scheduled summary disagrees with original plan: %v", row)
+		}
+	}
 	tick := func() {
 		if err := a.DispatchReviewSchedules(context.Background()); err != nil {
 			t.Fatal(err)
@@ -74,6 +89,10 @@ func TestReviewScheduleLifecycle(t *testing.T) {
 	tick()
 	tick()
 	state(queued["execution_id"], "QUEUED")
+	remaining := mgRequest(t, a, "GET", plansPath, "user", "", nil, 200)["items"].([]any)
+	if len(remaining) != 1 || remaining[0].(map[string]any)["execution_id"] != blocked["execution_id"] {
+		t.Fatalf("already dispatched task still appears on schedule: %v", remaining)
+	}
 	if len(mgRequest(t, a, "GET", endpoint, "user", "", nil, 200)["items"].([]any)) != 3 {
 		t.Fatal("owner list")
 	}

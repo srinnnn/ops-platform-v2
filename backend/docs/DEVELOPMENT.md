@@ -12,54 +12,9 @@ related_adrs: "ADR-019 APPROVED；ADR-004至ADR-014、ADR-018 DRAFT；双数据�
 
 # Go开发与整改
 
+基础版可设置 `historical_review_access`，其中 `service_id` 和 `scopes` 内的 `brand_id`、`application_id` 取自已批准的旧复查配置，与两个 Core 副本的注册配置一同核对。启用需要已执行 `0010_service_task_bindings`。已有 HA 登记时，启用属于配置变更，使用经批准的配置续登记流程。本地验证使用 `go test -tags baseplatform ./internal/core -run TestBaseHistoricalReview -count=1`。
+
 员工预登记的后端回归可运行 `go test ./internal/core -run 'TestSuperadminUACEnrollmentThroughLogin|TestEmployeeLoginWithOperationReceipts' -count=1`。前者使用本地 TLS 身份服务及不同会话核对管理员写入、CSRF、冲突回滚和目标员工首次登录，后者验证启用操作回执的部署中的写入和重试。Portal 对接字段见[员工 UAC 登录名预登记](API_CONTRACT.md#员工-uac-登录名预登记)。
-
-<a id="v2-local-container"></a>
-
-## V2 本地容器验证 / V2 local container
-
-从 `backend/` 生成绑定源码 SHA 的 Linux/amd64 二进制，然后使用本地验证 Dockerfile。示例保留 Core 的默认鉴权，运行在容器内回环地址，并使用空的临时 SQLite 数据库。默认健康检查读取 `/health/ready`。
-
-From `backend/`, build a Linux/amd64 binary bound to its source SHA and use the local Dockerfile. The container retains Core's default authentication, listens on container loopback, and uses an empty temporary SQLite database. The health check reads `/health/ready`.
-
-```bash
-mkdir -p dist/v2-local
-source_sha=$(git rev-parse HEAD)
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -mod=readonly -tags timetzdata -trimpath -buildvcs=false \
-  -ldflags "-X main.sourceCommit=$source_sha" -o dist/v2-local/ops-core ./cmd/core
-docker build -f Dockerfile.local --build-arg "CORE_SOURCE_SHA=$source_sha" -t ops-core:v2-local .
-docker run --detach --name ops-core-v2-local --network none --read-only \
-  --tmpfs /tmp:rw,mode=1777,size=64m --cap-drop ALL --security-opt no-new-privileges ops-core:v2-local
-docker inspect --format '{{.State.Health.Status}}' ops-core-v2-local
-docker stop ops-core-v2-local
-docker rm ops-core-v2-local
-```
-
-镜像默认使用 BusyBox，也可以通过 `RUNTIME_IMAGE` 指定已批准的含 `wget`、`/bin/sh` 和 `grep` 的 Linux 基础镜像。Bee 继续使用现有 `Dockerfile` 和工具包装配流程。目标构建需要项目批准的 SIT 配置、工具包与基础镜像输入。
-
-The image defaults to BusyBox. Set `RUNTIME_IMAGE` to an approved Linux base with `wget`, `/bin/sh`, and `grep` if needed. Bee continues to use its existing `Dockerfile` and toolkit assembly. The target build requires the project-approved SIT profile, toolkit inputs, and base image.
-## Core 隔离 CI / Core CI without the company SIT profile
-
-从后端根目录使用 Go 1.26.x（模块下限为 1.26.0）。默认 CI 使用合成测试配置，保持全部 OPS_CORE_TEST_* 环境变量未设置。
-
-From the backend root, use Go 1.26.x (the minimum module version is 1.26.0). A GitHub or local CI checkout uses the checked-in synthetic fixtures. Keep all `OPS_CORE_TEST_*` inputs absent for the default run.
-
-```bash
-export GOTOOLCHAIN=local GOWORK=off
-go mod download
-go mod verify
-go test -mod=readonly -count=1 -timeout=180s ./...
-go vet -mod=readonly ./...
-generated=$(mktemp -d)
-trap 'rm -f -- "$generated/openapi.json" "$generated/execution-envelope.schema.json"; rmdir -- "$generated"' EXIT
-go run -mod=readonly ./cmd/openapi --output "$generated/openapi.json"
-cmp docs/openapi.json "$generated/openapi.json"
-cmp docs/execution-envelope.schema.json "$generated/execution-envelope.schema.json"
-```
-
-上海 SIT 的固定部署配置测试通过 OPS_CORE_TEST_SIT_ROLLOUT_CONFIG 单独提供获准的绝对路径。未提供该路径时，仅跳过需要真实指纹的测试，常规 CI 继续验证合成配置、HA 和拒绝错误目标的断言。
-
-The exact Shanghai SIT rollout-profile tests require a separately supplied, approved absolute path in `OPS_CORE_TEST_SIT_ROLLOUT_CONFIG`. Those tests retain the fingerprint, predecessor and scope assertions and skip when the input is absent. The ordinary CI run checks Bee origin, secret-provider and HA boundaries using synthetic inputs. For real isolated database regression, follow the existing MySQL/PostgreSQL integration procedure.
 
 ## 当前开发与构建入口（2026-11-16）
 
@@ -417,7 +372,7 @@ main 默认从公司 GitLab checkout，打包阶段执行：
 1. 显式使用 Bash，加载 `/service/software/gvm/gvm.sh`，选择 `go1.26`，失败即停止。
 2. 锁定工具链与模块校验环境，核对实际 checkout SHA 等于 `GIT_COMMIT`，下载锁定模块。
 3. 调用 #7 原有 `scripts/build-bee.sh`：检查 Go 1.26.x、干净源码、模块校验，编译 Linux/amd64、CGO_DISABLED、内嵌时区及源码 SHA 的 Core，生成二进制/校验和/构建信息。
-4. 按标准文件清理同应用节点镜像，用根目录 Dockerfile 打包；传入完整 `CORE_SOURCE_SHA`，标签为 `<公司镜像仓库>/rsc-1zu/rsc-1zu_ops-core:<GIT_COMMIT前7位>`。
+4. 按标准文件清理同应用节点镜像，用根目录 Dockerfile 打包；传入完整 `CORE_SOURCE_SHA`，标签为 `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core:<GIT_COMMIT前7位>`。
 5. 在无网络、只读、cap-drop ALL 容器中读取版本，要求精确等于该完整提交。
 6. 标准 `docker push` 上传；随后 `docker pull` 读取同标签，要求镜像 ID 与刚刚构建的镜像一致，输出 RepoDigests。失败时整体失败，不循环重试。
 
@@ -429,7 +384,7 @@ Go 编译在公司 Jenkins 节点执行，不依赖开发者电脑上的产物�
 
 ### Dockerfile 编译与打包
 
-Dockerfile 恢复 #7 已成功的单阶段打包配置，两处 USER 均为 vmuser，基础镜像仍为 `<公司镜像仓库>/ic/base-norm:v0.1`。容器内不执行 Go 编译。只复制主机生成的五个文件：二进制、二进制摘要、构建信息、非秘密 SIT 配置及其摘要；校验源码信息与配置 source_version 等于完整 SHA、UID 非 0、两份 SHA256 一致。
+Dockerfile 恢复 #7 已成功的单阶段打包配置，两处 USER 均为 vmuser，基础镜像仍为 `ic-harbor.baozun.com/ic/base-norm:v0.1`。容器内不执行 Go 编译。只复制主机生成的五个文件：二进制、二进制摘要、构建信息、非秘密 SIT 配置及其摘要；校验源码信息与配置 source_version 等于完整 SHA、UID 非 0、两份 SHA256 一致。
 
 `.dockerignore` 只放行上述五个产物，其他源码、Git 元数据、测试、合成文件、配置和缓存均不进入上下文。构建脚本对干净源码和输出目录符号链接执行既有检查；不会删除仓库测试或生产内嵌资源。26个已批准品牌候选仍编译入二进制。
 
@@ -450,7 +405,7 @@ docker run --rm --network none --read-only --cap-drop ALL \
 
 ### 阿里云镜像仓库推送与创建发布
 
-目标仓库为 `<公司镜像仓库>/rsc-1zu/rsc-1zu_ops-core`。分别记录新源码 SHA、BEE 编号、push 成功摘要、pull 后相同镜像 ID、BEE 对同标签的镜像检查。构建节点需要对该仓库具有推送和拉取权限。推送命令失败或读回失败后先核对准确标签和日志，不盲重建、重推。
+目标仓库为 `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core`。分别记录新源码 SHA、BEE 编号、push 成功摘要、pull 后相同镜像 ID、BEE 对同标签的镜像检查。构建节点需要对该仓库具有推送和拉取权限。推送命令失败或读回失败后先核对准确标签和日志，不盲重建、重推。
 
 BEE “创建发布”的镜像检查通过，只说明平台找到产物。最终提交部署和实际 SIT 运行另行验收。平台权限、数据库及迁移、Secret provider、Pod 监听/探针、日志/存储卷、UAC 正式回调和 CA/网络缺口见下节；镜像构建不自动配置这些条件。
 
@@ -478,6 +433,7 @@ Core 已提供下节所述显式容器监听，存活路由为 `/health/live`，
 |---|---|---|
 | 数据库密码 | `OPS_CORE_DB_PASSWORD` | BEE SIT 已配置；秘密值不进入 JSON 或镜像 |
 | UAC client secret | `OPS_CORE_OIDC_CLIENT_SECRET` | 对应已注册的 Core Client；不是员工密码 |
+| 飞书通知应用密钥 | `OPS_CORE_TASK_NOTIFICATION_APP_SECRET` | 仅配置 `task_notifications` 时需要；独立于 UAC client secret |
 | 根签名密钥 | `OPS_CORE_SIGNING_KEY_V1` | 独立随机 32 字节的标准 Base64 |
 | 数据库密文根密钥 | `OPS_CORE_ENCRYPTION_KEY_V1` | 独立随机 32 字节的标准 Base64，必须保留恢复能力 |
 | 域账号摘要密钥 | `OPS_CORE_DOMAIN_HMAC_KEY_V1` | 仅启用预登记功能时需要；32 字节 Base64 |
@@ -485,7 +441,7 @@ Core 已提供下节所述显式容器监听，存活路由为 `/health/live`，
 
 所有这些条目必须打开 BEE“秘钥类型”。程序只能检查注入值，无法从进程内证明平台开关已开启；须在 BEE 保存记录中核对。不得在聊天、JSON、Dockerfile、Jenkinsfile、命令行、普通环境配置或日志中放秘密值。不要使用 `env`/`printenv` 打印容器环境。容器具有读取权限意味着运维权限也必须受控，格式化脱敏不替代平台访问控制。
 
-`secret_provider.bindings` 把现有秘密引用映射到对应角色的变量名。只允许所需引用，禁用功能须同时移除其配置和绑定。数据库、OIDC、签名、加密、HMAC、Cursor 不能复用引用或变量名。密钥变量支持 V1–V9999（无前导零），所有密码学密钥必须互不相同；所配历史 HMAC/Cursor 版本也必须完整注入。普通密码/Client secret 保留原值，不去空格；缺失、空白、控制字符、非法 UTF-8 或超过 64 KiB 均拒绝。秘密值不进入错误消息。
+`secret_provider.bindings` 把现有秘密引用映射到对应角色的变量名。只允许所需引用，禁用功能须同时移除其配置和绑定。数据库、OIDC、飞书通知、签名、加密、HMAC、Cursor 不能复用引用或变量名。密钥变量支持 V1–V9999（无前导零），所有密码学密钥必须互不相同；所配历史 HMAC/Cursor 版本也必须完整注入。普通密码/Client secret 保留原值，不去空格；缺失、空白、控制字符、非法 UTF-8 或超过 64 KiB 均拒绝。秘密值不进入错误消息。
 
 单实例 SIT 使用 `mode=production`、`ha.deployment_environment=sit`、`replicas=1`、`enable_local_adapters=false`；日志 env 为 sit。production 模式仍禁止 SQLite、合成身份、MemoryVault 和本地适配器。此配置复用 HA 加密及契约机制，不承诺可用性冗余。正式双副本使用 `deployment_environment=production` 和 replicas=2；旧配置不填 environment 时继续要求 2，旧省略字段的 JSON 摘要保持。部署环境不会从 `envID` 或 `SPRING_PROFILES_ACTIVE` 自动推断。
 
@@ -751,9 +707,9 @@ V24 安装包不含历史店铺的导出契约、验证证据或员工信息。�
 
 ### 首批 P4 试点工具集兼容
 
-Core 从 `brand-toolkits/<品牌ID>/<应用ID>` 读取应用清单和由 SHA-256 命名的 ZIP。ANF 和 HCO 分别为 `p4-anf-hco-review` 使用独立品牌目录，可登记 `anf-hco-review-tool` 和 `p4-pilot-worker`。BAPE 的 `p4-bape-price-verification` 清单可以同时登记 `bape-v24` 和 `p4-pilot-worker`。旧 BAPE 清单继续返回单个组件。
+ANF 和 HCO 的 `p4-anf-hco-review` 从各自 NAS 品牌目录提供 `anf-hco-review-tool` 和 `p4-pilot-worker`。BAPE 仅提供 `bape-catalog-collector`。构建从现有基础包与增量重建已批准 ZIP，在镜像内校验摘要后将它复制到只读目录。员工下载前 Core 再核对完整摘要。切换 BAPE 下载使用正常镜像发布，原有 NAS 目录可继续按其他品牌的既有流程维护。
 
-Portal 先支持两种 BAPE 清单响应，再启用两项清单。增量发布时保留已有清单和工具包的原子更新顺序。通过有权限的员工会话在 Core 两副本核对清单与下载哈希，确认一个品牌的员工无法下载另一品牌的同名组件。隔离验证可运行 `go test ./internal/core -run 'Test(BioreCoreToolkit|BapeApplicationToolkit|AnfHcoApplicationToolkit)' -count=1`。
+Portal 使用既有品牌工具集接口获取员工采集包，按清单内下载地址请求并校验摘要。发布后在具有对应品牌权限的员工会话核对下载内容。隔离环境可运行 `go test ./internal/core -run 'Test(BioreCoreToolkit|BapeApplicationToolkit|AnfHcoApplicationToolkit)' -count=1`。
 
 ## P4 跨电脑接单候选验证
 
@@ -762,3 +718,25 @@ Portal 先支持两种 BAPE 清单响应，再启用两项清单。增量发布�
 `portable_review_closure_scopes` 仅接受已登记在 `shared_workload.review_pilots` 的唯一品牌与应用组合。Core 从现有工作负载信任启动 P4 收尾服务，Portal 通过当前员工权限读取同一范围的开通状态。上海 SIT 的兼容配置按旧登记运行，启用配置选择 ANF、BAPE 并将精确范围纳入 HA 摘要。定向回归同时运行 `go test ./internal/core -run 'PortableReview|SITWorkspace' -count=1`。
 
 使用合成身份验证登录诊断可运行 `go test ./internal/core ./internal/logging -run "Test(Login|SuperadminUACEnrollmentThroughLogin)"`。测试覆盖浏览器标记、过期、重复回调、首次和后续匹配、会话与审计写入回滚，以及日志序列化字段限制。
+
+## 飞书发送组件候选
+
+internal/feishu 提供企业自建应用的文本发送组件。仅连接飞书官方 HTTPS 域名，取得并缓存应用访问令牌，支持个人 open_id 与群 chat_id，拒绝重定向。调用者负责已授权的接收对象、持久化投递编号和正文。不同接收对象或事件必须使用不同编号。ACCEPTED 表示飞书返回有效消息编号，不能证明接收方已读。断线、歧义响应等保留 UNKNOWN，组件不自动重发。
+
+本组件尚未接入 Core 后台任务、运行配置或提醒迁移。A15 仍待完整接线和获准范围内的真实送达验证。现有 API、数据库和部署行为未变化。应用密钥仅由服务端密钥管理注入，不写入仓库或浏览器页面。
+
+隔离验证使用 go test ./internal/feishu -count=1 和 go vet ./internal/feishu，HTTP 由内存传输替身提供，不访问真实飞书。
+
+## A15 自动触发接线候选
+
+已新增提醒持久化、员工接口、回执反查和主进程后台接线。配置 task_notifications 使用 app_id 和 secret_ref；采用 bee-env 时，secret_provider.bindings 必须将该 secret_ref 独立映射至 OPS_CORE_TASK_NOTIFICATION_APP_SECRET，并由平台按秘密变量注入。未配置通知时不读取该变量，不能保留多余映射；缺值或角色错配会拒绝初始化。不得把真实密钥写入配置或输出。须先通过受信途径配置当前员工/品牌/应用的接收绑定，显式执行 migrate 顺序安装 0022_platform_task_notifications 和 0023_task_notification_requests。0023 保留旧提醒值并回填原显式请求摘要；启动不自动迁移。未在上海 SIT 执行配置、迁移或部署。
+
+定向验证使用 go test -tags baseplatform ./internal/core -run TestTaskNotifications -count=1。PostgreSQL 并发验收使用独立无网络合成库，真实飞书端到端验收另外绑定固定源码、明确获准的接收对象与单次投递证据。后台启动方法不依赖浏览器轮询。前述单独发送组件候选的未接线说明为当时状态，当前以本节为准。
+
+A17 立即提醒无需前端提供 remind_at；该字段省略时服务端排队，immediate 响应标记立即模式。幂等回执重放后按 result_ref.execution_id 回读通知并确认原操作，不新建重复提醒。命令迁移及启动门禁验证：go test -tags baseplatform ./cmd/core -run TestTaskNotificationExplicitMigrationCLI -count=1。所有定向测试使用合成发送器，不发送真实飞书消息。
+
+## 员工执行名称验证
+
+显式 migrate 无需业务 Functions 配置即可安装 0024_execution_display_names。Portal 获得执行编号后 PUT /me/executions/{execution_id}/display-name，处理原操作回执并读回确认后再设置提醒；不能把名称写入冻结 Envelope 或把模板名称当单次执行名称。
+
+本机定向命令：go test -tags baseplatform ./internal/core ./cmd/core -run '^(TestExecutionDisplayNames|TestTaskNotificationExplicitMigrationCLI|TestPlatformExecution|TestOperationReceipt|TestBaseDelivery)' -count=1。PostgreSQL 专项为 TestExecutionDisplayNamesPostgres，在独立无网络 PostgreSQL 16.15 中验证名称、回执及并发；不发送真实消息，不连接公司数据库。

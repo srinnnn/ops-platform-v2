@@ -24,18 +24,21 @@ type receiptRoute struct {
 }
 
 var receiptRoutes = map[string]receiptRoute{
-	"POST /api/core/v1/employees":                                        {"employee.create", "employees:create", nil},
-	"PATCH /api/core/v1/employees/{employee_id}":                         {"employee.update", "employee:update", []string{"employee_id"}},
-	"PUT /api/core/v1/employees/{employee_id}/superadmin":                {"employee.superadmin.update", "employee:superadmin", []string{"employee_id"}},
-	"POST /api/core/v1/brands":                                           {"brand.create", "brands:create", nil},
-	"PATCH /api/core/v1/brands/{brand_id}":                               {"brand.update", "brand:update", []string{"brand_id"}},
-	"POST /api/core/v1/applications":                                     {"application.create", "applications:create", nil},
-	"PATCH /api/core/v1/applications/{application_id}":                   {"application.update", "application:update", []string{"application_id"}},
-	"POST /api/core/v1/roles":                                            {"role.create", "roles:create", nil},
-	"PATCH /api/core/v1/roles/{role_id}":                                 {"role.update", "role:update", []string{"role_id"}},
-	"POST /api/core/v1/employees/{employee_id}/grants":                   {"employee.grant.create", "grants", []string{"employee_id"}},
-	"POST /api/core/v1/employees/{employee_id}/grants/{grant_id}/revoke": {"employee.grant.revoke", "grant:revoke", []string{"employee_id", "grant_id"}},
-	"POST /api/core/v1/files":                                            {"file.upload", "file.upload", nil},
+	"PUT /api/core/v1/me/executions/{execution_id}/display-name":                 {"execution.display-name.update", "execution-display-name:update", []string{"execution_id"}},
+	"POST /api/core/v1/me/executions/{execution_id}/notifications":               {"task-notification.create", "task-notification:create", []string{"execution_id"}},
+	"POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations": {"task-notification.cancel", "task-notification:cancel", []string{"execution_id"}},
+	"POST /api/core/v1/employees":                                                {"employee.create", "employees:create", nil},
+	"PATCH /api/core/v1/employees/{employee_id}":                                 {"employee.update", "employee:update", []string{"employee_id"}},
+	"PUT /api/core/v1/employees/{employee_id}/superadmin":                        {"employee.superadmin.update", "employee:superadmin", []string{"employee_id"}},
+	"POST /api/core/v1/brands":                                                   {"brand.create", "brands:create", nil},
+	"PATCH /api/core/v1/brands/{brand_id}":                                       {"brand.update", "brand:update", []string{"brand_id"}},
+	"POST /api/core/v1/applications":                                             {"application.create", "applications:create", nil},
+	"PATCH /api/core/v1/applications/{application_id}":                           {"application.update", "application:update", []string{"application_id"}},
+	"POST /api/core/v1/roles":                                                    {"role.create", "roles:create", nil},
+	"PATCH /api/core/v1/roles/{role_id}":                                         {"role.update", "role:update", []string{"role_id"}},
+	"POST /api/core/v1/employees/{employee_id}/grants":                           {"employee.grant.create", "grants", []string{"employee_id"}},
+	"POST /api/core/v1/employees/{employee_id}/grants/{grant_id}/revoke":         {"employee.grant.revoke", "grant:revoke", []string{"employee_id", "grant_id"}},
+	"POST /api/core/v1/files":                                                    {"file.upload", "file.upload", nil},
 }
 
 func receiptRouteFor(pattern string) (receiptRoute, bool) {
@@ -146,6 +149,8 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 	input.TargetEmployeeID = r.PathValue("employee_id")
 	input.GrantID = r.PathValue("grant_id")
 	switch input.OperationType {
+	case "task-notification.create", "task-notification.cancel", "execution.display-name.update":
+		input.scopeParts = []string{r.PathValue("execution_id")}
 	case "employee.update", "employee.superadmin.update":
 		input.scopeParts = []string{input.TargetEmployeeID}
 	case "brand.update":
@@ -184,6 +189,12 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 
 func receiptDTO(operationType string) any {
 	switch operationType {
+	case "execution.display-name.update":
+		return &executionDisplayNameInput{}
+	case "task-notification.create":
+		return &taskNotificationInput{}
+	case "task-notification.cancel":
+		return &taskNotificationCancel{}
 	case "employee.create":
 		return &mgNamed{}
 	case "employee.update":
@@ -211,6 +222,18 @@ func receiptDTO(operationType string) any {
 func (i *receiptRequest) validateDTO(dto any) error {
 	invalid := fail("VALIDATION_ERROR", 422)
 	switch b := dto.(type) {
+	case *executionDisplayNameInput:
+		value, err := normalizeExecutionDisplayName(b.DisplayName)
+		if err != nil {
+			return err
+		}
+		b.DisplayName = value
+		i.Payload["display_name"] = value
+	case *taskNotificationInput:
+		if !recipientUUID.MatchString(b.RecipientID) || (b.RemindAt != nil && b.RemindAt.IsZero()) {
+			return invalid
+		}
+	case *taskNotificationCancel:
 	case *mgNamed:
 		if !checkName(b.Name) {
 			return invalid
@@ -315,6 +338,9 @@ func (i *receiptRequest) validateDTO(dto any) error {
 			(b.Role == nil) == (len(b.Actions) == 0) || (len(b.Actions) > 0 && !mgActions(b.Actions)) ||
 			(b.Role != nil && !validID(*b.Role)) {
 			return invalid
+		}
+		if b.Starts != nil {
+			i.Payload["starts_at"] = b.Starts.UTC().Format(time.RFC3339Nano)
 		}
 		if b.Expires != nil {
 			i.Payload["expires_at"] = b.Expires.UTC().Format(time.RFC3339Nano)

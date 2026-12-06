@@ -120,7 +120,7 @@ func TestLocalLoopbackFileHashDownloadAndRevocation(t *testing.T) {
 	a, bid := fileTestApp(t)
 	h := localValidationServer(t, a)
 	permission := h.json("POST", "/api/core/v1/employees/user/grants", "admin", newID(), map[string]any{
-		"brand_id": bid, "module_id": "P1", "application_id": "daily", "role_id": nil,
+		"starts_at": syntheticGrantStart(), "brand_id": bid, "module_id": "P1", "application_id": "daily", "role_id": nil,
 		"actions": []string{"file.download", "file.metadata.read"}, "expires_at": nil, "expected_revision": 1, "reason": "synthetic download",
 	}, 201)
 	if permission["grant_id"] == nil {

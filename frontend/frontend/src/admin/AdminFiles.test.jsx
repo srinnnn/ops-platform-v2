@@ -5,12 +5,13 @@ import { act, cleanup, fireEvent, render as renderComponent, screen, waitFor } f
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/core';
 import { OperationGuard } from './OperationGuard';
-const render = ui => renderComponent(ui, { wrapper: OperationGuard });
+const render = ui => renderComponent(ui, { wrapper: ({children}) => <MemoryRouter><OperationGuard>{children}</OperationGuard></MemoryRouter> });
 import AdminPage from './AdminPage';
+import {MemoryRouter} from 'react-router-dom';
 
-const requests = vi.hoisted(() => ({ request: vi.fn(), all: vi.fn() }));
+const requests = vi.hoisted(() => ({ request: vi.fn(), all: vi.fn(), list: vi.fn() }));
 vi.mock('../api/core', async importOriginal => ({
-  ...await importOriginal(), coreRequest: requests.request, coreAll: requests.all,
+  ...await importOriginal(), coreRequest: requests.request, coreAll: requests.all, coreList: requests.list,
 }));
 vi.mock('../auth/AuthProvider.jsx', () => ({ useAuth: () => ({ user: { is_superadmin: true, employee_id: 'synthetic-admin' } }) }));
 vi.mock('../ui/StatefulButton.jsx', () => ({
@@ -20,6 +21,10 @@ vi.mock('../ui/StatefulButton.jsx', () => ({
 const metadata = { file_id: 'file-one', brand_id: 'brand-one', original_name: 'synthetic.txt', version: 2 };
 
 beforeEach(() => {
+    // These recovery cases exercise the pre-receipt session record.
+    vi.stubEnv('VITE_CORE_OPERATION_RECEIPTS', 'false');
+    vi.stubEnv('VITE_CORE_OPERATION_RECEIPT_UPLOADS', 'false');
+
   vi.resetAllMocks();
   vi.stubGlobal('crypto', webcrypto);
   requests.all.mockImplementation(async path => path === '/admin/brands'
@@ -29,7 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup(); sessionStorage.clear();
-  vi.unstubAllGlobals();
+  vi.unstubAllGlobals(); vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -70,6 +75,29 @@ describe('Core file workflow', () => {
     expect(request.body.get('previous_file_id')).toBe('previous-file');
     expect(requests.request.mock.calls[1][0]).toBe('/files/file-one/metadata?brand_id=brand-one');
     expect(screen.getByText('2')).toBeTruthy();
+  });
+
+  it('uploads with separate receipt and replay IDs and reads back metadata when both receipt flags are enabled', async () => {
+    vi.stubEnv('VITE_CORE_OPERATION_RECEIPTS', 'true');
+    vi.stubEnv('VITE_CORE_OPERATION_RECEIPT_UPLOADS', 'true');
+    requests.list.mockResolvedValue({items:[],next_cursor:null});
+    requests.request.mockImplementation(async path => {
+      if (path === '/files' || path === '/files/file-one/metadata?brand_id=brand-one') return metadata;
+      throw new Error('Unexpected request: '+path);
+    });
+    const submit = await prepareUpload('合成%2F.txt');
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    fireEvent.submit(submit.closest('form'));
+    await screen.findByText('synthetic.txt');
+    const writes = requests.request.mock.calls.filter(([, options]) => options?.method === 'POST');
+    expect(writes).toHaveLength(1);
+    const [path,request] = writes[0];
+    expect(path).toBe('/files');
+    expect(request.operationId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(request.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+    expect(request.operationId).not.toBe(request.idempotencyKey);
+    expect(request.body.get('file').name).toBe('合成%252F.txt');
+    expect(requests.request.mock.calls.some(([path]) => path === '/files/file-one/metadata?brand_id=brand-one')).toBe(true);
   });
 
   it('rejects a dot file name before uploading', async () => {

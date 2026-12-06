@@ -3,9 +3,10 @@ import { ApiError, coreList, coreRequest, type CorePage } from './core';
 export type AcknowledgementMode = 'OBJECT_VERIFIED' | 'OUTCOME_ACKNOWLEDGED';
 type OperationState = 'PENDING' | 'UNKNOWN' | 'COMMITTED' | 'NOT_APPLIED';
 type Reference = {
-    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file';
+    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name';
     id: string;
     employee_id?: string;
+    execution_id?: string;
     brand_id?: string;
     module_id?: string;
     application_id?: string;
@@ -123,6 +124,18 @@ async function findObject(path: string, matches: (row: Row) => boolean, signal: 
 async function verifyObject(actor: string, row: OperationReceipt, signal: AbortSignal) {
     const ref = row.result_ref;
     if (!ref || !validID(ref.id)) throw new Error('回执缺少有效的对象引用。');
+    if(ref.type==='task-notification' && validID(ref.execution_id) && ref.employee_id===actor && positive(ref.revision)) {
+        const object=await coreRequest<Row>(`/me/executions/${enc(ref.execution_id)}/notifications`,{signal});
+        if(object?.notification_id===ref.id && object.execution_id===ref.execution_id &&
+            positive(object.revision) && object.revision>=ref.revision) return;
+        throw new Error('任务提醒或版本与回执不匹配，确认未提交。');
+    }
+    if(ref.type==='execution-display-name' && ref.employee_id===actor && positive(ref.revision)) {
+        const object=await coreRequest<Row>(`/me/executions/${enc(ref.id)}/display-name`,{signal});
+        if(object?.execution_id===ref.id && typeof object.display_name==='string' &&
+            positive(object.revision) && object.revision>=ref.revision)return;
+        throw new Error('任务名称或版本与回执不匹配，确认未提交。');
+    }
     if (ref.type === 'file' && validID(ref.brand_id) && validID(ref.module_id) && validID(ref.application_id) && positive(ref.version)) {
         const object = await coreRequest<Row>(`/files/${enc(ref.id)}/metadata?brand_id=${enc(ref.brand_id)}`, { signal });
         if (object && object.file_id === ref.id && object.brand_id === ref.brand_id && object.module_id === ref.module_id &&
@@ -145,7 +158,7 @@ async function verifyObject(actor: string, row: OperationReceipt, signal: AbortS
                     object => object.grant_id === ref.id && object.employee_id === ref.employee_id && object.brand_id === ref.brand_id &&
                         object.module_id === ref.module_id && object.application_id === ref.application_id && versionMatches(object) &&
                         (object.revision !== revision || object.status === (row.operation_type === 'employee.grant.revoke' ? 'REVOKED' : 'ACTIVE')), signal)) return;
-            } else if (ref.type !== 'file' && ref.type !== 'grant' && Object.hasOwn(targets, ref.type)) {
+            } else if (ref.type !== 'file' && ref.type !== 'grant' && ref.type !== 'task-notification' && ref.type !== 'execution-display-name' && Object.hasOwn(targets, ref.type)) {
                 const [path, key] = targets[ref.type];
                 if (await findObject(path, object => object[key] === ref.id && versionMatches(object) &&
                     (ref.type !== 'application' || object.module_id === ref.module_id), signal)) return;

@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, coreAll, coreList, coreRequest } from '../api/core';
 import { message, type Failure } from './OperationGuard';
+import DetailDrawer from './DetailDrawer';
 import AdminTable from './AdminTable';
+import AdminAreaOverview from './AdminAreaOverview';
 import AuditTrend, { type AuditSummary } from './AuditTrend';
 
 type AuditRow = Record<string, unknown>;
@@ -14,6 +16,16 @@ type Reads = { summary: Reading<AuditSummary>; failures: Reading<Page>; details:
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 const initialFilters: Filters = { date: '', brand_id: '', actor_id: '', application_id: '', from: '', to: '', status: '' };
 const auditColumns: [string, string][] = [['occurred_at','北京时间'],['actor_id','员工'],['brand_id','品牌'],['application_id','应用'],['action','操作'],['status','结果'],['receipt_id','收据']];
+const areaAuditColumns: [string, string][] = [
+  ['occurred_at', '发生时间'], ['category', '事件类型'], ['actor_id', '操作者'], ['scope', '品牌 / 应用'],
+  ['object', '操作对象'], ['status', '结果'], ['receipt_id', '关联 ID'],
+];
+const auditCategories: Record<string, string> = {MANAGEMENT: '管理操作', AUTHENTICATION: '身份认证', BUSINESS: '业务事件'};
+const displayID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+function auditID(row: AuditRow, ...keys: string[]) {
+  const details = row.details as Record<string, unknown> | undefined;
+  return keys.map(key => details?.[key]).find((value): value is string => typeof value === 'string' && displayID.test(value));
+}
 const auditTime = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium'});
 const auditStatuses: Record<string,string> = {success:'成功',failed:'失败',cancelled:'已取消',partial:'部分完成'};
 const filterCatalogs = {
@@ -34,6 +46,8 @@ function summaryResponse(value: AuditSummary) {
       value.coverage?.source !== 'CORE_STORED_AUDIT' || typeof value.coverage.complete !== 'boolean' ||
       !['UNVERIFIED','VERIFIED_BUSINESS_ACTORS'].includes(value.coverage.employee_scope) ||
       !count(value.totals?.audit_event_count) || !count(value.totals?.failed_audit_event_count) ||
+      [value.totals.management_event_count, value.totals.permission_change_event_count]
+        .some(metric => metric !== undefined && !count(metric)) ||
       !(value.totals.audited_employee_count === null || count(value.totals.audited_employee_count)) ||
       !Array.isArray(value.hourly) || value.hourly.length !== 24 ||
       value.hourly.some(bucket => !timestamp(bucket?.start_at) || typeof bucket.is_partial !== 'boolean' ||
@@ -73,11 +87,14 @@ function auditPaths(filters: Filters) {
   };
 }
 
-export default function AuditDashboard() {
+export default function AuditDashboard({areaPresentation = false}: {areaPresentation?: boolean}) {
+  const [detail,setDetail]=useState<{list:'failures'|'details';row:AuditRow;button:HTMLButtonElement}>();
   const [filters, setFilters] = useState(initialFilters);
   const [reads, setReads] = useState(resetReads);
   const [denied, setDenied] = useState('');
   const [filterError, setFilterError] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [category, setCategory] = useState('');
   const active = useRef(initialFilters);
   const paths = useRef(auditPaths(initialFilters));
   const requests = useRef<Partial<Record<keyof Reads, AbortController>>>({});
@@ -135,7 +152,8 @@ export default function AuditDashboard() {
     }));
     try {
       if (key === 'summary') {
-        const data = summaryResponse(await coreRequest<AuditSummary>(path, { signal }));
+        const data = summaryResponse(await coreRequest<AuditSummary>(path,
+          areaPresentation ? { signal, auditManagementMetrics: true } : { signal }));
         if (!signal.aborted) setReads(previous => ({ ...previous, summary: { data, pending: false, error: '' } }));
       } else {
         const data = await coreList<AuditRow>(cursor ? `${path}&cursor=${encodeURIComponent(cursor)}` : path, signal);
@@ -205,21 +223,64 @@ export default function AuditDashboard() {
     for (const key of changed.length ? changed : keys) void read(key);
   }
 
+  function clearFilters() {
+    setFilters(initialFilters);
+    setFilterError('');
+    setKeyword('');
+    setCategory('');
+    active.current = initialFilters;
+    revalidate();
+  }
+
+  const resultFilter=<label>结果<select value={filters.status} onChange={event => setFilters({ ...filters, status: event.target.value })}>
+    <option value="">全部</option><option value="success">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="partial">部分完成</option>
+  </select></label>;
+
+  function catalogLabel(field: FilterCatalog, value: unknown) {
+    return catalogs[field]?.find(option => option.id === value)?.name ?? (typeof value === 'string' && value ? value : undefined);
+  }
+
+  function filterDetails(row: AuditRow) {
+    const text = keyword.trim().toLowerCase();
+    const candidates = [row.actor_id, catalogLabel('actor_id', row.actor_id), row.action, row.receipt_id,
+      auditID(row, 'resource_id', 'employee_id', 'grant_id', 'role_id', 'task_id'), auditID(row, 'request_id', 'correlation_id')];
+    return (!category || row.category === category) && (!text || candidates.some(value => typeof value === 'string' && value.toLowerCase().includes(text)));
+  }
+
   function renderList(key: 'failures' | 'details', title: string, pageLabel: string) {
     const { data, pending, error, restart } = reads[key];
     const cursor = data?.next_cursor;
-    return <section id={`audit-${key}`} aria-label={title} aria-busy={pending}>
+    const shown = areaPresentation && key === 'details' ? data?.items.filter(filterDetails) : data?.items;
+    return <section className={areaPresentation ? 'area-demo-result' : undefined} id={`audit-${key}`} aria-label={title} aria-busy={pending}>
       <h3>{title}</h3>
       {pending && <p role="status">正在查询{title}…</p>}
       {error && <p role="alert">{error}</p>}
-      {data && <AdminTable rows={data.items} columns={auditColumns} renderCell={(column,row)=>{
+      {data && <AdminTable rows={shown ?? []} columns={areaPresentation ? areaAuditColumns : auditColumns}
+        actions={row=><button type="button" className="dw-button" aria-haspopup="dialog" onClick={event=>setDetail({list:key,row,button:event.currentTarget})}>详情</button>} renderCell={(column,row)=>{
         if (column === 'occurred_at' && typeof row.occurred_at === 'string' && Number.isFinite(Date.parse(row.occurred_at))) {
           return <time dateTime={row.occurred_at}>{auditTime.format(new Date(row.occurred_at))}</time>;
         }
         if (column === 'status' && typeof row.status === 'string') return auditStatuses[row.status];
+        if (areaPresentation && column === 'category' && typeof row.category === 'string') return auditCategories[row.category];
+        if (areaPresentation && column === 'scope') return [catalogLabel('brand_id',row.brand_id), catalogLabel('application_id',row.application_id)].filter(Boolean).join(' / ') || '—';
+        if (areaPresentation && column === 'object') return <span className="area-demo-account">
+          {typeof row.action === 'string' && row.action}<small>{auditID(row, 'resource_id', 'employee_id', 'grant_id', 'role_id', 'task_id')}</small>
+        </span>;
+        if (areaPresentation && column === 'receipt_id') return <span className="area-demo-account">
+          {typeof row.receipt_id === 'string' ? row.receipt_id : '—'}<small>{auditID(row, 'request_id', 'correlation_id')}</small>
+        </span>;
         if (Object.hasOwn(filterCatalogs,column)) return catalogs[column as FilterCatalog]?.find(option=>option.id===row[column])?.name;
         return undefined;
       }}/>}
+      {detail?.list===key && shown?.includes(detail.row) && <DetailDrawer title="审计事件详情" closeLabel="关闭审计详情" trigger={detail.button} onClose={()=>setDetail(undefined)}>
+        <dl className="dw-dispatch-detail">{[
+          ['发生时间',typeof detail.row.occurred_at==='string' && Number.isFinite(Date.parse(detail.row.occurred_at))?auditTime.format(new Date(detail.row.occurred_at)):undefined],
+          ['操作者',detail.row.actor_id],['品牌',detail.row.brand_id],['应用',detail.row.application_id],
+          ['操作',detail.row.action],['对象编号',auditID(detail.row,'resource_id','employee_id','grant_id','role_id','task_id')],
+          ['结果',auditStatuses[String(detail.row.status)]??detail.row.status],['回执编号',detail.row.receipt_id],
+          ['请求编号',auditID(detail.row,'request_id')],['关联编号',auditID(detail.row,'correlation_id')],
+        ].map(([label,value])=><React.Fragment key={String(label)}><dt>{String(label)}</dt><dd>{typeof value==='string' && value?value:'—'}</dd></React.Fragment>)}</dl>
+      </DetailDrawer>}
       {error && <button type="button" onClick={() => void read(key, restart ? undefined : cursor || undefined)}>
         {restart ? '重新查询' : '重试'}{title}
       </button>}
@@ -228,16 +289,38 @@ export default function AuditDashboard() {
   }
 
   if (denied) return <p role="alert">{denied}</p>;
+  const summary = reads.summary.data;
   return <>
-    <nav className="audit-jump-links" aria-label="审计页面导航">
+    {!areaPresentation && <nav className="audit-jump-links" aria-label="审计页面导航">
       <a href="#audit-overview">概览</a><a href="#audit-filters">筛选</a><a href="#audit-failures">最新失败</a><a href="#audit-details">审计明细</a>
-    </nav>
+    </nav>}
     <div id="audit-overview">
     {reads.summary.pending && <p role="status">正在查询审计汇总…</p>}
     {reads.summary.error && <><p role="alert">{reads.summary.error}</p><button type="button" onClick={() => void read('summary')}>重试审计汇总</button></>}
-    {reads.summary.data && <AuditTrend summary={reads.summary.data}/>}
+    {areaPresentation && <AdminAreaOverview title="管理审计" source="Core 已记录事件" metrics={[
+      ['管理操作事件', summary?.totals.management_event_count ?? null,
+        summary?.totals.management_event_count === undefined ? '暂不可统计' : '所选日期与范围'],
+      ['权限变更', summary?.totals.permission_change_event_count ?? null,
+        summary?.totals.permission_change_event_count === undefined ? '暂不可统计' : '已记录的成功权限变更'],
+      ['访问拒绝', null, '暂无独立统计来源'], ['UNKNOWN 操作', null, '以操作回执核对为准'],
+    ]} notesTitle="审计覆盖说明" notesSource="可信边界" notes={[
+      ['管理操作审计', '展示 Core 已持久化的审计记录。'],
+      ['员工实际使用行为', '已记录的身份和业务事件可查，页面访问量与在线人数未纳入。'],
+      ['跨模块业务终态', '按已接入且可信的业务回传核对。'],
+    ]}/>}
+    {summary && (areaPresentation ? <details className="area-demo-trend"><summary>查看审计趋势</summary><AuditTrend summary={summary}/></details> : <AuditTrend summary={summary}/>)}
     </div>
-    <form id="audit-filters" className="admin-form" onSubmit={apply}>
+    {areaPresentation && <div className="area-demo-filters" role="group" aria-label="审计快速筛选">
+      <label>操作者、对象或关联 ID<input type="search" value={keyword} onChange={event => setKeyword(event.target.value)}/></label>
+      <label>事件类型<select value={category} onChange={event => setCategory(event.target.value)}>
+        <option value="">全部事件类型</option>{Object.entries(auditCategories).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      {resultFilter}
+      <button type="button" className="dw-button" onClick={clearFilters}>清除筛选</button>
+      <button type="submit" className="dw-button primary" form="audit-filters">查询审计</button>
+      <p className="area-demo-subtext audit-filter-scope">关键词与事件类型即时筛选已加载的审计明细。结果在查询后生效。</p>
+    </div>}
+    <form id="audit-filters" className={areaPresentation ? 'admin-form area-demo-audit-filters' : 'admin-form'} onSubmit={apply}>
       <fieldset><legend>汇总与列表共用筛选</legend>
         <label>审计日期（北京时间）<input type="date" min="2000-01-01" max={dateFormat.format(new Date())} value={filters.date} onChange={event => setFilters({ ...filters, date: event.target.value })}/></label>
         {(Object.keys(filterCatalogs) as FilterCatalog[]).map(key =>
@@ -249,14 +332,13 @@ export default function AuditDashboard() {
       <fieldset><legend>仅筛选审计明细 · 北京时间</legend>
         <label>起始时间<input type="datetime-local" value={filters.from} onChange={event => setFilters({ ...filters, from: event.target.value })}/></label>
         <label>结束时间（不含）<input type="datetime-local" value={filters.to} onChange={event => setFilters({ ...filters, to: event.target.value })}/></label>
-        <label>结果<select value={filters.status} onChange={event => setFilters({ ...filters, status: event.target.value })}>
-          <option value="">全部</option><option value="success">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="partial">部分完成</option>
-        </select></label>
+        {!areaPresentation && resultFilter}
       </fieldset>
-      <button type="submit">查询审计</button>
+      {!areaPresentation && <button type="submit">查询审计</button>}
       {filterError && <p role="alert">{filterError}</p>}
     </form>
-    {renderList('failures', '最新失败', '加载更多失败记录')}
+    {!areaPresentation && renderList('failures', '最新失败', '加载更多失败记录')}
     {renderList('details', '审计明细', '加载更多审计明细')}
+    {areaPresentation && <><h2>审计与安全异常</h2>{renderList('failures', '最新失败', '加载更多失败记录')}</>}
   </>;
 }

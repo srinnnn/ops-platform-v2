@@ -3,6 +3,7 @@ package core
 import (
 	"gorm.io/gorm"
 	"testing"
+	"time"
 )
 
 func testApp(t *testing.T) *App {
@@ -29,3 +30,5 @@ func testApp(t *testing.T) *App {
 	t.Cleanup(func() { s, _ := db.DB(); _ = s.Close() })
 	return a
 }
+
+func syntheticGrantStart() *time.Time { at := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC); return &at }

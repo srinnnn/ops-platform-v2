@@ -22,7 +22,7 @@ import (
 // Neither startup nor request handling enrolls a node or changes this record.
 type HAConfig struct {
 	// Empty retains the original two-replica contract and its JSON digest.
-	// SIT allows one replica or the explicitly configured two-replica review pilot.
+	// SIT supports one replica or two replicas backed by shared file storage.
 	DeploymentEnvironment       string `json:"deployment_environment,omitempty"`
 	Replicas                    int    `json:"replicas"`
 	ClusterID                   string `json:"cluster_id"`
@@ -53,7 +53,11 @@ func (c Config) validateHATopology() error {
 }
 
 func (c Config) validSITReplicaCount() bool {
-	return c.HA.Replicas == 1 || (c.HA.Replicas == 2 && c.SharedNASRoot != "" && c.SharedWorkload != nil && c.SharedWorkload.VerifierRef != "")
+	if c.HA.Replicas == 1 {
+		return true
+	}
+	return c.HA.Replicas == 2 && c.SharedNASRoot != "" &&
+		(basePlatformDelivery || (c.SharedWorkload != nil && c.SharedWorkload.VerifierRef != ""))
 }
 
 type HAContract struct {
@@ -265,18 +269,49 @@ func checkHASchema(db *gorm.DB) error {
 	return checkHARequiredSchema(db, false)
 }
 
+func checkDeploymentSchema(c Config, db *gorm.DB, requireDictionary bool) error {
+	if err := checkHARequiredSchema(db, requireDictionary); err != nil {
+		return err
+	}
+	if !basePlatformDelivery || c.Mode != "production" {
+		return nil
+	}
+	// checkHARequiredSchema already verifies the structure for each recorded migration.
+	versions := []string{feedbackSchema, feedbackScopeSchema, workflowTemplateSchema}
+	var count int64
+	if err := db.Model(&SchemaMigration{}).Where("version IN ?", versions).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != int64(len(versions)) {
+		return errors.New("BASE_PLATFORM_SCHEMA_NOT_READY")
+	}
+	return nil
+}
+
 func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	var rows []SchemaMigration
 	if err := db.Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) < 8 || len(rows) > 15 {
+	if len(rows) < 8 || len(rows) > 22 {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 	}
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
-	dictionary := false
+	dictionary, grantValidity, brandConfirmation := false, false, false
 	for _, row := range rows {
 		switch row.Version {
+		case executionDisplayNameSchema:
+			if err := validateExecutionDisplayNameSchema(db); err != nil {
+				return err
+			}
+		case taskNotificationRequestSchema:
+			if err := validateTaskNotificationRequestSchema(db); err != nil {
+				return err
+			}
+		case taskNotificationSchema:
+			if err := validateTaskNotificationSchema(db); err != nil {
+				return err
+			}
 		case "0001_core_go":
 			old = true
 		case haSchemaVersion:
@@ -320,14 +355,32 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 			if err := validateReviewSessionSchema(db); err != nil {
 				return err
 			}
+		case bioreRulesSchema:
+			if err := validateBioreRuleSchema(db); err != nil {
+				return err
+			}
+		case brandConfirmationSchemaVersion:
+			brandConfirmation = true
+		case grantValiditySchemaVersion:
+			grantValidity = true
+		case workflowTemplateSchema:
+			if err := validateWorkflowTemplateSchema(db); err != nil {
+				return err
+			}
 		case FieldDictionarySchemaVersion:
 			dictionary = true
 		default:
 			return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 		}
 	}
-	if !old || !ha || !brand || !upload || !bootstrap || !receipts || !uac || !current || (requireDictionary && !dictionary) {
+	if !old || !ha || !brand || !upload || !bootstrap || !receipts || !uac || !current || !grantValidity || !brandConfirmation || (requireDictionary && !dictionary) {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
+	}
+	if err := validateBrandConfirmationSchema(db); err != nil {
+		return err
+	}
+	if err := validateGrantValiditySchema(db); err != nil {
+		return err
 	}
 	for _, model := range []any{&HAContract{}, &HASecret{}, &CursorConsumption{}, &FileUploadIntent{}} {
 		if !db.Migrator().HasTable(model) {
@@ -365,7 +418,7 @@ func InitializeHAContract(c Config, db *gorm.DB, v SecretStore) error {
 		return err
 	}
 	return coreTransaction(db, func(tx *gorm.DB) error {
-		if err := checkHASchema(tx); err != nil {
+		if err := checkDeploymentSchema(c, tx, false); err != nil {
 			return err
 		}
 		if err := checkBindingEnrollment(c, tx); err != nil {
@@ -403,7 +456,7 @@ func RenewHAContract(c Config, db *gorm.DB, v SecretStore) error {
 		if err := checkBindingEnrollment(c, tx); err != nil {
 			return err
 		}
-		if err := checkHASchema(tx); err != nil {
+		if err := checkDeploymentSchema(c, tx, false); err != nil {
 			return err
 		}
 		if err := lock(tx).First(&SchemaMigration{}, "version = ?", CurrentSchemaVersion).Error; err != nil {
@@ -457,6 +510,8 @@ type haBridge struct {
 	predecessor             *HAContract
 	successor               HAContract
 	requiredSuccessorSchema string
+	compatibleRecovery      *HAContract
+	previousRelease         *HAContract
 }
 
 func setupHA(a *App) error { return setupHAWithBridge(a, nil) }
@@ -474,7 +529,7 @@ func setupHAWithBridge(a *App, bridge *haBridge) error {
 	}
 	check := func(ctx context.Context) error {
 		db := a.DB.WithContext(ctx)
-		if err := checkHARequiredSchema(db, expected.SchemaVersion == FieldDictionarySchemaVersion); err != nil {
+		if err := checkDeploymentSchema(a.Config, db, expected.SchemaVersion == FieldDictionarySchemaVersion); err != nil {
 			return fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
 		var actual HAContract
@@ -484,7 +539,8 @@ func setupHAWithBridge(a *App, bridge *haBridge) error {
 		if actual == expected {
 			return nil
 		}
-		if bridge != nil && actual == bridge.successor {
+		if bridge != nil && (actual == bridge.successor || (bridge.compatibleRecovery != nil && actual == *bridge.compatibleRecovery) ||
+			(bridge.previousRelease != nil && actual == *bridge.previousRelease)) {
 			versions := []string{bindingSchema, workspaceSchema}
 			if bridge.requiredSuccessorSchema != "" {
 				versions = append(versions, bridge.requiredSuccessorSchema)

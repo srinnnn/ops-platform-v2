@@ -7,14 +7,9 @@ test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
 test -z "$(git status --porcelain --untracked-files=normal)"
 test "${BRANCH_NAME:-}" = 'build/portal-bee-static-build'
 
-# The company runner provides a pinned base and its approved push target.
-base="${PORTAL_NGINX_IMAGE:?Set PORTAL_NGINX_IMAGE to an approved digest reference}"
-repository="${PORTAL_IMAGE_REPOSITORY:?Set PORTAL_IMAGE_REPOSITORY to the approved registry repository}"
-approved_base_sha=29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9
-[[ "$base" =~ ^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]+)?/ic/nginx@sha256:$approved_base_sha$ ]] ||
-    { echo 'Expected the approved company ic/nginx digest in PORTAL_NGINX_IMAGE' >&2; exit 1; }
-[[ "$repository" =~ ^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]+)?/rsc-1zu/rsc-1zu_ops-portal$ ]] ||
-    { echo 'Expected the approved Portal repository path in PORTAL_IMAGE_REPOSITORY' >&2; exit 1; }
+# Observed in company Harbor #10: ic/nginx:1.29.1, Linux/amd64.
+base='ic-harbor.baozun.com/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9'
+repository='alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal'
 # Match Core and BEE's standard version format; full source SHA stays in the receipt/label.
 image="$repository:${GIT_COMMIT:0:7}"
 output="dist/bee/$BUILD_NUMBER-$GIT_COMMIT"
@@ -191,16 +186,45 @@ http {
         listen 8000;
         location = /api/core/v1/me {
             if ($request_uri != "/api/core/v1/me?probe=a%2Fb") { return 400; }
-            if ($host != "portal.fixture.invalid") { return 400; }
+            if ($host != "rscsiyu-sit.baozun.com") { return 400; }
             if ($http_x_forwarded_proto != https) { return 400; }
             return 401 'UNAUTHENTICATED';
+        }
+        location = /api/core/v1/service-task-workspaces/P4/fixture-app/fixture-brand/tasks {
+            default_type application/json;
+            if ($request_uri != "/api/core/v1/service-task-workspaces/P4/fixture-app/fixture-brand/tasks?cursor=0") { return 400; }
+            if ($host != "rscsiyu-sit.baozun.com") { return 400; }
+            if ($http_x_forwarded_proto != https) { return 400; }
+            if ($http_authorization != "Bearer __WORKSPACE_PROBE_BEARER__") { return 401 '{"code":"UNAUTHENTICATED"}'; }
+            return 200 '{"items":[],"next_cursor":null}';
         }
     }
     server {
         listen 8001;
+        location = /workbench/p2/dam/api/health { return 403 '{"error":"PERMISSION_DENIED"}'; }
+        location = /workbench/p2/auth/me {
+            default_type application/json;
+            if ($request_uri != "/workbench/p2/auth/me?brand=fixture") { return 400; }
+            if ($http_x_forwarded_proto != https) { return 400; }
+            if ($http_cookie != "probe=session") { return 401 '{"error":"UNAUTHENTICATED"}'; }
+            return 200 '{"brand":"fixture"}';
+        }
+        location = /workbench/p2/api/workspace-entry {
+            if ($request_uri != "/workbench/p2/api/workspace-entry?brand_id=fixture") { return 400; }
+            return 200 'P2_SYNTHETIC';
+        }
+        location = /workbench/p2/api/vector/image-search {
+            client_max_body_size 11m;
+            if ($request_method != POST) { return 405; }
+            if ($http_cookie != "probe=session") { return 401; }
+            if ($http_x_csrf_token != "probe") { return 403; }
+            return 200 'P2_UPLOAD_SYNTHETIC';
+        }
+        location = /api/p3/v1/health { return 200 'P3_SYNTHETIC'; }
+        location = /p1/fixture/daily/api/health { return 200 'P1_SYNTHETIC'; }
         location = /api/p4/v2/tasks {
             if ($request_uri != "/api/p4/v2/tasks?probe=a%2Fb") { return 400; }
-            if ($host != "portal.fixture.invalid") { return 400; }
+            if ($host != "rscsiyu-sit.baozun.com") { return 400; }
             if ($http_x_forwarded_proto != https) { return 400; }
             if ($http_cookie != "probe=session") { return 401; }
             if ($http_x_csrf_token != "probe") { return 403; }
@@ -211,23 +235,61 @@ http {
     }
 }
 NGINX
-core_fixture=$(docker create --network "$network" --network-alias core-fixture.sit.svc.cluster.local \
+# The fixture accepts a new bearer for each isolated test run.
+probe_bearer=$(cat /proc/sys/kernel/random/uuid)
+sed -i "s/__WORKSPACE_PROBE_BEARER__/$probe_bearer/g" "$output/core-fixture.conf"
+core_fixture=$(docker create --network "$network" --network-alias rsc-1zu-ops-core.sit.svc.cluster.local \
     --network-alias synthetic-business.sit.svc.cluster.local \
     --entrypoint /usr/sbin/nginx "$base" -c /tmp/mock-core.conf -g 'daemon off;')
 docker cp "$output/core-fixture.conf" "$core_fixture:/tmp/mock-core.conf"
 docker start "$core_fixture"
-container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit --env CORE_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
-    --env PORTAL_SIT_SERVER_NAME=portal.fixture.invalid "$image_id")
+container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit "$image_id")
 wait_ready
 check_http '/api/core/v1/me?probe=a%2Fb' 401
 test "$(docker exec "$container" cat /tmp/check-body)" = UNAUTHENTICATED
+workspace='/api/core/v1/service-task-workspaces/P4/fixture-app/fixture-brand/tasks?cursor=0'
+check_http "$workspace" 401
+test "$(docker exec "$container" cat /tmp/check-body)" = '{"code":"UNAUTHENTICATED"}'
+test "$(printf 'Authorization: Bearer %s\n' "$probe_bearer" |
+    docker exec -i "$container" curl -fsS --max-time 5 --header @- \
+    "http://127.0.0.1:8080$workspace")" = '{"items":[],"next_cursor":null}'
+check_http /workbench/p2/app.js 404
 check_http /api/p4/v2/standards 503
 docker exec "$container" grep -q P4_ROUTING_NOT_CONFIGURED /tmp/check-body
 check_http /api/unknown 503
 stop_gracefully
-container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit --env CORE_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
-    --env PORTAL_SIT_SERVER_NAME=portal.fixture.invalid --env P4_SIT_SERVICE=synthetic-business.sit.svc.cluster.local:8001 "$image_id")
+container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit \
+    --env P4_SIT_SERVICE=synthetic-business.sit.svc.cluster.local:8001 "$image_id")
 wait_ready
+check_http /p1/fixture/daily/api/health 200
+check_http /api/p3/v1/health 503
+check_http /workbench/p2/app.js 404
+stop_gracefully
+container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit \
+    --env FUNCTIONS_SIT_SERVICE=synthetic-business.sit.svc.cluster.local:8001 "$image_id")
+wait_ready
+check_http /workbench/p2/healthz 404
+check_http /workbench/p2/auth/me.js 404
+check_http /workbench/p2/dam/api/health 403
+test "$(docker exec "$container" cat /tmp/check-body)" = '{"error":"PERMISSION_DENIED"}'
+check_http '/workbench/p2/auth/me?brand=fixture' 401
+test "$(docker exec "$container" cat /tmp/check-body)" = '{"error":"UNAUTHENTICATED"}'
+test "$(docker exec "$container" curl -fsS --max-time 5 -H 'Cookie: probe=session' \
+    'http://127.0.0.1:8080/workbench/p2/auth/me?brand=fixture')" = '{"brand":"fixture"}'
+check_http '/workbench/p2/api/workspace-entry?brand_id=fixture' 200
+test "$(docker exec "$container" cat /tmp/check-body)" = P2_SYNTHETIC
+# Exercise a 10 MiB photo plus the browser's multipart envelope.
+test "$(docker exec "$container" sh -ec 'dd if=/dev/zero bs=1048576 count=10 2>/dev/null |
+    curl -fsS --max-time 30 -H "Cookie: probe=session" -H "X-CSRF-Token: probe" \
+        -F "image=@-;filename=fixture.jpg" http://127.0.0.1:8080/workbench/p2/api/vector/image-search')" = P2_UPLOAD_SYNTHETIC
+check_http /p1/fixture/daily/api/health 200
+test "$(docker exec "$container" cat /tmp/check-body)" = P1_SYNTHETIC
+check_http /api/p3/v1/health 200
+test "$(docker exec "$container" cat /tmp/check-body)" = P3_SYNTHETIC
+check_http /workbench/p2/app.js 404
+check_http /workbench/p2/api/core/v1/me 404
+check_http /p1/fixture/daily/index.html 404
+check_http /workbench/p2/missing-asset.js 404
 check_http '/api/p4/v2/tasks?probe=a%2Fb' 401
 test "$(docker exec "$container" curl -fsS --max-time 5 -X POST -H 'Cookie: probe=session' \
     -H 'X-CSRF-Token: probe' -H 'Idempotency-Key: synthetic-probe' \

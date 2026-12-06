@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BioreReview from './BioreReview';
 import { bioreApp, bioreBrand, taskDetail, taskPage } from '../api/p4';
+import {saveLocalPreparation,findLocalPreparation} from './reviewNavigation';
 
 vi.mock('./ReviewArchive', () => ({ default: () => null }));
 const employee = 'employee-sample';
@@ -79,7 +80,7 @@ function selectWorkbook() {
   fireEvent.change(screen.getByLabelText('上传机制表（XLSX）'), { target: { files: [file] } });
 }
 async function prepare() {
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   selectWorkbook();
   await screen.findByLabelText('店铺名称');
   fireEvent.change(screen.getByLabelText('店铺名称'), { target: { value: 'shop1' } });
@@ -90,6 +91,7 @@ async function prepare() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 it.each(['disconnect', 'conflict'])(
@@ -283,7 +285,7 @@ it('keeps platform task creation behind durable submission key storage', async (
       <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
     </MemoryRouter>,
   );
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw Error('quota');
   });
@@ -303,7 +305,7 @@ it('creates and binds at upload and dispatches only after confirmation of the sa
     const url = new URL(path, 'https://portal.invalid');
     if (url.pathname.endsWith('/drafts') && opts.method === 'POST') {
       sequence.push('create');
-      expect(JSON.parse(String(opts.body))).toEqual({ filename: source.name, size: source.size, sha256: source.sha256 });
+      expect(JSON.parse(String(opts.body))).toEqual({ filename: source.name, size: source.size, sha256: source.sha256, calculation_owner:'functions' });
       return resolveJson({ task_id: row.task_id, state: 'AWAITING_UPLOAD', source });
     }
     if (url.pathname.endsWith('/intent')) {
@@ -341,17 +343,95 @@ it('creates and binds at upload and dispatches only after confirmation of the sa
     return preparation(url, opts.method) ?? resolveJson({ items: [], next_cursor: null });
   });
   vi.stubGlobal('fetch', transport);
+  const onDenied = vi.fn();
+  function WorkspaceSlot() {
+    const {state} = useLocation();
+    const origin = state?.returnSection ?? 'home';
+    return <>
+      <output aria-label="返回工作台">{origin}</output>
+      <BioreReview key={origin} employee={employee} canCreate onDenied={onDenied} />
+    </>;
+  }
   render(
-    <MemoryRouter>
-      <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
+    <MemoryRouter initialEntries={[{pathname:'/workspace/create',search:'?task_entry=biore&mode=create',
+      state:{returnSection:'workbench-p4',returnBrandId:bioreBrand}}]}>
+      <WorkspaceSlot/>
     </MemoryRouter>,
   );
   await prepare();
+  expect(screen.getByLabelText('返回工作台').textContent).toBe('workbench-p4');
   expect(sequence).toEqual(['create', 'bind', 'upload']);
   fireEvent.click(screen.getByText('确认并开始复查'));
   await screen.findByText('排队中');
   expect(screen.getByRole('progressbar', { name: '复查执行进度' }).getAttribute('aria-valuenow')).toBe('2');
   expect(sequence).toEqual(['create', 'bind', 'upload', 'confirm', 'bind', 'dispatch']);
+});
+
+it('does not dispatch a confirmed task until a scope refresh completes', async () => {
+  let confirmed: (value: Response) => void = () => {throw Error('confirmation has not started');};
+  const transport = vi.fn((path: string, opts: RequestInit) => {
+    const url = new URL(path, 'https://portal.invalid');
+    if (url.pathname.endsWith('/confirmation') && opts.method === 'PUT') {
+      return new Promise<Response>(resolve => {confirmed = resolve;});
+    }
+    return preparation(url, opts.method) ?? resolveJson({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  const onDenied=vi.fn();
+  const review=(suspended:boolean)=><MemoryRouter>
+    <BioreReview employee={employee} canCreate suspended={suspended} onDenied={onDenied}/>
+  </MemoryRouter>;
+  const view=render(review(false));
+  await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认并开始复查'}));
+  await waitFor(()=>expect(transport.mock.calls.some(([path])=>path.endsWith('/confirmation'))).toBe(true));
+  view.rerender(review(true));
+  confirmed(Response.json({...awaiting,execution_state:'PREPARED',input_manifest_ref:'input1'}));
+  await screen.findByText('确认或派发尚未完成，系统将继续核对原任务。');
+  expect(transport.mock.calls.some(([path])=>path.endsWith('/dispatch')||path.endsWith('/schedule'))).toBe(false);
+  expect(localStorage.getItem('portal:p4:create:' + JSON.stringify([employee,bioreBrand,bioreApp]))).toBe('review-1');
+});
+
+it.each([false,true])('validates the selected template against original sheet options; duplicate=%s',async(duplicate)=>{
+  const alternative={...upload.options[0],id:'second',sheet:'第二张'};
+  const withTwo={...awaiting,source:{...upload,sheets:['商品','第二张'],options:[
+    upload.options[0],alternative,...(duplicate?[{...alternative,id:'third'}]:[]),
+  ]}};
+  const transport=vi.fn((path:string,opts:RequestInit)=>{
+    const url=new URL(path,'https://portal.invalid');
+    if (url.pathname.endsWith('/review-1') && opts.method==='GET') return resolveJson(withTwo);
+    return preparation(url,opts.method) ?? resolveJson({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  render(<MemoryRouter initialEntries={['/brands/p4?task_id=review-1']}>
+    <BioreReview employee={employee} canCreate preferredSheet="第二张" onDenied={vi.fn()}/>
+  </MemoryRouter>);
+  const expected=duplicate?'商品':'第二张';
+  const sheet=await screen.findByLabelText('商品工作表') as HTMLSelectElement;
+  expect(sheet.value).toBe(expected);
+  fireEvent.click(screen.getByRole('button',{name:'预览商品和规则'}));
+  await waitFor(()=>{
+    const calls=transport.mock.calls.filter(([path])=>path.endsWith('/preview'));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(JSON.parse(String(calls[0][1].body)).sheet).toBe(expected);
+  });
+});
+
+it('cancels the queued automatic upload preview during a scope refresh', async () => {
+  const transport = vi.fn((path: string, opts: RequestInit) =>
+    preparation(new URL(path,'https://portal.invalid'),opts.method) ?? resolveJson({items:[],next_cursor:null}));
+  vi.stubGlobal('fetch',transport);
+  const onDenied=vi.fn();
+  const screenState=(suspended:boolean)=><MemoryRouter initialEntries={['/brands/p4?task_id=review-1']}>
+    <BioreReview employee={employee} canCreate suspended={suspended} onDenied={onDenied}/>
+  </MemoryRouter>;
+  const view=render(screenState(false));
+  expect(await screen.findByLabelText('店铺名称')).toBeTruthy();
+  view.rerender(screenState(true));
+  await new Promise(resolve=>setTimeout(resolve,500));
+  expect(transport.mock.calls.some(([path])=>path.endsWith('/preview')||path.includes('/service-task-bindings/'))).toBe(false);
+  view.rerender(screenState(false));
+  await waitFor(()=>expect(transport.mock.calls.some(([path])=>path.endsWith('/preview'))).toBe(true));
 });
 
 it('recovers a draft create lost before reaching P4 with the original upload key', async () => {
@@ -375,7 +455,7 @@ it('recovers a draft create lost before reaching P4 with the original upload key
       <BioreReview {...props} />
     </MemoryRouter>,
   );
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   selectWorkbook();
   await screen.findByText('offline');
   view.unmount();
@@ -384,7 +464,7 @@ it('recovers a draft create lost before reaching P4 with the original upload key
       <BioreReview {...props} />
     </MemoryRouter>,
   );
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   selectWorkbook();
   await screen.findByLabelText('店铺名称');
   expect(posts).toHaveLength(2);
@@ -409,7 +489,7 @@ it('recovers the same task when the original upload response is lost', async () 
       <CurrentLocation />
     </MemoryRouter>,
   );
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   selectWorkbook();
   await screen.findByLabelText('店铺名称');
   await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('?task_id=review-1'));
@@ -441,7 +521,7 @@ it('repairs a draft with a missing Core intent using the same task ID', async ()
       <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
     </MemoryRouter>,
   );
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   selectWorkbook();
   await screen.findByLabelText('店铺名称');
   expect(sequence).toEqual(['binding', 'intent', 'binding', 'upload']);
@@ -487,7 +567,7 @@ it('automatically previews a recognized option whose item_rows gives a count', a
       <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
     </MemoryRouter>,
   );
-  await screen.findByText('助手已连接');
+  await screen.findByLabelText('上传机制表（XLSX）');
   selectWorkbook();
   expect(await screen.findByRole('button', { name: '确认并开始复查' })).toBeTruthy();
 });
@@ -503,4 +583,39 @@ it('accepts compact Core-backed task list sources and still requires mappings on
   await expect(taskPage(employee, signal)).resolves.toEqual({ items: [summary], next: '125' });
   await expect(taskDetail(row.task_id, employee, signal)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   await expect(taskDetail(row.task_id, employee, signal)).resolves.toEqual(awaiting);
+});
+
+it('binds the original preparation after a lost draft response using the retained key and file identity',async()=>{
+  vi.stubEnv('MODE','local-biore');
+  const preference={enabled:true as const,kind:'person' as const,recipient_id:'80000000-0000-4000-8000-000000000003'};
+  const prep=saveLocalPreparation(employee,null,preference);
+  const draftKey='portal:p4:create:'+JSON.stringify([employee,bioreBrand,bioreApp])+':input:'+prep;
+  localStorage.setItem(draftKey,JSON.stringify({...source,key:'original-draft'}));
+  const transport=vi.fn((path:string,opts:RequestInit)=>{
+    const url=new URL(path,'https://portal.invalid');
+    if(url.pathname.endsWith('/tasks') && url.searchParams.get('idempotency_key')==='original-draft')
+      return resolveJson({items:[{...unuploaded,idempotency_key:'original-draft'}],next_cursor:null});
+    return preparation(url,opts.method) ?? resolveJson({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  render(<MemoryRouter initialEntries={[{pathname:'/workspace/create',search:'?task_entry=biore&mode=create',state:{localPreparationId:prep}}]}>
+    <BioreReview employee={employee} canCreate preparationId={prep} initialNotification={preference} onDenied={vi.fn()}/>
+  </MemoryRouter>);
+  await waitFor(()=>expect(findLocalPreparation(employee,prep,row.task_id)?.notification).toEqual(preference));
+  expect(transport.mock.calls.filter(([,opts])=>opts.method==='POST')).toHaveLength(0);
+});
+it.each([false,true])('keeps original dialog timing fixed during preparation; scheduled=%s',async scheduled=>{
+  vi.stubEnv('MODE','local-biore');
+  const plan=scheduled?'2099-01-01T12:00':null;
+  const prep=saveLocalPreparation(employee,plan);
+  vi.stubGlobal('fetch',vi.fn((path:string,opts:RequestInit)=>preparation(new URL(path,'https://portal.invalid'),opts.method) ?? resolveJson({items:[],next_cursor:null})));
+  render(<MemoryRouter initialEntries={[{pathname:'/workspace/create',search:'?task_entry=biore&mode=create',state:{localPreparationId:prep}}]}>
+    <BioreReview employee={employee} canCreate preparationId={prep} initialPlannedTime={plan} onDenied={vi.fn()}/>
+  </MemoryRouter>);
+  await screen.findByLabelText('上传机制表（XLSX）');
+  selectWorkbook();
+  const mode=await screen.findByLabelText('执行方式') as HTMLSelectElement;
+  expect(mode.disabled).toBe(true);
+  expect(mode.value).toBe(scheduled?'scheduled':'now');
+  if(scheduled)expect((screen.getByLabelText('复查执行时间（本机时区）') as HTMLInputElement).disabled).toBe(true);
 });

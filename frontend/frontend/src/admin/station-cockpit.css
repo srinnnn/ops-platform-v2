@@ -17,3 +17,7 @@
 .station-panel section[aria-label="今日任务快照"] {border-top:1px solid var(--dw-line);padding:12px 0}
 .station-panel section h3 {font-size:15px;margin:0 0 10px}
 .station-panel section h4 {font-size:13px;margin:10px 0 6px}
+.station-date-range {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.station-date-range label {display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
+.station-date-range input {max-width:100%}
+.station-date-range [role="alert"] {flex-basis:100%}

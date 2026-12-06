@@ -1,0 +1,80 @@
+.system-monitoring { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; min-width: 0; }
+.system-monitoring-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 34px;
+}
+.system-monitoring-metrics > section { min-width: 0; }
+.system-monitoring-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--dw-line);
+}
+.system-monitoring-heading h2 { margin: 0; font-size: 18px; }
+.system-monitoring-heading span,
+.system-monitoring-note { color: var(--dw-muted); font-size: 12px; }
+.system-monitoring-note { margin: 12px 0 0; }
+.system-monitoring > p { margin: 0; }
+
+.system-monitoring-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.system-monitoring-grid > div { min-width: 0; padding: 12px 14px 12px 0; border-bottom: 1px solid var(--dw-line); }
+.system-monitoring-grid > div:nth-child(even) { padding-inline: 14px 0; border-left: 1px solid var(--dw-line); }
+.system-monitoring-grid dt,
+.system-monitoring-services small { color: var(--dw-muted); font-size: 12px; }
+.system-monitoring-grid dd {
+  margin: 4px 0 0;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.system-monitoring-grid .system-monitoring-time { font-size: 18px; }
+
+.system-monitoring-services { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.system-monitoring-services thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.system-monitoring-services :is(th, td) {
+  padding: 12px 6px;
+  border-bottom: 1px solid var(--dw-line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.system-monitoring-services tbody th { font-weight: 650; }
+.system-monitoring-services small { display: block; margin-top: 2px; font-weight: 400; }
+.system-monitoring-service-state { width: clamp(96px, 18vw, 230px); }
+.system-monitoring-services td span { display: flex; align-items: center; gap: 8px; color: var(--dw-muted); }
+.system-monitoring-services td span::before {
+  content: '';
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dw-muted);
+}
+.system-monitoring-services td span[data-checked]::before { background: var(--dw-green); }
+.system-monitoring .station-table { margin: 0; }
+
+@media (max-width: 1100px) {
+  .system-monitoring-metrics { gap: 24px; }
+  .system-monitoring-grid dd { font-size: 24px; }
+}
+@media (max-width: 760px) {
+  .system-monitoring-metrics { grid-template-columns: minmax(0, 1fr); }
+}
+.system-monitoring .monitoring-drill { border:0; background:transparent; color:#58745e; font-size:10px; padding:2px; cursor:pointer; }
+.monitoring-alert-details dt { font-weight:650; margin-top:16px; }
+.monitoring-alert-details dd { margin:6px 0 0; padding-bottom:12px; border-bottom:1px solid var(--dw-line); overflow-wrap:anywhere; }

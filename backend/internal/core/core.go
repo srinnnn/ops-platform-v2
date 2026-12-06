@@ -61,18 +61,32 @@ type DataBatch struct {
 	Rows                               []map[string]any
 }
 type Config struct {
-	FieldDictionaryOperators map[string]string      `json:"field_dictionary_operators,omitempty"`
-	TaskDashboard            *TaskDashboardConfig   `json:"task_dashboard,omitempty"`
-	SharedWorkload           *SharedWorkloadConfig  `json:"shared_workload,omitempty"`
-	SharedNASRoot            string                 `json:"shared_nas_root,omitempty"`
-	FieldDictionary          *FieldDictionaryConfig `json:"field_dictionary,omitempty"`
-	SecretProvider           *SecretProviderConfig  `json:"secret_provider,omitempty"`
-	Logging                  *logging.Config        `json:"logging,omitempty"`
-	HA                       *HAConfig              `json:"ha,omitempty"`
-	Mode                     string                 `json:"mode"`
-	DatabaseDriver           string                 `json:"database_driver"`
-	DatabaseDSN              string                 `json:"database_dsn"`
-	DatabaseSecretRef        string                 `json:"database_secret_ref"`
+	TaskNotifications *TaskNotificationConfig `json:"task_notifications,omitempty"`
+
+	AntaImageBrandID              string                 `json:"anta_image_brand_id,omitempty"`
+	BioreRuleOperators            map[string]string      `json:"biore_rule_operators,omitempty"`
+	FieldDictionaryOperators      map[string]string      `json:"field_dictionary_operators,omitempty"`
+	HumanEffortView               bool                   `json:"human_effort_view,omitempty"`
+	RuntimeMetricsViews           bool                   `json:"runtime_metrics_views,omitempty"`
+	RuntimeAlertsView             bool                   `json:"runtime_alerts_view,omitempty"`
+	BusinessOutcomeTrendView      bool                   `json:"business_outcome_trend_view,omitempty"`
+	TaskNotificationDirectoryView bool                   `json:"task_notification_directory_view,omitempty"`
+	EmployeeTaskEvidenceView      bool                   `json:"employee_task_evidence_view,omitempty"`
+	DomainObservationsView        bool                   `json:"domain_observations_view,omitempty"`
+	BusinessExceptionsView        bool                   `json:"business_exceptions_view,omitempty"`
+	EmployeeActivityView          bool                   `json:"employee_activity_view,omitempty"`
+	BusinessOutcomesView          bool                   `json:"business_outcomes_view,omitempty"`
+	TaskDashboard                 *TaskDashboardConfig   `json:"task_dashboard,omitempty"`
+	SharedWorkload                *SharedWorkloadConfig  `json:"shared_workload,omitempty"`
+	SharedNASRoot                 string                 `json:"shared_nas_root,omitempty"`
+	FieldDictionary               *FieldDictionaryConfig `json:"field_dictionary,omitempty"`
+	SecretProvider                *SecretProviderConfig  `json:"secret_provider,omitempty"`
+	Logging                       *logging.Config        `json:"logging,omitempty"`
+	HA                            *HAConfig              `json:"ha,omitempty"`
+	Mode                          string                 `json:"mode"`
+	DatabaseDriver                string                 `json:"database_driver"`
+	DatabaseDSN                   string                 `json:"database_dsn"`
+	DatabaseSecretRef             string                 `json:"database_secret_ref"`
 	// Relative StorageRoot paths are resolved against the process working directory.
 	// This is an isolated local adapter directory, not an approved NAS location.
 	StorageRoot               string                `json:"storage_root"`
@@ -99,8 +113,18 @@ type Config struct {
 	BrandMasterOperators      map[string]string     `json:"brand_master_operators,omitempty"`
 
 	PortableReviewClosureScopes []ReviewPilotScope `json:"portable_review_closure_scopes,omitempty"`
+
+	HistoricalReviewAccess *HistoricalReviewAccessConfig `json:"historical_review_access,omitempty"`
 }
 type App struct {
+	rapidoRecovery *rapidoRecoveryGate
+	hcoAdmission   *hcoAdmission
+	antaImages     *antaImageStore
+	// The BAPE employee collector is pinned to the release image.
+	bapeCollectorDir    string
+	anfToolkits         *anfToolkitRelease
+	anfOnlyActivity     bool
+	legacyBAPEToolkit   bool
 	SharedTaskTrust     SharedTaskTrust
 	fieldDictionary     *fieldDictionary
 	taskWorkspaceGrants map[taskWorkspaceScopeKey]taskWorkspaceGrant
@@ -259,7 +283,7 @@ func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, 
 		if err := authorizationLookup(tx.First(&m, "employee_id = ? AND brand_id = ?", e.ID, bid).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 			return err
 		}
-		if !m.Active || m.Epoch != b.Epoch {
+		if !m.Active || !m.Confirmed || m.Epoch != b.Epoch {
 			return fail("RESOURCE_NOT_FOUND", 404)
 		}
 	}
@@ -288,15 +312,19 @@ func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, 
 	if err := authorizationLookup(tx.First(&m, "employee_id = ? AND brand_id = ? AND module_id = ?", e.ID, bid, module).Error, "PERMISSION_DENIED", 403); err != nil {
 		return err
 	}
-	if !m.Active || m.Epoch != b.Epoch {
+	if !m.Active || !m.Confirmed || m.Epoch != b.Epoch {
 		return fail("PERMISSION_DENIED", 403)
 	}
 	var gs []Grant
 	if err := tx.Where("employee_id = ? AND brand_id = ? AND module_id = ? AND application_id = ? AND epoch = ? AND status = ?", e.ID, bid, module, aid, b.Epoch, "ACTIVE").Find(&gs).Error; err != nil {
 		return err
 	}
+	at := now()
 	for _, g := range gs {
-		if g.ExpiresAt != nil && !g.ExpiresAt.After(now()) {
+		if g.StartsAt == nil || g.StartsAt.After(at) {
+			continue
+		}
+		if g.ExpiresAt != nil && !g.ExpiresAt.After(at) {
 			continue
 		}
 		if contains(g.Actions, action) {

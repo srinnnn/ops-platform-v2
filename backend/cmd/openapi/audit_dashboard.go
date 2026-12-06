@@ -26,7 +26,10 @@ func auditDashboardOperation(op map[string]any, path string) {
 		op["parameters"] = params
 		return
 	}
-	op["parameters"] = append(params, param("date", "Shanghai calendar date; defaults to the date of as_of", map[string]any{"type": "string", "format": "date"}))
+	op["parameters"] = append(params,
+		param("date", "Shanghai calendar date; defaults to the date of as_of", map[string]any{"type": "string", "format": "date"}),
+		map[string]any{"name": "X-Ops-Audit-Metrics", "in": "header", "description": "Opt in to management and permission change totals", "schema": map[string]any{"type": "string", "enum": []string{"management"}}},
+	)
 	number := map[string]any{"type": "integer", "minimum": 0}
 	nullableNumber := map[string]any{"type": []string{"integer", "null"}, "minimum": 0}
 	timestamp := map[string]any{"type": "string", "format": "date-time"}
@@ -40,6 +43,9 @@ func auditDashboardOperation(op map[string]any, path string) {
 	object := func(fields map[string]any, required ...string) map[string]any {
 		return map[string]any{"type": "object", "properties": fields, "required": required, "additionalProperties": false}
 	}
+	totals := counts(number, number)
+	totals["management_event_count"] = map[string]any{"type": "integer", "minimum": 0, "description": "Recorded management events; present only when opted in"}
+	totals["permission_change_event_count"] = map[string]any{"type": "integer", "minimum": 0, "description": "Recorded successful permission changes; present only when opted in"}
 	response := object(map[string]any{
 		"date": map[string]any{"type": "string", "format": "date"}, "timezone": map[string]any{"const": "Asia/Shanghai"},
 		"window_start": timestamp, "window_end": timestamp, "as_of": timestamp,
@@ -47,7 +53,7 @@ func auditDashboardOperation(op map[string]any, path string) {
 			"source": map[string]any{"const": "CORE_STORED_AUDIT"}, "employee_scope": map[string]any{"enum": []string{"VERIFIED_BUSINESS_ACTORS", "UNVERIFIED"}},
 			"complete": map[string]any{"const": false},
 		}, "source", "employee_scope", "complete"),
-		"totals": object(counts(number, number), "audit_event_count", "audited_employee_count", "failed_audit_event_count"),
+		"totals": object(totals, "audit_event_count", "audited_employee_count", "failed_audit_event_count"),
 		"hourly": map[string]any{"type": "array", "minItems": 24, "maxItems": 24, "items": object(hour, "start_at", "is_partial", "audit_event_count", "audited_employee_count", "failed_audit_event_count")},
 	}, "date", "timezone", "window_start", "window_end", "as_of", "coverage", "totals", "hourly")
 	responses := op["responses"].(map[string]any)

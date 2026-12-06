@@ -11,13 +11,21 @@ import (
 
 const auditDashboardTimeout = 5 * time.Second
 
+// Count persisted, successful changes in these explicit permission-related actions.
+var auditPermissionChangeActions = []string{
+	"employee.superadmin.update", "role.create", "role.update", "membership.update",
+	"grant.create", "grant.revoke", "brand.application.update",
+}
+
 // Asia/Shanghai has a fixed UTC+08 offset throughout the supported date range.
 var auditShanghai = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 type auditSummaryCounts struct {
-	AuditEvents *int64 `json:"audit_event_count"`
-	Employees   *int64 `json:"audited_employee_count"`
-	Failed      *int64 `json:"failed_audit_event_count"`
+	AuditEvents       *int64 `json:"audit_event_count"`
+	Employees         *int64 `json:"audited_employee_count"`
+	Failed            *int64 `json:"failed_audit_event_count"`
+	ManagementEvents  *int64 `json:"management_event_count,omitempty"`
+	PermissionChanges *int64 `json:"permission_change_event_count,omitempty"`
 }
 
 type auditSummaryHour struct {
@@ -44,10 +52,12 @@ type auditSummaryResponse struct {
 }
 
 type auditCountRow struct {
-	Bucket        int
-	EventCount    int64
-	EmployeeCount int64
-	FailedCount   int64
+	Bucket                int
+	EventCount            int64
+	EmployeeCount         int64
+	FailedCount           int64
+	ManagementCount       int64
+	PermissionChangeCount int64
 }
 
 func (row auditCountRow) summary(verified bool) auditSummaryCounts {
@@ -114,7 +124,7 @@ func (a *App) readAuditSummary(db *gorm.DB, r *http.Request, principal Principal
 		if err != nil {
 			return err
 		}
-		response, err = queryAuditSummary(tx, filters, query.Get("date"), asOf, a.Config.AuditDashboard.VerifiedBusinessActors)
+		response, err = queryAuditSummary(tx, filters, query.Get("date"), asOf, a.Config.AuditDashboard.VerifiedBusinessActors, r.Header.Get("X-Ops-Audit-Metrics") == "management")
 		return err
 	}, opts)
 	if err != nil {
@@ -123,7 +133,7 @@ func (a *App) readAuditSummary(db *gorm.DB, r *http.Request, principal Principal
 	return response, nil
 }
 
-func queryAuditSummary(tx *gorm.DB, filters auditEventFilters, date string, asOf time.Time, verified bool) (auditSummaryResponse, error) {
+func queryAuditSummary(tx *gorm.DB, filters auditEventFilters, date string, asOf time.Time, verified, includeManagement bool) (auditSummaryResponse, error) {
 	start, err := auditSummaryDate(date, asOf)
 	if err != nil {
 		return auditSummaryResponse{}, err
@@ -142,7 +152,16 @@ func queryAuditSummary(tx *gorm.DB, filters auditEventFilters, date string, asOf
 	}
 
 	var daily auditCountRow
-	if err := query.Session(&gorm.Session{}).Select(columns).Scan(&daily).Error; err != nil {
+	dailyQuery := query.Session(&gorm.Session{})
+	if includeManagement {
+		dailyQuery = dailyQuery.Select(columns+
+			", COUNT(CASE WHEN category = 'MANAGEMENT' THEN 1 END) AS management_count"+
+			", COUNT(CASE WHEN category = 'MANAGEMENT' AND status = 'success' AND action IN ? THEN 1 END) AS permission_change_count",
+			auditPermissionChangeActions)
+	} else {
+		dailyQuery = dailyQuery.Select(columns)
+	}
+	if err := dailyQuery.Scan(&daily).Error; err != nil {
 		return auditSummaryResponse{}, err
 	}
 	// Shanghai is UTC+08 for this date range. Group the indexed UTC input by
@@ -166,6 +185,10 @@ func queryAuditSummary(tx *gorm.DB, filters auditEventFilters, date string, asOf
 	result := auditSummaryResponse{Date: start.Format(time.DateOnly), Timezone: auditShanghai.String(),
 		WindowStart: start, WindowEnd: end, AsOf: asOf, Coverage: coverage, Totals: daily.summary(verified),
 		Hourly: make([]auditSummaryHour, 24)}
+	if includeManagement {
+		result.Totals.ManagementEvents = &daily.ManagementCount
+		result.Totals.PermissionChanges = &daily.PermissionChangeCount
+	}
 	for i := range result.Hourly {
 		hour := start.Add(time.Duration(i) * time.Hour)
 		bucket := auditSummaryHour{Start: hour}

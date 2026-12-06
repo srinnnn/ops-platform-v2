@@ -15,7 +15,6 @@ IMAGE = "sha256:" + "b" * 64
 REPOSITORY = "ic-harbor.baozun.com/rsc-1zu/rsc-1zu_ops-core"
 TARGET = REPOSITORY + ":" + SOURCE[:7]
 SCRIPT = Path(__file__).with_name("publish-bee-image.sh")
-BASH = os.environ.get("BASH_TEST_EXECUTABLE", "bash")
 
 DOCKER = r'''#!/usr/bin/env bash
 set -eu
@@ -87,24 +86,18 @@ case "$1" in
 esac
 ''')
         self.env = dict(os.environ, PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                        FIXTURE_ROOT=self.root.as_posix(), FIXTURE_SOURCE=SOURCE,
+                        FIXTURE_ROOT=str(self.root), FIXTURE_SOURCE=SOURCE,
                         FIXTURE_IMAGE=IMAGE, FIXTURE_REPOSITORY=REPOSITORY,
                         BRANCH_NAME="main", GIT_COMMIT=SOURCE, CHANGE_ID="", CASE="new")
 
     def write_executable(self, name, content):
         path = self.root / "bin" / name
-        path.write_text(content, encoding="utf-8", newline="\n")
+        path.write_text(content, encoding="utf-8")
         path.chmod(0o755)
 
     def run_publish(self, case="new", args=("--execute",), **env):
         self.env.update(CASE=case, **env)
-        # The shell fixtures remain explicit even when Git Bash resets PATH.
-        command = (
-            'git() { "$FIXTURE_ROOT/bin/git" "$@"; }; export -f git; '
-            'docker() { "$FIXTURE_ROOT/bin/docker" "$@"; }; export -f docker; '
-            'bash scripts/publish-bee-image.sh "$@"'
-        )
-        result = subprocess.run([BASH, "-c", command, "publish-fixture", *args],
+        result = subprocess.run(["bash", "scripts/publish-bee-image.sh", *args],
                                 cwd=self.root, env=self.env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
         calls = self.root / "calls"
@@ -225,12 +218,7 @@ esac
         output.rename(saved)
         receipt = saved / "published-image.txt"
         receipt.write_text("preserve this unrelated output\n")
-        try:
-            output.symlink_to(saved, target_is_directory=True)
-        except OSError as exc:
-            if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
-                self.skipTest("Windows host does not permit creating symbolic links")
-            raise
+        output.symlink_to(saved, target_is_directory=True)
         result = self.run_publish()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("OUTPUT_DIRECTORY_SYMLINK", result.stdout)

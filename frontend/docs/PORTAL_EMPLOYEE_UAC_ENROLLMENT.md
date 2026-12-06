@@ -1,7 +1,5 @@
 # PORTAL_EMPLOYEE_UAC_ENROLLMENT · V1
 
-历史环境地址已换为保留示例。原始记录留在对应源仓。 / Historical environment addresses use reserved examples. The source repository retains the original record.
-
 开发阶段为 DEVELOPMENT。本轮由用户明确指定 Portal 负责员工管理界面；Core 和平台文档中心只读。基线为 ops-portal 的 `build/portal-bee-static-build`，提交 `f89dbbb`。
 
 复用 `AdminPage` 员工编辑、后台权限检查和现有写入结果核验。管理员定位已有员工，核对只读系统 ID，填实际 UAC 登录名。新增员工时在同一表单输入姓名与登录名。首次绑定由员工本人登录触发，由 Core 验证身份。Portal 仅显示 Core 确认的状态。
@@ -17,7 +15,7 @@
 
 本地启动 Vite 和 Core `6ec9a47` 的隔离 SQLite / 合成 OIDC。前端类型检查及 26 个文件的 208 项测试通过。通过 Portal HTTPS 开发代理实测补登记、原子新增、重复登录名回滚、员工首次登录绑定、已绑定保护和普通员工拒绝。本地浏览器因开发证书未信任未完成页面验证。
 
-公司 Jenkins [#11](https://jenkins.example.invalid/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/11/) 构建源码 `b389d8aac831fd7da10655f04efeb157c3a05c67`，208 项测试通过。容器上下文包 SHA256 为 `bbf23d879a9cf45aa857a81d2828f0040c18f7258fd3fd56ca8e312e010becac`。上海 ACR 镜像 `:b389d8a` 的推送摘要为 `sha256:155c6111c0e2a3f8c6b7ca02a11d7aa12fad9745146e02bb55fc05890280eb41`。
+公司 Jenkins [#11](https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/11/) 构建源码 `b389d8aac831fd7da10655f04efeb157c3a05c67`，208 项测试通过。容器上下文包 SHA256 为 `bbf23d879a9cf45aa857a81d2828f0040c18f7258fd3fd56ca8e312e010becac`。上海 ACR 镜像 `:b389d8a` 的推送摘要为 `sha256:155c6111c0e2a3f8c6b7ca02a11d7aa12fad9745146e02bb55fc05890280eb41`。
 
 上海 SIT BEE 发布任务 1033942 于 2026-11-20 20:55 完成，两个副本就绪，重启 0 次。浏览器实测新增表单有登录名字段，两条现有员工状态均读回，其中一条待首次登录、一条已绑定。已绑定记录的编辑表单不提供登录名输入。该次验收只读，SIT 实际登记与员工真实首次登录待验。
 

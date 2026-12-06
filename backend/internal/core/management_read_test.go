@@ -418,7 +418,7 @@ func TestManagementReadModuleUpdateAndEpochInterleavings(t *testing.T) {
 	first := mgRequest(t, a, "GET", base, "admin", "", nil, 200)
 	// A new committed module relation between page requests must supply its own
 	// real revision; a cursor is not a frozen business-data snapshot.
-	if err := a.DB.Create(&ModuleMembership{EmployeeID: "user", BrandID: bid, ModuleID: "P2", Active: true, Epoch: 1, Revision: 9}).Error; err != nil {
+	if err := a.DB.Create(&ModuleMembership{Confirmed: true, EmployeeID: "user", BrandID: bid, ModuleID: "P2", Active: true, Epoch: 1, Revision: 9}).Error; err != nil {
 		t.Fatal(err)
 	}
 	second := mgRequest(t, a, "GET", base+"&cursor="+url.QueryEscape(first["next_cursor"].(string)), "admin", "", nil, 200)

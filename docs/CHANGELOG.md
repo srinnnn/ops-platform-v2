@@ -1,5 +1,13 @@
 # 变更记录 / Changelog
 
+## 2026-12-06 · 基础平台统一源码 / Unified base-platform source
+
+GitHub 实测发现既有生成接口文档漏记执行显示名称、通知与取消接口，以及回执结果中的执行编号；现按未改动的 Go 生成器追平，并同步公司 Core !54 / BEE #76。基础容器验证同时修复严格临时目录权限下 Nginx 非敏感配置不可读的问题，保留原失败及 0600/0444 正反验证。未改页面、Go 运行实现、真实数据库或 SIT 配置。
+
+按内容及文件模式同步已验 Portal ef1fa8e0、Core 9fc78f15，保留历史 Functions、全部旧迁移和 GitHub 独有工具。公司受控运行配置与历史发布制品不导入；来源清单绑定公司 Core #74、Portal #66 的实际源码与镜像摘要。此项只完成源码与构建交付，真实数据库升级、UAC 首登和 SIT 部署另行验收。
+
+Import the verified Portal/Core application sources by Git blob and file mode, retaining historical Functions, migrations and GitHub-only tools. Controlled runtime profiles and release assets are excluded. The source manifest binds the company builds and image digests; database changes and SIT runtime acceptance are separate.
+
 ## 员工使用反馈
 
 员工可在工作站提交使用问题与改进建议，查看自己的处理进展。员工可选择具体品牌和应用，也可提交工作站通用反馈。管理员可在管理中心查看反馈对象、回复并标记处理状态。

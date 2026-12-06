@@ -13,13 +13,15 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	const anf = "p4-anf-hco-review"
 	const bape = "p4-bape-price-verification"
 	const daily = "p1-biore-daily-report"
+	const rituals = "rituals-price-audit"
 	specs := []TaskWorkspaceScope{
 		{"P4", anf, "anf-fixture", "scope-anf", ""},
 		{"P4", anf, "hco-fixture", "scope-hco", ""},
 		{"P4", bape, "bape-fixture", "scope-bape", ""},
 		{"P1", daily, bioreToolkitBrand, "scope-daily", report},
+		{"P4", rituals, "rituals-fixture", "scope-rituals", ""},
 	}
-	for _, brand := range []string{"anf-fixture", "hco-fixture", "bape-fixture"} {
+	for _, brand := range []string{"anf-fixture", "hco-fixture", "bape-fixture", "rituals-fixture"} {
 		if err := seed.DB.Create(&Brand{ID: brand, Name: brand, Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -27,6 +29,7 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	actions := []string{"view", "execute", "file.upload"}
 	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": anf, "module_id": "P4", "name": "ANF/HCO", "actions": actions}, 201)
 	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": bape, "module_id": "P4", "name": "BAPE", "actions": actions}, 201)
+	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": rituals, "module_id": "P4", "name": "Rituals", "actions": actions}, 201)
 	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": daily, "module_id": "P1", "name": "Daily report", "actions": []string{"view", "execute", "dictionary.read"}}, 201)
 	for i, scope := range specs {
 		brand, app, module := scope.BrandID, scope.ApplicationID, scope.ModuleID
@@ -56,7 +59,7 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	key := func(value byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32)) }
 	vault := &MemoryVault{Values: map[string]string{
 		"archive-verify": textHash(key(1)), "scope-biore": textHash(key(2)), "scope-anf": textHash(key(3)),
-		"scope-hco": textHash(key(4)), "scope-bape": textHash(key(5)), "scope-daily": textHash(key(6)),
+		"scope-hco": textHash(key(4)), "scope-bape": textHash(key(5)), "scope-daily": textHash(key(6)), "scope-rituals": textHash(key(7)),
 	}}
 	if err := MigrateTaskBindings(seed.DB); err != nil {
 		t.Fatal(err)
@@ -161,5 +164,78 @@ func TestWorkspaceScopeConfigAndHADigest(t *testing.T) {
 		beeScopedWorkspaceRole.accepts(string(beeWorkspaceVerifierRole)) ||
 		beeScopedWorkspaceRole.accepts("OPS_CORE_TASK_WORKSPACE_ANF_SECRET") {
 		t.Fatal("invalid BEE scoped workspace verifier role")
+	}
+}
+
+func TestAnfHcoDailyWorkspaceConfigRequiresExactFileScopeAndIndependentVerifier(t *testing.T) {
+	anf := TaskWorkspaceScope{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: anfToolkitBrand, VerifierRef: "anf-daily-proof"}
+	hco := TaskWorkspaceScope{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: hcoToolkitBrand, VerifierRef: "hco-daily-proof"}
+	cfg := Config{Mode: "test", SharedWorkload: &SharedWorkloadConfig{
+		ServiceID: "fixture", VerifierRef: "archive-proof", SigningKeyRef: "service-sign",
+	}}
+	for _, scopes := range [][]TaskWorkspaceScope{{anf}, {hco}, {anf, hco}} {
+		cfg.SharedWorkload.WorkspaceScopes = scopes
+		if err := cfg.validateSharedWorkload(); err != nil {
+			t.Fatalf("valid explicit file scope rejected: %v", err)
+		}
+	}
+	for _, changes := range []func(*TaskWorkspaceScope){
+		func(scope *TaskWorkspaceScope) { scope.BrandID = bioreToolkitBrand },
+		func(scope *TaskWorkspaceScope) { scope.BrandID = "another-brand" },
+		func(scope *TaskWorkspaceScope) { scope.ApplicationID = "p1-other-report" },
+		func(scope *TaskWorkspaceScope) { scope.ApplicationID = "p1-biore-daily-report" },
+		func(scope *TaskWorkspaceScope) { scope.ModuleID = "P4" },
+		func(scope *TaskWorkspaceScope) { scope.Report = "daily" },
+		func(scope *TaskWorkspaceScope) { scope.VerifierRef = cfg.SharedWorkload.VerifierRef },
+	} {
+		bad := anf
+		changes(&bad)
+		cfg.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{bad}
+		if err := cfg.validateSharedWorkload(); err == nil {
+			t.Fatalf("unexpectedly accepted %+v", bad)
+		}
+	}
+	bad := hco
+	bad.VerifierRef = anf.VerifierRef
+	cfg.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{anf, bad}
+	if err := cfg.validateSharedWorkload(); err == nil {
+		t.Fatal("accepted the same verifier reference for ANF and HCO")
+	}
+
+	proof := textHash("fixture-anf-proof")
+	archive := textHash("fixture-archive-proof")
+	vault := &MemoryVault{Values: map[string]string{anf.VerifierRef: proof, hco.VerifierRef: proof}}
+	cfg.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{anf}
+	grants, err := loadWorkspaceGrants(cfg.SharedWorkload, vault, archive)
+	if err != nil || len(grants) != 1 || grants[anf.scopeKey()].verifier != proof {
+		t.Fatalf("unconfigured HCO scope received a grant: %v", err)
+	}
+	cfg.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{anf, hco}
+	if _, err := loadWorkspaceGrants(cfg.SharedWorkload, vault, archive); err == nil {
+		t.Fatal("accepted different references to the same verifier")
+	}
+	delete(vault.Values, hco.VerifierRef)
+	if _, err := loadWorkspaceGrants(cfg.SharedWorkload, vault, archive); err == nil {
+		t.Fatal("accepted missing HCO verifier")
+	}
+}
+
+func TestAnfHcoDailyWorkspaceExplicitBeeBindings(t *testing.T) {
+	_, cfg, err := SITPilotWorkspaceProfiles(bundledSITWorkspaceConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes,
+		TaskWorkspaceScope{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: anfToolkitBrand, VerifierRef: "anf-daily-proof"},
+		TaskWorkspaceScope{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: hcoToolkitBrand, VerifierRef: "hco-daily-proof"},
+	)
+	cfg.SecretProvider.Bindings["anf-daily-proof"] = "OPS_CORE_TASK_WORKSPACE_ANF_P1_SECRET_SHA256"
+	cfg.SecretProvider.Bindings["hco-daily-proof"] = "OPS_CORE_TASK_WORKSPACE_HCO_P1_SECRET_SHA256"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid BEE bindings rejected: %v", err)
+	}
+	cfg.SecretProvider.Bindings["hco-daily-proof"] = cfg.SecretProvider.Bindings["anf-daily-proof"]
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("accepted the same BEE variable for both brands")
 	}
 }

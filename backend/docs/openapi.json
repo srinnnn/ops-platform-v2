@@ -6,6 +6,168 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/core/v1/admin/brand-business-outcomes": {
+      "get": {
+        "description": "Active superadmin. Batch exact-window cross-domain business outcomes by brand, in request order. A malformed brand window yields UNAVAILABLE only for that brand. An absent deduplicated ALL row yields NOT_CONNECTED.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "completed": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "confirmed_terminal_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "failed": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "enum": [
+                              "AVAILABLE",
+                              "NOT_CONNECTED",
+                              "UNAVAILABLE"
+                            ]
+                          },
+                          "total": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "unknown": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "completed",
+                          "failed",
+                          "unknown",
+                          "confirmed_terminal_count",
+                          "brand_id",
+                          "state"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 100,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "application_id",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Batch of brand business outcomes"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid dates or brand batch"
+          },
+          "503": {
+            "description": "Configured data source unavailable"
+          }
+        }
+      }
+    },
     "/api/core/v1/admin/brands": {
       "get": {
         "parameters": [
@@ -155,15 +317,1021 @@
         }
       }
     },
-    "/api/core/v1/admin/execution-timing": {
+    "/api/core/v1/admin/business-exceptions": {
       "get": {
-        "description": "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. No task or employee details are returned.",
+        "description": "Active superadmin only. Exact certified Shanghai window and scopes, up to 90 inclusive days. Latest 50 public business exceptions, newest first. Total counts every distinct exception in scope.",
         "parameters": [
           {
-            "description": "Inclusive start date",
             "in": "query",
             "name": "from",
             "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_id",
+            "required": false,
+            "schema": {
+              "enum": [
+                "P1",
+                "P2",
+                "P3",
+                "P4"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "attention_counts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "event_coverage_gaps": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "p2_delayed_batches": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "unknown_results": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "unknown_results",
+                        "p2_delayed_batches",
+                        "event_coverage_gaps"
+                      ],
+                      "type": "object"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "anyOf": [
+                          {
+                            "required": [
+                              "task_ref"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "request_ref"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "event_ref"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "receipt_ref"
+                            ]
+                          }
+                        ],
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "event_ref": {
+                            "type": "string"
+                          },
+                          "exception_id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "FAILED",
+                              "UNKNOWN",
+                              "DELAYED",
+                              "EVENT_COVERAGE"
+                            ]
+                          },
+                          "module_id": {
+                            "enum": [
+                              "P1",
+                              "P2",
+                              "P3",
+                              "P4"
+                            ]
+                          },
+                          "observed_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "receipt_ref": {
+                            "type": "string"
+                          },
+                          "request_ref": {
+                            "type": "string"
+                          },
+                          "severity": {
+                            "enum": [
+                              "INFO",
+                              "WARNING",
+                              "CRITICAL"
+                            ]
+                          },
+                          "status": {
+                            "enum": [
+                              "OPEN",
+                              "RESOLVED"
+                            ]
+                          },
+                          "task_ref": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "exception_id",
+                          "kind",
+                          "status",
+                          "observed_at",
+                          "brand_id",
+                          "application_id",
+                          "module_id"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "type": "array"
+                    },
+                    "module_id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "AVAILABLE",
+                        "NOT_CONNECTED",
+                        "UNAVAILABLE"
+                      ]
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "total": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "brand_id",
+                    "application_id",
+                    "module_id",
+                    "state",
+                    "total",
+                    "items",
+                    "attention_counts"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Public business exception summary and coverage"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid dates or scope"
+          },
+          "503": {
+            "description": "Configured source unavailable"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/business-outcome-trend": {
+      "get": {
+        "description": "Active superadmin. Daily business outcomes by Shanghai date of confirmed completion, failure or entry into an unresolved outcome. Exact certified brand/application scope only. Missing days remain gaps; no interpolation from dispatches or multi-day aggregates.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_id",
+            "required": false,
+            "schema": {
+              "enum": [
+                "P1",
+                "P2",
+                "P3",
+                "P4"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "completed": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "date": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "failed": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "enum": [
+                              "AVAILABLE",
+                              "NOT_CONNECTED",
+                              "UNAVAILABLE"
+                            ]
+                          },
+                          "unknown": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "state",
+                          "completed",
+                          "failed",
+                          "unknown"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 90,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "module_id": {
+                      "enum": [
+                        "",
+                        "P1",
+                        "P2",
+                        "P3",
+                        "P4"
+                      ]
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "brand_id",
+                    "application_id",
+                    "module_id",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Business outcome trend in ascending day order"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid scope or date range (up to 90 inclusive Shanghai days)"
+          },
+          "503": {
+            "description": "Configured daily data source unavailable"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/business-outcomes": {
+      "get": {
+        "description": "Active Core superadmin. Inclusive Shanghai dates, optional brand and application. Distinct business tasks in the selected scope. Totals require cross-domain deduplication. Confirmed terminal tasks are the denominator of completion rate. Missing complete evidence yields NOT_CONNECTED with null counts.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "domains": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "completed": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "confirmed_terminal_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "event_coverage": {
+                            "enum": [
+                              "COMPLETE",
+                              "PARTIAL",
+                              "NOT_CONNECTED",
+                              "UNKNOWN"
+                            ]
+                          },
+                          "failed": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "metrics": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "metric_id": {
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "enum": [
+                                    "COUNT",
+                                    "PERCENT",
+                                    "MS"
+                                  ]
+                                },
+                                "value": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric_id",
+                                "label",
+                                "unit",
+                                "value"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 32,
+                            "type": "array"
+                          },
+                          "metrics_state": {
+                            "enum": [
+                              "AVAILABLE",
+                              "NOT_CONNECTED",
+                              "UNAVAILABLE"
+                            ]
+                          },
+                          "module_id": {
+                            "enum": [
+                              "P1",
+                              "P2",
+                              "P3",
+                              "P4"
+                            ]
+                          },
+                          "pending": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "enum": [
+                              "AVAILABLE",
+                              "NOT_CONNECTED"
+                            ]
+                          },
+                          "total": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "unknown": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "completed",
+                          "pending",
+                          "failed",
+                          "unknown",
+                          "confirmed_terminal_count",
+                          "state",
+                          "module_id",
+                          "event_coverage",
+                          "metrics_state",
+                          "metrics"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 4,
+                      "minItems": 4,
+                      "type": "array"
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "totals": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "completed": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "confirmed_terminal_count": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "failed": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "pending": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "enum": [
+                            "AVAILABLE",
+                            "NOT_CONNECTED"
+                          ]
+                        },
+                        "total": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "unknown": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "completed",
+                        "pending",
+                        "failed",
+                        "unknown",
+                        "confirmed_terminal_count",
+                        "state"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "brand_id",
+                    "application_id",
+                    "domains",
+                    "totals"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped business outcomes"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid scope or dates"
+          },
+          "503": {
+            "description": "Configured outcome view unavailable or contained invalid evidence"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/effort-operation-samples": {
+      "get": {
+        "description": "Active superadmin only. Up to 50 qualified samples per page, ordered by public task reference. An empty next_cursor ends pagination. Only explicitly public references are returned.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "enum": [
+                "P1",
+                "P2",
+                "P3",
+                "P4"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "baseline_version": {
+                            "type": "string"
+                          },
+                          "execution_ref": {
+                            "type": "string"
+                          },
+                          "human_intervention_ms": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "machine_ms": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "manual_baseline_ms": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "measurement_date": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "result_ref": {
+                            "type": "string"
+                          },
+                          "task_ref": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "task_ref",
+                          "baseline_version",
+                          "execution_ref",
+                          "result_ref",
+                          "measurement_date",
+                          "manual_baseline_ms",
+                          "human_intervention_ms",
+                          "machine_ms"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "AVAILABLE",
+                        "NO_DATA",
+                        "NOT_CONNECTED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "next_cursor",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Public operation samples"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid query scope or cursor"
+          },
+          "503": {
+            "description": "Operation samples unavailable"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/employee-activity": {
+      "get": {
+        "description": "Active superadmin. Count distinct employees with qualifying actual use events across the exact inclusive Shanghai window, brand and application scope. No employee details or inferred counts. When brand_id is omitted the one result is explicitly deduplicated across all brands.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": true,
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "active_employee_count": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "enum": [
+                              "AVAILABLE",
+                              "NOT_CONNECTED",
+                              "UNAVAILABLE"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "brand_id",
+                          "state",
+                          "active_employee_count"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 100,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "application_id",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Distinct employee counts and usage-event coverage"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid dates, application or brand batch"
+          },
+          "503": {
+            "description": "Configured data source unavailable"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/execution-timing": {
+      "get": {
+        "description": "Active Core superadmin only. Aggregates scoped workspace measurements independently by completion date in Asia/Shanghai. Human effort requires a completed business task, comparable scope, a confirmed baseline reference and execution evidence. No task, employee or evidence reference details are returned.",
+        "parameters": [
+          {
+            "description": "Inclusive start date in Asia/Shanghai. Omit to include the earliest qualifying sample. An explicit empty value is invalid.",
+            "in": "query",
+            "name": "from",
+            "required": false,
             "schema": {
               "format": "date",
               "type": "string"
@@ -180,10 +1348,27 @@
             }
           },
           {
+            "description": "Omit to aggregate all brands. An explicit empty value is invalid.",
             "in": "query",
             "name": "brand_id",
             "required": false,
             "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Trusted workspace module. Omit to aggregate all modules. An explicit empty value is invalid.",
+            "in": "query",
+            "name": "module_id",
+            "required": false,
+            "schema": {
+              "enum": [
+                "P1",
+                "P2",
+                "P3",
+                "P4"
+              ],
               "type": "string"
             }
           }
@@ -219,16 +1404,213 @@
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "execution_total_ms": {
+                      "description": "Exact sum in milliseconds over the execution samples, null for no samples or a sum outside the JSON safe integer range",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "human_effort": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "by_module": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "module_id": {
+                                "enum": [
+                                  "P1",
+                                  "P2",
+                                  "P3",
+                                  "P4"
+                                ]
+                              },
+                              "sample_count": {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "saved_ms": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "saved_ms",
+                              "sample_count",
+                              "module_id"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "human_intervention_ms": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "manual_baseline_ms": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "operations": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "brand_id": {
+                                "type": "string"
+                              },
+                              "human_intervention_ms": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "machine_total_ms": {
+                                "minimum": 0,
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "manual_baseline_ms": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "module_id": {
+                                "type": "string"
+                              },
+                              "operation_id": {
+                                "type": "string"
+                              },
+                              "operation_name": {
+                                "type": "string"
+                              },
+                              "sample_count": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "operation_id",
+                              "operation_name",
+                              "brand_id",
+                              "module_id",
+                              "sample_count",
+                              "manual_baseline_ms",
+                              "human_intervention_ms",
+                              "machine_total_ms"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "sample_count": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "saved_ms": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "savings_ratio": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "enum": [
+                            "AVAILABLE",
+                            "NO_DATA",
+                            "NOT_CONNECTED",
+                            "UNAVAILABLE"
+                          ]
+                        },
+                        "weekly": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cumulative_saved_ms": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "sample_count": {
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "saved_ms": {
+                                "maximum": 9007199254740991,
+                                "minimum": -9007199254740991,
+                                "type": "integer"
+                              },
+                              "week_start": {
+                                "format": "date",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "saved_ms",
+                              "sample_count",
+                              "week_start",
+                              "cumulative_saved_ms"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "operations",
+                        "weekly",
+                        "by_module",
+                        "state",
+                        "manual_baseline_ms",
+                        "human_intervention_ms",
+                        "saved_ms",
+                        "savings_ratio",
+                        "sample_count"
+                      ],
+                      "type": "object"
+                    },
                     "source": {
+                      "type": "string"
+                    },
+                    "timing_state": {
+                      "enum": [
+                        "AVAILABLE",
+                        "NO_DATA",
+                        "NOT_CONNECTED"
+                      ],
                       "type": "string"
                     }
                   },
                   "required": [
                     "execution_count",
                     "execution_avg_ms",
+                    "execution_total_ms",
                     "delivery_count",
                     "delivery_avg_ms",
-                    "source"
+                    "source",
+                    "timing_state",
+                    "human_effort"
                   ],
                   "type": "object"
                 }
@@ -243,7 +1625,7 @@
             "description": "Permission denied"
           },
           "422": {
-            "description": "Invalid date range, brand identifier, repeated or unknown parameter"
+            "description": "Invalid date range, brand or module identifier, repeated or unknown parameter"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"
@@ -259,6 +1641,19 @@
             "name": "cursor",
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Current feedback state; use the same filter when paging.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "new",
+                "reviewing",
+                "resolved"
+              ],
               "type": "string"
             }
           }
@@ -485,7 +1880,7 @@
     },
     "/api/core/v1/admin/platform-task-summary": {
       "get": {
-        "description": "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai) and current raw state, excluding unknown sources or missing scope.",
+        "description": "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai), brand, application, source module, and current raw state. Unknown sources and missing scopes are excluded.",
         "parameters": [
           {
             "in": "query",
@@ -547,6 +1942,16 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "module_id": {
+                            "description": "Module mapped from the Core-recorded dispatch source",
+                            "enum": [
+                              "P1",
+                              "P2",
+                              "P3",
+                              "P4"
+                            ],
+                            "type": "string"
+                          },
                           "state": {
                             "type": "string"
                           }
@@ -555,6 +1960,7 @@
                           "application_id",
                           "brand_id",
                           "count",
+                          "module_id",
                           "state"
                         ],
                         "type": "object"
@@ -594,6 +2000,447 @@
           },
           "422": {
             "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/admin/runtime-status": {
+      "get": {
+        "description": "Read the responding Core instance, a successful database connection probe, and the database connection pool. Historical observations without a connected source contain null metrics.",
+        "parameters": [
+          {
+            "description": "Inclusive Asia/Shanghai date; the requested range may span up to 90 days.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive Asia/Shanghai date; the requested range may span up to 90 days.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "alerts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "category": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "occurred_at": {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              "request_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "service": {
+                                "type": "string"
+                              },
+                              "severity": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "category",
+                              "id",
+                              "occurred_at",
+                              "request_id",
+                              "service",
+                              "severity",
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "state": {
+                          "description": "Exact Shanghai-date window. NO_DATA is an explicitly covered empty window. Missing coverage is NOT_CONNECTED; a failed or invalid source is UNAVAILABLE.",
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    "api_metrics": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "client_error_ratio": {
+                          "anyOf": [
+                            {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "p50_ms": {
+                          "anyOf": [
+                            {
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "p95_ms": {
+                          "anyOf": [
+                            {
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "p99_ms": {
+                          "anyOf": [
+                            {
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "request_count": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "server_error_ratio": {
+                          "anyOf": [
+                            {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "state": {
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE"
+                          ]
+                        },
+                        "success_ratio": {
+                          "anyOf": [
+                            {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "client_error_ratio",
+                        "p50_ms",
+                        "p95_ms",
+                        "p99_ms",
+                        "request_count",
+                        "server_error_ratio",
+                        "state",
+                        "success_ratio"
+                      ],
+                      "type": "object"
+                    },
+                    "checked_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "database_pool": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "idle": {
+                          "type": "integer"
+                        },
+                        "in_use": {
+                          "type": "integer"
+                        },
+                        "last_successful_probe_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "limit": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "open": {
+                          "type": "integer"
+                        },
+                        "wait_count_total": {
+                          "type": "integer"
+                        },
+                        "wait_duration_ms_total": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "idle",
+                        "in_use",
+                        "last_successful_probe_at",
+                        "limit",
+                        "open",
+                        "wait_count_total",
+                        "wait_duration_ms_total"
+                      ],
+                      "type": "object"
+                    },
+                    "database_query_metrics": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "error_ratio": {
+                          "anyOf": [
+                            {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "p95_ms": {
+                          "anyOf": [
+                            {
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "state": {
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error_ratio",
+                        "p95_ms",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    "event_ingest_lag_ms": {
+                      "description": "Window P95 milliseconds from event occurrence to first durable log ingestion; null when not observed.",
+                      "minimum": 0,
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "infrastructure": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "gateway": {
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE",
+                            "HEALTHY",
+                            "DEGRADED",
+                            "DOWN"
+                          ]
+                        },
+                        "logging": {
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE",
+                            "HEALTHY",
+                            "DEGRADED",
+                            "DOWN"
+                          ]
+                        },
+                        "nas": {
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE",
+                            "HEALTHY",
+                            "DEGRADED",
+                            "DOWN"
+                          ]
+                        },
+                        "scheduler": {
+                          "enum": [
+                            "NOT_CONNECTED",
+                            "NO_DATA",
+                            "AVAILABLE",
+                            "UNAVAILABLE",
+                            "HEALTHY",
+                            "DEGRADED",
+                            "DOWN"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "gateway",
+                        "logging",
+                        "nas",
+                        "scheduler"
+                      ],
+                      "type": "object"
+                    },
+                    "instance": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "database_engine": {
+                          "type": "string"
+                        },
+                        "functions_gate": {
+                          "enum": [
+                            "BLOCKED",
+                            "NOT_REPORTED"
+                          ]
+                        },
+                        "operation_receipt_uploads": {
+                          "type": "boolean"
+                        },
+                        "operation_receipts": {
+                          "type": "boolean"
+                        },
+                        "review_dispatch_enabled": {
+                          "type": "boolean"
+                        },
+                        "source_version": {
+                          "pattern": "^[0-9a-f]{40}$",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "database_engine",
+                        "functions_gate",
+                        "operation_receipt_uploads",
+                        "operation_receipts",
+                        "review_dispatch_enabled",
+                        "source_version"
+                      ],
+                      "type": "object"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "alerts",
+                    "api_metrics",
+                    "checked_at",
+                    "database_pool",
+                    "database_query_metrics",
+                    "event_ingest_lag_ms",
+                    "from",
+                    "infrastructure",
+                    "instance",
+                    "to"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Current instance snapshot with historical metric and alert data-source connection states",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid input"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"
@@ -657,6 +2504,192 @@
                               }
                             ]
                           },
+                          "previous_release": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "available": {
+                                    "type": "boolean"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "previous_release": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "available": {
+                                            "type": "boolean"
+                                          },
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "path": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "previous_release": {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "available": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "id": {
+                                                    "type": "string"
+                                                  },
+                                                  "name": {
+                                                    "type": "string"
+                                                  },
+                                                  "path": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "previous_release": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "sha256": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "size": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "version": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                },
+                                                "type": "object"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "sha256": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "size": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "version": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "sha256": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "size": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "version": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "sha256": {
                             "anyOf": [
                               {
@@ -702,7 +2735,7 @@
                 }
               }
             },
-            "description": "Toolkit catalogue. Unpublished components have null version, size, sha256 and path. BAPE lists p4-pilot-worker when the catalogue contains that component."
+            "description": "Toolkit catalogue. Unpublished components have null version, size, sha256 and path. BAPE exposes the version-pinned bape-catalog-collector from the Core image."
           },
           "401": {
             "description": "No trusted identity"
@@ -782,6 +2815,64 @@
           },
           "404": {
             "description": "Brand is unavailable to the employee or component is unpublished"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "component",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"
@@ -1785,7 +3876,7 @@
     },
     "/api/core/v1/automation/my-review-executions": {
       "post": {
-        "description": "Employee session and CSRF, active binding and execute permission. Idempotently dispatch the employee's own review in an admitted P4 scope.",
+        "description": "员工通过会话、CSRF、有效任务绑定及执行权限派发本人的复查。ANF/HCO 活动列表另核对工作区类型和店铺，要求同名设备能力及最低版本 1.1.0。",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1873,6 +3964,18 @@
       "get": {
         "description": "Employee session: online brand-scoped paired P4 agents and portable_review_available for the exact current brand and application.",
         "parameters": [
+          {
+            "in": "query",
+            "name": "task_type",
+            "required": false,
+            "schema": {
+              "enum": [
+                "review",
+                "anf_activity_list"
+              ],
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "brand_id",
@@ -2390,14 +4493,23 @@
     },
     "/api/core/v1/automation/review-session-grants/redeem": {
       "post": {
-        "description": "Opt-in P4 pilot: the local executable proves possession of the verifier over TLS. No employee cookies. Repeating the same verifier within the approval window returns the same scoped credential.",
+        "description": "本机程序提交单次证明。ANF/HCO 活动列表设备同时声明 1.1.0 以上（含）版本及 review、anf_activity_list 两项能力。普通复查支持旧请求。相同证明和设备声明可在批准窗口内重复兑换。",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "capabilities": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "code_verifier": {
+                    "type": "string"
+                  },
+                  "runtime_version": {
                     "type": "string"
                   }
                 },
@@ -2462,10 +4574,92 @@
             "description": "No approval for this verifier, or the feature is unavailable"
           },
           "409": {
-            "description": "Task is no longer queued"
+            "description": "任务已被领取、活动列表需要新版设备，或重复兑换时设备声明发生变化"
           },
           "410": {
             "description": "Approval window expired"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/bape-evidence/{task_id}/{file_id}/content": {
+      "get": {
+        "description": "Employee session, current BAPE view permission and original task owner required. Reads one immutable derived evidence part.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-BAPE-Evidence-Operation",
+            "required": true,
+            "schema": {
+              "pattern": "^bape-evidence-[0-9a-f]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Verified derived evidence part",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "X-File-SHA256": {
+                "schema": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "No matching part visible to this task owner"
           },
           "422": {
             "description": "Invalid input"
@@ -2515,6 +4709,192 @@
                             "anyOf": [
                               {
                                 "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "previous_release": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "available": {
+                                    "type": "boolean"
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "path": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "previous_release": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "available": {
+                                            "type": "boolean"
+                                          },
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "path": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "previous_release": {
+                                            "anyOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "available": {
+                                                    "type": "boolean"
+                                                  },
+                                                  "id": {
+                                                    "type": "string"
+                                                  },
+                                                  "name": {
+                                                    "type": "string"
+                                                  },
+                                                  "path": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "previous_release": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "sha256": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "size": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "version": {
+                                                    "anyOf": [
+                                                      {},
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  }
+                                                },
+                                                "type": "object"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "sha256": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "size": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "version": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "sha256": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "size": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "version": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "type": "object"
                               },
                               {
                                 "type": "null"
@@ -4419,6 +6799,11 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "starts_at": {
+                    "description": "Required on new grants; omitted only when replaying an existing legacy request.",
+                    "format": "date-time",
+                    "type": "string"
                   }
                 },
                 "type": "object"
@@ -4989,6 +7374,287 @@
         }
       }
     },
+    "/api/core/v1/me/executions/{execution_id}/display-name": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "display_name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/me/executions/{execution_id}/notifications": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "recipient_id": {
+                    "type": "string"
+                  },
+                  "remind_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/me/executions/{execution_id}/notifications/cancellations": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
     "/api/core/v1/me/feedback": {
       "get": {
         "parameters": [
@@ -5310,8 +7976,74 @@
     },
     "/api/core/v1/me/platform-tasks": {
       "get": {
-        "description": "Employee-owned authorized dispatch records, descending by creation time and execution ID; up to 50 rows. Empty cursor ends pagination.",
+        "description": "Employee-owned authorized dispatch records, descending by creation time and execution ID; up to 50 rows. The optional status filter applies before pagination. The scheduled filter includes a planned time when Core verifies an existing schedule. Historical delegated reviews in the base image require an enrolled read scope, current employee permissions and the original active task binding. Empty cursor ends pagination.",
         "parameters": [
+          {
+            "description": "Latest visible dispatch per task before status and text filtering; omitted for dispatch history.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "enum": [
+                "tasks"
+              ]
+            }
+          },
+          {
+            "description": "Task view first page only. Counts distinct authorized tasks across all pages for the selected brand and application, independent of search and status filters.",
+            "in": "query",
+            "name": "include_counts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Filter by the module bound to the recorded Core source service before pagination and counts.",
+            "in": "query",
+            "name": "module_id",
+            "required": false,
+            "schema": {
+              "enum": [
+                "P1",
+                "P2",
+                "P3",
+                "P4"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "scheduled",
+                "pending",
+                "running",
+                "waiting",
+                "completed",
+                "failed",
+                "unknown",
+                "cancelling",
+                "cancelled",
+                "expired"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Literal case-insensitive substring of task ID, execution ID or brand display name. Trimmed and matched within authorized records before pagination.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "brand_id",
@@ -5344,6 +8076,39 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "counts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "all": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "pending": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "running": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "waiting": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "all",
+                        "failed",
+                        "pending",
+                        "running",
+                        "waiting"
+                      ],
+                      "type": "object"
+                    },
                     "items": {
                       "items": {
                         "additionalProperties": false,
@@ -5359,6 +8124,11 @@
                             "type": "string"
                           },
                           "execution_id": {
+                            "type": "string"
+                          },
+                          "scheduled_for": {
+                            "description": "Existing matching Core schedule time, only returned for the scheduled status filter when known",
+                            "format": "date-time",
                             "type": "string"
                           },
                           "state": {
@@ -5406,6 +8176,721 @@
           },
           "422": {
             "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/platform-tasks/{execution_id}": {
+      "get": {
+        "description": "Current employee's authorized dispatch detail and independently verified business outcome. Read-only; task completion never implies a business outcome.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "business_state": {
+                      "enum": [
+                        "UNKNOWN",
+                        "COMPLETED",
+                        "FAILED"
+                      ]
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "error_code": {
+                      "enum": [
+                        null,
+                        "LEASE_EXPIRED",
+                        "RESOURCE_REVOKED",
+                        "EXECUTION_EXPIRED",
+                        "HEARTBEAT_EXPIRED"
+                      ]
+                    },
+                    "evidence_ref": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "module_id": {
+                      "type": "string"
+                    },
+                    "receipt": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "PENDING",
+                            "UNKNOWN",
+                            "NOT_APPLIED",
+                            "COMMITTED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "operation_id",
+                        "state"
+                      ],
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "source_state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "application_id",
+                    "brand_id",
+                    "business_state",
+                    "created_at",
+                    "error_code",
+                    "evidence_ref",
+                    "execution_id",
+                    "module_id",
+                    "receipt",
+                    "source_state",
+                    "state",
+                    "task_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Employee task evidence"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Missing or not visible to current employee"
+          },
+          "422": {
+            "description": "Invalid execution ID or unexpected query"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/task-notification-recipients": {
+      "get": {
+        "description": "Current employee's authorized directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Read only.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "person",
+                "group"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "minLength": 2,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "recipient_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "recipient_id",
+                          "display_name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "type": "array"
+                    },
+                    "reason": {
+                      "const": "DIRECTORY_LIMIT_EXCEEDED"
+                    },
+                    "state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "items",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Directory search"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Invalid or unauthorized scope"
+          },
+          "422": {
+            "description": "Invalid search or scope"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/workbench-task-entry": {
+      "get": {
+        "description": "Read task entry availability for one brand and application under the employee's current view grant. Legacy enrollment does not enable the entry.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                      "type": "string"
+                    },
+                    "entry": {
+                      "enum": [
+                        "",
+                        "p4-biore-review"
+                      ],
+                      "type": "string"
+                    },
+                    "module_id": {
+                      "enum": [
+                        "P1",
+                        "P2",
+                        "P3",
+                        "P4"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "AVAILABLE",
+                        "NOT_RELEASED",
+                        "NO_EXECUTE_PERMISSION",
+                        "DEPENDENCY_UNAVAILABLE"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "brand_id",
+                    "application_id",
+                    "module_id",
+                    "entry",
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Entry availability with an empty entry when there is no launch target"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Session is not an employee principal"
+          },
+          "404": {
+            "description": "Brand or application is missing or outside the employee's current view grant"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/workflow-templates": {
+      "get": {
+        "description": "Employee's private templates and permitted company templates, newest first.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "enum": [
+                "personal",
+                "company"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "application_id": {
+                            "type": "string"
+                          },
+                          "archived": {
+                            "type": "boolean"
+                          },
+                          "brand_id": {
+                            "type": "string"
+                          },
+                          "can_use": {
+                            "description": "Current employee holds view and execute in this exact brand/module/application scope, plus file.upload when required by the workbench entry; business execution release is separately gated.",
+                            "type": "boolean"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "module_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          },
+                          "scope": {
+                            "enum": [
+                              "personal",
+                              "company"
+                            ],
+                            "type": "string"
+                          },
+                          "template_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "template_id",
+                          "scope",
+                          "brand_id",
+                          "module_id",
+                          "application_id",
+                          "name",
+                          "description",
+                          "archived",
+                          "revision",
+                          "created_at",
+                          "can_use"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Workflow template result"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Template or brand not found or not visible to the caller"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "description": "Create metadata only. Personal scope is the default; company scope requires an active superadmin.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "application_id": {
+                    "type": "string"
+                  },
+                  "brand_id": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 60,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "personal",
+                      "company"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "brand_id",
+                  "application_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "module_id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "enum": [
+                        "personal",
+                        "company"
+                      ],
+                      "type": "string"
+                    },
+                    "template_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "template_id",
+                    "scope",
+                    "brand_id",
+                    "module_id",
+                    "application_id",
+                    "name",
+                    "description",
+                    "archived",
+                    "revision",
+                    "created_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Workflow template result"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Template or brand not found or not visible to the caller"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/workflow-templates/{template_id}/archives": {
+      "post": {
+        "description": "Archive a personal template as its owner, or a company template as an active superadmin.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_revision": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_revision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "archived": {
+                      "const": true
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "template_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "template_id",
+                    "archived",
+                    "revision"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Workflow template result"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Template or brand not found or not visible to the caller"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"
@@ -5542,6 +9027,9 @@
                                     "type": "string"
                                   },
                                   "employee_id": {
+                                    "type": "string"
+                                  },
+                                  "execution_id": {
                                     "type": "string"
                                   },
                                   "id": {
@@ -5737,6 +9225,9 @@
                               "type": "string"
                             },
                             "employee_id": {
+                              "type": "string"
+                            },
+                            "execution_id": {
                               "type": "string"
                             },
                             "id": {
@@ -5942,6 +9433,9 @@
                             "employee_id": {
                               "type": "string"
                             },
+                            "execution_id": {
+                              "type": "string"
+                            },
                             "id": {
                               "type": "string"
                             },
@@ -6013,6 +9507,82 @@
           }
         },
         "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/p3-sort-collections/{brand}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/rituals-pdf/{task_id}/{file_id}/content": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
       }
     },
     "/api/core/v1/roles": {
@@ -6269,7 +9839,7 @@
     },
     "/api/core/v1/service-file-uploads/{operation_id}": {
       "get": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
         "parameters": [
           {
             "in": "path",
@@ -6302,7 +9872,7 @@
         }
       },
       "put": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
         "parameters": [
           {
             "in": "path",
@@ -7506,6 +11076,99 @@
         }
       }
     },
+    "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules": {
+      "get": {
+        "description": "Bioré P1 daily report server workspace bearer and current task owner execute permission required.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "files": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Task-pinned immutable UTF-8 rule bundle, version and SHA-256 manifest digest"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task workspace not found"
+          },
+          "409": {
+            "description": "No rules published for this task"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Rule store unavailable or integrity check failed"
+          }
+        }
+      }
+    },
     "/api/core/v1/statistics/audit-summary": {
       "get": {
         "parameters": [
@@ -7539,6 +11202,17 @@
             "name": "date",
             "schema": {
               "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opt in to management and permission change totals",
+            "in": "header",
+            "name": "X-Ops-Audit-Metrics",
+            "schema": {
+              "enum": [
+                "management"
+              ],
               "type": "string"
             }
           }
@@ -7645,6 +11319,16 @@
                           ]
                         },
                         "failed_audit_event_count": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "management_event_count": {
+                          "description": "Recorded management events; present only when opted in",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "permission_change_event_count": {
+                          "description": "Recorded successful permission changes; present only when opted in",
                           "minimum": 0,
                           "type": "integer"
                         }

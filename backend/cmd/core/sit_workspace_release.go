@@ -22,7 +22,17 @@ const (
 	workspacePortableActive = "portable-active"
 )
 
+func (r beeReleaseStartup) validateBaseAutomaticRelease(request, admin string) error {
+	if core.BasePlatformDelivery() && (request != "" || admin != "" || r.renewal != "" || r.workstationSchema != "") {
+		return startupFailure("BASE_PLATFORM_AUTOMATIC_RELEASE_FORBIDDEN")
+	}
+	return nil
+}
+
 func (r beeReleaseStartup) validateWorkspaceRequest(hasFirstRelease bool) error {
+	if core.BasePlatformDelivery() && (r.workspaceMode != "" || r.workspaceActivation != "") {
+		return startupFailure("BUSINESS_FUNCTION_NOT_RELEASED")
+	}
 	switch r.workspaceMode {
 	case "":
 		if r.workspaceActivation == "" {
@@ -37,12 +47,60 @@ func (r beeReleaseStartup) validateWorkspaceRequest(hasFirstRelease bool) error 
 		if r.renewal == "" && r.workspaceActivation == "" && !hasFirstRelease {
 			return nil
 		}
-	case workspaceActive, workspacePilotActive, workspacePortableBridge, workspacePortableActive:
+	case workspacePortableBridge, workspacePortableActive:
+		if !hasFirstRelease && (r.renewal == "" || (r.workspaceActivation == "" && strings.Count(r.renewal, "|") == 1)) {
+			return nil
+		}
+	case core.FiveScopeBridge, core.HCOClosureBridge, core.FiveReleaseBridge, core.ANFReviewBridge:
+		if r.workspaceActivation == "" && r.renewal == "" && !hasFirstRelease {
+			return nil
+		}
+	case workspaceActive, workspacePilotActive, core.FiveScopeActive, core.FiveScopeRestore, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewActive:
 		if r.renewal == "" && !hasFirstRelease {
 			return nil
 		}
 	}
 	return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
+}
+
+func (r beeReleaseStartup) switchFiveScopes(ctx context.Context, base, next core.Config, db *gorm.DB, vault core.SecretStore) error {
+	if r.workspaceActivation == "" {
+		return nil
+	}
+	window, direction, tagged := strings.Cut(r.workspaceActivation, "|")
+	if !tagged || direction != r.workspaceMode {
+		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
+	}
+	switch direction {
+	case core.FiveScopeActive, core.FiveScopeRestore, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewActive:
+	default:
+		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
+	}
+	until, err := firstReleaseWindow(next, window, time.Now())
+	if err != nil {
+		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
+	}
+	if until.IsZero() {
+		return nil
+	}
+	ctx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	var code string
+	if core.IsFiveReleaseMode(direction) {
+		if err := core.VerifyANFEmployeeToolkits(next, core.ANFEmployeeToolkitDirectory, direction == core.FiveReleaseActive); err != nil {
+			return startupFailure("WORKSPACE_ROLLOUT_TOOLKIT_FAILED")
+		}
+		code, err = core.SwitchSITFiveRelease(base, next, db.WithContext(ctx), vault, direction)
+	} else if direction == core.HCOClosureActive || direction == core.HCOClosureRestore || direction == core.HCOClosureCompatibleRestore {
+		code, err = core.SwitchSITHCOClosure(base, db.WithContext(ctx), vault, direction)
+	} else {
+		code, err = core.SwitchSITFiveWorkspaceScopes(base, next, db.WithContext(ctx), vault, direction == core.FiveScopeRestore)
+	}
+	if err != nil {
+		return startupFailure(code)
+	}
+	fmt.Fprintln(os.Stdout, code)
+	return nil
 }
 
 func (r beeReleaseStartup) stagePortableToolkits(ctx context.Context, old, next core.Config, db *gorm.DB, activeVault, nextVault core.SecretStore) error {

@@ -1,0 +1,52 @@
+.rituals-workspace { max-width:880px; min-width:0 }
+.rituals-archive-pages { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+.rituals-archive-page { display:block; width:100%; height:auto; border:1px solid var(--space-line); border-radius:6px }
+@scope (.rituals-standard) {
+  :scope { font-family:Inter,'Microsoft YaHei',system-ui,sans-serif; color:#18243c; background:#f4f7fb; font-size:14px }
+  * { box-sizing:border-box }
+  :scope { min-width:0 }
+  .rituals-panel { padding:0 16px 40px; max-width:720px; margin:auto }
+  header { margin:0 -16px 18px; padding:24px 20px; background:#102a58; color:white }
+  .brand { letter-spacing:.16em; font-size:12px; font-weight:800; color:#a6e3d5 }
+  .brand span { letter-spacing:.1em; font-weight:400; color:#b8c8df }
+  h1 { font-size:24px; margin:13px 0 6px }
+  header p { margin:0; color:#cbd7e9 }
+  h2 { font-size:17px; margin:0 0 14px; color:#152a53 }
+  h3 { font-size:14px; margin:8px 0 }
+  section { background:white; border:1px solid #dce5ef; border-radius:13px; padding:16px; margin:12px 0; box-shadow:0 3px 12px #1e3b6810 }
+  p { line-height:1.5 }
+  button { background:#1768d2; color:#fff; border:0; border-radius:7px; padding:8px 10px; cursor:pointer; font:inherit }
+  button:disabled { background:#9caec5; cursor:not-allowed }
+  .pages button, .quiet { background:#e8eef7; color:#24456d }
+  .pages button.done { background:#bdebd5; color:#0d6844 }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 }
+  input:not([type=checkbox]) { font:inherit; padding:8px 9px; border:1px solid #bfccdd; border-radius:7px; min-width:130px; flex:1 }
+  input[type=file] { max-width:100% }
+  .doc { margin:10px 0; border:1px solid #e3eaf3; border-radius:8px; padding:10px }
+  .pages { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px }
+  .pages button { min-width:30px; padding:5px }
+  .source img { width:100%; border:1px solid #d9e2ef; border-radius:6px }
+  .source { background:#f8fbff; padding:10px; border-radius:9px }
+  .markdown { white-space:pre-wrap; word-break:break-word; max-height:260px; overflow:auto; background:white; border:1px solid #d9e2ef; padding:8px }
+  .editor { background:#f7faff; padding:12px; margin:12px 0; border-radius:8px; display:flex; flex-direction:column; gap:7px }
+  .editor label { display:inline-flex; align-items:center; gap:5px }
+  .quote { background:#fff; border-left:3px solid #66c9af; padding:8px; word-break:break-word }
+  .success { color:#176b48 }
+  .alert, .busy { margin:12px 0; padding:10px; border-radius:8px; background:#fff1e8; color:#9d3e1a; overflow-wrap:anywhere }
+  .busy { background:#e8f1ff; color:#15539a }
+  .inline-message { margin:6px 0; padding:8px 10px; background:#e8f1ff; color:#15539a; border-radius:7px; overflow-wrap:anywhere }
+  .scope-confirm { display:block; margin:10px 0; padding:9px; background:#f7faff; border-radius:7px }
+  .bulk-review fieldset { border:1px solid #dce5ef; border-radius:8px; margin:10px 0; padding:10px }
+  .bulk-table { max-height:430px; overflow:auto; margin:12px 0; border:1px solid #dce5ef; border-radius:8px }
+  .bulk-table table { width:100%; border-collapse:collapse; table-layout:fixed }
+  .bulk-table th, .bulk-table td { padding:8px; text-align:left; vertical-align:top; border-bottom:1px solid #e3eaf3 }
+  .bulk-table th { position:sticky; top:0; background:#edf3fa; z-index:1 }
+  .bulk-table th:first-child { width:88px }
+  .bulk-table th:nth-child(3) { width:100px }
+  .bulk-table th:last-child { width:112px }
+  .bulk-table input:not([type=checkbox]) { width:100%; min-width:0; margin:2px 0; font-size:12px }
+  .bulk-table button { font-size:12px; margin-top:6px; max-width:100%; overflow-wrap:anywhere }
+  .bulk-table td { overflow-wrap:anywhere }
+  .bulk-table .bulk-page th { position:static; background:#e6f5ef; color:#17634d; font-weight:600 }
+  .rituals-form { border:0; padding:0; margin:0; min-width:0 }
+}

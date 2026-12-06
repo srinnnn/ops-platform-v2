@@ -24,15 +24,18 @@ var RuntimeSourceVersion = "unversioned"
 
 // migrateCore is a dedicated CLI operation. It never creates a database or
 // silently repairs an unknown/partial ledger. MySQL DDL is NOT atomic.
-func migrateCore(db *gorm.DB) error {
+func migrateCoreBase(db *gorm.DB) error {
 	tables, err := db.Migrator().GetTables()
 	if err != nil {
 		return err
 	}
 	hasLedger := db.Migrator().HasTable(&SchemaMigration{})
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
-	bindings, reviewSessions, schedules := false, false, false
-	dictionary, workspaces := false, false
+	bindings, workspaces, reviewSessions, bioreRules := false, false, false, false
+	dictionary := false
+	schedules := false
+	notifications, notificationRequests := false, false
+	displayNames := false
 	if hasLedger {
 		var rows []SchemaMigration
 		if err = db.Find(&rows).Error; err != nil {
@@ -40,6 +43,12 @@ func migrateCore(db *gorm.DB) error {
 		}
 		for _, r := range rows {
 			switch r.Version {
+			case executionDisplayNameSchema:
+				displayNames = true
+			case taskNotificationSchema:
+				notifications = true
+			case taskNotificationRequestSchema:
+				notificationRequests = true
 			case "0001_core_go":
 				old = true
 			case haSchemaVersion:
@@ -81,6 +90,16 @@ func migrateCore(db *gorm.DB) error {
 				}
 			case reviewSessionSchema:
 				reviewSessions = true
+			case bioreRulesSchema:
+				bioreRules = true
+			case brandConfirmationSchemaVersion:
+				// Validated by migrateCore.
+			case grantValiditySchemaVersion:
+				// Validated by migrateCore after the base schema.
+			case workflowTemplateSchema:
+				if err := validateWorkflowTemplateSchema(db); err != nil {
+					return err
+				}
 			case FieldDictionarySchemaVersion:
 				dictionary = true
 			default:
@@ -104,6 +123,11 @@ func migrateCore(db *gorm.DB) error {
 	knownModels := append(append(base, extra...), &employeeFeedback{}, &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
 	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{}, &reviewSchedule{}, &serviceTaskWorkspace{})
 	knownModels = append(knownModels, operationReceiptModels()...)
+	knownModels = append(knownModels, &serviceTaskWorkspace{}, &bioreRuleVersion{}, &bioreRulePointer{})
+	knownModels = append(knownModels, &antaImage{}, &antaImageBinding{})
+	knownModels = append(knownModels, &workflowTemplate{})
+	knownModels = append(knownModels, &TaskNotification{}, &TaskNotificationRecipientBinding{}, &taskNotificationRequest{})
+	knownModels = append(knownModels, &executionDisplayName{})
 	for _, model := range append(knownModels, fieldDictionaryModels()...) {
 		st := &gorm.Statement{DB: db}
 		if e := st.Parse(model); e != nil {
@@ -114,6 +138,45 @@ func migrateCore(db *gorm.DB) error {
 	for _, table := range tables {
 		if !allowed[table] {
 			return errors.New("MIGRATION_UNKNOWN_TABLE")
+		}
+	}
+	if notificationRequests && !notifications || notifications && !current {
+		return errors.New("MIGRATION_LEDGER_INVALID")
+	}
+	if displayNames {
+		if !current {
+			return errors.New("MIGRATION_LEDGER_INVALID")
+		}
+		if err := validateExecutionDisplayNameSchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&executionDisplayName{}) {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	if notifications {
+		if err := validateTaskNotificationSchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&TaskNotification{}) || db.Migrator().HasTable(&TaskNotificationRecipientBinding{}) {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	if notificationRequests {
+		if err := validateTaskNotificationRequestSchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&taskNotificationRequest{}) {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	images, imageBinding := db.Migrator().HasTable(&antaImage{}), db.Migrator().HasTable(&antaImageBinding{})
+	if images != imageBinding {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	if images {
+		if !current {
+			return errors.New("MIGRATION_LEDGER_INVALID")
+		}
+		if err := validateInstalledAntaImages(db); err != nil {
+			return err
 		}
 	}
 
@@ -132,8 +195,25 @@ func migrateCore(db *gorm.DB) error {
 	} else if db.Migrator().HasTable(&serviceTaskBinding{}) {
 		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
 	}
-	if workspaces && !bindings || !workspaces && db.Migrator().HasTable(&serviceTaskWorkspace{}) {
-		return errors.New("TASK_WORKSPACE_MIGRATION_INCONSISTENT")
+	if workspaces {
+		if !bindings {
+			return errors.New("MIGRATION_LEDGER_INVALID")
+		}
+		if err := validateTaskWorkspaceSchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&serviceTaskWorkspace{}) {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	if bioreRules {
+		if !workspaces {
+			return errors.New("MIGRATION_LEDGER_INVALID")
+		}
+		if err := validateBioreRuleSchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&bioreRuleVersion{}) || db.Migrator().HasTable(&bioreRulePointer{}) {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
 	}
 	if schedules && !bindings || !schedules && db.Migrator().HasTable(&reviewSchedule{}) {
 		return errors.New("REVIEW_SCHEDULE_MIGRATION_INCONSISTENT")
@@ -260,7 +340,7 @@ func migrateCore(db *gorm.DB) error {
 						t = t.Elem()
 					}
 					if t == reflect.TypeOf(time.Time{}) || strings.Contains(f.Tag.Get("gorm"), "type:text") {
-						if typ == reflect.TypeOf(Brand{}) && f.Name == "Aliases" && !tx.Migrator().HasColumn(model, f.Name) {
+						if (typ == reflect.TypeOf(Brand{}) && f.Name == "Aliases" || typ == reflect.TypeOf(Grant{}) && f.Name == "StartsAt") && !tx.Migrator().HasColumn(model, f.Name) {
 							continue
 						}
 						if e := tx.Migrator().AlterColumn(model, f.Name); e != nil {

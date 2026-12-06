@@ -12,18 +12,43 @@ import (
 )
 
 func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
+	for _, scope := range []struct {
+		brand, app, report, otherBrand string
+	}{
+		{bioreToolkitBrand, "p1-biore-daily-report", "daily", ""},
+		{anfToolkitBrand, anfHcoDailyWorkspaceApp, "", hcoToolkitBrand},
+		{hcoToolkitBrand, anfHcoDailyWorkspaceApp, "", anfToolkitBrand},
+	} {
+		t.Run(scope.app+"/"+scope.brand, func(t *testing.T) {
+			testP1WorkspaceFiles(t, scope.brand, scope.app, scope.report, scope.otherBrand)
+		})
+	}
+}
+
+func testP1WorkspaceFiles(t *testing.T, brand, daily, report, otherBrand string) {
+	t.Helper()
 	seed := seedBioreApp(t, "view", "execute")
-	const daily = "p1-biore-daily-report"
-	actions := []string{"view", "execute", "file.upload", "file.download", "file.metadata.read", "dictionary.read"}
+	actions := []string{"view", "execute", "file.upload", "file.download", "file.metadata.read"}
+	if report != "" {
+		actions = append(actions, "dictionary.read")
+	}
+	if brand != bioreToolkitBrand {
+		if err := seed.DB.Create(&Brand{ID: brand, Name: "P1 fixture", Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		mgWrite(t, seed, "PUT", "/employees/user/brands/"+brand, map[string]any{
+			"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "fixture",
+		}, 200)
+	}
 	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": daily, "module_id": "P1", "name": "Daily report", "actions": actions}, 201)
-	mgWrite(t, seed, "PUT", "/brands/"+bioreToolkitBrand+"/applications/"+daily, map[string]any{
+	mgWrite(t, seed, "PUT", "/brands/"+brand+"/applications/"+daily, map[string]any{
 		"module_id": "P1", "enabled": true, "expected_revision": 0, "reason": "fixture",
 	}, 200)
-	mgWrite(t, seed, "PUT", "/employees/user/brands/"+bioreToolkitBrand+"/modules/P1", map[string]any{
+	mgWrite(t, seed, "PUT", "/employees/user/brands/"+brand+"/modules/P1", map[string]any{
 		"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "fixture",
 	}, 200)
 	mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{
-		"brand_id": bioreToolkitBrand, "module_id": "P1", "application_id": daily, "actions": actions, "expected_revision": 1, "reason": "fixture",
+		"brand_id": brand, "module_id": "P1", "application_id": daily, "actions": actions, "expected_revision": 1, "reason": "fixture",
 	}, 201)
 	if err := MigrateTaskBindings(seed.DB); err != nil {
 		t.Fatal(err)
@@ -37,13 +62,18 @@ func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
 	cfg.SharedWorkload = &SharedWorkloadConfig{
 		ServiceID: "fixture", VerifierRef: "archive-verify", SigningKeyRef: "archive-sign",
 		WorkspaceVerifierRef: "biore-verify", WorkspaceScopes: []TaskWorkspaceScope{
-			{ModuleID: "P1", ApplicationID: daily, BrandID: bioreToolkitBrand, Report: "daily", VerifierRef: "daily-verify"},
+			{ModuleID: "P1", ApplicationID: daily, BrandID: brand, Report: report, VerifierRef: "daily-verify"},
 		},
 	}
 	key := func(value byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32)) }
 	vault := &MemoryVault{Values: map[string]string{
 		"archive-verify": textHash(key(1)), "biore-verify": textHash(key(2)), "daily-verify": textHash(key(3)),
 	}}
+	if otherBrand != "" {
+		cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes,
+			TaskWorkspaceScope{ModuleID: "P1", ApplicationID: daily, BrandID: otherBrand, VerifierRef: "other-daily-verify"})
+		vault.Values["other-daily-verify"] = textHash(key(4))
+	}
 	open := func() *App {
 		t.Helper()
 		a, err := NewApp(cfg, seed.DB, vault, seed.Identity)
@@ -53,15 +83,24 @@ func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
 		return a
 	}
 	one, two := open(), open()
-	const path = "/service-task-workspaces/P1/" + daily + "/" + bioreToolkitBrand + "/tasks"
-	const taskA = path + "/task-a/files"
-	const taskB = path + "/task-b/files"
-	const missingTask = path + "/missing/files"
+	path := "/service-task-workspaces/P1/" + daily + "/" + brand + "/tasks"
+	taskA := path + "/task-a/files"
+	taskB := path + "/task-b/files"
+	missingTask := path + "/missing/files"
 	const p4 = "/service-task-workspaces/P4/" + bioreToolkitApp + "/" + bioreToolkitBrand + "/tasks/task-a/files"
 	archiveTestRequest(t, two, "GET", p4+"/operation", key(2), nil, nil, 403)
 	archiveTestRequest(t, two, "GET", taskA+"/operation", key(1), nil, nil, 401)
 	archiveTestRequest(t, two, "GET", taskA+"/operation", key(2), nil, nil, 403)
-	archiveTestRequest(t, two, "GET", strings.Replace(taskA, bioreToolkitBrand, "other-brand", 1)+"/operation", key(3), nil, nil, 403)
+	archiveTestRequest(t, two, "GET", strings.Replace(taskA, brand, "other-brand", 1)+"/operation", key(3), nil, nil, 403)
+	archiveTestRequest(t, two, "GET", strings.Replace(taskA, daily, "other-app", 1)+"/operation", key(3), nil, nil, 403)
+	if otherBrand != "" {
+		otherScope := strings.Replace(taskA, brand, otherBrand, 1) + "/operation"
+		archiveTestRequest(t, two, "GET", otherScope, key(3), nil, nil, 403)
+		archiveTestRequest(t, two, "GET", otherScope, key(4), nil, nil, 404)
+		archiveTestRequest(t, two, "GET", taskA+"/operation", key(4), nil, nil, 403)
+		dictionaryScope, _ := json.Marshal(SharedTaskScope{ModuleID: "P1", ApplicationID: daily, BrandID: brand, TaskID: "task-a"})
+		archiveTestRequest(t, one, "POST", "/service-credentials", key(1), bytes.NewReader(dictionaryScope), nil, 422)
+	}
 	archiveTestRequest(t, two, "GET", missingTask+"/operation", key(3), nil, nil, 404)
 	for _, task := range []string{"task-a", "task-b"} {
 		body, _ := json.Marshal(createWorkspaceRequest{
@@ -87,8 +126,14 @@ func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
 		original["file_id"] == result["file_id"] {
 		t.Fatal("workspace receipts were not scoped and idempotent")
 	}
+	if otherBrand != "" {
+		otherScope := strings.Replace(taskA, brand, otherBrand, 1) + "/operation"
+		archiveTestRequest(t, two, "GET", otherScope, key(4), nil, nil, 404)
+	}
 	seen := archiveTestRequest(t, one, "GET", taskA+"/operation", key(3), nil, nil, 200)
-	if seen["scope"].(map[string]any)["report"] != "daily" || seen["file_id"] != original["file_id"] {
+	scope := seen["scope"].(map[string]any)
+	reportValue, hasReport := scope["report"]
+	if (report != "" && reportValue != report) || (report == "" && hasReport) || seen["file_id"] != original["file_id"] {
 		t.Fatal("workspace receipt not recovered by another instance")
 	}
 	archiveTestRequest(t, two, "GET", taskA+"/result/content", key(3), nil, nil, 404)
@@ -100,15 +145,15 @@ func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
 		t.Fatalf("original invalid: %d %s", response.Code, response.Body)
 	}
 	fileID := result["file_id"].(string)
-	metadata := mgRequest(t, two, "GET", "/files/"+fileID+"/metadata?brand_id="+bioreToolkitBrand, "user", "", nil, 200)
+	metadata := mgRequest(t, two, "GET", "/files/"+fileID+"/metadata?brand_id="+brand, "user", "", nil, 200)
 	if metadata["sha256"] != textHash("output-a") {
 		t.Fatal("result lacks authorized employee metadata")
 	}
 	mgRequest(t, two, "GET", "/files/"+fileID+"/metadata?brand_id=other", "user", "", nil, 404)
 	access := mgRequest(t, one, "POST", "/files/"+fileID+"/access-authorizations", "user", newID(), map[string]string{
-		"brand_id": bioreToolkitBrand, "operation": "DOWNLOAD", "reason": "fixture",
+		"brand_id": brand, "operation": "DOWNLOAD", "reason": "fixture",
 	}, 201)
-	request = httptest.NewRequest("GET", fmt.Sprintf("/api/core/v1/files/%s/content?brand_id=%s&authorization_id=%s", fileID, bioreToolkitBrand, access["authorization_id"]), nil)
+	request = httptest.NewRequest("GET", fmt.Sprintf("/api/core/v1/files/%s/content?brand_id=%s&authorization_id=%s", fileID, brand, access["authorization_id"]), nil)
 	request.Header.Set("X-Synthetic-Identity", "user")
 	response = httptest.NewRecorder()
 	two.ServeHTTP(response, request)
@@ -117,7 +162,7 @@ func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
 	}
 	row := serviceTaskBinding{
 		ID: bindingID(cfg.SharedWorkload.ServiceID, "task-a"), ServiceID: cfg.SharedWorkload.ServiceID,
-		SharedTaskScope: SharedTaskScope{ModuleID: "P1", ApplicationID: daily, BrandID: bioreToolkitBrand, TaskID: "task-a", Report: "daily"},
+		SharedTaskScope: SharedTaskScope{ModuleID: "P1", ApplicationID: daily, BrandID: brand, TaskID: "task-a", Report: report},
 		EmployeeID:      "user", Revoked: true,
 	}
 	if err := seed.DB.Create(&row).Error; err != nil {

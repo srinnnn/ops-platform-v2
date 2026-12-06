@@ -1,8 +1,4 @@
 ---
-
-## 2026-11-27 · 统一仓构建 / Monorepo build
-
-BEE 打包阶段在 backend 下执行，取消共享构建节点上的批量镜像删除。 BEE packaging runs in backend and preserves other images on the shared build node. [构建验证 / Build checks](../../docs/THREE_TARGET_BUILD_MATRIX.md)
 document_id: OPS-CORE-DOCS-CHANGELOG-MD
 title: "变更记录"
 version: V1.1
@@ -16,17 +12,79 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 变更记录
 
-## 2026-11-26 · OPS_PLATFORM_V2_MONOREPO_MIGRATION · Core
+## 2026-12-06 · 公司环境通知密钥角色补齐
 
-保留固定 Core `65026ca183027269e687413326359e7913b1aa9e` 的服务、OpenAPI 和显式迁移；新增隔离的本地容器入口。Go 全量测试 348 个顶层测试通过、5 个跳过，vet、模块校验、Windows/Linux 构建和 OpenAPI 字节对照通过。使用 Go 1.26.2 构建 Linux 二进制并验证默认 BusyBox 镜像启动，两个健康探针返回 200，无会话访问本人接口返回 401。合成生产配置缺少凭据时，服务在启动阶段返回 `SECRET_PROVIDER_UNAVAILABLE`。
+修复显式 bee-env 未登记任务通知 secret_ref，导致通知配置在迁移或启动前被拒绝的问题。通知密钥仅接受专用变量 OPS_CORE_TASK_NOTIFICATION_APP_SECRET，不能与 UAC 或根密钥复用引用；读取仍采用只读快照，缺失和非法材料仍拒绝。无通知配置的行为不变；不新增迁移、不改变接口、未修改公司配置或发送消息。
 
-Preserved the service, OpenAPI, and explicit migrations from Core `65026ca183027269e687413326359e7913b1aa9e`. Added the isolated local container entry point. The Go suite recorded 348 top-level passes and five skips. Vet, module verification, Windows and Linux builds, and byte-for-byte OpenAPI comparison passed. The default BusyBox image started successfully with a Linux binary built by Go 1.26.2. The health endpoints returned 200, the unauthenticated self endpoint returned 401, and startup refused a synthetic production configuration without credentials with `SECRET_PROVIDER_UNAVAILABLE`.
-Core 原有数据库可移植性测试也在独立 Docker 网络和全新临时卷中分别通过 MySQL Community 8.0.46 与 PostgreSQL 16.15。两个引擎使用合成密码和仅绑定回环的端口，运行后移除了临时资源。
+## 2026-12-06 · 员工任务显示名独立保存
 
-The existing database portability test also passed on MySQL Community 8.0.46 and PostgreSQL 16.15 using a dedicated Docker network and fresh temporary volumes. Both engines used synthetic passwords and loopback-only port bindings. Temporary resources were removed after verification.
-\nV2 Core 仓内验证改用合成 Bee 运行配置和 shell 制品标记，不携带上海 SIT 配置。默认 Go 运行 346 个顶层测试通过、8 个跳过，vet、模块校验、OpenAPI 和 Envelope 字节对比通过。另用受控的只读配置独立运行原有三个固定上线指纹测试，均通过。保留实际 Bee 发布入口及既有门禁，未执行目标 Bee 构建或发布。
+新增本人执行显示名读取和受保护写入，保留中文名称、独立版本及审计。0024 仅新增名称表，既有执行、冻结信封、租约和迁移原样保留。列表、详情、搜索和新建提醒采用名称；回执支持读回确认及门禁释放。未开放历史 Functions，未改公司环境或发送真实消息。
 
-The V2 repository uses synthetic Bee runtime settings and a shell packaging marker. The default Go run recorded 346 top-level passes and eight skips. Vet, module verification, and byte comparisons of OpenAPI and the Envelope passed. The three exact rollout-profile checks passed separately with the controlled read-only input. The Bee release entry and guards are preserved. Target Bee build and publishing remain unverified.
+## 2026-12-06 · 立即任务提醒及操作回读入口
+
+任务提醒允许省略时间，由服务端立即排队；保留显式未来时间契约。0023 独立保存请求摘要并兼容升级既有 0022 提醒，不改旧表和值，拒绝跨操作键改变原提醒语义。回执 result_ref 仅在当前权限校验后返回 execution_id，支持 Portal 回读及确认释放门禁。未执行公司环境迁移或真实发送。
+
+## 2026-12-06 · 审计概览增加只读管理指标
+
+V2 Portal 可显式请求管理操作事件和权限变更日计数。沿用现有超管权限、数据筛选和快照，原客户端响应和分小时口径保持。公司环境待验。
+
+## 2026-12-05 · 自动化机器耗时合计
+
+管理中心从同一批有效执行耗时回执计算机器耗时合计。没有样本或总和无法按安全整数返回时保留空值，人工工时口径独立。
+
+## 2026-12-05 · 基础镜像关停
+
+Core 基础镜像显式使用 SIGTERM，副本停止时按 Core 的既有流程关闭 HTTP 服务。
+
+## 2026-12-05 · 员工派发记录搜索
+
+本人派发列表支持按任务编号、执行编号或品牌展示名搜索。现有品牌、应用、状态和当前授权继续约束结果，搜索在分页前生效。
+
+管理中心派发汇总按 Core 已识别的来源区分 P1–P4，同品牌和应用可以显示多个模块，执行总数口径保持原样。
+
+## 2026-12-05 · 管理中心耗时统计
+
+分别校验执行和交付耗时及各自的完成时间，保留回执中的有效样本。明确拒绝空的品牌筛选。
+
+效率分析区分已配置耗时发布方但暂无有效样本，以及当前范围缺少可信耗时来源。已有可信耗时回执继续计入统计。
+
+效率统计可按模块和品牌组合筛选。未指定起始日期时，从所选范围最早的有效样本统计至指定结束日期。
+
+## 2026-12-05 · 基础版构建验证
+
+公司流水线校验必跑测试存在且实际入选，覆盖历史复查授权、派发状态分页、无耗时来源、数据库运行探测及共享上传并发限制。
+
+## 2026-12-05 · 数据库运行探测
+
+系统监控返回当前 Core 最近一次成功连接探测的时间。探测失败时，界面显示数据库状态未能核实。
+
+## 2026-12-05 · 基础版历史复查摘要
+
+在原服务与品牌应用范围内，员工凭当前授权和有效任务绑定读取自己的历史复查摘要。使用同一工作站接口和原数据库记录。历史业务执行继续按基础版门禁隔离。
+
+## 2026-12-05 · 共享存储上传与操作回执
+
+已启用上传回执的员工可以在共享文件根上传，双副本共用文件、回执及恢复证据。存储不可用或上传槽已满时，在预留新回执前拒绝。生产运行仍校验实际 NFS 挂载。
+
+## 2026-12-05 · 管理中心运行状态
+
+超管可以查询当前 Core 实例的配置和数据库连接池。尚未接入的历史监控与人工工时以状态和空值返回。沿用现有数据库结构和管理权限。
+
+## 2026-12-04 · 工作站任务入口授权查询
+
+Core 根据员工对指定品牌及应用的当前授权回应 Portal 的任务入口核对。历史工作区配置不会重新开放任何业务入口，基础平台的业务隔离继续生效。
+
+## 2026-12-04 · 员工工作站执行计划读取
+
+员工派发记录可按 `scheduled` 读取尚未派发的计划。匹配现有复查计划时返回已保存的执行时间。创建、派发、领取及旧计划的权限与门禁维持原实现。
+
+## 2026-12-04 · 完整工作站的工作流模板基础
+
+新增员工个人模板和超管发布的公司模板，按品牌应用和当前授权分页读取，支持幂等创建及归档留痕。`0018_workflow_templates` 由显式迁移安装。模板不产生业务任务，基础版历史执行门禁继续生效。
+
+## 2026-12-04 · 管理中心反馈列表按状态查询
+
+Core 管理端反馈列表支持可选 `status`，在读取分页前筛选，避免旧待处理反馈被较新的已处理记录挡在第一页之外。兼容无筛选调用。数据库、权限及处理状态规则沿用原实现。
 
 ## 2026-11-26 · OPS_CORE_LOGIN_DIAGNOSTICS_V1 复审修复
 
@@ -668,7 +726,7 @@ HA Schema 复用 Bootstrap 门禁的完整结构校验。隔离 SQLite 故障用
 
 ### 按运维 Go 1.26 与公司基础镜像重建
 
-用户确认公司无法提供 Go 1.27，按现有工具链调整最低版本为 Go 1.26.0，所有依赖版本和 go.sum 不变。新增 `scripts/build-bee.sh`，使用构建节点经 gvm 选择的 Go 1.26.x 编译 Linux/amd64 产物，禁用工具链自动切换，嵌入标准库时区数据并记录源码 SHA、实际补丁版本和 SHA256。Dockerfile 改为使用 `<公司镜像仓库>/ic/base-norm:v0.1` 打包，复用 `myuser`，检查编译产物哈希及源码版本；上下文只放入三个构建产物。README、开发说明和技术选型历史附件同步当前要求。业务源码、API、迁移和权限没有变化，ARCHITECTURE/API_CONTRACT/DATABASE 因此 DOCS_NO_CHANGE。
+用户确认公司无法提供 Go 1.27，按现有工具链调整最低版本为 Go 1.26.0，所有依赖版本和 go.sum 不变。新增 `scripts/build-bee.sh`，使用构建节点经 gvm 选择的 Go 1.26.x 编译 Linux/amd64 产物，禁用工具链自动切换，嵌入标准库时区数据并记录源码 SHA、实际补丁版本和 SHA256。Dockerfile 改为使用 `ic-harbor.baozun.com/ic/base-norm:v0.1` 打包，复用 `myuser`，检查编译产物哈希及源码版本；上下文只放入三个构建产物。README、开发说明和技术选型历史附件同步当前要求。业务源码、API、迁移和权限没有变化，ARCHITECTURE/API_CONTRACT/DATABASE 因此 DOCS_NO_CHANGE。
 
 已有 Go 1.26.2 上全量回归 284 项 PASS、3 项 SKIP，跳过项保留为未执行。Windows/Linux 构建、容器及入口验收记录随本轮固定提交单独绑定。公司 Harbor HTTP/HTTPS 当前连接超时，公司镜像构建及 BEE SIT 为 NOT_RUN；本地替代镜像只验证打包逻辑与隔离 SQLite，不能替代公司镜像或 Secret、Pod 网络验证。未合并、未部署、未发布。
 
@@ -733,7 +791,7 @@ PR #44 经批准合并为 `7899b23ac3b18042858ab4c15dd7d25137c0c273`，三处 ma
 
 ### 2026-11-17 · OPS_CORE_BEE_HARBOR_PUBLISH
 
-PR #45 已获准合并为 `344a8cb4647fde0023964aa920a8f3ef1c406016`，GitHub、公司 GitLab 与本机 main 已读回一致。BEE #7（1340764）在该版本构建成功，284 PASS / 3 SKIP；旧 Jenkinsfile 仅生成 `ops-core:git-<完整SHA>` 本地镜像，没有推送 Harbor。BEE SIT 发布检查目标为 `<公司镜像仓库>/rsc-1zu/rsc-1zu_ops-core:344a8cb`，实际镜像列表为空。此前仅按构建列表布尔值判定安全重扫通过的结论不成立；依赖树记录与已更正的外部验收证据分别保留。本轮用户要求停止追加扫描，只修正镜像产物链路。
+PR #45 已获准合并为 `344a8cb4647fde0023964aa920a8f3ef1c406016`，GitHub、公司 GitLab 与本机 main 已读回一致。BEE #7（1340764）在该版本构建成功，284 PASS / 3 SKIP；旧 Jenkinsfile 仅生成 `ops-core:git-<完整SHA>` 本地镜像，没有推送 Harbor。BEE SIT 发布检查目标为 `ic-harbor.baozun.com/rsc-1zu/rsc-1zu_ops-core:344a8cb`，实际镜像列表为空。此前仅按构建列表布尔值判定安全重扫通过的结论不成立；依赖树记录与已更正的外部验收证据分别保留。本轮用户要求停止追加扫描，只修正镜像产物链路。
 
 按用户提供的公司 Java Jenkins 模板复用仓库命名、提交前7位标签和节点受控 Docker 凭据，新增 `scripts/publish-bee-image.sh` 及 main 专属推送阶段。默认 dry-run 不访问远端；execute 核对 main Job、非 PR、完整源码及干净工作区。预检仅在明确不存在时推送；不同镜像占用同标签、鉴权及网络不确定均停止。推送最多一次，失败保留 UNKNOWN；成功后远端拉取并比对镜像 ID、源码标签和仓库摘要，全部通过才输出 VERIFIED。回执单独归档；不创建 BEE 发布或部署，不新增凭据，不回退 TLS，不修改平台规则。
 
@@ -836,3 +894,25 @@ Go 1.26.2 隔离验证通过 `go test -count=1 ./...` 和 `go vet ./...`。专�
 Core 增加按员工会话批准 ANF/HCO 和 BAPE 排队任务的短期接单身份。随机证明兑换、任务权限、精确领取限制及会话有效期检查复用现有任务绑定与租约。加入默认关闭的管理员配置和 0012 显式迁移。真实员工试点和 Bee 滚动切换待验证。
 
 P4 启用准备为短期接单资源补充当前执行状态和租约回执。回执重放保留原标识并读回当前状态。正式模式缺少可信停止校验时不会签发新接单凭据，已有收尾校验和账户锁规则继续适用。
+
+## V2 本地候选 / Local delivery candidate
+
+保留仓根编译与现有发布流程，移除共享节点的批量镜像删除。 / Keep root compilation and remove the broad shared-node image cleanup.
+
+### 镜像回退凭据 / Image rollback reference
+
+现有镜像标签与仓根构建入口保留。流水线推送后回读镜像 ID，再归档对应镜像仓单一且完整的摘要引用。无匹配、格式异常或多条匹配均使流水线失败。本地替身测试通过，真实标签保护、构建与部署待验证。
+
+The existing tag and root build entry are preserved. After pushing, the pipeline checks the pulled image ID and archives a single full digest reference for the expected repository. Missing, malformed or ambiguous matches fail. Local stub tests passed. Actual tag protection, build and deployment remain unverified.
+
+保留七位发布标签。已有标签或无法确认缺失时停止，推送后核对 Registry 回执、按标签与摘要回读、随构建归档回滚引用和源码信息。真实 Registry 不可变策略仍待核。 / Keep the existing short tag. Stop on an existing tag or an uncertain missing response. Bind the push receipt, tag and digest pulls, and build-specific rollback and source artifacts. Registry immutability remains unverified.
+
+## 碧柔日报规则读取
+
+增加碧柔 P1 的工作区规则读取与 PostgreSQL 迁移，支持重跑读取原版本。隔离库的合成用例覆盖建任务固定版本、无发布版本、切换版本、并发首次读取、越范围请求、权限撤销及文件摘要异常，并由 Functions 的三个规则读取器通过真实 HTTP 验证。
+
+
+- 新增 A15 飞书发送组件候选，包含应用令牌、个人和群消息、回执分类及隔离测试。后台接线、真实发信和 A15 完整验收待完成。公共 API、数据库、页面和部署未变化。
+
+
+- A15 候选新增通用任务提醒保存、读取、取消、0022 独立迁移、受控飞书身份映射和后台定时发送。通知写入纳入原操作回执，普通员工仍无管理操作权限，服务和设备身份禁止重放员工通知回执。后台重启、跨副本认领及 UNKNOWN 路径纳入定向验证。本机真实发送与公司构建、SIT 上线各自留证。

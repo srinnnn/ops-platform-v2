@@ -24,6 +24,13 @@ describe('Core HTTP contract', () => {
     expect(options.body).toBe('{"expected_revision":1}');
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it('sends the audit management metrics header only when requested', async () => {
+    const fetcher = vi.fn().mockResolvedValue(reply({})); vi.stubGlobal('fetch', fetcher);
+    await coreRequest('/statistics/audit-summary', { auditManagementMetrics: true });
+    await coreRequest('/statistics/audit-summary');
+    expect(fetcher.mock.calls[0][1].headers.get('X-Ops-Audit-Metrics')).toBe('management');
+    expect(fetcher.mock.calls[1][1].headers.has('X-Ops-Audit-Metrics')).toBe(false);
+  });
   it('emits session invalidation on 401 and retains request and outcome metadata', async () => {
     const expired = vi.fn(); window.addEventListener('portal-auth-expired', expired);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ error: { code: 'UNAUTHENTICATED', request_id: 'request-1', outcome: 'NOT_APPLIED' } }, 401)));

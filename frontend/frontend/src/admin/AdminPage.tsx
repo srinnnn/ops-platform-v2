@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import DetailDrawer from './DetailDrawer';
+import EmployeeAccessDetail from './EmployeeAccessDetail';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { coreRequest, coreList, coreAll } from '../api/core';
 import { readUacRegistration, uacRegistrationLabels, validUacLogin, verifyUacRegistration, type UacRegistrationStatus } from '../api/employeeUac';
 import { message, MutationFeedback, useMutation, type Failure } from './OperationGuard';
@@ -7,7 +9,7 @@ export { isUnknown } from './OperationGuard';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import StatefulButton from '../ui/StatefulButton.jsx';
 import AuditDashboard from './AuditDashboard';
-import TaskSummary from './TaskSummary';
+import AdminAreaOverview, {AdminAreaNotes} from './AdminAreaOverview';
 import Table from './AdminTable';
 import BrandOpenings from './BrandOpenings';
 import EmployeeMemberships from './EmployeeMemberships';
@@ -20,6 +22,28 @@ const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 function matchesReceipt(row: Row, receipt: Row, idField: string) {
     return typeof receipt[idField] === 'string' && row[idField] === receipt[idField]
         && Number.isSafeInteger(receipt.revision) && Number.isSafeInteger(row.revision) && row.revision >= receipt.revision;
+}
+function BrandProfile({ brand }: { brand: Row }) {
+    const [revision, setRevision] = useState('读取中…');
+    useEffect(() => {
+        const controller = new AbortController();
+        coreRequest<{brand_id: string; authorization_revision: number}>(
+            '/me/permissions?brand_id=' + enc(brand.brand_id), { signal: controller.signal }
+        ).then(result => {
+            if (!controller.signal.aborted) setRevision(result?.brand_id === brand.brand_id && Number.isSafeInteger(result.authorization_revision)
+                ? String(result.authorization_revision) : '暂无');
+        }).catch(() => { if (!controller.signal.aborted) setRevision('无法读取'); });
+        return () => controller.abort();
+    }, [brand.brand_id]);
+    const fields = [
+        ['品牌编号', brand.brand_id], ['官方名称', brand.official_name || '未填写'],
+        ['品牌别名', brand.aliases?.join('、') || '未填写'], ['品牌状态', brand.status === 'ACTIVE' ? '已启用' : '已停用'],
+        ['核验状态', brand.verification_status === 'VERIFIED' ? '已核验' : '待核验'],
+        ['资料版本', brand.revision], ['授权代次', brand.access_epoch], ['当前账号授权版本', revision],
+    ];
+    return <section className="admin-form" aria-label="品牌资料"><h3>{brand.display_name || brand.name} · 品牌资料</h3>
+        <dl className="admin-brand-facts">{fields.map(([label, value]) => <div key={label}>
+            <dt>{label}</dt><dd>{value ?? '暂无'}</dd></div>)}</dl></section>;
 }
 const sections: Record<string, string> = { employees: '员工管理', brands: '品牌管理', applications: '应用目录', roles: '角色模板', grants: '员工授权', audit: '操作审计', statistics: '使用统计', files: '文件访问', automation: '自动化资源', warehouse: '受控数仓' };
 const entities: Record<string, {
@@ -44,19 +68,34 @@ function PermissionPicker({ apps, value, onChange }: {
     value: Row[];
     onChange: (value: Row[]) => void;
 }) { return <fieldset><legend>应用操作权限</legend>{!apps.length && <p>请先登记应用及其操作。</p>}{apps.map(app => <div className="admin-permissions" key={app.application_id}><strong>{app.name} · {app.module_id}</strong>{app.actions.map((action: string) => { const selected = value.some(x => x.application_id === app.application_id && x.action === action); return <label key={action}><input type="checkbox" checked={selected} onChange={() => onChange(selected ? value.filter(x => !(x.application_id === app.application_id && x.action === action)) : [...value, { module_id: app.module_id, application_id: app.application_id, action }])}/>{action}</label>; })}</div>)}</fieldset>; }
-function EntityManager({ kind }: {
-    kind: string;
+const employeeOverviewColumns: [string, string][] = [
+    ['name', '员工'], ['employee_id', '账号'], ['status', '账号状态'], ['is_superadmin', '角色'],
+    ['brand_access', '品牌授权'], ['module_access', '模块授权'], ['last_activity', '最后活动'],
+];
+const unfilteredDirectory = {query: '', status: '', role: ''};
+
+function EntityManager({ kind, areaPresentation }: {
+    kind: string; areaPresentation?: boolean;
 }) {
     const def = entities[kind];
+    const employeeDirectory = kind === 'employees' && areaPresentation;
     const [rows, setRows] = useState<Row[]>([]), [apps, setApps] = useState<Row[]>([]), [cursor, setCursor] = useState<string | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState('');
     const [editing, setEditing] = useState<Row | null>(null);
+    const [editorTrigger, setEditorTrigger] = useState<HTMLButtonElement | null>(null);
     const [uacLogin, setUacLogin] = useState('');
     const [uacError, setUacError] = useState('');
     const [uacStatuses, setUacStatuses] = useState<Record<string, UacRegistrationStatus | null>>({});
     const [managementRow, setManagementRow] = useState<Row | null>(null);
+    const [detail,setDetail]=useState<{row:Row;button:HTMLButtonElement}>();
+    const [directoryFilters, setDirectoryFilters] = useState(unfilteredDirectory);
+    const [directoryRead, setDirectoryRead] = useState(false);
     const [name, setName] = useState(''), [status, setStatus] = useState('ACTIVE'), [reason, setReason] = useState(''), [appId, setAppId] = useState(''), [module, setModule] = useState('P1'), [actions, setActions] = useState('view'), [permissions, setPermissions] = useState<Row[]>([]), [superadmin, setSuperadmin] = useState(false);
     const mutation = useMutation();
     const generation = useRef(0);
+    const editorInput = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => {
+        if (editorTrigger) editorInput.current?.focus();
+    }, [editorTrigger]);
     async function load(next?: string, signal?: AbortSignal) {
         const current = ++generation.current;
         setLoading(true);
@@ -71,6 +110,7 @@ function EntityManager({ kind }: {
             setRows(previous => next ? [...previous, ...page.items] : page.items);
             setCursor(page.next_cursor || null);
             if (kind === 'employees') {
+                setDirectoryRead(true);
                 if (!next) {
                     setUacStatuses({});
                 }
@@ -88,9 +128,11 @@ function EntityManager({ kind }: {
                 setError(message(e as Failure));
                 const status = (e as Failure).status;
                 if (status === 401 || status === 403 || status === 404) {
+                    setDirectoryRead(false);
                     setRows([]);
                     setCursor(null);
                     setManagementRow(null);
+                    setEditorTrigger(null);
                     select(null);
                 }
             }
@@ -190,20 +232,79 @@ function EntityManager({ kind }: {
             target, editing ? 'PATCH' : 'POST', body, receipt => verifySaved(receipt, withUac));
     }
     const managementAction = kind === 'brands' ? '查看应用开通' : kind === 'employees' ? '查看成员关系' : '';
-    return <><div className="admin-toolbar"><button onClick={() => void load()} disabled={loading || mutation.busy}>重新读取列表</button><button onClick={() => select(null)} disabled={mutation.busy || mutation.unknown}>新增{def.label}</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">正在读取…</p>}
- {(!error && !loading || rows.length > 0) && <Table rows={rows} columns={def.columns} renderCell={(key,row)=>kind === 'brands' && key === 'brand_id' ?
-   <details className="admin-record-id"><summary>查看编号</summary><code>{row.brand_id}</code></details> :
-   key === 'uac_registration' ? registrationLabel(row.employee_id) : undefined} actions={row => <>
-     <button disabled={mutation.busy || mutation.unknown} onClick={() => select(row)}>编辑 {row.name}</button>
-     {managementAction && !error && <button type="button" aria-expanded={managementRow?.[def.id] === row[def.id]}
+    const directoryComplete = directoryRead && !cursor && !error && !loading;
+    const keyword = directoryFilters.query.trim().toLowerCase();
+    const listedRows = employeeDirectory ? rows.filter(row =>
+        (!keyword || [row.name, row.employee_id].some(value => typeof value === 'string' && value.toLowerCase().includes(keyword))) &&
+        (!directoryFilters.status || row.status === directoryFilters.status) &&
+        (!directoryFilters.role || (directoryFilters.role === 'admin' ? row.is_superadmin === true : row.is_superadmin === false))
+    ) : rows;
+    function beginEdit(row: Row | null, trigger: HTMLButtonElement) {
+        select(row);
+        if (!employeeDirectory) return;
+        if (editorTrigger === trigger) editorInput.current?.focus();
+        else setEditorTrigger(trigger);
+    }
+    function cancelEdit() {
+        setEditorTrigger(null);
+        select(null);
+        if (editorTrigger?.isConnected) editorTrigger.focus();
+    }
+    const refresh = <button onClick={() => void load()} disabled={loading || mutation.busy}>重新读取列表</button>;
+    const add = <button className={employeeDirectory ? 'area-demo-primary' : undefined} onClick={event => beginEdit(null, event.currentTarget)}
+        disabled={mutation.busy || mutation.unknown}>{employeeDirectory && <span aria-hidden="true">＋ </span>}新增{def.label}</button>;
+    return <>{employeeDirectory ? <>
+      <AdminAreaOverview title="员工账号概况" source="以 Core 员工主数据为准" metrics={[
+        ['员工账号', directoryComplete ? rows.length : null, cursor ? '加载完整目录后统计' : '当前账号目录'],
+        ['有效账号', directoryComplete ? rows.filter(row => row.status === 'ACTIVE').length : null, '按账号状态统计'],
+        ['已授权员工', null, '授权范围可按员工查询'], ['待处理授权', null, '暂无独立统计来源'],
+      ]} notesTitle="权限管理原则" notesSource="现有权限模型" notes={[
+        ['员工账号由管理员预先开通', '员工本人通过公司统一登录绑定预登记账号。'],
+        ['按品牌和业务模块授权', '品牌成员关系与 P1–P4 模块权限分别管理。'],
+        ['权限变更保留审计', '沿用 Core 管理接口的鉴权、操作回执和权限读回。'],
+      ]}/>
+      <div className="area-demo-directory"><h2>员工账号目录</h2></div>
+      <div className="area-demo-filters" aria-label="筛选员工账号">
+        <label>姓名或系统 ID<input type="search" value={directoryFilters.query} onChange={event =>
+            setDirectoryFilters({...directoryFilters, query: event.target.value})}/></label>
+        <label>账号状态<select value={directoryFilters.status} onChange={event => setDirectoryFilters({...directoryFilters, status: event.target.value})}>
+          <option value="">全部账号状态</option><option value="ACTIVE">有效</option><option value="INACTIVE">停用</option>
+        </select></label>
+        <label>角色<select value={directoryFilters.role} onChange={event => setDirectoryFilters({...directoryFilters, role: event.target.value})}>
+          <option value="">全部角色</option><option value="admin">超级管理员</option><option value="employee">员工</option>
+        </select></label>
+        <button type="button" onClick={() => setDirectoryFilters(unfilteredDirectory)}>清除筛选</button>{refresh}{add}
+      </div>
+      {cursor && <p className="area-demo-subtext">筛选仅覆盖已加载账号。可继续加载后查看其余员工。</p>}
+    </> : <div className="admin-toolbar">{refresh}{add}</div>}{error && <p role="alert">{error}</p>}{loading && <p role="status">正在读取…</p>}
+ {(!error && !loading || rows.length > 0) && <Table rows={listedRows} columns={employeeDirectory ? employeeOverviewColumns : def.columns} renderCell={(key,row)=>{
+     if (kind === 'brands' && key === 'brand_id') return <details className="admin-record-id"><summary>查看编号</summary><code>{row.brand_id}</code></details>;
+     if (key === 'uac_registration') return registrationLabel(row.employee_id);
+     if (employeeDirectory && key === 'employee_id') return <span className="area-demo-account"><code>{row.employee_id}</code><small>{registrationLabel(row.employee_id)}</small></span>;
+     if (employeeDirectory && key === 'status') return row.status === 'ACTIVE' ? '有效' : row.status === 'INACTIVE' ? '停用' : undefined;
+     if (employeeDirectory && key === 'is_superadmin') return row.is_superadmin === true ? '超级管理员' : row.is_superadmin === false ? '员工' : '—';
+     return undefined;
+ }} actions={row => <>
+     <button disabled={mutation.busy || mutation.unknown} onClick={event => beginEdit(row, event.currentTarget)}>编辑 {row.name}</button>
+     {employeeDirectory && !error && <button type="button" aria-haspopup="dialog" onClick={event=>setDetail({row,button:event.currentTarget})}>查看 / 授权</button>}
+     {managementAction && !employeeDirectory && !error && <button type="button" aria-expanded={managementRow?.[def.id] === row[def.id]}
          onClick={() => setManagementRow(previous => previous?.[def.id] === row[def.id] ? null : row)}>{managementAction} {row.name}</button>}
  </>}/>}{cursor && <button disabled={loading} onClick={() => void load(cursor)}>加载下一页</button>}
+ {detail && !loading && !error && listedRows.includes(detail.row) && <DetailDrawer title={detail.row.name} closeLabel="关闭员工详情" trigger={detail.button} onClose={()=>setDetail(undefined)}>
+   <EmployeeAccessDetail key={detail.row.employee_id} employeeId={detail.row.employee_id} status={detail.row.status} role={detail.row.is_superadmin}/>
+ </DetailDrawer>}
+ {employeeDirectory && <AdminAreaNotes title="授权管理说明" source="按员工查看成员关系" notes={[
+     ['品牌授权', '指定员工可访问的品牌。品牌有效不授予员工访问权限。'],
+     ['模块授权', '在品牌范围内分别配置 P1、P2、P3、P4 的访问权限。'],
+     ['授权有效期与撤销', '可在员工授权标签查看有效期、撤销状态及对应操作回执。'],
+ ]}/>}
  {managementRow && <div>
      <button type="button" onClick={() => setManagementRow(null)}>关闭查询</button>
      {kind === 'brands' && <BrandOpenings brand={{ brand_id: managementRow.brand_id, name: managementRow.name }}/>}
      {kind === 'employees' && <EmployeeMemberships key={managementRow.employee_id} employee={{ employee_id: managementRow.employee_id, name: managementRow.name, status: managementRow.status }} mutation={mutation}/>}
  </div>}
- <form className="admin-form" onSubmit={save}><h3>{editing ? '编辑' : '新增'}{def.label}{editing && ` · 版本 ${editing.revision}`}</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>名称<input required maxLength={200} value={name} onChange={e => setName(e.target.value)}/></label>
+ {kind === 'brands' && editing && <BrandProfile key={editing.brand_id} brand={editing}/>}
+ {(!employeeDirectory || editorTrigger) && <form className="admin-form" onSubmit={save}><h3>{editing ? '编辑' : '新增'}{def.label}{editing && ` · 版本 ${editing.revision}`}</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>名称<input ref={editorInput} required maxLength={200} value={name} onChange={e => setName(e.target.value)}/></label>
  {kind === 'employees' && editing && <>
    <label>系统 ID<input readOnly value={editing.employee_id}/></label>
    <p>UAC 登录状态 · {registrationLabel(editing.employee_id)}</p>
@@ -225,12 +326,14 @@ function EntityManager({ kind }: {
  <ActionButton type="submit" busy={mutation.busy} disabled={mutation.unknown}>保存{def.label}</ActionButton>
  {kind === 'employees' && canRegister && <button type="button" disabled={!uacLogin || !reason.trim()} onClick={() => void registerLogin()}>保存登录名</button>}
  {kind === 'employees' && editing && <div className="admin-super"><label><input type="checkbox" checked={superadmin} onChange={e => setSuperadmin(e.target.checked)}/>超级管理员权限</label><button type="button" disabled={!reason.trim() || superadmin === editing.is_superadmin} onClick={() => void mutation.run('employees', `/employees/${enc(editing.employee_id)}/superadmin`, 'PUT', { enabled: superadmin, expected_revision: editing.revision, reason }, verifySaved)}>确认变更管理员权限</button></div>}
- </fieldset></form>
+ </fieldset>
+ {employeeDirectory && <button type="button" onClick={cancelEdit} disabled={mutation.busy || mutation.unknown}>取消编辑</button>}
+ </form>}
  </>;
 }
-function Grants() {
+function Grants({initialEmployee}:{initialEmployee:string}) {
     const [employees, setEmployees] = useState<Row[]>([]), [brands, setBrands] = useState<Row[]>([]), [apps, setApps] = useState<Row[]>([]), [roles, setRoles] = useState<Row[]>([]), [rows, setRows] = useState<Row[]>([]);
-    const [employee, setEmployee] = useState(''), [brand, setBrand] = useState(''), [app, setApp] = useState(''), [role, setRole] = useState(''), [selected, setSelected] = useState<string[]>([]), [reason, setReason] = useState(''), [expires, setExpires] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(false);
+    const [employee, setEmployee] = useState(''), [brand, setBrand] = useState(''), [app, setApp] = useState(''), [role, setRole] = useState(''), [selected, setSelected] = useState<string[]>([]), [reason, setReason] = useState(''), [starts, setStarts] = useState(''), [expires, setExpires] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(false);
     const mutation = useMutation();
     const [verifiedMembershipScope, setVerifiedMembershipScope] = useState('');
     const onMembershipReadiness = useCallback((scope: string, ready: boolean) => {
@@ -243,6 +346,7 @@ function Grants() {
         Promise.all(['/employees', '/admin/brands', '/applications', '/roles'].map(x => all(x, abort.signal))).then(([e, b, a, r]) => {
             if (!abort.signal.aborted) {
                 setEmployees(e);
+                if(e.some(row=>row.employee_id===initialEmployee))setEmployee(initialEmployee);
                 setBrands(b);
                 setApps(a);
                 setRoles(r);
@@ -252,7 +356,7 @@ function Grants() {
                 setError(message(e));
         });
         return () => abort.abort();
-    }, []);
+    }, [initialEmployee]);
     async function load() {
         request.current?.abort();
         const { signal } = request.current = new AbortController();
@@ -294,7 +398,7 @@ function Grants() {
             throw new Error('READBACK_MISMATCH');
         }
     }
-    return <><p>为员工选择品牌和应用。先补齐品牌及对应板块的成员关系，再保存个人授权。</p><div className="admin-form"><label>员工<select value={employee} onChange={e => { setRows([]); setError(''); setVerifiedMembershipScope(''); setEmployee(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择员工</option>{employees.map(x => <option key={x.employee_id} value={x.employee_id}>{x.name}</option>)}</select></label><label>品牌<select value={brand} onChange={e => { setRows([]); setError(''); setVerifiedMembershipScope(''); setBrand(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择品牌</option>{brands.map(x => <option key={x.brand_id} value={x.brand_id}>{x.name} · {x.status}</option>)}</select></label><label>应用<select disabled={mutation.busy || mutation.unknown} value={app} onChange={e => { setVerifiedMembershipScope(''); setApp(e.target.value); setSelected([]); setRole(''); }}><option value="">选择应用</option>{apps.map(x => <option key={x.application_id} value={x.application_id}>{x.name} · {x.module_id}</option>)}</select></label><button onClick={() => void load()} disabled={!employee || !brand || loading}>重新读取授权</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">读取授权中…</p>}<Table rows={rows} columns={[['grant_id', '授权编号'], ['application_id', '应用'], ['role_id', '角色'], ['actions', '个人操作'], ['status', '状态'], ['expires_at', '有效期'], ['reason', '原因']]} actions={row => <button disabled={row.status !== 'ACTIVE' || !reason.trim() || mutation.busy || mutation.unknown} onClick={() => void mutation.run('grants', `/employees/${enc(employee)}/grants/${enc(row.grant_id)}/revoke`, 'POST', { brand_id: brand, expected_revision: row.revision, reason }, refresh)}>撤销授权</button>}/>
+    return <><p>为员工选择品牌和应用。先补齐品牌及对应板块的成员关系，再保存个人授权。</p><div className="admin-form"><label>员工<select value={employee} onChange={e => { setRows([]); setError(''); setVerifiedMembershipScope(''); setEmployee(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择员工</option>{employees.map(x => <option key={x.employee_id} value={x.employee_id}>{x.name}</option>)}</select></label><label>品牌<select value={brand} onChange={e => { setRows([]); setError(''); setVerifiedMembershipScope(''); setBrand(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择品牌</option>{brands.map(x => <option key={x.brand_id} value={x.brand_id}>{x.name} · {x.status}</option>)}</select></label><label>应用<select disabled={mutation.busy || mutation.unknown} value={app} onChange={e => { setVerifiedMembershipScope(''); setApp(e.target.value); setSelected([]); setRole(''); }}><option value="">选择应用</option>{apps.map(x => <option key={x.application_id} value={x.application_id}>{x.name} · {x.module_id}</option>)}</select></label><button onClick={() => void load()} disabled={!employee || !brand || loading}>重新读取授权</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">读取授权中…</p>}<Table rows={rows} columns={[['grant_id', '授权编号'], ['application_id', '应用'], ['role_id', '角色'], ['actions', '个人操作'], ['status', '状态'], ['starts_at', '生效时间'], ['expires_at', '到期时间'], ['reason', '原因']]} actions={row => <button disabled={row.status !== 'ACTIVE' || !reason.trim() || mutation.busy || mutation.unknown} onClick={() => void mutation.run('grants', `/employees/${enc(employee)}/grants/${enc(row.grant_id)}/revoke`, 'POST', { brand_id: brand, expected_revision: row.revision, reason }, refresh)}>撤销授权</button>}/>
  {emp && selectedBrand && moduleId && <EmployeeMemberships
       key={JSON.stringify([employee, brand, app])}
       employee={{ employee_id: employee, name: emp.name, status: emp.status }}
@@ -304,8 +408,8 @@ function Grants() {
             e.preventDefault();
             if (!emp || !application || !membershipReady || (!role && !selected.length))
                 return;
-            void mutation.run('grants', `/employees/${enc(employee)}/grants`, 'POST', { brand_id: brand, module_id: application.module_id, application_id: app, role_id: role || null, actions: role ? [] : selected, expires_at: expires ? new Date(expires).toISOString() : null, expected_revision: emp.revision, reason }, async receipt => { await refresh(receipt); setReason(''); });
-        }}><h3>新增个人授权</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>角色模板<select value={role} onChange={e => setRole(e.target.value)}><option value="">直接选择操作</option>{roles.filter(x => x.permissions.some((p: Row) => p.application_id === app)).map(x => <option key={x.role_id} value={x.role_id}>{x.name}</option>)}</select></label>{!role && application && <fieldset><legend>操作</legend>{application.actions.map((action: string) => <label key={action}><input type="checkbox" checked={selected.includes(action)} onChange={() => setSelected(selected.includes(action) ? selected.filter(x => x !== action) : [...selected, action])}/>{action}</label>)}</fieldset>}<label>到期时间（留空为无到期时间）<input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)}/></label><label>授权或撤销原因<textarea required maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/></label><ActionButton type="submit" busy={mutation.busy} disabled={!employee || !brand || !application || !membershipReady || (!role && !selected.length)}>保存个人授权</ActionButton></fieldset></form></>;
+            void mutation.run('grants', `/employees/${enc(employee)}/grants`, 'POST', { brand_id: brand, module_id: application.module_id, application_id: app, role_id: role || null, actions: role ? [] : selected, starts_at: new Date(starts).toISOString(), expires_at: expires ? new Date(expires).toISOString() : null, expected_revision: emp.revision, reason }, async receipt => { await refresh(receipt); setReason(''); });
+        }}><h3>新增个人授权</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>角色模板<select value={role} onChange={e => setRole(e.target.value)}><option value="">直接选择操作</option>{roles.filter(x => x.permissions.some((p: Row) => p.application_id === app)).map(x => <option key={x.role_id} value={x.role_id}>{x.name}</option>)}</select></label>{!role && application && <fieldset><legend>操作</legend>{application.actions.map((action: string) => <label key={action}><input type="checkbox" checked={selected.includes(action)} onChange={() => setSelected(selected.includes(action) ? selected.filter(x => x !== action) : [...selected, action])}/>{action}</label>)}</fieldset>}<label>生效时间<input required type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)}/></label><label>到期时间（留空为无到期时间）<input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)}/></label><label>授权或撤销原因<textarea required maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/></label><ActionButton type="submit" busy={mutation.busy} disabled={!employee || !brand || !application || !membershipReady || (!role && !selected.length)}>保存个人授权</ActionButton></fieldset></form></>;
 }
 function UsageStatistics() {
     const [rows, setRows] = useState<Row[]>([]);
@@ -329,7 +433,6 @@ function UsageStatistics() {
     }
     useEffect(() => { void load(); return () => request.current?.abort(); }, []);
     return <>
-      <TaskSummary />
       <p>页面访问、管理操作与业务事件分类展示；事件数不等于任务成功数。当前接口不提供日期趋势或工时。</p>
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">正在查询…</p>}
@@ -544,9 +647,11 @@ function Lookup({ kind }: {
         </div>}
     </>;
 }
-export default function AdminPage({ section, showHeading=true }: {
+export default function AdminPage({ section, showHeading=true, areaPresentation=false, initialEmployee='' }: {
     section: string;
+    initialEmployee?: string;
     showHeading?: boolean;
+    areaPresentation?: boolean;
 }) {
     const { user } = useAuth() as {
         user: Row | null;
@@ -554,5 +659,5 @@ export default function AdminPage({ section, showHeading=true }: {
     if (!user?.is_superadmin)
         return <section className="admin-page"><h2>系统管理</h2><p role="alert">当前账号无管理权限。服务端仍会逐次验证访问权限。</p></section>;
     const valid = section in sections;
-    return <section className="admin-page">{showHeading && <header><h1>{sections[section] || '系统管理'}</h1></header>}<MutationFeedback/>{!valid ? <p>请选择管理菜单。</p> : entities[section] ? <EntityManager key={JSON.stringify([user.employee_id, section])} kind={section}/> : section === 'grants' ? <Grants key={user.employee_id} /> : section === 'audit' ? <AuditDashboard key={user.employee_id}/> : section === 'statistics' ? <UsageStatistics key={user.employee_id}/> : <Lookup key={section} kind={section}/>}</section>;
+    return <section className="admin-page">{showHeading && <header><h1>{sections[section] || '系统管理'}</h1></header>}<MutationFeedback/>{!valid ? <p>请选择管理菜单。</p> : entities[section] ? <EntityManager key={JSON.stringify([user.employee_id, section])} kind={section} areaPresentation={areaPresentation}/> : section === 'grants' ? <Grants key={JSON.stringify([user.employee_id,initialEmployee])} initialEmployee={initialEmployee} /> : section === 'audit' ? <AuditDashboard key={user.employee_id} areaPresentation={areaPresentation}/> : section === 'statistics' ? <UsageStatistics key={user.employee_id}/> : <Lookup key={section} kind={section}/>}</section>;
 }

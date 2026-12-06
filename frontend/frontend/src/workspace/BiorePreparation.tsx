@@ -113,9 +113,13 @@ interface Props {
   employee: string;
   task: ReviewTask | null;
   disabled: boolean;
+  assertCanWrite: () => void;
+  initialPlannedTime?: string|null;
+  fixedTiming?:boolean;
+  preferredSheet?: string;
   onDenied: (error: unknown) => void;
   onDraft: (id: string) => void;
-  onUpload: (task: ReviewTask) => void;
+  onUpload: (task: ReviewTask,restoredDraft?:boolean) => void;
   start: (id: string, preview: Preview, dueAt?:string) => void;
 }
 
@@ -147,15 +151,16 @@ function sameFile(a: SourceFile | undefined, b: SourceFile) {
   return a?.sha256 === b.sha256 && a.name === b.name && a.size === b.size;
 }
 export default function BiorePreparation({
-  draftKey, linkedTask, employee, task, disabled, onDenied, onDraft, onUpload, start,
+  draftKey, linkedTask, employee, task, disabled, assertCanWrite, initialPlannedTime, fixedTiming=false, preferredSheet, onDenied, onDraft, onUpload, start,
 }: Props) {
-  const [scheduled,setScheduled]=useState(false);
-  const [dueAt,setDueAt]=useState('');
+  const [scheduled,setScheduled]=useState(Boolean(initialPlannedTime));
+  const [dueAt,setDueAt]=useState(initialPlannedTime ?? '');
   const [upload, setUpload] = useState<Upload | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
+  const legacyDevice = Boolean(task && task.calculation_owner !== 'functions');
   const [mapping, setMapping] = useState<Mapping>(emptyMapping);
   const [absent, setAbsent] = useState<string[]>([]);
-  const [shop, setShop] = useState('碧柔天猫官方旗舰店（新）');
+  const [shop, setShop] = useState('碧柔官方旗舰店');
   const [period, setPeriod] = useState({ start: '', end: '' });
   const [priceTolerance, setPriceTolerance] = useState('10');
   const [stockRemaining, setStockRemaining] = useState('100');
@@ -170,6 +175,7 @@ export default function BiorePreparation({
   async function ensureBinding(id: string, signal: AbortSignal) {
     const binding = activeBinding.current;
     if (binding?.id !== id || binding.expiresAt <= Date.now()) {
+      assertCanWrite();
       const expiresAt = await bindTask(id, signal);
       if (!signal.aborted) activeBinding.current = { id, expiresAt };
     }
@@ -194,6 +200,12 @@ export default function BiorePreparation({
   function applyUpload(data: Upload) {
     setUpload(data);
     setGiftSheets(null);
+    const preferred = preferredSheet && data.sheets.includes(preferredSheet)
+      ? data.options.filter(option=>option.sheet===preferredSheet) : [];
+    if (preferred.length===1) {
+      applyOption(preferred[0],preferred[0].sheet);
+      return;
+    }
     applyOption(
       data.options.find((o) => o.id === data.recommended_id) ?? data.options[0],
       data.sheets[0] || '',
@@ -211,6 +223,7 @@ export default function BiorePreparation({
     }
   }, [task]);
   useEffect(() => {
+    if (!legacyDevice) return;
     const c = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function deviceStatus() {
@@ -230,7 +243,7 @@ export default function BiorePreparation({
       c.abort();
       clearTimeout(timer);
     };
-  }, [onDenied]);
+  }, [onDenied, legacyDevice]);
   useEffect(() => {
     const c = new AbortController();
     async function restore() {
@@ -247,7 +260,7 @@ export default function BiorePreparation({
         const found = page.items.find((row) => row.idempotency_key === pending.key && sameFile(row.source, pending));
         if (found) {
           localStorage.setItem(draftKey, JSON.stringify({ ...pending, task_id: found.task_id }));
-          if (!task) onUpload(found);
+          if (!task) onUpload(found,true);
         }
       } catch (e) {
         if (!c.signal.aborted && !operation.current) onDenied(e);
@@ -275,6 +288,7 @@ export default function BiorePreparation({
       }
     };
     try {
+      assertCanWrite();
       if (!/\.xlsx$/i.test(file.name) || file.size === 0 || file.size > 10485760)
         throw Error('请选择不超过 10 MiB 的 XLSX 机制表。');
       setBusy('正在确认原表并建立复查任务…');
@@ -298,6 +312,7 @@ export default function BiorePreparation({
       setPreview(null);
       if (!id) {
         try {
+          assertCanWrite();
           id = await draftTask(source, saved.key, c.signal);
         } catch (error) {
           if (c.signal.aborted) return;
@@ -313,6 +328,7 @@ export default function BiorePreparation({
       onDraft(id);
       setBusy('正在保存原表并解析机制表…');
       await ensureBinding(id, c.signal);
+      assertCanWrite();
       const stored = await uploadOriginal(id, file, employee, c.signal);
       if (c.signal.aborted) return;
       if (!sameFile(stored.source, source)) throw Error('任务回执与选中的原表不一致。');
@@ -376,6 +392,7 @@ export default function BiorePreparation({
     setError('');
     try {
       await ensureBinding(task.task_id, c.signal);
+      assertCanWrite();
       const data = await previewMechanism(
         task.task_id,
         {
@@ -409,7 +426,7 @@ export default function BiorePreparation({
       <header className="biore-card-heading">
         <h4><UiIcon name="upload" />准备复查</h4>
       </header>
-      <div className="biore-device">
+      {legacyDevice && <div className="biore-device">
         <p role="status" data-ready={device?.state === 'READY'}>
           {device?.state === 'READY' ? '助手已连接' : device?.message || '暂未确认助手连接'}
         </p>
@@ -423,7 +440,7 @@ export default function BiorePreparation({
             </p>
           </details>
         )}
-      </div>
+      </div>}
       <fieldset className="biore-form" disabled={disabled || !!busy}>
         <legend className="biore-visually-hidden">本期机制表</legend>
         <label className="biore-upload">
@@ -630,15 +647,15 @@ export default function BiorePreparation({
             {preview.warnings.map((s, i) => (
               <p key={i}>{s}</p>
             ))}
-            <label>执行方式<select value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>
-            {scheduled && <label>复查执行时间（本机时区）<input type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
+            {legacyDevice && <label>执行方式<select disabled={fixedTiming} value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>}
+            {legacyDevice && scheduled && <label>复查执行时间（本机时区）<input disabled={fixedTiming} type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
             <button
               type="button"
               className="biore-primary"
-              disabled={(scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || device?.state !== 'READY'}
-              onClick={() => task && start(task.task_id, preview, scheduled?new Date(dueAt).toISOString():undefined)}
+              disabled={(legacyDevice && scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || (legacyDevice && device?.state !== 'READY') || (!legacyDevice && shop.trim() !== '碧柔官方旗舰店')}
+              onClick={() => task && start(task.task_id, preview, legacyDevice && scheduled ? new Date(dueAt).toISOString() : undefined)}
             >
-              {scheduled?'确认并安排复查':'确认并开始复查'}
+              {legacyDevice ? (scheduled ? '确认并安排复查' : '确认并开始复查') : '确认标准并准备采集'}
             </button>
           </>
         )}

@@ -56,7 +56,13 @@ func (c Config) Validate() error {
 }
 
 func (c Config) validate() error {
+	if err := c.validateAntaImages(); err != nil {
+		return err
+	}
 	if err := c.validateTaskDashboard(); err != nil {
+		return err
+	}
+	if err := c.validateHistoricalReviewAccess(); err != nil {
 		return err
 	}
 	if err := c.validateSharedWorkload(); err != nil {
@@ -369,6 +375,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 		return nil, errors.New("DATABASE_ENGINE_CONFIGURATION_MISMATCH")
 	}
 	a := &App{fieldDictionary: dictionary, uploadSlots: make(chan struct{}, maxPendingUploads), cursorKey: []byte(newID() + newID()), Config: c, DB: db, Vault: v, Identity: identity, HTTPClient: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, Mux: http.NewServeMux()}
+	a.legacyBAPEToolkit = useLegacyBAPEToolkit(c, os.Getenv("OPS_CORE_SIT_BAPE_COLLECTOR_SHA256"))
 	if c.FieldDictionary.postgresStore() {
 		var version SchemaMigration
 		if err := db.First(&version, "version = ?", FieldDictionarySchemaVersion).Error; err != nil {
@@ -406,10 +413,10 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 		}
 		a.auditCursorKeys = keys
 	}
+	if err := checkBindingEnrollment(c, db); err != nil {
+		return nil, err
+	}
 	if c.SharedWorkload != nil && c.SharedWorkload.VerifierRef != "" {
-		if err := checkBindingEnrollment(c, db); err != nil {
-			return nil, err
-		}
 		fingerprint, err := v.Get(c.SharedWorkload.VerifierRef)
 		if err != nil || !validSHA256(fingerprint) {
 			return nil, errors.New("WORKLOAD_VERIFIER_UNAVAILABLE")
@@ -476,14 +483,28 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerSharedWorkload()
 	a.registerServiceArchive()
 	a.registerFiles()
+	if err := a.registerAntaImages(); err != nil {
+		return nil, err
+	}
+	a.registerSortCollections()
+	a.registerCombinedDaily()
+	a.registerBAPEPriceWorkspace()
 	a.registerTaskWorkspaces()
 	a.registerAuditing()
 	a.registerEmployeeFeedback()
+	a.registerWorkflowTemplates()
+	a.registerTaskNotifications()
+	a.registerExecutionDisplayNames()
+	a.Auth("GET /api/core/v1/me/workbench-task-entry", a.readWorkbenchTaskEntry)
 	a.Mux.HandleFunc("GET /api/core/v1/statistics/task-summary", a.readTaskSummary)
 	return a, nil
 }
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w, r = beginRequest(w, r)
+	if blocksHistoricalExecution(r) {
+		a.error(w, fail("BUSINESS_FUNCTION_NOT_RELEASED", http.StatusServiceUnavailable))
+		return
+	}
 	if a.haCheck != nil && r.URL.Path != "/health/live" {
 		if err := a.haCheck(r.Context()); err != nil {
 			if (r.Method == http.MethodPost && r.URL.Path == "/api/core/v1/files") ||

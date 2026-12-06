@@ -225,7 +225,7 @@ func managementBrandMember(tx *gorm.DB, e Employee, b Brand) (managementMember, 
 	out.Active = &row.Active
 	out.BrandEpoch = &row.Epoch
 	out.Revision = &row.Revision
-	out.Effective = e.Status == "ACTIVE" && b.Status == "ACTIVE" && row.Active && row.Epoch == b.Epoch
+	out.Effective = e.Status == "ACTIVE" && b.Status == "ACTIVE" && row.Active && row.Confirmed && row.Epoch == b.Epoch
 	return out, nil
 }
 
@@ -346,7 +346,7 @@ func (a *App) managementModules(tx *gorm.DB, r *http.Request, p Principal) (any,
 				out.Active = &active
 				out.BrandEpoch = &epoch
 				out.Revision = &rev
-				out.Effective = parent.Effective && row.Active && row.Epoch == b.Epoch
+				out.Effective = parent.Effective && row.Active && row.Confirmed && row.Epoch == b.Epoch
 				break
 			}
 		}

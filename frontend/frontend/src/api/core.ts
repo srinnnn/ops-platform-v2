@@ -6,6 +6,7 @@ export interface CoreOptions {
   signal?: AbortSignal;
   idempotencyKey?: string;
   operationId?: string;
+  auditManagementMetrics?: boolean;
 }
 export interface CorePage<T> { items: T[]; next_cursor: string | null }
 export type Outcome = 'NOT_APPLIED' | 'UNKNOWN';
@@ -69,6 +70,7 @@ export async function coreRequest<T>(path: string, options: CoreOptions = {}): P
   const method = (options.method || 'GET').toUpperCase();
   const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   const headers = new Headers();
+  if (options.auditManagementMetrics) headers.set('X-Ops-Audit-Metrics', 'management');
   let body: BodyInit | undefined;
   if (options.body instanceof FormData || options.body instanceof Blob) body = options.body;
   else if (options.body !== undefined) { headers.set('Content-Type', 'application/json'); body = JSON.stringify(options.body); }

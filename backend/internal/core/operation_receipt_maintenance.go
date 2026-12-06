@@ -81,11 +81,7 @@ func (a *App) reconcileExpiredUploadReceipt(tx *gorm.DB, gate OperationEmployeeG
 	if row.UploadStorageKey == nil || !validUploadKey(*row.UploadStorageKey) {
 		return fail("DEPENDENCY_UNAVAILABLE", 503)
 	}
-	location, err := a.localStorage()
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(location)
+	root, err := a.openFileUploadRoot()
 	if err != nil {
 		return err
 	}

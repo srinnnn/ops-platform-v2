@@ -94,59 +94,80 @@ const packageItem = (id: string, path: string) => ({
   ...v24, id, version: '1.0.0', path: path + '/' + id + '/content',
 });
 
-it('offers the published BAPE package under the employee’s BAPE brand', async () => {
-  history.replaceState({}, '', '/downloads?brand_id=' + bape.code);
-  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-    brand_id: bape.code, application_id: bapeApp, items: [v24],
-  })));
+const adjustApp = 'p3-bape-price-adjustment';
+function bapeRelease(app: string) {
+  const path = '/api/core/v1/application-toolkits/' + bape.code + '/' + app;
+  const item = packageItem('bape-catalog-collector', path);
+  return {...item, version: 'bape-setup-1.0.0-' + item.sha256.slice(0, 12), path: item.path + '/' + item.sha256};
+}
+it.each([bapeApp, adjustApp])('offers one pinned employee installer for the selected application %s', async app => {
+  history.replaceState({}, '', '/downloads?brand_id=' + bape.code + '&application_id=' + app);
+  const item = bapeRelease(app);
+  const fetcher = vi.fn().mockResolvedValue(Response.json({brand_id:bape.code, application_id:app, items:[item]}));
   vi.stubGlobal('fetch', fetcher);
-  render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[bape, ...brands]} />);
-  const download = await screen.findByRole('link', {name: /下载 BAPE V24/});
-  expect(download.getAttribute('href')).toBe(v24.path);
-  expect(fetcher).toHaveBeenCalledWith(bapePath, expect.objectContaining({credentials: 'same-origin'}));
-  expect(screen.queryByRole('region', {name: '碧柔复查安装组件'})).toBeNull();
-});
-
-it('offers the P4 executor alongside BAPE V24 when Core publishes both', async () => {
-  history.replaceState({}, '', '/downloads?brand_id=' + bape.code);
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
-    brand_id: bape.code, application_id: bapeApp, items: [v24, packageItem(workerId, bapePath)],
-  }))));
   render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[bape]} />);
-  expect((await screen.findByRole('link', {name: /下载 P4 Windows 执行程序/})).getAttribute('href'))
-    .toBe(bapePath + '/' + workerId + '/content');
-  expect(screen.getByRole('link', {name: /下载 BAPE V24/}).getAttribute('href')).toBe(v24.path);
+  expect((await screen.findByRole('link', {name:/下载 BAPE 员工执行工具/})).getAttribute('href')).toBe(item.path);
+  expect(document.querySelectorAll('a[download]')).toHaveLength(1);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
-it.each([anf, hco])('loads authorized installer links within $name only', async (brand) => {
+it('resolves the general brand link for a P3-only employee', async () => {
+  history.replaceState({}, '', '/downloads?brand_id=' + bape.code);
+  const item = bapeRelease(adjustApp);
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(null,{status:403}))
+    .mockResolvedValueOnce(Response.json({brand_id:bape.code, application_id:adjustApp, items:[item]}));
+  vi.stubGlobal('fetch', fetcher);
+  render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[bape]} />);
+  expect((await screen.findByRole('link', {name:/下载 BAPE 员工执行工具/})).getAttribute('href')).toBe(item.path);
+  expect(screen.getByRole('link',{name:'打开 BAPE 价格调整工作区'}).getAttribute('href')).toContain(adjustApp);
+});
+
+it.each(['v24', 'split', 'old collector', 'mixed', 'unpinned'])('suppresses obsolete or inconsistent BAPE downloads (%s)', async reason => {
+  history.replaceState({}, '', '/downloads?brand_id=' + bape.code);
+  const item = bapeRelease(bapeApp);
+  const items = reason === 'split' ? [v24,packageItem(workerId,bapePath)]
+    : reason === 'old collector' ? [packageItem(item.id,bapePath)]
+    : reason === 'mixed' ? [v24,item]
+    : reason === 'unpinned' ? [{...item,path:item.path.slice(0, -65)}] : [v24];
+  const response = Response.json({brand_id:bape.code,application_id:bapeApp,items});
+  const read = vi.spyOn(response,'json');
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(response));
+  render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[bape]} />);
+  await waitFor(()=>expect(read).toHaveBeenCalledOnce());
+  expect(document.querySelectorAll('a[download]')).toHaveLength(0);
+});
+
+it.each([anf, hco])('offers the single shared installer under the authorized $name route', async (brand) => {
   history.replaceState({}, '', '/downloads?brand_id=' + brand.code);
   const path = '/api/core/v1/application-toolkits/' + brand.code + '/' + anfHcoApp;
-  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-    brand_id: brand.code, application_id: anfHcoApp, items: [packageItem(toolId, path), packageItem(workerId, path)],
+  const installer = packageItem(workerId, path);
+  installer.path += '/' + installer.sha256;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    brand_id: brand.code, application_id: anfHcoApp, items: [installer],
   })));
-  vi.stubGlobal('fetch', fetcher);
-  render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[anf, hco, bape]} />);
-  const download = await screen.findByRole('link', {name: new RegExp('下载 ' + brand.name + ' 活动复查本机工具')});
-  expect(download.getAttribute('href')).toBe(path + '/' + toolId + '/content');
-  expect(screen.getByRole('link', {name: /下载 P4 Windows 执行程序/}).getAttribute('href'))
-    .toBe(path + '/' + workerId + '/content');
-  expect(fetcher).toHaveBeenCalledOnce();
-  expect(fetcher).toHaveBeenCalledWith(path, expect.objectContaining({credentials: 'same-origin'}));
+  render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[anf, hco]} />);
+  const download = await screen.findByRole('link', {name: /下载 ANF \/ HCO 员工执行工具/});
+  expect(download.getAttribute('href')).toBe(installer.path);
+  expect(document.querySelectorAll('a[download]')).toHaveLength(1);
+  expect(screen.queryByText('P4 Windows 执行程序')).toBeNull();
 });
 
-it('rejects an HCO download URL returned for an ANF catalog', async () => {
+it.each(['legacy', 'cross-brand'])('rejects an incompatible ANF installer catalogue (%s)', async reason => {
   history.replaceState({}, '', '/downloads?brand_id=' + anf.code);
-  const anfPath = '/api/core/v1/application-toolkits/' + anf.code + '/' + anfHcoApp;
-  const hcoPath = '/api/core/v1/application-toolkits/' + hco.code + '/' + anfHcoApp;
-  const result = new Response(JSON.stringify({
-    brand_id: anf.code, application_id: anfHcoApp, items: [packageItem(toolId, hcoPath), packageItem(workerId, anfPath)],
-  }));
-  const readCatalog = vi.spyOn(result, 'json');
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(result));
+  const path = '/api/core/v1/application-toolkits/' + anf.code + '/' + anfHcoApp;
+  const items = reason === 'legacy' ? [packageItem(toolId, path), packageItem(workerId, path)]
+    : [packageItem(workerId, path.replace(anf.code, hco.code))];
+  const response = Response.json({brand_id: anf.code, application_id: anfHcoApp, items});
+  const read = vi.spyOn(response, 'json');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
   render(<DownloadsPage onRetryDirectory={undefined} spaceTheme initialCatalog={[anf, hco]} />);
-  await waitFor(() => expect(readCatalog).toHaveBeenCalledOnce());
-  expect(screen.queryByRole('link', {name: /下载 .*工具/})).toBeNull();
-  expect(screen.queryByRole('link', {name: /下载 P4 Windows 执行程序/})).toBeNull();
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  if (reason === 'legacy') {
+    const workbench = await screen.findByRole('link', {name: '打开 ANF 活动复查工作区'});
+    expect(workbench.getAttribute('href')).toBe('/brands/' + anf.code + '/applications/' + anfHcoApp);
+    expect(screen.getByRole('button', {name: '刷新版本'})).toBeTruthy();
+  }
+  expect(document.querySelectorAll('a[download]')).toHaveLength(0);
 });
 
 it.each([403, 404, 503])('keeps unpublished or unauthorized BAPE downloads hidden (%s)', async (status) => {

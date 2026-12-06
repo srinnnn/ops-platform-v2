@@ -74,7 +74,7 @@ func TestAuditDashboardSummary(t *testing.T) {
 	insertDashboardAudit(t, app.DB, "management", "service", "", "MANAGEMENT", "success", start.Add(2*time.Hour), asOf)
 	insertDashboardAudit(t, app.DB, "excluded-late", "other", "brand-a", "BUSINESS", "failed", start.Add(time.Hour), asOf.Add(time.Microsecond))
 	insertDashboardAudit(t, app.DB, "excluded-future", "other", "brand-a", "BUSINESS", "failed", asOf, asOf)
-	summary, err := queryAuditSummary(app.DB, auditEventFilters{}, "", asOf, true)
+	summary, err := queryAuditSummary(app.DB, auditEventFilters{}, "", asOf, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestAuditDashboardSummary(t *testing.T) {
 	if !summary.Hourly[2].Partial || summary.Hourly[3].Partial || summary.Hourly[3].AuditEvents != nil {
 		t.Fatal("invalid current or future bucket")
 	}
-	filtered, err := queryAuditSummary(app.DB, auditEventFilters{brandID: "brand-a"}, "", asOf, false)
+	filtered, err := queryAuditSummary(app.DB, auditEventFilters{brandID: "brand-a"}, "", asOf, false, false)
 	if err != nil || filtered.Totals.Employees != nil || filtered.Coverage.EmployeeScope != "UNVERIFIED" {
 		t.Fatalf("unverified scope returned an employee count: %v", err)
 	}
@@ -106,6 +106,73 @@ func TestAuditDashboardSummary(t *testing.T) {
 	for _, query := range []string{"date=2999-01-01", "date=1999-12-31", "date=2020-02-30", "date=2020-05-01&date=2020-05-01", "brand_id=%ZZ"} {
 		mgRequest(t, app, http.MethodGet, "/statistics/audit-summary?"+query, "admin", "", nil, 422)
 	}
+}
+
+func TestAuditDashboardManagementMetricsOptIn(t *testing.T) {
+	testAuditDashboardManagementMetricsOptIn(t, auditDashboardTestApp(t, false))
+}
+
+func TestAuditDashboardManagementMetricsOptInPostgres(t *testing.T) {
+	app, tx := localOutcomePostgres(t)
+	app.Config.AuditDashboard = &AuditDashboardConfig{}
+	if err := tx.AutoMigrate(&AuditEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	testAuditDashboardManagementMetricsOptIn(t, app)
+}
+
+func testAuditDashboardManagementMetricsOptIn(t *testing.T, app *App) {
+	t.Helper()
+	at := time.Date(2020, 5, 1, 1, 0, 0, 0, auditShanghai)
+	events := []AuditEvent{
+		{ID: "grant", EventID: "grant", Category: "MANAGEMENT", Action: "grant.create", Status: "success", BrandID: "brand-a"},
+		{ID: "failed-grant", EventID: "failed-grant", Category: "MANAGEMENT", Action: "grant.create", Status: "failed", BrandID: "brand-a"},
+		{ID: "account", EventID: "account", Category: "MANAGEMENT", Action: "employee.update", Status: "success", BrandID: "brand-a"},
+		{ID: "other-brand", EventID: "other-brand", Category: "MANAGEMENT", Action: "membership.update", Status: "success", BrandID: "brand-b"},
+		{ID: "business", EventID: "business", Category: "BUSINESS", Action: "grant.create", Status: "success", BrandID: "brand-a"},
+	}
+	for i := range events {
+		events[i].Source, events[i].OccurredAt, events[i].ReceivedAt = "ops-core", at, at
+	}
+	if err := app.DB.Create(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	read := func(actor, brand, view string, status int) auditSummaryResponse {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/core/v1/statistics/audit-summary?date=2020-05-01&brand_id="+brand, nil)
+		req.Header.Set("X-Synthetic-Identity", actor)
+		if view != "" {
+			req.Header.Set("X-Ops-Audit-Metrics", view)
+		}
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("want status %d, got %d: %s", status, w.Code, w.Body.String())
+		}
+		var result auditSummaryResponse
+		if status == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return result
+	}
+	legacy := read("admin", "brand-a", "", 200)
+	if legacy.Totals.ManagementEvents != nil || legacy.Totals.PermissionChanges != nil {
+		t.Fatal("unexpected extra totals for legacy consumer")
+	}
+	optIn := read("admin", "brand-a", "management", 200)
+	assertAuditCount(t, optIn.Totals.AuditEvents, 4)
+	assertAuditCount(t, optIn.Totals.Failed, 1)
+	assertAuditCount(t, optIn.Totals.ManagementEvents, 3)
+	assertAuditCount(t, optIn.Totals.PermissionChanges, 1)
+	if optIn.Hourly[1].ManagementEvents != nil || optIn.Hourly[1].PermissionChanges != nil {
+		t.Fatal("management totals must not change hourly response")
+	}
+	empty := read("admin", "brand-empty", "management", 200)
+	assertAuditCount(t, empty.Totals.ManagementEvents, 0)
+	assertAuditCount(t, empty.Totals.PermissionChanges, 0)
+	read("user", "brand-a", "management", 403)
 }
 
 func TestAuditDashboardDependencyFailureAndLegacyMode(t *testing.T) {
@@ -316,7 +383,7 @@ func testAuditDashboardAcrossPools(t *testing.T, c Config, db, writer *gorm.DB, 
 		cutoff := summary.AsOf
 		insertDashboardAudit(t, writer, "audit-cutoff", "audit-equal", brand, "BUSINESS", "failed", when, cutoff)
 		insertDashboardAudit(t, writer, "audit-cutoff-late", "audit-late", brand, "BUSINESS", "failed", when, cutoff.Add(time.Microsecond))
-		summary, err = queryAuditSummary(db, auditEventFilters{brandID: brand}, "2020-05-01", cutoff, true)
+		summary, err = queryAuditSummary(db, auditEventFilters{brandID: brand}, "2020-05-01", cutoff, true, false)
 		if err != nil {
 			t.Fatal(err)
 		}

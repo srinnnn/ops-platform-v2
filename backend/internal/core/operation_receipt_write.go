@@ -18,9 +18,16 @@ func (a *App) protectedManagementOperation(w http.ResponseWriter, r *http.Reques
 		a.error(w, err)
 		return
 	}
-	if err := requireAdmin(db, p); err != nil {
-		a.error(w, err)
+	route, _ := receiptRouteFor(r.Pattern)
+	if employeeExecutionReceipt(route.operationType) && p.Kind != "employee" {
+		a.error(w, fail("PERMISSION_DENIED", 403))
 		return
+	}
+	if !employeeExecutionReceipt(route.operationType) {
+		if err := requireAdmin(db, p); err != nil {
+			a.error(w, err)
+			return
+		}
 	}
 	input, err := operationReceiptInput(r, p.EmployeeID)
 	if err != nil {
@@ -297,6 +304,10 @@ func reserveLegacyExecution(tx *gorm.DB, p Principal, input *receiptRequest) (*r
 	return &receiptExecution{scope: input.OldScope, keyHash: keyHash, owner: owner}, nil
 }
 
+func employeeExecutionReceipt(operationType string) bool {
+	return operationType == "task-notification.create" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update"
+}
+
 func lockManagementActor(tx *gorm.DB, p Principal, operationType string) (Employee, error) {
 	var actor Employee
 	if operationType == "employee.update" || operationType == "employee.superadmin.update" {
@@ -309,7 +320,7 @@ func lockManagementActor(tx *gorm.DB, p Principal, operationType string) (Employ
 	if err := lock(tx).First(&actor, "id = ?", p.EmployeeID).Error; err != nil {
 		return actor, authorizationLookup(err, "UNAUTHENTICATED", 401)
 	}
-	if actor.Status != "ACTIVE" || !actor.Superadmin {
+	if actor.Status != "ACTIVE" || (!actor.Superadmin && !employeeExecutionReceipt(operationType)) {
 		return actor, fail("PERMISSION_DENIED", 403)
 	}
 	return actor, nil
@@ -320,6 +331,29 @@ func recordCommittedOperation(tx *gorm.DB, row *OperationReceipt, actor Employee
 		value = result.Body
 	}
 	switch obj := value.(type) {
+	case executionDisplayName:
+		var execution Execution
+		if err := tx.Take(&execution, "id = ? AND employee_id = ?", obj.ExecutionID, actor.ID).Error; err != nil {
+			return err
+		}
+		var application Application
+		if err := tx.Take(&application, "id = ?", mapString(execution.Envelope, "application_id")).Error; err != nil {
+			return err
+		}
+		row.ResultType, row.ResultID, row.ResultRevision = receiptString("execution-display-name"), &obj.ExecutionID, &obj.Revision
+		row.ResultEmployeeID, row.ResultBrandID, row.ResultModuleID, row.ResultApplicationID = &execution.EmployeeID, &execution.BrandID, &application.ModuleID, &application.ID
+	case TaskNotification:
+		var execution Execution
+		if err := tx.First(&execution, "id = ? AND employee_id = ?", obj.ExecutionID, actor.ID).Error; err != nil {
+			return err
+		}
+		applicationID := mapString(execution.Envelope, "application_id")
+		var application Application
+		if err := tx.First(&application, "id = ?", applicationID).Error; err != nil {
+			return err
+		}
+		row.ResultType, row.ResultID, row.ResultRevision = receiptString("task-notification"), &obj.ID, &obj.Revision
+		row.ResultEmployeeID, row.ResultBrandID, row.ResultModuleID, row.ResultApplicationID = &obj.EmployeeID, &execution.BrandID, &application.ModuleID, &applicationID
 	case Employee:
 		row.ResultType, row.ResultID, row.ResultRevision = receiptString("employee"), &obj.ID, &obj.Revision
 	case Brand:

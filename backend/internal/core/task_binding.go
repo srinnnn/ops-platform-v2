@@ -260,5 +260,8 @@ func (a *App) linkReviewExecution(tx *gorm.DB, ex Execution) error {
 	if !row.matchesExecution(ex) || row.Revoked || row.ExpiresAt == nil || !row.ExpiresAt.After(now()) || row.ExecutionID != "" {
 		return fail("TASK_BINDING_CONFLICT", 409)
 	}
+	if err := a.checkActivityWorkspace(tx, row, ex); err != nil {
+		return err
+	}
 	return tx.Model(&row).Update("execution_id", ex.ID).Error
 }

@@ -1,125 +1,67 @@
 pipeline {
     agent any
-     
+
+    parameters {
+        booleanParam(name: 'PUBLISH_CORE_IMAGE', defaultValue: false, description: '仅在已取得镜像发布授权时启用。')
+    }
     environment {
-        USER_EMAIL = "chen.qian@baozun.com"  //发送邮件的地址（一般为项目owner，按实际修改）
-        USER = "chen.qian"  //发送邮件的邮箱前缀（一般为项目owner，按实际修改）
-        SONAR_LOGIN = credentials('sonar-login')    //sonar检查使用（无需修改）
-        SONAR_SECRET = credentials('sonar-secret')    //sonar检查使用（无需修改）
-        PROJECT_NAME = "rsc-1zu" //项目名，按实际修改
-        APP_NAME = "ops-core"  //应用名，按实际修改
-        HARBOR_ADDR = "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com"  // Core 应用镜像推送与拉取地址
-        DOCKER_NAME = "Dockerfile"  //Dockerfile文件位置
-        //POM_NAME = "pom.xml"  //pom.xml地址，只有一个pom文件不需要下面的POM_NAME_1和POM_NAME_2。与Jenkinsfile的相对地址，如果在同一个目录下就写pom.xml,如果在子目录service-impl底下，则填service-impl/pom.xml
-        //POM_NAME_1="service-api/pom.xml"  //pom.xml文件位置，按实际修改(有多少个pom.xml写多少个，在'打包&上传镜像'中mvn clean install那也要修改)
-        //POM_NAME_2="service-impl/pom.xml"  //pom.xml文件位置，按实际修改
-        GO_VERSION="go1.26" //默认mvn 编译会使用jdk1.8进行编译,如果使用jdk1.7请将此项修改为：jdk1.7
-        COVERAGE = "50"  //单元测试覆盖率，标准为50,新接入应用可适当降低
+        PROJECT_NAME = 'rsc-1zu'
+        APP_NAME = 'ops-core'
+        HARBOR_ADDR = "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com"
+        GO_VERSION = 'go1.26'
     }
- 
     options {
-        buildDiscarder(logRotator(numToKeepStr: '5', artifactNumToKeepStr: '5'))  //保留历史记录，无需修改
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '5', artifactNumToKeepStr: '5'))
     }
- 
-    //pipeline运行结果通知给触发者，无需修改
-    post {
-        success {
-            script {
-                wrap([$class: 'BuildUser']) {
-                    emailext body: '$DEFAULT_CONTENT', recipientProviders: [developers()], mimeType: 'text/html', subject: '$DEFAULT_SUBJECT', to: "$USER_EMAIL"
-                }
-            }
-        }
-        failure {
-            script {
-                wrap([$class: 'BuildUser']) {
-                    emailext body: '$DEFAULT_CONTENT', recipientProviders: [developers()], mimeType: 'text/html', subject: '$DEFAULT_SUBJECT', to: "$USER_EMAIL"
-                    }
-            }
- 
-        }
-        unstable {
-            script {
-                wrap([$class: 'BuildUser']) {
-                    emailext body: '$DEFAULT_CONTENT', recipientProviders: [developers()], mimeType: 'text/html', subject: '$DEFAULT_SUBJECT', to: "$USER_EMAIL"
-                }
-            }
-        }
-        aborted {
-            script {
-                wrap([$class: 'BuildUser']) {
-                    emailext body: '$DEFAULT_CONTENT', recipientProviders: [developers()], mimeType: 'text/html', subject: '$DEFAULT_SUBJECT', to: "$USER_EMAIL"
-                }
-            }
-        }
-    }
-     
     stages {
-        stage('单元测试') {
-            when { anyOf{branch 'testing';branch 'ci'} }  //哪些分支需要单元测试就可直接修改或者添加（例如添加release分支，在branch 'ci'后添加;branch 'release'）
+        stage('基础平台验证') {
             steps {
-                timeout(time: 20, unit: 'MINUTES') {  //设置超时时间，无需修改
-                    sh "mvn clean -f ${POM_NAME}"  //mvn clean，无需修改
-                    sh "mvn org.jacoco:jacoco-maven-plugin:prepare-agent -f ${POM_NAME} test -Dautoconfig.skip=true -Dmaven.test.skip=false -Dmaven.test.failure.ignore=true"  //单元测试命令，无需修改
-                    junit '**/target/surefire-reports/*.xml'  //junit文件，无需修改
-                    jacoco changeBuildStatus: true, maximumLineCoverage: "${COVERAGE}"  //jacoco统计结果，无需修改
-                }
-            }
-        }
-        stage('静态检查') {
-            when { anyOf{branch 'testing';branch 'ci'} }  //哪些分支需要单元测试就可直接修改或者添加（例如添加release分支，在branch 'ci'后添加;branch 'release'）
-            steps {
-                timeout(time: 20, unit: 'MINUTES') {  //设置超时时间，无需修改
-                    withSonarQubeEnv('sonarserver') {
-                        //收集jacoco.exec文件，如果在当前项目生成target目录，需修改为$WORKSPACE/target/jacoco.exec，即不需要**
-                        sh '''dirSrc=`ls -m $WORKSPACE/**/target/jacoco.exec|tr -d " "` 
-                        mvn -f ${POM_NAME} sonar:sonar -Dsonar.login=$SONAR_LOGIN -Dsonar.password=$SONAR_SECRET -Dsonar.core.codeCoveragePlugin=jacoco -Dsonar.jacoco.reportPaths="$dirSrc" -Dsonar.dynamicAnalysis=reuseReports'''  //sonar扫描，maven的sonar扫描，如果是gradle需要配置sonar-scanner，并且外面需添加sonar.properties文件
-                    }
- 
-                    script {
-                        timeout(5) {
-                            //利用sonar webhook功能通知pipeline代码检测结果，未通过质量阈，pipeline将会fail
-                            def qg = waitForQualityGate()
-                            echo "${qg.status}"
-                            if (qg.status != 'OK') {
-                                echo "${qg.status}"
-                                error "未通过Sonarqube的代码质量阈检查，请及时修改！failure: ${qg.status}"
-                            }
-                        }
-                    }
+                timeout(time: 30, unit: 'MINUTES') {
+                    sh '''#!/usr/bin/env bash
+set -euo pipefail
+# GVM reads unset optional variables during initialization.
+set +u
+set +o pipefail
+source /service/software/gvm/gvm.sh || exit 1
+gvm use "$GO_VERSION" || exit 1
+set -euo pipefail
+bash scripts/verify-company-base.sh
+'''
                 }
             }
         }
         stage('打包&上传镜像') {
-            when { anyOf{branch 'testing';branch 'ci';branch 'main'} }
+            when { anyOf { branch 'testing'; branch 'ci'; branch 'main'; branch 'codex/v2-base-core' } }
             steps {
                 timeout(time: 20, unit: 'MINUTES') {
-                    sh '''#!/usr/bin/env bash
-                        set -e
-                        cd backend
-                        source /service/software/gvm/gvm.sh || exit 1
-                        gvm use ${GO_VERSION} || exit 1
-                        set -euo pipefail
-
-                        # Compile on the company Jenkins node, as verified by BEE #7.
-                        export GOTOOLCHAIN=local GOWORK=off GOENV=off CGO_ENABLED=0
-                        export GOOS=linux GOARCH=amd64 GOAMD64=v1 GOFLAGS='' GOEXPERIMENT=''
-                        export GOPROXY=https://goproxy.cn GOSUMDB=sum.golang.org
-                        export GOPRIVATE=none GONOPROXY=none GONOSUMDB=none GOINSECURE=none
-                        test "$(git rev-parse HEAD)" = "$GIT_COMMIT"
-                        go mod download
-                        bash scripts/build-bee.sh
-
-                        docker build --no-cache --build-arg "CORE_SOURCE_SHA=${GIT_COMMIT}" -t ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7} -f ${DOCKER_NAME} ./
-                        image="${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}"
-                        image_id=$(docker image inspect --format '{{.Id}}' "$image")
-                        test "$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges "$image_id" -command version)" = "ops-core Go source=$GIT_COMMIT"
-                        docker push ${HARBOR_ADDR}/${PROJECT_NAME}/${PROJECT_NAME}_${APP_NAME}:${GIT_COMMIT:0:7}
-                        # Read back the registry tag; never treat a local-only image as publishable.
-                        docker pull "$image"
-                        test "$(docker image inspect --format '{{.Id}}' "$image")" = "$image_id"
-                        docker image inspect --format '{{json .RepoDigests}}' "$image"
-                    '''
+                    script {
+                        def prefix = "${env.GIT_COMMIT} ${env.HARBOR_ADDR}/${env.PROJECT_NAME}/${env.PROJECT_NAME}_${env.APP_NAME}:${env.GIT_COMMIT.take(7)} "
+                        def receipts = []
+                        def previous = currentBuild.previousBuild
+                        while (previous != null) {
+                            def proof = previous.buildVariables.get('OPS_CORE_PREPUSH_RECEIPT')
+                            if (proof && proof.startsWith(prefix) && !receipts.contains(proof)) {
+                                receipts.add(proof)
+                            }
+                            previous = previous.previousBuild
+                        }
+                        // Preserve attestation independently of temporary node workspaces.
+                        env.OPS_CORE_PREPUSH_RECEIPT = receipts ? receipts[0] : ''
+                        withEnv(["OPS_CORE_PRIOR_RECEIPTS=${receipts.join('\n')}"]) {
+                            sh 'bash scripts/jenkins-bee-image.sh prepare'
+                        }
+                        def receipt = readFile('dist/bee/prepush-receipt.txt').trim()
+                        archiveArtifacts artifacts: 'dist/bee/prepush-receipt.txt, dist/bee/build-info.txt', fingerprint: true
+                        env.OPS_CORE_PREPUSH_RECEIPT = receipt
+                        if (params.PUBLISH_CORE_IMAGE) {
+                            if (env.BRANCH_NAME == 'codex/v2-base-core') {
+                                error('The V2 Core candidate branch allows build and archive only.')
+                            }
+                            sh 'bash scripts/jenkins-bee-image.sh publish'
+                            archiveArtifacts artifacts: 'dist/bee/new-image-digest.txt', fingerprint: true
+                        }
+                    }
                 }
             }
         }

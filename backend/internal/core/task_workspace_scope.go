@@ -6,6 +6,8 @@ import (
 	"unicode"
 )
 
+const anfHcoDailyWorkspaceApp = "p1-anf-hco-daily-report"
+
 // TaskWorkspaceScope binds one independent verifier to one brand, module and app.
 // Report is fixed for a P1 scope that participates in Core report task bindings.
 type TaskWorkspaceScope struct {
@@ -36,7 +38,17 @@ func (c *SharedWorkloadConfig) WorkspaceEnabled() bool {
 }
 
 func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPilotScope]bool) error {
+	rapido := c.RapidoCollection
+	if rapido != nil && (!validID(rapido.BrandID) || !validID(rapido.ApplicationID) ||
+		rapido.BrandID == "UNVERIFIED" || rapido.ApplicationID == "UNVERIFIED" ||
+		rapido.ApplicationID == bioreToolkitApp || additionalReviewApplication(rapido.ApplicationID) ||
+		rapido.ApplicationID == "rituals-price-audit" || rapido.ApplicationID == "p4-columbia-review") {
+		return errors.New("INVALID_RAPIDO_COLLECTION_SCOPE")
+	}
 	if len(c.WorkspaceScopes) == 0 {
+		if rapido != nil {
+			return errors.New("RAPIDO_COLLECTION_WORKSPACE_REQUIRED")
+		}
 		return nil
 	}
 	invalid := errors.New("INVALID_TASK_WORKSPACE_SCOPE")
@@ -44,6 +56,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		return invalid
 	}
 	seenScopes := map[taskWorkspaceScopeKey]bool{bioreWorkspaceScope: true}
+	var rapidoMatched bool
 	seenRefs := map[string]bool{c.VerifierRef: true, c.SigningKeyRef: true, c.WorkspaceVerifierRef: true}
 	for _, scope := range c.WorkspaceScopes {
 		key := scope.scopeKey()
@@ -54,13 +67,16 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		}
 		switch scope.ModuleID {
 		case "P4":
-			if scope.Report != "" || !reviewPilots[ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID}] {
+			pair := ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID}
+			devicePilot := reviewPilots[pair]
+			rapidoCollection := rapido != nil && *rapido == pair
+			rapidoMatched = rapidoMatched || rapidoCollection
+			collectionApp := scope.ApplicationID == "rituals-price-audit" || scope.ApplicationID == "p4-columbia-review"
+			if scope.Report != "" || (!devicePilot && !collectionApp && !rapidoCollection) {
 				return invalid
 			}
 		case "P1":
-			if scope.BrandID != bioreToolkitBrand || scope.ApplicationID != "p1-biore-daily-report" ||
-				len(scope.Report) > 200 || strings.TrimSpace(scope.Report) != scope.Report ||
-				strings.IndexFunc(scope.Report, unicode.IsControl) >= 0 {
+			if !scope.validP1Workspace() {
 				return invalid
 			}
 		default:
@@ -69,7 +85,22 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		seenScopes[key] = true
 		seenRefs[ref] = true
 	}
+	if rapido != nil && !rapidoMatched {
+		return errors.New("RAPIDO_COLLECTION_WORKSPACE_REQUIRED")
+	}
 	return nil
+}
+
+func (s TaskWorkspaceScope) validP1Workspace() bool {
+	switch s.ApplicationID {
+	case bioreDailyApp:
+		return s.BrandID == bioreToolkitBrand && len(s.Report) <= 200 &&
+			strings.TrimSpace(s.Report) == s.Report && strings.IndexFunc(s.Report, unicode.IsControl) < 0
+	case anfHcoDailyWorkspaceApp:
+		return (s.BrandID == anfToolkitBrand || s.BrandID == hcoToolkitBrand) && s.Report == ""
+	default:
+		return false
+	}
 }
 
 func loadWorkspaceGrants(c *SharedWorkloadConfig, vault SecretStore, archiveFingerprint string) (map[taskWorkspaceScopeKey]taskWorkspaceGrant, error) {

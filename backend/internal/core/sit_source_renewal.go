@@ -95,6 +95,13 @@ func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 			code = "SOURCE_RENEW_CONTRACT_MISMATCH"
 			return errors.New("unexpected source contract")
 		}
+		if c.PortableReviewSessions {
+			installed, err := taskWorkspaceMigrationStatus(tx, &reviewSessionGrant{}, reviewSessionSchema, validateReviewSessionSchema)
+			if err != nil || !installed {
+				code = "SOURCE_RENEW_SCHEMA_REQUIRES_REVIEW"
+				return errors.New("portable review schema is not enrolled")
+			}
+		}
 		if brandAdmin != "" {
 			if err := initializeSITReleaseBrands(tx, brandAdmin, current == next); err != nil {
 				code = "SIT_BRAND_INITIALIZATION_FAILED"

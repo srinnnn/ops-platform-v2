@@ -31,9 +31,18 @@ type auditInput struct {
 }
 
 func (a *App) registerAuditing() {
+	a.managementReadAuth("GET /api/core/v1/me/task-notification-recipients", a.taskNotificationRecipients)
+	a.managementReadAuth("GET /api/core/v1/me/platform-tasks/{execution_id}", a.platformTaskDetail)
 	a.Auth("GET /api/core/v1/me/platform-tasks", a.platformTasks)
+	a.managementReadAuth("GET /api/core/v1/admin/business-exceptions", a.businessExceptions)
+	a.managementReadAuth("GET /api/core/v1/admin/employee-activity", a.employeeActivity)
+	a.managementReadAuth("GET /api/core/v1/admin/brand-business-outcomes", a.brandBusinessOutcomes)
+	a.managementReadAuth("GET /api/core/v1/admin/business-outcome-trend", a.businessOutcomeTrend)
+	a.managementReadAuth("GET /api/core/v1/admin/business-outcomes", a.businessOutcomes)
 	a.managementReadAuth("GET /api/core/v1/admin/platform-task-summary", a.platformTaskSummary)
+	a.managementReadAuth("GET /api/core/v1/admin/effort-operation-samples", a.effortOperationSamples)
 	a.managementReadAuth("GET /api/core/v1/admin/execution-timing", a.readExecutionTiming)
+	a.managementReadAuth("GET /api/core/v1/admin/runtime-status", a.readRuntimeStatus)
 	a.Auth("POST /api/core/v1/audit-events", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if e := requireService(p, "audit.event.append"); e != nil {
 			return nil, e

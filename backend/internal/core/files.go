@@ -29,6 +29,22 @@ func (a *App) localStorage() (string, error) {
 	}
 	return root, nil
 }
+
+func (a *App) openFileUploadRoot() (*os.Root, error) {
+	if a.Config.SharedNASRoot != "" {
+		return openSharedNAS(a.Config)
+	}
+	location, err := a.localStorage()
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(location)
+	if err != nil {
+		return nil, fail("DEPENDENCY_UNAVAILABLE", 503)
+	}
+	return root, nil
+}
+
 func checkStoragePath(path string) error {
 	for current := filepath.Clean(path); ; current = filepath.Dir(current) {
 		info, e := os.Lstat(current)
@@ -113,6 +129,15 @@ func (a *App) readStored(row FileRecord) ([]byte, error) {
 func fileMetadata(row FileRecord) map[string]any {
 	return map[string]any{"file_id": row.ID, "brand_id": row.BrandID, "module_id": row.ModuleID, "application_id": row.ApplicationID, "task_id": nullable(row.TaskID), "original_name": row.OriginalName, "mime_type": row.MimeType, "size": row.Size, "sha256": row.SHA256, "version": row.Version, "created_at": row.CreatedAt}
 }
+
+// Only the authenticated archive writer assigns this lineage. Historical
+// uploads and ordinary employee files keep their existing brand policy.
+const rapidoTaskFileLineage = "rapido-private-"
+
+func (row FileRecord) privateRapidoFile() bool {
+	return strings.HasPrefix(row.LineageID, rapidoTaskFileLineage)
+}
+
 func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord, error) {
 	var row FileRecord
 	if e := tx.First(&row, "id = ?", fid).Error; e != nil {
@@ -123,6 +148,17 @@ func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord,
 	}
 	if row.BrandID != bid {
 		return row, fail("RESOURCE_NOT_FOUND", 404)
+	}
+	if strings.HasPrefix(row.LineageID, bapePriceLineage) {
+		return row, fail("RESOURCE_NOT_FOUND", 404)
+	}
+	if row.privateRapidoFile() {
+		if p.Kind != "employee" || row.TaskID == "" || row.CreatedBy != p.EmployeeID {
+			return row, fail("RESOURCE_NOT_FOUND", 404)
+		}
+		if err := authorize(tx, p, bid, row.ModuleID, row.ApplicationID, "view"); err != nil {
+			return row, err
+		}
 	}
 	return row, authorize(tx, p, bid, row.ModuleID, row.ApplicationID, action)
 }
@@ -149,6 +185,7 @@ func (a *App) registerFiles() {
 	a.Mux.HandleFunc("GET /api/core/v1/brand-toolkits/{brand_id}/{component}/content", a.downloadBioreToolkit)
 	a.Auth("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}", a.listApplicationToolkit)
 	a.Mux.HandleFunc("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content", a.downloadApplicationToolkit)
+	a.Mux.HandleFunc("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}", a.downloadApplicationToolkit)
 	a.Mux.HandleFunc("POST /api/core/v1/files", a.uploadFile)
 	a.Auth("POST /api/core/v1/files/metadata", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		var b fileRegistration

@@ -18,6 +18,31 @@ type beeReleaseStartup struct {
 	renewal             string
 	workspaceMode       string
 	workspaceActivation string
+	workstationSchema   string
+}
+
+func (r beeReleaseStartup) applyWorkstationSchema(ctx context.Context, c core.Config, db *gorm.DB) error {
+	if r.workstationSchema == "" {
+		return nil
+	}
+	until, err := firstReleaseWindow(c, r.workstationSchema, time.Now())
+	if err != nil {
+		return err
+	}
+	if until.IsZero() {
+		if err := core.CheckSITWorkstationSchema(db.WithContext(ctx)); err != nil {
+			return startupFailure("WORKSTATION_SCHEMA_NOT_READY")
+		}
+		return nil
+	}
+	ctx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	code, err := core.ApplySITWorkstationSchema(c, db.WithContext(ctx))
+	if err != nil {
+		return startupFailure(code)
+	}
+	fmt.Fprintln(os.Stdout, code)
+	return nil
 }
 
 // The service logger, its directory lock and the database pool must be open

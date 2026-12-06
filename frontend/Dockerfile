@@ -5,7 +5,7 @@ ARG NGINX_IMAGE
 FROM ${NGINX_IMAGE}
 ARG PORTAL_SOURCE_SHA
 LABEL org.opencontainers.image.title="ops-portal" \
-      org.opencontainers.image.source="https://github.com/srinnnn/ops-platform-v2" \
+      org.opencontainers.image.source="https://git.baozun.com/rsc-1zu/ops-portal" \
       org.opencontainers.image.revision="${PORTAL_SOURCE_SHA}"
 
 USER 0

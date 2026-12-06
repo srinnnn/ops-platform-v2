@@ -1,6 +1,6 @@
 (() => {
   const prefix = '/workbench/p2';
-  const mounted = location.origin === 'https://localhost:18443' && location.pathname.startsWith(prefix + '/');
+  const mounted = location.protocol === 'https:' && location.pathname.startsWith(prefix + '/');
 
   function route(path) {
     if (!mounted || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return path;

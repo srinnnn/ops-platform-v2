@@ -1,7 +1,9 @@
 import {TaskTiming} from './TaskTiming';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/core';
+import {getOperation} from '../api/operations';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {
   bioreApp,
   bioreBrand,
@@ -18,9 +20,12 @@ import {
 } from '../api/p4';
 import type { Preview } from '../api/biore-types';
 import BiorePreparation, { EvidenceRows } from './BiorePreparation';
+import BioreSourceReview from './BioreSourceReview';
 import ReviewArchive from './ReviewArchive';
 import UiIcon from '../ui/UiIcon.jsx';
-import { saveReviewLogin } from './reviewNavigation';
+import {saveReviewLogin,savePreparationLogin,clearReviewLogin,findLocalPreparation,bindLocalPreparation,clearLocalPreparation} from './reviewNavigation';
+import {isExecutionNameRequest,saveExecutionName,type ExecutionNameRequest} from '../api/executionNames';
+import {isNotificationRequest,saveTaskNotification,type NotificationPreference,type NotificationRequest} from '../api/taskNotifications';
 import { executionStates } from './reviewExecution';
 import './biore-review.css';
 
@@ -69,13 +74,16 @@ const outcomes = new Map([
   ['UNKNOWN', '待确认'],
 ]);
 
-type Props = { employee: string; canCreate: boolean; onDenied: (error: unknown) => void };
-export default function BioreReview({ employee, canCreate, onDenied }: Props) {
+type Props = { employee: string; canCreate: boolean; suspended?: boolean; initialPlannedTime?: string|null; initialTaskName?:string; initialNotification?:NotificationPreference; preparationId?:string; preferredSheet?: string; onDenied: (error: unknown) => void };
+export default function BioreReview({ employee, canCreate, suspended = false, initialPlannedTime, initialTaskName, initialNotification, preparationId, preferredSheet, onDenied }: Props) {
   const [query, setQuery] = useSearchParams();
+  const {pathname, state: routeState} = useLocation();
+  const fromTaskDialog = pathname === '/workspace/create' && query.get('task_entry') === 'biore';
 
   const [detailVersion, refreshDetail] = useState(0);
   const [detailMessage, setDetailMessage] = useState('');
   const storageKey = 'portal:p4:create:' + JSON.stringify([employee, bioreBrand, bioreApp]);
+  const uploadStorageKey=storageKey+':input'+(preparationId?':'+preparationId:'');
   const [lastTask, setLastTask] = useState(() => {
     try {
       return localStorage.getItem(storageKey + ':last') || '';
@@ -86,10 +94,14 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
   const linkedTask = query.get('task_id');
   const selected = linkedTask || (query.get('mode') === 'create' ? '' : lastTask);
   useEffect(() => {
-    function expired() { if (selected) saveReviewLogin(employee, selected); }
+    function expired() {
+      if(selected)saveReviewLogin(employee,selected);
+      else if(fromTaskDialog && preparationId)savePreparationLogin(employee,preparationId);
+    }
     window.addEventListener('portal-auth-expired', expired);
     return () => window.removeEventListener('portal-auth-expired', expired);
-  }, [employee, selected]);
+  }, [employee, selected, fromTaskDialog, preparationId]);
+  useEffect(()=>{if(fromTaskDialog && preparationId && !suspended)clearReviewLogin();},[fromTaskDialog,preparationId,suspended]);
   const [formVersion, setFormVersion] = useState(0);
   const [pending, setPending] = useState(() => {
     try {
@@ -102,6 +114,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
   const [next, setNext] = useState<string | null>(null);
   const [detail, setDetail] = useState<ReviewTask | null>(null);
   const [notice, setNotice] = useState('');
+  const [failedStep,setFailedStep]=useState<TaskStepNotApplied>();
   const [listError, setListError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
@@ -109,6 +122,14 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
   const active = useRef<AbortController | null>(null);
   const lastConfirmed = useRef<ReviewTask | null>(null);
   const writer = useRef(false);
+  const writesSuspended = useRef(suspended);
+  useLayoutEffect(() => {
+    writesSuspended.current = suspended;
+    return () => { writesSuspended.current = true; };
+  }, [suspended]);
+  function assertCanWrite() {
+    if (writesSuspended.current) throw new Error('正在核对应用执行资格，请稍后继续原任务。');
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,7 +164,8 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     return () => controller.abort();
   }, [employee, generation, onDenied]);
 
-  const selectTask = useCallback((id: string) => {
+  const selectTask = useCallback((id: string,newDraft=false) => {
+    const keepPreparation=!fromTaskDialog || !preparationId || (newDraft?bindLocalPreparation(employee,preparationId,id):findLocalPreparation(employee,null,id)?.id===preparationId);
     setLastTask(id);
     try {
       localStorage.setItem(storageKey + ':last', id);
@@ -155,13 +177,14 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       params.delete('mode');
       params.set('task_id', id);
       return params;
-    });
+    }, fromTaskDialog ? {replace:true,state:keepPreparation?routeState:{...routeState,localPreparationId:undefined}} : undefined);
     refreshDetail((version) => version + 1);
-  }, [storageKey, setQuery]);
-  const rememberUpload = useCallback((task: ReviewTask) => {
+  }, [storageKey, setQuery, fromTaskDialog, routeState,employee,preparationId]);
+  const selectDraft=useCallback((id:string)=>selectTask(id,true),[selectTask]);
+  const rememberUpload = useCallback((task: ReviewTask,restoredDraft=false) => {
     lastConfirmed.current = task;
     setDetail(task);
-    selectTask(task.task_id);
+    selectTask(task.task_id,restoredDraft);
     setRows((previous) => [task, ...previous.filter((row) => row.task_id !== task.task_id)]);
   }, [selectTask]);
   useEffect(() => {
@@ -210,25 +233,54 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     localStorage.removeItem(storageKey);
     sessionStorage.removeItem(storageKey);
     setPending('');
+    setFailedStep(undefined);
     setFormVersion((v) => v + 1);
-    localStorage.removeItem(storageKey + ':input');
+    localStorage.removeItem(uploadStorageKey);
     localStorage.removeItem(storageKey + ':request');
     localStorage.removeItem(storageKey + ':confirmation');
+    clearLocalPreparation(employee,task.task_id);
     rememberUpload(task);
     setNotice('已查回本次复查任务。');
   }
-  async function advance(task: ReviewTask, signal: AbortSignal, dueAt?:string) {
+  async function saveName(task:ReviewTask,signal:AbortSignal,name?:ExecutionNameRequest) {
+    if(!name)return;
+    if(!task.execution_id || !isExecutionNameRequest(name))throw new Error('任务已保存，仍需核对原任务名称。');
+    assertCanWrite();
+    await saveExecutionName(employee,task.execution_id,name,signal);
+  }
+  async function saveReminder(task:ReviewTask,signal:AbortSignal,notification?:NotificationRequest) {
+    if(!notification)return;
+    if(!isNotificationRequest(notification) || !task.execution_id)throw new Error('任务已保存，仍需核对原任务的提醒登记。');
+    assertCanWrite();
+    await saveTaskNotification(employee,task.execution_id,notification,signal);
+  }
+  async function advance(task: ReviewTask, signal: AbortSignal, dueAt?:string,notification?:NotificationRequest,name?:ExecutionNameRequest) {
+    if (task.calculation_owner === 'functions' && reviewState(task) === 'PREPARED') {
+      if(notification || name)throw new Error('此采集入口尚不支持任务名称和执行提醒。');
+      if (!signal.aborted) {
+        confirm(task);
+        setNotice('标准已确认，可以领取商家采集单。');
+      }
+      return;
+    }
     if(dueAt && reviewState(task)==='PREPARED'){
+      assertCanWrite();
       await bindTask(task.task_id,signal);
+      assertCanWrite();
       await scheduleReview(task.task_id,dueAt,signal);
+      task=await taskDetail(task.task_id,employee,signal);
+      await saveName(task,signal,name);
+      await saveReminder(task,signal,notification);
       if(!signal.aborted){confirm(task);setNotice('定时复查已登记，可在执行计划中查看。');}
       return;
     }
     if (reviewState(task) === 'PREPARED') {
+      assertCanWrite();
       if (task.source) {
         await bindTask(task.task_id, signal);
+        assertCanWrite();
         await dispatchTask(task.task_id, signal);
-      } else await bindAndDispatch(task.task_id, signal);
+      } else await bindAndDispatch(task.task_id, signal, assertCanWrite);
       task = await taskDetail(task.task_id, employee, signal);
     }
     const state = reviewState(task);
@@ -241,6 +293,8 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       (state === 'UNKNOWN' && !task.review_outcome)
     )
       throw new Error('派发结果待核对');
+    await saveName(task,signal,name);
+    await saveReminder(task,signal,notification);
     if (!signal.aborted) confirm(task);
   }
   async function lookup(key: string, signal: AbortSignal, replay = false) {
@@ -256,6 +310,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
         /^[a-f0-9]{64}$/.test(saved.standard.sha256) &&
         typeof saved.shop === 'string'
       ) {
+        assertCanWrite();
         const id = await createTask(saved.standard, saved.shop, saved.input, key, signal);
         const task = await taskDetail(id, employee, signal);
         if (!signal.aborted) await advance(task, signal);
@@ -274,6 +329,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       !signal ||
       signal.aborted ||
       !canCreate ||
+      writesSuspended.current ||
       pending ||
       writer.current ||
       !referenceId(id) ||
@@ -285,7 +341,15 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
     setBusy(true);
     setDetail(null);
     setNotice('');
+    let confirmationStored=false;
     try {
+      if(preparationId && (Boolean(dueAt)!==Boolean(initialPlannedTime) || dueAt && Date.parse(dueAt)!==Date.parse(initialPlannedTime!)))
+        throw new Error('执行方式与创建任务时的设置不一致，请返回核对。');
+      if(initialNotification?.remind_at && (!dueAt || Date.parse(initialNotification.remind_at)<=Date.now() || Date.parse(initialNotification.remind_at)>Date.parse(dueAt)))
+        throw new Error('提醒时间已失效或晚于执行时间，请返回核对。');
+      const name:ExecutionNameRequest|undefined=initialTaskName?{display_name:initialTaskName,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}:undefined;
+      const notification:NotificationRequest|undefined=initialNotification?{preference:initialNotification,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}:undefined;
+      if((initialNotification || name) && (!preparationId || !bindLocalPreparation(employee,preparationId,id)))throw new Error('任务与提醒设置不匹配。');
       try {
         const retained = localStorage.getItem(storageKey) || sessionStorage.getItem(storageKey);
         if (retained) {
@@ -294,9 +358,10 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
         }
         localStorage.setItem(
           storageKey + ':confirmation',
-          JSON.stringify({ id, input, dueAt }),
+          JSON.stringify({ id, input, dueAt, notification,name }),
         );
         localStorage.setItem(storageKey, id);
+        confirmationStored=true;
       } catch {
         setPending('storage-unavailable');
         setNotice('无法保存本次确认标识，请先恢复浏览器存储。');
@@ -304,11 +369,12 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
       }
       setPending(id);
       const task = await confirmReview(id, input, employee, signal);
-      if (!signal.aborted) await advance(task, signal, dueAt);
+      if (!signal.aborted) await advance(task, signal, dueAt,notification,name);
     } catch (error) {
       if (!signal.aborted) {
         onDenied(error);
-        setNotice('确认或派发尚未完成，系统将继续核对原任务。');
+        if(error instanceof TaskStepNotApplied)setFailedStep(error);
+        setNotice(error instanceof TaskStepNotApplied || error instanceof Error && !confirmationStored ? error.message : '确认或派发尚未完成，系统将继续核对原任务。');
       }
     } finally {
       writer.current = false;
@@ -317,15 +383,18 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
   }
   async function recover() {
     const signal = active.current?.signal;
-    if (!signal || writer.current) return;
+    if (!signal || writesSuspended.current || writer.current) return;
     writer.current = true;
     setBusy(true);
     try {
       const stored = localStorage.getItem(storageKey + ':confirmation');
       const confirmation = stored ? JSON.parse(stored) : null;
       if (confirmation?.id === pending && referenceId(confirmation.input)) {
+        if(confirmation.name!==undefined && !isExecutionNameRequest(confirmation.name))throw new Error('原任务名称记录不完整，已暂停。');
+        if(confirmation.notification!==undefined && !isNotificationRequest(confirmation.notification))throw new Error('原提醒记录不完整，已暂停。');
         let task = await taskDetail(pending, employee, signal);
         if (reviewState(task) === 'AWAITING_CONFIRMATION') {
+          assertCanWrite();
           task = await confirmReview(pending, confirmation.input, employee, signal);
         }
         if (signal.aborted) return;
@@ -334,25 +403,63 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           setNotice('该任务已确认了另一份预览，请先核对当前任务。');
           return;
         }
-        if (!signal.aborted) await advance(task, signal, confirmation.dueAt);
+        if (!signal.aborted) await advance(task, signal, confirmation.dueAt,confirmation.notification,confirmation.name);
       } else await lookup(pending, signal, true);
     } catch (error) {
       if (!signal.aborted) {
         onDenied(error);
-        setNotice('仍无法确认原任务，请稍后再查。');
+        if(error instanceof TaskStepNotApplied)setFailedStep(error);
+        setNotice(error instanceof TaskStepNotApplied?error.message:'仍无法确认原任务，请稍后再查。');
       }
     } finally {
       writer.current = false;
       if (!signal.aborted) setBusy(false);
     }
   }
+  async function retryUnappliedStep(){
+    const signal=active.current?.signal;
+    if(!signal || !failedStep || writesSuspended.current || writer.current || !canCreate)return;
+    writer.current=true;
+    setBusy(true);
+    let ready=false;
+    try{
+      let saved;
+      try {saved=JSON.parse(localStorage.getItem(storageKey+':confirmation') ?? 'null');}
+      catch {throw new Error('无法读取原提交记录，请恢复浏览器存储后继续。');}
+      const field=failedStep.step==='name'?'name':'notification';
+      const original=saved?.[field];
+      if(saved?.id!==pending || original?.operationId!==failedStep.operationId ||
+        !(field==='name'?isExecutionNameRequest(original):isNotificationRequest(original)))throw new Error('原提交记录不匹配，请查回原任务。');
+      const receipt=await getOperation(employee,original.operationId,signal);
+      signal.throwIfAborted();
+      assertCanWrite();
+      if(receipt.state!=='NOT_APPLIED'){
+        setFailedStep(undefined);
+        throw new Error('原操作尚未确认未应用，请先查回原任务。');
+      }
+      // The failed receipt remains in Core. Persist the replacement identity before writing.
+      saved[field]={...original,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()};
+      try {localStorage.setItem(storageKey+':confirmation',JSON.stringify(saved));}
+      catch {throw new Error('无法保存重新登记的提交标识，已暂停写入。');}
+      setFailedStep(undefined);
+      setNotice('正在重新登记原任务的未保存项目…');
+      ready=true;
+    }catch(error){
+      onDenied(error);
+      setNotice(error instanceof Error?error.message:'暂时无法核对原提交。');
+    }finally{
+      writer.current=false;
+      if(!signal.aborted)setBusy(false);
+    }
+    if(ready && !signal.aborted)await recover();
+  }
   useEffect(() => {
-    if (!pending || !canCreate || pending === 'storage-unavailable' || (linkedTask && linkedTask !== pending)) return;
+    if (!pending || failedStep || !canCreate || suspended || pending === 'storage-unavailable' || (linkedTask && linkedTask !== pending)) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void recover();
     }, 8000);
     return () => clearInterval(timer);
-  }, [pending, employee, canCreate, generation, linkedTask]);
+  }, [pending, failedStep, employee, canCreate, suspended, generation, linkedTask]);
   async function more() {
     const signal = active.current?.signal;
     if (!next || reading || !signal) return;
@@ -395,6 +502,9 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
               <button disabled={busy || !canCreate} onClick={recover}>
                 查回原任务
               </button>
+              {failedStep && <button disabled={busy || !canCreate || suspended} onClick={()=>void retryUnappliedStep()}>
+                {failedStep.step==='name'?'重新登记任务名称':'重新登记任务提醒'}
+              </button>}
             </>
           )}
         </div>
@@ -405,12 +515,16 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           <BiorePreparation
             key={formVersion}
             linkedTask={linkedTask}
-            draftKey={storageKey + ':input'}
+            draftKey={uploadStorageKey}
             employee={employee}
             task={detail?.task_id === selected ? detail : null}
-            disabled={busy || !!pending || Boolean(linkedTask && detail?.task_id !== linkedTask)}
+            disabled={suspended || busy || !!pending || Boolean(linkedTask && detail?.task_id !== linkedTask)}
+            assertCanWrite={assertCanWrite}
+            initialPlannedTime={initialPlannedTime}
+            fixedTiming={Boolean(preparationId)}
+            preferredSheet={preferredSheet}
             onDenied={onDenied}
-            onDraft={selectTask}
+            onDraft={selectDraft}
             onUpload={rememberUpload}
             start={(id, preview, dueAt) => void submit(id, preview, dueAt)}
           />
@@ -430,7 +544,7 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
                 刷新任务列表
               </button>
           </header>
-          {!canCreate && <p className="biore-readonly">当前账号无复查执行权限。</p>}
+          {!canCreate && <p className="biore-readonly">当前可查看任务。提交原表需要复查执行和文件上传权限。</p>}
           {reading && <p className="biore-list-feedback" role="status">正在读取任务列表…</p>}
           {listError && <p className="biore-list-feedback" role="alert">{listError}</p>}
           {!reading && !rows.length && !listError && <p className="biore-list-feedback">暂无复查任务。</p>}
@@ -465,7 +579,9 @@ export default function BioreReview({ employee, canCreate, onDenied }: Props) {
           {detailMessage && <p className="biore-list-feedback" role="status">{detailMessage}</p>}
           {detail && detail.task_id === selected && (
             <>
-              <ExecutionProgress state={reviewState(detail)} />
+              {detail.calculation_owner === 'functions' && detail.standard_sha256 ?
+                <BioreSourceReview key={detail.task_id} task={detail} canWrite={canCreate && !suspended} onDenied={onDenied}/> :
+                <ExecutionProgress state={reviewState(detail)} />}
               {reviewState(detail) === 'WAITING_LOGIN' && <p role="status">请在员工电脑完成对应渠道的登录。助手会继续当前任务，本页自动更新进度。</p>}
               {reviewState(detail) === 'UNKNOWN' && <p role="status">执行结果仍待核实。请查看本次任务的采集记录和证据。</p>}
               <dl>

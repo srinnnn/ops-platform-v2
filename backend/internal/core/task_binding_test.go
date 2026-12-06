@@ -334,16 +334,16 @@ func checkBoundReviewArchive(t *testing.T, one, two *App, scope SharedTaskScope,
 }
 func TestBioreTwoReplicaSITProfile(t *testing.T) {
 	t.Setenv(beePublicOriginVariable, "https://portal.example.invalid")
-	c := syntheticBEERuntimeConfig(t)
+	c := bundledBEETestConfig(t)
 	c.HA.Replicas = 2
 	c.SharedWorkload = &SharedWorkloadConfig{ServiceID: "ops-business-shared-sit", SigningKeyRef: "shared-test", VerifierRef: "verifier-test"}
 	c.SecretProvider.Bindings["shared-test"] = "OPS_CORE_SHARED_TASK_KEY_V1"
 	c.SecretProvider.Bindings["verifier-test"] = "OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256"
-	if _, err := loadBEERuntimeTestConfig(t, c); err != nil {
+	if _, err := loadBundledBEETestConfig(t, c); err != nil {
 		t.Fatal(err)
 	}
 	c.SharedNASRoot = ""
-	if _, err := loadBEERuntimeTestConfig(t, c); err == nil {
+	if _, err := loadBundledBEETestConfig(t, c); err == nil {
 		t.Fatal("two-replica SIT without shared storage accepted")
 	}
 }

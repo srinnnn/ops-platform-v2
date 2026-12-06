@@ -1,5 +1,9 @@
 # 中台 V2.0 / Ops Platform V2.0
 
+当前 V2.0 默认交付仅包含 Portal 和 Core；历史 Functions、业务模块及专项测试保留源码，按模块另行批准接入。公司运行配置和历史发布制品继续保存在受控公司仓，不随统一源码导入。当前逐文件来源和已完成公司构建见[交付来源清单](governance/v2-base-delivery.json)；镜像入库不代表已部署上海 SIT。
+
+V2.0 ships Portal and Core by default. Historical Functions and their dedicated tests remain available for separately approved module releases. Company runtime profiles and release assets stay in their controlled repositories. The [delivery source manifest](governance/v2-base-delivery.json) binds the application files to the verified company builds; registry publication is not SIT deployment.
+
 中台员工门户、公共 Core 服务及 P1–P4 的统一源码仓。合并基线、三个构建入口、已验证的镜像及 SIT 前置条件见[合并后稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md)。
 
 数字工作站的开发顺序、各节点的验收入口与覆盖范围见[六个验收节点](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)。

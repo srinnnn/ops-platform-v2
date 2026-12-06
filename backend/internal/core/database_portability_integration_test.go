@@ -151,8 +151,8 @@ func runDatabasePortabilitySuite(t *testing.T, c Config, db, db2 *gorm.DB) {
 		&Brand{ID: brand, Name: "synthetic-brand", Status: "ACTIVE", Epoch: 1, Revision: 1},
 		&Application{ID: appID, Name: "synthetic-app", ModuleID: "P1", Actions: []string{"view", "execute"}, Active: true, Revision: 1},
 		&BrandApplication{BrandID: brand, ApplicationID: appID, Active: true, Revision: 1},
-		&BrandMembership{EmployeeID: user, BrandID: brand, Active: true, Epoch: 1, Revision: 1},
-		&ModuleMembership{EmployeeID: user, BrandID: brand, ModuleID: "P1", Active: true, Epoch: 1, Revision: 1},
+		&BrandMembership{Confirmed: true, EmployeeID: user, BrandID: brand, Active: true, Epoch: 1, Revision: 1},
+		&ModuleMembership{Confirmed: true, EmployeeID: user, BrandID: brand, ModuleID: "P1", Active: true, Epoch: 1, Revision: 1},
 	} {
 		if err := db.Create(model).Error; err != nil {
 			t.Fatal("synthetic fixture insert failed")

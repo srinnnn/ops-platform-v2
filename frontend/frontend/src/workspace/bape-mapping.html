@@ -1,0 +1,13 @@
+<details id="wb-mapping" open>
+            <summary>确认字段映射</summary>
+            <div class="fields">
+              <label>工作表<select id="wb-sheet" name="sheet" required></select></label>
+              <label>表头行<input id="wb-header" name="header" type="number" min="1" max="100" value="1" required></label>
+              <label>编码类型<select id="wb-grain" name="grain"><option value="PLU">商品编码（PLU）</option><option value="SKU" selected>SKU 编码</option></select></label>
+              <label>编码列序号<input name="code" type="number" min="1" max="16384" list="wb-columns" required></label>
+              <label>目标价列序号<input name="price" type="number" min="1" max="16384" list="wb-columns" required></label>
+              <label id="wb-product-label">商品编码辅助列（可选）<input name="product" type="number" min="1" max="16384" list="wb-columns"></label>
+              <datalist id="wb-columns"></datalist>
+            </div>
+            <div class="table-wrap" tabindex="0" aria-label="文件样例"><table id="wb-sample"></table></div>
+          </details>

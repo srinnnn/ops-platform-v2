@@ -51,6 +51,7 @@ type Role struct {
 	Revision    int64        `json:"revision"`
 }
 type BrandMembership struct {
+	Confirmed  bool   `json:"confirmed"`
 	EmployeeID string `gorm:"primaryKey;size:128" json:"employee_id"`
 	BrandID    string `gorm:"primaryKey;size:128" json:"brand_id"`
 	Epoch      int64  `json:"brand_epoch"`
@@ -58,6 +59,7 @@ type BrandMembership struct {
 	Revision   int64  `json:"revision"`
 }
 type ModuleMembership struct {
+	Confirmed  bool   `json:"confirmed"`
 	EmployeeID string `gorm:"primaryKey;size:128" json:"employee_id"`
 	BrandID    string `gorm:"primaryKey;size:128" json:"brand_id"`
 	ModuleID   string `gorm:"primaryKey;size:2" json:"module_id"`
@@ -74,6 +76,7 @@ type Grant struct {
 	ApplicationID string     `gorm:"size:128" json:"application_id"`
 	RoleID        *string    `gorm:"size:128" json:"role_id"`
 	Actions       []string   `gorm:"serializer:json;type:text" json:"actions"`
+	StartsAt      *time.Time `json:"starts_at"`
 	ExpiresAt     *time.Time `json:"expires_at"`
 	Status        string     `gorm:"size:16" json:"status"`
 	Reason        string     `gorm:"size:500" json:"reason"`

@@ -35,6 +35,10 @@ func validateScheduleSchema(db *gorm.DB) error {
 func (a *App) ReviewSchedulesAvailable() bool {
 	return a.Config.SharedWorkload != nil && a.Config.SharedWorkload.VerifierRef != "" && a.DB.Migrator().HasTable(&reviewSchedule{})
 }
+
+func (a *App) ReviewScheduleDispatchEnabled() bool {
+	return !basePlatformDelivery && a.ReviewSchedulesAvailable()
+}
 func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if p.Kind != "employee" {
 		return nil, fail("PERMISSION_DENIED", 403)
@@ -139,6 +143,9 @@ func transitionSchedule(tx *gorm.DB, row *reviewSchedule, status, state string) 
 	return tx.Model(row).Update("status", status).Error
 }
 func (a *App) DispatchReviewSchedules(ctx context.Context) error {
+	if basePlatformDelivery {
+		return nil
+	}
 	db := a.DB.WithContext(ctx)
 	var ids []string
 	if err := db.Model(&reviewSchedule{}).Where("status = ? AND due_at <= ?", "SCHEDULED", now()).Order("due_at,id").Limit(100).Pluck("id", &ids).Error; err != nil {

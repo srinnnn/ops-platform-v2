@@ -1,0 +1,29 @@
+# Base platform permits only Core; historic business upstreams are never used.
+location ^~ /api/core/ {
+    if ($core_origin = "") { return 503; }
+    proxy_pass $core_origin$request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $portal_server_name;
+    proxy_set_header X-Forwarded-Host $portal_server_name;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_next_upstream off;
+    proxy_redirect off;
+    client_max_body_size 11m;
+    proxy_request_buffering off;
+}
+location ^~ /api/p1/ { return 503; }
+location ^~ /api/p2/ { return 503; }
+location ^~ /api/p3/ { return 503; }
+location ^~ /api/p4/ { return 503; }
+location = /p1 { return 503; }
+location ^~ /p1/ { return 503; }
+location = /p2 { return 503; }
+location ^~ /p2/ { return 503; }
+location = /p3 { return 503; }
+location ^~ /p3/ { return 503; }
+location = /p4 { return 503; }
+location ^~ /p4/ { return 503; }
+location = /workbench { return 503; }
+location ^~ /workbench/ { return 503; }

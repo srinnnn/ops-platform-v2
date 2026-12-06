@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,6 +86,11 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	if err := a.checkCSRF(r, login); err != nil {
 		return nil, err
 	}
+	if gate := a.hcoGateFor(b.BrandID, b.ApplicationID); gate != nil {
+		if err := gate.allow(tx); err != nil {
+			return nil, err
+		}
+	}
 	g := reviewSessionGrant{
 		Challenge: b.Challenge, LoginHash: login.SessionHash, EmployeeID: p.EmployeeID,
 		BrandID: b.BrandID, ApplicationID: b.ApplicationID, TaskID: b.TaskID, ResourceID: newID(),
@@ -160,7 +166,7 @@ func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Exe
 	if !binding.matchesExecution(ex) || ex.Kind != "EMPLOYEE_AGENT" || !ex.ExpiresAt.After(now()) {
 		return ex, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	return ex, nil
+	return ex, a.checkHCOReviewShop(tx, ex)
 }
 
 func checkReviewSessionLogin(tx *gorm.DB, g reviewSessionGrant) error {
@@ -184,9 +190,7 @@ func checkReviewSessionLogin(tx *gorm.DB, g reviewSessionGrant) error {
 func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	var b struct {
-		Verifier string `json:"code_verifier"`
-	}
+	var b reviewSessionRedemption
 	if err := decode(r, &b); err != nil {
 		a.error(w, err)
 		return
@@ -220,19 +224,30 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		version, capabilities, err := b.registration(g.BrandID, g.ApplicationID, mapString(ex.Envelope, "task_type"))
+		if err != nil {
+			return err
+		}
 		if g.CredentialHash != nil {
 			if *g.CredentialHash != fingerprint {
 				return fail("UNAUTHENTICATED", 401)
 			}
 			// A lost redeem response can be retried by the same holder for the same resource.
+			var existing Resource
+			if err := tx.Select("runtime_version", "capabilities").Take(&existing, "id = ?", g.ResourceID).Error; err != nil {
+				return err
+			}
+			if existing.RuntimeVersion != version || !slices.Equal(existing.Capabilities, capabilities) {
+				return fail("REVIEW_SESSION_RUNTIME_CONFLICT", 409)
+			}
 			return nil
 		}
 		if ex.State != "QUEUED" || ex.ResourceID != "" {
 			return fail("REVIEW_TASK_NOT_QUEUED", 409)
 		}
 		res := Resource{ID: g.ResourceID, OwnerSubject: g.EmployeeID, EmployeeID: g.EmployeeID,
-			Kind: "EMPLOYEE_AGENT", Generation: 1, RuntimeVersion: "1.0.0",
-			Capabilities: []string{"review", reviewCapability(g.BrandID, g.ApplicationID), "p4-session"},
+			Kind: "EMPLOYEE_AGENT", Generation: 1, RuntimeVersion: version,
+			Capabilities: capabilities,
 			State:        "REGISTERED", Revision: 1}
 		if err := tx.Create(&res).Error; err != nil {
 			return err

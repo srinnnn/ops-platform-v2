@@ -171,7 +171,7 @@ export default function DownloadsPage({initialCatalog=downloadCatalog, available
       <div><h3>{activeBrand.name}</h3><p>{spaceTheme && (activeBrand.code===bioreBrand || bapeBrand || anfHcoBrand) ? '查看本品牌已发布的工具和安装指引。' : activeBrand.tools.some(tool=>tool.latest) ? '可查看已发布的工具版本。' : '该品牌暂无可下载的工具包。'}</p></div>
     </section>}
     {spaceTheme && !pending && !failure && view!=='discover' && visible.some(brand=>brand.code===bioreBrand) && <BioreToolkit brandId={bioreBrand}/>}
-    {spaceTheme && !pending && !failure && view==='brand' && bapeBrand && <BapeToolkit key={bapeBrand.code} brandId={bapeBrand.code}/>}
+    {spaceTheme && !pending && !failure && view==='brand' && bapeBrand && <BapeToolkit key={bapeBrand.code} brandId={bapeBrand.code} applicationId={selected === initialBrand ? new URLSearchParams(window.location.search).get('application_id') : null}/>}
     {spaceTheme && !pending && !failure && view==='brand' && anfHcoBrand && <AnfHcoToolkit key={anfHcoBrand.code} brandId={anfHcoBrand.code}/>}
     {view!=='discover' && (available || visible.some(brand=>brand.tools.some(tool=>tool.latest))) && <>
       <div className="download-list-heading"><h3>{selected ? '品牌工具包' : '全部工具'}</h3></div>

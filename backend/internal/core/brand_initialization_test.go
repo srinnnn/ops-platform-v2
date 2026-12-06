@@ -264,8 +264,8 @@ func TestBrandMasterInitializationHistoryAndRollback(t *testing.T) {
 		if digest(brandPrivilegeState(t, app.DB)) != digest(before) {
 			t.Fatal("historical permissions changed")
 		}
-		if rows := mgRequest(t, app, http.MethodGet, "/brands", "user", "", nil, 200)["items"].([]any); len(rows) != 1 || rows[0].(map[string]any)["brand_id"] != unrelated.ID {
-			t.Fatalf("historical membership unexpectedly changed access: %+v", rows)
+		if rows := mgRequest(t, app, http.MethodGet, "/brands", "user", "", nil, 200)["items"].([]any); len(rows) != 0 {
+			t.Fatalf("unconfirmed historical membership unexpectedly granted access: %+v", rows)
 		}
 		if err := app.DB.Model(&Brand{}).Where("id = ?", existing.ID).Update("status", "INACTIVE").Error; err != nil {
 			t.Fatal(err)

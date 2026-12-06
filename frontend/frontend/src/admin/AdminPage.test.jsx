@@ -40,8 +40,139 @@ const summary = {
 };
 const auditQuery = path => new URL(path, 'http://localhost').searchParams;
 const pageOf = (receipt, cursor = null) => ({ items: [{ receipt_id: receipt }], next_cursor: cursor });
-beforeEach(() => { mocks.user = { is_superadmin: true, employee_id: 'synthetic-admin' }; mocks.request.mockReset(); mocks.uac.mockReset().mockResolvedValue('UNREGISTERED'); mocks.list.mockReset(); mocks.list.mockResolvedValue({ items: [employee], next_cursor: null }); });
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+    // These recovery cases exercise the pre-receipt session record.
+    vi.stubEnv('VITE_CORE_OPERATION_RECEIPTS', 'false');
+    vi.stubEnv('VITE_CORE_OPERATION_RECEIPT_UPLOADS', 'false');
+ mocks.user = { is_superadmin: true, employee_id: 'synthetic-admin' }; mocks.request.mockReset(); mocks.uac.mockReset().mockResolvedValue('UNREGISTERED'); mocks.list.mockReset(); mocks.list.mockResolvedValue({ items: [employee], next_cursor: null }); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe('确认版管理区域', () => {
+    it('员工目录按需显示新增表单，取消后还原入口焦点', async () => {
+        render(<AdminPage section="employees" areaPresentation/>);
+        await screen.findByRole('button', {name: '编辑 合成员工'});
+        const add = screen.getByRole('button', {name: '新增员工'});
+        expect(screen.queryByLabelText('名称')).toBeNull();
+
+        fireEvent.click(add);
+        const name = screen.getByLabelText('名称');
+        expect(document.activeElement).toBe(name);
+        fireEvent.change(name, {target: {value: '未提交员工'}});
+        fireEvent.click(screen.getByRole('button', {name: '取消编辑'}));
+        expect(screen.queryByLabelText('名称')).toBeNull();
+        expect(document.activeElement).toBe(add);
+
+        fireEvent.click(add);
+        expect(screen.getByLabelText('名称').value).toBe('');
+        expect(mocks.request).not.toHaveBeenCalled();
+    });
+
+    it('员工目录仅检索已读页面，加载完整目录后显示计数，撤权后清除目录', async () => {
+        const inactive = {...employee, employee_id: 'employee-two', name: '停用合成员工', status: 'INACTIVE', is_superadmin: true};
+        mocks.list.mockResolvedValueOnce({items: [employee], next_cursor: 'page-two'})
+            .mockResolvedValueOnce({items: [inactive], next_cursor: null})
+            .mockRejectedValueOnce(Object.assign(new Error('权限已撤销'), {status: 403}));
+        render(<AdminPage section="employees" areaPresentation/>);
+        await screen.findByText('筛选仅覆盖已加载账号。可继续加载后查看其余员工。');
+        const metrics = screen.getByRole('region', {name: '员工账号概况'});
+        expect(within(metrics).queryByText('1')).toBeNull();
+        fireEvent.change(screen.getByLabelText('姓名或系统 ID'), {target: {value: 'employee-two'}});
+        expect(screen.queryByRole('button', {name: '编辑 合成员工'})).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: '加载下一页'}));
+        await screen.findByRole('button', {name: '编辑 停用合成员工'});
+        await within(metrics).findByText('2');
+        expect(within(metrics).getByText('1')).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('账号状态'), {target: {value: 'ACTIVE'}});
+        expect(screen.queryByRole('button', {name: '编辑 停用合成员工'})).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: '清除筛选'}));
+        fireEvent.click(screen.getByRole('button', {name: '编辑 停用合成员工'}));
+        expect(document.activeElement).toBe(screen.getByLabelText('名称'));
+        expect(screen.getByLabelText('系统 ID').value).toBe('employee-two');
+        fireEvent.click(screen.getByRole('button', {name: '重新读取列表'}));
+        await screen.findByRole('alert');
+        expect(screen.queryByText(inactive.name)).toBeNull();
+        expect(screen.queryByLabelText('名称')).toBeNull();
+        expect(within(metrics).queryByText('2')).toBeNull();
+        expect(mocks.list.mock.calls.map(([path]) => path)).toEqual(['/employees', '/employees?cursor=page-two', '/employees']);
+        expect(mocks.request).not.toHaveBeenCalled();
+    });
+
+    it('审计概览只从专用计数读取管理事件和已发生的权限变更，保留零值', async () => {
+        mocks.request.mockResolvedValue({...summary, totals: {...totals, management_event_count: 7, permission_change_event_count: 0}});
+        render(<AdminPage section="audit" areaPresentation/>);
+        const metrics = within(screen.getByRole('region', {name: '管理审计'}));
+        expect(await metrics.findByText('7')).toBeTruthy();
+        expect(metrics.getByText('管理操作事件').nextElementSibling.querySelector('strong').textContent).toBe('7');
+        expect(metrics.getByText('权限变更').nextElementSibling.querySelector('strong').textContent).toBe('0');
+        expect(metrics.queryByText('12')).toBeNull();
+        expect(metrics.queryByText('2')).toBeNull();
+        expect(screen.getByText('查看审计趋势')).toBeTruthy();
+    });
+
+    it.each([
+        ['management_event_count', -1],
+        ['permission_change_event_count', '4'],
+        ['permission_change_event_count', Number.MAX_SAFE_INTEGER + 1],
+    ])('审计概览拒绝无效的 %s 值 %s', async (field, value) => {
+        mocks.request.mockResolvedValue({...summary, totals: {...totals, [field]: value}});
+        render(<AdminPage section="audit" areaPresentation/>);
+        expect(await screen.findByText(/服务响应不符合当前契约/)).toBeTruthy();
+        expect(screen.queryByText('查看审计趋势')).toBeNull();
+        expect(within(screen.getByRole('region', {name: '管理审计'})).getAllByText('—')).toHaveLength(4);
+    });
+
+    it('审计页仅显示可信汇总与允许的关联字段，筛选保留独立分页', async () => {
+        mocks.request.mockResolvedValue(summary);
+        const stored = {occurred_at: summary.as_of, actor_id: 'synthetic-admin', brand_id: 'brand-one', application_id: 'app-one',
+            status: 'success', action: 'employee.update', category: 'MANAGEMENT', receipt_id: 'stored-receipt',
+            details: {employee_id: 'employee-one', request_id: 'request-one', private: '不应展示的审计字段'}};
+        mocks.list.mockImplementation(async path => {
+            const query = auditQuery(path);
+            if (query.get('status') === 'failed') return {items: [], next_cursor: null};
+            if (query.has('cursor')) return {items: [{...stored, receipt_id: 'older-receipt', category: 'AUTHENTICATION'}], next_cursor: null};
+            return {items: [stored], next_cursor: 'audit-cursor'};
+        });
+        render(<AdminPage section="audit" areaPresentation/>);
+        const metrics = screen.getByRole('region', {name: '管理审计'});
+        expect(await screen.findByText('查看审计趋势')).toBeTruthy();
+        expect(within(metrics).getAllByText('—')).toHaveLength(4);
+        expect(within(metrics).getAllByText('暂不可统计')).toHaveLength(2);
+        expect(mocks.request).toHaveBeenCalledWith(
+            expect.stringMatching(/^\/statistics\/audit-summary\?/), expect.objectContaining({auditManagementMetrics: true}),
+        );
+        const region = screen.getByRole('region', {name: '审计明细'});
+        expect(await within(region).findByText('request-one')).toBeTruthy();
+        expect(within(region).getByText('brand-one / app-one')).toBeTruthy();
+        expect(screen.queryByText('不应展示的审计字段')).toBeNull();
+        fireEvent.change(screen.getByLabelText('操作者、对象或关联 ID'), {target: {value: 'older'}});
+        expect(within(region).queryByText('stored-receipt')).toBeNull();
+        fireEvent.click(screen.getByRole('button', {name: '加载更多审计明细'}));
+        expect(await within(region).findByText('older-receipt')).toBeTruthy();
+        const request = auditQuery(mocks.list.mock.calls.at(-1)[0]);
+        expect(request.get('cursor')).toBe('audit-cursor');
+        expect(request.has('q')).toBe(false);
+        fireEvent.change(screen.getByLabelText('事件类型'), {target: {value: 'MANAGEMENT'}});
+        expect(within(region).queryByText('older-receipt')).toBeNull();
+        const toolbar = within(screen.getByRole('group', {name: '审计快速筛选'}));
+        const keyword = toolbar.getByLabelText('操作者、对象或关联 ID');
+        const result = toolbar.getByLabelText('结果');
+        const submit = toolbar.getByRole('button', {name: '查询审计'});
+        expect(keyword.form).toBeNull();
+        expect(submit.form.id).toBe('audit-filters');
+        const before = mocks.list.mock.calls.length;
+        fireEvent.change(result, {target: {value: 'cancelled'}});
+        expect(mocks.list.mock.calls.length).toBe(before);
+        fireEvent.click(submit);
+        await waitFor(() => expect(mocks.list.mock.calls.slice(before).some(
+            ([path]) => auditQuery(path).get('status') === 'cancelled',
+        )).toBe(true));
+        fireEvent.click(toolbar.getByRole('button', {name: '清除筛选'}));
+        expect(result.value).toBe('');
+        expect(keyword.value).toBe('');
+        expect(toolbar.getByLabelText('事件类型').value).toBe('');
+    });
+});
+
 describe('UAC 登录名登记', () => {
     it('登记已有员工，只写入登录名并按原员工 ID 读回状态', async () => {
         mocks.request.mockImplementation(async () => {
@@ -106,7 +237,18 @@ describe('UAC 登录名登记', () => {
     });
 });
 describe('Core management trust and recovery', () => {
+    it('在管理中台显示所选品牌的完整资料', async () => {
+        const brand = { brand_id:'brand-one', name:'合成资料品牌', official_name:'官方合成名', aliases:['别名甲','别名乙'], status:'INACTIVE', verification_status:'VERIFIED', revision:4, access_epoch:2 };
+        mocks.list.mockResolvedValue({items:[brand], next_cursor:null});
+        mocks.request.mockResolvedValue({brand_id:'brand-one', authorization_revision:7});
+        render(<AdminPage section="brands"/>);
+        fireEvent.click(await screen.findByRole('button',{name:'编辑 合成资料品牌'}));
+        const panel = await screen.findByRole('region',{name:'品牌资料'});
+        expect(await within(panel).findByText('7')).toBeTruthy();
+        for (const label of ['官方合成名','别名甲、别名乙','已停用','已核验','4','2','brand-one']) expect(within(panel).getByText(label)).toBeTruthy();
+    });
     it('clears the previous rows, cursor, selected management object and editor after a list 404', async () => {
+        mocks.request.mockResolvedValue({brand_id:'brand-one', authorization_revision:3});
         const brand = { brand_id: 'brand-one', name: '合成旧品牌', status: 'ACTIVE', revision: 3 };
         mocks.list.mockImplementation(async path => {
             if (path === '/admin/brands') return { items: [brand], next_cursor: 'old-cursor' };
@@ -464,11 +606,14 @@ describe('Core management trust and recovery', () => {
         mocks.request.mockImplementation(async path => path.includes('/brand-memberships?') ? membershipView(1) : grant);
         render(<AdminPage section="grants"/>);await screen.findByRole('option',{name:'合成应用 · P1'});
         fireEvent.change(screen.getByLabelText('员工'),{target:{value:'employee-one'}});fireEvent.change(screen.getByLabelText('品牌'),{target:{value:'brand-one'}});fireEvent.change(screen.getByLabelText('应用'),{target:{value:'test-app'}});fireEvent.click(screen.getByLabelText('view'));fireEvent.change(screen.getByLabelText('授权或撤销原因'),{target:{value:'第一次授权'}});
+        expect(screen.getByRole('button',{name:'保存个人授权'}).disabled).toBe(true);
+        fireEvent.change(screen.getByLabelText('生效时间'),{target:{value:'2030-01-02T09:30'}});
         await waitFor(() => expect(screen.getByRole('button',{name:'保存个人授权'}).disabled).toBe(false));
         fireEvent.click(screen.getByRole('button',{name:'保存个人授权'}));
         await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('结果已更新'));
         const grants = () => mocks.request.mock.calls.filter(([path]) => path.endsWith('/grants'));
         expect(grants()[0][1].body.expected_revision).toBe(7);
+        expect(grants()[0][1].body.starts_at).toBe(new Date('2030-01-02T09:30').toISOString());
         fireEvent.change(screen.getByLabelText('授权或撤销原因'),{target:{value:'第二次授权'}});fireEvent.click(screen.getByRole('button',{name:'保存个人授权'}));
         await waitFor(()=>expect(grants()).toHaveLength(2));expect(grants()[1][1].body.expected_revision).toBe(8);
     });
@@ -522,6 +667,7 @@ it('adds the brand and selected P4 membership before allowing an individual gran
     fireEvent.change(screen.getByLabelText('应用'), { target: { value: 'app-p4' } });
     fireEvent.click(screen.getByLabelText('execute'));
     fireEvent.change(screen.getByLabelText('授权或撤销原因'), { target: { value: '复查试点' } });
+    fireEvent.change(screen.getByLabelText('生效时间'), { target: { value: '2030-01-02T09:30' } });
     expect(screen.getByRole('button', { name: '保存个人授权' }).disabled).toBe(true);
     expect((await screen.findByRole('button', { name: '添加品牌成员' })).disabled).toBe(true);
 

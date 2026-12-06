@@ -33,7 +33,8 @@ export function pilotAppName(scope: PilotScope) {
 }
 
 export function pilotLaunchUrl(scope: PilotScope) {
-  return 'ops-p4-review://start?' + new URLSearchParams(scope);
+  const entry = scope.application_id === 'p4-anf-hco-review' ? 'ops-anf-employee://review?' : 'ops-bape-employee://review?';
+  return entry + new URLSearchParams(scope);
 }
 
 export function pilotTaskPath(scope: PilotScope) {

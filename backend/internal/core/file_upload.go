@@ -253,11 +253,12 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 		reject(err)
 		return
 	}
-	if a.Config.Mode == "production" || !a.Config.EnableLocal {
+	protected := a.Config.OperationReceiptUploads
+	shared := a.Config.SharedNASRoot != ""
+	if shared && (!protected || !a.Config.OperationReceipts) || !shared && (a.Config.Mode == "production" || !a.Config.EnableLocal) {
 		reject(fail("FILE_ADAPTER_UNAVAILABLE", 503))
 		return
 	}
-	protected := a.Config.OperationReceiptUploads
 	if protected {
 		if principal.Kind != "employee" {
 			reject(fail("PERMISSION_DENIED", 403))
@@ -300,22 +301,30 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 	ownedReservation := false
 	var receiptInput *receiptRequest
 	var replay *OperationReplayKey
-	stageFile := func() error {
+	holdSlot := func() error {
+		if slotHeld {
+			return nil
+		}
 		select {
 		case a.uploadSlots <- struct{}{}:
 			slotHeld = true
+			return nil
 		default:
 			return fail("UPLOAD_CAPACITY_UNAVAILABLE", 503)
 		}
-		location, err := a.localStorage()
-		if err != nil {
+	}
+	stageFile := func() error {
+		if err := holdSlot(); err != nil {
 			return err
 		}
-		root, err := os.OpenRoot(location)
-		if err != nil {
-			return fail("DEPENDENCY_UNAVAILABLE", 503)
+		if storageRoot == nil {
+			root, err := a.openFileUploadRoot()
+			if err != nil {
+				return err
+			}
+			storageRoot = root
 		}
-		storageRoot = root
+		root := storageRoot
 		if protected {
 			if receipt.UploadStorageKey == nil || !validUploadKey(*receipt.UploadStorageKey) {
 				return fail("DEPENDENCY_UNAVAILABLE", 503)
@@ -370,6 +379,16 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 				return false, err
 			}
 			if replay == nil {
+				if err := holdSlot(); err != nil {
+					return false, err
+				}
+				// A missing NAS must fail before a receipt can occupy the employee gate.
+				if shared {
+					storageRoot, err = a.openFileUploadRoot()
+					if err != nil {
+						return false, err
+					}
+				}
 				receipt, err = a.reserveReceipt(db, principal, receiptInput)
 				if errors.Is(err, gorm.ErrDuplicatedKey) || operationReservationConflict(err) {
 					other, lookupErr := findOperationReplay(db, receiptInput)
@@ -506,6 +525,11 @@ func (a *App) commitUpload(r *http.Request, principal Principal, stage stagedUpl
 		if err := authorize(permissions, principal, bid, module, aid, "file.upload"); err != nil {
 			return err
 		}
+		if receiptInput != nil {
+			if err := authorize(permissions, principal, bid, module, aid, "file.metadata.read"); err != nil {
+				return err
+			}
+		}
 		var committedFile FileRecord
 		var err error
 		out, err = idem(tx, principal, r.Header.Get("Idempotency-Key"), "file.upload:"+bid, payload, func() (any, error) {
@@ -516,7 +540,7 @@ func (a *App) commitUpload(r *http.Request, principal Principal, stage stagedUpl
 				if err := mgFind(tx, &old, "id = ?", previous); err != nil {
 					return nil, err
 				}
-				if old.BrandID != bid || old.ModuleID != module || old.ApplicationID != aid {
+				if old.privateRapidoFile() || old.BrandID != bid || old.ModuleID != module || old.ApplicationID != aid {
 					return nil, fail("RESOURCE_NOT_FOUND", 404)
 				}
 				var count int64

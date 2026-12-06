@@ -2,7 +2,12 @@ import {ApiError, type CoreEmployee} from '../api/core';
 import {readDailyRuns} from '../api/dailyRuns';
 import {bioreBrand} from '../api/p4';
 import {allowedActions, readBrandAccess} from './brandAccess';
-import {brandName,dailyReportPath,type Brand} from './catalog';
+import {brandName,type Brand,type Application} from './catalog';
+
+function dailyReportPath(brand: string, app: Application) {
+  return brand === bioreBrand && app.module_id === 'P1' && app.application_id === 'p1-biore-daily-report'
+    ? `/p1/${encodeURIComponent(brand)}/${encodeURIComponent(app.application_id)}/` : null;
+}
 import {isDailyReport,isReportBrand,readResult} from './StoreDailyReport';
 
 type State='SCHEDULED'|'RUNNING'|'AWAITING_APPROVAL'|'FAILED'|'SUCCEEDED'|'UNKNOWN'|'CANCELLED';

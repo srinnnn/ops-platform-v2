@@ -12,13 +12,11 @@ related_adrs: "ADR-019"
 
 # Portal V1 交付与审核整改
 
-历史环境地址已换为保留示例。原始记录留在对应源仓。 / Historical environment addresses use reserved examples. The source repository retains the original record.
-
 ## 2026-11-20 · PORTAL_CORE_PROXY_FIX_V1
 
 Portal 源码 `3d91aa383ef6d994d8237fd6fde6276cceeb96b1`，分支 `build/portal-bee-static-build`。公司 BEE 构建 #8（1344495）通过类型检查、26 个测试文件的 204 项测试和镜像内 HTTP 验证，包含转发编码查询并收到模拟 Core 的 401。构建上下文包 SHA256 为 `43f1dc4fb4ab97d6f63078400a89f4479d65e4d3cb5d16bd5dcca2a1c7bba214`，上海 ACR 镜像 `:3d91aa3` 的推送摘要为 `sha256:19b2dc80471864b415bd74f0b1029706f070be1f8125c1f5d31546256a590c30`。
 
-上海 SIT 发布 1033855 于 18:44:58 成功。通过 Portal 域名访问匿名 `/api/core/v1/me`，实际结果由 503 API_ROUTING_NOT_CONFIGURED 变为 401 UNAUTHENTICATED。浏览器点击「公司统一登录」进入 `https://portal.example.invalid/idp/`，标题为「宝尊统一身份认证 · UAC」。账号认证、回调和业务会话待用户实测。LOCAL_BUILD=NOT_RUN；RELEASE_CANDIDATE=COMPANY_BUILT；SIT_DEPLOYED=PASS；PRODUCTION_DEPLOYED=NOT_RUN。
+上海 SIT 发布 1033855 于 18:44:58 成功。通过 Portal 域名访问匿名 `/api/core/v1/me`，实际结果由 503 API_ROUTING_NOT_CONFIGURED 变为 401 UNAUTHENTICATED。浏览器点击「公司统一登录」进入 `https://account-sit.baozun.com/idp/`，标题为「宝尊统一身份认证 · UAC」。账号认证、回调和业务会话待用户实测。LOCAL_BUILD=NOT_RUN；RELEASE_CANDIDATE=COMPANY_BUILT；SIT_DEPLOYED=PASS；PRODUCTION_DEPLOYED=NOT_RUN。
 
 ## 2026-11-20 · PORTAL_LOGIN_BRAND_FIX_V1
 
@@ -34,11 +32,11 @@ Portal 源码 `3d91aa383ef6d994d8237fd6fde6276cceeb96b1`，分支 `build/portal-
 | 公司构建 | BEE #7 / 1344357，slave-node212，building=false / SUCCESS；TypeScript、204 项测试、Vite、22 静态文件和上传前容器检查通过 |
 | 静态包 SHA256 | `4e3a9d7a53ef69c7e936d3b76afbf3a10521b9caecd1b256203d2687ed3c66ca` |
 | 容器上下文包 SHA256 | `cf677b83efa148ebac9346fab2844af93d36dd71561f21979a6f1d41724b15bf` |
-| 镜像 | `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:1a8d501` |
+| 镜像 | `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal:1a8d501` |
 | push digest | `sha256:f3c1deed91b65802c7c77db69d127c1717532b28cc653ba4396e6a4087a370ee`；未进行上传后镜像仓库检测 |
 | SIT 发布 | 1033788，2026-11-20 17:42:29–17:43:00，status=0 / 发布成功 |
 | 容器 | `rsc-1zu-ops-portal-5c778c944d-vm79k`、`rsc-1zu-ops-portal-5c778c944d-72rd5` 均 Running / Ready / 0 重启，镜像 tag 为 1a8d501 |
-| 实际域名 | `https://portal.example.invalid/`，JS 为 index-D7uTTkfi.js；26 个 Logo 资源 HTTP 200，无工具栏，自动旋转正常 |
+| 实际域名 | `https://rscsiyu-sit.baozun.com/`，JS 为 index-D7uTTkfi.js；26 个 Logo 资源 HTTP 200，无工具栏，自动旋转正常 |
 | 边界及下一步 | 页面仍报 HTTP_503；下一步独立排查 UAC/Core 登录服务。实际登录后欢迎页尚不能验收，删除共享工具栏由源码和回归覆盖 |
 
 证据：`D:/AI_DEV/artifacts/ops-portal/login-brand-fix-20261120/` 中的 bee-build-7.json、bee-status.json、bee-release.json、sit-browser.json、sit-steady.json、sit-final.png。最终文档提交不替代实测源码。LOCAL_BUILD=NOT_RUN；RELEASE_CANDIDATE=BUILT_AND_PUSHED；SIT_DEPLOYED=PASS；PRODUCTION_DEPLOYED=NOT_RUN；LIVE=PARTIAL（界面已验、业务登录未通）。测试环境 jsdom 仍输出已有 Canvas 未实现提示，浏览器 Canvas 实测正常，不将该提示混作业务失败。
@@ -56,7 +54,7 @@ Portal 源码 `3d91aa383ef6d994d8237fd6fde6276cceeb96b1`，分支 `build/portal-
 | 验证 | TypeScript、26 文件 / 201 项测试、Vite、22 静态文件及原无挂载/只读运行检查 PASS；原始 postStart/preStop、权限拒绝及启动错误传播 PASS |
 | 静态包 SHA256 | `cab0f3feccb8dcec4a568de389b6d8743063bf225759b6217997b9c1be607590` |
 | 容器上下文包 SHA256 | `153ff9f9f9eb3169c95784fc8cfc0730979206018a5b1acc8dbb2ed2d4efe34b` |
-| 镜像 | `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:318c0a8` |
+| 镜像 | `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal:318c0a8` |
 | push digest | `sha256:a94f7359d425ca7b8a9ce83228adc877a30bc431d4bf18c199acdb941ca0552e` |
 | SIT 发布 | CLI 1033226，2026-11-19 19:49:17–19:49:37，status=0 / 发布成功 |
 | 实际运行 | 两个新 Pod 68c94d449b-xzrrp / 68c94d449b-s2vs5 均 Running、Ready；最终复核持续就绪 5 分 19 秒、重启数均 0 |
@@ -80,7 +78,7 @@ README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡与本报告已同步
 | 测试 | TypeScript、26 文件 / 201 项、Vite、22 静态文件 hash、八条 HTTP 路径和 Docker health PASS；按 UID 700 / GID 0 无 `/tmp` 挂载验证，再单独验证只读根模式，两者均正常停止 |
 | 静态包 SHA256 | `cdc56502ad146a236610769f5a70a94e625b47ea2d9e6aa53b53899a160177a1` |
 | 容器上下文包 SHA256 | `7fe25b760a41090eeae4f804e779967dfbce17457c11e70ce9686b7548e9be42` |
-| 镜像 | `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:76c2bfa` |
+| 镜像 | `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal:76c2bfa` |
 | push digest | `sha256:01688bd4b0147ff753e684dc0ed1cf74661aa02d7cc3d437f51180a49c0f5796` |
 | 镜像 ID | `sha256:dfafc687fcdeb7176f4664145a912fef0a99a3776f8fa633ddd2859e4eb7a8aa` |
 | SIT 重发 | CLI 创建/执行 1033028，维护任务 1033091；17:56:37–17:57:08，终态 `status=1`，CrashLoopBackOff |
@@ -111,12 +109,12 @@ README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡与本报告已同步
 | 静态包 SHA256 | `73c39e4f88ae96b50963e2c8f22e5a25d7866ca9148db12743258a3651574e3e` |
 | 容器上下文包 SHA256 | `f1f2e39f1a766327747d761fb2c33c719d7f4627196af80f768b95f11c343dbe` |
 | 上传前验证 | 22 个静态文件逐项 SHA256、非 root / 只读运行、nginx -t、Docker health、八条 HTTP 边界及缓存检查 PASS |
-| 最终镜像 | `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:bd7ad8a` |
+| 最终镜像 | `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal:bd7ad8a` |
 | push 返回 digest | `sha256:7d71349eab4fd2bd1a4e33f93e1dd2e14fa1450e18df7915e6a9f302db7c4b90` |
 | 构建镜像 ID | `sha256:c87ec29f0dbfef079f4981117d7ca1520a30ab0ec10673db718e5c7fda823878` |
 | 上传后检测 / 部署 | `NOT_RUN_BY_USER_REQUEST` / `NOT_RUN` |
 
-基础镜像仍是公司 `registry.example.invalid/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9`。只使用 Jenkins 节点既有认证，不读取或导出凭据。镜像包含 Nginx 与本次静态资源；完整源码 SHA 保留在 OCI revision 和归档，不以短 tag 替代来源记录。
+基础镜像仍是公司 `ic-harbor.baozun.com/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9`。只使用 Jenkins 节点既有认证，不读取或导出凭据。镜像包含 Nginx 与本次静态资源；完整源码 SHA 保留在 OCI revision 和归档，不以短 tag 替代来源记录。
 
 终态与完整日志通过 `bee build status` / `bee build logs --build-id 1343365` 取得，无上传后 registry 查询、pull 或运行检测。证据目录 `D:/AI_DEV/artifacts/ops-portal/acr-20261119/`；`bee-1343365.txt` SHA256 为 `03e0444cbfe0849ac7360cb2a6df975202ec15e2c0e38c1072144aabd44c5665`。Jenkins 归档目录为 `dist/bee/2-bd7ad8ab61a0f8924a009536ac1a8062c2bc3661/`。构建保留既有 jsdom Canvas、Framer Motion use-client 及 Vite chunk 警告，实际测试和构建通过。
 
@@ -136,9 +134,9 @@ README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡与本报告已同步
 | TypeScript / 前端测试 / Vite | PASS / 26 文件、201 项 PASS / PASS |
 | 静态包 SHA256 | `bc0bef47d8687f0ed7bf9acbc3745b4fa6d910dae5b76ea31fbd9a8c935d5252` |
 | 容器上下文包 SHA256 | `e87cd5816e36ed5874e5b05ce244965d6cd7e450d5fdc2f7a01f5d18c11927c2` |
-| 公司基础镜像 | `registry.example.invalid/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9`，nginx 1.29.1 |
+| 公司基础镜像 | `ic-harbor.baozun.com/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9`，nginx 1.29.1 |
 | 上传前验证 | 22 个静态文件逐项 SHA256、非 root / 只读容器、nginx -t、Docker health、缓存及八条 HTTP 边界检查 PASS |
-| 最终镜像 | `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:fc065f4390264f0ea1de9562f69833534b0b3107-bee1` |
+| 最终镜像 | `ic-harbor.baozun.com/rsc-1zu/rsc-1zu_ops-portal:fc065f4390264f0ea1de9562f69833534b0b3107-bee1` |
 | 构建镜像 ID | `sha256:51bf90350ec8472b689ceaf68dfc817368eac6e8cb2335f8331025153d9ed591` |
 | push 返回 digest | `sha256:f6d4a743b7639ff877ad6c5ccd303af1a83b6b0dfeaf0a140eef126537468faf` |
 | 上传后检测 | NOT_RUN_BY_USER_REQUEST；无新镜像拉取、运行或仓库扫描 |
@@ -165,8 +163,8 @@ README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡与本报告已同步
 | 静态输出 | 22 文件；Docker 内逐文件 SHA256 与当次输出相同 |
 | 静态包 SHA256 | `e7bcf8417008f099faac0131657b67ed94bc99469f2f4553b7b5c18039bccdcb` |
 | 容器上下文包 SHA256 | `4c2d57b6113aaae50112fff1af7a4e17cfdd4601917fce11df43f1769388a17c` |
-| 公司基础镜像 | `registry.example.invalid/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9`，元数据版本 1.29.1 |
-| 最终镜像 | `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:2c3f72162de3856700cc73a0196562da957410ba-bee11` |
+| 公司基础镜像 | `ic-harbor.baozun.com/ic/nginx@sha256:29513e0bd7dd183711a015f37b9e0ceba0372872971ae60c2695c307d0743db9`，元数据版本 1.29.1 |
+| 最终镜像 | `ic-harbor.baozun.com/rsc-1zu/rsc-1zu_ops-portal:2c3f72162de3856700cc73a0196562da957410ba-bee11` |
 | push 返回 digest | `sha256:525512a773286a5c7d612e12bad0b6a642554d2a4ea88b6425f370e7139abdc6` |
 | 构建镜像 ID | `sha256:5b78778678eb93aa4d934dc1d8d0a5381a72f2025120113f99af0a293c53fb28` |
 | 上传前容器验证 | UID 101、只读根、无网络/宿主端口、临时 /tmp、nginx -t、Docker health PASS |
@@ -179,7 +177,7 @@ Docker 上下文只允许配置及 frontend/dist，不包含仓库、测试夹�
 
 修改 Jenkinsfile、Dockerfile、tools/bee-build-image.sh；README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡及本报告同步。API_CONTRACT / DATABASE 为 DOCS_NO_CHANGE。分支更名只改 Jenkins/脚本的分支约束，镜像内容未变；本轮不重新构建或覆盖 #11。
 
-分支迁移收尾：GitHub 与公司 GitLab 均已创建 `build/portal-bee-static-build` 并移除原构建分支；删除前已核对新分支包含原分支提交。公司 GitLab 的默认分支已切换，原保护规则保持 Maintainers 可合并/推送、禁止 force push。[Draft PR #15](https://github.com/srinnnn/ops-portal/pull/15) 接替已关闭、未合并的 PR #13，main 未变。BEE Jenkins 配置工单 [2996933](https://portal.example.invalid/singedetails?id=2996933&menuEntry=my-request) 请求将规则改为 `master|build/portal-bee-static-build`，Git 地址和 Jenkinsfile 路径不变；当前为 PM 审批中，页面没有可用审批按钮，不能写作已生效。没有触发新的构建或镜像检查。最终文档提交及双远端 HEAD 绑定到上述证据目录的 `delivery.json`，不替代 #11 实测源码。
+分支迁移收尾：GitHub 与公司 GitLab 均已创建 `build/portal-bee-static-build` 并移除原构建分支；删除前已核对新分支包含原分支提交。公司 GitLab 的默认分支已切换，原保护规则保持 Maintainers 可合并/推送、禁止 force push。[Draft PR #15](https://github.com/srinnnn/ops-portal/pull/15) 接替已关闭、未合并的 PR #13，main 未变。BEE Jenkins 配置工单 [2996933](https://bee.baozun.com/singedetails?id=2996933&menuEntry=my-request) 请求将规则改为 `master|build/portal-bee-static-build`，Git 地址和 Jenkinsfile 路径不变；当前为 PM 审批中，页面没有可用审批按钮，不能写作已生效。没有触发新的构建或镜像检查。最终文档提交及双远端 HEAD 绑定到上述证据目录的 `delivery.json`，不替代 #11 实测源码。
 
 `LOCAL_BUILD=NOT_RUN_BY_USER_REQUEST`；`COMPANY_BUILD=PASS`；`HARBOR_PUSH=PASS`；`RELEASE_CANDIDATE=BUILT_NOT_RELEASE_APPROVED`；`PRODUCTION_DEPLOYED/LIVE=NOT_RUN`。无生产部署、BEE 发布/版本登记或真实 Core/UAC/SIT。没有重新浏览器验收；本轮是实际公司构建，不称 SIT PASS；既有界面预览仍为 MOCK_ONLY。本地运行入口本轮 NOT_VERIFIED，所有既有 worktree 和证据保留、不清理。下一步由 PM 完成 BEE 分支更名工单审批。
 
@@ -216,7 +214,7 @@ Docker 上下文只允许配置及 frontend/dist，不包含仓库、测试夹�
 
 BEE #2 / ID `1342376`，2026-11-18 17:47:43（页面时间），实际节点 `slave-node216`。已读取 Jenkinsfile 和 checkout 的完整 SHA 为 `cb6d726629c2f119b9e8a0d21af169c7b9c36873`；环境预检输出 `/service/software/node_10/bin/node`，随后 `command -v pnpm` 返回失败。Node 版本命令尚未执行，不以目录名声明实际版本。安装、类型检查、前端测试、Vite、归档均 SKIPPED；最终 FAILURE，无静态包或 SHA256。
 
-用户随后提供 `registry.example.invalid/ic/base-norm:v0.1` 要求试用，临时增加只读、无网络、无宿主挂载的公司镜像工具链探测。#3 / ID `1342413`、源码 `d396c57abb6b70ec4905b5cdede774f4615f9b4b` 已拉取成功，但诊断命令的摘要格式模板类型不兼容，尚未执行容器探测；修正后执行 #4，未将诊断语句错误当成镜像失败。
+用户随后提供 `ic-harbor.baozun.com/ic/base-norm:v0.1` 要求试用，临时增加只读、无网络、无宿主挂载的公司镜像工具链探测。#3 / ID `1342413`、源码 `d396c57abb6b70ec4905b5cdede774f4615f9b4b` 已拉取成功，但诊断命令的摘要格式模板类型不兼容，尚未执行容器探测；修正后执行 #4，未将诊断语句错误当成镜像失败。
 
 最终 #4 / ID `1342414`，2026-11-18 17:58:30（BEE 页面时间），源码 `6803988762a60eb49ef9dce7292e55d90634a382`，节点 `slave-node212`，Docker 26.1.3：
 
@@ -320,7 +318,7 @@ BEE #2 / ID `1342376`，2026-11-18 17:47:43（页面时间），实际节点 `sl
 
 任务 `PORTAL_BEE_BUILD_V1`；仓库 `srinnnn/ops-portal`，功能分支 `codex/portal-bee-static-build`，基线为已合并 PR #12 的 `c61c40ae0bf9d8b3747c0e49ebd67142f2eb560e`。新增根 Jenkinsfile 及公司构建目标卡，更新 README、ARCHITECTURE、DEVELOPMENT、CHANGELOG 和本报告。API_CONTRACT/DATABASE 无变化；Core 只沿用既有依赖，本轮不修改、不联调 Core。
 
-公司仓库 `https://source.example.invalid/rsc-1zu/ops-portal.git` 初始为空。用户授权创建仅本项目 write_repository 短期 Token（2026-11-24 到期），保存到本机凭据管理器；HTTPS 认证和分支 push 已成功。构建源码固定 `8110362e0df61f94bf2f717cf07bf83e847a70bb`，公司 GitLab 与 GitHub 远端回读一致；[Draft PR #13](https://github.com/srinnnn/ops-portal/pull/13) 未合并。后续证据归档提交仅修改文档，不把新文档 SHA 冒充已执行的构建源码。
+公司仓库 `https://git.baozun.com/rsc-1zu/ops-portal.git` 初始为空。用户授权创建仅本项目 write_repository 短期 Token（2026-11-24 到期），保存到本机凭据管理器；HTTPS 认证和分支 push 已成功。构建源码固定 `8110362e0df61f94bf2f717cf07bf83e847a70bb`，公司 GitLab 与 GitHub 远端回读一致；[Draft PR #13](https://github.com/srinnnn/ops-portal/pull/13) 未合并。后续证据归档提交仅修改文档，不把新文档 SHA 冒充已执行的构建源码。
 
 | 项目 | 实际结果 |
 | --- | --- |

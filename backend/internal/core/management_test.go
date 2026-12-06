@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,30 @@ func mgRequest(t *testing.T, a *App, method, path, actor, key string, body any, 
 	return result
 }
 func mgWrite(t *testing.T, a *App, method, path string, body any, status int) map[string]any {
+	if method == "POST" && strings.HasSuffix(path, "/grants") && status == 201 {
+		if values, ok := body.(map[string]any); ok {
+			copyValues := make(map[string]any, len(values)+1)
+			for k, v := range values {
+				copyValues[k] = v
+			}
+			if _, exists := copyValues["starts_at"]; !exists {
+				copyValues["starts_at"] = syntheticGrantStart()
+			}
+			body = copyValues
+		}
+	}
+	if method == "POST" && strings.HasSuffix(path, "/grants") && status == 201 {
+		if values, ok := body.(map[string]any); ok {
+			copyValues := make(map[string]any, len(values)+1)
+			for k, v := range values {
+				copyValues[k] = v
+			}
+			if _, exists := copyValues["starts_at"]; !exists {
+				copyValues["starts_at"] = syntheticGrantStart()
+			}
+			body = copyValues
+		}
+	}
 	return mgRequest(t, a, method, path, "admin", newID(), body, status)
 }
 func mgSeed(t *testing.T, a *App) string {

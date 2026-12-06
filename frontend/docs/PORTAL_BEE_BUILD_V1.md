@@ -1,7 +1,5 @@
 # PORTAL_BEE_BUILD_V1 — 公司静态资源构建接入
 
-历史环境地址已换为保留示例。原始记录留在对应源仓。 / Historical environment addresses use reserved examples. The source repository retains the original record.
-
 ## 2026-11-19 · 修复验证及 SIT 发布成功
 
 实测源码 `318c0a8ca01730aaa24219ddb5cea8860044cf32`，BEE #6 / 1343628（slave-node216）SUCCESS；TypeScript、26 文件 / 201 项测试、Vite、22 个静态文件、原运行目录与只读模式、完整原始 postStart/preStop、权限越界拒绝、启动错误传播均通过。镜像 `318c0a8` 已推送上海 ACR，digest 为 `sha256:a94f7359d425ca7b8a9ce83228adc877a30bc431d4bf18c199acdb941ca0552e`。流水线在 push 后结束，不新增上传后检测。
@@ -52,7 +50,7 @@ G0 当前身份/目标/授权固定；G1–G5 适用上述验收，G6 无 UI 改
 
 用户明确要求 Portal 推送到 Core 同样的上海地址，并通过 CLI 触发构建。本轮沿用 `build/portal-bee-static-build`，不合并 main；中央 `ebd1452a501fa632d04ed8e23a1282d61eecde65` 为 DEVELOPMENT，用户本次授权公司构建与推送，不扩大到部署。AGENT_MODE=SINGLE_AGENT，一个连续的流水线修改及构建任务。
 
-目标为 `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:<源码SHA前7位>`，与 Core #17 的公司命名及版本规则一致。完整 SHA 继续保留在 OCI revision、构建归档及推送回执中；基础镜像仍固定为公司 Harbor 的 Nginx digest。只修改镜像目标与版本格式，保留测试、静态构建、上传前验证和无上传后检测的流程。
+目标为 `alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal:<源码SHA前7位>`，与 Core #17 的公司命名及版本规则一致。完整 SHA 继续保留在 OCI revision、构建归档及推送回执中；基础镜像仍固定为公司 Harbor 的 Nginx digest。只修改镜像目标与版本格式，保留测试、静态构建、上传前验证和无上传后检测的流程。
 
 使用 `bee build branch list --project rsc-1zu --app ops-portal` 验证既有分支及参数，再执行 `bee build run --project rsc-1zu --app ops-portal --branch build/portal-bee-static-build`。已查询分支可构建、nextBuildParams 为空，不附加参数。沿用 A1–A5；A6 改为上海 ACR 的 docker push 成功及返回 digest，不能继承 Harbor 的历史 PASS。DONE_WHEN=A1–A6 公司实测通过并绑定源码/产物/日志；实测结果见下段。
 
@@ -64,7 +62,7 @@ G0 为当前授权及 Skill 完整性；G1–G5 沿用本卡对应验收，G6 �
 
 用户明确要求“重新上传构建”。沿用本卡 A1–A6 和既有 Jenkinsfile / Dockerfile，仅在 `build/portal-bee-static-build` 启动一次公司完整构建；不改业务、流水线或分支，不执行本地生产构建、上传后检测或部署。AGENT_MODE=SINGLE_AGENT，一个连续的构建任务。
 
-BEE 新分支 #1 / ID 1342700，源码 `fc065f4390264f0ea1de9562f69833534b0b3107`，slave-node213，最终 SUCCESS。A1 固定源码、A2 TypeScript / 26 文件 201 项测试、A3 Vite / 两包摘要归档、A4 22 个静态文件核对、A5 上传前容器验证、A6 Harbor push 返回 digest 均 PASS。镜像为 `registry.example.invalid/rsc-1zu/rsc-1zu_ops-portal:fc065f4390264f0ea1de9562f69833534b0b3107-bee1`，digest `sha256:f6d4a743b7639ff877ad6c5ccd303af1a83b6b0dfeaf0a140eef126537468faf`。
+BEE 新分支 #1 / ID 1342700，源码 `fc065f4390264f0ea1de9562f69833534b0b3107`，slave-node213，最终 SUCCESS。A1 固定源码、A2 TypeScript / 26 文件 201 项测试、A3 Vite / 两包摘要归档、A4 22 个静态文件核对、A5 上传前容器验证、A6 Harbor push 返回 digest 均 PASS。镜像为 `ic-harbor.baozun.com/rsc-1zu/rsc-1zu_ops-portal:fc065f4390264f0ea1de9562f69833534b0b3107-bee1`，digest `sha256:f6d4a743b7639ff877ad6c5ccd303af1a83b6b0dfeaf0a140eef126537468faf`。
 
 当前实际扫描及构建已识别新分支；不再以昨日待审批状态描述当前构建能力，但未据此宣称工单审批状态。新分支的 #1 不代表原 #11 历史恢复。原镜像在本轮构建前仍可见，未删除或覆盖；完整证据、边界与后续动作见 [DELIVERY_REPORT](DELIVERY_REPORT.md)。以下为历史记录，以本节为最新结果。
 
@@ -100,7 +98,7 @@ BEE #11 / ID 1342535，源码 `2c3f72162de3856700cc73a0196562da957410ba`，slave
 本轮范围为公司 GitLab 源码同步、BEE 的类型检查/测试/静态打包及结果取证；继续禁止本地生产构建，不触发发布、镜像推送或生产部署。先前 #1 缺少 pnpm 的结果保留，本轮是否解除以新的公司构建日志为准。GitHub 使用用户指定的 7890 代理；公司 GitLab 经该代理 TLS 失败，直连 HTTPS 保持证书校验后读取成功。
 本轮 #2 / ID `1342376` 已使用 `cb6d726629c2f119b9e8a0d21af169c7b9c36873` 在 `slave-node216` 执行：checkout 成功，预检输出 `/service/software/node_10/bin/node` 后因 `command -v pnpm` 失败而退出；版本检查、依赖安装、TypeScript、测试、Vite 和归档未执行。`COMPANY_BUILD=FAILED_ENVIRONMENT`，无公司产物。证据目录 `D:/AI_DEV/artifacts/ops-portal/merge14-bee-20261118`。
 
-用户随后提供 `registry.example.invalid/ic/base-norm:v0.1` 并要求试用。新增公司镜像探测阶段：核对 Docker、拉取镜像并记录 digest，在无网络、无宿主挂载、只读根文件系统、移除 capabilities 的临时容器内只读查询 Node/pnpm/npm/corepack。探测不安装工具、不更改 Dockerfile 的 NGINX_IMAGE、不部署；通过版本证据后再决定构建适配，不能把镜像名称当作 Node/Nginx 能力证明。此阶段是环境诊断，尚不代表已切换到镜像内构建。
+用户随后提供 `ic-harbor.baozun.com/ic/base-norm:v0.1` 并要求试用。新增公司镜像探测阶段：核对 Docker、拉取镜像并记录 digest，在无网络、无宿主挂载、只读根文件系统、移除 capabilities 的临时容器内只读查询 Node/pnpm/npm/corepack。探测不安装工具、不更改 Dockerfile 的 NGINX_IMAGE、不部署；通过版本证据后再决定构建适配，不能把镜像名称当作 Node/Nginx 能力证明。此阶段是环境诊断，尚不代表已切换到镜像内构建。
 
 探测 #3 / ID `1342413`、源码 `d396c57abb6b70ec4905b5cdede774f4615f9b4b`：slave-node212 的 Docker 版本为 26.1.3，镜像拉取成功，digest 为 `sha256:94c729f9774b3e29187cb481756e489bddb7212e1bae6c3412e7abc84f6fbab2`。新诊断命令的 `join .RepoDigests` 模板类型不兼容，尚未执行容器工具探测；修正为直接输出字段。该失败不证明镜像缺少工具。
 
@@ -124,7 +122,7 @@ Portal 继续核对 `/service/software` 的已安装目录、Node 可执行位�
 
 ## 实际入口与来源
 
-- 公司仓库：`https://source.example.invalid/rsc-1zu/ops-portal.git`。初始为空，现已同步功能分支；首轮构建源码 `8110362e0df61f94bf2f717cf07bf83e847a70bb`，GitHub 同 SHA。
+- 公司仓库：`https://git.baozun.com/rsc-1zu/ops-portal.git`。初始为空，现已同步功能分支；首轮构建源码 `8110362e0df61f94bf2f717cf07bf83e847a70bb`，GitHub 同 SHA。
 - BEE：项目 `rsc-1zu`、应用 `ops-portal`、类型 react；已执行 #1 / ID `1341470`。已登记端口 8080、健康路径 `/customize_health`，这些不是已验证运行能力。
 - 用户提供的前端静态 VM 模板是主要参考；Java/Maven/Spring 模板不适用。模板中的邮件、项目名、npm、master/dev、业务 Logo 均不照搬。
 - 根目录 `Jenkinsfile` 从公司 SCM checkout 开始，执行依赖安装、类型检查、前端测试、Vite 构建、tar.gz 和摘要归档。所有运行验证应在公司节点执行，不以本地生产构建替代。

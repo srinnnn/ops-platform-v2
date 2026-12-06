@@ -12,6 +12,14 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 # Portal消费的Core契约
 
+## 新版工作站应用与任务
+
+- `/workspace/workbench-p1` 至 `/workspace/workbench-p4` 使用当前员工品牌目录、品牌开通应用和 `view` 权限。切换品牌移除旧应用选择。旧业务深链继续走原拒绝或重定向路径。
+- 全部品牌工作台使用 `GET /brands` 的已授权品牌、每品牌 `GET /applications?brand_id=…` 和 `GET /me/permissions?brand_id=…`。超管沿用单品牌有效成员核对。可见应用按品牌与当前工作台分组，权限失效的范围不展示，查询失败独立提示。此视图只提供进入单品牌工作台的链接。
+- `/workspace/create` 选定工作台和应用后，读取 Core 的 `GET /me/workbench-task-entry?brand_id=…&application_id=…`。基础交付仅显示当前品牌、模块及应用的授权核对结果，不加载专项业务表单。范围不一致或出现非空执行入口时显示核对异常。
+- 本机隔离构建模式 `local-biore` 对应 Core 隔离标签 `local_biore_entry`。只有当前员工的碧柔 P4 品牌、应用、查看、执行和上传权限均匹配，并且接口返回 `reason=AVAILABLE` 与 `entry=BIORE_REVIEW` 时，创建任务按钮才打开既有复查准备表单。该按钮不直接创建、派发或发送通知，此后的保存和执行由应用现有接口确认。进入复查准备时沿用立即或定时选择。可选模板的 `preset.sheet` 只来自当前员工可用的同品牌、同应用记录。只有输入文件存在该表且识别范围唯一时才预选，实际预览和提交继续使用这次上传的原表。授权重核期间保留输入并暂停发起下一次写入。已发出请求仍按原凭证回读。默认基础平台构建保持专项入口关闭。
+- `/workspace/execution-plans` 读 `GET /me/platform-tasks?status=scheduled`，沿用品牌、应用和游标筛选。`scheduled_for` 是已保存且匹配的计划时间，以北京时间显示。字段省略时明确提示暂无已核实的计划时间。页面读取本身不安排执行。
+
 ## 当前页面与接口边界
 
 员工页面统一使用员工数字工作站，超级管理员页面统一使用管理中心。原品牌工作台和工具集的独立页面已退出导航。员工访问管理路径仍须通过超级管理员检查，服务端继续独立核对身份与权限。原审计和员工概览书签分别进入现有操作审计与员工管理。
@@ -20,7 +28,7 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 审计页消费已冻结的 [Core 管理中台审计汇总与明细筛选 V1](https://github.com/srinnnn/ops-platform-docs/blob/4e3ff4a6055aeeced27e88e043082ee0ba30c2ee/docs/contracts/OPS_CORE_AUDIT_DASHBOARD_READ_CONTRACT_V1.md)，Core 合并基线为 `138792565819ffdd4f7844e5dde9a0496892efa4`。
 
-- `GET /statistics/audit-summary` 返回北京时间日期、数据库查询时间、覆盖状态、三个总量及 24 小时桶。员工数为 null 时显示「暂不可统计」，未来小时留空。汇总错误时可独立重试。
+- `GET /statistics/audit-summary` 返回北京时间日期、数据库查询时间、覆盖状态、三个总量及 24 小时桶。员工数为 null 时显示「暂不可统计」，未来小时留空。汇总错误时可独立重试。新版审计概览请求带 `X-Ops-Audit-Metrics: management`，读取 `totals` 中可选的 `management_event_count`（管理操作事件）与 `permission_change_event_count`（成功的权限变更事件）。旧 Core 不返回时显示「暂不可统计」。现有汇总趋势继续使用原字段。
 - `GET /audit-events` 使用 `sort=occurred_at_desc`、左闭右开 RFC 3339 时间窗及各自的 Cursor。最新失败固定为所选自然日、`status=failed`、`limit=10`。普通明细支持时间与结果筛选。两个列表分页均不重新读取汇总。
 - 三个读取任一返回 401 或 403 时清空页面结果和 Cursor，并取消在途请求。标签页恢复时依赖 Core 对每次读取重新鉴权。使用统计仍消费 `GET /statistics/usage`。
 - 运行中项目、今日新建任务及工具发行等待相应服务契约。
@@ -119,7 +127,11 @@ Portal 按对象类型及作用域读取当前业务对象，并核对提交版�
 执行详情读取 timing.executionMs 与 timing.deliveryMs，单位为毫秒。缺少可靠时间证据时显示“暂无耗时数据”。效率分析按当前管理范围、北京时间完成日期和可用样本分别展示平均值和样本数。实际执行耗时不采用包含人工等待的交付时长代算。
 员工通过 /api/core/v1/me/feedback 提交使用问题或改进建议，并分页读取本人的记录和处理回复。管理中心通过 /api/core/v1/admin/feedback 查看和处理，列表隐藏提交人身份。反馈列表显示历史提交。员工可提交工作站通用反馈，或选择品牌及具有查看权限的应用；后一种提交一并发送 brand_id 和 application_id。列表按 Core 回传的提交时名称显示品牌及应用。
 
-员工从工作总览或执行记录进入“我的平台派发记录”。Portal 使用 GET /api/core/v1/me/platform-tasks，按品牌和应用筛选，游标每页 50 条。重新核对授权时隐藏旧数据，拒绝访问和成功读取空列表分别显示。管理员驾驶舱使用 GET /api/core/v1/admin/platform-task-summary，按北京时间创建日期统计；每个执行编号计一次，按品牌、应用及当前状态分组。两端使用 core_executions 来源。原生业务结果和按完成时间计算的耗时各有独立口径。
+员工从工作总览或执行记录进入“我的平台派发记录”。Portal 使用 GET /api/core/v1/me/platform-tasks，按品牌和应用筛选，游标每页 50 条。重新核对授权时隐藏旧数据，拒绝访问和成功读取空列表分别显示。管理员驾驶舱使用 GET /api/core/v1/admin/platform-task-summary，按北京时间创建日期统计；每个执行编号计一次，按品牌、应用、Core 派发来源对应的业务域及当前状态分组。旧服务没有返回可信业务域时可保留总数，分域统计须标明覆盖不足。两端使用 core_executions 来源。原生业务结果和按完成时间计算的耗时各有独立口径。
+
+工作总览在输入关键词并搜索后传递可选 `q`，由 Core 在本人许可范围内按任务编号、执行编号或品牌展示名匹配。翻页保留 `q` 与当前品牌、应用和状态筛选，重新搜索或清除回第一页。新版搜索需与支持 `q` 的 Core 一起交付。
+
+执行记录和执行计划在最新授权目录不再包含当前应用时，清除应用筛选及翻页游标，保留当前品牌和任务状态，重新读取 Core 裁决后的第一页。
 
 ## 历史业务页面及接口约定
 
@@ -192,9 +204,44 @@ Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `exec
 
 遇到 `409 REVIEW_TASK_NOT_QUEUED` 或 `503 REVIEW_CLOSURE_TRUST_UNAVAILABLE`，页面提供原任务的进度入口。保留原任务 ID，授权请求超时或回执无效时先回原任务核对，前端不自动重复提交。授权页的「返回任务」打开 `/brands/{brand_id}/applications/{application_id}?task_id={task_id}`，工作台通过 P4 再查同一任务及同一范围。碧柔复查沿用现有 P4 v2 入口。
 
+上海 SIT 的 ANF/HCO 复查下载目录只接受一个 `p4-pilot-worker`，两个品牌的下载各自鉴权。旧版双包目录不会被当作独立安装包显示。
+
+ANF 新品排序只从中台归档任务确认方案摘要，POST 到任务的 execution 接口。按当前品牌和任务打开统一员工工具，领取和保存分别受 P3 权限及员工会话约束。已领取的任务只能继续回传或核对，HCO 保留原预览。
+
 ### 业务接口
 
 Portal 以当前员工在对应品牌、应用上的操作权限显示入口。碧柔日报由其品牌应用路径下的 api/runs 提供近期记录，以 job_id 打开原记录。ANF/HCO 使用同品牌应用下 api/daily-reports 查询和提交；写入需要 execute 和 file.upload，创建携带 Idempotency-Key，恢复通过 POST 到原 task_id 的 resume。配置冲突须核对原任务。仅 TASK_WORKSPACE_IDEMPOTENCY_CONFLICT 允许人工确认后换提交编号。
 
 安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
 本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
+
+### 管理中心只读统计
+
+系统监控向 Core 发起 `GET /api/core/v1/admin/runtime-status?from=YYYY-MM-DD&to=YYYY-MM-DD`。时间区间用于历史指标，Core 配置和数据库连接池来自本次请求所在实例。最近成功探测使用 Core 的 `database_pool.last_successful_probe_at`，旧版缺该字段时显示空值。Portal 另读同源 `/customize_health` 核对当前入口。响应缺字段、请求失败或权限变更都清除已显示的 Core 状态。未接监控源返回 `NOT_CONNECTED`，数值留空。
+
+效率分析读取 `/api/core/v1/admin/execution-timing`，按北京时间日期与可选 `brand_id`、`module_id` 过滤。选择全部时间时保留 `to` 并省略 `from`。`timing_state` 和 `human_effort.state` 区分来源未接入、无有效样本和已有样本。精确机器运行耗时取 `execution_total_ms`。旧服务缺该字段或无有效样本时保留空值。人工工时只计入已确认基准、范围可比且有完成证据的样本。人工数据源不可用（UNAVAILABLE）时单独说明，仍可显示机器耗时。零基准时降低比例为空，投入增加时保留负节省。品牌运营复用 Core 派发统计，按品牌清单筛选，派发状态以 Core 记录为准。
+
+### 工作流模板与创建任务入口
+
+从「我的工作流」使用模板时，Portal 带入模板登记的品牌、工作台、应用及模板编号。创建任务页重新读取当前品牌权限、应用入口状态，以 `GET /api/core/v1/me/workflow-templates?brand_id=…&application_id=…` 查询当前员工可用模板。页面只选中范围相同且未归档的记录。切换品牌、工作台或应用会移除模板选择。当前基础版只支持选择模板和准备任务范围，历史执行仍沿用 Core 的发布门禁。
+
+业务运行页读取 `GET /api/core/v1/admin/business-outcomes`。必填参数 `from`、`to` 使用上海自然日，可按 `brand_id` 筛选。Portal 校验响应中的范围与请求一致。四个业务域分别提供覆盖状态与计数，整个平台的汇总取 Core 独立去重的 totals。只有 AVAILABLE 可展示数值，明确终态数为零时完成率留空。派发明细继续读取原派发接口。
+
+效率趋势和业务域贡献读取 human_effort.weekly 与 human_effort.by_module；分组样本数和节省工时之和必须与同一响应的总览一致。无样本周不连线。
+
+### A17 通用任务提醒接线
+
+员工通过 `GET /me/task-notification-recipients` 选择 Core 当前授权目录中的 UUID。创建入口保存品牌、应用、员工及授权快照，输入文字不能作为收件人。定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
+
+既有本机复查入口确认并取得真实 `execution_id` 后，调用 `POST /me/executions/{execution_id}/notifications`，body 为 `{recipient_id,remind_at?}`，携带持久保存的 `Operation-Id` 与 `Idempotency-Key`。首次响应和同键重放响应不视为送达证明：读取原 `/operations/{operation_id}` 的 COMMITTED 回执，再 GET 同执行通知核对原接收人、时间和模式，按服务端 `result_ref.execution_id` 核对对象及版本并完成 OBJECT_VERIFIED，释放写入门禁。通知 ACCEPTED、UNKNOWN、SUPPRESSED 等保持 Core 原语义，页面保存成功不等于飞书送达。
+
+断线恢复仅查询原操作回执；PENDING/UNKNOWN/NOT_APPLIED 不自动换键重送。原回执不存在时才使用原键提交。草稿POST响应丢失后按原草稿键与文件身份恢复并绑定准备设置，历史任务不能继承新任务的接收人。默认基础版仍拒绝未发布历史业务入口；本机 local-biore 接线不代表专项发布获准。
+
+
+### A17 员工任务名称
+
+`GET/PUT /me/executions/{execution_id}/display-name` 仅访问当前员工本人的授权执行。PUT仅发送 `{display_name}`，名称去首尾空白后为1–90个Unicode字符，不接受控制字符；执行编号和冻结信封保持不变。返回 `{execution_id,display_name,revision,updated_at}`；名称版本独立于执行状态版本。
+
+创建弹窗的名称随原准备记录和confirmation journal保存。取得原执行号后先保存名称、读回COMMITTED回执和同执行名称，并确认OBJECT_VERIFIED释放门禁，再保存该任务的提醒。名称请求和提醒请求分别持有原Operation-Id/Idempotency-Key；UNKNOWN只能查原操作，不重新派发业务。名称回执operation_type为execution.display-name.update，result_ref.type为execution-display-name、id为执行号。`/me/platform-tasks`、详情及搜索使用Core返回的display_name；旧执行无名称时保留原任务编号显示。通知正文采用Core保存的名称。配对Core须显式完成0024迁移，前端不操作数据库。
+
+原名称或提醒操作回执明确为NOT_APPLIED时，页面保留原任务并提供对应重新登记动作。点击后再次读取原回执，仅仍为NOT_APPLIED才先持久保存该未应用步骤的新Operation-Id和Idempotency-Key，再向同一执行登记同一内容；原失败回执由Core继续保留。PENDING或UNKNOWN不能换键、重送或再次派发。

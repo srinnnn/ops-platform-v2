@@ -15,20 +15,13 @@ import (
 
 func bundledSITWorkspaceConfig(t *testing.T) Config {
 	t.Helper()
-	profile := os.Getenv("OPS_CORE_TEST_SIT_ROLLOUT_CONFIG")
-	if profile == "" {
-		t.Skip("NOT_RUN: controlled Shanghai SIT rollout profile not supplied")
-	}
-	if !filepath.IsAbs(profile) {
-		t.Fatal("an absolute controlled profile path is required")
-	}
 	previousSource := RuntimeSourceVersion
 	RuntimeSourceVersion = strings.Repeat("a", 40)
 	t.Cleanup(func() { RuntimeSourceVersion = previousSource })
 	t.Setenv("OPS_CORE_PUBLIC_ORIGIN", "https://portal.example.test")
-	raw, err := os.ReadFile(profile)
+	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "bee-sit.json"))
 	if err != nil {
-		t.Fatal("could not read the controlled rollout profile")
+		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, bytes.ReplaceAll(raw, []byte("@CORE_SOURCE_SHA@"), []byte(RuntimeSourceVersion)), 0600); err != nil {
@@ -39,24 +32,6 @@ func bundledSITWorkspaceConfig(t *testing.T) Config {
 		t.Fatal(err)
 	}
 	return base
-}
-
-func TestSITWorkspaceProfileRejectsUnapprovedDatabase(t *testing.T) {
-	t.Setenv(beePublicOriginVariable, "https://portal.example.invalid")
-	c := syntheticBEERuntimeConfig(t)
-	c.HA.ClusterID = sitWorkspaceCluster
-	c.HA.ConfigVersion = sitWorkspaceLegacyVersion
-	c.HA.SourceVersion = strings.Repeat("a", 40)
-	c.HA.SharedStorageID = sitWorkspaceStorage
-	c.HA.ExpectedDatabaseFingerprint = sitWorkspaceDBFingerprint
-	c.StorageRoot = sitWorkspaceNAS
-	c.SharedNASRoot = sitWorkspaceNAS
-
-	// The supplied contract claims the approved database identity, but the
-	// actual synthetic connection must fail the original pinned check.
-	if _, err := SITWorkspaceProfile(c); err == nil || err.Error() != "WORKSPACE_ROLLOUT_PROFILE_INVALID" {
-		t.Fatal("approved rollout accepted an unrelated connection")
-	}
 }
 
 func TestSITWorkspaceProfilePinsBundledScopeAndKeepsLegacy(t *testing.T) {

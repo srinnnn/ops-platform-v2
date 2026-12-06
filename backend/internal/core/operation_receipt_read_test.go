@@ -225,13 +225,13 @@ func TestOperationReceiptFileOutcomeChecksFullCurrentEntitlement(t *testing.T) {
 	brand := Brand{ID: "synthetic-file-brand", Name: "Synthetic", Status: "ACTIVE", Epoch: 3, Revision: 1}
 	application := Application{ID: "synthetic-file-app", ModuleID: "P2", Active: true, Actions: []string{"file.metadata.read"}}
 	role := Role{ID: "synthetic-file-role", Permissions: []Permission{{ModuleID: application.ModuleID, ApplicationID: application.ID, Action: "file.metadata.read"}}}
-	direct := Grant{ID: "a-direct", EmployeeID: "user", BrandID: brand.ID, Epoch: brand.Epoch, ModuleID: application.ModuleID, ApplicationID: application.ID, Status: "ACTIVE", Actions: []string{"file.metadata.read"}}
-	alternative := Grant{ID: "b-alternative", EmployeeID: "user", BrandID: brand.ID, Epoch: brand.Epoch, ModuleID: application.ModuleID, ApplicationID: application.ID, Status: "ACTIVE", RoleID: &role.ID}
+	direct := Grant{StartsAt: syntheticGrantStart(), ID: "a-direct", EmployeeID: "user", BrandID: brand.ID, Epoch: brand.Epoch, ModuleID: application.ModuleID, ApplicationID: application.ID, Status: "ACTIVE", Actions: []string{"file.metadata.read"}}
+	alternative := Grant{StartsAt: syntheticGrantStart(), ID: "b-alternative", EmployeeID: "user", BrandID: brand.ID, Epoch: brand.Epoch, ModuleID: application.ModuleID, ApplicationID: application.ID, Status: "ACTIVE", RoleID: &role.ID}
 	file := FileRecord{ID: "synthetic-file", BrandID: brand.ID, ModuleID: application.ModuleID, ApplicationID: application.ID, Version: 2, StorageKey: "synthetic-file-key", LineageID: "synthetic-file-lineage"}
 	receiptReadInsert(t, app.DB, &brand, &application, &role, &direct, &alternative, &file,
 		&BrandApplication{BrandID: brand.ID, ApplicationID: application.ID, Active: true},
-		&BrandMembership{EmployeeID: "user", BrandID: brand.ID, Active: true, Epoch: brand.Epoch},
-		&ModuleMembership{EmployeeID: "user", BrandID: brand.ID, ModuleID: application.ModuleID, Active: true, Epoch: brand.Epoch})
+		&BrandMembership{Confirmed: true, EmployeeID: "user", BrandID: brand.ID, Active: true, Epoch: brand.Epoch},
+		&ModuleMembership{Confirmed: true, EmployeeID: "user", BrandID: brand.ID, ModuleID: application.ModuleID, Active: true, Epoch: brand.Epoch})
 	row := receiptReadSeed(t, app, 8, "user", receiptCommitted, now())
 	row.OperationType = "file.upload"
 	resultType := "file"
@@ -254,6 +254,24 @@ func TestOperationReceiptFileOutcomeChecksFullCurrentEntitlement(t *testing.T) {
 		t.Fatalf("alternative role grant lost: %+v", visible)
 	}
 	receiptTestDecode[map[string]any](t, receiptReadRequest(app, "user", "PUT", path+"/acknowledgement", `{"mode":"OUTCOME_ACKNOWLEDGED"}`), 409)
+	// Legacy unknown and future grants cannot disclose the historical file outcome.
+	if err := app.DB.Model(&alternative).Update("starts_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	hiddenLegacy := receiptTestDecode[operationReceiptView](t, receiptReadRequest(app, "user", "GET", path, ""), 200)
+	if hiddenLegacy.ResultRef != nil {
+		t.Fatal("unknown historical grant disclosed file reference")
+	}
+	if err := app.DB.Model(&alternative).Update("starts_at", now().Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	hiddenFuture := receiptTestDecode[operationReceiptView](t, receiptReadRequest(app, "user", "GET", path, ""), 200)
+	if hiddenFuture.ResultRef != nil {
+		t.Fatal("future grant disclosed file reference")
+	}
+	if err := app.DB.Model(&alternative).Update("starts_at", syntheticGrantStart()).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := app.DB.Model(&ModuleMembership{}).Where("employee_id = ? AND brand_id = ? AND module_id = ?", "user", brand.ID, application.ModuleID).Update("active", false).Error; err != nil {
 		t.Fatal(err)
 	}

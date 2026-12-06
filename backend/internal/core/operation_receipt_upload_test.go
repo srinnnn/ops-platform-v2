@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testReceiptUploadBoundary = "receipt-upload-test-boundary"
@@ -108,6 +109,101 @@ func assertUploadCounts(t *testing.T, app *App, receipts, files, intents int64) 
 	}
 	if len(app.uploadSlots) != 0 {
 		t.Fatal("request retained process-local upload slot")
+	}
+}
+
+func TestReceiptUploadUsesSharedRootWithLocalAdapterDisabled(t *testing.T) {
+	app, brand := receiptUploadTestApp(t)
+	app.Config.EnableLocal = false
+	app.Config.SharedNASRoot = t.TempDir()
+	data := receiptUploadMetadata(brand) + uploadFilePart(`Content-Disposition: form-data; name="file"; filename="shared.txt"`) + "shared bytes" + uploadFileEnd()
+	send := func() *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, receiptUploadRequest(strings.NewReader(data)))
+		return response
+	}
+	first := send()
+	if first.Code != 201 {
+		t.Fatalf("shared upload returned %d: %s", first.Code, first.Body)
+	}
+	var file FileRecord
+	if err := app.DB.First(&file).Error; err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(app.Config.SharedNASRoot, file.StorageKey))
+	if err != nil || string(content) != "shared bytes" {
+		t.Fatalf("file missing from the shared root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(app.Config.StorageRoot, file.StorageKey)); !os.IsNotExist(err) {
+		t.Fatalf("unexpected file in local storage: %v", err)
+	}
+	if replay := send(); replay.Code != 200 || !strings.Contains(replay.Body.String(), receiptCommitted) {
+		t.Fatalf("shared replay returned %d: %s", replay.Code, replay.Body)
+	}
+	assertUploadCounts(t, app, 1, 1, 0)
+}
+
+func TestReceiptSharedUploadRejectsUnavailableStorageWithoutReservingOperation(t *testing.T) {
+	for _, name := range []string{"missing directory", "unprotected route", "production requires real NAS"} {
+		t.Run(name, func(t *testing.T) {
+			app, brand := receiptUploadTestApp(t)
+			app.Config.EnableLocal = false
+			app.Config.SharedNASRoot = t.TempDir()
+			switch name {
+			case "missing directory":
+				app.Config.SharedNASRoot = filepath.Join(app.Config.SharedNASRoot, "missing")
+			case "unprotected route":
+				app.Config.OperationReceiptUploads = false
+			case "production requires real NAS":
+				app.Config.Mode = "production"
+				app.Config.PublicOrigin = "https://portal.fixture.invalid"
+				app.Identity = &SessionIdentity{}
+				session := LoginSession{EmployeeID: "admin", SessionHash: textHash("upload-session"), CSRFHash: textHash("upload-csrf"),
+					Active: true, ExpiresAt: now().Add(time.Hour)}
+				if err := app.DB.Create(&session).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			probe := &receiptFileBodyProbe{}
+			header := uploadFilePart(`Content-Disposition: form-data; name="file"; filename="shared.txt"`)
+			response := httptest.NewRecorder()
+			request := receiptUploadRequest(io.MultiReader(strings.NewReader(receiptUploadMetadata(brand)+header), probe))
+			if app.Config.Mode == "production" {
+				request.Header.Set("Origin", app.Config.PublicOrigin)
+				request.Header.Set("X-CSRF-Token", "upload-csrf")
+				request.AddCookie(&http.Cookie{Name: sessionCookie, Value: "upload-session"})
+				request.AddCookie(&http.Cookie{Name: csrfCookie, Value: "upload-csrf"})
+			}
+			app.ServeHTTP(response, request)
+			if response.Code != 503 || !strings.Contains(response.Body.String(), "FILE_ADAPTER_UNAVAILABLE") || probe.read {
+				t.Fatalf("unavailable shared upload returned %d, read file=%v: %s", response.Code, probe.read, response.Body)
+			}
+			assertUploadCounts(t, app, 0, 0, 0)
+		})
+	}
+}
+
+func TestReceiptSharedUploadSlotExhaustionLeavesEmployeeGateFree(t *testing.T) {
+	app, brand := receiptUploadTestApp(t)
+	app.Config.EnableLocal = false
+	app.Config.SharedNASRoot = t.TempDir()
+	for len(app.uploadSlots) < cap(app.uploadSlots) {
+		app.uploadSlots <- struct{}{}
+	}
+	probe := &receiptFileBodyProbe{}
+	header := uploadFilePart(`Content-Disposition: form-data; name="file"; filename="shared.txt"`)
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, receiptUploadRequest(io.MultiReader(strings.NewReader(receiptUploadMetadata(brand)+header), probe)))
+	if response.Code != 503 || !strings.Contains(response.Body.String(), "UPLOAD_CAPACITY_UNAVAILABLE") || probe.read {
+		t.Fatalf("full upload pool returned %d, read file=%v: %s", response.Code, probe.read, response.Body)
+	}
+	for len(app.uploadSlots) > 0 {
+		<-app.uploadSlots
+	}
+	assertUploadCounts(t, app, 0, 0, 0)
+	var gates int64
+	if err := app.DB.Model(&OperationEmployeeGate{}).Count(&gates).Error; err != nil || gates != 0 {
+		t.Fatalf("capacity refusal retained %d gates: %v", gates, err)
 	}
 }
 

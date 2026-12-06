@@ -1,0 +1,9 @@
+# The base image only consumes the dedicated Core build outputs.
+**
+!dist/
+!dist/bee/
+!dist/bee/ops-core
+!dist/bee/ops-core.sha256
+!dist/bee/build-info.txt
+!dist/bee/config.json
+!dist/bee/config.json.sha256

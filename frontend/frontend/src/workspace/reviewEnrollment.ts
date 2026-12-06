@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react';
+import { ApiError } from '../api/core';
+import { csrfValue } from '../api/http.js';
+
+export type Shop = {shop_id:string; label:string; tool:'columbia'|'rapido'; brand_id:string; application_id:string};
+export async function reviewRequest(path:string,signal:AbortSignal,body?:unknown,key?:string,method:'GET'|'POST'=body===undefined?'GET':'POST') {
+  const headers = new Headers({Accept:'application/json'});
+  if(method==='POST'){
+    const csrf=csrfValue();
+    if(!csrf)throw new ApiError(403,'CSRF_FAILED');
+    headers.set('X-CSRF-Token',csrf);
+    if(body!==undefined)headers.set('Content-Type','application/json');
+    if(key)headers.set('Idempotency-Key',key);
+  }
+  const response=await fetch('/api/p4/v1/'+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+  if(response.status===401){if(!signal.aborted)window.dispatchEvent(new CustomEvent('portal-auth-expired'));throw new ApiError(401,'UNAUTHENTICATED');}
+  if(response.status===403)throw new ApiError(403,'PERMISSION_DENIED');
+  if(!response.ok)throw Error(response.status===413?'资料超过服务端大小限制。':response.status===422?'资料未通过校验，请检查文件和字段。':response.status===409?'资料或任务状态已变化，请读取原任务再继续。':'服务未确认操作，请核对最近任务。');
+  return response.json();
+}
+export function useReviewShops(brand:string,scope:string,apps:string){
+  const [bindings,setBindings]=useState<{scope:string;shops:Shop[]}|null>(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const ids:string[]=JSON.parse(apps);
+    if(!ids.length)return;
+    Promise.all(ids.map(async application=>{
+      try{
+        const result=await reviewRequest('pilot-shops?'+new URLSearchParams({brand_id:brand,application_id:application}),controller.signal);
+        const rows=result?.items;
+        if(Array.isArray(rows)&&rows.length&&rows.every(s=>s && s.brand_id===brand && s.application_id===application &&
+          (s.tool==='rapido'||s.tool==='columbia') && s.tool===rows[0].tool && typeof s.shop_id==='string' && typeof s.label==='string'))return rows as Shop[];
+      }catch{/* An application becomes actionable only after its scoped enrollment is returned. */}
+      return [];
+    })).then(rows=>{if(!controller.signal.aborted)setBindings({scope,shops:rows.flat()});});
+    return ()=>controller.abort();
+  },[brand,scope,apps]);
+  return apps!=='[]' && bindings?.scope===scope?bindings.shops:[];
+}
+export async function encodedFile(file:File) {
+  if(!file.size || file.size>10*1024*1024)throw Error('请选择 10 MiB 以内的原表。');
+  const reader=new FileReader();
+  return new Promise<string>((resolve,reject)=>{
+    reader.onerror=()=>reject(Error('原表读取失败。'));
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+    reader.readAsDataURL(file);
+  });
+}
+export function saveReviewFile(data:Blob,name:string) {
+  const url=URL.createObjectURL(data);
+  const link=document.createElement('a');link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}

@@ -7,6 +7,7 @@ import { OperationGuard } from './admin/OperationGuard';
 import OperationReceiptsPage from './admin/OperationReceiptsPage';
 import { operationReceiptsEnabled } from './api/operations';
 import { legacyRoute } from './workspace/catalog';
+import {pendingLocalPreparationLogin} from './workspace/reviewNavigation';
 import './portal.css';
 import './layout/portal-daylight.css';
 
@@ -31,10 +32,11 @@ function AuthenticatedApplication() {
   if(auth.status==='booting' || auth.status==='anonymous' || auth.status==='error') {
     return <LoginPage/>;
   }
-  const landing = auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace';
-  if(location.pathname==='/home') return <Navigate to={landing} replace/>;
-  if(location.pathname==='/login') return <Navigate to={landing} replace/>;
-  if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={landing} replace/>;
+  const resume=import.meta.env.MODE==='local-biore'?pendingLocalPreparationLogin(auth.user?.employee_id):null;
+  const landing=resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');
+  if(location.pathname==='/home') return <Navigate to={landing} state={resume?.state} replace/>;
+  if(location.pathname==='/login') return <Navigate to={landing} state={resume?.state} replace/>;
+  if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={landing} state={resume?.state} replace/>;
   const user=auth.user;
   if(!user)return null;
   const denied=<section role="alert">当前员工无系统管理权限。 <Link to="/workspace">返回工作总览</Link></section>;

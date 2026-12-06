@@ -28,6 +28,7 @@ type operationResultReference struct {
 	BrandID       string `json:"brand_id,omitempty"`
 	ModuleID      string `json:"module_id,omitempty"`
 	ApplicationID string `json:"application_id,omitempty"`
+	ExecutionID   string `json:"execution_id,omitempty"`
 	Revision      *int64 `json:"revision,omitempty"`
 	Version       *int64 `json:"version,omitempty"`
 }
@@ -233,13 +234,16 @@ func projectOperationReceipt(db *gorm.DB, receipt OperationReceipt, actor Employ
 	if receipt.State != receiptCommitted {
 		return view, nil
 	}
-	decision, _, err := inspectOperationReadback(db, receipt, actor, false)
+	decision, facts, err := inspectOperationReadback(db, receipt, actor, false)
 	if err != nil {
 		return view, err
 	}
 	switch decision {
 	case receiptAccessAllowed:
 		ref := receiptResultReference(receipt)
+		// Navigation context comes only from the authorized current database row.
+		// Keep persisted readback evidence unchanged for older receipts.
+		ref.ExecutionID = facts.executionID
 		view.ResultRef = &ref
 		view.ErrorCode = receipt.ErrorCode
 		if receipt.AcknowledgementState == receiptUnacknowledged {
@@ -418,6 +422,7 @@ const (
 )
 
 type receiptReadbackFacts struct {
+	executionID         string
 	brandEpoch          int64
 	expectedState       string
 	permissionReference string
@@ -472,6 +477,10 @@ func originalReadbackEvidence(receipt OperationReceipt, ref operationResultRefer
 
 func receiptResultType(operationType string) string {
 	switch operationType {
+	case "execution.display-name.update":
+		return "execution-display-name"
+	case "task-notification.create", "task-notification.cancel":
+		return "task-notification"
 	case "employee.create", "employee.update", "employee.superadmin.update":
 		return "employee"
 	case "brand.create", "brand.update":
@@ -513,6 +522,65 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 		selfReadback      bool
 	)
 	switch ref.Type {
+	case "execution-display-name":
+		var metadata executionDisplayName
+		if err := query.Take(&metadata, "execution_id = ?", ref.ID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		var execution Execution
+		if err := query.Take(&execution, "id = ?", ref.ID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		var app Application
+		if err := query.Take(&app, "id = ?", mapString(execution.Envelope, "application_id")).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		if execution.EmployeeID != actor.ID || ref.EmployeeID != actor.ID || execution.BrandID != ref.BrandID || app.ID != ref.ApplicationID || app.ModuleID != ref.ModuleID {
+			return receiptReadbackMismatch, facts, nil
+		}
+		for _, action := range []string{"view", "execute"} {
+			if err := authorizeAccess(query, Principal{Kind: "employee", EmployeeID: actor.ID, Subject: actor.ID}, ref.BrandID, ref.ModuleID, ref.ApplicationID, action, false); err != nil {
+				if isAuthorizationDenial(err) {
+					if hadAccess {
+						return receiptAccessRevoked, facts, nil
+					}
+					return receiptAccessIneligible, facts, nil
+				}
+				return receiptAccessIneligible, facts, err
+			}
+		}
+		facts.executionID = execution.ID
+		version, facts.expectedState, selfReadback = metadata.Revision, textHash(metadata.DisplayName), true
+	case "task-notification":
+		var notification TaskNotification
+		if err := query.First(&notification, "id = ?", ref.ID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		var execution Execution
+		if err := query.First(&execution, "id = ?", notification.ExecutionID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		applicationID := mapString(execution.Envelope, "application_id")
+		var application Application
+		if err := query.First(&application, "id = ?", applicationID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		if notification.EmployeeID != actor.ID || execution.EmployeeID != actor.ID || ref.EmployeeID != actor.ID ||
+			execution.BrandID != ref.BrandID || applicationID != ref.ApplicationID || application.ModuleID != ref.ModuleID {
+			return receiptReadbackMismatch, facts, nil
+		}
+		facts.executionID = execution.ID
+		principal := Principal{Kind: "employee", EmployeeID: actor.ID, Subject: actor.ID}
+		if err := authorizeWorkbenchUse(query, principal, ref.BrandID, ref.ModuleID, ref.ApplicationID); err != nil {
+			if isAuthorizationDenial(err) {
+				if hadAccess {
+					return receiptAccessRevoked, facts, nil
+				}
+				return receiptAccessIneligible, facts, nil
+			}
+			return receiptAccessIneligible, facts, err
+		}
+		version, facts.expectedState, selfReadback = notification.Revision, notification.Status, true
 	case "employee":
 		var row Employee
 		if err := query.First(&row, "id = ?", ref.ID).Error; err != nil {
@@ -679,7 +747,7 @@ func receiptFilePermission(query *gorm.DB, ref operationResultReference, actor E
 	}
 	var brandMember BrandMembership
 	err := query.First(&brandMember, "employee_id = ? AND brand_id = ?", actor.ID, ref.BrandID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (!brandMember.Active || brandMember.Epoch != epoch) {
+	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (!brandMember.Active || !brandMember.Confirmed || brandMember.Epoch != epoch) {
 		return "", nil
 	}
 	if err != nil {
@@ -687,7 +755,7 @@ func receiptFilePermission(query *gorm.DB, ref operationResultReference, actor E
 	}
 	var moduleMember ModuleMembership
 	err = query.First(&moduleMember, "employee_id = ? AND brand_id = ? AND module_id = ?", actor.ID, ref.BrandID, ref.ModuleID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (!moduleMember.Active || moduleMember.Epoch != epoch) {
+	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (!moduleMember.Active || !moduleMember.Confirmed || moduleMember.Epoch != epoch) {
 		return "", nil
 	}
 	if err != nil {
@@ -701,6 +769,9 @@ func receiptFilePermission(query *gorm.DB, ref operationResultReference, actor E
 	}
 	at := now()
 	for _, grant := range grants {
+		if grant.StartsAt == nil || grant.StartsAt.After(at) {
+			continue
+		}
 		if grant.ExpiresAt != nil && !grant.ExpiresAt.After(at) {
 			continue
 		}

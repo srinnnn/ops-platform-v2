@@ -46,6 +46,8 @@ func (a *App) registerServiceArchive() {
 		a.Mux.HandleFunc("PUT /api/core/v1/service-file-uploads/{operation_id}", a.putServiceArchive)
 		a.Mux.HandleFunc("GET /api/core/v1/service-file-uploads/{operation_id}", a.getServiceArchive)
 		a.Mux.HandleFunc("GET /api/core/v1/service-file-uploads/{operation_id}/content", a.readServiceArchiveOriginal)
+		a.Auth("GET /api/core/v1/bape-evidence/{task_id}/{file_id}/content", a.readBAPEEvidence)
+		a.Auth("GET /api/core/v1/rituals-pdf/{task_id}/{file_id}/content", a.readRitualsPDF)
 	}
 }
 
@@ -99,7 +101,15 @@ func (a *App) getServiceArchive(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	a.getArchiveReceipt(w, r, a.serviceArchiveAccess(claim), operation)
+	access := a.serviceArchiveAccess(claim)
+	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
+		if strings.HasPrefix(operation, policy.prefix) {
+			base := access
+			access.authorize = func(db *gorm.DB) error { return a.authorizePrivatePartWrite(db, base, policy) }
+			break
+		}
+	}
+	a.getArchiveReceipt(w, r, access, operation)
 }
 
 func (a *App) getArchiveReceipt(w http.ResponseWriter, r *http.Request, access serviceArchiveAccess, operation string) {
@@ -137,7 +147,7 @@ func archiveInput(r *http.Request, scope SharedTaskScope, limit int64) (serviceA
 		!utf8.ValidString(in.Filename) || len([]rune(in.Filename)) > 255 ||
 		strings.TrimSpace(in.Filename) == "" || strings.ContainsAny(in.Filename, "/\\\x00\r\n") ||
 		in.Filename == "." || in.Filename == ".." ||
-		(in.Role != "original" && in.Role != "result") || !validSHA256(in.SHA256) ||
+		(in.Role != "original" && in.Role != "result" && in.Role != "evidence") || !validSHA256(in.SHA256) ||
 		sizeErr != nil || n < 0 || strconv.FormatInt(n, 10) != size ||
 		(r.ContentLength >= 0 && r.ContentLength != n) {
 		return in, fail("VALIDATION_ERROR", 422)
@@ -199,9 +209,20 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		w.Header().Set("Connection", "close")
 		a.error(w, err)
 	}
-	input, err := archiveInput(r, access.scope, a.Config.MaxFileBytes)
+	input, err := archiveInput(r, access.scope, a.archiveFileLimit(access))
 	if err != nil {
 		reject(err)
+		return
+	}
+	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
+		matchesApp := input.Scope.BrandID == policy.brand && input.Scope.ApplicationID == policy.app
+		if strings.HasPrefix(operation, policy.prefix) || matchesApp && (input.Role == "evidence" || policy.filename.MatchString(input.Filename)) {
+			a.putPrivatePart(w, r, access, operation, input, policy)
+			return
+		}
+	}
+	if input.Role == "evidence" {
+		a.putPrivatePart(w, r, access, operation, input, bapeParts)
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadBodyTimeout + 4*uploadDBTimeout))
@@ -320,11 +341,20 @@ func (a *App) commitArchive(ctx context.Context, access serviceArchiveAccess, op
 			if access.expiresAt != 0 && access.expiresAt <= now().Unix() {
 				return nil, fail("UNAUTHENTICATED", 401)
 			}
+			lineage, err := a.archiveFileLineage(access, input)
+			if err != nil {
+				return nil, err
+			}
 			row := FileRecord{ID: newID(), BrandID: input.Scope.BrandID, ModuleID: input.Scope.ModuleID,
 				ApplicationID: input.Scope.ApplicationID, TaskID: input.Scope.TaskID,
 				OriginalName: input.Filename, MimeType: "application/octet-stream", Size: input.Size,
-				SHA256: input.SHA256, StorageKey: stage.key, LineageID: newID(), Version: 1,
+				SHA256: input.SHA256, StorageKey: stage.key, LineageID: lineage, Version: 1,
 				CreatedBy: principal.EmployeeID, CreatedAt: now()}
+			if row.privateRapidoFile() && a.rapidoRecovery != nil {
+				if err := a.rapidoRecovery.allow(tx); err != nil {
+					return nil, err
+				}
+			}
 			if err := tx.Create(&row).Error; err != nil {
 				return nil, err
 			}

@@ -1,6 +1,6 @@
 import React from 'react';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Link, MemoryRouter, Route, Routes} from 'react-router-dom';
 import EmployeeWorkspace from './EmployeeWorkspace';
 import {ApiError, coreAll, coreRequest, type CoreEmployee} from '../api/core';
@@ -40,6 +40,9 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
 
+// Historical Functions are not part of the base release. Retain these assertions
+// for the separately reviewed reintroduction of the historical workspace.
+describe.skip('历史专项工作站验证（模块重新接入时恢复）',()=>{
 it.each([
   ['品牌不匹配',{...scope(['view']),brand_id:'another'}],
   ['员工不匹配',{...scope(['view']),employee_id:'another'}],
@@ -126,4 +129,5 @@ it('执行计划只读取当前员工有权查看的 Core 计划，撤权后清�
   await screen.findByText('当前范围没有可查看的执行计划。');
   expect(screen.queryByText('当前没有复查计划。')).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
 });

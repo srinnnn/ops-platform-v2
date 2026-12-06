@@ -113,7 +113,7 @@ func validateFieldDictionarySchema(db *gorm.DB) error {
 	return nil
 }
 
-func fieldDictionaryPublisher(tx *gorm.DB, actorID string) (Principal, error) {
+func activeAdminPublisher(tx *gorm.DB, actorID string) (Principal, error) {
 	p := Principal{Kind: "employee", EmployeeID: actorID}
 	var actor Employee
 	err := lock(tx).Take(&actor, "id = ?", actorID).Error
@@ -158,7 +158,7 @@ func ImportFieldDictionary(db *gorm.DB, actorID, version string, source FieldDic
 		BindingsSHA256: textHash(string(bindings)), BindingsJSON: bindings, ImportedBy: actorID, ImportedAt: now(),
 	}
 	err = coreTransaction(db, func(tx *gorm.DB) error {
-		actor, err := fieldDictionaryPublisher(tx, actorID)
+		actor, err := activeAdminPublisher(tx, actorID)
 		if err != nil {
 			return err
 		}
@@ -216,7 +216,7 @@ func PublishFieldDictionary(db *gorm.DB, actorID, version, expectedActive, reaso
 	}
 	var selected fieldDictionaryVersion
 	err := coreTransaction(db, func(tx *gorm.DB) error {
-		actor, err := fieldDictionaryPublisher(tx, actorID)
+		actor, err := activeAdminPublisher(tx, actorID)
 		if err != nil {
 			return err
 		}

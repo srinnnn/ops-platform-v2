@@ -202,6 +202,7 @@ func (a *App) registerTaskWorkspaces() {
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.readTaskWorkspace)
 	a.Mux.HandleFunc("PUT /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.replaceTaskWorkspace)
 	a.registerWorkspaceFiles()
+	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules", a.readBioreReportRules)
 }
 
 func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +264,14 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if stored.RequestSHA256 != in.RequestSHA256 {
 			return fail("TASK_WORKSPACE_IDEMPOTENCY_CONFLICT", 409)
 		}
-		return scope.checkBinding(tx, stored, false)
+		if err := scope.checkBinding(tx, stored, false); err != nil {
+			return err
+		}
+		if scope.bioreDaily() && stored.CreationNonce == row.CreationNonce {
+			_, err := pinBioreReportRules(tx, stored.TaskKey, false)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		a.error(w, err)

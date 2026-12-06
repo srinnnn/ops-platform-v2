@@ -20,6 +20,9 @@ func (a *App) portableReviewScope(brand, application string) bool {
 }
 
 func (a *App) requirePortableReviewTrust(brand, application string) error {
+	if isHCOClosureScope(brand, application) && a.hcoAdmission == nil {
+		return fail("REVIEW_CLOSURE_TRUST_UNAVAILABLE", 503)
+	}
 	if !a.portableReviewScope(brand, application) {
 		return fail("REVIEW_CLOSURE_TRUST_UNAVAILABLE", 503)
 	}
@@ -192,6 +195,9 @@ func (a *App) authorizePortableReviewClosure(tx *gorm.DB, ex Execution, res Reso
 		return err
 	}
 	if err := a.reviewExecutionAuthorized(tx, ex); err != nil {
+		return err
+	}
+	if err := a.checkHCOReviewShop(tx, ex); err != nil {
 		return err
 	}
 	var grant reviewSessionGrant

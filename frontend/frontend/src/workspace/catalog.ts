@@ -1,5 +1,3 @@
-import { bioreBrand } from '../api/p4';
-
 export interface Brand {
   brand_id: string;
   name: string;
@@ -23,10 +21,6 @@ export interface Permissions { employee_id: string; brand_id: string; permission
 export const modules = { P1: '数据中心', P2: '图片中心', P3: '配置中心', P4: '复查中心' } as const;
 export function applicationPath(brand: string, application: string) {
   return `/brands/${encodeURIComponent(brand)}/applications/${encodeURIComponent(application)}`;
-}
-export function dailyReportPath(brand: string, app: Application) {
-  return brand === bioreBrand && app.module_id === 'P1' && app.application_id === 'p1-biore-daily-report'
-    ? `/p1/${encodeURIComponent(brand)}/${encodeURIComponent(app.application_id)}/` : null;
 }
 export function legacyRoute(hash: string): string | null {
   const routes: Record<string, string> = { hero: '/welcome', home: '/home', workbench: '/brands', downloads: '/downloads', assets: '/assets', login: '/login', 'dashboard-data': '/home' };

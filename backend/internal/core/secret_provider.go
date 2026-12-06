@@ -36,6 +36,7 @@ const (
 	beeP4MetricsRole         beeSecretRole = "OPS_CORE_P4_TASK_METRICS_TOKEN"
 	beeDatabaseRole          beeSecretRole = "OPS_CORE_DB_PASSWORD"
 	beeOIDCRole              beeSecretRole = "OPS_CORE_OIDC_CLIENT_SECRET"
+	beeNotificationRole      beeSecretRole = "OPS_CORE_TASK_NOTIFICATION_APP_SECRET"
 	beeSigningRole           beeSecretRole = "OPS_CORE_SIGNING_KEY_V"
 	beeEncryptRole           beeSecretRole = "OPS_CORE_ENCRYPTION_KEY_V"
 	beeDomainRole            beeSecretRole = "OPS_CORE_DOMAIN_HMAC_KEY_V"
@@ -44,7 +45,7 @@ const (
 )
 
 func (r beeSecretRole) isKey() bool {
-	return r != beeWorkloadVerifierRole && r != beeWorkspaceVerifierRole && r != beeScopedWorkspaceRole && r != beeDatabaseRole && r != beeOIDCRole && r != beeP1MetricsRole && r != beeP4MetricsRole
+	return r != beeWorkloadVerifierRole && r != beeWorkspaceVerifierRole && r != beeScopedWorkspaceRole && r != beeDatabaseRole && r != beeOIDCRole && r != beeNotificationRole && r != beeP1MetricsRole && r != beeP4MetricsRole
 }
 
 func (r beeSecretRole) accepts(name string) bool {
@@ -131,6 +132,9 @@ func (c Config) beeSecretRoles() (map[string]beeSecretRole, error) {
 			(d.P4 != nil && !add(d.P4.SecretRef, beeP4MetricsRole)) {
 			return nil, invalid
 		}
+	}
+	if c.TaskNotifications != nil && !add(c.TaskNotifications.SecretRef, beeNotificationRole) {
+		return nil, invalid
 	}
 	if len(roles) != len(p.Bindings) {
 		return nil, invalid

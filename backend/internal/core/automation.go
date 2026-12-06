@@ -1167,7 +1167,7 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		source = "ops-p4-review"
 		// A session can only dispatch its already confirmed review. Its principal
 		// remains an employee for idempotency, authorization and audit.
-		if !a.reviewScopeEnabled(mapString(body, "brand_id"), mapString(body, "application_id")) || mapString(body, "execution_target") != "EMPLOYEE_AGENT" || mapString(body, "payload_ref") != mapString(body, "task_id") || mapString(body, "task_type") != "review" || mapString(body, "idempotency_key") != mapString(body, "task_id") {
+		if !a.reviewScopeEnabled(mapString(body, "brand_id"), mapString(body, "application_id")) || !reviewDispatchEnvelope(body) {
 			return nil, fail("PERMISSION_DENIED", 403)
 		}
 		scope := SharedTaskScope{ModuleID: "P4", BrandID: mapString(body, "brand_id"), ApplicationID: mapString(body, "application_id"), TaskID: mapString(body, "task_id")}
@@ -1188,10 +1188,8 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		return nil, fail("EXECUTION_EXPIRED", 409)
 	}
 	appID := mapString(body, "application_id")
-	if additionalReviewApplication(appID) &&
-		(source != "ops-p4-review" || mapString(body, "execution_target") != "EMPLOYEE_AGENT" ||
-			mapString(body, "task_type") != "review" || mapString(body, "payload_ref") != mapString(body, "task_id") ||
-			mapString(body, "idempotency_key") != mapString(body, "task_id")) {
+	if !validActivityEnvelope(body) || (additionalReviewApplication(appID) &&
+		(source != "ops-p4-review" || !reviewDispatchEnvelope(body))) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if p.EmployeeID == "" || mapString(body, "source_application") != source {

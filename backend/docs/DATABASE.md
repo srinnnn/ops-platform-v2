@@ -12,6 +12,8 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # 数据库边界
 
+员工派发搜索复用 `executions` 的现有可展示编号及 `brands.name`。品牌名只查询已获授权的匹配范围。本次沿用原有表和索引，无新增迁移。
+
 员工管理 API 使用现有的 `uac_domain_accounts` 保存版本化 HMAC。新增员工与账号登记在同一事务提交，关联键为 Core 生成的 `employees.id`。查询首次登录状态时，先检查 `identity_mappings`，再检查预登记，兼容历史上直接建立身份映射的员工。此变更沿用当前迁移版本。
 
 上海 SIT 仅更新源码时，限时续登记在事务内核对已有部署契约，再更新 `ha_contracts` 的源码版本和配置摘要，记录一次 `deployment.source.renew` 审计。多个副本同时更新时共用 PostgreSQL 事务锁。此操作沿用原有表结构，保留员工、域账号、身份绑定和首管门禁记录。
@@ -240,7 +242,7 @@ Core M0 增量迁移创建 `operation_employee_gates`、`operation_receipts`、`
 
 ## 2026-11-18 SIT 配置内置
 
-已确认上海 SIT 的 PostgreSQL 连接配置。地址、物理库名和数据库用户由获准的环境配置提供。这是 Core 本环境的物理库名，不改变逻辑服务边界，不允许 P1–P4 直连。用户确认未启用 TLS，SIT 专用配置显式 sslmode=disable，密码只引用 BEE OPS_CORE_DB_PASSWORD。镜像配置不创建表或数据；八阶段迁移、契约登记/续登记和管理员初始化仍是独立受控命令。数据库实际版本、连接权限、迁移账本和备份恢复未在本任务验证，DATABASE_INTEGRATION=NOT_RUN。没有模型或迁移变更。
+已确认 PostgreSQL 地址 pgm-uf6bm16z36jo0h1x.pg.rds.aliyuncs.com:5432、数据库 rsc-1zu、用户 u_rsc1zu_sit。这是 Core 本环境的物理库名，不改变逻辑服务边界，不允许 P1–P4 直连。用户确认未启用 TLS，SIT 专用配置显式 sslmode=disable，密码只引用 BEE OPS_CORE_DB_PASSWORD。镜像配置不创建表或数据；八阶段迁移、契约登记/续登记和管理员初始化仍是独立受控命令。数据库实际版本、连接权限、迁移账本和备份恢复未在本任务验证，DATABASE_INTEGRATION=NOT_RUN。没有模型或迁移变更。
 
 SIT 首管预登记复用现有的 `bootstrap_gates`、`employees`、`uac_domain_accounts`、`audit_events` 和 `ha_contracts`，沿用 0001–0008。登录名按现有域账号 HMAC 规则保存；成功登录后才产生 `identity_mappings` 记录。首管门禁、员工、域账号、审计和契约在同一个 PostgreSQL 事务内写入。
 
@@ -254,6 +256,7 @@ P4 文件、持久化上传意图、操作回执和审计复用 `file_records`�
 
 可选迁移 `0010_service_task_bindings` 在显式 migrate 命令下创建 service_task_bindings。工作负载与任务 ID 生成稳定主键，行中保存 P4 登记的员工、完整授权范围、绑定修订、到期时间、撤销状态与可选 execution_id。首次确认、续授权、撤销及配套审计使用一个事务。自动创建服务端组件时不会运行 DDL。
 
+基础版启用历史复查读取时，启动检查复用 `0010_service_task_bindings` 登记及表结构。员工请求只查询既有记录，适用原任务绑定的到期和撤销状态。
 ## 品牌工具集的审计
 
 碧柔安装包清单和 ZIP 保存于 Core 共享 NAS。下载在既有 `audit_events` 表记录 `file.download`，详情包含组件 ID、版本及 SHA-256。工具下载沿用现有表结构。
@@ -280,10 +283,44 @@ P4 试点结果归档使用现有 `idempotency_records` 增加按服务身份与
 
 `audit_events` 在会话创建的同一事务记录 `identity.login.success`；员工标识写入 `actor_id`，详情保存 `employee_id`、`request_id`、`match_method`。复用现有列和索引，无需迁移。分类 `AUTHENTICATION` 独立于审计汇总的 BUSINESS / MANAGEMENT 计数。
 
+## 碧柔日报业务规则
+
+PostgreSQL 迁移 `0013_biore_report_rules` 依赖 `0011_service_task_workspaces`。版本表 `biore_rule_versions` 保存三份原文及摘要，`biore_rule_pointers` 保存当前活动版本和各任务固定的版本、摘要。先让全部 Core 实例使用识别 0013 的镜像，回退也使用兼容提交 `a19427c13b7b36ac4f6e3bb3373fc17300378747` 或经验证的后续版本。
+
+显式维护命令 `migrate-biore-report-rules` 安装空表。`publish-biore-report-rules` 从 `-rules-directory` 读取三份文件，以 `-rules-version`、`-expected-active-version` 和 `-reason` 在同一事务内发布并记录审计。首次发布预期版本为空。两条命令都需要 `-config` 和 `-expected-database-fingerprint`，使用可信部署配置中的 `biore_rule_operators` 映射本机操作身份，并核对其对应的中台在职超级管理员。正式上海 SIT 选择与当前服务一致的 `pilot-active` 或 `portable-active`，还须匹配数据库已登记的运行配置。迁移与发布均返回可核对的回执。
+
+常规启动和通用迁移保持原行为。测试可在本机专用的 `ops_core_test_*` PostgreSQL 库运行 `TestBioreReportRulesPostgres`，设置 `BIORE_RULES_TEST_CORE_EXE` 可直接执行编译出的管理命令。
 ## 碧柔复查定时派发
 
 显式运行 Core 的 migrate 命令并启用任务绑定校验时，安装 0013_review_schedules。每个已确认任务至多一条计划。保存执行时间、员工、品牌、应用、原绑定版本及执行编号；员工会话凭据不入库。计划和 SCHEDULED 执行记录在同一个事务持久化。只有到点核对原绑定、当前权限和有效期成功后，执行记录才进入 QUEUED 队列。取消或权限变更使执行停止。多个服务实例对同一计划加行锁并检查原执行状态。旧环境未迁移时继续提供原有即时派发。
 
+员工执行计划列表复用该迁移已有的 `review_schedules`，只读匹配本人、品牌、应用、执行与任务编号一致的计划时间。无已执行迁移账本或无匹配行时省略计划时间。此读取能力没有新增表、索引或迁移。
+
 员工反馈由标准 migrate 命令安装增量版本 0014_employee_feedback。反馈表以客户端 UUID 为主键，保存内部员工标识用于个人列表隔离；员工和管理端的接口均不公开该标识。测试环境部署前运行迁移，回退应用时保留已提交反馈。
 旧版本 Core 的迁移账本校验可能拒绝 0014。公司测试环境需在迁移前备份并实际验证回退包对新表和账本的兼容性；如恢复迁移前快照，需先保全新增反馈。
 标准 migrate 在 0014 后安装 0015_employee_feedback_scope，新增四个可空字段保存提交时的品牌应用标识及名称。既有反馈原样保留，无品牌归属。回退包需要识别 0015 账本版本。
+
+`0018_workflow_templates` 由显式 `migrate` 安装 `workflow_templates`。表保存模板编号、内部所有者、个人或公司范围、品牌、工作台、应用、名称、说明、修订、归档状态和创建时间。`idx_workflow_templates_brand` 以品牌、应用和归档状态索引，未知或部分安装结构拒绝自动修复。没有改动历史执行或反馈表。回退版本需识别新增账本，或先验证数据库恢复路径。
+
+
+## 0022_platform_task_notifications
+
+独立迁移 MigrateTaskNotifications 使用已有迁移锁和账本，仅在显式迁移命令配置了 task_notifications 时执行。保留历史 0019–0021，不要求安装其业务专项表。启动校验本迁移账本、字段和 execution_id、trigger、event_revision 三列真实唯一索引。
+
+TaskNotification 保存执行、员工、授权接收绑定、飞书应用快照、接收标识快照、原任务生成的文本、提醒时间、状态、认领期限、消息编号、版本及重试时间。执行号、触发类型和事件版本联合唯一，状态和提醒时间联合索引用于扫描。REMINDER 行保存 Enabled 偏好，WAITING_FOR_USER 行在有效租约、BUSY 资源及唯一已认证事件均核对后生成。
+
+TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌、应用、个人或群及飞书身份映射。普通员工 API 不创建和修改绑定。修改绑定不会改变已保存投递的接收人或所属飞书应用，发送前检测快照不一致并抑制。
+
+先持久认领再发送，成功后记录 ACCEPTED 和 message_id，同时记录发送审计。认领后进程中断或提交结果不确定时保留 CLAIMED，超期归 UNKNOWN。取消、撤权、员工停用等资格变化在最终发送前重检。外部消息不具有数据库回滚能力，UNKNOWN 需核对原投递，不能盲目重放。
+
+## 0023_task_notification_requests
+
+立即提醒使用独立 task_notification_requests 表，以 notification_id 为主键保存规范化请求摘要（绑定编号和省略或明确的 UTC 时间）。与新提醒在同一事务保存，用于跨操作号及幂等键识别语义冲突。立即模式不通过未来秒数模拟，也不改 0022 的表结构或已有记录值。
+
+显式 migrate 在 MigrateTaskNotifications 后调用 MigrateTaskNotificationRequests。升级将已有 REMINDER 按原显式时间回填摘要，不改通知编号、提醒时间、状态、版本或审计；WAITING_FOR_USER 子通知无需请求摘要。0023 账本存在时仅校验结构，不重复回填；无账本的未知同名表或部分结构拒绝自动修复。新运行版本要求完整 0023，旧 0022 单独存在时拒绝启用通知。回退前须使用能识别 0023 的代码，或先验证数据库恢复方案；不能只回退二进制而假定旧版接受新账本。仅在隔离合成库执行本次验证，不修改真实数据库。
+
+## 0024_execution_display_names
+
+显式 migrate 调用 MigrateExecutionDisplayNames 新建 execution_display_names，execution_id 为唯一主键，其他字段为 display_name、revision、updated_at。名称为独立展示元数据，不向 executions 新增字段，不改变既有执行版本、租约、信封或历史迁移。首次名称版本为 1，同名请求不修改版本和时间，不同名称仅增加本表版本。
+
+迁移沿用全局迁移锁和账本，首次拒绝未知同名表；重复迁移只校验字段及主键。名称表和账本缺一时拒绝自动修复。既有库升级不回填或改写旧执行，也不删历史数据；旧库未安装 0024 时原有列表详情仍可按原契约读取，新接口写入返回迁移门禁。回退需选用能识别 0024 账本的版本或已验证数据库恢复路径，不删除账本实现回退。本次仅在隔离合成数据库验证。

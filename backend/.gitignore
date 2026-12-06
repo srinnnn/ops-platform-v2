@@ -29,11 +29,6 @@ Thumbs.db
 # Production configuration and real business evidence (never commit)
 config/production.*
 data/
-!/data/
-/data/*
-!/data/brand_master.go
-!/data/brand_master_candidates_v1.json
-!/data/brand_master_candidates_v1.schema.json
 evidence/
 downloads/
 uploads/
@@ -44,7 +39,6 @@ work/
 bin/
 *.exe
 config/local.json
-/config/bee-sit.json
 .cache/
 # Relative local storage from the example configs (not a NAS mount)
 /var/

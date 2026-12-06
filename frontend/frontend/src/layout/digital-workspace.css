@@ -1,32 +1,31 @@
 .digital-workspace {
   --dw-bg: #f7f8fa;
   --dw-white: #fff;
-  --dw-glass: rgba(255, 255, 255, .88);
   --dw-ink: #17191d;
   --dw-ink-2: #3c424d;
-  --dw-muted: #696f7c;
-  --dw-soft: #747e8e;
-  --dw-line: rgba(23, 25, 29, .075);
-  --dw-border: rgba(23, 25, 29, .13);
+  --dw-muted: #5b6472;
+  --dw-soft: #6b7482;
+  --dw-line: #e7eaf0;
+  --dw-border: #d8dde6;
   --dw-blue: #3478f6;
-  --dw-link: #1e60d8;
-  --dw-blue-soft: #ebf2fe;
-  --dw-green: #168055;
-  --dw-green-soft: #e8f7f0;
-  --dw-amber: #98620c;
-  --dw-amber-soft: #fcf4e6;
-  --dw-red: #bc3c3c;
-  --dw-red-soft: #fcecec;
+  --dw-link: #245fcc;
+  --dw-blue-soft: #eaf2ff;
+  --dw-green: #126c47;
+  --dw-green-soft: #e6f6ed;
+  --dw-amber: #75510f;
+  --dw-amber-soft: #fff4d8;
+  --dw-red: #a82e2e;
+  --dw-red-soft: #fcebec;
   --dw-shadow-xs: 0 1px 2px rgba(23, 25, 29, .03);
   --dw-shadow-sm: 0 2px 8px rgba(23, 25, 29, .04), 0 1px 2px rgba(23, 25, 29, .02);
-  --dw-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --dw-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --dw-mono: ui-monospace, "SF Mono", Consolas, monospace;
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   background: var(--dw-bg);
   color: var(--dw-ink);
-  font: 13.5px/1.6 var(--dw-sans);
+  font: 14px/1.55 var(--dw-sans);
   color-scheme: light;
   -webkit-font-smoothing: antialiased;
 }
@@ -50,79 +49,70 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  padding: 20px 14px 16px;
+  padding: 20px 12px 16px;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   z-index: 20;
-  background: rgba(255, 255, 255, .96);
+  --dw-nav-action: #245fcc;
+  --dw-nav-selected: #eaf2ff;
+  --dw-nav-muted: #5b6472;
+  background: var(--dw-white);
   border-inline-end: 1px solid var(--dw-line);
-  backdrop-filter: blur(16px);
+  font: 14px/1.55 var(--dw-sans);
 }
 
 .dw-brandmark {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 4px 10px 18px;
+  gap: 12px;
+  padding: 4px 8px 20px;
   text-decoration: none;
   color: inherit;
 }
 
-.digital-admin .dw-brandmark { padding-bottom: 22px; }
 .dw-logo {
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #4b8af8, #2465df);
-  color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), 0 4px 12px rgba(52, 120, 246, .28);
+  background: var(--dw-nav-action);
+  color: var(--dw-white);
+  font-size: 16px;
+  font-weight: 700;
 }
 
-.dw-logo .ui-icon { width: 18px; height: 18px; }
-.dw-brandmark strong { display: block; font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
-.dw-brandmark small { display: block; margin-top: 1px; color: var(--dw-soft); font-size: 10px; font-weight: 500; letter-spacing: .11em; }
-.dw-nav-label { margin: 8px 0; padding-inline: 12px; color: var(--dw-soft); font-size: 11px; font-weight: 500; letter-spacing: .08em; }
-.dw-nav { display: flex; flex-direction: column; gap: 3px; }
+.dw-brandmark strong { display: block; font-size: 15px; line-height: 1.4; }
+.dw-brandmark small { display: block; color: var(--dw-nav-muted); font-size: 12px; }
+.digital-admin .dw-brandmark small { margin-top: 1px; }
+.dw-nav-label { margin: 12px 0 8px; padding-inline: 8px; color: var(--dw-nav-muted); font-size: 12px; }
+.dw-nav { display: flex; flex-direction: column; gap: 4px; }
 .dw-nav a {
-  position: relative;
-  height: 39px;
+  min-height: 40px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding-inline: 12px;
-  border-radius: 9px;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
   text-decoration: none;
-  color: var(--dw-ink-2);
-  font-size: 13px;
-  font-weight: 500;
-  transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+  color: var(--dw-nav-muted);
+  font-size: 14px;
+  transition: background .18s ease, color .18s ease;
 }
 
-.digital-admin .dw-nav a { height: 40px; }
-.dw-nav a .ui-icon { color: var(--dw-muted); }
-.dw-nav a:hover { background: rgba(23, 25, 29, .04); color: var(--dw-ink); }
+.dw-nav a .ui-icon { width: 18px; color: #6b7482; }
+.dw-nav-icon { width: 18px; flex: none; text-align: center; font-size: 14px; color: #6b7482; }
+.dw-nav a:hover { background: #f2f4f7; color: var(--dw-ink); }
 .dw-nav a[aria-current="page"] {
-  background: var(--dw-blue-soft);
-  color: var(--dw-link);
+  background: var(--dw-nav-selected);
+  color: var(--dw-nav-action);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px rgba(52, 120, 246, .14);
 }
 
-.dw-nav a[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  inset: 9px auto 9px 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--dw-blue);
-}
-
-.dw-nav a[aria-current="page"] .ui-icon { color: var(--dw-blue); }
-.dw-nav-code { margin-inline-start: auto; padding: 1px 6px; border-radius: 5px; background: rgba(23, 25, 29, .045); color: var(--dw-soft); font: 10.5px/1.6 var(--dw-mono); }
+.dw-nav a[aria-current="page"] :is(.ui-icon, .dw-nav-icon, .dw-nav-code) { color: var(--dw-nav-action); }
+.dw-nav-code { margin-inline-start: auto; color: var(--dw-nav-muted); font-size: 12px; }
 .dw-side-footer {
   display: flex;
   align-items: center;
@@ -143,35 +133,35 @@
   color: var(--dw-link);
   font-size: 11px;
   font-weight: 700;
-  box-shadow: inset 0 0 0 1px rgba(52, 120, 246, .18);
 }
 
-.dw-side-account strong { display: block; font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
-.dw-side-account small { display: block; color: var(--dw-muted); font-size: 11px; }
+.dw-side-account strong { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.dw-side-account small { display: block; color: var(--dw-muted); font-size: 12px; }
 .dw-admin-badge { margin-inline-start: auto; padding: 3px 7px; border-radius: 999px; background: var(--dw-blue-soft); color: var(--dw-link); font-size: 10px; font-weight: 650; letter-spacing: .04em; }
 
 .dw-main { min-width: 0; }
 .dw-topbar {
-  height: 62px;
-  padding-inline: clamp(20px, 3vw, 42px);
+  min-height: 64px;
+  padding: 8px 32px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   position: sticky;
   top: 0;
   z-index: 10;
-  background: var(--dw-glass);
+  background: var(--dw-white);
   border-bottom: 1px solid var(--dw-line);
-  backdrop-filter: blur(18px) saturate(1.2);
 }
 
-.dw-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--dw-muted); font-size: 12.5px; }
+.dw-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--dw-muted); font: 13px/1.55 var(--dw-sans); }
 .dw-crumb a { color: inherit; text-decoration: none; white-space: nowrap; }
 .dw-crumb a:hover { color: var(--dw-link); text-decoration: underline; }
 .dw-crumb strong { color: var(--dw-ink); font-weight: 600; overflow-wrap: anywhere; }
 .dw-crumb > span { color: var(--dw-soft); opacity: .6; }
-.dw-top-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.dw-top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.dw-top-actions > .dw-button,
+.dw-top-actions > details > summary.dw-button { min-height:36px; padding:6px 8px; font:13px/1.55 var(--dw-sans); border-color:transparent; background:transparent; box-shadow:none; text-decoration:none; white-space:nowrap; }
 .dw-button {
   display: inline-flex;
   align-items: center;
@@ -225,24 +215,21 @@
   background: var(--dw-blue-soft);
   color: var(--dw-link);
   font-size: 11px;
-  box-shadow: inset 0 0 0 1px rgba(52, 120, 246, .18);
 }
 
-.dw-content { max-width: 1480px; margin: auto; padding: 28px clamp(20px, 3vw, 42px) 54px; }
-.digital-admin .dw-content { max-width: 1540px; padding-bottom: 56px; }
+.dw-content { max-width: 1440px; margin: auto; padding: 28px 32px 48px; }
 .dw-page-head {
-  min-height: 107px;
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 20px;
-  padding: 2px 0 22px;
+  gap: 16px;
+  padding: 0 0 20px;
   border-bottom: 1px solid var(--dw-line);
 }
 
-.dw-eyebrow { color: var(--dw-link); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
-.dw-page-head h1 { margin: 6px 0 5px; color: var(--dw-ink); font: 680 26px/1.25 var(--dw-sans); letter-spacing: -.035em; }
-.dw-subtitle { color: var(--dw-muted); font-size: 13px; }
+.dw-eyebrow { color: var(--dw-soft); font-size: 12px; font-weight: 400; letter-spacing: .08em; text-transform: uppercase; }
+.dw-page-head h1 { margin: 4px 0; color: var(--dw-ink); font: 650 28px/1.3 var(--dw-sans); letter-spacing: -.025em; }
+.dw-subtitle { color: var(--dw-muted); font-size: 14px; }
 .dw-head-meta {
   flex: none;
   padding: 6px 12px;
@@ -271,26 +258,18 @@
 .dw-empty { margin: 0; padding: 28px 14px; color: var(--dw-muted); text-align: center; }
 
 @media (max-width: 760px) {
-  .digital-workspace { grid-template-columns: 64px minmax(0, 1fr); }
-  .dw-sidebar { padding: 16px 8px; }
-  .digital-workspace .dw-brandmark { justify-content: center; padding: 0 0 20px; }
+  .digital-workspace { grid-template-columns: 72px minmax(0, 1fr); }
+  .dw-sidebar { padding: 12px 8px; }
+  .digital-workspace .dw-brandmark { justify-content: center; padding: 0 0 16px; }
   .dw-brandmark > span:last-child, .dw-nav-label, .dw-nav-copy, .dw-nav-code, .dw-side-account, .dw-admin-badge { display: none; }
   .dw-nav a { justify-content: center; padding: 0; }
   .dw-side-footer { justify-content: center; padding: 14px 0 0; }
-  .dw-topbar { padding-inline: 14px; }
-  .dw-top-actions { gap: 6px; }
-  .dw-top-actions .dw-button { padding-inline: 7px; }
-  .dw-top-actions .dw-button > span { display: none; }
-  .digital-workspace .dw-content { padding: 20px 14px 34px; }
+  .dw-topbar { padding: 8px 12px; flex-wrap: wrap; }
+  .digital-admin .dw-top-actions { max-width: 100%; flex-wrap: wrap; }
+  .digital-workspace .dw-content { padding: 20px 12px 32px; }
   .dw-page-head { display: block; }
-  .dw-page-head h1 { font-size: 22px; }
+  .dw-page-head h1 { font-size: 24px; }
   .dw-head-meta { display: inline-block; margin-top: 10px; }
-}
-
-@media (max-width: 430px) {
-  .digital-admin .dw-crumb > :first-child,
-  .digital-admin .dw-crumb > :nth-child(2),
-  .dw-crumb > :is(a, span) { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

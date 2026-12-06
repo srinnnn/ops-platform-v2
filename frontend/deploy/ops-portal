@@ -19,39 +19,27 @@ route=/tmp/portal-nginx/core-route.conf
 if [ "${ENV_ORIGIN:-}" = sit ]; then
     dns=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ {print $2; exit}' /etc/resolv.conf)
     [ -n "$dns" ] || { echo 'Missing IPv4 DNS resolver for SIT Core' >&2; exit 1; }
-    validate_sit_service() {
-        printf '%s\n' "$1" | awk -F: '
+    # The deployment supplies the verified shared business Service and port.
+    # Without a Functions target, business routes are unavailable while Core stays usable.
+    service_origin() {
+        [ -n "$2" ] || return 0
+        case "$2" in *[!a-z0-9.:-]*) echo "Invalid $1" >&2; return 1;; esac
+        if ! printf '%s\n' "$2" | awk -F: '
             NF == 2 && $1 ~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.sit\.svc\.cluster\.local$/ &&
             length($1) <= 85 && $2 ~ /^[1-9][0-9]*$/ && length($2) <= 5 && $2 <= 65535 { ok=1 }
-            END { exit !ok }'
+            END { exit !ok }'; then
+            echo "Expected a Shanghai SIT Service DNS name and port in $1" >&2
+            return 1
+        fi
+        printf 'http://%s' "$2"
     }
-    validate_sit_hostname() {
-        printf '%s\n' "$1" | awk -F. '
-            NF >= 2 && length($0) <= 253 {
-                for (i = 1; i <= NF; i++)
-                    if (length($i) > 63 || $i !~ /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/) exit 1
-                ok=1
-            }
-            END { exit !ok }'
-    }
-    core_service="${CORE_SIT_SERVICE:-}"
-    portal_hostname="${PORTAL_SIT_SERVER_NAME:-}"
-    # Inputs come from the deployment environment. The character check also
-    # blocks multiline values before awk can evaluate individual records.
-    case "$core_service" in *[!a-z0-9.:-]*) echo 'Invalid CORE_SIT_SERVICE' >&2; exit 1;; esac
-    case "$portal_hostname" in *[!a-z0-9.-]*) echo 'Invalid PORTAL_SIT_SERVER_NAME' >&2; exit 1;; esac
-    validate_sit_service "$core_service" || { echo 'Expected a SIT Service DNS name and port in CORE_SIT_SERVICE' >&2; exit 1; }
-    validate_sit_hostname "$portal_hostname" || { echo 'Expected a DNS hostname in PORTAL_SIT_SERVER_NAME' >&2; exit 1; }
-
-    p4_origin=''
-    if [ -n "${P4_SIT_SERVICE:-}" ]; then
-        case "$P4_SIT_SERVICE" in *[!a-z0-9.:-]*) echo 'Invalid P4_SIT_SERVICE' >&2; exit 1;; esac
-        validate_sit_service "$P4_SIT_SERVICE" ||
-            { echo 'Expected a SIT Service DNS name and port in P4_SIT_SERVICE' >&2; exit 1; }
-        p4_origin="http://$P4_SIT_SERVICE"
+    functions_origin=$(service_origin FUNCTIONS_SIT_SERVICE "${FUNCTIONS_SIT_SERVICE:-}") || exit 1
+    pilot_origin=$functions_origin
+    if [ -z "$pilot_origin" ]; then
+        pilot_origin=$(service_origin P4_SIT_SERVICE "${P4_SIT_SERVICE:-}") || exit 1
     fi
-    printf 'resolver %s valid=15s ipv6=off;\nset $core_origin "http://%s";\nset $portal_server_name "%s";\nset $p4_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' \
-        "$dns" "$core_service" "$portal_hostname" "$p4_origin" > "$route" || exit 1
+    printf 'resolver %s valid=15s ipv6=off;\nset $core_origin http://rsc-1zu-ops-core.sit.svc.cluster.local:8000;\nset $functions_origin "%s";\nset $pilot_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' \
+        "$dns" "$functions_origin" "$pilot_origin" > "$route" || exit 1
 else
     rm -f "$route" || exit 1
 fi

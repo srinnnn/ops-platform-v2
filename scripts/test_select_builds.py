@@ -41,6 +41,17 @@ class BuildSelectionTests(unittest.TestCase):
         self.assertEqual(targets_for(["README.md", "governance/en-US/migration.md"]), [])
         self.assertEqual(targets_for([]), [])
 
+    def test_base_platform_selection_is_explicit_and_excludes_functions(self):
+        with redirect_stdout(io.StringIO()) as output:
+            main(["--base-platform", "--all"])
+        self.assertEqual(json.loads(output.getvalue()), {"targets": ["frontend", "backend"]})
+        self.assertEqual(targets_for(["functions/p4/api.py"], base_platform=True), [])
+        self.assertEqual(targets_for(["backend/docs/openapi.json"], base_platform=True), ["frontend", "backend"])
+        self.assertEqual(targets_for(["scripts/ci-target.sh"], base_platform=True), ["frontend", "backend"])
+        self.assertEqual(targets_for(["README.md"], base_platform=True), [])
+        # The GitLab/legacy callers deliberately keep the historical contract.
+        self.assertEqual(targets_for(["functions/p4/api.py"]), ["functions"])
+
     def test_outside_workspace(self):
         with self.assertRaises(ValueError):
             targets_for(["../escape"])

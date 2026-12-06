@@ -47,7 +47,7 @@ label="org.opencontainers.image.revision=$sha"
     -trimpath -buildvcs=false -ldflags "-X main.sourceCommit=$sha" -o dist/v2-local/ops-core ./cmd/core
 )
 docker build --label "$label" --build-arg "CORE_SOURCE_SHA=$sha" -f backend/Dockerfile.local -t "$core:$sha" backend
-docker build --label "$label" -f frontend/Dockerfile.local -t "$portal:$sha" frontend
+docker build --label "$label" --build-arg VITE_CORE_OPERATION_RECEIPTS=false --build-arg VITE_CORE_OPERATION_RECEIPT_UPLOADS=false -f frontend/Dockerfile.local -t "$portal:$sha" frontend
 docker build --label "$label" --build-context p2_ui=frontend/modules/p2-image --build-arg "SOURCE_REVISION=$sha" \
   -f functions/Dockerfile.integration -t "$functions:$sha" functions
 

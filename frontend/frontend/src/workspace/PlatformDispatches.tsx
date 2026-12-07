@@ -83,6 +83,8 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
     return ()=>c.abort();
   },[brand,selectedApplication,status,search,cursor,retry,grants,ready,planned,searchable,moduleId]);
   function reset(){setPage(null);setCursors([]);setRetry(n=>n+1);}
+  const applicationFilter=brand && !moduleId && visibleApps.length>0 ? <label className="dw-task-app-filter"><span className="dw-visually-hidden">应用</span><select aria-label="应用" value={selectedApplication} onChange={e=>{setApplication(e.target.value);reset();}}>
+    <option value="">全部应用</option>{visibleApps.map(a=><option key={a.application_id} value={a.application_id}>{a.name}</option>)}</select></label> : null;
   return <section className={searchable?"dw-home-task-panel":"dw-workstation-list"} aria-label={heading}>
     {!history && <div className={searchable?"dw-queue-head":undefined}><div><h2>{planned ? '即将执行' : heading}</h2>
     {planned && <p>服务端调度 · 浏览器关闭后仍应有效</p>}
@@ -92,6 +94,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
       const value=searchInput.trim();
       setSearchInput(value);setSearch(value);reset();
     }}>
+      {applicationFilter}
       <input id="dw-home-task-search" ref={searchField} type="search" aria-label="任务编号、执行编号或品牌" placeholder="搜索任务或品牌"
         value={searchInput} maxLength={100} disabled={!ready} onChange={event=>{const value=event.target.value;setSearchInput(value);setSearch(value.trim());setCursors([]);}}/>
       <button className="dw-submit-search dw-button" type="submit" disabled={!ready}>搜索</button>
@@ -99,11 +102,10 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
         setSearchInput('');setSearch('');setStatus('');reset();
       }}>重置</button>
     </form>}</div>}
-    {brand && !moduleId && <label>应用 <select value={selectedApplication} onChange={e=>{setApplication(e.target.value);reset();}}>
-      <option value="">全部应用</option>{visibleApps.map(a=><option key={a.application_id} value={a.application_id}>{a.name}</option>)}</select></label>}
+    {!searchable && applicationFilter}
     {searchable && <div className="dw-home-task-tabs" role="group" aria-label="任务状态">
       {homeTabs.map(([key,label])=><button type="button" key={key} aria-pressed={(status || 'all')===key}
-        onClick={()=>{setStatus(key==='all'?'':key);reset();}}>{label} {counts?.[key]??'—'}</button>)}
+        onClick={()=>{setStatus(key==='all'?'':key);reset();}}>{label} <span className="dw-tab-count">{counts?.[key]??'—'}</span></button>)}
     </div>}
     {history && <>
       <div className="dw-home-task-tabs" role="group" aria-label="执行记录状态">

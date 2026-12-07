@@ -125,8 +125,8 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   const selected=access?.brand;
   const receipts=operationReceiptsEnabled();
   return <DigitalWorkspaceShell kind="employee" user={user} current={current} groups={groups} toolsLabel="帮助"
-    extraLinks={[{path:scoped('/workspace/feedback'),label:'使用反馈'},...(receipts?[{path:'/operations',label:'我的操作'}]:[])]}
-    sidebar={<div className="dw-brand-picker"><label htmlFor="dw-employee-brand">品牌范围</label><div className="dw-brand-choice"><span>当前品牌</span>
+    extraLinks={[{path:'/downloads',label:'员工机客户端'},{path:scoped('/workspace/feedback'),label:'使用反馈'},...(receipts?[{path:'/operations',label:'我的操作'}]:[])]}
+    sidebar={<div className="dw-brand-picker"><div className="dw-brand-choice"><span>当前品牌</span>
       <BrandSelect id="dw-employee-brand" aria-label="品牌范围" value={brandId} onChange={value=>setParams(value?{brand_id:value}:{})}
         options={[{value:'',label:'全部品牌'},...(brandId&&!brands.some(b=>b.brand_id===brandId)?[{value:brandId,label:'当前品牌',disabled:true}]:[]),...brands.map(b=>({value:b.brand_id,label:brandName(b)}))]}/></div></div>}
     actions={<button type="button" className="dw-button" aria-label="搜索" onClick={()=>{

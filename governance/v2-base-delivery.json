@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "delivery_scope": "V2 base platform Portal + Core; Portal RSC/brand-image update built; SIT runtime acceptance recorded separately",
+  "delivery_scope": "V2 base platform Portal + Core; Portal demo layout correction built; SIT runtime acceptance recorded separately",
   "upstream_baseline": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
   "components": {
     "core": {
@@ -34,21 +34,21 @@
     },
     "portal": {
       "source_prefix": "frontend/",
-      "company_sha": "15df362956b58a80d175372254fec9cb09880ca3",
+      "company_sha": "8497f88a6e40ff685e6a0ca1bddc002970521fe6",
       "company_branch": "build/portal-bee-static-build",
-      "mr": 47,
-      "files_verified_by_git_blob_and_mode": 374,
+      "mr": 48,
+      "files_verified_by_git_blob_and_mode": 376,
       "BEE": {
-        "number": 67,
-        "id": 1355140,
-        "source": "15df362956b58a80d175372254fec9cb09880ca3",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/67/",
+        "number": 68,
+        "id": 1355198,
+        "source": "8497f88a6e40ff685e6a0ca1bddc002970521fe6",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/68/",
         "result": "SUCCESS"
       },
-      "local_sha": "b4937f3b1005ea9581e33d61700830d438beadf8",
-      "image_id": "sha256:43d479033f1b3041a47e44e9674ab4685c7f87590ad3d9504c00b0004d77e068",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:fd1a37b2fd2b343a55efebb421b4efc3d220cdb4298c6951406c96d7820a912e",
-      "company_exact_files": 369,
+      "local_sha": "244183921bc612cd1f4a38114e059caecd178cf6",
+      "image_id": "sha256:5f6f81058bccad1e48a479b9ee27c44865746beee5806fc28b26430599ca2914",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:c4bb3e63eb7ce85d0cc0edbbe04785fb9acb86a9f9e77a248e8e26cd2d248387",
+      "company_exact_files": 370,
       "controlled_delivery_adaptations": [
         {
           "path": "Jenkinsfile",
@@ -3088,7 +3088,7 @@
       "component": "frontend",
       "path": "frontend/README.md",
       "component_path": "README.md",
-      "git_object_id": "b2f1be096e38772ff713f4406c8d39b0607a6816",
+      "git_object_id": "0ede5ade2f8db46e558fca45a1b28f621a0296bd",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3336,7 +3336,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/App.tsx",
       "component_path": "frontend/src/App.tsx",
-      "git_object_id": "1f7db4b1fe5dd247e421128f42899428c8c42681",
+      "git_object_id": "440d01295e5cb54ea99c46ec59c9b32364e64adf",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3344,7 +3344,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/AppNavigation.test.jsx",
       "component_path": "frontend/src/AppNavigation.test.jsx",
-      "git_object_id": "8f3654ecbba0e1c7e387aa576d8723adbd04cbfa",
+      "git_object_id": "9fc93b9fe5582878865f3f4a351c62e98e5b92a6",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4550,6 +4550,14 @@
     },
     {
       "component": "frontend",
+      "path": "frontend/frontend/src/downloads/EmployeeClientDownload.tsx",
+      "component_path": "frontend/src/downloads/EmployeeClientDownload.tsx",
+      "git_object_id": "8e8fe832a8f2f06607b7dd3229c244904fb74f7f",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
       "path": "frontend/frontend/src/downloads/catalog.js",
       "component_path": "frontend/src/downloads/catalog.js",
       "git_object_id": "4191b04a2967ff557fa89ef0b90f6972a52afebe",
@@ -5184,7 +5192,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/EmployeeWorkspace.tsx",
       "component_path": "frontend/src/workspace/EmployeeWorkspace.tsx",
-      "git_object_id": "504b36018cf3981612b1d740be3bbbbed12fd0bf",
+      "git_object_id": "eb89b672ef3ed3953aef64d57f915b0222c1a5fd",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -5272,7 +5280,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/PlatformDispatches.test.tsx",
       "component_path": "frontend/src/workspace/PlatformDispatches.test.tsx",
-      "git_object_id": "eeb35c522965253234bf2a1b8a58d6b0d1a531d9",
+      "git_object_id": "1f3ca93cb2566953ecac10339dbd3ee4c0db092d",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -5280,7 +5288,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/PlatformDispatches.tsx",
       "component_path": "frontend/src/workspace/PlatformDispatches.tsx",
-      "git_object_id": "ee2420690e3491cd6d51c7f0fac92ac38c343a1d",
+      "git_object_id": "d55dad542a4595ae7e4b80120fdd1c79bb72988b",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -5488,7 +5496,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/employee-workspace.css",
       "component_path": "frontend/src/workspace/employee-workspace.css",
-      "git_object_id": "042498db2b350a4754b7608c4aa741eabdb4edad",
+      "git_object_id": "ab834f58907ab918a75d70f9586a78d7e746189e",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -5504,7 +5512,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/home-previews.css",
       "component_path": "frontend/src/workspace/home-previews.css",
-      "git_object_id": "76d09c2200ae7a3fc40973359680757d89bc2371",
+      "git_object_id": "09f323bb08c9830a4b6058e9010f657e73121a89",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -6056,7 +6064,7 @@
     ]
   },
   "company_only_configuration_and_release_assets": "retained in their original controlled repositories; not copied into GitHub",
-  "acceptance": "UI-only Portal update retains the approved layout and all company configuration. Canonical file blobs and modes match the fixed company Portal67 and unchanged Core76 builds; runtime/UAC/database acceptance remain separate.",
+  "acceptance": "UI-only Portal update retains the approved layout and all company configuration. Canonical file blobs and modes match the fixed company Portal68 and unchanged Core76 builds; runtime/UAC/database acceptance remain separate.",
   "deployment_executed": false,
   "generated_contract_correction": {
     "path": "backend/docs/openapi.json",

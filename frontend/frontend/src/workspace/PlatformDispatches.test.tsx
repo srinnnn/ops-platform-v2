@@ -8,6 +8,18 @@ import type {Application} from './catalog';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
+it('任务筛选保留demo页签与独立数量，应用筛选在搜索区内且空目录不显示无效下拉',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[],next_cursor:'',counts:{all:6,pending:2,running:1,waiting:2,failed:1}});
+  const app:Application={application_id:'report',module_id:'P1',name:'日报',actions:['view'],active:true,revision:1};
+  const props={brand:'brand',brands:[],searchable:true};
+  const view=render(<PlatformDispatches {...props} apps={[app]}/>);
+  const tabs=screen.getByRole('group',{name:'任务状态'});
+  await waitFor(()=>expect(within(tabs).getByRole('button',{name:'全部 6'})).toBeTruthy());
+  expect([...tabs.querySelectorAll('.dw-tab-count')].map(n=>n.textContent)).toEqual(['6','2','1','2','1']);
+  expect(screen.getByRole('search',{name:'搜索派发记录'}).contains(screen.getByRole('combobox',{name:'应用'}))).toBe(true);
+  view.rerender(<PlatformDispatches {...props} apps={[]}/>);
+  expect(screen.queryByRole('combobox',{name:'应用'})).toBeNull();
+});
 const row={execution_id:'dispatch-A',task_id:'task-A',brand_id:'brand',application_id:'report',state:'FAILED',created_at:'2026-12-02T16:00:00Z'};
 async function assertTaskStatus(task:string,status:string){
   const item=(await screen.findByText(task)).closest('li')!;

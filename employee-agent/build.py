@@ -25,7 +25,7 @@ def digest(path):
 
 def source_snapshot():
     files = sorted(path for path in ROOT.rglob("*") if path.is_file() and "__pycache__" not in path.parts
-                   and (path.suffix in (".py", ".md") or path.name.startswith("requirements")))
+                   and (path.suffix in (".py", ".md") or path.name.startswith("requirements") or path.parent==ROOT/"assets"))
     return {path.relative_to(ROOT).as_posix(): digest(path) for path in files}
 
 
@@ -56,7 +56,7 @@ def build(output):
     subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
     common = [sys.executable, "-m", "PyInstaller", "--onefile", "--windowed"]
     client_dir = output / "client"
-    subprocess.run(common + ["--collect-all", "playwright", "--collect-all", "jsonschema",
+    subprocess.run(common + ["--collect-all", "playwright", "--collect-all", "jsonschema", "--add-data", str(ROOT/"assets")+";assets",
                    "--add-data", str(SCHEMA) + ";backend/docs", "--name", "OpsEmployeeAgent",
                    "--distpath", str(client_dir), "--workpath", str(output / "client-work"),
                    "--specpath", str(output), str(ROOT / "app.py")], check=True, cwd=ROOT)
@@ -66,7 +66,7 @@ def build(output):
     if digest(staging) != digest(client):
         raise RuntimeError("client staging hash mismatch")
     setup_dir = output / "installer"
-    subprocess.run(common + ["--paths", str(ROOT), "--add-data", str(staging) + ";.",
+    subprocess.run(common + ["--paths", str(ROOT), "--add-data", str(staging) + ";.", "--add-data", str(ROOT/"assets")+";assets",
                    "--name", "OpsEmployeeAgentSetup", "--distpath", str(setup_dir),
                    "--workpath", str(output / "installer-work"), "--specpath", str(output),
                    str(ROOT / "packaging" / "installer.py")], check=True, cwd=ROOT)

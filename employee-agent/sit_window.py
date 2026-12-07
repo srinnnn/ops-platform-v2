@@ -12,6 +12,7 @@ from device_identity import SIT_ORIGIN
 from native_buttons import NativeButtons
 from private_data import ensure_private_data_dir
 from version import VERSION
+from desktop_theme import window_body, heading, StatusSurface, version_label
 
 
 def run_sit_window():
@@ -23,13 +24,10 @@ def run_sit_window():
     data = ensure_private_data_dir(Path(local) / "OpsPlatformAgent" / "data")
     root = tk.Tk()
     root.title("员工机客户端")
-    root.geometry("480x330")
-    root.minsize(480, 330)
-    frame = tk.Frame(root, padx=24, pady=22)
-    frame.pack(fill="both", expand=True)
-    tk.Label(frame, text="员工机客户端", font=("Microsoft YaHei UI", 16, "bold")).pack(anchor="w")
+    frame = window_body(root, "员工机客户端", "员工数字工作站")
+    heading(frame, "连接上海 SIT", "使用公司账号确认这台电脑，连接状态会在这里更新。")
     state = tk.StringVar(value="正在读取本机连接状态…")
-    tk.Label(frame, textvariable=state, pady=15, wraplength=430, justify="left").pack(anchor="w")
+    surface = StatusSurface(frame, state)
     jobs, results = queue.Queue(), queue.Queue()
     busy, closing, ready = False, False, False
 
@@ -65,6 +63,10 @@ def run_sit_window():
         if closing or not ready or busy:
             return
         busy = True
+        if action in ("connect", "reset"):
+            buttons.set_enabled(False)
+            surface.connected(False)
+            state.set("正在核对设备连接…")
         jobs.put(action)
 
     def open_url(url):
@@ -92,14 +94,16 @@ def run_sit_window():
         except Exception:
             messagebox.showerror("无法打开工作站", "请检查默认浏览器设置后重试。", parent=root)
 
-    buttons = NativeButtons(frame, [("连接上海 SIT", connect), ("重新绑定", reset), ("打开工作站", workspace)])
-    tk.Label(frame, text="版本 " + VERSION, fg="#64748b", pady=8).pack(anchor="w")
+    buttons = NativeButtons(frame, [("连接上海 SIT", connect), ("打开工作站", workspace), ("重新绑定", reset)], daylight=True, horizontal=True)
+    buttons.set_enabled(False)
+    version_label(frame, VERSION)
 
     def close():
         nonlocal closing
         if not closing:
             closing = True
-            state.set("正在保存连接状态…")
+            buttons.set_enabled(False)
+            state.set("正在关闭客户端…")
             jobs.put("close")
 
     def poll():
@@ -112,11 +116,14 @@ def run_sit_window():
             if kind == "ready":
                 ready = True
                 if not closing:
+                    buttons.set_enabled(True)
                     submit("tick")
                 continue
             busy = False
+            buttons.set_enabled(not closing and ready)
             if kind == "fatal":
                 ready = False
+                buttons.set_enabled(False)
                 state.set(value)
                 messagebox.showerror("无法恢复连接", value, parent=root)
             elif not closing:
@@ -131,6 +138,7 @@ def run_sit_window():
                         submit("tick")
                 else:
                     state.set(value)
+                    surface.connected(kind=="status" and value=="已连接上海 SIT")
         root.after(100, poll)
 
     def tick():

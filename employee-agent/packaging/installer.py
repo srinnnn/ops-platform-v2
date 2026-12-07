@@ -317,20 +317,23 @@ def graphical_install(source, root):
     if not getattr(sys, "frozen", False):
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from native_buttons import NativeButtons
+    from desktop_theme import window_body, heading, StatusSurface, version_label
+    from version import VERSION
 
     window = tk.Tk()
     window.title("员工机客户端安装程序")
-    window.geometry("480x280")
-    frame = tk.Frame(window, padx=24, pady=20)
-    frame.pack(fill="both", expand=True)
-    tk.Label(frame, text="员工机客户端（SIT 测试版）", font=("Microsoft YaHei UI", 14, "bold")).pack(anchor="w")
+    frame = window_body(window, "员工机客户端", "安装与更新")
+    heading(frame, "安装员工机客户端", "安装到当前 Windows 用户，无需接管你的日常浏览器。")
     text = tk.StringVar(value="卸载时保留个人数据和浏览器登录信息。")
-    tk.Label(frame, textvariable=text, pady=12).pack(anchor="w")
+    surface = StatusSurface(frame, text, title="安装状态")
 
     def perform(action):
         question = "现在安装或升级 SIT 测试版客户端吗？" if action == "install" else "现在卸载客户端吗？个人数据和浏览器登录信息会保留。"
         if not messagebox.askyesno("请确认", question, parent=window):
             return
+        buttons.set_enabled(False)
+        text.set("正在安装或升级客户端…" if action == "install" else "正在卸载客户端…")
+        window.update_idletasks()
         try:
             if action == "uninstall":
                 result = uninstall(root, WindowsUninstallRegistry() if getattr(sys, "frozen", False) else None)
@@ -341,6 +344,8 @@ def graphical_install(source, root):
             text.set(result)
         except (OSError, ValueError, RuntimeError):
             text.set("操作未完成，请联系管理员检查安装状态。")
+        finally:
+            buttons.set_enabled(True)
 
     def launch():
         try:
@@ -349,7 +354,8 @@ def graphical_install(source, root):
         except (OSError, ValueError, RuntimeError):
             text.set("无法启动，请先完成安装并核实客户端文件。")
 
-    buttons = NativeButtons(frame, [("安装或升级", lambda: perform("install")), ("启动客户端", launch), ("卸载", lambda: perform("uninstall"))])
+    buttons = NativeButtons(frame, [("安装或升级", lambda: perform("install")), ("启动客户端", launch), ("卸载", lambda: perform("uninstall"))], daylight=True, horizontal=True)
+    version_label(frame, VERSION)
     window.mainloop()
     return 0
 

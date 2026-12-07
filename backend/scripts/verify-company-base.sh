@@ -12,7 +12,7 @@ go mod verify
 # both company-specific entrypoints and the shared Core isolation must exist.
 core_tests=$(go test -mod=readonly -tags=baseplatform -list '^Test' ./internal/core)
 cmd_tests=$(go test -mod=readonly -tags=baseplatform -list '^Test' ./cmd/core)
-base_tests='^Test(OIDC|UAC|NineSyntheticRegisteredAdministratorsAndNoAutoRegistration|SuperadminUACEnrollmentThroughLogin|EmployeeLoginWithOperationReceipts|Management|BrandMaster|BrandMigration|BrandConfirmation|GrantValidity|EmployeeFeedback|Feedback|AdminFeedbackStatus|Files|FileUpload|Upload|Recover|OperationReceipt|Receipt|Auditing|AuditDashboard|AuditRead|BaseDelivery|BaseHistoricalReview|PlatformExecution|ExecutionTiming|AdminRuntimeStatus|WorkbenchTaskEntry|WorkflowTemplate|LocalLoopbackHealthIdentityAndBrandScope|LocalLoopbackFileHashDownloadAndRevocation|Bootstrap)'
+base_tests='^Test(OIDC|UAC|NineSyntheticRegisteredAdministratorsAndNoAutoRegistration|SuperadminUACEnrollmentThroughLogin|EmployeeLoginWithOperationReceipts|Management|BrandMaster|BrandMigration|BrandConfirmation|GrantValidity|EmployeeFeedback|Feedback|AdminFeedbackStatus|Files|FileUpload|Upload|Recover|OperationReceipt|Receipt|Auditing|AuditDashboard|AuditRead|BaseDelivery|BaseHistoricalReview|PlatformExecution|PlatformValidation|PlatformTaskScheduledFor|ExecutionTiming|AdminRuntimeStatus|WorkbenchTaskEntry|WorkflowTemplate|LocalLoopbackHealthIdentityAndBrandScope|LocalLoopbackFileHashDownloadAndRevocation|Bootstrap)'
 required_core_tests=(
   TestNineSyntheticRegisteredAdministratorsAndNoAutoRegistration
   TestGrantValidityIntervalsAndUnknownHistorical
@@ -28,6 +28,10 @@ required_core_tests=(
   TestBaseHistoricalReviewConfigFailsClosed
   TestBaseHistoricalReviewMissingSchemaDoesNotReplaceHAContract
   TestPlatformExecutionReadAndAggregate
+  TestPlatformValidationReceiptHTTPAndConfirmation
+  TestPlatformValidationWaitSeenRevisionRemainsValidAfterRenewals
+  TestPlatformValidationDisabledConfigHistoricalGETAndACK
+  TestPlatformTaskScheduledForAllEmployeeViews
   TestPlatformExecutionStatusFilterPaginatesAuthorizedRows
   TestExecutionTimingDistinguishesUnavailableSource
   TestAdminRuntimeStatusReadsPoolAndReportsUnconnectedMetrics

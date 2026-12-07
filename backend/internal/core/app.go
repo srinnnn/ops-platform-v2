@@ -56,6 +56,9 @@ func (c Config) Validate() error {
 }
 
 func (c Config) validate() error {
+	if err := c.validateEmployeeDeviceBindings(); err != nil {
+		return err
+	}
 	if err := c.validatePlatformValidation(); err != nil {
 		return err
 	}
@@ -446,6 +449,9 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	if err := setupHAWithBridge(a, bridge); err != nil {
 		return nil, err
 	}
+	if err := a.validateEmployeeDeviceRuntime(); err != nil {
+		return nil, err
+	}
 	if c.UACDomainAccountMapping {
 		if err := validateStoredUACDomainAccountKeys(db, a.uacDomainAccountKeys); err != nil {
 			return nil, err
@@ -478,6 +484,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerManagementReads()
 	a.registerOIDC()
 	a.registerAutomation()
+	a.registerEmployeeDeviceBindings()
 	if c.PortableReviewSessions {
 		a.registerReviewSessions()
 	}
@@ -507,6 +514,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w, r = beginRequest(w, r)
 	if blocksHistoricalExecution(r) {
 		a.error(w, fail("BUSINESS_FUNCTION_NOT_RELEASED", http.StatusServiceUnavailable))
+		return
+	}
+	if !employeeDeviceRequestAllowed(r) {
+		a.error(w, fail("UNAUTHENTICATED", http.StatusUnauthorized))
 		return
 	}
 	if a.haCheck != nil && r.URL.Path != "/health/live" {

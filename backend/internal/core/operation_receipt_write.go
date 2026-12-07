@@ -305,7 +305,7 @@ func reserveLegacyExecution(tx *gorm.DB, p Principal, input *receiptRequest) (*r
 }
 
 func employeeExecutionReceipt(operationType string) bool {
-	return operationType == "task-notification.create" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update" || operationType == "platform-validation.task.create" || operationType == "platform-validation.task.confirm"
+	return operationType == "employee-device.approve" || operationType == "task-notification.create" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update" || operationType == "platform-validation.task.create" || operationType == "platform-validation.task.confirm"
 }
 
 func lockManagementActor(tx *gorm.DB, p Principal, operationType string) (Employee, error) {
@@ -331,6 +331,9 @@ func recordCommittedOperation(tx *gorm.DB, row *OperationReceipt, actor Employee
 		value = result.Body
 	}
 	switch obj := value.(type) {
+	case employeeDeviceBindingView:
+		row.ResultType, row.ResultID, row.ResultRevision = receiptString("employee-device-binding"), &obj.BindingID, &obj.Revision
+		row.ResultEmployeeID = &obj.EmployeeID
 	case platformValidationTaskView:
 		id, ok := obj["execution_id"].(string)
 		if !ok || !validID(id) {

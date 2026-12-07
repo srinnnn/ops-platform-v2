@@ -740,3 +740,9 @@ A17 立即提醒无需前端提供 remind_at；该字段省略时服务端排队
 显式 migrate 无需业务 Functions 配置即可安装 0024_execution_display_names。Portal 获得执行编号后 PUT /me/executions/{execution_id}/display-name，处理原操作回执并读回确认后再设置提醒；不能把名称写入冻结 Envelope 或把模板名称当单次执行名称。
 
 本机定向命令：go test -tags baseplatform ./internal/core ./cmd/core -run '^(TestExecutionDisplayNames|TestTaskNotificationExplicitMigrationCLI|TestPlatformExecution|TestOperationReceipt|TestBaseDelivery)' -count=1。PostgreSQL 专项为 TestExecutionDisplayNamesPostgres，在独立无网络 PostgreSQL 16.15 中验证名称、回执及并发；不发送真实消息，不连接公司数据库。
+
+## A24 基础设备连接候选的本机验证
+
+仅使用合成身份与隔离数据库。运行 `go test -tags baseplatform ./internal/core -run '^TestEmployeeDevice' -count=1`；默认为每用例独立SQLite，真实并发项明确跳过。需要PostgreSQL时，先确认专用本机postgres:16.15容器归属与缓存，不联网拉取；仅绑定127.0.0.1，数据库固定命名ops_a24_device_test。将无密码DSN放入OPS_A24_DEVICE_TEST_DSN；用例只接受此回环目标，每个用例新建ops_core_test_a24_前缀的独立合成库并在结束时关闭连接及清理自己创建的库，不复用A23/AF或公司库。执行同一命令覆盖并发兑换。工具链GOTOOLCHAIN=local、GOPROXY=off、GOSUMDB=off。
+
+运行配置必须从受控来源提供，employee_device_bindings=true需独立0025及SIT授权。本机兼容回退测试使用同增量源码、flag=false、显式续HA后启动，证明保留元数据与回执、拒绝设备身份；不是原Core90/88的SIT回退通过。Portal与正式客户端完整连接由主控独立集成验收。

@@ -157,6 +157,7 @@ pnpm test --maxWorkers=2
         stage('Build static resources') {
             when { expression { !params.PUBLISH_PORTAL_BUILD_46 && env.PORTAL_ARCHIVE_SETUP_ONLY != 'true' } }
             steps {
+                sh 'python3 tools/verify-employee-client.py --required'
                 // Do not inherit local fixture proxy, certificates or feature switches.
                 withEnv(['PORTAL_CORE_TARGET=http://127.0.0.1:19444',
                          'PORTAL_TLS_CERT=', 'PORTAL_TLS_KEY=',
@@ -182,6 +183,7 @@ test ! -L dist/bee
 output="dist/bee/$BUILD_NUMBER-$GIT_COMMIT"
 test ! -e "$output"
 test -f frontend/dist/index.html
+python3 tools/verify-employee-client.py --root frontend/dist --required
 test ! -e frontend/dist/workbench
 test "$(find frontend/dist -type f -name '*.html' | wc -l)" -eq 1
 cmp frontend/THIRD_PARTY_NOTICES.md frontend/dist/THIRD_PARTY_NOTICES.md

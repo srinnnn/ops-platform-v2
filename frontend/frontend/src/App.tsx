@@ -13,6 +13,7 @@ import './layout/portal-daylight.css';
 
 import EmployeeWorkspace from './workspace/EmployeeWorkspace';
 import EmployeeClientDownload from './downloads/EmployeeClientDownload';
+import {rememberDeviceBindingLogin,pendingDeviceBindingLogin,clearResumedDeviceBinding} from './downloads/deviceBindingNavigation';
 import StationCockpit from './admin/StationCockpit';
 
 function LegacyBrandEntry() {
@@ -30,11 +31,12 @@ function AuthenticatedApplication() {
   const scope=JSON.stringify([auth.user?.employee_id,auth.user?.is_superadmin]);
   useEffect(()=>{const old=legacyRoute(location.hash);if(old) navigate(old,{replace:true});},[location.hash,navigate]);
   useEffect(()=>{window.scrollTo?.(0,0);},[location.pathname]);
+  useEffect(()=>{if(auth.status==='authenticated')clearResumedDeviceBinding(location.pathname,location.search,location.hash);},[auth.status,location.pathname,location.search,location.hash]);
   if(auth.status==='booting' || auth.status==='anonymous' || auth.status==='error') {
-    return <LoginPage/>;
+    return <LoginPage beforeLogin={()=>rememberDeviceBindingLogin(location.pathname,location.search,location.hash)}/>;
   }
   const resume=import.meta.env.MODE==='local-biore'?pendingLocalPreparationLogin(auth.user?.employee_id):null;
-  const landing=resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');
+  const landing=pendingDeviceBindingLogin() ?? resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');
   if(location.pathname==='/home') return <Navigate to={landing} state={resume?.state} replace/>;
   if(location.pathname==='/login') return <Navigate to={landing} state={resume?.state} replace/>;
   if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={landing} state={resume?.state} replace/>;

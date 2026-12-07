@@ -61,8 +61,9 @@ type DataBatch struct {
 	Rows                               []map[string]any
 }
 type Config struct {
-	PlatformValidation *PlatformValidationConfig `json:"platform_validation,omitempty"`
-	TaskNotifications  *TaskNotificationConfig   `json:"task_notifications,omitempty"`
+	EmployeeDeviceBindings bool                      `json:"employee_device_bindings,omitempty"`
+	PlatformValidation     *PlatformValidationConfig `json:"platform_validation,omitempty"`
+	TaskNotifications      *TaskNotificationConfig   `json:"task_notifications,omitempty"`
 
 	AntaImageBrandID              string                 `json:"anta_image_brand_id,omitempty"`
 	BioreRuleOperators            map[string]string      `json:"biore_rule_operators,omitempty"`
@@ -504,9 +505,10 @@ func (a *App) Auth(pattern string, h coreHandler) {
 	_, protected := receiptRouteFor(pattern)
 	a.Mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		bearer, portable := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "+reviewSessionBearerPrefix)
+		deviceBearer, device := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "+employeeDeviceBearerPrefix)
 		var p Principal
 		var e error
-		if !portable {
+		if !portable && !device {
 			p, e = a.Identity.Authenticate(a, r)
 			if e != nil {
 				a.error(w, e)
@@ -514,7 +516,7 @@ func (a *App) Auth(pattern string, h coreHandler) {
 			}
 		}
 		if protected {
-			if portable {
+			if portable || device {
 				a.error(w, fail("UNAUTHENTICATED", 401))
 				return
 			}
@@ -532,6 +534,13 @@ func (a *App) Auth(pattern string, h coreHandler) {
 			if portable {
 				var err error
 				p, err = a.reviewSessionPrincipal(tx, r, pattern, reviewSessionBearerPrefix+bearer)
+				if err != nil {
+					return err
+				}
+			}
+			if device {
+				var err error
+				p, err = a.employeeDevicePrincipal(tx, r, pattern, employeeDeviceBearerPrefix+deviceBearer)
 				if err != nil {
 					return err
 				}

@@ -35,7 +35,7 @@ func migrateCoreBase(db *gorm.DB) error {
 	dictionary := false
 	schedules := false
 	notifications, notificationRequests := false, false
-	displayNames := false
+	displayNames, devices := false, false
 	if hasLedger {
 		var rows []SchemaMigration
 		if err = db.Find(&rows).Error; err != nil {
@@ -43,6 +43,8 @@ func migrateCoreBase(db *gorm.DB) error {
 		}
 		for _, r := range rows {
 			switch r.Version {
+			case employeeDeviceBindingSchema:
+				devices = true
 			case executionDisplayNameSchema:
 				displayNames = true
 			case taskNotificationSchema:
@@ -127,7 +129,7 @@ func migrateCoreBase(db *gorm.DB) error {
 	knownModels = append(knownModels, &antaImage{}, &antaImageBinding{})
 	knownModels = append(knownModels, &workflowTemplate{})
 	knownModels = append(knownModels, &TaskNotification{}, &TaskNotificationRecipientBinding{}, &taskNotificationRequest{})
-	knownModels = append(knownModels, &executionDisplayName{})
+	knownModels = append(knownModels, &executionDisplayName{}, &employeeDeviceBinding{})
 	for _, model := range append(knownModels, fieldDictionaryModels()...) {
 		st := &gorm.Statement{DB: db}
 		if e := st.Parse(model); e != nil {
@@ -139,6 +141,16 @@ func migrateCoreBase(db *gorm.DB) error {
 		if !allowed[table] {
 			return errors.New("MIGRATION_UNKNOWN_TABLE")
 		}
+	}
+	if devices {
+		if !current {
+			return errors.New("MIGRATION_LEDGER_INVALID")
+		}
+		if err := validateEmployeeDeviceBindingSchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&employeeDeviceBinding{}) {
+		return errors.New("EMPLOYEE_DEVICE_SCHEMA_INCOMPLETE")
 	}
 	if notificationRequests && !notifications || notifications && !current {
 		return errors.New("MIGRATION_LEDGER_INVALID")

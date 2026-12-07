@@ -328,3 +328,9 @@ TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌�
 ## 基础平台合成验收应用候选
 
 本应用无新增数据库迁移，复用 executions、resources、account_locks、resource_events、review_schedules、execution_display_names、审计及操作回执表。可选通知沿用0022/0023，任务与偏好、请求摘要、审计在同一受保护事务提交。历史读取以持久化员工/品牌/应用/逻辑来源/账户范围校验；配置停用不删除记录。真实 SIT 原17账本升级到含0022/0023的19账本须按独立授权及现场证据执行，不由本机测试推断完成。
+
+## 0025_employee_device_bindings 候选
+
+只增加 employee_device_bindings 一张基础表，复用 resources、login_sessions、identity_mappings、审计和操作回执；不新增业务任务。字段为 id、employee_id、login_hash、challenge、device_name、resource_id、generation、credential_hash、runtime_version、approved_at、redeem_by、expires_at、redeemed_at、revoked、revision。id 为主键；challenge、resource_id、credential_hash 各有独立唯一索引；employee_id 和 expires_at 为普通索引。批准挑战全表唯一，不能由不同员工重复认领；只存凭据摘要，不存明文设备凭据。
+
+仅显式 migrate 且 employee_device_bindings=true 时调用增量；启动只核验。重复迁移核验字段、主键、唯一索引；未知同名表或部分结构拒绝自动修复。flag=false 的新版仍识别0025并保留历史、基础服务和回执。原 Core90/88 不认识0025，不能据A23的原19账本回退证据直接回退；须使用识别0025且功能关闭的兼容版本及匹配HA登记。未修改公司数据库。

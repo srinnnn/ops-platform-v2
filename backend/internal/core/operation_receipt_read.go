@@ -480,6 +480,8 @@ func originalReadbackEvidence(receipt OperationReceipt, ref operationResultRefer
 
 func receiptResultType(operationType string) string {
 	switch operationType {
+	case "employee-device.approve":
+		return "employee-device-binding"
 	case "platform-validation.task.create", "platform-validation.task.confirm":
 		return "platform-validation-task"
 	case "execution.display-name.update":
@@ -527,6 +529,21 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 		selfReadback      bool
 	)
 	switch ref.Type {
+	case "employee-device-binding":
+		var binding employeeDeviceBinding
+		if err := query.Take(&binding, "id = ?", ref.ID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		if binding.EmployeeID != actor.ID || ref.EmployeeID != actor.ID {
+			return receiptReadbackMismatch, facts, nil
+		}
+		if err := requireBoundDeviceEmployee(query, Principal{Kind: "employee", Subject: actor.ID, EmployeeID: actor.ID}); err != nil {
+			if isAuthorizationDenial(err) {
+				return receiptAccessIneligible, facts, nil
+			}
+			return receiptAccessIneligible, facts, err
+		}
+		version, facts.expectedState, selfReadback = binding.Revision, digest([]any{binding.ID, binding.EmployeeID, binding.DeviceName, binding.ResourceID, binding.Generation, binding.ApprovedAt.UTC(), binding.RedeemBy.UTC(), binding.ExpiresAt.UTC()}), true
 	case "platform-validation-task":
 		var execution Execution
 		if err := query.Take(&execution, "id = ?", ref.ID).Error; err != nil {

@@ -24,6 +24,7 @@ type receiptRoute struct {
 }
 
 var receiptRoutes = map[string]receiptRoute{
+	"POST /api/core/v1/me/device-bindings/approvals":                             {"employee-device.approve", "employee-device.approve", nil},
 	"POST /api/core/v1/me/platform-validation/tasks":                             {"platform-validation.task.create", "platform-validation.submit", nil},
 	"POST /api/core/v1/me/platform-validation/tasks/{execution_id}/confirmation": {"platform-validation.task.confirm", "platform-validation.confirm", []string{"execution_id"}},
 	"PUT /api/core/v1/me/executions/{execution_id}/display-name":                 {"execution.display-name.update", "execution-display-name:update", []string{"execution_id"}},
@@ -151,6 +152,8 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 	input.TargetEmployeeID = r.PathValue("employee_id")
 	input.GrantID = r.PathValue("grant_id")
 	switch input.OperationType {
+	case "employee-device.approve":
+		input.scopeParts = []string{input.Payload["code_challenge"].(string)}
 	case "platform-validation.task.create":
 		input.scopeParts = []string{input.Payload["task_id"].(string)}
 	case "platform-validation.task.confirm":
@@ -195,6 +198,8 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 
 func receiptDTO(operationType string) any {
 	switch operationType {
+	case "employee-device.approve":
+		return &employeeDeviceApproval{}
 	case "platform-validation.task.create":
 		return &platformValidationCreate{}
 	case "platform-validation.task.confirm":
@@ -232,6 +237,10 @@ func receiptDTO(operationType string) any {
 func (i *receiptRequest) validateDTO(dto any) error {
 	invalid := fail("VALIDATION_ERROR", 422)
 	switch b := dto.(type) {
+	case *employeeDeviceApproval:
+		if !validReviewSessionProof(b.Challenge) || !validEmployeeDeviceName(b.DeviceName) {
+			return invalid
+		}
 	case *platformValidationCreate:
 		if !validID(b.TaskID) || !checkName(b.DisplayName) || (b.RunAt != nil && b.RunAt.IsZero()) {
 			return invalid

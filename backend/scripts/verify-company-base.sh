@@ -66,6 +66,13 @@ for name in TestBaseDeliveryRejectsBusinessCommands TestBaseDeliveryRejectsAutom
   fi
 done
 go test -mod=readonly -tags=baseplatform -count=1 -timeout=10m -run "$base_tests" ./...
+# The public source intentionally has no company deployment profile. When the
+# controlled checkout supplies it, test that exact profile before packaging it.
+if [[ -f config/bee-sit.json ]]; then
+  go test -mod=readonly -tags=baseplatform -count=1 -timeout=3m -run '^TestBEE(Bundled|OriginIsOptIn)' ./internal/core
+else
+  echo 'Company profile tests: NOT_RUN (no controlled profile in this source checkout)'
+fi
 go vet -mod=readonly -tags=baseplatform ./...
 python3 -m unittest discover -s scripts -p test_base_config.py
 python3 -B scripts/test_bee_host_pipeline.py

@@ -2,10 +2,17 @@ import React from 'react';
 import {cleanup,render,screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach,expect,it,vi} from 'vitest';
+import {readFileSync,readdirSync} from 'node:fs';
+import {join} from 'node:path';
 import {readEmployeeClientRelease,employeeClientManifestPath} from './employeeClientRelease';
 import EmployeeClientDownload from './EmployeeClientDownload';
 const sha='a'.repeat(64),release={version:'0.2.0',platform:'windows-x64',mode:'SIT_BASE_CONNECTION_CANDIDATE',signed:false,source_commit:'b'.repeat(40),installer_path:'/assets/employee-client/0.2.0/OpsEmployeeAgentSetup-0.2.0-'+sha.slice(0,12)+'.exe',installer_sha256:sha,installer_bytes:69552839};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it('下载及设备确认样式只有一个归属，工作站样式不会再次覆盖它',()=>{
+ const root=join(process.cwd(),'src');
+ const owners=readdirSync(root,{recursive:true}).filter((path):path is string=>typeof path==='string').filter(path=>path.endsWith('.css')&&readFileSync(join(root,path),'utf8').includes('.dw-client-download')).map(path=>path.replaceAll('\\','/'));
+ expect(owners).toEqual(['layout/digital-workspace.css']);
+});
 function response(value:unknown){vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,status:200,json:async()=>value})));}
 it('只有固定版本、路径及校验值的manifest才提供下载，不声称已经连接',async()=>{
  response(release);render(<MemoryRouter><EmployeeClientDownload/></MemoryRouter>);

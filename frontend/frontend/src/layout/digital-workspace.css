@@ -254,7 +254,7 @@
 .dw-text-link:hover { text-decoration: underline; }
 .dw-empty { margin: 0; padding: 28px 14px; color: var(--dw-muted); text-align: center; }
 
-.dw-client-download {
+.digital-workspace .dw-client-download {
   max-width: 800px;
   margin-top: 24px;
   padding: 24px;

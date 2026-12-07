@@ -269,6 +269,9 @@ func (a *App) notificationExecution(tx *gorm.DB, p Principal, id string) (Execut
 	if err := authorizationLookup(lock(tx).Take(&ex, "id = ? AND employee_id = ?", id, p.EmployeeID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return ex, err
 	}
+	if scope := a.platformValidationScope(); scope != nil && !scope.matches(ex) {
+		return ex, fail("RESOURCE_NOT_FOUND", 404)
+	}
 	appID := mapString(ex.Envelope, "application_id")
 	var app Application
 	if err := authorizationLookup(tx.Take(&app, "id = ?", appID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
@@ -287,6 +290,9 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 	}
 	if err := authorizationLookup(lock(tx).Take(&binding, "id = ? AND employee_id = ? AND brand_id = ? AND application_id = ? AND active = ?", id, ex.EmployeeID, ex.BrandID, mapString(ex.Envelope, "application_id"), true).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return binding, err
+	}
+	if c := a.Config.PlatformValidation; c != nil && (binding.ID != c.NotificationRecipientID || binding.Kind != "person") {
+		return binding, fail("PERMISSION_DENIED", 403)
 	}
 	prefix := "ou_"
 	if binding.Kind == "group" {
@@ -323,52 +329,58 @@ func (a *App) createTaskNotification(tx *gorm.DB, r *http.Request, p Principal) 
 		return nil, err
 	}
 	return idem(tx, p, r.Header.Get("Idempotency-Key"), "task-notification:create:"+ex.ID, input, func() (any, error) {
-		var existing TaskNotification
-		err := tx.Take(&existing, "execution_id = ? AND trigger = ?", ex.ID, "REMINDER").Error
-		if err == nil {
-			request, err := notificationRequestSnapshot(tx, &existing)
-			if err != nil {
-				return nil, err
-			}
-			if request.RequestHash != taskNotificationInputHash(input) {
-				return nil, fail("TASK_NOTIFICATION_CONFLICT", 409)
-			}
-			return existing, nil
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-		queuedAt := now()
-		remindAt := queuedAt
-		if input.RemindAt != nil {
-			remindAt = input.RemindAt.UTC()
-		}
-		if (input.RemindAt != nil && !remindAt.After(queuedAt)) || (!ex.ExpiresAt.IsZero() && !remindAt.Before(ex.ExpiresAt)) || armTerminal(ex.State) || ex.ClosureState != "" || ex.State == "CANCEL_REQUESTED" {
-			return nil, fail("VALIDATION_ERROR", 422)
-		}
-		name := mapString(ex.Envelope, "task_id")
-		names, err := readExecutionDisplayNames(tx, []string{ex.ID})
+		return a.persistTaskNotification(tx, p, ex, binding, input)
+	})
+}
+
+// persistTaskNotification participates in its caller transaction. It performs no
+// HTTP, provider call, separate receipt or independent transaction.
+func (a *App) persistTaskNotification(tx *gorm.DB, p Principal, ex Execution, binding TaskNotificationRecipientBinding, input taskNotificationInput) (any, error) {
+	var existing TaskNotification
+	err := tx.Take(&existing, "execution_id = ? AND trigger = ?", ex.ID, "REMINDER").Error
+	if err == nil {
+		request, err := notificationRequestSnapshot(tx, &existing)
 		if err != nil {
 			return nil, err
 		}
-		if displayName := names[ex.ID].DisplayName; displayName != "" {
-			name = displayName
+		if request.RequestHash != taskNotificationInputHash(input) {
+			return nil, fail("TASK_NOTIFICATION_CONFLICT", 409)
 		}
-		if name == "" {
-			name = ex.ID
-		}
-		if runes := []rune(name); len(runes) > 256 {
-			name = string(runes[:256])
-		}
-		row := TaskNotification{Immediate: input.RemindAt == nil, Trigger: "REMINDER", Enabled: true, Revision: 1, ID: newID(), ExecutionID: ex.ID, EmployeeID: ex.EmployeeID, RecipientID: binding.ID, ProviderID: binding.ProviderID, ProviderApplicationID: binding.ProviderApplicationID, Kind: binding.Kind, Text: "【OPS PLATFORM V2 任务提醒】\n任务：" + name + "\n执行编号：" + ex.ID + "\n请进入员工工作站查看任务状态。", RemindAt: remindAt, Status: "PENDING", UpdatedAt: queuedAt}
-		if err := tx.Create(&row).Error; err != nil {
-			return nil, err
-		}
-		if err := tx.Create(&taskNotificationRequest{NotificationID: row.ID, RequestHash: taskNotificationInputHash(input)}).Error; err != nil {
-			return nil, err
-		}
-		return row, audit(tx, p, "task-notification.create", ex.BrandID, mapString(ex.Envelope, "application_id"), "success", map[string]any{"execution_id": ex.ID, "notification_id": row.ID})
-	})
+		return existing, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	queuedAt := now()
+	remindAt := queuedAt
+	if input.RemindAt != nil {
+		remindAt = input.RemindAt.UTC()
+	}
+	if (input.RemindAt != nil && !remindAt.After(queuedAt)) || (!ex.ExpiresAt.IsZero() && !remindAt.Before(ex.ExpiresAt)) || armTerminal(ex.State) || ex.ClosureState != "" || ex.State == "CANCEL_REQUESTED" {
+		return nil, fail("VALIDATION_ERROR", 422)
+	}
+	name := mapString(ex.Envelope, "task_id")
+	names, err := readExecutionDisplayNames(tx, []string{ex.ID})
+	if err != nil {
+		return nil, err
+	}
+	if displayName := names[ex.ID].DisplayName; displayName != "" {
+		name = displayName
+	}
+	if name == "" {
+		name = ex.ID
+	}
+	if runes := []rune(name); len(runes) > 256 {
+		name = string(runes[:256])
+	}
+	row := TaskNotification{Immediate: input.RemindAt == nil, Trigger: "REMINDER", Enabled: true, Revision: 1, ID: newID(), ExecutionID: ex.ID, EmployeeID: ex.EmployeeID, RecipientID: binding.ID, ProviderID: binding.ProviderID, ProviderApplicationID: binding.ProviderApplicationID, Kind: binding.Kind, Text: "【OPS PLATFORM V2 任务提醒】\n任务：" + name + "\n执行编号：" + ex.ID + "\n请进入员工工作站查看任务状态。", RemindAt: remindAt, Status: "PENDING", UpdatedAt: queuedAt}
+	if err := tx.Create(&row).Error; err != nil {
+		return nil, err
+	}
+	if err := tx.Create(&taskNotificationRequest{NotificationID: row.ID, RequestHash: taskNotificationInputHash(input)}).Error; err != nil {
+		return nil, err
+	}
+	return row, audit(tx, p, "task-notification.create", ex.BrandID, mapString(ex.Envelope, "application_id"), "success", map[string]any{"execution_id": ex.ID, "notification_id": row.ID})
 }
 
 func (a *App) getTaskNotification(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -465,14 +477,15 @@ func (a *App) RunTaskNotificationPass(ctx context.Context, sender TaskNotificati
 		return fail("TASK_NOTIFICATION_NOT_AVAILABLE", 503)
 	}
 	db := a.DB.WithContext(ctx)
+	scope := a.platformValidationScope()
 	if err := a.enqueueTaskNotificationWaits(db); err != nil {
 		return err
 	}
-	if err := db.Model(&TaskNotification{}).Where("status = ? AND claim_until <= ?", "CLAIMED", now()).Updates(map[string]any{"status": "UNKNOWN", "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
+	if err := scope.notifications(db.Model(&TaskNotification{})).Where("status = ? AND claim_until <= ?", "CLAIMED", now()).Updates(map[string]any{"status": "UNKNOWN", "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
 		return err
 	}
 	var rows []TaskNotification
-	if err := db.Where("status = ? AND remind_at <= ? AND retry_after <= ?", "PENDING", now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
+	if err := scope.notifications(db).Where("status = ? AND remind_at <= ? AND retry_after <= ?", "PENDING", now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, candidate := range rows {
@@ -506,6 +519,9 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		var snapshot Execution
 		if err := tx.Take(&snapshot, "id = ?", row.ExecutionID).Error; err != nil {
 			return err
+		}
+		if scope := a.platformValidationScope(); scope != nil && !scope.matches(snapshot) {
+			return fail("PERMISSION_DENIED", 403)
 		}
 		authErr := lockNotificationAuthorization(tx, snapshot)
 		var ex Execution
@@ -670,7 +686,7 @@ func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
 	after := ""
 	for {
 		var prefs []TaskNotification
-		if err := db.Where("trigger = ? AND enabled = ? AND id > ?", "REMINDER", true, after).Order("id").Limit(40).Find(&prefs).Error; err != nil {
+		if err := a.platformValidationScope().notifications(db).Where("trigger = ? AND enabled = ? AND id > ?", "REMINDER", true, after).Order("id").Limit(40).Find(&prefs).Error; err != nil {
 			return err
 		}
 		for _, pref := range prefs {

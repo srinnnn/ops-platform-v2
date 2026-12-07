@@ -45,6 +45,7 @@
     },
     "source_application": {
       "enum": [
+        "ops-platform-validation",
         "ops-p1-data",
         "ops-p2-image",
         "ops-p3-config",

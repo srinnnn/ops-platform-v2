@@ -24,6 +24,8 @@ type receiptRoute struct {
 }
 
 var receiptRoutes = map[string]receiptRoute{
+	"POST /api/core/v1/me/platform-validation/tasks":                             {"platform-validation.task.create", "platform-validation.submit", nil},
+	"POST /api/core/v1/me/platform-validation/tasks/{execution_id}/confirmation": {"platform-validation.task.confirm", "platform-validation.confirm", []string{"execution_id"}},
 	"PUT /api/core/v1/me/executions/{execution_id}/display-name":                 {"execution.display-name.update", "execution-display-name:update", []string{"execution_id"}},
 	"POST /api/core/v1/me/executions/{execution_id}/notifications":               {"task-notification.create", "task-notification:create", []string{"execution_id"}},
 	"POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations": {"task-notification.cancel", "task-notification:cancel", []string{"execution_id"}},
@@ -149,6 +151,10 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 	input.TargetEmployeeID = r.PathValue("employee_id")
 	input.GrantID = r.PathValue("grant_id")
 	switch input.OperationType {
+	case "platform-validation.task.create":
+		input.scopeParts = []string{input.Payload["task_id"].(string)}
+	case "platform-validation.task.confirm":
+		input.scopeParts = []string{r.PathValue("execution_id")}
 	case "task-notification.create", "task-notification.cancel", "execution.display-name.update":
 		input.scopeParts = []string{r.PathValue("execution_id")}
 	case "employee.update", "employee.superadmin.update":
@@ -189,6 +195,10 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 
 func receiptDTO(operationType string) any {
 	switch operationType {
+	case "platform-validation.task.create":
+		return &platformValidationCreate{}
+	case "platform-validation.task.confirm":
+		return &platformValidationConfirm{}
 	case "execution.display-name.update":
 		return &executionDisplayNameInput{}
 	case "task-notification.create":
@@ -222,6 +232,29 @@ func receiptDTO(operationType string) any {
 func (i *receiptRequest) validateDTO(dto any) error {
 	invalid := fail("VALIDATION_ERROR", 422)
 	switch b := dto.(type) {
+	case *platformValidationCreate:
+		if !validID(b.TaskID) || !checkName(b.DisplayName) || (b.RunAt != nil && b.RunAt.IsZero()) {
+			return invalid
+		}
+		// Hash the same instant identically across equivalent RFC3339 offsets.
+		if b.RunAt != nil {
+			i.Payload["run_at"] = b.RunAt.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
+		}
+		if b.Notification != nil {
+			if !recipientUUID.MatchString(b.Notification.RecipientID) || (b.Notification.RemindAt != nil && b.Notification.RemindAt.IsZero()) {
+				return invalid
+			}
+			pref := map[string]any{"recipient_id": b.Notification.RecipientID}
+			if b.Notification.RemindAt != nil {
+				pref["remind_at"] = b.Notification.RemindAt.UTC().Format(time.RFC3339Nano)
+			}
+			i.Payload["notification"] = pref
+		}
+	case *platformValidationConfirm:
+		if b.ExpectedRevision < 1 {
+			return invalid
+		}
+		i.ExpectedRevision = b.ExpectedRevision
 	case *executionDisplayNameInput:
 		value, err := normalizeExecutionDisplayName(b.DisplayName)
 		if err != nil {
@@ -449,6 +482,15 @@ func normalizeReceiptFields(fields map[string]any, schema reflect.Type) (map[str
 						permissions[n] = item
 					}
 				}
+			}
+		}
+		if schema == reflect.TypeFor[platformValidationCreate]() && name == "notification" {
+			if object, ok := value.(map[string]any); ok {
+				item, err := normalizeReceiptFields(object, reflect.TypeFor[taskNotificationInput]())
+				if err != nil {
+					return nil, err
+				}
+				value = item
 			}
 		}
 		normalized[name] = value

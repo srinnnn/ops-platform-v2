@@ -3,7 +3,7 @@ import EmployeeTaskDetail from './EmployeeTaskDetail';
 import React,{useEffect,useRef,useState} from 'react';
 import {ApiError,coreRequest} from '../api/core';
 import DetailDrawer from '../admin/DetailDrawer';
-import {dispatchLabel,type DispatchRow,type DispatchPage,type TaskCounts} from '../api/platformTasks';
+import {dispatchLabel,platformTasksChanged,type DispatchRow,type DispatchPage,type TaskCounts} from '../api/platformTasks';
 import {brandName,type Application,type Brand} from './catalog';
 
 const homeTabs = [['all','全部'],['pending','待执行'],['running','自动执行中'],['waiting','等待确认'],['failed','失败']] as const;
@@ -36,6 +36,9 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const [search,setSearch]=useState('');
   const [cursors,setCursors]=useState<string[]>([]);
   const [retry,setRetry]=useState(0);
+  useEffect(()=>{const changed=()=>setRetry(value=>value+1);window.addEventListener(platformTasksChanged,changed);return()=>window.removeEventListener(platformTasksChanged,changed);},[]);
+  useEffect(()=>{const visible=()=>{if(!document.hidden)setRetry(value=>value+1);};document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible);},[]);
+  const loadedScope=useRef('');
   const [page,setPage]=useState<DispatchPage|null>(null);
   const [error,setError]=useState('');
   const [counts,setCounts]=useState<TaskCounts>();
@@ -49,6 +52,14 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const history=!moduleId && !planned && !searchable;
   const otherStatus=otherHistoryStatuses.find(([value])=>value===status);
   const heading=moduleId?'该工作台的任务':searchable?'我的任务':planned?'待执行的计划':'我的平台派发记录';
+  useEffect(()=>{
+    if(!ready||error||!page)return;
+    const running=page.items.some(row=>['QUEUED','CLAIMED','RUNNING','UPLOAD_PENDING','VALIDATING','WAITING_FOR_USER','AUTH_EXPIRED','CANCEL_REQUESTED','CLEANUP_PENDING'].includes(row.state));
+    const delay=running?5000:page.items.some(row=>row.state==='SCHEDULED')?30000:0;
+    if(!delay)return;
+    const timer=window.setInterval(()=>{if(!document.hidden)setRetry(value=>value+1);},delay);
+    return()=>window.clearInterval(timer);
+  },[ready,error,page]);
   useEffect(()=>{
     // Keep the selection during authorization loading, but discard it when the refreshed directory removes it.
     if(ready && invalidFilter){setApplication('');setCursors([]);}
@@ -64,10 +75,11 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
     if(cursor) q.set('cursor',cursor);
     if(searchable){
       q.set('view','tasks');
-      if(!cursor){q.set('include_counts','true');setCounts(undefined);}
+      if(!cursor)q.set('include_counts','true');
     }
-    setDetail(undefined);
-    setPage(null);setError('');
+    const scope=JSON.stringify([ready,grants,q.toString()]);
+    if(loadedScope.current!==scope){setDetail(undefined);setPage(null);setCounts(undefined);loadedScope.current=scope;}
+    setError('');
     if(!ready || document.hidden){setCounts(undefined);return;}
     coreRequest<DispatchPage>('/me/platform-tasks?'+q,{signal:c.signal}).then(result=>{
       if(result.source!=='core_executions'||!Array.isArray(result.items)||planned && result.items.some(row=>row.state!=='SCHEDULED')) throw new Error();
@@ -77,7 +89,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
         setPage(result);
       }
     }).catch(e=>{
-      if(!c.signal.aborted){setCounts(undefined);setError(e instanceof ApiError && [401,403].includes(e.status)
+      if(!c.signal.aborted){setDetail(undefined);setPage(null);setCounts(undefined);setError(e instanceof ApiError && [401,403].includes(e.status)
         ? `当前账号无权查看此范围的${planned?'执行计划':'派发记录'}。` : `${planned?'执行计划':'派发记录'}暂时无法读取。`);}
     });
     return ()=>c.abort();

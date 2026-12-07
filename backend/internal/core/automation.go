@@ -513,6 +513,15 @@ func (a *App) registerAutomation() {
 }
 
 func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	return a.armClaimScoped(tx, r, p, nil)
+}
+
+// No route accepts a scope from a request. Internal module callers must supply
+// their fixed configuration and a matching, already enrolled resource principal.
+func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *isolatedExecutionScope) (any, error) {
+	if scope != nil && (!scope.valid() || p.Kind != "resource" || p.ResourceID != scope.ResourceID || r.PathValue("resource_id") != scope.ResourceID) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
 	var b armClaim
 	if e := decode(r, &b); e != nil {
 		return nil, e
@@ -521,6 +530,9 @@ func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	if scope != nil && (res.ID != scope.ResourceID || res.EmployeeID != scope.EmployeeID) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
 	if b.Generation != res.Generation {
 		return nil, fail("STALE_RESOURCE", 409)
 	}
@@ -528,7 +540,11 @@ func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		return nil, fail("RESOURCE_NOT_READY", 409)
 	}
 	var active Execution
-	err := lock(tx).Where("resource_id = ? AND closure_state = ?", res.ID, "").First(&active).Error
+	activeQuery := lock(tx).Where("resource_id = ? AND closure_state = ?", res.ID, "")
+	if scope != nil {
+		activeQuery = scope.executions(activeQuery)
+	}
+	err := activeQuery.First(&active).Error
 	if err == nil {
 		if res.Kind == "EMPLOYEE_AGENT" && res.EmployeeID != active.EmployeeID {
 			return nil, fail("PERMISSION_DENIED", 403)
@@ -557,6 +573,9 @@ func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		}
 		var candidates []Execution
 		q := lock(tx).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("state = ? AND kind = ? AND expires_at > ?", "QUEUED", res.Kind, now()).Order("created_at, id").Limit(100)
+		if scope != nil {
+			q = scope.executions(q)
+		}
 		if p.ReviewExecutionID != "" {
 			q = q.Where("id = ?", p.ReviewExecutionID)
 		}
@@ -573,6 +592,9 @@ func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		var eligible []Execution
 		accounts := map[string]AccountLock{}
 		for _, ex := range candidates {
+			if scope != nil && !scope.matches(ex) {
+				return nil, fail("PERMISSION_DENIED", 403)
+			}
 			minimum := mapString(ex.Envelope, "required_worker_version")
 			if res.Kind == "EMPLOYEE_AGENT" {
 				minimum = mapString(ex.Envelope, "required_agent_version")
@@ -685,6 +707,9 @@ func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	var current Execution
 	if err := authorizationLookup(lock(tx).First(&current, "id = ?", mapString(assignment, "execution_id")).Error, "LEASE_CONFLICT", 409); err != nil {
 		return nil, err
+	}
+	if scope != nil && !scope.matches(current) {
+		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if res.State != "BUSY" || current.ResourceID != res.ID || current.ClosureState != "" ||
 		armTerminal(current.State) || contains([]string{"OUTCOME_UNKNOWN", "CLEANUP_PENDING", "CANCEL_REQUESTED"}, current.State) ||
@@ -965,6 +990,10 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 }
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 func (a *App) armClose(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	return a.armCloseWithVerifier(tx, r, p, a.ClosureVerifier)
+}
+
+func (a *App) armCloseWithVerifier(tx *gorm.DB, r *http.Request, p Principal, verifier ClosureVerifier) (any, error) {
 	var b armLease
 	if e := decode(r, &b); e != nil {
 		return nil, e
@@ -983,9 +1012,9 @@ func (a *App) armClose(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if ex.ClosureState == "RECEIVED" {
 			return nil, fail("LEASE_CONFLICT", 409)
 		}
-		verified := p.ReviewExecutionID == "" && a.ClosureVerifier != nil && b.CleanupState == "VERIFIED" && !(a.Config.Mode == "production" && a.ClosureVerifier.Synthetic())
+		verified := p.ReviewExecutionID == "" && verifier != nil && b.CleanupState == "VERIFIED" && !(a.Config.Mode == "production" && verifier.Synthetic())
 		if verified {
-			verified = a.ClosureVerifier.Verify(&ex, map[string]any{"stop_evidence_ref": b.StopRef, "cleanup_evidence_ref": b.CleanupRef})
+			verified = verifier.Verify(&ex, map[string]any{"stop_evidence_ref": b.StopRef, "cleanup_evidence_ref": b.CleanupRef})
 		}
 		// A cancellation awaiting cleanup can finish only for a still
 		// current assignment. Lost assignments need outcome recovery.

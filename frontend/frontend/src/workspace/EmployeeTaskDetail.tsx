@@ -1,8 +1,11 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
 import {dispatchLabel, isDispatchModule, type DispatchRow} from '../api/platformTasks';
 import {brandName, type Application, type Brand} from './catalog';
+import {useAuth} from '../auth/AuthProvider.jsx';
+import {PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
+import {platformTasksChanged} from '../api/platformTasks';
 
 interface TaskDetail extends DispatchRow {
   module_id: string;
@@ -21,7 +24,11 @@ const errors: Record<string,string> = {
   EXECUTION_EXPIRED:'执行已过期', HEARTBEAT_EXPIRED:'客户端连接已超时',
 };
 
-export default function EmployeeTaskDetail({row, brands, apps}: {
+type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[]};
+export default function EmployeeTaskDetail(props:DetailProps){
+  return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
+}
+function CoreTaskDetail({row, brands, apps}: {
   row: DispatchRow; brands: Brand[]; apps: Application[];
 }) {
   const [detail,setDetail] = useState<TaskDetail>();
@@ -70,4 +77,74 @@ export default function EmployeeTaskDetail({row, brands, apps}: {
     {detail.receipt && <><dt>回执编号</dt><dd>{detail.receipt.operation_id}</dd>
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
   </dl>;
+}
+
+function ValidationTaskDetail({row,brands,apps}:DetailProps){
+  const {user}=useAuth();const actor=user?.employee_id||'';
+  const [detail,setDetail]=useState<ValidationTask>();
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [pending,setPending]=useState<{request:ValidationConfirmRequest;attempted:boolean}|null>(null);
+  const confirmationRequest=useRef<AbortController|null>(null),running=useRef(false);
+  const storageKey='ops-platform-validation:confirmation:'+actor+':'+row.execution_id;
+  useEffect(()=>{
+    setDetail(undefined);setError('');setPending(null);let controller:AbortController|undefined,stopped=false,observedState=row.state;
+    try{const raw=localStorage.getItem(storageKey);if(raw){const value=JSON.parse(raw);
+      const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+      if(typeof value.attempted!=='boolean'||!uuid.test(value.request?.operationId)||!uuid.test(value.request?.idempotencyKey)||!Number.isSafeInteger(value.request?.body?.expected_revision)||value.request.body.expected_revision<1||
+        Object.keys(value).some(key=>!['request','attempted'].includes(key))||Object.keys(value.request).some(key=>!['operationId','idempotencyKey','body'].includes(key))||Object.keys(value.request.body).length!==1)throw Error();
+      setPending(value);
+    }}catch{setError('无法读取原确认记录，请先核对我的操作，勿重复确认。');stopped=true;}
+    const load=()=>{if(stopped||document.hidden)return;controller?.abort();controller=new AbortController();const {signal}=controller;
+      void readValidationTask(actor,row.brand_id,row.execution_id,signal).then(value=>{
+        if(signal.aborted)return;if(value.task_id!==row.task_id)throw Error('Task mismatch');setDetail(value);
+        if(value.dispatch_state!==observedState){observedState=value.dispatch_state;window.dispatchEvent(new Event(platformTasksChanged));}
+        if(['EXECUTION_COMPLETED','FAILED','CANCELLED','OUTCOME_UNKNOWN','EXPIRED'].includes(value.dispatch_state))stopped=true;
+      }).catch(failure=>{if(signal.aborted)return;setDetail(undefined);setError(failure instanceof ApiError&&[401,403,404].includes(failure.status)?'当前账号无法查看此任务。':'任务结果暂时无法核实。');stopped=true;});
+    };
+    load();const timer=window.setInterval(load,2000);document.addEventListener('visibilitychange',load);
+    return()=>{controller?.abort();confirmationRequest.current?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load);};
+  },[actor,row,storageKey]);
+  async function confirm(){
+    if(!detail||running.current||!actor)return;running.current=true;setBusy(true);setError('');
+    const controller=new AbortController();confirmationRequest.current=controller;
+    let stored:NonNullable<typeof pending>|undefined,encoded:string|undefined;
+    try{
+      let original=pending;
+      if(!original){if(detail.dispatch_state!=='WAITING_FOR_USER')return;original={request:{operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID(),body:{expected_revision:detail.revision}},attempted:false};}
+      const allowInitialWrite=!original.attempted;stored={...original,attempted:true};encoded=JSON.stringify(stored);
+      localStorage.setItem(storageKey,encoded);if(localStorage.getItem(storageKey)!==encoded)throw Error('无法保存原确认记录，确认未提交。');setPending(stored);
+      const current=await confirmValidationTask(actor,row.brand_id,row.execution_id,stored.request,allowInitialWrite,controller.signal);
+      if(controller.signal.aborted)return;
+      if(localStorage.getItem(storageKey)!==encoded)throw Error('原确认记录发生变化，请先核对我的操作。');
+      localStorage.removeItem(storageKey);if(localStorage.getItem(storageKey)!==null)throw Error('无法保存确认结果，请核对原确认。');
+      setPending(null);setDetail(current);window.dispatchEvent(new Event(platformTasksChanged));
+    }catch(failure){
+      if(controller.signal.aborted)return;
+      try{
+        const receipt=stored&&encoded?await acknowledgeValidationNotApplied(actor,stored.request.operationId,'platform-validation.task.confirm',controller.signal):null;
+        if(controller.signal.aborted)return;
+        if(receipt&&stored&&encoded){
+          if(localStorage.getItem(storageKey)!==encoded)throw Error('原确认记录发生变化，请先核对我的操作。');
+          const historyKey=storageKey+':not-applied:'+stored.request.operationId;
+          const history=JSON.stringify({submission:stored,receipt:{operation_id:receipt.operation_id,operation_type:receipt.operation_type,state:receipt.state,
+            acknowledgement_state:receipt.acknowledgement_state,acknowledgement_mode:receipt.acknowledgement_mode,acknowledged_at:receipt.acknowledged_at}});
+          localStorage.setItem(historyKey,history);if(localStorage.getItem(historyKey)!==history)throw Error('无法保存原确认结果，请核对原确认。');
+          localStorage.removeItem(storageKey);if(localStorage.getItem(storageKey)!==null)throw Error('无法保存原确认结果，请核对原确认。');
+          setPending(null);setError('确认未生效，请核对任务状态后重新确认。');return;
+        }
+        setError(failure instanceof Error?failure.message:'确认结果待核实，请勿重复提交。');
+      }catch(recoveryFailure){if(!controller.signal.aborted)setError(recoveryFailure instanceof Error?recoveryFailure.message:'确认结果待核实，请勿重复提交。');}
+    }
+    finally{running.current=false;if(!controller.signal.aborted)setBusy(false);}
+  }
+  const brand=brands.find(value=>value.brand_id===row.brand_id),app=apps.find(value=>value.application_id===row.application_id);
+  return <>{error&&<p role="alert">{error}</p>}{!detail?(!error&&<p role="status">正在读取任务详情…</p>):<dl className="dw-dispatch-detail">
+    <dt>任务名称</dt><dd>{row.display_name||row.task_id}</dd><dt>任务编号</dt><dd>{detail.task_id}</dd>
+    <dt>执行编号</dt><dd>{detail.execution_id}</dd><dt>状态</dt><dd>{dispatchLabel(detail.dispatch_state)}</dd>
+    <dt>品牌</dt><dd>{brand?brandName(brand):row.brand_id}</dd><dt>应用</dt><dd>{app?.name||row.application_id}</dd>
+    <dt>合成验收结果</dt><dd>{detail.dispatch_state==='EXECUTION_COMPLETED'?'已完成':detail.dispatch_state==='OUTCOME_UNKNOWN'?'待核实':'尚未完成'}</dd>
+    {detail.result&&<><dt>结果凭据</dt><dd>{detail.result.sha256}</dd></>}
+  </dl>}
+  {detail&&(detail.dispatch_state==='WAITING_FOR_USER'||pending)&&<button className="dw-button" type="button" disabled={busy} onClick={()=>void confirm()}>{busy?'正在核对…':pending?'核对原确认结果':'确认继续'}</button>}
+  </>;
 }

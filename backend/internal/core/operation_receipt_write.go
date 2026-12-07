@@ -305,7 +305,7 @@ func reserveLegacyExecution(tx *gorm.DB, p Principal, input *receiptRequest) (*r
 }
 
 func employeeExecutionReceipt(operationType string) bool {
-	return operationType == "task-notification.create" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update"
+	return operationType == "task-notification.create" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update" || operationType == "platform-validation.task.create" || operationType == "platform-validation.task.confirm"
 }
 
 func lockManagementActor(tx *gorm.DB, p Principal, operationType string) (Employee, error) {
@@ -331,6 +331,24 @@ func recordCommittedOperation(tx *gorm.DB, row *OperationReceipt, actor Employee
 		value = result.Body
 	}
 	switch obj := value.(type) {
+	case platformValidationTaskView:
+		id, ok := obj["execution_id"].(string)
+		if !ok || !validID(id) {
+			return fail("DEPENDENCY_UNAVAILABLE", 503)
+		}
+		var execution Execution
+		if err := tx.Take(&execution, "id = ? AND employee_id = ?", id, actor.ID).Error; err != nil {
+			return err
+		}
+		if execution.SourceApplication != platformValidationSource || mapString(execution.Envelope, "application_id") != platformValidationApplication {
+			return fail("DEPENDENCY_UNAVAILABLE", 503)
+		}
+		var application Application
+		if err := tx.Take(&application, "id = ?", platformValidationApplication).Error; err != nil {
+			return err
+		}
+		row.ResultType, row.ResultID, row.ResultRevision = receiptString("platform-validation-task"), &execution.ID, &execution.Revision
+		row.ResultEmployeeID, row.ResultBrandID, row.ResultModuleID, row.ResultApplicationID = &execution.EmployeeID, &execution.BrandID, &application.ModuleID, &application.ID
 	case executionDisplayName:
 		var execution Execution
 		if err := tx.Take(&execution, "id = ? AND employee_id = ?", obj.ExecutionID, actor.ID).Error; err != nil {

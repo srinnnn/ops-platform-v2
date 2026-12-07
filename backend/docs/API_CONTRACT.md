@@ -1002,3 +1002,7 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 显示名在独立 0024 表中持久保存，初次 revision=1；相同名称换操作键不改版本及时间，名称改变时仅元数据 revision 加一，不改变 Execution.Revision、状态、租约或冻结 Envelope。PUT 沿用 Idempotency-Key，启用回执时要求 Operation-Id；相同操作重放返回原回执，改变同键请求返回冲突。operation_type 为 execution.display-name.update，result_ref.type 为 execution-display-name，id 为 execution_id，revision 为名称版本。读回本人显示名并核对引用后，以原 OBJECT_VERIFIED 确认释放员工写入门禁。撤权后不再返回对象引用，也不能使用 OBJECT_VERIFIED。
 
 员工执行列表、详情增加可选 display_name，列表搜索包含该名称；没有 0024 的旧库维持原读取字段。新名称写入要求先显式迁移。显示名写入不会创建执行、派发任务或启用 Functions，不提供通用业务审批能力。
+
+## 独立基础平台合成验收应用
+
+完整候选契约见 [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md)。固定 `platform-validation` / `ops-platform-validation`，仅获批上海 SIT 范围启用，默认不开执行。创建及可选通知原子登记，使用既有回执、租约、事件和员工权限。任务响应明确 `synthetic_acceptance=true`，不代表任何品牌业务完成；历史 P1–P4 门禁保持。

@@ -38,6 +38,17 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 		return nil, err
 	}
 	result := workbenchTaskEntry{BrandID: brand, ApplicationID: application, ModuleID: app.ModuleID, Reason: "NOT_RELEASED"}
+	if scope := a.platformValidationScope(); scope != nil && brand == scope.BrandID && application == scope.ApplicationID {
+		if _, err := a.platformValidationOwner(tx, p); err != nil {
+			if isAuthorizationDenial(err) {
+				return nil, fail("RESOURCE_NOT_FOUND", 404)
+			}
+			return nil, err
+		}
+		result.Entry = "PLATFORM_VALIDATION"
+		result.Reason = "AVAILABLE"
+		return result, nil
+	}
 	if brand != bioreToolkitBrand || application != bioreToolkitApp || app.ModuleID != "P4" {
 		return result, nil
 	}

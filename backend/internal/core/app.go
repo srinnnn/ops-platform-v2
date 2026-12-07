@@ -56,6 +56,9 @@ func (c Config) Validate() error {
 }
 
 func (c Config) validate() error {
+	if err := c.validatePlatformValidation(); err != nil {
+		return err
+	}
 	if err := c.validateAntaImages(); err != nil {
 		return err
 	}
@@ -495,6 +498,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerWorkflowTemplates()
 	a.registerTaskNotifications()
 	a.registerExecutionDisplayNames()
+	a.registerPlatformValidation()
 	a.Auth("GET /api/core/v1/me/workbench-task-entry", a.readWorkbenchTaskEntry)
 	a.Mux.HandleFunc("GET /api/core/v1/statistics/task-summary", a.readTaskSummary)
 	return a, nil

@@ -8,6 +8,9 @@ import {workflowTemplateEndpoint, type WorkflowTemplate} from './workflowTemplat
 import {findLocalPreparation, saveLocalPreparation} from './reviewNavigation';
 import {validExecutionName} from '../api/executionNames';
 import type {NotificationPreference} from '../api/taskNotifications';
+import {PLATFORM_VALIDATION_APP} from '../api/platformValidation';
+import {getPendingValidation,startValidationSubmission,resumeValidationSubmission,type ValidationSubmission as Submission} from '../api/platformValidationSubmission';
+import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
 
@@ -62,7 +65,7 @@ type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'BIORE_REVIEW';
+  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION';
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
@@ -130,6 +133,10 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   const [recipient,setRecipient]=useState<{choice:RecipientChoice;key:string;snapshot?:object}>();
   const [preparationError,setPreparationError]=useState('');
   const [plannedTime,setPlannedTime]=useState<string|null>(null);
+  const [validationBusy,setValidationBusy]=useState(false);
+  const [validationPending,setValidationPending]=useState<Submission|null>(null);
+  const validationRequest=useRef<AbortController|null>(null);
+  const validationRunning=useRef(false);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const module = workbenches.find(item => item.module === params.get('module'))?.module || '';
@@ -139,6 +146,14 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   const applications = scopeReady ? apps.filter(app => app.module_id === module) : [];
   const application = applications.find(app => app.application_id === params.get('application_id'));
   const appId = application?.application_id || '';
+  const canOpenValidation=Boolean(employee&&directory&&module==='P1'&&appId===PLATFORM_VALIDATION_APP);
+  useEffect(()=>{
+    validationRequest.current?.abort();validationRunning.current=false;setValidationBusy(false);setValidationPending(null);setPreparationError('');
+    if(!canOpenValidation||!employee||!brand)return;
+    try{const pending=getPendingValidation(employee,brand);setValidationPending(pending);if(pending)setTaskName(pending.task.body.display_name);}
+    catch{setPreparationError('无法安全读取原任务的提交记录，请先核对我的操作，勿重复创建。');}
+    return()=>validationRequest.current?.abort();
+  },[employee,brand,canOpenValidation]);
   const templateId = params.get('template_id') ?? '';
   const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute'));
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
@@ -163,7 +178,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !canOpenLocalBiore || response.entry !== 'BIORE_REVIEW'
+          (response.reason === 'AVAILABLE' ? !((canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
@@ -176,7 +191,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
         ? '当前账号无权使用该应用创建任务。' : '暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, key, attempt, accessSnapshot, approvalScope]);
 
   function choose(nextModule: string, nextApp?: string, templateId?: string, nextBrand = brand) {
     const next = new URLSearchParams();
@@ -187,7 +202,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
     setParams(next, {replace:true,state:location.state});
   }
 
-  const canLaunch = canOpenLocalBiore && current?.response?.reason === 'AVAILABLE';
+  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')));
   const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canLaunch;
   const {templates,refresh:refreshTemplates} = useTaskTemplates(brand,module,appId,accessSnapshot,canReadTemplates);
   const selectedTemplate = templates?.find(item=>item.template_id===templateId);
@@ -195,6 +210,26 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   const validPlannedTime = plannedTime===null || Date.parse(plannedTime)>Date.now();
   const chosenRecipient=recipient?.key===key && recipient.snapshot===accessSnapshot?recipient.choice:undefined;
   const validReminder=!notify || Boolean(chosenRecipient && (plannedTime===null || reminderTime && Date.parse(reminderTime)>Date.now() && Date.parse(reminderTime)<=Date.parse(plannedTime)));
+  async function submitValidation(){
+    if(!canLaunch||!canOpenValidation||!employee||validationRunning.current||sensitive)return;
+    const controller=new AbortController();validationRequest.current=controller;validationRunning.current=true;setValidationBusy(true);setPreparationError('');
+    try{
+      let pending=getPendingValidation(employee,brand);
+      if(!pending){
+        if(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady)return;
+        const notification:NotificationPreference|undefined=notify&&chosenRecipient?{enabled:true,...chosenRecipient,...(plannedTime&&reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}:undefined;
+        pending=startValidationSubmission(employee,brand,{display_name:taskName.trim(),require_confirmation:false,...(plannedTime?{run_at:new Date(plannedTime).toISOString()}:{})},notification);
+      }
+      setValidationPending(pending);
+      await resumeValidationSubmission(employee,brand,pending,controller.signal);
+      if(controller.signal.aborted)return;
+      setValidationPending(null);window.dispatchEvent(new Event(platformTasksChanged));onClose?.();
+    }catch(error){if(!controller.signal.aborted){
+      try{setValidationPending(getPendingValidation(employee,brand));}catch{/* Keep the original locked state when storage cannot be verified. */}
+      setPreparationError(error instanceof Error?error.message:'无法核实原任务结果，请勿重复创建。');
+    }}
+    finally{if(validationRequest.current===controller){validationRunning.current=false;if(!controller.signal.aborted)setValidationBusy(false);}}
+  }
   function openLocalReview() {
     if (!canLaunch || !employee || sensitive || !validExecutionName(taskName.trim()) || !validPlannedTime || !validReminder || !templateReady) return;
     const next = new URLSearchParams({brand_id:brand,module,application_id:appId,task_entry:'biore',mode:'create'});
@@ -228,8 +263,8 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   }
 
   return <>
-  {onClose && <div className="dw-task-scope"><label>任务名称<input value={taskName} onChange={event=>setTaskName(event.target.value)} required maxLength={90} placeholder="例如：完成今日店铺数据采集"/></label></div>}
-  <section className={directory ? 'task-create-fields' : 'dw-surface dw-config-preview'} aria-label="选择任务应用">
+  {onClose && <div className="dw-task-scope"><label>任务名称<input value={taskName} disabled={validationBusy||Boolean(validationPending)} onChange={event=>setTaskName(event.target.value)} required maxLength={90} placeholder="例如：完成今日店铺数据采集"/></label></div>}
+  <section className={directory ? 'task-create-fields' : 'dw-surface dw-config-preview'} aria-label="选择任务应用" inert={validationBusy||Boolean(validationPending)}>
     {!brand && !directory && <p>请先选择任务所属的品牌。</p>}
     {(brand || directory) && <div className="dw-task-scope task-create-scope">
       {availableBrands && <label>品牌<select value={brand} onChange={event => choose(module, undefined, undefined, event.target.value)}>
@@ -269,12 +304,13 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
       <p className="task-create-note" role={sensitive?'alert':undefined}>{sensitive?'该应用尚未接入敏感操作审批，暂不能创建此类任务。':'敏感操作不会因选择立即执行而自动越过审批。系统会在执行前暂停并要求有权限的员工确认。'}</p>
     </>}
     {current?.response && current.response.reason !== 'AVAILABLE' && <p>{unavailable[current.response.reason]}</p>}
-    {canLaunch && <p className="task-create-note">复查准备页沿用这里选择的执行方式。敏感操作需先完成该应用的服务端审批接入。</p>}
-    {preparationError && <p role="alert">{preparationError}</p>}
+    {canLaunch&&canOpenLocalBiore && <p className="task-create-note">复查准备页沿用这里选择的执行方式。敏感操作需先完成该应用的服务端审批接入。</p>}
   </section>
+  {validationPending&&<p role="status">请先核对原任务结果，避免重复创建。</p>}
+  {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
-    <button className="dw-button" type="button" disabled={!canLaunch || sensitive || !validExecutionName(taskName.trim()) || !validPlannedTime || !validReminder || !templateReady} onClick={openLocalReview}>创建任务</button>
+    <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
   </footer>}
   </>;
 }

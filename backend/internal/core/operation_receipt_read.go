@@ -401,15 +401,16 @@ func (a *App) operationReceiptAcknowledge(tx *gorm.DB, r *http.Request, p Princi
 // predicate passed in the business transaction. The evidence binds the saved
 // version and scope to the employee and read policy, with no object payload.
 type operationReadbackEvidence struct {
-	PolicyVersion       int
-	OperationType       string
-	EmployeeID          string
-	Result              operationResultReference
-	EmployeeRevision    int64
-	BrandEpoch          int64
-	PermissionReference string
-	QualifiedAt         time.Time
-	ExpectedState       string
+	PolicyVersion          int
+	OperationType          string
+	EmployeeID             string
+	Result                 operationResultReference
+	EmployeeRevision       int64
+	BrandEpoch             int64
+	PermissionReference    string
+	QualifiedAt            time.Time
+	ExpectedState          string
+	ValidationNotification *validationNotificationEvidence `json:",omitempty"`
 }
 
 type receiptReadbackDecision uint8
@@ -422,10 +423,11 @@ const (
 )
 
 type receiptReadbackFacts struct {
-	executionID         string
-	brandEpoch          int64
-	expectedState       string
-	permissionReference string
+	executionID            string
+	brandEpoch             int64
+	expectedState          string
+	permissionReference    string
+	validationNotification *validationNotificationEvidence
 }
 
 func receiptResultReference(receipt OperationReceipt) operationResultReference {
@@ -455,6 +457,7 @@ func captureOperationReadback(tx *gorm.DB, receipt *OperationReceipt, actor Empl
 		Result: receiptResultReference(*receipt), EmployeeRevision: actor.Revision,
 		BrandEpoch: facts.brandEpoch, PermissionReference: facts.permissionReference,
 		QualifiedAt: now(), ExpectedState: facts.expectedState,
+		ValidationNotification: facts.validationNotification,
 	})
 	if err != nil {
 		return err
@@ -477,6 +480,8 @@ func originalReadbackEvidence(receipt OperationReceipt, ref operationResultRefer
 
 func receiptResultType(operationType string) string {
 	switch operationType {
+	case "platform-validation.task.create", "platform-validation.task.confirm":
+		return "platform-validation-task"
 	case "execution.display-name.update":
 		return "execution-display-name"
 	case "task-notification.create", "task-notification.cancel":
@@ -522,6 +527,48 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 		selfReadback      bool
 	)
 	switch ref.Type {
+	case "platform-validation-task":
+		var execution Execution
+		if err := query.Take(&execution, "id = ?", ref.ID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		if !validHistoricalPlatformValidationExecution(execution, actor.ID) || ref.EmployeeID != actor.ID || execution.BrandID != ref.BrandID ||
+			ref.ApplicationID != platformValidationApplication || ref.ModuleID != "P1" {
+			return receiptReadbackMismatch, facts, nil
+		}
+		if receipt.OperationType == "platform-validation.task.confirm" {
+			confirmed, err := platformValidationConfirmationExists(query, execution, *receipt.ResultRevision)
+			if err != nil {
+				return receiptAccessIneligible, facts, err
+			}
+			if !confirmed {
+				return receiptReadbackMismatch, facts, nil
+			}
+		}
+		if !hadAccess || evidence.ValidationNotification != nil {
+			proof, err := readValidationNotificationEvidence(query, execution)
+			if err != nil {
+				return receiptAccessIneligible, facts, err
+			}
+			if hadAccess && digest(proof) != digest(evidence.ValidationNotification) {
+				return receiptReadbackMismatch, facts, nil
+			}
+			facts.validationNotification = proof
+		}
+		principal := Principal{Kind: "employee", EmployeeID: actor.ID, Subject: actor.ID}
+		for _, action := range []string{"view", "execute"} {
+			if err := authorizeAccess(query, principal, ref.BrandID, ref.ModuleID, ref.ApplicationID, action, false); err != nil {
+				if isAuthorizationDenial(err) {
+					if hadAccess {
+						return receiptAccessRevoked, facts, nil
+					}
+					return receiptAccessIneligible, facts, nil
+				}
+				return receiptAccessIneligible, facts, err
+			}
+		}
+		facts.executionID = execution.ID
+		version, facts.expectedState, selfReadback = execution.Revision, execution.State, true
 	case "execution-display-name":
 		var metadata executionDisplayName
 		if err := query.Take(&metadata, "execution_id = ?", ref.ID).Error; err != nil {

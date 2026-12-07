@@ -5,21 +5,21 @@
   "components": {
     "core": {
       "source_prefix": "backend/",
-      "company_sha": "f739aa3a10a111133d89dd43a3d17dcffba4f8bc",
+      "company_sha": "d1fa702a2176f1de3f81c38a8a17301d159fa0e6",
       "company_branch": "main",
-      "mr": 60,
-      "files_verified_by_git_blob_and_mode": 507,
+      "mr": 62,
+      "files_verified_by_git_blob_and_mode": 508,
       "BEE": {
-        "number": 88,
-        "id": 1355315,
-        "source": "f739aa3a10a111133d89dd43a3d17dcffba4f8bc",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/88/",
+        "number": 90,
+        "id": 1355331,
+        "source": "d1fa702a2176f1de3f81c38a8a17301d159fa0e6",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/90/",
         "result": "SUCCESS"
       },
-      "local_sha": "b3ceeb0b24a20e176dcf14f5209ec46555194db9",
-      "image_id": "sha256:f6423a89e3fee778b33946a52d79bde2b6dd228a8a95cb88edb20596f6f3a60b",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:2118ee16e144726b43fa067dbaa581f1b601dc9c2d17a9fdee90bdb82fbca31e",
-      "readback_build": 88,
+      "local_sha": "c74b4edca6614eba67a81cb950124e9cc374d520",
+      "image_id": "sha256:c00314205ecdcc16a47c4273eb14cfd2695bbf83f933997bdbc17d77dc502408",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:06892e7274abbe87a6232b6c55e9c1bf900798addd7d6cd5403fc007d585690f",
+      "readback_build": 90,
       "company_exact_files": 377,
       "controlled_delivery_adaptations": [
         {
@@ -34,20 +34,20 @@
     },
     "portal": {
       "source_prefix": "frontend/",
-      "company_sha": "c96f24b5daec067870bcb9bb45c818149bae1e35",
+      "company_sha": "69cf3fabde9f6907db95c7ade5744c971f743cc5",
       "company_branch": "build/portal-bee-static-build",
-      "mr": 49,
+      "mr": 50,
       "files_verified_by_git_blob_and_mode": 385,
       "BEE": {
-        "number": 69,
-        "id": 1355311,
-        "source": "c96f24b5daec067870bcb9bb45c818149bae1e35",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/69/",
+        "number": 70,
+        "id": 1355333,
+        "source": "69cf3fabde9f6907db95c7ade5744c971f743cc5",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/70/",
         "result": "SUCCESS"
       },
-      "local_sha": "f3658c36547d325688587b79a733a1fb2b04e00c",
-      "image_id": "sha256:72df44b98952a2dc404f6c3bca30754a7f32ab7a01d7d724b0e5bd50dce03c47",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:a3ba44d807e35397a6f2ec3198a6ad26515aa210c6db375fd8d196a206c84ead",
+      "local_sha": "76084a00313a8086955010304b535b467ab0b611",
+      "image_id": "sha256:86699e54f28119169d21a4a13ef836a41f4ad2ff7abc62f8ef971c0f0288a918",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:fa47a54c5175c575fd631d4b8c1f04564994c74eba126d73a3ccfe0fcd5c96ad",
       "company_exact_files": 378,
       "controlled_delivery_adaptations": [
         {
@@ -560,7 +560,7 @@
       "component": "backend",
       "path": "backend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
-      "git_object_id": "b1444510bb034318699880ca61cfaf463bacc2e2",
+      "git_object_id": "80d6d1197d1bb9fb72ffa283351616110bb43fe8",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1064,7 +1064,7 @@
       "component": "backend",
       "path": "backend/internal/core/bee_runtime_config_test.go",
       "component_path": "internal/core/bee_runtime_config_test.go",
-      "git_object_id": "7cc55d76a9e926d3bc8a9e87fac6317fa58597b8",
+      "git_object_id": "d378acd3126322a98b5017f7a37d3b0df9670aae",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3080,7 +3080,7 @@
       "component": "backend",
       "path": "backend/scripts/verify-company-base.sh",
       "component_path": "scripts/verify-company-base.sh",
-      "git_object_id": "660a3f3d953adf25df3c07c86c73f23620dc07d3",
+      "git_object_id": "d69ff7d2117454f2d94aa5dbd50b0e343eba4f13",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -6184,7 +6184,7 @@
     ]
   },
   "company_only_configuration_and_release_assets": "retained in their original controlled repositories; not copied into GitHub",
-  "acceptance": "Canonical files and modes correspond to company Core88 and Portal69 fixed successful builds and ACR digests. Local task/schedule/confirmation regressions passed. Runtime notification credentials, 0022/0023 migrations, scoped identity grants, new SIT deployment and real Feishu verification remain separate and have not been performed.",
+  "acceptance": "Canonical files and modes correspond to company Core90 and Portal70 fixed successful builds and ACR digests. Local task/schedule/confirmation regressions passed. Runtime notification credentials, 0022/0023 migrations, scoped identity grants, new SIT deployment and real Feishu verification remain separate and have not been performed.",
   "deployment_executed": false,
   "generated_contract_correction": {
     "path": "backend/docs/openapi.json",

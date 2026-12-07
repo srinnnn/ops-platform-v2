@@ -1,4 +1,4 @@
-import React, { useEffect, type ReactNode } from 'react';
+import React, { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import type { CoreEmployee } from '../api/core';
 import UiIcon from '../ui/UiIcon.jsx';
@@ -25,6 +25,13 @@ export default function DigitalWorkspaceShell({ kind, user, current, groups, chi
   const admin = kind === 'admin';
   const workspace = admin ? '管理中心' : '员工数字工作站';
   const home = groups[0].links[0].path;
+  const toolsMenu=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const outside=(event:Event)=>{if(event.target instanceof Node&&!toolsMenu.current?.contains(event.target)&&toolsMenu.current)toolsMenu.current.open=false;};
+    document.addEventListener('pointerdown',outside);document.addEventListener('focusin',outside);
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('focusin',outside);};
+  },[]);
+  useEffect(()=>{if(toolsMenu.current)toolsMenu.current.open=false;},[current]);
   useEffect(() => {
     const previous = document.title;
     document.title = current + ' · ' + workspace;
@@ -64,12 +71,11 @@ export default function DigitalWorkspaceShell({ kind, user, current, groups, chi
         </nav>
         <div className="dw-top-actions">
           {actions}
-          <details className="dw-entry-menu">
+          <details className="dw-entry-menu" ref={toolsMenu} onKeyDown={event=>{if(event.key==='Escape'&&toolsMenu.current?.open){event.preventDefault();event.stopPropagation();toolsMenu.current.open=false;toolsMenu.current.querySelector('summary')?.focus();}}}>
             <summary className="dw-button" aria-label={toolsLabel}><span>{toolsLabel}</span></summary>
-            <div className="dw-entry-list">
-              {!admin && <p>V4 工作方式：创建或复用模板，系统执行，异常时人工确认。</p>}
-              {extraLinks.map(link => <Link key={link.path} to={link.path}>{link.label}</Link>)}
-            </div>
+            <nav className="dw-entry-list" aria-label={toolsLabel+'入口'}>
+              {extraLinks.map(link => <Link key={link.path} to={link.path} onClick={()=>{if(toolsMenu.current)toolsMenu.current.open=false;}}>{link.label}</Link>)}
+            </nav>
           </details>
           {!admin && user.is_superadmin && <Link className="dw-button" to="/admin/cockpit" aria-label="管理中心">管理中心</Link>}
           <UserMenu compact/>

@@ -1,0 +1,306 @@
+{
+  "source_repository": "https://github.com/srinnnn/ops-platform-v2",
+  "component_source_commit": "59b0483129af9030db195d9181970e2e8952420e",
+  "component_base_commit": "a61126669d5797963946e7814fb99e13aef3c18d",
+  "retained_component_commits": [
+    "97421bf57d752178c3e08fd363df058dd740ec9d",
+    "2b6e0a6d2cefe6e386aef852f8ca2a5cd59617b4",
+    "64e8f840f9c09090898acf30d5fd5ccde50f2069",
+    "59b0483129af9030db195d9181970e2e8952420e"
+  ],
+  "status": "CANDIDATE_NOT_SIT",
+  "scope": "SIT base device identity, own status and heartbeat; no brand or task execution; all historical Functions remain isolated",
+  "binary_delivery": "Exact unsigned Windows installer is a company delivery asset; no binary in this source repository",
+  "files": [
+    {
+      "path": "employee-agent/ARCHITECTURE.md",
+      "mode": "100644",
+      "git_object_id": "edcc6df1d84a4e7d10ad7ce55ccce8c8e1afd78d"
+    },
+    {
+      "path": "employee-agent/COMMUNICATION.md",
+      "mode": "100644",
+      "git_object_id": "836b6fb60d1c34af3f1cbc448dad08b56cc92395"
+    },
+    {
+      "path": "employee-agent/DEPENDENCIES.md",
+      "mode": "100644",
+      "git_object_id": "66c8dd896e183e6a1650fd7fc6c83740a37ec418"
+    },
+    {
+      "path": "employee-agent/DEVICE_BINDING.md",
+      "mode": "100644",
+      "git_object_id": "36e748bc16af99d5a3996ca816b280418291d5e3"
+    },
+    {
+      "path": "employee-agent/README.md",
+      "mode": "100644",
+      "git_object_id": "48448c018ce199753e31caae36d6b0b59a0028bf"
+    },
+    {
+      "path": "employee-agent/SECURITY_ACL_REVIEW.md",
+      "mode": "100644",
+      "git_object_id": "1edb12f73c83589908b3a4b36372d5694caca14f"
+    },
+    {
+      "path": "employee-agent/SIGNING.md",
+      "mode": "100644",
+      "git_object_id": "f15bda2631db9a3f8c688909ef4935e440ed3536"
+    },
+    {
+      "path": "employee-agent/TEST_REPORT.md",
+      "mode": "100644",
+      "git_object_id": "90fa90628ad1534eb3edc0dff16b418b380f5f01"
+    },
+    {
+      "path": "employee-agent/adapter_contract.py",
+      "mode": "100644",
+      "git_object_id": "2c8c6b23abf674494df87d3cc0687ef8faea98b3"
+    },
+    {
+      "path": "employee-agent/agent_state.py",
+      "mode": "100644",
+      "git_object_id": "a48c99b2c165b78c94970523c18ea5d463850f8b"
+    },
+    {
+      "path": "employee-agent/app.py",
+      "mode": "100644",
+      "git_object_id": "3018f39b92d78bafa04879dc76d90294357164bd"
+    },
+    {
+      "path": "employee-agent/assets/baozun-rsc.png",
+      "mode": "100644",
+      "git_object_id": "101547875ea2a87da7fa9361fd3d8b9a234c3d52"
+    },
+    {
+      "path": "employee-agent/browser_control.py",
+      "mode": "100644",
+      "git_object_id": "d9f8338f6f478facae32034e514d48f4b7e023f5"
+    },
+    {
+      "path": "employee-agent/build.py",
+      "mode": "100644",
+      "git_object_id": "415cad41b8cfb5731ae02593b461ed530b5714e4"
+    },
+    {
+      "path": "employee-agent/desktop_theme.py",
+      "mode": "100644",
+      "git_object_id": "12bd732476f7466987666f11715ac35558dd2e36"
+    },
+    {
+      "path": "employee-agent/device_identity.py",
+      "mode": "100644",
+      "git_object_id": "8198fe5664e89fae0cada82e3c2ada5fa4c4408f"
+    },
+    {
+      "path": "employee-agent/diagnostics.py",
+      "mode": "100644",
+      "git_object_id": "c519731ca8c9b846b9279f764250aef5dcb347ba"
+    },
+    {
+      "path": "employee-agent/execution_contract.py",
+      "mode": "100644",
+      "git_object_id": "75dc61b9ccb246995afa4d1410d35604c85d7899"
+    },
+    {
+      "path": "employee-agent/execution_engine.py",
+      "mode": "100644",
+      "git_object_id": "79c3f36a37ff242ac16e5b90fbc4ed24e1f2efc4"
+    },
+    {
+      "path": "employee-agent/local_transport.py",
+      "mode": "100644",
+      "git_object_id": "701608b26004e4e15c19c82a697256affd74e145"
+    },
+    {
+      "path": "employee-agent/mock_core_http.py",
+      "mode": "100644",
+      "git_object_id": "1faed5cf24b76854b039ac1b9adc72851cddb8b5"
+    },
+    {
+      "path": "employee-agent/mock_network_flow.py",
+      "mode": "100644",
+      "git_object_id": "6b1fd40dd6e845b0cebf460ee43b2e5328eed008"
+    },
+    {
+      "path": "employee-agent/mock_transport.py",
+      "mode": "100644",
+      "git_object_id": "2ba3cf429c0b78fa1471123508a4f8c39a3bfa26"
+    },
+    {
+      "path": "employee-agent/native_buttons.py",
+      "mode": "100644",
+      "git_object_id": "52be1249afb4133c2650b8a3121e8585753e8b57"
+    },
+    {
+      "path": "employee-agent/network_runtime.py",
+      "mode": "100644",
+      "git_object_id": "8db63c2b1523b2114e7b74ab981a4f0f38711243"
+    },
+    {
+      "path": "employee-agent/packaging/README.md",
+      "mode": "100644",
+      "git_object_id": "b8ccaa13f2fee956ce5f8ca9039a500058fad897"
+    },
+    {
+      "path": "employee-agent/packaging/installer.py",
+      "mode": "100644",
+      "git_object_id": "3a265f2789f33830554dc390febaf3940f77393a"
+    },
+    {
+      "path": "employee-agent/packaging/test_installer.py",
+      "mode": "100644",
+      "git_object_id": "1b4e1bbb1630d21ebc76bc463d4a42e0df36707b"
+    },
+    {
+      "path": "employee-agent/pending_device_binding.py",
+      "mode": "100644",
+      "git_object_id": "6bbd5a84e38c0b2933425a1b6a4d10d4c5031671"
+    },
+    {
+      "path": "employee-agent/private_data.py",
+      "mode": "100644",
+      "git_object_id": "f96a2fe269f2518a0b3e8a7234ebf02047b100cc"
+    },
+    {
+      "path": "employee-agent/requirements-build.txt",
+      "mode": "100644",
+      "git_object_id": "237f2a91c2ebcb6efe7c401ef0ed6c6d2cbc5180"
+    },
+    {
+      "path": "employee-agent/requirements-lock.txt",
+      "mode": "100644",
+      "git_object_id": "39b0c06f3b602288e20e943eb16254c5ef4dfbed"
+    },
+    {
+      "path": "employee-agent/requirements.txt",
+      "mode": "100644",
+      "git_object_id": "efc4d84b0941073b5aad462f933cee9a008390a7"
+    },
+    {
+      "path": "employee-agent/sit_connection.py",
+      "mode": "100644",
+      "git_object_id": "6f26b1034fba41f5e3b15333513139c913a11c96"
+    },
+    {
+      "path": "employee-agent/sit_device_client.py",
+      "mode": "100644",
+      "git_object_id": "d80474e83b87cd8186a6a1822f00c8b4c6ee6deb"
+    },
+    {
+      "path": "employee-agent/sit_window.py",
+      "mode": "100644",
+      "git_object_id": "04fcd2e1547ed4c8055c32da9c9b285d6027a108"
+    },
+    {
+      "path": "employee-agent/test_acl_access.py",
+      "mode": "100644",
+      "git_object_id": "9bbb9c4974459519bb26b4ba523b03faa888ee94"
+    },
+    {
+      "path": "employee-agent/test_agent_state.py",
+      "mode": "100644",
+      "git_object_id": "d257b9da7a14306f758bc733e91fc6976f259d52"
+    },
+    {
+      "path": "employee-agent/test_browser_control.py",
+      "mode": "100644",
+      "git_object_id": "685753dc648d2ecb09027a18f7c2775de1d3d989"
+    },
+    {
+      "path": "employee-agent/test_browser_smoke.py",
+      "mode": "100644",
+      "git_object_id": "d40fc7dcbd037d06a1c63477e5a02cb6b5205c0a"
+    },
+    {
+      "path": "employee-agent/test_device_identity.py",
+      "mode": "100644",
+      "git_object_id": "03c0d76b35508a2eaffa9253874f0a0b8d5badb7"
+    },
+    {
+      "path": "employee-agent/test_diagnostics.py",
+      "mode": "100644",
+      "git_object_id": "3788258f5dad4d174c50013fd2be9abe12dba4a0"
+    },
+    {
+      "path": "employee-agent/test_execution_contract.py",
+      "mode": "100644",
+      "git_object_id": "3e945e52d3035257e700e6e8988daa77a2b1a34b"
+    },
+    {
+      "path": "employee-agent/test_execution_engine.py",
+      "mode": "100644",
+      "git_object_id": "6f884648e98bf1f36ace1742938d18ee8e287165"
+    },
+    {
+      "path": "employee-agent/test_installer_ui.py",
+      "mode": "100644",
+      "git_object_id": "6ab805fec823753d4e59465a251d1a8673c64a26"
+    },
+    {
+      "path": "employee-agent/test_local_transport.py",
+      "mode": "100644",
+      "git_object_id": "764220346737cc447cdce6c5c707f6eced0da699"
+    },
+    {
+      "path": "employee-agent/test_mock_core_http.py",
+      "mode": "100644",
+      "git_object_id": "607242c329cdb89283ec465913e844edef4b0c5d"
+    },
+    {
+      "path": "employee-agent/test_mock_network_flow.py",
+      "mode": "100644",
+      "git_object_id": "c331bdeb945dd535379188fcbae8e020d923590a"
+    },
+    {
+      "path": "employee-agent/test_mock_transport.py",
+      "mode": "100644",
+      "git_object_id": "c5a6ce00f03f2cb2e242af2400be7d7a903681d0"
+    },
+    {
+      "path": "employee-agent/test_native_daylight_buttons.py",
+      "mode": "100644",
+      "git_object_id": "6523cb618088ff43f9f748ffb0e7022ee254d4e1"
+    },
+    {
+      "path": "employee-agent/test_native_ui.py",
+      "mode": "100644",
+      "git_object_id": "035193ec4f180d97aa8dfdd991ae7a0ce37269ab"
+    },
+    {
+      "path": "employee-agent/test_network_runtime.py",
+      "mode": "100644",
+      "git_object_id": "abd2ab5cd4ded2e2963a39e80dafaa211daf7953"
+    },
+    {
+      "path": "employee-agent/test_pending_device_binding.py",
+      "mode": "100644",
+      "git_object_id": "58ea11217764918ef633381b09caa006ebb5b228"
+    },
+    {
+      "path": "employee-agent/test_private_data.py",
+      "mode": "100644",
+      "git_object_id": "a375ad6cf253bbf7fc18f40cdde768fbe94eca39"
+    },
+    {
+      "path": "employee-agent/test_sit_connection.py",
+      "mode": "100644",
+      "git_object_id": "e3a4efc412040f97b73c3fbfc4c96859e6b50029"
+    },
+    {
+      "path": "employee-agent/test_sit_device_client.py",
+      "mode": "100644",
+      "git_object_id": "4cfdc9504d9e6ea577050a757586b1bf68cb8eb4"
+    },
+    {
+      "path": "employee-agent/test_sit_window.py",
+      "mode": "100644",
+      "git_object_id": "d4b6e7e01f9db1d1163dd30017f3ad39e15be5b8"
+    },
+    {
+      "path": "employee-agent/version.py",
+      "mode": "100644",
+      "git_object_id": "735572cb438efa2d258f091e5c1fc4ee2a3218bf"
+    }
+  ]
+}

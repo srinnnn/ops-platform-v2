@@ -273,6 +273,11 @@ func checkDeploymentSchema(c Config, db *gorm.DB, requireDictionary bool) error 
 	if err := checkHARequiredSchema(db, requireDictionary); err != nil {
 		return err
 	}
+	if c.EmployeeDeviceBindings {
+		if err := db.Take(&SchemaMigration{}, "version = ?", employeeDeviceBindingSchema).Error; err != nil {
+			return errors.New("EMPLOYEE_DEVICE_MIGRATION_REQUIRED")
+		}
+	}
 	if !basePlatformDelivery || c.Mode != "production" {
 		return nil
 	}
@@ -300,6 +305,10 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	dictionary, grantValidity, brandConfirmation := false, false, false
 	for _, row := range rows {
 		switch row.Version {
+		case employeeDeviceBindingSchema:
+			if err := validateEmployeeDeviceBindingSchema(db); err != nil {
+				return err
+			}
 		case executionDisplayNameSchema:
 			if err := validateExecutionDisplayNameSchema(db); err != nil {
 				return err

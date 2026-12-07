@@ -9,6 +9,7 @@
   --dw-border: #d8dde6;
   --dw-blue: #3478f6;
   --dw-link: #245fcc;
+  --dw-link-hover: #194fae;
   --dw-blue-soft: #eaf2ff;
   --dw-green: #126c47;
   --dw-green-soft: #e6f6ed;
@@ -181,16 +182,17 @@
   position: absolute;
   top: calc(100% + 8px);
   inset-inline-end: 0;
-  width: max-content;
-  max-width: 210px;
-  padding: 5px;
+  width: 192px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
   border: 1px solid var(--dw-border);
-  border-radius: 9px;
-  background: #fff;
+  border-radius: 8px;
+  background: var(--dw-white);
   box-shadow: var(--dw-shadow-sm);
+  font: 400 14px/1.5 var(--dw-sans);
 }
 
-.dw-entry-list a { display: block; padding: 7px 10px; border-radius: 6px; color: var(--dw-ink-2); text-decoration: none; }
+.dw-entry-list a { display: flex; align-items: center; min-height: 40px; padding: 8px 12px; border-radius: 6px; color: var(--dw-ink-2); text-decoration: none; font: inherit; }
 .dw-entry-list a:hover { background: var(--dw-blue-soft); color: var(--dw-link); }
 .dw-top-actions .account-menu[data-compact] .account-trigger {
   min-width: 0;
@@ -252,6 +254,36 @@
 .dw-text-link:hover { text-decoration: underline; }
 .dw-empty { margin: 0; padding: 28px 14px; color: var(--dw-muted); text-align: center; }
 
+.digital-workspace .dw-client-download {
+  max-width: 800px;
+  margin-top: 24px;
+  padding: 24px;
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+  background: var(--dw-white);
+}
+.dw-client-download h2 { margin: 0 0 16px; font: 600 18px/1.5 var(--dw-sans); }
+.dw-client-download p { margin: 12px 0 0; color: var(--dw-muted); overflow-wrap: anywhere; }
+.dw-client-download [role="alert"] { color: var(--dw-red); }
+.dw-client-download code { font: 12px/1.6 var(--dw-mono); overflow-wrap: anywhere; }
+.dw-client-download .dw-button {
+  min-height: 40px;
+  margin-top: 20px;
+  padding: 8px 16px;
+  border-color: var(--dw-link);
+  background: var(--dw-link);
+  color: var(--dw-white);
+  font: 500 14px/1.5 var(--dw-sans);
+  text-decoration: none;
+  justify-content: center;
+}
+.dw-client-download .dw-button:hover:not(:disabled) {
+  border-color: var(--dw-link-hover);
+  background: var(--dw-link-hover);
+  color: var(--dw-white);
+}
+.dw-client-download .dw-button:disabled { opacity: .6; }
+
 @media (max-width: 760px) {
   .digital-workspace { grid-template-columns: 72px minmax(0, 1fr); }
   .dw-sidebar { padding: 12px 8px; }
@@ -260,6 +292,8 @@
   .dw-nav a { justify-content: center; padding: 0; }
   .dw-side-footer { justify-content: center; padding: 14px 0 0; }
   .dw-topbar { padding: 8px 12px; flex-wrap: wrap; }
+  .dw-entry-menu { position: static; }
+  .dw-entry-list { inset-inline-end: 12px; max-width: calc(100% - 24px); }
   .digital-admin .dw-top-actions { max-width: 100%; flex-wrap: wrap; }
   .digital-workspace .dw-content { padding: 20px 12px 32px; }
   .dw-page-head { display: block; }

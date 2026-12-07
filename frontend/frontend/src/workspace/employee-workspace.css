@@ -175,9 +175,6 @@
 .dw-home-task-panel > p[role="alert"] {color:var(--dw-red);}
 .dw-visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
 .dw-task-app-filter select {max-width:180px;min-height:40px;padding:8px 12px;border:1px solid var(--dw-border);border-radius:8px;background:var(--dw-white);color:var(--dw-ink);font-size:13px;}
-.dw-client-download {margin-top:24px;padding:20px 0;border-top:1px solid var(--dw-line);}
-.dw-client-download h2 {font-size:18px;margin:0 0 8px;}
-.dw-client-download p {color:var(--dw-muted);}
 .dw-task-list .dw-home-task-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(104px,auto) auto;align-items:center;gap:12px;padding:12px 8px;}
 .dw-home-task-row small {display:block;color:var(--dw-muted);}
 

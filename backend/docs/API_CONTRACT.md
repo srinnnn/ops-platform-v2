@@ -1006,3 +1006,15 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 ## 独立基础平台合成验收应用
 
 完整候选契约见 [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md)。固定 `platform-validation` / `ops-platform-validation`，仅获批上海 SIT 范围启用，默认不开执行。创建及可选通知原子登记，使用既有回执、租约、事件和员工权限。任务响应明确 `synthetic_acceptance=true`，不代表任何品牌业务完成；历史 P1–P4 门禁保持。
+
+## 基础员工设备绑定候选
+
+`employee_device_bindings` 默认 false；仅固定上海 SIT origin、HA sit 配置及操作回执开启时允许启用，不自动启动任何业务 Functions。仅本机候选，未部署验收。
+
+- `POST /api/core/v1/me/device-bindings/approvals`：真实 UAC 会话和 CSRF；仅当前已存在、ACTIVE 且身份 BOUND 的员工本人。正文恰为 `{code_challenge, device_name}`；challenge 是32字节 SHA256 的43字符无填充 base64url，设备名1–80字符且不能含控制或格式字符。拒绝客户端传员工、品牌、应用或回调地址。使用现有 `Operation-Id`、`Idempotency-Key` 回执契约，成功200。返回 binding_id、employee_id、device_name、resource_id、resource_generation、approved_at、redeem_by、expires_at、revision、revoked、redeemed，不返回挑战或凭据。
+- `GET /api/core/v1/me/device-bindings/{binding_id}`：仅 ACTIVE、BOUND 本人读取上述元数据，配置关闭后仍可读历史。回执 result_ref.type 为 employee-device-binding；按此读回核实后用现有 OBJECT_VERIFIED 确认。
+- `POST /api/core/v1/device-bindings/redeem`：正文 `{binding_id?:string, code_verifier, runtime_version}`，无需浏览器Cookie。省略 binding_id 时按证明的唯一 SHA256 challenge 找批准；未批准统一404 DEVICE_BINDING_NOT_READY，不创建资源。runtime_version 为数字三段版本。首次兑换须在批准后5分钟及真实会话有效期内；成功200，恰返回 device_bearer、resource_id、resource_generation、employee_id、expires_at、origin。原证明和版本重复兑换恢复同一资源和同一凭据；恢复不会延长设备有效期，过批准期只允许已兑换者恢复。
+
+设备凭据使用独立 opsd. 前缀及既有 HA 签名密钥进行用途隔离，数据库仅存摘要。设备身份严格只可 `GET /api/core/v1/automation/resources/{resource_id}` 与 `POST /api/core/v1/automation/resources/{resource_id}/heartbeats`，只能访问本人绑定的同一ID、世代、版本及两项能力集合 device.heartbeat/device.status。GET 沿用资源8字段；心跳正文为 resource_generation、expected_revision、event_id、runtime_version、observed_at，返回 resource_id、resource_generation、revision、state、received_at。
+
+每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。

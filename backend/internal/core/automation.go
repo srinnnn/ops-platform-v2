@@ -349,7 +349,7 @@ func (a *App) registerAutomation() {
 			}
 			t := now()
 			row.LastHeartbeat = &t
-			if row.State == "REGISTERED" {
+			if row.State == "REGISTERED" || (row.State == "OFFLINE" && p.Scopes["device.heartbeat"]) {
 				row.State = "READY"
 			}
 			row.Revision++

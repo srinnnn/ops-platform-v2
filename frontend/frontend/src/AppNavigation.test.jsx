@@ -13,15 +13,30 @@ it('客户端下载有明确入口，不跳回首页且不把本机测试包当�
  backend();window.history.replaceState({},'', '/downloads');render(<App/>);
  expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
  expect(location.pathname).toBe('/downloads');
- expect(screen.getByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
+ expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
  expect(document.querySelectorAll('a[download]')).toHaveLength(0);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
  expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
  expect(document.querySelector('.dw-brand-picker > label')).toBeNull();
  expect(screen.getByRole('combobox',{name:'品牌范围'})).toBeTruthy();
 });
+it('未登录电脑首次确认连接：公司登录后恢复原公开请求，仍需本人点击批准',async()=>{
+ const challenge='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+ const search='?'+new URLSearchParams({device_challenge:challenge,device_name:'首次连接电脑'});
+ const anonymous=vi.fn(async()=>({ok:false,status:401,headers:new Headers(),json:async()=>({error:{code:'UNAUTHENTICATED',outcome:'NOT_APPLIED'}})}));
+ vi.stubGlobal('fetch',anonymous);window.history.replaceState({},'', '/downloads'+search);render(<App/>);
+ const login=await screen.findByRole('button',{name:'公司统一登录'});fireEvent.click(login);
+ expect(sessionStorage.getItem('ops-device-login-request')).toBe(JSON.stringify({challenge,deviceName:'首次连接电脑'}));
+ cleanup();backend();window.history.replaceState({},'', '/');render(<App/>);
+ expect(await screen.findByRole('heading',{name:'连接这台员工机'})).toBeTruthy();
+ expect(location.pathname+location.search).toBe('/downloads'+search);
+ expect(screen.getByRole('button',{name:'确认连接此电脑'})).toBeTruthy();
+ await waitFor(()=>expect(sessionStorage.getItem('ops-device-login-request')).toBeNull());
+ expect(fetch.mock.calls.some(([,options])=>options?.method==='POST')).toBe(false);
+});
 function backend(admin=false){
  const fetch=vi.fn(async(url)=>{
+ if(url==='/assets/employee-client/0.2.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
  const body=url.endsWith('/me')?{employee_id:'synthetic-employee',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:admin}:
  url.includes('/me/permissions')?{employee_id:'synthetic-employee',brand_id:'alpha',permissions:[{module_id:'P1',application_id:'daily',action:'view'}],authorization_revision:2}:
  /\/applications(?:\?|$)/.test(url)?{items:[{application_id:'daily',name:'日报',module_id:'P1',actions:['view'],active:true,revision:1}],next_cursor:null}:

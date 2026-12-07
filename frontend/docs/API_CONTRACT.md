@@ -12,6 +12,14 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 # Portal消费的Core契约
 
+## 员工机连接候选
+
+`/downloads` 仅在严格唯一的公开 `device_challenge`、`device_name` 参数下显示本人确认。未登录时，在点击公司统一登录前把这两项公开参数保存在当前标签会话；UAC按既有固定根地址返回后恢复同源 `/downloads`，不接受任意返回地址，不保存证明或认证凭据，仍须本人明确点击批准。
+
+批准沿用 `POST /me/device-bindings/approvals` 的原操作号、幂等键和回执。发起前本机保存原请求；断线、刷新或结果未知仅回读原回执，不重新POST。核对 `employee-device-binding` 引用、本人、设备和版本后读回 `/me/device-bindings/{id}`，以 `OBJECT_VERIFIED` 确认。页面确认不等于客户端已经在线，在线由客户端真实心跳核验。
+
+下载页只读取固定同源 `/assets/employee-client/0.2.0/manifest.json`；404显示未发布，网络或格式错误显示读取失败，不伪装未发布。仅接受明确的Windows x64、0.2.0、基础连接候选、实际未签名标识、40位固定源码、64位SHA256、合理正整数文件大小和同源包含版本及摘要的精确EXE路径，拒绝旧模拟包、任意外链或额外字段。公司构建须逐字核对实际安装包和manifest后才归档进Portal镜像。页面显示实际版本、未签名及校验值；基础连接不授予历史业务执行能力。
+
 ## 新版工作站应用与任务
 
 - `/workspace/workbench-p1` 至 `/workspace/workbench-p4` 使用当前员工品牌目录、品牌开通应用和 `view` 权限。切换品牌移除旧应用选择。旧业务深链继续走原拒绝或重定向路径。

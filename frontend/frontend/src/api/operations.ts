@@ -3,7 +3,7 @@ import { ApiError, coreList, coreRequest, type CorePage } from './core';
 export type AcknowledgementMode = 'OBJECT_VERIFIED' | 'OUTCOME_ACKNOWLEDGED';
 type OperationState = 'PENDING' | 'UNKNOWN' | 'COMMITTED' | 'NOT_APPLIED';
 type Reference = {
-    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name' | 'platform-validation-task';
+    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name' | 'platform-validation-task' | 'employee-device-binding';
     id: string;
     employee_id?: string;
     execution_id?: string;
@@ -124,6 +124,12 @@ async function findObject(path: string, matches: (row: Row) => boolean, signal: 
 async function verifyObject(actor: string, row: OperationReceipt, signal: AbortSignal) {
     const ref = row.result_ref;
     if (!ref || !validID(ref.id)) throw new Error('回执缺少有效的对象引用。');
+    if(ref.type==='employee-device-binding'){
+        if(ref.employee_id!==actor||row.operation_type!=='employee-device.approve'||!positive(ref.revision))throw new Error('设备连接回执不属于当前员工，确认未提交。');
+        const object=await coreRequest<Row>(`/me/device-bindings/${enc(ref.id)}`,{signal});
+        if(object?.binding_id===ref.id&&object.employee_id===actor&&positive(object.revision)&&object.revision>=ref.revision)return;
+        throw new Error('设备连接记录与回执不匹配，确认未提交。');
+    }
     if(ref.type==='platform-validation-task' && ref.employee_id===actor && validID(ref.brand_id) &&
         ref.application_id==='platform-validation' && ref.module_id==='P1' && positive(ref.revision) &&
         ['platform-validation.task.create','platform-validation.task.confirm'].includes(row.operation_type)) {

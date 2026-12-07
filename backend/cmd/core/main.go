@@ -290,6 +290,11 @@ func run(args []string) error {
 		if err := core.MigrateExecutionDisplayNames(db); err != nil {
 			return errors.New("EXECUTION_DISPLAY_NAME_MIGRATION_FAILED")
 		}
+		if c.EmployeeDeviceBindings {
+			if err := core.MigrateEmployeeDeviceBindings(db); err != nil {
+				return errors.New("EMPLOYEE_DEVICE_MIGRATION_FAILED")
+			}
+		}
 		if c.TaskNotifications != nil {
 			if err := core.MigrateTaskNotifications(db); err != nil {
 				return errors.New("TASK_NOTIFICATION_MIGRATION_FAILED")

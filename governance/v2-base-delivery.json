@@ -1,60 +1,67 @@
 {
   "schema_version": 1,
-  "delivery_scope": "V2 base platform Portal + Core; isolated acceptance candidate built, historical Functions excluded; SIT runtime remains prior approved release",
+  "delivery_scope": "V2 base platform and native employee-client base-connection candidate; successful company builds, not deployed to SIT; historical Functions excluded",
   "upstream_baseline": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
   "components": {
     "core": {
       "source_prefix": "backend/",
-      "company_sha": "d1fa702a2176f1de3f81c38a8a17301d159fa0e6",
+      "company_sha": "0546166199ffb44eaa9431b2f08f59b0c68afb72",
       "company_branch": "main",
-      "mr": 62,
-      "files_verified_by_git_blob_and_mode": 508,
+      "mr": 65,
+      "files_verified_by_git_blob_and_mode": 514,
       "BEE": {
-        "number": 90,
-        "id": 1355331,
-        "source": "d1fa702a2176f1de3f81c38a8a17301d159fa0e6",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/90/",
+        "number": 93,
+        "id": 1355811,
+        "source": "0546166199ffb44eaa9431b2f08f59b0c68afb72",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/93/",
         "result": "SUCCESS"
       },
-      "local_sha": "c74b4edca6614eba67a81cb950124e9cc374d520",
-      "image_id": "sha256:c00314205ecdcc16a47c4273eb14cfd2695bbf83f933997bdbc17d77dc502408",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:06892e7274abbe87a6232b6c55e9c1bf900798addd7d6cd5403fc007d585690f",
-      "readback_build": 90,
-      "company_exact_files": 377,
+      "local_sha": "5d20be74e1178fe7ae564468052a484045d8247e",
+      "image_id": "sha256:f2c066ebeb29c98c878110942d4fdebaccd16f5e1c0a7f2ad55da26ab70aef68",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:45e17ebbdb5419884931f47711de41e18586ae7d3841e3618943033b0a991b9b",
+      "readback_build": 93,
+      "company_exact_files": 380,
       "controlled_delivery_adaptations": [
         {
           "path": "Jenkinsfile",
           "reason": "company delivery CI is retained separately from the canonical application source",
           "canonical_git_object_id": "614754cd024875fc56d2cbcdfc34a838ba93afa2",
-          "company_git_object_id": "856af840fae2a6a506265e91a5026915bbdd7851"
+          "company_git_object_id": "4b8c98c2221d08a6276f4683f25385bd022c2e81"
         }
       ],
       "company_runtime_profile_imported": false,
-      "historical_release_assets_imported": false
+      "historical_release_assets_imported": false,
+      "device_feature_off_fallback": {
+        "company_sha": "8951f34983a1d4b361832b4e55d0c1904dc4506a",
+        "BEE": 92,
+        "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:59541ca07e1873ff23e1365fa2192dad1929c07bb64c0f3090fbd36d3797c789",
+        "recognizes_device_schema_0025": true,
+        "device_bindings_enabled": false
+      }
     },
     "portal": {
       "source_prefix": "frontend/",
-      "company_sha": "69cf3fabde9f6907db95c7ade5744c971f743cc5",
+      "company_sha": "b1f2320e4252d6eb820529df55a807b5bfcaa86e",
       "company_branch": "build/portal-bee-static-build",
-      "mr": 50,
-      "files_verified_by_git_blob_and_mode": 385,
+      "mr": 51,
+      "files_verified_by_git_blob_and_mode": 399,
       "BEE": {
-        "number": 70,
-        "id": 1355333,
-        "source": "69cf3fabde9f6907db95c7ade5744c971f743cc5",
-        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/70/",
+        "number": 71,
+        "id": 1355809,
+        "source": "b1f2320e4252d6eb820529df55a807b5bfcaa86e",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/71/",
         "result": "SUCCESS"
       },
-      "local_sha": "76084a00313a8086955010304b535b467ab0b611",
-      "image_id": "sha256:86699e54f28119169d21a4a13ef836a41f4ad2ff7abc62f8ef971c0f0288a918",
-      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:fa47a54c5175c575fd631d4b8c1f04564994c74eba126d73a3ccfe0fcd5c96ad",
-      "company_exact_files": 378,
+      "local_sha": "5d20be74e1178fe7ae564468052a484045d8247e",
+      "image_id": "sha256:95817625c6baa0baebdeeb41046e8a7e2b815ae086200a2efdfdccbac2995522",
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:89a7d3ba9c04a2ebe40dd65a5b3118c5b8401a6677151ad7bce4b7016f1d8822",
+      "company_exact_files": 389,
       "controlled_delivery_adaptations": [
         {
           "path": "Jenkinsfile",
           "reason": "company delivery CI is retained separately from the canonical application source",
-          "canonical_git_object_id": "3d6e001533cb281ad35c21a691ff1ffd0f60856d",
-          "company_git_object_id": "0323182777408901209b586aa65d6ca9ac73a90b"
+          "canonical_git_object_id": "42ba26751c97b2e3c2956f5fd8c6656f158f834f",
+          "company_git_object_id": "05ebbaef13f6a84514d5ad0b5acde239559c3c9e"
         },
         {
           "path": "tools/bee-publish-portal-46.sh",
@@ -64,7 +71,8 @@
         }
       ],
       "company_runtime_profile_imported": false,
-      "historical_release_assets_imported": false
+      "historical_release_assets_imported": false,
+      "readback_build": 71
     }
   },
   "file_mapping": [
@@ -128,7 +136,7 @@
       "component": "backend",
       "path": "backend/README.md",
       "component_path": "README.md",
-      "git_object_id": "4ee342393f922bc48d9a6a4accaaec90376c798b",
+      "git_object_id": "5e5f34a4a9562ea6739d60d0d29fff8a55457a88",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -240,7 +248,7 @@
       "component": "backend",
       "path": "backend/cmd/core/main.go",
       "component_path": "cmd/core/main.go",
-      "git_object_id": "aa3bdfb92dd1515d48262945e92f2caaf181d4ee",
+      "git_object_id": "736276842c920022e6133a7b11f91ed18cc6ee41",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -520,7 +528,7 @@
       "component": "backend",
       "path": "backend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
-      "git_object_id": "be3bce657d218e954152721f625a8041f86f2259",
+      "git_object_id": "ab2d4c952a81ff3d03e22d5ec6122221aaa78859",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -528,7 +536,7 @@
       "component": "backend",
       "path": "backend/docs/ARCHITECTURE.md",
       "component_path": "docs/ARCHITECTURE.md",
-      "git_object_id": "0ea65698639816455ba274590a6e6e951a84b60e",
+      "git_object_id": "f6bc6a27e39ae8c677cf4d5f64d6361d94ef4490",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -560,7 +568,7 @@
       "component": "backend",
       "path": "backend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
-      "git_object_id": "80d6d1197d1bb9fb72ffa283351616110bb43fe8",
+      "git_object_id": "85d0c80ae607324699853af16465c312267613c5",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -600,7 +608,7 @@
       "component": "backend",
       "path": "backend/docs/DATABASE.md",
       "component_path": "docs/DATABASE.md",
-      "git_object_id": "fb2bc9f53c1723c060817c9803b5a2b6aee28a0c",
+      "git_object_id": "efcfbc258177da823629b87de703a62f96a944ff",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -632,7 +640,7 @@
       "component": "backend",
       "path": "backend/docs/DEVELOPMENT.md",
       "component_path": "docs/DEVELOPMENT.md",
-      "git_object_id": "3fd3f508f7dcc02d4b11401419cb7e523ade5a5c",
+      "git_object_id": "de2ace1aebd257515abc3aa6dc0ebde9e27c6a23",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -792,7 +800,7 @@
       "component": "backend",
       "path": "backend/docs/openapi.json",
       "component_path": "docs/openapi.json",
-      "git_object_id": "db9248ca51320f2d93df2a4a3cd8e20aa77e7279",
+      "git_object_id": "8e103c463870d2dacf8f9e9e8a30cb309a517e3e",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -864,7 +872,7 @@
       "component": "backend",
       "path": "backend/internal/core/app.go",
       "component_path": "internal/core/app.go",
-      "git_object_id": "a75d81ec32c383277dab1ce1fb91d0ea388b9279",
+      "git_object_id": "c6a6c8ced1958bda87059f23434dbc94cfa2893a",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -944,7 +952,7 @@
       "component": "backend",
       "path": "backend/internal/core/automation.go",
       "component_path": "internal/core/automation.go",
-      "git_object_id": "601c809e52ef4337769c1712cea42d4fdaece6a0",
+      "git_object_id": "91349b96dd6e760a5d56a0c5186e24084b4ff8e4",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1064,7 +1072,7 @@
       "component": "backend",
       "path": "backend/internal/core/bee_runtime_config_test.go",
       "component_path": "internal/core/bee_runtime_config_test.go",
-      "git_object_id": "d378acd3126322a98b5017f7a37d3b0df9670aae",
+      "git_object_id": "6176b4cad755f10eac4959aa2a31acb72991e0a7",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1336,7 +1344,7 @@
       "component": "backend",
       "path": "backend/internal/core/core.go",
       "component_path": "internal/core/core.go",
-      "git_object_id": "84d08b8c3765d0a5ef5e19781a7dc4007814054d",
+      "git_object_id": "c2a1f7c4a58cbca54331925d278588fc2ed8c783",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1473,6 +1481,30 @@
       "path": "backend/internal/core/employee_daily_gateway_test.go",
       "component_path": "internal/core/employee_daily_gateway_test.go",
       "git_object_id": "2ccdb34bccd0de5d5178b381cc591f94dd4922b8",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "backend",
+      "path": "backend/internal/core/employee_device_binding_migration.go",
+      "component_path": "internal/core/employee_device_binding_migration.go",
+      "git_object_id": "1c529acf00011f1bd8158d119151c28cdaca78c3",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "backend",
+      "path": "backend/internal/core/employee_device_bindings.go",
+      "component_path": "internal/core/employee_device_bindings.go",
+      "git_object_id": "49cb4e60f864774f1c000207681138948acd1ca2",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "backend",
+      "path": "backend/internal/core/employee_device_bindings_test.go",
+      "component_path": "internal/core/employee_device_bindings_test.go",
+      "git_object_id": "70d4d1c7934fee87d4e36c728ee67e833afea06b",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1744,7 +1776,7 @@
       "component": "backend",
       "path": "backend/internal/core/ha.go",
       "component_path": "internal/core/ha.go",
-      "git_object_id": "b315696f27c7d5ff6f386837e4ac5f1d68db8a86",
+      "git_object_id": "145becbc2e7b7663d6f07985d616487fde76c52b",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1872,7 +1904,7 @@
       "component": "backend",
       "path": "backend/internal/core/migrations.go",
       "component_path": "internal/core/migrations.go",
-      "git_object_id": "0271c3e745ab6bc5c7fb5166819eab4b6d670ec7",
+      "git_object_id": "fa36355e7577d20817ca247a7df04bee5365f6c9",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1944,7 +1976,7 @@
       "component": "backend",
       "path": "backend/internal/core/operation_receipt_digest.go",
       "component_path": "internal/core/operation_receipt_digest.go",
-      "git_object_id": "8b9a2b3c2edf8ffc97243a7a1baa9ee3887fad32",
+      "git_object_id": "7a1001b15d9eb1711a97ea3f2db515dc1bd18010",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -1992,7 +2024,7 @@
       "component": "backend",
       "path": "backend/internal/core/operation_receipt_read.go",
       "component_path": "internal/core/operation_receipt_read.go",
-      "git_object_id": "62d861465fbc31c55a6f5e6e0f7a367283169ab1",
+      "git_object_id": "dffe1ce5aca8757e105cba092003590aa81f0e62",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -2040,7 +2072,7 @@
       "component": "backend",
       "path": "backend/internal/core/operation_receipt_write.go",
       "component_path": "internal/core/operation_receipt_write.go",
-      "git_object_id": "9ff8b26aa2078d468d2bec710d85a4e0c483a36b",
+      "git_object_id": "8b54bc7e3add4ac8ba10a3dad6f9c253742e796e",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3080,7 +3112,7 @@
       "component": "backend",
       "path": "backend/scripts/verify-company-base.sh",
       "component_path": "scripts/verify-company-base.sh",
-      "git_object_id": "d69ff7d2117454f2d94aa5dbd50b0e343eba4f13",
+      "git_object_id": "a36cc64cfd09bdcff611071377cbcf2609ec4480",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3136,7 +3168,7 @@
       "component": "frontend",
       "path": "frontend/Jenkinsfile",
       "component_path": "Jenkinsfile",
-      "git_object_id": "3d6e001533cb281ad35c21a691ff1ffd0f60856d",
+      "git_object_id": "42ba26751c97b2e3c2956f5fd8c6656f158f834f",
       "mode": "100644",
       "company_exact_match": false
     },
@@ -3200,7 +3232,7 @@
       "component": "frontend",
       "path": "frontend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
-      "git_object_id": "6ef0e7238b3a5371e125634ce7f9e31208724b65",
+      "git_object_id": "b6c50f66091b5e450297d7f6dd76069f18793585",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3216,7 +3248,7 @@
       "component": "frontend",
       "path": "frontend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
-      "git_object_id": "8bf4a236acce908f039f96abee4bde8662248515",
+      "git_object_id": "1b8ad44cdea94a386d236774556ce817b66d57d8",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3392,7 +3424,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/App.tsx",
       "component_path": "frontend/src/App.tsx",
-      "git_object_id": "440d01295e5cb54ea99c46ec59c9b32364e64adf",
+      "git_object_id": "f10c994177a0320214b0e97f4a24bd2aaae4248a",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3400,7 +3432,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/AppNavigation.test.jsx",
       "component_path": "frontend/src/AppNavigation.test.jsx",
-      "git_object_id": "9fc93b9fe5582878865f3f4a351c62e98e5b92a6",
+      "git_object_id": "f0ee8225cfff1051848d710be45ed98d13ab0cb2",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -3862,6 +3894,22 @@
     },
     {
       "component": "frontend",
+      "path": "frontend/frontend/src/api/deviceBindings.test.ts",
+      "component_path": "frontend/src/api/deviceBindings.test.ts",
+      "git_object_id": "4a86eb0675ef90c4a54fe79db88f110147892fc3",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/api/deviceBindings.ts",
+      "component_path": "frontend/src/api/deviceBindings.ts",
+      "git_object_id": "fa3a5c6c2af401fb7f2a1ac3986d277ac6eb629b",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
       "path": "frontend/frontend/src/api/employeeActivity.ts",
       "component_path": "frontend/src/api/employeeActivity.ts",
       "git_object_id": "6cfdf44dbe36059d6fe0c9908d55d81c7a68ca00",
@@ -3918,6 +3966,14 @@
     },
     {
       "component": "frontend",
+      "path": "frontend/frontend/src/api/operations.device.test.ts",
+      "component_path": "frontend/src/api/operations.device.test.ts",
+      "git_object_id": "9be57a82af20c4506e82eb1d75d02d08b80e714b",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
       "path": "frontend/frontend/src/api/operations.notification.test.ts",
       "component_path": "frontend/src/api/operations.notification.test.ts",
       "git_object_id": "00dcf857f24d3582754e23adc1fca7193fb0d107",
@@ -3928,7 +3984,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/api/operations.ts",
       "component_path": "frontend/src/api/operations.ts",
-      "git_object_id": "b94b83e30f52b58e2c98624c45d31b96c83e02af",
+      "git_object_id": "3388e9e7704cc4bd2a4d7903721b8f139425e04e",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4646,9 +4702,25 @@
     },
     {
       "component": "frontend",
+      "path": "frontend/frontend/src/downloads/DeviceBindingApproval.test.tsx",
+      "component_path": "frontend/src/downloads/DeviceBindingApproval.test.tsx",
+      "git_object_id": "9fc361bfe36c4317d52bfd1b259bffbea8d912bf",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/downloads/DeviceBindingApproval.tsx",
+      "component_path": "frontend/src/downloads/DeviceBindingApproval.tsx",
+      "git_object_id": "b56c61262e54a887273a1e560984f51310ccea02",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
       "path": "frontend/frontend/src/downloads/EmployeeClientDownload.tsx",
       "component_path": "frontend/src/downloads/EmployeeClientDownload.tsx",
-      "git_object_id": "8e8fe832a8f2f06607b7dd3229c244904fb74f7f",
+      "git_object_id": "b441c3350f5380f0e8dce67f6686f9d43fdd9761",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4657,6 +4729,38 @@
       "path": "frontend/frontend/src/downloads/catalog.js",
       "component_path": "frontend/src/downloads/catalog.js",
       "git_object_id": "4191b04a2967ff557fa89ef0b90f6972a52afebe",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/downloads/deviceBindingNavigation.test.ts",
+      "component_path": "frontend/src/downloads/deviceBindingNavigation.test.ts",
+      "git_object_id": "8adedb209d3b061e51a53a7efc1b735a6c6b83fa",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/downloads/deviceBindingNavigation.ts",
+      "component_path": "frontend/src/downloads/deviceBindingNavigation.ts",
+      "git_object_id": "ccd1387bfe533c69221bff6011e11c6eb9c6d1fc",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/downloads/employeeClientRelease.test.tsx",
+      "component_path": "frontend/src/downloads/employeeClientRelease.test.tsx",
+      "git_object_id": "6e7caa299609c89c0f90c7e752d191e64182f72a",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/frontend/src/downloads/employeeClientRelease.ts",
+      "component_path": "frontend/src/downloads/employeeClientRelease.ts",
+      "git_object_id": "054187c8e28cca1b55ae6d486c7558ad3a007d7d",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4704,7 +4808,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/layout/DigitalWorkspaceShell.test.tsx",
       "component_path": "frontend/src/layout/DigitalWorkspaceShell.test.tsx",
-      "git_object_id": "719d46e9b34058f905b4e98bf39a9d71d7cd3a38",
+      "git_object_id": "91d0ae7c70e1530f7de7f0c958bb1d78c25f8eb1",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4712,7 +4816,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/layout/DigitalWorkspaceShell.tsx",
       "component_path": "frontend/src/layout/DigitalWorkspaceShell.tsx",
-      "git_object_id": "c0945221d4e87a9cf34b14988614d2d8f1b5fed8",
+      "git_object_id": "5f82d2ee71bfb352303554ec0a0d336402960e3c",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -4776,7 +4880,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/layout/digital-workspace.css",
       "component_path": "frontend/src/layout/digital-workspace.css",
-      "git_object_id": "30dae8536e7110c6dc55f84e312fc14a29e2bc95",
+      "git_object_id": "301790acbb2f9f470b92e0928ff814def1440c7e",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -5616,7 +5720,7 @@
       "component": "frontend",
       "path": "frontend/frontend/src/workspace/employee-workspace.css",
       "component_path": "frontend/src/workspace/employee-workspace.css",
-      "git_object_id": "ab834f58907ab918a75d70f9586a78d7e746189e",
+      "git_object_id": "2d7f4ac472812573f729cb164e6a0b23104d516d",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -6118,9 +6222,25 @@
     },
     {
       "component": "frontend",
+      "path": "frontend/tools/test_verify_employee_client.py",
+      "component_path": "tools/test_verify_employee_client.py",
+      "git_object_id": "a9c484df0aa479797637eb849f26b7226da3474e",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
       "path": "frontend/tools/ui-lab/portal-preview.mjs",
       "component_path": "tools/ui-lab/portal-preview.mjs",
       "git_object_id": "94d71a4cc25be8279fc19c6a2731f8b23a102e8c",
+      "mode": "100644",
+      "company_exact_match": true
+    },
+    {
+      "component": "frontend",
+      "path": "frontend/tools/verify-employee-client.py",
+      "component_path": "tools/verify-employee-client.py",
+      "git_object_id": "273d57040007527e99844ccbc4c1bd3d8d4acf99",
       "mode": "100644",
       "company_exact_match": true
     },
@@ -6184,7 +6304,7 @@
     ]
   },
   "company_only_configuration_and_release_assets": "retained in their original controlled repositories; not copied into GitHub",
-  "acceptance": "Canonical files and modes correspond to company Core90 and Portal70 fixed successful builds and ACR digests. Local task/schedule/confirmation regressions passed. Runtime notification credentials, 0022/0023 migrations, scoped identity grants, new SIT deployment and real Feishu verification remain separate and have not been performed.",
+  "acceptance": "A24 candidate source/modes bound to Core93 and Portal71 successful company builds and fixed ACR digests. Portal619 tests passed/12 historical tests skipped. Native exact installer/local UI and download layouts passed. A23 real acceptance remains a preserved historical result; A24 0025 migration, HA cutover, actual UAC device approval and native SIT connection have NOT been executed.",
   "deployment_executed": false,
   "generated_contract_correction": {
     "path": "backend/docs/openapi.json",
@@ -6193,6 +6313,17 @@
     "sha256": "6661bb83626e021cd62fb43daa6430e9b31e57f767c2787ce1212f38d53e4828",
     "reason": "The fixed runtime already implements these routes and fields; the checked-in generated OpenAPI document was stale. Regenerated without changing Go source, configuration, permissions or database.",
     "company_merge_request": 54,
-    "company_build": 76
+    "company_build": 76,
+    "status": "HISTORICAL_A20_RECORD; current OpenAPI is bound by file_mapping including the A24 device contract"
+  },
+  "employee_client_artifact": {
+    "version": "0.2.0",
+    "platform": "windows-x64",
+    "mode": "SIT_BASE_CONNECTION_CANDIDATE",
+    "signed": false,
+    "source_commit": "59b0483129af9030db195d9181970e2e8952420e",
+    "installer_path": "/assets/employee-client/0.2.0/OpsEmployeeAgentSetup-0.2.0-5a167fd83176.exe",
+    "installer_sha256": "5a167fd831766dfc18098d63a301414d0a4831388fd79082974b61773584796f",
+    "installer_bytes": 69733719
   }
 }

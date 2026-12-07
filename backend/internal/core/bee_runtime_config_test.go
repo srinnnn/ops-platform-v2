@@ -26,7 +26,12 @@ func bundledBEETestConfig(t *testing.T) Config {
 // module, whose fixed-origin restriction is checked with the full profile below.
 func bundledBEEOriginTestConfig(t *testing.T) Config {
 	c := bundledBEETestConfig(t)
+	return isolatedBEEOriginTestConfig(c)
+}
+
+func isolatedBEEOriginTestConfig(c Config) Config {
 	c.PlatformValidation = nil
+	c.EmployeeDeviceBindings = false
 	return c
 }
 
@@ -40,17 +45,68 @@ func TestBEEBundledProfilePreservesSITValidationBoundary(t *testing.T) {
 	if (got.PlatformValidation == nil) != (c.PlatformValidation == nil) {
 		t.Fatal("loading the bundled profile changed its acceptance scope")
 	}
+	if got.EmployeeDeviceBindings != c.EmployeeDeviceBindings {
+		t.Fatal("loading the full profile changed its device-binding boundary")
+	}
 	if c.SharedNASRoot != "" {
 		c.HA.Replicas = 2
 		if _, err := loadBundledBEETestConfig(t, c); err != nil {
 			t.Fatal("shared-NAS SIT profile rejected its two-replica topology", err)
 		}
 	}
-	if c.PlatformValidation != nil {
+	if c.PlatformValidation != nil || c.EmployeeDeviceBindings {
 		t.Setenv(beePublicOriginVariable, "https://other.example.invalid")
 		if _, err := loadBundledBEETestConfig(t, c); err == nil {
 			t.Fatal("SIT-only validation accepted another origin")
 		}
+	}
+}
+
+func TestBEEBundledEmployeeDeviceProfilesKeepFullSITAndGenericOriginsSeparate(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		name := "disabled"
+		if enabled {
+			name = "enabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			full := bundledBEETestConfig(t)
+			full.EmployeeDeviceBindings = enabled
+			t.Setenv(beePublicOriginVariable, employeeDeviceOrigin)
+			got, err := loadBundledBEETestConfig(t, full)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.EmployeeDeviceBindings != enabled || !got.OperationReceipts || !got.OperationReceiptUploads ||
+				got.SharedWorkload != nil || got.PortableReviewSessions || len(got.PortableReviewClosureScopes) != 0 ||
+				got.TaskDashboard != nil || got.AntaImageBrandID != "" ||
+				digest(got.PlatformValidation) != digest(full.PlatformValidation) || digest(got.TaskNotifications) != digest(full.TaskNotifications) ||
+				digest(got.SecretProvider) != digest(full.SecretProvider) {
+				t.Fatal("full SIT profile changed its supplied gates or reference-only integration inputs")
+			}
+			if full.SharedNASRoot != "" {
+				shared := full
+				h := *full.HA
+				shared.HA = &h
+				shared.HA.Replicas = 2
+				loaded, err := loadBundledBEETestConfig(t, shared)
+				if err != nil || loaded.EmployeeDeviceBindings != enabled {
+					t.Fatal("shared-NAS full profile rejected", err)
+				}
+			}
+			t.Setenv(beePublicOriginVariable, "https://other.example.invalid")
+			if enabled {
+				if _, err := loadBundledBEETestConfig(t, full); err == nil || err.Error() != "EMPLOYEE_DEVICE_CONFIGURATION_INVALID" {
+					t.Fatal("enabled full device profile accepted another origin", err)
+				}
+			}
+			generic := isolatedBEEOriginTestConfig(full)
+			if full.EmployeeDeviceBindings != enabled || generic.EmployeeDeviceBindings || generic.PlatformValidation != nil {
+				t.Fatal("generic test mutated the original full profile or retained a fixed-origin module")
+			}
+			if _, err := loadBundledBEETestConfig(t, generic); err != nil {
+				t.Fatal("isolated generic origin rejected", err)
+			}
+		})
 	}
 }
 

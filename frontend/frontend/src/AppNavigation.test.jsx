@@ -9,6 +9,17 @@ if (!HTMLDialogElement.prototype.showModal) {
 }
 beforeEach(()=>vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null));
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();vi.unstubAllEnvs();window.history.replaceState({},'', '/');});
+it('客户端下载有明确入口，不跳回首页且不把本机测试包当成SIT发行版',async()=>{
+ backend();window.history.replaceState({},'', '/downloads');render(<App/>);
+ expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
+ expect(location.pathname).toBe('/downloads');
+ expect(screen.getByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
+ expect(document.querySelectorAll('a[download]')).toHaveLength(0);
+ fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
+ expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
+ expect(document.querySelector('.dw-brand-picker > label')).toBeNull();
+ expect(screen.getByRole('combobox',{name:'品牌范围'})).toBeTruthy();
+});
 function backend(admin=false){
  const fetch=vi.fn(async(url)=>{
  const body=url.endsWith('/me')?{employee_id:'synthetic-employee',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:admin}:

@@ -12,6 +12,7 @@ import './portal.css';
 import './layout/portal-daylight.css';
 
 import EmployeeWorkspace from './workspace/EmployeeWorkspace';
+import EmployeeClientDownload from './downloads/EmployeeClientDownload';
 import StationCockpit from './admin/StationCockpit';
 
 function LegacyBrandEntry() {
@@ -46,7 +47,7 @@ function AuthenticatedApplication() {
     <Route path="/brands/:brandId/applications/:applicationId" element={<LegacyBrandEntry/>}/>
     <Route path="/brands" element={<Navigate replace to="/workspace"/>}/>
     <Route path="/brands/:brandId" element={<LegacyBrandEntry/>}/>
-    <Route path="/downloads" element={<Navigate replace to={{pathname:'/workspace',search:new URLSearchParams(location.search).has('brand_id') ? new URLSearchParams({brand_id:new URLSearchParams(location.search).get('brand_id')!}).toString() : ''}}/>}/>
+    <Route path="/downloads" element={employee('员工机客户端',<EmployeeClientDownload/>)}/>
     <Route path="/welcome" element={<Navigate replace to={landing}/>}/>
     <Route path="/p4/connect" element={<Navigate replace to="/workspace"/>}/>
     {operationReceiptsEnabled() && <Route path="/operations" element={employee('我的操作',<OperationReceiptsPage employeeId={user.employee_id}/>)}/>}

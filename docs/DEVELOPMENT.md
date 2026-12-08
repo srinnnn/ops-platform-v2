@@ -1,5 +1,7 @@
 # 本地验证 / Local verification
 
+开始后续工作先读[基础边界](../governance/zh-CN/foundation-boundary.md)，沿用[模块任务卡](templates/MODULE_DELIVERY.md)。默认先完成Portal+Core及单模块本地闭环，再分别进入已授权SIT和生产准备；下文三容器/四域说明仅为保留的历史专项验收入口，不是默认交付要求。 / Read the [foundation guide](../governance/en-US/foundation-boundary.md) first. Legacy multi-domain instructions below are retained specialist checks, not the default release requirement.
+
 同一提交的三容器集成验收覆盖 Portal、Core 与 P1–P4。固定提交、依赖、隔离环境和运行命令见[系统验收说明](../tests/system/README.md)。
 
 The [system integration guide](../tests/system/README.md) describes the pinned three-container run, prerequisites and verification commands for all six components.

@@ -4,3 +4,5 @@
 *.whl -text
 *.zip -text
 *.xlsx -text
+# Preserve the approved offline reference byte-for-byte, including line endings.
+docs/design/approved-workspace-admin.html -text

@@ -42,6 +42,10 @@ def check_foundation_baseline(root: Path = ROOT) -> None:
     ui = data["approved_ui"]["rules"]
     if ui["path"] != "UI.md" or hashlib.sha256((root / "UI.md").read_bytes()).hexdigest() != ui["sha256"]:
         raise ValueError("UI.md differs from its approved reference; restore it or record an explicitly approved UI baseline change")
+    demo = data["approved_ui"]["demo"]
+    if (demo["path"] != "docs/design/approved-workspace-admin.html"
+            or hashlib.sha256((root / demo["path"]).read_bytes()).hexdigest() != demo["sha256"]):
+        raise ValueError("Approved demo differs from its pinned original; preserve the confirmed design or record owner approval for a new version")
     for item in data["evidence"].get("receipt"), data["evidence"].get("independent_review"):
         if not item or not re.fullmatch(r"[a-f0-9]{64}", item.get("sha256", "")):
             raise ValueError("foundation snapshot: receipt and independent review require SHA256 bindings")

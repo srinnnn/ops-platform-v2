@@ -6,6 +6,7 @@
 | 基础边界与模块开发 / Foundation boundary and module delivery | [中文](governance/zh-CN/foundation-boundary.md) · [English](governance/en-US/foundation-boundary.md) |
 | 已验快照 / Accepted snapshot | [固定版本及证据](governance/foundation-baseline.json) |
 | 视觉规范 / UI rules | [UI.md](UI.md) |
+| 已确认页面 / Approved demo | [HTML原文件](docs/design/approved-workspace-admin.html) · [使用说明](docs/design/README.md) |
 | 模块任务卡 / Module task card | [模板](docs/templates/MODULE_DELIVERY.md) |
 | V2.0 架构决策 / V2.0 architecture decision | [已登记 ADR-024 / Registered ADR-024](https://github.com/srinnnn/ops-platform-docs/blob/d120494610f15a7ecb8da3e992ed91550ed428d1/05_决策_DECISIONS/架构决策_ADR/ADR-024.md) |
 | 迁移、边界和证据 / Migration, boundaries, and evidence | [简体中文](governance/zh-CN/migration.md) · [English](governance/en-US/migration.md) |

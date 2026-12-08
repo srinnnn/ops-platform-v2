@@ -12,6 +12,8 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # ops-core
 
+当前开发先读[文档入口](docs/README.md)及[基础平台边界](../governance/zh-CN/foundation-boundary.md)。已验版本以[固定基线](../governance/foundation-baseline.json)为准；下文历次候选、试点和授权状态保留其当时语义，不自动开放历史Functions。
+
 基础版工作站可读取已登记的个人历史复查摘要。部署参数与现有员工授权、任务绑定的核对方式见[历史复查](docs/API_CONTRACT.md#员工工作台和管理中心的-core-派发记录)。
 
 工作总览可按任务编号、执行编号或品牌展示名查询本人授权派发记录，并保留状态、品牌和应用筛选。
@@ -76,10 +78,10 @@ Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、�
 | 历史主题 | 原始记录 |
 |---|---|
 | 初始开发与静态整改 | [整改记录](docs/REFINEMENT_V1_REPORT.md)、[本地验证](docs/LOCAL_VALIDATION_V1_REPORT.md) |
-| 管理读取与兼容 | [读取缺口矩阵](docs/READ_CONTRACT_GAP_MATRIX.md)、[整改目标](docs/CONTRACT_GAP_REMEDIATION_V1.md)、[管理读取 V1](docs/MANAGEMENT_READ_API_V1.md)、[V1.1 对照](docs/CURSOR_CONTRACT_ALIGNMENT_V1.md) |
-| 数据库与双进程 | [HA 目标](docs/DATABASE_PORTABILITY_HA_V1.md)、[缺口矩阵](docs/DATABASE_PORTABILITY_GAP_MATRIX.md)、[双进程/LB 合成验证](docs/TWO_REPLICA_INTEGRATION_REPORT.md)、[MySQL 离线准备](docs/MYSQL_INTEGRATION_REPORT.md)、[PostgreSQL 离线准备](docs/POSTGRESQL_INTEGRATION_REPORT.md) |
+| 管理读取与兼容 | [读取缺口矩阵](docs/READ_CONTRACT_GAP_MATRIX.md)、[现行接口契约](docs/API_CONTRACT.md)、[管理读取 V1](docs/MANAGEMENT_READ_API_V1.md)、[V1.1 对照](docs/CURSOR_CONTRACT_ALIGNMENT_V1.md) |
+| 数据库与双进程 | [HA 目标](docs/DATABASE_PORTABILITY_HA_V1.md)、[数据库说明](docs/DATABASE.md)、[双进程/LB 合成验证](docs/TWO_REPLICA_INTEGRATION_REPORT.md)、[MySQL 离线准备](docs/MYSQL_INTEGRATION_REPORT.md)、[PostgreSQL 离线准备](docs/POSTGRESQL_INTEGRATION_REPORT.md) |
 | 日志与文件 | [JSON 日志](docs/ELK_LOGGING_V1.md)、[日志策略](docs/LOGGING_POLICY_V1.md)、[运维确认](docs/LOGGING_OPERATIONS_CONFIRMATION.md)、[本地日志配置片段](config/logging.local.fragment.example.json)、[共享文件组件验证](docs/SHARED_FILE_STORAGE_REPORT.md) |
-| 品牌、UAC、权限 | [品牌管理](docs/BRAND_MANAGEMENT_V1.md)、[品牌模型差距](docs/BRAND_MODEL_GAP_MATRIX.md)、[UAC 离线预检](docs/UAC_CONNECTIVITY_REPORT.md)、[委托读取设计](docs/DELEGATED_ADMIN_READ_DESIGN.md) |
+| 品牌、UAC、权限 | [品牌管理](docs/BRAND_MANAGEMENT_V1.md)、[UAC 离线预检](docs/UAC_CONNECTIVITY_REPORT.md)、[委托读取设计](docs/DELEGATED_ADMIN_READ_DESIGN.md) |
 | 阶段交付与回执 | [综合验收准备](docs/COMPREHENSIVE_ACCEPTANCE_V1.md)、[当时总控状态](docs/CORE_COMPLETE_DELIVERY_REPORT.md)、[可靠性整改基线](docs/OPS_CORE_RELIABILITY_REMEDIATION_V1.md)、[操作回执 M0](docs/OPS_CORE_OPERATION_RECEIPT_IMPLEMENTATION_M0.md) |
 
 ## 镜像构建

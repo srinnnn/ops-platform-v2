@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-12-08 · 清理Core重复历史计划
+
+按负责人要求删除三份已由现行API、架构和数据库说明覆盖的早期计划文档，修复Core README引用并增加docs目录入口。接口契约、Schema、迁移、安全策略、验收和历史证据保留，Git历史不重写。原构建文件映射保持原字节，文档维护仅以精确路径、原对象及变更后对象单独登记；不重新构建或部署原已验版本。
+
+负责人同时要求弃用无用支线。README增加开发历史与分支用途，记录全部可见远端和本地命名分支；完成分支退役，过期三目标方案退出开发入口并关闭旧PR #4，原生源码参照和AF/HCO在研现场保留。不删除分支、提交、工作树或未提交内容。
+
 ## 2026-12-08 · 完整Demo与项目README入口
 
 将负责人确认的离线Demo按原195,013字节纳入docs/design，保持员工与管理中心内嵌页面、样式和交互原样，固定摘要并在治理检查中防止静默替换。UI.md沿用已批准版本。README重整为产品定位、基础能力、已验快照、历史代码、运行验证、后续开发及文档入口；明确已验基础版、最新主线和未合并在研模块的区别。本次未改变产品页面、API、公司仓或运行环境。 / Preserve the approved demo byte-for-byte and organize the project entry point around the accepted foundation, retained legacy assets and subsequent module delivery.

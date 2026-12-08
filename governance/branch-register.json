@@ -1,0 +1,1089 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-12-08T10:28:04.028328+08:00",
+  "remote_main_at_inventory": "447a8c5fe9408a8b85983940769d529a4251bc1f",
+  "scope": "全部当前可见GitHub分支与本地命名分支；不包含其他仓库，分离的worktree不是命名分支",
+  "decommission_policy": "Retired/deprecated branches must not receive new development or be released. Preserve refs, commits and dirty worktrees; no branch/worktree deletion or force push. New work starts from verified main. Module worklines remain separate.",
+  "remote": [
+    {
+      "branch": "codex/a24-client-sit-connection-20261207",
+      "sha": "59b0483129af9030db195d9181970e2e8952420e",
+      "protected": false,
+      "status": "REFERENCE_ONLY",
+      "reason": "原生59b0483源码与已验安装包对应，保留来源，后续开发从main派生"
+    },
+    {
+      "branch": "codex/github-release-ci",
+      "sha": "51401b11623a8a328ea0b3e688acee8f685f48d5",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 5,
+      "merge_commit": "41c20a4967c1caf902d93d41f9f22f18b00e8821"
+    },
+    {
+      "branch": "codex/monorepo-migration",
+      "sha": "f914a1251eb21a45e20f68f085b460f2886f86ad",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 1,
+      "merge_commit": "9eb7f29127a1483a928f66dc8ef6a37520a6f1f1"
+    },
+    {
+      "branch": "codex/post-merge-stabilization-v1",
+      "sha": "c8ca0ad3f18a02f27ee11f168405dca8b5c34f75",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 2,
+      "merge_commit": "5f7123152cb2d9bba3d0b529a959e197868a4ea5"
+    },
+    {
+      "branch": "codex/remote-access-delivery-policy-v1",
+      "sha": "9be130dae9dd9ce8223070dfa12aac97085d65b9",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 3,
+      "merge_commit": "0de3a759a31194307e445543cdf1eaebce6414bd"
+    },
+    {
+      "branch": "codex/unify-employee-navigation",
+      "sha": "90e4e99f43534dff29a4684ccc96b74a02642303",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 7,
+      "merge_commit": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d"
+    },
+    {
+      "branch": "codex/v2-a19-unified-source-20261206",
+      "sha": "9347d9002816b6da36281e765f18301564f932bc",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 8,
+      "merge_commit": "8d06b7bfa2c685ce24810e6c42780239cafd6875"
+    },
+    {
+      "branch": "codex/v2-a23-base-validation-20261207",
+      "sha": "3609909e4a278dffb33613faac7f49733c4729aa",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 11,
+      "merge_commit": "76084a00313a8086955010304b535b467ab0b611"
+    },
+    {
+      "branch": "codex/v2-a23-sit-config-20261207",
+      "sha": "b838e9ededd4396ae43c6037f544e7cd884fdd21",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 12,
+      "merge_commit": "118174c0f853ea21e007a5444928099019b0a3f7"
+    },
+    {
+      "branch": "codex/v2-a24-employee-client-20261207",
+      "sha": "e5a07af2a1b4abcd5ac6e391e64a4805bdc2155d",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 13,
+      "merge_commit": "d691b21d0a7835b2d1367b6c26948bb2cbcedc6d"
+    },
+    {
+      "branch": "codex/v2-brand-images-20261206",
+      "sha": "c3a6d4bcb9daf38a1154ff3098e1663ba11b7ebb",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 9,
+      "merge_commit": "2168498040c0593c90f7351827dd61de9ccb1ce9"
+    },
+    {
+      "branch": "codex/v2-component-delivery-remediation",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "protected": false,
+      "status": "DEPRECATED_UNMERGED",
+      "reason": "早期Portal/Core/Functions三目标候选已被已验基础交付及Functions下架决定替代；保留未合并代码，不自动合并",
+      "pr": 4
+    },
+    {
+      "branch": "codex/v2-demo-page-correction-20261207",
+      "sha": "083eb1f76c68b0b3770b6132d51e9111e436d1f9",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 10,
+      "merge_commit": "43239ba659d49f3089262a26fe7a905e9387452d"
+    },
+    {
+      "branch": "codex/v2-foundation-boundary-20261208",
+      "sha": "5024930635d0cf03313a374e92b9b88a0fc9566f",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 14,
+      "merge_commit": "996add45946574f985ece4112549ba85c9da01ae"
+    },
+    {
+      "branch": "codex/v2-readme-approved-demo-20261208",
+      "sha": "8c89fa94ef07a7f377bc23edc19a4e40264fd806",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 15,
+      "merge_commit": "447a8c5fe9408a8b85983940769d529a4251bc1f"
+    },
+    {
+      "branch": "codex/workstation",
+      "sha": "10aff23c434eecacc2feb13f8567fb51c3fb56a1",
+      "protected": false,
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "pr": 6,
+      "merge_commit": "33770c384ecc6bb41fba059c103fe5b5f5dd6dd9"
+    },
+    {
+      "branch": "main",
+      "sha": "447a8c5fe9408a8b85983940769d529a4251bc1f",
+      "protected": false,
+      "status": "MAINLINE",
+      "reason": "唯一集成与正式候选来源"
+    }
+  ],
+  "local": [
+    {
+      "branch": "codex/a15-p4-notification-relay",
+      "sha": "63ccf29b76cd2f3b95ce8bdd51672662e7433b99",
+      "worktree": {
+        "path": "C:/Users/18092/.codex/worktrees/a15-p4-notification-relay/ops-platform-v2",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "早期基础/界面/客户端工作线，已由基础验收版本取代开发入口；不声称所有独有提交已合并，原提交和现场保留",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a17a-direct-core-client",
+      "sha": "a61126669d5797963946e7814fb99e13aef3c18d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a17a-direct-core-client",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "早期基础/界面/客户端工作线，已由基础验收版本取代开发入口；不声称所有独有提交已合并，原提交和现场保留",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a23-isolated-core",
+      "sha": "8d06b7bfa2c685ce24810e6c42780239cafd6875",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a23-isolated-core",
+        "dirty": true,
+        "changed_file_count": 18
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a23-portal-api",
+      "sha": "b4937f3b1005ea9581e33d61700830d438beadf8",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a23-portal-api",
+        "dirty": true,
+        "changed_file_count": 6
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a23-receipts-20261206",
+      "sha": "8d06b7bfa2c685ce24810e6c42780239cafd6875",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a23-receipts",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a24-client-sit-connection-20261207",
+      "sha": "59b0483129af9030db195d9181970e2e8952420e",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a24-client-sit-connection",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "REFERENCE_ONLY",
+      "reason": "原生59b0483源码与已验安装包对应，保留来源，后续开发从main派生",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a24-core-device-binding-20261207",
+      "sha": "b838e9ededd4396ae43c6037f544e7cd884fdd21",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a24-core-device-binding",
+        "dirty": true,
+        "changed_file_count": 21
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a24-device-bind-portal-20261207",
+      "sha": "d691b21d0a7835b2d1367b6c26948bb2cbcedc6d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a24-device-bind-portal",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/a24-device-store-20261207",
+      "sha": "a61126669d5797963946e7814fb99e13aef3c18d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a24-device-store",
+        "dirty": true,
+        "changed_file_count": 6
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "早期基础/界面/客户端工作线，已由基础验收版本取代开发入口；不声称所有独有提交已合并，原提交和现场保留",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/agent-adapter-v1",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/agent-adapter-v1",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/agent-browser",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/agent-browser",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/agent-install-v1",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/agent-install-v1",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/agent-packaging",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/agent-packaging",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/agent-runtime",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/agent-runtime",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/digital-workstation-ui",
+      "sha": "53829845c60930c77c4bc5326c44e4a95783b115",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/digital-workstation-ui",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "早期基础/界面/客户端工作线，已由基础验收版本取代开发入口；不声称所有独有提交已合并，原提交和现场保留",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/functions-sit-preflight",
+      "sha": "0de3a759a31194307e445543cdf1eaebce6414bd",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/functions-sit-preflight",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/github-release-ci",
+      "sha": "51401b11623a8a328ea0b3e688acee8f685f48d5",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/github-release-ci",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/local-premium-portal",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/local-premium-portal",
+        "dirty": true,
+        "changed_file_count": 15
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/local-release-handoff",
+      "sha": "51401b11623a8a328ea0b3e688acee8f685f48d5",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/local-release-handoff",
+        "dirty": true,
+        "changed_file_count": 6
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/monorepo-migration",
+      "sha": "f914a1251eb21a45e20f68f085b460f2886f86ad",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/monorepo-migration",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/platform-cockpit",
+      "sha": "0de3a759a31194307e445543cdf1eaebce6414bd",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/platform-cockpit",
+        "dirty": true,
+        "changed_file_count": 13
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/post-merge-stabilization-v1",
+      "sha": "c8ca0ad3f18a02f27ee11f168405dca8b5c34f75",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/post-merge-stabilization-v1",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/remote-access-delivery-policy-v1",
+      "sha": "9be130dae9dd9ce8223070dfa12aac97085d65b9",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/remote-access-delivery-policy-v1",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/restore-workstation-design",
+      "sha": "fec8b69dba5644cb63a42878e54dd7c42dd57a1d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/restore-workstation-design",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-biore-evidence",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-biore-evidence",
+        "dirty": true,
+        "changed_file_count": 13
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-biore-resume",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-biore-resume",
+        "dirty": true,
+        "changed_file_count": 17
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-columbia-evidence",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-columbia-evidence",
+        "dirty": true,
+        "changed_file_count": 23
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-functions-single",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-functions-single",
+        "dirty": true,
+        "changed_file_count": 8
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-p1-daily",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-p1-daily",
+        "dirty": true,
+        "changed_file_count": 12
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-p2-package",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-p2-package",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-p3-verification",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-p3-verification",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-p4-anf-server",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-p4-anf-server",
+        "dirty": true,
+        "changed_file_count": 19
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-p4-bape-server",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-p4-bape-server",
+        "dirty": true,
+        "changed_file_count": 22
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-p4-rapido",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-p4-rapido",
+        "dirty": true,
+        "changed_file_count": 11
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-portal-workspace-proxy",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-portal-workspace-proxy",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-rituals-engine",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-rituals-engine",
+        "dirty": true,
+        "changed_file_count": 20
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/sit-server-compute",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/sit-server-compute",
+        "dirty": true,
+        "changed_file_count": 172
+      },
+      "status": "DEPRECATED_RETAINED",
+      "reason": "历史专项或旧部署调查支线，停止作为当前开发/发布入口，保留源码和现场",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/unify-employee-navigation",
+      "sha": "90e4e99f43534dff29a4684ccc96b74a02642303",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/unify-employee-navigation",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-a19-base-ci",
+      "sha": "1aa3510a52e4197abb46f295cb29eea0beaa45fc",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a19-base-ci",
+        "dirty": true,
+        "changed_file_count": 9
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-a19-unified-source-20261206",
+      "sha": "9347d9002816b6da36281e765f18301564f932bc",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a19-unified-source",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-a22-runtime-closure-20261206",
+      "sha": "b838e9ededd4396ae43c6037f544e7cd884fdd21",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-a22-runtime-closure",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-client-20261207",
+      "sha": "b838e9ededd4396ae43c6037f544e7cd884fdd21",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-client",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-client-package-20261207",
+      "sha": "91f867f25271914fd5d7c8ece62ef8c933aa2d54",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-client-package",
+        "dirty": true,
+        "changed_file_count": 3
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-client-protocol-20261207",
+      "sha": "4519e2264df75244e992bcd366a6a6bc39d702dd",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-client-protocol",
+        "dirty": true,
+        "changed_file_count": 11
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-client-runtime-20261207",
+      "sha": "4f9497007e68523c65279fde947d754a081be637",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-client-runtime",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-collection-20261207",
+      "sha": "4f9497007e68523c65279fde947d754a081be637",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-collection",
+        "dirty": true,
+        "changed_file_count": 12
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-collection-facts-20261207",
+      "sha": "c2940cf66da27ff190310d4346fa1ffd66f698c8",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-collection-facts",
+        "dirty": true,
+        "changed_file_count": 11
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-core-execution-20261207",
+      "sha": "4f9497007e68523c65279fde947d754a081be637",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-core-execution",
+        "dirty": true,
+        "changed_file_count": 13
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-core-read-20261207",
+      "sha": "b838e9ededd4396ae43c6037f544e7cd884fdd21",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-core-read",
+        "dirty": true,
+        "changed_file_count": 6
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-foundation-integration-20261208",
+      "sha": "447a8c5fe9408a8b85983940769d529a4251bc1f",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-integrated",
+        "dirty": true,
+        "changed_file_count": 186
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-functions-20261207",
+      "sha": "b838e9ededd4396ae43c6037f544e7cd884fdd21",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-functions",
+        "dirty": true,
+        "changed_file_count": 7
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-http-integration-20261207",
+      "sha": "db2a6637ca0529429292cd9dd4638fad30da4b8f",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-http-integration",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-input-projection-20261207",
+      "sha": "5b2426eb175221c9256795f09c3d7dd53580f3ba",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-input-projection",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-installed-fault-20261207",
+      "sha": "4519e2264df75244e992bcd366a6a6bc39d702dd",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-installed-fault",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-native-validation-20261207",
+      "sha": "c2940cf66da27ff190310d4346fa1ffd66f698c8",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-native-validation",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-p4-20261207",
+      "sha": "a0b789afc84a419fbf6ec5ecc85efb8c5ac0f08e",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-p4",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-page-tail-20261207",
+      "sha": "b2e512cbb9d5ef7f8fcac974b763573b648abb85",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-page-tail",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-portal-api-20261207",
+      "sha": "db2a6637ca0529429292cd9dd4638fad30da4b8f",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-portal-api",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-result-20261207",
+      "sha": "91f867f25271914fd5d7c8ece62ef8c933aa2d54",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-result",
+        "dirty": true,
+        "changed_file_count": 16
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-rollback-local-20261207",
+      "sha": "116d711d9c56acfed4ad2b4b2253e3d323b43b8a",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-rollback-local",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-schedule-e2e-20261207",
+      "sha": "0c640d86e29c7ad64c61ab392365ca3d77ec0f2d",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-schedule-e2e",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-schedules-20261207",
+      "sha": "91f867f25271914fd5d7c8ece62ef8c933aa2d54",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-schedules",
+        "dirty": true,
+        "changed_file_count": 14
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-template-core-20261207",
+      "sha": "0be556be391c70f38258d24346bef8a04c755ed7",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-template-core",
+        "dirty": true,
+        "changed_file_count": 13
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-trace-20261207",
+      "sha": "c2940cf66da27ff190310d4346fa1ffd66f698c8",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-trace",
+        "dirty": true,
+        "changed_file_count": 5
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-workbook-20261207",
+      "sha": "db2a6637ca0529429292cd9dd4638fad30da4b8f",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-workbook",
+        "dirty": true,
+        "changed_file_count": 4
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-af-hco-worker-loop-20261207",
+      "sha": "91f867f25271914fd5d7c8ece62ef8c933aa2d54",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-af-hco-worker-loop",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MODULE_WORKLINE_RETAINED",
+      "reason": "已获准在研AF/HCO模块及其工作线，实际完成情况按模块任务记录，不视为废弃",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-brand-images-20261206",
+      "sha": "01c05d739372afb0a535a37e0c435402789ee6b7",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-brand-images-delivery",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "本地旧head与远端已合并图片交付head不同；保留原提交，不再续写",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-component-delivery-remediation",
+      "sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/component-delivery-remediation",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "DEPRECATED_UNMERGED",
+      "reason": "早期Portal/Core/Functions三目标候选已被已验基础交付及Functions下架决定替代；保留未合并代码，不自动合并",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-core-docs-cleanup-20261208",
+      "sha": "4a7af4e407c831b04157a0ce99cf17f4cd1cecb2",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-core-docs-cleanup-20261208",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "CURRENT_GOVERNANCE_TASK",
+      "reason": "本次文档清理及分支治理，按PR完成后退役",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-demo-page-correction-20261207",
+      "sha": "083eb1f76c68b0b3770b6132d51e9111e436d1f9",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-demo-page-correction",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-foundation-boundary-20261208",
+      "sha": "5024930635d0cf03313a374e92b9b88a0fc9566f",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-foundation-boundary-20261208",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-github-ui-reference",
+      "sha": "5f8f350f39225f241a416a68198e14fb4adc4995",
+      "worktree": {
+        "path": "C:/Users/18092/.codex/worktrees/ops-v2-github-ui-reference/ops-platform-v2",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "早期基础/界面/客户端工作线，已由基础验收版本取代开发入口；不声称所有独有提交已合并，原提交和现场保留",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/v2-readme-approved-demo-20261208",
+      "sha": "8c89fa94ef07a7f377bc23edc19a4e40264fd806",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-v2-readme-approved-demo-20261208",
+        "dirty": false,
+        "changed_file_count": 0
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/windows-agent-v1",
+      "sha": "455f432a6c1b179a237f99c554905a9602d5ceaf",
+      "worktree": {
+        "path": "D:/AI_DEV/repositories/ops-platform-v2",
+        "dirty": true,
+        "changed_file_count": 10
+      },
+      "status": "SUPERSEDED_RETAINED",
+      "reason": "早期基础/界面/客户端工作线，已由基础验收版本取代开发入口；不声称所有独有提交已合并，原提交和现场保留",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/workspace-spacing",
+      "sha": "33770c384ecc6bb41fba059c103fe5b5f5dd6dd9",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/workspace-spacing",
+        "dirty": true,
+        "changed_file_count": 2
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "head已在main祖先链，停止续写，保留引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "codex/workstation",
+      "sha": "10aff23c434eecacc2feb13f8567fb51c3fb56a1",
+      "worktree": {
+        "path": "D:/AI_DEV/worktrees/ops-platform-v2/workstation-01-portal",
+        "dirty": true,
+        "changed_file_count": 1
+      },
+      "status": "MERGED_RETIRED",
+      "reason": "已合并，停止续写与单独发布，保留来源引用",
+      "delete_worktree_authorized": false
+    },
+    {
+      "branch": "main",
+      "sha": "089c416891745299f5fc2c9c56d87b8aa8488013",
+      "worktree": null,
+      "status": "STALE_LOCAL_MAIN",
+      "reason": "本地main不自动重置，以GitHub远端main为准",
+      "delete_worktree_authorized": false
+    }
+  ],
+  "retirement_actions": [
+    {
+      "pr": 4,
+      "state": "CLOSED",
+      "closed_at": "2026-12-08T02:29:02Z",
+      "source_sha": "bbeb095e2dcd96bec778245b1842cb55c7f75764",
+      "branch_deleted": false,
+      "unmerged_source_preserved": true
+    }
+  ]
+}

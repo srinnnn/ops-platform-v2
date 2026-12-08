@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "source_commit": "447a8c5fe9408a8b85983940769d529a4251bc1f",
+  "authorized_on": "2026-12-08",
+  "owner_request": "backend/docs 一些无效没用得文件就删除吧",
+  "scope": "Remove three superseded planning documents and repair the Core README only; historical delivery mapping and runtime artifacts remain unchanged",
+  "changes": [
+    {
+      "path": "backend/docs/BRAND_MODEL_GAP_MATRIX.md",
+      "before": [
+        "100644",
+        "6f2077c7e9ac5e0e38c0369a2d92eb9beab65143"
+      ],
+      "after": null
+    },
+    {
+      "path": "backend/docs/DATABASE_PORTABILITY_GAP_MATRIX.md",
+      "before": [
+        "100644",
+        "a99cf9538906ff6a3b180a9f77dd5f9da5dfa3b7"
+      ],
+      "after": null
+    },
+    {
+      "path": "backend/docs/CONTRACT_GAP_REMEDIATION_V1.md",
+      "before": [
+        "100644",
+        "2ce2cb14d75c3692f9b08957ff99de74ade81a32"
+      ],
+      "after": null
+    },
+    {
+      "path": "backend/README.md",
+      "before": [
+        "100644",
+        "5e5f34a4a9562ea6739d60d0d29fff8a55457a88"
+      ],
+      "after": [
+        "100644",
+        "4b3764be87478287a7e8af239121b4c8b165b01d"
+      ]
+    }
+  ],
+  "history": "Original documents remain available at source_commit; no Git history rewriting",
+  "replacements": [
+    "backend/docs/API_CONTRACT.md",
+    "backend/docs/ARCHITECTURE.md",
+    "backend/docs/DATABASE.md",
+    "backend/docs/BRAND_MANAGEMENT_V1.md",
+    "backend/docs/DATABASE_PORTABILITY_HA_V1.md"
+  ]
+}

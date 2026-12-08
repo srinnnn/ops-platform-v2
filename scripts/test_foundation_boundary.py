@@ -17,6 +17,8 @@ class FoundationBoundaryTest(unittest.TestCase):
         for name in ("foundation-baseline.json", "foundation-build-provenance.json"):
             (self.root / "governance" / name).write_bytes((ROOT / "governance" / name).read_bytes())
         (self.root / "UI.md").write_bytes((ROOT / "UI.md").read_bytes())
+        (self.root / "docs/design").mkdir(parents=True)
+        (self.root / "docs/design/approved-workspace-admin.html").write_bytes((ROOT / "docs/design/approved-workspace-admin.html").read_bytes())
         self.data = json.loads((self.root / "governance/foundation-baseline.json").read_text(encoding="utf8"))
 
     def changed(self, **fields):
@@ -62,6 +64,11 @@ class FoundationBoundaryTest(unittest.TestCase):
     def test_future_delivery_does_not_rewrite_foundation(self):
         (self.root / "governance/v2-base-delivery.json").write_text('{"future_module":"separate acceptance"}', encoding="utf8")
         check_foundation_baseline(self.root)
+
+    def test_rejects_unapproved_demo_change(self):
+        (self.root / "docs/design/approved-workspace-admin.html").write_text("unapproved layout", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "Approved demo differs"):
+            check_foundation_baseline(self.root)
 
 
 if __name__ == "__main__":

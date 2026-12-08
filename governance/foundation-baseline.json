@@ -80,10 +80,11 @@
       "normalization": "Repository LF line endings; original wording unchanged"
     },
     "demo": {
-      "path": "D:\\AI_DEV\\artifacts\\ops-platform-v2\\prototype-clone\\员工工作站与管理中心-新版.html",
+      "path": "docs/design/approved-workspace-admin.html",
       "sha256": "e607c5d2afe851867420e23ba07694bd1122917962d881965ab8f6e1b5e07dc2",
       "bytes": 195013,
-      "missing_reference_policy": "Recover this exact approved artifact before UI changes; existing confirmed pages must not be redesigned"
+      "missing_reference_policy": "Recover this exact approved artifact before UI changes; existing confirmed pages must not be redesigned",
+      "original_artifact_path": "D:\\AI_DEV\\artifacts\\ops-platform-v2\\prototype-clone\\员工工作站与管理中心-新版.html"
     }
   }
 }

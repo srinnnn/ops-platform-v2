@@ -1,5 +1,9 @@
 # 变更记录 / Changelog
 
+## 2026-12-08 · 完整Demo与项目README入口
+
+将负责人确认的离线Demo按原195,013字节纳入docs/design，保持员工与管理中心内嵌页面、样式和交互原样，固定摘要并在治理检查中防止静默替换。UI.md沿用已批准版本。README重整为产品定位、基础能力、已验快照、历史代码、运行验证、后续开发及文档入口；明确已验基础版、最新主线和未合并在研模块的区别。本次未改变产品页面、API、公司仓或运行环境。 / Preserve the approved demo byte-for-byte and organize the project entry point around the accepted foundation, retained legacy assets and subsequent module delivery.
+
 ## 2026-12-08 · 固定基础建设第一阶段与后续开发边界
 
 记录2026-12-07基础范围24/24真实SIT验收快照（Core93、Portal71、员工机基础连接），固定源码/镜像/证据/UI摘要。新增组件职责、历史Functions隔离、单模块交付任务卡与基础回归要求，并在开发入口引用。历史“未部署”条目保留其当时状态；本次仅工程治理，不改变运行接口、数据库、授权或部署，不代表生产发布。 / Pin the accepted foundation milestone and subsequent module rules; this governance-only change does not modify runtime contracts or grant environment permissions.

@@ -10,6 +10,29 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"[a-f0-9]{40}")
 DIGEST = re.compile(r"[^\s@]+@sha256:[a-f0-9]{64}")
 ADAPTATIONS = {"core": {"Jenkinsfile"}, "portal": {"Jenkinsfile", "tools/bee-publish-portal-46.sh"}}
+RETIRED_CORE_PLANS = frozenset("backend/docs/" + name + ".md" for name in (
+    "BRAND_MODEL_GAP_MATRIX", "DATABASE_PORTABILITY_GAP_MATRIX", "CONTRACT_GAP_REMEDIATION_V1"))
+
+
+def documentation_updates(record: dict, archived: dict, current: dict) -> dict:
+    """Bind this approved documentation cleanup without rebinding old images."""
+    if record.get("schema_version") != 1 or not SHA.fullmatch(record.get("source_commit", "")):
+        raise ValueError("Invalid documentation maintenance provenance")
+    changes = {}
+    for item in record["changes"]:
+        path = item["path"]
+        before = tuple(item["before"])
+        after = tuple(item["after"]) if item["after"] is not None else None
+        if (path in changes or before != archived.get(path) or before[0] != "100644"
+                or not SHA.fullmatch(before[1]) or before == after):
+            raise ValueError("Documentation maintenance must match original Git object and actual change")
+        if (after is None and path not in RETIRED_CORE_PLANS
+                or after is not None and (path != "backend/README.md" or after[0] != "100644" or not SHA.fullmatch(after[1]))):
+            raise ValueError("Documentation maintenance cannot change application code or protected contracts")
+        if current.get(path) != after:
+            raise ValueError("Documentation maintenance differs from current source: " + path)
+        changes[path] = (before, after)
+    return changes
 
 
 def tree(ref: str) -> dict[str, tuple[str, str]]:
@@ -24,7 +47,8 @@ def tree(ref: str) -> dict[str, tuple[str, str]]:
     return result
 
 
-def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict[str, tuple[str, str]]) -> int:
+def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict[str, tuple[str, str]], documentation_changes: dict | None = None) -> int:
+    documentation_changes = documentation_changes or {}
     if manifest.get("schema_version") != 1 or not SHA.fullmatch(manifest.get("upstream_baseline", "")):
         raise ValueError("Invalid delivery source manifest")
     seen = set()
@@ -36,7 +60,11 @@ def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict
         if path in seen or item["mode"] not in ("100644", "100755") or not SHA.fullmatch(item["git_object_id"]):
             raise ValueError("Duplicate path or invalid Git object: " + path)
         seen.add(path)
-        if current.get(path) != (item["mode"], item["git_object_id"]):
+        expected = (item["mode"], item["git_object_id"])
+        maintenance = documentation_changes.get(path)
+        if maintenance and maintenance[0] != expected:
+            raise ValueError("Documentation maintenance does not match original delivery object: " + path)
+        if current.get(path) != (maintenance[1] if maintenance else expected):
             raise ValueError("Source content or file mode changed; rebuild and rebind the delivery: " + path)
         if type(item["company_exact_match"]) is not bool:
             raise ValueError("Company correspondence must be explicit: " + path)
@@ -65,15 +93,18 @@ def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict
         after = {p: v for p, v in current.items() if p.startswith(prefix)}
         if before != after:
             raise ValueError("Historical source or controlled release assets changed: " + prefix)
-    if any(path not in current for path in baseline):
+    if any(path not in current and documentation_changes.get(path, (None, True))[1] is not None for path in baseline):
         raise ValueError("Source synchronization must not delete existing files")
     return len(seen)
 
 
 def main() -> None:
     manifest = json.loads((ROOT / "governance/v2-base-delivery.json").read_text(encoding="utf-8"))
-    count = validate(manifest, tree("HEAD"), tree(manifest["upstream_baseline"]))
-    print(f"PASS: {count} canonical file blobs/modes, company build bindings and retained historical sources")
+    current = tree("HEAD")
+    record = json.loads((ROOT / "governance/core-documentation-maintenance.json").read_text(encoding="utf-8"))
+    changes = documentation_updates(record, tree(record["source_commit"]), current)
+    count = validate(manifest, current, tree(manifest["upstream_baseline"]), changes)
+    print(f"PASS: {count} original delivery entries with {len(changes)} exact approved documentation changes; application blobs/modes, builds and historical sources preserved")
 
 
 if __name__ == "__main__":

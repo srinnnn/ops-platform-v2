@@ -1,184 +1,118 @@
 # OPS PLATFORM V2.0 · 品牌运营中台
 
-为员工提供统一数字工作站，为超级管理员提供员工、品牌、应用及权限管理入口。Portal 承载页面，Core 提供身份、授权、任务、文件、反馈、操作回执和审计，业务模块按需接入。
+为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。
 
-**当前完成基础建设第一阶段。** 2026-12-07，批准的 A1–A24 基础平台及员工机基础连接范围通过24/24验收。后续业务功能独立开发和验收，工程整体进度不能沿用这份100%。
+- **当前进度**：已完成基础建设第一阶段（2026-12-07 通过 A1–A24 共 24 项基础验收）。
+- **版本说明**：后续业务功能将逐个模块独立开发与验收，基础阶段验收通过不代表所有业务功能均已上线或发布生产。
 
-**AI接手入口：** 开始任何新功能或恢复任务，按下方[AI新功能开发流程](#ai-development-workflow)执行；先读适用规则和实际现场，再实现、验收和交付。
+---
 
-## 页面与规范
+## 快速入口
 
-- [已确认的员工工作站与管理中心 Demo](docs/design/approved-workspace-admin.html)：下载原始HTML后用本地浏览器打开，可切换员工工作站和管理中心；GitHub文件页展示源码，不直接运行交互。
-- [UI.md](UI.md)：统一视觉与交互规范，适用于已有和新增页面。
-- [Demo 使用说明](docs/design/README.md)：固定文件摘要、示例数据边界及页面修改约束。
+- **上海 SIT 测试环境**：[打开中台](https://rscsiyu-sit.baozun.com/) · [下载 Windows 客户端](https://rscsiyu-sit.baozun.com/downloads)（需在公司网络下使用本人 UAC 账号登录）
+- **交互原型预览**：[员工工作站与管理中心 Demo](docs/design/approved-workspace-admin.html)
+  > 提示：GitHub 上只能看源码，请下载该 HTML 文件后用本地浏览器打开即可交互体验（本地演示数据不连接真实后端）。
+- **设计规范**：[UI 视觉与交互规范](UI.md) · [Demo 使用约束](docs/design/README.md)
 
-已确认页面按Demo保持结构和功能块，通用组件及新页面遵循UI.md；权限、数据隔离、审计和业务状态依据批准的服务端契约。原品牌欢迎首页、公司UAC登录及RSC标识保留。
+---
 
-## 基础能力与职责
+## 系统组成
 
-| 组成 | 基础职责 |
+| 模块 | 职责说明 |
 | --- | --- |
-| Portal | 品牌欢迎页与登录入口、员工数字工作站、超级管理员管理中心、品牌和应用目录、反馈、任务/文件/回执交互 |
-| Core | UAC绑定、员工管理，品牌/应用/模块/操作/有效期授权，反馈处理，通用任务及状态、文件授权、操作回执、安全审计、受控派发与通知 |
-| Windows员工机客户端 | 经本人确认的设备身份、本人设备状态和心跳；基础在线状态不授予品牌或任务执行权限 |
-| 业务模块 | 按批准品牌范围实现采集、素材处理、配置操作、复查等专项规则；逐模块接入和发布 |
+| **Portal（前端）** | 品牌欢迎页、登录入口、员工工作站、管理中心、品牌与应用目录、反馈及任务/文件/回执交互 |
+| **Core（后端核心）** | 员工管理、UAC 身份绑定、品牌/应用/操作权限控制、通用任务、文件授权、操作回执与安全审计 |
+| **Windows 客户端** | 绑定员工本人设备、上报设备在线状态与心跳（仅代表设备在线，不自动授予业务执行权限） |
+| **业务模块** | 各品牌专属的采集、素材处理、配置等业务规则，按需独立接入和发布 |
 
-UAC负责验证身份，Core管理员工和业务授权；不自动注册员工。超级管理员统一管理，普通员工不能访问管理中心。
+> **权限原则**：公司 UAC 仅负责验证登录身份，不自动创建员工账号；员工与权限由超级管理员在 Core 中统一分配，普通员工无法进入管理中心。
 
-## 已验版本与入口
+---
 
-以下是**2026-12-07验收时的固定快照**，运行环境新状态须重新核对。
+## 代码目录结构
 
-| 对象 | 已验版本 |
-| --- | --- |
-| 统一产品源码 | `d691b21d0a7835b2d1367b6c26948bb2cbcedc6d` |
-| Core公司构建 | BEE #93；公司源码 `0546166199ffb44eaa9431b2f08f59b0c68afb72` |
-| Portal公司构建 | BEE #71；公司源码 `b1f2320e4252d6eb820529df55a807b5bfcaa86e` |
-| 员工机客户端 | 0.2.0，Windows x64，未签名SIT测试版 |
-| 数据库 | PostgreSQL 16.15，44张表、20条迁移账本；已有数据及历史记录保留 |
+| 目录 | 说明 | 是否参与默认构建 |
+| --- | --- | --- |
+| `frontend/frontend/` | 当前 Portal 前端页面与通用组件 | 是 |
+| `backend/` | Core 后端公共服务、数据库迁移与接口契约 | 是 |
+| `employee-agent/` | Windows 员工机客户端源码与安装包资产 | 独立构建 |
+| `functions/` | 历史 P1–P4 及部分品牌脚本 | **否**（默认下线，仅显式指定时测试） |
+| `frontend/modules/p2-image/` | 历史 P2 图片素材独立前端 | **否**（非当前默认入口） |
+| `tests/system/` | 历史多域测试（基础联调改用 `scripts/base-system.sh`） | 按需 |
+| `governance/`、`docs/` | 开发规范、验收基线、设计稿、API 与数据库文档 | 文档与配置 |
 
-- 上海SIT：[中台入口](https://rscsiyu-sit.baozun.com/) · [客户端下载](https://rscsiyu-sit.baozun.com/downloads)，按公司网络和本人UAC权限访问。
-- [基础验收基线](governance/foundation-baseline.json)：完整镜像摘要、证据摘要、数据库与兼容回退、已知限制。
-- [逐文件交付来源](governance/v2-base-delivery.json)：源码与公司构建的文件内容/模式对应；保留其原构建候选语义。
+> **关于历史代码**：仓库内保留了 P1–P4 等旧业务代码，它们默认处于**未上架（OFFLINE）**状态，代码存在不代表功能可用。修改公共层时，请先确认调用关系，不要看到旧名称就直接删除。
 
-GitHub main继续增加文档和功能提交；最新主线、已验产品源码、公司构建源码和实际运行镜像分别记录。SIT验收通过不代表已生产发布。
+---
 
-## 仓库结构与历史代码
+## 本地开发与验证
 
-| 位置 | 用途及默认交付关系 |
-| --- | --- |
-| `frontend/frontend/` | 当前Portal页面和组件；默认基础构建 |
-| `backend/` | Core公共服务、迁移、契约和测试；默认基础构建 |
-| `employee-agent/` | Windows客户端源码、安装及测试资产；独立制品与验收 |
-| `functions/` | 历史P1–P4、品牌执行器及相关测试；默认不交付业务执行 |
-| `frontend/modules/p2-image/` | 保留P2独立业务前端资产，不是当前基础Portal默认业务入口 |
-| `tests/system/` | 历史多域验收；默认基础独立验收使用 `scripts/base-system.sh` |
-| `governance/`、`docs/` | 开发规则、来源、固定基线、设计参照、契约与历史记录 |
+动手改代码前，请先阅读 [AGENTS.md](AGENTS.md) 和 [开发边界说明](governance/zh-CN/foundation-boundary.md)。
 
-**仓库仍有旧代码，尚未整体迁出归档。** 包括P1数据/日报、P2图片素材、P3配置、P4专项执行器，碧柔等品牌工具和旧专项测试。历史业务默认OFFLINE / NOT_RELEASED，源码存在不等于已上架。
+### 1. 前端（Portal）
+需要 **Node 24** 和 **pnpm 11.19.0**。
 
-当前默认GitHub流水线选择Portal + Core；历史专项测试需显式选择 `legacy_functions`。旧模块源码、迁移、数据及审计证据保留。公共层中的历史读取、路由兼容和共享依赖须按调用关系处理，不能看到旧名称就删除。关闭页面入口不能替代直接API、服务身份、派发和定时任务核验。
+```bash
+cd frontend/frontend
+pnpm install --frozen-lockfile
 
-尚在独立分支或本地工作区开发的模块，未合并和验收前不属于main已交付能力。历史PR、旧目录和候选状态应结合其固定版本阅读。
+# 类型检查、测试与构建
+pnpm typecheck
+pnpm test
+pnpm build
 
-## 本地运行与验证
+# 启动本地开发服务（需按 Vite 配置准备本地 TLS 证书及后端代理）
+pnpm dev
+```
 
-先阅读[AGENTS](AGENTS.md)、[开发边界](governance/zh-CN/foundation-boundary.md)及目标模块规则，使用独立分支和隔离配置。
+### 2. 后端（Core）
+需要 **Go 1.26**（见 `backend/go.mod`）及本地隔离数据库。
+- 详细启动步骤与环境变量见：[Core 开发说明](backend/docs/DEVELOPMENT.md) · [Core API 文档](backend/docs/openapi.json)
+- 请使用本地隔离配置，不要将 SIT 测试环境凭据复制到本地。
 
-- **页面预览**：下载完整HTML Demo，本地打开即可；示例操作和浏览器本地记录不连接真实Core。
-- **Portal开发**：进入 `frontend/frontend/`，使用仓库CI固定的Node 24及pnpm 11.19.0。`pnpm install --frozen-lockfile` 后执行 `pnpm typecheck`、`pnpm test`、`pnpm build`。`pnpm dev` 需按现有Vite配置准备本地TLS证书及Core同源代理。
-- **Core开发**：使用 `backend/go.mod` 固定的Go 1.26工具链和隔离数据库配置，参见[Core开发说明](backend/docs/DEVELOPMENT.md)及[API](backend/docs/openapi.json)。公司配置在受控公司仓管理，不复制SIT凭据到本地。
-- **完整基础联验**：参见[统一开发与CI说明](docs/DEVELOPMENT.md)。Linux干净固定提交可运行 `scripts/base-system.sh`，使用双容器与合成身份、不启动Functions；真实UAC、PostgreSQL升级和员工机SIT验收分别保留真实证据。
-- **其他入口**：[Portal本地容器](frontend/docs/V2_LOCAL_CONTAINER.md) · [客户端源码说明](employee-agent/README.md)。组件文档保留历史模式或候选描述时，以固定验收基线确认阶段，不能据此自动启用旧Functions。
+### 3. 全量检查与基础联验
 
-本机快速检查：`python scripts/check_governance.py`、`python scripts/check_boundaries.py`、`python -m unittest discover -s scripts`。本机、合成集成、真实SIT和生产结果分别记录。
+本机提交前可运行快速合规检查：
 
-<a id="ai-development-workflow"></a>
-## AI新功能开发流程
-
-适用于新增功能、模块接入、修复及任务恢复。主控对完整交付负责；技术选择自行处理，不能只做接口或把阶段性成果当成整项完成。沿用[基础边界](governance/zh-CN/foundation-boundary.md)，不重新设计已确认平台。
-
-### 1. 读取规则，核对现场
-
-依次读取本仓库[AGENTS](AGENTS.md)、[规则索引](RULES-INDEX.md)、[基础边界](governance/zh-CN/foundation-boundary.md)、目标目录适用的AGENTS、接口/数据库契约。涉及页面或客户端界面时，读取[UI.md](UI.md)和[完整Demo](docs/design/approved-workspace-admin.html)，核对当前组件、路由和实际交互。
-
-恢复任务先读对应工作树已有的 `TASK_STATE.md`，再核对仓库、remote、分支、HEAD、工作区、提交与操作回执。读取远端main实际SHA和[分支记录](governance/branch-register.json)，不能把旧本地main、历史快照或AI口头汇报当成最新事实。超时或写入结果未知时，先确认是否已经成功，再决定后续动作。
-
-### 2. 固定一个可验收的任务
-
-在已有任务记录中填写[模块任务卡](docs/templates/MODULE_DELIVERY.md)：用户目标、品牌/应用/模块/操作范围、输入与输出、包含和排除项、现有授权、验收节点及真实使用路径。中大型任务在对应开发工作树维护 `TASK_STATE.md`，记录状态、证据、阻塞和下一项具体动作，不重复建立多套进度表。
-
-先用 `rg` 查找现有入口、相近实现、模型、接口、测试和消费者，明确复用、扩展及真实缺口。列出 Portal → Core → Functions/员工机 → 数据或外部系统 → 结果回传的调用链；缺少实际数据时准备契约和可解释的未连接状态，不能用演示数据冒充已经读取成功。
-
-### 3. 建立隔离分支，按依赖安排工作
-
-从核实后的GitHub main新建 `codex/<任务>` 分支及独立工作树。既有在研模块按其批准基线有序集成，不丢弃或覆盖未提交内容；不从退役支线继续开发。主控负责页面、集成及最终验收，有实质独立任务才派Agent；写入任务使用隔离工作树，不同时修改同一批文件。
-
-先固定接口、权限、数据所有权、迁移和状态语义，再并行实现。子Agent交回修改文件、原因、固定SHA、执行命令、测试结果和缺口；主控检查完整Diff和相关调用链，并实际验证，不能仅凭汇报判定完成。
-
-### 4. 完成从入口到结果的实现
-
-- Portal沿用批准Demo和UI组件；连接真实接口，覆盖加载、空数据、无权限、失败、UNKNOWN和恢复状态。
-- Core负责公共身份、授权、通用任务/状态、文件、回执、审计等能力；存在公共缺口先补Core，品牌业务规则放入对应模块。
-- 业务Functions和员工机仅获得指定模块所需能力；客户端在线、应用可见或健康接口成功不能替代业务授权与执行验证。
-- 数据库采用可追溯增量迁移，验证现有结构升级、历史数据保全及新旧版本兼容；不清空数据或重写旧迁移。此前具体备份豁免不能外推到新任务。
-- 操作回执、幂等、失败/UNKNOWN和结果读回贯穿前后端；未知结果不自动重放。涉及通知时，核对触发条件、收件人和授权范围。
-
-同步更新受影响的API、数据库、架构、开发说明及CHANGELOG。公司配置与历史资产按来源合并，不能整仓覆盖；历史Functions不因本模块接入被顺带开放。
-
-### 5. 先完成本地验收和必要复审
-
-按实际改动执行最小必要检查，再补受影响的回归：前后端构建与通信、权限/品牌隔离、反馈回复回读、任务/文件/回执/审计、数据库升级、成功/失败/恢复、确认版页面，以及无Functions基础运行。测试采用隔离配置和获准数据，合成测试不冒充真实环境。
-
-现有检查入口：
-
-```text
+```bash
 python scripts/check_governance.py
 python scripts/check_boundaries.py
 python -m unittest discover -s scripts
 ```
 
-Linux基础构建使用 `bash scripts/ci-target.sh frontend --base-platform` 和 `bash scripts/ci-target.sh backend --base-platform`；同源双容器验收按 `scripts/base-system.sh` 的干净工作树和固定SHA要求执行。完整环境要求见[开发说明](docs/DEVELOPMENT.md)。测试通过且无新变化后不反复重跑；不相关的公司环境审批不得阻塞本地开发。
+Linux 环境下执行基础构建与双容器联验（使用合成身份，不启动历史 `functions`）：
 
-权限与登录、重要数据写入、核心计算、对外通知、大重构或Worker成块后端代码需独立复审。检查实际Diff和调用路径，先修阻断问题，最多两轮；一般文案和低影响样式修改完成自查即可。
+```bash
+bash scripts/ci-target.sh frontend --base-platform
+bash scripts/ci-target.sh backend --base-platform
+# 完整联验（需干净工作树，具体条件见 docs/DEVELOPMENT.md）
+bash scripts/base-system.sh
+```
 
-### 6. 固定提交，通过PR集成
+更多环境说明：[统一开发与 CI 说明](docs/DEVELOPMENT.md) · [Portal 本地容器](frontend/docs/V2_LOCAL_CONTAINER.md) · [客户端源码说明](employee-agent/README.md)
 
-提交前检查完整Diff、敏感信息、旧入口和过时说法，修正受影响链接；只暂存本任务文件，不强推，不夹带其他工作。按项目规则提交独立分支与PR，必要复审及必需CI通过后按已有授权合并，读回远端SHA和最终文件。
+---
 
-`scripts/check_delivery_source.py`核对已提交的HEAD与固定交付来源，不能证明未提交工作已通过。产品改动须重新建立对应的源码/构建映射；不能删除校验、套用旧镜像证据或将旧测试日志改名来制造通过。
+## 开发与协作约定
 
-### 7. 按授权推进公司构建和真实SIT
+- **主干唯一**：`main` 是唯一的集成主线。新需求或修复请从最新 `main` 拉取 `codex/<任务名>` 分支开发，通过 PR 合并。已合并或已弃用的旧分支禁止继续用于发布。
+- **AI 协作者入口**：接手新功能、模块接入或恢复任务前，必须先读 [AGENTS.md 中的 AI 开发流程](AGENTS.md#ai-development-workflow)、[规则索引](RULES-INDEX.md) 和 [模块任务卡模板](docs/templates/MODULE_DELIVERY.md)，核对远端最新提交与现场状态后再动手，不凭旧快照或演示数据推进。
+- **需要负责人拍板的情况**：涉及业务范围或视觉方向调整、权限扩大、真实数据删改、密钥变更、对外通知、非例行费用或新环境发布时，必须先请负责人确认；遇到登录验证（密码、验证码、两步验证）时只请本人完成该步骤。
 
-本地完成后，逐文件合并公司组件仓，保留公司源码、配置和父链。固定 GitHub SHA → 公司GitLab SHA/分支 → BEE构建 → ACR完整Digest → 全部SIT副本；客户端同时固定安装包、协议及源码版本。执行前核对触发器、迁移、影响窗口和可行回退，禁止未知写入盲重试。
+---
 
-以获准真实身份和业务范围，从实际入口验证执行及结果回传、权限拒绝、失败/UNKNOWN/重试和审计。本地成功、HTTP 200、制品入库不能替代真实SIT验收。每次只上架一个明确模块，不自动开放其他历史业务；生产准备与生产发布单独验收和授权。
+## 已验快照与文档索引
 
-### 8. 核实结果，记录交付并收尾
+### 2026-12-07 SIT 验收快照
+> 仅作历史基线参考，实际运行状态请以当前环境为准。
 
-固定源码、产物哈希、测试层级、真实运行版本、授权与不可变验收回执，更新对应TASK_STATE和受影响文档。DONE表示完成操作，VERIFIED表示按验收条件核实；进度按预先固定的已验证节点/适用节点计算，UNKNOWN不算通过。
+- **统一源码提交**：`d691b21d0a7835b2d1367b6c26948bb2cbcedc6d`
+- **公司构建号**：Core `BEE #93` / Portal `BEE #71`
+- **客户端版本**：`0.2.0`（Windows x64，未签名 SIT 测试版）
+- **数据库**：PostgreSQL 16.15（44 张表、20 条迁移记录）
+- **基线详情**：[基础验收基线](governance/foundation-baseline.json) · [逐文件交付来源](governance/v2-base-delivery.json)
 
-交付说明只报使用者得到什么、实际通过什么、固定版本、入口和剩余事项。保留当前运行、恢复依赖和未提交工作；清理不得误删业务数据、证据或其他Agent现场。全部交付项核实后结束；等待身份或外部条件时继续完成不依赖该等待的工作，不让负责人逐项催下一步。
-
-### 必须由负责人决定的情况
-
-业务范围或视觉方向改变、权限扩大、真实数据处理/删除、密钥创建或轮换、对外消息、非例行费用、新环境或发布范围，以及查过证据仍无法判断且影响结果的重大取舍，按既有授权规则确认。相同范围已获批准的不重复询问；登录只请本人完成密码、验证码或两步验证，随后立即接回。只确认身份不代表获得新的业务授权。
-
-## 开发历史
-
-下表记录已发生的工程里程碑，源码合并、真实SIT验收和生产发布分别判断。完整变更见[CHANGELOG](docs/CHANGELOG.md)。
-
-| 时间（上海） | 阶段 | 固定提交及结果 |
-| --- | --- | --- |
-| 2026-11-27 | Monorepo迁移、稳定性及交付治理 | PR #1–#3；迁移合并 `9eb7f29127a1483a928f66dc8ef6a37520a6f1f1`，建立多组件源码与交付入口 |
-| 2026-12-03 | 早期工作站与管理入口统一 | PR #6–#7；`fec8b69dba5644cb63a42878e54dd7c42dd57a1d` 是当时审核起点，不是今天的最新主线 |
-| 2026-12-06 | Portal/Core基础源码与独立验证 | PR #8；`8d06b7bfa2c685ce24810e6c42780239cafd6875`，历史Functions退出默认交付 |
-| 2026-12-07 | 页面纠偏、A23隔离验收、A24客户端接入 | PR #9–#13；统一产品源码 `d691b21d0a7835b2d1367b6c26948bb2cbcedc6d`，基础24节点真实验收证据见固定基线 |
-| 2026-12-08 | 固定基础边界与UI规则、完整Demo和README | PR #14–#15；`447a8c5fe9408a8b85983940769d529a4251bc1f`，治理与设计资产入库，未改变SIT产品版本 |
-| 持续开发 | AF/HCO等单模块接入 | 独立本地工作线，不将其代码存在或局部测试计作main发布或真实业务上线 |
-
-## 分支用途与弃用规则
-
-**唯一集成主线是GitHub `main`。** 新工作从核实后的主线派生 `codex/<任务>`，完成检查后通过PR合入；禁止继续使用已完成或已弃用的旧分支发布新版。既有在研模块按其固定基线有序集成，保留未提交工作，不强行重置。
-
-| 分支/分组 | 用途与状态 |
-| --- | --- |
-| `main` | 唯一统一源码主线，版本以远端实际SHA及检查结果为准 |
-| `codex/v2-af-hco-*` | AF/HCO在研模块及配套工作线，继续按模块任务卡管理，尚非main已交付 |
-| 已合并PR #1–#3、#5–#15的来源分支 | 已完成退役，不再续写或独立发布；保留提交来源 |
-| `codex/v2-component-delivery-remediation` | 弃用的早期三目标交付方案；旧PR #4关闭，保留未合并源码，不自动合入 |
-| `codex/a24-client-sit-connection-20261207` | 原生客户端固定源码参照，保留为安装包溯源，不继续作为开发主线 |
-| 旧 `codex/sit-*` 及早期页面/客户端工作线 | 已被后续基础交付取代入口，停止续写和发布；不声称每个独有提交都已合并 |
-| 本次清理等短期任务分支 | 仅用于对应PR，合并后退役 |
-
-[分支登记](governance/branch-register.json)保留盘点时间、当时SHA、远端与本地状态、工作树是否有未提交内容及弃用依据。它是可追溯快照，不代替每次操作前重新读取现状。弃用表示退出开发/发布入口，Git引用、历史提交和工作树保留；没有执行分支删除、工作树清理或强制覆盖。未知用途的现场保持待核实。
-
-## 文档入口
-
-- [规则索引](RULES-INDEX.md) · [远程交付规范](governance/zh-CN/remote-delivery-policy.md)
-- [Core API](backend/docs/openapi.json) · [Portal API契约](frontend/docs/API_CONTRACT.md)
-- [Core数据库说明](backend/docs/DATABASE.md) · [统一数据库说明](docs/DATABASE.md)
-- [变更记录](docs/CHANGELOG.md) · [历史迁移治理](governance/zh-CN/migration.md)
-- [历史稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md) · [早期六节点记录](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)
-
-历史报告用于追溯当时事实；后续项目状态按各自任务记录、固定验收回执和实际运行证据更新。
+### 常用文档
+- **规范与治理**：[规则索引](RULES-INDEX.md) · [远程交付规范](governance/zh-CN/remote-delivery-policy.md) · [分支状态登记](governance/branch-register.json)
+- **接口与数据**：[Core OpenAPI](backend/docs/openapi.json) · [Portal API 契约](frontend/docs/API_CONTRACT.md) · [Core 数据库说明](backend/docs/DATABASE.md) · [统一数据库说明](docs/DATABASE.md)
+- **历史记录**：[版本变更记录 CHANGELOG](docs/CHANGELOG.md) · [历史迁移治理](governance/zh-CN/migration.md) · [历史稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md) · [早期六节点记录](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)

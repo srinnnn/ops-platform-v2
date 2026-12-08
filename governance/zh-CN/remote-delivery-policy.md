@@ -38,4 +38,7 @@ GitLab 推送、创建远程分支或 MR、修改 hook 或 Job、触发 BEE、�
 3. 仅在取得该仓交付授权后执行正式 GitLab 写入，经既有 BEE/Jenkins 链构建。读回实际 checkout、构建编号和每个目标镜像完整 manifest digest。由 ChatGPT 决定是否进入下一阶段。
 4. 每仓保留 SOURCE_SHA、SOURCE_TREE_ID、TARGET_BASE_SHA、DELIVERY_SHA、逐文件映射与公司文件保留记录、实际构建 SHA/编号、完整 digest、风险结论及回滚方案。本地测试、历史 BEE 回执和本次 BEE 结果分别登记。回滚使用经审核的反向提交，重新核实触发器和授权；镜像与部署回退单独依据已验证 digest。
 
-当前公司授权为 `REMOTE_READ_ONLY=ALLOWED`、`LOCAL_SCRIPT_DEVELOPMENT=ALLOWED`、`SERVER_TERMINAL_WRITE=FORBIDDEN`、`REMOTE_WRITE=CONTROLLED`、`GITLAB_PUSH=NOT_AUTHORIZED`、`BEE_TRIGGER=NOT_AUTHORIZED`、`ACR_PUSH=NOT_AUTHORIZED`、`SIT_DEPLOYMENT=NOT_AUTHORIZED`、`PRODUCTION_RELEASE=NOT_GRANTED`、`PRODUCTION_DEPLOYED=NOT_RUN`、`LIVE=NOT_RUN`。
+本文初始默认授权记录（不覆盖后续已批准执行包）为 `REMOTE_READ_ONLY=ALLOWED`、`LOCAL_SCRIPT_DEVELOPMENT=ALLOWED`、`SERVER_TERMINAL_WRITE=FORBIDDEN`、`REMOTE_WRITE=CONTROLLED`、`GITLAB_PUSH=NOT_AUTHORIZED`、`BEE_TRIGGER=NOT_AUTHORIZED`、`ACR_PUSH=NOT_AUTHORIZED`、`SIT_DEPLOYMENT=NOT_AUTHORIZED`、`PRODUCTION_RELEASE=NOT_GRANTED`、`PRODUCTION_DEPLOYED=NOT_RUN`、`LIVE=NOT_RUN`。
+
+
+2026-12-08：后续开发范围以[基础边界](foundation-boundary.md)为准。过去的具体构建、迁移和SIT切换授权及实绩以固定验收证据为准，不因上述初始默认值被撤销；也不外推为新业务或生产权限。每次执行核对已有授权，范围相同不重复索要，范围扩大按负责人先问清单处理。 / Subsequent work follows the [foundation boundary](foundation-boundary.md). Retain scoped approvals and actual evidence from accepted deliveries; initial defaults neither revoke those approvals nor grant new business or production rights. Reuse identical authorization and seek approval only for expanded scope.

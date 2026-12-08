@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -16,6 +17,34 @@ ANCHOR = re.compile(r'<a id="([a-z][a-z0-9-]+)"></a>')
 LINK = re.compile(r"\]\(([^\s)]+)\)")
 SHA = re.compile(r"[a-f0-9]{40}")
 REQUIRED_SECTIONS = frozenset(("architecture", "source-provenance", "delivery"))
+
+
+def check_foundation_baseline(root: Path = ROOT) -> None:
+    """Keep the accepted foundation distinct from business/production release."""
+    data = json.loads((root / "governance/foundation-baseline.json").read_text(encoding="utf-8"))
+    if (data.get("milestone") != "V2_FOUNDATION_STAGE_1"
+            or data.get("snapshot_not_live_status") is not True
+            or data.get("default_delivery_targets") != ["frontend", "backend"]
+            or data.get("historical_functions_default") != "OFFLINE_NOT_RELEASED"
+            or set(data.get("client_capabilities", [])) != {"device.status", "device.heartbeat"}):
+        raise ValueError("foundation boundary: preserve base-only delivery, historical OFFLINE and device-only scope; business release needs its own approved record")
+    if data.get("progress") != {"verified": 24, "denominator": 24, "percent": 100}:
+        raise ValueError("foundation snapshot: preserve the accepted A1-A24 denominator; track future modules separately")
+    # Use the immutable milestone provenance, not a later module's delivery manifest.
+    delivery = json.loads((root / "governance/foundation-build-provenance.json").read_text(encoding="utf-8"))
+    for component in ("core", "portal"):
+        accepted = data["running_at_acceptance"][component]
+        built = delivery["components"][component]
+        if (accepted["company_sha"] != built["company_sha"]
+                or accepted["bee_build"] != built["BEE"]["number"]
+                or not built["image_digest_ref"].endswith("@" + accepted["digest"])):
+            raise ValueError(f"foundation snapshot: {component} commit/build/digest must match its recorded delivery provenance")
+    ui = data["approved_ui"]["rules"]
+    if ui["path"] != "UI.md" or hashlib.sha256((root / "UI.md").read_bytes()).hexdigest() != ui["sha256"]:
+        raise ValueError("UI.md differs from its approved reference; restore it or record an explicitly approved UI baseline change")
+    for item in data["evidence"].get("receipt"), data["evidence"].get("independent_review"):
+        if not item or not re.fullmatch(r"[a-f0-9]{64}", item.get("sha256", "")):
+            raise ValueError("foundation snapshot: receipt and independent review require SHA256 bindings")
 
 
 def metadata(text: str, path: Path) -> dict[str, str]:
@@ -102,6 +131,7 @@ def main() -> None:
         source = ROOT / path
         check_links(source, source.read_text(encoding="utf-8"))
     check_sources()
+    check_foundation_baseline()
     print(f"PASS: {len(docs[0])} bilingual pair(s), links, and seven source identities")
 
 

@@ -1,0 +1,29 @@
+{
+  "source_commit": "d691b21d0a7835b2d1367b6c26948bb2cbcedc6d",
+  "source_path": "governance/v2-base-delivery.json",
+  "source_sha256": "e93fcd5832a24d01b6500c7ff05bf890aa19608025eec23d17f97911dbc2f422",
+  "components": {
+    "core": {
+      "company_sha": "0546166199ffb44eaa9431b2f08f59b0c68afb72",
+      "BEE": {
+        "number": 93,
+        "id": 1355811,
+        "source": "0546166199ffb44eaa9431b2f08f59b0c68afb72",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/93/",
+        "result": "SUCCESS"
+      },
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:45e17ebbdb5419884931f47711de41e18586ae7d3841e3618943033b0a991b9b"
+    },
+    "portal": {
+      "company_sha": "b1f2320e4252d6eb820529df55a807b5bfcaa86e",
+      "BEE": {
+        "number": 71,
+        "id": 1355809,
+        "source": "b1f2320e4252d6eb820529df55a807b5bfcaa86e",
+        "url": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/71/",
+        "result": "SUCCESS"
+      },
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:89a7d3ba9c04a2ebe40dd65a5b3118c5b8401a6677151ad7bce4b7016f1d8822"
+    }
+  }
+}

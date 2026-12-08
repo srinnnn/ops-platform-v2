@@ -1,5 +1,9 @@
 # 变更记录 / Changelog
 
+## 2026-12-08 · 固定基础建设第一阶段与后续开发边界
+
+记录2026-12-07基础范围24/24真实SIT验收快照（Core93、Portal71、员工机基础连接），固定源码/镜像/证据/UI摘要。新增组件职责、历史Functions隔离、单模块交付任务卡与基础回归要求，并在开发入口引用。历史“未部署”条目保留其当时状态；本次仅工程治理，不改变运行接口、数据库、授权或部署，不代表生产发布。 / Pin the accepted foundation milestone and subsequent module rules; this governance-only change does not modify runtime contracts or grant environment permissions.
+
 ## 2026-12-07 · 员工机基础连接候选（尚未部署 SIT）
 
 员工机客户端和安装程序统一使用原 RSC 标识及确认版蓝白样式，补齐帮助、下载和本人设备确认页面；实际安装、重启、卸载保全以及桌面和小屏布局已在本机核实。下载仅接受固定版本、路径和摘要的安装包，当前 Windows 候选未签名。设备身份只允许读取本机状态和发送心跳，不获得品牌、应用或任务执行权限。

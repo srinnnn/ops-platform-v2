@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "milestone": "V2_FOUNDATION_STAGE_1",
+  "status": "VERIFIED",
+  "verified_at": "2026-12-07T21:47:40.457781+08:00",
+  "snapshot_not_live_status": true,
+  "github_fixed_sha": "d691b21d0a7835b2d1367b6c26948bb2cbcedc6d",
+  "native_fixed_sha": "59b0483129af9030db195d9181970e2e8952420e",
+  "progress": {
+    "verified": 24,
+    "denominator": 24,
+    "percent": 100
+  },
+  "progress_scope": "Approved A1-A24 foundation and personal-device base connection only; not overall software programme or production release",
+  "default_delivery_targets": [
+    "frontend",
+    "backend"
+  ],
+  "historical_functions_default": "OFFLINE_NOT_RELEASED",
+  "client_capabilities": [
+    "device.status",
+    "device.heartbeat"
+  ],
+  "running_at_acceptance": {
+    "core": {
+      "bee_build": 93,
+      "company_sha": "0546166199ffb44eaa9431b2f08f59b0c68afb72",
+      "digest": "sha256:45e17ebbdb5419884931f47711de41e18586ae7d3841e3618943033b0a991b9b",
+      "release_task": 1043503
+    },
+    "portal": {
+      "bee_build": 71,
+      "company_sha": "b1f2320e4252d6eb820529df55a807b5bfcaa86e",
+      "digest": "sha256:89a7d3ba9c04a2ebe40dd65a5b3118c5b8401a6677151ad7bce4b7016f1d8822",
+      "release_task": 1043438
+    }
+  },
+  "database_at_acceptance": {
+    "engine": "PostgreSQL16.15",
+    "instance": "bz_nova_sit",
+    "database": "rsc-1zu",
+    "tables": 44,
+    "migrations": 20,
+    "only_incremental_migration": "0025_employee_device_bindings",
+    "old_business_and_original_audit_rows_preserved": true,
+    "prior_expired_device_retained": true,
+    "backups_waived_by_owner_not_performed": true
+  },
+  "rollback_at_acceptance": {
+    "compatible_core_build": 92,
+    "off_task": 1043499,
+    "return_task": 1043503,
+    "explicit_target_HA_renewal_verified": true,
+    "old_90_88_not_compatible_with_current_ledger": true,
+    "first_cycle_expired_identity_not_claimed_as_automatic_recovery": true
+  },
+  "limitations": [
+    "SIT test installer is unsigned; no production release claimed",
+    "Existing business Functions execution routes denied; not a claim all historical physical instances or schedulers were stopped",
+    "Owner-approved historical module exclusions and backup waiver remain in force",
+    "Device credentials expire under existing policy; expiry is not a permanent login or automatic renewal claim"
+  ],
+  "evidence": {
+    "receipt": {
+      "path": "D:\\AI_DEV\\artifacts\\ops-platform-v2\\a24-client-sit-connection\\a24-acceptance-receipt.json",
+      "sha256": "e6fb25efa94cdf67d6a390803c0198d9a08452cd99bffab9c5eedff812827110"
+    },
+    "independent_review": {
+      "path": "D:\\AI_DEV\\artifacts\\ops-platform-v2\\a24-client-sit-connection\\a24-independent-final-closure.json",
+      "sha256": "39d2c907bd8e5665b839885a18e1d9faf11b7a7d741e3e0a6093ac854a19a1de"
+    },
+    "portable_source": "governance/foundation-build-provenance.json",
+    "missing_evidence_policy": "Recover original evidence by hash; do not infer live state or regenerate PASS"
+  },
+  "approved_ui": {
+    "rules": {
+      "path": "UI.md",
+      "sha256": "e691ca4d799855cc12617db54960db28030b8e32634c11925f9f6fb8b5aafa2f",
+      "original_file_sha256": "e691ca4d799855cc12617db54960db28030b8e32634c11925f9f6fb8b5aafa2f",
+      "normalization": "Repository LF line endings; original wording unchanged"
+    },
+    "demo": {
+      "path": "D:\\AI_DEV\\artifacts\\ops-platform-v2\\prototype-clone\\员工工作站与管理中心-新版.html",
+      "sha256": "e607c5d2afe851867420e23ba07694bd1122917962d881965ab8f6e1b5e07dc2",
+      "bytes": 195013,
+      "missing_reference_policy": "Recover this exact approved artifact before UI changes; existing confirmed pages must not be redesigned"
+    }
+  }
+}

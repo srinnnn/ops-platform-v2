@@ -1,5 +1,7 @@
 # 中台 V2.0 开发规则 / Ops Platform V2.0 development rules
 
+后续开发先读[基础平台边界与模块接入规则](governance/zh-CN/foundation-boundary.md)及[已验基线](governance/foundation-baseline.json)。A1–A24 的100%仅代表基础建设第一阶段；历史业务默认不开放。页面严格遵守已确认Demo与[UI.md](UI.md)。 / Start subsequent development with the [foundation boundary](governance/en-US/foundation-boundary.md) and [accepted baseline](governance/foundation-baseline.json). The milestone is foundation-only; historical business execution remains disabled. Preserve the approved demo and UI rules.
+
 所有 V2 交付任务先读[远程访问与交付规范](governance/zh-CN/remote-delivery-policy.md)。开发在本地 Windows 完成；公司服务器终端只读。 / Apply the [remote access and delivery policy](governance/en-US/remote-delivery-policy.md) to all V2 tasks. Develop on local Windows and keep corporate server terminals read-only.
 
 开发前使用并核对安装的 software-delivery-control 1.6.4，阅读 [规则索引](RULES-INDEX.md)、[迁移治理](governance/zh-CN/migration.md) 和本地模块规则。以已批准 ADR 和版本化契约为依据。未完成的候选变更须标记状态。

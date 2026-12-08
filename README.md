@@ -1,6 +1,10 @@
 # 中台 V2.0 / Ops Platform V2.0
 
-当前 V2.0 默认交付仅包含 Portal 和 Core；历史 Functions、业务模块及专项测试保留源码，按模块另行批准接入。公司运行配置和历史发布制品继续保存在受控公司仓，不随统一源码导入。当前逐文件来源和已完成公司构建见[交付来源清单](governance/v2-base-delivery.json)；镜像入库不代表已部署上海 SIT。
+**基础建设第一阶段已验收，不代表整个工程完成。** 2026-12-07基础范围24/24通过，上海SIT已验快照为Core #93、Portal #71及员工机0.2.0基础连接；并非当前实时探测或生产上线。后续工作统一依据[开发边界](governance/zh-CN/foundation-boundary.md)、[固定验收基线](governance/foundation-baseline.json)及[模块任务卡](docs/templates/MODULE_DELIVERY.md)。历史Functions继续独立准入。
+
+The first foundation milestone passed on 2026-12-07; this is not programme completion or a production launch. Follow the [foundation boundary](governance/en-US/foundation-boundary.md) and timestamped baseline for subsequent modules.
+
+当前 V2.0 默认交付仅包含 Portal 和 Core；历史 Functions、业务模块及专项测试保留源码，按模块另行批准接入。公司运行配置和历史发布制品继续保存在受控公司仓，不随统一源码导入。当前验收快照见上方固定验收基线，以下候选清单保留构建时的历史状态。逐文件来源和已完成公司构建见[交付来源清单](governance/v2-base-delivery.json)；镜像入库不代表已部署上海 SIT。
 
 V2.0 ships Portal and Core by default. Historical Functions and their dedicated tests remain available for separately approved module releases. Company runtime profiles and release assets stay in their controlled repositories. The [delivery source manifest](governance/v2-base-delivery.json) binds the application files to the verified company builds; registry publication is not SIT deployment.
 

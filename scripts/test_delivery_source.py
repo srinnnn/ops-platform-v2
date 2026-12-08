@@ -61,7 +61,17 @@ class DeliverySourceTests(unittest.TestCase):
             item = next(x for x in record["changes"] if x["after"] is not None)
             item[field][1] = "0" * 40
             with self.subTest(field=field), self.assertRaises(ValueError):
-                documentation_updates(record, self.archived, self.current)
+                changes = documentation_updates(record, self.archived, self.current)
+                validate(self.manifest, self.current, self.baseline, changes)
+
+    def test_future_delivery_can_bind_new_readme_without_reusing_old_exception(self):
+        path = "backend/README.md"
+        current = {**self.current, path: ("100644", "1" * 40)}
+        with self.assertRaisesRegex(ValueError, "Source content or file mode changed"):
+            validate(self.manifest, current, self.baseline, self.changes)
+        manifest = deepcopy(self.manifest)
+        next(x for x in manifest["file_mapping"] if x["path"] == path)["git_object_id"] = "1" * 40
+        self.assertEqual(validate(manifest, current, self.baseline, self.changes), len(manifest["file_mapping"]))
 
 
 if __name__ == "__main__":

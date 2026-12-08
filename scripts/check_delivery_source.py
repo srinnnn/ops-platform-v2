@@ -29,8 +29,6 @@ def documentation_updates(record: dict, archived: dict, current: dict) -> dict:
         if (after is None and path not in RETIRED_CORE_PLANS
                 or after is not None and (path != "backend/README.md" or after[0] != "100644" or not SHA.fullmatch(after[1]))):
             raise ValueError("Documentation maintenance cannot change application code or protected contracts")
-        if current.get(path) != after:
-            raise ValueError("Documentation maintenance differs from current source: " + path)
         changes[path] = (before, after)
     return changes
 
@@ -62,9 +60,10 @@ def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict
         seen.add(path)
         expected = (item["mode"], item["git_object_id"])
         maintenance = documentation_changes.get(path)
-        if maintenance and maintenance[0] != expected:
-            raise ValueError("Documentation maintenance does not match original delivery object: " + path)
-        if current.get(path) != (maintenance[1] if maintenance else expected):
+        # A future delivery can bind a newer README normally; an old maintenance
+        # exception must not freeze that file forever or bypass a new mismatch.
+        observed = current.get(path)
+        if observed != expected and not (maintenance and maintenance[0] == expected and observed == maintenance[1]):
             raise ValueError("Source content or file mode changed; rebuild and rebind the delivery: " + path)
         if type(item["company_exact_match"]) is not bool:
             raise ValueError("Company correspondence must be explicit: " + path)

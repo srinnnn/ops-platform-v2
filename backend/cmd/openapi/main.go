@@ -267,6 +267,7 @@ func main() {
 			if existing, ok := op["parameters"].([]any); ok {
 				params = existing
 			}
+			platformDictionaryOperation(op, method, path)
 			receiptOpenAPIOperation(op, method, path, params, types, protectedRoutes[pattern])
 			sharedIntegrationOperation(op, method, path, params)
 			if method == "get" {

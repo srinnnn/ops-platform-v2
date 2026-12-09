@@ -1878,6 +1878,216 @@
         }
       }
     },
+    "/api/core/v1/admin/platform-dictionary": {
+      "get": {
+        "description": "仅有效超级管理员；平台级只读元数据，独立于品牌、店铺、P1和Functions。详见API_CONTRACT.md。",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "enum": [
+                "tencent-youshu"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "catalog_sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "catalog_version": {
+                      "type": "string"
+                    },
+                    "datasets": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fields": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "data_type": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "definition": {
+                                  "type": "string"
+                                },
+                                "key": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "source_url": {
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "unverified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "grain": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "source_url": {
+                            "type": "string"
+                          },
+                          "unverified_attributes": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "platform_id": {
+                      "const": "tencent-youshu",
+                      "type": "string"
+                    },
+                    "platform_name": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "checked_at": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "enum": [
+                        "awaiting_source",
+                        "verified"
+                      ],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "platform_id",
+                    "platform_name",
+                    "catalog_version",
+                    "catalog_sha256",
+                    "status",
+                    "sources",
+                    "datasets",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "平台目录；verified只表示已收录的元数据有官方依据，不表示查询接口或物理表已核实。"
+          },
+          "400": {
+            "description": "非法、未知或重复参数"
+          },
+          "401": {
+            "description": "未认证"
+          },
+          "403": {
+            "description": "非有效超级管理员"
+          },
+          "404": {
+            "description": "版本或数据集不存在"
+          },
+          "503": {
+            "description": "身份验证或授权依赖不可用"
+          }
+        }
+      }
+    },
     "/api/core/v1/admin/platform-task-summary": {
       "get": {
         "description": "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai), brand, application, source module, and current raw state. Unknown sources and missing scopes are excluded.",
@@ -12167,57 +12377,6 @@
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"
-          }
-        }
-      }
-    },
-    "/api/core/v1/admin/platform-dictionary": {
-      "get": {
-        "description": "仅有效超级管理员；平台级只读元数据，独立于品牌、店铺、P1和Functions。详见API_CONTRACT.md。",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "platform",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "tencent-youshu"
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "dataset",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "version",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "平台目录，含版本、摘要、来源、数据集及未知属性标记"
-          },
-          "400": {
-            "description": "非法、未知或重复参数"
-          },
-          "401": {
-            "description": "未认证"
-          },
-          "403": {
-            "description": "非有效超级管理员"
-          },
-          "404": {
-            "description": "版本或数据集不存在"
           }
         }
       }

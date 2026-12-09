@@ -3,13 +3,12 @@ import os
 import hashlib
 from pathlib import Path
 
-import playwright
-from playwright.sync_api import sync_playwright
-
 _NODE_SHA256 = "14c768f33959dd5678c37be4d8c31784f6821dedd3b7fe49831858d6d1345623"
 
 
 def _pin_driver():
+    import playwright
+
     node = Path(playwright.__file__).parent / "driver" / "node.exe"
     if not node.exists() and node.with_suffix('.exe.xz').is_file():
         import lzma
@@ -71,6 +70,8 @@ class BrowserControl:
         self.profile.mkdir(parents=True, exist_ok=True)
         _reject_reparse(self.profile)
         _pin_driver()
+        from playwright.sync_api import sync_playwright
+
         self.playwright = sync_playwright().start()
         try:
             # Playwright's persistent launch uses the CDP pipe; no TCP debug port.

@@ -167,6 +167,10 @@ Rapido上架前后 `POST /rapido/tasks/{task_id}/issue-handling` 使用本人会
 
 短期执行端完成事件的 `result_ref` 为本次持久化结果编号。直到 Core 明确返回 `closure_state=RECEIVED`，任务保持待核对状态。ANF/HCO 工具暂时返回 `409 P4_STOP_NOT_CONFIRMED` 时，员工端在授权时间内继续等同一份回执。
 
+Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可信读回服务端结果及当前已验证归档，停止接收采集RPC并等待所有请求退出，再实际关闭本次独立Chrome，才签发原P4_STOP_V1证明。业务result摘要与归档文件摘要分别核对；local_run_id绑定任务、业务摘要及当前文件ID/摘要/大小，券人工修订后未确认的旧证明不能冒当前输出。Functions仍逐次核当前租约、信任及原Core关闭回执，不以collector_finish或浏览器关闭提示代替Core RECEIVED。
+
+本体按已验证工具范围读取私有data/collector-stop-signers/<tool>/signer.json，精确字段为brand_id/application_id/store_id/key_id/key_file；只可引用同tool私有子目录中的合法既有32字节密钥，不生成或借用其他品牌密钥，无配置拒绝执行。仅这两品牌在现Windows DPAPI保护下按task+scope+portal保存原短期授权，恢复仍检查原有效期并逐次经Core鉴权，不重新领任务或采集。已持久停止证明可按原日志补提交，Core确认关闭后只清本任务临时授权；旧进程未知、残留通道或尚无持久证明则保持待协调，不自报已关闭。所有授权、密钥及真实信任配置另按批准范围执行，合成签名联验不代表真实店铺或安装后exe通过。
+
 ## BAPE 本机停止回执
 
 受控侧车的 `/api/v1/brands/BAPE/prices/status` 增加 `capabilities.p4_stop_proof` 和 `p4_stop_proof_brand_id`。员工端在下载和上传原表前核对该能力、品牌和店铺。`POST /verifications` 使用原有本机 Bearer、任务 ID 作为 `Idempotency-Key`，并携带与 ANF/HCO 相同的 `p4_execution`。侧车按已登记文件摘要、专用店铺和发起范围保存绑定，再调用固定 V24 核价。完全相同的启动请求读回原批次。绑定不一致返回 409。

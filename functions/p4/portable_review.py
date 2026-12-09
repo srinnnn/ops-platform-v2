@@ -101,7 +101,7 @@ def await_approval(client, verifier, stop, *, timeout=WAIT_SECONDS):
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                           *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device,
-                          collector_channel=None, collector_launch_url=None):
+                          collector_channel=None, collector_launch_url=None, collector_control=None):
     portal = https_origin(portal)
     collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review')
     bape_config = {}
@@ -118,14 +118,18 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         local_origin = loopback_tool_origin(local_origin)
     if not collector and not local_token:
         raise ValueError("P4_LOCAL_TOOL_CONFIGURATION_REQUIRED")
-    verifier = base64url(secrets.token_bytes(32))
-    challenge = base64url(sha256(verifier.encode("ascii")).digest())
-    connect = portal + "/p4/connect#" + urlencode({**scope, "code_challenge": challenge})
-    if not browser_open(connect):
-        raise ValueError("P4_PORTAL_BROWSER_UNAVAILABLE")
-    with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
-        payload = await_approval(client, verifier, stop)
+    payload = collector_control.load_grant(scope, portal) if collector and collector_control is not None else None
+    if payload is None:
+        verifier = base64url(secrets.token_bytes(32))
+        challenge = base64url(sha256(verifier.encode("ascii")).digest())
+        connect = portal + "/p4/connect#" + urlencode({**scope, "code_challenge": challenge})
+        if not browser_open(connect):
+            raise ValueError("P4_PORTAL_BROWSER_UNAVAILABLE")
+        with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
+            payload = await_approval(client, verifier, stop)
     resource, generation, bearer, expires = validate_grant(payload, scope)
+    if collector and collector_control is not None:
+        collector_control.save_grant(scope, portal, payload)
     config = {
         "P4_DEVICE_ORIGIN": portal,
         "P4_DEVICE_BRAND_ID": scope["brand_id"],
@@ -139,10 +143,11 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         config.update(P4_COLLECTOR_CHANNEL=str(collector_channel),
                       P4_COLLECTOR_LAUNCH_URL=collector_launch_url)
     config.update(bape_config)
-    run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires)
+    options = {'collector_control': collector_control} if collector_control is not None and collector else {}
+    run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires, **options)
 
 
-def main():
+def main(*, collector_control=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portal-origin", required=True, help="Trusted HTTPS Portal origin from installation")
     parser.add_argument("--root", type=Path, required=True)
@@ -167,7 +172,8 @@ def main():
                          'columbia':'bkelninghhoijkmonjhhddegpdonleco'}[tool]
             options = {'collector_channel':args.root / (tool + '-collector.json'),
                        'collector_launch_url':f'chrome-extension://{extension}/collector.html'}
-        start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop, **options)
+        start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop,
+                              collector_control=collector_control, browser_open=webbrowser.open, **options)
     except (ValueError, OSError) as exc:
         # Keep browser/HTTP response bodies and temporary credentials out of launcher diagnostics.
         if type(exc) is ValueError and str(exc).isidentifier() and str(exc).isupper():

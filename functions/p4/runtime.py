@@ -35,12 +35,16 @@ class CollectorSession:
         self.uploads, self.downloads = {}, {}
         self.last_task = None
         self.consumed = False
+        self.closed = False
+        self.stop_facts = None
         self.token = uuid.uuid4().hex + uuid.uuid4().hex
 
     def dispatch(self, message):
         import base64
         import hashlib
         with self.lock:
+            if self.closed:
+                raise ValueError('COLLECTOR_CHANNEL_CLOSED')
             if not isinstance(message, dict) or message.get('task_id') != self.bridge.tid:
                 raise ValueError('COLLECTOR_TASK_MISMATCH')
             self.bridge.verify_lease()
@@ -115,6 +119,10 @@ class CollectorSession:
         session = self
 
         class Handler(BaseHTTPRequestHandler):
+            def setup(self):
+                super().setup()
+                self.connection.settimeout(10)
+
             def log_message(self, *_):
                 pass
 
@@ -143,6 +151,9 @@ class CollectorSession:
                 self.wfile.write(data)
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        # Shutdown evidence requires every handler to exit, not just the accept loop.
+        self.server.daemon_threads = False
+        self.server.block_on_close = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.channel.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -158,6 +169,10 @@ class CollectorSession:
         return self
 
     def __exit__(self, *_):
+        # Dispatch holds this lock through its lease check and operation. Once
+        # acquired, all prior business calls have finished and later ones refuse.
+        with self.lock:
+            self.closed = True
         # Remove only this session's discovery file; never remove a newer session.
         try:
             if json.loads(self.channel.read_text('utf-8')).get('token') == self.token:
@@ -166,6 +181,9 @@ class CollectorSession:
             self.server.shutdown()
             self.server.server_close()
             self.thread.join(timeout=2)
+            if self.thread.is_alive():
+                raise ValueError('COLLECTOR_RPC_STOP_UNCONFIRMED')
+            self.stop_facts = {'closed': True, 'active_operations': 0}
 
 class LeasedClient:
     def __init__(self,client,resource,assignment,revision,on_failure=None):

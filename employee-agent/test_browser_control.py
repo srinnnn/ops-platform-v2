@@ -4,6 +4,7 @@ import subprocess
 import unittest
 import hashlib
 import lzma
+import sys
 from types import SimpleNamespace
 from unittest import mock
 from pathlib import Path
@@ -15,14 +16,14 @@ class BrowserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);driver=root/'driver';driver.mkdir();raw=b'synthetic-node'
             (driver/'node.exe.xz').write_bytes(lzma.compress(raw))
-            with mock.patch('browser_control.playwright', SimpleNamespace(__file__=str(root/'__init__.py'))),mock.patch('browser_control._NODE_SHA256',hashlib.sha256(raw).hexdigest()):
+            with mock.patch.dict(sys.modules,{'playwright':SimpleNamespace(__file__=str(root/'__init__.py'))}),mock.patch('browser_control._NODE_SHA256',hashlib.sha256(raw).hexdigest()):
                 _pin_driver()
             self.assertEqual((driver/'node.exe').read_bytes(),raw)
 
     def test_bad_compressed_driver_never_replaces_an_existing_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);driver=root/'driver';driver.mkdir();(driver/'node.exe.xz').write_bytes(lzma.compress(b'bad'))
-            with mock.patch('browser_control.playwright', SimpleNamespace(__file__=str(root/'__init__.py'))),mock.patch('browser_control._NODE_SHA256','0'*64):
+            with mock.patch.dict(sys.modules,{'playwright':SimpleNamespace(__file__=str(root/'__init__.py'))}),mock.patch('browser_control._NODE_SHA256','0'*64):
                 with self.assertRaisesRegex(RuntimeError,'完整性'):_pin_driver()
                 self.assertFalse((driver/'node.exe').exists())
                 (driver/'node.exe').write_bytes(b'preserve-existing')

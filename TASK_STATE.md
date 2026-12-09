@@ -12,6 +12,28 @@
 
 ### 最新顺序门禁与节点①现场（覆盖前述并行安排）
 
+#### 节点⑤关闭链及启动修复最新核实（整体60%，等待统一新包）
+
+- 最新收口：关闭链第二轮仅限量问题复核已解除；同伴用client锁Python实际内联断言exit0/1.109秒（其env无pytest，未报pytest通过），超限密文不解密/明密文不写/proof不close、正常恢复全真。主控已完整读产品Diff，修后59项通过48.29秒，扩展Chrome项另在正确client锁环境1通过3.458秒；fresh关闭实链2通过43.14秒。启动最后Tk按需加载及原错误提示回归主控14项4.554秒通过；前端23项/typecheck/build均已核。现产品代码全部冻结，再固定源码/映射并同0.2.0重建；此前失败包保留，仍不算8秒或20秒达标。
+
+- 关闭链产品已按原P4_STOP_V1补完并冻结：BrandWorker可信业务/当前文件双摘要→真实loopback RPC拒新请求且所有handler退完→本体专用Chrome实际close→原scope签名并持久proof→Functions当前租约/信任/结果与归档核验→Core原closure RECEIVED；web_device_worker原逻辑未改，旧AF/HCO/BAPE默认路径保留。每tool私有data/collector-stop-signers/<tool>/signer.json读取合法key引用，不再用单个全局env切品牌，不触原AF/HCO signer配置。
+- 主控fresh进程实际E2E2 passed43.14秒，D:/AI_DEV/artifacts/ops-platform-v2/p4-node5-close-main-20261209-201905/：Rapido/Columbia各真实Core+Functions+loopback native帧RPC+实际独立测试Chrome，均RECEIVED；Rapido HTTP已commit丢回执后同journal补交，claim/采集/Chrome-start各1次。两证据SHA ff73f229415057642a1448432bd75288941ba9b377a5b846485792f79f96ea12 / c61bea05f564ce57a3e660647d7e700d28248764cfc3cafd785ba6242e7a629c。合成材料/签名器、非安装exe/商家，不冒真实线上通过。
+- 原短期grant仅新两品牌用现Windows DPAPI按task+scope+portal加密缓存；不改现设备身份文件/不造key/不扩期限，恢复仍原validate+Core鉴权。已有持久proof可只补交，未知旧Chrome/遗留channel/仅report尚无proof仍PENDING协调，不自动重采。Core确认RECEIVED后仅清本任务临时grant。首次打开Chrome延迟到真实approval/collector launch，journal-only恢复不新开浏览器。
+- 独审首轮发现凭据/proof文件无界读取；已最小64KiB grant、8KiB proof wrapper读写限量，超限在解密/JSON/close前拒绝。同伴59 passed46.68秒（真实扩展Chrome一项按环境分开），第二轮只核此点进行中。主控修后组合59 passed/1项因vp4旧Playwright被pin拒，唯一项改回client-build锁环境实际1 passed3.458秒；日志p4-node5-final-regression-20261209-203011保留失败环境事实，不称原组合全绿。需要真实浏览器的客户端单测一律client-build；关闭整链按fresh pytest进程局部现锁依赖并断言路径/版本/Node pin，绝不去掉guard。
+- 启动源码最小修：app延后仅demo/selftest依赖，BrowserControl延后真正浏览器所需Playwright导入，Tk仅按真实界面/错误需求载入；原_reject_reparse及两次ACL/私有目录/Node pin不变。保现--review-url精确3参数入口和完整URI scope校验；同exe精确旧注册command认可且保留，其他handler仍拒绝，没写真实HKCU。主控最终client-build14项4.554秒通过，原31项窗口/目录安全同伴108.525秒通过，独审首轮无阻断；新exe尚未构建，原9.397秒失败不抹掉。
+- 现失败onefile包只读索引：解出1186文件/71173592原始字节；driver25文件34245046B（Node.xz26285920B），Tk/Tcl脚本921文件4014211B；P4内部63文件369731B。只作定位，不由体积推导实际速度、不提前改缓存或安装架构。原0.2.0本体不变，统一新SHA后重新构建才可报8秒指标。
+- 主控修正券展示同类遗漏：passed/problem/stale原先均被dropdown显示待核对，现显示实际中文意见，员工明细隐藏Rapi券内部data/rules指纹但提交数据不变；23项前端9.49秒、typecheck、build6.63秒实际通过。原BAPE字节属性例外移到导入目录自己的.gitattributes，保证拆到公司Functions仓仍按原字节，无业务算法变化。
+
+#### 节点⑤新增实际阻断与进行中修复（覆盖下段旧准备，60%）
+
+- 已本地提交产品8ed4c4119675c31af437a03e3aed347f5549fe9b，补两个Dockerfile遗漏原product-generator.js后产品固定为ee6b39342be9f4157cb8a7eacb08c14ef85c46e1；最新映射提交4fd4be0，实际--candidate1651新映射+772历史通过。此后下列修复仍未冻结，ee6b包不算最终交付；须再固定新产品SHA/映射与重新构建，不能借旧source验收。
+- 干净构建树C:/Users/18092/.codex/worktrees/p4-three-brand-build-8ed4c41/ops-platform-v2（目录名为起始SHA，现HEAD实际ee6b）已挂到本聊天。用主树锁定venv构建现0.2.0成功，D:/AI_DEV/artifacts/ops-platform-v2/p4-existing-client-final-20261209/，client/setup均49914963B、SHAa4d1dc120cf8c58a2e8b0df04163d63ee3845ad12409cda61dc1090821ea26a4；61源文件+63组件/125归档条目均逐字节匹配HEAD真实blob，构建内--p4-check/来源守卫通过。
+- 启动硬指标FAIL：D盘新LOCALAPPDATA首次10.636412秒；同包一次C盘实际目标结构对照窗口8.364008秒/两按钮9.397093秒，正常关闭0，均保留原回执。只复制新临时目录，不是安装、不写HKCU，不能冒20秒安装。外部诊断一次：应用子进程3.175s、第一PowerShell5.053→6.198、窗口7.825、第二PowerShell7.904→8.560、按钮8.805，DIAGNOSTIC_ONLY不挑样报通过。packaging独占app.py/browser_control.py延后仅demo/selftest及真正浏览器所需导入，所有ACL/私有路径检查保留；不预报<=8，须修后固定源码重建重测。
+- 当前真实ops-p4-review HKCU仍是同C:/.../app/agent.exe --review-url "%1"，native host不存在；新app此前不识别已注册flag、register_collectors误当其他handler拒绝。已划精确兼容修复：packaging在app解析保旧flag且仍严核URI；device在p4_components只认可同exe精确旧command并保留，其余handler仍拒绝，均不写真实注册表。此真实缺口不能留到安装才发现。
+- 关闭证明核心缺口已实读：新BrandWorker无stop_context/证明provider；通用证明只ANF/BAPE；Functions.certify_stop沿旧result_receipt/output_sha结构；本体Chrome只在portable结束后finally才close，故Core必留CLEANUP_PENDING且关闭后不补提交。不是仅配置缺失，也不能先要求Core CLOSED再等外层close。已授权device在现协议内最小补实际顺序：可信结果/归档→RPC停止/零dispatch→关本次独立Chrome→任务绑定签名与持久proof→Functions区分业务result hash和归档hash核租约→原Core closure/完成事件，重启仅补提交、不重采。独占pilot_worker/web_device_worker/pilot.certify_stop/p4_components/portable_review/runtime关闭事实、新collector_stop_receipts及测试；不碰app/browser_control，不生成真实key/扩权/动AFHCO。
+- 正式Functions sit-pilots本机build已按正确3命名上下文及锁定BASE_IMAGE/SOURCE_REVISION实际执行，仍在Docker Hub auth token返回EOF，未形成镜像。日志D:/AI_DEV/artifacts/ops-platform-v2/p4-node5-sit-runtime-ee6b393.log；不换未经批准的镜像，不另造下载/隔离环境。公司Git通过当前代理两TLS后端均失败；直接禁用单命令代理后GitLab网络已通，但GCM缺GitLab OAuth配置/不能提示认证，尚无可用受控Git凭据，不声称公司父链已核/已合并。
+- Bee现只读成功：ops-p1-data master下一构建53，BUILD_TARGET仍unified等原选项，未触发扫描/构建/发布；SIT OPS_P4_STOP_PROOF_TRUST_JSON变量当前enabled且deploy_status0，仅AF/HCO两scope及secret_env引用，不代表新三品牌信任或密钥已配。没读任何secret值。BAPE/Rapido/Columbia真实签名与缺下载权、两新Core scopes、完整安装写注册仍需一次具体本人批准；先完成不依赖它的代码/性能修复和复审，不重复问微盟认证。
+
 #### 节点⑤当前准备（整体60%，未构建/未发布）
 
 - 主控以已登录gh api实际核GitHub main仍56ef7747e83011117529cf6afb1a9a1477044148，当前原集成分支同基线。Git CLI默认凭据不可用、GitHub连接工具传输失败、Ego bootstrap连接失败均未盲重试写入；只读gh实际成功，故不据旧缓存固定基线。公司Core真实remote是baozun，origin是GitHub镜像；本次baozun ls-remote按当前本机代理实际TLS握手失败，未核得新公司SHA，仍不得用本地缓存冒实时公司父链。

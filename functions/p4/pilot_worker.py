@@ -22,7 +22,7 @@ from .core_files import read_bytes
 from .file_archive import MAX_FILE_BYTES
 from .platform import digest
 from .web_authority import https_origin
-from .web_device_worker import ExecutionReconciliationRequired, Worker, persist, portable_stop_context
+from .web_device_worker import ExecutionReconciliationRequired, Worker, persist, portable_stop_context, stop_execution_context
 from .web_employee import _id, _json
 
 LOG = logging.getLogger(__name__)
@@ -30,7 +30,8 @@ LOG = logging.getLogger(__name__)
 
 class BrandCollectorWorker(Worker):
     """Read back Functions facts and immutable archive, never the old local verdict."""
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, collector_control=None, **kwargs):
+        self.collector_control = collector_control
         super().__init__(*args, **kwargs)
         runner = self.runner
         def run_once(remote, local, assignment, *, verify_lease):
@@ -77,13 +78,44 @@ class BrandCollectorWorker(Worker):
                     len(files) != 1 or not isinstance(files[0]['sha256'], str) or
                     not re.fullmatch('[a-f0-9]{64}', files[0]['sha256']) or type(files[0]['size']) is not int or files[0]['size'] <= 0):
                 raise ValueError()
-            return {'file_id': _id(files[0]['file_id']), 'sha256': files[0]['sha256'], 'size': files[0]['size']}
+            output = {'file_id': _id(files[0]['file_id']), 'sha256': files[0]['sha256'], 'size': files[0]['size']}
+            if self.collector_control is not None:
+                from .collector_stop_receipts import collector_run_id
+                output['stop_context'] = {**stop_execution_context(assignment, task, self.rid, self.gen),
+                                          'local_run_id': collector_run_id(task['task_id'], sha, output)}
+                output['result_sha256'] = sha
+            return output
         except (KeyError, ValueError, TypeError, IndexError):
             raise ExecutionReconciliationRequired('BRAND_RESULT_READBACK_UNCONFIRMED') from None
 
+    def record_stop_proof(self, pending, assignment):
+        if self.collector_control is None:
+            return super().record_stop_proof(pending, assignment)
+        verified = pending['verified_output']
+        artifact = {key: verified[key] for key in ('file_id', 'sha256', 'size')}
+        proof = self.collector_control.proof(verified['stop_context'], artifact, verified['result_sha256'])
+        if pending.get('stop_proof') is not None and pending['stop_proof'] != proof:
+            raise ExecutionReconciliationRequired('STOP_PROOF_BINDING_MISMATCH')
+        if pending.get('stop_proof_receipt'):
+            return
+        if 'stop_proof' not in pending:
+            pending['stop_proof'] = proof
+            persist(self.journal, pending)
+        proof = pending['stop_proof']
+        response = self.remote.post('/api/p4/v1/tasks/' + assignment['task_id'] + '/stop-proof',
+                                    json=proof, headers=self.lease_headers(assignment))
+        if response.status_code in (409, 422):
+            raise ExecutionReconciliationRequired('STOP_PROOF_BINDING_UNCONFIRMED')
+        confirmed = _json(response)
+        if confirmed != {'task_id': assignment['task_id'], 'execution_id': assignment['execution_id'],
+                         'proof_sha256': digest(proof), 'state': 'RECORDED'}:
+            raise ExecutionReconciliationRequired('STOP_PROOF_RECEIPT_UNCONFIRMED')
+        pending['stop_proof_receipt'] = confirmed
+        persist(self.journal, pending)
+
 
 def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, launch_url,
-                         launch=None, wait=sleep, timeout=None):
+                         launch=None, wait=sleep, timeout=None, on_quiesced=None):
     import time
     import threading
     import webbrowser
@@ -123,9 +155,14 @@ def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, lau
                 if (task.get('result') is not None and archive.get('state') == 'VERIFIED' and
                         (context.get('operation') != 'coupon' or tool != 'rapido' or
                          reviewed)):
-                    return {'result_id': bridge.tid, 'result_sha256': digest(task['result'])}
+                    report = {'result_id': bridge.tid, 'result_sha256': digest(task['result'])}
+                    break
             wait(1)
-    raise ExecutionReconciliationRequired('BRAND_CAPTURE_OUTCOME_UNKNOWN')
+        else:
+            raise ExecutionReconciliationRequired('BRAND_CAPTURE_OUTCOME_UNKNOWN')
+    if on_quiesced is not None:
+        on_quiesced(bridge.tid, assignment['execution_id'], session.stop_facts)
+    return report
 
 
 def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
@@ -281,7 +318,7 @@ def loopback_tool_origin(value):
     return value.rstrip("/")
 
 
-def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None):
+def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None):
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
@@ -289,6 +326,10 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             "p4-rapido-review": "rapido", "p4-columbia-review": "columbia"}[app]
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
     collector = tool in ('rapido', 'columbia')
+    if collector and task_id is None:
+        raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
+    if collector and collector_control is None:
+        raise ValueError('COLLECTOR_STOP_CONTROL_REQUIRED')
     internal_bape = tool == 'bape'
     local_origin = 'http://127.0.0.1' if collector or internal_bape else loopback_tool_origin(local_origin)
     if task_id is not None:
@@ -344,9 +385,14 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 check_lease()
 
             if tool in ('rapido', 'columbia'):
+                verify_lease()
+                current = _json(remote.get('/api/p4/v1/tasks/' + _id(a['task_id']) + '/input',
+                                           headers=Worker.lease_headers(a)))
+                portable_stop_context(remote, a, current)
                 report = run_brand_assignment(
                     remote, a, tool=tool, verify_lease=verify_lease,
-                    channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'])
+                    channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'],
+                    on_quiesced=collector_control.rpc_stopped if collector_control is not None else None)
                 verify_lease()
                 worker.read_back_result(a, report)
                 return report
@@ -395,6 +441,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None)
 
         worker_type = BrandCollectorWorker if tool in ('rapido', 'columbia') else Worker
+        options = {'collector_control': collector_control} if collector else {}
         worker = worker_type(
             core,
             remote,
@@ -408,11 +455,14 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             online=(lambda local: True) if tool in ('rapido', 'columbia', 'bape') else lambda local: local.get(
                 "/api/daily-capabilities" if tool == "anf" else "/api/v1/brands/BAPE/prices/status"
             ).is_success,
+            **options,
         )
         while not stop.is_set() and seconds_left() > 0:
             try:
                 finished = worker.step()
                 if task_id is not None and finished:
+                    if collector_control is not None:
+                        collector_control.completed()
                     return
             except ExecutionReconciliationRequired:
                 if task_id is not None:

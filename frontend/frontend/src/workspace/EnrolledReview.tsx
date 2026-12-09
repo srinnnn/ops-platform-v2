@@ -7,7 +7,7 @@ import { pilotScope, pilotLaunchUrl } from './pilotHandoff';
 const columbiaModes:Record<string,string>={'fixed-price':'一口价 · 标准列',legacy:'限时折扣 · 两表',membership:'满减满折',direct:'限时折扣 · 四表直降','fixed-price-custom':'一口价 · 自选列',web:'网页日期与参考文案复核',coupon:'优惠券复核'};
 const rapidoModes:Record<string,string>={price:'调价与促销时段',listing_before:'上架前复核',listing_after:'上架后复核',coupon:'优惠券核对'};
 const roles:Record<string,string>={brand:'品牌原表',platform:'平台导出表',second:'第二份品牌表',master:'商品大表',price:'调价标准表',time:'促销时间表',rules:'上架规则表',original:'原始商品表',listing:'上架标准表',commission:'佣金表',follow:'跟随规则表'};
-const statuses:Record<string,string>={PASS:'一致',FAIL:'发现差异',INCOMPLETE:'资料不完整',UNKNOWN:'待核对',PREPARED:'已保存标准',AWAITING_ORIGINAL:'等待原表',COMPLETED:'已完成'};
+const statuses:Record<string,string>={PASS:'一致',FAIL:'发现差异',INCOMPLETE:'资料不完整',UNKNOWN:'待核对',PREPARED:'已保存标准',AWAITING_ORIGINAL:'等待原表',COMPLETED:'已完成',pending:'待人工核对',passed:'已人工通过',problem:'人工确认有问题',stale:'资料已变更，请重新核对',match:'一致',different:'不一致',unknown:'待确认'};
 const textFields:Record<string,string>={brand_sheet:'品牌工作表名称',brand_price_column:'品牌价格列（如 D）',platform_price_column:'平台价格列（如 F）',second_sheet:'第二份品牌表工作表名称',second_price_header:'第二份品牌表价格表头',sheet:'品牌工作表名称',column:'JDE Style 列（如 A）',year:'排期年份'};
 type Row=Record<string,unknown>;
 type Task={task_id:string;brand_id:string;application_id:string;employee_id:string;shop_id:string;tool:string;operation:string;state:string;standard_sha256:string;capture_sha256?:string;execution_id?:string;
@@ -24,10 +24,11 @@ function resultText(value:unknown):string {
   if(value===null||value===undefined||value==='')return '—';
   if(typeof value==='boolean')return value?'是':'否';
   if(Array.isArray(value))return value.map(resultText).join('；');
-  if(typeof value==='object')return Object.entries(value).map(([key,field])=>(resultLabels[key]??key)+'：'+resultText(field)).join('；');
+  if(typeof value==='object')return Object.entries(value).map(([key,field])=>(resultLabels[key]??key)+'：'+resultField(key,field)).join('；');
   return String(value);
 }
-function ResultFields({row}:{row:Row}) {return <dl>{Object.entries(row).map(([key,value])=><div key={key}><dt>{resultLabels[key]??key}</dt><dd>{resultText(value)}</dd></div>)}</dl>;}
+function resultField(key:string,value:unknown):string {return key==='status'&&typeof value==='string'?(statuses[value]??value):resultText(value);}
+function ResultFields({row,hideFingerprints=false}:{row:Row;hideFingerprints?:boolean}) {return <dl>{Object.entries(row).filter(([key])=>!hideFingerprints||!['data','rules'].includes(key)).map(([key,value])=><div key={key}><dt>{resultLabels[key]??key}</dt><dd>{resultField(key,value)}</dd></div>)}</dl>;}
 function ResultDetails({task,busy,onHandling}:{task:Task;busy:boolean;onHandling?:((row:Row,handled:boolean)=>void)}) {
   const result=task.result!;
   const datasets:Record<string,string>={results:'逐项复核结果',records:'逐条复核结果',rule_records:'券金额与门槛核对',backend_records:'后台商品',mapping_records:'大表转换依据',style_records:'商品款号核对',overlap_records:'价格来源重叠',brand_only:'仅原表记录',issues:'异常提示'};
@@ -36,7 +37,7 @@ function ResultDetails({task,busy,onHandling}:{task:Task;busy:boolean;onHandling
     const rows=result[key];if(!Array.isArray(rows)||!rows.length)return null;
     return <details key={key}><summary>{label}（{rows.length}条）</summary><ol>{rows.map((row,index)=>{
       const saved=task.issue_handling?.[String(row?.id)];
-      return <li key={index}>{row&&typeof row==='object'?<ResultFields row={row}/>:resultText(row)}
+      return <li key={index}>{row&&typeof row==='object'?<ResultFields row={row} hideFingerprints={key==='records'&&task.tool==='rapido'&&task.operation==='coupon'}/>:resultText(row)}
         {key==='results'&&row?.id!=null&&row.status!=='一致'&&onHandling&&<label><input type="checkbox" disabled={busy} checked={saved?.handled===true} onChange={event=>onHandling(row,event.target.checked)}/>已处理／特殊要求 · {resultText(row.key)} · {resultText(row.field)}</label>}
         {key==='results'&&saved&&<p>{saved.handled?'已人工处理':'已取消人工处理'} · {saved.time} · {saved.reason} · 原结论：{saved.originalStatus}</p>}
       </li>;

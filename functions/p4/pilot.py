@@ -275,18 +275,31 @@ class Workspace:
         snapshot = self.state.snapshot(task)
         files = snapshot["output"]["files"]
         receipt, result = task.get("result_receipt"), task.get("result")
-        if (
-            snapshot["state"] != "VERIFIED" or snapshot["output"]["state"] != "VERIFIED"
-            or not receipt or not result or len(files) != 1
-            or not isinstance(files[0].get("file_id"), str) or not ID.fullmatch(files[0]["file_id"])
-            or files[0].get("sha256") != result["output_sha256"]
-            or files[0].get("size") != result["output_size"]
-        ):
+        brand_collector = task['tool'] in ('rapido', 'columbia')
+        if brand_collector:
+            from .collector_stop_receipts import collector_run_id
+            public = self.public(task)
+            result, fact = public.get('result'), public.get('review_result', {})
+            if (not result or fact.get('producer') != 'FUNCTIONS' or fact.get('result_sha256') != digest(result)
+                    or fact.get('standard_sha256') != task['standard_sha256']
+                    or fact.get('capture_sha256') != task.get('capture_sha256')
+                    or fact.get('outcome') != result.get('outcome') or fact.get('complete') != result.get('complete')):
+                raise HTTPException(409, 'STOP_PROOF_OUTPUT_UNCONFIRMED')
+            receipt = {'result_id': tid, 'result_sha256': fact['result_sha256']}
+        if (snapshot['state'] != 'VERIFIED' or snapshot['output']['state'] != 'VERIFIED'
+                or not receipt or not result or len(files) != 1
+                or not isinstance(files[0].get('file_id'), str) or not ID.fullmatch(files[0]['file_id'])
+                or not isinstance(files[0].get('sha256'), str) or not SHA.fullmatch(files[0]['sha256'])
+                or type(files[0].get('size')) is not int or files[0]['size'] <= 0
+                or not brand_collector and (files[0].get('sha256') != result['output_sha256']
+                                           or files[0].get('size') != result['output_size'])):
             raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
+        local_run_id = (collector_run_id(tid, receipt['result_sha256'], files[0])
+                        if brand_collector else receipt['result_id'])
         expected = {
             "task_id": tid, "execution_id": task["execution_id"], "brand_id": task["brand_id"],
             "application_id": task["application_id"], "store_id": task["shop_id"],
-            "local_run_id": receipt["result_id"], "input_sha256": task["standard_sha256"],
+            "local_run_id": local_run_id, "input_sha256": task["standard_sha256"],
             **{key: lease[key] for key in ("resource_id", "resource_generation", "lease_id", "fencing_token")},
         }
         try:

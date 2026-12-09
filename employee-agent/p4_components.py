@@ -89,7 +89,10 @@ def setup_integration():
                 current = winreg.QueryValueEx(handle, '')[0]
         except FileNotFoundError:
             continue
-        if current != expected:
+        legacy = '"' + sys.executable + '" --review-url "%1"'
+        if key == r'Software\Classes\ops-p4-review\shell\open\command' and current == legacy:
+            entries[key] = current
+        elif current != expected:
             raise RuntimeError('已有其他采集入口，已保留；请由管理员核对集成范围')
     browser = collector_browser(collectors)
     try:
@@ -126,19 +129,40 @@ def collector_browser(collectors):
 
 
 def start_review(start_url):
+    # Validate the original task scope before any Chrome process is launched.
+    root = _checked_component_root()
+    sys.path.insert(0, str(root))
+    from p4.portable_review import parse_start_url
+    scope = parse_start_url(start_url)
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
     collectors = prepare_collectors()
     browser = collector_browser(collectors)
-    context = browser.start()
+    control = None
+    if scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review'):
+        from p4.collector_stop_receipts import CollectorStopControl, configured_tool_signer, SCOPES
+        from device_identity import _dpapi
+        def verify_private():
+            ensure_private_data_dir(data, allow_create=False)
+        signer = configured_tool_signer(data, scope['application_id'], verify_private)
+        def close_collector():
+            browser.close()
+            if browser.context is not None or browser.playwright is not None:
+                raise ValueError('COLLECTOR_BROWSER_STOP_UNCONFIRMED')
+            return True
+        tool = SCOPES[scope['application_id']][2]
+        control = CollectorStopControl(data / 'p4-stop-receipts', signer, close_collector, verify_private,
+                                       data / 'p4-sessions' / (tool + '-collector.json'), crypt=_dpapi)
     import webbrowser
     original = webbrowser.open
     def open_page(url, *args, **kwargs):
+        context = browser.context if browser.context is not None else browser.start()
         context.new_page().goto(url, wait_until='domcontentloaded')
         return True
     webbrowser.open = open_page
     try:
-        run_component('portable', ['--portal-origin', 'https://rscsiyu-sit.baozun.com', '--root', str(data / 'p4-sessions'), start_url])
+        options = {'collector_control': control} if control is not None else {}
+        run_component('portable', ['--portal-origin', 'https://rscsiyu-sit.baozun.com', '--root', str(data / 'p4-sessions'), start_url], **options)
     finally:
         webbrowser.open = original
         browser.close()
@@ -164,9 +188,7 @@ def resource_root():
     return Path(__file__).resolve().parent.parent / 'functions'
 
 
-def run_component(name, arguments):
-    if name not in COMPONENTS:
-        raise ValueError('不支持的采集组件')
+def _checked_component_root():
     root = resource_root()
     if getattr(sys, 'frozen', False):
         manifest = json.loads((root / 'component-manifest.json').read_text(encoding='utf-8'))
@@ -174,10 +196,19 @@ def run_component(name, arguments):
             file = root.joinpath(path)
             if not file.resolve().is_relative_to(root.resolve()) or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
                 raise RuntimeError('采集组件文件校验失败')
+    return root
+
+
+def run_component(name, arguments, *, collector_control=None):
+    if name not in COMPONENTS:
+        raise ValueError('不支持的采集组件')
+    root = _checked_component_root()
     if name == 'native-host':
         _native_streams()
     sys.path.insert(0, str(root))
     sys.argv = [COMPONENTS[name], *arguments]
+    if name == 'portable' and collector_control is not None:
+        return importlib.import_module(COMPONENTS[name]).main(collector_control=collector_control)
     runpy.run_module(COMPONENTS[name], run_name='__main__', alter_sys=True)
 
 

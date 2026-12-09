@@ -11,6 +11,23 @@ const shop:Shop={tool:'rapido',brand_id:'fixture-brand',application_id:'fixture-
 const task={...shop,employee_id:'fixture-employee',operation:'coupon',task_id:'a'.repeat(32),standard_sha256:'b'.repeat(64),state:'PREPARED'};
 const actions=['view','execute','file.upload'];
 
+it('优惠券人工意见显示实际中文状态，技术指纹不进入员工明细',async()=>{
+  const current={...task,capture_sha256:'c'.repeat(64),coupon_review_revision:1,
+    coupon_checks:{C1:'passed',C2:'problem',C3:'stale',C4:'pending'},result:{outcome:'UNKNOWN',records:[
+      {key:'C1',status:'passed',data:'internal-data-fingerprint',rules:'internal-rule-fingerprint',record:{fields:{'优惠券名称':'测试券'}}}]}};
+  vi.stubGlobal('fetch',vi.fn(async(path:string)=>Response.json(path.includes('/tasks?')?{items:[current]}:current)));
+  render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/优惠券核对 · aaaaaaaa/}));
+  await screen.findByRole('option',{name:'C1 · 已人工通过'});
+  expect(screen.getByRole('option',{name:'C2 · 人工确认有问题'})).toBeTruthy();
+  expect(screen.getByRole('option',{name:'C3 · 资料已变更，请重新核对'})).toBeTruthy();
+  expect(screen.getByRole('option',{name:'C4 · 待人工核对'})).toBeTruthy();
+  expect(screen.getByText('已人工通过')).toBeTruthy();
+  expect(screen.getByText(/测试券/)).toBeTruthy();
+  expect(screen.queryByText('internal-data-fingerprint')).toBeNull();
+  expect(screen.queryByText('internal-rule-fingerprint')).toBeNull();
+});
+
 it.each([true,false,'true'])('只有服务端确认短期授权可用才显示同一客户端入口（%s）',async available=>{
   const boundShop={...shop,application_id:'p4-rapido-review'};
   const queued={...task,...boundShop,execution_id:'synthetic-execution',state:'QUEUED'};

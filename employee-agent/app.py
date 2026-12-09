@@ -4,21 +4,16 @@ import logging
 import os
 import sys
 import tempfile
-import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox
-
-from agent_state import Journal
-from browser_control import BrowserControl, _reject_reparse
-from mock_transport import MockClient, MockCore
-from native_buttons import NativeButtons
-from diagnostics import run_self_check, check_static
-from private_data import ensure_private_data_dir
 
 from version import VERSION
 
 
 def self_test():
+    from agent_state import Journal
+    from mock_transport import MockClient, MockCore
+    from diagnostics import run_self_check
+
     run_self_check()
     with tempfile.TemporaryDirectory() as folder:
         journal = Journal(Path(folder) / "journal.db")
@@ -35,6 +30,15 @@ def self_test():
 
 
 def run_window(mock_origin=None, *, network_factory=None):
+    import tkinter as tk
+    from tkinter import messagebox
+    from agent_state import Journal
+    from browser_control import BrowserControl, _reject_reparse
+    from mock_transport import MockClient, MockCore
+    from native_buttons import NativeButtons
+    from diagnostics import check_static
+    from private_data import ensure_private_data_dir
+
     check_static()
     local = os.environ.get("LOCALAPPDATA")
     if not local:
@@ -208,6 +212,12 @@ def main():
         except (ValueError, OSError, RuntimeError):
             return 1
         return 0
+    if len(sys.argv) > 1 and sys.argv[1] == '--review-url':
+        if len(sys.argv) != 3 or not sys.argv[2].startswith('ops-p4-review://'):
+            return 2
+        from p4_components import start_review
+        start_review(sys.argv[2])
+        return 0
     if len(sys.argv) == 2 and sys.argv[1].startswith('ops-p4-review://'):
         from p4_components import start_review
         start_review(sys.argv[1])
@@ -247,6 +257,8 @@ def main():
                 from sit_window import run_sit_window
                 run_sit_window()
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            from tkinter import messagebox
+
             messagebox.showerror("无法启动", "无法确认运行环境或本地数据保护，请联系管理员检查。")
             return 1
     return 0

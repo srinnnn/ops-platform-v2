@@ -16,6 +16,87 @@ from browser_control import BrowserControl
 
 
 class TestP4Components(unittest.TestCase):
+    def test_legacy_protocol_preserves_only_the_exact_same_executable(self):
+        class Handle(str):
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+        key = r'Software\Classes\ops-p4-review\shell\open\command'
+        executable = 'C:/synthetic/agent.exe'
+        for command, accepted in [('"'+executable+'" --review-url "%1"', True),
+                                  ('"C:/other/agent.exe" --review-url "%1"', False),
+                                  ('"'+executable+'" --other "%1"', False)]:
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder); collectors = root / 'collectors'; data = root / 'data'; data.mkdir()
+                for tool, ident in [('rapido','a'*32),('columbia','b'*32)]:
+                    target = collectors / tool; target.mkdir(parents=True)
+                    (target / 'collector-manifest.json').write_text(json.dumps({'extension_id':ident}))
+                saved = {key:command}
+                def opened(hive, path):
+                    if path not in saved: raise FileNotFoundError()
+                    return Handle(path)
+                registry = SimpleNamespace(HKEY_CURRENT_USER=1, REG_SZ=1, OpenKey=opened,
+                    QueryValueEx=lambda handle,name:(saved[str(handle)],1), CreateKey=lambda hive,path:Handle(path),
+                    SetValueEx=lambda handle,name,reserved,kind,value:saved.__setitem__(str(handle),value) if name=='' else None)
+                with patch.dict(sys.modules,{'winreg':registry,'private_data':SimpleNamespace(ensure_private_data_dir=lambda *a,**kw:data)}), patch.dict(
+                        p4_components.os.environ,{'LOCALAPPDATA':str(root)}), patch.object(p4_components.sys,'executable',executable), patch.object(
+                        p4_components,'prepare_collectors',return_value=collectors), patch.object(p4_components,'collector_browser') as browser:
+                    if accepted:
+                        p4_components.setup_integration()
+                        browser.return_value.start.assert_called_once()
+                        self.assertEqual(saved[key],command)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError,'已有其他采集入口'):
+                            p4_components.setup_integration()
+                        browser.assert_not_called()
+                        self.assertEqual(saved[key],command)
+
+    def test_invalid_review_scope_never_starts_a_browser(self):
+        with patch.object(p4_components,'collector_browser',side_effect=AssertionError('Chrome must not start')):
+            with self.assertRaises(ValueError):
+                p4_components.start_review('ops-p4-review://start?brand_id=wrong&application_id=p4-rapido-review&task_id=task')
+
+    def test_portable_control_is_explicitly_passed_in_the_same_process(self):
+        control = object()
+        entry = SimpleNamespace(main=lambda **kw:kw)
+        with patch.object(p4_components.importlib,'import_module',return_value=entry), patch.object(p4_components.sys,'argv',[]), patch.object(
+                p4_components.sys,'path',list(sys.path)), patch.object(p4_components.runpy,'run_module') as child:
+            result = p4_components.run_component('portable',[],collector_control=control)
+            self.assertIs(result['collector_control'],control)
+            child.assert_not_called()
+
+    def test_journal_only_start_does_not_open_new_chrome(self):
+        from p4.collector_stop_receipts import SCOPES
+        application='p4-rapido-review'; brand,store,_=SCOPES[application]
+        link='ops-p4-review://start?brand_id='+brand+'&application_id='+application+'&task_id=synthetic-task'
+        with tempfile.TemporaryDirectory() as folder:
+            data=Path(folder)
+            with patch.dict(sys.modules,{'private_data':SimpleNamespace(ensure_private_data_dir=lambda *a,**kw:data)}), patch.object(
+                    p4_components,'prepare_collectors',return_value=data), patch.object(p4_components,'collector_browser') as factory, patch(
+                    'p4.collector_stop_receipts.configured_tool_signer',return_value=((brand,application,store),'synthetic',b'z'*32)), patch.object(
+                    p4_components,'run_component') as run:
+                browser=factory.return_value; browser.context=None; browser.playwright=None
+                def resume(*args,**kwargs):
+                    self.assertIsNotNone(kwargs['collector_control'])
+                    self.assertTrue(kwargs['collector_control'].close_browser())
+                run.side_effect=resume
+                p4_components.start_review(link)
+                browser.start.assert_not_called()
+
+    def test_task_grant_uses_existing_current_user_dpapi_without_identity_overwrite(self):
+        from device_identity import _dpapi
+        from p4.collector_stop_receipts import CollectorStopControl, SCOPES
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); application='p4-rapido-review'; brand,store,_=SCOPES[application]
+            scope={'brand_id':brand,'application_id':application,'task_id':'synthetic-task'}
+            grant={'device_bearer':'synthetic-private-value','resource_id':'synthetic-resource'}
+            control=CollectorStopControl(root,((brand,application,store),'synthetic',b'z'*32),lambda:True,lambda:None,
+                                         root/'channel.json',crypt=_dpapi)
+            control.save_grant(scope,'https://synthetic.invalid',grant)
+            self.assertNotIn(grant['device_bearer'].encode(),control.grant_path.read_bytes())
+            self.assertEqual(control.load_grant(scope,'https://synthetic.invalid'),grant)
+            self.assertEqual(len(list(root.iterdir())),1)
+            control.completed();self.assertFalse(control.grant_path.exists())
+
     def test_default_device_window_does_not_prepare_task_collectors(self):
         with patch.object(app.sys,'frozen',True,create=True),patch.object(app.sys,'executable','C:/synthetic/agent.exe'),patch.object(app.sys,'argv',['agent.exe']),patch.object(p4_components,'prepare_collectors',side_effect=AssertionError('Task work delayed the device window')),patch.dict(sys.modules,{'sit_window':SimpleNamespace(run_sit_window=lambda:None)}):
             self.assertEqual(app.main(),0)

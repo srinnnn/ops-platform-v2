@@ -3,9 +3,9 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "ee6b39342be9f4157cb8a7eacb08c14ef85c46e1",
-  "source_commit": "ee6b39342be9f4157cb8a7eacb08c14ef85c46e1",
-  "source_tree_id": "71debbbd4f5b389e1e953ac4002d12238f3e7e74",
+  "source_ref": "63e70046015ee41795a718e8fed4155025bf460a",
+  "source_commit": "63e70046015ee41795a718e8fed4155025bf460a",
+  "source_tree_id": "03a186a70a8ebd3b523088830d08a40785368375",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "3dd877924366b86956b55288ad76526f4d0952c1",
+      "source_tree_id": "668263c9635e8210275b487f9a3b8c25b8958fc2",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "829e51d68b0c27e5256783c40859fb181246e382",
+      "source_tree_id": "cb4edddfb57494b733e59364ea7c2bd6ae135254",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -6389,7 +6389,7 @@
       "path": "frontend/frontend/src/workspace/EnrolledReview.test.tsx",
       "component_path": "frontend/src/workspace/EnrolledReview.test.tsx",
       "mode": "100644",
-      "git_object_id": "a9963666ade3125f5ec829dcbc708bf2f9585a10",
+      "git_object_id": "154464d76003b6d962e3d31bf19938e50f9e8cc2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6398,7 +6398,7 @@
       "path": "frontend/frontend/src/workspace/EnrolledReview.tsx",
       "component_path": "frontend/src/workspace/EnrolledReview.tsx",
       "mode": "100644",
-      "git_object_id": "8ac7d83ca59796aadc878fa67357ee1efd169025",
+      "git_object_id": "c427aad508a6e9a9e707a29a28a47716b327cb10",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9071,7 +9071,7 @@
       "path": "functions/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "5f926e854c686d2d7cb5f1731a6685e9c38827ec",
+      "git_object_id": "5b87cd05fcb89a9090558287cc2b8364c31c5eea",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10490,6 +10490,15 @@
     },
     {
       "component": "functions",
+      "path": "functions/p4/collector_stop_receipts.py",
+      "component_path": "p4/collector_stop_receipts.py",
+      "mode": "100644",
+      "git_object_id": "264ba007a5efb072ed724981e2396afa24b87830",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
       "path": "functions/p4/core_files.py",
       "component_path": "p4/core_files.py",
       "mode": "100644",
@@ -10670,6 +10679,15 @@
     },
     {
       "component": "functions",
+      "path": "functions/p4/integration/test_collector_stop_http.py",
+      "component_path": "p4/integration/test_collector_stop_http.py",
+      "mode": "100644",
+      "git_object_id": "be0b8916195a23462dd00483fb14687e20adc741",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
       "path": "functions/p4/integration/test_columbia_workflow_http.py",
       "component_path": "p4/integration/test_columbia_workflow_http.py",
       "mode": "100644",
@@ -10727,7 +10745,7 @@
       "path": "functions/p4/pilot.py",
       "component_path": "p4/pilot.py",
       "mode": "100644",
-      "git_object_id": "2450a29eb37d2d3073201984e95d2e36b26c9fbe",
+      "git_object_id": "19180d003565047395bd795954dfad1d18a07033",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10763,7 +10781,7 @@
       "path": "functions/p4/pilot_worker.py",
       "component_path": "p4/pilot_worker.py",
       "mode": "100644",
-      "git_object_id": "6f75978b99d791c5ff1fb3cafcdf1f0eb4e77617",
+      "git_object_id": "8d4d933a2ce7e6ac9793df535d21c26d3c1786bc",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10781,7 +10799,7 @@
       "path": "functions/p4/portable_review.py",
       "component_path": "p4/portable_review.py",
       "mode": "100644",
-      "git_object_id": "bf58f75f2c5026e4b50e3061624a72735922d843",
+      "git_object_id": "0d8bd50ee515f8b8efa2c0dadcf09e22a4efa80e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10826,7 +10844,7 @@
       "path": "functions/p4/runtime.py",
       "component_path": "p4/runtime.py",
       "mode": "100644",
-      "git_object_id": "7865ebd470afcb3028965926a69ffd0e9ff8d712",
+      "git_object_id": "4aee90594b3ff8726a4aab740117ddf48c33391e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11061,6 +11079,15 @@
       "component_path": "p4/tests/test_collector_packaging.py",
       "mode": "100644",
       "git_object_id": "70ae2abacf9d0fcdd696cad3f59f09487c343a8a",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tests/test_collector_stop_receipts.py",
+      "component_path": "p4/tests/test_collector_stop_receipts.py",
+      "mode": "100644",
+      "git_object_id": "717a37e6fc81df937d813b97f653a66aff310a1b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11763,6 +11790,15 @@
       "component_path": "p4/tools/bape/client_collector/source-sha256.json",
       "mode": "100644",
       "git_object_id": "f1e343d64559a22b276975de29fa3cbc36faba83",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tools/bape/original/.gitattributes",
+      "component_path": "p4/tools/bape/original/.gitattributes",
+      "mode": "100644",
+      "git_object_id": "837bf7bcd2f07c1c4f9231c80aafdd95a9de747c",
       "company_mode": null,
       "company_git_object_id": null
     },

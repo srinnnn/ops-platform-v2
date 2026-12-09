@@ -14,3 +14,7 @@ The same-origin entry routes requests by path. Protected server endpoints verify
 P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
 
 The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.
+
+## 腾讯有数平台字典
+
+管理中心复用既有字典入口，读取Core独立管理员平台字典；契约见 `backend/docs/API_CONTRACT.md` 的平台字典段落。平台公共元数据不依赖品牌/P1授权，不启用历史业务服务。首期收录官方总览的今日概括、核心指标；中文键为原文指标名，不是查询API键。

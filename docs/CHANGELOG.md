@@ -128,3 +128,7 @@ Added the opt-in P3 shared preview listener and local Portal proxy, disabled by 
 - 数字工作站节点 1 接入两种角色的独立路由和品牌上下文，保留现有品牌、管理、P4 和登录回跳入口。使用现有 Core 与 P4 读取契约，数据表和写入契约沿用既有定义。 / Workstation milestone 1 adds role-scoped navigation and brand context using existing Core and P4 read contracts.
 
 员工工作站支持查询本人有权查看的平台派发记录；管理中心展示同一来源的派发次数，可按品牌、应用和创建日期核对。重复派发分别计数。Core 复用已有执行记录和权限，本次接口无需数据库迁移。
+
+## 腾讯有数平台数据字典
+
+管理中心现有数据字典入口改为平台元数据目录，取消该页品牌筛选及加载依赖；提供官方指标定义、数据集筛选、字段搜索、详情和版本依据。新增独立管理员只读接口，元数据随Core版本发布。首期范围不包含品牌测试、映射或公式；SIT交付与真实验收状态以本任务记录为准。

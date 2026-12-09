@@ -1,6 +1,6 @@
 export const cockpitPages = {
   feedback: {label:"问题处理",title:"问题处理",eyebrow:"FEEDBACK",subtitle:"查看员工的使用问题和改进建议，回复处理进展。"},
-  "dictionary": {label:"数据字典",title:"数据字典",eyebrow:"FIELD DICTIONARY",subtitle:"按品牌查看字段来源和业务口径。"},
+  "dictionary": {label:"数据字典",title:"数据字典",eyebrow:"FIELD DICTIONARY",subtitle:"查看平台数据集、字段定义和正式资料依据。"},
   "overview": {
     "label": "综合驾驶舱",
     "title": "综合驾驶舱",

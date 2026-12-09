@@ -80,6 +80,51 @@ def verify_locked_versions():
     return result
 
 
+def shared_runtime_spec(output, component_dir, node_metadata):
+    """Use standard PyInstaller targets sharing one Analysis and PYZ."""
+    script = f'''
+from PyInstaller.utils.hooks import collect_all
+from pathlib import Path
+import hashlib
+import json
+datas={[(str(component_dir),'p4-components'),(str(ROOT/'assets'),'assets'),(str(SCHEMA),'backend/docs')]!r}
+binaries=[]
+hiddenimports=['installer','p4.runtime','p4.native_host','p4.portable_review']
+extra=collect_all('jsonschema')
+datas+=extra[0];binaries+=extra[1];hiddenimports+=extra[2]
+a=Analysis([{str(ROOT/'app.py')!r}],pathex={[str(ROOT/'packaging'),str(ROOT.parent/'functions')]!r},
+    binaries=binaries,datas=datas,hiddenimports=hiddenimports,
+    hookspath={[str(ROOT/'packaging/hooks')]!r},hooksconfig={{}},runtime_hooks=[],excludes=[],noarchive=False,optimize=0)
+pyz=PYZ(a.pure)
+thin=EXE(pyz,a.scripts,[],exclude_binaries=True,name='agent',debug=False,
+    bootloader_ignore_signals=False,strip=False,upx=True,console=False,disable_windowed_traceback=False)
+def metadata(path):
+    path=Path(path)
+    with path.open('rb') as stream:
+        fingerprint=hashlib.file_digest(stream,'sha256').hexdigest()
+    return {{'sha256':fingerprint,'size':path.stat().st_size}}
+files={{'agent.exe':metadata(thin.name)}}
+for name,source,kind in [*a.binaries,*a.datas]:
+    if kind not in ('BINARY','DATA','EXTENSION'):raise RuntimeError('安装运行文件必须是普通文件')
+    name='_internal/'+name.replace('\\\\','/')
+    item=metadata(source)
+    if name in files and files[name]!=item:raise RuntimeError('重复安装运行文件不一致')
+    files[name]=item
+record={{'name':'agent.exe','sha256':files['agent.exe']['sha256'],'files':files,
+    'optional_files':{{'_internal/playwright/driver/node.exe':{node_metadata!r}}}}}
+manifest=Path({str(output/'installation-files.json')!r})
+manifest.write_text(json.dumps(record,sort_keys=True,indent=2)+'\\n',encoding='utf-8')
+installer=EXE(pyz,a.scripts,a.binaries,a.datas,
+    [('payload/agent.exe',thin.name,'DATA'),('payload/installation-files.json',str(manifest),'DATA')],
+    name='OpsEmployeeAgentSetup',debug=False,bootloader_ignore_signals=False,strip=False,
+    upx=True,console=False,disable_windowed_traceback=False)
+layout=COLLECT(thin,a.binaries,a.datas,strip=False,upx=True,name='app')
+'''
+    spec=output/'OpsEmployeeAgent.spec'
+    spec.write_text(script,encoding='utf-8')
+    return spec
+
+
 def build(output):
     output = Path(output)
     if os.name != "nt" or not output.is_absolute():
@@ -105,27 +150,24 @@ def build(output):
     node_archive = output / 'node.exe.xz'
     with node.open('rb') as source, lzma.open(node_archive, 'xb', preset=6) as target:
         shutil.copyfileobj(source, target)
-    common = [sys.executable, "-m", "PyInstaller", "--onefile", "--windowed"]
     client_dir = output / "client"
-    subprocess.run(common + ["--additional-hooks-dir", str(ROOT/'packaging/hooks'), "--paths", str(ROOT/'packaging'), "--hidden-import", "installer", "--paths", str(ROOT.parent/'functions'), "--hidden-import", "p4.runtime", "--hidden-import", "p4.native_host", "--hidden-import", "p4.portable_review", "--collect-all", "jsonschema", "--add-data", str(component_dir)+";p4-components", "--add-data", str(ROOT/"assets")+";assets",
-                   "--add-data", str(SCHEMA) + ";backend/docs", "--name", "OpsEmployeeAgent",
-                   "--distpath", str(client_dir), "--workpath", str(output / "client-work"),
-                   "--specpath", str(output), str(ROOT / "app.py")], check=True, cwd=ROOT,
+    spec = shared_runtime_spec(output,component_dir,{'sha256':_NODE_SHA256,'size':node.stat().st_size})
+    subprocess.run([sys.executable,"-m","PyInstaller","--distpath",str(client_dir),
+                   "--workpath",str(output/'client-work'),str(spec)], check=True, cwd=ROOT,
                    env=dict(os.environ, PYI_PLAYWRIGHT_NODE_XZ=str(node_archive)))
-    client = client_dir / "OpsEmployeeAgent.exe"
+    client = client_dir / "app" / "agent.exe"
     if client.stat().st_size >= MAX_EXECUTABLE_BYTES:
         raise RuntimeError('员工客户端包体必须小于60,000,000字节')
     subprocess.run([str(client), '--p4-check'], check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
-    staging = output / "agent.exe"
-    shutil.copyfile(client, staging)
-    if digest(staging) != digest(client):
-        raise RuntimeError("client staging hash mismatch")
     setup_dir = output / "installer"
     setup_dir.mkdir()
     setup = setup_dir / 'OpsEmployeeAgentSetup.exe'
-    shutil.copyfile(client, setup)
-    if digest(setup) != digest(client):
-        raise RuntimeError('统一客户端和安装入口校验不一致')
+    shutil.move(client_dir/'OpsEmployeeAgentSetup.exe',setup)
+    layout=json.loads((output/'installation-files.json').read_text(encoding='utf-8'))
+    sys.path.insert(0,str(ROOT/'packaging'))
+    from installer import validate_layout, verify_layout
+    validate_layout(layout)
+    verify_layout(client_dir/'app',layout)
     if source_snapshot() != snapshot or p4_assets() != components or digest(SCHEMA) != schema_before:
         raise RuntimeError("source changed during build; artifacts are not eligible for delivery")
     if setup.stat().st_size >= MAX_EXECUTABLE_BYTES:
@@ -150,7 +192,13 @@ def build(output):
                 "p4_component_files": {path: hashlib.sha256(raw).hexdigest() for path,raw in sorted(components.items())},
                 "p4_component_bytes": sum(map(len, components.values())), "max_executable_bytes_exclusive": MAX_EXECUTABLE_BYTES,
                 "client_bytes": client.stat().st_size, "installer_bytes": setup.stat().st_size,
-                "unified_executable": True,
+                "unified_executable": False, "shared_runtime": True,
+                "installation_files": layout['files'],
+                "installation_optional_files": layout['optional_files'],
+                "installation_manifest_sha256": digest(output/'installation-files.json'),
+                "installed_base_bytes": sum(item['size'] for item in layout['files'].values()),
+                "installed_optional_bytes": sum(item['size'] for item in layout['optional_files'].values()),
+                "installed_bytes": sum(item['size'] for item in [*layout['files'].values(),*layout['optional_files'].values()]),
                 "source_archive_sha256": digest(archive), "client_sha256": digest(client), "installer_sha256": digest(setup)}
     (output / "build-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest

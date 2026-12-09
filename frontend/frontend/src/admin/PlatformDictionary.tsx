@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {ApiError, coreRequest} from '../api/core';
+import './platform-dictionary.css';
 
 type Field = {key:string;name:string;definition:string;data_type:string|null;unit:string|null;source_url:string};
 type Dataset = {id:string;name:string;description:string;grain:string|null;source_url:string;fields:Field[]};
@@ -21,7 +22,7 @@ export default function PlatformDictionary(){
   const q=query.trim().toLowerCase();
   const rows=(catalog?.datasets??[]).filter(item=>!dataset||item.id===dataset);
   const matches=(field:Field)=>[field.key,field.name,field.definition].some(value=>value.toLowerCase().includes(q));
-  return <section className="dw-surface dw-config-preview" aria-label="平台数据字典">
+  return <section className="dw-surface platform-dictionary" aria-label="平台数据字典">
     <div className="station-controls">
       <label>平台<select aria-label="平台" value="tencent-youshu" onChange={()=>{}}><option value="tencent-youshu">腾讯有数</option></select></label>
       <label>版本<select aria-label="版本" value={version||catalog?.catalog_version||''} disabled={!versions.length} onChange={event=>{setVersion(event.target.value);setDataset('');setQuery('');}}>{!versions.length&&<option value="">正在读取</option>}{versions.map(item=><option key={item} value={item}>{item}</option>)}</select></label>

@@ -54,3 +54,17 @@ it('现有管理员路由即使带旧品牌条件也直接读取平台目录，�
   expect(screen.queryByRole('combobox',{name:'品牌范围'})).toBeNull();
   expect(document.title).toBe('数据字典 · 管理中心');
 });
+
+it('切换历史版本清空旧字段，较晚返回的旧请求不能覆盖新版本',async()=>{
+  let resolveOld:(value:typeof full)=>void=()=>{};
+  const pending=new Promise<typeof full>(resolve=>{resolveOld=resolve;});
+  vi.mocked(coreRequest).mockResolvedValueOnce({...full,versions:['v1','v0']}).mockReturnValueOnce(pending).mockResolvedValueOnce({...full,catalog_version:'v1',versions:['v1','v0']});
+  render(<PlatformDictionary/>);await screen.findByText('合成标识 · synthetic_id');
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v0'}});
+  expect(screen.queryByText('合成标识 · synthetic_id')).toBeNull();
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v1'}});
+  await screen.findByText('合成标识 · synthetic_id');
+  resolveOld({...full,catalog_version:'v0',versions:['v1','v0'],datasets:[]});
+  await waitFor(()=>expect(screen.getByText('版本 v1')).toBeTruthy());
+  expect(vi.mocked(coreRequest).mock.calls[1][0]).toContain('version=v0');
+});

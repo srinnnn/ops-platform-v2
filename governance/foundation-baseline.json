@@ -75,9 +75,14 @@
   "approved_ui": {
     "rules": {
       "path": "UI.md",
-      "sha256": "e691ca4d799855cc12617db54960db28030b8e32634c11925f9f6fb8b5aafa2f",
+      "sha256": "299b6915fab50fe3d1632d4e77fd9b1c2b1376795a68fabaa375398fc0c07b16",
       "original_file_sha256": "e691ca4d799855cc12617db54960db28030b8e32634c11925f9f6fb8b5aafa2f",
-      "normalization": "Repository LF line endings; original wording unchanged"
+      "normalization": "Repository LF line endings; original visual and interaction requirements preserved",
+      "owner_approved_amendment": {
+        "date": "2026-12-09",
+        "instruction": "移除这项门禁",
+        "scope": "Remove the mandatory delivery-skill installation/version gate only; keep workflow, tests, independent review, real acceptance, approved demo and visual rules"
+      }
     },
     "demo": {
       "path": "docs/design/approved-workspace-admin.html",

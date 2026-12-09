@@ -14,6 +14,10 @@
 
 #### 节点⑤关闭链及启动修复最新核实（整体60%，等待统一新包）
 
+- 统一产品源码已固定63e70046015ee41795a718e8fed4155025bf460a，映射a49e97b/1655+772实际通过；同0.2.0重建client/setup均49944708B、SHA0bead2fce289c2291739545f916db650e0bfecb33ec4fb10cb014bc27f0d76cd，62源+66组件/129归档条目逐字节匹配Git HEAD。D:/AI_DEV/artifacts/ops-platform-v2/p4-existing-client-63e7004-20261209/保留manifest/完整日志/HEAD核对与唯一C盘实测：窗口7.223903秒、按钮8.292052秒，仍FAIL且未取整/未复测挑样，正常退出0，不是安装。
+- 再定位源级TLS构造0.107922秒（上下文0.107445），单独不足0.292差距，不改TLS/CA/代理/redirect。只补现结构并行：首轮数据安全ensure成功后提前原Connection worker，让第二ACL/TLS与Tk布局重叠；原九操作函数AST逐项相同，100ms poll与ready按钮门禁/两次ACL/原网络策略完全保留。更正先前推断：tick本来不会再次禁用按钮，不据此假称必等两轮。Tk/布局失败排原close并65秒有界等原owner清锁。仅sit_window.py/test_sit_window.py，主控12项4.696秒、独审实际AST全相同且无阻断；新exe仍须固定新SHA重建实测。
+- 63e正式sit-pilots镜像按原正确上下文再实际构建（单命令不走代理），固定Node metadata返回401，未形成镜像；日志p4-node5-sit-runtime-63e7004-direct.log。公共固定Node匿名只读、临时空Docker config也网络超时，没改现有登录/镜像/代理设置，不继续同参数试；不可冒公司构建通过。GitLab直连可达但现GCM无可用认证，ssh-agent不存在且.ssh仅known_hosts，无既有本地Git key；GitHub API现有gh正常。Ego bootstrap与外部连接工具传输不可用，插件目录只读查询也传输失败，未新增工具/权限。
+
 - 最新收口：关闭链第二轮仅限量问题复核已解除；同伴用client锁Python实际内联断言exit0/1.109秒（其env无pytest，未报pytest通过），超限密文不解密/明密文不写/proof不close、正常恢复全真。主控已完整读产品Diff，修后59项通过48.29秒，扩展Chrome项另在正确client锁环境1通过3.458秒；fresh关闭实链2通过43.14秒。启动最后Tk按需加载及原错误提示回归主控14项4.554秒通过；前端23项/typecheck/build均已核。现产品代码全部冻结，再固定源码/映射并同0.2.0重建；此前失败包保留，仍不算8秒或20秒达标。
 
 - 关闭链产品已按原P4_STOP_V1补完并冻结：BrandWorker可信业务/当前文件双摘要→真实loopback RPC拒新请求且所有handler退完→本体专用Chrome实际close→原scope签名并持久proof→Functions当前租约/信任/结果与归档核验→Core原closure RECEIVED；web_device_worker原逻辑未改，旧AF/HCO/BAPE默认路径保留。每tool私有data/collector-stop-signers/<tool>/signer.json读取合法key引用，不再用单个全局env切品牌，不触原AF/HCO signer配置。

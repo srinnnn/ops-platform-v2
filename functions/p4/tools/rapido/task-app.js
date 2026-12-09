@@ -1,3 +1,4 @@
+import {platformTask,collectorContext,submitCapture} from './brand-capture.js';
 import {createIssueHandling,handlingCounts} from './issue-handling.js';
 import {DiskTask,isExtension} from './native-records.js?v=issue-handling-20261026';
 import {RESULT_HEADERS,matchesResult,appendResultCells} from './result-view.js?v=issue-handling-20261026';
@@ -92,6 +93,15 @@ async function save(){
   try{if(globalThis.chrome?.storage?.local)await chrome.storage.local.set({['task'+task]:payload});else localStorage.setItem('review-task'+task,JSON.stringify(payload));}catch{log('未保存本机历史，请导出结果。');}
 }
 async function calculate(useBatch=false){
+  if(platformTask()){
+    if(busy)return;busy=true;
+    try{
+      const context=await collectorContext('rapido');if(context.operation!=='listing_before')throw Error('任务类型不一致');
+      const response=await submitCapture(context,{collection_complete:true,files:{processed:$('brand-file').files[0]}});
+      report=response.result;display();status('中台复核完成，原任务已保存。');
+    }catch(error){status(error.message,true);}finally{busy=false;}
+    return;
+  }
   if(useBatch)return status('正式版请上传本批文件；不载入开发快照。',true);
   if(busy)return;
   if(!useBatch&&task===2&&$('rules-mode').value==='upload'&&!$('rules-file').files[0])return status('请选择规则表，或明确选择使用已内置规则。',true);

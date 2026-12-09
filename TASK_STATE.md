@@ -1,0 +1,286 @@
+# P4 三品牌接入、管理中心监控及真实 SIT 验收
+
+## 目标与当前状态
+
+- 负责人：srin；模块：P4；品牌：BAPE、Rapido、Columbia，各一个店铺。
+- 期限：北京时间 2026-12-11 18:00；真实店铺全链路与管理中心数据同时验收。
+- 整体进度：60%。①按本人微盟认证延期例外收口，②③④均按本地明确范围主控实跑验收。真实店铺/安装exe仍未验，不借本地样例替代；现在仅进入⑤，⑥—⑧冻结。
+- 当前阶段：节点⑤ IN_PROGRESS；固定已审源码与映射、现有0.2.0客户端及获准公司集成。缺真实下载授权/关闭信任配置的动作不扩大权限或造密钥。
+- 本记录是本任务唯一状态记录；原工作区的数据字典任务记录及 AF/HCO 在研记录不覆盖。
+
+## 本次继续执行快照（2026-12-09，优先于下方旧快照）
+
+### 最新顺序门禁与节点①现场（覆盖前述并行安排）
+
+#### 节点⑤当前准备（整体60%，未构建/未发布）
+
+- 主控以已登录gh api实际核GitHub main仍56ef7747e83011117529cf6afb1a9a1477044148，当前原集成分支同基线。Git CLI默认凭据不可用、GitHub连接工具传输失败、Ego bootstrap连接失败均未盲重试写入；只读gh实际成功，故不据旧缓存固定基线。公司Core真实remote是baozun，origin是GitHub镜像；本次baozun ls-remote按当前本机代理实际TLS握手失败，未核得新公司SHA，仍不得用本地缓存冒实时公司父链。
+- 来源工具第二轮发现实际缺失blob仍可通过，已由同伴最小批量cat-file存在/type修复，真实公司仓未触；主控读完整小修及同现bare缺对象负例后，scripts.test_p4_candidate_source+test_delivery_source共22项实际通过20.108秒。无争议已修，不增加第三轮完整顾问审查。
+- 已按130份明确名单暂存本任务源码/契约/记录（不含两个venv和制品），未git add -A。原BAPE引擎目录用精确.gitattributes保留原始字节/CR与原EOF，由原source-sha256机械核来源，不改原算法；暂存差异检查、governance及boundaries均通过。
+- 客户端仍0.2.0；构建待固定源码后执行既有build.py。完整安装器会写本人HKCU卸载条目、ops-p4-review及com.ops.p4.agent并启动受控Chrome验证；临时LOCALAPPDATA不能隔离注册表，故未经明确安装范围许可不以复制耗时冒完整20秒验收，也不碰现AF/HCO注册。
+- 已只读确认最小待授权包：仅本人三固定scope追加file.download；Rapido/Columbia两固定brand/app登记到既有ReviewPilots/PortableReviewClosureScopes（保全部原条目），沿原单任务最长2小时，不加常驻能力。BAPE本机缺私有collector root/合法brandBAPE-store22 signer引用，应先核受控保管方已有引用，不声称公司不存在密钥、不擅新建/借AF-HCO密钥。Rapido/Columbia仍缺真实签名停止证明，collector_finish不替代CLOSED；授权本身不算验收。等不依赖它的源码/构建工作做完后一次问清。
+
+#### 节点④主控验收收口（60%，现才进入⑤）
+
+- VERIFIED：Rapido四类原样例，price81对80差异FAIL且原分钟时间一致、上架前人工映射/上架后PASS、两券pending经人工确认PASS；原字段/来源行、原指纹、标准/采集/结果摘要、当前及历次文件/监控同批对账。券人工revision独立不可变归档，同包未知仅补归档，不覆盖初次/历史，未归档不发布新结论，下载沿原owner/scope/file.download。
+- VERIFIED：Columbia七模式PASS+direct80对81差异FAIL，8任务/16原表及结果文件，原预览/确认/显式2026年份/款号及固定两券/恢复与管理摘要真实HTTP对账；采集来源合成EMPLOYEE_HTTP_API，不冒Worker/商家执行。
+- VERIFIED：原逐项结果及依据/timeReview展示、上架人工处理及取消/恢复、Columbia停止留检查点、原三列表可选服务端generateProducts及原3sheet导出/同任务原reviewPreparation。原算法不变；人工标记不改原结论。独立复审发现生成字节缺下载权门禁，已修服务端execute+file.download先核再读表/计算，Portal整组同步；第二轮拒绝专测1通过2.07秒，主控同项1通过1.78秒。本人当前无下载权，真实生成入口未验且应隐藏/拒绝，原人工流程不受影响，无扩权。
+- 主控实际组合：55 passed17.75秒（Rapido HTTP/券归档/人工处理/券身份桥/停止恢复），原路由及任务/设备桥133 passed145.04秒；生成+原引擎20 passed60.15秒（门禁修前组合，不能替代修后证据）。最终冻结源码下②③④+有效款生成+拒绝专项真实HTTP组合9 passed169.57秒；当前EnrolledReview22 passed6.46秒、typecheck通过、最终Portal build5.42秒。governance/boundaries通过，283 Functions模块，diff检查仅CRLF提示。
+- 最终实际回执固定在D:/AI_DEV/artifacts/ops-platform-v2/p4-three-brands-node4-main-20261209-192340/，pytest.log及pytest/子目录保留。此前默认TEMP pytest目录被工具保留策略清理，不再依赖旧临时路径；本次同源复跑的持久回执替代其可读证据：node2-http SHA280528f4cb8a10b611893f0357a375ad5c025774e778e1f4ad30572b43c13bb8；node3-bape SHAeeffc6c15dc33993ffb48bb0f064cdb624d18bf8b2d93890592537e2a71b9d65；node4-columbia SHAfee7cdbb01794c9d24687e799de1335dddf3a07b561ee129abe6a471ad53d181；node4-rapido SHAdecccb3ad9a90a85f3976c94e82588dc678e245ea13b0a25a2261b2f1e72bafa；generation-http SHA81508a7f6fd6b166520b78114598cbf42c120c15538ba60a97dfda1e7dda9b59。各报告仍明示合成数据/未安装exe/未真实商家，原BAPE Worker合成关闭证明不冒实机关闭。
+- 现才开始⑤；公司构建/发布、真实商家/客户端安装20秒及全链均未完成，不报70%或LIVE。微盟等待按本人例外继续挂起，⑥⑦不豁免。AF/HCO现场未改。
+
+#### 节点④当前实施（尚未验收，整体仍40%）
+
+- 本人已明确微盟“明天等业务提供，这个暂时可以不算卡点”；只延期该认证与实店身份，真实Columbia店铺/业务仍NOT_VERIFIED，不再重复催登录。
+- 本节点只复用②现成Core/Functions本机HTTP，Rapido四类与Columbia七类原业务样例；不新建环境/申请资源，不进入⑤打包/安装/公司发布。员工客户端仍同0.2.0，<60000000字节、打开<=8秒、安装<=20秒要求不变，旧包不能代表当前源码。
+- 新只读核查纠正“原步骤已全部保留”的过早结论：Portal漏Rapido results逐项明细及Columbia判断依据；券服务端timeReview未展示；上架前后原已处理/特殊要求未持久化；Columbia缺停止并留检查点入口；原上架前可选三列表自动生成尚未迁中台。按原流程补齐，不把这些缺口当①来源核对或既往接口验收已覆盖。
+- 主控新增brand_issue_handling.py精确listing_before/after人工标记，绑定标准/结果摘要与CAS，保原结果/结论/文件；9项合成路由测试实跑通过4.83秒，独审待做。未知重试不重复加revision，取消处理/原任务恢复、跨owner/CSRF/错摘要/一致行/旧revision有拒绝验证。
+- Rapido同伴仅修改brand_review/pilot_state专用coupon revision归档及pilot.py精确历史文件消费者：初次/历次文件不可变，当前结果和文件需同revision；原授权不扩大。尚未交付，不报通过。UI同伴独占EnrolledReview及券view、Columbia内部停止页，客户端只展示服务端结果。
+- Columbia同伴七模式+direct差异共8任务、16份文件已实跑，1 passed115.19秒（非主控回执）；主控已读完整测试并开始独立复跑。明确EMPLOYEE_HTTP_API、合成商家；Worker/native/安装包/真实微盟均NOT_RUN。原生成可选入口先核最小服务端复用，不改原算法。
+
+#### 节点③主控验收收口（本地完整样例）
+
+- VERIFIED：主控实际运行integration/test_bape_worker_http.py，1 passed/14.57秒；原Worker.step真实claim/lease-check/首次原续租、BapeClientRuntime与原run_bape_assignment、原始ZIP→Functions原算法、原表/结果授权下载、可信读回、原stop-proof及Core完成RECEIVED同链跑通，未Mock Core/Functions响应或计算结果。复用②本机环境，仅新增此1测试文件，原Go夹具BAPE-only测试选择；无新资源/服务/复杂故障。
+- 三核心样例同批已核：PLU一商品两SKU，01价12.30 MATCHED、02价12.31对目标12.30差0.01，FAIL/DIFFERENCES；精确SKU仅01进入details，PASS；禁用02保留01匹配、02 INCOMPLETE，exceptions仅SKU_STATUS_OR_PRICE_TYPE_UNSUPPORTED，公开UNKNOWN不冒PASS。四报告实际CSV行/计数、原表/映射、capture.zip原bytes、metadata/source/standard/result ZIP三类摘要、行号和导出溯源全对账。两路独立只读复审无阻断，无追加非核心断言。
+- 主控回执：C:/Users/18092/AppData/Local/Temp/pytest-of-18092/pytest-516/test_bape_original_worker_real0/node3-bape-evidence.json，SHA256 1d194f83a134560de192d51403210e453c0320d35a0293ddf5d15489ab94db3c；同目录core-fixture.log实际Go ok10.442秒，3case各22个原Worker HTTP调用、closure RECEIVED。
+- 边界不可扩大：worker_executed=true、core_functions_responses=REAL_HTTP、functions_algorithm=ORIGINAL；installed_binary_executed=false、merchant_backend/signature=SYNTHETIC、actual_merchant_access=NOT_RUN、actual_chrome_closed=NOT_VERIFIED。只证明首次自然续租，不证明后续8秒周期计时；未人为睡长时间触发。真实BAPE签名器/下载权限/客户端与商家业务仍待后续授权和验收，不由合成签名替代。
+- ②实际验完才进入③；现③按完整本地样例验完，整体40%，才开始④。⑤—⑧继续冻结；④仅原Rapido四类和Columbia导购/券/受影响模式本地业务验收与恢复/归档/监控，不做⑤构建/安装/发布。
+
+
+#### 节点②主控验收收口
+
+- VERIFIED（本地接口层）：主控运行真实Core/SQLite loopback+Functions HTTP组合及原任务/BAPE/native/券身份必要回归，共30 passed，30.91秒；另新服务端身份与bridge21 passed，1.66秒。Core登记/私有归档回归本次0.807秒通过；governance和boundaries通过，当前281 Functions模块；diff --check通过仅CRLF提示。
+- 主控实际回执：C:/Users/18092/AppData/Local/Temp/pytest-of-18092/pytest-512/test_node2_three_brand_real_co0/node2-http-evidence.json，SHA256 4c95f9d8e10c0368ddaea047abeffe61a68c8b520d12fec828725330c202c40c；同目录core-fixture.log实际Go ok10.769秒。511次真实Core HTTP；每品牌1已算+1未执行draft、真实limit1两页、summary total2；BAPE PASS/Rapido FAIL/Columbia PASS，全部producer FUNCTIONS；6份输入/结果文件实际授权下载/摘要一致；跨scope/员工/匿名/篡改/CSRF/错lease和过期拒绝有实际状态。
+- 修复并独审通过两处真实消费者缺口：实际p4-rapido-review的ReviewPilots登记此前不被监控和私有标准文件策略识别；保留精确workspace/brand/app/employee/service授权与原legacy行为，不改真实权限/配置。4项可选MERCHANT_GLOBAL/COLLECTOR_OBSERVED/券shop与brand UNKNOWN事实仅投影，不泄raw主体或URL；3个既有OpenAPI监控响应最小同步，无新接口。
+- 新券身份链：服务配置冻结进任务与原标准摘要；缺配置在采集前拒绝，缺/错身份不调用引擎；client expected_shop不能自证实际网页选店。原指定券ID/人工规则不变，两范围UNKNOWN。独立首轮无阻断，44项相关回归通过14秒；券客户端15项通过1.97秒。本次主控也跑相关21和30组合，不以子Agent汇报代替主控整链。
+- 验收界限写实：execution_driver=MANUAL_HTTP_API，worker_native_client_executed=false，merchant_access=NOT_RUN，closure=NOT_VERIFIED。本批证明②隔离接口/身份/文件/结果/监控归属，不证明现员工客户端安装、原Worker实际领取续租、真实商家或关闭证明。native/Worker为另组真实loopback合成回归，AF/HCO仅受影响源码边界回归，未碰其现场。
+- ①通过才进入②；现在②已按上述接口范围验完才进入③。③复用现环境核BAPE完整样例，④—⑧仍冻结，微盟待明日业务认证决定保持。
+
+
+#### 节点①验收收口（按本人明确的微盟等待例外）
+
+- ②补充实店元数据：当日当前Rapido页面已鉴权`https://innowebapi.innourl.cn/backend_v1/store/getList`响应HTTP200确认GG01的真实原生store_id='19507'，store_name='微信小程序RD BP'。此前UNKNOWN仅指尚未读到原生ID，现以该实读补齐，不把门店代码GG01或品牌190冒充ID。
+- 原券范围澄清（不改业务流程）：当前/inno/bonus.php的.login_brand实际三星法绅；页面没有name/id含store|shop的控件，也没有当前/切换店铺链接。实际静态JS的is_default_bind文案是“影响用户注册默认绑定店铺”，不是采集页当前选择。券上下文应为MERCHANT_GLOBAL，沿冻结coupon_ids采集与原人工复核；coupon_shop_scope/coupon_brand_scope仍UNKNOWN，不能用19507/GG01列表存在或商品190去伪证券属该店。商品190限制只沿原商品字段适用。②正加独立主体事实校验及隔离错绑拒绝，不加无依据的current=true或券品牌必选控件。
+- ②并行边界：device独占functions/p4/integration/three_brand_http.py/test_three_brand_http.py；Core同伴独占backend/internal/core/three_brand_integration_read_test.go及review_collection_read.go必要实际app注册修复；券同伴独占collector.js/collector-worker.js和新身份断言测试。未进行③—⑧构建/安装/发布。真实Core/SQLite loopback夹具及Functions HTTP联调进行中，不能用已过单测代替②验收。
+
+
+- VERIFIED：原业务步骤、原工具版本及来源摘要；BAPE原表/映射确认/受控采集/原规则复查/原报告，Rapido上架前/后/调价/券人工复核，Columbia五类原表+导购/券流程均保留，员工机只执行，中台计算。
+- VERIFIED：BAPE现商家身份由当前已鉴权store/detail实际响应确认id22/codebape/nameBape商城，对应既有scope。Rapido实际唯一筛选主体三星法绅、代码GG01、微信小程序RD BP、启用；冻结内部sit-rapido-review→该外部身份+平台品牌190(RAPIDO)映射，严禁混入Beanpole。GG01是门店代码，平台内部store ID仍UNKNOWN，不伪装数值ID；内部scope主键不改，避免改变历史幂等/账户锁。
+- VERIFIED：当前Demo/UI与HEAD一致，业务职责与开发缺口已核；两只读Agent独立确认无剩余非延期阻断。
+- DEFERRED/NOT_VERIFIED：负责人明确微盟认证“明天等业务提供，这个暂时可以不算卡点”，故仅豁免①的这一阻断；Columbia唯一实店仍待明日认证后核对，绝不能标实店验收通过，⑥/⑦真实业务要求不变。
+- 节点②输入：沿固定品牌/应用/员工/内部scope，在隔离环境走实际创建任务→身份/租约→原始输入/文件→中台结果→可信读回→管理监控；补采集前独立商家身份核验，错店拒绝，验证AF/HCO受影响路径不回归。缺file.download、BAPE签名器及私有根配置、两新品牌关闭证明与旧插件实装证据均保留明确缺口，不为测通扩权/造密钥/冒用AF密钥。
+- 本次收口不是重新规划或跳过顺序门禁。现在①按获准范围验完才进入②；整体计10%，③—⑧继续冻结。所有下方0%和“①未核”是更早快照，不覆盖此收口。
+
+
+- 本人最新明确决定：“明天等业务提供，这个暂时可以不算卡点”。据此微盟登录/Columbia实店身份改为外部等待、暂不阻塞当前节点收口；仍为NOT_VERIFIED，不能报Columbia实店通过，也不能替代后续真实店铺验收。仅此等待项例外，其他①→⑧顺序门禁不变；现在收口①其余条件，验完再进入②。
+- 主控已请两只读Agent在①内检查剩余验收：BAPE真实22与原契约一致；Rapido目标外部身份为主体三星法绅+唯一启用代码GG01（微信小程序RD BP），必须保留商品品牌190=RAPIDO限制，不能混入同店Beanpole；内部sit-rapido-review与外部GG01命名空间不可混同，映射是否明确作为①验收输入进行核对。未改Bee/权限/数据。
+
+
+- 本人返回：BAPE已完成登录，微盟短信收不到；主控已接回空间8，不重发短信、不进入②。BAPE当日浏览器title/header为Bape商城，进一步只读当前页面自动获取的`/api/admin/v1/store/detail`实际响应HTTP200，精确身份`{id:22,code:bape,name:Bape商城}`，与登记BAPE22一致，BAPE当前店铺身份已VERIFIED。没有调用导出记录/商品接口，没有采集/修改。未读取Token/Cookie/密码；普通未带页面鉴权的/user/info仅返回msg/statusCode，不当成功依据，最终身份来自页面本身已鉴权响应。
+- 微盟仍登录页，无预填凭据；页面提供密码/企业微信登录。老账号登录跳官方旧入口报ERR_HTTP2_PROTOCOL_ERROR，无绕过或重试。已向本人询问可用本人认证方式（密码/企业微信/均暂不可用），该线等待答复；只挂起认证，不重开后续节点。第①节点18:00未完整验收，整体0%，不得按截止时间补记通过。
+
+
+- 节点①最新真实店铺元数据：Rapido按原菜单进入新版店铺列表，搜索实际代码GG01后读回共1条：微信小程序RD BP、GG01、启用，页头主体三星法绅；这是当日实际查询，不把它与原sit-rapido-review自动等同/不改配置。BAPE当前登录触发短信二步验证，Columbia仍需登录；准备将空间8交本人只完成这两项身份确认，完成后主控接回继续①，禁止进入②。原工具/原步骤/Demo/开发缺口已有证据，唯一真实绑定尚未全部核齐，整体0%不变。
+- 手工接回约定：空间8 p5为BAPE安全验证（尾号5781），p4为Columbia微盟登录，p3保留Rapido GG01单条筛选结果；p1管理中心、p2公司GitLab仅供后续节点①只读核对。handoff后不得调用浏览器直到本人明确返还控制，不动其他空间（AF为1）。
+
+
+- 负责人最新规则：必须①验收通过才进②，严禁1–8同时开工。当前仅节点①IN_PROGRESS，整体0%；②—⑧先前代码/包/测试全部冻结保留，不再据此扩大后续开发、提交、构建、安装或发布。所有子Agent已通知并停止后续工作。
+- 节点①业务步骤与原工具来源已实核：Rapido v1.3.1（导入9a2cf52b31408f55c1bdc941dd7a9c5aec655da9，tree d63784661285fa2016d6c16bb6188299236e7a0d，manifest499477fa27d68f0fd29768dad41e52f4f51f06984ae778c1a6c554ff33259557）；Columbia v2.5.1（tree1d30412375455377bf8b2e301a59f565298f0e90，manifestdd15ff868b0e8ef20d149975058e679e5ff9e223eca5fd9188ac887c37e1fc54）。两份清单同固定来源，31份原算法文件未改。实际旧插件实装版本仍未核，不能用仓内版本冒充实装。
+- BAPE固定当前账号ZIP 62345273B，SHA26fff65a2e88da4a984c1afc34a14e21a0caeb76bb06ec1e9c4c99fb67099435；manifest版本bape-lite-current-account-20261208，SHAfe48813afd5f429b474e37f6add8fcbe105b05d4118e403cabb6bf1b0091a987。7原算法+导出器同实包。原aape-bepe仓无HEAD，不造Git SHA。原契约store22/Bape商城属历史证据；已装工具application.json却为逻辑store_id=BAPE，不能当当日店铺22绑定。
+- Demo及UI本轮分别对当前HEAD逐字节摘要核对无改：Demo e607c5d2afe851867420e23ba07694bd1122917962d881965ab8f6e1b5e07dc2，UI 299b6915fab50fe3d1632d4e77fd9b1c2b1376795a68fabaa375398fc0c07b16。下方旧e691 UI摘要为门禁修改前旧记录，不再作为当前摘要。
+- Core本轮按完整brand_id/module_id=P4/application_id契约实际回读三品牌权限HTTP200，各有view/execute/file.upload，未见file.download；没有改权限。最初漏module_id的422已纠正，不把422当授权不存在。
+- 店铺核对：Ego主控空间8，p3 Rapido已登录主体三星法绅；尚未证明RAPIDO唯一交易店铺，不能据父主体认错店/认已绑定。直接goto新版店铺页会回旧首页，已改按原菜单点击店铺→店铺管理→店铺列表new进入新版后台，当前等只读店铺列表渲染/筛选，不采集/导出/保存。
+- 空间8 p4 Columbia https://master.weimob.com/当前登录页，已查看密码登录但没有预填凭据，需本人身份确认；p5 BAPE https://weisas-admin.baozun.com/newframe/#/commodity/price跳登录，用浏览器已有填充点击登录后弹安全验证，短信已自动发送到尾号5781，需本人验证码。未读取密码/Token/Cookie，不重发验证码。
+- 当前观察的本机/用户/机器配置未设置P4_BAPE_STOP_SIGNER_JSON/P4_BAPE_COLLECTOR_ROOT，OpsPlatformAgent/p4-review/stop-signers.json仅AF/HCO引用，无BAPE项；只读引用未读key值，作为开发缺口记录，不借AF/HCO密钥。Rapido/Columbia原采集器都未核真实tenant/store，逻辑sit-shop不能充唯一商家。
+- 主控只用空间8；打包子Agent曾为相同目标建空间10，已要求立即停止并实际finish关闭，未切店/采集/导出，AF空间1未动。后续禁止子Agent另开空间，主控统一做真实商家浏览。
+
+
+### 17时后续实绩（持续推进，未交付）
+
+- 负责人追问八节点顺序后纠偏：①真实店铺绑定尚未验完却提前并行②—⑤，整体0%不变；现在先收口①，不再扩展后续开发，已在做的验证/必要复审允许收尾。主控已明确承认顺序偏差。
+- 最终客户端第五轮构建成功：现0.2.0，client/setup相同49,912,856字节、SHA256 3b5e6c84dece9beeba9aea39762304d8f6b5a7693866e90c062725f086cb56cf；目录$TEMP/p4-existing-client-20261209-1800，冻结组件自检已执行成功，source guard通过。默认SIT窗口在本机新隔离LOCALAPPDATA实测连接/工作站按钮就绪6.105秒，实际包体和启动两条件达标；安装总20秒仍NOT_RUN，未安装/注册/改真实权限。先前第四轮8.482秒超限，移除普通GUI启动前冗余采集资产准备后重建复测；实际任务/安装器仍完整核验。
+- 主控最后稳定功能组合194通过185.80秒；前端typecheck、36项回归5.96秒及build4.01秒通过。Core候选独审无绕权，真实新scope未启用。
+- 公司远端本次通过Ego空间8既有GitLab登录实际回读：Core main025d92855aa94114abce888fa440d58621ba1968，Portal build/portal-bee-static-build e4f03a506d5228d4fe7fc13259d33e8df9f1c9cf（均protected）；Functions mastera78057fc9cc492dee4e614612171726ed65c7232（不保护）。本地两次git ls-remote因credential helper等待已中断，没有读写凭据、没有推送；实际公司base以后者为准，旧缓存不可用作发布父链。
+- Bee本次再读非秘密OPS_FIRST_PILOTS_CONFIG_JSON仍BAPE22、Columbia sit-columbia-review、Rapido sit-rapido-review，后两为逻辑标识，尚不能认作唯一真实商家。配置仍含ANF/HCO和anf_hco_daily，保持原样。
+
+
+- 同一本体employee-agent 0.2.0内部接worker/portable/native-host，未新增产品版本；首轮诊断构建exe实际59845898字节，但并发源码变化被构建门禁拒绝，且独审发现冻结依赖缺FastAPI/Pydantic与扩展未装载，不能交付。打包线修这两项及原券图片/warnings展示，主控等待再冻结构建。任何旧产物均不能作为新包验收。
+- 新建主树.venv-client-build专用构建环境，最初继承site产生无关anta依赖冲突，已只改本venv为不继承并按锁重装；pip check通过、锁22项版本检查通过。Windows pydantic_core2.50.1轮子本次实际下载并SHA256=132529c83901437ff642f585216831bf5fd7a91df66829907e155192ead62498，打包线补冻结依赖后还须重装核验。不入库这两个venv。
+- 设备桥独审首轮发现UNKNOWN会重复打开采集与固定600秒截断人工核对；均已修，新品牌持久首次启动门禁、按原grant/stop期限、排他通道，第二轮独立明确解除。主控设备+桥10项通过18.12秒（后加并发守卫1项仍需最终主控批次）。未形成真实停止证明时cleanup保持PENDING，不伪造CLOSED。
+- BAPE首轮独审实际发现GET任意capture id能启动未绑定导出。主控修GET/content必须已有state+对应binding，未完成必须active一致，并恢复portable trust先于本机status的门禁及原错误码。主控初次29项中1项错误码回归失败，修后29项全过5.41秒；独立第二轮32通过4实包环境跳过4.36秒、未绑定/错active实测不启动导出，明确解除。新增轻量BAPE内置采集闭包正在接，不以内嵌62MB旧release满足客户端要求。
+- 券及Columbia检查点主控11项通过1.44秒，禁止UNKNOWN自动再上传。Core监控使用实际找到Go D:/AI_DEV/artifacts/ops-core/toolchains/go1.27.3/go/bin/go.exe，TestReviewCollection通过0.653秒。
+- 为单任务短期授权准备本地候选：Core additionalReviewApplication识别Rapido/Columbia，沿原完整隔离会话测试两新app，TestPortableReviewSessions通过2.317秒；未改默认配置/真实权限/线上scope。Portal两新app统一ops-p4-review URI，readiness严格===true才显示同客户端入口；新入口+旧ANF/BAPE交接33项通过5.27秒。代码独审进行中，不代表真实可授权。
+- 关键待授权边界已核：基础employee-device仅heartbeat/status，不能拿来领P4任务。沿现单任务两小时grant可避免扩大常驻设备能力，但真实新增两固定brand/app的ReviewPilots和PortableReviewClosureScopes仍属于授权范围扩展，尚未执行；关闭证明信任及既有签名器必须核齐，不新建密钥。先完成其余本地闭包、性能与独审，再一次呈交具体范围/影响/回退，不能偷用ANF/BAPE身份。
+
+
+- 八节点及权重不变，整体仍0% VERIFIED；未提交/未发布。实际工作目录为 `C:/Users/18092/.codex/worktrees/p4-three-brands/ops-platform-v2`（用户原消息18092.codex路径不存在）。本轮远端main实际ls-remote与本地HEAD均56ef7747e83011117529cf6afb1a9a1477044148，沿原集成分支；不写AF/HCO和原工作区。
+- 用户补充硬要求：全部集成现有员工机客户端，不新增客户端版本；包体小于60M（验收按60000000字节），本机打开5–8秒（不得超过8秒），安装完成不超过20秒。未实测不得写达标。现本体employee-agent为0.2.0（打包线本次核读），P4 pilot-desktop只是已有适配器，不得冒称本体已集成；既有本体设备身份与P4 automation-resource授权仍在核对，禁止扩权或另造身份。
+- 主控本次完整组合回归136 passed/111.26秒（brand_review、brand_capture_bridge、bape_collector_engine、pilot_core_workspace），此批早于本轮新增设备券端点。新增collector-result租约读回、collector-context券状态、collector-coupon-reviews复用原人工复核与乐观版本；新增2项券回归通过2.98秒。仍须集成后独审及全链验证。
+- 员工Portal已去掉手工JSON采集单上传/下载，改已有任务的品牌dispatch；由现有客户端打开品牌采集页。主控typecheck成功，员工/管理页面9项回归通过6.74秒，build成功7.26秒，既有大包提示。真实新版页面NOT_RUN。
+- 三条并行线严格文件互斥：device_bridge（native/runtime/worker/bridge），coupon_collector（Rapido券纯采集worker/dashboard及测试），collector_packaging（已有客户端内部打包及正式镜像）。不外发公司代码。独立只读交叉审查在开发冻结后执行，不能提前宣称通过。
+- 券线回报7项合成通过1.18秒、已冻结：完整分页/指定ID、issues/缺ID拒传、分页循环、上传未知不自动重放、scope、原指纹及人工revision冲突。主控尚未重跑，不作为真实插件或商家验收。
+- Ego空间8进入SIT，AF/HCO空间1及其他空间不接管；三品牌带application_id查询仍nginx503。Bee本次只读核实Functions SIT pod rsc-1zu-ops-p1-data-8fc844dc5-77hcx，版本c15ad5c，Running/ready/0重启；日志有health200，不能从pod健康推品牌入口可用。原UAC会话随后失效，使用浏览器已填登录表单点击后实际回到管理中心，无需本人操作；未读取凭据。
+- Docker Hub直连失败后，使用Windows已经启用的loopback代理仅在单命令HTTP(S)_PROXY核验node:24-alpine3.22成功，index sha256:191c9f0080fcbbc6547a85dc0ff7988072214a355aabdc1d2ec55a7dae5eea8a，amd64 sha256:8106d433c31d51dfd2fcce29763020619e334dd8c5b34a2f0a357c6656d1ca97。正式镜像闭包由打包线补；未完成实际Docker构建，不改全局代理。
+
+## 本轮接力最新快照（2026-12-09，覆盖旧动态记录）
+
+### 已接回与主控实际验证
+
+- GitHub main本次实际ls-remote仍56ef7747e83011117529cf6afb1a9a1477044148；集成分支和HEAD未变，全部产品改动仍未提交。原工作区、AF/HCO工作树均未写入；禁止git add -A，.venv-p4不得入库。
+- 已重新读主树TASK_STATE/.srin/MEMORY、项目规则及BAPE、引擎、路由各HANDOFF；新增Core监控独立树p4-brand-monitoring已挂接。三条独立树最新HANDOFF仍保留，均未提交，不删除未提交现场。
+- .venv-p4已成功安装functions/requirements-ci.txt锁定依赖（包括FastAPI/httpx）；不再是缺依赖状态，未改系统Python。所有Python测试设置PYTHONPATH=functions。
+- brand_engines.py/mjs及原测试已接回。修正Columbia direct/membership原结论映射、空记录不能PASS；恢复Rapido listing_after四种依据表任选至少一份。主控最终16项原算法合成测试全部通过55.173秒；不是商家实测。
+- 路由已接回最新brand_review.py、pilot_state.py、test_brand_review.py及brand_capture_bridge.py/测试；保留主控pilot.py的三品牌旧/results、/archive/output拒绝，不整文件回盖。最新路由补dispatch、租约collector-context/collector-captures；桥只转原材料、不转客户端结论。主控新回归49通过、60 deselected，13.77秒；采集桥独立3通过1.05秒。新增接线尚未整体独审或真实设备验收。
+- 原主控4组接口/原试点回归曾45通过2失败199.06秒；两失败是旧BAPE客户端自报PASS的历史断言，已改为拒绝并验证重启仍无伪结果。该文件与三品牌拒旧接口10项重跑全过5.91秒，不隐瞒早先失败。
+- BAPE专用全部文件及tools/bape/original整目录、来源/打包脚本已接回。员工仅captures，不下载原表/映射/VERIFY；Functions使用固定原算法和原报告器，结果ZIP含原导出及四报告。主控补review_result精确绑定结果摘要与实测executionMs/deliveryMs。主控BAPE/原表恢复/拒旧接口批次48通过2可选打包检查跳过6.22秒；未在主树重跑固定ZIP四项联合测试（BAPE独立线实跑4通过119.68秒，不能当主控复跑）。
+- Core已接回review_collection_read/schema/trace/test、auditing注册与实际生成OpenAPI及契约；无表迁移/扩权。主控相关回归通过1.794秒、baseplatform新监控通过1.096秒。独审发现PENDING员工绑定不能当BOUND，已修并补回归，主控TestReviewCollection通过0.859秒；独立第二轮明确解除该阻断。
+- 前端在既有BusinessOperations的P4详情抽屉接入ReviewCollections（任务列表/详情、品牌应用日期范围、刷新分页、独立全量统计、实测耗时）；没有改Demo导航/布局。EnrolledReview保留Columbia年份/款号预览并恢复Rapido人工0/1映射。类型检查成功；最后新增第14项映射回归曾因jsdom合成FileList不能进入FormData失败，已修测试夹具，最终14项管理/员工回归全部通过10.90秒。最终前端build成功5.24秒；仍有既有大包体提示，不是构建失败。真实页面交互未验。
+- 治理/边界最终通过：4组双语规则、七仓身份、三构建上下文、273 Functions模块；最终git diff --check通过（仅CRLF提示）。非业务验收。
+
+### 独立审查范围（不得扩大为全部通过）
+
+- 使用原生独立Agent审查，未向外部模型发送公司源码/数据。Core第一轮一项阻断（PENDING绑定假可信）已修、第二轮已解除。
+- 路由/原算法第一轮三项阻断：listing_after错误强制price、mapping原输入拒绝、缺collection_complete仍标COMPLETE/PASS；均已修，主控49项专项回归通过。第二轮独立复核明确全部解除，独立实跑对应74项通过19.65秒、四类依据表原算法4项通过3.64秒。路由独立线最终全量test_brand_review+bridge为112项全部通过156.13秒（非主控全量重跑）；主控已核两文件最终SHA与该批一致：brand_review 8d28a0b1a1d99a347887f7c72c8288434938f24075b9993dfdcf5748ea6c1fbb，test 73fb13f1c584332b4598d11556abc75d49de63d8538aa478369e556260246d0f。
+- 新增派发/设备采集端点、采集桥/插件、BAPE全套新拆分及完整前后端组合尚未完成整体必要独审。不能把上述局部审查记为节点⑤已通过。
+
+### 真实环境核对与镜像
+
+- Ego新空间4实际进入SIT管理中心，无待本人认证；三个品牌pilot-shops本轮仍均503。现查询仅品牌参数，路由最终还需要application_id，待恢复时按完整契约复查；503来自nginx，不能据此判断真实店铺不存在。空间4已finish关闭，未动AF/HCO空间1。Ego提示有更新，未升级。
+- Bee本轮只读回读ops-p1-data应用9319及非秘密OPS_FIRST_PILOTS_CONFIG_JSON：BAPE=22、Columbia=sit-columbia-review、Rapido=sit-rapido-review，仍含anf_hco_daily。未读秘密、未改环境/授权；后两个逻辑ID仍未证明唯一真实商家绑定。
+- Docker可用，Server29.8.1。Dockerfile.integration已接Node固定digest、Rapido原JS、Columbia Python、BAPE原算法及构建时合成烟测；两个ignore放行对应文件，正式Dockerfile仅补BAPE原算法。主控本地烟测PASS。
+- 实际integration构建在拉取python/node基础镜像OAuth网络被远端关闭，exit1，没有镜像产出。构建标签ops-p4-local:uncommitted-20261209且明确未提交候选，不得称固定源码发布。未改Docker全局代理、未盲重试。
+- 正式Alpine p4-only/sit-pilots尚缺Rapido Node离线运行时与原JS/Columbia打包接线；不能拿Debian合成integration镜像冒充公司候选。公司构建/SIT发布/实际安装包/真实业务均未执行。
+
+### 恢复优先事项（沿原八节点，不重新规划）
+
+1. 先读本最新快照及三树HANDOFF，核Git和当前测试状态；所有改动均未提交，保护.venv、AF/HCO和原仓。路由第二轮与独立线最终112项已收到真实通过回执，仍须主控完整组合回归，不重复把旧局部通过当整体通过。
+2. 补通用native_host/pilot_worker/runtime受控设备桥接：当前仅ANF/BAPE worker映射；native仍LOCAL_SYNTHETIC/1MiB帧。使用新BrandCaptureBridge，但必须绑定已有assignment/租约；不得简单放开旧模式或给员工本机计算。新品牌结果不符合旧Worker.read_back_result结构，须专用可信读回。
+3. Rapido券worker采集完整ID/分页/无issues后回传；原人工SAVE_REVIEW同步服务端版本与原指纹。Columbia原始采集检查点/中断恢复和历史仍缺；新平台插件分支未经真实浏览器验收。前端需按原业务触发品牌dispatch并打开正确采集页；当前手动JSON采集单只是旧残留，绝不能作为新版交付。新客户端还须collector-only构建/入口约束：仓内原插件无p4_task时仍保留历史本机计算，不能直接整体打包冒充仅采集客户端；平台绑定分支里的“本机解析”等旧提示也须同步修正。
+4. 核BAPE真实ZIP及证据包容量（当前Core10MiB可能不足），确认实际MIME授权下载和停机证明/签名器原配置；不改密钥，不放宽完整性。三品牌唯一真实店铺/实际授权需完成节点①。
+5. 补正式镜像离线Node/原算法文件闭包及实际构建，修复后独审BAPE和新设备链路；主控读全Diff、跑受影响集成。当前新增插件仅Node语法/合成RPC，不是实际使用验收。
+6. 同批真实店铺任务与管理中心数量/状态/采集/归档/异常/耗时对账，完成Demo/UI桌面窄屏深浅色、键盘焦点与AF/HCO受影响回归。节点⑤起按已授权公司组件合并/构建/SIT范围执行，保留公司独有配置，生产不在范围。
+7. 固定源码与构建映射后才PR/合并/部署，不套用原基础镜像或旧本机核价证据。本任务八节点仍0% VERIFIED；不得把本地子项百分比相加。
+
+## 已批准范围和约束
+
+- 用户明确要求实施本聊天的八节点计划，包括三品牌接入、管理中心真实监控、公司构建、SIT 部署及真实店铺验证。
+- 业务路径、操作顺序、输入选择、人工确认、复查规则和历史回看不变；严格遵守已确认 Demo 与 UI.md。
+- AF/HCO 为已有首批试点，保护其工作线和未提交现场，不重复开发、不自动集成整个未提交目录。
+- 真实店铺操作仅限复查必要读取及导出，不修改价格、商品或券配置。不扩权、不新建/轮换密钥、不停生产、不覆盖重要数据、不对外通知；触及这些边界须单独授权。
+- 生产发布不在范围内。公司服务器终端只读；公司仓按组件合并并核查触发器，不能整仓覆盖。未知写入先读回，禁止盲重试。
+
+## 固定基线与本次证据
+
+- 2026-12-09 本次两次 git ls-remote 确认 GitHub main：3d8fca846cf98a4a2e47c2cf66c0c54eb46610f5，与 origin/main 一致。
+- 当前隔离分支：codex/p4-three-brand-integration-20261209；当前 HEAD=56ef7747e83011117529cf6afb1a9a1477044148（门禁修改合并后的核实主线）。原 codex/p4-three-brands-20261209 已随 PR19 合并退役，不继续写该分支。
+- 工作树：C:/Users/18092/.codex/worktrees/p4-three-brands/ops-platform-v2；已创建并挂接本聊天。
+- 原工作区 D:/AI_DEV/repositories/ops-platform-v2 位于旧分支 codex/windows-agent-v1，存在已删除规则和未提交文档；均保持原样。
+- Demo：docs/design/approved-workspace-admin.html；本次 SHA256 e607c5d2afe851867420e23ba07694bd1122917962d881965ab8f6e1b5e07dc2，与已批准登记一致。
+- UI.md：本次 SHA256 e691ca4d799855cc12617db54960db28030b8e32634c11925f9f6fb8b5aafa2f。
+- 已读最新根规则、规则索引、基础边界、迁移规范、远程交付规范及前端、Core、Functions、P4 模块规则。既有 API/数据库契约及 Demo 全页面行为仍需在正式实施前逐项核对。
+- AF/HCO 独立工作树 D:/AI_DEV/worktrees/ops-v2-af-hco-integrated 的最新记录显示 N14 为 13/16，仍有实际客户端闭环待验；这是该记录的陈述，本轮未重新执行其 SIT 验收，不作为三品牌完成证据。
+
+## 原工具与接入发现
+
+- BAPE：functions/p4 已有 pilot、sidecar、employee、release 和测试。原工具 D:/AI_DEV/repositories/aape-bepe 没有已提交 HEAD，源码均未提交；不能以不存在的 Git SHA 固定来源，应比对实际文件和已打包源码清单。
+- BAPE 原任务记录列有 2026-12-08 当前账号修复包及合成验证，真实店铺 NOT_RUN。本轮只读核对了记录，未重跑其测试，未声称实包/业务通过。后续须核对包摘要及最新来源与中台固定 V24 版本差异。
+- Rapido：functions/p4/tools/rapido 保留调价、上架前后、优惠券代码及规则。D:/AI_DEV/repositories/rapido 是另一有大量暂存/未提交文件的工作区，不能直接作为本次复查来源或批量覆盖。
+- Columbia：functions/p4/tools/columbia 有原规则、采集器和 Python 计算模块；导购/优惠券具体入口、参数与原流程需逐项核对。
+- 新主线已有 EnrolledReview、reviewEnrollment 等 Rapido/Columbia 页面及店铺接口消费者，不能把旧工具接线概括为全部缺失；先核对对应服务端和实际部署，再做最小扩展。
+- 管理中心已有 BusinessOperations、BusinessExceptions、EffortOperations、SystemMonitoring；AF/HCO 工作线另有 ReviewCollections 等新增实现。复用时须核对完整 Diff、契约与依赖，不复制未验证状态。
+- 三品牌实际正式 shop_id、现有员工/应用授权、运行凭据是否齐备：UNKNOWN，后续仅读取非秘密元数据核对，不输出凭据。
+
+## 本轮接力快照（2026-12-09 16:10，北京时间）
+
+### 最新架构决定，覆盖早先本机核价方案
+
+- 用户明确：“我们的员工机只负责执行任务，所有的运算都在中台实现。”员工机只做受控采集、下载、上传等执行动作；Excel 业务解析、字段映射、核价、规则比较、汇总与结论全部由中台完成。服务端必须可用原始输入独立重算，禁止接受员工机自报 PASS/FAIL 作为业务事实。
+- BAPE 旧 bape_employee.run_bape_assignment 会在员工机调用 /verifications 并读取本机结果，不能作为新版合规执行链。新版必须改为 collector-only 与服务端计算；之前包白名单/打包改动只能作来源和采集复用准备，不代表该架构已完成。
+- 不能因此改变已确认业务路径、人工确认、原算法、Demo 或 UI 视觉。AF/HCO 是独立在研现场，本聊天不直接改其工作树；公共冲突先核对有序集成。
+
+### 已完成并核实的项目门禁修改
+
+- 用户明确要求移除门禁后，改 AGENTS.md、UI.md、governance/foundation-baseline.json、docs/CHANGELOG.md；只移除技能安装/版本强制要求，保留原 UI 摘要、Demo、开发流程和测试/独审/真实验收。
+- 本地主控提交7a11eeae97cdeea8902941cf9a2821af9e86ce62；GitHub连接器同树提交33f9ad80e658a9e4e8030521af03edd0b33c5ba2（根tree9f9c9d2b10a789ad1d1a64454cda3f632c27eb43，两边精确相同）。直接git网络失败后通过连接器创建，没有重复推送。
+- PR https://github.com/srinnnn/ops-platform-v2/pull/19 已合并，merge56ef7747e83011117529cf6afb1a9a1477044148；Actions48256384507本次回读completed/success。本地33项scripts测试及governance通过，git diff --check通过。
+- 已通过现有Windows启用的loopback代理进行单次git fetch，origin/main实际56ef774；主树已切到新集成分支，未丢未提交内容。后续git联网可从HKCU Internet Settings读取现有ProxyEnable/ProxyServer，验证仅localhost/127.0.0.1后以单次git -c http.proxy传入；不改全局代理/Git配置、不输出凭据。
+- 原主仓无Git作者配置；本次仅用单命令 -c user.name=Codex -c user.email=codex@localhost，未改全局身份。
+
+### SIT 与配置现场
+
+- Ego技能已读，主工具ego-browser。上海入口 https://rscsiyu-sit.baozun.com 。本轮原会话过期，负责人完成UAC登录后已接回，实际进入/admin/cockpit并访问品牌运营。浏览器空间3已正常finish关闭，不存在待本人认证；不接管其他聊天空间1（AF/HCO在用）。Ego有更新提示但未升级。
+- 本轮通过员工会话分别GET三品牌/api/p4/v1/pilot-shops，均503；不代表店铺不存在，不重试未知写入。本轮没有对商家执行动作、没有创建品牌任务/改权限/密钥/发布。
+- Bee只读验证项目rsc-1zu、应用ops-p1-data（id9319）。查询env=sit的非秘密OPS_FIRST_PILOTS_CONFIG_JSON成功：BAPE shop_id=22；Columbia shop_id=sit-columbia-review、brand=Columbia、app=p4-columbia-review；Rapido shop_id=sit-rapido-review、brand=RAPIDO、app=p4-rapido-review。范围中的secret_env只是引用名称，没有读秘密值。两个sit-店铺ID是已登记逻辑标识，仍须核实实际后台唯一店铺绑定，不能当真实商家核验完成。
+- 三品牌brand_id：BAPE=b3fcfcc319ba669fae2a92780cc62601；Columbia=44fb5b8cf9f4700a8ca57bd06605377e；Rapido=842552234f8c9496f6c55ba2359ae221。
+- 当前Functions配置还包含anf_hco_daily等历史项，不能拿主线first_pilots_profile现有限定直接覆盖或发布；需对照实际公司候选及AF改动。
+
+### 主工作树未提交文件与真实测试
+
+- 当前修改：frontend/frontend/src/workspace/EnrolledReview.tsx、EnrolledReview.test.tsx、functions/p4/bape_release.py；新增TASK_STATE.md、functions/p4/tests/test_bape_release.py及隔离.venv-p4/。不要git add -A，不提交虚拟环境。
+- BAPE两文件已从独立树逐文件接回且主控读完整Diff。主控实际运行9项unittest（含固定新ZIP完整解压/严格目录摘要/篡改缺失额外拒绝），全部通过，59.137秒。这个结果不证明员工机只执行架构或真实店铺通过。
+- 前端已增Columbia web/coupon入口、原年份和款号预览字段；web只用原表、明确年份，不强加预览步骤；coupon预览原款号并重新选择列后清除旧确认。未改布局、配色、公共组件。
+- 主控在新增最后两项测试前，pnpm typecheck成功，旧EnrolledReview 3测试通过（7.95秒）。之后增加两项UI回归及款号预览显示，尚未重跑！测试文件含一行误写 expect(await screen.findByRole('list',{name:'款号预览'})).toHaveTextContent;（未调用且项目没有该matcher类型），恢复后先改成普通toBeTruthy或对textContent断言，再跑typecheck及5项测试。不要把旧3项结果记到新代码上。
+- 前端已pnpm install --offline --frozen-lockfile，实际复用124包、下载0，版本pnpm11.19.0；node_modules是可复用测试依赖，不需重装。
+- 主控建立.venv-p4（--system-site-packages），pytest8.4.2及依赖安装成功，但最终导入fastapi失败；系统Python3.12也缺fastapi/httpx等，故FastAPI路由测试尚未跑。恢复后在此隔离环境安装functions/requirements-ci.txt所需锁定依赖再运行，不修改全局Python。venv路径：C:/Users/18092/.codex/worktrees/p4-three-brands/ops-platform-v2/.venv-p4/Scripts/python.exe。
+
+### 三条子Agent隔离现场（未提交，先读各HANDOFF.md）
+
+1. BAPE：C:/Users/18092/.codex/worktrees/p4-bape-release/ops-platform-v2；分支codex/p4-bape-release-20261209，HEAD7a11eea。bape_release.py与tests/test_bape_release.py最初版本已接回主树；其后新增交付测试未接回。另改delivery/p4/prepare-bape-toolkit.py、package-pilot-desktop.py、p4/tools/bape/README.md未接回。子Agent报告18项本轮交付测试通过1.764秒（包括新包实际prepare、catalog及runtime摘要读回、旧/新清单、篡改/缺失/重复/越界/符号链接拒绝）；主控尚未读这批完整Diff和重跑。最新在只读核查collector-only/云端核价方案，不应继续旧本机核价交付。新ZIP SHA26fff65a2e88da4a984c1afc34a14e21a0caeb76bb06ec1e9c4c99fb67099435，62345273B；manifest fe48813afd5f429b474e37f6add8fcbe105b05d4118e403cabb6bf1b0091a987。
+2. 原计算器服务端适配：C:/Users/18092/.codex/worktrees/p4-review-engines/ops-platform-v2；分支codex/p4-review-engines-20261209，HEAD7a11eea。新增brand_engines.py、brand_engines.mjs、tests/test_brand_engines.py，均未接回主树。子Agent报告最终14项合成测试通过14.545秒，原页面装配对照另单测0.292秒；主控读了两个引擎文件，尚未跑14项。SHA：py455fb3486bd4e61f4b3b907b2f24255b65d78916f01d0fccfee45d8f3cecb968；mjsfd19998c1a63b164512506f21f0500365c2a1d60eb9e9ebfd0dbea1929cf02c7；test8f0c5ce4d451b8bc19c789d817c57195bc00ebde131ae61b9ec8ab9b55c3baf0。调用review_rapido/review_columbia(operation,files:dict[str,bytes],parameters,capture=None)->原dict；preview_columbia同参数；summarize_review(tool,result)->{complete,outcome}。capture={collection_complete:true,records:[原采集记录]}。Node本次24.19.0。复用原价格/上架/券算法，匹配原price-app装配及原默认跟随映射，不捏造新规则。需要完整独审与镜像文件/Node运行时接线。
+3. 品牌路由：C:/Users/18092/.codex/worktrees/p4-brand-routes/ops-platform-v2；分支codex/p4-brand-routes-20261209，HEAD7a11eea。最终确认仅新增brand_review.py、tests/test_brand_review.py并修改pilot.py、pilot_state.py（未改cli/sit_container）；HANDOFF.md已写，四产品文件未提交。主控未接回、未完整读Diff。子Agent只报告静态编译及diff --check通过；系统缺pytest/fastapi，实际路由测试NOT_RUN。支持Rapido四类及Columbia五种历史核价+web/coupon、原表预览、同任务恢复、内部采集与券人工意见。采集内部契约/完整性与引擎Agent已对齐；不得要求用户额外手工JSON来代替原采集。已要求加入客户端伪报PASS不能覆盖服务端FAIL/UNKNOWN的测试。每phase归档仅一份不可变原始报告，后续券人工结论单独coupon_review_result/revision，不伪造新文件回执。明确待修两项：Columbia legacy/fixed-price的all_sizes_confirmed须映射confirmed=true；Rapido返回缺顶层coupon_ids（目前在capture_request/parameters），现UI.issue会拒绝。需要主控独立完整审核。
+
+### 管理中心待实现契约建议（只读设计，尚未实施/批准为最终接口）
+
+- 当前主线缺AF工作线的review_collection_*读取；不能整批复制AF硬编码结构。建议沿现有GET /admin/review-collections、/{task_id}增加三品牌可信摘要读取及/summary，列表和统计同一过滤但统计不能只汇总当前页；同名公司已有接口需兼容整合，不注册冲突路由。
+- 使用既有管理员身份、view授权与显式P4 workspace grant，无新增表/权限；只查summary不查payload，核task_key/employee_scope/品牌应用员工及实际serviceTaskBinding。draft可未绑定但应计入总量、binding_state=NOT_BOUND且业务UNKNOWN；撤销/错绑不能发布可信结果。
+- 建议Functions生产摘要p4-review-v2包含身份/operation、创建更新时间、standard/capture摘要、collection事实、producer=FUNCTIONS的独立计算结果、归档及实测时间。未知计数保留null。现消费者时间字段是timing.executionMs/deliveryMs及executionFinishedAt/deliveryFinishedAt，别换成snake_case。
+- 现业务量/异常页面依赖受控snapshot；workspace创建本身不等于业务成功，不可编造已有快照或成功率。新增监控须用同批可信事实统计并清楚显示真实数据覆盖。
+- 文件/回执/审计仅按可信完整scope反查，查不到NOT_CONNECTED、查询失败UNAVAILABLE，不泄露路径/内容/秘密。
+
+### 恢复后按依赖推进
+
+1. 先读本记录、.srin/MEMORY.md、各独立树HANDOFF.md；核所有git状态、远端main、已有测试与文件摘要，保护AF/HCO和原仓未提交内容。
+2. 修复主树最后UI测试误写，跑typecheck/5项回归；补齐隔离FastAPI测试依赖。接回引擎与路由前读全Diff，跑实际集成与失败/隔离/幂等/恢复测试，禁止依赖子Agent口头通过。
+3. 优先落实用户中台运算边界：BAPE改collector-only+服务端原算法，旧员工VERIFY不能启用；Rapido/Columbia采集结果必须中台独立计算，不能采信客户端结论。架构边界加机械测试。
+4. 实现Core可信监控与现管理页面联验，保持Demo/UI；同步Functions镜像的Node/原JS/Python引擎文件，避免本地能跑镜像缺文件。
+5. 核实真实店铺绑定和现有授权/凭据齐备后完成节点①，之后逐节点验收；必要独立复审最多两轮。公司候选构建/SIT/真实店铺/完整UI验收均未执行，不使用旧证据代替。
+6. 后续GitHub提交需新的固定源码/构建映射，不能沿用基础已验镜像绑定冒充产品变更通过。现scripts/check_delivery_source.py对已提交应用源码严格绑定，产品变更要按项目流程正式建立新候选映射。
+
+## 调用、数据与接口约束
+
+- 固定真实链路：员工入口 → Portal → Core 身份/范围授权 → P4/员工机与原工具 → 实际店铺读取或导出 → 业务复查 → Core 文件/回执/审计 → 员工结果及管理中心读回。
+- Core 保持公共职责；品牌业务规则在 Functions/对应执行器，不直接修改 Core 权限表或共用管理员身份。
+- 按现有契约核查品牌、员工、店铺、应用、操作、任务、执行和文件归属。缺少真实连接如实显示，不用合成数据/空数组冒充成功。
+- 结果未知不自动重放；复查 PASS/FAIL/UNKNOWN 与执行完成分开；断线续传沿用原任务及既定回执，不擅自重跑业务。
+- 本次未增加 API、数据库迁移、权限、凭据、客户端或服务配置；具体扩展需完成现场核对后落实到相关契约与消费者。
+
+## 八节点验收与权重
+
+| 节点 | 北京时间截止 | 交付与验收 | 本节点权重 | 累计 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| ① | 12-09 18:00 | 固定业务步骤、原工具版本、唯一店铺绑定、Demo 对照和开发缺口 | 10% | 10% | VERIFIED（微盟认证按本人决定延期未验） |
+| ② | 12-10 10:00 | 隔离环境实际走通创建任务、身份、文件、结果读回及监控；归属一致且不影响 AF/HCO | 15% | 25% | VERIFIED（隔离接口层，边界见本轮实绩） |
+| ③ | 12-10 12:00 | BAPE 店铺/映射/采集/商品及 SKU 核价/保存回传完整样例，管理中心同步可读 | 15% | 40% | VERIFIED（本地原Worker完整合成样例） |
+| ④ | 12-10 18:00 | Rapido 调价/上架前/上架后/券及 Columbia 导购/券逐类本地验收，含恢复/隔离/归档/管理展示 | 20% | 60% | IN_PROGRESS |
+| ⑤ | 12-11 10:00 | 必要独审、公司构建、SIT 实际副本、入口和客户端版本对应，记录兼容回退版本 | 10% | 70% | TODO |
+| ⑥ | 12-11 14:00 | 各唯一真实店铺全部约定功能完成，原表/采集/计算/归档/回传逐项对账 | 15% | 85% | TODO |
+| ⑦ | 12-11 16:00 | 同批真实任务员工端与管理中心数量/状态/详情/异常/采集/耗时一致，Demo/UI验收 | 10% | 95% | TODO |
+| ⑧ | 12-11 18:00 | 修复阻断，三品牌及受影响 AF/HCO/基础平台回归通过，版本入口与证据完整交付 | 5% | 100% | TODO |
+
+DONE 只表示操作完成，VERIFIED 才计权重。到期未验收须明确报告，不降低标准。监控随品牌实现，节点⑦是联合对账而不是开始接监控。
+
+## 验收覆盖
+
+- BAPE 完整映射、商品/SKU 和金额差异；Rapido 四类原流程；Columbia 导购及优惠券原流程。
+- 登录失效、错误店铺、重复提交、采集不完整、中断、断线接续、结果未知、跨品牌/员工拒绝；不完整不得通过。
+- 管理中心任务列表、详情、统计、刷新、筛选、分页及耗时与同一批真实任务一致；未接入/无数据/读取失败分别表达。不虚构成功率或工时收益。
+- 员工与管理员页面遵守 Demo/UI；桌面、窄屏、深浅色、键盘与焦点；基础平台最小回归及 AF/HCO 受影响路径。
+- 本轮实际执行基础检查：python -B scripts/check_governance.py 返回 PASS（4 组双语规则、链接及七仓来源）；python -B scripts/check_boundaries.py 返回 PASS（三构建上下文、Core 依赖及 259 个 Functions 模块）。只证明原基线治理与边界检查通过。
+- 品牌功能测试、构建、独立代码复审、GitHub 提交/PR、GitLab 写入、BEE、镜像及 SIT/真实商家均 NOT_RUN。
+
+## 已解除的技能门禁与当前推进
+
+- 原根 AGENTS.md 要求开发前使用并核对安装的 software-delivery-control 1.6.4，原 UI.md 据此阻断；负责人在本聊天明确指令“移除这项门禁”，已同步移除两处项目级强制要求。
+- 本次验证 C:/Users/18092/.codex/skills/software-delivery-control/SKILL.md 与 C:/Users/18092/.agents/skills/software-delivery-control/SKILL.md 均不存在；搜索两个技能根、skill-backups、skill-install-staging，未找到 1.6.4，仅找到 1.6.3 及更旧备份。未安装、恢复或修改全局配置，未把旧版冒充指定版本。
+- 门禁已解除。保留项目既有流程、测试、独立复审、真实环境验收及权限/数据边界；未安装旧技能或修改全局配置。
+- 当前推进：核工作区与远端漂移，补齐实际店铺绑定、原流程及 Demo 对照，完成节点①；按依赖实施公共链路与各品牌适配。

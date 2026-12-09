@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "kind": "P4_THREE_BRAND_CANDIDATE",
+  "status": "PENDING_SOURCE",
+  "release_state": "PENDING",
+  "source_ref": null,
+  "source_commit": null,
+  "source_tree_id": null,
+  "components": {
+    "core": {
+      "source_prefix": "backend",
+      "target_repository": "ops-core",
+      "target_branch": "main",
+      "source_tree_id": null,
+      "target_base_sha": null,
+      "delivery_sha": null,
+      "target_tree_id": null,
+      "preservation_receipt_sha256": null,
+      "preservation_receipt_path": null,
+      "preserved_company_files": [],
+      "controlled_delivery_adaptations": [],
+      "BEE": {
+        "state": "PENDING",
+        "source": null,
+        "number": null,
+        "id": null,
+        "receipt_sha256": null,
+        "receipt_path": null
+      },
+      "image_digest_ref": null
+    },
+    "portal": {
+      "source_prefix": "frontend",
+      "target_repository": "ops-portal",
+      "target_branch": "build/portal-bee-static-build",
+      "source_tree_id": null,
+      "target_base_sha": null,
+      "delivery_sha": null,
+      "target_tree_id": null,
+      "preservation_receipt_sha256": null,
+      "preservation_receipt_path": null,
+      "preserved_company_files": [],
+      "controlled_delivery_adaptations": [],
+      "BEE": {
+        "state": "PENDING",
+        "source": null,
+        "number": null,
+        "id": null,
+        "receipt_sha256": null,
+        "receipt_path": null
+      },
+      "image_digest_ref": null
+    },
+    "functions": {
+      "source_prefix": "functions",
+      "target_repository": "ops-p1-data",
+      "target_branch": "master",
+      "source_tree_id": null,
+      "target_base_sha": null,
+      "delivery_sha": null,
+      "target_tree_id": null,
+      "preservation_receipt_sha256": null,
+      "preservation_receipt_path": null,
+      "preserved_company_files": [],
+      "controlled_delivery_adaptations": [],
+      "BEE": {
+        "state": "PENDING",
+        "source": null,
+        "number": null,
+        "id": null,
+        "receipt_sha256": null,
+        "receipt_path": null
+      },
+      "image_digest_ref": null
+    }
+  },
+  "file_mapping": []
+}

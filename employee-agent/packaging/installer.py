@@ -223,6 +223,45 @@ def launch_installed(root):
     return subprocess.Popen([str(target)], cwd=str(root), close_fds=True)
 
 
+def prepare_installed_collectors(root):
+    """Use the same verified executable; no extra client or machine-wide installer."""
+    root = checked(root)
+    target = root / APP
+    if not target.is_file() or target.stat().st_nlink != 1 or digest(target) != installed_hash(root):
+        raise RuntimeError('客户端安装记录不匹配，采集组件未启用')
+    try:
+        result = subprocess.run([str(target), '--p4-prepare'], cwd=str(root), close_fds=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('客户端已安装；采集入口配置尚未确认，请先核实原操作') from None
+    if result.returncode:
+        raise RuntimeError('客户端已安装；采集入口尚未配置，请联系管理员核对原入口')
+
+
+def remove_owned_collectors(root):
+    """Remove only registry pointers that still name this exact installed client."""
+    target = str(Path(root) / APP)
+    protocol = r'Software\Classes\ops-p4-review'
+    command_key = protocol + r'\shell\open\command'
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, command_key) as key:
+            owned = winreg.QueryValueEx(key, '')[0] == '"' + target + '" "%1"'
+        if owned:
+            for key in (command_key, protocol + r'\shell\open', protocol + r'\shell', protocol):
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+    except FileNotFoundError:
+        pass
+    host = r'Software\Google\Chrome\NativeMessagingHosts\com.ops.p4.agent'
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, host) as key:
+            manifest = Path(winreg.QueryValueEx(key, '')[0])
+        expected = Path(os.environ.get('LOCALAPPDATA', '')) / 'OpsPlatformAgent/data/p4-native-host.json'
+        if manifest == expected and json.loads(manifest.read_text(encoding='utf-8')).get('path') == target:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, host)
+    except FileNotFoundError:
+        pass
+
+
 def install(source, root):
     root = checked(root)
     source = Path(source)
@@ -273,6 +312,8 @@ def uninstall(root, registry=None):
         if not target.is_file() or digest(target) != expected:
             raise RuntimeError("客户端已更改或丢失，已保留文件")
         publish_new(pending, json.dumps({"sha256": expected}).encode("utf-8"))
+    if isinstance(registry, WindowsUninstallRegistry):
+        remove_owned_collectors(root)
     if target.exists():
         if not target.is_file() or digest(target) != expected:
             raise RuntimeError("客户端已更改，已保留文件")
@@ -285,7 +326,7 @@ def uninstall(root, registry=None):
     return "卸载完成，个人数据已保留"
 
 
-def main():
+def main(payload_source=None):
     parser = argparse.ArgumentParser(description="员工机客户端安装程序")
     parser.add_argument("action", nargs="?", choices=("install", "upgrade", "uninstall"))
     args = parser.parse_args()
@@ -294,15 +335,17 @@ def main():
         parser.error("无法找到当前用户的本地应用目录")
     root = Path(local) / "OpsPlatformAgent" / "app"
     bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    source = Path(payload_source) if payload_source is not None else bundle / APP
     if args.action is None:
-        return graphical_install(bundle / APP, root)
+        return graphical_install(source, root)
     try:
         if args.action == "uninstall":
             result = uninstall(root, WindowsUninstallRegistry())
         else:
-            result = install(bundle / APP, root) if args.action == "install" else upgrade(bundle / APP, root)
+            result = install(source, root) if args.action == "install" else upgrade(source, root)
             if getattr(sys, "frozen", False):
                 register_system_entry(root, sys.executable, WindowsUninstallRegistry())
+                prepare_installed_collectors(root)
         print(result)
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
@@ -341,6 +384,7 @@ def graphical_install(source, root):
                 result = upgrade(source, root) if (root / MARKER).exists() else install(source, root)
                 if getattr(sys, "frozen", False):
                     register_system_entry(root, sys.executable, WindowsUninstallRegistry())
+                    prepare_installed_collectors(root)
             text.set(result)
         except (OSError, ValueError, RuntimeError):
             text.set("操作未完成，请联系管理员检查安装状态。")

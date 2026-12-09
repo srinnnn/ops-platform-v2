@@ -1,25 +1,55 @@
 import { useEffect, useRef, useState } from 'react';
 import { encodedFile, reviewRequest, saveReviewFile, type Shop } from './reviewEnrollment';
 import { referenceId } from '../api/p4';
+import { coreRequest } from '../api/core';
+import { pilotScope, pilotLaunchUrl } from './pilotHandoff';
 
-const columbiaModes:Record<string,string>={'fixed-price':'一口价 · 标准列',legacy:'限时折扣 · 两表',membership:'满减满折',direct:'限时折扣 · 四表直降','fixed-price-custom':'一口价 · 自选列'};
+const columbiaModes:Record<string,string>={'fixed-price':'一口价 · 标准列',legacy:'限时折扣 · 两表',membership:'满减满折',direct:'限时折扣 · 四表直降','fixed-price-custom':'一口价 · 自选列',web:'网页日期与参考文案复核',coupon:'优惠券复核'};
 const rapidoModes:Record<string,string>={price:'调价与促销时段',listing_before:'上架前复核',listing_after:'上架后复核',coupon:'优惠券核对'};
 const roles:Record<string,string>={brand:'品牌原表',platform:'平台导出表',second:'第二份品牌表',master:'商品大表',price:'调价标准表',time:'促销时间表',rules:'上架规则表',original:'原始商品表',listing:'上架标准表',commission:'佣金表',follow:'跟随规则表'};
 const statuses:Record<string,string>={PASS:'一致',FAIL:'发现差异',INCOMPLETE:'资料不完整',UNKNOWN:'待核对',PREPARED:'已保存标准',AWAITING_ORIGINAL:'等待原表',COMPLETED:'已完成'};
-const textFields:Record<string,string>={brand_sheet:'品牌工作表名称',brand_price_column:'品牌价格列（如 D）',platform_price_column:'平台价格列（如 F）',second_sheet:'第二份品牌表工作表名称',second_price_header:'第二份品牌表价格表头'};
-type Row={status?:string;style?:string;sku?:string;row?:number;brand_row?:number;platform_row?:number};
-type Task={task_id:string;brand_id:string;application_id:string;employee_id:string;shop_id:string;tool:string;operation:string;state:string;standard_sha256:string;capture_sha256?:string;
-  parameters?:{mode?:string};result?:{status?:string;outcome?:string;records?:Row[]};file_archive?:{output?:{files?:{file_id:string;name:string}[]}};coupon_checks?:Record<string,string>;coupon_review_revision?:number;coupon_reviews?:Record<string,{status:string}>};
+const textFields:Record<string,string>={brand_sheet:'品牌工作表名称',brand_price_column:'品牌价格列（如 D）',platform_price_column:'平台价格列（如 F）',second_sheet:'第二份品牌表工作表名称',second_price_header:'第二份品牌表价格表头',sheet:'品牌工作表名称',column:'JDE Style 列（如 A）',year:'排期年份'};
+type Row=Record<string,unknown>;
+type Task={task_id:string;brand_id:string;application_id:string;employee_id:string;shop_id:string;tool:string;operation:string;state:string;standard_sha256:string;capture_sha256?:string;execution_id?:string;
+  standard_files?:{role:string;name:string}[];parameters?:{mode?:string};result?:Record<string,unknown>&{status?:string;outcome?:string};review_result?:{result_sha256?:string};issue_handling_revision?:number;issue_handling?:Record<string,{handled:boolean;time:string;reason:string;originalStatus:string}>;file_archive?:{output?:{files?:{file_id:string;name:string}[]}};coupon_checks?:Record<string,string>;coupon_review_revision?:number;coupon_reviews?:Record<string,{status:string}>};
 type Packet={task_id:string;standard_sha256:string;operation:string;coupon_ids:string[]};
-const colFiles:Record<string,string[]>={membership:['brand','platform','master'],direct:['brand','second','platform','master']};
+type GeneratedProducts={task_id:string;standard_sha256:string;generated:{sheets:{name:string;rows:unknown[][]}[];issues:Row[];count:number;sizeMode:string};processed:{name:string;base64:string}};
+const colFiles:Record<string,string[]>={membership:['brand','platform','master'],direct:['brand','second','platform','master'],web:['brand'],coupon:['brand']};
 const rapFiles:Record<string,string[]>={price:['price','time'],listing_before:['rules','original'],listing_after:['listing','price','commission','follow'],coupon:[]};
-const selectedFields:Record<string,string[]>={membership:['brand_sheet'],direct:['brand_sheet','second_sheet','brand_price_column','second_price_header'],'fixed-price-custom':['brand_sheet','brand_price_column','platform_price_column'],'fixed-price':['brand_sheet']};
+const selectedFields:Record<string,string[]>={membership:['brand_sheet'],direct:['brand_sheet','second_sheet','brand_price_column','second_price_header'],'fixed-price-custom':['brand_sheet','brand_price_column','platform_price_column'],'fixed-price':['brand_sheet'],web:['year'],coupon:['sheet','column']};
+const needsPreview=(mode:string)=>!['legacy','fixed-price','web'].includes(mode);
 
-function WorkbookPreview({values}:{values:Record<string,unknown>}) {
+const resultLabels:Record<string,string>={key:'商品编码',sku:'SKU',style:'款号',sap:'款色编码',field:'核对字段',kind:'检查类型',status:'结果',expected:'依据值',actual:'实际值',reason:'判断依据',reasons:'问题原因',source:'依据来源',target:'核对位置',sheet:'工作表',row:'来源行',cell:'单元格',brand_row:'品牌原始行',brand_rows:'品牌原始行',platform_row:'后台原始行',platform_price:'后台活动价',brand_price:'品牌基准价',difference:'差额',source_sheet:'品牌工作表',source_rows:'品牌原始行',source_column:'品牌价格列',price_source:'价格来源',name:'名称',item:'核对项目',coupon:'优惠券',coupon_id:'优惠券ID',products:'后台商品',task_name:'任务名称',brand_date:'品牌排期日期',web_start:'网页开始时间',web_end:'网页结束时间',brand_speech:'品牌参考文案',web_speech:'网页参考文案',date_equal:'日期核对',speech_equal:'文案核对',message:'问题说明',category:'问题类型',code:'商品编码',description:'商品描述',counterpart_rows:'对照行',specification:'规格',product_name:'商品名称',material:'完整款色编码',master_row:'大表原始行',notices:'补充提示',record:'后台记录',checks:'中台检查',data:'记录指纹',rules:'规则指纹'};
+function resultText(value:unknown):string {
+  if(value===null||value===undefined||value==='')return '—';
+  if(typeof value==='boolean')return value?'是':'否';
+  if(Array.isArray(value))return value.map(resultText).join('；');
+  if(typeof value==='object')return Object.entries(value).map(([key,field])=>(resultLabels[key]??key)+'：'+resultText(field)).join('；');
+  return String(value);
+}
+function ResultFields({row}:{row:Row}) {return <dl>{Object.entries(row).map(([key,value])=><div key={key}><dt>{resultLabels[key]??key}</dt><dd>{resultText(value)}</dd></div>)}</dl>;}
+function ResultDetails({task,busy,onHandling}:{task:Task;busy:boolean;onHandling?:((row:Row,handled:boolean)=>void)}) {
+  const result=task.result!;
+  const datasets:Record<string,string>={results:'逐项复核结果',records:'逐条复核结果',rule_records:'券金额与门槛核对',backend_records:'后台商品',mapping_records:'大表转换依据',style_records:'商品款号核对',overlap_records:'价格来源重叠',brand_only:'仅原表记录',issues:'异常提示'};
+  const time=result.timeReview as Row|undefined;
+  return <>{result.summary&&typeof result.summary==='object'?<details><summary>任务汇总</summary><ResultFields row={result.summary as Row}/></details>:null}{Object.entries(datasets).map(([key,label])=>{
+    const rows=result[key];if(!Array.isArray(rows)||!rows.length)return null;
+    return <details key={key}><summary>{label}（{rows.length}条）</summary><ol>{rows.map((row,index)=>{
+      const saved=task.issue_handling?.[String(row?.id)];
+      return <li key={index}>{row&&typeof row==='object'?<ResultFields row={row}/>:resultText(row)}
+        {key==='results'&&row?.id!=null&&row.status!=='一致'&&onHandling&&<label><input type="checkbox" disabled={busy} checked={saved?.handled===true} onChange={event=>onHandling(row,event.target.checked)}/>已处理／特殊要求 · {resultText(row.key)} · {resultText(row.field)}</label>}
+        {key==='results'&&saved&&<p>{saved.handled?'已人工处理':'已取消人工处理'} · {saved.time} · {saved.reason} · 原结论：{saved.originalStatus}</p>}
+      </li>;
+    })}</ol></details>;
+  })}{result.notices!=null&&<p>补充提示：{resultText(result.notices)}</p>}
+  {time&&<details open><summary>有效期时间核查</summary><p>固定有效期 {resultText(time.fixedCount)} 张 · 领取后有效 {resultText(time.relativeCount)} 张 · 时间待确认 {resultText(time.pendingCount)} 张 · 重叠 {resultText(time.overlapCount)} 组 · 边界相接 {resultText(time.boundaryCount)} 组</p><p>时区：{resultText(time.timezone)} · 核查时间：{resultText(time.computedAt)}</p><ul>{Array.isArray(time.windows)&&time.windows.map((row:Row,index:number)=><li key={index}>{resultText(row.name||row.number)} · {resultText(row.publication)} · {resultText(row.stage)} · {resultText(row.start)} → {resultText(row.end)}{row.overlapCount!==undefined&&<> · 与 {resultText(row.overlapCount)} 张券重叠</>}{row.boundaryCount!==undefined&&<> · 与 {resultText(row.boundaryCount)} 张券边界相接</>}{row.reason!=null&&<p>{resultText(row.reason)}</p>}</li>)}</ul></details>}</>;
+}
+
+function WorkbookPreview({values,kind}:{values:Record<string,unknown>;kind:string}) {
   const groups:[string,unknown][] = values.platform_selection
     ? [['平台导出表',values.platform_selection],['品牌原表',values.brand_selection]]
     : values.source1_saved_sap ? [['第一份品牌表',values.source1_saved_sap],['第二份品牌表',values]] : [['品牌原表',values]];
-  const labels:Record<string,string>={sheet:'工作表',header_row:'表头行',header:'价格表头',column:'价格列',price_column:'价格列',rows:'数据行数',visible_rows:'参与核对行数',hidden_rows_excluded:'已排除隐藏行数',invalid_prices:'无效价格数',distinct_codes:'商品编码数',invalid_codes:'无效编码数',formula_rows:'含公式行数',invalid_saved_results:'无效公式结果数'};
+  const labels:Record<string,string>={sheet:'工作表',header_row:'表头行',header:kind==='coupon'?'款号表头':'价格表头',column:kind==='coupon'?'款号列':'价格列',price_column:'价格列',rows:'数据行数',visible_rows:'参与核对行数',hidden_rows_excluded:'已排除隐藏行数',invalid_prices:'无效价格数',distinct_codes:'商品编码数',invalid_codes:'无效编码数',formula_rows:'含公式行数',invalid_saved_results:'无效公式结果数',brand_rows:'商品行数',brand_styles:'去重款号数',invalid_rows:'待确认行数'};
   return <details open><summary>核对工作表与列</summary>{groups.map(([name,value])=>{
     if(!value || typeof value!=='object')return null;
     const selection=value as Record<string,unknown>;
@@ -29,22 +59,35 @@ function WorkbookPreview({values}:{values:Record<string,unknown>}) {
         return typeof field==='number'||typeof field==='string'?[<div key={key}><dt>{label}</dt><dd>{field}</dd></div>]:[];
       })}
       {selection.header_columns && typeof selection.header_columns==='object' ? Object.entries(selection.header_columns).map(([header,column])=>typeof column==='string'&&<div key={header}><dt>{header}</dt><dd>{column} 列</dd></div>):null}
-    </dl></section>;
+    </dl>{kind==='coupon'&&Array.isArray(selection.samples)&&<ul aria-label="款号预览">{selection.samples.map((row,i)=>row&&typeof row==='object'&&typeof row.style==='string'?<li key={i}>{row.style}</li>:null)}</ul>}</section>;
   })}</details>;
 }
 export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:Shop[];employee:string;actions:string[];onDenied:(error:unknown)=>void}){
   const first=shops[0], col=first.tool==='columbia', modes=col?columbiaModes:rapidoModes;
   const [mode,setMode]=useState(Object.keys(modes)[0]),[shop,setShop]=useState(shops.length===1?first.shop_id:'');
-  const [task,setTask]=useState<Task|null>(null),[packet,setPacket]=useState<Packet|null>(null),[file,setFile]=useState<File|null>(null);
+  const [task,setTask]=useState<Task|null>(null),[packet,setPacket]=useState<Packet|null>(null);
   const [history,setHistory]=useState<Task[]>([]),[version,refresh]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [preview,setPreview]=useState<{hash:string;values:Record<string,unknown>}|null>(null);
   const [recovering,setRecovering]=useState<Task|null>(null);
+  const [portableReady,setPortableReady]=useState<string|null>(null);
   const formRef=useRef<HTMLFormElement>(null);
   const [coupon,setCoupon]=useState(''),[decision,setDecision]=useState('pending'),[note,setNote]=useState('');
+  const [generated,setGenerated]=useState<GeneratedProducts|null>(null);
   const requestKey=useRef(''),active=useRef<AbortController|null>(null);
   const id=first.application_id,brand=first.brand_id,tool=first.tool;
   const query=new URLSearchParams({brand_id:brand,application_id:id}).toString();
   const canWrite=['view','execute','file.upload'].every(action=>actions.includes(action));
+  const launchScope=task?.execution_id&&!task.result?pilotScope(brand,id,task.task_id):null;
+  const launchKey=launchScope?JSON.stringify(launchScope):'';
+  useEffect(()=>{
+    setPortableReady(null);
+    if(!launchKey||!canWrite)return;
+    const controller=new AbortController();
+    coreRequest<{portable_review_available?:unknown}>('/automation/my-review-resources?'+query,{signal:controller.signal})
+      .then(value=>{if(!controller.signal.aborted&&value.portable_review_available===true)setPortableReady(launchKey);})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[launchKey,query,canWrite]);
   const scoped=(t:Task)=>t && /^[a-f0-9]{32}$/.test(t.task_id) && t.brand_id===brand && t.application_id===id && t.employee_id===employee && t.tool===tool && shops.some(s=>s.shop_id===t.shop_id);
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
@@ -63,12 +106,12 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
   }
   function show(data:Task,expected?:string){
     if(!scoped(data)||(expected&&data.task_id!==expected))throw Error('返回的任务与当前选择不符。');
-    setTask(data);setRecovering(null);setPacket(null);setFile(null);setCoupon('');setNote('');
+    setTask(data);setRecovering(null);setPacket(null);setCoupon('');setNote('');setGenerated(null);
   }
   function issue(data:Packet,expected?:Task|null){
     if(!/^[a-f0-9]{32}$/.test(data?.task_id)||!/^[a-f0-9]{64}$/.test(data.standard_sha256)||!Object.hasOwn(rapidoModes,data.operation)||
       !Array.isArray(data.coupon_ids)||(expected && (data.task_id!==expected.task_id || data.standard_sha256!==expected.standard_sha256 || data.operation!==expected.operation)))throw Error('采集单与所选任务不符。');
-    setPacket(data);setRecovering(null);setFile(null);
+    setPacket(data);setRecovering(null);setGenerated(null);
   }
   function resumeWithFiles(target:Task) {
     const saved=col?target.parameters?.mode:target.operation;
@@ -89,22 +132,27 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
     requestKey.current ||= crypto.randomUUID();
     const storeQuery=new URLSearchParams({brand_id:brand,shop_id:shop}).toString();
     if(col){
-      for(const name of selectedFields[mode]??[]){const v=String(values.get(name)??'').trim();if(v)payload[name]=v;}
+      for(const name of selectedFields[mode]??[]){const v=String(values.get(name)??'').trim();if(v)payload[name]=name==='year'?Number(v):v;}
+      if(mode==='web')payload.confirmed=true;
       if(['legacy','fixed-price'].includes(mode))payload.all_sizes_confirmed=values.get('all_sizes')==='on';
-      else if(!preview){
+      else if(needsPreview(mode)&&!preview){
         const data=await reviewRequest('columbia/preview?'+storeQuery,signal,payload);
         if(!/^[a-f0-9]{64}$/.test(data?.preview_sha256)|| !data.preview || typeof data.preview!=='object')throw Error('表头预览无效。');
         if(!signal.aborted)setPreview({hash:data.preview_sha256,values:data.preview});return;
-      }else{payload.preview_sha256=preview.hash;payload.selection_confirmed=true;}
+      }else if(preview){payload.preview_sha256=preview.hash;payload.selection_confirmed=true;payload.selection=preview.values;payload.confirmed=true;}
       const data=await reviewRequest(recovering?'columbia/tasks/'+recovering.task_id+'/resume':'columbia/tasks?'+storeQuery,signal,payload,recovering?undefined:requestKey.current);
       if(!signal.aborted)show(data,recovering?.task_id);
     }else{
       const standard:Record<string,unknown>={operation:mode,files};
       if(mode==='coupon')standard.coupon_ids=String(values.get('coupons')).trim().split(/[，,\s]+/);
       const size=values.get('size_mode');if(size)standard.size_mode=size;
+      if(mode==='listing_after'){
+        const one=String(values.get('map_one')??'跟随规则'),zero=String(values.get('map_zero')??'');
+        standard.mapping={'1':one,...(zero?{'0':zero}:{})};
+      }
       const data=recovering?await reviewRequest('rapido/tasks/'+recovering.task_id+'/resume',signal,standard)
         :await reviewRequest('rapido/tasks',signal,{brand_id:brand,application_id:id,shop_id:shop,standard},requestKey.current);
-      if(!signal.aborted){issue(data,recovering);setTask(null);}
+      if(!signal.aborted){issue(data,recovering);if(mode==='listing_before')show(data,recovering?.task_id);else setTask(null);}
     }
     if(!signal.aborted)refresh(v=>v+1);
   }
@@ -114,18 +162,43 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
       {recovering&&<><p>请选择该任务原先使用的文件和字段。</p><button type="button" onClick={()=>{setRecovering(null);setPreview(null);requestKey.current='';formRef.current?.reset();}}>退出补交</button></>}
       <label>店铺<select required disabled={!!recovering} value={shop} onChange={e=>setShop(e.target.value)}><option value="">选择店铺</option>{shops.map(s=><option key={s.shop_id} value={s.shop_id}>{s.label}</option>)}</select></label>
       <label>复核项目<select disabled={!!recovering} value={mode} onChange={e=>setMode(e.target.value)}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
-      {(col?(colFiles[mode]??['brand','platform']):rapFiles[mode]).map(role=><label key={mode+role}>{roles[role]}<input name={role} type="file" accept={role==='rules'?'.xlsx,.xls':'.xlsx'} required={col||role==='rules'}/></label>)}
-      {col&&(selectedFields[mode]??[]).map(name=><label key={mode+name}>{textFields[name]}<input name={name} required={mode!=='fixed-price'} defaultValue={name==='brand_sheet'?'商品清单':''}/></label>)}
+      {(col?(colFiles[mode]??['brand','platform']):rapFiles[mode]).map(role=><label key={mode+role}>{!col&&mode==='listing_before'&&role==='original'?'原三列表（自动生成时必需）':roles[role]}<input name={role} type="file" accept={role==='rules'?'.xlsx,.xls':'.xlsx'} required={col||role==='rules'}/></label>)}
+      {col&&(selectedFields[mode]??[]).map(name=><label key={mode+name}>{textFields[name]}<input name={name} type={name==='year'?'number':'text'} min={name==='year'?2000:undefined} max={name==='year'?2100:undefined} step={name==='year'?1:undefined} required={mode!=='fixed-price'} defaultValue={name==='brand_sheet'?'商品清单':''}/></label>)}
       {col&&['legacy','fixed-price'].includes(mode)&&<label><input type="checkbox" name="all_sizes"/>已核对全部尺码范围</label>}
       {!col&&mode==='coupon'&&<label>优惠券编号（多个用逗号隔开）<input name="coupons" required/></label>}
       {!col&&mode==='listing_before'&&<label>尺码规则<select name="size_mode"><option value="">按标准表</option><option value="new">新版</option><option value="old">旧版</option></select></label>}
-      {preview&&<WorkbookPreview values={preview.values}/>}
-      <button className="daily-primary">{col&&!['legacy','fixed-price'].includes(mode)&&!preview?'预览原表范围':recovering?'补交并继续原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
+      {!col&&mode==='listing_after'&&<>
+        <label>跟随值 1<select name="map_one"><option>跟随规则</option><option>允许</option><option>可使用</option></select></label>
+        <label>跟随值 0<select name="map_zero"><option value="">未确认 · 列待确认</option><option>不允许</option><option>不可用</option><option>不使用</option></select></label>
+      </>}
+      {preview&&<WorkbookPreview values={preview.values} kind={mode}/>}
+      <button className="daily-primary">{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并继续原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理…</p>}
     <section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
       {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>
     {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{statuses[task.result?.status??task.result?.outcome??task.state]??'待核对'}</p>
-      {!!task.result?.records?.length && <details><summary>查看逐行复核结果</summary><ul>{task.result.records.map((r,i)=><li key={i}>原表行 {r.brand_row??r.row??'待核对'} · 平台行 {r.platform_row??'待核对'} · {r.status}</li>)}</ul></details>}
+      {canWrite&&launchScope&&portableReady===launchKey&&<a href={pilotLaunchUrl(launchScope)}>打开员工客户端采集</a>}
+      {canWrite&&actions.includes('file.download')&&tool==='rapido'&&task.operation==='listing_before'&&!task.result&&task.standard_files?.some(file=>file.role==='original')&&<>
+        <button disabled={busy} onClick={()=>void run(async s=>{
+          setGenerated(null);
+          const data=await reviewRequest('rapido/tasks/'+task.task_id+'/generate-products',s,{standard_sha256:task.standard_sha256});
+          if(data?.task_id!==task.task_id||data.standard_sha256!==task.standard_sha256)throw Error('生成加工表与当前任务或标准不符。');
+          const value=data.generated,file=data.processed;
+          if(!value||!Number.isInteger(value.count)||value.count<0||typeof value.sizeMode!=='string'||!Array.isArray(value.issues)||!value.issues.every((row:unknown)=>row&&typeof row==='object')||!Array.isArray(value.sheets)||!value.sheets.length||!value.sheets.every((sheet:{name?:unknown;rows?:unknown})=>typeof sheet?.name==='string'&&Array.isArray(sheet.rows)&&sheet.rows.every(Array.isArray))||typeof file?.name!=='string'||!file.name||typeof file.base64!=='string'||!file.base64||file.base64.length>14*1024*1024)throw Error('生成加工表内容未确认，请保留原人工上传路径。');
+          const bytes=atob(file.base64);if(!bytes.length||bytes.length>10*1024*1024)throw Error('生成加工表大小未通过校验。');
+          if(!s.aborted)setGenerated(data);
+        })}>按原三列表生成加工表</button>
+        {generated&&generated.task_id===task.task_id&&generated.standard_sha256===task.standard_sha256&&<details open><summary>生成商品信息 · {generated.generated.count} 行 · {generated.generated.issues.length} 项待确认</summary>
+          {generated.generated.sheets.map((sheet,index)=><section key={index}><h4>{sheet.name}</h4><table><tbody>{sheet.rows.map((row,i)=><tr key={i}>{row.map((value,j)=>i===0?<th key={j}>{resultText(value)}</th>:<td key={j}>{resultText(value)}</td>)}</tr>)}</tbody></table></section>)}
+          {!!generated.generated.issues.length&&<details open><summary>待确认明细</summary>{generated.generated.issues.map((row,index)=><ResultFields key={index} row={row}/>)}</details>}
+          <button disabled={busy} onClick={()=>void run(async()=>{const bytes=Uint8Array.from(atob(generated.processed.base64),character=>character.charCodeAt(0));saveReviewFile(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),generated.processed.name);})}>下载生成加工表</button>
+          <button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('rapido/tasks/'+task.task_id+'/captures',s,{task_id:task.task_id,standard_sha256:task.standard_sha256,operation:'listing_before',collection_complete:true,files:{processed:generated.processed}});if(!s.aborted){show(data,task.task_id);refresh(value=>value+1);}})}>使用生成表并复核</button>
+        </details>}
+      </>}
+      {task.result&&<ResultDetails task={task} busy={busy} onHandling={canWrite&&tool==='rapido'&&['listing_before','listing_after'].includes(task.operation)?(row,handled)=>void run(async s=>{
+        const data=await reviewRequest('rapido/tasks/'+task.task_id+'/issue-handling',s,{standard_sha256:task.standard_sha256,result_sha256:task.review_result?.result_sha256,expected_revision:task.issue_handling_revision??0,issue_id:String(row.id),handled});
+        if(!s.aborted)show(data,task.task_id);
+      }):undefined}/>}
       {actions.includes('file.download')&&task.file_archive?.output?.files?.filter(f=>referenceId(f.file_id)).map(f=><button key={f.file_id} disabled={busy} onClick={()=>void run(async s=>{
         const path='tasks/'+task.task_id+'/files/'+encodeURIComponent(f.file_id);
         const ticket=await reviewRequest(path+'/access-authorizations',s,{});
@@ -134,7 +207,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
         if(!response.ok)throw Error('文件读取失败，请重新核对权限。');
         const blob=await response.blob();if(!s.aborted)saveReviewFile(blob,f.name);
       })}>下载复核明细</button>)}
-      {!col&&canWrite&&!task.result&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('rapido/tasks/'+task.task_id+'/resume',s,undefined,undefined,'POST');if(!s.aborted)issue(data,task);})}>取回原任务采集单</button>}
+      {canWrite&&!task.result&&(!col||['web','coupon'].includes(task.operation))&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest(tool+'/tasks/'+task.task_id+'/dispatch',s,{},undefined,'POST');if(!s.aborted)show(data,task.task_id);})}>交给员工客户端采集</button>}
       {canWrite&&!task.result&&<button disabled={busy} onClick={()=>resumeWithFiles(task)}>补交原任务资料</button>}
       {canWrite&&task.coupon_checks&&<form onSubmit={e=>{e.preventDefault();void run(async s=>{
         const data=await reviewRequest('rapido/tasks/'+task.task_id+'/coupon-reviews',s,{standard_sha256:task.standard_sha256,capture_sha256:task.capture_sha256,
@@ -143,13 +216,9 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
       <label>核对意见<select value={decision} onChange={e=>setDecision(e.target.value)}><option value="pending">待核对</option><option value="passed">已核对通过</option><option value="problem">有问题</option></select></label><label>备注<input maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label><button>保存意见</button></fieldset></form>}
     </section>}
     {canWrite && packet && <section className="daily-result"><h4>{rapidoModes[packet.operation]} · {packet.task_id.slice(-8)}</h4>
-      {packet.operation==='coupon'&&<><p>将采集单载入 RAPIDO 员工插件，采集指定券的详情。</p><button onClick={()=>saveReviewFile(new Blob([JSON.stringify(packet)],{type:'application/json'}),'rapido-'+packet.task_id+'.json')}>下载优惠券采集单</button></>}
-      <label>{packet.operation==='coupon'?'员工插件采集文件（JSON）':packet.operation==='listing_before'?'待核对的处理后原表':'平台导出的原表'}<input key={packet.task_id} type="file" accept={packet.operation==='coupon'?'.json':'.xlsx'} onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
-      <button disabled={busy||!file} onClick={()=>void run(async s=>{
-        if(!file)return;
-        let body;if(packet.operation==='coupon'){if(file.size>10*1024*1024)throw Error('采集文件超过 10 MiB。');body=JSON.parse(await file.text());if(body?.task_id!==packet.task_id||body.standard_sha256!==packet.standard_sha256)throw Error('采集文件属于其他任务。');}
-        else body={task_id:packet.task_id,standard_sha256:packet.standard_sha256,files:{[packet.operation==='listing_before'?'processed':'backend']:{name:file.name,base64:await encodedFile(file)}}};
-        const data=await reviewRequest('rapido/tasks/'+packet.task_id+'/captures',s,body);if(!s.aborted){show(data,packet.task_id);refresh(n=>n+1);}
-      })}>提交资料并核对</button></section>}
+      <button disabled={busy} onClick={()=>void run(async s=>{
+        const data=await reviewRequest('rapido/tasks/'+packet.task_id+'/dispatch',s,{},undefined,'POST');
+        if(!s.aborted){show(data,packet.task_id);refresh(n=>n+1);}
+      })}>交给员工客户端采集</button></section>}
   </section>;
 }

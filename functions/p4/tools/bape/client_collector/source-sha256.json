@@ -1,0 +1,43 @@
+{
+  "source_kind": "LOCAL_EXISTING_SOURCE",
+  "source_files": {
+    "catalog_export_browser.py": "646cfd2a1fefa8cd610b4f76d1eaeff2e946c9eae286eccf6a1c1fe67dae2f88",
+    "catalog_exports.py": "d909cb7f05794481bb0f5982baa07a4117cae819614c4bfc65b0d9ea046a04fc",
+    "domain.py": "71b29d53505434206ca4035472af4d609469b0391ac6c43ea574d45f3be746e8",
+    "browser_session.py": "f896315d0d6ba9e1566c4cda53cb778c9d3163f0e6f4e6fd8ef259176d3cacc7",
+    "price_browser.py": "44e1698e78b0a131a870582354b262e500d88dbdfc71f1b424330f1addaabf61"
+  },
+  "copied_whole": [
+    "catalog_export_browser.py"
+  ],
+  "extracted_symbols": {
+    "catalog_exports.py": [
+      "CatalogExportIntent",
+      "CatalogExportSubmission",
+      "CatalogExportPart",
+      "CatalogExportPoll",
+      "CatalogExportFile",
+      "catalog_export_task_count"
+    ],
+    "domain.py": [
+      "GenerationError"
+    ],
+    "browser_session.py": [
+      "exclusive_process_lock"
+    ],
+    "price_browser.py": [
+      "validate_price_store_identity",
+      "PlaywrightPriceBackend.require_store",
+      "PlaywrightPriceBackend._settle",
+      "PlaywrightPriceBackend._reset_price_filters"
+    ]
+  },
+  "shipped_files": {
+    "browser_session.py": "e7c8688a128214de9af4e07b7ba24e4d086bfe5f923be48e08c03bc608bf85c4",
+    "catalog_exports.py": "81363df38d617a90f3c79ac8493be9290a3d18e11b19e3c8b4d40473425decb4",
+    "catalog_export_browser.py": "646cfd2a1fefa8cd610b4f76d1eaeff2e946c9eae286eccf6a1c1fe67dae2f88",
+    "domain.py": "4055b885ee1a81a674daadebcabb7f53760e3e7bfa6a89771c9783f0bc94163b",
+    "price_browser.py": "d4c6e3b1929bcb388551c3841472b356cd43026be791427a59a7d57d2c9c5dd3",
+    "__init__.py": "9d5a80a505ac498905cd04a6ac38b61cf455c92fcdaa4b728602595c1a1d2c58"
+  }
+}

@@ -1,0 +1,203 @@
+"""Internal P4 entry points in the existing employee executable, without new identity."""
+import hashlib
+import importlib
+import json
+import os
+from pathlib import Path
+import runpy
+import re
+import sys
+
+COMPONENTS = {'worker': 'p4.pilot_worker', 'portable': 'p4.portable_review', 'native-host': 'p4.native_host'}
+
+
+def check_components():
+    root = resource_root()
+    sys.path.insert(0, str(root))
+    if getattr(sys, 'frozen', False):
+        manifest = json.loads((root / 'component-manifest.json').read_text(encoding='utf-8'))
+        names = [path[:-3].replace('/', '.') for path in manifest['files'] if path.startswith('p4/') and path.endswith('.py') and not path.endswith('/__init__.py')]
+    else:
+        names = [*COMPONENTS.values(), 'p4.runtime', 'p4.brand_capture_bridge']
+    for name in names:
+        importlib.import_module(name)
+    return True
+
+
+def prepare_collectors():
+    """Materialize internal browser assets; never register permissions or a new product."""
+    from private_data import ensure_private_data_dir
+    from browser_control import _reject_reparse
+    local = os.environ.get('LOCALAPPDATA')
+    if not local:
+        raise RuntimeError('找不到本机应用数据目录')
+    data = ensure_private_data_dir(Path(local) / 'OpsPlatformAgent' / 'data')
+    source = resource_root()
+    manifest = json.loads((source / 'component-manifest.json').read_text(encoding='utf-8'))
+    assets = {path: value for path, value in manifest['files'].items() if path.startswith('collectors/')}
+    fingerprint = hashlib.sha256(json.dumps(assets, sort_keys=True).encode()).hexdigest()
+    destination = _reject_reparse(data / 'collectors')
+    destination.mkdir(exist_ok=True)
+    destination = _reject_reparse(destination / fingerprint)
+    destination.mkdir(exist_ok=True)
+    for path, digest in assets.items():
+        relative = Path(path).relative_to('collectors')
+        if '..' in relative.parts or relative.is_absolute():
+            raise RuntimeError('采集资源路径无效')
+        raw = source.joinpath(path).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise RuntimeError('采集资源校验失败')
+        target = destination
+        for part in relative.parts[:-1]:
+            target = _reject_reparse(target / part)
+            target.mkdir(exist_ok=True)
+        target = _reject_reparse(target / relative.name)
+        if target.exists():
+            if not target.is_file() or target.stat().st_nlink != 1 or target.read_bytes() != raw:
+                raise RuntimeError('已有采集资源不一致，已保留原文件')
+        else:
+            with target.open('xb') as stream:
+                stream.write(raw)
+    return destination
+
+
+def setup_integration():
+    """Register only the existing client and two fixed collector origins for this user."""
+    import winreg
+    from private_data import ensure_private_data_dir
+    from browser_control import _reject_reparse
+    collectors = prepare_collectors()
+    local = Path(os.environ['LOCALAPPDATA'])
+    data = ensure_private_data_dir(local / 'OpsPlatformAgent/data', allow_create=False)
+    sessions = _reject_reparse(data / 'p4-sessions')
+    sessions.mkdir(exist_ok=True)
+    origins = {}
+    for tool in ('rapido', 'columbia'):
+        manifest = json.loads((collectors / tool / 'collector-manifest.json').read_text(encoding='utf-8'))
+        origins['chrome-extension://' + manifest['extension_id'] + '/'] = tool
+    config = {'mode': 'device_collector', 'origins': origins,
+              'collector_channels': {tool: str(sessions / (tool + '-collector.json')) for tool in origins.values()}}
+    native_manifest = {'name': 'com.ops.p4.agent', 'description': '员工机客户端受控采集桥',
+                       'path': sys.executable, 'type': 'stdio', 'allowed_origins': list(origins)}
+    protocol_command = '"' + sys.executable + '" "%1"'
+    entries = {r'Software\Classes\ops-p4-review\shell\open\command': protocol_command,
+               r'Software\Google\Chrome\NativeMessagingHosts\com.ops.p4.agent': str(data / 'p4-native-host.json')}
+    # Existing handlers may serve another active worktree. Never replace them.
+    for key, expected in entries.items():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
+                current = winreg.QueryValueEx(handle, '')[0]
+        except FileNotFoundError:
+            continue
+        if current != expected:
+            raise RuntimeError('已有其他采集入口，已保留；请由管理员核对集成范围')
+    browser = collector_browser(collectors)
+    try:
+        browser.start()
+    finally:
+        browser.close()
+    for name, value in [('p4-native.json', config), ('p4-native-host.json', native_manifest)]:
+        target = _reject_reparse(data / name)
+        raw = (json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode()
+        if target.exists():
+            if not target.is_file() or target.stat().st_nlink != 1 or target.read_bytes() != raw:
+                raise RuntimeError('已有采集配置不同，已保留原文件')
+        else:
+            with target.open('xb') as stream:
+                stream.write(raw)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Classes\ops-p4-review') as key:
+        winreg.SetValueEx(key, '', 0, winreg.REG_SZ, 'URL:员工机复核任务')
+        winreg.SetValueEx(key, 'URL Protocol', 0, winreg.REG_SZ, '')
+    for key, value in entries.items():
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            winreg.SetValueEx(handle, '', 0, winreg.REG_SZ, value)
+    return collectors
+
+
+def collector_browser(collectors):
+    from browser_control import BrowserControl
+    from private_data import ensure_private_data_dir
+    data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    loaded = {}
+    for tool in ('rapido', 'columbia'):
+        manifest = json.loads((collectors / tool / 'collector-manifest.json').read_text(encoding='utf-8'))
+        loaded[manifest['extension_id']] = collectors / tool
+    return BrowserControl(data, collectors=loaded, verify_data=lambda: ensure_private_data_dir(data, allow_create=False))
+
+
+def start_review(start_url):
+    from private_data import ensure_private_data_dir
+    data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    collectors = prepare_collectors()
+    browser = collector_browser(collectors)
+    context = browser.start()
+    import webbrowser
+    original = webbrowser.open
+    def open_page(url, *args, **kwargs):
+        context.new_page().goto(url, wait_until='domcontentloaded')
+        return True
+    webbrowser.open = open_page
+    try:
+        run_component('portable', ['--portal-origin', 'https://rscsiyu-sit.baozun.com', '--root', str(data / 'p4-sessions'), start_url])
+    finally:
+        webbrowser.open = original
+        browser.close()
+
+
+def browser_entry(arguments):
+    """Chrome's fixed native-host invocation routes through this same executable."""
+    if not arguments or not arguments[0].startswith('chrome-extension://'):
+        return False
+    if len(arguments) > 2 or len(arguments) == 2 and not re.fullmatch(r'--parent-window=[0-9]+', arguments[1]):
+        raise ValueError('采集桥启动参数无效')
+    local = os.environ.get('LOCALAPPDATA')
+    if not local:
+        raise RuntimeError('找不到本机应用数据目录')
+    config = Path(local) / 'OpsPlatformAgent' / 'data' / 'p4-native.json'
+    run_component('native-host', ['--config', str(config), arguments[0]])
+    return True
+
+
+def resource_root():
+    if getattr(sys, 'frozen', False):
+        return Path(sys._MEIPASS) / 'p4-components'
+    return Path(__file__).resolve().parent.parent / 'functions'
+
+
+def run_component(name, arguments):
+    if name not in COMPONENTS:
+        raise ValueError('不支持的采集组件')
+    root = resource_root()
+    if getattr(sys, 'frozen', False):
+        manifest = json.loads((root / 'component-manifest.json').read_text(encoding='utf-8'))
+        for path, digest in manifest['files'].items():
+            file = root.joinpath(path)
+            if not file.resolve().is_relative_to(root.resolve()) or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+                raise RuntimeError('采集组件文件校验失败')
+    if name == 'native-host':
+        _native_streams()
+    sys.path.insert(0, str(root))
+    sys.argv = [COMPONENTS[name], *arguments]
+    runpy.run_module(COMPONENTS[name], run_name='__main__', alter_sys=True)
+
+
+def _native_streams():
+    """Chrome supplies inherited pipes even when launching the windowed executable."""
+    if sys.stdin is not None and sys.stdout is not None:
+        return
+    if os.name != 'nt':
+        raise RuntimeError('采集桥需要浏览器提供输入输出通道')
+    import ctypes
+    from ctypes import wintypes
+    import io
+    import msvcrt
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetStdHandle.argtypes = [wintypes.DWORD]
+    kernel.GetStdHandle.restype = wintypes.HANDLE
+    for attribute, code, flags, mode in [('stdin', -10, os.O_RDONLY, 'rb'), ('stdout', -11, os.O_WRONLY, 'wb')]:
+        if getattr(sys, attribute) is None:
+            handle = kernel.GetStdHandle(code & 0xffffffff)
+            if handle in (None, 0, ctypes.c_void_p(-1).value):
+                raise RuntimeError('采集桥输入输出通道未确认')
+            fd = msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
+            setattr(sys, attribute, io.TextIOWrapper(os.fdopen(fd, mode, buffering=0), encoding='utf-8'))

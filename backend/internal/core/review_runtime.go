@@ -14,7 +14,8 @@ type ReviewPilotScope struct {
 }
 
 func additionalReviewApplication(app string) bool {
-	return app == "p4-anf-hco-review" || app == "p4-bape-price-verification"
+	return app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
+		app == "p4-rapido-review" || app == "p4-columbia-review"
 }
 
 func (a *App) reviewScopeEnabled(brand, app string) bool {

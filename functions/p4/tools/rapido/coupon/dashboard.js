@@ -17,7 +17,7 @@ const previewState={id:'preview',mode:'idle',phase:'网页预览：请在浏览�
 async function message(type,body={}){if(!isExtension){if(type==='STATE')return previewState;if(type==='HISTORY')return [];throw Error('优惠券读取及保存需要在浏览器扩展中使用。');}const result=await chrome.runtime.sendMessage({channel:'coupon',type,...body});if(!result?.ok)throw Error(result?.error||'插件后台没有响应，请重新打开工作台');return result.value;}
 async function action(type,body={}){try{el('message').textContent='';await message(type,body);await refresh();}catch(e){el('message').textContent=e.message;}}
 function node(tag,text,className){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(className)n.className=className;return n;}
-function statusOf(r){return reviewState(r,state.reviews[recordKey(r)],state.rules);}
+function statusOf(r){if(state.platform)return state.reviews[recordKey(r)]?.status||'pending';return reviewState(r,state.reviews[recordKey(r)],state.rules);}
 const statusText=s=>({pending:'待人工复核',stale:'需重新确认',passed:'✓ 人工通过',problem:'✕ 人工标记有问题'}[s]);
 function checksFor(r){return inspectRules(r,state.rules);}
 function locateIssue(issue){
@@ -104,14 +104,15 @@ function renderCard(record){
   standardSummary.textContent=standardIssues?`${standardIssues} 项需要核查`:'未发现标准规则异常';
   standard.classList.toggle('has-standard-issues',standardIssues>0);standardFields.hidden=!standardFields.children.length;
   const right=node('div',null,'review-box');right.append(node('h3','人工确认'));
-  const noteLabel=node('label','复核备注'),note=node('textarea');note.placeholder='例如：品牌特殊要求，已确认允许叠加';note.maxLength=3000;note.rows=3;note.setAttribute('aria-label','复核备注');noteLabel.append(note);right.append(noteLabel);
+  const noteLabel=node('label','复核备注'),note=node('textarea');note.placeholder='例如：品牌特殊要求，已确认允许叠加';note.maxLength=state.platform?500:3000;note.rows=3;note.setAttribute('aria-label','复核备注');noteLabel.append(note);right.append(noteLabel);
   const localDraftKey=draftKey(record);
   if(drafts.has(localDraftKey)){note.value=drafts.get(localDraftKey);card.dataset.dirty='1';}
   const controls=node('div',null,'actions'),saved=node('p',null,'save-status');saved.setAttribute('role','status');
-  const data=recordFingerprint(record),rules=ruleFingerprint(record,state.rules);
+  const original=state.platform?.coupon_state?.records?.find(row=>row.key===key);
+  const data=original?.data||recordFingerprint(record),rules=original?.rules||ruleFingerprint(record,state.rules),revision=state.coupon_review_revision;
   const save=async status=>{
     for(const b of controls.querySelectorAll('button'))b.disabled=true;saved.textContent='正在保存…';
-    try{await message('SAVE_REVIEW',{jobId:state.id,key,status,note:note.value,data,rules});drafts.delete(localDraftKey);card.dataset.dirty='';saved.textContent='已保存到本机';await refresh();}
+    try{await message('SAVE_REVIEW',{jobId:state.id,key,status,note:note.value,data,rules,expected_revision:revision});drafts.delete(localDraftKey);card.dataset.dirty='';saved.textContent=state.platform?'已保存到中台':'已保存到本机';await refresh();}
     catch(e){saved.textContent=e.message;}
     finally{for(const b of controls.querySelectorAll('button'))b.disabled=false;}
   };
@@ -139,7 +140,7 @@ function renderRows(){
   const pages=Math.max(1,Math.ceil(records.length/PAGE_SIZE));page=Math.min(page,pages-1);
   const container=el('rows');container.querySelectorAll(':scope > .empty-note').forEach(n=>n.remove());const old=new Map([...container.querySelectorAll('article')].map(r=>[r.dataset.key,r])),keep=new Set();
   for(const [i,record] of records.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).entries()){
-    const key=recordKey(record),signature=JSON.stringify([state.id,recordFingerprint(record),ruleFingerprint(record,state.rules)]);keep.add(key);let card=old.get(key);
+    const key=recordKey(record),signature=JSON.stringify([state.id,recordFingerprint(record),ruleFingerprint(record,state.rules),state.coupon_review_revision]);keep.add(key);let card=old.get(key);
     if(!card||card.dataset.signature!==signature){const replacement=renderCard(record);if(card){replacement.querySelector('details').open=card.querySelector('details').open;card.replaceWith(replacement);}card=replacement;}
     card.update();if(container.children[i]!==card)container.insertBefore(card,container.children[i]||null);
   }

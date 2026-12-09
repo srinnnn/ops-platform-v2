@@ -2,13 +2,28 @@ import tempfile
 import unittest
 import subprocess
 from pathlib import Path
-from installer import install, uninstall, upgrade, recover_upgrade, register_system_entry, digest, WindowsUninstallRegistry, launch_installed
+from installer import install, uninstall, upgrade, recover_upgrade, register_system_entry, digest, WindowsUninstallRegistry, launch_installed, prepare_installed_collectors
 import json
 from unittest.mock import patch
 import os
 
 
 class InstallerTests(unittest.TestCase):
+    def test_collector_prepare_reuses_verified_client_without_second_product(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp);source=base/'source.exe';source.write_bytes(b'synthetic-client');root=base/'app';install(source,root)
+            with patch('installer.subprocess.run') as run:
+                run.return_value.returncode=0
+                prepare_installed_collectors(root)
+                run.assert_called_once_with([str(root/'agent.exe'),'--p4-prepare'],cwd=str(root),close_fds=True,creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
+
+    def test_unknown_prepare_does_not_say_configuration_succeeded(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp);source=base/'source.exe';source.write_bytes(b'synthetic-client');root=base/'app';install(source,root)
+            with patch('installer.subprocess.run',side_effect=subprocess.TimeoutExpired('synthetic',10)) as run:
+                with self.assertRaisesRegex(RuntimeError,'尚未确认'):
+                    prepare_installed_collectors(root)
+                self.assertEqual(run.call_count,1)
     def test_launch_only_verified_payload_without_changing_personal_data(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp); source = base / "source.exe"; root = base / "app"

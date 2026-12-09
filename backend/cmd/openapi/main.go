@@ -203,6 +203,7 @@ func main() {
 			if len(params) > 0 {
 				op["parameters"] = params
 			}
+			reviewCollectionOperation(op, method, path, params)
 			if method == "get" && path == "/api/core/v1/brands/{brand_id}/field-dictionary" {
 				op["parameters"] = append(params,
 					map[string]any{"name": "application_id", "in": "query", "required": true, "schema": map[string]any{"type": "string"}},

@@ -1,4 +1,6 @@
 ARG BASE_IMAGE
+FROM node:24-alpine3.22@sha256:8106d433c31d51dfd2fcce29763020619e334dd8c5b34a2f0a357c6656d1ca97 AS review-node
+ARG BASE_IMAGE
 FROM ${BASE_IMAGE} AS inputs
 ARG BASE_IMAGE
 
@@ -38,7 +40,15 @@ LABEL org.opencontainers.image.title="ops-p4" org.opencontainers.image.revision=
 USER root
 WORKDIR /app
 COPY --from=dependencies /opt/p4-python/ /opt/p4-python/
+COPY --from=review-node /usr/local/bin/node /opt/review-node/bin/node
+COPY --from=review-node /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /opt/review-node/lib/
 COPY p4/*.py /app/p4/
+COPY p4/tools/bape/original/ /app/p4/tools/bape/original/
+COPY p4/brand_engines.mjs /app/p4/
+COPY p4/tools/rapido/price-review.js p4/tools/rapido/task-core.js p4/tools/rapido/rules-reader.js p4/tools/rapido/backend-core.js p4/tools/rapido/core.js p4/tools/rapido/mapped-review.js p4/tools/rapido/excel.js /app/p4/tools/rapido/
+COPY p4/tools/rapido/coupon/review.js p4/tools/rapido/coupon/reference.js p4/tools/rapido/coupon/reference-defaults.js p4/tools/rapido/coupon/time-review.js /app/p4/tools/rapido/coupon/
+COPY p4/tools/columbia/python_engine/ /app/p4/tools/columbia/python_engine/
+COPY delivery/p4/smoke-brand-engines.py /app/delivery/p4/
 COPY p3/*.py /app/p3/
 COPY functions_listener.py /app/
 COPY platform_task_workspace.py /app/
@@ -47,8 +57,9 @@ COPY p4/tools/biore/app/backend/biore_review/*.py /app/p4/tools/biore/app/backen
 COPY delivery/p4/container-entrypoint.sh /usr/local/bin/ops-p4-entrypoint
 RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
     && mkdir -p /etc/ops-p4 /var/lib/ops-p4 && chown vmuser /var/lib/ops-p4
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH="/opt/review-node/bin:${PATH}" LD_LIBRARY_PATH="/opt/review-node/lib"
 USER vmuser
+RUN --network=none PYTHONPATH=/app /opt/p4-python/bin/python3 /app/delivery/p4/smoke-brand-engines.py
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s \
   CMD ["/opt/p4-python/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=2).close()"]

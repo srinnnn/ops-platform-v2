@@ -7,7 +7,40 @@ from .external_archive import BrowserFileArchive
 from .rituals_archive import RitualsFileArchive
 from .file_archive import TaskFileArchive
 MAX=1024*1024
+COLLECTOR_OPS = {'collector_context', 'collector_capture', 'collector_coupon_review', 'collector_finish',
+                 'collector_upload_start', 'collector_upload_chunk', 'collector_upload_commit',
+                 'collector_download_chunk'}
+
+
+class DeviceCollectorProxy:
+    """Origin-scoped native endpoint; never creates a device assignment itself."""
+    def __init__(self, channel, tool):
+        self.channel, self.tool = Path(channel), tool
+
+    def handle(self, message):
+        import httpx
+        if not isinstance(message, dict) or message.get('op') not in COLLECTOR_OPS:
+            raise ValueError('UNSUPPORTED_OPERATION')
+        entry = json.loads(self.channel.read_text(encoding='utf-8'))
+        if entry.get('tool') != self.tool or message.get('task_id') != entry.get('task_id'):
+            raise ValueError('COLLECTOR_TASK_MISMATCH')
+        if type(entry.get('port')) is not int or not 0 < entry['port'] < 65536 or not entry.get('token'):
+            raise ValueError('COLLECTOR_CHANNEL_INVALID')
+        with httpx.Client(trust_env=False, timeout=120) as client:
+            response = client.post(f"http://127.0.0.1:{entry['port']}/collector",
+                                   headers={'Authorization': 'Bearer ' + entry['token']}, json=message)
+            response.raise_for_status()
+            if len(response.content) > MAX:
+                raise ValueError('FRAME_TOO_LARGE')
+            reply = response.json()
+        if reply.get('ok') is not True:
+            raise ValueError(reply.get('error', 'COLLECTOR_UNAVAILABLE'))
+        return reply['result']
+
+
 def handle(agent,message,allowed_tool=None,archive_roots=None):
+    if isinstance(agent, DeviceCollectorProxy):
+        return agent.handle(message)
     if not isinstance(message,dict) or message.get('op') not in ('health','context','result','binding_status','archive_inputs'):raise ValueError('UNSUPPORTED_OPERATION')
     if message['op']=='health':return {'protocol':1,'scope':'LOCAL_SYNTHETIC_ONLY'}
     task=agent.store.get(message.get('task_id',''))
@@ -69,7 +102,9 @@ def serve(agent,stdin,stdout,allowed_tool=None,archive_roots=None):
         if len(raw)!=size:raise ValueError('TRUNCATED_FRAME')
         try:reply={'ok':True,'result':handle(agent,json.loads(raw),allowed_tool,archive_roots)}
         except Exception as e:reply={'ok':False,'error':str(e) if isinstance(e,ValueError) else 'LOCAL_DEPENDENCY_FAILURE'}
-        data=json.dumps(reply).encode();stdout.write(struct.pack('<I',len(data))+data);stdout.flush()
+        data=json.dumps(reply).encode()
+        if len(data)>MAX:data=json.dumps({'ok':False,'error':'FRAME_TOO_LARGE'}).encode()
+        stdout.write(struct.pack('<I',len(data))+data);stdout.flush()
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--config',required=True);parser.add_argument('origin')
@@ -77,12 +112,16 @@ def main():
     parser.add_argument('--parent-window',type=int,default=0);args=parser.parse_args()
     if args.parent_window<0:parser.error('INVALID_PARENT_WINDOW')
     cfg=json.loads(Path(args.config).read_text(encoding='utf-8'))
-    if cfg.get('mode')!='local_synthetic' or args.origin not in cfg.get('origins',{}):raise SystemExit('UNAPPROVED_EXTENSION_ORIGIN')
+    if cfg.get('mode') not in ('local_synthetic','device_collector') or args.origin not in cfg.get('origins',{}):raise SystemExit('UNAPPROVED_EXTENSION_ORIGIN')
     tool=cfg['origins'][args.origin]
     if tool not in ('rapido','rituals','columbia'):raise SystemExit('INVALID_TOOL')
     if sys.platform=='win32':
         import msvcrt,os
         msvcrt.setmode(sys.stdin.fileno(),os.O_BINARY);msvcrt.setmode(sys.stdout.fileno(),os.O_BINARY)
+    if cfg['mode']=='device_collector':
+        if tool not in ('rapido','columbia'):raise SystemExit('INVALID_TOOL')
+        serve(DeviceCollectorProxy(cfg['collector_channels'][tool],tool),sys.stdin.buffer,sys.stdout.buffer)
+        return
     client=CoreClient(cfg['core_url'],cfg.get('service_identity','service'),mode=cfg['mode']) if cfg.get('core_url') else None
     try:serve(Agent(Store(cfg['root']),client),sys.stdin.buffer,sys.stdout.buffer,tool,cfg.get('archive_roots'))
     finally:

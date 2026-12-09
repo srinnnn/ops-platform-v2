@@ -28,6 +28,8 @@ APPLICATIONS = {
         "ac21743329a6a4f80f7be4438c19c5ef",
     },
     "p4-bape-price-verification": {"b3fcfcc319ba669fae2a92780cc62601"},
+    "p4-rapido-review": {"842552234f8c9496f6c55ba2359ae221"},
+    "p4-columbia-review": {"44fb5b8cf9f4700a8ca57bd06605377e"},
 }
 PARAMETERS = ("brand_id", "application_id", "task_id")
 REDEEM = "/api/core/v1/automation/review-session-grants/redeem"
@@ -98,10 +100,23 @@ def await_approval(client, verifier, stop, *, timeout=WAIT_SECONDS):
 
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
-                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device):
+                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device,
+                          collector_channel=None, collector_launch_url=None):
     portal = https_origin(portal)
-    local_origin = loopback_tool_origin(local_origin)
-    if not local_token:
+    collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review')
+    bape_config = {}
+    if scope['application_id'] == 'p4-bape-price-verification':
+        for name in ('P4_BAPE_COLLECTOR_ROOT', 'P4_BAPE_STOP_SIGNER_JSON'):
+            if not os.environ.get(name):
+                raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
+            bape_config[name] = os.environ[name]
+        local_origin = 'http://127.0.0.1'
+    if collector:
+        if not collector_channel or not collector_launch_url:
+            raise ValueError('P4_COLLECTOR_CONFIGURATION_REQUIRED')
+    elif not bape_config:
+        local_origin = loopback_tool_origin(local_origin)
+    if not collector and not local_token:
         raise ValueError("P4_LOCAL_TOOL_CONFIGURATION_REQUIRED")
     verifier = base64url(secrets.token_bytes(32))
     challenge = base64url(sha256(verifier.encode("ascii")).digest())
@@ -111,7 +126,7 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
     with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
         payload = await_approval(client, verifier, stop)
     resource, generation, bearer, expires = validate_grant(payload, scope)
-    run(root, local_origin, stop, config={
+    config = {
         "P4_DEVICE_ORIGIN": portal,
         "P4_DEVICE_BRAND_ID": scope["brand_id"],
         "P4_DEVICE_APPLICATION_ID": scope["application_id"],
@@ -119,7 +134,12 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         "P4_RESOURCE_GENERATION": generation,
         "P4_DEVICE_BEARER": bearer,
         "P4_LOCAL_TOOL_BEARER": local_token,
-    }, task_id=scope["task_id"], expires_at=expires)
+    }
+    if collector:
+        config.update(P4_COLLECTOR_CHANNEL=str(collector_channel),
+                      P4_COLLECTOR_LAUNCH_URL=collector_launch_url)
+    config.update(bape_config)
+    run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires)
 
 
 def main():
@@ -139,7 +159,15 @@ def main():
         local_origin = args.anf_local_origin if anf else args.bape_local_origin
         name = "P4_ANF_LOCAL_TOOL_BEARER" if anf else "P4_BAPE_LOCAL_TOOL_BEARER"
         token = os.getenv(name, "")
-        start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop)
+        app = scope['application_id']
+        tool = {'p4-rapido-review':'rapido', 'p4-columbia-review':'columbia'}.get(app)
+        options = {}
+        if tool:
+            extension = {'rapido':'elpelebimjpllllbjgjmbifbgpggbhbn',
+                         'columbia':'bkelninghhoijkmonjhhddegpdonleco'}[tool]
+            options = {'collector_channel':args.root / (tool + '-collector.json'),
+                       'collector_launch_url':f'chrome-extension://{extension}/collector.html'}
+        start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop, **options)
     except (ValueError, OSError) as exc:
         # Keep browser/HTTP response bodies and temporary credentials out of launcher diagnostics.
         if type(exc) is ValueError and str(exc).isidentifier() and str(exc).isupper():

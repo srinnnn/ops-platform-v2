@@ -1,3 +1,4 @@
+import './collector-worker.js';
 import {couponStorage} from './storage.js';
 import {recordKey,recordFingerprint,ruleFingerprint,RULE_FIELDS} from './review.js';
 import {referenceRules as resolveReferences} from './reference.js';
@@ -108,6 +109,7 @@ async function pump(){
   finally{busy=false;job.current='';if(job.mode==='paused'&&job.phase==='正在完成当前券后暂停')job.phase='已暂停';await save().catch(()=>{});if(job.mode!=='running')await chrome.alarms.clear(ALARM);}
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if(sender.url&&new URL(sender.url).searchParams.has('p4_task'))return;
   if(msg?.channel!=='coupon'||sender.id!==chrome.runtime.id||!sender.url?.startsWith(chrome.runtime.getURL('coupon/')))return;
   (async()=>{
     await load();

@@ -170,7 +170,7 @@ class BapeStopReceipts:
         if self.active != expected["task_id"]:
             raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
         if self.close_future is None:
-            self.close_future = service.pool.submit(_close_run, service, run_id)
+            self.close_future = service.pool.submit(self.close_run, service, run_id)
         if not self.close_future.done():
             raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
         if self.close_future.exception() is not None:
@@ -186,3 +186,30 @@ class BapeStopReceipts:
         persist(path, {**row, "receipt": receipt})
         self.active = self.close_future = None
         return receipt
+
+    close_run = staticmethod(_close_run)
+
+
+class BapeCollectionStopReceipts(BapeStopReceipts):
+    """原关闭证明协议绑定采集ID，关闭操作不读取本机核价或报告。"""
+
+    def bind_collection(self, raw_scope, task_id):
+        scope = _scope(Execution, raw_scope)
+        self.begin(scope, task_id, {"task_id": task_id}, scope["input_sha256"])
+        path = self._path(task_id)
+        row = self._read(path)
+        if not re.fullmatch(RUN_ID, task_id):
+            raise HTTPException(422, "BAPE_CAPTURE_ID_INVALID")
+        if row.get("run_id") is None:
+            persist(path, {**row, "batch_id": task_id, "run_id": task_id})
+
+    def close_run(self, service, run_id):
+        if self.collector.status(run_id)["phase"] != "COMPLETE":
+            return False
+        self.collector.content(run_id)  # 确认原始文件仍与采集回执一致。
+        if service.store.has_active_price_work():
+            return False
+        service._disconnect()
+        backend = service.backend
+        return (service.connection["state"] == "NOT_CONNECTED"
+                and all(getattr(backend, name) is None for name in ("context", "page", "_pw", "_lock")))

@@ -12,6 +12,14 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 # Portal消费的Core契约
 
+## P4 三品牌候选接线
+
+员工机仅采集、下载及上传；三品牌解析、映射、核价、汇总和结论均由Functions执行。Columbia历史五类保留原表预览与人工确认，web保留明确年份，coupon保留款号范围预览。Rapido上架后依据表沿原流程任选四类中的至少一份，保留人工跟随0/1映射；未确认0不补默认含义。原插件与设备派发闭环尚待整体验收，现有手动JSON入口不能作为新版交付。
+
+任务结果显示服务端results/records及原判断依据、规则和映射记录，券timeReview只展示服务端快照。上架前后人工“已处理／特殊要求”绑定标准/结果摘要及expected_revision，保存成功读回后才更新，不改变原结论。上架前有冻结original三列表的未算任务可选调用generate-products，须同时具备execute与file.download，服务端同样校验；预览/下载只使用服务端生成字节，使用表沿同任务captures提交，原人工加工表路径保留。Columbia停止采集沿原检查点保留部分记录，同任务继续，不把停止当完整上传或关闭证明。
+
+管理中心业务运行的P4详情使用`GET /api/core/v1/admin/review-collections`、`/summary`、`/{task_id}`；品牌和应用为必填范围，日期沿上海自然日。统计独立读取全量，翻页不改变总量。未接通、无数据与读取失败分别显示，不用0冒充未知；耗时仅使用`timing.executionMs/deliveryMs`已测整数值。可信结果、采集完整与归档状态分别核验；员工尚未确认的绑定只显示UNKNOWN。接口完整字段见Core API契约，本地通过不代表真实SIT已通过。
+
 ## 员工机连接候选
 
 `/downloads` 仅在严格唯一的公开 `device_challenge`、`device_name` 参数下显示本人确认。未登录时，在点击公司统一登录前把这两项公开参数保存在当前标签会话；UAC按既有固定根地址返回后恢复同源 `/downloads`，不接受任意返回地址，不保存证明或认证凭据，仍须本人明确点击批准。

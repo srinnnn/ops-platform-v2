@@ -139,6 +139,20 @@ Portal 对已排队的 ANF/HCO 活动复核、BAPE 价格核验任务提供 `ops
 
 短期授权执行端在提交结束事件前使用当次租约读回 `GET /api/p4/v1/tasks/{task_id}/input`。读回须匹配任务、应用、品牌、执行编号、结果回执及已验证输出文件的摘要和大小。Core 事件响应以 `event_id`、`dispatch_state`、`lease_current` 和 `execution_revision` 表示执行状态和修订。最终事件保留 `business_validation_required`。持有有效租约且业务读回通过后按下列流程处理停止证明。Core 核验结束前，由执行端将清理状态记为 `PENDING`。
 
+## 三品牌中台计算候选（未发布）
+
+员工机仅采集、下载和上传原始材料；业务解析、映射、核价及结果由Functions独立完成。三品牌旧 `/tasks/{task_id}/results` 与 `/archive/output` 不接受员工自报结果。
+
+Rapido/Columbia通过 `POST /{tool}/tasks/{task_id}/dispatch` 使用已有任务派发。设备端 `collector-context`、`collector-result` 的GET及 `collector-captures` 的POST均使用当前execution/lease/fencing和既有设备授权验证，不以任务编号代替租约。context仅返回任务范围、标准摘要和文件元数据，不把标准Excel交给本机计算。采集必须明确 `collection_complete=true`；结果读回核Functions来源、标准/采集/结果摘要和实际归档。
+
+Rapido券context附 `coupon_state={revision,capture_sha256,rules,records,reviews,timeReview}`，未采集时规则和时间核查为null。时间核查由服务端原算法产生，客户端仅展示。`POST /rapido/tasks/{task_id}/collector-coupon-reviews` 经同一租约校验，使用与员工会话 `/coupon-reviews` 相同的标准/采集摘要、expected_revision和人工reviews契约。原指纹由服务端绑定；旧版本返回409，未知响应不自动重放。初始归档及历次人工复核文件保持不可变；当前公开结果与output文件对应同一已验证revision，历史文件沿原任务及文件权限授权读取。归档未确认时不得将新结论发布为已完成；同包重试只恢复该次归档。Portal不再要求员工传手工JSON采集单。
+
+Rapido上架前后 `POST /rapido/tasks/{task_id}/issue-handling` 使用本人会话及execute权限，精确接收 `{standard_sha256,result_sha256,expected_revision,issue_id,handled}`。仅原结果中的非“一致”项可标记“已处理／特殊要求”或取消；服务端绑定原结果、保存处理时间及原状态。`issue_handling_revision` 控制并发，同一请求重试不增加修订；旧修订或摘要不符返回409。处理记录随原任务恢复，原核对结果、业务结论和报告文件保持不变。
+
+上架前任务可选 `POST /rapido/tasks/{task_id}/generate-products`，本人会话且同时具备execute和file.download权限，body仅 `{standard_sha256}`。该响应包含可下载加工文件，服务端在读表/生成前逐次核对两项权限，缺下载权返回403；Portal对应隐藏可选生成入口，原人工加工表执行路径不受影响。服务端读取该任务已冻结的original三列表、rules和size_mode，调用原generateProducts；缺三列表拒绝。响应 `{task_id,standard_sha256,generated:{sheets,issues,count,sizeMode},processed:{name,base64}}`，加工表含原生成商品信息、待确认明细和生成依据三个工作表。预览不改变任务或结论；员工可下载服务端字节，或将processed按既有同任务captures提交，中台再按原规则复核。任务公开standard_files只含冻结文件role/name，旧任务缺此可选元数据仍保留人工加工表路径；员工机不解析Excel或生成业务字段。
+
+以上候选仍须真实客户端、独审及SIT验收，不继承下方历史本机核价实绩。现有员工客户端内集成，不另增客户端版本或独立安装入口。
+
 ## ANF/HCO 本机停止回执
 
 现有本机 `POST /api/reviews` 支持可选的 `p4_execution` 对象，供 P4 短期授权执行端使用。传入此对象须提供现有本机归档 Bearer。启动绑定 `task_id`、`execution_id`、`brand_id`、`application_id`、`store_id`、`resource_id`、`resource_generation`、`lease_id`、`fencing_token` 及 `input_sha256`。工具核对品牌 UUID、店铺和原表字节，生成本机 `review_id`。同一任务和执行 ID 的相同请求读回原本机任务，对绑定的修改返回 409。普通本机复查继续使用原请求格式。

@@ -1,5 +1,7 @@
 FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS python-base
 
+FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS review-node
+
 FROM python-base AS p2-assets
 COPY p2-image/backend/deployment/assemble_frontend.py /src/deployment/
 COPY --from=p2_ui /*.html /*.css /*.js /p2-ui/
@@ -38,9 +40,15 @@ RUN set -eu; \
     rm -rf /tmp/wheels /tmp/requirements-shared.txt /tmp/requirements-p2.txt
 
 WORKDIR /app
+COPY --from=review-node /usr/local/bin/node /usr/local/bin/node
 COPY functions_listener.py platform_task_workspace.py /app/
 COPY p3/*.py /app/p3/
 COPY p4/*.py /app/p4/
+COPY p4/tools/bape/original/ /app/p4/tools/bape/original/
+COPY p4/brand_engines.mjs /app/p4/
+COPY p4/tools/rapido/price-review.js p4/tools/rapido/task-core.js p4/tools/rapido/rules-reader.js p4/tools/rapido/backend-core.js p4/tools/rapido/core.js p4/tools/rapido/mapped-review.js p4/tools/rapido/excel.js /app/p4/tools/rapido/
+COPY p4/tools/rapido/coupon/review.js p4/tools/rapido/coupon/reference.js p4/tools/rapido/coupon/reference-defaults.js p4/tools/rapido/coupon/time-review.js /app/p4/tools/rapido/coupon/
+COPY p4/tools/columbia/python_engine/ /app/p4/tools/columbia/python_engine/
 COPY p4/tools/biore/app/backend/biore_review/*.py /app/p4/tools/biore/app/backend/biore_review/
 COPY p1_platform/*.py /app/p1_platform/
 COPY biore-daily-report后端/src/ /app/biore/src/
@@ -50,6 +58,7 @@ COPY p2-image/backend/*.py /app/p2/
 COPY p2-image/backend/image_naming_ui/*.py p2-image/backend/image_naming_ui/*.mjs /app/p2/image_naming_ui/
 COPY --from=p2-assets /src/image_naming_ui/dist/ /app/p2/image_naming_ui/dist/
 COPY delivery/p1/smoke-runtime.py /app/delivery/p1/
+COPY delivery/p4/smoke-brand-engines.py /app/delivery/p4/
 COPY delivery/integration/*.py /app/delivery/integration/
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LANG=C.UTF-8
@@ -57,6 +66,7 @@ RUN useradd --uid 10001 --create-home --no-log-init integration
 USER 10001:10001
 RUN BIORE_CONFIG_ROOT=/app/biore/config PYTHONPATH=/app:/app/biore/src \
     /opt/p1-python/bin/python /app/delivery/p1/smoke-runtime.py
+RUN PYTHONPATH=/app /opt/functions-python/bin/python /app/delivery/p4/smoke-brand-engines.py
 
 EXPOSE 8080 8766
 HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=5 \

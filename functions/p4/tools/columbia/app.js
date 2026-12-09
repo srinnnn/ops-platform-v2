@@ -3,6 +3,8 @@ import {Collector} from './collector.js';
 import {renderResults,searchResults,clearResults,showPreview} from './result-view.js';
 import {Task,loadDirectory,directoryName,openLogDirectory,history,readResult} from './storage.js';
 import {initMaterials} from './materials.js';
+import {platformTask,collectorContext,submitCapture} from './brand-capture.js';
+import {PlatformCapture} from './platform-checkpoint.js';
 
 const $=id=>document.getElementById(id);
 document.querySelector('.version').textContent='v'+chrome.runtime.getManifest().version;
@@ -227,6 +229,20 @@ function fixedBrandSheet(){
   return sheet;
 }
 async function start(){
+  if(platformTask()){
+    if(running)return;
+    lock(true);stopped=false;
+    try{
+      const context=await collectorContext('columbia');
+      if(!['web','coupon'].includes(context.operation))throw Error('此任务由中台计算，无需本机采集');
+      const tabId=Number($('source-tab').value);if(!tabId)throw Error('请选择已登录的微盟后台标签页');
+      const capture=new PlatformCapture(context,{event:async event=>status(event),stopped:()=>stopped,confirm:()=>collectorContext('columbia',context.task_id)});
+      await capture.collect(tabId);
+      const task=await capture.upload(submitCapture);
+      render(task.result,task.task_id,{browser_module:context.operation});status('复核结束：'+task.result.summary.status);
+    }catch(error){status(error.message,true);}finally{lock(false);}
+    return;
+  }
   if(running)return;const cfg=config(),active=mode();
   for(const role of cfg.roles)if(!files[role])throw new Error('缺少文件：'+labels[role]);
   if(cfg.preview&&!selection)throw new Error(active==='direct'?'请先识别并预览原表2表头及价格列':active==='coupon'?'请先预览并核实款号列':'请先预览品牌价格列或可见范围');
@@ -323,4 +339,12 @@ $('show-history').onclick=()=>guard(showHistory);$('close-history').onclick=()=>
 $('refresh-tabs').onclick=()=>guard(refreshTabs);$('preview').onclick=()=>guard(preview);$('start').onclick=()=>guard(start);$('search').oninput=searchResults;
 $('cancel').onclick=()=>{stopped=true;$('cancel').disabled=true;status('正在停止采集，已采集部分将保留；本次不会判为通过。');};
 window.addEventListener('beforeunload',event=>{if(running){event.preventDefault();event.returnValue='';}});
-if(location.hash==='#selection')selectSelection();else if(location.hash==='#materials')selectMaterials();else selectModule('direct');
+if(platformTask()){
+  collectorContext('columbia').then(context=>{
+    if(!['web','coupon'].includes(context.operation))throw Error('此任务由中台计算，无需本机采集');
+    selectModule(context.operation);
+    for(const id of ['file-fields','parameters','preview-area'])$(id).hidden=true;
+    for(const button of $('modules').querySelectorAll('button'))button.disabled=true;
+    status('请选择已登录的后台标签页，继续原任务采集。');
+  }).catch(error=>status(error.message,true));
+}else if(location.hash==='#selection')selectSelection();else if(location.hash==='#materials')selectMaterials();else selectModule('direct');

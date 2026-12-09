@@ -1018,3 +1018,17 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 设备凭据使用独立 opsd. 前缀及既有 HA 签名密钥进行用途隔离，数据库仅存摘要。设备身份严格只可 `GET /api/core/v1/automation/resources/{resource_id}` 与 `POST /api/core/v1/automation/resources/{resource_id}/heartbeats`，只能访问本人绑定的同一ID、世代、版本及两项能力集合 device.heartbeat/device.status。GET 沿用资源8字段；心跳正文为 resource_generation、expected_revision、event_id、runtime_version、observed_at，返回 resource_id、resource_generation、revision、state、received_at。
 
 每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。
+
+## 三品牌复查真实监控（p4-review-v2）
+
+管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：三品牌 ReviewPilots、既有 RapidoCollection 或 Columbia 专属 P4 WorkspaceScope；不以品牌名或应用名猜品牌范围。
+
+三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。
+
+列表返回 `{source_state,items,next_cursor}`。条目含 `task_id/employee_id/brand_id/application_id/revision`、`source_state`、`binding_state`（`NOT_BOUND/BOUND/REVOKED/CONFLICT`）、`state/operation/shop_id/tool/created_at/updated_at`、`collection`、`review_result`、`outcome`、`file_archive`、`timing.executionMs/deliveryMs`、`executionFinishedAt/deliveryFinishedAt`。缺少计数或时间事实返回 null；`source_state=UNKNOWN` 表示摘要缺失、格式或身份不可信。工作区真实键及员工键必须一致；绑定存在时核验完整范围、员工、撤销状态及实际执行归属；过期不抹掉可读历史。未绑定草稿计入任务总量，但结论固定 UNKNOWN。
+
+公开摘要版本为 `summary_version="p4-review-v2"`。`identity` 包含 `task_id,employee_id,brand_id,application_id,shop_id,tool,operation`；`collection={state,complete,recordCount,fileCount}`；`review_result={producer,complete,outcome,result_sha256,standard_sha256,capture_sha256}`。只有已鉴权专属工作区、有效匹配绑定、`producer=FUNCTIONS`、完整服务端结果、真实非空 SHA256 及顶层和结果中的标准/采集摘要一致才认可结果。producer 字符串本身不是鉴权。通常要求采集 COMPLETE；Columbia 的 fixed-price/legacy/fixed-price-custom/membership/direct 历史运算允许 NOT_REQUIRED（计数及complete为null）。业务结论、任务状态、归档状态分别展示。未测耗时返回 null，不推算节省工时。 Rapido 优惠券的 collection 可选保留 identity_source="COLLECTOR_OBSERVED"、context_kind="MERCHANT_GLOBAL"、coupon_shop_scope="UNKNOWN"、coupon_brand_scope="UNKNOWN"；仅接受这些精确枚举，缺失或其他值不输出为已核事实。商家全局券范围与原算法 PASS/FAIL 并列保留，不表示店铺或品牌已独立核验；不传商家主体、原始 URL、选择器、预期店铺或客户记录。
+
+统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常只按已发布完整结果的 FAIL/UNKNOWN、任务或采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次；尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
+
+详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。

@@ -1,6 +1,7 @@
 import {readExcel} from './excel.js';
 import {priceTables,reviewPrices,reviewTimes} from './price-review.js';
 import {DiskTask,isExtension,diskHistory,readDiskResult,openDiskFolder,initNativePanel} from './native-records.js';
+import {platformTask,collectorContext,submitCapture} from './brand-capture.js';
 const el=id=>document.getElementById(id);
 let report=null,names={},page=0,generation=0,busy=false;
 const logs=[];
@@ -21,6 +22,15 @@ function render(){
 }
 el('run').onclick=async()=>{
   if(busy)return;
+  if(platformTask()){
+    busy=true;el('run').disabled=true;
+    try{
+      const context=await collectorContext('rapido');if(context.operation!=='price')throw Error('任务类型不一致');
+      const task=await submitCapture(context,{collection_complete:true,files:{backend:el('backend').files[0]}});
+      report=task.result;page=0;render();el('status').textContent='中台复核完成，原任务已保存。';
+    }catch(error){el('status').textContent=error.message;}finally{busy=false;el('run').disabled=false;}
+    return;
+  }
   const price=el('price').files[0],backend=el('backend').files[0],time=el('time').files[0];if(!backend||(!price&&!time)){el('status').textContent='请选择后台表，并至少选择价格表或时间表。';return;}
   reset();const current=generation;busy=true;el('run').disabled=true;for(const id of ['price','backend','time'])el(id).disabled=true;
   let task;

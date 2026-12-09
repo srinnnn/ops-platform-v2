@@ -185,14 +185,57 @@ def local_core_workflow(profile_path):
 
 
 def main():
+    executable = Path(sys.executable).stem.lower()
+    installer_mode = getattr(sys, 'frozen', False) and (executable.startswith('opsemployeeagentsetup') or executable.startswith('uninstaller-'))
+    if installer_mode or len(sys.argv)>1 and sys.argv[1]=='--installer':
+        if len(sys.argv)>1 and sys.argv[1]=='--installer':
+            sys.argv.pop(1)
+        if not getattr(sys, 'frozen', False):
+            sys.path.insert(0,str(Path(__file__).resolve().parent/'packaging'))
+        from installer import main as installer_main
+        return installer_main(payload_source=Path(sys.executable))
+    if len(sys.argv) == 2 and sys.argv[1] == '--p4-check':
+        from p4_components import check_components
+        try:
+            check_components()
+        except Exception:
+            return 1
+        return 0
+    if len(sys.argv) == 2 and sys.argv[1] == '--p4-prepare':
+        from p4_components import setup_integration
+        try:
+            setup_integration()
+        except (ValueError, OSError, RuntimeError):
+            return 1
+        return 0
+    if len(sys.argv) == 2 and sys.argv[1].startswith('ops-p4-review://'):
+        from p4_components import start_review
+        start_review(sys.argv[1])
+        return 0
+    if len(sys.argv) > 2 and sys.argv[1] == '--p4-component':
+        from p4_components import run_component
+        run_component(sys.argv[2], sys.argv[3:])
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1].startswith('chrome-extension://'):
+        from p4_components import browser_entry
+        browser_entry(sys.argv[1:])
+        return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", action="version", version=VERSION)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--local-simulation", action="store_true", help="仅启动本机合成测试窗口，不连接 SIT")
     mode.add_argument("--local-core-profile", help="连接本机隔离 Core 的合成任务配置")
     mode.add_argument("--mock-core", help="仅允许 127.0.0.1 上的合成模拟服务")
+    mode.add_argument("--p4-component", choices=('worker', 'portable', 'native-host'), help="现有客户端内部采集组件")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument('component_arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.p4_component:
+        from p4_components import run_component
+        run_component(args.p4_component, args.component_arguments)
+        return 0
+    if args.component_arguments:
+        parser.error('未指定采集组件')
     if args.self_test:
         self_test()
     else:

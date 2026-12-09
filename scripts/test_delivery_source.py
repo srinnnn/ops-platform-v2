@@ -10,10 +10,17 @@ class DeliverySourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.manifest = json.loads((ROOT / "governance/v2-base-delivery.json").read_text(encoding="utf-8"))
-        cls.current = tree("HEAD")
+        # This suite protects the accepted historical delivery. Product candidates
+        # are checked separately against their own committed three-component tree.
+        cls.current = tree(cls.manifest['components']['core']['local_sha'])
         cls.baseline = tree(cls.manifest["upstream_baseline"])
         cls.maintenance = json.loads((ROOT / "governance/core-documentation-maintenance.json").read_text(encoding="utf-8"))
         cls.archived = tree(cls.maintenance["source_commit"])
+        for item in cls.maintenance['changes']:
+            if item['after'] is None:
+                cls.current.pop(item['path'], None)
+            else:
+                cls.current[item['path']] = tuple(item['after'])
         cls.changes = documentation_updates(cls.maintenance, cls.archived, cls.current)
 
     def test_current_verified_mapping(self):

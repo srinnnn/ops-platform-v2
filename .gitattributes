@@ -6,3 +6,5 @@
 *.xlsx -text
 # Preserve the approved offline reference byte-for-byte, including line endings.
 docs/design/approved-workspace-admin.html -text
+# Imported original engine bytes are verified by source-sha256.json; retain its EOF too.
+functions/p4/tools/bape/original/*.py -text whitespace=-blank-at-eof,cr-at-eol

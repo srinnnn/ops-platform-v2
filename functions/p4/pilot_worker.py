@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from contextlib import ExitStack
 import hashlib
 import io
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from time import sleep
 from urllib.parse import urlsplit
@@ -24,6 +26,106 @@ from .web_device_worker import ExecutionReconciliationRequired, Worker, persist,
 from .web_employee import _id, _json
 
 LOG = logging.getLogger(__name__)
+
+
+class BrandCollectorWorker(Worker):
+    """Read back Functions facts and immutable archive, never the old local verdict."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        runner = self.runner
+        def run_once(remote, local, assignment, *, verify_lease):
+            pending = json.loads(self.journal.read_text('utf-8'))
+            if pending.get('brand_collector_started'):
+                raise ExecutionReconciliationRequired('BRAND_CAPTURE_RECONCILIATION_REQUIRED')
+            verify_lease()
+            persist(self.journal, {**pending, 'brand_collector_started': True})
+            return runner(remote, local, assignment, verify_lease=verify_lease)
+        self.runner = run_once
+
+    def step(self):
+        pending = json.loads(self.journal.read_text('utf-8')) if self.journal.exists() else {}
+        if pending.get('brand_collector_started') and 'report' not in pending:
+            raise ExecutionReconciliationRequired('BRAND_CAPTURE_RECONCILIATION_REQUIRED')
+        return super().step()
+
+    def read_back_result(self, assignment, report):
+        from .brand_capture_bridge import APPS
+        tool = next(k for k, value in APPS.items() if value == self.scope[1])
+        response = self.remote.get(
+            f"/api/p4/v1/{tool}/tasks/{_id(assignment['task_id'])}/collector-result",
+            headers=self.lease_headers(assignment))
+        if response.status_code == 409:
+            raise ExecutionReconciliationRequired('RESULT_READBACK_LEASE_UNCONFIRMED')
+        task = _json(response)
+        try:
+            fact, result = task['review_result'], task['result']
+            archive = task['file_archive']
+            files = archive['output']['files']
+            if (task['task_id'], task['execution_id'], task['brand_id'], task['application_id'], task['tool']) != (
+                    assignment['task_id'], assignment['execution_id'], *self.scope, tool):
+                raise ValueError()
+            sha = digest(result)
+            if (fact.get('producer') != 'FUNCTIONS' or fact.get('result_sha256') != sha or
+                    fact.get('standard_sha256') != task['standard_sha256'] or
+                    fact.get('capture_sha256') != task['capture_sha256'] or
+                    not re.fullmatch('[a-f0-9]{64}', task['standard_sha256']) or
+                    not re.fullmatch('[a-f0-9]{64}', task['capture_sha256']) or
+                    fact.get('outcome') != result['outcome'] or fact.get('complete') != result['complete'] or
+                    task.get('state') not in ('COMPLETED', 'INCOMPLETE') or
+                    report != {'result_id': task['task_id'], 'result_sha256': sha} or
+                    archive['state'] != 'VERIFIED' or archive['output']['state'] != 'VERIFIED' or
+                    len(files) != 1 or not isinstance(files[0]['sha256'], str) or
+                    not re.fullmatch('[a-f0-9]{64}', files[0]['sha256']) or type(files[0]['size']) is not int or files[0]['size'] <= 0):
+                raise ValueError()
+            return {'file_id': _id(files[0]['file_id']), 'sha256': files[0]['sha256'], 'size': files[0]['size']}
+        except (KeyError, ValueError, TypeError, IndexError):
+            raise ExecutionReconciliationRequired('BRAND_RESULT_READBACK_UNCONFIRMED') from None
+
+
+def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, launch_url,
+                         launch=None, wait=sleep, timeout=None):
+    import time
+    import threading
+    import webbrowser
+    from .brand_capture_bridge import BrandCaptureBridge
+    from .runtime import CollectorSession
+    check_lease = verify_lease
+    lease_lock = threading.RLock()
+    def verify_lease():
+        # Both the polling thread and native RPC thread use Core's revisioned lease.
+        with lease_lock:
+            check_lease()
+    bridge = BrandCaptureBridge(remote, assignment, tool, verify_lease=verify_lease)
+    context = bridge.context()
+    parsed = urlsplit(launch_url)
+    if (parsed.scheme != 'chrome-extension' or not parsed.netloc or
+            any(c not in 'abcdefghijklmnop' for c in parsed.netloc) or len(parsed.netloc) != 32 or
+            parsed.path != '/collector.html' or parsed.query or parsed.fragment):
+        raise ValueError('COLLECTOR_LAUNCH_URL_REQUIRED')
+    with CollectorSession(bridge, channel) as session:
+        verify_lease()
+        if not (launch or webbrowser.open)(launch_url + '?p4_task=' + bridge.tid):
+            raise ValueError('COLLECTOR_LAUNCH_UNCONFIRMED')
+        # The existing task grant and verify_lease own the lifetime; coupon review
+        # may legitimately take longer than a generic ten-minute browser timeout.
+        deadline = time.monotonic() + timeout if timeout is not None else float('inf')
+        while time.monotonic() < deadline:
+            verify_lease()
+            with session.lock:
+                received = session.last_task is not None and session.consumed and not session.downloads
+            if received:
+                task = bridge.result()
+                archive = task.get('file_archive') or {}
+                checks = task.get('coupon_checks') or {}
+                coupon_ids = context.get('coupon_ids') or []
+                reviewed = (bool(coupon_ids) and set(checks) == set(coupon_ids) and
+                            all(value in ('passed', 'problem') for value in checks.values()))
+                if (task.get('result') is not None and archive.get('state') == 'VERIFIED' and
+                        (context.get('operation') != 'coupon' or tool != 'rapido' or
+                         reviewed)):
+                    return {'result_id': bridge.tid, 'result_sha256': digest(task['result'])}
+            wait(1)
+    raise ExecutionReconciliationRequired('BRAND_CAPTURE_OUTCOME_UNKNOWN')
 
 
 def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
@@ -183,9 +285,12 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
-    tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape"}[app]
+    tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
+            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia"}[app]
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
-    local_origin = loopback_tool_origin(local_origin)
+    collector = tool in ('rapido', 'columbia')
+    internal_bape = tool == 'bape'
+    local_origin = 'http://127.0.0.1' if collector or internal_bape else loopback_tool_origin(local_origin)
     if task_id is not None:
         _id(task_id)
     if (task_id is None) != (expires_at is None):
@@ -195,12 +300,17 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
         return (expires_at - datetime.now(timezone.utc)).total_seconds() if expires_at else float("inf")
 
     bearer = env["P4_DEVICE_BEARER"]
-    token = env["P4_LOCAL_TOOL_BEARER"]
-    if not bearer or not token:
+    token = '' if collector else env["P4_LOCAL_TOOL_BEARER"]
+    if not bearer or (not collector and not token):
         raise ValueError("DEVICE_CONFIG_REQUIRED")
+    if internal_bape and (not env.get('P4_BAPE_COLLECTOR_ROOT') or not env.get('P4_BAPE_STOP_SIGNER_JSON')):
+        raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
+    if internal_bape and task_id is None:
+        raise ValueError('BAPE_TASK_SCOPED_GRANT_REQUIRED')
     root = Path(root) / digest([brand, app, rid, gen])
     root.mkdir(parents=True, exist_ok=True)
     with (
+        ExitStack() as local_runtime,
         httpx.Client(
             base_url=origin + "/api/core/v1/automation/",
             headers={"Authorization": "Bearer " + bearer},
@@ -221,14 +331,25 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             base_url=local_origin, headers={"Authorization": "Bearer " + token}, trust_env=False, timeout=30
         ) as local,
     ):
+        bape_local = None
+        bape_scope = None
 
         def run(remote, local, a, *, verify_lease):
+            nonlocal bape_local, bape_scope
             check_lease = verify_lease
 
             def verify_lease():
                 if stop.is_set() or seconds_left() <= 0:
                     raise RuntimeError("PILOT_DEVICE_STOPPING")
                 check_lease()
+
+            if tool in ('rapido', 'columbia'):
+                report = run_brand_assignment(
+                    remote, a, tool=tool, verify_lease=verify_lease,
+                    channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'])
+                verify_lease()
+                worker.read_back_result(a, report)
+                return report
 
             if tool == "anf":
                 return run_anf_assignment(
@@ -240,10 +361,41 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     portable=task_id is not None,
                 )
             from .bape_employee import run_bape_assignment
+            from .bape_client_runtime import BapeClientRuntime, serve_bape_client
+            from .bape_stop_receipts import configured_signer
+            from .web_device_worker import stop_execution_context
+            from private_data import ensure_private_data_dir
 
-            return run_bape_assignment(remote, local, a, verify_lease=verify_lease, portable=task_id is not None)
+            verify_lease()
+            task = _json(remote.get(f"/api/p4/v1/tasks/{_id(a['task_id'])}/input", headers=Worker.lease_headers(a)))
+            if (task.get('task_id'), task.get('execution_id'), task.get('brand_id'),
+                    task.get('application_id'), task.get('tool')) != (
+                    a['task_id'], a['execution_id'], brand, app, 'bape'):
+                raise ValueError('BAPE_INPUT_SCOPE_MISMATCH')
+            scope = (portable_stop_context(remote, a, task) if task_id is not None else
+                     stop_execution_context(a, task, rid, gen))
+            if bape_local is None:
+                private_root = Path(env['P4_BAPE_COLLECTOR_ROOT']).absolute()
+                def verify_private_root():
+                    ensure_private_data_dir(private_root, allow_create=False)
+                verify_private_root()
+                contract = json.loads((private_root / 'catalog-export-contract.json').read_text(encoding='utf-8'))
+                if (contract.get('brand_code'), contract.get('store_id')) != ('BAPE', task['shop_id']):
+                    raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
+                signer = configured_signer(env['P4_BAPE_STOP_SIGNER_JSON'], task['shop_id'], token)
+                runtime = BapeClientRuntime(private_root, scope, contract['store_name'], signer,
+                                            verify_private_root=verify_private_root)
+                origin = local_runtime.enter_context(serve_bape_client(runtime, token))
+                bape_local = local_runtime.enter_context(httpx.Client(base_url=origin,
+                    headers={'Authorization':'Bearer ' + token}, trust_env=False, timeout=60))
+                bape_scope = scope
+                worker.local = bape_local
+            elif bape_scope != scope:
+                raise ExecutionReconciliationRequired('BAPE_CLIENT_TASK_SCOPE_MISMATCH')
+            return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None)
 
-        worker = Worker(
+        worker_type = BrandCollectorWorker if tool in ('rapido', 'columbia') else Worker
+        worker = worker_type(
             core,
             remote,
             local,
@@ -253,7 +405,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             scope=(brand, app),
             task_id=task_id,
             runner=run,
-            online=lambda local: local.get(
+            online=(lambda local: True) if tool in ('rapido', 'columbia', 'bape') else lambda local: local.get(
                 "/api/daily-capabilities" if tool == "anf" else "/api/v1/brands/BAPE/prices/status"
             ).is_success,
         )
@@ -285,7 +437,7 @@ def main():
     parser = argparse.ArgumentParser(description="Serve a Core-leased P4 review on this employee device")
     parser.add_argument("--root", type=Path, required=True, help="Device-owned durable journal directory")
     parser.add_argument(
-        "--local-origin", required=True, help="Loopback origin of the installed review tool"
+        "--local-origin", help="Loopback origin of the installed review tool (ANF/BAPE only)"
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

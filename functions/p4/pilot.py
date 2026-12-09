@@ -23,7 +23,7 @@ from .platform import TaskInput, digest
 from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json
 
 PREFIX = "/api/p4/v1"
-APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification"}
+APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review"}
 OPERATIONS = {"anf": "activity_review", "bape": "price_review"}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SHA = re.compile(r"[a-f0-9]{64}")
@@ -92,7 +92,7 @@ class Workspace:
                 key in self.scopes
                 or not all(isinstance(v, str) and v.strip() for v in key)
                 or key[1] != APPS.get(tool)
-                or brand not in (("ANF", "HCO") if tool == "anf" else ("BAPE",))
+                or brand not in {"anf": ("ANF", "HCO"), "bape": ("BAPE",), "rapido": ("RAPIDO",), "columbia": ("Columbia",)}.get(tool, ())
             ):
                 raise ValueError("INVALID_P4_PILOT_SCOPE")
             self.scopes[key] = dict(row)
@@ -151,7 +151,7 @@ class Workspace:
                 request, form.brand_id, form.application_id, form.shop_id, form.tool, "execute"
             )
             scope = self.scopes[(form.brand_id, form.application_id, form.shop_id)]
-            if form.operation != OPERATIONS[form.tool] or not key or len(key) > 160:
+            if form.tool not in OPERATIONS or form.operation != OPERATIONS[form.tool] or not key or len(key) > 160:
                 raise HTTPException(422, "INVALID_PILOT_REQUEST")
             if form.tool == "anf":
                 params = AnfPlan.model_validate(form.parameters).model_dump(exclude_none=True)
@@ -455,6 +455,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.post(PREFIX + "/tasks/{tid}/results")
     def results(request: Request, tid: str, form: Result):
         task = workspace.leased(request, tid)
+        if task["tool"] in ("bape", "rapido", "columbia"):
+            raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         details = form.details
         if (
             not SHA.fullmatch(str(details.get("output_sha256", "")))
@@ -493,9 +495,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
                     "output_size": details["output_size"],
                 }
             else:
-                from .bape_pilot import validate_result
-
-                normalized = validate_result(task, details)
+                raise HTTPException(403, "SERVER_COMPUTATION_REQUIRED")
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise HTTPException(422, "INVALID_REVIEW_RESULT") from exc
         receipt = {
@@ -521,6 +521,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         request: Request, tid: str, x_p4_filename: str = Header(), x_p4_sha256: str = Header()
     ):
         task = await run_in_threadpool(workspace.leased, request, tid)
+        if task["tool"] in ("bape", "rapido", "columbia"):
+            raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         result = task.get("result")
         if not result:
             raise HTTPException(409, "RESULT_REQUIRED")
@@ -575,8 +577,11 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     def saved(request, tid, file_id):
         task = workspace.owned(request, tid, "view")
         snapshot = workspace.state.snapshot(task)
-        for phase in ("inputs", "output"):
-            for item in snapshot[phase]["files"]:
+        archives = [snapshot[phase] for phase in ("inputs", "output")]
+        if task.get('tool') == 'rapido' and task.get('operation') == 'coupon':
+            archives.extend(row for row in snapshot.get('coupon_history', []) if row.get('state') == 'VERIFIED')
+        for archive in archives:
+            for item in archive["files"]:
                 if item.get("file_id") == file_id:
                     return task, item
         raise HTTPException(404, "FILE_NOT_FOUND")
@@ -604,4 +609,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     from .bape_routes import install_bape_routes
 
     install_bape_routes(app)
+    from .brand_review import install_brand_routes
+
+    install_brand_routes(app)
     return app

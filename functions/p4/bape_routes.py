@@ -37,6 +37,8 @@ def inspect_source_bytes(content):
 
 
 def install_bape_routes(app):
+    from .bape_capture_routes import install_bape_capture_routes
+    install_bape_capture_routes(app)
     workspace = app.state.pilot
 
     @app.post(PREFIX + "/inspection")

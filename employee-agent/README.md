@@ -12,7 +12,9 @@ Core 管理身份、授权、任务与审计。基础设备契约见配套 Core 
 
 执行记录使用 SQLite 事务约束执行标识和回执队列，Windows 文件锁限制同一记录目录的多实例；异常中断后 RUNNING 转为 UNKNOWN，不能自动重放。当前代码仅为组件，不证明服务端授权、跨设备幂等或完整恢复。模拟协议不是 Core 协议，也不代表真实设备身份或安全绑定。
 
-本地检查：在本目录运行 `python -B -m unittest discover -v`，安装器测试在 `packaging` 目录运行 `python -B -m unittest -v test_installer`。测试只使用临时合成数据；浏览器测试需要已安装的 Chrome 与锁定版本的 Playwright，并使用临时浏览器目录。`app.py --self-test` 是模拟版自检，不证明真实授权或接入。旧本机窗口须显式使用 `--local-simulation`；不带参数启动 SIT 连接窗口。
+本地检查：在本目录运行 `python -B -m unittest discover -v`，安装器测试在 `packaging` 目录运行 `python -B -m unittest -v test_installer test_installer_layout`。测试只使用临时合成数据；浏览器测试需要已安装的 Chrome 与锁定版本的 Playwright，并使用临时浏览器目录。`app.py --self-test` 是模拟版自检，不证明真实授权或接入。旧本机窗口须显式使用 `--local-simulation`；不带参数启动 SIT 连接窗口。
+
+本次候选继续使用0.2.0和一个安装包；安装时展开运行文件，日常打开原客户端窗口。升级、失败恢复及卸载核对整套自有文件，保留个人数据和未知文件。构建安装包必须严格小于60,000,000字节；原按钮可操作不超过8秒、完整安装不超过20秒，以最终安装包的本机实际回执验收，布局原型或复制测试不替代完整安装。
 
 客户端在新建专用数据目录时限制为当前 Windows 用户、SYSTEM 和管理员访问。仅在目录由 Agent 创建且归属、目录身份标记和权限逐次核验通过时复用；无法确认或权限异常时停止并提示，不自动修改已有目录权限。员工原有目录及 Chrome 用户目录不接管。卸载保留浏览器及个人数据。
 

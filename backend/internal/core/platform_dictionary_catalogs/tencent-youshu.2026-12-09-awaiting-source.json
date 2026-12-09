@@ -1,0 +1,8 @@
+{
+  "platform_id": "tencent-youshu",
+  "platform_name": "腾讯有数",
+  "catalog_version": "2026-12-09-awaiting-source",
+  "status": "awaiting_source",
+  "sources": [],
+  "datasets": []
+}

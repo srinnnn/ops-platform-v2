@@ -1018,3 +1018,18 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 设备凭据使用独立 opsd. 前缀及既有 HA 签名密钥进行用途隔离，数据库仅存摘要。设备身份严格只可 `GET /api/core/v1/automation/resources/{resource_id}` 与 `POST /api/core/v1/automation/resources/{resource_id}/heartbeats`，只能访问本人绑定的同一ID、世代、版本及两项能力集合 device.heartbeat/device.status。GET 沿用资源8字段；心跳正文为 resource_generation、expected_revision、event_id、runtime_version、observed_at，返回 resource_id、resource_generation、revision、state、received_at。
 
 每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。
+
+
+## 管理中心平台数据字典
+
+`GET /api/core/v1/admin/platform-dictionary?platform=tencent-youshu&dataset=&version=`
+
+仅现有有效超级管理员可读；普通员工及服务身份返回403，未登录返回401。沿用现有身份验证，不新增角色、授权、品牌或店铺绑定。此接口不依赖业务Functions、P1授权或旧品牌字段字典，也不导入、覆盖旧字典。
+
+`platform`必填且仅允许`tencent-youshu`。`dataset`和`version`可省略或留空；版本默认为按名称倒序的最新嵌入版本，命名须以ISO日期开头。数据集标识只用于本目录分组，不表示可查询API数据集。未知、重复、格式错误查询参数返回400；未知版本或数据集返回404。筛选数据集不改变完整版本的摘要。版本不存在不回退到最新版。
+
+响应为`platform_id/platform_name/catalog_version/catalog_sha256/status/sources/datasets/versions`；`sources`为`{title,url,checked_at}`数组，`checked_at`是官方资料实际核实日期（YYYY-MM-DD），不是官方发布日期。`versions`列出保留的全部版本。`catalog_sha256`为对应原始UTF-8 JSON文件全部字节的SHA-256，含结尾换行。
+
+每个数据集有`id/name/description/grain/source_url/fields/unverified_attributes`；每个字段有`key/name/definition/data_type/unit/source_url/unverified_attributes`。字段键使用官方原名，不编造英文接口字段。未核实的描述、粒度、类型、单位返回`null`且在`unverified_attributes`列出；字段原名、定义、官方来源不可为空。`verified`仅表示当前收录元数据有官方依据，不表示查询接口、物理表、业务数据或联通性已经核实。无正式字段时必须为`awaiting_source`且`datasets: []`。
+
+当前已核实两个总览指标组（今日概括、核心指标），每组五项；它们不是完整平台字段全集。目录以只读版本化JSON嵌入Core，通过受控代码审核和部署发布新版本；发布后旧版本文件保留，不就地覆盖。启动时拒绝非法目录及非白名单官方来源；没有HTTP写接口、在线抓取、数据库迁移或业务数据写入。详细来源、限制与维护方式见[平台字典来源](PLATFORM_DICTIONARY.md)。

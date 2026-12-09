@@ -1,0 +1,155 @@
+{
+  "platform_id": "tencent-youshu",
+  "platform_name": "腾讯有数",
+  "catalog_version": "2026-12-09-official-overview-v1",
+  "status": "verified",
+  "sources": [
+    {
+      "title": "总览 | 腾讯数据接入文档",
+      "url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+      "checked_at": "2026-12-09"
+    }
+  ],
+  "datasets": [
+    {
+      "id": "overview-today",
+      "name": "总览→数据总览→今日概括",
+      "description": "官方总览指标组，非已核实查询接口或物理表。数据集标识为本目录分组标识，字段键沿用官方中文或原始指标名称，不代表接口字段名。",
+      "grain": "当天0点截至现在；分钟级更新",
+      "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+      "unverified_attributes": [],
+      "fields": [
+        {
+          "key": "PV",
+          "name": "PV",
+          "definition": "当天0点截至现在小程序页面访问次数",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "UV",
+          "name": "UV",
+          "definition": "当天0点截至现在小程序访问人数，以openid去重",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "下单次数",
+          "name": "下单次数",
+          "definition": "当天0点截至现在小程序提交订单（包含未支付）次数",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "成交数量",
+          "name": "成交数量",
+          "definition": "当天0点截至现在小程序完成支付的订单（支付完成）数量",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "成交人数",
+          "name": "成交人数",
+          "definition": "当天0点截至现在小程序完成订单支付人数，以openid去重",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "overview-core",
+      "name": "总览→数据总览→核心指标",
+      "description": "官方总览指标组，非已核实查询接口或物理表。数据集标识为本目录分组标识，字段键沿用官方中文或原始指标名称，不代表接口字段名。",
+      "grain": "每日",
+      "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+      "unverified_attributes": [],
+      "fields": [
+        {
+          "key": "PV",
+          "name": "PV",
+          "definition": "每日小程序页面访问次数",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "UV",
+          "name": "UV",
+          "definition": "每日小程序访问人数",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "下单数量",
+          "name": "下单数量",
+          "definition": "每日提交订单数量之和",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "成交数量",
+          "name": "成交数量",
+          "definition": "每日成交订单数量之和",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        },
+        {
+          "key": "成交人数",
+          "name": "成交人数",
+          "definition": "每日完成订单支付人数，以openid去重",
+          "data_type": null,
+          "unit": null,
+          "source_url": "https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html",
+          "unverified_attributes": [
+            "data_type",
+            "unit"
+          ]
+        }
+      ]
+    }
+  ]
+}

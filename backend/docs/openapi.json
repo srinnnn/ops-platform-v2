@@ -12170,6 +12170,57 @@
           }
         }
       }
+    },
+    "/api/core/v1/admin/platform-dictionary": {
+      "get": {
+        "description": "仅有效超级管理员；平台级只读元数据，独立于品牌、店铺、P1和Functions。详见API_CONTRACT.md。",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tencent-youshu"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "平台目录，含版本、摘要、来源、数据集及未知属性标记"
+          },
+          "400": {
+            "description": "非法、未知或重复参数"
+          },
+          "401": {
+            "description": "未认证"
+          },
+          "403": {
+            "description": "非有效超级管理员"
+          },
+          "404": {
+            "description": "版本或数据集不存在"
+          }
+        }
+      }
     }
   }
 }

@@ -45,7 +45,7 @@ COPY --from=review-node /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /opt/rev
 COPY p4/*.py /app/p4/
 COPY p4/tools/bape/original/ /app/p4/tools/bape/original/
 COPY p4/brand_engines.mjs /app/p4/
-COPY p4/tools/rapido/price-review.js p4/tools/rapido/task-core.js p4/tools/rapido/rules-reader.js p4/tools/rapido/backend-core.js p4/tools/rapido/core.js p4/tools/rapido/mapped-review.js p4/tools/rapido/excel.js /app/p4/tools/rapido/
+COPY p4/tools/rapido/price-review.js p4/tools/rapido/task-core.js p4/tools/rapido/rules-reader.js p4/tools/rapido/backend-core.js p4/tools/rapido/core.js p4/tools/rapido/mapped-review.js p4/tools/rapido/product-generator.js p4/tools/rapido/excel.js /app/p4/tools/rapido/
 COPY p4/tools/rapido/coupon/review.js p4/tools/rapido/coupon/reference.js p4/tools/rapido/coupon/reference-defaults.js p4/tools/rapido/coupon/time-review.js /app/p4/tools/rapido/coupon/
 COPY p4/tools/columbia/python_engine/ /app/p4/tools/columbia/python_engine/
 COPY delivery/p4/smoke-brand-engines.py /app/delivery/p4/

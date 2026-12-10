@@ -149,8 +149,6 @@ def main(*, wrap_application=None):
         with ExitStack() as resources:
             app = create_enrolled_review_profile(os.getenv("OPS_AF_HCO_REVIEW_CONFIG_JSON", ""),
                 os.getenv("OPS_FIRST_PILOTS_CONFIG_JSON", ""), resources)
-            if wrap_application is not None:
-                app = wrap_application(app)
             import uvicorn
             uvicorn.run(app, host="0.0.0.0", port=args.port, workers=1, proxy_headers=False)
         return

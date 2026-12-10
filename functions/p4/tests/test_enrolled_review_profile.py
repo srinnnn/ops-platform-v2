@@ -103,6 +103,17 @@ def test_original_af_only_still_rejects_five_scope_trust(monkeypatch):
     assert launched == []
 
 
+def test_enrolled_cli_never_enters_company_shared_gateway(monkeypatch):
+    _, _, _, launched = enrolled(monkeypatch)
+    def forbidden(app):
+        pytest.fail('Dedicated five-scope listener called the company shared gateway')
+    cli.main(wrap_application=forbidden)
+    assert len(launched) == 1
+    with TestClient(launched[0]) as client:
+        for path in ('/workbench/p2/', '/api/p3/v1/health', '/p1/health', '/api/p4/v2/tasks'):
+            assert client.get(path).status_code == 404
+
+
 @pytest.mark.parametrize('mutation', [{}, {'execution_contract': 'wrong'}])
 def test_enrolled_af_contract_and_listing_keep_original_denials(tmp_path, mutation):
     rows = [scope('ANF'), scope('HCO'), *collectors()]

@@ -1019,6 +1019,21 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 
 每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。
 
+## 已登记工作区的服务端执行候选
+
+本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。采集型三品牌沿原 `POST /automation/my-review-executions`、`POST /automation/my-review-schedules`、排期列表与取消接口；仅增加既有三品牌精确登记范围的准入、列表和到期过滤，原AF/HCO及碧柔路径不变。创建业务任务和上传原表不等于执行；由既有业务确认入口选择立即派发或排期后，才取得真实 execution_id。
+
+离线Columbia只接受原操作 `fixed-price`、`legacy`、`fixed-price-custom`、`membership`、`direct`。基地址为 `/api/core/v1/service-task-workspaces/P4/{application_id}/{brand_id}`，使用原精确工作区 bearer；不接受请求自报员工身份或扩大到其他范围。每次操作及幂等读回均重新核验当前工作区、原绑定所有者、execute/file.upload、原表服务归档回执及完整范围/原表摘要。原绑定到期、撤销或授权取消不因之前取得执行编号而失效。
+
+- `POST {base}/tasks/{task_id}/execution`：必填 `Idempotency-Key`，JSON为 `{expected_revision,due_at?}`。202返回 `{execution_id,task_id,source_application,dispatch_state,revision,workspace_revision,lease_id,fencing_token,lease_expires_at,result_ref,error_code,schedule_id?}`。同事务沿原workspace revision做一次CAS预留、绑定唯一execution；消费者用返回的workspace_revision继续原CAS保存。立即执行为QUEUED，未来排期为SCHEDULED；同key同body重放返回原回执，不创建第二个执行，不绕过工作区现有排期预留。
+- `GET {base}/tasks/{task_id}/execution`：读回当前执行及可选schedule_id；未创建执行404。也可沿原员工 `GET /automation/my-review-executions/{task_id}?brand_id=...&application_id=...` 取得真实编号，再分别调用原显示名与提醒接口，不要求新增原子提交。
+- `POST {base}/execution-claims`：必填 `Idempotency-Key`，body为空对象。200返回 `{execution:null}` 或 `{execution:{上述执行回执}}`。只领取已到期且仍有效的QUEUED执行；空poll不写永久幂等记录。丢失非空回执时用同key恢复同lease；新poll换新key。以数据库状态/修订号CAS保证两个Core副本不能把同执行交给两次计算。
+- `POST {base}/tasks/{task_id}/execution/reports`：必填 `Idempotency-Key`，body为 `{execution_id,expected_revision,lease_id,fencing_token,status,result_ref?,error_code?}`。status只接受EXECUTION_COMPLETED或FAILED；成功回报需未过期的同租约、同fence和revision。完成的业务FAIL仍是EXECUTION_COMPLETED，原业务outcome保留FAIL；不完整结果报FAILED及REVIEW_RESULT_INCOMPLETE，省略result_ref，原workspace业务UNKNOWN不改成完整成功。
+
+`result_ref`是同任务原报告的Core FileRecord.file_id，不是本地路径、operation_id或result JSON摘要。EXECUTION_COMPLETED还需p4-review-v2中的完整FUNCTIONS结果、顶层/结果原表和采集摘要一致、合法NOT_REQUIRED事实、两阶段真实FileRecord归属，以及payload.archive.output的单个result角色服务归档回执，其operation_id/file_id/name/size/sha256均匹配。result_sha256继续指业务结果JSON摘要，与报告字节摘要分开。
+
+真实执行复用Execution.Kind=SERVER_WORKER，SourceApplication=ops-p4-review，ResourceID为空，无浏览器关闭证明；租约使用现LeaseSeconds并受执行/绑定有效期约束。本轮不增加续租接口。原到期循环把尚未领取的过期执行置EXPIRED，已领取租约过期置OUTCOME_UNKNOWN，不重新排队；已知回报重放仍受当前所有者授权检查。未登记/未开放503，范围或当前授权拒绝401/403，任务不存在404，CAS/不同幂等内容/绑定冲突/租约或未核实结果409，无效输入422。这里只定义本地候选契约，不代表SIT真实业务已验收。
+
 ## 三品牌复查真实监控（p4-review-v2）
 
 同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，不使用三品牌 `FUNCTIONS` producer，也不将三品牌输入混入 AF/HCO；三品牌统计接口不据此生成 AF/HCO 统计。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。

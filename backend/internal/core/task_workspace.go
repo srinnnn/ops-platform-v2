@@ -202,6 +202,7 @@ func (a *App) registerTaskWorkspaces() {
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.readTaskWorkspace)
 	a.Mux.HandleFunc("PUT /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.replaceTaskWorkspace)
 	a.registerWorkspaceFiles()
+	a.registerWorkspaceExecutions()
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules", a.readBioreReportRules)
 }
 

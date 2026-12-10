@@ -37,7 +37,7 @@ func (a *App) ReviewSchedulesAvailable() bool {
 }
 
 func (a *App) ReviewScheduleDispatchEnabled() bool {
-	return a.ReviewSchedulesAvailable() && (!basePlatformDelivery || len(a.Config.ReleasedReviewScopes) > 0 && a.Config.validateReleasedReviews() == nil)
+	return a.ReviewSchedulesAvailable() && (!basePlatformDelivery || len(a.Config.ReleasedReviewScopes) > 0 && a.Config.validateReleasedReviews() == nil || a.hasRegisteredPilotScope())
 }
 func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if p.Kind != "employee" {
@@ -52,7 +52,7 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 		return nil, err
 	}
 	brand, app, task := mapString(b.Envelope, "brand_id"), mapString(b.Envelope, "application_id"), mapString(b.Envelope, "task_id")
-	if basePlatformDelivery && !a.releasedReviewRequest(tx, b.Envelope, p.EmployeeID) || !basePlatformDelivery && (brand != bioreToolkitBrand || app != "p4-biore-review") {
+	if basePlatformDelivery && !a.admittedReviewRequest(tx, b.Envelope, p.EmployeeID) || !basePlatformDelivery && (brand != bioreToolkitBrand || app != "p4-biore-review") {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task}
@@ -108,6 +108,13 @@ func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (an
 	if basePlatformDelivery && a.Config.validateReleasedReviews() == nil {
 		scopes = append(scopes, a.Config.ReleasedReviewScopes...)
 	}
+	if c := a.Config.SharedWorkload; c != nil {
+		for _, scope := range c.ReviewPilots {
+			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+				scopes = append(scopes, scope)
+			}
+		}
+	}
 	for _, scope := range scopes {
 		if err := authorize(tx, p, scope.BrandID, "P4", scope.ApplicationID, "view"); err != nil {
 			var denied *APIError
@@ -157,13 +164,23 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 		return nil
 	}
 	db := a.DB.WithContext(ctx)
+	if err := a.expireWorkspaceExecutions(db); err != nil {
+		return err
+	}
 	query := db.Model(&reviewSchedule{}).Where("status = ? AND due_at <= ?", "SCHEDULED", now())
 	if basePlatformDelivery {
-		brands := []string{}
+		allowed := db.Where("1 = 0")
 		for _, scope := range a.Config.ReleasedReviewScopes {
-			brands = append(brands, scope.BrandID)
+			if a.releasedReviewScope(scope.BrandID, scope.ApplicationID) {
+				allowed = allowed.Or("brand_id = ? AND application_id = ?", scope.BrandID, scope.ApplicationID)
+			}
 		}
-		query = query.Where("brand_id IN ? AND application_id = ?", brands, anfHcoToolkitApp)
+		for _, scope := range a.Config.SharedWorkload.ReviewPilots {
+			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+				allowed = allowed.Or("brand_id = ? AND application_id = ?", scope.BrandID, scope.ApplicationID)
+			}
+		}
+		query = query.Where(allowed)
 	}
 	processed := 0
 	var after time.Time
@@ -202,7 +219,11 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 						}
 						return err
 					}
-					if !releasedSummaryMatches(workspace.Summary, scope, row.TaskID, row.EmployeeID) || !releasedPayloadMatches(workspace.Payload, scope, row.TaskID, row.EmployeeID) {
+					if a.releasedReviewScope(scope.brand, scope.app) {
+						if !releasedSummaryMatches(workspace.Summary, scope, row.TaskID, row.EmployeeID) || !releasedPayloadMatches(workspace.Payload, scope, row.TaskID, row.EmployeeID) {
+							return nil
+						}
+					} else if !a.registeredPilotScope(scope.brand, scope.app) || !registeredPilotMatches(workspace.Summary, workspace.Payload, scope, row.TaskID, row.EmployeeID) {
 						return nil
 					}
 				}
@@ -217,8 +238,17 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 				if err == nil {
 					err = armReauthorize(tx, ex)
 				}
-				if err == nil && basePlatformDelivery && !a.releasedReviewExecution(tx, ex) {
-					err = fail("PERMISSION_DENIED", 403)
+				if err == nil && basePlatformDelivery {
+					if workspaceServerExecution(ex) {
+						s := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: row.BrandID, app: row.ApplicationID}
+						_, bound, e := a.serviceExecutionWorkspace(tx, s, row.TaskID)
+						err = e
+						if err == nil && bound.ExecutionID != ex.ID {
+							err = fail("PERMISSION_DENIED", 403)
+						}
+					} else if !a.admittedReviewExecution(tx, ex) {
+						err = fail("PERMISSION_DENIED", 403)
+					}
 				}
 				if err != nil {
 					var ae *APIError

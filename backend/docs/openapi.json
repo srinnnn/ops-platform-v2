@@ -12101,6 +12101,179 @@
         }
       }
     },
+    "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/execution-claims": {
+      "post": {
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps. A lost nonempty claim response uses the same idempotency key and lease; a new poll uses a new key. Empty polls create no permanent idempotency record. The request body is an empty object.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "execution": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "dispatch_state": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "error_code": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "execution_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "fencing_token": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lease_expires_at": {
+                              "format": "date-time",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "lease_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "result_ref": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "revision": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "schedule_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "source_application": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "task_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "workspace_revision": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "execution_id",
+                            "task_id",
+                            "dispatch_state",
+                            "revision",
+                            "workspace_revision"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "execution"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped execution receipt; no-store. Creation reserves one workspace revision; use returned workspace_revision for the next existing workspace CAS."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task or bound execution not found"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks": {
       "get": {
         "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision.",
@@ -12626,6 +12799,520 @@
           },
           "413": {
             "description": "Payload or summary exceeds the limit"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/execution": {
+      "get": {
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dispatch_state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error_code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "execution_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "fencing_token": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "lease_expires_at": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lease_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "result_ref": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "schedule_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_application": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "task_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "workspace_revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "execution_id",
+                    "task_id",
+                    "dispatch_state",
+                    "revision",
+                    "workspace_revision"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped execution receipt; no-store. Creation reserves one workspace revision; use returned workspace_revision for the next existing workspace CAS."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task or bound execution not found"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "due_at": {
+                    "anyOf": [
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dispatch_state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error_code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "execution_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "fencing_token": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "lease_expires_at": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lease_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "result_ref": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "schedule_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_application": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "task_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "workspace_revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "execution_id",
+                    "task_id",
+                    "dispatch_state",
+                    "revision",
+                    "workspace_revision"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped execution receipt; no-store. Creation reserves one workspace revision; use returned workspace_revision for the next existing workspace CAS."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task or bound execution not found"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/execution/reports": {
+      "post": {
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "error_code": {
+                    "type": "string"
+                  },
+                  "execution_id": {
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  },
+                  "fencing_token": {
+                    "type": "integer"
+                  },
+                  "lease_id": {
+                    "type": "string"
+                  },
+                  "result_ref": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dispatch_state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "error_code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "execution_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "fencing_token": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "lease_expires_at": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lease_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "result_ref": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "schedule_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "source_application": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "task_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "workspace_revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "execution_id",
+                    "task_id",
+                    "dispatch_state",
+                    "revision",
+                    "workspace_revision"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped execution receipt; no-store. Creation reserves one workspace revision; use returned workspace_revision for the next existing workspace CAS."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task or bound execution not found"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
           },
           "422": {
             "description": "Invalid input"

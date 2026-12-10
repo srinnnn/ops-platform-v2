@@ -369,7 +369,7 @@ func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
 	db := a.DB.WithContext(r.Context())
 	if path == "/api/core/v1/automation/my-review-schedules" {
 		envelope, ok := body["envelope"].(map[string]any)
-		return ok && a.releasedReviewRequest(db, envelope, "")
+		return ok && a.admittedReviewRequest(db, envelope, "")
 	}
 	if path == "/api/core/v1/automation/review-session-grants/redeem" {
 		verifier := mapString(body, "code_verifier")
@@ -476,7 +476,7 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 		if before.Task != after.Task {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
-		return nil
+		return a.checkReleasedScheduleReplace(db, scope, row, in)
 	}
 	if !a.releasedReviewScope(scope.brand, scope.app) {
 		return nil

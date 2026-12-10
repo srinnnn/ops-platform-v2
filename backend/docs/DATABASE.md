@@ -329,6 +329,10 @@ TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌�
 
 本应用无新增数据库迁移，复用 executions、resources、account_locks、resource_events、review_schedules、execution_display_names、审计及操作回执表。可选通知沿用0022/0023，任务与偏好、请求摘要、审计在同一受保护事务提交。历史读取以持久化员工/品牌/应用/逻辑来源/账户范围校验；配置停用不删除记录。真实 SIT 原17账本升级到含0022/0023的19账本须按独立授权及现场证据执行，不由本机测试推断完成。
 
+## 已登记工作区服务端执行候选
+
+不新增表、列、索引或迁移账本。真实服务执行复用executions、service_task_bindings、service_task_workspaces、review_schedules、idempotency_records及现审计/文件记录；同task的workspace CAS预留与execution创建/绑定处于一个事务，排期可复用已有0013。Kind=SERVER_WORKER、ResourceID为空，原LeaseID/Fence/LeaseExpiresAt/Revision守住领取与回报；到期不自动重算。没有服务器资源注册或新的队列，也不把合成验收应用当成业务执行器。显示名和提醒继续原有独立表及分步回执恢复。
+
 ## 0025_employee_device_bindings 候选
 
 只增加 employee_device_bindings 一张基础表，复用 resources、login_sessions、identity_mappings、审计和操作回执；不新增业务任务。字段为 id、employee_id、login_hash、challenge、device_name、resource_id、generation、credential_hash、runtime_version、approved_at、redeem_by、expires_at、redeemed_at、revoked、revision。id 为主键；challenge、resource_id、credential_hash 各有独立唯一索引；employee_id 和 expires_at 为普通索引。批准挑战全表唯一，不能由不同员工重复认领；只存凭据摘要，不存明文设备凭据。

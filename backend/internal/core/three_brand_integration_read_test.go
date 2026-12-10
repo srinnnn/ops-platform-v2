@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -82,7 +83,7 @@ func TestThreeBrandHTTPHarness(t *testing.T) {
 		}
 		sessions[employee] = map[string]string{"session": token, "csrf": csrf}
 	}
-	for _, migrate := range []func() error{func() error { return MigrateTaskBindings(seed.DB) }, func() error { return MigrateTaskWorkspaces(seed.DB) }, func() error { return MigrateReviewSessions(seed.DB) }} {
+	for _, migrate := range []func() error{func() error { return MigrateTaskBindings(seed.DB) }, func() error { return MigrateTaskWorkspaces(seed.DB) }, func() error { return MigrateReviewSessions(seed.DB) }, func() error { return MigrateExecutionDisplayNames(seed.DB) }, func() error { return MigrateTaskNotifications(seed.DB) }, func() error { return MigrateTaskNotificationRequests(seed.DB) }} {
 		if err := migrate(); err != nil {
 			t.Fatal(err)
 		}
@@ -94,8 +95,10 @@ func TestThreeBrandHTTPHarness(t *testing.T) {
 	cfg.SharedNASRoot = t.TempDir()
 	cfg.StorageRoot = cfg.SharedNASRoot
 	cfg.PortableReviewSessions = true
+	cfg.TaskNotifications = &TaskNotificationConfig{AppID: "fixture-notifications", SecretRef: "fixture-notifications-secret"}
 	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "three-brand-http-fixture", SigningKeyRef: "fixture-sign", VerifierRef: "fixture-workload"}
 	vault := &MemoryVault{Values: map[string]string{"fixture-sign": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("K", 32))), "fixture-workload": textHash(workload)}}
+	vault.Values["fixture-notifications-secret"] = "synthetic-no-provider-worker"
 	for _, p := range pilots {
 		scope := ReviewPilotScope{BrandID: p.BrandID, ApplicationID: p.ApplicationID}
 		cfg.SharedWorkload.ReviewPilots = append(cfg.SharedWorkload.ReviewPilots, scope)
@@ -103,11 +106,41 @@ func TestThreeBrandHTTPHarness(t *testing.T) {
 		ref := "fixture-workspace-" + p.Tool
 		cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes, TaskWorkspaceScope{ModuleID: "P4", BrandID: p.BrandID, ApplicationID: p.ApplicationID, VerifierRef: ref})
 		vault.Values[ref] = textHash(p.WorkspaceBearer)
+		// Queue-only local recipient. This harness never starts the provider sender.
+		id := "a1111111-1111-4111-8111-111111111111"
+		if p.Tool == "rapido" {
+			id = "a2222222-2222-4222-8222-222222222222"
+		}
+		if p.Tool == "columbia" {
+			id = "a3333333-3333-4333-8333-333333333333"
+		}
+		if err := seed.DB.Create(&TaskNotificationRecipientBinding{ID: id, EmployeeID: "user", BrandID: p.BrandID, ApplicationID: p.ApplicationID, Kind: "person", ProviderApplicationID: cfg.TaskNotifications.AppID, ProviderID: "ou_synthetic_fixture", Name: "合成接收者", Active: true}).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	a, err := NewApp(cfg, seed.DB, vault, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Exercise the existing production due/expiry pass in this optional local
+	// harness as well; no business algorithm runs in Core.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := a.DispatchReviewSchedules(ctx); err != nil && ctx.Err() == nil {
+					t.Errorf("synthetic schedule pass: %v", err)
+					return
+				}
+			}
+		}
+	}()
 	stopToken := portableTestProof(t)
 	stopped := make(chan struct{})
 	var once sync.Once

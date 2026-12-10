@@ -10,6 +10,21 @@
 
 ## 本次继续执行快照（2026-12-10，优先于下方旧快照）
 
+### 最新接力核实（2026-12-10，第⑤节点，整体60%）
+
+- 最新产品源码已统一到4d8000390c8dd11cde3f22234ae799ac235ecbc4：server dd1f028、client b883c04、Core a7dcdb8、Portal 4d80003。主控核冻结SHA并接回；Core独审15件无阻断，独立7项5.380秒。主控现同根base Core/Functions原②③④四组合4通过212.95秒，证据p4-main-030-integration-20261210-1047；HTTP/合成商家层级，不冒exe/真实商家。第一次未建basetemp父目录的4 errors回执保留，未算通过。
+- 主控26项AF边界源组合在原业务.venv-p4全部通过54.637秒；先用父client-build时25通过/1因缺原AF openpyxl失败（未向父环境加依赖），两份日志均保留。只为保护共用0.3运行期，不新增AF业务、不动AF在研树。Frontend额外统一‘下载员工客户端’旧工具集文字，16项通过14.70秒，最终build通过9.29秒。governance/boundaries本次均通过（290模块）。
+- 公司仓库传输已解除：实读Git v2 filter支持后，标准非浅partial clone成功，Core main025d92855aa94114abce888fa440d58621ba1968/tree136451568c572da1fc3c8a98a82fc85992cf3b66，完整该分支399提交；Portal e4f03a506d5228d4fe7fc13259d33e8df9f1c9cf/tree0f0c1ddfe6cc4d65fd005e00c18ba4596e8cdad6，225提交；blob按需标准Git补取。未伪造父链、未写远端，旧大包失败不是凭据失败的证明。Ego空间4实际打开Core仓库确认钱陈已登录，随后finish，仅保AF本人认证空间1。
+- 从4d80003干净detached树p4-client-030-build-20261210构建现0.3.0同一客户端，输出p4-client-030-4d80003-20261210，native阶段进行中；新包大小/启动/完整安装仍待实测。当前Functions SIT实读profile为af-hco-review-shanghai-sit，停止信任仅AF/HCO，不能往其AF-only校验器直接塞三品牌或切旧全域profile以误开历史业务；正在核最小共存接线。权限/密钥尚无成功真实写。
+
+- 用户明确仓库认证不要本人输密码，复用Ego登录与已存短期凭据。命令级GCM generic/wincredman/manager --no-ui及interactive=false读取成功（只核存在和用户名，无明文输出），不改全局设置，不碰AF空间1本人认证。Functions浅仓真实a78057fc已取得；Core原生Git下载session53285继续，Portal session27590本次exit128，尚未取得完整父链。旧tmp_pack不完整，不作成功证据；不以API重建伪造公司历史、不盲重试未知写入。本轮远端无写。
+- Worker兼容已统一提交b14ea5f；主树当前3c408078afe42e47cabe8e36d80bfce5cf37b36b。server隔离树16源/14测冻结、作者374通过181.42秒，精确context修复后8通过3.73秒；device独立首审实际Diff/SHA/AST无阻断，另12通过3.17秒。证据p4-server-030-compat-20261210-094505-2007及p4-server-030-review-r1-20261210-100129-3548。尚待主控统一提交同根验证，不能报SIT。
+- 现有0.3客户端隔离树精确导入bc17的90件来源，保父1.65.3/AF独立子1.63.0及私有目录/DPAPI/退出边界，沿原native/slim/compact链集成P4 collector-only。作者106单测通过17.075秒、6定向通过0.902秒；coupon独立首审无阻断。AF动态跨根测试真实1失败3错误，原因原child安装根守卫，未绕过，待server/client同根再验。未构建新0.3包/未安装/未写HKCU，旧0.2与旧r4性能不能借用。
+- 主控独占Frontend8文件：下载契约0.3.0和原双运行时模式，严格installer_bytes<60000000；BAPE/Rapido/Columbia统一ops-p4-review://start，AF原入口保留；文档和测试同步。实际79前端测试17.39秒、typecheck成功、Python验证器2测试0.184秒；build待跑，未提交。旧版本仅负例与历史保留。
+- Core兼容在独立p4-core-030-compat树按原0.3恢复AF接口，三品牌沿原已登记scope/权威workspace及真实原表反向回执进入base路径，不要求未计算任务先有结果。作者base/normal各约5秒已过，真实Functions草稿投影组合待冻结；必要独审尚未完成。无DDL/新公共接口/真实配置写。
+- 已批准的file.download实际未成功写：BAPE Operation-Id=d24ba8fc-c58c-4dbf-b959-a340030efccf返回403 PARENT_MEMBERSHIP_REQUIRED、outcome NOT_APPLIED；R/C只读preflight未过，未POST。三品牌已有品牌/P4归属未确认effective=false，BAPE另有P3旧归属，直接确认品牌可能扩大到P3，未盲激活；R/C无其他已配置模块。最新Core /me与读取均401，会话过期，该配置线等待恢复，不能冒授权已开通。证据p4-live-authorizations-20261210；未创建停止签名key或改SIT信任，原第2/3项授权仍有效。
+
+
 - 本人纠正AF/HCO已开发到0.3.0；本次实际读两现有树version.py均VERSION=0.3.0、DELIVERY_MODE=NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE。af-hco-company-client HEAD606ef25，employee-client-slim-70m HEADbc17e74；P4主树确为0.2.0。不能把本机尚安装0.2.0等同应继续开发的基线。旧73ff657安装包及57.79M/6.17秒只保留其历史候选实绩，不冒0.3.0整体包验收，禁止装旧版覆盖现场；不只改版本号、不另起客户端，保护两现有树未提交改动。
 - 本人本轮仅明确批准上轮第4项：优先恢复现有公司Git凭据；不可用时允许创建一个仅Git读写、不含API、2026-12-12到期的短期凭据，用于本次三个公司仓库，存Windows凭据管理器，不在聊天/日志暴露。第2项是在询问员工应用授权范围，第3项是在询问关闭证明密钥用途，均未当作授权；本机安装/60M口径仍未确认。用户纠正不撤销原三组件合并/构建/SIT授权，生产仍不在范围。
 - 已派两只读核对：packaging核0.3.0来源/包/与P4安装布局差异，device核现关闭证明机制/权限边界可复用点；禁止两线写AF/HCO或主树。主控处理已批准的Git认证，不新建签名密钥或改真实权限。整体60%，⑤继续，⑥—⑧不抢跑。

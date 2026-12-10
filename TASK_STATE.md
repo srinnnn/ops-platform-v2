@@ -5,7 +5,7 @@
 - 负责人：srin；模块：P4；品牌：BAPE、Rapido、Columbia，各一个店铺。
 - 期限：北京时间 2026-12-11 18:00；真实店铺全链路与管理中心数据同时验收。
 - 整体进度：60%。①按本人微盟认证延期例外收口，②③④均按本地明确范围主控实跑验收。真实店铺/安装exe仍未验，不借本地样例替代；现在仅进入⑤，⑥—⑧冻结。
-- 当前阶段：节点⑤ IN_PROGRESS；已核AF/HCO现有开发基线为0.3.0，P4旧0.2.0候选停止作为交付/实装对象，先只读对账并将必要增量合入同一现有0.3.0客户端。缺真实下载授权/关闭信任配置的动作不扩大权限或造密钥。
+- 当前阶段：节点⑤ IN_PROGRESS；沿AF/HCO现有0.3.0同一客户端整合，禁止交付/实装旧0.2.0。Rapido/Columbia本人P4员工授权已真实落实并读回确认；BAPE仍待保持旧P3边界的精确归属恢复，关闭密钥/信任尚未创建或写入，仍只按已批准范围执行。
 - 本记录是本任务唯一状态记录；原工作区的数据字典任务记录及 AF/HCO 在研记录不覆盖。
 
 ## 本次继续执行快照（2026-12-10，优先于下方旧快照）
@@ -13,6 +13,12 @@
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 
 #### 本次核实（2026-12-10 12:59，北京时间；优先于下方旧快照）
+
+- 后续最新真实授权回执（优先覆盖下方“无COMMITTED写”历史陈述）：本人已回复完成中台登录，Ego空间8接回实读/me=200，jm042403 ACTIVE superadmin，原revision7。仅本人R/C既有品牌/P4归属按原批准确认并读回effective=true，P1/P2/P3始终configured/effective=false。发现三固定P4应用原actions仅view/execute/file.upload且本人员工grant均为空，不能拿管理员权限投影冒员工授权通过；原Rapido只file.download提交422 NOT_APPLIED且operation404，未写grant。按已批准三品牌P4任务与下载动作补齐三个应用file.download声明，分别实际对象核验+OBJECT_VERIFIED ACK（BAPE应用rev3，R/C各rev2）；中途R/C声明409 OPERATION_GATE_OCCUPIED已核NOT_APPLIED/operation404，先核验并确认本任务BAPE声明回执后才重新落实，未动他人/AF回执。
+- R/C本人固定应用新增显式员工grant，动作仅view/execute/file.upload/file.download（原无员工grant，均为本任务已批准所需动作），原其他授权未改；实际grant与权限及操作COMMITTED/OBJECT_VERIFIED ACK均核。Rapido grant=fe8b37aefb9fdd93299dfdc1f5dabde0、operation=05527fce-01eb-4b71-a4f3-787abdb6cc3e；Columbia grant=cfd3f515675672a9275ef5d27db13276、operation=79fea9c5-40f9-403a-8aae-494a7a72d283。正确两字段workbench-task-entry读取均200/NOT_RELEASED（员工权限条件已过，旧线上代码尚未上架新3）；先多传module_id产生422的读回另保留不当验证通过。BAPE品牌/P4未确认、旧P3 configured=true/effective=false/rev1保持，普通入口仍404，不以admin权限展示四动作冒BAPE员工授权已开。证据p4-live-authorizations-20261210-resumed。空间8已finish，未碰用户0或他人本人认证6。
+- Core新13件已独立首审无新增阻断，独立Core1.700秒/OpenAPI0.978秒且13SHA匹配；主控核实际实现与差量后来源2045f86统一合61420cc964a5e2783ac6af3d70bb228c8c91488a。公司Core最终41件候选已冻，132companyonly/preset三原OID保全、569文件SHA核实，包含从已有本地物料精确Git blob OID核4原promisor资产的证据；normal/base build均通过，必要测试与原baseline失败详p4-company-core-merge-20261210-130551，独立公司适配复审进行中。尚未提交公司仓/构建发布。现candidate.json仍绑定此前cc188源码，Core合并后待最终产品统一重冻，不借旧映射证明当前源码。
+- UI第二轮仍准确指出同一阻断的定时子例（本地拒绝时服务不知道due）；主控按双方明确无争议结论最小修：仅权威NOT_SUBMITTED且两服务due都缺可继续原journal due；任一已知due仍需双值精确相等，UNKNOWN/403本身不允许重发。实际真实缺due正例及半边/错时间/已拒绝缺due负例组合39项5.59秒、tsc/build4.78秒通过；不发第三轮全审、不伪报第二轮无阻断，最终仍待Functions同批HTTP事实及Ego候选页面收口。Functions已实际原5种离线Col经现Core HTTP harness/后台领取/原算法/归档到EXECUTION_COMPLETED，1项50.78秒通过；其余定时/未知/超租期尚在补。
+- 安装包不足60M仍未解决，不交付任一失败实验。已因实际体积与collector-only边界将父依赖提纯交独立p4-client-collector-only树，复用原轻量运输/严格关闭签名状态机、固定父采集白名单，去父服务框架依赖；父1.65/Node/BrowserControl、AF独立1.63/29范围与20MiB/协议保持。当前导入/局部运行和受影响测试有实际回执，未冻/未审/未构建，不提前称<60M或安装20秒。新增collector_transport/bape_stop_protocol共享模块将由主控统一接公司来源/精确COPY，不能漏发布。
 
 - 当前源码HEAD=cc188b636ed4fa23f5065995ee1ae47ca6d26151。已按实际c15只同步精确AF/HCO original_file_limit(20MiB)与原客户端input/content消费者，其他范围仍10MiB；helper AST逐字语义等于live，46项实际通过1.51秒（父构建venv无pytest的失败另保留，未扩父依赖）。这属于保护已发布合同，不新增AF业务。此前4c4de50客户端构建尚不含此修正，不能作为最终同源交付；需要最终来源固定后重建。
 - 公司新UI流程已在独立p4-three-brand-ui-flow树完成候选：原TaskLaunch→准备→同task dispatch/schedule/GET真eid→原名称/提醒回执→原详情恢复，保AF原journal与助手；作者105项/tsc/build通过，主控4文件16项4.21秒通过。独立首轮23项4.61秒通过但实复现1阻断：明确未执行也被attempted永久锁死；作者仅3件定点修复并红4fail/4pass、绿36pass10.01秒/tsc，第二轮尚待审。仅接受同owner/task/std/due的服务端NOT_APPLIED证明，UNKNOWN不重发；Functions消费者与Ego实际页面均未验，仍不能说UI/Demo全部符合。

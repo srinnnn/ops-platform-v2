@@ -64,8 +64,8 @@ class WindowsReviewProtocolRegistry:
 
     def register(self):
         target = self.root / APP
-        from client_layout import registration_ready
-        if not registration_ready(self.root) or not target.is_file() or target.stat().st_nlink != 1 or digest(target) != installed_hash(self.root):
+        from client_layout import registration_hash
+        if not target.is_file() or target.stat().st_nlink != 1 or digest(target) != registration_hash(self.root):
             raise RuntimeError("客户端安装尚未确认，未登记协议入口")
         if self.assert_owned():
             return

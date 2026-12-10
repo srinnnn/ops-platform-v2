@@ -32,16 +32,22 @@ def installed_hash(root):
     return verify(root)
 
 
-def registration_ready(root):
-    if (root/UNINSTALL).exists():return False
-    if not (root/UPGRADE).exists():return True
+def registration_hash(root):
+    """Validate the current journal and complete target once before registration."""
     try:
+        root=checked(root)
+        if (root/UNINSTALL).exists():raise RuntimeError('待核实卸载')
+        if not (root/UPGRADE).exists():return installed_hash(root)
         intent=read_record(root/UPGRADE)
-        if not isinstance(intent,dict) or intent.get('fileset') is not True:return False
-        if read_record(root/MARKER)!=intent['new']:return False
-        verify_layout(root,intent['new'])
-        return True
-    except (OSError,ValueError,RuntimeError,KeyError,TypeError):return False
+        if not isinstance(intent,dict) or intent.get('fileset') is not True:
+            raise RuntimeError('待核实升级')
+        record=read_record(root/MARKER)
+        if record!=intent['new']:raise RuntimeError('安装记录不一致')
+        validate_layout(record)
+        verify_layout(root,record)
+        return record['sha256']
+    except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+        raise RuntimeError('客户端安装尚未确认，未登记协议入口') from None
 
 
 def remove_owned_collectors(root):

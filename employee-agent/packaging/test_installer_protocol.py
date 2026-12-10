@@ -1,5 +1,7 @@
 """In-memory HKCU only; never registers a real protocol or launches a client."""
 from copy import deepcopy
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -130,6 +132,41 @@ class ProtocolTests(unittest.TestCase):
         (self.root/'agent.exe').write_bytes(b'modified')
         with self.assertRaises(RuntimeError): installer.WindowsReviewProtocolRegistry(self.root).register()
         self.assertEqual(self.registry.keys, {})
+
+    def pending_layout(self):
+        runtime=self.root/'_internal/runtime.dll';runtime.parent.mkdir(exist_ok=True);runtime.write_bytes(b'runtime')
+        files={name:{'sha256':installer.digest(self.root/name),'size':(self.root/name).stat().st_size}
+               for name in ('agent.exe','_internal/runtime.dll')}
+        record={'name':'agent.exe','sha256':files['agent.exe']['sha256'],'files':files,'optional_files':{}}
+        (self.root/installer.MARKER).write_text(json.dumps(record))
+        (self.root/installer.UPGRADE).write_text(json.dumps({'fileset':True,'old':None,'new':record}))
+        return record
+
+    def test_pending_layout_registration_checks_full_target_once(self):
+        import client_layout
+        record=self.pending_layout()
+        with patch.object(client_layout,'verify_layout',wraps=client_layout.verify_layout) as verify:
+            installer.WindowsReviewProtocolRegistry(self.root).register()
+        verify.assert_called_once_with(self.root,record)
+        self.assertTrue(self.registry.keys)
+
+    def test_pending_layout_registration_rejects_tamper_links_and_wrong_journal_before_any_write(self):
+        for damage in ('same_size_bytes','hardlink','wrong_marker','legacy_journal','uninstall'):
+            with self.subTest(damage=damage):
+                self.registry.keys={};self.registry.writes=0
+                pending=self.root/installer.UNINSTALL;pending.unlink(missing_ok=True)
+                runtime=self.root/'_internal/runtime.dll';runtime.unlink(missing_ok=True)
+                record=self.pending_layout()
+                if damage=='same_size_bytes':runtime.write_bytes(b'changed')
+                elif damage=='hardlink':
+                    other=self.base/'linked-runtime';other.write_bytes(b'runtime');runtime.unlink();os.link(other,runtime)
+                elif damage=='wrong_marker':
+                    changed=deepcopy(record);changed['files']['_internal/runtime.dll']['size']=99
+                    (self.root/installer.MARKER).write_text(json.dumps(changed))
+                elif damage=='legacy_journal':(self.root/installer.UPGRADE).write_text(json.dumps({'old':'a'*64,'new':'b'*64}))
+                else:pending.write_text('{}')
+                with self.assertRaises(RuntimeError):installer.WindowsReviewProtocolRegistry(self.root).register()
+                self.assertEqual(self.registry.writes,0);self.assertEqual(self.registry.keys,{})
 
     def test_upgrade_stable_path_and_uninstall_only_remove_owned_entries_preserving_data(self):
         registry = installer.WindowsUninstallRegistry(self.root)

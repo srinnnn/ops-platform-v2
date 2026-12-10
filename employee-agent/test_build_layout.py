@@ -51,6 +51,22 @@ class BuildLayoutTests(unittest.TestCase):
             from client_layout import verify_layout
             verify_layout(root,record)
 
+    def test_parent_analysis_rejects_framework_dll_and_unknown_p4_module(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out=Path(temp);spec=build.parent_spec(out,out/'source',out/'components')
+            for pure,binaries,rejected in [
+                ([('p4.tools','namespace','PYMODULE'),('p4.tools.bape.client_collector.price_browser','source','PYMODULE')],[],False),
+                ([('fastapi.routing','source','PYMODULE')],[],True),
+                ([('p4.brand_engines','source','PYMODULE')],[],True),
+                ([],[('pydantic_core/_pydantic_core.pyd','source','EXTENSION')],True),
+            ]:
+                analysis=SimpleNamespace(pure=pure,scripts=[],binaries=binaries,datas=[])
+                scope={'Analysis':lambda *a,**kw:analysis,'PYZ':lambda a:object(),'EXE':lambda *a,**kw:object(),'COLLECT':lambda *a,**kw:None}
+                with patch('PyInstaller.utils.hooks.collect_all',return_value=([],[],[])):
+                    if rejected:
+                        with self.assertRaisesRegex(RuntimeError,'parent contains'):exec(compile(spec.read_text(encoding='utf-8'),str(spec),'exec'),scope)
+                    else:exec(compile(spec.read_text(encoding='utf-8'),str(spec),'exec'),scope)
+
     def run_node_hook(self,node):
         with patch.dict(os.environ,PYI_PLAYWRIGHT_NODE=str(node)),patch('PyInstaller.utils.hooks.collect_data_files',return_value=[]) as collect,patch('PyInstaller.utils.hooks.copy_metadata',return_value=[]):
             result=runpy.run_path(str(build.ROOT/'packaging/hooks/hook-playwright.sync_api.py'))

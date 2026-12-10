@@ -1,6 +1,6 @@
 """Lease-bound transport for brand collectors; never calculates a business result."""
-from .platform import digest
-from .web_employee import _id, _json
+from .core_files import digest
+from .core_files import _id, _json
 
 
 APPS = {"rapido": "p4-rapido-review", "columbia": "p4-columbia-review"}

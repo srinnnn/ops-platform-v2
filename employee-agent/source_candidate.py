@@ -54,6 +54,7 @@ EXCLUDED_LEGACY_FILES = frozenset({
     # in the parent's three-brand collector closure.
     'p4/brand_capture_bridge.py','p4/collector_stop_receipts.py','p4/runtime.py',
     'p4/bape_client_runtime.py','p4/bape_stop_receipts.py',
+    'p4/collector_transport.py','p4/bape_stop_protocol.py',
     'p4/biore_archive_worker.py', 'p4/biore_handoff.py',
     *('p4/tools/anf/anf/daily_' + name + '.py' for name in (
         'api', 'inputs', 'models', 'pioneer', 'prices', 'records', 'report', 'service', 'trade')),

@@ -11,14 +11,35 @@ import sys
 COMPONENTS = {'worker': 'p4.pilot_worker', 'portable': 'p4.portable_review', 'native-host': 'p4.native_host'}
 
 
+# One parent-only closure, shared by assembly and both source/frozen checks.
+COLLECTOR_MODULES = (
+    'pilot_worker', 'portable_review', 'native_host', 'core_files', 'file_archive',
+    'web_device_worker', 'brand_capture_bridge', 'bape_employee', 'bape_client_runtime',
+    'bape_collector', 'bape_stop_protocol', 'collector_transport', 'collector_stop_receipts',
+    'stop_proof', 'core_service_files',
+)
+COLLECTOR_TOOL_FILES = ('__init__.py','catalog_export_browser.py','catalog_exports.py','domain.py',
+                        'browser_session.py','price_browser.py','source-sha256.json')
+PARENT_FORBIDDEN = ('fastapi','starlette','uvicorn','pydantic','pydantic_core','openpyxl','pandas',
+    'p4.platform','p4.agent','p4.adapters','p4.runtime','p4.collection_schema','p4.review_result_schema',
+    'p4.web_authority','p4.web_employee','p4.anf_archive','p4.external_archive','p4.rituals_archive')
+
+
+def collector_python_files():
+    return {'p4/__init__.py', *('p4/'+name+'.py' for name in COLLECTOR_MODULES),
+            *('p4/tools/bape/client_collector/'+name for name in COLLECTOR_TOOL_FILES if name.endswith('.py'))}
+
+
 def check_components():
     root = resource_root()
     sys.path.insert(0, str(root))
     if getattr(sys, 'frozen', False):
         manifest = json.loads((root / 'component-manifest.json').read_text(encoding='utf-8'))
-        names = [path[:-3].replace('/', '.') for path in manifest['files'] if path.startswith('p4/') and path.endswith('.py') and not path.endswith('/__init__.py')]
+        python_files={path for path in manifest['files'] if path.startswith('p4/') and path.endswith('.py')}
+        if python_files!=collector_python_files():raise RuntimeError('员工采集组件超出固定父闭包')
+        names=[path[:-3].replace('/','.') for path in sorted(python_files) if not path.endswith('/__init__.py')]
     else:
-        names = [*COMPONENTS.values(), 'p4.runtime', 'p4.brand_capture_bridge']
+        names=['p4.'+name for name in COLLECTOR_MODULES]
     for name in names:
         importlib.import_module(name)
     return True

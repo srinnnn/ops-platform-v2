@@ -148,7 +148,8 @@ class TestP4Components(unittest.TestCase):
         files = build.p4_assets()
         self.assertLess(sum(map(len, files.values())), 1_000_000)
         self.assertIn('p4/native_host.py', files)
-        self.assertIn('p4/runtime.py', files)
+        self.assertNotIn('p4/runtime.py', files)
+        self.assertIn('p4/collector_transport.py', files)
         self.assertIn('p4/brand_capture_bridge.py', files)
         for path in files:
             self.assertNotIn('/original/', path)
@@ -158,20 +159,11 @@ class TestP4Components(unittest.TestCase):
         for path, expected in pinned.items():
             self.assertEqual(hashlib.sha256(files[path]).hexdigest(), expected)
 
-    def test_every_p4_relative_import_is_packaged(self):
-        files = build.p4_assets()
-        for path, raw in files.items():
-            if path.startswith('p4/') and path.endswith('.py'):
-                for node in ast.walk(ast.parse(raw)):
-                    if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
-                        if node.module=='anf_employee_host' and not (build.ROOT.parent/'functions/p4/anf_employee_host.py').is_file():continue
-                        if path.startswith('p4/tools/'):
-                            self.assertIn(str(Path(path).parent / (node.module.split('.')[0] + '.py')).replace('\\','/'),files)
-                            continue
-                        if node.module.startswith('tools.bape.client_collector.'):
-                            self.assertIn('p4/' + node.module.replace('.', '/') + '.py', files)
-                            continue
-                        self.assertIn('p4/' + node.module.split('.')[0] + '.py', files)
+    def test_every_parent_python_file_matches_the_fixed_shared_closure(self):
+        files=build.p4_assets()
+        self.assertEqual({p for p in files if p.startswith('p4/') and p.endswith('.py')},p4_components.collector_python_files())
+        for denied in ('platform','agent','adapters','runtime','collection_schema','review_result_schema','web_authority','web_employee','bape_stop_receipts'):
+            self.assertNotIn('p4/'+denied+'.py',files)
 
     def test_invocation_reuses_worker_without_creating_identity(self):
         with patch.object(p4_components.runpy, 'run_module') as run, patch.object(p4_components.sys, 'argv', []), patch.object(p4_components.sys, 'path', []):

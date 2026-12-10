@@ -13,6 +13,7 @@ import sys
 import zipfile
 from version import VERSION, DELIVERY_MODE
 from packaging_limits import require_installer_size
+from p4_components import COLLECTOR_MODULES, COLLECTOR_TOOL_FILES, PARENT_FORBIDDEN
 
 ROOT = Path(__file__).resolve().parent
 SCHEMA = ROOT.parent / "backend" / "docs" / "execution-envelope.schema.json"
@@ -23,31 +24,36 @@ def p4_assets(*,functions=None):
     functions = Path(functions) if functions is not None else ROOT.parent / 'functions'
     assembler = runpy.run_path(str(functions / 'delivery/p4/package-brand-collector.py'))
     files = assembler['internal_assets'](lambda path: (functions / path).read_bytes())
-    modules = {'pilot_worker', 'native_host', 'portable_review'}
-    queue = list(modules)
-    while queue:
-        name = queue.pop()
-        path = functions / 'p4' / (name + '.py')
-        raw = path.read_bytes()
-        files['p4/' + name + '.py'] = raw
+    modules = set(COLLECTOR_MODULES)
+    legacy = {
+        'pilot_worker': {'run_af_hco_review_assignment': {'anf_archive','collection_schema','review_result_schema'},
+                         'serve_pilot_device': {'anf_employee_host'}},
+        'native_host': {'handle': {'external_archive','rituals_archive'}, 'main': {'agent','platform'}},
+        'web_device_worker': {'run_web_assignment': {'web_employee'}},
+        'portable_review': {'main': {'anf_employee_host'}},
+    }
+    def imports(node, function=''):
+        if isinstance(node, (ast.FunctionDef,ast.AsyncFunctionDef)) and not function:function=node.name
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            yield function,node.module
+        for child in ast.iter_child_nodes(node):yield from imports(child,function)
+    for name in COLLECTOR_MODULES:
+        raw=(functions/'p4'/(name+'.py')).read_bytes()
+        files['p4/'+name+'.py']=raw
         for node in ast.walk(ast.parse(raw)):
-            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
-                dependency = node.module.split('.')[0]
-                # Original optional AF host is not a tracked artifact; its existing
-                # guarded AF branch runs only in the separate original child.
-                if dependency=='anf_employee_host' and not (functions/'p4/anf_employee_host.py').is_file():continue
-                if dependency == 'tools':
-                    if not node.module.startswith('tools.bape.client_collector.'):
-                        raise RuntimeError('员工机工具依赖不在采集白名单')
-                    continue
-                if dependency not in modules:
-                    modules.add(dependency)
-                    queue.append(dependency)
-    files['p4/__init__.py'] = (functions / 'p4/__init__.py').read_bytes()
-    if 'bape_client_runtime' in modules:
-        for name in ('__init__.py', 'catalog_export_browser.py', 'catalog_exports.py', 'domain.py', 'browser_session.py', 'price_browser.py', 'source-sha256.json'):
-            path = 'p4/tools/bape/client_collector/' + name
-            files[path] = (functions / path).read_bytes()
+            names=([item.name for item in node.names] if isinstance(node,ast.Import) else [node.module] if isinstance(node,ast.ImportFrom) and node.level==0 and node.module else [])
+            if any(value==denied or value.startswith(denied+'.') for value in names for denied in PARENT_FORBIDDEN):
+                raise RuntimeError('员工采集父闭包含服务端依赖: '+name)
+        for function,dependency in imports(ast.parse(raw)):
+            head=dependency.split('.')[0]
+            if head in modules:continue
+            if head=='tools' and dependency.startswith('tools.bape.client_collector.'):continue
+            if head in legacy.get(name,{}).get(function,set()):continue
+            raise RuntimeError('员工采集父闭包含非采集依赖: '+name+':'+dependency)
+    files['p4/__init__.py']=(functions/'p4/__init__.py').read_bytes()
+    for name in COLLECTOR_TOOL_FILES:
+        path='p4/tools/bape/client_collector/'+name
+        files[path]=(functions/path).read_bytes()
     if any('engine' in path or '/original/' in path or path.endswith('.zip') for path in files):
         raise RuntimeError('员工采集包不得包含本机业务计算或原发行包')
     manifest = {path: hashlib.sha256(raw).hexdigest() for path, raw in sorted(files.items())}
@@ -62,9 +68,17 @@ from PyInstaller.utils.hooks import collect_all
 extra=collect_all('jsonschema')
 a=Analysis([{str(staging/"app.py")!r}],pathex={[str(staging),str(ROOT/"packaging"),str(ROOT.parent/"functions")]!r},
     binaries=extra[1],datas=extra[0]+{[(str(component_dir),"p4-components"),(str(staging/"assets"),"assets"),(str(SCHEMA),"backend/docs")]!r},
-    hiddenimports=extra[2]+["installer","client_layout","p4.runtime","p4.native_host","p4.portable_review"],
-    hookspath={[str(ROOT/"packaging/hooks")]!r},excludes=["setuptools","pydantic.v1"],noarchive=False,optimize=0)
+    hiddenimports=extra[2]+["installer","client_layout"]+{["p4."+name for name in COLLECTOR_MODULES]!r},
+    hookspath={[str(ROOT/"packaging/hooks")]!r},excludes={["setuptools",*PARENT_FORBIDDEN]!r},noarchive=False,optimize=0)
+for name,source,kind in a.pure:
+    if name.startswith('p4.') and name not in {["p4."+name for name in COLLECTOR_MODULES]+["p4.tools","p4.tools.bape","p4.tools.bape.client_collector"]+["p4.tools.bape.client_collector."+name[:-3] for name in COLLECTOR_TOOL_FILES if name.endswith(".py") and name!="__init__.py"]!r}:
+        raise RuntimeError('parent contains non-collector P4 module: '+name)
+    if any(name==prefix or name.startswith(prefix+'.') for prefix in {list(PARENT_FORBIDDEN)!r}):
+        raise RuntimeError('parent contains forbidden dependency: '+name)
 for name,source,kind in [*a.binaries,*a.datas]:
+    normalized=name.replace(chr(92),'/').replace('/','.')
+    if any(normalized==prefix or normalized.startswith(prefix+'.') or normalized.startswith(prefix+'-') for prefix in {list(PARENT_FORBIDDEN)!r}):
+        raise RuntimeError('parent contains forbidden runtime file: '+name)
     if kind not in ("BINARY","DATA","EXTENSION"):raise RuntimeError("安装运行文件必须是普通文件")
 pyz=PYZ(a.pure)
 thin=EXE(pyz,a.scripts,[],exclude_binaries=True,name="agent",debug=False,

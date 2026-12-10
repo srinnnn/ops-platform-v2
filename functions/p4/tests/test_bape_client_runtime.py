@@ -10,10 +10,11 @@ import time
 from types import SimpleNamespace
 from zipfile import ZipFile
 
-from fastapi.testclient import TestClient
+from contextlib import ExitStack
+import httpx
 import pytest
 
-from p4.bape_client_runtime import BapeClientRuntime, create_bape_client_app
+from p4.bape_client_runtime import BapeClientRuntime, serve_bape_client
 from p4.tools.bape.client_collector.catalog_exports import CatalogExportIntent, CatalogExportFile
 from p4.tools.bape.client_collector.catalog_export_browser import CATALOG_EXPORT_CHECKS
 
@@ -24,6 +25,16 @@ SCOPE={'task_id':TID,'execution_id':'execution-1','brand_id':'brand-1',
 SIGNER=('brand-1','existing-test-key',b's'*32)
 TOKEN='t'*40
 PREFIX='/api/v1/brands/BAPE/prices'
+
+@pytest.fixture
+def local_client():
+    with ExitStack() as stack:
+        def connect(runtime):
+            origin=stack.enter_context(serve_bape_client(runtime,TOKEN))
+            return stack.enter_context(httpx.Client(base_url=origin,trust_env=False))
+        yield connect
+
+
 
 
 def contract(root):
@@ -93,10 +104,10 @@ print('MINIMAL_IMPORT_PASS')
     assert 'MINIMAL_IMPORT_PASS' in result.stdout
 
 
-def test_scoped_raw_capture_and_existing_stop_signature(tmp_path):
+def test_scoped_raw_capture_and_existing_stop_signature(tmp_path,local_client):
     contract(tmp_path);client_runtime=runtime(tmp_path);backend=client_runtime.backend
     try:
-        client=TestClient(create_bape_client_app(client_runtime,TOKEN));headers={'Authorization':'Bearer '+TOKEN}
+        client=local_client(client_runtime);headers={'Authorization':'Bearer '+TOKEN}
         assert client.get(PREFIX+'/status',headers=headers).json()['capabilities']['catalog_export_collection']
         assert client.get(PREFIX+'/captures/'+TID,headers=headers).status_code==404
         assert not backend.calls
@@ -131,12 +142,12 @@ def test_scoped_raw_capture_and_existing_stop_signature(tmp_path):
     finally:client_runtime.close()
 
 
-def test_missing_contract_and_task_authority_do_not_open_browser(tmp_path):
+def test_missing_contract_and_task_authority_do_not_open_browser(tmp_path,local_client):
     with pytest.raises(ValueError,match='AUTHORITY_REQUIRED'):
         BapeClientRuntime(tmp_path,SCOPE,'合成店铺',None,verify_private_root=lambda:None)
     client_runtime=runtime(tmp_path)
     try:
-        client=TestClient(create_bape_client_app(client_runtime,TOKEN));headers={'Authorization':'Bearer '+TOKEN}
+        client=local_client(client_runtime);headers={'Authorization':'Bearer '+TOKEN}
         assert client.get(PREFIX+'/status',headers=headers).json()['capabilities']['catalog_export_collection'] is False
         assert client.post(PREFIX+'/captures',json={'task_id':TID,'p4_execution':SCOPE},headers={**headers,'Idempotency-Key':TID}).status_code==503
         assert not client_runtime.backend.calls
@@ -185,7 +196,7 @@ def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(
     from datetime import datetime,timezone,timedelta
     from p4 import pilot_worker
     from p4 import bape_client_runtime as module
-    from p4 import bape_stop_receipts
+    from p4 import bape_stop_protocol
     contract(tmp_path)
     assignment={**SCOPE,'payload_ref':TID,'execution_target':'EMPLOYEE_AGENT','protocol_version':'1.1-draft.1',
                 'source_application':'ops-p4-review','message_type':'EXECUTION_ASSIGNMENT'}
@@ -201,7 +212,7 @@ def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(
         instances.append(value)
         return value
     monkeypatch.setattr(module,'BapeClientRuntime',make_runtime)
-    monkeypatch.setattr(bape_stop_receipts,'configured_signer',lambda *args:SIGNER)
+    monkeypatch.setattr(bape_stop_protocol,'configured_signer',lambda *args:SIGNER)
     monkeypatch.setitem(sys.modules,'private_data',SimpleNamespace(ensure_private_data_dir=lambda *args,**kwargs:tmp_path))
     def gateway(request):
         path=request.url.path;body=json.loads(request.content or '{}') if 'multipart' not in request.headers.get('content-type','') else {}

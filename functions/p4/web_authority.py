@@ -1,4 +1,5 @@
 """Employee authentication uses the same public origin and verified Core session."""
+from .core_files import https_origin
 
 import hmac
 from urllib.parse import urlsplit
@@ -14,19 +15,7 @@ SESSION = "__Host-ops-core-session"
 CSRF = "__Host-ops-core-csrf"
 
 
-def https_origin(value):
-    p = urlsplit(value)
-    if (
-        p.scheme != "https"
-        or not p.hostname
-        or p.username
-        or p.password
-        or p.path not in ("", "/")
-        or p.query
-        or p.fragment
-    ):
-        raise ValueError("HTTPS_ORIGIN_REQUIRED")
-    return value.rstrip("/")
+
 
 
 class WebAuthority:

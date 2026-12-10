@@ -1,11 +1,6 @@
 """Additional Native Messaging host: com.ops.p4.agent. Existing brand hosts stay in use."""
 import json,struct,sys,argparse
 from pathlib import Path
-from .agent import Agent
-from .platform import Store,CoreClient
-from .external_archive import BrowserFileArchive
-from .rituals_archive import RitualsFileArchive
-from .file_archive import TaskFileArchive
 MAX=1024*1024
 COLLECTOR_OPS = {'collector_context', 'collector_capture', 'collector_coupon_review', 'collector_finish',
                  'collector_upload_start', 'collector_upload_chunk', 'collector_upload_commit',
@@ -41,6 +36,9 @@ class DeviceCollectorProxy:
 def handle(agent,message,allowed_tool=None,archive_roots=None):
     if isinstance(agent, DeviceCollectorProxy):
         return agent.handle(message)
+    from .external_archive import BrowserFileArchive
+    from .rituals_archive import RitualsFileArchive
+    from .file_archive import TaskFileArchive
     if not isinstance(message,dict) or message.get('op') not in ('health','context','result','binding_status','archive_inputs'):raise ValueError('UNSUPPORTED_OPERATION')
     if message['op']=='health':return {'protocol':1,'scope':'LOCAL_SYNTHETIC_ONLY'}
     task=agent.store.get(message.get('task_id',''))
@@ -122,6 +120,8 @@ def main():
         if tool not in ('rapido','columbia'):raise SystemExit('INVALID_TOOL')
         serve(DeviceCollectorProxy(cfg['collector_channels'][tool],tool),sys.stdin.buffer,sys.stdout.buffer)
         return
+    from .agent import Agent
+    from .platform import Store,CoreClient
     client=CoreClient(cfg['core_url'],cfg.get('service_identity','service'),mode=cfg['mode']) if cfg.get('core_url') else None
     try:serve(Agent(Store(cfg['root']),client),sys.stdin.buffer,sys.stdout.buffer,tool,cfg.get('archive_roots'))
     finally:

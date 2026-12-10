@@ -5,7 +5,7 @@ from time import sleep
 from .core_files import read_bytes
 from .file_archive import MAX_FILE_BYTES
 from .web_device_worker import ExecutionReconciliationRequired, portable_stop_context
-from .web_employee import _id, _json
+from .core_files import _id, _json
 
 
 PREFIX = "/api/v1/brands/BAPE/prices"

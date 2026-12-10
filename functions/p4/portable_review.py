@@ -18,8 +18,8 @@ import webbrowser
 import httpx
 
 from .pilot_worker import loopback_tool_origin, serve_pilot_device
-from .web_authority import https_origin
-from .web_employee import _id
+from .core_files import https_origin
+from .core_files import _id
 
 
 APPLICATIONS = {

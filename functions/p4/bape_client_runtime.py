@@ -67,9 +67,9 @@ class RawCollector(BapeCollector):
 class BapeClientRuntime:
     def __init__(self, root, scope, store_name, signer, *, verify_private_root,
                  browser_factory=None, backend=None):
-        from .bape_stop_receipts import BapeCollectionStopReceipts, Execution
+        from .bape_stop_protocol import CollectionReceiptState, execution_scope
         from .tools.bape.client_collector.price_browser import CollectorBackend
-        self.scope = Execution.model_validate(scope).model_dump()
+        self.scope = execution_scope(scope)
         if (not re.fullmatch('[a-f0-9]{32}', self.scope['task_id']) or
                 not callable(verify_private_root) or not store_name or signer is None or
                 signer[0] != self.scope['brand_id']):
@@ -85,7 +85,7 @@ class BapeClientRuntime:
         if (self.backend.brand_code, self.backend.store_name) != ('BAPE', store_name):
             raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
         self.collector = RawCollector(self.backend, self.root / 'captures', self.scope['store_id'])
-        self.stops = BapeCollectionStopReceipts(self.root / 'stop-receipts', self.scope['store_id'], signer)
+        self.stops = CollectionReceiptState(self.root / 'stop-receipts', self.scope['store_id'], signer)
         self.stops.collector = self.collector
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='bape-raw-collector')
         self.active_operation = False
@@ -151,116 +151,145 @@ class BapeClientRuntime:
             self.closed = True
 
 
-def create_bape_client_app(runtime, bearer):
-    """与既有 P4 worker 的本地 API 保持一致；没有旧核价路由。"""
+def create_bape_client_handler(runtime, bearer):
+    """Original five local HTTP routes over the existing standard-library transport."""
     import secrets
-    from fastapi import FastAPI, Request, Response, HTTPException
-    from fastapi.concurrency import run_in_threadpool
+    from http.server import BaseHTTPRequestHandler
+    from .bape_stop_protocol import ProtocolError, execution_scope
     if not isinstance(bearer, str) or not bearer.isascii() or len(bearer) < 32:
         raise ValueError('P4_LOCAL_TOOL_BEARER_REQUIRED')
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     prefix = '/api/v1/brands/BAPE/prices'
 
-    @app.middleware('http')
-    async def authenticate(request, call_next):
-        if (request.headers.get('origin') or request.url.query or
-                not secrets.compare_digest(request.headers.get('authorization', '').encode(), ('Bearer ' + bearer).encode())):
-            return Response(status_code=403)
-        if request.method == 'POST':
-            raw = bytearray()
-            async for part in request.stream():
-                if len(raw) + len(part) > 4096:
-                    return Response(status_code=413)
-                raw.extend(part)
-            request._body = bytes(raw)
-        return await call_next(request)
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
 
-    def require(ident, existing=False):
-        try:
-            runtime.check_task(ident, existing=existing)
-        except ValueError:
-            raise HTTPException(404, 'BAPE_CLIENT_CAPTURE_NOT_FOUND') from None
+        def log_message(self, *_):
+            pass
 
-    @app.get(prefix + '/status')
-    async def status():
-        try:
-            await run_in_threadpool(runtime.call, runtime.contract)
-            ready = True
-        except (OSError, ValueError):
-            ready = False
-        return {'brand_code':'BAPE','store_id':runtime.scope['store_id'],
-                'capabilities':{'catalog_export_collection':ready,'catalog_export_verification':False,
-                                'p4_stop_proof':True},'p4_stop_proof_brand_id':runtime.scope['brand_id']}
+        def reply(self, status, value, *, binary=False):
+            content = value if binary else json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8')
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/zip' if binary else 'application/json')
+            self.send_header('Content-Length', str(len(content)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(content)
 
-    @app.post(prefix + '/captures')
-    async def capture(request: Request):
-        body = await request.json()
-        if not isinstance(body, dict) or set(body) != {'task_id','p4_execution'}:
-            raise HTTPException(422, 'BAPE_CAPTURE_REQUEST_INVALID')
-        require(body['task_id'])
-        if body['p4_execution'] != runtime.scope or request.headers.get('idempotency-key') != body['task_id']:
-            raise HTTPException(409, 'BAPE_CLIENT_TASK_SCOPE_MISMATCH')
-        def collect():
+        def read_json(self):
+            lengths = self.headers.get_all('Content-Length', [])
+            if self.headers.get('Transfer-Encoding') or len(lengths) != 1 or not re.fullmatch('[0-9]+', lengths[0]):
+                raise ProtocolError(413, 'BAPE_CAPTURE_REQUEST_TOO_LARGE')
+            size = int(lengths[0])
+            if size > 4096:
+                raise ProtocolError(413, 'BAPE_CAPTURE_REQUEST_TOO_LARGE')
+            if size == 0:return None
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ProtocolError(422, 'BAPE_CAPTURE_REQUEST_INVALID')
             try:
-                runtime.contract()
-            except (ValueError, OSError):
-                raise HTTPException(503, 'BAPE_CLIENT_CONTRACT_UNAVAILABLE') from None
-            runtime.stops.bind_collection(body['p4_execution'], body['task_id'])
-            return runtime.advance(body['task_id'])
-        return await run_in_threadpool(runtime.call, collect)
+                return json.loads(raw)
+            except (ValueError, RecursionError):
+                raise ProtocolError(422, 'BAPE_CAPTURE_REQUEST_INVALID') from None
 
-    @app.get(prefix + '/captures/{ident}')
-    async def capture_status(ident: str):
-        def collect():
-            require(ident, True)
-            return runtime.advance(ident)
-        return await run_in_threadpool(runtime.call, collect)
+        def require(self, ident, existing=False):
+            try:
+                runtime.check_task(ident, existing=existing)
+            except ValueError:
+                raise ProtocolError(404, 'BAPE_CLIENT_CAPTURE_NOT_FOUND') from None
 
-    @app.get(prefix + '/captures/{ident}/content')
-    async def content(ident: str):
-        def read():
-            require(ident, True)
-            return runtime.collector.content(ident)
-        data = await run_in_threadpool(runtime.call, read)
-        return Response(data, media_type='application/zip', headers={'Cache-Control':'no-store'})
+        def dispatch(self):
+            if (self.headers.get('Origin') or '?' in self.path or
+                    len(self.headers.get_all('Authorization', [])) != 1 or
+                    not secrets.compare_digest(self.headers.get('Authorization', '').encode(), ('Bearer ' + bearer).encode())):
+                raise ProtocolError(403, 'BAPE_CLIENT_AUTHORITY_REQUIRED')
+            body = self.read_json() if self.command == 'POST' else None
+            if self.command == 'GET' and self.path == prefix + '/status':
+                try:
+                    runtime.call(runtime.contract)
+                    ready = True
+                except (OSError, ValueError):
+                    ready = False
+                return {'brand_code':'BAPE','store_id':runtime.scope['store_id'],
+                    'capabilities':{'catalog_export_collection':ready,'catalog_export_verification':False,'p4_stop_proof':True},
+                    'p4_stop_proof_brand_id':runtime.scope['brand_id']}, False
+            if self.command == 'POST' and self.path == prefix + '/captures':
+                if not isinstance(body, dict) or set(body) != {'task_id','p4_execution'}:
+                    raise ProtocolError(422, 'BAPE_CAPTURE_REQUEST_INVALID')
+                self.require(body['task_id'])
+                try:
+                    scope = execution_scope(body['p4_execution'])
+                except ValueError:
+                    raise ProtocolError(409, 'BAPE_CLIENT_TASK_SCOPE_MISMATCH') from None
+                if scope != runtime.scope or self.headers.get('Idempotency-Key') != body['task_id']:
+                    raise ProtocolError(409, 'BAPE_CLIENT_TASK_SCOPE_MISMATCH')
+                def collect():
+                    try:
+                        runtime.contract()
+                    except (ValueError, OSError):
+                        raise ProtocolError(503, 'BAPE_CLIENT_CONTRACT_UNAVAILABLE') from None
+                    runtime.stops.bind_collection(scope, body['task_id'])
+                    return runtime.advance(body['task_id'])
+                return runtime.call(collect), False
+            match = re.fullmatch(re.escape(prefix) + r'/captures/([A-Za-z0-9._-]{1,128})(/content)?', self.path)
+            if self.command == 'GET' and match:
+                ident, content = match.groups()
+                def collect():
+                    self.require(ident, True)
+                    return runtime.collector.content(ident) if content else runtime.advance(ident)
+                return runtime.call(collect), bool(content)
+            if self.command == 'POST' and self.path == prefix + '/p4-stop-receipts':
+                try:
+                    raw = execution_scope(body, receipt=True)
+                    if {k:v for k,v in raw.items() if k!='local_run_id'} != runtime.scope:
+                        raise ValueError()
+                except ValueError:
+                    raise ProtocolError(409, 'BAPE_CLIENT_TASK_SCOPE_MISMATCH') from None
+                return runtime.call(runtime.stops.receipt, raw, runtime.service), False
+            raise ProtocolError(404, 'BAPE_CLIENT_ROUTE_NOT_FOUND')
 
-    @app.post(prefix + '/p4-stop-receipts')
-    async def stop_receipt(request: Request):
-        from .bape_stop_receipts import ReceiptRequest
-        try:
-            raw = ReceiptRequest.model_validate(await request.json()).model_dump()
-            if {k:v for k,v in raw.items() if k!='local_run_id'} != runtime.scope:
-                raise ValueError()
-        except ValueError:
-            raise HTTPException(409, 'BAPE_CLIENT_TASK_SCOPE_MISMATCH') from None
-        return runtime.stops.receipt(raw, runtime.service)
+        def handle_request(self):
+            try:
+                value, binary = self.dispatch()
+                self.reply(200, value, binary=binary)
+            except ProtocolError as error:
+                self.reply(error.status_code, {'detail':error.detail})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                self.reply(500, {'detail':'BAPE_CLIENT_UNAVAILABLE'})
 
-    return app
+        do_GET = handle_request
+        do_POST = handle_request
+        do_PUT = handle_request
+        do_DELETE = handle_request
+        do_PATCH = handle_request
+        do_OPTIONS = handle_request
+        do_HEAD = handle_request
+    return Handler
 
 
 @contextmanager
 def serve_bape_client(runtime, bearer):
-    """由现客户端内部调用，服务退出后关闭专属浏览器；不新增客户端入口。"""
-    import socket
+    """Task-lifetime loopback only; wait for every handler before browser teardown."""
     import threading
-    import time
-    import uvicorn
-    sock = socket.socket()
-    sock.bind(('127.0.0.1', 0))
-    config = uvicorn.Config(create_bape_client_app(runtime, bearer), host='127.0.0.1',
-                            access_log=False, log_level='error')
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, kwargs={'sockets':[sock]}, daemon=True)
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(('127.0.0.1', 0), create_bape_client_handler(runtime, bearer))
+    server.daemon_threads = False
+    server.block_on_close = True
+    thread = threading.Thread(target=lambda:server.serve_forever(poll_interval=.05), daemon=True)
+    started = False
     try:
         thread.start()
-        deadline = time.monotonic() + 10
-        while not server.started:
-            if not thread.is_alive() or time.monotonic() > deadline:
-                raise ValueError('BAPE_CLIENT_SERVER_NOT_READY')
-            thread.join(.01)
-        yield 'http://127.0.0.1:' + str(sock.getsockname()[1])
+        started = True
+        yield 'http://127.0.0.1:' + str(server.server_port)
     finally:
-        server.should_exit = True
-        thread.join(timeout=15)
-        sock.close()
-        runtime.close()
+        try:
+            if started:server.shutdown()
+            server.server_close()
+            if started:thread.join(timeout=2)
+            if started and thread.is_alive():
+                raise ValueError('BAPE_CLIENT_SERVER_STOP_UNCONFIRMED')
+        finally:
+            runtime.close()

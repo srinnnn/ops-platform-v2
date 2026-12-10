@@ -42,7 +42,8 @@ def isolated_core(tmp_path):
 def test_collector_worker_real_http_rpc_chrome_close_and_trusted_completion(tmp_path, monkeypatch, tool):
     monkeypatch.setenv('P4_HTTP_FIXTURE_SCOPE', tool)
     workspace = Path(__file__).resolve().parents[3]
-    locked = workspace / '.venv-client-build' / 'Lib' / 'site-packages'
+    import importlib.metadata
+    locked = Path(importlib.metadata.distribution('playwright').locate_file('')).resolve()
     if not locked.is_dir():
         pytest.fail('NOT_RUN_EXISTING_LOCKED_PLAYWRIGHT_RUNTIME_REQUIRED')
     loaded = sys.modules.get('playwright')

@@ -10,14 +10,19 @@ from uuid import uuid4
 
 import httpx
 
-from .platform import digest
-from .web_authority import APP, BRAND, https_origin
-from .web_employee import _id, _json, run_web_assignment
+from .core_files import digest
+from .core_files import APP, BRAND, https_origin
+from .core_files import _id, _json
 
 LOG = logging.getLogger(__name__)
 VERSION = "1.0.0"
 SHA256 = re.compile(r"[a-f0-9]{64}")
 COMPLETION_STATES = ("UPLOAD_PENDING", "VALIDATING", "EXECUTION_COMPLETED")
+
+
+def run_web_assignment(*args, **kwargs):
+    from .web_employee import run_web_assignment as deliver
+    return deliver(*args, **kwargs)
 
 
 class ExecutionReconciliationRequired(ValueError):

@@ -18,15 +18,12 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import httpx
 
-from .anf_archive import AnfArchive
-from .collection_schema import Collection, EXECUTION_CONTRACT
 from .core_files import read_bytes
-from .review_result_schema import result_projection
 from .file_archive import MAX_FILE_BYTES, original_file_limit
-from .platform import digest
-from .web_authority import https_origin
+from .core_files import digest
+from .core_files import https_origin
 from .web_device_worker import ExecutionReconciliationRequired, Worker, persist, portable_stop_context, stop_execution_context
-from .web_employee import _id, _json
+from .core_files import _id, _json
 
 LOG = logging.getLogger(__name__)
 AF_HCO_REVIEW_PROTOCOL = "AF_HCO_REVIEW_V1"
@@ -125,7 +122,7 @@ def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, lau
     import threading
     import webbrowser
     from .brand_capture_bridge import BrandCaptureBridge
-    from .runtime import CollectorSession
+    from .collector_transport import CollectorSession
     check_lease = verify_lease
     lease_lock = threading.RLock()
     def verify_lease():
@@ -262,6 +259,9 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
 
 
 def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
+    from .anf_archive import AnfArchive
+    from .collection_schema import Collection, EXECUTION_CONTRACT
+    from .review_result_schema import result_projection
     tid, eid = _id(assignment["task_id"]), _id(assignment["execution_id"])
     path = f"/api/p4/v1/tasks/{tid}"
     headers = {
@@ -559,7 +559,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 )
             from .bape_employee import run_bape_assignment
             from .bape_client_runtime import BapeClientRuntime, serve_bape_client
-            from .bape_stop_receipts import configured_signer
+            from .bape_stop_protocol import configured_signer
             from .web_device_worker import stop_execution_context
             from private_data import ensure_private_data_dir
 

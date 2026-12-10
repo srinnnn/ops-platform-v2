@@ -1,3 +1,6 @@
+import './three-brand-review.css';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
+import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow} from './reviewTaskSubmission';
 import { useEffect, useRef, useState } from 'react';
 import { encodedFile, reviewRequest, saveReviewFile, type Shop } from './reviewEnrollment';
 import { referenceId } from '../api/p4';
@@ -63,9 +66,10 @@ function WorkbookPreview({values,kind}:{values:Record<string,unknown>;kind:strin
     </dl>{kind==='coupon'&&Array.isArray(selection.samples)&&<ul aria-label="款号预览">{selection.samples.map((row,i)=>row&&typeof row==='object'&&typeof row.style==='string'?<li key={i}>{row.style}</li>:null)}</ul>}</section>;
   })}</details>;
 }
-export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:Shop[];employee:string;actions:string[];onDenied:(error:unknown)=>void}){
+export default function EnrolledReview({shops,employee,actions,onDenied,flow,openTask,expectedExecution}:{shops:Shop[];employee:string;actions:string[];onDenied:(error:unknown)=>void;flow?:ReviewFlow;openTask?:string;expectedExecution?:string}){
   const first=shops[0], col=first.tool==='columbia', modes=col?columbiaModes:rapidoModes;
   const [mode,setMode]=useState(Object.keys(modes)[0]),[shop,setShop]=useState(shops.length===1?first.shop_id:'');
+  const [settingsReady,setSettingsReady]=useState(false),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<Task|null>(null),[packet,setPacket]=useState<Packet|null>(null);
   const [history,setHistory]=useState<Task[]>([]),[version,refresh]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [preview,setPreview]=useState<{hash:string;values:Record<string,unknown>}|null>(null);
@@ -78,7 +82,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
   const id=first.application_id,brand=first.brand_id,tool=first.tool;
   const query=new URLSearchParams({brand_id:brand,application_id:id}).toString();
   const canWrite=['view','execute','file.upload'].every(action=>actions.includes(action));
-  const launchScope=task?.execution_id&&!task.result?pilotScope(brand,id,task.task_id):null;
+  const launchScope=(!col||['web','coupon'].includes(task?.operation??''))&&(!flow||settingsReady)&&task?.execution_id&&!task.result?pilotScope(brand,id,task.task_id):null;
   const launchKey=launchScope?JSON.stringify(launchScope):'';
   useEffect(()=>{
     setPortableReady(null);
@@ -89,24 +93,26 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
       .catch(()=>{});
     return ()=>controller.abort();
   },[launchKey,query,canWrite]);
+  useEffect(()=>{active.current?.abort();active.current=null;setBusy(false);setTask(null);setRecovering(null);setPacket(null);setPreview(null);setError('');if(!openTask)return;const c=new AbortController();reviewRequest('tasks/'+encodeURIComponent(openTask),c.signal).then(data=>{if(!c.signal.aborted)show(data,openTask);}).catch(e=>{if(!c.signal.aborted){setError(e.message);onDenied(e);}});return()=>c.abort();},[openTask,query,employee,expectedExecution,onDenied]);
   const scoped=(t:Task)=>t && /^[a-f0-9]{32}$/.test(t.task_id) && t.brand_id===brand && t.application_id===id && t.employee_id===employee && t.tool===tool && shops.some(s=>s.shop_id===t.shop_id);
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
+    setHistory([]);if(openTask)return;
     const c=new AbortController();
     reviewRequest('tasks?'+query,c.signal).then(data=>{
       if(!Array.isArray(data?.items)||!data.items.every(scoped))throw Error('任务记录与当前品牌或员工不符。');
       if(!c.signal.aborted)setHistory(data.items);
     }).catch(e=>{if(!c.signal.aborted){onDenied(e);setError(e.message);}});
     return ()=>c.abort();
-  },[query,employee,version,onDenied]);
+  },[query,employee,version,openTask,onDenied]);
   async function run(fn:(s:AbortSignal)=>Promise<void>){
     if(active.current)return;
     const c=new AbortController();active.current=c;setBusy(true);setError('');
-    try{await fn(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
+    try{await fn(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
     finally{if(!c.signal.aborted){active.current=null;setBusy(false);}}
   }
   function show(data:Task,expected?:string){
-    if(!scoped(data)||(expected&&data.task_id!==expected))throw Error('返回的任务与当前选择不符。');
+    if(!scoped(data)||(openTask&&data.task_id!==openTask)||(expected&&data.task_id!==expected)||(expectedExecution&&data.execution_id!==expectedExecution))throw Error('返回的任务与当前选择不符。');
     setTask(data);setRecovering(null);setPacket(null);setCoupon('');setNote('');setGenerated(null);
   }
   function issue(data:Packet,expected?:Task|null){
@@ -121,6 +127,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
     requestKey.current='';formRef.current?.reset();formRef.current?.scrollIntoView?.({block:'start'});
   }
   async function submit(form:HTMLFormElement,signal:AbortSignal){
+    if(openTask&&recovering?.task_id!==openTask)throw Error('请从当前任务打开补交资料。');
     const values=new FormData(form), names=col?(colFiles[mode]??['brand','platform']):rapFiles[mode];
     const payload:Record<string,unknown>={mode},files:Record<string,{name:string;base64:string}>={};
     for(const role of names){
@@ -131,6 +138,9 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
       }
     }
     requestKey.current ||= crypto.randomUUID();
+    const scope={employee_id:employee,brand_id:brand,application_id:id,shop_id:shop};
+    const prepare=async(body:unknown,create:(key:string)=>Promise<Task>)=>flow&&!recovering?prepareReviewTask(scope,body,flow,create,signal):create(requestKey.current);
+    const accept=async(data:Task)=>{if(recovering&&(data.standard_sha256!==recovering.standard_sha256||data.operation!==recovering.operation))throw Error('返回的任务与当前选择不符。');show(data,recovering?.task_id);if(flow&&!recovering){const current=await confirmReviewTask(scope,data,signal);if(!signal.aborted){show(current,data.task_id);setSettingsReady(true);flow.onSubmitted?.();}}};
     const storeQuery=new URLSearchParams({brand_id:brand,shop_id:shop}).toString();
     if(col){
       for(const name of selectedFields[mode]??[]){const v=String(values.get(name)??'').trim();if(v)payload[name]=name==='year'?Number(v):v;}
@@ -141,8 +151,8 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
         if(!/^[a-f0-9]{64}$/.test(data?.preview_sha256)|| !data.preview || typeof data.preview!=='object')throw Error('表头预览无效。');
         if(!signal.aborted)setPreview({hash:data.preview_sha256,values:data.preview});return;
       }else if(preview){payload.preview_sha256=preview.hash;payload.selection_confirmed=true;payload.selection=preview.values;payload.confirmed=true;}
-      const data=await reviewRequest(recovering?'columbia/tasks/'+recovering.task_id+'/resume':'columbia/tasks?'+storeQuery,signal,payload,recovering?undefined:requestKey.current);
-      if(!signal.aborted)show(data,recovering?.task_id);
+      const data=recovering?await reviewRequest('columbia/tasks/'+recovering.task_id+'/resume',signal,payload):await prepare(payload,key=>reviewRequest('columbia/tasks?'+storeQuery,signal,payload,key));
+      if(!signal.aborted)await accept(data);
     }else{
       const standard:Record<string,unknown>={operation:mode,files};
       if(mode==='coupon')standard.coupon_ids=String(values.get('coupons')).trim().split(/[，,\s]+/);
@@ -152,15 +162,16 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
         standard.mapping={'1':one,...(zero?{'0':zero}:{})};
       }
       const data=recovering?await reviewRequest('rapido/tasks/'+recovering.task_id+'/resume',signal,standard)
-        :await reviewRequest('rapido/tasks',signal,{brand_id:brand,application_id:id,shop_id:shop,standard},requestKey.current);
-      if(!signal.aborted){issue(data,recovering);if(mode==='listing_before')show(data,recovering?.task_id);else setTask(null);}
+        :await prepare(standard,key=>reviewRequest('rapido/tasks',signal,{brand_id:brand,application_id:id,shop_id:shop,standard},key));
+      if(!signal.aborted){if(recovering||flow)await accept(data);else{issue(data);if(mode==='listing_before')show(data);else setTask(null);}}
     }
     if(!signal.aborted)refresh(v=>v+1);
   }
-  return <section className="daily-workspace"><h3>{col?'哥伦比亚商品复核':'RAPIDO 商品复核'}</h3>
-    {canWrite&&<form ref={formRef} onChange={()=>{requestKey.current='';setPreview(null);}} onSubmit={event=>{event.preventDefault();const form=event.currentTarget;void run(s=>submit(form,s));}}>
+  return <section className="daily-workspace three-brand-review"><h3>{col?'哥伦比亚商品复核':'RAPIDO 商品复核'}</h3>
+    {flow&&!openTask&&task&&<button className="dw-button" disabled={busy} onClick={()=>void run(async signal=>{const scope={employee_id:employee,brand_id:brand,application_id:id,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,signal);const current=await confirmReviewTask(scope,task,signal);if(!signal.aborted){show(current,task.task_id);setSettingsReady(true);setFailedSetting(undefined);flow.onSubmitted?.();}})}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
+    {canWrite&&(!openTask||recovering?.task_id===openTask)&&<form ref={formRef} onChange={()=>{requestKey.current='';setPreview(null);}} onSubmit={event=>{event.preventDefault();const form=event.currentTarget;void run(s=>submit(form,s));}}>
       <fieldset className="daily-inputs" disabled={busy}><legend>{recovering?'补交原任务资料 · '+recovering.task_id.slice(-8):'创建任务'}</legend>
-      {recovering&&<><p>请选择该任务原先使用的文件和字段。</p><button type="button" onClick={()=>{setRecovering(null);setPreview(null);requestKey.current='';formRef.current?.reset();}}>退出补交</button></>}
+      {recovering&&<><p>请选择该任务原先使用的文件和字段。补交后读取原任务状态，不会重新执行。</p><button type="button" onClick={()=>{setRecovering(null);setPreview(null);requestKey.current='';formRef.current?.reset();}}>退出补交</button></>}
       <label>店铺<select required disabled={!!recovering} value={shop} onChange={e=>setShop(e.target.value)}><option value="">选择店铺</option>{shops.map(s=><option key={s.shop_id} value={s.shop_id}>{s.label}</option>)}</select></label>
       <label>复核项目<select disabled={!!recovering} value={mode} onChange={e=>setMode(e.target.value)}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
       {(col?(colFiles[mode]??['brand','platform']):rapFiles[mode]).map(role=><label key={mode+role}>{!col&&mode==='listing_before'&&role==='original'?'原三列表（自动生成时必需）':roles[role]}<input name={role} type="file" accept={role==='rules'?'.xlsx,.xls':'.xlsx'} required={col||role==='rules'}/></label>)}
@@ -173,10 +184,10 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
         <label>跟随值 0<select name="map_zero"><option value="">未确认 · 列待确认</option><option>不允许</option><option>不可用</option><option>不使用</option></select></label>
       </>}
       {preview&&<WorkbookPreview values={preview.values} kind={mode}/>}
-      <button className="daily-primary">{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并继续原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
+      <button className="daily-primary">{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并读取原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理…</p>}
-    <section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
-      {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>
+    {!openTask&&<section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
+      {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>}
     {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{statuses[task.result?.status??task.result?.outcome??task.state]??'待核对'}</p>
       {canWrite&&launchScope&&portableReady===launchKey&&<a href={pilotLaunchUrl(launchScope)}>打开员工客户端采集</a>}
       {canWrite&&actions.includes('file.download')&&tool==='rapido'&&task.operation==='listing_before'&&!task.result&&task.standard_files?.some(file=>file.role==='original')&&<>
@@ -208,7 +219,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied}:{shops:
         if(!response.ok)throw Error('文件读取失败，请重新核对权限。');
         const blob=await response.blob();if(!s.aborted)saveReviewFile(blob,f.name);
       })}>下载复核明细</button>)}
-      {canWrite&&!task.result&&(!col||['web','coupon'].includes(task.operation))&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest(tool+'/tasks/'+task.task_id+'/dispatch',s,{},undefined,'POST');if(!s.aborted)show(data,task.task_id);})}>交给员工客户端采集</button>}
+      {canWrite&&!flow&&!task.execution_id&&!task.result&&(!col||['web','coupon'].includes(task.operation))&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+task.task_id+'/dispatch',s,undefined,undefined,'POST');if(!s.aborted)show(data,task.task_id);})}>交给员工客户端采集</button>}
       {canWrite&&!task.result&&<button disabled={busy} onClick={()=>resumeWithFiles(task)}>补交原任务资料</button>}
       {canWrite&&task.coupon_checks&&<form onSubmit={e=>{e.preventDefault();void run(async s=>{
         const data=await reviewRequest('rapido/tasks/'+task.task_id+'/coupon-reviews',s,{standard_sha256:task.standard_sha256,capture_sha256:task.capture_sha256,

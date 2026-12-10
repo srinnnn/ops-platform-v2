@@ -35,9 +35,7 @@ export function pilotAppName(scope: PilotScope) {
 }
 
 export function pilotLaunchUrl(scope: PilotScope) {
-  if (scope.application_id !== 'p4-anf-hco-review')
-    return 'ops-p4-review://start?' + new URLSearchParams(scope);
-  return 'ops-anf-employee://review?' + new URLSearchParams(scope);
+  return 'ops-p4-review://start?' + new URLSearchParams(scope);
 }
 
 export function pilotTaskPath(scope: PilotScope) {

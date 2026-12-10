@@ -167,3 +167,58 @@ test('ignores delayed readiness from a previously selected brand',async()=>{
   await act(async()=>resolveFirst(Response.json({resources:[],portable_review_available:true})));
   expect(screen.queryByRole('link',{name:'打开员工端执行任务'})).toBeNull();
 });
+
+
+test('固定详情不读其他任务或新建店铺，原执行可补归档而不重新执行',async()=>{
+  const row={task_id:'detail-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'UNKNOWN',result:{matched_skus:7,different_skus:1,issues:0},file_archive:{output:{state:'PENDING',files:[{file_id:'current-file',name:'原任务结果.xlsx'}]}}};
+  const fetcher=vi.fn(async(url:string,options?:RequestInit)=>{
+    if(url.endsWith('/access-authorizations'))return Response.json({authorization_id:'scoped-ticket'});
+    if(url.endsWith('/current-file?authorization_id=scoped-ticket'))return new Response(null,{status:404});
+    return Response.json(url.includes('/tasks?')?{items:[{...row,task_id:'other-task',execution_id:'other-execution'}]}:row);
+  });
+  sessionStorage.setItem('review-pilot:'+JSON.stringify(['employee','test-bape',app]),JSON.stringify({key:'old-intent',task:'other-task'}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate={false} canExecute openTask="detail-task" expectedExecution="same-execution"/>);
+  await screen.findByText('任务 detail-task · 待核对执行结果');
+  fireEvent.click(await screen.findByRole('button',{name:'补交未确认的文件'}));
+  await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url==='/api/core/v1/bape/tasks/detail-task/archive/retry')).toBe(true));
+  expect(fetcher.mock.calls.some(([url])=>url.includes('/tasks?')||url.includes('/pilot-shops?')||url.endsWith('/other-task'))).toBe(false);
+  expect(screen.queryByLabelText('查询已有任务')).toBeNull();
+  expect(screen.queryByRole('group',{name:'任务视图'})).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByText('价格一致')).toBeTruthy();expect(screen.getByText('7')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'下载 原任务结果.xlsx'}));
+  await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url==='/api/core/v1/bape/tasks/detail-task/files/current-file?authorization_id=scoped-ticket')).toBe(true));
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='POST').map(([url])=>url)).toEqual(['/api/core/v1/bape/tasks/detail-task/archive/retry','/api/core/v1/bape/tasks/detail-task/files/current-file/access-authorizations']);
+});
+
+test('有固定执行参照时最近任务仍按各自执行读取，不套用详情执行编号',async()=>{
+  const row={task_id:'different-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'different-execution',state:'COMPLETED'};
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({items:[row]})));
+  render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate={false} expectedExecution="detail-execution"/>);
+  expect(await screen.findByRole('button',{name:'different-task · 已完成'})).toBeTruthy();
+  expect(screen.queryByText(/任务记录未能读取/)).toBeNull();
+});
+
+
+test.each(['task','execution','owner','brand'] as const)('固定BAPE详情拒绝补档回执串%s',async wrong=>{
+  const row={task_id:'fixed-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'UNKNOWN',file_archive:{output:{state:'PENDING',files:[]}}};
+  const other={...row,...({task:{task_id:'other-task'},execution:{execution_id:'other'},owner:{employee_id:'other'},brand:{brand_id:'other'}}[wrong])};
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>Response.json(options?.method==='POST'?other:row)));
+  render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate={false} canExecute openTask="fixed-task" expectedExecution="same-execution"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'补交未确认的文件'}));
+  expect((await screen.findByRole('status')).textContent).toContain('返回任务与当前品牌或应用不符');
+  expect(screen.getByText('任务 fixed-task · 待核对执行结果')).toBeTruthy();
+});
+
+test('只读BAPE详情保留原结果和下载，不显示补交执行控件',async()=>{
+  const row={task_id:'readonly-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'COMPLETED',result:{matched_skus:3},file_archive:{output:{state:'PENDING',files:[{file_id:'result-file',name:'结果.xlsx'}]}}};
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(row)));
+  render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate={false} canExecute={false} openTask="readonly-task" expectedExecution="same-execution"/>);
+  await screen.findByText('任务 readonly-task · 已完成');
+  expect(screen.getByText('3')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'下载 结果.xlsx'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'补交未确认的文件'})).toBeNull();
+  expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
+  expect(screen.queryByLabelText('查询已有任务')).toBeNull();
+});

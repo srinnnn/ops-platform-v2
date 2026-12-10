@@ -6,6 +6,8 @@ import {bioreApp, bioreBrand} from '../api/p4';
 import {brandName, type Application, type Brand} from './catalog';
 import {workflowTemplateEndpoint, type WorkflowTemplate} from './workflowTemplate';
 import {findLocalPreparation, saveLocalPreparation} from './reviewNavigation';
+import {registeredReviewTool,useReviewShops} from './reviewEnrollment';
+import type {ReviewFlow} from './reviewTaskSubmission';
 import {validExecutionName} from '../api/executionNames';
 import type {NotificationPreference} from '../api/taskNotifications';
 import {PLATFORM_VALIDATION_APP} from '../api/platformValidation';
@@ -60,12 +62,14 @@ const unavailable = {
   DEPENDENCY_UNAVAILABLE: '该应用的执行服务暂不可用。',
 };
 const LocalBioreReview = import.meta.env.MODE === 'local-biore' ? lazy(() => import('./BioreReview')) : undefined;
+const EnrolledReview=lazy(()=>import('./EnrolledReview'));
+const PilotReview=lazy(()=>import('./PilotReview'));
 
 type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION';
+  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW';
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
@@ -134,6 +138,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   const [preparationError,setPreparationError]=useState('');
   const [plannedTime,setPlannedTime]=useState<string|null>(null);
   const [validationBusy,setValidationBusy]=useState(false);
+  const [collectorPreparation,setCollectorPreparation]=useState<{scope:string;flow:ReviewFlow}>();
   const [validationPending,setValidationPending]=useState<Submission|null>(null);
   const validationRequest=useRef<AbortController|null>(null);
   const validationRunning=useRef(false);
@@ -147,6 +152,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   const application = applications.find(app => app.application_id === params.get('application_id'));
   const appId = application?.application_id || '';
   const canOpenValidation=Boolean(employee&&directory&&module==='P1'&&appId===PLATFORM_VALIDATION_APP);
+  const canOpenCollector=Boolean(employee&&directory&&module==='P4'&&registeredReviewTool(brand,appId)&&application?.actions.includes('file.upload'));
   useEffect(()=>{
     validationRequest.current?.abort();validationRunning.current=false;setValidationBusy(false);setValidationPending(null);setPreparationError('');
     if(!canOpenValidation||!employee||!brand)return;
@@ -178,7 +184,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !((canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION'))
+          (response.reason === 'AVAILABLE' ? !((canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
@@ -191,7 +197,11 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
         ? '当前账号无权使用该应用创建任务。' : '暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, key, attempt, accessSnapshot, approvalScope]);
+
+  const collectorShops=useReviewShops(brand,approvalScope,JSON.stringify(canOpenCollector&&current?.response?.reason==='AVAILABLE'&&current.response.entry==='P4_COLLECTOR_REVIEW'&&collectorPreparation?.scope===approvalScope?[appId]:[]));
+  const collectorDenied=useCallback((error:unknown)=>{if(error instanceof ApiError&&[401,403,404].includes(error.status)){setApprovedReviewScope(undefined);setAccess({key,snapshot:accessSnapshot,error:'当前账号无权使用该应用创建任务。'});}},[key,accessSnapshot]);
+  useEffect(()=>{if(collectorShops.status==='forbidden')collectorDenied(collectorShops.error);},[collectorShops.status,collectorShops.error,collectorDenied]);
 
   function choose(nextModule: string, nextApp?: string, templateId?: string, nextBrand = brand) {
     const next = new URLSearchParams();
@@ -202,7 +212,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
     setParams(next, {replace:true,state:location.state});
   }
 
-  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')));
+  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&current.response.entry==='P4_COLLECTOR_REVIEW')));
   const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canLaunch;
   const {templates,refresh:refreshTemplates} = useTaskTemplates(brand,module,appId,accessSnapshot,canReadTemplates);
   const selectedTemplate = templates?.find(item=>item.template_id===templateId);
@@ -231,7 +241,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
     finally{if(validationRequest.current===controller){validationRunning.current=false;if(!controller.signal.aborted)setValidationBusy(false);}}
   }
   function openLocalReview() {
-    if (!canLaunch || !employee || sensitive || !validExecutionName(taskName.trim()) || !validPlannedTime || !validReminder || !templateReady) return;
+    if (!canLaunch || canOpenCollector || !employee || sensitive || !validExecutionName(taskName.trim()) || !validPlannedTime || !validReminder || !templateReady) return;
     const next = new URLSearchParams({brand_id:brand,module,application_id:appId,task_entry:'biore',mode:'create'});
     if (selectedTemplate) next.set('template_id',selectedTemplate.template_id);
     const notification:NotificationPreference|undefined=notify && chosenRecipient?{enabled:true,...chosenRecipient,...(plannedTime && reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}:undefined;
@@ -241,9 +251,20 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
     } catch {setPreparationError('无法保存本次任务设置，请恢复浏览器存储后再提交。');}
   }
 
+  function openCollectorPreparation(){
+    if(!canLaunch||!canOpenCollector||sensitive||!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady)return;
+    setCollectorPreparation({scope:approvalScope,flow:{taskName:taskName.trim(),plannedTime,
+      ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient,...(plannedTime&&reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}}:{})}});
+  }
   const preparation=findLocalPreparation(employee,location.state?.localPreparationId,params.get('task_id'));
   const rechecking = approvedReviewScope === approvalScope &&
     !directory?.error && (directory?.loading || (canOpenLocalBiore && canExecute && !current));
+  if(employee&&collectorPreparation?.scope===approvalScope&&canLaunch&&canOpenCollector){
+    const flow={...collectorPreparation.flow,onSubmitted:()=>{window.dispatchEvent(new Event(platformTasksChanged));onClose?.();}};
+    return <><button type="button" className="dw-button" onClick={()=>setCollectorPreparation(undefined)}>返回任务设置</button><Suspense fallback={<p role="status">正在打开复查准备…</p>}>
+      {registeredReviewTool(brand,appId)==='bape'?<PilotReview key={approvalScope} brandId={brand} applicationId={appId} employeeId={employee} canCreate flow={flow}/>:collectorShops.status==='ready'?<EnrolledReview key={approvalScope} shops={collectorShops.shops} employee={employee} actions={application?.actions??[]} onDenied={collectorDenied} flow={flow}/>:collectorShops.status==='error'?<><p role="alert">店铺信息读取失败，请重试。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:collectorShops.status==='empty'?<><p role="status">此应用尚未登记可用店铺。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:<p role="status">正在读取已登记店铺…</p>}
+    </Suspense></>;
+  }
   const reviewEnabled = canLaunch && templateReady;
   const checkingTemplate = canLaunch && Boolean(templateId) && templates===undefined;
   if (LocalBioreReview && employee && (reviewEnabled || rechecking || checkingTemplate) && params.get('task_entry') === 'biore') {
@@ -310,7 +331,7 @@ export default function TaskLaunch({brand, apps, directory, employee, onClose}: 
   {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
-    <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
+    <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
   </footer>}
   </>;
 }

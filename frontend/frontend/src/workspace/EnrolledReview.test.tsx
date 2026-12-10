@@ -238,3 +238,46 @@ it.each(['metadata-missing','no-original','completed','view-only','no-download']
   expect(screen.queryByRole('button',{name:'按原三列表生成加工表'})).toBeNull();
   if(condition!=='completed'&&condition!=='view-only')expect(screen.getByRole('button',{name:'交给员工客户端采集'})).toBeTruthy();
 });
+
+
+it.each([['rapido','UNKNOWN'],['columbia','UNKNOWN'],['rapido','FAILED'],['columbia','FAILED']] as const)('详情只补交原任务并读回原状态，不创建或重新执行：%s/%s',async(tool,state)=>{
+  const selected={...shop,tool};
+  const current={...task,...selected,operation:tool==='rapido'?'coupon':'web',parameters:{mode:'web'},execution_id:'same-execution',state};
+  const fetcher=vi.fn(async(path:string,options?:RequestInit)=>{
+    if(path.includes('/tasks?'))return Response.json({items:[{...current,task_id:'c'.repeat(32),execution_id:'different-execution'}]});
+    if(options?.method==='POST'&&!path.endsWith('/'+current.task_id+'/resume'))throw Error('不得重新创建或执行');
+    return Response.json(current);
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<EnrolledReview shops={[selected]} employee={task.employee_id} actions={actions} onDenied={vi.fn()} openTask={task.task_id} expectedExecution="same-execution" flow={{taskName:'原任务',plannedTime:null}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'补交原任务资料'}));
+  const button=await screen.findByRole('button',{name:'补交并读取原任务'});
+  expect((screen.getByLabelText('店铺') as HTMLSelectElement).disabled).toBe(true);
+  expect((screen.getByLabelText('复核项目') as HTMLSelectElement).disabled).toBe(true);
+  if(tool==='rapido')fireEvent.change(screen.getByLabelText('优惠券编号（多个用逗号隔开）'),{target:{value:'C1'}});
+  else {
+    fireEvent.change(screen.getByLabelText('排期年份'),{target:{value:'2032'}});
+    const OriginalFormData=FormData;vi.stubGlobal('FormData',class extends OriginalFormData {constructor(form?:HTMLFormElement){super(form);if(form)this.set('brand',new File(['original workbook'],'brand.xlsx'));}});
+  }
+  fireEvent.submit(button.closest('form')!);
+  await waitFor(()=>expect(fetcher.mock.calls.filter(([,options])=>options?.method==='POST').map(([path])=>path)).toEqual(['/api/p4/v1/'+tool+'/tasks/'+task.task_id+'/resume']));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'补交并读取原任务'})).toBeNull());
+  expect(screen.getByText('任务 aaaaaaaa')).toBeTruthy();
+  if(tool==='columbia')expect(JSON.parse(String(fetcher.mock.calls.find(([,options])=>options?.method==='POST')![1]!.body))).toMatchObject({mode:'web',year:2032,confirmed:true,brand_xlsx:btoa('original workbook')});
+  expect(screen.queryByText('我的最近任务')).toBeNull();
+  expect(screen.queryByRole('button',{name:'核对并继续原任务'})).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(fetcher.mock.calls.some(([path])=>path.includes('/tasks?'))).toBe(false);
+});
+
+it.each(['task','execution','owner','brand'] as const)('详情补交拒绝返回其他%s，保持原任务',async wrong=>{
+  const current={...task,execution_id:'same-execution',state:'UNKNOWN'};
+  const other={...current,...({task:{task_id:'d'.repeat(32)},execution:{execution_id:'other'},owner:{employee_id:'other'},brand:{brand_id:'other'}}[wrong])};
+  vi.stubGlobal('fetch',vi.fn(async(_path:string,options?:RequestInit)=>Response.json(options?.method==='POST'?other:current)));
+  render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={vi.fn()} openTask={task.task_id} expectedExecution="same-execution"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'补交原任务资料'}));
+  fireEvent.change(screen.getByLabelText('优惠券编号（多个用逗号隔开）'),{target:{value:'C1'}});
+  fireEvent.submit(screen.getByRole('button',{name:'补交并读取原任务'}).closest('form')!);
+  expect((await screen.findByRole('alert')).textContent).toContain('返回的任务与当前选择不符');
+  expect(screen.getByText('任务 aaaaaaaa')).toBeTruthy();
+});

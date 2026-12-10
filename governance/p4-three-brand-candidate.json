@@ -3,13 +3,13 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "1456369f38ab401ac51e8a11af7e7bce4807a939",
-  "source_commit": "1456369f38ab401ac51e8a11af7e7bce4807a939",
-  "source_tree_id": "8acd889b75dcb13fe86c51d64ae4b10b811a5687",
+  "source_ref": "HEAD",
+  "source_commit": "e6baab049816ec06d7a47613b05a08b1e83d280b",
+  "source_tree_id": "7f5b2267e75c808cc449f314c114b34c702c3fe1",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "0038406fbbdc5038dbb2e4ddac7ebd7d32fc60f6",
+      "source_tree_id": "b0fa6f245e7b113644fbbd84de40d1ea925f2090",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -242,7 +242,7 @@
       "path": "backend/cmd/core/first_release.go",
       "component_path": "cmd/core/first_release.go",
       "mode": "100644",
-      "git_object_id": "883d3693de7d33bed25e86ff4a1d31ab2fdfcb98",
+      "git_object_id": "81d155c6c9e26ad78d41ad22ea7b198c154244ad",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -296,7 +296,7 @@
       "path": "backend/cmd/core/main.go",
       "component_path": "cmd/core/main.go",
       "mode": "100644",
-      "git_object_id": "8f93e78a66789b34d83a107400031eae96b67acc",
+      "git_object_id": "4146f070887bd2228f0ce233d44bf3e99dedc7fa",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -341,7 +341,7 @@
       "path": "backend/cmd/core/sit_source_renewal_test.go",
       "component_path": "cmd/core/sit_source_renewal_test.go",
       "mode": "100644",
-      "git_object_id": "1866f71087c66dd44aacf48c54785ca843ef6c59",
+      "git_object_id": "f522334219224cf4c6664da18daad2e30235c8fd",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -350,7 +350,7 @@
       "path": "backend/cmd/core/sit_workspace_release.go",
       "component_path": "cmd/core/sit_workspace_release.go",
       "mode": "100644",
-      "git_object_id": "bb1cba0cee3255dcfbf05565d0116d3e71d5eec2",
+      "git_object_id": "2d80f2234637f1cbaaffea4b9b0f4cec05477127",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -3317,10 +3317,28 @@
     },
     {
       "component": "core",
+      "path": "backend/internal/core/sit_review_enrollment.go",
+      "component_path": "internal/core/sit_review_enrollment.go",
+      "mode": "100644",
+      "git_object_id": "5d26f7f6e6016749aa8682b988909d928c1678b0",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/internal/core/sit_review_enrollment_test.go",
+      "component_path": "internal/core/sit_review_enrollment_test.go",
+      "mode": "100644",
+      "git_object_id": "80a1bd06cba410f7680448182b60f0c0d3eadae8",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
       "path": "backend/internal/core/sit_source_renewal.go",
       "component_path": "internal/core/sit_source_renewal.go",
       "mode": "100644",
-      "git_object_id": "2ebd7269daf4df40d7ff51670e378c33b32a10a2",
+      "git_object_id": "583b56a53711b30d7c4fe35ec26607b4457fb84f",
       "company_mode": null,
       "company_git_object_id": null
     },

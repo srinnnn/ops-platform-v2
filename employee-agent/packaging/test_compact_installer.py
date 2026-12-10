@@ -117,6 +117,14 @@ class CompactInstallerTests(unittest.TestCase):
             self.assertNotIn('ExecShell', script)
             self.assertNotIn('http', script)
             self.assertNotIn('RMDir', script)
+            self.assertLess(script.index('StrCmp $Action "uninstall" skip_transport'), script.index('File /oname=layout.json'))
+            self.assertLess(script.index('File /oname=layout.json'), script.index('skip_transport:'))
+            self.assertLess(script.index('skip_transport:'), script.index('File /oname=OpsEmployeeAgentSetup.exe'))
+            self.assertLess(script.index('File /oname=OpsEmployeeAgentSetup.exe'), script.index('CreateProcessW'))
+            # A failed pre-launch extraction exits before any child can modify an install.
+            payload_block=script[script.index('File /oname=layout.json'):script.index('skip_transport:')]
+            self.assertIn('IfErrors failed',payload_block)
+            self.assertNotIn('prepare_failed',payload_block)
             self.assertLess(script.index('CreateProcessW'), script.index('transport.ready'))
             self.assertLess(script.index('transport.ready'), script.index('WaitForSingleObject'))
         self.assertEqual(nsis_string('C:/a$b'), 'C:/a$$b')

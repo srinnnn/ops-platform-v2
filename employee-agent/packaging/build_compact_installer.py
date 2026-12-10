@@ -52,8 +52,14 @@ def container_script(shell, transport, output):
         prefix = '$PLUGINSDIR\\' + target
         lines.extend(['SetOutPath "' + prefix + ('\\' + nsis_string(folder) if folder != '.' else '') + '"',
                       'ClearErrors', 'File /oname=' + nsis_string(relative.name) + ' "' + nsis_string(path) + '"',
-                      'IfErrors ' + ('failed' if target == 'ui' else 'prepare_failed')])
+                      'IfErrors failed'])
 
+    # The complete transport precedes the shell so identical runtime bytes stay
+    # within the existing compressor dictionary. Uninstall does not extract it.
+    lines.append('StrCmp $Action "uninstall" skip_transport')
+    for path in sorted((p for p in transport.rglob('*') if p.is_file()), key=lambda p:(-p.stat().st_size, str(p))):
+        include_file(path, 'transport')
+    lines.append('skip_transport:')
     # Data-block optimization stores byte-identical source files only once.
     for path in sorted((p for p in shell.rglob('*') if p.is_file()), key=lambda p:(-p.stat().st_size, str(p))):
         include_file(path, 'ui')
@@ -66,8 +72,6 @@ def container_script(shell, transport, output):
         "System::Call '*$2(p.r3, p.r4, i, i)'", 'System::Free $1', 'System::Free $2',
         'StrCmp $0 0 failed', "System::Call 'kernel32::CloseHandle(p r4)'",
         'StrCpy $5 0', 'StrCmp $Action "uninstall" wait_child'])
-    for path in sorted((p for p in transport.rglob('*') if p.is_file()), key=lambda p:(-p.stat().st_size, str(p))):
-        include_file(path, 'transport')
     lines.extend(['ClearErrors', 'FileOpen $1 "$PLUGINSDIR\\transport.ready" w',
                   'IfErrors prepare_failed', 'FileClose $1', 'Goto wait_child',
                   'prepare_failed:', 'StrCpy $5 1', 'FileOpen $1 "$PLUGINSDIR\\transport.failed" w',

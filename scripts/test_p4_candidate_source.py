@@ -84,6 +84,19 @@ class CandidateSourceTests(unittest.TestCase):
     def test_fixed_historical_foundation_is_still_checked(self):
         self.assertEqual(checker.validate_foundation_history(),772)
 
+    def test_non_delivery_still_cannot_omit_or_change_any_fixed_source(self):
+        record = deepcopy(self.record)
+        item = record['file_mapping'][0]
+        item.update(company_path=None, company_mode=None, company_git_object_id=None,
+                    base_mode=None, base_git_object_id=None, role='source_only',
+                    source_only_kind='local_validation', reason='Synthetic reviewed exclusion')
+        current = {**self.source, item['path']:('100644','e'*40)}
+        with self.assertRaisesRegex(ValueError, 'source changed'):self.validate(record, current)
+        item['git_object_id'] = 'e'*40
+        with self.assertRaisesRegex(ValueError, 'cover every'):self.validate(record)
+        record['file_mapping'].remove(item)
+        with self.assertRaisesRegex(ValueError, 'cover every'):self.validate(record)
+
 
 
 class CompanyGitObjectTests(unittest.TestCase):
@@ -206,5 +219,129 @@ class CompanyGitObjectTests(unittest.TestCase):
         self.record['components']['core'].update(delivery_sha=good,target_tree_id=target)
         graft=repo/'info/grafts';graft.parent.mkdir(exist_ok=True);graft.write_text(good+'\n')
         with self.assertRaisesRegex(ValueError,'grafts'):checker.validate_company_git_trees(self.record,self.repos)
+
+class ExplicitCompanyMappingTests(unittest.TestCase):
+    setUp = CompanyGitObjectTests.setUp
+    tearDown = CompanyGitObjectTests.tearDown
+    command = CompanyGitObjectTests.command
+    blob = CompanyGitObjectTests.blob
+    mktree = CompanyGitObjectTests.mktree
+    commit = CompanyGitObjectTests.commit
+    deliver = CompanyGitObjectTests.deliver
+
+    def mapping(self):
+        item = self.record['file_mapping'][0]
+        item.update(company_path='renamed.py', base_mode=None, base_git_object_id=None,
+                    role='renamed_exact', reason='Synthetic reviewed module rename')
+        canonical, retained = self.original['core'][3:]
+        self.deliver({'renamed.py': canonical, 'company-only.cfg': retained})
+        return item
+
+    def bind(self):
+        component = self.record['components']['core']
+        items = [v for v in self.record['file_mapping'] if v['component'] == 'core']
+        covered = {v.get('company_path') for v in items + component.get('company_additions', [])}
+        before = checker.company_tree(self.repos['core'], component['target_base_sha'])
+        component['preserved_company_files'] = [dict(path=p, mode=m, git_object_id=oid)
+            for p, (m, oid) in sorted(before.items()) if p not in covered]
+        receipt = {k:component[k] for k in ('target_base_sha', 'delivery_sha', 'target_tree_id',
+                                           'source_tree_id', 'preserved_company_files')}
+        receipt.update(source_commit=self.record['source_commit'], file_mapping=deepcopy(items),
+                       company_additions=deepcopy(component.get('company_additions', [])))
+        path = 'governance/evidence/core-preserve.json'
+        (self.root/path).parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(receipt).encode(); (self.root/path).write_bytes(raw)
+        component.update(preservation_receipt_path=path, preservation_receipt_sha256=hashlib.sha256(raw).hexdigest())
+
+    def validate(self):
+        with patch.object(checker, 'ROOT', self.root):
+            checker.validate_company_git_trees(self.record, self.repos)
+
+    def test_reviewed_rename_and_company_preservation_are_expressible(self):
+        self.mapping(); self.bind(); self.validate()
+        item = self.record['file_mapping'][0]
+        item.update(company_path='company-only.cfg', role='company_preserved',
+                    company_git_object_id=self.original['core'][4], base_mode='100644',
+                    base_git_object_id=self.original['core'][4])
+        self.deliver({'company-only.cfg': self.original['core'][4]})
+        self.bind(); self.validate()
+
+    def test_explicit_non_delivery_replacement_and_target_addition(self):
+        item = self.mapping()
+        extra = {**item, 'path':'backend/preview.py', 'component_path':'preview.py',
+                 'company_path':None, 'company_mode':None, 'company_git_object_id':None,
+                 'role':'source_only', 'source_only_kind':'local_validation', 'reason':'Synthetic local preview'}
+        self.record['file_mapping'].append(extra)
+        self.bind(); self.validate()
+        extra.update(role='equivalent_replacement', replacements=[{'path':'renamed.py', 'mode':'100644',
+                     'git_object_id':item['git_object_id']}])
+        self.bind(); self.validate()
+        canonical, retained = self.original['core'][3:]
+        self.deliver({'renamed.py':canonical, 'company-only.cfg':retained, 'new.py':canonical})
+        with self.assertRaisesRegex(ValueError, 'evidence'):self.validate()
+        self.record['components']['core']['company_additions'] = [{
+            'company_path':'new.py', 'company_mode':'100644', 'company_git_object_id':canonical,
+            'base_mode':None, 'base_git_object_id':None, 'role':'target_added', 'reason':'Synthetic reviewed addition'}]
+        self.bind(); self.validate()
+
+    def test_missing_role_tuple_reason_or_frozen_evidence_is_rejected(self):
+        self.mapping(); self.bind(); original = deepcopy(self.record)
+        for field in ('role', 'reason', 'company_mode', 'base_git_object_id'):
+            self.record = deepcopy(original); self.record['file_mapping'][0].pop(field)
+            self.bind()
+            with self.subTest(field=field), self.assertRaises(ValueError):self.validate()
+        self.record = deepcopy(original)
+        self.record['file_mapping'][0]['reason'] = 'Changed after reviewed receipt'
+        with self.assertRaisesRegex(ValueError, 'evidence'):self.validate()
+        self.record = deepcopy(original)
+        self.record['components']['core']['preservation_receipt_sha256'] = '0'*64
+        with self.assertRaisesRegex(ValueError, 'hash mismatch'):self.validate()
+
+    def test_receipt_cannot_be_reused_for_another_source_or_component_tree(self):
+        self.mapping(); self.bind(); original = deepcopy(self.record)
+        self.record['source_commit'] = '0'*40
+        with self.assertRaisesRegex(ValueError, 'evidence'):self.validate()
+        self.record = deepcopy(original)
+        self.record['components']['core']['source_tree_id'] = '0'*40
+        with self.assertRaisesRegex(ValueError, 'evidence'):self.validate()
+
+    def test_unsafe_duplicate_unknown_and_mismatched_targets_are_rejected(self):
+        self.mapping(); original = deepcopy(self.record)
+        for changes in ({'company_path':'../renamed.py'}, {'company_path':'/renamed.py'},
+                        {'company_path':'a\\renamed.py'}, {'company_path':'*.py'},
+                        {'company_path':'a//x'}, {'company_path':'a:renamed.py'},
+                        {'company_mode':'100755'}, {'company_git_object_id':'0'*40},
+                        {'base_mode':'100644'}, {'role':'unknown'}, {'reason':''}):
+            self.record = deepcopy(original); self.record['file_mapping'][0].update(changes); self.bind()
+            with self.subTest(changes=changes), self.assertRaises(ValueError):self.validate()
+        self.record = deepcopy(original)
+        duplicate = {**self.record['file_mapping'][0], 'path':'backend/other.py', 'component_path':'other.py'}
+        self.record['file_mapping'].append(duplicate); self.bind()
+        with self.assertRaisesRegex(ValueError, 'Duplicate target'):self.validate()
+
+    def test_base_deletion_unmapped_addition_and_target_drift_are_rejected(self):
+        self.mapping(); self.bind(); canonical, retained = self.original['core'][3:]
+        for files in ({'renamed.py':canonical}, {'renamed.py':canonical, 'company-only.cfg':retained, 'bad.py':canonical},
+                      {'renamed.py':retained, 'company-only.cfg':retained}):
+            self.deliver(files); self.bind()
+            with self.assertRaises(ValueError):self.validate()
+
+    def test_source_only_cannot_be_approved_by_absence(self):
+        item = self.mapping()
+        item.update(company_path=None, company_mode=None, company_git_object_id=None,
+                    role='source_only', source_only_kind='missing')
+        self.bind()
+        with self.assertRaisesRegex(ValueError, 'delivery role'):self.validate()
+        item['source_only_kind'] = 'local_validation'; self.bind()
+        # Even an evidenced exclusion cannot hide an unlisted produced target.
+        with self.assertRaisesRegex(ValueError, 'unmapped addition'):self.validate()
+
+    def test_explicit_mapping_still_rejects_missing_promisor_object_without_network(self):
+        self.mapping(); self.bind(); repo=self.repos['core'];oid=self.original['core'][3]
+        path=repo/'objects'/oid[:2]/oid[2:];path.chmod(stat.S_IWRITE|stat.S_IREAD);path.unlink()
+        self.command(repo, ['config', 'remote.synthetic.promisor', 'true'])
+        self.command(repo, ['config', 'remote.synthetic.url', 'https://must-not-contact.invalid/repo'])
+        with self.assertRaisesRegex(ValueError, 'blob is missing'):self.validate()
+
 
 if __name__=='__main__':unittest.main()

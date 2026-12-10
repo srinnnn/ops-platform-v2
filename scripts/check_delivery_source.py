@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import os
 import re
 import subprocess
 
@@ -133,7 +134,8 @@ def candidate_record(source_ref: str) -> dict:
 def company_git(repo, *args, input_data=None):
     try:
         return subprocess.check_output(['git', '--no-replace-objects', '--no-optional-locks', '-C', str(repo), *args],
-                                       input=input_data, stderr=subprocess.PIPE)
+                                       input=input_data, stderr=subprocess.PIPE,
+                                       env={**os.environ, 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'})
     except (OSError, subprocess.CalledProcessError):
         raise ValueError('Controlled company Git object or ancestry is unavailable') from None
 
@@ -149,6 +151,110 @@ def company_tree(repo, commit):
             raise ValueError('Company delivery contains an unsupported non-file entry')
         result[path.decode()] = (mode, oid)
     return result
+
+
+def delivery_path(value):
+    if (not isinstance(value, str) or not value or '\\' in value or ':' in value
+            or any(c in value for c in '\r\n\0') or any(c in value for c in '*?[')
+            or PurePosixPath(value).is_absolute() or PurePosixPath(value).as_posix() != value
+            or any(p in ('', '.', '..') for p in value.split('/'))):
+        raise ValueError('Invalid explicit delivery path')
+    return value
+
+
+def fixed_evidence(path, expected_hash):
+    import hashlib
+    delivery_path(path)
+    if not path.startswith('governance/evidence/'):
+        raise ValueError('Release requires a fixed repository evidence path')
+    full = ROOT / path
+    if full.resolve() != full or not full.is_file():
+        raise ValueError('Release evidence is missing or linked')
+    raw = full.read_bytes()
+    if not HEX256.fullmatch(expected_hash or '') or hashlib.sha256(raw).hexdigest() != expected_hash:
+        raise ValueError('Release evidence hash mismatch')
+    return json.loads(raw)
+
+
+def explicit_company_mapping(record, name, component, before, after):
+    """Bind reviewed per-file dispositions; absence is never its own approval."""
+    items = [v for v in record['file_mapping'] if v['component'] == name]
+    receipt = fixed_evidence(component.get('preservation_receipt_path'), component.get('preservation_receipt_sha256'))
+    expected = {key: component[key] for key in ('target_base_sha', 'delivery_sha', 'target_tree_id', 'source_tree_id')}
+    expected.update(source_commit=record['source_commit'], file_mapping=items,
+                    company_additions=component.get('company_additions', []))
+    if any(receipt.get(k) != v for k, v in expected.items()):
+        raise ValueError('Explicit mapping differs from fixed preservation evidence: ' + name)
+    if set(before) - set(after):
+        raise ValueError('Company base file was deleted: ' + name)
+    mapped, sources = set(), set()
+    def target(item):
+        path = delivery_path(item.get('company_path'))
+        pair = item.get('company_mode'), item.get('company_git_object_id')
+        if (path in mapped or pair[0] not in ('100644', '100755') or not SHA.fullmatch(pair[1] or '')
+                or after.get(path) != pair):
+            raise ValueError('Duplicate target or target blob/mode differs: ' + name + '/' + path)
+        if (item.get('base_mode'), item.get('base_git_object_id')) != before.get(path, (None, None)):
+            raise ValueError('Explicit company base tuple differs: ' + name + '/' + path)
+        if not isinstance(item.get('reason'), str) or not item['reason'].strip():
+            raise ValueError('Explicit company mapping requires a reason')
+        mapped.add(path)
+        return path, pair
+    for item in items:
+        if not {'company_path', 'company_mode', 'company_git_object_id', 'base_mode', 'base_git_object_id', 'role', 'reason'} <= item.keys():
+            raise ValueError('Explicit mapping requires every target tuple field and role')
+        path = delivery_path(item.get('component_path'))
+        if item.get('path') != component['source_prefix'] + '/' + path or path in sources:
+            raise ValueError('Invalid or duplicate explicit source path')
+        sources.add(path)
+        source = item.get('mode'), item.get('git_object_id')
+        if source[0] not in ('100644', '100755') or not SHA.fullmatch(source[1] or ''):
+            raise ValueError('Invalid explicit source tuple')
+        role = item.get('role')
+        if role in ('source_only', 'equivalent_replacement'):
+            if (item.get('company_path') is not None or item.get('company_mode') is not None
+                    or item.get('company_git_object_id') is not None
+                    or item.get('base_mode') is not None or item.get('base_git_object_id') is not None
+                    or not isinstance(item.get('reason'), str) or not item['reason'].strip()):
+                raise ValueError('Source-only disposition requires evidence and no target tuple')
+            replacements = item.get('replacements', [])
+            if role == 'equivalent_replacement' and not replacements:
+                raise ValueError('Equivalent replacement requires fixed target objects')
+            if role == 'source_only' and item.get('source_only_kind') not in ('local_validation', 'employee_client', 'outside_component_scope'):
+                raise ValueError('Source-only disposition requires an explicit delivery role')
+            if role == 'source_only' and replacements:
+                raise ValueError('Source-only cannot claim a replacement')
+            seen = set()
+            for replacement in replacements:
+                rp = delivery_path(replacement.get('path'))
+                pair = replacement.get('mode'), replacement.get('git_object_id')
+                if rp in seen or pair[0] not in ('100644', '100755') or not SHA.fullmatch(pair[1] or '') or after.get(rp) != pair:
+                    raise ValueError('Equivalent replacement object differs')
+                seen.add(rp)
+            continue
+        cp, actual = target(item)
+        if (role == 'source_exact' and (cp != path or actual != source)
+                or role == 'renamed_exact' and (cp == path or actual != source)
+                or role == 'company_preserved' and before.get(cp) != actual
+                or role == 'reviewed_adaptation' and actual == source
+                or role not in ('source_exact', 'renamed_exact', 'company_preserved', 'reviewed_adaptation')):
+            raise ValueError('Explicit company mapping role does not match actual objects')
+    for item in component.get('company_additions', []):
+        if not {'company_path', 'company_mode', 'company_git_object_id', 'base_mode', 'base_git_object_id', 'role', 'reason'} <= item.keys():
+            raise ValueError('Target addition requires every fixed tuple field')
+        path, actual = target(item)
+        if (item.get('role') == 'target_added' and path in before
+                or item.get('role') == 'reviewed_adaptation' and (path not in before or actual == before[path])
+                or item.get('role') not in ('target_added', 'reviewed_adaptation')):
+            raise ValueError('Invalid explicit target addition role')
+    preserved = [{'path': p, 'mode': m, 'git_object_id': oid}
+                 for p, (m, oid) in sorted(before.items()) if p not in mapped]
+    if any(after.get(v['path']) != (v['mode'], v['git_object_id']) for v in preserved):
+        raise ValueError('Company-only base file was deleted or changed: ' + name)
+    if set(after) != mapped | {v['path'] for v in preserved}:
+        raise ValueError('Company delivery includes an unmapped addition: ' + name)
+    if component.get('preserved_company_files') != preserved or receipt.get('preserved_company_files') != preserved:
+        raise ValueError('Explicit preservation list differs from actual company base')
 
 
 def validate_company_git_trees(record, repositories):
@@ -179,6 +285,9 @@ def validate_company_git_trees(record, repositories):
                                input_data=''.join(oid + '\n' for oid in objects).encode())
         if observed.splitlines() != [(oid + ' blob').encode() for oid in objects]:
             raise ValueError('Actual company blob is missing or has the wrong object type: ' + name)
+        if any('role' in v or 'company_path' in v for v in record['file_mapping'] if v['component'] == name):
+            explicit_company_mapping(record, name, component, before, after)
+            continue
         mapped = set()
         differences = set()
         for item in record['file_mapping']:
@@ -211,17 +320,7 @@ def validate_company_git_trees(record, repositories):
 
 
 def validate_release_builds(record):
-    import hashlib
-    def evidence(path, expected_hash):
-        if not isinstance(path, str) or not path.startswith('governance/evidence/') or '..' in Path(path).parts:
-            raise ValueError('Release requires a fixed repository evidence path')
-        full = ROOT / path
-        if full.resolve() != full or not full.is_file():
-            raise ValueError('Release evidence is missing or linked')
-        raw = full.read_bytes()
-        if not HEX256.fullmatch(expected_hash or '') or hashlib.sha256(raw).hexdigest() != expected_hash:
-            raise ValueError('Release evidence hash mismatch')
-        return json.loads(raw)
+    evidence = fixed_evidence
     for name, component in record['components'].items():
         build = component.get('BEE', {})
         if (record.get('release_state') != 'BUILT' or build.get('state') != 'SUCCESS'
@@ -264,6 +363,8 @@ def validate_candidate(record, current, source, source_tree_id, component_trees,
         if name not in COMPONENT_TARGETS or not isinstance(path, str):
             raise ValueError('Invalid candidate component mapping')
         prefix = COMPONENT_TARGETS[name][0]
+        delivery_path(path)
+        delivery_path(item.get('component_path'))
         if (path != prefix + '/' + item.get('component_path', '') or '..' in Path(path).parts or
                 path in mapped or item.get('mode') not in ('100644', '100755') or
                 not SHA.fullmatch(item.get('git_object_id') or '')):

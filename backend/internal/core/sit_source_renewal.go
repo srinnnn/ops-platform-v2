@@ -30,7 +30,17 @@ func contractAtSource(c Config, next HAContract, source string, keys, auditKeys 
 // RenewSITSource advances an enrolled deployment and can include the approved brand import.
 // The BEE entry point binds the old and new versions to an expiring request.
 func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdmin string) (string, error) {
-	if c.HA == nil || c.HA.DeploymentEnvironment != "sit" || c.HA.ClusterID != "rsc-1zu-ops-core-sit" ||
+	return renewSITSource(c, db, vault, previous, brandAdmin, false)
+}
+
+// RenewSITReviewEnrollment is the narrow base-delivery caller of the same
+// transaction. It cannot initialize brands or renew an unchanged source profile.
+func RenewSITReviewEnrollment(c Config, db *gorm.DB, vault SecretStore, previous string) (string, error) {
+	return renewSITSource(c, db, vault, previous, "", true)
+}
+
+func renewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdmin string, reviewOnly bool) (string, error) {
+	if db == nil || vault == nil || c.HA == nil || c.HA.DeploymentEnvironment != "sit" || c.HA.ClusterID != "rsc-1zu-ops-core-sit" ||
 		c.SecretProvider == nil || c.SecretProvider.Type != "bee-env" || c.DatabaseDriver != "postgres" ||
 		db.Dialector.Name() != "postgres" || !fullGitSHA.MatchString(previous) ||
 		!fullGitSHA.MatchString(c.HA.SourceVersion) || previous == c.HA.SourceVersion {
@@ -52,6 +62,10 @@ func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 	prior, err := withWorkloadConfigDigest(c, vault, contractAtSource(c, next, previous, keys, auditKeys))
 	if err != nil {
 		return "SOURCE_RENEW_CONFIG_INVALID", err
+	}
+	_, reviewShapeErr := ApprovedReviewEnrollmentPeer(c)
+	if reviewOnly && (reviewShapeErr != nil || brandAdmin != "") {
+		return "SOURCE_RENEW_REQUEST_INVALID", errors.New("base delivery permits only exact review enrollment")
 	}
 	target, err := url.Parse(c.DatabaseDSN)
 	if err != nil {
@@ -91,7 +105,15 @@ func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 				return err
 			}
 		}
-		if current != prior && current != next {
+		var reviewPrior HAContract
+		if current != next && (reviewOnly || current != prior) && reviewShapeErr == nil && brandAdmin == "" {
+			reviewPrior, err = approvedReviewEnrollmentContract(c, next, previous, vault, keys, auditKeys)
+			if err != nil {
+				code = "SOURCE_RENEW_CONFIG_INVALID"
+				return err
+			}
+		}
+		if !acceptedSITSourcePredecessor(current, prior, next, reviewPrior, reviewOnly) {
 			code = "SOURCE_RENEW_CONTRACT_MISMATCH"
 			return errors.New("unexpected source contract")
 		}
@@ -117,12 +139,7 @@ func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 			return nil
 		}
 
-		change := tx.Model(&current).Updates(map[string]any{"source_version": next.SourceVersion, "config_digest": next.ConfigDigest})
-		if change.Error != nil || change.RowsAffected != 1 {
-			return errors.New("source contract update failed")
-		}
-		if err := audit(tx, Principal{Kind: "service", Subject: "bee-sit-release"}, "deployment.source.renew", "", "", "success",
-			map[string]any{"prior_source_version": previous, "source_version": next.SourceVersion}); err != nil {
+		if err := persistSITSourceRenewal(tx, current, next, previous); err != nil {
 			return err
 		}
 		code = "SOURCE_RENEWED"
@@ -132,4 +149,19 @@ func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 		code = "SOURCE_RENEW_COMMIT_UNCONFIRMED"
 	}
 	return code, err
+}
+
+func persistSITSourceRenewal(tx *gorm.DB, current, next HAContract, previous string) error {
+	change := tx.Model(&current).Where("source_version = ? AND config_digest = ?", current.SourceVersion, current.ConfigDigest).
+		Updates(map[string]any{"source_version": next.SourceVersion, "config_digest": next.ConfigDigest})
+	if change.Error != nil || change.RowsAffected != 1 {
+		return errors.New("source contract update failed")
+	}
+	return audit(tx, Principal{Kind: "service", Subject: "bee-sit-release"}, "deployment.source.renew", "", "", "success",
+		map[string]any{"prior_source_version": previous, "source_version": next.SourceVersion})
+}
+
+func acceptedSITSourcePredecessor(current, sourceOnly, next, reviewPrior HAContract, base bool) bool {
+	return current == next || (!base && current == sourceOnly) ||
+		(reviewPrior.ID == "core" && current == reviewPrior)
 }

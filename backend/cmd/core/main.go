@@ -172,7 +172,7 @@ func run(args []string) error {
 				workspaceActivation: os.Getenv("OPS_CORE_SIT_WORKSPACE_ACTIVATE"),
 				workstationSchema:   os.Getenv("OPS_CORE_SIT_WORKSTATION_SCHEMA"),
 			}
-			if err := release.validateBaseAutomaticRelease(request, admin); err != nil {
+			if err := release.validateBaseAutomaticRelease(request, admin, c); err != nil {
 				return err
 			}
 			if release.workstationSchema != "" && (request != "" || admin != "" || release.workspaceActivation != "") {

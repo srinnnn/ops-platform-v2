@@ -12,6 +12,18 @@
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 
+#### 14:26 接力事实（优先于下方旧状态）
+
+- UI独立子Agent已完成本地合成实页复查，发现并修复：固定详情补交按钮死入口/跨任务列表误校验、店铺状态吞空、三品牌原生控件样式未接。三品牌准备页与管理中心1440×900、1920×1080及实际1367×768/391×844，控件/返回保留设置/键盘可达与无横向溢出已核；27截图及review.json在p4-ui-independent-20261210。真详情上传/403故障注入/业务/SIT均NOT_VERIFIED。空间9已finish，主控核本次独占进程后关闭合成预览29647/29648，未触用户0/认证6。
+- 主线UI22件已提交3de8253c24156818f41e864b3700cdca505a604e，主控188项16.37秒、tsc与build5.20秒过。公司Portal保原AF流程/60原独有对象，最终215项17.64秒过；产品37件提交2bd3b980f9b22178df83a60c87876703294a048c，随后仅把来源记录绑定正规化Git blob提交a957ef973ad8fc592ffcb7158ceb7b34517b95d2。编译UI证据不冒真实业务通过，未push/CI/发布。
+- 原相同载荷先压缩的安装顺序2件窄独审9项0.305秒无阻断，主源提交38263497dd64e891c75a95c26f24ed19f633e00e；卸载跳过载荷、解出失败在child前退出，原校验/回退未改，体积与完整安装耗时仍待实包。
+- Functions最终主线16件回流独立43项9.85秒无阻断，主源提交1456369f38ab401ac51e8a11af7e7bce4807a939。作者35定向6.53秒+150业务/协议/AF限制112.81秒通过，当前main Core真实五离线mode HTTP样例1项45.39秒过。两Docker原glob本已覆盖新flat模块，主控删除重复COPY并留最终SHA，不为测试硬造双写。
+- 公司Functions同步首轮仍有1组真实阻断：原BAPE started_collection/sign_observations及receipt第三个关闭回调被新共享类盖掉，会使现有原采集/关闭接口500，已独立复现并及时告用户；原作者仅修此公司ABI，待第二轮定点，mono无此阻断。证据functions-final-review-20261210-1410。不能称公司55件已可发布。
+- 固定1456369干净构建树p4-client-030-collector-build-20261210已挂接；输出p4-client-030-1456369-20261210。原生0.3成功、实际Popen.wait的--p4-check exit0（第一次PowerShell GUI无退出码不当通过，另保NOT_CONFIRMED），22父锁/53采集资产/29 AF源码已核。父agent SHA6d90792067b14e9390cad459e105bf284d5c80314552916abc44b3faffef78ee，AFpayload b7bdbef73f133a23d9c1b64c0f1b20bd726d1f7b11ac439f2fd088a459eaecb8；父runtime未见FastAPI/Pydantic/Starlette/Uvicorn/openpyxl/pandas。中间transport=57,424,896B不是最终安装包；完整setup正在编译，未判60M/8秒/20秒通过。
+- 本机现有默认客户端本次只读发现两个运行进程；当前agent.exe=56,938,366B/SHAe26d3c3a7379a284593de6fe191d4a48bf2034731264bae5536d4991c3eef83d，marker仅name/sha256，未见版本元数据，不能继续拿旧06790…摘要/0.2说法当当前事实。变化来源未知，主控没有安装/停止/覆盖本机真实客户端或AF现场。新包运行测量仅独立临时profile，真实安装仍需核已有第1项批准边界及安全窗口。
+- 已重建候选映射绑定1456369，1731映射+772历史基础项实际校验通过；公司构建/镜像/SIT均PENDING，不冒release通过。Bee只读核canonical Core main next106、Portal build/portal-bee-static-build next85、Functions master next53（AF独立next7不动）；当前根CI尚需后续精确适配，新节点未抢跑。
+
+
 #### 14:03 接力事实（优先于下方旧状态）
 
 - 仍⑤进行中、整体60%，⑥—⑧冻结。用户要求独立UI/Demo复查，已启独立ui_demo_review，Ego仅用空间9。实查发现详情补交按钮隐藏表单、单任务详情错误读取/校验跨任务记录、店铺读取状态吞空、三品牌准备表单样式未接入；已及时向用户报具体问题，正在定点修复与实页复核，不报UI已全部符合。

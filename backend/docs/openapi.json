@@ -10299,7 +10299,9 @@
                     "entry": {
                       "enum": [
                         "",
-                        "p4-biore-review"
+                        "ANF_HCO_REVIEW",
+                        "P4_COLLECTOR_REVIEW",
+                        "PLATFORM_VALIDATION"
                       ],
                       "type": "string"
                     },

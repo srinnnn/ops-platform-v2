@@ -908,7 +908,7 @@ The active superadmin reads independent execution and delivery sample counts and
 
 Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application_id=…` 读取员工在该品牌应用下可进入的任务入口。两个参数均必填，拒绝重复、额外和非法参数。Core 从应用目录取 `module_id`，核对有效品牌、应用开通配置、员工品牌与模块成员关系及当前 `view` 授权。超级管理员在员工工作站同样需要这些授权。会话失效返回 401，非员工主体返回 403，不存在或不可见的品牌应用统一返回 404，数据库故障返回 503。
 
-成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。基础版及未获批模块返回 `NOT_RELEASED`。碧柔 P4 可查看范围若缺当前 `execute` 或 `file.upload` 授权，返回 `NO_EXECUTE_PERMISSION`。已有工作区配置期间入口依然关闭。`p4-biore-review`、`AVAILABLE` 和 `DEPENDENCY_UNAVAILABLE` 预留给后续独立获批的业务接入，本次成功响应不会返回这些值。
+成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。已登记的 AF/HCO 复查范围可返回 `ANF_HCO_REVIEW`；平台验证可返回 `PLATFORM_VALIDATION`。基础构建中，BAPE、Rapido、Columbia 的固定 P4 范围须同时具备现有 ReviewPilots、关闭范围、工作区授权及共享信任登记，并通过当前员工 `view`、`execute`、`file.upload` 授权，才返回 `P4_COLLECTOR_REVIEW`、`AVAILABLE`。缺执行或上传权限为 `NO_EXECUTE_PERMISSION`，缺登记仍为 `NOT_RELEASED`；应用ID或历史工作区存在本身不能开放入口。碧柔及其他未获批业务保持关闭。入口可用只定义允许进入表单，不代表定时、通知、客户端或真实商家已经验收。
 
 该查询不写入任务、计划或权限，也不调用业务服务。Portal 仅在返回精确品牌、应用及非空已知入口时加载对应模块。后续模块仍须独立核对执行、调度和结果回传。
 

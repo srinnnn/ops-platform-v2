@@ -5,12 +5,21 @@
 - 负责人：srin；模块：P4；品牌：BAPE、Rapido、Columbia，各一个店铺。
 - 期限：北京时间 2026-12-11 18:00；真实店铺全链路与管理中心数据同时验收。
 - 整体进度：60%。①按本人微盟认证延期例外收口，②③④均按本地明确范围主控实跑验收。真实店铺/安装exe仍未验，不借本地样例替代；现在仅进入⑤，⑥—⑧冻结。
-- 当前阶段：节点⑤ IN_PROGRESS；沿AF/HCO现有0.3.0同一客户端整合，禁止交付/实装旧0.2.0。Rapido/Columbia本人P4员工授权已真实落实并读回确认；BAPE仍待保持旧P3边界的精确归属恢复，关闭密钥/信任尚未创建或写入，仍只按已批准范围执行。
+- 当前阶段：节点⑤ IN_PROGRESS；沿AF/HCO现有同一客户端整合，禁止交付/实装旧0.2.0。本人明确暂停真实安装，因AF/HCO刚升级、是否0.4.0尚待核，不擅自加版本或替换下载包。三品牌本人P4员工授权均已真实落实读回；BAPE P3已按新批准保持关闭。关闭密钥/信任尚未创建写入，仍只按已批准范围执行。
 - 本记录是本任务唯一状态记录；原工作区的数据字典任务记录及 AF/HCO 在研记录不覆盖。
 
 ## 本次继续执行快照（2026-12-10，优先于下方旧快照）
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
+
+#### 15:43 新授权与AF现装对账（优先于下方旧状态）
+
+- 本人明确回复真实安装“暂时不行，AF和hco的安装包刚升级，还需要看下是否需要升级成040”。因此本机安装挂起、不得覆盖真实客户端或替换当前员工下载包，0.4尚未批准。B2包的体积/临时启动指标仅保留为该历史候选实测，不再把它称为可安全替换现装AF的交付候选。
+- 必要只读对账确认现机完整agent SHAe26d3c3a7379a284593de6fe191d4a48bf2034731264bae5536d4991c3eef83d/56,938,366B。CArchive/PYZ只读静态常量确认VERSION0.3.0、activeAF清单3ca864626d8bdf54d2fca56d38b707afa241948d453040778e9f5cf7bb68e695/1119files；与B2的b7bdbef…/1118files相差15变+1新增review_acceptance.py。当前载荷新增/改变Pioneer登录与恢复/读取、pilot/portable/员工及归档等内容；运行库/Playwright1.63/worker1.0与静态协议相同不能证明同源。独审comparison.json在p4-installed-af-readonly-20261210-153754-9710，未执行产品/安装/读data/凭据/AF任务。正在定位可追溯源码冻结点后保全整合，不能倒退AF能力。
+- 本人同时明确批准“保持P3关闭并开通BAPE P4”。Ego空间11先用浏览器已有凭据正常登录（未读取/输出密码、未请本人重复输入），实读本人jm042403 ACTIVE；先把BAPE旧P3 active置false/rev2并读回effective=false，再确认本人BAPE品牌和P4/rev2，P1/P2仍未配置且false。固定p4-bape-price-verification新增显式四动作view/execute/file.upload/file.download grant=823225a88d1fb4ce340a31a8d147e33c，operation=da796fc5-70fa-45e2-a7f5-c90560553d0f，COMMITTED及实际对象/有效权限/OBJECT_VERIFIED ACK均已核。普通入口200/NOT_RELEASED，权限通过不冒业务已发布；店22服务scope登记尚待Core发布。证据p4-bape-approved-auth-20261210，空间11已finish，用户0/本人认证6未碰，Ego更新未执行。
+- 公司正式Functions算法镜像检查第二轮已收口无阻断，独立22模拟项通过；最终4件含原同字节smoke及publisher强制新engine label，旧health-only proof不得入库。公司本地提交80c5d39ab4a885c205109c424d90ab89c5b47402；实际Docker/registry仍NOT_RUN。
+- Core精确AF2与新3总5的原启动登记接线7件已冻结，normal11顶层/base14顶层定向通过，SQLite双向CAS+2审计已核；PG空库专测明确skip，真实双副本未验。已交未参与实现的coupon_collector完整首审；不新增CLI/env/mode/key/resource/DDL，原ReleasedReviewScopes及acceptance记录不改，原source-only API保持。冻结core-approved-enrollment-20261210-1540，尚未合主线或公司。
+- 重新真实核公司远端Core main025d928、Portal canonical e4f03a5、Functions mastera780/AF分支1505911均未变；Bee SIT仍Core025d928/2、Portal e4f03a5/2、Functionsc15ad5c/1，不把本机刚升级等同服务端已部署。原Core缺4blob已从已核本地原物料逐Git OID/SHA恢复到原生对象库，未改commit/ref，592对象中仅这4原缺失；现原2e8已成功完整569文件checkout到p4-company-core-current-20261210并挂接，不再使用消失目录。没有push/CI/SIT发布/新密钥写入。
 
 #### 15:26 接力事实（优先于下方旧状态）
 

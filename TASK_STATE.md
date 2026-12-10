@@ -12,6 +12,18 @@
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 
+#### 16:20 交付准备实绩（优先于下方旧状态）
+
+- 整体仍60%，⑤未验收、不进入⑥—⑧。安装暂停/0.4未批准保持；没有替换现机或当前员工下载包。原B2仅为历史性能样本，不能用其59.41M/4.55秒替新M9保全包验收。
+- 当前AF来源已经完整追溯，修正15:43时仅bytefreeze的阶段结论：真正AF独立主线D:/AI_DEV/worktrees/ops-v2-af-hco-integrated，HEAD e64c6fe，当前管理统计前后端有在研dirty，主控未碰。M9固定base acb43ede+Pioneer64c29e14+共享profile954b623，并保M6协议兼容overlay；16项差异全部与M9 source-proof/实际现装逐SHA匹配，14项为954原文，portable_review精确M6，review_employee由M6+固定补丁逐字重建，不能标954整树直出。source-binding.json在p4-installed-af-M9-source-binding-20261210-154854-896283。
+- 原M9 artifact完整保留且独立全1119件核无bad/missing/unknown/link：core-cloud-preflight/af-hco-p4-plan/n15-af-real-20261210/client-m9/b/release/review-payloads/3ca864626d8bdf54。清单3ca864…e695，source-proof SHAdea19ef62c743a28fda62afa602a357c89b04ccd992dba6a5c3352ad39881bae、verified记录b2a06dc968e42da5616f28e1716f09fa92faa03a57dbc50f20cf1ccebda9dd61；均非现机输入，不读取商家/profile/凭据。
+- M9保全7件独审无阻断，15项实际1119全复制/缺件/篡改/未知/hardlink/fixture隔离等通过；仅回执计数追加自审修正为验证前null/验证后据实际清单计数，专项红3fail→绿7pass。原7与新增2差量、两轮冻结均保p4-preserve-current-af-20261210-freeze及p4-preserve-af-review-r1-20261210-160428-950416。生产唯一固定M9载荷，不从main旧29重建；父53纯采集/22依赖/1.65与AF1.63/0.3版本/原安装回退不改，sourceZIP带真实35代码及固定proof。来源a4394be436b014c76b6161f5ffa1ee8d219ea9c1→主bdf4ea4553811e4788a33fcefce4858c76ef4573。
+- 固定bdf4ea4干净构建树已重建原生候选，session21219实收exit0；父SHAe52cc70b953c91bdd5bab3123577aa20557d1b8f6f9b0da4e3ce369ef076781a，AFpayload精确3ca原1119。transport实际exit0。完整setup正在compact-r2构建（会话62775）；首个compact参数误把目录作为archive，PermissionError是主控参数错误而非权限阻塞，失败log/目录保留，仅改实参为transport/release.tar.xz并用全新-r2输出。新最终包体/启动/20秒全部尚未验，不借旧包；不实际安装。
+- Core7实现已独审后来源19c7ca6→主e6baab049816ec06d7a47613b05a08b1e83d280b；公司适配第二轮仅核main参数1hunk与6原SHA，无阻断，normal/base定向及两全包build实际过，真PG/双pod仍未验。公司8件含已审三scope/config本地提交0e1e7dca5fa3eb39f017ade8996e7b42b49d6517，main其余原AF/preset保原，configSHA326d0655…1676。
+- 公司最终1733映射/三个preservation receipts已按Core0e1e7dc/Portal a957/Functions80c5d39及bases025d/e4f/c15实际重建。Portal缺6历史exe对象已从既有原安装器逐SHA256+完整Git OID原生恢复，未下载安装/改refs/替换旧下载资产。最终真实三Git前驱/tree/所有blob/逐path角色/新增/保留均PASS，foundation772/source1733通过；首BLOCKED原回执保留，最新precheck-after-original-object-restore.json在delivery-object-map-final-independent-20261210。输入候选SHAb1a403d…87b1，3receipts在其governance/evidence。尚未导入主仓治理，BEE均PENDING，不假release。
+- GitHub私库已真实推送本任务源分支到bdf4ea4，草稿PR21已创建挂接：https://github.com/srinnnn/ops-platform-v2/pull/21 。main实读仍56ef7747e83011117529cf6afb1a9a1477044148且为本分支祖先。自动CI51/run48502655090已实际completed/success：governance、普通基础backend/frontend、same-commit基础system、build-result全success，历史4域未触发，不冒P4真实业务或公司部署验收。未合并GitHub/未推公司/未触BEE构建发布。直连GitHub与误用VPN4041失败均保；按现有Windows代理127.0.0.1:7890仅本命令路由恢复，无全局配置改动。
+- 新3当前合法本地signer.json均未发现，BAPE三env Process/User/Machine均未设；同客户端消费者已存在，但BAPE还需真实店22完整导出contract/evidence、owned collector root及不同于proofkey的loopback bearer引用，不能只放key称运行已齐，也不借旧V24本机核价工具。第3项批准不重复问，当前仅准备最小provision静态脚本待主控审，不生成key/改BEE/全局env/注册/真实data；AF keys不碰。原生同Bee CLI已核路径C:/Users/18092/AppData/Roaming/npm/node_modules/@baozun/bee-cli/bin/bee.exe，后续用它避免npm包装器自动更新；actual env响应body.data直接数组，字段var_name/var_value/is_secret/enabled/deploy_status等。
+
 #### 15:43 新授权与AF现装对账（优先于下方旧状态）
 
 - 本人明确回复真实安装“暂时不行，AF和hco的安装包刚升级，还需要看下是否需要升级成040”。因此本机安装挂起、不得覆盖真实客户端或替换当前员工下载包，0.4尚未批准。B2包的体积/临时启动指标仅保留为该历史候选实测，不再把它称为可安全替换现装AF的交付候选。

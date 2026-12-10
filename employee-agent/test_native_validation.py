@@ -13,12 +13,12 @@ import validate_native_candidate as validator
 
 
 class NativeValidationTests(unittest.TestCase):
-    def fixture(self, folder):
+    def fixture(self, folder, functions=30):
         output=Path(folder);payload=output/'release/review-payloads'/('a'*16)
         payload.mkdir(parents=True)
         (output/'build-manifest.json').write_text(json.dumps({'mode':'NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE',
             'client_sha256':'b'*64,'payload_sha256':'a'*64,'installer_sha256':'c'*64,'version':'0.3.0'}))
-        (payload/'package-manifest.json').write_text(json.dumps({'functions_delivery':'AF_HCO_REVIEW_ONLY','files':[]}))
+        (payload/'package-manifest.json').write_text(json.dumps({'functions_delivery':'AF_HCO_REVIEW_ONLY','files':[{'path':'code/functions/p4/fixture_'+str(i)+'.py'} for i in range(functions)]+[{'path':'runtime/python.exe'},{'path':'code/employee-agent/review_child.py'}]}))
         return output
 
     def simulated_install(self, source, destination):
@@ -54,13 +54,14 @@ class NativeValidationTests(unittest.TestCase):
 
     def test_timeout_writes_failed_receipt_preserves_prior_cases_workspace_and_safe_child_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
-            output=self.fixture(folder);factory,created=self.process_factory(timeout_at=6)
-            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'assert_review_functions_scope'), \
+            output=self.fixture(folder,functions=2);factory,created=self.process_factory(timeout_at=6)
+            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'assert_preserved_review_payload',side_effect=lambda path:json.loads((path/'package-manifest.json').read_text())), \
                     patch.object(validator,'install',side_effect=self.simulated_install),patch.object(validator.subprocess,'Popen',side_effect=factory):
                 with self.assertRaises(subprocess.TimeoutExpired):validator.validate(output)
             receipt=json.loads((output/'native-lifecycle-evidence.json').read_text())
             try:
                 self.assertEqual(receipt['status'],'FAILED_LOCAL_ONLY');self.assertEqual(receipt['failure'],'TIMEOUT')
+                self.assertEqual(receipt['functions_file_count'],2)
                 self.assertEqual(receipt['phase'],'EXPECTED_CHILD');self.assertEqual(len(receipt['outcomes']),5)
                 self.assertTrue(receipt['workspace_retained'])
                 self.assertEqual(receipt['observed_processes'][-1],{'pid':106,'exit':None,'stop':'UNKNOWN'})
@@ -74,14 +75,27 @@ class NativeValidationTests(unittest.TestCase):
     def test_success_still_requires_original_child_proof_and_cleans_only_confirmed_owned_workspace(self):
         with tempfile.TemporaryDirectory() as folder:
             output=self.fixture(folder);factory,created=self.process_factory()
-            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'assert_review_functions_scope'), \
+            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'assert_preserved_review_payload',side_effect=lambda path:json.loads((path/'package-manifest.json').read_text())), \
                     patch.object(validator,'install',side_effect=self.simulated_install),patch.object(validator.subprocess,'Popen',side_effect=factory):
                 result=validator.validate(output)
+            self.assertEqual(result['functions_file_count'],30)
             self.assertEqual(result['status'],'PASSED_LOCAL_ONLY');self.assertEqual(result['phase'],'COMPLETE')
             self.assertFalse(result['workspace_retained']);self.assertFalse(Path(result['temporary_directory']).exists())
             self.assertEqual([row['event'] for row in result['child_journal']],['STARTING','STARTED','CHILD_READY','CHILD_REJECTED','EXITED'])
             self.assertEqual(len(created),7)
             self.assertEqual([p.wait.call_args.kwargs['timeout'] for p in created],[30,30,30,30,30,45,30])
+
+    def test_m9_outer_label_cannot_bypass_real_payload_before_install(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output=self.fixture(folder)
+            record=json.loads((output/'build-manifest.json').read_text())
+            record['af_payload_source']={'kind':'VERIFIED_M9_ARTIFACT','payload_sha256':validator.PRESERVED_AF_MANIFEST}
+            (output/'build-manifest.json').write_text(json.dumps(record))
+            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'install') as install,patch.object(validator.subprocess,'Popen') as spawn:
+                with self.assertRaises(ValueError):validator.validate(output)
+                install.assert_not_called();spawn.assert_not_called()
+            receipt=json.loads((output/'native-lifecycle-evidence.json').read_text())
+            self.assertIsNone(receipt['functions_file_count'])
 
     def test_existing_attempt_is_never_overwritten_and_separate_receipt_is_required(self):
         with tempfile.TemporaryDirectory() as folder:

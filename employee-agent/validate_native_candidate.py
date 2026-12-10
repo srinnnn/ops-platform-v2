@@ -10,7 +10,8 @@ from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parent/'packaging'))
 from installer import install, digest
-from source_candidate import assert_review_functions_scope
+from source_candidate import assert_preserved_review_payload, PRESERVED_AF_MANIFEST
+from review_payload import verify_payload
 
 URL = 'ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9&application_id=p4-anf-hco-review&task_id=synthetic-task'
 EVENTS = {'STARTING', 'STARTED', 'CHILD_READY', 'CHILD_FINISHED', 'CHILD_REJECTED', 'CHILD_STOP_UNKNOWN', 'STOP_UNKNOWN', 'EXITED'}
@@ -58,6 +59,7 @@ def validate(output, *, synthetic=False, evidence_path=None):
     with destination.open('x', encoding='utf-8') as reserved:
         reserved.write('{"status":"RUNNING_LOCAL_ONLY","phase":"INITIALIZING"}\n')
     manifest, outcomes, processes = {}, [], []
+    functions_file_count = None
     root = profile = None
     phase = 'INITIALIZING'
     journal_cache, rejected_cache = [], 0
@@ -76,7 +78,7 @@ def validate(output, *, synthetic=False, evidence_path=None):
             'client_sha256': manifest.get('client_sha256'), 'payload_sha256': manifest.get('payload_sha256'),
             'installer_sha256': manifest.get('installer_sha256'), 'company_accessed': False,
             'registry_modified': False, 'real_profile_modified': False,
-            'functions_delivery': 'AF_HCO_REVIEW_ONLY', 'functions_file_count': 29,
+            'functions_delivery': 'AF_HCO_REVIEW_ONLY', 'functions_file_count': functions_file_count,
             'temporary_directory': str(root) if root is not None else None,
             'workspace_retained': root is not None and root.exists(),
             'observed_processes': observed,
@@ -95,8 +97,13 @@ def validate(output, *, synthetic=False, evidence_path=None):
         payload = output/'release/review-payloads'/manifest['payload_sha256'][:16]
         declaration = json.loads((payload/'package-manifest.json').read_text())
         assert declaration['functions_delivery'] == 'AF_HCO_REVIEW_ONLY'
-        assert_review_functions_scope(item['path'].removeprefix('code/') for item in declaration['files'] if item['path'].startswith('code/functions/'))
-        assert_review_functions_scope('functions/'+path.relative_to(payload/'code/functions').as_posix() for path in (payload/'code/functions').rglob('*') if path.is_file())
+        if synthetic:
+            assert declaration['mode']=='LOCAL_SYNTHETIC_TEST_ONLY'
+            assert declaration['preserved_af_manifest_sha256']==PRESERVED_AF_MANIFEST
+            declaration=verify_payload(payload,manifest['payload_sha256'])
+        else:
+            declaration=assert_preserved_review_payload(payload)
+        functions_file_count=sum(entry['path'].startswith('code/functions/') for entry in declaration['files'])
         root = Path(tempfile.mkdtemp(prefix='ops-native-pair-'))
         phase = 'INSTALLING'; publish('RUNNING_LOCAL_ONLY')
         installed = root/'installed'

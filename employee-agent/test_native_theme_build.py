@@ -30,7 +30,10 @@ class NativeThemeBuildTests(unittest.TestCase):
     def test_same_main_theme_and_logo_reach_new_parent_and_manifest(self):
         with tempfile.TemporaryDirectory() as folder:
             out=Path(folder)/'candidate';calls=[]
-            def assemble(path,**kwargs):path.mkdir();return 'a'*64
+            def assemble(path,**kwargs):
+                path.mkdir();(path/native.MANIFEST).write_text('{"files":[]}')
+                code=path/'code/functions/p4/review_acceptance.py';code.parent.mkdir(parents=True);code.write_bytes(b'SYNTHETIC_FIXED_M9_CODE')
+                return 'a'*64
             raw_node=b'synthetic-raw-node'
             def node():path=out/'node.exe';path.write_bytes(raw_node);return path
             def compile(argv,**kwargs):
@@ -43,8 +46,13 @@ class NativeThemeBuildTests(unittest.TestCase):
                 driver=layout/'_internal/playwright/driver';driver.mkdir(parents=True);(driver/'node.exe').write_bytes(raw_node)
                 self.assertEqual(kwargs['env']['PYI_PLAYWRIGHT_NODE'],str(out/'node.exe'))
                 self.assertNotIn('PYI_PLAYWRIGHT_NODE_XZ',kwargs['env'])
-            with patch.object(native,'assemble_review_payload',side_effect=assemble),patch.object(native,'verify_payload'),patch.object(native.subprocess,'run',side_effect=compile),patch.object(build,'verify_locked_versions',return_value={'fixture':'locked'}),patch.object(build,'prepare_parent_node',side_effect=node),patch.object(build,'p4_assets',return_value={'component-manifest.json':b'{"files":{}}'}),patch.object(native,'_functions_closure',return_value={}),patch.object(build,'_NODE_BYTES',len(raw_node)),patch('browser_control._NODE_SHA256',sha256(raw_node).hexdigest()):
+            with patch.object(native,'assemble_review_payload',side_effect=assemble),patch.object(native,'verify_payload'),patch.object(native,'assert_preserved_review_payload',return_value={'files':[{'path':'code/functions/p4/review_acceptance.py'}]}),patch.object(native,'preserved_af_provenance',return_value={'kind':'UNIT_TEST_ONLY'}),patch.object(native.subprocess,'run',side_effect=compile),patch.object(build,'verify_locked_versions',return_value={'fixture':'locked'}),patch.object(build,'prepare_parent_node',side_effect=node),patch.object(build,'p4_assets',return_value={'component-manifest.json':b'{"files":{}}'}),patch.object(build,'_NODE_BYTES',len(raw_node)),patch('browser_control._NODE_SHA256',sha256(raw_node).hexdigest()):
                 manifest=native.build_native_review(out)
+            from zipfile import ZipFile
+            with ZipFile(out/'source-snapshot.zip') as archive:
+                self.assertEqual(archive.read('af-child/functions/p4/review_acceptance.py'),b'SYNTHETIC_FIXED_M9_CODE')
+                self.assertIn('af-child/package-manifest.json',archive.namelist())
+            self.assertEqual(manifest['af_payload_source'],{'kind':'UNIT_TEST_ONLY'})
             self.assertEqual(len(calls),1);self.assertFalse(manifest['delivery_acceptance']);self.assertIsNone(manifest['installer_sha256'])
             self.assertEqual(manifest['installed_optional_bytes'],0)
             self.assertEqual(manifest['installed_bytes'],manifest['installed_base_bytes'])

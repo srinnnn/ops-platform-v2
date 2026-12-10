@@ -12,6 +12,17 @@
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 
+#### 14:03 接力事实（优先于下方旧状态）
+
+- 仍⑤进行中、整体60%，⑥—⑧冻结。用户要求独立UI/Demo复查，已启独立ui_demo_review，Ego仅用空间9。实查发现详情补交按钮隐藏表单、单任务详情错误读取/校验跨任务记录、店铺读取状态吞空、三品牌准备表单样式未接入；已及时向用户报具体问题，正在定点修复与实页复核，不报UI已全部符合。
+- 店铺状态公司4件已冻，24测试5.38秒/tsc通过；主源同功能最小回流后实际24项5.45秒通过，加载/empty/error/forbidden分开、授权失败关闭创建。主源仍保公司AF额外流程的来源差异，不整盖原AF界面。
+- AF原live Pioneer范围守卫2件按逐SHA与完整差量核后，本地来源0cf4a0aa9a125495ff27aedc78a63c88cd3be850→主源a3228070f3023d5dfc260e3b83c9df3db15b9ea3。纯采集父27件独立首审无新增阻断，27SHA/53件327904B/22锁与AF保护集合均核；来源8628c645e66adc56823c9f6fe59f4fcc7d6bb69a→主源eaefd92e79a450dc81e4ab9411ae188ded1a1144。主控合后协议/客户端/AF实际38项18.59秒通过；未据此声称正式包体、启动或安装达标。
+- 公司Core41件最终来源逐SHA核实，569项物化SHA/稀疏原索引保留，private trace仅函数名适配、公司preset三件原字节不变；此前必要独立首审无新增阻断。主控本地提交2e8ecab02b2d688378504ddbd55f6161ee9b3c59，未push/CI/SIT发布。证据p4-company-core-merge-20261210-130551/root-commit.json。
+- 公司Functions48件已有必要独审与6项真实HTTP/原算法归档测试回执；现同步主源及客户端两个共享纯模块/公司Docker精确COPY，新增同步差量仍待窄审。原48审查不覆盖后增改动，不借旧回执。
+- UI候选本地4.58秒编译通过，合成预览端口29647/29648，仅三品牌登记/店铺/空任务；业务执行/计算返回未接通，不冒业务成功。三品牌样式修复及详情流程尚未进入该编译包；独审清楚记录未验证项。
+- 原0.3失败包不交付，<60M及完整setup20秒仍未通过；纯父源码合后尚未重新正式构建。本人R/C真实授权回执沿此前记录，BAPE旧P3边界、密钥/trust未变，生产未授权。
+
+
 #### 本次核实（2026-12-10 12:59，北京时间；优先于下方旧快照）
 
 - 后续最新真实授权回执（优先覆盖下方“无COMMITTED写”历史陈述）：本人已回复完成中台登录，Ego空间8接回实读/me=200，jm042403 ACTIVE superadmin，原revision7。仅本人R/C既有品牌/P4归属按原批准确认并读回effective=true，P1/P2/P3始终configured/effective=false。发现三固定P4应用原actions仅view/execute/file.upload且本人员工grant均为空，不能拿管理员权限投影冒员工授权通过；原Rapido只file.download提交422 NOT_APPLIED且operation404，未写grant。按已批准三品牌P4任务与下载动作补齐三个应用file.download声明，分别实际对象核验+OBJECT_VERIFIED ACK（BAPE应用rev3，R/C各rev2）；中途R/C声明409 OPERATION_GATE_OCCUPIED已核NOT_APPLIED/operation404，先核验并确认本任务BAPE声明回执后才重新落实，未动他人/AF回执。

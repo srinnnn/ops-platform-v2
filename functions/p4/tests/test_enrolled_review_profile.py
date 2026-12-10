@@ -3,6 +3,7 @@ import copy
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -27,6 +28,10 @@ def collectors():
 
 def enrolled(monkeypatch):
     cfg, trust, launched = configure(monkeypatch, ('ANF', 'HCO'))
+    service = cli.configured_service_transport({})
+    service.http = httpx.Client(base_url='https://core.invalid/api/core/v1/',
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={'execution': None})))
+    service.close = service.http.close
     rows = collectors()
     for i, row in enumerate(rows, 5):
         monkeypatch.setenv(row['workspace_secret_env'], secret(i))
@@ -120,7 +125,12 @@ def test_enrolled_af_contract_and_listing_keep_original_denials(tmp_path, mutati
     verifier = StopProofVerifier({str(i): TrustedSigner(
         (row['brand_id'], row['application_id'], row['shop_id']), bytes([i + 30]) * 32)
         for i, row in enumerate(rows)})
-    app = create_pilot_app(tmp_path, Authority(), rows, stop_proof_verifier=verifier,
+    class ProfileAuthority(Authority):
+        def devices(self, brand, application):
+            from p4.web_device_authority import CoreReviewDevices
+            return CoreReviewDevices('https://core.invalid', brand=brand, application=application,
+                transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+    app = create_pilot_app(tmp_path, ProfileAuthority(), rows, stop_proof_verifier=verifier,
                            enrolled_review_profile=True)
     with TestClient(app, headers={'X-Test-Owner': 'synthetic-employee'}) as client:
         check_old_task((client, app.state.pilot), mutation)

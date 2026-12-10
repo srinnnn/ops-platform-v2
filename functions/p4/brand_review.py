@@ -288,7 +288,7 @@ class BrandReviews:
         task = self.ws.state.create(owner, digest([brand, APPS[tool], shop, key]), fields)
         task = self.stage_standard(request, task, frozen)
         if tool == "columbia" and frozen["operation"] not in ("web", "coupon"):
-            return self.evaluate(task, frozen, files, None)
+            return self.response(task)
         task = self.ws.changes(task["task_id"], {"state": "WAITING_FOR_CAPTURE"}) if not task.get("review_started") else task
         return self.response(task)
 
@@ -321,7 +321,7 @@ class BrandReviews:
         else:
             frozen, files = self.load(task)
         if tool == "columbia" and task["operation"] not in ("web", "coupon"):
-            return self.evaluate(task, frozen, files, None)
+            return self.response(task)
         return self.response(task)
 
     def capture(self, request, tool, tid, body, *, device=False):
@@ -330,6 +330,8 @@ class BrandReviews:
             task = self.ws.leased(request, tid)
         else:
             task = self.owned(request, tid, tool)
+        if tool == "columbia" and task["operation"] not in ("web", "coupon"):
+            reject("COLLECTION_NOT_REQUIRED", 409)
         if not isinstance(body, dict) or body.get("task_id") != tid or body.get("standard_sha256") != task["standard_sha256"]:
             reject("CAPTURE_BINDING_MISMATCH", 409)
         if body.get("operation", task["operation"]) != task["operation"]:

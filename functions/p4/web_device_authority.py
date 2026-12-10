@@ -108,3 +108,41 @@ class CoreReviewDevices:
         if any(verified.get(k) != v for k, v in expected.items()):
             raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
         return verified
+
+    def read_execution(self, request, task):
+        with self.session(request) as client:
+            response = client.get('my-review-executions/' + task['task_id'], params={
+                'brand_id': self.brand, 'application_id': self.application})
+            if response.status_code == 404:
+                try:
+                    if response.json()['error']['code'] == 'RESOURCE_NOT_FOUND':
+                        return None
+                except (KeyError, TypeError, ValueError):
+                    pass
+                raise HTTPException(503, 'EXECUTION_RECEIPT_UNCONFIRMED')
+            response.raise_for_status()
+            return response.json()
+
+    def service_execution(self, client, task_id, *, body=None, key=None):
+        if (getattr(client, 'brand_id', None), getattr(client, 'application_id', None)) != (self.brand, self.application):
+            raise HTTPException(503, 'TASK_WORKSPACE_SCOPE_MISMATCH')
+        path = client.path + '/' + task_id + '/execution'
+        if body is not None:
+            return client._request_at('POST', path, (202,), idempotency_key=key, json=body)
+        value = client._request_at('GET', path, (200, 404))
+        error = value.get('error') if isinstance(value, dict) else None
+        if isinstance(error, dict) and error.get('code') == 'RESOURCE_NOT_FOUND':
+            return None
+        return value
+
+    def claim_service_execution(self, client, key):
+        if (getattr(client, 'brand_id', None), getattr(client, 'application_id', None)) != (self.brand, self.application):
+            raise HTTPException(503, 'TASK_WORKSPACE_SCOPE_MISMATCH')
+        path = client.path.rsplit('/tasks', 1)[0] + '/execution-claims'
+        return client._request_at('POST', path, (200,), idempotency_key=key, json={})
+
+    def report_service_execution(self, client, task_id, body, key):
+        if (getattr(client, 'brand_id', None), getattr(client, 'application_id', None)) != (self.brand, self.application):
+            raise HTTPException(503, 'TASK_WORKSPACE_SCOPE_MISMATCH')
+        return client._request_at('POST', client.path + '/' + task_id + '/execution/reports', (200,),
+                                  idempotency_key=key, json=body)

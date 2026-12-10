@@ -120,6 +120,7 @@ class Workspace:
         self.stop_proof_verifier = stop_proof_verifier or StopProofVerifier({})
         self.af_hco_review_only = af_hco_review_only
         self.enrolled_review_profile = enrolled_review_profile
+        self.executions = None
         if af_hco_review_only:
             validate_af_hco_profile_scopes(pilots)
             if not all(self.stop_proof_verifier.supports(row) for row in pilots):
@@ -137,12 +138,12 @@ class Workspace:
                 raise ValueError("INVALID_P4_PILOT_SCOPE")
             self.scopes[key] = dict(row)
         if workspace_clients is None:
-            self.state = LocalPilotState(root)
+            self.state = LocalPilotState(root, enrolled_review_profile=enrolled_review_profile)
         else:
             scopes = {key[:2] for key in self.scopes}
             if root is not None or service is None or not scopes or set(workspace_clients) != scopes:
                 raise ValueError("INVALID_P4_WORKSPACE_CONFIGURATION")
-            self.state = CorePilotState(workspace_clients)
+            self.state = CorePilotState(workspace_clients, enrolled_review_profile=enrolled_review_profile)
 
     def employee(self, request, brand, app, shop, tool, action):
         scope = self.scopes.get((brand, app, shop))
@@ -221,7 +222,10 @@ class Workspace:
         return public_task(task, self.state.snapshot(task))
 
     def detail(self, request, tid):
-        return self.public(projected_schedule(self,request,self.owned(request, tid, "view")))
+        task = self.owned(request, tid, "view")
+        if self.executions is not None and self.executions.handles(task):
+            return self.executions.project(request, task)
+        return self.public(projected_schedule(self, request, task))
 
     def stage(self, task, phase, ref, item):
         if self.service is None:
@@ -283,6 +287,8 @@ class Workspace:
 
     def dispatch(self, request, tid):
         task = self.owned(request, tid, "execute")
+        if self.executions is not None and self.executions.handles(task):
+            return self.executions.submit(request, task)
         if task.get('scheduled_for') is not None:
             raise HTTPException(409,'TASK_ALREADY_SCHEDULED')
         self.authority.bind(request, task)
@@ -314,8 +320,10 @@ class Workspace:
         task = self.require_tool(tid)
         if not task.get("execution_id"):
             candidate=request.headers.get('X-P4-Execution-Id','')
-            if (task.get('tool')!='anf' or task.get('execution_contract')!=EXECUTION_CONTRACT
-                    or task.get('scheduled_for') is None or not ID.fullmatch(candidate)):
+            recovering_collector = (self.executions is not None and self.executions.handles(task)
+                                    and not self.executions.offline(task) and task.get('_execution_submission') is not None)
+            if not ID.fullmatch(candidate) or not (recovering_collector or (task.get('tool') == 'anf'
+                    and task.get('execution_contract') == EXECUTION_CONTRACT and task.get('scheduled_for') is not None)):
                 raise HTTPException(409, "TASK_NOT_DISPATCHED")
             # The following Core lease check must prove this candidate before it
             # can reach a read response; GET never persists this recovered ID.
@@ -394,9 +402,16 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
 
     @asynccontextmanager
     async def lifespan(_):
+        runner = None
+        if workspace.executions is not None:
+            import asyncio
+            runner = asyncio.create_task(workspace.executions.run())
         try:
             yield
         finally:
+            if runner is not None:
+                workspace.executions.stopping.set()
+                await runner
             workspace.state.close()
 
     app = FastAPI(
@@ -736,4 +751,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         install_bape_routes(app)
         from .brand_review import install_brand_routes
         install_brand_routes(app)
+        if enrolled_review_profile:
+            from .brand_execution import ReviewExecutions
+            workspace.executions = ReviewExecutions(app)
     return app

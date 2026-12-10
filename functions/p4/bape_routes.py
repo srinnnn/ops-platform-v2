@@ -88,7 +88,6 @@ def install_bape_routes(app):
             "standard_sha256": hashlib.sha256(content).hexdigest()}, key)
         if not task.get("execution_id"):
             workspace.original(request, task["task_id"], content, file.filename)
-            workspace.dispatch(request, task["task_id"])
         return workspace.detail(request, task["task_id"])
 
     @app.get(PREFIX + "/{task_id}")

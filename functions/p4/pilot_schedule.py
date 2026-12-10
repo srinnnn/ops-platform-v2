@@ -145,6 +145,8 @@ def register_pilot_schedules(app,workspace,stamp):
     def schedule(request:Request,tid:str,form:ScheduleInput):
         task=workspace.owned(request,tid,'execute')
         workspace.owned(request,tid,'view')
+        if workspace.executions is not None and workspace.executions.handles(task):
+            return workspace.executions.submit(request, task, form.due_at)
         if task['tool']!='anf' or task.get('execution_contract')!=EXECUTION_CONTRACT:
             raise HTTPException(409,'REVIEW_SCHEDULE_CONTRACT_REQUIRED')
         due=form.due_at.astimezone(timezone.utc)

@@ -178,3 +178,7 @@ Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可�
 受控侧车的 `/api/v1/brands/BAPE/prices/status` 增加 `capabilities.p4_stop_proof` 和 `p4_stop_proof_brand_id`。员工端在下载和上传原表前核对该能力、品牌和店铺。`POST /verifications` 使用原有本机 Bearer、任务 ID 作为 `Idempotency-Key`，并携带与 ANF/HCO 相同的 `p4_execution`。侧车按已登记文件摘要、专用店铺和发起范围保存绑定，再调用固定 V24 核价。完全相同的启动请求读回原批次。绑定不一致返回 409。
 
 同一路由前缀下的 `POST /p4-stop-receipts` 接受 `p4_execution` 的全部字段和 V24 `local_run_id`。只有导出和报告完成、该运行从队列退出且专用 Chrome 会话关闭后，才返回 `P4_STOP_V1` 签名回执。未知运行返回 404，未能确认关闭返回 `409 P4_STOP_NOT_CONFIRMED`。同一运行可重新读回已签发的原回执。未配置签名时，侧车继续支持既有 `/verifications` 请求。
+
+三品牌创建接口仅保存已确认原表，不自动派发或计算。员工在原弹窗确认后调用原 `POST /api/p4/v1/tasks/{task_id}/dispatch`（无正文）或 `/schedule`（仅 `due_at`），`GET` 同任务读取 Core 的真实执行号和排期。离线 Columbia 五模式由同进程按 Core 租约领取，继续调用原算法和原归档，完成回执引用原报告 FileRecord；未知领取沿原键恢复，已开始计算不得重算。
+
+仅当同任务原表已核实、服务端从未提交或已收到确定拒绝、且当前 Core 已授权读回证明没有执行时，任务 GET 才返回 `execution_rejection={outcome:"NOT_APPLIED",code,...}`；定时若已有服务端时间，`due_at` 与 `scheduled_for` 同原确认时刻。首次在提交前因会话防伪等原因被拒时，两者均缺失，可继续原弹窗时间。未知、超时或不可信的未找到响应不构成重新提交依据。

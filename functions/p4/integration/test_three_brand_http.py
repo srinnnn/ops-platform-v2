@@ -30,7 +30,7 @@ def real_core(tmp_path):
     manifest=None
     completed=False
     with log_path.open('wb') as log:
-        process=subprocess.Popen([str(GO),'test','./internal/core','-run','^TestThreeBrandHTTPHarness$','-count=1','-timeout=5m'],
+        process=subprocess.Popen([str(GO),'test','-tags=baseplatform','./internal/core','-run','^TestThreeBrandHTTPHarness$','-count=1','-timeout=5m'],
             cwd=ROOT/'backend',env=env,stdout=log,stderr=subprocess.STDOUT)
         try:
             deadline=time.monotonic()+90

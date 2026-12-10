@@ -119,7 +119,7 @@ def functions_server(manifest):
     clients = {(row['brand_id'],row['application_id']):TaskWorkspaceClient(workspace_http,'P4',row['application_id'],row['brand_id'],
                 lambda row=row:row['workspace_bearer']) for row in manifest['pilots']}
     authority = PilotAuthority(PUBLIC_ORIGIN, CORE_AUTHORITY, service, transport=transport)
-    app = create_pilot_app(None,authority,pilots,service=service,workspace_clients=clients)
+    app = create_pilot_app(None,authority,pilots,service=service,workspace_clients=clients,enrolled_review_profile=True)
     sock=socket.socket();sock.bind(('127.0.0.1',0))
     server=uvicorn.Server(uvicorn.Config(app,access_log=False,log_level='error'))
     thread=threading.Thread(target=server.run,kwargs={'sockets':[sock]},daemon=True)
@@ -202,8 +202,7 @@ def run_batch(manifest, origin):
             report['denied'][tool+'_outsider']=denied.status_code
             changed=employee.put(taskpath+'/original',content=b'synthetic-tamper',headers={'X-P4-Filename':'synthetic.xlsx'})
             assert changed.status_code==422;report['denied'][tool+'_input_tamper']=changed.status_code
-            if tool!='bape':
-                task=json_result(employee.post(PREFIX+'/'+tool+'/tasks/'+tid+'/dispatch'))
+            task=json_result(employee.post(taskpath+'/dispatch'))
             device,assignment,headers=claim_task(core,manifest,pilot,task)
             try:
                 collector=taskpath+'/input' if tool=='bape' else PREFIX+'/'+tool+'/tasks/'+tid+'/collector-context'

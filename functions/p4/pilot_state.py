@@ -60,7 +60,7 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection")},
+        **{k: v for k, v in task.items() if k not in ("_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape") else {}),
@@ -143,7 +143,8 @@ def projection(task):
 class LocalPilotState:
     """Legacy disk state for isolated fixture routes."""
 
-    def __init__(self, root):
+    def __init__(self, root, *, enrolled_review_profile=False):
+        self.enrolled_review_profile = enrolled_review_profile
         self.store = Store(root)
         self.archive = TaskFileArchive(self.store)
 
@@ -151,6 +152,8 @@ class LocalPilotState:
         self.store.db.close()
 
     def create(self, owner, key, fields):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+            fields = {**fields, "summary_version": "p4-review-v2"}
         try:
             task = self.store.create(owner, key, fields, state="AWAITING_ORIGINAL")
         except ValueError as exc:
@@ -217,7 +220,8 @@ class LocalPilotState:
 
 
 class CorePilotState:
-    def __init__(self, clients):
+    def __init__(self, clients, *, enrolled_review_profile=False):
+        self.enrolled_review_profile = enrolled_review_profile
         self.clients = dict(clients)
 
     @staticmethod
@@ -263,6 +267,8 @@ class CorePilotState:
         pass
 
     def create(self, owner, key, fields):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+            fields = {**fields, "summary_version": "p4-review-v2"}
         scope = fields["brand_id"], fields["application_id"]
         task = {
             **fields, "task_id": uuid4().hex, "employee_id": owner,

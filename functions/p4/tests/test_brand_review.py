@@ -1,5 +1,8 @@
 """Synthetic transport tests, with injected engines; no company data or live engine claim."""
 import base64
+import json
+from datetime import datetime, timedelta, timezone
+from time import monotonic, sleep
 from io import BytesIO
 from functools import cache
 from urllib.parse import quote
@@ -52,6 +55,8 @@ class Files:
 def setup(tmp_path, monkeypatch):
     files = Files()
     calls = []
+    executions, claim_receipts = {}, {}
+    workspace = [None]
     def core(req):
         employee = "other" if "other" in req.headers.get("cookie", "") else "employee"
         if req.url.path.endswith("/me"):
@@ -62,9 +67,47 @@ def setup(tmp_path, monkeypatch):
                                 for a in ("view", "execute", "file.upload")]})
         if "/service-task-bindings/" in req.url.path:
             return httpx.Response(200, json={"state": "ACTIVE", "binding_id": "synthetic-binding"})
+        prefix = '/api/core/v1/service-task-workspaces/P4/p4-columbia-review/columbia/'
+        if req.url.path.startswith(prefix):
+            assert req.headers['authorization'] == 'Bearer synthetic-workspace'
+            suffix = req.url.path[len(prefix):]
+            if suffix == 'execution-claims':
+                key = req.headers['Idempotency-Key']
+                if key not in claim_receipts:
+                    queued = next((value for value in executions.values() if value['dispatch_state'] == 'QUEUED'), None)
+                    if queued is None:
+                        return httpx.Response(200, json={'execution': None})
+                    queued.update(dispatch_state='RUNNING', revision=2, lease_id='synthetic-lease',
+                        fencing_token=1, lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=120)).isoformat())
+                    claim_receipts[key] = dict(queued)
+                return httpx.Response(200, json={'execution': claim_receipts[key]})
+            tid = suffix.split('/')[1]
+            if req.method == 'POST' and suffix.endswith('/execution'):
+                body = json.loads(req.content)
+                assert body['expected_revision'] == workspace[0].state.get(tid)['revision']
+                executions[tid] = {'task_id': tid, 'execution_id': 'service-' + tid,
+                    'source_application': 'ops-p4-review', 'revision': 1, 'dispatch_state': 'QUEUED',
+                    'workspace_revision': body['expected_revision'] + 1}
+                return httpx.Response(202, json=executions[tid])
+            if suffix.endswith('/reports'):
+                body = json.loads(req.content); current = executions[tid]
+                assert body['execution_id'] == current['execution_id']
+                assert body['expected_revision'] == current['revision']
+                assert body['lease_id'] == current['lease_id'] and body['fencing_token'] == current['fencing_token']
+                current.update(dispatch_state=body['status'], revision=current['revision'] + 1,
+                    result_ref=body.get('result_ref'), error_code=body.get('error_code'))
+                return httpx.Response(200, json=current)
+            if tid not in executions:
+                return httpx.Response(404, json={'error': {'code': 'RESOURCE_NOT_FOUND'}})
+            return httpx.Response(200, json=executions[tid])
         return httpx.Response(404)
     authority = PilotAuthority(ORIGIN, ORIGIN, files, httpx.MockTransport(core))
-    app = create_pilot_app(tmp_path, authority, SCOPES, service=files)
+    app = create_pilot_app(tmp_path, authority, SCOPES, service=files, enrolled_review_profile=True)
+    workspace[0] = app.state.pilot
+    from platform_task_workspace import TaskWorkspaceClient
+    service_http = httpx.Client(base_url=ORIGIN + '/api/core/v1/', transport=httpx.MockTransport(core))
+    app.state.pilot.state.clients = {('columbia', 'p4-columbia-review'): TaskWorkspaceClient(
+        service_http, 'P4', 'p4-columbia-review', 'columbia', lambda: 'synthetic-workspace')}
     def engine(name, *args):
         calls.append((name, args))
         if name == "preview_columbia":
@@ -79,6 +122,7 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(brand_review, "engine", engine)
     with TestClient(app, base_url=ORIGIN, cookies={SESSION: "synthetic-session", CSRF: "synthetic-csrf"}) as client:
         yield app, client, files, calls
+    service_http.close()
 
 
 @cache
@@ -357,7 +401,18 @@ def test_columbia_original_http_all_historical_modes(setup, monkeypatch, operati
     response = client.post("/api/p4/v1/columbia/tasks" + query, headers=WRITE, json=body)
     assert response.status_code == 201, response.text
     task = response.json()
-    assert task["state"] in ("COMPLETED", "INCOMPLETE")
+    assert task['state'] == 'PREPARED' and not task.get('review_started')
+    path = '/api/p4/v1/tasks/' + task['task_id']
+    submitted = client.post(path + '/dispatch', headers=WRITE)
+    assert submitted.status_code == 200, submitted.text
+    deadline = monotonic() + 30
+    while True:
+        task = client.get(path).json()
+        if task.get('execution_state') in ('EXECUTION_COMPLETED', 'FAILED'):
+            break
+        assert monotonic() < deadline
+        sleep(.02)
+    assert task["state"] == ('FAILED' if variant == 'UNKNOWN' else 'COMPLETED')
     if operation == "direct" and variant == "PASS":
         assert task["result"]["summary"]["status"] == "已核对价格全部一致", task["result"]
     assert task["review_outcome"] == variant, task["result"]
@@ -438,6 +493,11 @@ def test_leased_collector_dispatch_context_capture_and_reject(setup, monkeypatch
     app, client, _, calls = setup
     checked = []
     class Devices:
+        def read_execution(self, request, task):
+            if not any(item[0] == 'dispatch' for item in checked):
+                return None
+            return {'task_id': task['task_id'], 'execution_id': 'synthetic-execution',
+                    'source_application': 'ops-p4-review', 'revision': 1, 'dispatch_state': 'QUEUED'}
         def dispatch(self, request, task):
             checked.append(("dispatch", task["tool"]))
             return "synthetic-execution"

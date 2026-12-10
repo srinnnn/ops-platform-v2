@@ -28,8 +28,11 @@ def release(root, tag):
 
 def fileset(source):
     internal=source.parent/'_internal';internal.mkdir();(internal/'python312.dll').write_bytes(b'parent-runtime-'+source.read_bytes())
-    from build import installation_record
-    record=installation_record(source.parent)
+    # Synthetic transaction fixtures do not claim to be a production build
+    # with the pinned, complete browser runtime.
+    content={'agent.exe':source.read_bytes(),'_internal/python312.dll':(internal/'python312.dll').read_bytes()}
+    record={'name':'agent.exe','sha256':digest(source),'files':{
+        name:{'sha256':sha256(raw).hexdigest(),'size':len(raw)} for name,raw in content.items()},'optional_files':{}}
     (source.parent/'installation-files.json').write_text(json.dumps(record),encoding='utf-8')
     return record
 

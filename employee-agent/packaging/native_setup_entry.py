@@ -7,7 +7,7 @@ import os
 import time
 
 import installer
-from slim_transport import restore_directory
+from slim_transport import restore_directory,restore_tar
 from slim_transport_metadata import TRANSPORT_LAYOUT_SHA256
 
 
@@ -67,15 +67,26 @@ def main():
                 nonlocal prepared
                 if prepared is None:
                     wait_for_transport(source)
-                    root = Path(directories.enter_context(tempfile.TemporaryDirectory(prefix='ops-compact-')))
-                    restore_directory(source, TRANSPORT_LAYOUT_SHA256, root)
-                    prepared = root / 'agent.exe'
+                    transport = source / 'release.tar' if {p.name for p in source.iterdir()} == {'release.tar'} else source
+                    if verify_only:
+                        root = Path(directories.enter_context(tempfile.TemporaryDirectory(prefix='ops-compact-')))
+                        prepared_layout = root / 'agent.exe'
+                    else:
+                        from client_layout import PreparedLayout
+                        prepared_layout = PreparedLayout(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent')
+                        directories.callback(prepared_layout.close)
+                        root = prepared_layout.root
+                    if verify_only:
+                        (restore_tar if transport.is_file() else restore_directory)(transport, TRANSPORT_LAYOUT_SHA256, root)
+                    else:
+                        prepared_layout.restore(transport, TRANSPORT_LAYOUT_SHA256)
+                    prepared = prepared_layout
                 return prepared
             if verify_only:
                 prepared_source=prepare_source()
-                installer.review_release(prepared_source)
+                installer.review_release(Path(prepared_source))
                 from client_layout import source_record
-                source_record(prepared_source.parent)
+                source_record(Path(prepared_source).parent)
                 return 0
             return installer.main(prepare_source=prepare_source, installer_source=container)
     except (OSError, ValueError, RuntimeError):

@@ -4,6 +4,8 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import os
+import stat
 
 DIRECTORY = 'review-payloads'
 MANIFEST = 'package-manifest.json'
@@ -21,18 +23,39 @@ def payload_slot(expected):
 def reject_path(path):
     path = Path(path)
     for item in (path, *path.parents):
-        if item.exists() or item.is_symlink():
+        try:
             info = item.lstat()
-            if item.is_symlink() or getattr(info, 'st_file_attributes', 0) & 0x400 or info.st_nlink != 1:
-                raise ValueError('REVIEW_PAYLOAD_UNTRUSTED')
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400 or info.st_nlink != 1:
+            raise ValueError('REVIEW_PAYLOAD_UNTRUSTED')
     return path
 
 
-def verify_payload(root, expected):
+def _payload(root, expected):
     root = reject_path(root)
     if not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected):
         raise ValueError('REVIEW_PAYLOAD_NOT_PACKAGED')
-    manifest = reject_path(root / MANIFEST).read_bytes()
+    actual = {}
+    def scan(directory):
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                # Windows DirEntry.stat omits st_nlink (reports zero).
+                # lstat supplies the real hard-link count without following.
+                info = os.lstat(entry.path)
+                if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400 or info.st_nlink != 1:
+                    raise ValueError('REVIEW_PAYLOAD_UNTRUSTED')
+                path = Path(entry.path)
+                if stat.S_ISDIR(info.st_mode):
+                    scan(path)
+                elif stat.S_ISREG(info.st_mode):
+                    actual[path.relative_to(root).as_posix()] = (path, info.st_size)
+                else:
+                    raise ValueError('REVIEW_PAYLOAD_UNTRUSTED')
+    scan(root)
+    if MANIFEST not in actual:
+        raise ValueError('REVIEW_PAYLOAD_CONTENT_CHANGED')
+    manifest = actual[MANIFEST][0].read_bytes()
     if sha256(manifest).hexdigest() != expected:
         raise ValueError('REVIEW_PAYLOAD_MANIFEST_CHANGED')
     value = json.loads(manifest)
@@ -45,17 +68,20 @@ def verify_payload(root, expected):
         if not isinstance(name, str) or p.is_absolute() or p.as_posix() != name or '..' in p.parts or '\\' in name or ':' in name or \
                 name in seen or not name.startswith(('runtime/', 'vendor/', 'code/')):
             raise ValueError('INVALID_REVIEW_PAYLOAD_MEMBER')
-        raw = reject_path(root / name).read_bytes()
-        if len(raw) != entry['bytes'] or sha256(raw).hexdigest() != entry['sha256']:
+        if name not in actual or actual[name][1] != entry['bytes']:
             raise ValueError('REVIEW_PAYLOAD_CONTENT_CHANGED')
         seen.add(name)
-    actual = set()
-    for path in root.rglob('*'):
-        reject_path(path)
-        if path.is_file():
-            actual.add(path.relative_to(root).as_posix())
-    if actual != seen | {MANIFEST} or not {'runtime/python.exe', 'code/employee-agent/review_child.py'} <= seen:
+    if set(actual) != seen | {MANIFEST} or not {'runtime/python.exe', 'code/employee-agent/review_child.py'} <= seen:
         raise ValueError('REVIEW_PAYLOAD_CONTENT_CHANGED')
+    return value, actual
+
+
+def verify_payload(root, expected):
+    value, actual = _payload(root, expected)
+    for entry in value['files']:
+        raw = actual[entry['path']][0].read_bytes()
+        if len(raw) != entry['bytes'] or sha256(raw).hexdigest() != entry['sha256']:
+            raise ValueError('REVIEW_PAYLOAD_CONTENT_CHANGED')
     return value
 
 
@@ -69,3 +95,14 @@ def stage_payload(source, destination, expected):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination)
     verify_payload(destination, expected)
+
+
+def move_prepared_payload(source, destination, expected):
+    """Consume this invocation's owned same-volume native reconstruction."""
+    source, destination = Path(source), reject_path(destination)
+    verify_payload(source, expected)
+    if destination.exists():
+        verify_payload(destination, expected)
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    os.rename(source, destination)

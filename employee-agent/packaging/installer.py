@@ -300,6 +300,14 @@ def installed_hash(root):
 
 def review_release(source):
     """Optional multi-file extension; legacy single-executable inputs are unchanged."""
+    value = _review_release_record(source)
+    if value is not None:
+        from review_payload import DIRECTORY, payload_slot, verify_payload
+        verify_payload(Path(source).parent / DIRECTORY / payload_slot(value['payload_sha256']), value['payload_sha256'])
+    return value
+
+
+def _review_release_record(source):
     record = Path(source).parent / 'review-release.json'
     reject_links(record)
     if not record.exists():
@@ -309,8 +317,6 @@ def review_release(source):
             any(not isinstance(value[k], str) or not re.fullmatch('[a-f0-9]{64}', value[k]) for k in ('agent_sha256', 'payload_sha256')) or \
             digest(Path(source)) != value['agent_sha256']:
         raise RuntimeError('配套运行环境记录不符，已停止安装')
-    from review_payload import DIRECTORY, payload_slot, verify_payload
-    verify_payload(record.parent / DIRECTORY / payload_slot(value['payload_sha256']), value['payload_sha256'])
     return value
 
 
@@ -428,7 +434,7 @@ def install(source,root):
     source=Path(source)
     if source.is_dir() and (source/PAYLOAD).exists():return apply_layout(source,Path(root))
     if (source.parent/PAYLOAD).exists():
-        review=review_release(source)
+        review=_review_release_record(source)
         if review is None:raise RuntimeError('AF/HCO配套运行环境缺失')
         stage_review_release(source,root,review)
         return apply_layout(source.parent,Path(root))
@@ -440,7 +446,7 @@ def upgrade(source,root):
     source=Path(source)
     if source.is_dir() and (source/PAYLOAD).exists():return apply_layout(source,Path(root),upgrade_existing=True)
     if (source.parent/PAYLOAD).exists():
-        review=review_release(source)
+        review=_review_release_record(source)
         if review is None:raise RuntimeError('AF/HCO配套运行环境缺失')
         stage_review_release(source,root,review)
         return apply_layout(source.parent,Path(root),upgrade_existing=True)
@@ -456,15 +462,31 @@ def uninstall(root,registry=None):
 
 
 def install_product(source,root,*,upgrading=False,installer_source=None):
-    from client_layout import PAYLOAD,install_with_integration
+    from client_layout import PreparedLayout
+    try:
+        return _install_product(source,root,upgrading=upgrading,installer_source=installer_source)
+    finally:
+        if isinstance(source,PreparedLayout):source.release_af()
+
+
+def _install_product(source,root,*,upgrading=False,installer_source=None):
+    from client_layout import PAYLOAD,PreparedLayout,install_with_integration
+    prepared=source if isinstance(source,PreparedLayout) else None
     source=Path(source)
     if getattr(sys,'frozen',False) and installer_source is None:
         raise RuntimeError('请使用完整离线安装包')
     if (source.parent/PAYLOAD).is_file():
-        review=review_release(source)
+        if prepared is not None and prepared.checksum(source.parent/'review-release.json')!=digest(source.parent/'review-release.json'):
+            raise RuntimeError('本次解包配套记录已更改')
+        review=_review_release_record(source)
         if review is None:raise RuntimeError('AF/HCO配套运行环境缺失')
-        stage_review_release(source,root,review)
-        return install_with_integration(source.parent,Path(root),upgrading=upgrading,installer_source=installer_source)
+        if prepared is None:
+            stage_review_release(source,root,review)
+        else:
+            from review_payload import DIRECTORY,payload_slot
+            slot=payload_slot(review['payload_sha256'])
+            prepared.stage_review(source.parent/DIRECTORY/slot,Path(root)/DIRECTORY/slot,review['payload_sha256'])
+        return install_with_integration(prepared if prepared is not None else source.parent,Path(root),upgrading=upgrading,installer_source=installer_source)
     result=upgrade(source,root) if upgrading else install(source,root)
     if getattr(sys,'frozen',False):
         if installer_source is None:raise RuntimeError('请使用完整离线安装包')

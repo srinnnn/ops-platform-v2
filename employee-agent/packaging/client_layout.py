@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import winreg
+from contextlib import contextmanager
 from installer import (APP, MARKER, UPGRADE, UNINSTALL, checked, reject_links, digest, publish_new,
     WindowsUninstallRegistry, register_system_entry, _recover_single, _uninstall_single)
 PAYLOAD='installation-files.json'
@@ -135,6 +136,10 @@ def ordinary_files(root):
     return found
 
 def verify_layout(root, record, *, partial=False, strict=False):
+    return _verify_layout(root,record,partial=partial,strict=strict)
+
+
+def _verify_layout(root, record, *, partial=False, strict=False, checksum=digest):
     root = checked(root)
     files = layout_files(record)
     actual = {}
@@ -163,7 +168,7 @@ def verify_layout(root, record, *, partial=False, strict=False):
     for name,path in actual.items():
         item=files[name]
         if (not path.is_file() or item['size'] is not None and path.stat().st_size != item['size']
-                or digest(path) != item['sha256']):
+                or checksum(path) != item['sha256']):
             raise RuntimeError('安装运行文件已更改，已保留文件')
     return record
 
@@ -174,15 +179,152 @@ def record_id(record):
 def source_record(source):
     source=checked(source)
     record=validate_layout(read_record(source/PAYLOAD))
-    for name,item in layout_files(record).items():
-        path=source/name
-        for parent in (path,*path.parents):
-            if parent==source.parent:break
-            reject_links(parent)
-        if not path.exists() and name in record['optional_files']:continue
-        if not path.is_file() or path.stat().st_size!=item['size'] or digest(path)!=item['sha256']:
-            raise RuntimeError('安装来源文件不完整或已更改')
+    verify_layout(source,record)
     return record
+
+
+class PreparedLayout:
+    """Own only this invocation's native reconstruction, never an old source."""
+    def __init__(self, parent):
+        parent=checked(parent)
+        parent.mkdir(parents=True,exist_ok=True)
+        self.directory=tempfile.TemporaryDirectory(prefix='ops-compact-',dir=parent)
+        self.root=Path(self.directory.name)
+        self._restored=None
+        self._af_handles={}
+
+    @staticmethod
+    def _file_id(path):
+        value=path.lstat()
+        return (value.st_dev,value.st_ino,value.st_size,value.st_nlink,getattr(value,'st_file_attributes',0))
+
+    @contextmanager
+    def _write_restored(self,path):
+        name=Path(path).relative_to(self.root).as_posix()
+        if not name.startswith('review-payloads/'):
+            with path.open('xb') as out:yield out
+            return
+        import ctypes,msvcrt
+        from ctypes import wintypes
+        kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+        kernel.CreateFileW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
+        kernel.CreateFileW.restype=wintypes.HANDLE
+        kernel.GetCurrentProcess.restype=wintypes.HANDLE
+        kernel.DuplicateHandle.argtypes=[wintypes.HANDLE,wintypes.HANDLE,wintypes.HANDLE,ctypes.POINTER(wintypes.HANDLE),wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+        kernel.DuplicateHandle.restype=wintypes.BOOL
+        kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+        handle=kernel.CreateFileW(str(path),0xC0000000,0x1|0x4,None,1,0x80,None)
+        if handle==wintypes.HANDLE(-1).value:raise ctypes.WinError(ctypes.get_last_error())
+        try:fd=msvcrt.open_osfhandle(handle,os.O_BINARY|os.O_RDWR)
+        except BaseException:
+            kernel.CloseHandle(handle);raise
+        with os.fdopen(fd,'w+b') as stream:
+            yield stream
+            stream.flush()
+            duplicate=wintypes.HANDLE();process=kernel.GetCurrentProcess()
+            if not kernel.DuplicateHandle(process,handle,process,ctypes.byref(duplicate),0x80000000,False,0):
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:self._af_handles[name]=(duplicate.value,self._file_id(path))
+            except BaseException:
+                kernel.CloseHandle(duplicate);raise
+
+    def release_af(self):
+        if self._af_handles:
+            import ctypes
+            kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+            kernel.CloseHandle.argtypes=[ctypes.c_void_p]
+            for name,(handle,_) in list(self._af_handles.items()):
+                # Consume each proof before releasing its write protection.
+                if self._restored is not None:self._restored.pop(name,None)
+                del self._af_handles[name]
+                kernel.CloseHandle(handle)
+
+    @staticmethod
+    def _identity(path):
+        value=path.lstat()
+        return (value.st_dev,value.st_ino,value.st_size,value.st_mtime_ns,value.st_ctime_ns,
+                value.st_nlink,getattr(value,'st_file_attributes',0))
+
+    def restore(self, source, expected):
+        from slim_transport import restore_directory,restore_tar
+        try:
+            layout=(restore_tar if Path(source).is_file() else restore_directory)(source,expected,self.root,_writer=self._write_restored)
+        except BaseException:
+            self.release_af();raise
+        # Only this successful native reconstruction can supply these facts.
+        # No old directory, marker or caller-provided manifest is trusted.
+        try:
+            files={row['path']:(row['sha256'],row['bytes']) for row in layout['release_files']}
+            files[APP]=(layout['original_exe_sha256'],layout['original_exe_bytes'])
+            self._restored={name:(checksum,size,self._af_handles[name][1] if name.startswith('review-payloads/') else self._identity(self.root/name)) for name,(checksum,size) in files.items()}
+        except BaseException:
+            self.release_af();raise
+
+    def checksum(self, path):
+        if self._restored is None:return digest(path)
+        name=Path(path).relative_to(self.root).as_posix()
+        # AF proof is usable only while the same object is OS write-protected.
+        if name.startswith('review-payloads/'):
+            held=self._af_handles.get(name)
+            if held is None:return digest(path)
+            if self._file_id(Path(path))!=held[1]:raise ValueError('REVIEW_PAYLOAD_UNTRUSTED')
+            return self._restored[name][0]
+        item=self._restored.get(name)
+        if item is None or self._identity(Path(path))!=item[2]:
+            raise RuntimeError('本次解包文件已更改，已停止安装')
+        return item[0]
+
+    def record(self, source):
+        if self._restored is None:return source_record(source)
+        if self.checksum(self.root/PAYLOAD)!=digest(self.root/PAYLOAD):
+            raise RuntimeError('本次解包清单已更改')
+        record=validate_layout(read_record(self.root/PAYLOAD))
+        return _verify_layout(self.root,record,checksum=self.checksum)
+
+    def stage_review(self, source, destination, expected):
+        from review_payload import move_prepared_payload
+        if self._restored is None or not self._af_handles:
+            return move_prepared_payload(source,destination,expected)
+        from review_payload import _payload,verify_payload,reject_path
+        value,actual=_payload(source,expected)
+        for name,(path,_) in actual.items():
+            key=path.relative_to(self.root).as_posix()
+            if key not in self._af_handles or self._file_id(path)!=self._af_handles[key][1]:
+                raise ValueError('REVIEW_PAYLOAD_UNTRUSTED')
+        for entry in value['files']:
+            if self.checksum(actual[entry['path']][0])!=entry['sha256']:
+                raise ValueError('REVIEW_PAYLOAD_CONTENT_CHANGED')
+        destination=reject_path(destination)
+        if destination.exists():
+            verify_payload(destination,expected)
+            self.release_af()
+            return
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        # No reusable proof survives the final release-and-rename boundary.
+        self.release_af()
+        os.rename(source,destination)
+
+    def __fspath__(self):
+        return str(self.root/APP)
+
+    def close(self):
+        self.release_af()
+        self.directory.cleanup()
+
+    def stage(self, source, destination, record, **unused):
+        # _apply_layout has just fully verified the reconstructed file set.
+        # Existing destinations never acquire ownership from their name.
+        destination=checked(destination)
+        if destination.exists():
+            return copy_layout(source,destination,record,bundle=True)
+        destination.mkdir()
+        publish_new(destination/MARKER,json.dumps(record,sort_keys=True).encode())
+        for name in ('_internal',APP):
+            reject_links(self.root/name)
+            os.rename(self.root/name,destination/name)
+
+    def apply(self, root, **options):
+        return _apply_layout(self.root,root,stage_source=self.stage,read_source=self.record,**options)
 
 def copy_layout(source, destination, record, *, bundle=False, strict=True):
     destination=checked(destination)
@@ -281,8 +423,12 @@ def recover_upgrade(root):
     return _recover_single(root)
 
 def apply_layout(source, root, *, upgrade_existing=False, finalize=None, registry=None):
+    return _apply_layout(source,root,upgrade_existing=upgrade_existing,finalize=finalize,registry=registry)
+
+
+def _apply_layout(source, root, *, upgrade_existing=False, finalize=None, registry=None, stage_source=copy_layout, read_source=source_record):
     root=checked(root);recover_upgrade(root)
-    new=source_record(source)
+    new=read_source(source)
     old=read_record(root/MARKER) if (root/MARKER).exists() else None
     if old is not None:
         verify_layout(root,old)
@@ -301,7 +447,7 @@ def apply_layout(source, root, *, upgrade_existing=False, finalize=None, registr
             raise
         return '已安装'
     stage=root/('layout.stage.'+record_id(new))
-    copy_layout(source,stage,new,bundle=True)
+    stage_source(source,stage,new,bundle=True)
     if old is not None:
         backup=root/('layout.previous.'+record_id(old))
         copy_layout(root,backup,old)
@@ -452,11 +598,14 @@ def restore_integration(snapshot):
             finally:temporary.unlink(missing_ok=True)
 
 def install_with_integration(source,root,*,upgrading=False,installer_source=None):
+    prepared=source if isinstance(source,PreparedLayout) else None
+    apply=prepared.apply if prepared is not None else lambda root,**options:apply_layout(Path(source),root,**options)
+    source=prepared.root if prepared is not None else source
     if not getattr(sys,'frozen',False):
-        return apply_layout(Path(source),Path(root),upgrade_existing=upgrading)
+        return apply(Path(root),upgrade_existing=upgrading)
     if not Path(source).is_dir() or not (Path(source)/PAYLOAD).is_file():
         raise RuntimeError('当前运行程序不含完整安装载荷，请使用完整安装包')
-    source_record(Path(source))
+    # apply performs complete byte verification before its first mutation.
     registry=WindowsUninstallRegistry(root);registry.assert_owned()
     # Finish an earlier journal before taking a new registry baseline.
     recover_upgrade(root)
@@ -467,4 +616,4 @@ def install_with_integration(source,root,*,upgrading=False,installer_source=None
     def finish():
         register_system_entry(root,setup,registry)
         prepare_installed_collectors(root)
-    return apply_layout(Path(source),Path(root),upgrade_existing=upgrading,finalize=finish,registry=previous)
+    return apply(Path(root),upgrade_existing=upgrading,finalize=finish,registry=previous)

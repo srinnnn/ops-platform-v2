@@ -15,7 +15,7 @@ sys.path.insert(0, str(AGENT))
 from build import verify_locked_versions
 from installer import review_release
 from client_layout import source_record
-from slim_transport import restore_directory, digest
+from slim_transport import restore_directory, restore_tar, digest, HEX, MAX_FILES, MAX_BYTES
 from review_payload import verify_payload, payload_slot, DIRECTORY
 from packaging_limits import MAX_WINDOWS_INSTALLER_BYTES, require_installer_size
 
@@ -80,6 +80,29 @@ def container_script(shell, transport, output):
     return '\n'.join(lines) + '\n'
 
 
+def pack_transport(archive, destination):
+    """Keep the existing TAR members; NSIS supplies the only compression."""
+    seen=set();total=0;layout_sha=None
+    with tarfile.open(archive,'r:*') as source,tarfile.open(destination,'x',format=tarfile.USTAR_FORMAT) as target:
+        for member in source:
+            if not member.isfile() or member.name in seen or not (member.name=='layout.json' or member.name.startswith('blobs/') and HEX.fullmatch(member.name[6:])):
+                raise ValueError('INVALID_TRANSPORT_MEMBER')
+            seen.add(member.name);total+=member.size
+            if member.size<0 or len(seen)>MAX_FILES or total>MAX_BYTES:
+                raise ValueError('TRANSPORT_TOO_LARGE')
+            if member.name=='layout.json':
+                if len(seen)!=1 or member.size>4*1024*1024:raise ValueError('INVALID_TRANSPORT_LAYOUT')
+                with source.extractfile(member) as inp:
+                    import hashlib,io
+                    raw=inp.read();layout_sha=hashlib.sha256(raw).hexdigest()
+                    target.addfile(member,io.BytesIO(raw))
+            else:
+                if layout_sha is None:raise ValueError('INVALID_TRANSPORT_LAYOUT')
+                with source.extractfile(member) as inp:target.addfile(member,inp)
+    if layout_sha is None:raise ValueError('INVALID_TRANSPORT_LAYOUT')
+    return layout_sha
+
+
 def build(release, archive, compiler, output):
     release, archive, compiler, output = map(Path, (release, archive, compiler, output))
     if os.name != 'nt' or not output.is_absolute() or output.exists():
@@ -95,21 +118,11 @@ def build(release, archive, compiler, output):
     output.mkdir(parents=True)
     transport = output / 'transport'
     transport.mkdir()
-    # Never use extractall: validate names and regular-file type before writes.
-    with tarfile.open(archive, 'r:xz') as tar:
-        for member in tar:
-            if not member.isfile() or not (member.name == 'layout.json' or
-                    (member.name.startswith('blobs/') and len(member.name) == 70 and
-                     all(c in '0123456789abcdef' for c in member.name[6:]))):
-                raise ValueError('INVALID_TRANSPORT_MEMBER')
-            path = transport / member.name
-            path.parent.mkdir(exist_ok=True)
-            with tar.extractfile(member) as inp, path.open('xb') as out:
-                shutil.copyfileobj(inp, out)
-    layout_sha = digest(transport / 'layout.json')
+    native_tar=transport/'release.tar'
+    layout_sha = pack_transport(archive,native_tar)
     restored = output / 'restored-verification'
     restored.mkdir()
-    restore_directory(transport, layout_sha, restored)
+    restore_tar(native_tar, layout_sha, restored)
     originals = {'agent.exe', 'review-release.json'} | {
         p.relative_to(release).as_posix() for p in (release / DIRECTORY).rglob('*') if p.is_file()}
     originals |= {'installation-files.json'} | {p.relative_to(release).as_posix() for p in (release/'_internal').rglob('*') if p.is_file()}
@@ -149,7 +162,7 @@ def build(release, archive, compiler, output):
         'installer_sha256':digest(setup), 'zip_bytes':zipped.stat().st_size, 'zip_sha256':digest(zipped),
         'max_installer_bytes':MAX_INSTALLER_BYTES, 'all_original_bytes_match':True, 'restored_files':len(originals),
         'agent_sha256':record['agent_sha256'], 'payload_sha256':record['payload_sha256'], 'layout_sha256':layout_sha,
-        'transport_sha256':digest(archive), 'source_files':sources, 'dependencies':dependencies,
+        'transport_sha256':digest(archive), 'native_tar_sha256':digest(native_tar), 'source_files':sources, 'dependencies':dependencies,
         'compiler':{'version':version, 'sha256':digest(compiler)}, 'signed':False, 'sit_tested':False,
         'installer':str(setup), 'zip':str(zipped)}
     (output / 'build-manifest.json').write_text(json.dumps(proof, indent=2), encoding='utf8')

@@ -66,16 +66,94 @@ def create_af_hco_review_profile(raw, resources):
     return app
 
 
+def create_enrolled_review_profile(af_raw, collectors_raw, resources):
+    """Only the existing AF/HCO contract and the three explicitly enrolled collectors."""
+    from .pilot import create_pilot_app, validate_af_hco_profile_scopes
+    from .pilot_authority import PilotAuthority
+    from .sit_container import configured_pilot_workspaces
+    from .stop_proof import configured_stop_proof_verifier, strict_json
+
+    if os.getenv("OPS_P4_REQUIRE_PORTABLE_PROOF") not in (None, "", "1"):
+        raise ValueError("P4_PORTABLE_PROOF_REQUIRED")
+    try:
+        cfg, source = strict_json(af_raw), strict_json(collectors_raw)
+        if (not isinstance(cfg, dict) or set(cfg) != {
+                "public_origin", "biore_archive_core_origin", "review_pilots"}
+                or not isinstance(source, dict) or not isinstance(source.get("review_pilots"), list)):
+            raise ValueError()
+        af = validate_af_hco_profile_scopes(cfg["review_pilots"])
+        if len(af) != 2:
+            raise ValueError()
+        allowed_fields = {"brand", "brand_id", "application_id", "shop_id", "tool", "operation",
+                          "label", "workspace_secret_env"}
+        for row in af:
+            if set(row) - allowed_fields or row.get("workspace_secret_env") != "OPS_P4_" + row["brand"] + "_WORKSPACE_SECRET":
+                raise ValueError()
+        # Read only these three rows; historical daily/Biore settings are not
+        # application inputs to this dedicated listener.
+        expected = {
+            ("bape", "BAPE", "b3fcfcc319ba669fae2a92780cc62601", "p4-bape-price-verification", "22"),
+            ("rapido", "RAPIDO", "842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"),
+            ("columbia", "Columbia", "44fb5b8cf9f4700a8ca57bd06605377e", "p4-columbia-review", "sit-columbia-review"),
+        }
+        if any(not isinstance(row, dict) for row in source["review_pilots"]):
+            raise ValueError()
+        collectors = [row for row in source["review_pilots"] if row.get("tool") in {"bape", "rapido", "columbia"}]
+        actual = {(row.get("tool"), row.get("brand"), row.get("brand_id"), row.get("application_id"), row.get("shop_id"))
+                  for row in collectors}
+        if len(collectors) != 3 or actual != expected:
+            raise ValueError()
+        for row in collectors:
+            if row.get("workspace_secret_env") != "OPS_P4_" + row["brand"].upper() + "_WORKSPACE_SECRET":
+                raise ValueError()
+    except (TypeError, KeyError, ValueError) as exc:
+        raise ValueError("INVALID_ENROLLED_REVIEW_PROFILE") from exc
+    pilots = [*af, *collectors]
+    transport = configured_service_transport({**cfg, "mode": "af_hco_review"})
+    if transport is None:
+        raise ValueError("CORE_SERVICE_TRANSPORT_REQUIRED")
+    resources.callback(transport.close)
+    workspaces = configured_pilot_workspaces(pilots, transport, transport.workload_bearer())
+    # The union is validated once. No global environment switching or partial
+    # verifier may accept another application's configured signer by accident.
+    verifier = configured_stop_proof_verifier(pilots, blocked_credentials={
+        transport.workload_bearer(), *(client.bearer() for client in workspaces.values()),
+    })
+    if not all(verifier.supports(row) for row in pilots):
+        raise ValueError("P4_PORTABLE_PROOF_NOT_READY")
+    authority = PilotAuthority(cfg["public_origin"], cfg["biore_archive_core_origin"], transport)
+    app = create_pilot_app(None, authority, pilots, service=transport,
+                          workspace_clients=workspaces, stop_proof_verifier=verifier,
+                          enrolled_review_profile=True)
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok", "service": "p4", "portable_stop_proof": {
+            row["brand"].lower(): verifier.supports(row) for row in pilots}}
+    return app
+
+
 def main(*, wrap_application=None):
     p=argparse.ArgumentParser(description='P4 coordinator')
     config_entry = p.add_mutually_exclusive_group(required=True)
     config_entry.add_argument("--config")
     config_entry.add_argument("--first-pilots-from-env", action="store_true")
     config_entry.add_argument("--af-hco-review-from-env", action="store_true")
+    config_entry.add_argument("--enrolled-reviews-from-env", action="store_true")
     p.add_argument('--port',type=int,default=19140)
     p.add_argument('--resume-biore-archive',metavar='TASK_ID')
     p.add_argument('--container',action='store_true')
     args = p.parse_args()
+    if args.enrolled_reviews_from_env:
+        if not args.container or os.getenv("ENV_ORIGIN") != "sit" or args.resume_biore_archive:
+            p.error("enrolled-reviews-from-env requires its dedicated SIT container")
+        with ExitStack() as resources:
+            app = create_enrolled_review_profile(os.getenv("OPS_AF_HCO_REVIEW_CONFIG_JSON", ""),
+                os.getenv("OPS_FIRST_PILOTS_CONFIG_JSON", ""), resources)
+            if wrap_application is not None:
+                app = wrap_application(app)
+            import uvicorn
+            uvicorn.run(app, host="0.0.0.0", port=args.port, workers=1, proxy_headers=False)
+        return
     if args.af_hco_review_from_env:
         if not args.container or os.getenv("ENV_ORIGIN") != "sit" or args.resume_biore_archive:
             p.error("af-hco-review-from-env requires its dedicated SIT container")

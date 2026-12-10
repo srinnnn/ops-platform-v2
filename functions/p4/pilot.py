@@ -115,10 +115,11 @@ def safe_name(name, suffix):
 
 
 class Workspace:
-    def __init__(self, root, authority, pilots, service, workspace_clients, stop_proof_verifier, *, af_hco_review_only=False):
+    def __init__(self, root, authority, pilots, service, workspace_clients, stop_proof_verifier, *, af_hco_review_only=False, enrolled_review_profile=False):
         self.authority, self.service = authority, service
         self.stop_proof_verifier = stop_proof_verifier or StopProofVerifier({})
         self.af_hco_review_only = af_hco_review_only
+        self.enrolled_review_profile = enrolled_review_profile
         if af_hco_review_only:
             validate_af_hco_profile_scopes(pilots)
             if not all(self.stop_proof_verifier.supports(row) for row in pilots):
@@ -166,8 +167,11 @@ class Workspace:
         self.require_profile_task(task)
         return task
 
+    def strict_af_hco_scope(self, application):
+        return self.af_hco_review_only or self.enrolled_review_profile and application == APPS['anf']
+
     def require_profile_task(self, task):
-        if self.af_hco_review_only and not af_hco_review_task(task):
+        if self.strict_af_hco_scope(task.get('application_id')) and not af_hco_review_task(task):
             raise HTTPException(404, "TASK_NOT_FOUND")
         return task
 
@@ -384,9 +388,9 @@ async def read_body(req):
     return bytes(content)
 
 
-def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients=None, stop_proof_verifier=None, af_hco_review_only=False):
+def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients=None, stop_proof_verifier=None, af_hco_review_only=False, enrolled_review_profile=False):
     workspace = Workspace(root, authority, pilots, service, workspace_clients, stop_proof_verifier,
-                          af_hco_review_only=af_hco_review_only)
+                          af_hco_review_only=af_hco_review_only, enrolled_review_profile=enrolled_review_profile)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -434,7 +438,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     def device(request: Request, brand_id: str, application_id: str, task_type: str | None = None):
         if not any(key[:2] == (brand_id, application_id) for key in workspace.scopes):
             raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
-        if af_hco_review_only and task_type not in (None, "review"):
+        if workspace.strict_af_hco_scope(application_id) and task_type not in (None, "review"):
             raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
         employee = authority.employee(request, brand_id, application_id, "execute")
         return authority.devices(brand_id, application_id).device(request, employee)
@@ -446,7 +450,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         owner = authority.employee(request, brand_id, application_id, "view")
         shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
         result=workspace.state.listing(owner, brand_id, application_id, shops, cursor)
-        if af_hco_review_only:
+        if workspace.strict_af_hco_scope(application_id):
             verified = []
             for item in result['items']:
                 try:

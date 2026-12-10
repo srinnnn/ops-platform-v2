@@ -55,7 +55,7 @@ def test_generation_workbook_keeps_text_and_enforces_original_size_limit(monkeyp
 
 
 def test_generation_execute_without_download_denied_before_reading_source(setup,monkeypatch):
-    # 既有权限传输夹具只有 view/execute；不能仅凭 execute 返回完整加工文件。
+    # 既有权限传输夹具不含 file.download；不能仅凭 execute 返回完整加工文件。
     app,client,_,_=setup
     body={'brand_id':'rapido','application_id':'p4-rapido-review','shop_id':'rapido-shop',
           'standard':{'operation':'listing_before','files':{

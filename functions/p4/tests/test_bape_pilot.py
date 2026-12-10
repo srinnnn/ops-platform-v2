@@ -57,7 +57,8 @@ def test_bape_confirmed_mapping_and_inspection():
               "shop_id":"shop","mapping":json.dumps(MAPPING)}, "headers":{"Idempotency-Key":"create"}}
     assert client.post(PREFIX+"/inspection", **kwargs).json()["sheets"][0]["rows"][0]["values"] == ["PLU","目标价"]
     assert client.post(PREFIX, **kwargs).status_code == 202
-    assert called == [("shop","bape","execute"), ("shop","bape","execute"), "t"]
+    assert called == [("shop","bape","execute"), ("shop","bape","file.upload"),
+                      ("shop","bape","execute"), ("shop","bape","file.upload"), "t"]
     kwargs["data"]["mapping"] = json.dumps({**MAPPING, "price_column":1})
     assert client.post(PREFIX, **kwargs).status_code == 422
 

@@ -270,6 +270,7 @@ class BrandReviews:
         if not isinstance(brand, str) or not isinstance(shop, str):
             reject("INVALID_REVIEW_SCOPE")
         owner = self.ws.employee(request, brand, APPS[tool], shop, tool, "execute")
+        self.ws.employee(request, brand, APPS[tool], shop, tool, "file.upload")
         if not isinstance(key, str) or not 1 <= len(key) <= 160:
             reject("IDEMPOTENCY_KEY_REQUIRED")
         frozen, files = confirmed_standard(tool, body)
@@ -499,6 +500,7 @@ def install_brand_routes(app):
     @app.post(PREFIX + "/columbia/preview")
     def columbia_preview(request: Request, body: dict, brand_id: str, shop_id: str):
         reviews.ws.employee(request, brand_id, APPS["columbia"], shop_id, "columbia", "execute")
+        reviews.ws.employee(request, brand_id, APPS["columbia"], shop_id, "columbia", "file.upload")
         frozen, files = standard("columbia", body)
         value, fingerprint = preview_value(frozen, files)
         return {"preview": value, "preview_sha256": fingerprint}

@@ -59,7 +59,7 @@ def setup(tmp_path, monkeypatch):
         if req.url.path.endswith("/me/permissions"):
             return httpx.Response(200, json={"employee_id": employee, "brand_id": req.url.params["brand_id"],
                 "permissions": [{"module_id": "P4", "application_id": req.url.params["application_id"], "action": a}
-                                for a in ("view", "execute")]})
+                                for a in ("view", "execute", "file.upload")]})
         if "/service-task-bindings/" in req.url.path:
             return httpx.Response(200, json={"state": "ACTIVE", "binding_id": "synthetic-binding"})
         return httpx.Response(404)

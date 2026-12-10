@@ -45,6 +45,7 @@ def install_bape_routes(app):
     def inspect(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                 shop_id: str = Form()):
         workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
         content, book = _workbook(file)
         try:
             sheets = []
@@ -71,6 +72,7 @@ def install_bape_routes(app):
                shop_id: str = Form(), mapping: str = Form(),
                key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
         workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
         try:
             params = validate_parameters({"mapping": json.loads(mapping)})
         except ValueError:

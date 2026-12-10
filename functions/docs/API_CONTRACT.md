@@ -143,6 +143,8 @@ Portal 对已排队的 ANF/HCO 活动复核、BAPE 价格核验任务提供 `ops
 
 员工机仅采集、下载和上传原始材料；业务解析、映射、核价及结果由Functions独立完成。三品牌旧 `/tasks/{task_id}/results` 与 `/archive/output` 不接受员工自报结果。
 
+三品牌内联原表的创建、Columbia预览及BAPE检查入口在原表解析或创建任务前同时核对本人execute与file.upload；缺上传权直接返回403，不创建任务或触发归档，Core原有写入前和提交时的上传权限校验仍保留。
+
 Rapido/Columbia通过 `POST /{tool}/tasks/{task_id}/dispatch` 使用已有任务派发。设备端 `collector-context`、`collector-result` 的GET及 `collector-captures` 的POST均使用当前execution/lease/fencing和既有设备授权验证，不以任务编号代替租约。context仅返回任务范围、标准摘要和文件元数据，不把标准Excel交给本机计算。采集必须明确 `collection_complete=true`；结果读回核Functions来源、标准/采集/结果摘要和实际归档。
 
 Rapido券context附 `coupon_state={revision,capture_sha256,rules,records,reviews,timeReview}`，未采集时规则和时间核查为null。时间核查由服务端原算法产生，客户端仅展示。`POST /rapido/tasks/{task_id}/collector-coupon-reviews` 经同一租约校验，使用与员工会话 `/coupon-reviews` 相同的标准/采集摘要、expected_revision和人工reviews契约。原指纹由服务端绑定；旧版本返回409，未知响应不自动重放。初始归档及历次人工复核文件保持不可变；当前公开结果与output文件对应同一已验证revision，历史文件沿原任务及文件权限授权读取。归档未确认时不得将新结论发布为已完成；同包重试只恢复该次归档。Portal不再要求员工传手工JSON采集单。

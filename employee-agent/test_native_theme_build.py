@@ -31,7 +31,8 @@ class NativeThemeBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             out=Path(folder)/'candidate';calls=[]
             def assemble(path,**kwargs):path.mkdir();return 'a'*64
-            def node(path):archive=path/'node.exe.xz';archive.write_bytes(b'fixture');return archive
+            raw_node=b'synthetic-raw-node'
+            def node():path=out/'node.exe';path.write_bytes(raw_node);return path
             def compile(argv,**kwargs):
                 calls.append(argv)
                 spec=Path(argv[-1]).read_text(encoding='utf-8')
@@ -39,11 +40,14 @@ class NativeThemeBuildTests(unittest.TestCase):
                 self.assertEqual((out/'native-source/assets/baozun-rsc.png').read_bytes(),(native.ROOT/'assets/baozun-rsc.png').read_bytes())
                 layout=out/'client/app';(layout/'_internal').mkdir(parents=True)
                 (layout/'agent.exe').write_bytes(b'SYNTHETIC_NOT_EXECUTABLE');(layout/'_internal/python312.dll').write_bytes(b'fixture')
-            with patch.object(native,'assemble_review_payload',side_effect=assemble),patch.object(native,'verify_payload'),                 patch.object(native.subprocess,'run',side_effect=compile),patch.object(build,'verify_locked_versions',return_value={'fixture':'locked'}),                 patch.object(build,'prepare_parent_node',side_effect=node),patch.object(build,'p4_assets',return_value={'component-manifest.json':b'{"files":{}}'}),                 patch.object(native,'_functions_closure',return_value={}):
+                driver=layout/'_internal/playwright/driver';driver.mkdir(parents=True);(driver/'node.exe').write_bytes(raw_node)
+                self.assertEqual(kwargs['env']['PYI_PLAYWRIGHT_NODE'],str(out/'node.exe'))
+                self.assertNotIn('PYI_PLAYWRIGHT_NODE_XZ',kwargs['env'])
+            with patch.object(native,'assemble_review_payload',side_effect=assemble),patch.object(native,'verify_payload'),patch.object(native.subprocess,'run',side_effect=compile),patch.object(build,'verify_locked_versions',return_value={'fixture':'locked'}),patch.object(build,'prepare_parent_node',side_effect=node),patch.object(build,'p4_assets',return_value={'component-manifest.json':b'{"files":{}}'}),patch.object(native,'_functions_closure',return_value={}),patch.object(build,'_NODE_BYTES',len(raw_node)),patch('browser_control._NODE_SHA256',sha256(raw_node).hexdigest()):
                 manifest=native.build_native_review(out)
             self.assertEqual(len(calls),1);self.assertFalse(manifest['delivery_acceptance']);self.assertIsNone(manifest['installer_sha256'])
-            self.assertEqual(manifest['installed_optional_bytes'],99_791_176)
-            self.assertEqual(manifest['installed_bytes'],manifest['installed_base_bytes']+99_791_176)
+            self.assertEqual(manifest['installed_optional_bytes'],0)
+            self.assertEqual(manifest['installed_bytes'],manifest['installed_base_bytes'])
             for name in ('desktop_theme.py','assets/baozun-rsc.png'):
                 self.assertEqual(manifest['parent_source_files'][name],sha256((native.ROOT/name).read_bytes()).hexdigest())
 

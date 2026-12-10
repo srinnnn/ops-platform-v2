@@ -117,7 +117,6 @@ def parent_source_files():
 
 def build_native_review(output, *, fixture=None, installer=False):
     import build
-    import lzma
     import zipfile
     if os.name != 'nt' or not Path(output).is_absolute():
         raise ValueError('WINDOWS_ABSOLUTE_OUTPUT_REQUIRED')
@@ -145,9 +144,9 @@ def build_native_review(output, *, fixture=None, installer=False):
     component_dir=output/'p4-components'
     for name,raw in components.items():
         target=component_dir/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(raw)
-    archive=build.prepare_parent_node(output)
+    node=build.prepare_parent_node()
     cache,temporary=output/'build-cache',output/'build-tmp';cache.mkdir();temporary.mkdir()
-    env=dict(os.environ,PYINSTALLER_CONFIG_DIR=str(cache),TEMP=str(temporary),TMP=str(temporary),PYI_PLAYWRIGHT_NODE_XZ=str(archive))
+    env=dict(os.environ,PYINSTALLER_CONFIG_DIR=str(cache),TEMP=str(temporary),TMP=str(temporary),PYI_PLAYWRIGHT_NODE=str(node))
     spec=build.parent_spec(output,staging,component_dir)
     subprocess.run([sys.executable,'-m','PyInstaller','--noconfirm','--distpath',str(output/'client'),
         '--workpath',str(output/'client-work'),str(spec)],check=True,cwd=staging,env=env)

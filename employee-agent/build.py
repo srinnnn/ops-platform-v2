@@ -2,7 +2,6 @@
 import argparse
 import ast
 import runpy
-import lzma
 import hashlib
 import importlib.metadata
 import json
@@ -17,6 +16,7 @@ from packaging_limits import require_installer_size
 
 ROOT = Path(__file__).resolve().parent
 SCHEMA = ROOT.parent / "backend" / "docs" / "execution-envelope.schema.json"
+_NODE_BYTES = 99_791_176
 
 
 def p4_assets(*,functions=None):
@@ -79,19 +79,20 @@ def installation_record(release):
     files={path.relative_to(release).as_posix():{"sha256":digest(path),"size":path.stat().st_size}
            for path in sorted((release/"_internal").rglob("*")) if path.is_file()}
     files["agent.exe"]={"sha256":digest(release/"agent.exe"),"size":(release/"agent.exe").stat().st_size}
+    if files.get('_internal/playwright/driver/node.exe') != {'sha256':_NODE_SHA256,'size':_NODE_BYTES}:
+        raise ValueError('PARENT_BROWSER_RUNTIME_CHANGED')
     return {"name":"agent.exe","sha256":files["agent.exe"]["sha256"],"files":files,
-        "optional_files":{"_internal/playwright/driver/node.exe":{"sha256":_NODE_SHA256,"size":99_791_176}}}
+        "optional_files":{}}
 
 
-def prepare_parent_node(output):
+def prepare_parent_node():
     import playwright
     from browser_control import _NODE_SHA256
     node=Path(playwright.__file__).parent/'driver/node.exe'
-    if node.stat().st_size!=99_791_176 or digest(node)!=_NODE_SHA256:
+    if (not node.is_file() or node.is_symlink() or getattr(node.lstat(),'st_file_attributes',0)&0x400
+            or node.stat().st_nlink!=1 or node.stat().st_size!=_NODE_BYTES or digest(node)!=_NODE_SHA256):
         raise ValueError('PARENT_BROWSER_RUNTIME_CHANGED')
-    archive=Path(output)/'node.exe.xz'
-    with node.open('rb') as inp,lzma.open(archive,'xb',preset=6) as out:shutil.copyfileobj(inp,out)
-    return archive
+    return node
 
 
 def digest(path):

@@ -9,7 +9,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import installer as subject
+import installer as original
+import client_layout as subject
+subject.install=lambda source,root,**kw: subject.apply_layout(source,root,**kw) if Path(source).is_dir() else original.install(source,root)
+subject.upgrade=lambda source,root,**kw: subject.apply_layout(source,root,upgrade_existing=True,**kw)
+subject.launch_installed=original.launch_installed
+subject.main=original.main
 
 
 def metadata(data):return {'sha256':hashlib.sha256(data).hexdigest(),'size':len(data)}
@@ -24,13 +29,16 @@ def bundle(base,label):
     record={'name':'agent.exe','sha256':metadata(content['agent.exe'])['sha256'],
             'files':{name:metadata(data) for name,data in content.items()},'optional_files':{}}
     for name,data in content.items():
-        path=root/('payload/agent.exe' if name=='agent.exe' else name.removeprefix('_internal/'))
+        path=root/name
         path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
     (root/subject.PAYLOAD).write_text(json.dumps(record),encoding='utf-8')
     return root,record
 
 
 class LayoutInstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.notification=patch("installer.notify_protocol_associations");self.notification.start();self.addCleanup(self.notification.stop)
+
     def test_registration_and_prepare_failures_restore_owned_pointers_and_private_manifests(self):
         for phase in ('register','prepare'):
             with self.subTest(phase=phase),tempfile.TemporaryDirectory() as temp:
@@ -76,13 +84,13 @@ class LayoutInstallerTests(unittest.TestCase):
                     raise OSError('synthetic prepare failure after partial writes')
                 with patch.dict(os.environ,LOCALAPPDATA=str(local)),patch.object(subject.sys,'frozen',True,create=True),\
                      patch.object(subject.sys,'executable',str(setup)),patch.object(subject.WindowsUninstallRegistry,'assert_owned'),\
-                     patch('installer.registry_value',side_effect=lambda key,name:values.get((key,name))),\
+                     patch('client_layout.registry_value',side_effect=lambda key,name:values.get((key,name))),\
                      patch.object(subject.winreg,'OpenKey',open_key),patch.object(subject.winreg,'CreateKey',create_key),\
                      patch.object(subject.winreg,'SetValueEx',set_value),patch.object(subject.winreg,'DeleteValue',delete_value),\
                      patch.object(subject.winreg,'QueryInfoKey',info),patch.object(subject.winreg,'DeleteKey',delete_key),\
-                     patch('installer.register_system_entry',register),patch('installer.prepare_installed_collectors',prepare):
+                     patch('client_layout.register_system_entry',register),patch('client_layout.prepare_installed_collectors',prepare):
                     with self.assertRaisesRegex(OSError,'synthetic'):
-                        subject.install_with_integration(source,root,upgrading=True)
+                        subject.install_with_integration(source,root,upgrading=True,installer_source=setup)
                 self.assertEqual(values,before)
                 self.assertEqual({name:(data/name).read_bytes() for name in original_files},original_files)
                 self.assertEqual(subject.read_record(root/subject.MARKER),old)
@@ -101,7 +109,7 @@ class LayoutInstallerTests(unittest.TestCase):
                                     for key,name in subject._REGISTRY_FIELDS], 'manifests':manifests}
                 foreign=data/'p4-native.json'
                 if kind=='manifest':foreign.write_bytes(b'foreign-do-not-delete')
-                with patch.dict(os.environ,LOCALAPPDATA=str(local)),patch('installer.registry_value',return_value=('foreign',subject.winreg.REG_SZ)),\
+                with patch.dict(os.environ,LOCALAPPDATA=str(local)),patch('client_layout.registry_value',return_value=('foreign',subject.winreg.REG_SZ)),\
                      patch.object(subject.winreg,'SetValueEx') as write,patch.object(subject.winreg,'DeleteValue') as delete:
                     with self.assertRaises(RuntimeError):subject.restore_integration(snapshot)
                     write.assert_not_called();delete.assert_not_called()
@@ -115,7 +123,7 @@ class LayoutInstallerTests(unittest.TestCase):
                 for key,name in subject._REGISTRY_FIELDS],
                 'manifests':[{'name':name,'old':None,'new_sha256':metadata(b'expected')['sha256']}
                              for name in ('p4-native.json','p4-native-host.json')]}
-            with patch.dict(os.environ,LOCALAPPDATA=str(base/'local')),patch('installer.registry_value',return_value=('foreign',subject.winreg.REG_SZ)),\
+            with patch.dict(os.environ,LOCALAPPDATA=str(base/'local')),patch('client_layout.registry_value',return_value=('foreign',subject.winreg.REG_SZ)),\
                  patch.object(subject.winreg,'SetValueEx') as write,patch.object(subject.winreg,'DeleteValue') as delete:
                 with self.assertRaisesRegex(RuntimeError,'其他程序更改'):
                     subject.apply_layout(new_source,root,upgrade_existing=True,registry=snapshot,
@@ -128,7 +136,7 @@ class LayoutInstallerTests(unittest.TestCase):
     def test_corrupt_registry_recovery_values_rejected_before_any_write(self):
         snapshot=[{'key':key,'name':name,'old':None,'new':['expected',subject.winreg.REG_SZ]} for key,name in subject._REGISTRY_FIELDS]
         snapshot[-1]['new']=None
-        with patch('installer.registry_value',return_value=('expected',subject.winreg.REG_SZ)),\
+        with patch('client_layout.registry_value',return_value=('expected',subject.winreg.REG_SZ)),\
              patch.object(subject.winreg,'SetValueEx') as write,patch.object(subject.winreg,'DeleteValue') as delete:
             with self.assertRaisesRegex(RuntimeError,'回退值无效'):subject.restore_registry(snapshot)
             write.assert_not_called();delete.assert_not_called()
@@ -195,8 +203,8 @@ class LayoutInstallerTests(unittest.TestCase):
                     return result
                 def prepare():
                     if phase=='prepare':raise OSError('synthetic prepare failure')
-                with patch('installer.recover_upgrade',stop_recovery),patch('installer.os.rename',rename_phase),\
-                     patch('installer.remove_layout',remove_phase),patch('installer.publish_new',publish_phase):
+                with patch('client_layout.recover_upgrade',stop_recovery),patch('client_layout.os.rename',rename_phase),\
+                     patch('client_layout.remove_layout',remove_phase),patch('client_layout.publish_new',publish_phase):
                     with self.assertRaises(RuntimeError):subject.apply_layout(new_source,root,upgrade_existing=True,finalize=prepare)
                 self.assertTrue((root/subject.UPGRADE).exists())
                 recover(root)
@@ -246,7 +254,7 @@ class LayoutInstallerTests(unittest.TestCase):
 
     def test_only_declared_pinned_derived_node_can_survive_prepare_backup_and_uninstall(self):
         raw=b'synthetic-verified-node'
-        with patch('installer._NODE_BYTES',len(raw)),patch('browser_control._NODE_SHA256',metadata(raw)['sha256']),tempfile.TemporaryDirectory() as temp:
+        with patch('client_layout._NODE_BYTES',len(raw)),patch('client_layout._NODE_SHA256',metadata(raw)['sha256']),tempfile.TemporaryDirectory() as temp:
             base=Path(temp);source,record=bundle(base,'old');new_source,new=bundle(base,'new')
             for location,value in ((source,record),(new_source,new)):
                 value['optional_files']={subject._NODE_PATH:metadata(raw)}
@@ -265,7 +273,7 @@ class LayoutInstallerTests(unittest.TestCase):
             self.assertEqual((backup/subject._NODE_PATH).read_bytes(),raw)
 
     def test_thin_cannot_be_used_as_complete_installation_or_cached_uninstaller(self):
-        with tempfile.TemporaryDirectory() as temp,patch('installer.sys.frozen',True,create=True),patch('installer.register_system_entry') as register:
+        with tempfile.TemporaryDirectory() as temp,patch('client_layout.sys.frozen',True,create=True),patch('client_layout.register_system_entry') as register:
             thin=Path(temp)/'agent.exe';thin.write_bytes(b'thin')
             with self.assertRaisesRegex(RuntimeError,'完整安装载荷'):subject.install_with_integration(thin,Path(temp)/'app')
             register.assert_not_called()
@@ -273,6 +281,24 @@ class LayoutInstallerTests(unittest.TestCase):
                  patch.dict(os.environ,LOCALAPPDATA=temp),patch('installer.uninstall') as remove:
                 self.assertEqual(subject.main(payload_source=thin),1)
                 remove.assert_not_called()
+
+    def test_installer_shell_imports_no_playwright_or_brand_runtime(self):
+        import subprocess,sys
+        script="""
+import sys,importlib.abc
+class Reject(importlib.abc.MetaPathFinder):
+ def find_spec(self,fullname,path=None,target=None):
+  if fullname.split('.')[0] in ('playwright','p4'):raise AssertionError('installer imported runtime: '+fullname)
+sys.meta_path.insert(0,Reject())
+import client_layout
+assert 'browser_control' not in sys.modules
+"""
+        subprocess.run([sys.executable,'-B','-c',script],env=dict(os.environ,PYTHONPATH=str(Path(__file__).parent)),check=True,capture_output=True,text=True)
+
+    def test_installer_node_pin_is_exactly_the_original_browser_pin(self):
+        from browser_control import _NODE_SHA256
+        self.assertEqual(subject._NODE_SHA256,_NODE_SHA256)
+        self.assertEqual(subject._NODE_BYTES,99_791_176)
 
     def test_invalid_manifest_paths_and_optional_files_rejected_before_copy(self):
         for name in ('../foreign','_internal/../foreign','_internal/C:foreign','_internal/CON','_internal/x?y','_internal/a/','_internal/../agent.exe'):
@@ -290,7 +316,7 @@ class LayoutInstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp);source,old=bundle(base,'old');new_source,new=bundle(base,'new');root=base/'app'
             subject.install(source,root)
-            with patch('installer.shutil.copyfileobj',side_effect=OSError('synthetic disk failure')):
+            with patch('client_layout.shutil.copyfileobj',side_effect=OSError('synthetic disk failure')):
                 with self.assertRaises(OSError):subject.upgrade(new_source,root)
             subject.verify_layout(root,old)
             self.assertFalse((root/subject.UPGRADE).exists())

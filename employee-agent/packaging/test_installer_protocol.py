@@ -1,0 +1,158 @@
+"""In-memory HKCU only; never registers a real protocol or launches a client."""
+from copy import deepcopy
+from pathlib import Path
+import tempfile
+import unittest
+import sys
+from unittest.mock import patch
+import installer
+
+
+class Key:
+    def __init__(self, path): self.path = path
+    def __enter__(self): return self
+    def __exit__(self, *_): pass
+
+
+class Registry:
+    HKEY_CURRENT_USER = 'HKCU'
+    REG_SZ, REG_DWORD = 1, 4
+    def __init__(self): self.keys = {}; self.writes = 0
+    def OpenKey(self, hive, path):
+        assert hive == self.HKEY_CURRENT_USER
+        if path not in self.keys: raise FileNotFoundError(path)
+        return Key(path)
+    def CreateKey(self, hive, path):
+        assert hive == self.HKEY_CURRENT_USER
+        self.keys.setdefault(path, {})
+        return Key(path)
+    def SetValueEx(self, key, name, unused, kind, value):
+        self.writes += 1; self.keys[key.path][name] = (value, kind)
+    def QueryValueEx(self, key, name):
+        if name not in self.keys[key.path]: raise FileNotFoundError(name)
+        return self.keys[key.path][name]
+    def children(self, key):
+        prefix = key.path + '\\'
+        return sorted({path[len(prefix):].split('\\')[0] for path in self.keys if path.startswith(prefix)})
+    def QueryInfoKey(self, key): return len(self.children(key)), len(self.keys[key.path]), 0
+    def EnumValue(self, key, i):
+        name, (value, kind) = list(self.keys[key.path].items())[i]; return name, value, kind
+    def EnumKey(self, key, i): return self.children(key)[i]
+    def DeleteKey(self, hive, path):
+        if path not in self.keys: raise FileNotFoundError(path)
+        if self.children(Key(path)): raise OSError('nonempty')
+        del self.keys[path]
+
+
+class ProtocolTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(); self.addCleanup(self.folder.cleanup)
+        self.base = Path(self.folder.name); self.root = self.base/'installation with spaces'
+        self.source = self.base/'source.exe'; self.source.write_bytes(b'synthetic-client')
+        installer.install(self.source, self.root)
+        self.registry = Registry(); self.patch = patch.object(installer, 'winreg', self.registry)
+        self.patch.start(); self.addCleanup(self.patch.stop)
+        self.notify_patch = patch.object(installer, 'notify_protocol_associations')
+        self.notify = self.notify_patch.start(); self.addCleanup(self.notify_patch.stop)
+
+    def test_new_protocol_preserves_existing_legacy_helper_and_notifies_only_after_own_change(self):
+        legacy = r'Software\Classes\ops-anf-employee'
+        self.registry.keys[legacy] = {'PublisherMarker': ('legacy-helper', 1)}
+        self.registry.keys[legacy+r'\shell\open\command'] = {'': ('legacy-helper.exe "%1"', 1)}
+        before = deepcopy(self.registry.keys)
+        protocol = installer.WindowsReviewProtocolRegistry(self.root)
+        self.assertEqual(protocol.key, r'Software\Classes\ops-p4-review')
+        protocol.register(); self.notify.assert_called_once_with()
+        protocol.register(); self.notify.assert_called_once_with()
+        protocol.unregister(); self.assertEqual(self.notify.call_count, 2)
+        self.assertEqual(self.registry.keys, before)
+
+    def test_unowned_common_protocol_is_not_modified_or_announced(self):
+        self.registry.keys[installer.WindowsReviewProtocolRegistry.key] = {'PublisherMarker': ('foreign', 1)}
+        before = deepcopy(self.registry.keys)
+        with self.assertRaises(RuntimeError):
+            installer.WindowsReviewProtocolRegistry(self.root).register()
+        self.assertEqual(self.registry.keys, before); self.notify.assert_not_called()
+
+    def test_actual_installed_exe_quoted_with_single_url_argument_and_idempotent_registration(self):
+        protocol = installer.WindowsReviewProtocolRegistry(self.root); protocol.register()
+        command = self.registry.keys[protocol.key+r'\shell\open\command'][''][0]
+        self.assertEqual(command, '"'+str(self.root/'agent.exe')+'" --review-url "%1"')
+        before = self.registry.writes; protocol.register(); self.assertEqual(self.registry.writes, before)
+        self.assertTrue(protocol.assert_owned())
+
+    def test_frozen_cli_installs_upgrades_and_removes_both_owned_entries(self):
+        bundle = self.base/'bundle'; bundle.mkdir(); (bundle/'agent.exe').write_bytes(b'first')
+        local = self.base/'cli-user'
+        with patch.object(sys, 'frozen', True, create=True), patch.object(sys, '_MEIPASS', str(bundle), create=True), patch.dict(installer.os.environ, {'LOCALAPPDATA':str(local)}):
+            for action in ('install', 'upgrade', 'uninstall'):
+                if action == 'upgrade': (bundle/'agent.exe').write_bytes(b'second')
+                with patch.object(sys, 'argv', ['setup', action]): self.assertEqual(installer.main(installer_source=self.source),0)
+                root=local/'OpsPlatformAgent/app'
+                if action != 'uninstall': self.assertTrue(installer.WindowsReviewProtocolRegistry(root).assert_owned())
+            self.assertEqual(self.registry.keys,{})
+
+    def test_frozen_cli_foreign_protocol_rejects_before_installing_files(self):
+        bundle=self.base/'bundle';bundle.mkdir();(bundle/'agent.exe').write_bytes(b'synthetic')
+        local=self.base/'fresh-cli-user'
+        key=installer.WindowsReviewProtocolRegistry.key
+        self.registry.keys[key]={'PublisherMarker':('other-application',1)}
+        before=deepcopy(self.registry.keys)
+        with patch.object(sys,'frozen',True,create=True),patch.object(sys,'_MEIPASS',str(bundle),create=True),patch.object(sys,'argv',['setup','install']),patch.dict(installer.os.environ,{'LOCALAPPDATA':str(local)}):
+            self.assertEqual(installer.main(),1)
+        self.assertFalse((local/'OpsPlatformAgent/app').exists())
+        self.assertEqual(self.registry.keys,before)
+
+    def test_foreign_changed_incomplete_and_extra_content_are_never_overwritten_or_deleted(self):
+        for damage in ('foreign', 'command', 'path', 'missing', 'extra'):
+            with self.subTest(damage=damage):
+                self.registry.keys = {}; protocol = installer.WindowsReviewProtocolRegistry(self.root); protocol.register()
+                if damage == 'foreign': self.registry.keys[protocol.key]['PublisherMarker'] = ('foreign', 1)
+                elif damage == 'command': self.registry.keys[protocol.key+r'\shell\open\command'][''] = ('other.exe "%1"', 1)
+                elif damage == 'path': self.registry.keys[protocol.key]['Executable'] = ('other.exe', 1)
+                elif damage == 'missing': del self.registry.keys[protocol.key+r'\shell\open\command']
+                else: self.registry.keys[protocol.key+r'\foreign'] = {'keep': ('data', 1)}
+                before = deepcopy(self.registry.keys)
+                with self.assertRaises(RuntimeError): protocol.register()
+                with self.assertRaises(RuntimeError): installer.uninstall(self.root, installer.WindowsUninstallRegistry(self.root))
+                self.assertEqual(before, self.registry.keys); self.assertTrue((self.root/'agent.exe').is_file())
+
+    def test_other_installation_cannot_take_over_same_product_protocol(self):
+        installer.WindowsReviewProtocolRegistry(self.root).register()
+        other = self.base/'other'; installer.install(self.source, other)
+        with self.assertRaises(RuntimeError): installer.WindowsReviewProtocolRegistry(other).register()
+
+    def test_pending_or_modified_installation_is_not_registered(self):
+        for name in (installer.UPGRADE, installer.UNINSTALL):
+            pending = self.root/name; pending.write_text('unknown')
+            with self.assertRaises(RuntimeError): installer.WindowsReviewProtocolRegistry(self.root).register()
+            pending.unlink()
+        (self.root/'agent.exe').write_bytes(b'modified')
+        with self.assertRaises(RuntimeError): installer.WindowsReviewProtocolRegistry(self.root).register()
+        self.assertEqual(self.registry.keys, {})
+
+    def test_upgrade_stable_path_and_uninstall_only_remove_owned_entries_preserving_data(self):
+        registry = installer.WindowsUninstallRegistry(self.root)
+        registry.register(self.base/'synthetic-uninstaller.exe')
+        personal = self.root/'personal.txt'; personal.write_text('preserve')
+        self.source.write_bytes(b'new-client'); installer.upgrade(self.source, self.root)
+        registry.register(self.base/'synthetic-uninstaller.exe')
+        self.assertTrue(registry.protocol.assert_owned())
+        installer.uninstall(self.root, registry)
+        self.assertEqual(self.registry.keys, {}); self.assertEqual(personal.read_text(), 'preserve')
+
+    def test_partial_registry_removal_remains_unknown_and_preserves_pending_uninstall(self):
+        registry = installer.WindowsUninstallRegistry(self.root); registry.register(self.base/'uninstaller.exe')
+        original = self.registry.DeleteKey
+        def fail(hive, path):
+            if path.endswith(r'\shell\open'): raise OSError('synthetic registry failure')
+            original(hive, path)
+        with patch.object(self.registry, 'DeleteKey', side_effect=fail):
+            with self.assertRaises(OSError): installer.uninstall(self.root, registry)
+        self.assertTrue((self.root/installer.UNINSTALL).is_file())
+        before = deepcopy(self.registry.keys)
+        with self.assertRaises(RuntimeError): installer.uninstall(self.root, registry)
+        self.assertEqual(before, self.registry.keys)
+
+
+if __name__ == '__main__': unittest.main()

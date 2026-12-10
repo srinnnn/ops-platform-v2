@@ -1,0 +1,86 @@
+"""Multi-file extension preserves legacy executable transactions and old payloads."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import installer
+import client_layout
+
+from installer import install, upgrade, uninstall, digest
+from review_payload import payload_slot
+
+
+def release(root, tag):
+    root.mkdir(); executable = root/'agent.exe'; executable.write_bytes(tag.encode())
+    contents={'runtime/python.exe':b'synthetic-not-an-executable','code/employee-agent/review_child.py':tag.encode()}
+    manifest={'format_version':1,'mode':'LOCAL_SYNTHETIC_TEST_ONLY','portal_origin':'https://rscsiyu-sit.baozun.com','playwright':'1.63.0',
+        'files':[{'path':name,'bytes':len(raw),'sha256':sha256(raw).hexdigest()} for name,raw in sorted(contents.items())]}
+    raw=json.dumps(manifest,sort_keys=True).encode(); expected=sha256(raw).hexdigest(); payload=root/'review-payloads'/payload_slot(expected)
+    payload.mkdir(parents=True)
+    for name,body in contents.items():
+        path=payload/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(body)
+    (payload/'package-manifest.json').write_bytes(raw)
+    (root/'review-release.json').write_text(json.dumps({'format_version':1,'agent_sha256':digest(executable),'payload_sha256':expected}))
+    return executable,payload
+
+
+def fileset(source):
+    internal=source.parent/'_internal';internal.mkdir();(internal/'python312.dll').write_bytes(b'parent-runtime-'+source.read_bytes())
+    from build import installation_record
+    record=installation_record(source.parent)
+    (source.parent/'installation-files.json').write_text(json.dumps(record),encoding='utf-8')
+    return record
+
+
+class ReviewPayloadInstallerTests(unittest.TestCase):
+    def test_installs_exact_pair_and_upgrades_without_removing_older_payload_or_user_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder);first,old=release(base/'first','old');second,new=release(base/'second','new');target=base/'app'
+            self.assertEqual(install(first,target),'安装完成');self.assertEqual(install(first,target),'已安装')
+            user=base/'data';user.mkdir();(user/'keep.txt').write_text('synthetic-user-data')
+            self.assertEqual(upgrade(second,target),'升级完成')
+            self.assertEqual((target/'agent.exe').read_bytes(),b'new')
+            self.assertTrue((target/'review-payloads'/old.name/'package-manifest.json').is_file())
+            self.assertTrue((target/'review-payloads'/new.name/'package-manifest.json').is_file())
+            uninstall(target)
+            self.assertTrue((user/'keep.txt').is_file());self.assertTrue((target/'review-payloads'/old.name).is_dir())
+
+    def test_onedir_parent_rollback_preserves_both_af_slots_and_original_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder);first,old=release(base/'first','old');second,new=release(base/'second','new')
+            before=fileset(first);after=fileset(second);target=base/'app'
+            install(first,target);(target/'af-existing.json').write_bytes(b'keep-configuration')
+            def failed(source,root,**options):
+                return client_layout.apply_layout(source,root,upgrade_existing=True,
+                    finalize=lambda:(_ for _ in ()).throw(RuntimeError('synthetic prepare failed')))
+            with patch.object(client_layout,'install_with_integration',side_effect=failed),self.assertRaisesRegex(RuntimeError,'synthetic prepare failed'):
+                installer.install_product(second,target,upgrading=True)
+            client_layout.verify_layout(target,before)
+            self.assertEqual((target/'agent.exe').read_bytes(),b'old')
+            for payload in (old,new):self.assertTrue((target/'review-payloads'/payload.name/'package-manifest.json').is_file())
+            self.assertEqual((target/'af-existing.json').read_bytes(),b'keep-configuration')
+            self.assertFalse((target/installer.UPGRADE).exists())
+            self.assertEqual(upgrade(second,target),'升级完成');client_layout.verify_layout(target,after)
+            uninstall(target)
+            for payload in (old,new):self.assertTrue((target/'review-payloads'/payload.name).is_dir())
+            self.assertEqual((target/'af-existing.json').read_bytes(),b'keep-configuration')
+
+    def test_changed_new_payload_rejects_before_touching_old_installation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder);first,_=release(base/'first','old');second,payload=release(base/'second','new');target=base/'app'
+            install(first,target);before=(target/'installation.json').read_bytes()
+            (payload/'code/employee-agent/review_child.py').write_bytes(b'changed')
+            with self.assertRaises(ValueError):upgrade(second,target)
+            self.assertEqual((target/'agent.exe').read_bytes(),b'old');self.assertEqual((target/'installation.json').read_bytes(),before)
+
+    def test_unrecognized_existing_payload_is_preserved_and_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder);source,payload=release(base/'release','candidate');target=base/'app'
+            installed=target/'review-payloads'/payload.name;installed.mkdir(parents=True);unknown=installed/'unknown.txt';unknown.write_text('keep')
+            with self.assertRaises((ValueError,OSError)):install(source,target)
+            self.assertEqual(unknown.read_text(),'keep');self.assertFalse((target/'agent.exe').exists())
+
+
+if __name__=='__main__':unittest.main()

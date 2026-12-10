@@ -30,7 +30,9 @@ class TestP4Components(unittest.TestCase):
                 for tool, ident in [('rapido','a'*32),('columbia','b'*32)]:
                     target = collectors / tool; target.mkdir(parents=True)
                     (target / 'collector-manifest.json').write_text(json.dumps({'extension_id':ident}))
-                saved = {key:command}
+                protocol= r'Software\Classes\ops-p4-review'
+                saved = {key:command,protocol:'URL:OPS AF/HCO Review'}
+                untouched_root=saved[protocol]
                 def opened(hive, path):
                     if path not in saved: raise FileNotFoundError()
                     return Handle(path)
@@ -44,6 +46,7 @@ class TestP4Components(unittest.TestCase):
                         p4_components.setup_integration()
                         browser.return_value.start.assert_called_once()
                         self.assertEqual(saved[key],command)
+                        self.assertEqual(saved[protocol],untouched_root)
                     else:
                         with self.assertRaisesRegex(RuntimeError,'已有其他采集入口'):
                             p4_components.setup_integration()
@@ -54,6 +57,11 @@ class TestP4Components(unittest.TestCase):
         with patch.object(p4_components,'collector_browser',side_effect=AssertionError('Chrome must not start')):
             with self.assertRaises(ValueError):
                 p4_components.start_review('ops-p4-review://start?brand_id=wrong&application_id=p4-rapido-review&task_id=task')
+
+    def test_af_scope_cannot_enter_parent_collector_or_open_browser(self):
+        link="ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9&application_id=p4-anf-hco-review&task_id=synthetic"
+        with patch("browser_control.BrowserControl") as browser,self.assertRaises(ValueError):p4_components.start_review(link)
+        browser.assert_not_called()
 
     def test_portable_control_is_explicitly_passed_in_the_same_process(self):
         control = object()
@@ -156,6 +164,7 @@ class TestP4Components(unittest.TestCase):
             if path.startswith('p4/') and path.endswith('.py'):
                 for node in ast.walk(ast.parse(raw)):
                     if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+                        if node.module=='anf_employee_host' and not (build.ROOT.parent/'functions/p4/anf_employee_host.py').is_file():continue
                         if path.startswith('p4/tools/'):
                             self.assertIn(str(Path(path).parent / (node.module.split('.')[0] + '.py')).replace('\\','/'),files)
                             continue

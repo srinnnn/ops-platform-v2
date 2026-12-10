@@ -83,6 +83,7 @@ def setup_integration():
     entries = {r'Software\Classes\ops-p4-review\shell\open\command': protocol_command,
                r'Software\Google\Chrome\NativeMessagingHosts\com.ops.p4.agent': str(data / 'p4-native-host.json')}
     # Existing handlers may serve another active worktree. Never replace them.
+    preserve_review_protocol = False
     for key, expected in entries.items():
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
@@ -92,6 +93,7 @@ def setup_integration():
         legacy = '"' + sys.executable + '" --review-url "%1"'
         if key == r'Software\Classes\ops-p4-review\shell\open\command' and current == legacy:
             entries[key] = current
+            preserve_review_protocol = True
         elif current != expected:
             raise RuntimeError('已有其他采集入口，已保留；请由管理员核对集成范围')
     browser = collector_browser(collectors)
@@ -108,10 +110,12 @@ def setup_integration():
         else:
             with target.open('xb') as stream:
                 stream.write(raw)
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Classes\ops-p4-review') as key:
-        winreg.SetValueEx(key, '', 0, winreg.REG_SZ, 'URL:员工机复核任务')
-        winreg.SetValueEx(key, 'URL Protocol', 0, winreg.REG_SZ, '')
+    if not preserve_review_protocol:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Classes\ops-p4-review') as key:
+            winreg.SetValueEx(key, '', 0, winreg.REG_SZ, 'URL:员工机复核任务')
+            winreg.SetValueEx(key, 'URL Protocol', 0, winreg.REG_SZ, '')
     for key, value in entries.items():
+        if preserve_review_protocol and key == r'Software\Classes\ops-p4-review\shell\open\command':continue
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
             winreg.SetValueEx(handle, '', 0, winreg.REG_SZ, value)
     return collectors
@@ -134,6 +138,8 @@ def start_review(start_url):
     sys.path.insert(0, str(root))
     from p4.portable_review import parse_start_url
     scope = parse_start_url(start_url)
+    if scope['application_id'] not in ('p4-bape-price-verification','p4-rapido-review','p4-columbia-review'):
+        raise ValueError('AF_HCO_REQUIRES_ISOLATED_REVIEW_CHILD')
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
     collectors = prepare_collectors()

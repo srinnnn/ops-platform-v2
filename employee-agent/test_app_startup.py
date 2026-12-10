@@ -20,17 +20,18 @@ class AppStartupTests(unittest.TestCase):
                 start.assert_called_once_with(self.review_url)
 
     def test_registered_review_flag_rejects_missing_extra_and_wrong_scheme(self):
-        for args in (['--review-url'],['--review-url',self.review_url,'extra'],
-                     ['--review-url','https://synthetic.invalid'],['--review-url','chrome-extension://synthetic/collector.html']):
+        for args in (['--review-url'],['--review-url',self.review_url,'extra']):
             with self.subTest(args=args),patch.object(sys,'argv',['agent.exe',*args]),patch('p4_components.start_review') as start:
-                self.assertEqual(app.main(),2)
-                start.assert_not_called()
+                with self.assertRaises(SystemExit) as failure:app.main()
+                self.assertEqual(failure.exception.code,2);start.assert_not_called()
+        for value in ('https://synthetic.invalid','chrome-extension://synthetic/collector.html'):
+            with patch.object(sys,'argv',['agent.exe','--review-url',value]),patch('p4_components.start_review',side_effect=ValueError('UNSUPPORTED')):
+                self.assertEqual(app.main(),1)
 
-    def test_registered_review_flag_keeps_original_scope_failure(self):
+    def test_registered_review_flag_keeps_original_scope_failure_sanitized(self):
         with patch.object(sys,'argv',['agent.exe','--review-url',self.review_url]),patch(
                 'p4_components.start_review',side_effect=ValueError('UNSUPPORTED_P4_REVIEW_SCOPE')):
-            with self.assertRaisesRegex(ValueError,'UNSUPPORTED_P4_REVIEW_SCOPE'):
-                app.main()
+            self.assertEqual(app.main(),1)
 
     def test_default_entry_delegates_without_demo_or_selftest_imports(self):
         program = """

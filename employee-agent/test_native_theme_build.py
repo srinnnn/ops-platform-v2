@@ -1,0 +1,51 @@
+"""Exercise native build wiring with a fake compiler, without producing an EXE."""
+from pathlib import Path
+from hashlib import sha256
+import tempfile
+import unittest
+from unittest.mock import patch
+import native_review_build as native
+import build
+
+
+class NativeThemeBuildTests(unittest.TestCase):
+    def test_source_export_retains_same_main_theme_and_logo_bytes(self):
+        import source_candidate as source
+        from zipfile import ZipFile
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'source'
+            result=source.build_source_candidate(output)
+            # The public builder returns its actual manifest; inspect the real archive.
+            archives=list(output.glob('*.zip'))
+            self.assertEqual(len(archives),1)
+            with ZipFile(archives[0]) as archive:
+                for name in ('desktop_theme.py','assets/baozun-rsc.png'):
+                    matches=[path for path in archive.namelist() if path.endswith('employee-agent/'+name)]
+                    self.assertEqual(len(matches),1)
+                    self.assertEqual(archive.read(matches[0]),(native.ROOT/name).read_bytes())
+                for name in ('packaging_limits.py', 'packaging/build_compact_installer.py',
+                             'packaging/native_setup_entry.py', 'packaging/slim_transport.py'):
+                    self.assertEqual(archive.read('employee-agent/'+name),(native.ROOT/name).read_bytes())
+
+    def test_same_main_theme_and_logo_reach_new_parent_and_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=Path(folder)/'candidate';calls=[]
+            def assemble(path,**kwargs):path.mkdir();return 'a'*64
+            def node(path):archive=path/'node.exe.xz';archive.write_bytes(b'fixture');return archive
+            def compile(argv,**kwargs):
+                calls.append(argv)
+                spec=Path(argv[-1]).read_text(encoding='utf-8')
+                self.assertIn('assets',spec);self.assertIn('p4-components',spec)
+                self.assertEqual((out/'native-source/assets/baozun-rsc.png').read_bytes(),(native.ROOT/'assets/baozun-rsc.png').read_bytes())
+                layout=out/'client/app';(layout/'_internal').mkdir(parents=True)
+                (layout/'agent.exe').write_bytes(b'SYNTHETIC_NOT_EXECUTABLE');(layout/'_internal/python312.dll').write_bytes(b'fixture')
+            with patch.object(native,'assemble_review_payload',side_effect=assemble),patch.object(native,'verify_payload'),                 patch.object(native.subprocess,'run',side_effect=compile),patch.object(build,'verify_locked_versions',return_value={'fixture':'locked'}),                 patch.object(build,'prepare_parent_node',side_effect=node),patch.object(build,'p4_assets',return_value={'component-manifest.json':b'{"files":{}}'}),                 patch.object(native,'_functions_closure',return_value={}):
+                manifest=native.build_native_review(out)
+            self.assertEqual(len(calls),1);self.assertFalse(manifest['delivery_acceptance']);self.assertIsNone(manifest['installer_sha256'])
+            self.assertEqual(manifest['installed_optional_bytes'],99_791_176)
+            self.assertEqual(manifest['installed_bytes'],manifest['installed_base_bytes']+99_791_176)
+            for name in ('desktop_theme.py','assets/baozun-rsc.png'):
+                self.assertEqual(manifest['parent_source_files'][name],sha256((native.ROOT/name).read_bytes()).hexdigest())
+
+
+if __name__=='__main__':unittest.main()

@@ -6,14 +6,16 @@ import sys
 import tempfile
 from pathlib import Path
 
+# The protocol entry must not import or start the independent GUI/test modes.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from version import VERSION
 
 
 def self_test():
+    from diagnostics import run_self_check
     from agent_state import Journal
     from mock_transport import MockClient, MockCore
-    from diagnostics import run_self_check
-
     run_self_check()
     with tempfile.TemporaryDirectory() as folder:
         journal = Journal(Path(folder) / "journal.db")
@@ -38,7 +40,6 @@ def run_window(mock_origin=None, *, network_factory=None):
     from native_buttons import NativeButtons
     from diagnostics import check_static
     from private_data import ensure_private_data_dir
-
     check_static()
     local = os.environ.get("LOCALAPPDATA")
     if not local:
@@ -188,64 +189,65 @@ def local_core_workflow(profile_path):
     return create
 
 
+def start_requested_review(value):
+    from urllib.parse import parse_qs, urlsplit
+    parsed=urlsplit(value)
+    application=parse_qs(parsed.query,strict_parsing=True,max_num_fields=3).get('application_id')
+    if parsed.scheme=='ops-anf-employee' or application==['p4-anf-hco-review']:
+        # Keep both original AF/HCO URI guards and the isolated 1.63 child.
+        from review_adapter import launch_review_link
+        return launch_review_link(value)
+    from p4_components import start_review
+    return start_review(value)
+
+
 def main():
-    executable = Path(sys.executable).stem.lower()
-    installer_mode = getattr(sys, 'frozen', False) and (executable.startswith('opsemployeeagentsetup') or executable.startswith('uninstaller-'))
+    executable=Path(sys.executable).stem.lower()
+    installer_mode=getattr(sys,'frozen',False) and (executable.startswith('opsemployeeagentsetup') or executable.startswith('uninstaller-'))
     if installer_mode or len(sys.argv)>1 and sys.argv[1]=='--installer':
-        if len(sys.argv)>1 and sys.argv[1]=='--installer':
-            sys.argv.pop(1)
-        if not getattr(sys, 'frozen', False):
-            sys.path.insert(0,str(Path(__file__).resolve().parent/'packaging'))
+        if len(sys.argv)>1 and sys.argv[1]=='--installer':sys.argv.pop(1)
+        if not getattr(sys,'frozen',False):sys.path.insert(0,str(Path(__file__).resolve().parent/'packaging'))
         from installer import main as installer_main
         return installer_main(payload_source=Path(sys.executable))
-    if len(sys.argv) == 2 and sys.argv[1] == '--p4-check':
-        from p4_components import check_components
+    if len(sys.argv)==2 and sys.argv[1] in ('--p4-check','--p4-prepare'):
+        from p4_components import check_components, setup_integration
         try:
-            check_components()
-        except Exception:
-            return 1
+            (check_components if sys.argv[1]=='--p4-check' else setup_integration)()
+        except Exception:return 1
         return 0
-    if len(sys.argv) == 2 and sys.argv[1] == '--p4-prepare':
-        from p4_components import setup_integration
-        try:
-            setup_integration()
-        except (ValueError, OSError, RuntimeError):
-            return 1
-        return 0
-    if len(sys.argv) > 1 and sys.argv[1] == '--review-url':
-        if len(sys.argv) != 3 or not sys.argv[2].startswith('ops-p4-review://'):
-            return 2
-        from p4_components import start_review
-        start_review(sys.argv[2])
-        return 0
-    if len(sys.argv) == 2 and sys.argv[1].startswith('ops-p4-review://'):
-        from p4_components import start_review
-        start_review(sys.argv[1])
-        return 0
-    if len(sys.argv) > 2 and sys.argv[1] == '--p4-component':
+    if len(sys.argv)>2 and sys.argv[1]=='--p4-component':
         from p4_components import run_component
-        run_component(sys.argv[2], sys.argv[3:])
+        run_component(sys.argv[2],sys.argv[3:])
         return 0
-    if len(sys.argv) > 1 and sys.argv[1].startswith('chrome-extension://'):
+    if len(sys.argv)>1 and sys.argv[1].startswith('chrome-extension://'):
         from p4_components import browser_entry
         browser_entry(sys.argv[1:])
+        return 0
+    if len(sys.argv)==2 and sys.argv[1].startswith(('ops-p4-review://','ops-anf-employee://')):
+        try:start_requested_review(sys.argv[1])
+        except Exception:
+            print('复查未启动或停止结果待核实，请保留原任务并核对客户端配置。',file=sys.stderr)
+            return 1
         return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", action="version", version=VERSION)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--review-url", help="由中台打开当前电脑的 AF/HCO 复查任务")
     mode.add_argument("--local-simulation", action="store_true", help="仅启动本机合成测试窗口，不连接 SIT")
     mode.add_argument("--local-core-profile", help="连接本机隔离 Core 的合成任务配置")
     mode.add_argument("--mock-core", help="仅允许 127.0.0.1 上的合成模拟服务")
-    mode.add_argument("--p4-component", choices=('worker', 'portable', 'native-host'), help="现有客户端内部采集组件")
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument('component_arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    if args.p4_component:
-        from p4_components import run_component
-        run_component(args.p4_component, args.component_arguments)
+    if args.review_url is not None:
+        if args.self_test:
+            parser.error("复查链接不能与模拟自检组合")
+        try:
+            start_requested_review(args.review_url)
+        except Exception:
+            # Never display arbitrary URLs, HTTP bodies or credential-bearing errors.
+            print("复查未启动或停止结果待核实，请保留原任务并核对客户端配置。", file=sys.stderr)
+            return 1
         return 0
-    if args.component_arguments:
-        parser.error('未指定采集组件')
     if args.self_test:
         self_test()
     else:
@@ -256,9 +258,8 @@ def main():
             else:
                 from sit_window import run_sit_window
                 run_sit_window()
-        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError):
             from tkinter import messagebox
-
             messagebox.showerror("无法启动", "无法确认运行环境或本地数据保护，请联系管理员检查。")
             return 1
     return 0

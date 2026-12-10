@@ -118,6 +118,37 @@ func TestRegisteredP4WorkspaceAdmission(t *testing.T) {
 	}
 }
 
+func TestRegisteredP4UnapprovedProofWaitsWithoutWrites(t *testing.T) {
+	for _, tool := range []string{"bape", "rapido", "columbia"} {
+		t.Run(tool, func(t *testing.T) {
+			f := newP4RegisteredFixture(t, tool)
+			counts := func() []int64 {
+				var result []int64
+				for _, table := range []string{"p4_review_session_grants", "resources", "executions", "audit_events"} {
+					var n int64
+					if err := f.a.DB.Table(table).Count(&n).Error; err != nil {
+						t.Fatal(err)
+					}
+					result = append(result, n)
+				}
+				return result
+			}
+			before := counts()
+			for range 2 {
+				out := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": portableTestProof(t)}, 404)
+				if out["error"].(map[string]any)["code"] != "REVIEW_SESSION_NOT_APPROVED" {
+					t.Fatal("unknown proof did not remain a wait")
+				}
+			}
+			for i, n := range counts() {
+				if n != before[i] {
+					t.Fatal("waiting created authority or audit state")
+				}
+			}
+		})
+	}
+}
+
 func (f p4RegisteredFixture) prepareOriginal(t *testing.T, task string) {
 	t.Helper()
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: task}

@@ -27,7 +27,11 @@ func TestReviewCollectionContractKeepsUnknownScopesAndHidesInternalExecution(t *
 	op := map[string]any{"responses": map[string]any{}}
 	reviewCollectionOperation(op, "get", "/api/core/v1/admin/review-collections/{task_id}", nil)
 	response := op["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-	props := response["properties"].(map[string]any)
+	variants := response["oneOf"].([]any)
+	if len(variants) != 2 {
+		t.Fatal("shared admin URL lost a response contract")
+	}
+	props := variants[0].(map[string]any)["properties"].(map[string]any)
 	if props["executionID"] != nil {
 		t.Fatal("private execution join key documented as public")
 	}
@@ -37,5 +41,9 @@ func TestReviewCollectionContractKeepsUnknownScopesAndHidesInternalExecution(t *
 		if len(values) != 1 || values[0] != "UNKNOWN" {
 			t.Fatal("coupon scope uncertainty was promoted to an approved scope")
 		}
+	}
+	af := variants[1].(map[string]any)["properties"].(map[string]any)
+	if af["application_id"].(map[string]any)["const"] != "p4-anf-hco-review" || af["review_input"] == nil {
+		t.Fatal("original AF bounded input contract was replaced")
 	}
 }

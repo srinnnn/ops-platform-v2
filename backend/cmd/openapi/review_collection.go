@@ -4,6 +4,13 @@ import "strings"
 
 func reviewCollectionOperation(op map[string]any, method, path string, params []any) {
 	const base = "/api/core/v1/admin/review-collections"
+	const employee = "/api/core/v1/me/review-collections"
+	if method == "get" && (path == employee || path == employee+"/{task_id}") {
+		responses := op["responses"].(map[string]any)
+		afReviewCollectionOperation(op, responses, path, params)
+		responses["200"] = reviewCollectionSchemaResponse(afReviewCollectionResponseSchema(path))
+		return
+	}
 	if method != "get" || path != base && path != base+"/summary" && path != base+"/{task_id}" {
 		return
 	}
@@ -40,6 +47,39 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 	default:
 		result = item
 	}
+	// The existing AF reader and registered collector reader share admin URLs;
+	// application_id selects the original response contract, never its producer.
+	if path != base+"/summary" {
+		if path == base {
+			result["required"] = []string{"source_state", "items", "next_cursor"}
+		} else {
+			result["required"] = []string{"task_id", "application_id"}
+			result["properties"].(map[string]any)["application_id"] = map[string]any{"type": "string", "not": map[string]any{"const": "p4-anf-hco-review"}}
+		}
+		result = map[string]any{"oneOf": []any{result, afReviewCollectionResponseSchema(path)}}
+		op["description"] = op["description"].(string) + " Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract."
+	}
 	op["parameters"] = params
-	op["responses"].(map[string]any)["200"] = map[string]any{"description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+	op["responses"].(map[string]any)["200"] = reviewCollectionSchemaResponse(result)
+}
+
+func reviewCollectionSchemaResponse(value map[string]any) map[string]any {
+	return map[string]any{"description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed", "content": map[string]any{"application/json": map[string]any{"schema": value}}}
+}
+
+func afReviewCollectionResponseSchema(path string) map[string]any {
+	item := map[string]any{"type": "object", "required": []string{"task_id", "employee_id", "application_id", "state", "review_input", "review_result"}, "properties": map[string]any{
+		"task_id": map[string]any{"type": "string"}, "employee_id": map[string]any{"type": "string"},
+		"application_id": map[string]any{"const": "p4-anf-hco-review"}, "brand_id": map[string]any{"enum": []string{"e4df136a99874a164cf5910e8f8921c9", "ac21743329a6a4f80f7be4438c19c5ef"}},
+		"state": map[string]any{"type": "string"}, "collection": map[string]any{"type": "object", "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN."},
+		"review_result": map[string]any{"type": "object", "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection."},
+		"review_input":  map[string]any{"type": "object", "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable."},
+	}}
+	if strings.HasSuffix(path, "/{task_id}") {
+		return item
+	}
+	return map[string]any{"type": "object", "required": []string{"source", "items", "next_cursor"}, "properties": map[string]any{
+		"source": map[string]any{"const": "core_service_task_workspaces"}, "items": map[string]any{"type": "array", "items": item},
+		"next_cursor": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}}},
+	}}
 }

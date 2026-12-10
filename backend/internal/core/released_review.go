@@ -183,6 +183,9 @@ func (a *App) admittedReviewExecution(db *gorm.DB, ex Execution) bool {
 }
 
 func (c Config) validateReleasedReviews() error {
+	if err := c.validateReviewAcceptance(); err != nil {
+		return err
+	}
 	if len(c.ReleasedReviewScopes) == 0 {
 		return nil
 	}
@@ -374,7 +377,11 @@ func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
 			return false
 		}
 		var grant reviewSessionGrant
-		if db.Take(&grant, "challenge = ?", reviewProofDigest(verifier)).Error != nil {
+		err := db.Take(&grant, "challenge = ?", reviewProofDigest(verifier)).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true
+		}
+		if err != nil {
 			return false
 		}
 		var ex Execution

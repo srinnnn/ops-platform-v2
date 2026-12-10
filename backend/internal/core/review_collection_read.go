@@ -162,6 +162,9 @@ func reviewCollectionResponse(body any) Result {
 	return Result{Status: http.StatusOK, Headers: map[string]string{"Cache-Control": "no-store"}, Body: body}
 }
 func (a *App) reviewCollections(db *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if r.URL.Query().Get("application_id") == anfHcoToolkitApp {
+		return a.readReviewCollections(true)(db, r, p)
+	}
 	ctx, cancel := auditQueryContext(r)
 	defer cancel()
 	db = db.WithContext(ctx)
@@ -202,6 +205,9 @@ func (a *App) reviewCollections(db *gorm.DB, r *http.Request, p Principal) (any,
 	return reviewCollectionResponse(map[string]any{"source_state": state, "items": items, "next_cursor": next}), nil
 }
 func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if r.URL.Query().Get("application_id") == anfHcoToolkitApp {
+		return a.readReviewCollections(true)(db, r, p)
+	}
 	ctx, cancel := auditQueryContext(r)
 	defer cancel()
 	q, err := parseReviewCollectionQuery(r, false)

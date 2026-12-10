@@ -65,6 +65,7 @@ type Config struct {
 	PlatformValidation     *PlatformValidationConfig `json:"platform_validation,omitempty"`
 	TaskNotifications      *TaskNotificationConfig   `json:"task_notifications,omitempty"`
 	ReleasedReviewScopes   []ReviewPilotScope        `json:"released_review_scopes,omitempty"`
+	ReviewAcceptanceTasks  []ReviewAcceptanceTask    `json:"review_acceptance_tasks,omitempty"`
 
 	AntaImageBrandID              string                 `json:"anta_image_brand_id,omitempty"`
 	BioreRuleOperators            map[string]string      `json:"biore_rule_operators,omitempty"`

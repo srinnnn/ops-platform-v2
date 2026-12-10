@@ -1021,6 +1021,8 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 
 ## 三品牌复查真实监控（p4-review-v2）
 
+同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，不使用三品牌 `FUNCTIONS` producer，也不将三品牌输入混入 AF/HCO；三品牌统计接口不据此生成 AF/HCO 统计。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
+
 管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：三品牌 ReviewPilots、既有 RapidoCollection 或 Columbia 专属 P4 WorkspaceScope；不以品牌名或应用名猜品牌范围。
 
 三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。

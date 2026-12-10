@@ -102,6 +102,10 @@ func migrateCoreBase(db *gorm.DB) error {
 				if err := validateWorkflowTemplateSchema(db); err != nil {
 					return err
 				}
+			case workflowTemplatePresetSchema:
+				if err := validateWorkflowTemplatePresetSchema(db); err != nil {
+					return err
+				}
 			case FieldDictionarySchemaVersion:
 				dictionary = true
 			default:

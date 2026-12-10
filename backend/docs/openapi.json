@@ -2009,7 +2009,7 @@
     },
     "/api/core/v1/admin/review-collections": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract.",
         "parameters": [
           {
             "in": "query",
@@ -2092,259 +2092,285 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "items": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "application_id": {
-                            "type": "string"
-                          },
-                          "binding_state": {
-                            "type": "string"
-                          },
-                          "brand_id": {
-                            "type": "string"
-                          },
-                          "collection": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "complete": {
-                                    "anyOf": [
-                                      {
-                                        "type": "boolean"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "context_kind": {
-                                    "enum": [
-                                      "MERCHANT_GLOBAL"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "coupon_brand_scope": {
-                                    "enum": [
-                                      "UNKNOWN"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "coupon_shop_scope": {
-                                    "enum": [
-                                      "UNKNOWN"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "fileCount": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "identity_source": {
-                                    "enum": [
-                                      "COLLECTOR_OBSERVED"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "recordCount": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "state": {
-                                    "type": "string"
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "created_at": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "deliveryFinishedAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "employee_id": {
-                            "type": "string"
-                          },
-                          "executionFinishedAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "file_archive": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "inputs": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "files": {
-                                        "items": {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "file_id": {
-                                              "type": "string"
-                                            },
-                                            "sha256": {
-                                              "type": "string"
-                                            }
-                                          },
-                                          "type": "object"
-                                        },
-                                        "type": "array"
-                                      },
-                                      "state": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "type": "object"
-                                  },
-                                  "output": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "files": {
-                                        "items": {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "file_id": {
-                                              "type": "string"
-                                            },
-                                            "sha256": {
-                                              "type": "string"
-                                            }
-                                          },
-                                          "type": "object"
-                                        },
-                                        "type": "array"
-                                      },
-                                      "state": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "type": "object"
-                                  },
-                                  "state": {
-                                    "type": "string"
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "operation": {
-                            "type": "string"
-                          },
-                          "outcome": {
-                            "type": "string"
-                          },
-                          "review_result": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "capture_sha256": {
-                                    "type": "string"
-                                  },
-                                  "complete": {
-                                    "type": "boolean"
-                                  },
-                                  "outcome": {
-                                    "type": "string"
-                                  },
-                                  "producer": {
-                                    "type": "string"
-                                  },
-                                  "result_sha256": {
-                                    "type": "string"
-                                  },
-                                  "standard_sha256": {
-                                    "type": "string"
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "revision": {
-                            "type": "integer"
-                          },
-                          "shop_id": {
-                            "type": "string"
-                          },
-                          "source_state": {
-                            "type": "string"
-                          },
-                          "state": {
-                            "type": "string"
-                          },
-                          "task_id": {
-                            "type": "string"
-                          },
-                          "timing": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
                             "additionalProperties": false,
                             "properties": {
-                              "deliveryMs": {
+                              "application_id": {
+                                "type": "string"
+                              },
+                              "binding_state": {
+                                "type": "string"
+                              },
+                              "brand_id": {
+                                "type": "string"
+                              },
+                              "collection": {
                                 "anyOf": [
                                   {
-                                    "type": "integer"
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "complete": {
+                                        "anyOf": [
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "context_kind": {
+                                        "enum": [
+                                          "MERCHANT_GLOBAL"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "coupon_brand_scope": {
+                                        "enum": [
+                                          "UNKNOWN"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "coupon_shop_scope": {
+                                        "enum": [
+                                          "UNKNOWN"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "fileCount": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "identity_source": {
+                                        "enum": [
+                                          "COLLECTOR_OBSERVED"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "recordCount": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "state": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
                                   },
                                   {
                                     "type": "null"
                                   }
                                 ]
                               },
-                              "executionMs": {
+                              "created_at": {
                                 "anyOf": [
                                   {
-                                    "type": "integer"
+                                    "format": "date-time",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "deliveryFinishedAt": {
+                                "anyOf": [
+                                  {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "employee_id": {
+                                "type": "string"
+                              },
+                              "executionFinishedAt": {
+                                "anyOf": [
+                                  {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "file_archive": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "inputs": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "files": {
+                                            "items": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "file_id": {
+                                                  "type": "string"
+                                                },
+                                                "sha256": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "state": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "output": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "files": {
+                                            "items": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "file_id": {
+                                                  "type": "string"
+                                                },
+                                                "sha256": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "state": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "state": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "operation": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string"
+                              },
+                              "review_result": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "capture_sha256": {
+                                        "type": "string"
+                                      },
+                                      "complete": {
+                                        "type": "boolean"
+                                      },
+                                      "outcome": {
+                                        "type": "string"
+                                      },
+                                      "producer": {
+                                        "type": "string"
+                                      },
+                                      "result_sha256": {
+                                        "type": "string"
+                                      },
+                                      "standard_sha256": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "revision": {
+                                "type": "integer"
+                              },
+                              "shop_id": {
+                                "type": "string"
+                              },
+                              "source_state": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "task_id": {
+                                "type": "string"
+                              },
+                              "timing": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "deliveryMs": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "executionMs": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "tool": {
+                                "type": "string"
+                              },
+                              "trace": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              },
+                              "trace_state": {
+                                "type": "string"
+                              },
+                              "updated_at": {
+                                "anyOf": [
+                                  {
+                                    "format": "date-time",
+                                    "type": "string"
                                   },
                                   {
                                     "type": "null"
@@ -2354,47 +2380,99 @@
                             },
                             "type": "object"
                           },
-                          "tool": {
-                            "type": "string"
-                          },
-                          "trace": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          },
-                          "trace_state": {
-                            "type": "string"
-                          },
-                          "updated_at": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
+                          "type": "array"
+                        },
+                        "next_cursor": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "source_state": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source_state",
+                        "items",
+                        "next_cursor"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "properties": {
+                              "application_id": {
+                                "const": "p4-anf-hco-review"
+                              },
+                              "brand_id": {
+                                "enum": [
+                                  "e4df136a99874a164cf5910e8f8921c9",
+                                  "ac21743329a6a4f80f7be4438c19c5ef"
+                                ]
+                              },
+                              "collection": {
+                                "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
+                                "type": "object"
+                              },
+                              "employee_id": {
                                 "type": "string"
                               },
-                              {
-                                "type": "null"
+                              "review_input": {
+                                "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
+                                "type": "object"
+                              },
+                              "review_result": {
+                                "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection.",
+                                "type": "object"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "task_id": {
+                                "type": "string"
                               }
-                            ]
-                          }
+                            },
+                            "required": [
+                              "task_id",
+                              "employee_id",
+                              "application_id",
+                              "state",
+                              "review_input",
+                              "review_result"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
                         },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    },
-                    "next_cursor": {
-                      "anyOf": [
-                        {
-                          "type": "string"
+                        "next_cursor": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
-                        {
-                          "type": "null"
+                        "source": {
+                          "const": "core_service_task_workspaces"
                         }
-                      ]
-                    },
-                    "source_state": {
-                      "type": "string"
+                      },
+                      "required": [
+                        "source",
+                        "items",
+                        "next_cursor"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -2644,7 +2722,7 @@
     },
     "/api/core/v1/admin/review-collections/{task_id}": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract.",
         "parameters": [
           {
             "in": "path",
@@ -2718,256 +2796,285 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "application_id": {
-                      "type": "string"
-                    },
-                    "binding_state": {
-                      "type": "string"
-                    },
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "collection": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "complete": {
-                              "anyOf": [
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "context_kind": {
-                              "enum": [
-                                "MERCHANT_GLOBAL"
-                              ],
-                              "type": "string"
-                            },
-                            "coupon_brand_scope": {
-                              "enum": [
-                                "UNKNOWN"
-                              ],
-                              "type": "string"
-                            },
-                            "coupon_shop_scope": {
-                              "enum": [
-                                "UNKNOWN"
-                              ],
-                              "type": "string"
-                            },
-                            "fileCount": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "identity_source": {
-                              "enum": [
-                                "COLLECTOR_OBSERVED"
-                              ],
-                              "type": "string"
-                            },
-                            "recordCount": {
-                              "anyOf": [
-                                {
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "state": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "created_at": {
-                      "anyOf": [
-                        {
-                          "format": "date-time",
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "deliveryFinishedAt": {
-                      "anyOf": [
-                        {
-                          "format": "date-time",
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "employee_id": {
-                      "type": "string"
-                    },
-                    "executionFinishedAt": {
-                      "anyOf": [
-                        {
-                          "format": "date-time",
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "file_archive": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "inputs": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "files": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "file_id": {
-                                        "type": "string"
-                                      },
-                                      "sha256": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "type": "object"
-                                  },
-                                  "type": "array"
-                                },
-                                "state": {
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object"
-                            },
-                            "output": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "files": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "file_id": {
-                                        "type": "string"
-                                      },
-                                      "sha256": {
-                                        "type": "string"
-                                      }
-                                    },
-                                    "type": "object"
-                                  },
-                                  "type": "array"
-                                },
-                                "state": {
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object"
-                            },
-                            "state": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "operation": {
-                      "type": "string"
-                    },
-                    "outcome": {
-                      "type": "string"
-                    },
-                    "review_result": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "capture_sha256": {
-                              "type": "string"
-                            },
-                            "complete": {
-                              "type": "boolean"
-                            },
-                            "outcome": {
-                              "type": "string"
-                            },
-                            "producer": {
-                              "type": "string"
-                            },
-                            "result_sha256": {
-                              "type": "string"
-                            },
-                            "standard_sha256": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "revision": {
-                      "type": "integer"
-                    },
-                    "shop_id": {
-                      "type": "string"
-                    },
-                    "source_state": {
-                      "type": "string"
-                    },
-                    "state": {
-                      "type": "string"
-                    },
-                    "task_id": {
-                      "type": "string"
-                    },
-                    "timing": {
+                  "oneOf": [
+                    {
                       "additionalProperties": false,
                       "properties": {
-                        "deliveryMs": {
+                        "application_id": {
+                          "not": {
+                            "const": "p4-anf-hco-review"
+                          },
+                          "type": "string"
+                        },
+                        "binding_state": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "collection": {
                           "anyOf": [
                             {
-                              "type": "integer"
+                              "additionalProperties": false,
+                              "properties": {
+                                "complete": {
+                                  "anyOf": [
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "context_kind": {
+                                  "enum": [
+                                    "MERCHANT_GLOBAL"
+                                  ],
+                                  "type": "string"
+                                },
+                                "coupon_brand_scope": {
+                                  "enum": [
+                                    "UNKNOWN"
+                                  ],
+                                  "type": "string"
+                                },
+                                "coupon_shop_scope": {
+                                  "enum": [
+                                    "UNKNOWN"
+                                  ],
+                                  "type": "string"
+                                },
+                                "fileCount": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "identity_source": {
+                                  "enum": [
+                                    "COLLECTOR_OBSERVED"
+                                  ],
+                                  "type": "string"
+                                },
+                                "recordCount": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
                             },
                             {
                               "type": "null"
                             }
                           ]
                         },
-                        "executionMs": {
+                        "created_at": {
                           "anyOf": [
                             {
-                              "type": "integer"
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "deliveryFinishedAt": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "employee_id": {
+                          "type": "string"
+                        },
+                        "executionFinishedAt": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "file_archive": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "inputs": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "files": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "file_id": {
+                                            "type": "string"
+                                          },
+                                          "sha256": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "output": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "files": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "file_id": {
+                                            "type": "string"
+                                          },
+                                          "sha256": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "state": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "type": "string"
+                        },
+                        "review_result": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "capture_sha256": {
+                                  "type": "string"
+                                },
+                                "complete": {
+                                  "type": "boolean"
+                                },
+                                "outcome": {
+                                  "type": "string"
+                                },
+                                "producer": {
+                                  "type": "string"
+                                },
+                                "result_sha256": {
+                                  "type": "string"
+                                },
+                                "standard_sha256": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "revision": {
+                          "type": "integer"
+                        },
+                        "shop_id": {
+                          "type": "string"
+                        },
+                        "source_state": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        },
+                        "timing": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "deliveryMs": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "executionMs": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "tool": {
+                          "type": "string"
+                        },
+                        "trace": {
+                          "additionalProperties": {},
+                          "type": "object"
+                        },
+                        "trace_state": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "type": "string"
                             },
                             {
                               "type": "null"
@@ -2975,31 +3082,56 @@
                           ]
                         }
                       },
+                      "required": [
+                        "task_id",
+                        "application_id"
+                      ],
                       "type": "object"
                     },
-                    "tool": {
-                      "type": "string"
-                    },
-                    "trace": {
-                      "additionalProperties": {},
-                      "type": "object"
-                    },
-                    "trace_state": {
-                      "type": "string"
-                    },
-                    "updated_at": {
-                      "anyOf": [
-                        {
-                          "format": "date-time",
+                    {
+                      "properties": {
+                        "application_id": {
+                          "const": "p4-anf-hco-review"
+                        },
+                        "brand_id": {
+                          "enum": [
+                            "e4df136a99874a164cf5910e8f8921c9",
+                            "ac21743329a6a4f80f7be4438c19c5ef"
+                          ]
+                        },
+                        "collection": {
+                          "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
+                          "type": "object"
+                        },
+                        "employee_id": {
                           "type": "string"
                         },
-                        {
-                          "type": "null"
+                        "review_input": {
+                          "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
+                          "type": "object"
+                        },
+                        "review_result": {
+                          "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection.",
+                          "type": "object"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
                         }
-                      ]
+                      },
+                      "required": [
+                        "task_id",
+                        "employee_id",
+                        "application_id",
+                        "state",
+                        "review_input",
+                        "review_result"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -9708,6 +9840,309 @@
           }
         },
         "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/me/review-collections": {
+      "get": {
+        "description": "Session-only AF/HCO P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under af-hco-review-rules-v1; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "enum": [
+                "e4df136a99874a164cf5910e8f8921c9",
+                "ac21743329a6a4f80f7be4438c19c5ef"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "const": "p4-anf-hco-review"
+            }
+          },
+          {
+            "description": "Employee endpoint accepts only the current employee; admin may filter one employee.",
+            "in": "query",
+            "name": "employee_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Signed, expiring, single-consumption cursor bound to actor, scope and every filter.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "AWAITING_ORIGINAL",
+                "PREPARED",
+                "SCHEDULED",
+                "BLOCKED",
+                "QUEUED",
+                "CLAIMED",
+                "RUNNING",
+                "WAITING_FOR_USER",
+                "AUTH_EXPIRED",
+                "UPLOAD_PENDING",
+                "VALIDATING",
+                "ARCHIVE_PENDING",
+                "COMPLETED",
+                "INCOMPLETE",
+                "FAILED",
+                "UNKNOWN",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "description": "Provide both dates, inclusive in Asia/Shanghai, filtering collection updated_at. Undated historical records are excluded; this is not task creation time.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Provide both dates, inclusive in Asia/Shanghai, filtering collection updated_at. Undated historical records are excluded; this is not task creation time.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "application_id": {
+                            "const": "p4-anf-hco-review"
+                          },
+                          "brand_id": {
+                            "enum": [
+                              "e4df136a99874a164cf5910e8f8921c9",
+                              "ac21743329a6a4f80f7be4438c19c5ef"
+                            ]
+                          },
+                          "collection": {
+                            "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
+                            "type": "object"
+                          },
+                          "employee_id": {
+                            "type": "string"
+                          },
+                          "review_input": {
+                            "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
+                            "type": "object"
+                          },
+                          "review_result": {
+                            "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection.",
+                            "type": "object"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "task_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "task_id",
+                          "employee_id",
+                          "application_id",
+                          "state",
+                          "review_input",
+                          "review_result"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "source": {
+                      "const": "core_service_task_workspaces"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task absent or hidden by current scope, ownership or trusted binding"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "REVIEW_COLLECTION_UNAVAILABLE when the exact workspace enrollment or required schema is not available"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/review-collections/{task_id}": {
+      "get": {
+        "description": "Session-only AF/HCO P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under af-hco-review-rules-v1; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "enum": [
+                "e4df136a99874a164cf5910e8f8921c9",
+                "ac21743329a6a4f80f7be4438c19c5ef"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "const": "p4-anf-hco-review"
+            }
+          },
+          {
+            "description": "Employee endpoint accepts only the current employee; admin may filter one employee.",
+            "in": "query",
+            "name": "employee_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "application_id": {
+                      "const": "p4-anf-hco-review"
+                    },
+                    "brand_id": {
+                      "enum": [
+                        "e4df136a99874a164cf5910e8f8921c9",
+                        "ac21743329a6a4f80f7be4438c19c5ef"
+                      ]
+                    },
+                    "collection": {
+                      "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
+                      "type": "object"
+                    },
+                    "employee_id": {
+                      "type": "string"
+                    },
+                    "review_input": {
+                      "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
+                      "type": "object"
+                    },
+                    "review_result": {
+                      "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection.",
+                      "type": "object"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "employee_id",
+                    "application_id",
+                    "state",
+                    "review_input",
+                    "review_result"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Task absent or hidden by current scope, ownership or trusted binding"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "REVIEW_COLLECTION_UNAVAILABLE when the exact workspace enrollment or required schema is not available"
+          }
+        }
       }
     },
     "/api/core/v1/me/task-notification-recipients": {

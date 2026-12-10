@@ -8,6 +8,10 @@
 !p4/*.py
 !p4/brand_engines.mjs
 !p4/tools/
+!p4/tools/anf/
+!p4/tools/anf/anf/
+!p4/tools/anf/anf/domain.py
+!p4/tools/anf/anf/workbooks.py
 !p4/tools/bape/
 !p4/tools/bape/original/
 !p4/tools/bape/original/*.py

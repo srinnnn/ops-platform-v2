@@ -12,6 +12,8 @@ from fastapi import HTTPException
 from .core_files import FileArchiveError, ServiceFileArchive
 from .file_archive import PHASES, TaskFileArchive, archive_metadata, error_code
 from .platform import Store, digest
+from .review_input import review_input
+from .pilot_schedule import public_schedule_rejection
 
 
 def stamp():
@@ -56,13 +58,17 @@ def public_task(task, archive):
         state = "COMPLETED" if task["result"]["complete"] else "INCOMPLETE"
     if task.get("coupon_review_pending"):
         state = "ARCHIVE_PENDING"
-    return {
+    result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("_pilot_archive", "coupon_capture")},
+        **{k: v for k, v in task.items() if k not in ("_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape") else {}),
     }
+    rejection = public_schedule_rejection(task)
+    if rejection is not None:
+        result['schedule_rejection'] = rejection
+    return result
 
 
 def archive_snapshot(task):
@@ -124,13 +130,14 @@ def projection(task):
     keys = (
         "brand", "brand_id", "application_id", "shop_id", "tool", "pilot", "task_id",
         "employee_id", "state", "standard_sha256", "execution_id", "progress_revision",
-        "review_outcome", "file_archive", "operation", "parameters", "capture_sha256",
-        "coupon_checks", "coupon_review_revision", "coupon_reviews",
-        "summary_version", "identity", "collection", "review_result", "created_at", "updated_at",
-        "timing", "executionFinishedAt", "deliveryFinishedAt",
-        "result_receipt",
+        "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
+        "schedule_id", "scheduled_for", "schedule_status",
     )
-    return {key: public[key] for key in keys if key in public}
+    if task.get("tool") in ("rapido", "columbia", "bape"):
+        keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
+                 "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
+                 "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
+    return {**{key: public[key] for key in keys if key in public}, 'review_input': review_input(task)}
 
 
 class LocalPilotState:
@@ -156,6 +163,18 @@ class LocalPilotState:
             return self.store.get(tid)
         except KeyError:
             raise HTTPException(404, "TASK_NOT_FOUND") from None
+
+    def find(self, owner, key, scope):
+        with self.store.lock:
+            row = self.store.db.execute(
+                "SELECT body FROM tasks WHERE owner=? AND key=?", (owner, key)
+            ).fetchone()
+        if row is None:
+            return None
+        task = json.loads(row[0])
+        if (task['employee_id'] != owner or (task['brand_id'], task['application_id']) != scope):
+            raise HTTPException(503, 'TASK_WORKSPACE_RESPONSE_INVALID')
+        return task
 
     def mutate(self, tid, transition):
         with self.store.lock, self.store.db as db:
@@ -284,6 +303,24 @@ class CorePilotState:
         if found is None:
             raise HTTPException(404, "TASK_NOT_FOUND")
         return found
+
+    def find(self, owner, key, scope):
+        client = self.clients[scope]
+        result = self._call(lambda: client.list(owner, idempotency_key=key))
+        try:
+            if result['next_cursor'] is not None or len(result['items']) > 1:
+                raise ValueError('Invalid exact lookup')
+            if not result['items']:
+                return None
+            row = result['items'][0]
+            if row['employee_id'] != owner or row['idempotency_key'] != key:
+                raise ValueError('Invalid owner/key')
+            document = self._call(client.get, row['task_id'])
+            if document['employee_id'] != owner or document['idempotency_key'] != key:
+                raise ValueError('Invalid fetched owner/key')
+            return self._task(document, scope, row['task_id'])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(503, 'TASK_WORKSPACE_RESPONSE_INVALID') from exc
 
     def mutate(self, tid, transition):
         previous = self.get(tid)

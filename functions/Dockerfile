@@ -43,6 +43,7 @@ COPY --from=dependencies /opt/p4-python/ /opt/p4-python/
 COPY --from=review-node /usr/local/bin/node /opt/review-node/bin/node
 COPY --from=review-node /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /opt/review-node/lib/
 COPY p4/*.py /app/p4/
+COPY p4/tools/anf/anf/domain.py p4/tools/anf/anf/workbooks.py /app/p4/tools/anf/anf/
 COPY p4/tools/bape/original/ /app/p4/tools/bape/original/
 COPY p4/brand_engines.mjs /app/p4/
 COPY p4/tools/rapido/price-review.js p4/tools/rapido/task-core.js p4/tools/rapido/rules-reader.js p4/tools/rapido/backend-core.js p4/tools/rapido/core.js p4/tools/rapido/mapped-review.js p4/tools/rapido/product-generator.js p4/tools/rapido/excel.js /app/p4/tools/rapido/
@@ -96,5 +97,8 @@ RUN mkdir -p /var/lib/ops-p1 /var/lib/ops-p4-pilots \
     && chown vmuser /var/lib/ops-p1 /var/lib/ops-p4-pilots \
     && PYTHONPATH=/app:/app/biore/src /opt/p1-python/bin/python3 -c 'from biore_daily_report.web.app import create_app'
 USER vmuser
+
+FROM p4-runtime AS af-hco-review
+ENV OPS_P4_CONTAINER_PROFILE=af-hco-review-shanghai-sit
 
 FROM p4-runtime AS p4-only

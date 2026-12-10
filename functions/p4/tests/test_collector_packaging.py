@@ -1,5 +1,6 @@
 """Verify the delivered collector closure, task gate and offline image inputs."""
 import importlib.util
+from fnmatch import fnmatchcase
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -80,7 +81,9 @@ class TestCollectorPackaging(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, (path, result.stderr.decode()))
 
     def test_server_original_js_import_closure_is_copied_in_both_images(self):
-        paths = {'p4/brand_engines.mjs'}
+        # pilot registers ANF preparation at import time; these two Python
+        # dependencies are required in both images as well as the JS engines.
+        paths = {'p4/brand_engines.mjs', 'p4/tools/anf/anf/domain.py', 'p4/tools/anf/anf/workbooks.py'}
         queue = list(paths)
         while queue:
             path = queue.pop()
@@ -93,8 +96,17 @@ class TestCollectorPackaging(unittest.TestCase):
                     queue.append(resolved)
         for name in ('Dockerfile', 'Dockerfile.integration'):
             content = (ROOT / name).read_text(encoding='utf-8')
+            context = ROOT / ('.dockerignore' if name == 'Dockerfile' else name + '.dockerignore')
+            allowed = [line.strip()[1:] for line in context.read_text(encoding='utf-8').splitlines()
+                       if line.strip().startswith('!')]
             for path in paths:
                 self.assertIn(path, content, (name, path))
+                self.assertTrue(any(fnmatchcase(path, rule) for rule in allowed), (context.name, path))
+                for parent in PurePosixPath(path).parents:
+                    if str(parent) != '.':
+                        self.assertIn(parent.as_posix() + '/', allowed, (context.name, parent))
+            self.assertNotIn('p4/tools/anf/**', allowed)
+            self.assertNotIn('p4/tools/anf/anf/*.py', allowed)
             self.assertIn('p4/tools/columbia/python_engine/', content)
             self.assertIn('smoke-brand-engines.py', content)
 

@@ -17,6 +17,10 @@
 !delivery/p4/runtime/SHA256SUMS
 
 !p4/tools/
+!p4/tools/anf/
+!p4/tools/anf/anf/
+!p4/tools/anf/anf/domain.py
+!p4/tools/anf/anf/workbooks.py
 !p4/tools/rapido/
 !p4/tools/rapido/price-review.js
 !p4/tools/rapido/task-core.js
@@ -24,6 +28,7 @@
 !p4/tools/rapido/backend-core.js
 !p4/tools/rapido/core.js
 !p4/tools/rapido/mapped-review.js
+!p4/tools/rapido/product-generator.js
 !p4/tools/rapido/excel.js
 !p4/tools/rapido/coupon/
 !p4/tools/rapido/coupon/review.js

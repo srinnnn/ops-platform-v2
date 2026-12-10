@@ -22,7 +22,7 @@ from .anf_archive import AnfArchive
 from .collection_schema import Collection, EXECUTION_CONTRACT
 from .core_files import read_bytes
 from .review_result_schema import result_projection
-from .file_archive import MAX_FILE_BYTES
+from .file_archive import MAX_FILE_BYTES, original_file_limit
 from .platform import digest
 from .web_authority import https_origin
 from .web_device_worker import ExecutionReconciliationRequired, Worker, persist, portable_stop_context, stop_execution_context
@@ -332,7 +332,7 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
     if not workbook:
         item = task["file_archive"]["inputs"]["files"][0]
         with remote.stream("GET", path + "/input/content", headers=headers) as res:
-            content = read_bytes(res, MAX_FILE_BYTES)
+            content = read_bytes(res, original_file_limit(task))
         if hashlib.sha256(content).hexdigest() != task["standard_sha256"]:
             raise ValueError("ANF_INPUT_CHANGED")
         verify_lease()

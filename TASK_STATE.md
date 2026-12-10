@@ -12,6 +12,15 @@
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 
+#### 本次核实（2026-12-10 12:22，北京时间；优先于下方旧快照）
+
+- UI专项结论仍是未全部符合。已亲看页面框架与Demo、校准桌面/窄屏，但只证明本地合成外壳与错误状态；任务名称、立即/定时、提醒必须沿原AF的真实execution和分步回执恢复补齐，禁止默丢选择或用禁建当交付。合法店铺两字段响应消费者已修并合73a639f，主控29项通过5.13秒、类型检查通过。Core/Functions正补当前消费者确实需要的精确三scope执行接线，不新增AF业务、物理资源或权限配置。
+- 客户端安装优化9文件已由主控逐件SHA与完整Diff核验，主控独立83项通过16.865秒；来源aed0e465e62a111f150a9cd419841ad71690ddbd，主树合4c4de50d5ebad42237f49df084e57561e44efc3c。首轮发现同长度AF改写并恢复mtime能绕过缓存校验，修复为本次重建文件OS拒共享写、一次性证明紧邻释放/rename、失败重试完整字节校验；独立第二轮两定点通过0.468秒解除该阻断。证据p4-install-speed-review-r2-20261210-121325-1318。安全修复后源级restore6.129秒+install18.648秒=24.777秒，仍FAIL20，旧19.074秒不得沿用；真实NSIS安装/启动尚未验。
+- 公司真实运行基线已重新读回：Core025d928/2副本，Portale4f03a5/2副本，Functions实际c15ad5c/1副本。Functions canonical master a78057f不能替代已发布AF基线；live完整c15ad5cbb21bf6fff992689c92385d5ff25350d9，AF分支当前未发布1505911仅保护不借用。新本地公司Functions树必须从c15逐文件合并，保其AF协议、原表20MiB/展开128MiB、工具及CI；原a780树58文件继续冻结，不能直接盖live。
+- Portal公司28文件本地冻结：190测试、类型/构建已过，主控Nginx隔离原生容器校验通过；无假安装包/manifest。来源记录曾有45位commit错字，已按Git实取修为40位并核27文件来源，不借此认定完整业务UI通过。
+- 按用户新增原生清理要求，已对两个精确旧失败bare做git prune --dry-run，截止2026-12-10T11:00:00+08:00；本次预演已是tmp_pack=0、garbage=0，因此未正式prune，不能称本次清掉旧997MB。此前自写Force清理被策略阻止的事实不改写为成功；无须工单，独立开发继续。
+- 真实权限仍无COMMITTED写，三品牌关闭密钥/信任未创建，未装入本人真实客户端/写HKCU，未push/触CI/发布。仍⑤进行中、整体60%，⑥—⑧冻结。
+
 #### 当前推进与UI专项（2026-12-10 11:40，北京时间；覆盖本节旧完成陈述）
 
 - 当前主HEAD=69245db3e05d3b2a0ab017a7fff2403d1e42983a：raw Node修正e65e79e（作者25项17.927秒、coupon首审无阻断）、新五scope服务c58910a、隔绝公司旧gateway的wrapper修复3c6cf7d（红1失败复现、修后53通过6.80秒、packaging第二轮无阻断）、公司Core已有接口兼容d739eb4（39冻结SHA全核，独立首审无阻断、独立base Core1.933秒/CLI0.949、normal Core2.233/OpenAPI1.218）均已合回。Core task-entry新3最小补丁69245db已红测实证3品牌NOT_RELEASED缺口，绿base Core0.545秒/normal0.625秒，device独审另Core0.637秒。仅精确已登记P4三scope+当前view/execute/file.upload允许P4_COLLECTOR_REVIEW，原AF/其他范围不变；原5字段、OpenAPI实际枚举已同步，执行Envelope原blob未改。入口可用不等于业务创建/排期/真实客户端通过。

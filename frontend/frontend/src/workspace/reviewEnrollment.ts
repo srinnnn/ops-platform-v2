@@ -3,6 +3,14 @@ import { ApiError } from '../api/core';
 import { csrfValue } from '../api/http.js';
 
 export type Shop = {shop_id:string; label:string; tool:'columbia'|'rapido'; brand_id:string; application_id:string};
+const registeredReviews = [
+  ['b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification','bape'],
+  ['842552234f8c9496f6c55ba2359ae221','p4-rapido-review','rapido'],
+  ['44fb5b8cf9f4700a8ca57bd06605377e','p4-columbia-review','columbia'],
+] as const;
+export function registeredReviewTool(brand:unknown,application:unknown) {
+  return registeredReviews.find(row=>row[0]===brand&&row[1]===application)?.[2] ?? null;
+}
 export async function reviewRequest(path:string,signal:AbortSignal,body?:unknown,key?:string,method:'GET'|'POST'=body===undefined?'GET':'POST') {
   const headers = new Headers({Accept:'application/json'});
   if(method==='POST'){
@@ -25,11 +33,15 @@ export function useReviewShops(brand:string,scope:string,apps:string){
     const ids:string[]=JSON.parse(apps);
     if(!ids.length)return;
     Promise.all(ids.map(async application=>{
+      const tool=registeredReviewTool(brand,application);
+      if(tool!=='rapido'&&tool!=='columbia')return [];
       try{
         const result=await reviewRequest('pilot-shops?'+new URLSearchParams({brand_id:brand,application_id:application}),controller.signal);
         const rows=result?.items;
-        if(Array.isArray(rows)&&rows.length&&rows.every(s=>s && s.brand_id===brand && s.application_id===application &&
-          (s.tool==='rapido'||s.tool==='columbia') && s.tool===rows[0].tool && typeof s.shop_id==='string' && typeof s.label==='string'))return rows as Shop[];
+        if(Array.isArray(rows)&&rows.length&&rows.every(s=>s &&
+          (s.brand_id===undefined||s.brand_id===brand)&&(s.application_id===undefined||s.application_id===application)&&
+          (s.tool===undefined||s.tool===tool)&&typeof s.shop_id==='string'&&s.shop_id.trim()&&typeof s.label==='string'))
+          return rows.map(s=>({...s,brand_id:brand,application_id:application,tool})) as Shop[];
       }catch{/* An application becomes actionable only after its scoped enrollment is returned. */}
       return [];
     })).then(rows=>{if(!controller.signal.aborted)setBindings({scope,shops:rows.flat()});});

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 import httpx
 
 from p4.bape_employee import run_bape_assignment
-from p4.pilot_worker import run_anf_assignment
+from p4.pilot_worker import run_af_hco_review_assignment
 from p4.web_device_worker import ExecutionReconciliationRequired
 from p4.core_service_files import CoreServiceFileTransport
 from p4.pilot import create_pilot_app
@@ -240,8 +240,10 @@ class PortableToolStartupTests(unittest.TestCase):
             self.assertEqual(len(calls), expected_calls)
 
     def test_anf_binds_scope_when_creating_the_local_run(self):
+        shop = "ANF0S01"
         task = {"task_id": "fixture-task", "execution_id": "fixture-execution", "brand_id": BRAND,
-                "application_id": APP, "shop_id": SHOP, "tool": "anf", "brand": "ANF",
+                "application_id": APP, "shop_id": shop, "tool": "anf", "brand": "ANF",
+                "execution_contract": "af-hco-review-v1", "operation": "activity_review",
                 "standard_sha256": "b" * 64, "stop_proof_required": True,
                 "parameters": {"workbook_id": "fixture-book", "activity_id": "P123", "sheets": ["one"]}}
         seen = []
@@ -252,13 +254,13 @@ class PortableToolStartupTests(unittest.TestCase):
         def local(request):
             seen.append(request.url.path)
             if request.url.path == "/api/p4-stop-receipts/capabilities":
-                return httpx.Response(200, json={"scopes": [{"brand_id": BRAND, "store_id": SHOP}]})
+                return httpx.Response(200, json={"scopes": [{"brand_id": BRAND, "store_id": shop}]})
             if request.url.path == "/api/p4-standards/fixture-book":
                 return httpx.Response(200, json={"standard_sha256": task["standard_sha256"]})
             self.assertEqual(request.url.path, "/api/reviews")
             self.assertEqual(json.loads(request.content)["p4_execution"], {
                 "task_id": "fixture-task", "execution_id": "fixture-execution", "brand_id": BRAND,
-                "application_id": APP, "store_id": SHOP, "input_sha256": "b" * 64,
+                "application_id": APP, "store_id": shop, "input_sha256": "b" * 64,
                 "lease_id": "fixture-lease", "fencing_token": 2, "resource_id": "fixture-resource",
                 "resource_generation": 1,
             })
@@ -267,6 +269,6 @@ class PortableToolStartupTests(unittest.TestCase):
         with TemporaryDirectory() as temp, self.remote(task) as remote, httpx.Client(
             base_url="http://127.0.0.1:8734", transport=httpx.MockTransport(local),
         ) as client, self.assertRaises(TestStopsAtCreate):
-            run_anf_assignment(remote, client, self.assignment(task), verify_lease=lambda: None,
+            run_af_hco_review_assignment(remote, client, {**self.assignment(task), "task_type": "review"}, verify_lease=lambda: None,
                                journal=Path(temp) / "original.json", portable=True)
         self.assertEqual(seen, ["/api/p4-stop-receipts/capabilities", "/api/p4-standards/fixture-book", "/api/reviews"])

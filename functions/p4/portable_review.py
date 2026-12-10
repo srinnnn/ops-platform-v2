@@ -40,7 +40,9 @@ def parse_start_url(value):
     if len(value) > 600 or not value.isascii() or any(c.isspace() for c in value):
         raise ValueError("INVALID_P4_START_LINK")
     url = urlsplit(value)
-    if not value.startswith("ops-p4-review://") or url.netloc != "start" or url.path or url.fragment:
+    common_entry = value.startswith("ops-p4-review://") and url.netloc == "start"
+    anf_entry = value.startswith("ops-anf-employee://") and url.netloc == "review"
+    if not (common_entry or anf_entry) or url.path or "#" in value:
         raise ValueError("INVALID_P4_START_LINK")
     pairs = parse_qsl(url.query, strict_parsing=True, max_num_fields=3)
     scope = dict(pairs)
@@ -48,6 +50,8 @@ def parse_start_url(value):
         raise ValueError("INVALID_P4_START_LINK")
     for name in PARAMETERS:
         _id(scope[name])
+    if anf_entry and scope["application_id"] != "p4-anf-hco-review":
+        raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
     if scope["brand_id"] not in APPLICATIONS.get(scope["application_id"], ()):
         raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
     return scope
@@ -76,12 +80,15 @@ def validate_grant(payload, scope):
     return resource, generation, bearer, expires
 
 
-def await_approval(client, verifier, stop, *, timeout=WAIT_SECONDS):
+def await_approval(client, verifier, stop, *, timeout=WAIT_SECONDS, activity_list=False):
+    form = {"code_verifier": verifier}
+    if activity_list:
+        form.update(runtime_version="1.1.0", capabilities=["review", "anf_activity_list"])
     deadline = monotonic() + timeout
     while not stop.is_set() and monotonic() < deadline:
         try:
             reply = client.post(
-                REDEEM, json={"code_verifier": verifier},
+                REDEEM, json=form,
                 timeout=min(5, max(0.1, deadline - monotonic())),
             )
         except httpx.TransportError:
@@ -97,6 +104,49 @@ def await_approval(client, verifier, stop, *, timeout=WAIT_SECONDS):
             raise ValueError("P4_GRANT_REJECTED")
         stop.wait(min(3, max(0, deadline - monotonic())))
     raise ValueError("P4_GRANT_APPROVAL_TIMED_OUT")
+
+
+def supports_activity_list(origin, token):
+    try:
+        with httpx.Client(base_url=origin, headers={"Authorization": "Bearer " + token},
+                          trust_env=False, timeout=3, follow_redirects=False) as local:
+            response = local.get("/api/p4-collections/capabilities")
+            return response.is_success and "anf_activity_list" in response.json().get("operations", [])
+    except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def supports_full_review(origin, token):
+    """Select only the exact P4 review contract of the owned local service."""
+    try:
+        with httpx.Client(base_url=origin, headers={"Authorization": "Bearer " + token},
+                          trust_env=False, timeout=3, follow_redirects=False) as local:
+            response = local.get("/api/review-capabilities")
+            if not response.is_success:
+                return False
+            value = response.json()
+            return (isinstance(value, dict) and type(value.get("contract_version")) is int
+                    and value["contract_version"] == 1
+                    and value.get("application_id") == "p4-anf-hco-review"
+                    and value.get("brands") == ["ANF", "HCO"]
+                    and value.get("checks") == ["product_scope", "activity_label_conflicts"])
+    except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def supports_legacy_collection(origin, token):
+    try:
+        with httpx.Client(base_url=origin, headers={"Authorization": "Bearer " + token},
+                          trust_env=False, timeout=3, follow_redirects=False) as local:
+            response = local.get("/api/p4-collections/capabilities")
+            if not response.is_success:
+                return False
+            value = response.json()
+            return (isinstance(value, dict) and value.get("protocol") == "ANF_COLLECTION_V1"
+                    and isinstance(value.get("operations"), list)
+                    and "activity_review" in value["operations"])
+    except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+        return False
 
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
@@ -118,6 +168,12 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         local_origin = loopback_tool_origin(local_origin)
     if not collector and not local_token:
         raise ValueError("P4_LOCAL_TOOL_CONFIGURATION_REQUIRED")
+    anf = scope["application_id"] == "p4-anf-hco-review"
+    full_review = (anf and scope["brand_id"] in APPLICATIONS["p4-anf-hco-review"]
+                   and supports_full_review(local_origin, local_token))
+    if anf and not full_review and not supports_legacy_collection(local_origin, local_token):
+        raise ValueError("LOCAL_REVIEW_CAPABILITY_UNCONFIRMED")
+    activity_list = anf and not full_review and supports_activity_list(local_origin, local_token)
     payload = collector_control.load_grant(scope, portal) if collector and collector_control is not None else None
     if payload is None:
         verifier = base64url(secrets.token_bytes(32))
@@ -126,18 +182,20 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         if not browser_open(connect):
             raise ValueError("P4_PORTAL_BROWSER_UNAVAILABLE")
         with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
-            payload = await_approval(client, verifier, stop)
+            payload = await_approval(client, verifier, stop, activity_list=activity_list)
     resource, generation, bearer, expires = validate_grant(payload, scope)
     if collector and collector_control is not None:
         collector_control.save_grant(scope, portal, payload)
     config = {
         "P4_DEVICE_ORIGIN": portal,
+        "P4_AGENT_VERSION": "1.1.0" if activity_list else "1.0.0",
         "P4_DEVICE_BRAND_ID": scope["brand_id"],
         "P4_DEVICE_APPLICATION_ID": scope["application_id"],
         "P4_RESOURCE_ID": resource,
         "P4_RESOURCE_GENERATION": generation,
         "P4_DEVICE_BEARER": bearer,
         "P4_LOCAL_TOOL_BEARER": local_token,
+        **({"P4_ANF_PROTOCOL": "AF_HCO_REVIEW_V1" if full_review else "ANF_COLLECTION_V1"} if anf else {}),
     }
     if collector:
         config.update(P4_COLLECTOR_CHANNEL=str(collector_channel),
@@ -172,8 +230,14 @@ def main(*, collector_control=None):
                          'columbia':'bkelninghhoijkmonjhhddegpdonleco'}[tool]
             options = {'collector_channel':args.root / (tool + '-collector.json'),
                        'collector_launch_url':f'chrome-extension://{extension}/collector.html'}
-        start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop,
-                              collector_control=collector_control, browser_open=webbrowser.open, **options)
+        if anf and (Path(__file__).parent / "anf_employee_host.py").is_file():
+            from .anf_employee_host import local_collector
+            storage = Path(os.environ["LOCALAPPDATA"]) / "Baozun" / "ANF-HCO-Collector"
+            with local_collector(storage) as (origin, token):
+                start_portable_review(scope, args.portal_origin, args.root, origin, token, stop)
+        else:
+            start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop,
+                                  collector_control=collector_control, browser_open=webbrowser.open, **options)
     except (ValueError, OSError) as exc:
         # Keep browser/HTTP response bodies and temporary credentials out of launcher diagnostics.
         if type(exc) is ValueError and str(exc).isidentifier() and str(exc).isupper():

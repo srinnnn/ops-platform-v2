@@ -59,7 +59,8 @@ def collector_online(local):
 
 class Worker:
     def __init__(self, core, remote, local, resource, generation, journal, *, scope=(BRAND, APP),
-                 runner=None, online=None, task_id=None):
+                 runner=None, online=None, task_id=None, runtime_version=VERSION):
+        self.runtime_version = runtime_version
         self.scope = scope
         self.task_id = task_id
         self.runner, self.online = runner or run_web_assignment, online or collector_online
@@ -75,7 +76,7 @@ class Worker:
         row = _json(self.core.get(self.resource))
         return _json(self.core.post(self.resource + "/heartbeats", json={
             "resource_generation": self.gen, "expected_revision": row["revision"], "event_id": uuid4().hex,
-            "runtime_version": VERSION, "observed_at": datetime.now(timezone.utc).isoformat()}))
+            "runtime_version": self.runtime_version, "observed_at": datetime.now(timezone.utc).isoformat()}))
 
     @staticmethod
     def lease_headers(assignment):

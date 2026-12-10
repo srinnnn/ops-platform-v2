@@ -18,6 +18,10 @@ from p4_components import COLLECTOR_MODULES, COLLECTOR_TOOL_FILES, PARENT_FORBID
 ROOT = Path(__file__).resolve().parent
 SCHEMA = ROOT.parent / "backend" / "docs" / "execution-envelope.schema.json"
 _NODE_BYTES = 99_791_176
+# Windows Tcl resolves this workstation's local zone through Chongqing to
+# Shanghai. Keep both original UTC/GMT aliases and their Etc/* dependencies.
+# Only parent Tcl data is trimmed; Tk and the isolated AF payload are untouched.
+_PARENT_TCL_ZONES = ('Asia/Chongqing', 'Asia/Shanghai', 'UTC', 'GMT', 'Etc/UTC', 'Etc/GMT')
 
 
 def p4_assets(*,functions=None):
@@ -80,6 +84,8 @@ for name,source,kind in [*a.binaries,*a.datas]:
     if any(normalized==prefix or normalized.startswith(prefix+'.') or normalized.startswith(prefix+'-') for prefix in {list(PARENT_FORBIDDEN)!r}):
         raise RuntimeError('parent contains forbidden runtime file: '+name)
     if kind not in ("BINARY","DATA","EXTENSION"):raise RuntimeError("安装运行文件必须是普通文件")
+a.datas=[row for row in a.datas if not row[0].replace(chr(92),'/').startswith('_tcl_data/tzdata/')
+    or row[0].replace(chr(92),'/').removeprefix('_tcl_data/tzdata/') in {_PARENT_TCL_ZONES!r}]
 pyz=PYZ(a.pure)
 thin=EXE(pyz,a.scripts,[],exclude_binaries=True,name="agent",debug=False,
     bootloader_ignore_signals=False,strip=False,upx=True,console=False,disable_windowed_traceback=False)

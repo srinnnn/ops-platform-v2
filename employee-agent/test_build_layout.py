@@ -101,4 +101,104 @@ class BuildLayoutTests(unittest.TestCase):
                 if compressed:(driver/'node.exe.xz').write_bytes(b'not-a-raw-node')
                 with self.assertRaisesRegex(ValueError,'PARENT_BROWSER_RUNTIME_CHANGED'):build.installation_record(root)
 
+
+class TclResourceScopeTests(unittest.TestCase):
+    # Actual Windows Tcl registry resolution is Chongqing -> Shanghai. UTC/GMT
+    # file aliases must also retain their original Etc/* targets.
+    retained={'Asia/Chongqing','Asia/Shanghai','UTC','GMT','Etc/UTC','Etc/GMT'}
+
+    def filtered_data(self,rows):
+        with tempfile.TemporaryDirectory() as temp:
+            out=Path(temp);spec=build.parent_spec(out,out/'source',out/'components')
+            analysis=SimpleNamespace(pure=[],scripts=[],binaries=[],datas=list(rows))
+            scope={'Analysis':lambda *a,**kw:analysis,'PYZ':lambda a:object(),'EXE':lambda *a,**kw:object(),'COLLECT':lambda *a,**kw:None}
+            with patch('PyInstaller.utils.hooks.collect_all',return_value=([],[],[])):
+                exec(compile(spec.read_text(encoding='utf-8'),str(spec),'exec'),scope)
+            return analysis.datas
+
+    def test_parent_spec_filters_only_exact_tcl_timezone_scope(self):
+        import tkinter
+        library=Path(tkinter.Tcl().eval('info library'))
+        zones=[p for p in (library/'tzdata').rglob('*') if p.is_file()]
+        rows=[('_tcl_data/tzdata/'+p.relative_to(library/'tzdata').as_posix(),str(p),'DATA') for p in zones]
+        tk_library=library.parent/'tk8.6'
+        tk_rows=[('_tk_data/'+p.relative_to(tk_library).as_posix(),str(p),'DATA') for p in tk_library.rglob('*') if p.is_file()]
+        protected=tk_rows+[('_tcl_data/encoding/cp936.enc','encoding','DATA'),
+                   ('_tcl_data/msgs/zh_cn.msg','messages','DATA'),('_tcl_data/clock.tcl','clock','DATA'),
+                   ('review-payloads/af/_tcl_data/tzdata/America/New_York','af','DATA'),
+                   ('_tcl_data/tzdata-other/UTC','unrelated','DATA'),('tcl8/8.5/msgcat-1.6.1.tm','module','DATA')]
+        kept=self.filtered_data(rows+protected)
+        self.assertEqual({name.removeprefix('_tcl_data/tzdata/') for name,_,_ in kept if name.startswith('_tcl_data/tzdata/')},self.retained)
+        for row in protected:self.assertIn(row,kept)
+        # Windows separators are still the same exact parent scope.
+        self.assertEqual(self.filtered_data([('_tcl_data\\tzdata\\America\\New_York','unused','DATA')]),[])
+        self.assertGreater(len(zones),len(self.retained))
+        with self.assertRaisesRegex(RuntimeError,'普通文件'):
+            self.filtered_data([('_tcl_data/tzdata/America/New_York','source','SYMLINK')])
+
+    def test_actual_trimmed_tcl_local_utc_shanghai_aliases_chinese_theme_and_after(self):
+        import tkinter,shutil,subprocess
+        library=Path(tkinter.Tcl().eval('info library'))
+        # Use exactly what the emitted parent spec keeps, never change system Tcl.
+        rows=[('_tcl_data/'+p.relative_to(library).as_posix(),str(p),'DATA') for p in library.rglob('*') if p.is_file()]
+        kept=self.filtered_data(rows)
+        with tempfile.TemporaryDirectory(prefix='ops-tcl-scope-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
+            destination=Path(temp)/'tcl8.6'
+            for name,source,_ in kept:
+                target=destination/Path(name).relative_to('_tcl_data');target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(source,target)
+            # PyInstaller also ships these unchanged sibling Tcl modules.
+            shutil.copytree(library.parent/'tcl8',destination.parent/'tcl8')
+            probe=r'''import json,os,sys,tkinter as tk
+from tkinter import ttk
+from pathlib import Path
+from desktop_theme import window_body,heading,StatusSurface,version_label,FONT,PAGE
+from native_buttons import NativeButtons,user32
+format_args=('-format','%Y-%m-%d %H:%M:%S %Z %z')
+instants=(0,662688000,678240000,1780000000)
+zones=('',':localtime',':UTC',':GMT',':Asia/Shanghai')
+def readings(t):
+ return [[str(t.call('clock','format',stamp,*format_args,*(['-timezone',zone] if zone else []))) for stamp in instants] for zone in zones]
+baseline_tcl=tk.Tcl();baseline=readings(baseline_tcl)
+os.environ['TCL_LIBRARY']=sys.argv[1]
+os.environ['TK_LIBRARY']=sys.argv[2]
+r=tk.Tk();r.withdraw()
+# Keep the same existing system DLL/package lookup (not part of this trim).
+r.tk.call("set","auto_path",baseline_tcl.call("set","auto_path"))
+try:
+ assert Path(r.tk.eval('info library')).resolve()==Path(sys.argv[1]).resolve()
+ assert Path(r.tk.eval('set tk_library')).resolve()==Path(sys.argv[2]).resolve()
+ r.tk.eval("set ::zone_sources {}; rename source original_source; proc source {args} {set name [lindex $args end]; if {[string match */tzdata/* $name]} {lappend ::zone_sources $name}; uplevel 1 [list original_source {*}$args]}")
+ actual=readings(r.tk)
+ assert actual==baseline,(baseline,actual,r.tk.eval("::tcl::clock::GetSystemTimeZone"))
+ assert Path(r.tk.eval('set ::tcl::clock::DataDir')).resolve()==Path(sys.argv[1]).resolve()/'tzdata'
+ for zone in ('Asia/Chongqing','Asia/Shanghai','UTC','GMT','Etc/UTC','Etc/GMT'):
+  r.tk.call('::tcl::clock::LoadTimeZoneFile',zone)
+ for source in r.tk.splitlist(r.tk.eval('set ::zone_sources')):
+  assert Path(source).resolve().is_relative_to(Path(sys.argv[1]).resolve()/'tzdata')
+ text='中文连接状态与任务资料'
+ raw=r.tk.call('encoding','convertto','cp936',text)
+ assert r.tk.call('encoding','convertfrom','cp936',raw)==text
+ r.tk.call('::msgcat::mclocale','zh_cn');r.tk.call('::msgcat::mcset','zh_cn','fixture',text)
+ assert r.tk.call('::msgcat::mc','fixture')==text
+ body=window_body(r,'员工客户端','原有中文界面');heading(body,'连接状态',text)
+ state=tk.StringVar(master=r,value=text);status=StatusSurface(body,state);status.connected(True)
+ version_label(body,'0.3.0')
+ entry=ttk.Entry(body);entry.insert(0,text);assert entry.get()==text
+ ttk.Combobox(body,values=('立即','定时')).set('定时')
+ tk.Button(body,text='连接设备').pack()
+ buttons=NativeButtons(body,[(label,lambda:None) for label in ('连接设备','断开连接','退出')],daylight=True,horizontal=True)
+ buttons.set_enabled(True);assert len(buttons.handles)==3 and all(user32.IsWindowEnabled(h) for h in buttons.handles)
+ r.update_idletasks()
+ assert r.cget('background')==PAGE
+ assert state.get()==text
+ fired=[];r.after(10,lambda:(fired.append(True),r.quit()));r.after(1500,r.quit);r.mainloop()
+ assert fired==[True]
+ print(json.dumps({'readings':baseline,'retained':sorted(p.relative_to(Path(sys.argv[1])/'tzdata').as_posix() for p in (Path(sys.argv[1])/'tzdata').rglob('*') if p.is_file()),'tk':r.tk.call('package','provide','Tk'),'after':True,'theme':True,'chinese':True},ensure_ascii=False))
+finally:r.destroy()
+'''
+            result=subprocess.run([sys.executable,'-X','utf8','-c',probe,str(destination),str(library.parent/'tk8.6')],cwd=build.ROOT,capture_output=True,text=True,encoding='utf-8',timeout=20)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual(set(json.loads(result.stdout)['retained']),self.retained)
+            print('实际裁后Tcl/Tk验证：'+result.stdout.strip())
+
 if __name__=='__main__':unittest.main()

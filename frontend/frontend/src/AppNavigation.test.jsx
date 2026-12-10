@@ -36,7 +36,7 @@ it('未登录电脑首次确认连接：公司登录后恢复原公开请求，�
 });
 function backend(admin=false){
  const fetch=vi.fn(async(url)=>{
- if(url==='/assets/employee-client/0.2.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
+ if(url==='/assets/employee-client/0.3.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
  const body=url.endsWith('/me')?{employee_id:'synthetic-employee',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:admin}:
  url.includes('/me/permissions')?{employee_id:'synthetic-employee',brand_id:'alpha',permissions:[{module_id:'P1',application_id:'daily',action:'view'}],authorization_revision:2}:
  /\/applications(?:\?|$)/.test(url)?{items:[{application_id:'daily',name:'日报',module_id:'P1',actions:['view'],active:true,revision:1}],next_cursor:null}:

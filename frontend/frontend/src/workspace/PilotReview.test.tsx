@@ -73,7 +73,7 @@ test('BAPE selects a shop, confirms mapping and posts a scoped P4 task',async()=
   fireEvent.submit(screen.getByRole('button',{name:'发起价格核验'}).closest('form')!);
   await screen.findByText('任务 sample-task · 等待员工端');
   expect((await screen.findByRole('link', {name:'打开员工端采集价格'})).getAttribute('href')).toBe(
-    'ops-bape-employee://review?brand_id=test-bape&application_id=p4-bape-price-verification&task_id=sample-task',
+    'ops-p4-review://start?brand_id=test-bape&application_id=p4-bape-price-verification&task_id=sample-task',
   );
   const submit=fetcher.mock.calls.find(call=>call[0]==='/api/p4/v1/bape/price-verifications');
   const options=(submit as unknown as [string,RequestInit])[1];
@@ -145,7 +145,7 @@ test.each([
   await screen.findByText('任务 resume-task · 等待员工端');
   await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.startsWith(readiness))).toBe(true));
   expect(screen.queryByRole('link',{name:'打开员工端执行任务'})).toBeNull();
-  expect(screen.getByRole('link',{name:'打开本品牌工具集'})).toBeTruthy();
+  expect(screen.getByRole('link',{name:'下载员工客户端'})).toBeTruthy();
 });
 
 test('ignores delayed readiness from a previously selected brand',async()=>{

@@ -217,7 +217,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         {canCreate&&<button type="button" aria-controls="pilot-create" aria-pressed={section==='create'} onClick={()=>setSection('create')}>新建任务</button>}
         <button type="button" aria-controls="pilot-history" aria-pressed={section==='history'} onClick={()=>setSection('history')}>任务记录</button>
       </div>
-      <a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>{bape?'打开 BAPE 品牌工具集':'打开本品牌工具集'} <span aria-hidden="true">↗</span></a>
+      <a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>
     </div>
     {canCreate&&<form id="pilot-create" className="pilot-form" hidden={section!=='create'} onSubmit={submit}>
       <h3>{bape?'导入目标价表':'导入复查原表'}</h3>
@@ -252,7 +252,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       <p>任务 {task.task_id} · {stateLabel[task.state]||task.state}</p>
       {launchScope && <p>
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
-        {' · '}如果工具未打开，请从本品牌工具集安装执行程序。
+        {' · '}如果未打开，请先下载并安装员工客户端。
       </p>}
       {bape&&task.result&&<dl>
         <dt>价格一致</dt><dd>{task.result.matched_skus??'待核对'}</dd>

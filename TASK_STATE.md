@@ -12,7 +12,14 @@
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 
-#### 本次核实（2026-12-10 12:22，北京时间；优先于下方旧快照）
+#### 本次核实（2026-12-10 12:59，北京时间；优先于下方旧快照）
+
+- 当前源码HEAD=cc188b636ed4fa23f5065995ee1ae47ca6d26151。已按实际c15只同步精确AF/HCO original_file_limit(20MiB)与原客户端input/content消费者，其他范围仍10MiB；helper AST逐字语义等于live，46项实际通过1.51秒（父构建venv无pytest的失败另保留，未扩父依赖）。这属于保护已发布合同，不新增AF业务。此前4c4de50客户端构建尚不含此修正，不能作为最终同源交付；需要最终来源固定后重建。
+- 公司新UI流程已在独立p4-three-brand-ui-flow树完成候选：原TaskLaunch→准备→同task dispatch/schedule/GET真eid→原名称/提醒回执→原详情恢复，保AF原journal与助手；作者105项/tsc/build通过，主控4文件16项4.21秒通过。独立首轮23项4.61秒通过但实复现1阻断：明确未执行也被attempted永久锁死；作者仅3件定点修复并红4fail/4pass、绿36pass10.01秒/tsc，第二轮尚待审。仅接受同owner/task/std/due的服务端NOT_APPLIED证明，UNKNOWN不重发；Functions消费者与Ego实际页面均未验，仍不能说UI/Demo全部符合。
+- 新Core13文件已冻：p4-core-task-execution-20261210-122846/{source-freeze.json,complete.patch}，无新表/资源/能力/配置，真实Col服务执行与三capture排期接线。定向Core1.728秒/OpenAPI0.355秒/AF排期监控8.798秒通过，独立首审进行中。全包normal/base仍失败，代表性失败已在73a基线复现，完整失败日志保留，不冒全量通过。
+- 公司Functions已以实际live c15作底冻来源阶段43件，证据p4-company-functions-live-merge-20261210-122436/source-phase-*；1002原对象中992原OID保留/10意图修改，10关键AF函数AST不变，实际76项13.96秒+128项120.73秒+17项3.61秒通过；镜像V24专属1项未跑。现继续接统一确认/排期/离线Col领取回报，来源阶段日志不冒新消费者通过。实际AF image检查不限制新增源码存在，但默认AF profile、旧路由404及原检查不放宽；实际新镜像未构建。
+- 4c4de50新native构建成功，短D临时目录真实生命周期PASSED_LOCAL_ONLY；最初长D目录复制5成员失败留原FAILED回执，不覆盖。原生release实测窗口2.640秒、原3按钮全部可用3.406秒、正常关闭exit0，未点登录/写真实profile或注册；不是安装后实包验收。正式单TAR完整setup=69,794,022B，明确FAIL60M；仅改同字节先后顺序的实验=62,108,139B，旧flat格式实验=64,030,065B，均失败未运行/交付。160MiB字典编译器初始化失败，37,376B残留不是合格安装包，纠正回执result-corrected.json明确size_pass=false，原失败回执保留。安全源码安装24.777秒仍FAIL20，尚未完整setup安装计时。
+- 旧公司Core本地清洁副本p4-company-core-20261210与其worktree登记本次已不在，原因未核；原裸仓、分支与完整025d928父链实读存在且未变。已用原生Git在新p4-company-core-final-20261210恢复清洁隔离副本并挂接，未覆盖原脏工作/AF/线上，不伪造父链。公司模板preset完整API、迁移、读取与OpenAPI必须保留，不能整盖mono的仅元数据版本。
 
 - UI专项结论仍是未全部符合。已亲看页面框架与Demo、校准桌面/窄屏，但只证明本地合成外壳与错误状态；任务名称、立即/定时、提醒必须沿原AF的真实execution和分步回执恢复补齐，禁止默丢选择或用禁建当交付。合法店铺两字段响应消费者已修并合73a639f，主控29项通过5.13秒、类型检查通过。Core/Functions正补当前消费者确实需要的精确三scope执行接线，不新增AF业务、物理资源或权限配置。
 - 客户端安装优化9文件已由主控逐件SHA与完整Diff核验，主控独立83项通过16.865秒；来源aed0e465e62a111f150a9cd419841ad71690ddbd，主树合4c4de50d5ebad42237f49df084e57561e44efc3c。首轮发现同长度AF改写并恢复mtime能绕过缓存校验，修复为本次重建文件OS拒共享写、一次性证明紧邻释放/rename、失败重试完整字节校验；独立第二轮两定点通过0.468秒解除该阻断。证据p4-install-speed-review-r2-20261210-121325-1318。安全修复后源级restore6.129秒+install18.648秒=24.777秒，仍FAIL20，旧19.074秒不得沿用；真实NSIS安装/启动尚未验。

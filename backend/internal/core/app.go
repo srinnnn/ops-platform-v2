@@ -74,6 +74,9 @@ func (c Config) validate() error {
 	if err := c.validateSharedWorkload(); err != nil {
 		return err
 	}
+	if err := c.validateReleasedReviews(); err != nil {
+		return err
+	}
 	if err := c.validateSharedNAS(); err != nil {
 		return err
 	}
@@ -436,6 +439,11 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 			trust.configVersion = c.HA.ConfigVersion
 		}
 		a.SharedTaskTrust = trust
+		if len(c.ReleasedReviewScopes) != 0 {
+			if _, err := a.sharedSigningKey(c.SharedWorkload); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if c.PortableReviewSessions {
 		ready, err := taskWorkspaceMigrationStatus(db, &reviewSessionGrant{}, reviewSessionSchema, validateReviewSessionSchema)
@@ -512,7 +520,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 }
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w, r = beginRequest(w, r)
-	if blocksHistoricalExecution(r) {
+	if blocksHistoricalExecution(r) && !a.admitReleasedReviewRequest(r) {
 		a.error(w, fail("BUSINESS_FUNCTION_NOT_RELEASED", http.StatusServiceUnavailable))
 		return
 	}

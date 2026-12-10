@@ -513,6 +513,13 @@ func (a *App) registerAutomation() {
 }
 
 func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if basePlatformDelivery {
+		var ex Execution
+		if p.Kind != "resource" || p.ReviewExecutionID == "" ||
+			tx.Take(&ex, "id = ?", p.ReviewExecutionID).Error != nil || !a.admittedReviewExecution(tx, ex) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+	}
 	return a.armClaimScoped(tx, r, p, nil)
 }
 
@@ -1191,6 +1198,16 @@ func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myRevie
 	return a.submitExecutionBody(tx, p, myReview, body, "QUEUED", "automation.submit")
 }
 func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string) (any, error) {
+	if basePlatformDelivery && myReview {
+		if !a.admittedReviewRequest(tx, body, p.EmployeeID) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		if state == "QUEUED" && a.releasedReviewScope(mapString(body, "brand_id"), mapString(body, "application_id")) {
+			if err := a.lockReleasedImmediateSchedule(tx, body); err != nil {
+				return nil, err
+			}
+		}
+	}
 	source := p.SourceApplication
 	if myReview {
 		source = "ops-p4-review"

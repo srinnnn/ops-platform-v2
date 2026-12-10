@@ -49,6 +49,17 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 		result.Reason = "AVAILABLE"
 		return result, nil
 	}
+	if a.releasedReviewScope(brand, application) && app.ModuleID == "P4" {
+		if err := authorizeWorkbenchUse(tx, p, brand, app.ModuleID, application); err != nil {
+			if !isAuthorizationDenial(err) {
+				return nil, err
+			}
+			result.Reason = "NO_EXECUTE_PERMISSION"
+			return result, nil
+		}
+		result.Entry, result.Reason = "ANF_HCO_REVIEW", "AVAILABLE"
+		return result, nil
+	}
 	if brand != bioreToolkitBrand || application != bioreToolkitApp || app.ModuleID != "P4" {
 		return result, nil
 	}

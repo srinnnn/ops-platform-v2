@@ -262,7 +262,14 @@ class PageAccumulator:
         return self.count
 
 
-SNAPSHOT_JS = """root => {
+# Read the store and the requested data in one synchronous browser evaluation.
+SCOPED_DOM = """([root, expectedStore]) => {
+ const selected=document.querySelectorAll('.unex-org-select .ant-select-selection-selected-value');
+ if(selected.length!==1 || selected[0].innerText.trim()!==expectedStore)return null;
+"""
+
+DETAIL_JS = SCOPED_DOM + "return document.querySelector(root)?.innerText ?? null;}"
+SNAPSHOT_JS = SCOPED_DOM + """
  const e=document.querySelector(root); if(!e)return null;
  const pagination=e.querySelector('.ant-pagination');
  const total=pagination?.innerText.match(/共\\s*(\\d+)\\s*条/);
@@ -484,6 +491,14 @@ class PioneerBrowser:
         self._ensure_store(page)
         return page
 
+    def _scoped_dom(self, page, script, root):
+        self._allowed(page)
+        value = page.evaluate(script, [root, self.store])
+        self._allowed(page)
+        if value is None:
+            raise CollectionError("店铺或数据区域已变化，本次采集已停止")
+        return value
+
     def _snapshot(self, page, root: str, expected_page: int = 1, previous: list | None = None) -> dict:
         self._check()
         self.stage = f"等待 {root} 第 {expected_page} 页"
@@ -497,14 +512,15 @@ class PioneerBrowser:
         }""", arg=[root, expected_page, previous])
         except PlaywrightTimeout as exc:
             self._allowed(page)
-            observed = page.evaluate(SNAPSHOT_JS, root)
+            observed = self._scoped_dom(page, SNAPSHOT_JS, root)
             self.evidence.append({"kind": "page_timeout", "expected_page": expected_page,
                                   "observed_page": observed['page'] if observed else None,
                                   "source_total": observed['total'] if observed else None,
                                   "row_count": len(observed['rows']) if observed else 0})
             raise CollectionError(f"分页等待超时：预期第 {expected_page} 页；未重试，已保留页级证据") from exc
-        snapshot = page.evaluate(SNAPSHOT_JS, root)
-        self._allowed(page)
+        snapshot = self._scoped_dom(page, SNAPSHOT_JS, root)
+        if snapshot['loading'] or snapshot['page'] != expected_page or snapshot['total'] is None:
+            raise CollectionError("当前页已变化，本次采集已停止")
         return snapshot
 
     def _set_page_size(self, page, root: str):
@@ -571,8 +587,7 @@ class PioneerBrowser:
         page.locator('main tr.ant-table-row').get_by_text('查看', exact=True).click()
         page.get_by_text('促销详情', exact=True).last.wait_for(state='visible')
         page.wait_for_function("key=>{const t=document.querySelector('main')?.innerText||'';return t.includes('展示标签：')&&t.includes(key);}", arg=activity_id)
-        self._assert_store(page)
-        source_activity = parse_detail_text(page.locator('main').inner_text(), activity_id, record['status'])
+        source_activity = parse_detail_text(self._scoped_dom(page, DETAIL_JS, 'main'), activity_id, record['status'])
         activity = apply_list_validity(source_activity, record)
         self.evidence.append({"kind": "activity_detail", **source_activity.public()})
         if 'original_end' in record:
@@ -646,9 +661,13 @@ class PioneerBrowser:
             self.product_progress.update(page=number,retry_count=attempt)
             transient=False;reply=None
             try:
+                self._assert_store(page)
+                if payload.get('storeCode') != [PRODUCT_STORE_CODES[self.brand]]:
+                    raise CollectionError('商品查询店铺与采集任务不一致')
                 projected=deepcopy(payload);projected['returnFields']=['spuCode']
                 reply=page.context.request.post(PRODUCT_SEARCH_URL,data=projected,
                       timeout=min(self.page_timeout,self.deadline-monotonic())*1000,max_redirects=0)
+                self._assert_store(page)
                 status=reply.status
                 if status==401 or 300<=status<400:raise LoginRequired('商品数据查询登录失效，请手动登录后新建任务')
                 if status in (502,503,504):transient=True

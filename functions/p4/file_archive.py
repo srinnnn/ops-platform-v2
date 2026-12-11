@@ -11,6 +11,17 @@ from .core_files import FileArchiveError
 PHASES = ("inputs", "output")
 MAX_FILE_BYTES = 10 * 1024**2
 MAX_PHASE_BYTES = 50 * 1024**2
+AF_HCO_SOURCE_FILE_BYTES = 20 * 1024**2
+AF_HCO_SOURCE_EXPANDED_BYTES = 128 * 1024**2
+
+
+def original_file_limit(scope):
+    if (scope.get("application_id") == "p4-anf-hco-review"
+            and scope.get("brand_id") in (
+                "e4df136a99874a164cf5910e8f8921c9", "ac21743329a6a4f80f7be4438c19c5ef")
+            and scope.get("module_id", "P4") == "P4"):
+        return AF_HCO_SOURCE_FILE_BYTES
+    return MAX_FILE_BYTES
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS task_file_archive (

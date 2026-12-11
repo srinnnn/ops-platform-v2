@@ -513,6 +513,13 @@ func (a *App) registerAutomation() {
 }
 
 func (a *App) armClaim(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if basePlatformDelivery {
+		var ex Execution
+		if p.Kind != "resource" || p.ReviewExecutionID == "" ||
+			tx.Take(&ex, "id = ?", p.ReviewExecutionID).Error != nil || !a.admittedReviewExecution(tx, ex) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+	}
 	return a.armClaimScoped(tx, r, p, nil)
 }
 
@@ -1071,8 +1078,8 @@ func (a *App) reconcileAutomation(tx *gorm.DB, limit int) ([]string, error) {
 	cutoff := at.Add(-time.Duration(a.Config.HeartbeatSeconds) * time.Second)
 	var expirations []Execution
 	if err := tx.Select("id", "resource_id").Where(
-		"(state = ? AND expires_at <= ?) OR (resource_id <> ? AND lease_expires_at <= ? AND state NOT IN ?)",
-		"QUEUED", at, "", at, []string{"EXECUTION_COMPLETED", "FAILED", "CANCELLED", "EXPIRED", "OUTCOME_UNKNOWN"},
+		"(state = ? AND expires_at <= ?) OR (resource_id <> ? AND lease_expires_at <= ? AND state NOT IN ?) OR (source_application = ? AND kind = ? AND resource_id = ? AND state = ? AND lease_expires_at <= ?)",
+		"QUEUED", at, "", at, []string{"EXECUTION_COMPLETED", "FAILED", "CANCELLED", "EXPIRED", "OUTCOME_UNKNOWN"}, "ops-p4-review", "SERVER_WORKER", "", "RUNNING", at,
 	).Order("created_at, id").Limit(limit).Find(&expirations).Error; err != nil {
 		return nil, err
 	}
@@ -1142,6 +1149,8 @@ func (a *App) reconcileAutomation(tx *gorm.DB, limit int) ([]string, error) {
 		switch {
 		case expiryIDs[id] && ex.State == "QUEUED" && !ex.ExpiresAt.After(at):
 			ex.State, ex.ErrorCode = "EXPIRED", "EXECUTION_EXPIRED"
+		case expiryIDs[id] && workspaceServerExecution(ex) && ex.State == "RUNNING" && ex.LeaseExpiresAt != nil && !ex.LeaseExpiresAt.After(at):
+			ex.State, ex.ErrorCode = "OUTCOME_UNKNOWN", "LEASE_EXPIRED"
 		case expiryIDs[id] && ex.ResourceID != "" && ex.LeaseExpiresAt != nil && !ex.LeaseExpiresAt.After(at):
 			ex.State, ex.ErrorCode = "OUTCOME_UNKNOWN", "LEASE_EXPIRED"
 			quarantine[ex.ResourceID] = true
@@ -1191,6 +1200,16 @@ func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myRevie
 	return a.submitExecutionBody(tx, p, myReview, body, "QUEUED", "automation.submit")
 }
 func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string) (any, error) {
+	if basePlatformDelivery && myReview {
+		if !a.admittedReviewRequest(tx, body, p.EmployeeID) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		if state == "QUEUED" && (a.releasedReviewScope(mapString(body, "brand_id"), mapString(body, "application_id")) || a.registeredPilotScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
+			if err := a.lockReleasedImmediateSchedule(tx, body); err != nil {
+				return nil, err
+			}
+		}
+	}
 	source := p.SourceApplication
 	if myReview {
 		source = "ops-p4-review"

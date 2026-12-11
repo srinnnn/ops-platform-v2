@@ -1,0 +1,492 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+const releasedReviewContract = "af-hco-review-v1"
+
+// The three already enrolled collectors use their existing Functions projection,
+// never the AF/HCO execution contract. Configuration alone grants no employee access.
+func registeredPilotShop(brand, app string) (string, string) {
+	switch {
+	case brand == bapeToolkitBrand && app == bapeToolkitApp:
+		return "22", "bape"
+	case brand == rapidoSITBrand && app == rapidoSITApplication:
+		return "sit-rapido-review", "rapido"
+	case brand == "44fb5b8cf9f4700a8ca57bd06605377e" && app == "p4-columbia-review":
+		return "sit-columbia-review", "columbia"
+	}
+	return "", ""
+}
+
+func (a *App) registeredPilotScope(brand, app string) bool {
+	shop, _ := registeredPilotShop(brand, app)
+	c := a.Config.SharedWorkload
+	if !basePlatformDelivery || shop == "" || c == nil || c.VerifierRef == "" || !a.portableReviewScope(brand, app) ||
+		!slices.Contains(c.ReviewPilots, ReviewPilotScope{brand, app}) {
+		return false
+	}
+	grant, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", app, brand}]
+	if !ok || grant.verifier == "" || grant.report != "" {
+		return false
+	}
+	_, _, err := a.sharedTrust()
+	return err == nil
+}
+
+func (a *App) hasRegisteredPilotScope() bool {
+	if c := a.Config.SharedWorkload; c != nil {
+		for _, scope := range c.ReviewPilots {
+			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type registeredPilotTask struct {
+	TaskID         string `json:"task_id"`
+	EmployeeID     string `json:"employee_id"`
+	BrandID        string `json:"brand_id"`
+	ApplicationID  string `json:"application_id"`
+	ShopID         string `json:"shop_id"`
+	Tool           string `json:"tool"`
+	Operation      string `json:"operation"`
+	StandardSHA256 string `json:"standard_sha256"`
+	Contract       string `json:"execution_contract"`
+	Pilot          int    `json:"pilot"`
+	State          string `json:"state"`
+}
+
+func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope, task, owner string) bool {
+	var doc struct {
+		Task registeredPilotTask `json:"task"`
+	}
+	var view struct {
+		registeredPilotTask
+		Version  string                   `json:"summary_version"`
+		Identity reviewCollectionIdentity `json:"identity"`
+		Result   *reviewCollectionResult  `json:"review_result"`
+	}
+	if json.Unmarshal([]byte(payload), &doc) != nil || json.Unmarshal([]byte(summary), &view) != nil {
+		return false
+	}
+	t := doc.Task
+	// Public state may advance from immutable archive facts before payload state.
+	view.registeredPilotTask.State = t.State
+	shop, tool := registeredPilotShop(scope.brand, scope.app)
+	return shop != "" && t == view.registeredPilotTask && t.Pilot == 1 && t.Contract == "" && validID(task) && validID(owner) &&
+		t.TaskID == task && t.EmployeeID == owner && t.BrandID == scope.brand && t.ApplicationID == scope.app &&
+		t.ShopID == shop && t.Tool == tool && validID(t.Operation) && validID(t.State) && validSHA256(t.StandardSHA256) &&
+		view.Version == reviewCollectionVersion && view.Identity == (reviewCollectionIdentity{task, owner, scope.brand, scope.app, shop, tool, t.Operation}) &&
+		view.Result != nil && view.Result.Producer == "FUNCTIONS" && view.Result.StandardSHA256 == t.StandardSHA256 &&
+		contains([]string{"PASS", "FAIL", "UNKNOWN"}, view.Result.Outcome) &&
+		(!view.Result.Complete && view.Result.ResultSHA256 == "" && view.Result.Outcome == "UNKNOWN" || validSHA256(view.Result.ResultSHA256))
+}
+
+func (a *App) registeredPilotWorkspace(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {
+	var row serviceTaskWorkspace
+	if !a.registeredPilotScope(brand, app) || !validID(task) {
+		return row, false
+	}
+	scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", app: app, brand: brand}
+	if db.Take(&row, "task_key = ?", scope.key("task", task)).Error != nil || row.TaskID != task ||
+		row.EmployeeScope != scope.key("employee", row.EmployeeID) || row.OwnerKey != scope.key("request", row.EmployeeID, row.IdempotencyKey) ||
+		owner != "" && owner != row.EmployeeID || !registeredPilotMatches(row.Summary, row.Payload, scope, task, row.EmployeeID) ||
+		releasedReviewOwner(db, scope, row.EmployeeID) != nil {
+		return row, false
+	}
+	return row, true
+}
+
+// Execution admission requires an actual immutable original receipt, not an
+// already calculated result. Collectors must receive their grant before capture.
+func registeredPilotOriginal(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace) bool {
+	var doc struct {
+		Task    registeredPilotTask `json:"task"`
+		Archive struct {
+			Inputs struct {
+				State string
+				Files []struct {
+					FileID       string `json:"file_id"`
+					OperationID  string `json:"operation_id"`
+					SHA256, Name string
+					Size         int64
+				}
+			}
+		} `json:"archive"`
+	}
+	if json.Unmarshal([]byte(row.Payload), &doc) != nil || doc.Archive.Inputs.State != "VERIFIED" || len(doc.Archive.Inputs.Files) != 1 {
+		return false
+	}
+	f := doc.Archive.Inputs.Files[0]
+	if !validID(f.FileID) || !validID(f.OperationID) || f.SHA256 != doc.Task.StandardSHA256 || f.Size <= 0 {
+		return false
+	}
+	access := serviceArchiveAccess{scope: SharedTaskScope{ModuleID: "P4", BrandID: scope.brand, ApplicationID: scope.app, TaskID: row.TaskID},
+		principal: Principal{Kind: "service", Subject: scope.service, EmployeeID: row.EmployeeID}, receiptScope: serviceArchiveScope}
+	r, err := lookupServiceArchive(db, access, f.OperationID)
+	if err != nil || r == nil || r.Scope != access.scope || r.Role != "original" || r.FileID != f.FileID || r.SHA256 != f.SHA256 || r.Filename != f.Name || r.Size != f.Size {
+		return false
+	}
+	var count int64
+	return db.Model(&FileRecord{}).Where("id = ? AND task_id = ? AND created_by = ? AND brand_id = ? AND module_id = ? AND application_id = ? AND sha256 = ? AND size = ?",
+		f.FileID, row.TaskID, row.EmployeeID, scope.brand, scope.module, scope.app, f.SHA256, f.Size).Count(&count).Error == nil && count == 1
+}
+
+func (a *App) admittedReviewWorkspace(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {
+	if a.releasedReviewScope(brand, app) {
+		return a.releasedReviewWorkspace(db, brand, app, task, owner)
+	}
+	return a.registeredPilotWorkspace(db, brand, app, task, owner)
+}
+
+func (a *App) admittedReviewRequest(db *gorm.DB, body map[string]any, owner string) bool {
+	brand, app, task := mapString(body, "brand_id"), mapString(body, "application_id"), mapString(body, "task_id")
+	if a.releasedReviewScope(brand, app) {
+		return a.releasedReviewRequest(db, body, owner)
+	}
+	shop, _ := registeredPilotShop(brand, app)
+	if !a.registeredPilotScope(brand, app) || mapString(body, "source_application") != "ops-p4-review" || mapString(body, "task_type") != "review" ||
+		!reviewDispatchEnvelope(body) || mapString(body, "target_account_ref") != digest([]string{brand, shop}) {
+		return false
+	}
+	row, ok := a.registeredPilotWorkspace(db, brand, app, task, owner)
+	return ok && registeredPilotOriginal(db, workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: brand, app: app}, row)
+}
+
+func (a *App) admittedReviewExecution(db *gorm.DB, ex Execution) bool {
+	app, task := mapString(ex.Envelope, "application_id"), mapString(ex.Envelope, "task_id")
+	if a.releasedReviewScope(ex.BrandID, app) {
+		return a.releasedReviewExecution(db, ex)
+	}
+	if ex.SourceApplication != "ops-p4-review" || ex.Kind != "EMPLOYEE_AGENT" || mapString(ex.Envelope, "brand_id") != ex.BrandID ||
+		ex.AccountRef != mapString(ex.Envelope, "target_account_ref") || !a.admittedReviewRequest(db, ex.Envelope, ex.EmployeeID) {
+		return false
+	}
+	var b serviceTaskBinding
+	if db.Take(&b, "id = ?", bindingID(a.Config.SharedWorkload.ServiceID, task)).Error != nil {
+		return false
+	}
+	return b.ServiceID == a.Config.SharedWorkload.ServiceID && b.SharedTaskScope == (SharedTaskScope{ModuleID: "P4", BrandID: ex.BrandID, ApplicationID: app, TaskID: task}) &&
+		b.Report == "" && b.EmployeeID == ex.EmployeeID && b.ExecutionID == ex.ID && b.matchesExecution(ex) && !b.Revoked && b.ExpiresAt != nil && b.ExpiresAt.After(now())
+}
+
+func (c Config) validateReleasedReviews() error {
+	if err := c.validateReviewAcceptance(); err != nil {
+		return err
+	}
+	if len(c.ReleasedReviewScopes) == 0 {
+		return nil
+	}
+	invalid := errors.New("INVALID_RELEASED_REVIEW_SCOPES")
+	if !basePlatformDelivery || c.SharedWorkload == nil || c.SharedWorkload.VerifierRef == "" || !c.PortableReviewSessions {
+		return invalid
+	}
+	seen := map[ReviewPilotScope]bool{}
+	for _, s := range c.ReleasedReviewScopes {
+		if !anfActivityScope(s.BrandID, s.ApplicationID) || seen[s] ||
+			!slices.Contains(c.SharedWorkload.ReviewPilots, s) || !slices.Contains(c.PortableReviewClosureScopes, s) {
+			return invalid
+		}
+		found := false
+		for _, w := range c.SharedWorkload.WorkspaceScopes {
+			if w.ModuleID == "P4" && w.BrandID == s.BrandID && w.ApplicationID == s.ApplicationID && w.VerifierRef != "" && w.Report == "" {
+				found = true
+			}
+		}
+		if !found {
+			return invalid
+		}
+		seen[s] = true
+	}
+	return nil
+}
+
+func (a *App) releasedReviewScope(brand, app string) bool {
+	return basePlatformDelivery && a.Config.validateReleasedReviews() == nil &&
+		slices.Contains(a.Config.ReleasedReviewScopes, ReviewPilotScope{BrandID: brand, ApplicationID: app})
+}
+
+func releasedReviewShop(brand string) string {
+	if brand == anfToolkitBrand {
+		return "ANF0S01"
+	}
+	if brand == hcoToolkitBrand {
+		return "HCO0S01"
+	}
+	return ""
+}
+
+func releasedSummaryMatches(raw workspaceJSON, scope workspaceScope, task, owner string) bool {
+	var body map[string]any
+	if !json.Valid([]byte(raw)) || json.Unmarshal([]byte(raw), &body) != nil {
+		return false
+	}
+	if kind, present := body["task_type"]; present && kind != "review" {
+		return false
+	}
+	for key, expected := range map[string]string{"execution_contract": releasedReviewContract, "task_id": task, "employee_id": owner,
+		"brand_id": scope.brand, "application_id": scope.app, "shop_id": releasedReviewShop(scope.brand)} {
+		if value, ok := body[key].(string); !ok || value != expected {
+			return false
+		}
+	}
+	return validID(task) && validID(owner) && releasedReviewShop(scope.brand) != ""
+}
+
+func releasedPayloadMatches(raw workspaceJSON, scope workspaceScope, task, owner string) bool {
+	var payload struct {
+		Task json.RawMessage `json:"task"`
+	}
+	return json.Unmarshal([]byte(raw), &payload) == nil && releasedSummaryMatches(workspaceJSON(payload.Task), scope, task, owner)
+}
+
+func releasedReviewOwner(db *gorm.DB, scope workspaceScope, owner string) error {
+	actor := Principal{Kind: "employee", EmployeeID: owner}
+	for _, action := range []string{"view", "execute"} {
+		if err := authorizeAccess(db, actor, scope.brand, "P4", scope.app, action, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) releasedReviewRequest(db *gorm.DB, body map[string]any, owner string) bool {
+	brand, app, task := mapString(body, "brand_id"), mapString(body, "application_id"), mapString(body, "task_id")
+	if mapString(body, "source_application") != "ops-p4-review" || mapString(body, "task_type") != "review" ||
+		!reviewDispatchEnvelope(body) || mapString(body, "target_account_ref") != digest([]string{brand, releasedReviewShop(brand)}) {
+		return false
+	}
+	_, ok := a.releasedReviewWorkspace(db, brand, app, task, owner)
+	return ok
+}
+
+func (a *App) releasedReviewWorkspace(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {
+	var row serviceTaskWorkspace
+	c := a.Config.SharedWorkload
+	if !a.releasedReviewScope(brand, app) || c == nil || !validID(c.ServiceID) || !validID(task) {
+		return row, false
+	}
+	scope := workspaceScope{service: c.ServiceID, module: "P4", app: app, brand: brand}
+	if grant, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", app, brand}]; !ok || grant.verifier == "" {
+		return row, false
+	}
+	if db.Take(&row, "task_key = ?", scope.key("task", task)).Error != nil ||
+		row.TaskID != task || row.EmployeeScope != scope.key("employee", row.EmployeeID) ||
+		row.OwnerKey != scope.key("request", row.EmployeeID, row.IdempotencyKey) ||
+		(owner != "" && row.EmployeeID != owner) || !releasedSummaryMatches(row.Summary, scope, task, row.EmployeeID) ||
+		!releasedPayloadMatches(row.Payload, scope, task, row.EmployeeID) {
+		return row, false
+	}
+	if releasedReviewOwner(db, scope, row.EmployeeID) != nil {
+		return row, false
+	}
+	return row, true
+}
+
+func (a *App) releasedReviewExecution(db *gorm.DB, ex Execution) bool {
+	app, task := mapString(ex.Envelope, "application_id"), mapString(ex.Envelope, "task_id")
+	if ex.SourceApplication != "ops-p4-review" || ex.Kind != "EMPLOYEE_AGENT" || mapString(ex.Envelope, "brand_id") != ex.BrandID ||
+		ex.AccountRef != mapString(ex.Envelope, "target_account_ref") ||
+		!a.releasedReviewRequest(db, ex.Envelope, ex.EmployeeID) {
+		return false
+	}
+	row, ok := a.releasedReviewWorkspace(db, ex.BrandID, app, task, ex.EmployeeID)
+	if !ok {
+		return false
+	}
+	var binding serviceTaskBinding
+	if db.Take(&binding, "id = ?", bindingID(a.Config.SharedWorkload.ServiceID, task)).Error != nil {
+		return false
+	}
+	return binding.ServiceID == a.Config.SharedWorkload.ServiceID && binding.ModuleID == "P4" && binding.TaskID == row.TaskID &&
+		binding.BrandID == ex.BrandID && binding.ApplicationID == app && binding.Report == "" && binding.matchesExecution(ex) &&
+		binding.ExecutionID == ex.ID && !binding.Revoked && binding.ExpiresAt != nil && binding.ExpiresAt.After(now())
+}
+
+// Admission only narrows a request. Original handlers still authenticate the
+// actual employee, workload or resource and validate permissions and leases.
+func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
+	if (len(a.Config.ReleasedReviewScopes) == 0 || a.Config.validateReleasedReviews() != nil) &&
+		!a.hasRegisteredPilotScope() {
+		return false
+	}
+	path := r.URL.Path
+	parts := strings.Split(path, "/")
+	if strings.HasPrefix(path, "/api/core/v1/service-task-workspaces/") {
+		if len(parts) != 9 && len(parts) != 10 {
+			return false
+		}
+		if parts[5] != "P4" || parts[8] != "tasks" || !(a.releasedReviewScope(parts[7], parts[6]) || a.registeredPilotScope(parts[7], parts[6])) {
+			return false
+		}
+		if r.Method == http.MethodPost && len(parts) == 9 {
+			return true
+		}
+		if r.Method == http.MethodPut && len(parts) == 10 {
+			_, ok := a.admittedReviewWorkspace(a.DB.WithContext(r.Context()), parts[7], parts[6], parts[9], "")
+			return ok
+		}
+		return false
+	}
+	if r.Method == http.MethodPost && strings.HasPrefix(path, "/api/core/v1/automation/resources/") && strings.HasSuffix(path, "/claims") {
+		if len(parts) != 8 || !validID(parts[6]) {
+			return false
+		}
+		var grant reviewSessionGrant
+		if a.DB.WithContext(r.Context()).Take(&grant, "resource_id = ?", parts[6]).Error != nil || grant.CredentialHash == nil {
+			return false
+		}
+		var ex Execution
+		return a.DB.WithContext(r.Context()).Take(&ex, "id = ?", grant.ExecutionID).Error == nil && a.admittedReviewExecution(a.DB.WithContext(r.Context()), ex)
+	}
+	allowed := path == "/api/core/v1/service-task-intents" || path == "/api/core/v1/service-credentials" ||
+		path == "/api/core/v1/automation/my-review-executions" || path == "/api/core/v1/automation/my-review-schedules" || path == "/api/core/v1/automation/my-review-session-grants" ||
+		path == "/api/core/v1/automation/review-session-grants/redeem" || (r.Method == http.MethodPut && strings.HasPrefix(path, "/api/core/v1/service-task-bindings/") && len(parts) == 6)
+	if !allowed || (r.Method != http.MethodPost && r.Method != http.MethodPut) {
+		return false
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 18001))
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if err != nil || len(raw) > 18000 {
+		return false
+	}
+	var body map[string]any
+	if json.Unmarshal(raw, &body) != nil {
+		return false
+	}
+	db := a.DB.WithContext(r.Context())
+	if path == "/api/core/v1/automation/my-review-schedules" {
+		envelope, ok := body["envelope"].(map[string]any)
+		return ok && a.admittedReviewRequest(db, envelope, "")
+	}
+	if path == "/api/core/v1/automation/review-session-grants/redeem" {
+		verifier := mapString(body, "code_verifier")
+		if !validReviewSessionProof(verifier) {
+			return false
+		}
+		var grant reviewSessionGrant
+		err := db.Take(&grant, "challenge = ?", reviewProofDigest(verifier)).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		var ex Execution
+		return db.Take(&ex, "id = ?", grant.ExecutionID).Error == nil && a.admittedReviewExecution(db, ex)
+	}
+	brand, app, task := mapString(body, "brand_id"), mapString(body, "application_id"), mapString(body, "task_id")
+	if r.Method == http.MethodPut {
+		task = parts[5]
+	}
+	if path == "/api/core/v1/automation/my-review-executions" && !a.admittedReviewRequest(db, body, "") {
+		return false
+	}
+	if module := mapString(body, "module_id"); module != "" && module != "P4" {
+		return false
+	}
+	if mapString(body, "report") != "" {
+		return false
+	}
+	_, ok := a.admittedReviewWorkspace(db, brand, app, task, mapString(body, "employee_id"))
+	return ok
+}
+
+func (a *App) checkReleasedWorkspaceCreate(db *gorm.DB, scope workspaceScope, in createWorkspaceRequest) error {
+	if a.registeredPilotScope(scope.brand, scope.app) {
+		if releasedReviewOwner(db, scope, in.EmployeeID) != nil || !registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, in.TaskID, in.EmployeeID) {
+			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
+		var previous serviceTaskWorkspace
+		err := db.Take(&previous, "task_key = ?", scope.key("task", in.TaskID)).Error
+		if err == nil && !registeredPilotMatches(previous.Summary, previous.Payload, scope, in.TaskID, in.EmployeeID) {
+			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			var bindings int64
+			if err := db.Model(&serviceTaskBinding{}).Where("id = ?", bindingID(scope.service, in.TaskID)).Count(&bindings).Error; err != nil {
+				return err
+			}
+			if bindings != 0 {
+				return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+			}
+		}
+		return nil
+	}
+	if !a.releasedReviewScope(scope.brand, scope.app) {
+		return nil
+	}
+	if err := releasedReviewOwner(db, scope, in.EmployeeID); err != nil {
+		return err
+	}
+	blocked := fail("BUSINESS_FUNCTION_NOT_RELEASED", http.StatusServiceUnavailable)
+	if !releasedSummaryMatches(workspaceJSON(in.Summary), scope, in.TaskID, in.EmployeeID) ||
+		!releasedPayloadMatches(workspaceJSON(in.Payload), scope, in.TaskID, in.EmployeeID) {
+		return blocked
+	}
+	var existing serviceTaskWorkspace
+	err := db.Take(&existing, "task_key = ?", scope.key("task", in.TaskID)).Error
+	if err == nil {
+		if !releasedSummaryMatches(existing.Summary, scope, existing.TaskID, existing.EmployeeID) ||
+			!releasedPayloadMatches(existing.Payload, scope, existing.TaskID, existing.EmployeeID) {
+			return blocked
+		}
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	var count int64
+	if err := db.Model(&serviceTaskBinding{}).Where("id = ?", bindingID(scope.service, in.TaskID)).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return blocked
+	}
+	return nil
+}
+
+func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, in replaceWorkspaceRequest) error {
+	if a.registeredPilotScope(scope.brand, scope.app) {
+		if releasedReviewOwner(db, scope, row.EmployeeID) != nil || !registeredPilotMatches(row.Summary, row.Payload, scope, row.TaskID, row.EmployeeID) || !registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, row.TaskID, row.EmployeeID) {
+			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
+		var before, after struct {
+			Task registeredPilotTask `json:"task"`
+		}
+		if json.Unmarshal([]byte(row.Payload), &before) != nil || json.Unmarshal(in.Payload, &after) != nil {
+			return fail("VALIDATION_ERROR", 422)
+		}
+		before.Task.State = after.Task.State
+		if before.Task != after.Task {
+			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
+		return a.checkReleasedScheduleReplace(db, scope, row, in)
+	}
+	if !a.releasedReviewScope(scope.brand, scope.app) {
+		return nil
+	}
+	if err := releasedReviewOwner(db, scope, row.EmployeeID); err != nil {
+		return err
+	}
+	if !releasedSummaryMatches(row.Summary, scope, row.TaskID, row.EmployeeID) || !releasedSummaryMatches(workspaceJSON(in.Summary), scope, row.TaskID, row.EmployeeID) ||
+		!releasedPayloadMatches(row.Payload, scope, row.TaskID, row.EmployeeID) || !releasedPayloadMatches(workspaceJSON(in.Payload), scope, row.TaskID, row.EmployeeID) {
+		return fail("BUSINESS_FUNCTION_NOT_RELEASED", http.StatusServiceUnavailable)
+	}
+	return a.checkReleasedScheduleReplace(db, scope, row, in)
+}

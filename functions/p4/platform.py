@@ -1,5 +1,6 @@
 """P4-owned local coordinator. Production identity is deliberately unavailable."""
 from __future__ import annotations
+from .core_files import canonical, digest
 import hashlib, json, sqlite3, threading, uuid
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
@@ -13,9 +14,8 @@ from .core_files import FileArchiveError, ServiceFileArchive
 from .file_archive import initialize_archive, MAX_FILE_BYTES, TaskFileArchive
 
 TOOLS = frozenset(('anf','biore','rapido','rituals','columbia'))
-def canonical(value):
-    return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
-def digest(value): return hashlib.sha256(canonical(value)).hexdigest()
+
+
 
 class CoreClient:
     def __init__(self,url,identity,*,mode):

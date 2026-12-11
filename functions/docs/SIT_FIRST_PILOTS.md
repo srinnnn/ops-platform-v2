@@ -3,7 +3,7 @@
 | 试点 | 板块 | 应用标识 | 执行方式 |
 | --- | --- | --- | --- |
 | ANF 与 HCO 活动复查 | P4 | p4-anf-hco-review（各自品牌及店铺） | 员工原工具 |
-| BAPE 价格核验 | P4 | p4-bape-price-verification | Portal 提交，Windows V24 员工端核验 |
+| BAPE 价格核验 | P4 | p4-bape-price-verification | Portal 提交；新版候选由员工端采集，Functions 核验 |
 | 碧柔单日报 | P1 | p1-biore-daily-report | 服务端文件制表 |
 
 公司 P4 上传复查基线为 GitLab master `bd3b165ac551254949f9098dd87f46424fdf8e85`。上海 SIT 发布 `1035424` 成功，业务方已报告初步跑通。回归仍需记录可核对的原任务号和文件回执。统一业务仓候选以 GitLab main 为合入目标。
@@ -25,7 +25,7 @@ P4 与 P1 从 Core 读取任务、进度和回执。归档回执结果未知时�
 ## 业务 API 和验收
 
 - ANF/HCO 使用 `/api/p4/v1/tasks` 创建、查找、上传原表和派发。任务完整结果包括原表与结果包的 Core 回执。员工端读取任务输入和回传时需要已验证租约。每品牌至少验收一个已授权员工和一次跨品牌拒绝。
-- BAPE 用 `/api/p4/v1/bape/price-verifications/inspection` 预览表头，再提交已确认映射及目标价 Excel。工作台展示任务、核验结论和授权下载。员工端依赖按 [V24 接入说明](../p4/tools/bape/README.md) 配置的本机核验服务。样例覆盖一致、不同和无法核验，确认实际店铺导出范围和员工端登录恢复。
+- BAPE 用 `/api/p4/v1/bape/price-verifications/inspection` 预览表头，再提交已确认映射及目标价 Excel。新版候选员工端仅按 [采集接入说明](../p4/tools/bape/README.md) 导出、下载及上传原始ZIP；Functions从Core原表和原始ZIP调用固定原算法独立核验，唯一结果ZIP含原始采集及四份报告。旧员工自报结果和输出归档入口已拒绝三品牌写入，不能以旧本机VERIFY作为新版验收。当前仍须完成独审、正式镜像与客户端、真实店铺容量及SIT验收；后文历史测试不代表新版已上线。
 - 碧柔 P1 先验证文件出表和授权交付，再以明确配置开启 Core 字段字典。[碧柔开发与启动说明](../biore-daily-report后端/README.md)和[文件模式说明](../biore-daily-report后端/README-拆分后端.md)提供受控规则、模板和测试入口。字典映射、精确 report 标识及脱敏样表由业务提供。
 - 保持碧柔 P4 下载、派发和归档的原接口回归。业务验收按试点单独记源码、镜像、SIT 任务号、产物哈希与复核人。单项暂停时，撤下该应用开通及相应配置，保留任务和归档数据。
 

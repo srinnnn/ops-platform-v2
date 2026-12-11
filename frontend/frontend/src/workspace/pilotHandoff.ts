@@ -7,6 +7,8 @@ const challengeFormat = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const pilotApps = {
   'p4-anf-hco-review': '活动复查',
   'p4-bape-price-verification': '价格核验',
+  'p4-rapido-review': 'RAPIDO 商品复核',
+  'p4-columbia-review': '哥伦比亚商品复核',
 } as const;
 
 type PilotApp = keyof typeof pilotApps;
@@ -33,8 +35,7 @@ export function pilotAppName(scope: PilotScope) {
 }
 
 export function pilotLaunchUrl(scope: PilotScope) {
-  const entry = scope.application_id === 'p4-anf-hco-review' ? 'ops-anf-employee://review?' : 'ops-bape-employee://review?';
-  return entry + new URLSearchParams(scope);
+  return 'ops-p4-review://start?' + new URLSearchParams(scope);
 }
 
 export function pilotTaskPath(scope: PilotScope) {

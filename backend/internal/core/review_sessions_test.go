@@ -13,7 +13,7 @@ import (
 )
 
 func TestPortableReviewSessions(t *testing.T) {
-	for _, appID := range []string{"p4-anf-hco-review", "p4-bape-price-verification"} {
+	for _, appID := range []string{"p4-anf-hco-review", "p4-bape-price-verification", "p4-rapido-review", "p4-columbia-review"} {
 		t.Run(appID, func(t *testing.T) { testPortableReviewSession(t, appID, false) })
 	}
 }

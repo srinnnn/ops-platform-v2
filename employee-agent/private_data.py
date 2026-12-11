@@ -15,6 +15,10 @@ $path = $env:OPS_AGENT_PRIVATE_DIR
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $allowed = @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')
 $chromeNetworkSid = 'S-1-15-3-1024-1653277547-598600573-1504598449-2187120098-1115546814-1860042162-2924348907-3700367812'
+$browserProfiles = @('browser-profile')
+if ($env:OPS_AGENT_DATA_MODE -eq 'P4_REVIEW') {
+    $browserProfiles = @('e4df136a99874a164cf5910e8f8921c9\profile', 'ac21743329a6a4f80f7be4438c19c5ef\profile')
+} elseif ($env:OPS_AGENT_DATA_MODE -ne 'BASE') { throw 'INVALID_DATA_MODE' }
 if ($env:OPS_AGENT_ACL_MODE -eq 'CREATE') {
     if (Test-Path -LiteralPath $path) { throw 'DATA_DIRECTORY_ALREADY_EXISTS' }
     $security = New-Object System.Security.AccessControl.DirectorySecurity
@@ -71,7 +75,7 @@ function Check-Child([string]$entry) {
     if ($childAcl.AreAccessRulesProtected) { throw 'UNSAFE_DATA_DIRECTORY' }
     $relative = $entry.Substring($path.Length).TrimStart('\')
     $isDirectory = ($attrs -band [System.IO.FileAttributes]::Directory) -ne 0
-    $networkRoots = @('browser-profile\Default\Cache', 'browser-profile\Default\Network', 'browser-profile\Default\Safe Browsing Network', 'browser-profile\Default\Shared Dictionary')
+    $networkRoots = @($browserProfiles | ForEach-Object { $prefix = $_; @('Cache','Network','Safe Browsing Network','Shared Dictionary') | ForEach-Object { $prefix + '\Default\' + $_ } })
     $networkRoot = @($networkRoots | Where-Object { $relative -eq $_ -or $relative.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
     $capabilityRules = @($childRules | Where-Object { $_.IdentityReference.Value -eq $chromeNetworkSid })
     foreach ($rule in $childRules) {
@@ -88,7 +92,8 @@ function Check-Child([string]$entry) {
             $inheritable = $isDirectory -and [int64]$rule.FileSystemRights -eq -536805376 -and $rule.InheritanceFlags.ToString() -eq 'ContainerInherit, ObjectInherit' -and $rule.PropagationFlags -eq 'InheritOnly'
             if (-not ($direct -or $inheritable)) { throw 'UNSAFE_DATA_DIRECTORY' }
         } elseif ($who -eq 'S-1-1-0') {
-            if ($isDirectory -or $relative -notmatch '^browser-profile\\Default\\(Local Storage\\leveldb|Session Storage)\\[^\\]+$' -or
+            $storageMatch = @($browserProfiles | Where-Object { $relative -match ('^' + [regex]::Escape($_) + '\\Default\\(Local Storage\\leveldb|Session Storage)\\[^\\]+$') })
+            if ($isDirectory -or $storageMatch.Count -ne 1 -or
                 $rule.IsInherited -or $rule.AccessControlType -ne 'Deny' -or [int64]$rule.FileSystemRights -ne 32 -or
                 $rule.InheritanceFlags -ne 'None' -or $rule.PropagationFlags -ne 'None') { throw 'UNSAFE_DATA_DIRECTORY' }
         } else { throw 'UNSAFE_DATA_DIRECTORY' }
@@ -163,7 +168,9 @@ def reject_linked_children(data):
                     raise RuntimeError("数据目录包含不安全文件")
 
 
-def ensure_private_data_dir(data, allow_create=True):
+def ensure_private_data_dir(data, allow_create=True, *, review_profiles=False):
+    if type(review_profiles) is not bool:
+        raise ValueError("无效的客户端数据范围")
     data = _reject_reparse(Path(data))
     existing = data.exists()
     if not existing and not allow_create:
@@ -178,14 +185,16 @@ def ensure_private_data_dir(data, allow_create=True):
             if not marker.is_file() or marker.stat().st_nlink != 1 or marker.stat().st_size > 8192:
                 raise ValueError("invalid marker")
             recorded = json.loads(marker.read_text(encoding="utf-8"))
-            if set(recorded) != {"marker", "owner_sid", "acl_sddl", "directory_id"} or recorded["marker"] != _MARKER_VERSION:
+            expected = {"marker", "owner_sid", "acl_sddl", "directory_id"} | ({"data_mode"} if review_profiles else set())
+            if set(recorded) != expected or recorded["marker"] != _MARKER_VERSION or review_profiles and recorded["data_mode"] != "P4_REVIEW":
                 raise ValueError("invalid marker")
         except (OSError, ValueError, TypeError):
             raise RuntimeError("已有数据目录的归属无法确认，已停止启动") from None
     parent = _reject_reparse(data.parent)
     parent.mkdir(parents=True, exist_ok=True)
     _reject_reparse(parent)
-    env = dict(os.environ, OPS_AGENT_PRIVATE_DIR=str(data), OPS_AGENT_ACL_MODE="VERIFY" if existing else "CREATE")
+    env = dict(os.environ, OPS_AGENT_PRIVATE_DIR=str(data), OPS_AGENT_ACL_MODE="VERIFY" if existing else "CREATE",
+               OPS_AGENT_DATA_MODE="P4_REVIEW" if review_profiles else "BASE")
     encoded = base64.b64encode(_ACL_SCRIPT.encode("utf-16le")).decode("ascii")
     try:
         result = subprocess.run([_trusted_powershell(), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
@@ -207,7 +216,8 @@ def ensure_private_data_dir(data, allow_create=True):
             if recorded["owner_sid"] != verified["owner_sid"] or recorded["acl_sddl"] != verified["acl_sddl"] or recorded["directory_id"] != identity:
                 raise ValueError("ownership or acl changed")
         else:
-            record = dict(verified, marker=_MARKER_VERSION, directory_id=identity)
+            record = dict(verified, marker=_MARKER_VERSION, directory_id=identity,
+                          **({"data_mode": "P4_REVIEW"} if review_profiles else {}))
             with marker.open("x", encoding="utf-8") as file:
                 json.dump(record, file, ensure_ascii=True, sort_keys=True)
                 file.flush()

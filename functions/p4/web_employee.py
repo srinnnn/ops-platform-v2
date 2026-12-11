@@ -1,4 +1,5 @@
 """Deliver one Core-leased web task to the already paired Biore collector."""
+from .core_files import _id, _json
 import hashlib
 import re
 import time
@@ -11,15 +12,10 @@ from .file_archive import MAX_FILE_BYTES
 from .platform import digest
 
 
-def _id(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value):
-        raise ValueError("INVALID_WEB_TASK_ID")
-    return value
 
 
-def _json(response):
-    response.raise_for_status()
-    return response.json()
+
+
 
 
 def _progress(summary):

@@ -2,11 +2,22 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
 import PilotHandoffPage from './PilotHandoffPage';
-import { clearPilotLogin, parsePilotHandoff, pendingPilotLoginPath, rememberPilotLogin } from './pilotHandoff';
+import { clearPilotLogin, parsePilotHandoff, pendingPilotLoginPath, rememberPilotLogin, pilotLaunchUrl } from './pilotHandoff';
 
 const scope = { brand_id: 'test-brand', application_id: 'p4-anf-hco-review', task_id: 'task-123', code_challenge: 'A'.repeat(43) };
 const hash = '#' + new URLSearchParams(scope);
 const path = '/api/core/v1/automation/my-review-session-grants';
+
+test('原AF入口保留，新三品牌统一使用同一客户端协议', () => {
+  for (const brand of ['e4df136a99874a164cf5910e8f8921c9', 'ac21743329a6a4f80f7be4438c19c5ef']) {
+    const url = new URL(pilotLaunchUrl({ brand_id: brand, application_id: 'p4-anf-hco-review', task_id: 'task-123' }));
+    expect(url.protocol).toBe('ops-p4-review:');
+    expect(url.hostname).toBe('start');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ brand_id: brand, application_id: 'p4-anf-hco-review', task_id: 'task-123' });
+  }
+  for(const application_id of ['p4-bape-price-verification','p4-rapido-review','p4-columbia-review'] as const)
+    expect(pilotLaunchUrl({brand_id:'synthetic',application_id,task_id:'task-123'})).toContain('ops-p4-review://start?');
+});
 afterEach(() => {
   cleanup();
   sessionStorage.clear();

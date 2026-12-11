@@ -298,7 +298,7 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	if err := db.Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) < 8 || len(rows) > 22 {
+	if len(rows) < 8 || len(rows) > 23 {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 	}
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
@@ -374,6 +374,10 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 			grantValidity = true
 		case workflowTemplateSchema:
 			if err := validateWorkflowTemplateSchema(db); err != nil {
+				return err
+			}
+		case workflowTemplatePresetSchema:
+			if err := validateWorkflowTemplatePresetSchema(db); err != nil {
 				return err
 			}
 		case FieldDictionarySchemaVersion:

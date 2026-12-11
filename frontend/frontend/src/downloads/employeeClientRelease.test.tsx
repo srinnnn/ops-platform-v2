@@ -6,7 +6,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {readEmployeeClientRelease,employeeClientManifestPath} from './employeeClientRelease';
 import EmployeeClientDownload from './EmployeeClientDownload';
-const sha='a'.repeat(64),release={version:'0.2.0',platform:'windows-x64',mode:'SIT_BASE_CONNECTION_CANDIDATE',signed:false,source_commit:'b'.repeat(40),installer_path:'/assets/employee-client/0.2.0/OpsEmployeeAgentSetup-0.2.0-'+sha.slice(0,12)+'.exe',installer_sha256:sha,installer_bytes:69552839};
+const sha='a'.repeat(64),release={version:'0.3.0',platform:'windows-x64',mode:'NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE',signed:false,source_commit:'b'.repeat(40),installer_path:'/assets/employee-client/0.3.0/OpsEmployeeAgentSetup-0.3.0-'+sha.slice(0,12)+'.exe',installer_sha256:sha,installer_bytes:59_000_000};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it('下载及设备确认样式只有一个归属，工作站样式不会再次覆盖它',()=>{
  const root=join(process.cwd(),'src');
@@ -20,7 +20,7 @@ it('只有固定版本、路径及校验值的manifest才提供下载，不声�
  expect(screen.getByText(sha)).toBeTruthy();expect(screen.queryByText('已连接上海 SIT')).toBeNull();
  expect(fetch).toHaveBeenCalledWith(employeeClientManifestPath,expect.objectContaining({redirect:'error',cache:'no-store'}));
 });
-it.each([{installer_path:'https://evil.invalid/setup.exe'},{installer_sha256:'bad'},{source_commit:'bad'},{version:'0.1.0-dev'},{mode:'SIMULATION_ONLY'},{signed:true},{installer_bytes:0},{extra:'unexpected'}])('非法或旧模拟包不提供下载',async change=>{
+it.each([{installer_path:'https://evil.invalid/setup.exe'},{installer_sha256:'bad'},{source_commit:'bad'},{version:'0.1.0-dev'},{mode:'SIMULATION_ONLY'},{signed:true},{installer_bytes:0},{installer_bytes:60_000_000},{installer_bytes:60_000_001},{version:'0.2.0'},{mode:'SIT_BASE_CONNECTION_CANDIDATE'},{extra:'unexpected'}])('非法或旧模拟包不提供下载',async change=>{
  response({...release,...change});await expect(readEmployeeClientRelease(new AbortController().signal)).rejects.toThrow();
 });
 it('只有真实404才显示未发布，网络失败不会伪装成未发布',async()=>{

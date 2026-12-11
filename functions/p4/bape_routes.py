@@ -37,12 +37,15 @@ def inspect_source_bytes(content):
 
 
 def install_bape_routes(app):
+    from .bape_capture_routes import install_bape_capture_routes
+    install_bape_capture_routes(app)
     workspace = app.state.pilot
 
     @app.post(PREFIX + "/inspection")
     def inspect(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                 shop_id: str = Form()):
         workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
         content, book = _workbook(file)
         try:
             sheets = []
@@ -69,6 +72,7 @@ def install_bape_routes(app):
                shop_id: str = Form(), mapping: str = Form(),
                key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
         workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
         try:
             params = validate_parameters({"mapping": json.loads(mapping)})
         except ValueError:
@@ -84,7 +88,6 @@ def install_bape_routes(app):
             "standard_sha256": hashlib.sha256(content).hexdigest()}, key)
         if not task.get("execution_id"):
             workspace.original(request, task["task_id"], content, file.filename)
-            workspace.dispatch(request, task["task_id"])
         return workspace.detail(request, task["task_id"])
 
     @app.get(PREFIX + "/{task_id}")

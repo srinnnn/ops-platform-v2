@@ -182,6 +182,12 @@ class ReviewService:
                    "brand": brand, "store": store,
                    "product_check": {"status": "UNKNOWN", "sheets": []},
                    "product_progress":{'source':product_source,'page':1,'completed':0,'total':None,'retry_count':0},
+                   "collection": {'schema_version': 1, 'state': 'NOT_STARTED', 'phase': 'WORKBOOK',
+                       'updated_at': datetime.now(SHANGHAI).isoformat(), 'started_at': None, 'finished_at': None,
+                       'source': product_source, 'error_code': None,
+                       'products': {'records': 0, 'total': None, 'pages': 0, 'complete': False},
+                       'activities': {'records': 0, 'total': None, 'details_read': 0, 'details_total': None,
+                                      'details_failed': None, 'complete': False}},
                    "timings":{},
                    "conflict_check": {"status": "UNKNOWN", "conflicts": []}, "errors": [],
                    "evidence_path": str(self.records.result_path(review_id)),
@@ -260,6 +266,11 @@ class ReviewService:
             job['log_failed'] = True
         else:
             job['archive_status'] = 'FAILED'
+        if 'collection' in job:
+            collection = job['collection']
+            safe_code = code if code in {'LOG_WRITE_FAILED', 'EVIDENCE_WRITE_FAILED'} else 'RECORD_WRITE_FAILED'
+            if collection['state'] != 'UNKNOWN' or collection['error_code'] != safe_code:
+                collection.update(state='UNKNOWN', error_code=safe_code, updated_at=datetime.now(SHANGHAI).isoformat())
         if job['state'] in ('COMPLETED','PARTIAL','FAILED','WAITING_FOR_OPERATOR'):
             job['state'] = 'PARTIAL'
             job['progress'] = '留存未完整成功，请查看分项结论与保存错误'
@@ -284,6 +295,19 @@ class ReviewService:
         self._update(review_id,{'progress':message})
         self._log(review_id,phase,'INFO','progress',message)
 
+    def _collection(self, review_id, **changes):
+        with self.lock:
+            previous = self.jobs[review_id]['collection']
+            current = deepcopy(previous)
+            for key, value in changes.items():
+                if key in ('products', 'activities'):
+                    current[key].update(value)
+                else:
+                    current[key] = value
+            if current != previous:
+                current['updated_at'] = datetime.now(SHANGHAI).isoformat()
+                self._update(review_id, {'collection': current})
+
     def _save_product_page(self, review_id: str, page: ProductPage):
         with self.lock:
             request=self.jobs[review_id]['request']
@@ -296,6 +320,9 @@ class ReviewService:
             previous=self.jobs[review_id]['product_progress']['completed']
             self._update(review_id,{'product_progress':{'source':page.source,'page':page.page,'completed':previous+len(page.codes),
                                                         'total':page.source_total,'retry_count':page.retry_count}})
+            collected = self.jobs[review_id]['collection']['products']
+            self._collection(review_id, products={'records': collected['records'] + len(page.codes),
+                             'total': page.source_total, 'pages': collected['pages'] + 1})
             if self.jobs[review_id]['archive_status']=='FAILED':
                 raise CollectionError('商品页快照保存失败，采集已停止')
 
@@ -335,6 +362,7 @@ class ReviewService:
         progress = lambda message: self._progress(review_id, 'products', message)
         self.browser.evidence = []
         self._update(review_id, {"state": "RUNNING", "started_at": started.isoformat()})
+        self._collection(review_id, state='RUNNING', phase='WORKBOOK', started_at=started.isoformat())
         products_activity = None
         try:
             try:
@@ -357,6 +385,7 @@ class ReviewService:
                     raise ReviewError("上传文件在解析期间发生变化")
                 timings['excel_seconds']=round(monotonic()-run_started,3)
                 product_started=monotonic()
+                self._collection(review_id, phase='PRODUCTS')
                 products_activity, codes = self.browser.collect_products(activity_id, progress,product_source,
                                                                          lambda page:self._save_product_page(review_id,page))
                 results = []
@@ -366,6 +395,7 @@ class ReviewService:
                     results.append(dict(compared, file_data_rows=s.data_rows,price_flags=s.price_flags,applied_filters=s.applied_filters))
                 self._update(review_id, {"product_check": {"status": "MISMATCH" if any(r['status']=='MISMATCH' for r in results) else "MATCH",
                                                           "source":product_source,"activity": products_activity.public(), "sheets": results}})
+                self._collection(review_id, products={'complete': True})
             except Exception as exc:
                 # The task boundary owns failure presentation; unexpected exceptions are visible, never swallowed.
                 self._error(review_id, "products", exc)
@@ -379,16 +409,28 @@ class ReviewService:
                 self._log(review_id,'conflicts','INFO','phase_started','标签复核开始')
                 self._checkpoint(review_id)
                 progress("扫描同店铺活动和展示标签")
+                self._collection(review_id, phase='ACTIVITIES')
                 rows = self.browser.collect_activities(progress)
                 eligible = [r for r in rows if r['status'] in ACTIVE_STATUSES and datetime.fromisoformat(r['end']) >= started]
-                activities, complete = [], True
+                self._collection(review_id, activities={'records': len(rows), 'total': len(rows),
+                                 'details_total': len(eligible)})
+                activities, complete, details_failed = [], True, 0
                 for index, row in enumerate(eligible, 1):
                     if monotonic() >= deadline:
                         raise CollectionError("完整任务超时，标签扫描未完成")
                     progress(f"读取活动标签：{index}/{len(eligible)}（{row['activity_id']}）")
                     try:
-                        activity, _ = self.browser.read_activity(row['activity_id'], row)
+                        try:
+                            activity, _ = self.browser.read_activity(row['activity_id'], row)
+                        except Exception:
+                            # Count only an actual independent detail read that
+                            # failed, not list/product/storage/consistency errors.
+                            details_failed += 1
+                            self._collection(review_id, activities={'details_failed': details_failed})
+                            raise
                         activities.append(activity)
+                        self._collection(review_id, activities={'details_read': len(activities),
+                                                               'details_failed': details_failed})
                         if products_activity and activity.activity_id == products_activity.activity_id and activity != products_activity:
                             raise CollectionError("商品采集与标签扫描之间活动详情发生变化")
                     except Exception as exc:
@@ -404,6 +446,7 @@ class ReviewService:
                     "conflicts": conflicts, "source_activity_count": len(rows), "candidate_count": len(eligible),
                     "details_read": len(activities), "activities": [a.public() for a in activities],
                     "collected_at": started.isoformat()}})
+                self._collection(review_id, activities={'complete': complete, 'details_failed': details_failed})
             except Exception as exc:
                 self._error(review_id, "conflicts", exc)
             finally:
@@ -418,6 +461,14 @@ class ReviewService:
                 if not successful and any(e['code']=='WAITING_FOR_OPERATOR' for e in job['errors']):
                     job['state'] = "WAITING_FOR_OPERATOR"
                 job['finished_at'] = datetime.now(SHANGHAI).isoformat()
+                errors = job['errors']
+                waiting = any(e['code'] == 'WAITING_FOR_OPERATOR' for e in errors)
+                complete = job['collection']['products']['complete'] and job['collection']['activities']['complete'] and not errors
+                code = 'WAITING_FOR_OPERATOR' if waiting else errors[0]['code'] if errors else None
+                allowed = {'INVALID_INPUT', 'INCOMPLETE_SOURCE', 'WAITING_FOR_OPERATOR', 'BROWSER_READ_FAILED',
+                           'INTERNAL_ERROR', 'EVIDENCE_WRITE_FAILED', 'RECORD_WRITE_FAILED', 'LOG_WRITE_FAILED'}
+                self._collection(review_id, state='COMPLETED' if complete else 'WAITING_LOGIN' if waiting else 'INCOMPLETE',
+                                 finished_at=job['finished_at'], error_code=code if code in allowed else 'INTERNAL_ERROR' if code else None)
                 job['progress'] = "复核完成" if job['state']=='COMPLETED' else "复核未全部完成，请查看分项结果与原因"
                 self._log(review_id,'task','INFO','review_finished','复核结束：'+job['state'])
                 self._checkpoint(review_id)

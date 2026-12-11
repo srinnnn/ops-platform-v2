@@ -14,6 +14,20 @@ if [ "$#" -eq 0 ]; then
             fi
             set -- --config /etc/ops-p4/biore-web-shanghai-sit.json
             ;;
+        af-hco-review-shanghai-sit)
+            if [ "${ENV_ORIGIN:-}" != sit ]; then
+                echo "P4_SHANGHAI_SIT_PROFILE_ENV_MISMATCH" >&2
+                exit 1
+            fi
+            set -- --af-hco-review-from-env
+            ;;
+        enrolled-p4-reviews-shanghai-sit)
+            if [ "${ENV_ORIGIN:-}" != sit ]; then
+                echo "P4_SHANGHAI_SIT_PROFILE_ENV_MISMATCH" >&2
+                exit 1
+            fi
+            set -- --enrolled-reviews-from-env
+            ;;
         first-pilots-shanghai-sit)
             if [ "${ENV_ORIGIN:-}" != sit ]; then
                 echo "P4_SHANGHAI_SIT_PROFILE_ENV_MISMATCH" >&2

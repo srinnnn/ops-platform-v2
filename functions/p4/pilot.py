@@ -16,18 +16,51 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from .adapters import normalize_http
+from .anf_preparation import register_anf_preparation
+from .collection_schema import Collection, EXECUTION_CONTRACT
 from .core_files import FileArchiveError, ServiceFileArchive, file_scope
 from .file_archive import ArchiveFile, MAX_FILE_BYTES
 from .pilot_state import CorePilotState, LocalPilotState, public_task
+from .pilot_schedule import projected_schedule, register_pilot_schedules
 from .platform import TaskInput, digest
+from .review_result_schema import ReviewResult
 from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json
 
 PREFIX = "/api/p4/v1"
-APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification"}
+APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review"}
 OPERATIONS = {"anf": "activity_review", "bape": "price_review"}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SHA = re.compile(r"[a-f0-9]{64}")
 ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
+AF_HCO_PROFILE_SCOPES = {
+    "ANF": ("e4df136a99874a164cf5910e8f8921c9", "ANF0S01"),
+    "HCO": ("ac21743329a6a4f80f7be4438c19c5ef", "HCO0S01"),
+}
+
+def validate_af_hco_profile_scopes(pilots):
+    if not isinstance(pilots, list) or not 1 <= len(pilots) <= 2:
+        raise ValueError("INVALID_AF_HCO_REVIEW_PROFILE")
+    brands = set()
+    for row in pilots:
+        if (not isinstance(row, dict) or not af_hco_review_scope({**row, "operation": row.get("operation", "activity_review")})
+                or (row.get("brand_id"), row.get("shop_id")) != AF_HCO_PROFILE_SCOPES.get(row.get("brand"))
+                or row["brand"] in brands):
+            raise ValueError("INVALID_AF_HCO_REVIEW_PROFILE")
+        brands.add(row["brand"])
+    return pilots
+
+
+def af_hco_review_scope(task):
+    return (task.get("tool") == "anf" and task.get("operation") == "activity_review"
+            and task.get("application_id") == "p4-anf-hco-review"
+            and task.get("brand") in ("ANF", "HCO")
+            and task.get("shop_id") == {"ANF": "ANF0S01", "HCO": "HCO0S01"}.get(task.get("brand")))
+
+
+def af_hco_review_task(task):
+    # A header or GET can never upgrade the authoritative stored task.
+    return task.get("execution_contract") == EXECUTION_CONTRACT and af_hco_review_scope(task)
+
 
 
 class Creation(TaskInput):
@@ -37,6 +70,7 @@ class Creation(TaskInput):
 class Progress(BaseModel, extra="forbid", strict=True):
     revision: int = Field(ge=1)
     status: Literal["RUNNING", "WAITING_FOR_USER", "AUTH_EXPIRED", "UNKNOWN"]
+    collection: Collection | None = None
 
 
 class Result(BaseModel, extra="forbid"):
@@ -81,9 +115,16 @@ def safe_name(name, suffix):
 
 
 class Workspace:
-    def __init__(self, root, authority, pilots, service, workspace_clients, stop_proof_verifier):
+    def __init__(self, root, authority, pilots, service, workspace_clients, stop_proof_verifier, *, af_hco_review_only=False, enrolled_review_profile=False):
         self.authority, self.service = authority, service
         self.stop_proof_verifier = stop_proof_verifier or StopProofVerifier({})
+        self.af_hco_review_only = af_hco_review_only
+        self.enrolled_review_profile = enrolled_review_profile
+        self.executions = None
+        if af_hco_review_only:
+            validate_af_hco_profile_scopes(pilots)
+            if not all(self.stop_proof_verifier.supports(row) for row in pilots):
+                raise ValueError("P4_PORTABLE_PROOF_NOT_READY")
         self.scopes = {}
         for row in pilots:
             tool, brand = row["tool"], row["brand"]
@@ -92,17 +133,17 @@ class Workspace:
                 key in self.scopes
                 or not all(isinstance(v, str) and v.strip() for v in key)
                 or key[1] != APPS.get(tool)
-                or brand not in (("ANF", "HCO") if tool == "anf" else ("BAPE",))
+                or brand not in {"anf": ("ANF", "HCO"), "bape": ("BAPE",), "rapido": ("RAPIDO",), "columbia": ("Columbia",)}.get(tool, ())
             ):
                 raise ValueError("INVALID_P4_PILOT_SCOPE")
             self.scopes[key] = dict(row)
         if workspace_clients is None:
-            self.state = LocalPilotState(root)
+            self.state = LocalPilotState(root, enrolled_review_profile=enrolled_review_profile)
         else:
             scopes = {key[:2] for key in self.scopes}
             if root is not None or service is None or not scopes or set(workspace_clients) != scopes:
                 raise ValueError("INVALID_P4_WORKSPACE_CONFIGURATION")
-            self.state = CorePilotState(workspace_clients)
+            self.state = CorePilotState(workspace_clients, enrolled_review_profile=enrolled_review_profile)
 
     def employee(self, request, brand, app, shop, tool, action):
         scope = self.scopes.get((brand, app, shop))
@@ -123,6 +164,15 @@ class Workspace:
             or tool
             and task["tool"] != tool
         ):
+            raise HTTPException(404, "TASK_NOT_FOUND")
+        self.require_profile_task(task)
+        return task
+
+    def strict_af_hco_scope(self, application):
+        return self.af_hco_review_only or self.enrolled_review_profile and application == APPS['anf']
+
+    def require_profile_task(self, task):
+        if self.strict_af_hco_scope(task.get('application_id')) and not af_hco_review_task(task):
             raise HTTPException(404, "TASK_NOT_FOUND")
         return task
 
@@ -151,7 +201,7 @@ class Workspace:
                 request, form.brand_id, form.application_id, form.shop_id, form.tool, "execute"
             )
             scope = self.scopes[(form.brand_id, form.application_id, form.shop_id)]
-            if form.operation != OPERATIONS[form.tool] or not key or len(key) > 160:
+            if form.tool not in OPERATIONS or form.operation != OPERATIONS[form.tool] or not key or len(key) > 160:
                 raise HTTPException(422, "INVALID_PILOT_REQUEST")
             if form.tool == "anf":
                 params = AnfPlan.model_validate(form.parameters).model_dump(exclude_none=True)
@@ -162,14 +212,20 @@ class Workspace:
         except (ValidationError, ValueError) as exc:
             raise HTTPException(422, "INVALID_PILOT_PARAMETERS") from exc
         body = {**form.model_dump(), "brand": scope["brand"], "parameters": params, "pilot": 1}
+        if form.tool == 'anf':
+            body['execution_contract'] = EXECUTION_CONTRACT
         task = self.state.create(employee, digest([form.brand_id, form.application_id, form.shop_id, key]), body)
         return self.public(task)
 
     def public(self, task):
+        self.require_profile_task(task)
         return public_task(task, self.state.snapshot(task))
 
     def detail(self, request, tid):
-        return self.public(self.owned(request, tid, "view"))
+        task = self.owned(request, tid, "view")
+        if self.executions is not None and self.executions.handles(task):
+            return self.executions.project(request, task)
+        return self.public(projected_schedule(self, request, task))
 
     def stage(self, task, phase, ref, item):
         if self.service is None:
@@ -231,19 +287,22 @@ class Workspace:
 
     def dispatch(self, request, tid):
         task = self.owned(request, tid, "execute")
+        if self.executions is not None and self.executions.handles(task):
+            return self.executions.submit(request, task)
+        if task.get('scheduled_for') is not None:
+            raise HTTPException(409,'TASK_ALREADY_SCHEDULED')
         self.authority.bind(request, task)
         if self.state.snapshot(task)["inputs"]["state"] != "VERIFIED":
             raise HTTPException(409, "ORIGINAL_RECEIPT_REQUIRED")
         if not task.get("execution_id"):
-            if not task.get("dispatch_issued_at"):
-                try:
-                    task = self.changes(
-                        tid, {"dispatch_issued_at": stamp()}, immutable=["dispatch_issued_at"]
-                    )
-                except HTTPException as exc:
-                    if exc.status_code != 409:
-                        raise
-                    task = self.require_tool(tid)
+            def reserve_immediate(current):
+                if current.get('scheduled_for') is not None:
+                    raise HTTPException(409,'TASK_ALREADY_SCHEDULED')
+                if not current.get('execution_id') and not current.get('dispatch_issued_at'):
+                    current['dispatch_issued_at']=stamp()
+            task=self.state.mutate(tid,reserve_immediate)
+            if task.get('execution_id'):
+                return self.public(task)
             devices = self.authority.devices(task["brand_id"], task["application_id"])
             eid = devices.dispatch(request, task)
             if not isinstance(eid, str) or not ID.fullmatch(eid):
@@ -260,7 +319,15 @@ class Workspace:
     def leased_with_receipt(self, request, tid):
         task = self.require_tool(tid)
         if not task.get("execution_id"):
-            raise HTTPException(409, "TASK_NOT_DISPATCHED")
+            candidate=request.headers.get('X-P4-Execution-Id','')
+            recovering_collector = (self.executions is not None and self.executions.handles(task)
+                                    and not self.executions.offline(task) and task.get('_execution_submission') is not None)
+            if not ID.fullmatch(candidate) or not (recovering_collector or (task.get('tool') == 'anf'
+                    and task.get('execution_contract') == EXECUTION_CONTRACT and task.get('scheduled_for') is not None)):
+                raise HTTPException(409, "TASK_NOT_DISPATCHED")
+            # The following Core lease check must prove this candidate before it
+            # can reach a read response; GET never persists this recovered ID.
+            task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
         return task, lease
 
@@ -275,18 +342,31 @@ class Workspace:
         snapshot = self.state.snapshot(task)
         files = snapshot["output"]["files"]
         receipt, result = task.get("result_receipt"), task.get("result")
-        if (
-            snapshot["state"] != "VERIFIED" or snapshot["output"]["state"] != "VERIFIED"
-            or not receipt or not result or len(files) != 1
-            or not isinstance(files[0].get("file_id"), str) or not ID.fullmatch(files[0]["file_id"])
-            or files[0].get("sha256") != result["output_sha256"]
-            or files[0].get("size") != result["output_size"]
-        ):
+        brand_collector = task['tool'] in ('rapido', 'columbia')
+        if brand_collector:
+            from .collector_stop_receipts import collector_run_id
+            public = self.public(task)
+            result, fact = public.get('result'), public.get('review_result', {})
+            if (not result or fact.get('producer') != 'FUNCTIONS' or fact.get('result_sha256') != digest(result)
+                    or fact.get('standard_sha256') != task['standard_sha256']
+                    or fact.get('capture_sha256') != task.get('capture_sha256')
+                    or fact.get('outcome') != result.get('outcome') or fact.get('complete') != result.get('complete')):
+                raise HTTPException(409, 'STOP_PROOF_OUTPUT_UNCONFIRMED')
+            receipt = {'result_id': tid, 'result_sha256': fact['result_sha256']}
+        if (snapshot['state'] != 'VERIFIED' or snapshot['output']['state'] != 'VERIFIED'
+                or not receipt or not result or len(files) != 1
+                or not isinstance(files[0].get('file_id'), str) or not ID.fullmatch(files[0]['file_id'])
+                or not isinstance(files[0].get('sha256'), str) or not SHA.fullmatch(files[0]['sha256'])
+                or type(files[0].get('size')) is not int or files[0]['size'] <= 0
+                or not brand_collector and (files[0].get('sha256') != result['output_sha256']
+                                           or files[0].get('size') != result['output_size'])):
             raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
+        local_run_id = (collector_run_id(tid, receipt['result_sha256'], files[0])
+                        if brand_collector else receipt['result_id'])
         expected = {
             "task_id": tid, "execution_id": task["execution_id"], "brand_id": task["brand_id"],
             "application_id": task["application_id"], "store_id": task["shop_id"],
-            "local_run_id": receipt["result_id"], "input_sha256": task["standard_sha256"],
+            "local_run_id": local_run_id, "input_sha256": task["standard_sha256"],
             **{key: lease[key] for key in ("resource_id", "resource_generation", "lease_id", "fencing_token")},
         }
         try:
@@ -316,20 +396,30 @@ async def read_body(req):
     return bytes(content)
 
 
-def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients=None, stop_proof_verifier=None):
-    workspace = Workspace(root, authority, pilots, service, workspace_clients, stop_proof_verifier)
+def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients=None, stop_proof_verifier=None, af_hco_review_only=False, enrolled_review_profile=False):
+    workspace = Workspace(root, authority, pilots, service, workspace_clients, stop_proof_verifier,
+                          af_hco_review_only=af_hco_review_only, enrolled_review_profile=enrolled_review_profile)
 
     @asynccontextmanager
     async def lifespan(_):
+        runner = None
+        if workspace.executions is not None:
+            import asyncio
+            runner = asyncio.create_task(workspace.executions.run())
         try:
             yield
         finally:
+            if runner is not None:
+                workspace.executions.stopping.set()
+                await runner
             workspace.state.close()
 
     app = FastAPI(
         title="P4 pilot tasks", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
     app.state.pilot = workspace
+    register_anf_preparation(app, workspace, Sheet)
+    register_pilot_schedules(app,workspace,stamp)
 
     @app.exception_handler(httpx.HTTPError)
     async def upstream(_, exc):
@@ -360,8 +450,10 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         }
 
     @app.get(PREFIX + "/device")
-    def device(request: Request, brand_id: str, application_id: str):
+    def device(request: Request, brand_id: str, application_id: str, task_type: str | None = None):
         if not any(key[:2] == (brand_id, application_id) for key in workspace.scopes):
+            raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
+        if workspace.strict_af_hco_scope(application_id) and task_type not in (None, "review"):
             raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
         employee = authority.employee(request, brand_id, application_id, "execute")
         return authority.devices(brand_id, application_id).device(request, employee)
@@ -372,7 +464,19 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             raise HTTPException(422, "INVALID_CURSOR")
         owner = authority.employee(request, brand_id, application_id, "view")
         shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
-        return workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+        result=workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+        if workspace.strict_af_hco_scope(application_id):
+            verified = []
+            for item in result['items']:
+                try:
+                    trusted = workspace.owned(request, item['task_id'], 'view')
+                    verified.append(workspace.public(trusted))
+                except HTTPException as exc:
+                    if exc.status_code != 404:
+                        raise
+            result['items'] = verified
+        result['items']=[projected_schedule(workspace,request,task) for task in result['items']]
+        return result
 
     @app.post(PREFIX + "/tasks", status_code=201)
     def create(
@@ -418,11 +522,23 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
 
     @app.post(PREFIX + "/tasks/{tid}/progress")
     def progress(request: Request, tid: str, form: Progress):
-        workspace.leased(request, tid)
+        verified=workspace.leased(request, tid)
 
         def advance(task):
+            if task.get('execution_id') not in (None,verified['execution_id']):
+                raise HTTPException(409,'DISPATCH_CONFLICT')
+            task['execution_id']=verified['execution_id']
             revision = task.get("progress_revision", 0)
-            if form.revision == revision and task.get("progress_status") == form.status:
+            collection = form.collection.model_dump() if form.collection is not None else None
+            wire = form.model_dump()
+            if collection is None:
+                wire.pop('collection')
+            fingerprint = digest(wire)
+            if collection is not None and (task['tool'] != 'anf' or task.get('execution_contract') != EXECUTION_CONTRACT):
+                raise HTTPException(409, 'COLLECTION_CONTRACT_REQUIRED')
+            same = task.get('progress_fingerprint') == fingerprint
+            legacy_replay = 'progress_fingerprint' not in task and collection is None
+            if form.revision == revision and task.get("progress_status") == form.status and (same or legacy_replay):
                 return
             if task.get("result_receipt") or form.revision != revision + 1:
                 raise HTTPException(409, "PROGRESS_REVISION_CONFLICT")
@@ -430,10 +546,16 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
                 state=form.status,
                 progress_status=form.status,
                 progress_revision=form.revision,
+                progress_fingerprint=fingerprint,
             )
+            if collection is not None:
+                task['collection'] = collection
 
         workspace.state.mutate(tid, advance)
-        return form.model_dump()
+        response = form.model_dump()
+        if form.collection is None:
+            response.pop('collection')
+        return response
 
     @app.get(PREFIX + "/tasks/{tid}/input/content")
     def source(request: Request, tid: str):
@@ -455,6 +577,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.post(PREFIX + "/tasks/{tid}/results")
     def results(request: Request, tid: str, form: Result):
         task = workspace.leased(request, tid)
+        if task["tool"] in ("bape", "rapido", "columbia"):
+            raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         details = form.details
         if (
             not SHA.fullmatch(str(details.get("output_sha256", "")))
@@ -492,10 +616,25 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
                     "output_sha256": details["output_sha256"],
                     "output_size": details["output_size"],
                 }
+                if 'review_result' in details:
+                    result = ReviewResult.model_validate(details['review_result']).model_dump()
+                    sheets = result['products']['sheets']
+                    names = [row['sheet_name'] for row in sheets]
+                    baseline = plan.get('baseline_sheet')
+                    if (result['review_id'] != form.result_id or result['complete'] and (
+                            not review['complete'] or result['outcome'] != review['outcome'])
+                            or result['products']['status'] != raw['product_check']['status']
+                            or result['labels']['status'] != raw['conflict_check']['status']
+                            or len(set(names)) != len(names)
+                            or any(name not in plan['sheets'] for name in names)
+                            or any((row['stage'] is None) != (baseline is None)
+                                   or row['stage'] is not None and row['stage']['baseline_sheet'] != baseline for row in sheets)
+                            or result['products']['complete'] and not result['products']['truncated'] and set(names) != set(plan['sheets'])
+                            or result['products']['complete'] and result['products']['sheets_total'] != len(plan['sheets'])):
+                        raise ValueError('RESULT_BINDING_MISMATCH')
+                    normalized.update(complete=result['complete'], outcome=result['outcome'])
             else:
-                from .bape_pilot import validate_result
-
-                normalized = validate_result(task, details)
+                raise HTTPException(403, "SERVER_COMPUTATION_REQUIRED")
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise HTTPException(422, "INVALID_REVIEW_RESULT") from exc
         receipt = {
@@ -511,6 +650,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
                 "result": normalized,
                 "review_outcome": normalized["outcome"],
                 "result_receipt": receipt,
+                **({'review_result': result} if task['tool'] == 'anf' and 'review_result' in details else {}),
             },
             immutable=["result_receipt"],
         )
@@ -521,6 +661,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         request: Request, tid: str, x_p4_filename: str = Header(), x_p4_sha256: str = Header()
     ):
         task = await run_in_threadpool(workspace.leased, request, tid)
+        if task["tool"] in ("bape", "rapido", "columbia"):
+            raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         result = task.get("result")
         if not result:
             raise HTTPException(409, "RESULT_REQUIRED")
@@ -575,8 +717,11 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     def saved(request, tid, file_id):
         task = workspace.owned(request, tid, "view")
         snapshot = workspace.state.snapshot(task)
-        for phase in ("inputs", "output"):
-            for item in snapshot[phase]["files"]:
+        archives = [snapshot[phase] for phase in ("inputs", "output")]
+        if task.get('tool') == 'rapido' and task.get('operation') == 'coupon':
+            archives.extend(row for row in snapshot.get('coupon_history', []) if row.get('state') == 'VERIFIED')
+        for archive in archives:
+            for item in archive["files"]:
                 if item.get("file_id") == file_id:
                     return task, item
         raise HTTPException(404, "FILE_NOT_FOUND")
@@ -601,7 +746,12 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             },
         )
 
-    from .bape_routes import install_bape_routes
-
-    install_bape_routes(app)
+    if not af_hco_review_only:
+        from .bape_routes import install_bape_routes
+        install_bape_routes(app)
+        from .brand_review import install_brand_routes
+        install_brand_routes(app)
+        if enrolled_review_profile:
+            from .brand_execution import ReviewExecutions
+            workspace.executions = ReviewExecutions(app)
     return app

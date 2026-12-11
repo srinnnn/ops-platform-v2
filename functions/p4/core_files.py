@@ -2,8 +2,10 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import re
+import hashlib
+import json
 from uuid import uuid4
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -200,3 +202,41 @@ class CoreFiles:
         ):
             raise FileArchiveError("FILE_ACKNOWLEDGEMENT_UNCONFIRMED")
         return file_id
+
+
+# Shared wire primitives; no application, database or local calculation imports.
+APP = "p4-biore-review"
+BRAND = "f394db42f21dc0b14546113c6bad3224"
+
+
+def canonical(value):
+    return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+
+
+def digest(value): return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def _id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value):
+        raise ValueError("INVALID_WEB_TASK_ID")
+    return value
+
+
+def _json(response):
+    response.raise_for_status()
+    return response.json()
+
+
+def https_origin(value):
+    p = urlsplit(value)
+    if (
+        p.scheme != "https"
+        or not p.hostname
+        or p.username
+        or p.password
+        or p.path not in ("", "/")
+        or p.query
+        or p.fragment
+    ):
+        raise ValueError("HTTPS_ORIGIN_REQUIRED")
+    return value.rstrip("/")

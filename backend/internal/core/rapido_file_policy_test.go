@@ -2,6 +2,41 @@ package core
 
 import "testing"
 
+func TestRapidoReviewPilotArchivesKeepPrivateLineageAndExactScope(t *testing.T) {
+	s := SharedTaskScope{ModuleID: "P4", BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication, TaskID: "task"}
+	access := serviceArchiveAccess{scope: s, receiptScope: serviceArchiveScope, principal: Principal{Kind: "service", Subject: "functions", EmployeeID: "user"}}
+	input := serviceArchiveInput{Scope: s, Role: "original", Filename: "rapido-standard.json"}
+	app := &App{Config: Config{SharedWorkload: &SharedWorkloadConfig{ServiceID: "functions", ReviewPilots: []ReviewPilotScope{{s.BrandID, s.ApplicationID}}}}, taskWorkspaceGrants: map[taskWorkspaceScopeKey]taskWorkspaceGrant{{"P4", s.ApplicationID, s.BrandID}: {verifier: textHash("synthetic-workspace")}}}
+	for _, in := range []serviceArchiveInput{input, {Scope: s, Role: "result", Filename: "rapido-review.json"}} {
+		lineage, err := app.archiveFileLineage(access, in)
+		if err != nil || !(FileRecord{LineageID: lineage}).privateRapidoFile() {
+			t.Fatal("registered review pilot lost its owner-only file lineage", err)
+		}
+	}
+	for name, mutate := range map[string]func(*App, *serviceArchiveAccess, *serviceArchiveInput){
+		"no workspace": func(a *App, _ *serviceArchiveAccess, _ *serviceArchiveInput) { a.taskWorkspaceGrants = nil },
+		"wrong registered brand": func(a *App, _ *serviceArchiveAccess, _ *serviceArchiveInput) {
+			a.Config.SharedWorkload.ReviewPilots[0].BrandID = "other"
+		},
+		"wrong service":      func(_ *App, a *serviceArchiveAccess, _ *serviceArchiveInput) { a.principal.Subject = "other-service" },
+		"missing employee":   func(_ *App, a *serviceArchiveAccess, _ *serviceArchiveInput) { a.principal.EmployeeID = "" },
+		"wrong access scope": func(_ *App, a *serviceArchiveAccess, _ *serviceArchiveInput) { a.scope.BrandID = "other" },
+		"wrong filename":     func(_ *App, _ *serviceArchiveAccess, i *serviceArchiveInput) { i.Filename = "other.json" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			copyApp := *app
+			copyConfig := *app.Config.SharedWorkload
+			copyConfig.ReviewPilots = append([]ReviewPilotScope(nil), copyConfig.ReviewPilots...)
+			copyApp.Config.SharedWorkload = &copyConfig
+			copyAccess, copyInput := access, input
+			mutate(&copyApp, &copyAccess, &copyInput)
+			if _, err := copyApp.archiveFileLineage(copyAccess, copyInput); err == nil {
+				t.Fatal("unregistered or mismatched service artifact accepted")
+			}
+		})
+	}
+}
+
 func TestOnlyRegisteredRapidoServiceArtifactsBecomePrivate(t *testing.T) {
 	s := SharedTaskScope{ModuleID: "P4", BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication, TaskID: "task"}
 	access := serviceArchiveAccess{scope: s, receiptScope: serviceArchiveScope}

@@ -1,6 +1,7 @@
 """Replaceable storage for P4 pilots, with Core as the production authority."""
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import json
 import re
 from uuid import uuid4
@@ -11,20 +12,63 @@ from fastapi import HTTPException
 from .core_files import FileArchiveError, ServiceFileArchive
 from .file_archive import PHASES, TaskFileArchive, archive_metadata, error_code
 from .platform import Store, digest
+from .review_input import review_input
+from .pilot_schedule import public_schedule_rejection
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def review_projection(task):
+    """Only Functions-written facts form the monitoring contract; absent facts stay unknown."""
+    collection = task.get('collection', {'state':'NOT_COLLECTED', 'complete':None,
+                                         'recordCount':None, 'fileCount':None})
+    if task.get('tool') == 'rapido' and task.get('operation') == 'coupon':
+        collection = {key: collection.get(key) for key in ('state','complete','recordCount','fileCount')}
+        observed = task.get('collection', {})
+        valid = (isinstance(task.get('collector_identity_config'), dict)
+                 and observed.get('identity_source') == 'COLLECTOR_OBSERVED'
+                 and observed.get('context_kind') == 'MERCHANT_GLOBAL')
+        collection.update(identity_source='COLLECTOR_OBSERVED' if valid else 'UNKNOWN',
+                          context_kind='MERCHANT_GLOBAL' if valid else 'UNKNOWN',
+                          coupon_shop_scope='UNKNOWN', coupon_brand_scope='UNKNOWN')
+    return {
+        "summary_version": "p4-review-v2",
+        "identity": {key: task.get(key) for key in (
+            "task_id", "employee_id", "brand_id", "application_id", "shop_id", "tool", "operation")},
+        "created_at": task.get("created_at"), "updated_at": task.get("updated_at"),
+        "collection": collection,
+        "review_result": task.get("review_result", {"producer": "FUNCTIONS", "complete": False,
+            "outcome": "UNKNOWN", "result_sha256": None, "standard_sha256": task.get("standard_sha256"),
+            "capture_sha256": task.get("capture_sha256")}),
+        "timing": task.get("timing", {"executionMs": None, "deliveryMs": None}),
+        "executionFinishedAt": task.get("executionFinishedAt"),
+        "deliveryFinishedAt": task.get("deliveryFinishedAt"),
+    }
 
 
 def public_task(task, archive):
+    if task.get("coupon_review_result"):
+        task = {**task, "result": task["coupon_review_result"]}
     state = task["state"]
     if archive["inputs"]["state"] == "VERIFIED" and state == "AWAITING_ORIGINAL":
         state = "PREPARED"
     if archive["state"] == "VERIFIED" and task.get("result"):
         state = "COMPLETED" if task["result"]["complete"] else "INCOMPLETE"
-    return {
+    if task.get("coupon_review_pending"):
+        state = "ARCHIVE_PENDING"
+    result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k != "_pilot_archive"},
+        **{k: v for k, v in task.items() if k not in ("_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
+        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape") else {}),
     }
+    rejection = public_schedule_rejection(task)
+    if rejection is not None:
+        result['schedule_rejection'] = rejection
+    return result
 
 
 def archive_snapshot(task):
@@ -35,7 +79,50 @@ def archive_snapshot(task):
         for phase in PHASES
     }
     complete = all(value["state"] == "VERIFIED" for value in phases.values())
-    return {"state": "VERIFIED" if complete else "PENDING", **phases}
+    return coupon_archive_snapshot(task, {"state": "VERIFIED" if complete else "PENDING", **phases})
+
+
+def coupon_archive_snapshot(task, snapshot):
+    """Coupon revisions keep the original capture and every committed file immutable."""
+    if task.get('tool') != 'rapido' or task.get('operation') != 'coupon':
+        return snapshot
+    versions = task.get('coupon_review_archives', [])
+    if versions:
+        snapshot = {**snapshot, 'output': versions[-1],
+                    'coupon_history': [snapshot['output'], *versions[:-1]]}
+    if task.get('coupon_review_pending') or snapshot['output']['state'] != 'VERIFIED':
+        snapshot = {**snapshot, 'state': 'PENDING'}
+    return snapshot
+
+
+def transfer_coupon_review(state, task, files, content):
+    """Transfer only the already claimed coupon revision using its durable operation ID."""
+    pending = task['coupon_review_pending']
+    item = pending['archive']['files'][0]
+    if pending['archive']['state'] == 'VERIFIED':
+        return task
+    failure, file_id = None, None
+    try:
+        file_id = files.archive(task, {**item, 'upload_key': item['operation_id']}, content)
+    except (FileArchiveError, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        failure = error_code(exc)
+    def record(current):
+        saved = current.get('coupon_review_pending')
+        if saved is None or saved['request_sha256'] != pending['request_sha256']:
+            # Another same-packet request may already have committed this revision.
+            if current.get('coupon_review_revision') == pending['revision']:
+                return
+            raise FileArchiveError('FILE_RECEIPT_MISMATCH')
+        archive = saved['archive']
+        if archive['files'][0]['operation_id'] != item['operation_id']:
+            raise FileArchiveError('FILE_RECEIPT_MISMATCH')
+        if file_id is not None:
+            if archive['files'][0]['file_id'] not in (None, file_id):
+                raise FileArchiveError('FILE_RECEIPT_MISMATCH')
+            archive['files'][0]['file_id'] = file_id
+            archive['state'] = 'VERIFIED'
+        archive['error'] = failure
+    return state.mutate(task['task_id'], record)
 
 
 def projection(task):
@@ -43,15 +130,21 @@ def projection(task):
     keys = (
         "brand", "brand_id", "application_id", "shop_id", "tool", "pilot", "task_id",
         "employee_id", "state", "standard_sha256", "execution_id", "progress_revision",
-        "review_outcome", "file_archive",
+        "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
+        "schedule_id", "scheduled_for", "schedule_status",
     )
-    return {key: public[key] for key in keys if key in public}
+    if task.get("tool") in ("rapido", "columbia", "bape"):
+        keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
+                 "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
+                 "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
+    return {**{key: public[key] for key in keys if key in public}, 'review_input': review_input(task)}
 
 
 class LocalPilotState:
     """Legacy disk state for isolated fixture routes."""
 
-    def __init__(self, root):
+    def __init__(self, root, *, enrolled_review_profile=False):
+        self.enrolled_review_profile = enrolled_review_profile
         self.store = Store(root)
         self.archive = TaskFileArchive(self.store)
 
@@ -59,6 +152,8 @@ class LocalPilotState:
         self.store.db.close()
 
     def create(self, owner, key, fields):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+            fields = {**fields, "summary_version": "p4-review-v2"}
         try:
             task = self.store.create(owner, key, fields, state="AWAITING_ORIGINAL")
         except ValueError as exc:
@@ -72,6 +167,18 @@ class LocalPilotState:
         except KeyError:
             raise HTTPException(404, "TASK_NOT_FOUND") from None
 
+    def find(self, owner, key, scope):
+        with self.store.lock:
+            row = self.store.db.execute(
+                "SELECT body FROM tasks WHERE owner=? AND key=?", (owner, key)
+            ).fetchone()
+        if row is None:
+            return None
+        task = json.loads(row[0])
+        if (task['employee_id'] != owner or (task['brand_id'], task['application_id']) != scope):
+            raise HTTPException(503, 'TASK_WORKSPACE_RESPONSE_INVALID')
+        return task
+
     def mutate(self, tid, transition):
         with self.store.lock, self.store.db as db:
             db.execute("BEGIN IMMEDIATE")
@@ -79,12 +186,13 @@ class LocalPilotState:
             task = deepcopy(old)
             transition(task)
             if task != old:
+                task["updated_at"] = stamp()
                 task["revision"] += 1
                 db.execute("UPDATE tasks SET body=? WHERE id=?", (json.dumps(task), tid))
             return task
 
     def snapshot(self, task):
-        return self.archive.snapshot(task["task_id"])
+        return coupon_archive_snapshot(task, self.archive.snapshot(task["task_id"]))
 
     def listing(self, owner, brand, app, shops, cursor):
         with self.store.lock:
@@ -112,7 +220,8 @@ class LocalPilotState:
 
 
 class CorePilotState:
-    def __init__(self, clients):
+    def __init__(self, clients, *, enrolled_review_profile=False):
+        self.enrolled_review_profile = enrolled_review_profile
         self.clients = dict(clients)
 
     @staticmethod
@@ -158,10 +267,13 @@ class CorePilotState:
         pass
 
     def create(self, owner, key, fields):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+            fields = {**fields, "summary_version": "p4-review-v2"}
         scope = fields["brand_id"], fields["application_id"]
         task = {
             **fields, "task_id": uuid4().hex, "employee_id": owner,
             "state": "AWAITING_ORIGINAL", "review_outcome": None, "_pilot_archive": {},
+            "created_at": stamp(), "updated_at": None,
         }
         fingerprint = digest(fields)
         try:
@@ -198,6 +310,24 @@ class CorePilotState:
             raise HTTPException(404, "TASK_NOT_FOUND")
         return found
 
+    def find(self, owner, key, scope):
+        client = self.clients[scope]
+        result = self._call(lambda: client.list(owner, idempotency_key=key))
+        try:
+            if result['next_cursor'] is not None or len(result['items']) > 1:
+                raise ValueError('Invalid exact lookup')
+            if not result['items']:
+                return None
+            row = result['items'][0]
+            if row['employee_id'] != owner or row['idempotency_key'] != key:
+                raise ValueError('Invalid owner/key')
+            document = self._call(client.get, row['task_id'])
+            if document['employee_id'] != owner or document['idempotency_key'] != key:
+                raise ValueError('Invalid fetched owner/key')
+            return self._task(document, scope, row['task_id'])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(503, 'TASK_WORKSPACE_RESPONSE_INVALID') from exc
+
     def mutate(self, tid, transition):
         previous = self.get(tid)
         scope = previous["brand_id"], previous["application_id"]
@@ -206,6 +336,7 @@ class CorePilotState:
             transition(task)
             if task == previous:
                 return previous
+            task["updated_at"] = stamp()
             try:
                 document = self._call(
                     self.clients[scope].replace, tid, previous["revision"],

@@ -12,7 +12,7 @@ import re
 
 def verify(root, required=False):
     root = Path(root).resolve()
-    folder = root / 'assets' / 'employee-client' / '0.2.0'
+    folder = root / 'assets' / 'employee-client' / '0.3.0'
     manifest = folder / 'manifest.json'
     for path in (folder, folder.parent, folder.parent.parent):
         if path.is_symlink():
@@ -25,14 +25,14 @@ def verify(root, required=False):
         raise ValueError('Client manifest is not an owned small regular file')
     value = json.loads(manifest.read_text(encoding='utf8'))
     keys = {'version','platform','mode','signed','source_commit','installer_path','installer_sha256','installer_bytes'}
-    if (type(value) is not dict or set(value) != keys or value['version'] != '0.2.0' or
-            value['platform'] != 'windows-x64' or value['mode'] != 'SIT_BASE_CONNECTION_CANDIDATE' or
+    if (type(value) is not dict or set(value) != keys or value['version'] != '0.3.0' or
+            value['platform'] != 'windows-x64' or value['mode'] != 'NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE' or
             value['signed'] is not False or not re.fullmatch('[a-f0-9]{40}', value['source_commit']) or
             not re.fullmatch('[a-f0-9]{64}', value['installer_sha256']) or
-            type(value['installer_bytes']) is not int or not 0 < value['installer_bytes'] <= 200*1024*1024):
+            type(value['installer_bytes']) is not int or not 0 < value['installer_bytes'] < 60_000_000):
         raise ValueError('Client manifest differs from the frozen release contract')
-    filename = 'OpsEmployeeAgentSetup-0.2.0-' + value['installer_sha256'][:12] + '.exe'
-    if value['installer_path'] != '/assets/employee-client/0.2.0/' + filename:
+    filename = 'OpsEmployeeAgentSetup-0.3.0-' + value['installer_sha256'][:12] + '.exe'
+    if value['installer_path'] != '/assets/employee-client/0.3.0/' + filename:
         raise ValueError('Installer must be the exact same-origin versioned file')
     target = folder / filename
     if target.is_symlink() or not target.is_file() or target.stat().st_nlink != 1 or target.stat().st_size != value['installer_bytes']:

@@ -908,7 +908,7 @@ The active superadmin reads independent execution and delivery sample counts and
 
 Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application_id=…` 读取员工在该品牌应用下可进入的任务入口。两个参数均必填，拒绝重复、额外和非法参数。Core 从应用目录取 `module_id`，核对有效品牌、应用开通配置、员工品牌与模块成员关系及当前 `view` 授权。超级管理员在员工工作站同样需要这些授权。会话失效返回 401，非员工主体返回 403，不存在或不可见的品牌应用统一返回 404，数据库故障返回 503。
 
-成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。基础版及未获批模块返回 `NOT_RELEASED`。碧柔 P4 可查看范围若缺当前 `execute` 或 `file.upload` 授权，返回 `NO_EXECUTE_PERMISSION`。已有工作区配置期间入口依然关闭。`p4-biore-review`、`AVAILABLE` 和 `DEPENDENCY_UNAVAILABLE` 预留给后续独立获批的业务接入，本次成功响应不会返回这些值。
+成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。已登记的 AF/HCO 复查范围可返回 `ANF_HCO_REVIEW`；平台验证可返回 `PLATFORM_VALIDATION`。基础构建中，BAPE、Rapido、Columbia 的固定 P4 范围须同时具备现有 ReviewPilots、关闭范围、工作区授权及共享信任登记，并通过当前员工 `view`、`execute`、`file.upload` 授权，才返回 `P4_COLLECTOR_REVIEW`、`AVAILABLE`。缺执行或上传权限为 `NO_EXECUTE_PERMISSION`，缺登记仍为 `NOT_RELEASED`；应用ID或历史工作区存在本身不能开放入口。碧柔及其他未获批业务保持关闭。入口可用只定义允许进入表单，不代表定时、通知、客户端或真实商家已经验收。
 
 该查询不写入任务、计划或权限，也不调用业务服务。Portal 仅在返回精确品牌、应用及非空已知入口时加载对应模块。后续模块仍须独立核对执行、调度和结果回传。
 
@@ -1035,3 +1035,33 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及来源公式文字；未知属性为null，`verified_attributes`只列已确认的属性。`semantic_status`区分`unknown/related_reference/document_matched/configuration_label_explicit`；相关文档仅由`reference_only`关系引用，不等于已应用定义。`definitions`保存来源原文及定位、警示；`conventions`独立保存交易公告中的两条概念事实，限定为交易概念，不自动回填全部同名字段，也不执行公式或SQL。
 
 `sources`保留来源种类、证据文件名、SHA-256、核实日期、已核官方域名/路径及必要非秘密定位；`source_pointer`定位该证据内的原始出现位置。核实日期不等于厂商发布日期，来源文件摘要不等于整个目录摘要。版本存储、生成与维护方式见[资料存储说明](PLATFORM_DICTIONARY.md)。本契约与接口专项只证明后端行为，不替代Portal或真实SIT验收。
+## 已登记工作区的服务端执行候选
+
+本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。采集型三品牌沿原 `POST /automation/my-review-executions`、`POST /automation/my-review-schedules`、排期列表与取消接口；仅增加既有三品牌精确登记范围的准入、列表和到期过滤，原AF/HCO及碧柔路径不变。创建业务任务和上传原表不等于执行；由既有业务确认入口选择立即派发或排期后，才取得真实 execution_id。
+
+离线Columbia只接受原操作 `fixed-price`、`legacy`、`fixed-price-custom`、`membership`、`direct`。基地址为 `/api/core/v1/service-task-workspaces/P4/{application_id}/{brand_id}`，使用原精确工作区 bearer；不接受请求自报员工身份或扩大到其他范围。每次操作及幂等读回均重新核验当前工作区、原绑定所有者、execute/file.upload、原表服务归档回执及完整范围/原表摘要。原绑定到期、撤销或授权取消不因之前取得执行编号而失效。
+
+- `POST {base}/tasks/{task_id}/execution`：必填 `Idempotency-Key`，JSON为 `{expected_revision,due_at?}`。202返回 `{execution_id,task_id,source_application,dispatch_state,revision,workspace_revision,lease_id,fencing_token,lease_expires_at,result_ref,error_code,schedule_id?}`。同事务沿原workspace revision做一次CAS预留、绑定唯一execution；消费者用返回的workspace_revision继续原CAS保存。立即执行为QUEUED，未来排期为SCHEDULED；同key同body重放返回原回执，不创建第二个执行，不绕过工作区现有排期预留。
+- `GET {base}/tasks/{task_id}/execution`：读回当前执行及可选schedule_id；未创建执行404。也可沿原员工 `GET /automation/my-review-executions/{task_id}?brand_id=...&application_id=...` 取得真实编号，再分别调用原显示名与提醒接口，不要求新增原子提交。
+- `POST {base}/execution-claims`：必填 `Idempotency-Key`，body为空对象。200返回 `{execution:null}` 或 `{execution:{上述执行回执}}`。只领取已到期且仍有效的QUEUED执行；空poll不写永久幂等记录。丢失非空回执时用同key恢复同lease；新poll换新key。以数据库状态/修订号CAS保证两个Core副本不能把同执行交给两次计算。
+- `POST {base}/tasks/{task_id}/execution/reports`：必填 `Idempotency-Key`，body为 `{execution_id,expected_revision,lease_id,fencing_token,status,result_ref?,error_code?}`。status只接受EXECUTION_COMPLETED或FAILED；成功回报需未过期的同租约、同fence和revision。完成的业务FAIL仍是EXECUTION_COMPLETED，原业务outcome保留FAIL；不完整结果报FAILED及REVIEW_RESULT_INCOMPLETE，省略result_ref，原workspace业务UNKNOWN不改成完整成功。
+
+`result_ref`是同任务原报告的Core FileRecord.file_id，不是本地路径、operation_id或result JSON摘要。EXECUTION_COMPLETED还需p4-review-v2中的完整FUNCTIONS结果、顶层/结果原表和采集摘要一致、合法NOT_REQUIRED事实、两阶段真实FileRecord归属，以及payload.archive.output的单个result角色服务归档回执，其operation_id/file_id/name/size/sha256均匹配。result_sha256继续指业务结果JSON摘要，与报告字节摘要分开。
+
+真实执行复用Execution.Kind=SERVER_WORKER，SourceApplication=ops-p4-review，ResourceID为空，无浏览器关闭证明；租约使用现LeaseSeconds并受执行/绑定有效期约束。本轮不增加续租接口。原到期循环把尚未领取的过期执行置EXPIRED，已领取租约过期置OUTCOME_UNKNOWN，不重新排队；已知回报重放仍受当前所有者授权检查。未登记/未开放503，范围或当前授权拒绝401/403，任务不存在404，CAS/不同幂等内容/绑定冲突/租约或未核实结果409，无效输入422。这里只定义本地候选契约，不代表SIT真实业务已验收。
+
+## 三品牌复查真实监控（p4-review-v2）
+
+同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，不使用三品牌 `FUNCTIONS` producer，也不将三品牌输入混入 AF/HCO；三品牌统计接口不据此生成 AF/HCO 统计。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
+
+管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：三品牌 ReviewPilots、既有 RapidoCollection 或 Columbia 专属 P4 WorkspaceScope；不以品牌名或应用名猜品牌范围。
+
+三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。
+
+列表返回 `{source_state,items,next_cursor}`。条目含 `task_id/employee_id/brand_id/application_id/revision`、`source_state`、`binding_state`（`NOT_BOUND/BOUND/REVOKED/CONFLICT`）、`state/operation/shop_id/tool/created_at/updated_at`、`collection`、`review_result`、`outcome`、`file_archive`、`timing.executionMs/deliveryMs`、`executionFinishedAt/deliveryFinishedAt`。缺少计数或时间事实返回 null；`source_state=UNKNOWN` 表示摘要缺失、格式或身份不可信。工作区真实键及员工键必须一致；绑定存在时核验完整范围、员工、撤销状态及实际执行归属；过期不抹掉可读历史。未绑定草稿计入任务总量，但结论固定 UNKNOWN。
+
+公开摘要版本为 `summary_version="p4-review-v2"`。`identity` 包含 `task_id,employee_id,brand_id,application_id,shop_id,tool,operation`；`collection={state,complete,recordCount,fileCount}`；`review_result={producer,complete,outcome,result_sha256,standard_sha256,capture_sha256}`。只有已鉴权专属工作区、有效匹配绑定、`producer=FUNCTIONS`、完整服务端结果、真实非空 SHA256 及顶层和结果中的标准/采集摘要一致才认可结果。producer 字符串本身不是鉴权。通常要求采集 COMPLETE；Columbia 的 fixed-price/legacy/fixed-price-custom/membership/direct 历史运算允许 NOT_REQUIRED（计数及complete为null）。业务结论、任务状态、归档状态分别展示。未测耗时返回 null，不推算节省工时。 Rapido 优惠券的 collection 可选保留 identity_source="COLLECTOR_OBSERVED"、context_kind="MERCHANT_GLOBAL"、coupon_shop_scope="UNKNOWN"、coupon_brand_scope="UNKNOWN"；仅接受这些精确枚举，缺失或其他值不输出为已核事实。商家全局券范围与原算法 PASS/FAIL 并列保留，不表示店铺或品牌已独立核验；不传商家主体、原始 URL、选择器、预期店铺或客户记录。
+
+统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常只按已发布完整结果的 FAIL/UNKNOWN、任务或采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次；尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
+
+详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。

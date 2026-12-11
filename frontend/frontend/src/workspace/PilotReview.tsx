@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import './three-brand-review.css';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
+import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import BapeMapping, { type BapeInspection } from './BapeMapping';
 import type { FormEvent } from 'react';
 import { coreRequest } from '../api/core';
@@ -7,10 +10,10 @@ import { referenceId } from '../api/p4';
 import { pilotLaunchUrl, pilotScope } from './pilotHandoff';
 
 const p4Prefix = '/api/p4/v1';
-type Scope = {brandId:string; applicationId:string; employeeId:string; canCreate:boolean; openTask?:string|null};
+type Scope = {brandId:string; applicationId:string; employeeId:string; canCreate:boolean; openTask?:string|null;expectedExecution?:string;canExecute?:boolean;suspended?:boolean;flow?:ReviewFlow};
 type Shop = {shop_id:string; label?:string};
 type PilotFile = {file_id:string; name:string};
-type PilotTask = {
+type PilotTask = ReviewTask & {
   task_id:string; brand_id:string; application_id:string; shop_id:string;
   state:string; review_outcome?:string; result?:{matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string};
   file_archive?:{state?:string; inputs?:{state?:string;files?:PilotFile[]}; output?:{state?:string;files?:PilotFile[]}};
@@ -45,7 +48,10 @@ function pathId(value:string) {
   return encodeURIComponent(value);
 }
 
-export default function PilotReview({brandId,applicationId,employeeId,canCreate,openTask}:Scope) {
+export default function PilotReview({brandId,applicationId,employeeId,canCreate,openTask,flow,expectedExecution,canExecute,suspended=false}:Scope) {
+  const submission=useRef<AbortController|null>(null);
+  useLayoutEffect(()=>{if(suspended){submission.current?.abort();submission.current=null;setBusy(false);}},[suspended]);
+  useEffect(()=>()=>submission.current?.abort(),[]);
   const bape=applicationId==='p4-bape-price-verification';
   const archivePrefix=bape?'/api/core/v1/bape':p4Prefix;
   const taskPath=p4Prefix+(bape?'/bape/price-verifications':'/tasks');
@@ -54,8 +60,17 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const storageKey='review-pilot:'+JSON.stringify([employeeId,brandId,applicationId]);
   const [shops,setShops]=useState<Shop[]>([]);
   const [shop,setShop]=useState('');
+  const digestScope=JSON.stringify([employeeId,brandId,applicationId,shop]);
+  const digests=useRef({scope:digestScope,files:new WeakMap<File,Promise<string>>()});
+  if(digests.current.scope!==digestScope)digests.current={scope:digestScope,files:new WeakMap()};
+  function bapeFileDigest(file:File){
+    let digest=digests.current.files.get(file);
+    if(!digest){const cache=digests.current.files;digest=file.arrayBuffer().then(bytes=>crypto.subtle.digest('SHA-256',bytes)).then(bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')).catch(error=>{cache.delete(file);throw error;});cache.set(file,digest);}
+    return digest;
+  }
   const [file,setFile]=useState<File|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
+  const [settingsReady,setSettingsReady]=useState(false),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<PilotTask|null>(null);
   const [message,setMessage]=useState('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
@@ -63,13 +78,15 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [listError,setListError]=useState('');
   const [shopRevision,refreshShops]=useState(0);
   const [busy,setBusy]=useState(false);
+  const [waitingSeconds,setWaitingSeconds]=useState(0);
+  useEffect(()=>{if(!bape||!busy)return;const start=Date.now();setWaitingSeconds(0);const timer=setInterval(()=>setWaitingSeconds(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer);},[bape,busy]);
   const [lookup,setLookup]=useState('');
   const [readTask,setReadTask]=useState(referenceId(openTask) ? openTask : '');
   const [recent,setRecent]=useState<PilotTask[]>([]);
   const [listingRevision,setListingRevision]=useState(0);
-  const [intent,setIntent]=useState<Intent|null>(()=>JSON.parse(sessionStorage.getItem(storageKey)||'null'));
+  const [intent,setIntent]=useState<Intent|null>(()=>openTask?null:JSON.parse(sessionStorage.getItem(storageKey)||'null'));
   const [portableReady,setPortableReady]=useState<string|null>(null);
-  const queuedScope = canCreate && task?.state === 'QUEUED'
+  const queuedScope = (!flow||settingsReady) && (canExecute??canCreate) && task?.state === 'QUEUED'
     && task.brand_id === brandId && task.application_id === applicationId
     ? pilotScope(brandId, applicationId, task.task_id)
     : null;
@@ -80,14 +97,14 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     else sessionStorage.removeItem(storageKey);
   };
   function verify(data:PilotTask,id?:string){
-    if(!referenceId(data?.task_id)||data.brand_id!==brandId||data.application_id!==applicationId||(id&&id!==data.task_id)) {
+    if((flow||expectedExecution)&&data?.employee_id!==employeeId||id&&expectedExecution&&data.execution_id!==expectedExecution||!referenceId(data?.task_id)||data.brand_id!==brandId||data.application_id!==applicationId||(openTask&&openTask!==data.task_id)||(id&&id!==data.task_id)) {
       throw new Error('返回任务与当前品牌或应用不符。');
     }
     return data;
   }
   useEffect(()=>{
     const controller=new AbortController();
-    if (!canCreate) return;
+    if (!canCreate||openTask) return;
     setShopError('');
     request(p4Prefix+'/pilot-shops'+query,'GET',undefined,{},controller.signal).then(r=>r.json()).then(data=>{
       if(controller.signal.aborted)return;
@@ -96,19 +113,20 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       if(data.items.length===1) setShop(data.items[0].shop_id);
     }).catch(error=>{if(!controller.signal.aborted)setShopError(error.message);});
     return ()=>controller.abort();
-  },[query,canCreate,shopRevision]);
+  },[query,canCreate,shopRevision,openTask]);
   useEffect(()=>{
+    setRecent([]);setListError('');if(openTask)return;
     const controller=new AbortController();
-    setListError('');
     request(p4Prefix+'/tasks'+query,'GET',undefined,{},controller.signal).then(r=>r.json()).then(data=>{
       if(controller.signal.aborted)return;
       if(!Array.isArray(data.items))throw new Error('任务列表无效。');
       setRecent(data.items.map((item:PilotTask)=>verify(item)));
     }).catch(error=>{if(!controller.signal.aborted)setListError(error.message);});
     return ()=>controller.abort();
-  },[query,listingRevision]);
+  },[query,listingRevision,employeeId,openTask]);
   useEffect(()=>{
-    const id=readTask||intent?.task;
+    const id=openTask||readTask||intent?.task;
+    setTask(null);setMessage('');if(openTask)setSection('history');
     if(!id) return;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -122,7 +140,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }
     void load();
     return ()=>{controller.abort();clearTimeout(timer);};
-  },[readTask,intent?.task,taskPath,query]);
+  },[readTask,intent?.task,taskPath,query,openTask,expectedExecution,employeeId]);
 
   useEffect(()=>{
     setPortableReady(null);
@@ -144,16 +162,17 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     return {file,data};
   }
   async function inspect(){
+    if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;
     setBusy(true);setMessage('');
     try{
       const {data}=input();
-      const value:Preview=await (await request(taskPath+'/inspection','POST',data)).json();
+      const value:Preview=await (await request(taskPath+'/inspection','POST',data,{},controller.signal)).json();
       if(!value.sheets?.length)throw new Error('没有可用工作表。');
-      setPreview(value);
-    }catch(error){setMessage((error as Error).message);}finally{setBusy(false);}
+      if(!controller.signal.aborted)setPreview(value);
+    }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setBusy(true);setMessage('');setReadTask('');
+    event.preventDefault();if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');
     try{
       const {file,data}=input();
       const fields=new FormData(event.currentTarget);
@@ -165,7 +184,10 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         data.set('mapping',JSON.stringify({sheet:fields.get('sheet'),header_row:Number(fields.get('header')),
           code_column:Number(fields.get('code')),price_column:Number(fields.get('price')),grain:fields.get('grain'),
           ...(fields.get('product') ? {product_column:Number(fields.get('product'))} : {})}));
-        created=verify(await (await request(taskPath,'POST',data,{'Idempotency-Key':key})).json());
+        const create=async(originalKey:string)=>verify(await (await request(taskPath,'POST',data,{'Idempotency-Key':originalKey},controller.signal)).json());
+        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:await bapeFileDigest(file),mapping:data.get('mapping')},flow,create,controller.signal):await create(key);
+        setTask(created);
+        if(flow){created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal);if(!controller.signal.aborted){setSettingsReady(true);flow.onSubmitted?.();}}
       }else{
         const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
         const payload={...scope,shop_id:shop,tool:'anf',operation:'activity_review',standard_sha256:sha,
@@ -177,37 +199,38 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         created=verify(await (await request(taskPath+'/'+id+'/dispatch','POST')).json(),row.task_id);
       }
       setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
-    }catch(error){setMessage((error as Error).message+' 请先到任务记录核对。需要重试时，保留原表和映射，点击「继续本次提交」。');}finally{setBusy(false);}
+    }catch(error){if(controller.signal.aborted)return;if(error instanceof TaskStepNotApplied)setFailedSetting(error.step);setMessage((error as Error).message+' 请先到任务记录核对。需要重试时，保留原表和映射，点击「继续本次提交」。');}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function download(value:PilotFile){
-    if(!task)return;
+    if(!task||suspended||submission.current)return;
+    const controller=new AbortController();submission.current=controller;setBusy(true);
     try{
       const path=archivePrefix+'/tasks/'+pathId(task.task_id)+'/files/'+pathId(value.file_id);
-      const ticket=await (await request(path+'/access-authorizations','POST')).json();
+      const ticket=await (await request(path+'/access-authorizations','POST',undefined,{},controller.signal)).json();
       if(!referenceId(ticket.authorization_id))throw new Error('文件授权回执无效。');
       const authorized=new URLSearchParams({authorization_id:ticket.authorization_id});
-      const response=await request(path+'?'+authorized);
+      const response=await request(path+'?'+authorized,'GET',undefined,{},controller.signal);
       const link=document.createElement('a');
-      link.href=URL.createObjectURL(await response.blob());link.download=value.name;
+      const blob=await response.blob();if(controller.signal.aborted)return;link.href=URL.createObjectURL(blob);link.download=value.name;
       link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-    }catch(error){setMessage((error as Error).message);}
+    }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function retryArchive(){
-    if(!task)return;
-    setBusy(true);setMessage('');
+    if(!task||suspended||submission.current)return;
+    const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');
     try{
       const id=task.task_id;
-      const response=await request(archivePrefix+'/tasks/'+pathId(id)+'/archive/retry','POST');
-      setTask(verify(await response.json(),id));setListingRevision(n=>n+1);
-    }catch(error){setMessage((error as Error).message);}finally{setBusy(false);}
+      const response=await request(archivePrefix+'/tasks/'+pathId(id)+'/archive/retry','POST',undefined,{},controller.signal);
+      const current=verify(await response.json(),id);if(!controller.signal.aborted){setTask(current);setListingRevision(n=>n+1);}
+    }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   const launchScope = portableReady === launchCheck ? queuedScope : null;
   const archivePending=task?.file_archive?.inputs?.state==='PENDING'||task?.file_archive?.output?.state==='PENDING';
   const files=[...(task?.file_archive?.inputs?.files||[]),...(task?.file_archive?.output?.files||[])];
-  return <section className="biore-review pilot-workspace" aria-label={bape?'BAPE 价格核验':'活动复查'}>
+  return <section className={"biore-review pilot-workspace"+(bape?" three-brand-review":"")} aria-label={bape?'BAPE 价格核验':'活动复查'}>
     {canCreate ? null : <p>你可以查看已有任务和结果。发起新任务需要此品牌的执行权限。</p>}
     <div className="pilot-navigation">
-      <div className="pilot-switch" role="group" aria-label="任务视图" onKeyDown={event=>{
+      {!openTask&&<div className="pilot-switch" role="group" aria-label="任务视图" onKeyDown={event=>{
         if(!canCreate||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
         event.preventDefault();
         const next=event.key==='Home'?'create':event.key==='End'?'history':section==='create'?'history':'create';
@@ -216,17 +239,18 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       }}>
         {canCreate&&<button type="button" aria-controls="pilot-create" aria-pressed={section==='create'} onClick={()=>setSection('create')}>新建任务</button>}
         <button type="button" aria-controls="pilot-history" aria-pressed={section==='history'} onClick={()=>setSection('history')}>任务记录</button>
-      </div>
-      <a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>{bape?'打开 BAPE 品牌工具集':'打开本品牌工具集'} <span aria-hidden="true">↗</span></a>
+      </div>}
+      <a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>
     </div>
-    {canCreate&&<form id="pilot-create" className="pilot-form" hidden={section!=='create'} onSubmit={submit}>
+    {flow&&!openTask&&task&&<button className="dw-button" disabled={busy} onClick={async()=>{if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);try{const scope={employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,controller.signal);const current=await confirmReviewTask(scope,task,controller.signal);if(!controller.signal.aborted){setTask(current);setSettingsReady(true);setFailedSetting(undefined);flow.onSubmitted?.();}}catch(e){if(controller.signal.aborted)return;if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);setMessage((e as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}}}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
+    {canCreate&&!openTask&&<form id="pilot-create" className="pilot-form" hidden={section!=='create'} onSubmit={submit}>
       <h3>{bape?'导入目标价表':'导入复查原表'}</h3>
       <label>店铺<select value={shop} onChange={event=>{setShop(event.target.value);setPreview(null);}} required>
         <option value="">选择已登记店铺</option>{shops.map(item=><option key={item.shop_id} value={item.shop_id}>{item.label||item.shop_id}</option>)}
       </select></label>
       {shopError&&<div className="pilot-feedback" role="status">店铺未能读取。{shopError}
         <button type="button" onClick={()=>refreshShops(n=>n+1)}>重新读取店铺</button></div>}
-      <label>{bape?'目标价表':'复查原表'}<input type="file" accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);}} required/></label>
+      <label>{bape?'目标价表':'复查原表'}<input type="file" accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);digests.current.files=new WeakMap();}} required/></label>
       {bape?<>{!preview&&<button className="pilot-primary" type="button" onClick={inspect} disabled={busy||!file||!shop}>{busy?'正在读取表头…':'预览表头'}</button>}
         {preview&&<><p>请对照原表，确认商品编码和目标价所在的列。</p><BapeMapping inspection={preview}/></>}</>:<>
         <label>活动编号<input name="activity_id" pattern="P[0-9]+" required/></label>
@@ -238,8 +262,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       {intent&&<button type="button" disabled={busy} onClick={()=>{save(null);setTask(null);setReadTask('');setMessage('已清空当前表单的任务关联。');}}>开始新任务</button>}
     </form>}
     <div id="pilot-history" className="pilot-history" hidden={section!=='history'}>
-    <h3>任务记录</h3>
-    <form className="pilot-lookup" onSubmit={event=>{event.preventDefault();if(referenceId(lookup)){setTask(null);setReadTask(lookup);}}}>
+    <h3>{openTask?'任务详情':'任务记录'}</h3>
+    {!openTask&&<><form className="pilot-lookup" onSubmit={event=>{event.preventDefault();if(referenceId(lookup)){setTask(null);setReadTask(lookup);}}}>
       <label>查询已有任务<input value={lookup} onChange={event=>setLookup(event.target.value)} required/></label>
       <button type="submit">查看任务</button>
     </form>
@@ -247,12 +271,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       <button type="button" onClick={()=>setListingRevision(n=>n+1)}>重新读取记录</button></div>}
     {recent.length>0&&<ul aria-label="我的任务">{recent.map(item=><li key={item.task_id}>
       <button type="button" onClick={()=>{setTask(null);setReadTask(item.task_id);}}>{item.task_id} · {stateLabel[item.state]||item.state}</button>
-    </li>)}</ul>}
+    </li>)}</ul>}</>}
     {task&&<div>
       <p>任务 {task.task_id} · {stateLabel[task.state]||task.state}</p>
       {launchScope && <p>
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
-        {' · '}如果工具未打开，请从本品牌工具集安装执行程序。
+        {' · '}如果未打开，请先下载并安装员工客户端。
       </p>}
       {bape&&task.result&&<dl>
         <dt>价格一致</dt><dd>{task.result.matched_skus??'待核对'}</dd>
@@ -261,10 +285,10 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </dl>}
       {task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||task.review_outcome}</p>}
       {task.file_archive?.state&&<p>归档 {task.file_archive.state==='VERIFIED'?'已核验':'待回执'}</p>}
-      {canCreate&&archivePending&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>补交未确认的文件</button>}
+      {(canExecute??canCreate)&&archivePending&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>补交未确认的文件</button>}
       {files.filter(value=>referenceId(value.file_id)).map(value=><button key={value.file_id} onClick={()=>void download(value)}>下载 {value.name}</button>)}
     </div>}
     </div>
-    {message&&<p role="status" className="pilot-feedback">{message}</p>}
+    {(message||bape&&busy)&&<p role="status" className="pilot-feedback">{message||`正在读取或提交… 已等待 ${waitingSeconds} 秒`}</p>}
   </section>;
 }

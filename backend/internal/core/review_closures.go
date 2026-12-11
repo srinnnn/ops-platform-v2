@@ -20,7 +20,7 @@ func (a *App) portableReviewScope(brand, application string) bool {
 }
 
 func (a *App) requirePortableReviewTrust(brand, application string) error {
-	if isHCOClosureScope(brand, application) && a.hcoAdmission == nil {
+	if isHCOClosureScope(brand, application) && a.hcoAdmission == nil && !a.releasedReviewScope(brand, application) {
 		return fail("REVIEW_CLOSURE_TRUST_UNAVAILABLE", 503)
 	}
 	if !a.portableReviewScope(brand, application) {

@@ -22,8 +22,16 @@ const (
 	workspacePortableActive = "portable-active"
 )
 
-func (r beeReleaseStartup) validateBaseAutomaticRelease(request, admin string) error {
+func (r beeReleaseStartup) validateBaseAutomaticRelease(request, admin string, configs ...core.Config) error {
 	if core.BasePlatformDelivery() && (request != "" || admin != "" || r.renewal != "" || r.workstationSchema != "") {
+		if request == "" && admin == "" && r.workstationSchema == "" && r.workspaceMode == "" &&
+			r.workspaceActivation == "" && strings.Count(r.renewal, "|") == 1 && len(configs) == 1 {
+			if _, err := core.ApprovedReviewEnrollmentPeer(configs[0]); err == nil {
+				// The existing marker is checked before DB access. Only the exact
+				// opposite enrolled contract (or its idempotent successor) may write.
+				return nil
+			}
+		}
 		return startupFailure("BASE_PLATFORM_AUTOMATIC_RELEASE_FORBIDDEN")
 	}
 	return nil

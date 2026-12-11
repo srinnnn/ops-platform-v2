@@ -1,6 +1,6 @@
 # 腾讯有数平台数据字典 — 当前任务
 
-整体进度：83%（①②③④⑤已VERIFIED；⑥字典源码已合并，正在适配获准的通知、五品牌和AF提速联合版本，尚未构建部署或SIT验收）。
+整体进度：83%（①②③④⑤已VERIFIED；⑥联合源码已合并，公司Core/Portal候选已本地验证并正在独审交付；SIT尚未切换或验收）。
 状态：IN_PROGRESS_JOINT_RELEASE；本人已明确恢复并协调五品牌+通知+字典联合交付，仍未报100%。
 
 ## 目标、范围与授权
@@ -25,7 +25,7 @@
 - HA协调者fresh只读：当前Core完整9a9b3f49694d33ff118f7f1806adbdd69dabbfa8，config_digest400d95ce003488e545f90fb93a185277c00c991fe9f84af00696e87e9f22bfe1，schema0008_audit_dashboard，DB指纹4db16ad7d5ebac40a93cdf2d5bd6f3375d89e4baac585a4a6f91576cc33756cb。通知PENDING/CLAIMED、occupied_gates、有效执行租约、occupied_account_locks当前均0；锁表保留3空占用行，不得删除或误当3在途。以上不是未来写前证明，停旧后须再读。
 - 可复用维护制品d02cb065846f0d64f29aa8d4fc011246ddb537d5a9ea1e6c8e30420cbf374261仅空闲健康/业务503，无Core进程/DB/自动renew；不得用A21自动续旧源。原维护授权覆盖本次SIT固定新旧程序/非秘密配置经现成文件管理放置、核hash/DB、停全部旧进程后显式renew和短时切换/异常回退；不含SQL改HA、新密钥、资源或迁移。原9a续登不证明联合源。唯一写入者主控，未做维护写。
 - 真实回退前驱必须当前9a，原程序本地core108-original-artifacts/ops-core SHA91ae2b853d69b6765c1d92e85ffa849d6490a26f719ca90094d4fccf4bb8293a（33888400B）；原非秘密config rawSHA36b546d54071f13d2e2d97ad10f8590cf3fa37e6524368d4e0cf68b2825895ce。rawSHA不等于规范HA config_digest；d1d/R112/e81均不得冒当前回退前驱。新维护包待实际联合BEE制品，不能套旧维护包角色或旧一次性写命令。
-- 固定产品source aeaabcb90d8c808c6a8c4aeaa8b34df4e0c38774；当前续交付分支codex/tencent-dictionary-sit-eea2674，从已核合并main派生，不在已合旧分支继续开发。
+- 字典原产品source aeaabcb90d8c808c6a8c4aeaa8b34df4e0c38774；现联合产品source349c399848b6a82fff8adcccaee64f9c0a480991、合并main49d50dc；当前交付支codex/tencent-dictionary-release-49d50dc，从本次已核main派生，不在已合旧支继续开发。
 - company-package-v3：Core17文件，最新只读父e81b46670be379deb55b8db366abab76e460f2d2；Portal7文件，父4e4777c388c91b1a53bc94c1165c4596484aa815。3方合并、last_commit守护、旧代码/129接口/配置保全与v3独立变化复审通过；v2证据保留，新增脚本仅5行字典必跑项。
 - 本任务公司写入=NOT_RUN，BEE触发=NOT_RUN，新SIT部署/验收=NOT_RUN。准备包不是实际公司构建成功。当前SIT只读Core9a9b3f4、2副本，目标平台字典接口404，不能冒称已上线。
 - 当前外部事实：共享P4批次Core115/e81与Portal90/4e构建成功，但均不是本次联合构建。本人已明确恢复协调五品牌，并追加AF全流程提速；各线正在固定最终源码，约定不抢起公司构建。历史Functions失败与回退由唯一Functions负责人处理，保留五trust。Core114旧配置守卫失败已被115修复，不再当当前阻塞。
@@ -59,3 +59,31 @@
 - 从该已提交产品生成字典独立candidate，完整1796映射+772历史基础实核通过；Functions目标只设已批专用literal branch，状态SOURCE_FIXED/PENDING，不冒已release。P4原清单未改。没有将任何公司构建/镜像写入source-only候选。
 - 公司Core/Portal独立树正在逐文件最终适配和全公司本地验证，唯一Functions构建窗口已交回：b88/BEE11(id1359058) SUCCESS、实际48 runtime检查PASS，扫描00/0漏洞；完整manifest 9b170d5ec89f88e3da1b17dba223a259b160b2a3d1fb10e36d194d24c99551c8已核入库。原runtime/publication/archive独立文件未下载不报取得。SIT部署/所有新Pod/profile/真实业务未验。
 - SIT21项真实账本版本已只读提取，后续按本次CLI和最终受控配置排他核对，不能因编号空洞猜缺其他迁移。新增0026授权仍未请求/执行，待具体制品和回退方案可审后一次说明。9a/ec9只可在放行新协议业务前、无新DRAFT/新3及UNKNOWN/在途时作为条件回退；出现新协议数据后不旧版恢复业务，不DROP列/删账本/删任务或回两trust。
+## 最新审批与执行状态
+- 已通过read_thread直接核实飞书聊天本人userMessage 01a263f1-bfcb-70e1-902c-06e05ed2cb5e“确认同意审批”，上一final明确等待联合构建及数据库变更审批；仅将该批准应用于本次SIT0026 nullable TEXT preset和对应账本，不外推其他迁移/删除/权限/密钥/trust/新商家/安装，批准不等于执行。原话和范围见0026-human-approval-readback.json；同范围不再问。
+- PR25已实际合并49d50dc1aff97becbaa2492b71ba6730222bdbf4，五项CI run48732469928全success；远端main和整tree亲核等已测b2b头。通知/P4各owner已核保全后关闭重复PR22/24，无评论、无删分支或重推。当前仅交付支继续元数据与公司适配，不在已合开发支继续改产品。
+- 公司Core46项本地适配已冻结（20NO_CHANGE/11UPDATE/15CREATE），原587中576按OID保全、无删除；310base PASS72.703s/6配置PASS5.609s/OpenAPI5.359s/native35.375s，离线publisher同一digest文件/stdout核验PASS。Portal60项=22变/38no-op，463原文件与5客户端assets保全；首全量1122PASS/1FAIL/12skip原日志保留，修后72专项/最终tsc/build/native通过，正式同SHA全量待BEE。三个公司组件映射与实际候选正在交叉独审。
+- Ego旧空间8已不存在，新同目标空间12点已有UAC按钮自动恢复GitLab身份，未请本人重登/清缓存。fresh API确认Core e81/Portal4e未漂移、can_push=true/maintainer40、两原push+MR hooks启用，未改触发器。BEE现成分支Core main next116/Portal build分支next91已核；类型k8s/环境sit均唯一。当前仍未写公司Core/Portal远端、触发其构建或DDL/HA/部署。
+## 当前交付事实（覆盖上文历史时点，不覆盖原失败证据）
+- 整体83%，5/6节点VERIFIED，SIT维护/DDL/部署/线上验收尚未执行。0026本人批准已实际读回，同范围不再请求。
+- 公司Core实际efc7c2d2edec8031e7e80376ce42074f7aa9d688，BEE116/id1359103 SUCCESS、scan00/has_vulnerability=false/精确版本0项；完整manifest d7195d6aae5253909a990ae7e1ae59df1520ae2b2d058c3c281756db465d97ee。同次原程序34884770B、SHA c73849ad7dce24860c30c623a277f1de3e02162f37c0886cf051b2beffb9148d已下载且主控重算一致。
+- Portal91/id1359113虽1123通过/12skip，最终scan00却有1项curl-auth-header，实际定位公司tools/test-three-brand-nginx.py:17；旧失败证据保留，不放行91。仅公司两测试安全修复，原断言/五品牌/负例完整保留、原生Nginx作者与独审通过，无ignore/删测试/弱化扫描。
+- Portal实际修复提交14fe76fd5629af33e30275f85f13c69a913a90be（父046041...），tree e7b11e007c37d1f7fca7751585492559dae5e5e3；BEE92/id1359142 SUCCESS，1123通过/12skip，最新主控CLI亲核scan00/false/精确版本[]；完整manifest ac5ccfa63e76218fea11f7d24a278e10dc4eff7b140c903d9adefc11b21c4875。Core116/Fn11不因公司测试修复重复构建。
+- canonical仍49d50dc已合主线，产品349c组件未改。只交付分支codex/tencent-dictionary-release-49d50dc有本状态修改。正在更新Portal最终来源映射、三组件真实构建回执与116/108新维护包，不操作其他聊天工作区或现场。
+
+- 全三组件实际--release门禁已PASS1796映射，原公司Git树/父链/逐文件保全+3真实BEE回执及完整digest均核；原source-only候选字节还原不冒BUILT。固定完整构建来源归档governance/evidence/joint-three-component-built-source.json SHAe2b0db0ac42e9d6244d5bec1f204c321611536cd38a15cd27cf8f86201c935d9；deployment NOT_VERIFIED。
+- 116/108新专属五文件本机维护包已生成且独审无阻断、主控独立解压两程序SHA一致；目前仅交飞书协调方GUI文件管理上传节点，目标/service/data/ops-core/files/.feishu-core116-ff8842404fb6，不解压/执行/迁移/续登/停服。先查不存在再创建，结果未知先读回不重试。其余写入归主控。
+- fresh在途统计通知/gates/有效lease/占用locks均0；已有UNKNOWN1/QUEUED1不能称已关闭，二者均旧AF/HCO应用、lease=false，正只读分类协议字段；不清理、不造完成、不补发任务。模板原11列0行/hash empty已读，0026尚未执行。
+
+- 维护前HIPPO只读节点已回交（16:05–16:18+08，非停旧后快照）：原HA/21ledger/无preset不变；通知/gates/有效租约/占用锁0，空锁总3保留。原UNKNOWN1/QUEUED1已确认为旧AF/HCO review/1.1-draft.1、livelease=false；两workspace的summary/task均无preparation_state，一条合同af-hco-review-v1、一条缺合同。全9workspace无prep key/DRAFT/新3tool/unclassified tool；全12executions仅旧AF8+平台验收4，无新3scope。保留旧状态，不清理/补任务。
+- 模板旧11列只读聚合count0/uniqueID0/md5(empty)d41d8cd98f00b204e9800998ecf8427e，固定TimeZone Asia/Shanghai及DateStyle ISO,YMD。迁移后只比较旧列同语义聚合，不读模板正文。实际停旧后须重核即时门禁。
+- 源与构建固定证据仅元数据提交c6b2aa8d59b2cb80180518127d8c26084ab412c4，Draft PR26已创建，源/边界/治理本地检查通过，CI run48743902321待终态；不涉及产品改动或新公司构建。GUI专属5文件上传仍由协调方单节点执行，主控未维护/DDL/HA写入。
+
+- PR26 run48743902321治理及同源集成已PASS，前端job149842774461实际FAIL（无产品变更也不据此判flaky）；backend Agent只读取真实日志定位，主控未重跑CI、未停服务/DDL/部署。后端CI仍待终态。
+- GUI上传确认现成界面无mkdir，主控已明确交同一协调方仅现成终端新目录创建节点：核当前9a Pod/hostname/父非symlink/目标不存在后umask077 mkdir700精确专属NAS目录，stat回读，再GUI五文件；未交程序执行/解压/迁移/HA或停旧。不因缺GUI按钮升级工单、不扩大目录/权限。
+
+- CI唯一失败已定位到canonical三品牌本人提醒测试过早点击按钮；公司14fe已含等待enabled修复，BEE92结果不能直接证明旧canonical测试稳定。仅摘一行waitFor后21项定向PASS，完整测试文件逐字节等公司14fe blob f0f06e4fad74d0fbe79a263ceace440769df02d6。新canonical产品测试源已本机提交a5ebfe9a89a6dea0e47f14eda0c92436c4125714，尚未push；运行产品/目录SHA不变，不重打公司三包。sources Agent正按新source重绑全部映射/回执到joint/source-a5ebfe9，旧349c成功与原CI失败保留，待正式门禁后一次推PR26新头。
+- NAS专属5件GUI已上传且远端完整SHA/checksums/gzip-t全部exit0，与本机逐件一致，主控已读原结果JSON；未解压/执行上传程序/DDL/HA/停旧。两旧9a Pod实际imageID现已由主控CLI逐个读回均等108完整manifest5506e8c77d3670036e97f595a5ec34762cd8b363ef6f666da519b3c089e55e1d，raw YAML/环境值未保存。
+
+- 新a5eb源重绑已完成，主控正式全三--release再次PASS1796，常规candidate/治理/边界也PASS；唯一映射变更是上述测试现在与公司14fe exact，其他1795项不变。Core/Fn子树原样，Portal新6fa886d4bf3f0c3aedb5d91767029aeb6badf92e；新BUILT归档SHA0a4cda3df111fee6d66baae5f8f31dd123c3697c3a497612a8c2a38bee1503eb，日常source-only仍PENDING且实际字节还原。新证据后缀a5ebfe9，旧349c成功与原PR26失败均保留，不冒被覆盖。
+- 现正独立窄审新来源重绑，随后一次推Draft26新头走必要CI；不盲重试旧失败job，不重建三个公司制品。目录/程序包已就绪，但CI与最终源门禁放行前不开始SIT维护。

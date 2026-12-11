@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "source_commit": "a5ebfe9a89a6dea0e47f14eda0c92436c4125714",
+  "source_only_candidate_restored_byte_exact": true,
+  "exit_code": 0,
+  "error": null,
+  "built_record_path": "governance/evidence/joint-three-component-built-source-a5ebfe9.json",
+  "built_record_sha256": "0a4cda3df111fee6d66baae5f8f31dd123c3697c3a497612a8c2a38bee1503eb",
+  "deployment": "NOT_VERIFIED"
+}

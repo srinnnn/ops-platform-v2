@@ -1,0 +1,13 @@
+{
+  "source_commit": "349c399848b6a82fff8adcccaee64f9c0a480991",
+  "built_record_path": "C:\\Users\\18092\\.codex\\worktrees\\tencent-dictionary\\ops-platform-v2\\governance\\evidence\\joint-three-component-built-source.json",
+  "built_record_sha256": "e2b0db0ac42e9d6244d5bec1f204c321611536cd38a15cd27cf8f86201c935d9",
+  "source_only_candidate_restored_byte_exact": true,
+  "exit_code": 0,
+  "error": null,
+  "status": "PASS",
+  "deployment": "NOT_VERIFIED",
+  "validator_stdout": "RELEASE SOURCE/BUILD VERIFIED: 1796 mappings; actual company Git trees and fixed build receipts verified; deployment NOT_VERIFIED\n",
+  "source_only_candidate_sha256": "0d77836e82b4e6dd8ba6b8650a43201f075f5877a4281882228ededc28129691",
+  "SIT_DDL_or_HA_or_deployment_executed": false
+}

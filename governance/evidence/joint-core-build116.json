@@ -1,0 +1,30 @@
+{
+  "repository": "ops-core",
+  "delivery_sha": "efc7c2d2edec8031e7e80376ce42074f7aa9d688",
+  "target_tree_id": "5f5e5978b294bebe9c6230554aa92b5e01d871a0",
+  "source_commit": "349c399848b6a82fff8adcccaee64f9c0a480991",
+  "build_number": 116,
+  "build_id": 1359103,
+  "result": "SUCCESS",
+  "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:d7195d6aae5253909a990ae7e1ae59df1520ae2b2d058c3c281756db465d97ee",
+  "receipt_kind": "NORMALIZED_ACTUAL_BEE_STATUS_LOG_SECURITY_METADATA",
+  "security_scan_status": "00",
+  "has_vulnerability": false,
+  "exact_version_finding_count": 0,
+  "original_evidence": [
+    {
+      "path": "C:\\Users\\18092\\ego\\tencent-inventory-20261211\\joint-20261211\\core-build116-status.json",
+      "sha256": "c4ff0cefc6ec7ea8da40d7551c46f4649aa8b92b30c5bd938425fb58fa3959c7"
+    },
+    {
+      "path": "C:\\Users\\18092\\ego\\tencent-inventory-20261211\\joint-20261211\\core-build116-logs.json",
+      "sha256": "cd699566b2cd32daba95a5dab3296e7f0e0c0e2af2919d2a900c0e298949ee8d"
+    },
+    {
+      "path": "C:\\Users\\18092\\ego\\tencent-inventory-20261211\\joint-20261211\\core-build116-security.json",
+      "sha256": "e15c2f3b42372def2144b9c174f6e1d780b84301f87761ef3063e6acc537a7c4"
+    }
+  ],
+  "deployment": "NOT_RUN",
+  "original_publication_file": "NOT_DOWNLOADED"
+}

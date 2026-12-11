@@ -18,6 +18,11 @@
 - 原公司Core current目录实际仍不存在；Functions固定80c5d39树仍915项状态变化。遵从本人说明它们是AF写入现场，保留、不reset、不覆盖；先通过固定Git对象和线上只读元数据核对最新AF公司基线后，再决定最小合并范围。不得按旧025/e4/c15工作树直接推送发布。
 - 恢复节点内三路只读核查：M10来源保全与原两文件交付校验独审；BAPE真实配置最短接线；当前公司源/版本/回退入口。⑥—⑧继续冻结，不以已打开权限和合成样例冒真实验收。所有运行与复审结果以本轮实际回执为准。
 - 同0.3制品替换两文件独审已回收：无阻断，完整差量及公司真实对象/父链/来源/退休/清单/体积/SHA/回执路径已核；原定向前6项与中断恢复末1项分别通过，不冒本轮重跑全62。原两日志p4-client-replacement-review-r1-20261210-164906-532213及p4-client-replacement-review-r1-resume-20261210-171407-254837。独立开发树已不在，原因未知；主控从保留的完整diff执行git apply --check后合入本P4工作树，两文件SHA逐一精确等于已审冻结cb47ef64…c5c0/c5447fcd…9608，未重建/覆盖消失目录，未替换实际制品。原62项作者测试保持历史实证，无代码变化不重复全跑。
+- 两文件来源守卫已本地提交eee6392；主控本轮候选校验1733项来源/772历史项、governance和boundaries实际均PASS，构建仍PENDING、不称release通过。
+- 本轮Bee只读核成功构建来源Core106=d1d2012df69dbb387f897c70cbac758aaf7b12d4、Portal85=655eaf477393ac39db82687b916463ced6d8046d；Functions4仍c15ad5c，旧P4 Functions61差量无需引入未部署5ff828d。新Core相对025改39路径，与P4重叠6；新Portal相对e4改46，与P4重叠5。原公司脏树和AF树不动；已原生创建并挂接p4-company-{core,portal,functions}-rebase-20261211三个本任务隔离树，Functions从既有80c5d39开始。
+- 新Portal原生checkout因promisor缺对象阻塞，主控中止本次命令；确认本次Git写进程已退出、只属新checkout的零字节index.lock后精确清理该临时锁。M10原setup逐SHA256与Git OID均匹配后只补原blob，manifest及43个源码缺blob经原公司Git直接取回；重新checkout完成且clean，未写原目录、线上或用户配置。新Portal base原0.3目录实际同时保留3948a4…M10和70f412…历史exe，不擅删历史asset或套用旧单exe目录结论。
+- M10最小换源9件已冻待独审：固定载荷b9923ea22b75ea10e7e93f76dc3ac79da88948caf575dfd45e8abf283cf0b2a4/1158件，35代码对input-proof，34未改代码对M9来源链机械核实；仅review_child的PW1.65.3门禁变化，不从现机/当前AF源码重建。稳定物料p4-preserved-af-m10-20261211；30项76.012秒实际通过，首轮夹具失败保。freeze p4-preserve-m10-final-20261211-100128-470289，独立ui_demo_review正在实际Diff审查；未正式构建新包/安装。
+- BAPE最小接线4件已冻待独审：现有signer四字段引用、与data并列的固定私有根（原递归ACL禁止嵌套protected根）、完整contract/evidence在准备浏览器之前验证、每次内存临时认证值，同进程显式下传。原外部CLI ABI保留，不改全局env/密钥/实际配置/公司/AF。19客户端与45协议项实际通过；freeze p4-bape-client-wiring-20261211，device_bridge正独审。历史店22合同/证据仍在，但当前操作者未核，不能当当前真实商家验收通过。
 
 ### 最新接力核实（2026-12-10，第⑤节点，整体60%）
 

@@ -1,0 +1,329 @@
+{
+  "schema_version": 1,
+  "base_manifest_git_object_id": "a6090c35c01d5c7010168578f60870b3a7c4f386",
+  "canonical_source_commit": "4f4175657868b203f07eec4b21639ee553fe05d3",
+  "components": {
+    "core": {
+      "company_sha": "9a9b3f49694d33ff118f7f1806adbdd69dabbfa8",
+      "BEE": {
+        "number": 108,
+        "source": "9a9b3f49694d33ff118f7f1806adbdd69dabbfa8",
+        "result": "SUCCESS"
+      },
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-core@sha256:5506e8c77d3670036e97f595a5ec34762cd8b363ef6f666da519b3c089e55e1d",
+      "evidence_ref": "https://jenkins.baozun.com/job/rsc-1zu_ops-core/job/main/108/ ; original build readback: core108-build.log, core108-original-artifacts/new-image-digest.txt"
+    },
+    "portal": {
+      "company_sha": "ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d",
+      "BEE": {
+        "number": 89,
+        "source": "ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d",
+        "result": "SUCCESS"
+      },
+      "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-portal@sha256:ade173b86f2bc0083ffc0743430be6b1f72336f23744f55f187811eddc0d2d2d",
+      "evidence_ref": "https://jenkins.baozun.com/job/rsc-1zu_ops-portal/job/build%252Fportal-bee-static-build/89/ ; original build readback: portal89-status.json, ops-portal-89.log"
+    }
+  },
+  "changes": [
+    {
+      "path": "backend/docs/API_CONTRACT.md",
+      "before": [
+        "100644",
+        "ab2d4c952a81ff3d03e22d5ec6122221aaa78859"
+      ],
+      "after": [
+        "100644",
+        "86f86f75604f62d6ed412373efdbb7a0e5fbaa0f"
+      ],
+      "company_path": "docs/API_CONTRACT.md",
+      "company_mode": "100644",
+      "company_git_object_id": "1a104cfd0d26012a239769084c65f9bce38d8f5e",
+      "correspondence": "different",
+      "reason": "公司版本保留既有 AF/HCO 复查采集投影、活动标签判定、模板预设及执行准入契约；本次本人通知契约已同步，整份文件与 canonical 不同，不宣称公司全量源码一致。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/docs/API_CONTRACT.md ; fixed file-metadata receipt: company-increment-readback.json#backend/docs/API_CONTRACT.md"
+    },
+    {
+      "path": "backend/docs/DATABASE.md",
+      "before": [
+        "100644",
+        "efcfbc258177da823629b87de703a62f96a944ff"
+      ],
+      "after": [
+        "100644",
+        "529aa61947857835353716fddea5c836280a1416"
+      ],
+      "company_path": "docs/DATABASE.md",
+      "company_mode": "100644",
+      "company_git_object_id": "3c91d16867c6c50a2d8f073103e6c1ad415f2672",
+      "correspondence": "different",
+      "reason": "公司版本保留 AF/HCO 精确执行相关结构及 0026_workflow_template_presets 说明；本次本人映射复用现表，数据库文档仍有公司既有模块差异。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/docs/DATABASE.md ; fixed file-metadata receipt: company-increment-readback.json#backend/docs/DATABASE.md"
+    },
+    {
+      "path": "backend/docs/openapi.json",
+      "before": [
+        "100644",
+        "8e103c463870d2dacf8f9e9e8a30cb309a517e3e"
+      ],
+      "after": [
+        "100644",
+        "771b011f71571c4cab1594e1c45575cda5898fc0"
+      ],
+      "company_path": "docs/openapi.json",
+      "company_mode": "100644",
+      "company_git_object_id": "5127319368ee19f986e197bc58dd37f218bb5053",
+      "correspondence": "different",
+      "reason": "公司 OpenAPI 另含员工与管理员 review-collections 列表及详情、workflow-template-submissions 核对、单模板读取共六条路径，保留公司已接入的消费者接口。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/docs/openapi.json ; fixed file-metadata receipt: company-increment-readback.json#backend/docs/openapi.json"
+    },
+    {
+      "path": "backend/internal/core/auditing.go",
+      "before": [
+        "100644",
+        "1ed6e8194bc53032c4209885020ac8e4d5f8a167"
+      ],
+      "after": [
+        "100644",
+        "4765a0ba40a4493d968e894f8d6dfbfc4a404221"
+      ],
+      "company_path": "internal/core/auditing.go",
+      "company_mode": "100644",
+      "company_git_object_id": "4765a0ba40a4493d968e894f8d6dfbfc4a404221",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/auditing.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/auditing.go"
+    },
+    {
+      "path": "backend/internal/core/platform_validation.go",
+      "before": [
+        "100644",
+        "9d6f5fc4e54ac0013ff8b4317488408b572335f3"
+      ],
+      "after": [
+        "100644",
+        "2613dea9e63908258b2c0576d9dde8ef585e20b0"
+      ],
+      "company_path": "internal/core/platform_validation.go",
+      "company_mode": "100644",
+      "company_git_object_id": "2613dea9e63908258b2c0576d9dde8ef585e20b0",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/platform_validation.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/platform_validation.go"
+    },
+    {
+      "path": "backend/internal/core/platform_validation_test.go",
+      "before": [
+        "100644",
+        "e927451ab5e49e12f2b7d630f11f83e3c0efe11f"
+      ],
+      "after": [
+        "100644",
+        "3ba0b1a3bbb4fdb029dae084cede2195fdae22c9"
+      ],
+      "company_path": "internal/core/platform_validation_test.go",
+      "company_mode": "100644",
+      "company_git_object_id": "8624fd882f373d6eb5e2a9d7e5e0e814a6343f45",
+      "correspondence": "different",
+      "reason": "公司隔离验收测试按当前实际 CLAIMED execution 令租约过期，修复相同创建时间按生成 ID 排序时错误假定首个合成任务已被认领；未改变业务实现或削弱原断言。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/platform_validation_test.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/platform_validation_test.go"
+    },
+    {
+      "path": "backend/internal/core/task_notification_binding_directory_test.go",
+      "before": [
+        "100644",
+        "87afc5a07c00e10f0b61265805b702a8d510dd9c"
+      ],
+      "after": [
+        "100644",
+        "d43ccdceb3a1589e3b417aa0afd9c2d4139cfb3d"
+      ],
+      "company_path": "internal/core/task_notification_binding_directory_test.go",
+      "company_mode": "100644",
+      "company_git_object_id": "d43ccdceb3a1589e3b417aa0afd9c2d4139cfb3d",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/task_notification_binding_directory_test.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/task_notification_binding_directory_test.go"
+    },
+    {
+      "path": "backend/internal/core/task_notifications.go",
+      "before": [
+        "100644",
+        "f16d95348d6b8d753c8dbcf777e1c89e38a2efe1"
+      ],
+      "after": [
+        "100644",
+        "912e2c6b74d8cf7975eb4a7b83461ee7b5091426"
+      ],
+      "company_path": "internal/core/task_notifications.go",
+      "company_mode": "100644",
+      "company_git_object_id": "912e2c6b74d8cf7975eb4a7b83461ee7b5091426",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/task_notifications.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/task_notifications.go"
+    },
+    {
+      "path": "backend/internal/core/task_notifications_test.go",
+      "before": [
+        "100644",
+        "3c80e2e0311b6cf97dc3be9f9eef885a4bd34a83"
+      ],
+      "after": [
+        "100644",
+        "9290c685982e7fcd85ad54dde24fd630390da016"
+      ],
+      "company_path": "internal/core/task_notifications_test.go",
+      "company_mode": "100644",
+      "company_git_object_id": "9290c685982e7fcd85ad54dde24fd630390da016",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/task_notifications_test.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/task_notifications_test.go"
+    },
+    {
+      "path": "frontend/docs/API_CONTRACT.md",
+      "before": [
+        "100644",
+        "b6c50f66091b5e450297d7f6dd76069f18793585"
+      ],
+      "after": [
+        "100644",
+        "9c1ee24131917a0b5712b254a21ff3e313bef804"
+      ],
+      "company_path": "docs/API_CONTRACT.md",
+      "company_mode": "100644",
+      "company_git_object_id": "5409bbe86a8fc29650d962df659d038d0c437b38",
+      "correspondence": "different",
+      "reason": "公司前端契约保留 AF/HCO 原表准备、采集记录投影、模板预设与任务追溯说明；本人及超管提醒契约已同步，保留既有公司业务说明差异。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/docs/API_CONTRACT.md ; fixed file-metadata receipt: company-increment-readback.json#frontend/docs/API_CONTRACT.md"
+    },
+    {
+      "path": "frontend/frontend/src/workspace/EmployeeWorkspace.tsx",
+      "before": [
+        "100644",
+        "eb89b672ef3ed3953aef64d57f915b0222c1a5fd"
+      ],
+      "after": [
+        "100644",
+        "61f4c127fe68c8a3365298cfd5ea476e3e8c07b3"
+      ],
+      "company_path": "frontend/src/workspace/EmployeeWorkspace.tsx",
+      "company_mode": "100644",
+      "company_git_object_id": "31e4268662cf376e26bf002eff70de4f35d0b5a3",
+      "correspondence": "different",
+      "reason": "公司页面保留按员工和品牌重置模板视图、传递员工与 workflowDraft，以及消费草稿后移除路由状态的现有接线；超管身份传给任务入口的本次改动已同步。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/frontend/src/workspace/EmployeeWorkspace.tsx ; fixed file-metadata receipt: company-increment-readback.json#frontend/frontend/src/workspace/EmployeeWorkspace.tsx"
+    },
+    {
+      "path": "frontend/frontend/src/workspace/TaskLaunch.local.test.tsx",
+      "before": [
+        "100644",
+        "3a5428ea55c9d87a30b16a567c2ded37da4fdcb3"
+      ],
+      "after": [
+        "100644",
+        "4872805755c05b7dd9ba80ccce340de4e4950ec3"
+      ],
+      "company_path": "frontend/src/workspace/TaskLaunch.local.test.tsx",
+      "company_mode": "100644",
+      "company_git_object_id": "4872805755c05b7dd9ba80ccce340de4e4950ec3",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/frontend/src/workspace/TaskLaunch.local.test.tsx ; fixed file-metadata receipt: company-increment-readback.json#frontend/frontend/src/workspace/TaskLaunch.local.test.tsx"
+    },
+    {
+      "path": "frontend/frontend/src/workspace/TaskLaunch.tsx",
+      "before": [
+        "100644",
+        "a224605ccf5798b0b1423d1bf90d6fc57ec16d03"
+      ],
+      "after": [
+        "100644",
+        "b0a73c6f1b3909dbd4c277263ced6e46d8387a62"
+      ],
+      "company_path": "frontend/src/workspace/TaskLaunch.tsx",
+      "company_mode": "100644",
+      "company_git_object_id": "1cd8ebb27fdb8d654fabe7549d3bce92f00d1123",
+      "correspondence": "different",
+      "reason": "公司创建入口保留精确 AF/HCO 品牌与应用授权、AnfReviewPreparation、原表及模板预设、任务元数据和草稿接线；本次本人自动提醒与超管选员工已同步，不用 canonical 的较小入口覆盖已存在的公司业务链。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/frontend/src/workspace/TaskLaunch.tsx ; fixed file-metadata receipt: company-increment-readback.json#frontend/frontend/src/workspace/TaskLaunch.tsx"
+    },
+    {
+      "path": "frontend/frontend/src/workspace/TaskLaunch.validation.test.tsx",
+      "before": [
+        "100644",
+        "055bad909f04a0b76ac5d123cd12e16dc95e9993"
+      ],
+      "after": [
+        "100644",
+        "7cc2decff09a1534dfcf5ba319fd601783ccf71e"
+      ],
+      "company_path": "frontend/src/workspace/TaskLaunch.validation.test.tsx",
+      "company_mode": "100644",
+      "company_git_object_id": "7cc2decff09a1534dfcf5ba319fd601783ccf71e",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/frontend/src/workspace/TaskLaunch.validation.test.tsx ; fixed file-metadata receipt: company-increment-readback.json#frontend/frontend/src/workspace/TaskLaunch.validation.test.tsx"
+    },
+    {
+      "path": "frontend/frontend/src/workspace/TaskNotificationFields.test.tsx",
+      "before": [
+        "100644",
+        "417eaa12ccd901fee7af107c5118a9f4e49e4e2d"
+      ],
+      "after": [
+        "100644",
+        "7bf7d7a5ab6e1d176309a2dceb7adbb4be5612ad"
+      ],
+      "company_path": "frontend/src/workspace/TaskNotificationFields.test.tsx",
+      "company_mode": "100644",
+      "company_git_object_id": "7bf7d7a5ab6e1d176309a2dceb7adbb4be5612ad",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/frontend/src/workspace/TaskNotificationFields.test.tsx ; fixed file-metadata receipt: company-increment-readback.json#frontend/frontend/src/workspace/TaskNotificationFields.test.tsx"
+    },
+    {
+      "path": "frontend/frontend/src/workspace/TaskNotificationFields.tsx",
+      "before": [
+        "100644",
+        "328ecfb9e02780e515eabcc8bfb2d9e43b6a628e"
+      ],
+      "after": [
+        "100644",
+        "183a1cdaddd6502d61eb77beb5ae0c951dec4990"
+      ],
+      "company_path": "frontend/src/workspace/TaskNotificationFields.tsx",
+      "company_mode": "100644",
+      "company_git_object_id": "183a1cdaddd6502d61eb77beb5ae0c951dec4990",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-portal/-/blob/ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d/frontend/src/workspace/TaskNotificationFields.tsx ; fixed file-metadata receipt: company-increment-readback.json#frontend/frontend/src/workspace/TaskNotificationFields.tsx"
+    },
+    {
+      "path": "backend/internal/core/task_notification_self.go",
+      "before": null,
+      "after": [
+        "100644",
+        "ca5dd14a4e4162208dc16a15af326e40a3c788da"
+      ],
+      "company_path": "internal/core/task_notification_self.go",
+      "company_mode": "100644",
+      "company_git_object_id": "ca5dd14a4e4162208dc16a15af326e40a3c788da",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/task_notification_self.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/task_notification_self.go"
+    },
+    {
+      "path": "backend/internal/core/task_notification_self_test.go",
+      "before": null,
+      "after": [
+        "100644",
+        "4a6629b593cdd82102eb0535e1fa906c3b10cf83"
+      ],
+      "company_path": "internal/core/task_notification_self_test.go",
+      "company_mode": "100644",
+      "company_git_object_id": "4a6629b593cdd82102eb0535e1fa906c3b10cf83",
+      "correspondence": "same",
+      "reason": "按固定公司构建提交读取文件元数据，Git blob 与文件模式均和本项 canonical 对象一致；只证明本项文件对应。",
+      "evidence_ref": "https://git.baozun.com/rsc-1zu/ops-core/-/blob/9a9b3f49694d33ff118f7f1806adbdd69dabbfa8/internal/core/task_notification_self_test.go ; fixed file-metadata receipt: company-increment-readback.json#backend/internal/core/task_notification_self_test.go"
+    }
+  ]
+}

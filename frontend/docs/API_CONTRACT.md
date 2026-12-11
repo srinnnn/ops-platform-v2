@@ -130,7 +130,7 @@ Portal 按对象类型及作用域读取当前业务对象，并核对提交版�
 
 碧柔复查应用的授权员工可从执行计划查看本人的 Core 排程。列表使用 `GET /api/core/v1/automation/my-review-schedules`，取消待执行计划使用 `POST /api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations`。取消后重新读取列表。
 
-员工侧历史品牌字典继续使用 Core 品牌字段字典 API，需要品牌、P1 应用及 dictionary.read 授权。管理中心 `/admin/cockpit/dictionary` 独立读取 `GET /api/core/v1/admin/platform-dictionary?platform=tencent-youshu`，支持可选 `version`、`dataset` 查询，仅超级管理员可读，不加载品牌或P1应用权限。平台字典列出官方报表指标组及原文指标名，不声称它们是查询接口字段或物理表列；未知类型/单位显示待核实。版本与完整目录SHA256固定在Core制品，可读取历史版本。维护通过审核版本化元数据文件并重新交付，无HTTP写接口。本轮不包含品牌绑定、映射或公式。
+员工侧历史品牌字典继续使用 Core 品牌字段字典 API，需要品牌、P1 应用及 dictionary.read 授权。管理中心 `/admin/cockpit/dictionary` 独立读取 `GET /api/core/v1/admin/platform-dictionary?platform=tencent-youshu`，支持可选 `version`、`dataset` 查询，仅超级管理员可读，不加载品牌或P1应用权限。schema_version=2将候选分析入口datasets、页面名称ui_fields、模型配置model_fields、空名配置、来源sources、参考definitions和独立口径conventions分别返回。页面按栏目、分析入口筛选，搜索名称、模型编号或已证定义；399次页面标签和310次有名模型配置均为出现次数，不能当唯一指标总数。模型编号和原始类型码不是物理列或查询键，未知属性显示待核实。仅matched引用可用于字段已证属性；reference_only保留相关参考提示，公告不自动映射同名字段。数据源未配置和当前未取得字段保留各自缺口。版本与完整目录SHA256固定在Core制品，可读取历史版本。维护通过审核版本化元数据文件并重新交付，无HTTP写接口。本轮不包含品牌绑定、映射或公式。
 
 执行详情读取 timing.executionMs 与 timing.deliveryMs，单位为毫秒。缺少可靠时间证据时显示“暂无耗时数据”。效率分析按当前管理范围、北京时间完成日期和可用样本分别展示平均值和样本数。实际执行耗时不采用包含人工等待的交付时长代算。
 员工通过 /api/core/v1/me/feedback 提交使用问题或改进建议，并分页读取本人的记录和处理回复。管理中心通过 /api/core/v1/admin/feedback 查看和处理，列表隐藏提交人身份。反馈列表显示历史提交。员工可提交工作站通用反馈，或选择品牌及具有查看权限的应用；后一种提交一并发送 brand_id 和 application_id。列表按 Core 回传的提交时名称显示品牌及应用。

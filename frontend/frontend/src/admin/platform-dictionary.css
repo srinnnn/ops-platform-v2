@@ -5,6 +5,9 @@
 .platform-dictionary .station-controls input {min-width:200px}
 .platform-dictionary > section {margin-top:24px}
 .platform-dictionary h2 {font-size:16px}
+.platform-dictionary h3 {font-size:14px;margin-top:20px}
+.platform-dictionary .dictionary-source {border-left:2px solid var(--dw-line);padding-left:12px;margin-top:12px}
+.platform-dictionary summary {overflow-wrap:anywhere}
 .platform-dictionary p {line-height:1.6;overflow-wrap:anywhere}
 .platform-dictionary a {color:var(--dw-link)}
 .platform-dictionary details {padding:10px 0;border-bottom:1px solid var(--dw-line)}

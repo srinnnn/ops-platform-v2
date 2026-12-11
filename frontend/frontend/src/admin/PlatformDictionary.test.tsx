@@ -1,5 +1,5 @@
 import React from 'react';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {ApiError,coreRequest,coreAll,type CoreEmployee} from '../api/core';
@@ -10,61 +10,465 @@ import {adminTools} from './adminNavigation';
 vi.mock('../api/core',async load=>({...await load<typeof import('../api/core')>(),coreRequest:vi.fn(),coreAll:vi.fn()}));
 vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({refresh:vi.fn()})}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
-const empty={platform_id:'tencent-youshu',platform_name:'腾讯有数',catalog_version:'v1',versions:['v1'],catalog_sha256:'a'.repeat(64),status:'awaiting_source',sources:[],datasets:[]};
-// 合成契约测试资料，不代表腾讯正式字段。
-const full={...empty,status:'verified',datasets:[{id:'synthetic',name:'合成数据集',description:'合成契约测试',grain:'合成记录',source_url:'https://example.com',fields:[{key:'synthetic_id',name:'合成标识',definition:'仅限测试',data_type:'string',unit:'',source_url:'https://example.com'}]}]};
-it('未核实目录明确提示，没有演示字段或品牌请求',async()=>{
-  vi.mocked(coreRequest).mockResolvedValue(empty);render(<PlatformDictionary/>);
-  expect(await screen.findByText('正式数据集字段资料尚待核实，当前没有可发布的字段。')).toBeTruthy();
-  expect(coreAll).not.toHaveBeenCalled();
-  expect(vi.mocked(coreRequest).mock.calls.every(([url])=>url==='/admin/platform-dictionary?platform=tencent-youshu')).toBe(true);
-  expect(screen.queryByRole('combobox',{name:'品牌范围'})).toBeNull();
+// 以下名称、定义、编号、数量均为合成契约资料，不代表腾讯真实字段或文档内容。
+const fixture={
+  "schema_version": 2,
+  "platform_id": "tencent-youshu",
+  "platform_name": "腾讯有数",
+  "catalog_version": "v2",
+  "versions": [
+    "v2",
+    "v1"
+  ],
+  "catalog_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "evidence_and_gaps_verified",
+  "coverage": {
+    "candidates": 3,
+    "ui_occurrences": 3,
+    "named_configuration_occurrences": 2,
+    "unnamed_configuration_occurrences": 1,
+    "complete_configuration_reports": 1
+  },
+  "sources": [
+    {
+      "id": "synthetic-ui",
+      "kind": "ui_observation",
+      "origin": "https://youshu.tencent.com",
+      "path": null,
+      "article_id": null,
+      "evidence_file": "synthetic-ui.json",
+      "evidence_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "checked_at": "2026-12-11"
+    },
+    {
+      "id": "synthetic-model",
+      "kind": "model_configuration",
+      "origin": "https://bi.zhls.qq.com",
+      "path": "/server/api/widget/list",
+      "article_id": null,
+      "evidence_file": "synthetic-model.json",
+      "evidence_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "checked_at": "2026-12-11"
+    },
+    {
+      "id": "synthetic-article",
+      "kind": "official_document",
+      "origin": "https://youshu.tencent.com",
+      "path": "/portal-web/help.html",
+      "article_id": 526,
+      "evidence_file": "synthetic-article.json",
+      "evidence_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "checked_at": "2026-12-11"
+    },
+    {
+      "id": "synthetic-metrics",
+      "kind": "official_document",
+      "origin": "https://mp.zhls.qq.com",
+      "path": "/youshu-docs/manual/youshu/metrics.html",
+      "article_id": null,
+      "evidence_file": "synthetic-metrics.json",
+      "evidence_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "checked_at": "2026-12-11"
+    },
+    {
+      "id": "synthetic-notice",
+      "kind": "platform_notice",
+      "origin": "https://youshu.tencent.com",
+      "path": "/dc/auto/report/page",
+      "article_id": null,
+      "evidence_file": "synthetic-notice.json",
+      "evidence_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "checked_at": "2026-12-11"
+    }
+  ],
+  "definitions": [
+    {
+      "id": "synthetic-related",
+      "label": "合成参考项",
+      "source_id": "synthetic-article",
+      "document_path": [
+        "合成文档",
+        "合成参考分组"
+      ],
+      "attributes": {
+        "definition": "仅供参考，不是本字段定义",
+        "unit": null,
+        "grain": "合成参考周期",
+        "refresh_frequency": null,
+        "formula": null
+      },
+      "conflict_group": "synthetic-conflict",
+      "warnings": [
+        "合成来源冲突待核实"
+      ],
+      "location": {
+        "html_line": 1,
+        "global_paragraph_ordinal": 2
+      }
+    },
+    {
+      "id": "synthetic-matched",
+      "label": "合成已匹配",
+      "source_id": "synthetic-metrics",
+      "document_path": [
+        "合成文档",
+        "合成分组"
+      ],
+      "attributes": {
+        "definition": "仅限测试的已匹配定义",
+        "unit": null,
+        "grain": "合成日粒度",
+        "refresh_frequency": null,
+        "formula": null
+      },
+      "conflict_group": null,
+      "warnings": [],
+      "location": {
+        "html_line": 3,
+        "global_paragraph_ordinal": 4
+      }
+    }
+  ],
+  "conventions": [
+    {
+      "id": "synthetic-notice",
+      "name": "合成交易概念",
+      "source_id": "synthetic-notice",
+      "source_pointer": "/verified_definition_rows/0",
+      "order_basis": "仅限测试的独立概念说明",
+      "amount_basis": "仅限测试的金额说明",
+      "applicability": "未自动应用于同名字段"
+    }
+  ],
+  "datasets": [
+    {
+      "id": "synthetic-a",
+      "name": "合成入口甲",
+      "section": "合成栏目甲",
+      "navigation_group": "",
+      "source_standardness": "unverified",
+      "evidence_status": "observed",
+      "configuration_status": "complete_single_response",
+      "coverage_status": "partial",
+      "gaps": [
+        "合成资料完整性待核实"
+      ],
+      "ui_fields": [
+        {
+          "id": "ui-000",
+          "name": "合成同名",
+          "raw_label": "合成同名",
+          "position": 0,
+          "source_id": "synthetic-ui",
+          "source_pointer": "/records/0/fields/0",
+          "semantic_status": "related_reference",
+          "attributes": {
+            "definition": null,
+            "unit": null,
+            "grain": null,
+            "refresh_frequency": null,
+            "formula": null
+          },
+          "references": [
+            {
+              "reference_id": "synthetic-related",
+              "relation": "reference_only"
+            }
+          ],
+          "role": "metric_card",
+          "group_label": "合成分组",
+          "group_order": 1,
+          "parent_candidates": []
+        },
+        {
+          "id": "ui-001",
+          "name": "合成已匹配",
+          "raw_label": "合成已匹配",
+          "position": 1,
+          "source_id": "synthetic-ui",
+          "source_pointer": "/records/0/fields/1",
+          "semantic_status": "document_matched",
+          "attributes": {
+            "definition": "仅限测试的已匹配定义",
+            "unit": null,
+            "grain": "合成日粒度",
+            "refresh_frequency": null,
+            "formula": null
+          },
+          "references": [
+            {
+              "reference_id": "synthetic-matched",
+              "relation": "matched"
+            }
+          ],
+          "role": "metric_card",
+          "group_label": "合成分组",
+          "group_order": 1,
+          "parent_candidates": []
+        }
+      ],
+      "model_fields": [
+        {
+          "id": "model-91001-0",
+          "name": "合成同名",
+          "widget_id": 91001,
+          "model_field_id": 97531,
+          "widget_field_id": 97631,
+          "raw_field_type_code": 2,
+          "raw_table_field_type_code": 3,
+          "physical_column_name": null,
+          "physical_type": null,
+          "api_key": null,
+          "source_id": "synthetic-model",
+          "source_pointer": "/widgets/0/fields/0",
+          "semantic_status": "unknown",
+          "attributes": {
+            "definition": null,
+            "unit": null,
+            "grain": null,
+            "refresh_frequency": null,
+            "formula": null
+          },
+          "references": []
+        },
+        {
+          "id": "model-91001-1",
+          "name": "合成时间，30分钟粒度",
+          "widget_id": 91001,
+          "model_field_id": 97532,
+          "widget_field_id": 97632,
+          "raw_field_type_code": 2,
+          "raw_table_field_type_code": 3,
+          "physical_column_name": null,
+          "physical_type": null,
+          "api_key": null,
+          "source_id": "synthetic-model",
+          "source_pointer": "/widgets/0/fields/0",
+          "semantic_status": "configuration_label_explicit",
+          "attributes": {
+            "definition": null,
+            "unit": null,
+            "grain": "30分钟",
+            "refresh_frequency": null,
+            "formula": null
+          },
+          "references": []
+        }
+      ],
+      "unnamed_configuration_entries": [
+        {
+          "id": "model-91001-2",
+          "name": " ",
+          "widget_id": 91001,
+          "model_field_id": 97533,
+          "widget_field_id": 97633,
+          "raw_field_type_code": 2,
+          "raw_table_field_type_code": 3,
+          "physical_column_name": null,
+          "physical_type": null,
+          "api_key": null,
+          "source_id": "synthetic-model",
+          "source_pointer": "/widgets/0/fields/0",
+          "semantic_status": "unknown",
+          "attributes": {
+            "definition": null,
+            "unit": null,
+            "grain": null,
+            "refresh_frequency": null,
+            "formula": null
+          },
+          "references": []
+        }
+      ],
+      "widgets": [
+        {
+          "id": 91001,
+          "title": "合成图表",
+          "parent_id": null
+        }
+      ]
+    },
+    {
+      "id": "synthetic-b",
+      "name": "合成入口乙",
+      "section": "合成栏目乙",
+      "navigation_group": "",
+      "source_standardness": "unverified",
+      "evidence_status": "observed",
+      "configuration_status": "unverified",
+      "coverage_status": "partial",
+      "gaps": [
+        "合成资料完整性待核实"
+      ],
+      "ui_fields": [
+        {
+          "id": "ui-000",
+          "name": "合成另一标签",
+          "raw_label": "合成另一标签",
+          "position": 0,
+          "source_id": "synthetic-ui",
+          "source_pointer": "/records/0/fields/0",
+          "semantic_status": "unknown",
+          "attributes": {
+            "definition": null,
+            "unit": null,
+            "grain": null,
+            "refresh_frequency": null,
+            "formula": null
+          },
+          "references": [],
+          "role": "metric_card",
+          "group_label": "合成分组",
+          "group_order": 1,
+          "parent_candidates": []
+        }
+      ],
+      "model_fields": [],
+      "unnamed_configuration_entries": [],
+      "widgets": []
+    },
+    {
+      "id": "synthetic-unavailable",
+      "name": "合成未配源入口",
+      "section": "合成栏目甲",
+      "navigation_group": "",
+      "source_standardness": "unverified",
+      "evidence_status": "datasource_not_configured",
+      "configuration_status": "datasource_not_configured",
+      "coverage_status": "partial",
+      "gaps": [
+        "合成资料完整性待核实"
+      ],
+      "ui_fields": [],
+      "model_fields": [],
+      "unnamed_configuration_entries": [],
+      "widgets": []
+    }
+  ]
+};
+const catalog=()=>structuredClone(fixture);
+const ready=()=>screen.findByRole('region',{name:'合成栏目甲 / 合成入口甲'});
+function fieldDetails(region:HTMLElement,name:string){
+  return within(region).getAllByText(name,{selector:'summary'}).map(node=>node.closest('details')!);
+}
+function ownAttribute(details:HTMLElement,label:string){
+  const term=within(details).getAllByText(label,{selector:'dt'}).find(node=>node.closest('details')===details);
+  return term?.nextElementSibling?.textContent;
+}
+
+it('同名页面标签和模型记录分开，未知属性不变成已确认类型',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(catalog());render(<PlatformDictionary/>);
+  const region=await ready();const records=fieldDetails(region,'合成同名');
+  expect(records).toHaveLength(2);
+  const pageRecord=records.find(node=>within(node).queryByText(/页面位置1/))!;
+  const modelRecord=records.find(node=>within(node).queryByText('模型字段编号'))!;
+  expect(pageRecord).toBeTruthy();expect(modelRecord).toBeTruthy();
+  expect(within(pageRecord).queryByText('模型字段编号')).toBeNull();
+  expect(within(modelRecord).getByText('97531')).toBeTruthy();
+  expect(ownAttribute(pageRecord,'字段定义')).toBe('待核实');
+  expect(ownAttribute(modelRecord,'字段定义')).toBe('待核实');
+  expect(within(modelRecord).getByText('取数接口键').nextElementSibling?.textContent).toBe('待核实');
+  expect(within(modelRecord).getByText('物理列 / 类型').nextElementSibling?.textContent).toBe('待核实 / 待核实');
+  expect(screen.getByText(/出现次数包含重复，不代表唯一指标总数/)).toBeTruthy();
+  expect(within(region).getByText('空名配置（1条）')).toBeTruthy();
 });
-it('数据集、搜索与字段详情同步，搜索后旧详情不残留',async()=>{
-  vi.mocked(coreRequest).mockResolvedValue(full);render(<PlatformDictionary/>);
-  fireEvent.click(await screen.findByText('合成标识 · synthetic_id'));
-  expect(screen.getByText('仅限测试')).toBeTruthy();
-  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'不存在'}});
-  expect(screen.queryByText('仅限测试')).toBeNull();
+it('相关参考不覆盖定义，已匹配定义和原名明示粒度分别呈现',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(catalog());render(<PlatformDictionary/>);
+  const region=await ready();
+  const related=fieldDetails(region,'合成同名').find(node=>within(node).queryByText(/页面位置1/))!;
+  expect(ownAttribute(related,'字段定义')).toBe('待核实');
+  expect(within(related).getByText('相关资料（未作为字段定义） · 合成参考项')).toBeTruthy();
+  expect(within(related).getByText('同名口径存在冲突，未自动采用。')).toBeTruthy();
+  expect(within(related).getByText('仅供参考，不是本字段定义')).toBeTruthy();
+  const matched=fieldDetails(region,'合成已匹配')[0];
+  expect(ownAttribute(matched,'字段定义')).toBe('仅限测试的已匹配定义');
+  expect(ownAttribute(matched,'统计粒度')).toBe('合成日粒度');
+  expect(ownAttribute(matched,'单位')).toBe('待核实');
+  const explicit=fieldDetails(region,'合成时间，30分钟粒度')[0];
+  expect(within(explicit).getByText('仅原名粒度已核实')).toBeTruthy();
+  expect(ownAttribute(explicit,'统计粒度')).toBe('30分钟');
+  expect(ownAttribute(explicit,'字段定义')).toBe('待核实');
+  expect(screen.getByText('以下为后台公告中的独立概念，未自动绑定到同名字段。')).toBeTruthy();
+});
+it('栏目和入口限制范围，支持模型编号搜索与无匹配提示',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(catalog());render(<PlatformDictionary/>);await ready();
+  fireEvent.change(screen.getByRole('combobox',{name:'栏目'}),{target:{value:'合成栏目乙'}});
+  expect(screen.queryByRole('region',{name:'合成栏目甲 / 合成入口甲'})).toBeNull();
+  expect(screen.getByRole('region',{name:'合成栏目乙 / 合成入口乙'})).toBeTruthy();
+  expect(within(screen.getByRole('combobox',{name:'分析入口'})).queryByRole('option',{name:/合成入口甲/})).toBeNull();
+  fireEvent.change(screen.getByRole('combobox',{name:'栏目'}),{target:{value:'合成栏目甲'}});
+  fireEvent.change(screen.getByRole('combobox',{name:'分析入口'}),{target:{value:'synthetic-a'}});
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'97531'}});
+  expect(fieldDetails(screen.getByRole('region',{name:'合成栏目甲 / 合成入口甲'}),'合成同名')).toHaveLength(1);
+  expect(screen.queryByRole('heading',{name:'页面标签'})).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'绝不匹配的合成查询'}});
   expect(screen.getByText('没有匹配的字段。')).toBeTruthy();
-  fireEvent.change(screen.getByRole('combobox',{name:'数据集'}),{target:{value:'synthetic'}});
-  expect(screen.getByRole('searchbox').getAttribute('value')).toBe('');
-  expect(screen.getByText('合成标识 · synthetic_id').parentElement?.hasAttribute('open')).toBe(false);
+  fireEvent.change(screen.getByRole('combobox',{name:'分析入口'}),{target:{value:'synthetic-unavailable'}});
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
 });
-it('失败和权限拒绝不冒充空目录，支持手动恢复',async()=>{
-  vi.mocked(coreRequest).mockRejectedValueOnce(new ApiError(403,'PERMISSION_DENIED')).mockResolvedValueOnce(empty);
+it('文章链接带正确编号，配置接口和公告页不伪装官方文档',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(catalog());render(<PlatformDictionary/>);await ready();
+  const links=screen.getAllByText('查看官方资料',{selector:'a'}).map(node=>node.getAttribute('href'));
+  expect(new Set(links)).toEqual(new Set(['https://youshu.tencent.com/portal-web/help.html?p=526','https://mp.zhls.qq.com/youshu-docs/manual/youshu/metrics.html']));
+  expect(links.some(link=>link?.includes('/server/api/widget/list')||link?.includes('/dc/auto/report/page'))).toBe(false);
+});
+it('未配源入口保留缺口，不冒充平台没有字段',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(catalog());render(<PlatformDictionary/>);await ready();
+  fireEvent.change(screen.getByRole('combobox',{name:'分析入口'}),{target:{value:'synthetic-unavailable'}});
+  expect(screen.getByText('当前报表数据源未配置；未取得字段，不表示报表无字段。')).toBeTruthy();
+  expect(screen.getByText('合成资料完整性待核实')).toBeTruthy();
+  expect(screen.getByText('当前所选范围未取得可展示字段，请查看入口的待核实范围。')).toBeTruthy();
+  expect(screen.queryByText('没有字段')).toBeNull();
+});
+it.each([401,403])('权限失败%s不冒充空目录，手动读取可恢复',async status=>{
+  vi.mocked(coreRequest).mockRejectedValueOnce(new ApiError(status,'PERMISSION_DENIED')).mockResolvedValueOnce(catalog());
+  render(<PlatformDictionary/>);
+  expect((await screen.findByRole('alert')).textContent).toContain('没有查看平台数据字典的权限');
+  expect(screen.queryByText(/当前所选范围未取得/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'重新读取'}));await ready();
+});
+it('不兼容格式拒绝展示，重读正确格式可恢复',async()=>{
+  vi.mocked(coreRequest).mockResolvedValueOnce({...catalog(),schema_version:1}).mockResolvedValueOnce(catalog());
   render(<PlatformDictionary/>);expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.queryByText('正式数据集字段资料尚待核实，当前没有可发布的字段。')).toBeNull();
-  fireEvent.click(screen.getByText('重新读取'));
-  await screen.findByText('正式数据集字段资料尚待核实，当前没有可发布的字段。');
+  expect(screen.queryByText(/当前可见范围/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'重新读取'}));await ready();
 });
-it('管理员字典入口不继承品牌条件，普通员工被页面拒绝',async()=>{
-  const link=adminTools(new URLSearchParams('brand_id=secret&window=7d')).find(item=>item.label==='数据字典');
-  expect(link?.path).toBe('/admin/cockpit/dictionary');
-  render(<MemoryRouter><StationCockpit user={{employee_id:'employee',is_superadmin:false} as CoreEmployee}/></MemoryRouter>);
+it('版本失败清除旧内容，重试保持所选版本',async()=>{
+  vi.mocked(coreRequest).mockResolvedValueOnce(catalog()).mockRejectedValueOnce(new ApiError(503,'DEPENDENCY_UNAVAILABLE')).mockResolvedValueOnce({...catalog(),catalog_version:'v1'});
+  render(<PlatformDictionary/>);await ready();
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v1'}});
+  await screen.findByRole('alert');expect(screen.queryByText('合成已匹配',{selector:'summary'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'重新读取'}));await ready();
+  expect(screen.getByText('版本 v1')).toBeTruthy();
+  expect(vi.mocked(coreRequest).mock.calls[2][0]).toContain('version=v1');
+});
+it('版本切换重置筛选，迟到旧请求不能覆盖当前版本',async()=>{
+  let resolveOld:(value:ReturnType<typeof catalog>)=>void=()=>{};
+  const pending=new Promise<ReturnType<typeof catalog>>(resolve=>{resolveOld=resolve;});
+  vi.mocked(coreRequest).mockResolvedValueOnce(catalog()).mockReturnValueOnce(pending).mockResolvedValueOnce(catalog());
+  render(<PlatformDictionary/>);await ready();
+  fireEvent.change(screen.getByRole('combobox',{name:'栏目'}),{target:{value:'合成栏目甲'}});
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'97531'}});
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v1'}});
+  expect(screen.queryByText('合成同名',{selector:'summary'})).toBeNull();
+  expect((screen.getByRole('combobox',{name:'栏目'}) as HTMLSelectElement).value).toBe('');
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v2'}});await ready();
+  await act(async()=>{resolveOld({...catalog(),catalog_version:'v1',datasets:[]});});
+  expect(screen.getByText('版本 v2')).toBeTruthy();
+  expect(screen.getByRole('region',{name:'合成栏目甲 / 合成入口甲'})).toBeTruthy();
+});
+it('管理员链接清除品牌条件，普通员工被页面拒绝',async()=>{
+  expect(adminTools(new URLSearchParams('brand_id=synthetic-brand&window=7d')).find(item=>item.label==='数据字典')?.path).toBe('/admin/cockpit/dictionary');
+  render(<MemoryRouter><StationCockpit user={{employee_id:'synthetic-employee',is_superadmin:false} as CoreEmployee}/></MemoryRouter>);
   expect(screen.getByRole('alert').textContent).toContain('无系统管理权限');
   await waitFor(()=>expect(coreRequest).not.toHaveBeenCalled());
 });
-
-it('现有管理员路由即使带旧品牌条件也直接读取平台目录，不加载品牌',async()=>{
-  vi.mocked(coreRequest).mockResolvedValue(empty);
-  render(<MemoryRouter initialEntries={['/admin/cockpit/dictionary?brand_id=old']}><Routes><Route path="/admin/cockpit/:section" element={<StationCockpit user={{employee_id:'admin',name:'管理员',is_superadmin:true} as CoreEmployee}/>}/></Routes></MemoryRouter>);
-  await screen.findByText('正式数据集字段资料尚待核实，当前没有可发布的字段。');
-  expect(coreAll).not.toHaveBeenCalled();
+it('管理员旧地址带品牌时只请求平台字典，不加载品牌',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(catalog());
+  render(<MemoryRouter initialEntries={['/admin/cockpit/dictionary?brand_id=synthetic-old']}><Routes><Route path="/admin/cockpit/:section" element={<StationCockpit user={{employee_id:'synthetic-admin',name:'合成管理员',is_superadmin:true} as CoreEmployee}/>}/></Routes></MemoryRouter>);
+  await ready();expect(coreAll).not.toHaveBeenCalled();
+  expect(vi.mocked(coreRequest).mock.calls.every(([url])=>url==='/admin/platform-dictionary?platform=tencent-youshu')).toBe(true);
   expect(screen.queryByRole('combobox',{name:'品牌范围'})).toBeNull();
   expect(document.title).toBe('数据字典 · 管理中心');
-});
-
-it('切换历史版本清空旧字段，较晚返回的旧请求不能覆盖新版本',async()=>{
-  let resolveOld:(value:typeof full)=>void=()=>{};
-  const pending=new Promise<typeof full>(resolve=>{resolveOld=resolve;});
-  vi.mocked(coreRequest).mockResolvedValueOnce({...full,versions:['v1','v0']}).mockReturnValueOnce(pending).mockResolvedValueOnce({...full,catalog_version:'v1',versions:['v1','v0']});
-  render(<PlatformDictionary/>);await screen.findByText('合成标识 · synthetic_id');
-  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v0'}});
-  expect(screen.queryByText('合成标识 · synthetic_id')).toBeNull();
-  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v1'}});
-  await screen.findByText('合成标识 · synthetic_id');
-  resolveOld({...full,catalog_version:'v0',versions:['v1','v0'],datasets:[]});
-  await waitFor(()=>expect(screen.getByText('版本 v1')).toBeTruthy());
-  expect(vi.mocked(coreRequest).mock.calls[1][0]).toContain('version=v0');
 });

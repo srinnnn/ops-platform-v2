@@ -53,6 +53,7 @@ it.each(scopes)('本人提醒随同名称传入三品牌准备，不在打开准
   fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   await waitFor(()=>expect(document.querySelector<HTMLInputElement>('[name="recipient_id"]')?.value).toBe('e18796eb-9547-4ac2-a61a-06c742e7743e'));
   expect(screen.queryByRole('searchbox')).toBeNull();
+  await waitFor(()=>expect(screen.getByRole('button',{name:'创建任务'}).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));await screen.findByRole('region',{name:'三品牌准备'});
   expect(preparation.mock.calls.at(-1)![0].flow.notification).toEqual({enabled:true,kind:'person',recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e'});
   expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);

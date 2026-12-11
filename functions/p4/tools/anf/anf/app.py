@@ -17,6 +17,7 @@ from .service import ReviewService, Settings, hash_file
 from .workbooks import ColumnFilter, SheetFilter, inspect_workbook, read_filter_values, read_selected_sheets
 from .archive_api import register_archive_routes, require_archive_token
 from .stop_receipts import ExecutionScope, configured_signers
+from .prepared_input import validate_prepared_input, prepared_binding
 
 STATIC = Path(__file__).parent / 'static'
 
@@ -59,6 +60,12 @@ class ReviewRequest(FilterPreviewRequest):
     activity_id: str = Field(pattern=r'^P\d+$')
     product_source: Literal['DATA_QUERY','PAGE'] = 'DATA_QUERY'
     p4_execution: ExecutionScope | None = None
+
+
+class PreparedWorkbookRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    prepared_input: dict
+    task: dict
 
 
 def create_app(settings: Settings | None = None, browser_factory=None, *, archive_token=None) -> FastAPI:
@@ -179,6 +186,22 @@ def _create_app(settings, browser_factory, *, archive_token, include_daily) -> F
         rows = await asyncio.wrap_future(service.browser_call('activities', brand))
         return {'activities': rows}
 
+    @app.post('/api/prepared-workbooks')
+    def import_prepared_workbook(request: PreparedWorkbookRequest, authorization: str = Header(default='')):
+        require_archive_token(authorization, archive_token)
+        if request.task.get('prepared_input_sha256') != request.prepared_input.get('sha256'):
+            raise ReviewError('执行数据缺少本次任务确认的摘要')
+        validate_prepared_input(request.prepared_input, request.task)
+        workbook_id = uuid4().hex
+        record = {'workbook_id': workbook_id, 'file_name': '已归档原件',
+                  'sha256': request.task['standard_sha256'], 'prepared_input': request.prepared_input,
+                  'prepared_task': {**prepared_binding(request.task),
+                                    'prepared_input_sha256': request.prepared_input['sha256']}}
+        with service.lock:
+            service.workbooks[workbook_id] = record
+        return {'workbook_id': workbook_id, 'sha256': record['sha256'],
+                'prepared_input_sha256': request.prepared_input['sha256']}
+
     @app.post('/api/workbooks')
     async def upload_workbook(file: UploadFile = File(...)):
         if not file.filename or Path(file.filename).suffix.lower() != '.xlsx':
@@ -229,6 +252,10 @@ def _create_app(settings, browser_factory, *, archive_token, include_daily) -> F
     @app.get('/api/p4-standards/{workbook_id}')
     def p4_standard(workbook_id: str):
         record = workbook_record(workbook_id)
+        if 'prepared_input' in record:
+            validate_prepared_input(record['prepared_input'], record['prepared_task'])
+            return {'local_standard_id': workbook_id, 'standard_sha256': record['sha256'],
+                    'prepared_input_sha256': record['prepared_input']['sha256']}
         actual = hash_file(record['path'])
         if actual != record['sha256']:
             raise ReviewError('P4 标准文件发生变化，请重新上传确认')
@@ -237,16 +264,22 @@ def _create_app(settings, browser_factory, *, archive_token, include_daily) -> F
     @app.get('/api/workbooks/{workbook_id}/filter-values')
     def filter_values(workbook_id: str, sheet: str, column_index: int = Query(ge=0), brand: Literal['ANF','HCO']='ANF'):
         record=workbook_record(workbook_id)
+        if 'prepared_input' in record:
+            raise ReviewError('本次执行数据已固定，请在中台调整原表筛选')
         return read_filter_values(record['path'],sheet,column_index,brand)
 
     @app.post('/api/workbooks/{workbook_id}/filter-values')
     def cascading_filter_values(workbook_id: str, request: FilterValuesRequest):
         record=workbook_record(workbook_id)
+        if 'prepared_input' in record:
+            raise ReviewError('本次执行数据已固定，请在中台调整原表筛选')
         return read_filter_values(record['path'],request.sheet_name,request.column_index,request.brand,request.filter_config())
 
     @app.post('/api/workbooks/{workbook_id}/filter-preview')
     def filter_preview(workbook_id: str, request: FilterPreviewRequest):
         record=workbook_record(workbook_id)
+        if 'prepared_input' in record:
+            raise ReviewError('本次执行数据已固定，请在中台调整原表筛选')
         selected=request.sheets+([request.baseline_sheet] if request.baseline_sheet else [])
         if request.baseline_sheet in request.sheets:raise ReviewError('累计基准必须为另一个工作表')
         parsed=read_selected_sheets(record['path'],selected,request.brand,

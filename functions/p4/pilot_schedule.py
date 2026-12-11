@@ -145,6 +145,8 @@ def register_pilot_schedules(app,workspace,stamp):
     def schedule(request:Request,tid:str,form:ScheduleInput):
         task=workspace.owned(request,tid,'execute')
         workspace.owned(request,tid,'view')
+        if task.get('preparation_state') not in (None, 'FROZEN'):
+            raise HTTPException(409,'PREPARATION_NOT_FROZEN')
         if workspace.executions is not None and workspace.executions.handles(task):
             return workspace.executions.submit(request, task, form.due_at)
         if task['tool']!='anf' or task.get('execution_contract')!=EXECUTION_CONTRACT:
@@ -165,6 +167,8 @@ def register_pilot_schedules(app,workspace,stamp):
                 raise HTTPException(422,'REVIEW_SCHEDULE_IN_PAST')
         first=[False]
         def reserve(current):
+            if current.get('preparation_state') not in (None, 'FROZEN'):
+                raise HTTPException(409,'PREPARATION_NOT_FROZEN')
             first[0]=False
             if current.get('scheduled_for') is not None:
                 if datetime.fromisoformat(current['scheduled_for'].replace('Z','+00:00'))!=due:

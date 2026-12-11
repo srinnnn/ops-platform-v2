@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from .core_files import FileArchiveError, ServiceFileReceipt, read_bytes
-from .file_archive import MAX_FILE_BYTES
+from .file_archive import original_file_limit
 
 
 def configured_workload_secret(name, error_code):
@@ -109,7 +109,7 @@ class CoreServiceFileTransport:
 
     def read_original(self, scope, operation_id, *, expected_size, expected_sha256):
         path = self._operation_path(operation_id) + "/content"
-        if type(expected_size) is not int or not 0 < expected_size <= MAX_FILE_BYTES:
+        if type(expected_size) is not int or not 0 < expected_size <= original_file_limit(scope):
             raise FileArchiveError("FILE_SIZE_LIMIT")
         token = self._credential(scope)
         for attempt in range(2):

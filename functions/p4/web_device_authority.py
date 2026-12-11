@@ -33,13 +33,17 @@ class CoreReviewDevices:
     def envelope(self, task, due=None):
         tid = task["task_id"]
         issued = datetime.fromisoformat(task["dispatch_issued_at"].replace("Z", "+00:00"))
-        return {"protocol_version": "1.1-draft.1", "message_type": "EXECUTION_REQUEST",
+        body = {"protocol_version": "1.1-draft.1", "message_type": "EXECUTION_REQUEST",
                 "task_id": tid, "idempotency_key": tid, "task_type": "review",
                 "source_application": "ops-p4-review", "application_id": self.application, "brand_id": self.brand,
                 "execution_target": "EMPLOYEE_AGENT", "target_account_ref": digest([self.brand, task["shop_id"]]),
                 "payload_schema_version": "1.0.0", "payload_ref": tid, "issued_at": task["dispatch_issued_at"],
                 "expires_at": ((due or issued) + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
                 "required_runtime_capabilities": ["review"], "required_agent_version": "1.0.0"}
+        if task.get("operation") == "anf_activity_list":
+            body.update(task_type="anf_activity_list", required_runtime_capabilities=["anf_activity_list"],
+                        required_agent_version="1.1.0")
+        return body
 
     def schedules(self, request):
         with self.session(request) as client:

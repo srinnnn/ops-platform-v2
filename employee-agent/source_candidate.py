@@ -16,7 +16,7 @@ from installer import checked, reject_links
 
 BASE = '91f867f25271914fd5d7c8ece62ef8c933aa2d54'
 CLIENT_SOURCE = '2b6e0a6d2cefe6e386aef852f8ca2a5cd59617b4'
-CLIENT_FILES = ('app.py', 'review_adapter.py', 'source_candidate.py', 'build_review_source.py', 'build.py',
+CLIENT_FILES = ('app.py', 'review_adapter.py', 'review_configuration.py', 'source_candidate.py', 'build_review_source.py', 'build.py',
     'p4_components.py','p4-integration-provenance.json','packaging/client_layout.py','packaging/hooks/hook-playwright.sync_api.py',
     'review_child.py', 'review_link.py', 'review_payload.py', 'review_payload_metadata.py', 'native_review_build.py',
     'functions-source-provenance.json',
@@ -41,7 +41,7 @@ AF_HCO_FILES = frozenset({
     'p4/tools/anf/anf/archive_api.py', 'p4/tools/anf/anf/domain.py',
     'p4/tools/anf/anf/pioneer.py', 'p4/tools/anf/anf/records.py',
     'p4/tools/anf/anf/service.py', 'p4/tools/anf/anf/stop_receipts.py',
-    'p4/tools/anf/anf/workbooks.py', 'p4/tools/anf/anf/static/app.js',
+    'p4/tools/anf/anf/workbooks.py', 'p4/tools/anf/anf/prepared_input.py', 'p4/tools/anf/anf/static/app.js',
     'p4/tools/anf/anf/static/filters.js', 'p4/tools/anf/anf/static/style.css',
     'p4/tools/anf/anf/static/tokens.css',
 })
@@ -66,15 +66,15 @@ def assert_review_functions_scope(names):
         raise ValueError('UNAPPROVED_REVIEW_DEPENDENCY')
 
 
-PRESERVED_AF_MANIFEST = 'b9923ea22b75ea10e7e93f76dc3ac79da88948caf575dfd45e8abf283cf0b2a4'
+PRESERVED_AF_MANIFEST = '56d1bdf2299c0c7d952fa0d09806cc224e6919029eb4a1b24e157ca4a97fa2de'
 
 
 def assert_preserved_review_payload(root):
-    """Only the complete already-reviewed M10 artifact is a production AF input."""
+    """Only the complete already-reviewed AF700 artifact is a production AF input."""
     from review_payload import verify_payload
     value=verify_payload(root,PRESERVED_AF_MANIFEST)
     names={entry['path'].removeprefix('code/') for entry in value['files'] if entry['path'].startswith('code/functions/')}
-    if (value['mode']!='NATIVE_REVIEW_CHILD_CANDIDATE' or len(value['files'])!=1158
+    if (value['mode']!='NATIVE_REVIEW_CHILD_CANDIDATE' or len(value['files'])!=1159
             or names!={'functions/'+name for name in AF_HCO_FILES}|{'functions/p4/review_acceptance.py'}):
         raise ValueError('UNAPPROVED_PRESERVED_AF_PAYLOAD')
     return value

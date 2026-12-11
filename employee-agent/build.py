@@ -30,7 +30,7 @@ def p4_assets(*,functions=None):
     files = assembler['internal_assets'](lambda path: (functions / path).read_bytes())
     modules = set(COLLECTOR_MODULES)
     legacy = {
-        'pilot_worker': {'run_af_hco_review_assignment': {'anf_archive','collection_schema','review_result_schema'},
+        'pilot_worker': {'run_af_hco_review_assignment': {'anf_archive','collection_schema','review_result_schema','tools.anf.anf.prepared_input'},
                          'serve_pilot_device': {'anf_employee_host'}},
         'native_host': {'handle': {'external_archive','rituals_archive'}, 'main': {'agent','platform'}},
         'web_device_worker': {'run_web_assignment': {'web_employee'}},
@@ -52,6 +52,7 @@ def p4_assets(*,functions=None):
             head=dependency.split('.')[0]
             if head in modules:continue
             if head=='tools' and dependency.startswith('tools.bape.client_collector.'):continue
+            if dependency=='tools.anf.anf.prepared_input' and dependency in legacy.get(name,{}).get(function,set()):continue
             if head in legacy.get(name,{}).get(function,set()):continue
             raise RuntimeError('员工采集父闭包含非采集依赖: '+name+':'+dependency)
     files['p4/__init__.py']=(functions/'p4/__init__.py').read_bytes()

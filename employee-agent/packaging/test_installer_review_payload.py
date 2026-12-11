@@ -1,6 +1,7 @@
 """Multi-file extension preserves legacy executable transactions and old payloads."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -38,6 +39,27 @@ def fileset(source):
 
 
 class ReviewPayloadInstallerTests(unittest.TestCase):
+    def test_parallel_verification_propagates_late_hash_and_membership_failures(self):
+        import review_payload
+        for failure in ('late-hash', 'missing', 'extra', 'duplicate', 'traversal', 'hardlink'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                _, payload = release(Path(folder) / 'release', 'fixture')
+                manifest = payload / review_payload.MANIFEST
+                value = json.loads(manifest.read_bytes())
+                for index in range(16):
+                    name = f'vendor/part-{index}.bin'; raw = bytes([index]) * 32
+                    member = payload / name; member.parent.mkdir(exist_ok=True); member.write_bytes(raw)
+                    value['files'].append(dict(path=name, bytes=len(raw), sha256=sha256(raw).hexdigest()))
+                if failure == 'duplicate': value['files'].append(value['files'][-1])
+                if failure == 'traversal': value['files'][-1]['path'] = 'vendor/../outside.bin'
+                raw = json.dumps(value).encode(); manifest.write_bytes(raw); expected = sha256(raw).hexdigest()
+                if failure == 'late-hash': (payload / 'vendor/part-15.bin').write_bytes(b'x' * 32)
+                if failure == 'missing': (payload / 'vendor/part-15.bin').unlink()
+                if failure == 'extra': (payload / 'vendor/unlisted.bin').write_bytes(b'extra')
+                if failure == 'hardlink': os.link(payload / 'vendor/part-15.bin', Path(folder) / 'outside-link.bin')
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    review_payload.verify_payload(payload, expected)
+
     def test_installs_exact_pair_and_upgrades_without_removing_older_payload_or_user_data(self):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder);first,old=release(base/'first','old');second,new=release(base/'second','new');target=base/'app'

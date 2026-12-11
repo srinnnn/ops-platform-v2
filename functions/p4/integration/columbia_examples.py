@@ -46,4 +46,3 @@ def sample(mode, variant='PASS'):
     else:
         raise AssertionError('unsupported existing sample')
     return body, records
-

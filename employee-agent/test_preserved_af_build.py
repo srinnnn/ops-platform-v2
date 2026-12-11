@@ -1,4 +1,4 @@
-"""Fixed M10 payload assembly; no compiler, installed client, merchant or registry."""
+"""Fixed AF700 payload assembly; no compiler, installed client, merchant or registry."""
 from hashlib import sha256
 import json
 import os
@@ -12,10 +12,26 @@ import source_candidate as source
 
 
 class PreservedAFBuildTests(unittest.TestCase):
+    def test_fixed_proof_is_complete_and_parent_keeps_original_configuration_consumer(self):
+        record=native.preserved_af_provenance()
+        self.assertEqual(record['source_fixed_commit'],'70066dce932fb2681bab5de6be462e587f9a2487')
+        self.assertEqual((record['source_file_count'],record['code_file_count']),(52,36))
+        self.assertIn('review_configuration.py',native.PARENT_FILES)
+        self.assertIn('review_configuration.py',source.CLIENT_FILES)
+        self.assertIn('p4/tools/anf/anf/prepared_input.py',source.AF_HCO_FILES)
+        historical=json.loads((native.ROOT/'functions-source-provenance.json').read_text(encoding='utf-8'))
+        self.assertTrue(historical['baseline_only'])
+        self.assertEqual(len(historical['fixed_child_payload']['source_files']),31)
+        self.assertEqual(historical['fixed_child_payload']['payload_sha256'],native.PRESERVED_AF_MANIFEST)
+        with tempfile.TemporaryDirectory() as folder:
+            proof=Path(folder)/'changed-proof.json';proof.write_bytes(b'{}')
+            with patch.object(native,'PRESERVED_AF_PROOF',proof),self.assertRaisesRegex(ValueError,'PRESERVED_AF_SOURCE_PROOF_CHANGED'):
+                native.preserved_af_provenance()
+
     def synthetic(self,root):
         names=['runtime/python.exe','code/employee-agent/review_child.py',
                *['code/functions/'+p for p in sorted(source.AF_HCO_FILES)],'code/functions/p4/review_acceptance.py']
-        names.extend('vendor/fixture-%04d'%i for i in range(1158-len(names)))
+        names.extend('vendor/fixture-%04d'%i for i in range(1159-len(names)))
         rows=[]
         for name in names:
             target=root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(name.encode())
@@ -24,25 +40,26 @@ class PreservedAFBuildTests(unittest.TestCase):
         raw=json.dumps(manifest).encode();(root/native.MANIFEST).write_bytes(raw)
         return sha256(raw).hexdigest()
 
-    def test_production_assembles_complete_original_m10_bytes_without_main_functions(self):
-        with tempfile.TemporaryDirectory(prefix='ops-m10-build-test-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
+    def test_production_assembles_complete_original_af700_bytes_without_main_functions(self):
+        with tempfile.TemporaryDirectory(prefix='ops-af700-build-test-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
             output=Path(temp)/'payload'
             with patch.object(source,'_functions_closure',side_effect=AssertionError('must not rebuild old AF')):
                 digest=native.assemble_review_payload(output)
-            self.assertEqual(digest,'b9923ea22b75ea10e7e93f76dc3ac79da88948caf575dfd45e8abf283cf0b2a4')
+            self.assertEqual(digest,'56d1bdf2299c0c7d952fa0d09806cc224e6919029eb4a1b24e157ca4a97fa2de')
             value=source.assert_preserved_review_payload(output)
-            proof=json.loads((native.PRESERVED_AF_ARTIFACT/'input-proof.json').read_bytes())
-            self.assertEqual(len(value['files']),1158)
+            proof=json.loads(native.PRESERVED_AF_PROOF.read_bytes())
+            sources={row['path']:row['packaged_sha256'] for row in proof['source_files']}
+            self.assertEqual(len(value['files']),1159)
             for entry in value['files']:
                 if entry['path'].startswith('code/'):
-                    self.assertEqual(entry['sha256'],proof['source_sha256'][entry['path'].removeprefix('code/')])
+                    self.assertEqual(entry['sha256'],sources[entry['path'].removeprefix('code/')])
                 self.assertEqual((output/entry['path']).read_bytes(),(native.PRESERVED_AF_PAYLOAD/entry['path']).read_bytes())
             self.assertEqual((output/native.MANIFEST).read_bytes(),(native.PRESERVED_AF_PAYLOAD/native.MANIFEST).read_bytes())
-            self.assertEqual(native.preserved_af_provenance()['kind'],'VERIFIED_M10_ARTIFACT')
+            self.assertEqual(native.preserved_af_provenance()['kind'],'VERIFIED_AF700_ARTIFACT')
             with self.assertRaises(FileExistsError):native.assemble_review_payload(output)
 
     def test_missing_tampered_extra_and_hardlink_inputs_are_rejected_before_copy(self):
-        with tempfile.TemporaryDirectory(prefix='ops-m10-negative-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
+        with tempfile.TemporaryDirectory(prefix='ops-af700-negative-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
             folder=Path(temp);root=folder/'synthetic-test-only';root.mkdir();digest=self.synthetic(root)
             target=root/'vendor/fixture-0000';raw=target.read_bytes()
             with patch.object(source,'PRESERVED_AF_MANIFEST',digest),patch.object(native,'PRESERVED_AF_PAYLOAD',root):
@@ -64,8 +81,8 @@ class PreservedAFBuildTests(unittest.TestCase):
             fixture.assert_called_once_with(Path('unused'),fixture='synthetic-launcher.py')
 
 
-    def test_synthetic_launcher_derives_same_m10_base_and_cannot_pass_production_pin(self):
-        with tempfile.TemporaryDirectory(prefix='ops-m10-fixture-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
+    def test_synthetic_launcher_derives_same_af700_base_and_cannot_pass_production_pin(self):
+        with tempfile.TemporaryDirectory(prefix='ops-af700-fixture-',dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
             folder=Path(temp);root=folder/'source';root.mkdir();digest=self.synthetic(root)
             launcher=folder/'fixture.py';launcher.write_bytes(b'# explicit synthetic test only')
             with patch.object(source,'PRESERVED_AF_MANIFEST',digest),patch.object(native,'PRESERVED_AF_PAYLOAD',root),patch.object(native,'preserved_af_provenance',return_value={'kind':'SYNTHETIC_UNIT_TEST_ONLY'}):
@@ -79,15 +96,15 @@ class PreservedAFBuildTests(unittest.TestCase):
 
     def test_source_proof_is_pinned_and_cannot_be_relabelled(self):
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);(root/'input-proof.json').write_text('{}')
-            with patch.object(native,'PRESERVED_AF_ARTIFACT',root):
+            root=Path(temp);proof=root/'source-proof.json';proof.write_text('{}')
+            with patch.object(native,'PRESERVED_AF_PROOF',proof):
                 with self.assertRaisesRegex(ValueError,'SOURCE_PROOF_CHANGED'):native.preserved_af_provenance()
 
-    def test_m10_is_not_accepted_by_the_historical_29_file_scope(self):
+    def test_fixed_payload_cannot_be_mislabelled_as_source_export_scope(self):
         with self.assertRaisesRegex(ValueError,'UNAPPROVED_REVIEW_DEPENDENCY'):
             source.assert_review_functions_scope({'functions/'+p for p in source.AF_HCO_FILES}|{'functions/p4/review_acceptance.py'})
 
-    def test_previous_m9_payload_cannot_be_substituted_for_current_m10(self):
+    def test_previous_m9_payload_cannot_be_substituted_for_current_af700(self):
         previous=Path(r'\\?\D:\AI_DEV\artifacts\ops-platform-v2\core-cloud-preflight\af-hco-p4-plan\n15-af-real-20261210\client-m9\b\release\review-payloads\3ca864626d8bdf54')
         with tempfile.TemporaryDirectory(dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
             output=Path(temp)/'not-created'
@@ -104,12 +121,12 @@ class PreservedAFBuildTests(unittest.TestCase):
                 with self.subTest(changes=changes),self.assertRaisesRegex(ValueError,'INVALID_REVIEW_PAYLOAD'):
                     native.verify_payload(root,sha256(raw).hexdigest())
 
-    def test_original_m9_provenance_remains_hash_bound(self):
+    def test_current_proof_normalized_source_remains_hash_bound(self):
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp)
-            (root/'input-proof.json').write_bytes((native.PRESERVED_AF_ARTIFACT/'input-proof.json').read_bytes())
-            (root/'m9-source-proof.json').write_bytes(b'{}')
-            with patch.object(native,'PRESERVED_AF_ARTIFACT',root),self.assertRaisesRegex(ValueError,'SOURCE_PROOF_CHANGED'):
+            proof=json.loads(native.PRESERVED_AF_PROOF.read_bytes())
+            proof['source_files'][0]['git_normalized_sha256']='0'*64
+            raw=json.dumps(proof).encode();changed=Path(temp)/'source-proof.json';changed.write_bytes(raw)
+            with patch.object(native,'PRESERVED_AF_PROOF',changed),patch.object(native,'PRESERVED_AF_PROOF_SHA256',sha256(raw).hexdigest()),self.assertRaisesRegex(ValueError,'SOURCE_PROOF_CHANGED'):
                 native.preserved_af_provenance()
 
 if __name__=='__main__':unittest.main()

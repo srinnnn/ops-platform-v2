@@ -77,6 +77,17 @@ print('THREE_PARENT_COLLECTORS_NO_SERVER_OR_ENGINE')
                 read.side_effect=lambda path: (path.open('rb').read()+('\n'+injected+'\n').encode() if path==source/'p4/brand_capture_bridge.py' else path.open('rb').read())
                 with self.assertRaisesRegex(RuntimeError,'父闭包'):build.p4_assets()
 
+    def test_prepared_input_stays_only_in_original_af_function_not_parent_payload(self):
+        files=build.p4_assets()
+        self.assertNotIn('p4/tools/anf/anf/prepared_input.py',files)
+        source=build.ROOT.parent/'functions/p4/pilot_worker.py'
+        original_read=Path.read_bytes
+        for injected in ('from .tools.anf.anf.prepared_input import prepared_binding',
+                         'def unrelated_parent_path():\n    from .tools.anf.anf.prepared_input import prepared_binding'):
+            with self.subTest(injected=injected),patch('pathlib.Path.read_bytes',autospec=True) as read:
+                read.side_effect=lambda path: (original_read(path)+('\n'+injected+'\n').encode() if path==source else original_read(path))
+                with self.assertRaisesRegex(RuntimeError,'父闭包'):build.p4_assets()
+
     def test_self_check_and_assembly_use_exactly_the_same_parent_module_set(self):
         files=build.p4_assets()
         self.assertEqual(set(p4_components.collector_python_files()),{p for p in files if p.startswith('p4/') and p.endswith('.py')})
@@ -84,7 +95,7 @@ print('THREE_PARENT_COLLECTORS_NO_SERVER_OR_ENGINE')
         import source_candidate
         closure=source_candidate._functions_closure(build.ROOT.parent/'functions')
         self.assertEqual(set(closure),{'functions/'+name for name in source_candidate.AF_HCO_FILES})
-        self.assertEqual(len(closure),29)
+        self.assertEqual(len(closure),30)
 
     def test_shared_primitives_keep_original_public_exports(self):
         sys.path.insert(0,str(build.ROOT.parent/'functions'))

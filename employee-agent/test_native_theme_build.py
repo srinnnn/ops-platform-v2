@@ -32,7 +32,7 @@ class NativeThemeBuildTests(unittest.TestCase):
             out=Path(folder)/'candidate';calls=[]
             def assemble(path,**kwargs):
                 path.mkdir();(path/native.MANIFEST).write_text('{"files":[]}')
-                code=path/'code/functions/p4/review_acceptance.py';code.parent.mkdir(parents=True);code.write_bytes(b'SYNTHETIC_FIXED_M9_CODE')
+                code=path/'code/functions/p4/review_acceptance.py';code.parent.mkdir(parents=True);code.write_bytes(b'SYNTHETIC_FIXED_AF700_CODE')
                 return 'a'*64
             raw_node=b'synthetic-raw-node'
             def node():path=out/'node.exe';path.write_bytes(raw_node);return path
@@ -50,10 +50,11 @@ class NativeThemeBuildTests(unittest.TestCase):
                 manifest=native.build_native_review(out)
             from zipfile import ZipFile
             with ZipFile(out/'source-snapshot.zip') as archive:
-                self.assertEqual(archive.read('af-child/functions/p4/review_acceptance.py'),b'SYNTHETIC_FIXED_M9_CODE')
+                self.assertEqual(archive.read('af-child/functions/p4/review_acceptance.py'),b'SYNTHETIC_FIXED_AF700_CODE')
                 self.assertIn('af-child/package-manifest.json',archive.namelist())
                 self.assertIn('af-child-source-proof.json',archive.namelist())
-                self.assertIn('af-child-m9-source-proof.json',archive.namelist())
+                self.assertNotIn('af-child-m9-source-proof.json',archive.namelist())
+                self.assertEqual(archive.read('af-child-source-proof.json'),native.PRESERVED_AF_PROOF.read_bytes())
             self.assertEqual(manifest['af_payload_source'],{'kind':'UNIT_TEST_ONLY'})
             self.assertEqual(len(calls),1);self.assertFalse(manifest['delivery_acceptance']);self.assertIsNone(manifest['installer_sha256'])
             self.assertEqual(manifest['installed_optional_bytes'],0)

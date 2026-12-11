@@ -13,6 +13,18 @@ import validate_native_candidate as validator
 
 
 class NativeValidationTests(unittest.TestCase):
+    def test_only_bounded_timestamps_and_finite_nonnegative_timings_are_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            profile=Path(folder);logs=profile/'OpsPlatformAgent/p4-review/launches';logs.mkdir(parents=True)
+            valid={'event':'STARTING','at':'2026-12-11T02:00:00+00:00',
+                   'launch_started_at':'2026-12-11T01:59:58+00:00',
+                   'launch_elapsed_seconds':2.0,'payload_verification_seconds':1.5}
+            bad=[{**valid,'at':'synthetic-secret'},{**valid,'launch_elapsed_seconds':-1},
+                 {**valid,'payload_verification_seconds':float('nan')},{**valid,'pid':True}]
+            (logs/'test.jsonl').write_text('\n'.join(json.dumps(row) for row in [valid,*bad]))
+            rows,rejected=validator._journal_snapshot(profile)
+            self.assertEqual(rows,[valid]);self.assertEqual(rejected,4)
+
     def fixture(self, folder, functions=30):
         output=Path(folder);payload=output/'release/review-payloads'/('a'*16)
         payload.mkdir(parents=True)
@@ -85,11 +97,11 @@ class NativeValidationTests(unittest.TestCase):
             self.assertEqual(len(created),7)
             self.assertEqual([p.wait.call_args.kwargs['timeout'] for p in created],[30,30,30,30,30,45,30])
 
-    def test_m10_outer_label_cannot_bypass_real_payload_before_install(self):
+    def test_af700_outer_label_cannot_bypass_real_payload_before_install(self):
         with tempfile.TemporaryDirectory() as folder:
             output=self.fixture(folder)
             record=json.loads((output/'build-manifest.json').read_text())
-            record['af_payload_source']={'kind':'VERIFIED_M10_ARTIFACT','payload_sha256':validator.PRESERVED_AF_MANIFEST}
+            record['af_payload_source']={'kind':'VERIFIED_AF700_ARTIFACT','payload_sha256':validator.PRESERVED_AF_MANIFEST}
             (output/'build-manifest.json').write_text(json.dumps(record))
             with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'install') as install,patch.object(validator.subprocess,'Popen') as spawn:
                 with self.assertRaises(ValueError):validator.validate(output)

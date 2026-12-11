@@ -14,38 +14,51 @@ from version import VERSION, DELIVERY_MODE
 from packaging_limits import require_installer_size
 
 ROOT = Path(__file__).resolve().parent
-PARENT_FILES = ('app.py', 'review_adapter.py', 'review_link.py', 'review_payload.py', 'private_data.py', 'browser_control.py',
+PARENT_FILES = ('app.py', 'review_adapter.py', 'review_configuration.py', 'review_link.py', 'review_payload.py', 'private_data.py', 'browser_control.py',
     'device_identity.py', 'native_buttons.py', 'pending_device_binding.py', 'sit_connection.py', 'sit_device_client.py', 'sit_window.py', 'version.py',
     'desktop_theme.py', 'assets/baozun-rsc.png','p4_components.py')
 
 # Fixed original build artifact, never a user installation or a caller override.
-PRESERVED_AF_ARTIFACT = Path('D:/AI_DEV/artifacts/ops-platform-v2/p4-preserved-af-m10-20261211')
-PRESERVED_AF_PAYLOAD = PRESERVED_AF_ARTIFACT/'b/release/review-payloads/b9923ea22b75ea10'
-PRESERVED_AF_PROOF_SHA256 = '56bbf96033d75d5bb7dc6c21c771dad86b06225f37b5f0e20ae47a29f838309b'
-PRESERVED_M9_PROOF_SHA256 = 'dea19ef62c743a28fda62afa602a357c89b04ccd992dba6a5c3352ad39881bae'
+PRESERVED_AF_ARTIFACT = Path('D:/AI_DEV/artifacts/ops-platform-v2/p4-preserved-af-speed-20261211')
+PRESERVED_AF_PAYLOAD = PRESERVED_AF_ARTIFACT/'release/review-payloads/56d1bdf2299c0c7d'
+PRESERVED_AF_PROOF = PRESERVED_AF_ARTIFACT/'source-proof.json'
+PRESERVED_AF_PROOF_SHA256 = 'e810c226902949250cd529634f277f9266b96c82086cf59f3a5a8108376e163a'
+PRESERVED_AF_SOURCE = '70066dce932fb2681bab5de6be462e587f9a2487'
 
 
 def preserved_af_provenance():
-    raw=reject_path(PRESERVED_AF_ARTIFACT/'input-proof.json').read_bytes()
+    raw=reject_path(PRESERVED_AF_PROOF).read_bytes()
     if sha256(raw).hexdigest()!=PRESERVED_AF_PROOF_SHA256:
         raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
-    previous=reject_path(PRESERVED_AF_ARTIFACT/'m9-source-proof.json').read_bytes()
-    if sha256(previous).hexdigest()!=PRESERVED_M9_PROOF_SHA256:
+    proof=json.loads(raw)
+    declaration=assert_preserved_review_payload(PRESERVED_AF_PAYLOAD)
+    rows=proof.get('source_files', [])
+    if (proof.get('source_fixed_commit')!=PRESERVED_AF_SOURCE
+            or proof.get('payload_sha256')!=PRESERVED_AF_MANIFEST
+            or proof.get('all_packaged_source_matches_fixed_commit') is not True
+            or len(rows)!=52 or len({row['path'] for row in rows})!=48):
         raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
-    proof, m9=json.loads(raw), json.loads(previous)
-    declaration=json.loads((PRESERVED_AF_PAYLOAD/MANIFEST).read_bytes())
     code={entry['path'].removeprefix('code/'):entry['sha256']
           for entry in declaration['files'] if entry['path'].startswith('code/')}
-    if (len(code)!=35 or any(proof['source_sha256'].get(name)!=digest for name,digest in code.items())
-            or any(m9['source_sha256'].get(name)!=digest for name,digest in code.items()
-                   if name!='employee-agent/review_child.py')):
+    sources={row['path']:row for row in rows}
+    if (len(code)!=36 or {row['path'] for row in rows[16:]}!=set(code)
+            or len({row['path'] for row in rows[:16]})!=16
+            or any(sources.get(name, {}).get('packaged_sha256')!=digest for name,digest in code.items())):
         raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
-    return {'kind':'VERIFIED_M10_ARTIFACT','payload_sha256':PRESERVED_AF_MANIFEST,
+    # The fixed proof lists 16 parent snapshots then 36 child sources; four
+    # client files occur in both roles and both physical copies are verified.
+    for index,row in enumerate(rows):
+        name=row['path']
+        source=(PRESERVED_AF_PAYLOAD/'code'/name if index>=16 else
+                PRESERVED_AF_ARTIFACT/'native-source'/name.removeprefix('employee-agent/'))
+        packaged=reject_path(source).read_bytes()
+        normalized=packaged if name.endswith('.png') else packaged.replace(b'\r\n',b'\n')
+        if (sha256(packaged).hexdigest()!=row['packaged_sha256']
+                or sha256(normalized).hexdigest()!=row['git_normalized_sha256']):
+            raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
+    return {'kind':'VERIFIED_AF700_ARTIFACT','payload_sha256':PRESERVED_AF_MANIFEST,
             'artifact':str(PRESERVED_AF_PAYLOAD),'source_proof_sha256':PRESERVED_AF_PROOF_SHA256,
-            'm9_source_proof_sha256':PRESERVED_M9_PROOF_SHA256,
-            'fixed_base_commit':m9['base'],'patch_commit':m9['patch_commit'],
-            'source_overlay_commit':proof['commit'],
-            'portable_review_entire_file_equals_M6':m9['portable_review_entire_file_equals_M6']}
+            'source_fixed_commit':PRESERVED_AF_SOURCE,'source_file_count':52,'code_file_count':36}
 
 
 def assemble_review_payload(output, *, fixture=None):
@@ -163,8 +176,7 @@ def build_native_review(output, *, fixture=None, installer=False):
         for name,raw in af_sources.items():z.writestr('af-child/'+name,raw)
         z.writestr('af-child/'+MANIFEST,(payload/MANIFEST).read_bytes())
         if not fixture:
-            z.writestr('af-child-source-proof.json',(PRESERVED_AF_ARTIFACT/'input-proof.json').read_bytes())
-            z.writestr('af-child-m9-source-proof.json',(PRESERVED_AF_ARTIFACT/'m9-source-proof.json').read_bytes())
+            z.writestr('af-child-source-proof.json',PRESERVED_AF_PROOF.read_bytes())
     unchanged()
     base_bytes=sum(item['size'] for item in record['files'].values())
     optional_bytes=sum(item['size'] for item in record['optional_files'].values())

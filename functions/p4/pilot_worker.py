@@ -11,7 +11,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from time import sleep
+from time import perf_counter, sleep
 from urllib.parse import urlsplit
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -260,6 +260,7 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
 
 def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
     from .anf_archive import AnfArchive
+    from .tools.anf.anf.prepared_input import prepared_binding, validate_prepared_input
     from .collection_schema import Collection, EXECUTION_CONTRACT
     from .review_result_schema import result_projection
     tid, eid = _id(assignment["task_id"]), _id(assignment["execution_id"])
@@ -271,7 +272,10 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
         "X-P4-Fencing-Token": str(assignment["fencing_token"]),
     }
     verify_lease()
-    task = _json(remote.get(path + "/input", headers=headers))
+    input_started = perf_counter()
+    input_response = remote.get(path + "/input", headers=headers)
+    input_http_seconds = perf_counter() - input_started
+    task = _json(input_response)
     if (
         task.get("execution_contract") != EXECUTION_CONTRACT
         or task.get("operation") != "activity_review"
@@ -313,7 +317,12 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
     saved = json.loads(journal.read_bytes()) if journal.is_file() else {"execution_id": eid}
     if saved["execution_id"] != eid:
         raise ValueError("ANF_EXECUTION_RECONCILIATION_REQUIRED")
+    saved.setdefault('preparation_timings', {}).update(
+        input_http_seconds=round(input_http_seconds, 6), input_response_bytes=len(input_response.content))
+    persist(journal, saved)
     params = dict(task["parameters"])
+    if 'prepared_input_sha256' in task and params.get('workbook_id') is not None:
+        raise ValueError('ANF_PREPARED_LOCAL_REFERENCE_FORBIDDEN')
     workbook = params.pop("workbook_id", None) or saved.get("workbook_id")
     if saved.get('review_id') and task.get('execution_contract') == EXECUTION_CONTRACT:
         # A restarted local service retains review records but not its in-memory
@@ -330,13 +339,37 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
             progress('UNKNOWN', recovered['collection'])
             raise ExecutionReconciliationRequired('ANF_EXECUTION_INTERRUPTED')
     if not workbook:
-        item = task["file_archive"]["inputs"]["files"][0]
-        with remote.stream("GET", path + "/input/content", headers=headers) as res:
-            content = read_bytes(res, original_file_limit(task))
-        if hashlib.sha256(content).hexdigest() != task["standard_sha256"]:
-            raise ValueError("ANF_INPUT_CHANGED")
-        verify_lease()
-        imported = _json(local.post("/api/workbooks", files={"file": (item["name"], content)}))
+        if 'prepared_input_sha256' in task:
+            started = perf_counter()
+            response = remote.get(path + '/input/prepared', headers=headers)
+            saved['preparation_timings']['prepared_http_seconds'] = round(perf_counter() - started, 6)
+            saved['preparation_timings']['prepared_response_bytes'] = len(response.content)
+            started = perf_counter()
+            prepared = _json(response)
+            validate_prepared_input(prepared, task)
+            saved['preparation_timings']['prepared_decode_validate_seconds'] = round(perf_counter() - started, 6)
+            persist(journal, saved)
+            verify_lease()
+            started = perf_counter()
+            imported = _json(local.post('/api/prepared-workbooks', json={
+                'prepared_input': prepared,
+                'task': {**prepared_binding(task), 'prepared_input_sha256': task['prepared_input_sha256']}}))
+            saved['preparation_timings']['local_prepared_import_seconds'] = round(perf_counter() - started, 6)
+            if imported.get('prepared_input_sha256') != task['prepared_input_sha256']:
+                raise ValueError('ANF_PREPARED_INPUT_CHANGED')
+        else:
+            item = task["file_archive"]["inputs"]["files"][0]
+            started = perf_counter()
+            with remote.stream("GET", path + "/input/content", headers=headers) as res:
+                content = read_bytes(res, original_file_limit(task))
+            saved['preparation_timings']['original_http_seconds'] = round(perf_counter() - started, 6)
+            saved['preparation_timings']['original_response_bytes'] = len(content)
+            if hashlib.sha256(content).hexdigest() != task["standard_sha256"]:
+                raise ValueError("ANF_INPUT_CHANGED")
+            verify_lease()
+            started = perf_counter()
+            imported = _json(local.post("/api/workbooks", files={"file": (item["name"], content)}))
+            saved['preparation_timings']['local_original_import_seconds'] = round(perf_counter() - started, 6)
         if imported["sha256"] != task["standard_sha256"]:
             raise ValueError("ANF_LOCAL_INPUT_CHANGED")
         workbook = saved["workbook_id"] = _id(imported["workbook_id"])
@@ -344,6 +377,8 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
     standard = _json(local.get("/api/p4-standards/" + _id(workbook)))
     if standard.get("standard_sha256") != task["standard_sha256"]:
         raise ValueError("ANF_LOCAL_INPUT_CHANGED")
+    if 'prepared_input_sha256' in task and standard.get('prepared_input_sha256') != task['prepared_input_sha256']:
+        raise ValueError('ANF_PREPARED_INPUT_CHANGED')
     plan = {**params, "workbook_id": workbook, "brand": task["brand"]}
     if not saved.get("review_id"):
         if saved.get("start_attempted"):

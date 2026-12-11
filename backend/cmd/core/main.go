@@ -304,6 +304,9 @@ func run(args []string) error {
 		if err := core.MigrateWorkflowTemplates(db); err != nil {
 			return errors.New("WORKFLOW_TEMPLATE_MIGRATION_FAILED")
 		}
+		if err := core.MigrateWorkflowTemplatePresets(db); err != nil {
+			return errors.New("WORKFLOW_TEMPLATE_PRESET_MIGRATION_FAILED")
+		}
 		if err := core.MigrateExecutionDisplayNames(db); err != nil {
 			return errors.New("EXECUTION_DISPLAY_NAME_MIGRATION_FAILED")
 		}

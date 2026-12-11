@@ -51,7 +51,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": keys, "properties": props}}}}
 		}
 		responses["200"] = map[string]any{"description": "Feedback without employee identity", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
-	case "/api/core/v1/me/workflow-templates", "/api/core/v1/me/workflow-templates/{template_id}/archives":
+	case "/api/core/v1/me/workflow-templates", "/api/core/v1/me/workflow-templates/{template_id}", "/api/core/v1/me/workflow-templates/{template_id}/archives", "/api/core/v1/me/workflow-template-submissions/{idempotency_key}":
 		workflowTemplateOperation(op, responses, method, path, params)
 	case "/api/core/v1/employees/{employee_id}/grants":
 		if method == "post" {

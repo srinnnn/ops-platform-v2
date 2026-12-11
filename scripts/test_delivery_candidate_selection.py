@@ -48,7 +48,7 @@ class FixedCandidateSelectionTests(unittest.TestCase):
     def validate(self, record):
         return checker.validate_candidate(record, self.current, self.current,
             self.object(record['source_commit'] + '^{tree}'),
-            {name: value['source_tree_id'] for name, value in record['components'].items()})
+            {name: value['source_tree_id'] for name, value in self.record['components'].items()})
 
     def test_both_task_kinds_keep_the_same_full_component_validator(self):
         for record in (self.record, self.dictionary_record):
@@ -64,6 +64,69 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         self.assertEqual(record['kind'], checker.DICTIONARY_CANDIDATE_KIND)
         self.assertEqual(source, self.current)
         self.assertEqual(json.loads(self.p4.read_text()), self.old_record)
+
+    def test_approved_functions_branch_keeps_default_targets_and_both_candidate_kinds(self):
+        for original in (self.record, self.dictionary_record):
+            with self.subTest(kind=original['kind']):
+                self.assertEqual({name: component['target_branch'] for name, component in original['components'].items()},
+                    {'core': 'main', 'portal': 'build/portal-bee-static-build', 'functions': 'master'})
+                record = deepcopy(original)
+                record['components']['functions']['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+                self.assertEqual(self.validate(record), 3)
+
+    def test_functions_branch_allowance_is_exact_and_does_not_apply_to_other_components(self):
+        for original in (self.record, self.dictionary_record):
+            for branch in ('arbitrary', 'codex/af-hco-p4-n13-15e7683-extra',
+                           'codex/af-hco-p4-n13-15e768', 'refs/heads/codex/af-hco-p4-n13-15e7683',
+                           'codex/AF-HCO-p4-n13-15e7683', 'codex/af-hco-p4-n13-15e7683\n', None):
+                record = deepcopy(original)
+                record['components']['functions']['target_branch'] = branch
+                with self.subTest(kind=original['kind'], branch=branch), self.assertRaisesRegex(ValueError, 'target mismatch: functions'):
+                    self.validate(record)
+            for name in ('core', 'portal'):
+                record = deepcopy(original)
+                record['components'][name]['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+                with self.subTest(kind=original['kind'], component=name), self.assertRaisesRegex(ValueError, 'target mismatch: ' + name):
+                    self.validate(record)
+
+    def test_approved_functions_branch_does_not_bypass_source_or_mapping_tampering(self):
+        approved = deepcopy(self.dictionary_record)
+        approved['components']['functions']['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+        for field, value in (('source_prefix', 'backend'), ('target_repository', 'other-repo'), ('source_tree_id', '0' * 40)):
+            record = deepcopy(approved)
+            record['components']['functions'][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'target mismatch: functions'):
+                self.validate(record)
+        for mutation in ('delete', 'blob', 'mode'):
+            record = deepcopy(approved)
+            item = next(item for item in record['file_mapping'] if item['component'] == 'functions')
+            if mutation == 'delete':
+                record['file_mapping'].remove(item)
+            else:
+                item['git_object_id' if mutation == 'blob' else 'mode'] = '9' * 40 if mutation == 'blob' else '100755'
+            with self.subTest(mutation=mutation), self.assertRaisesRegex(ValueError, 'cover every'):
+                self.validate(record)
+
+    def test_approved_functions_branch_cannot_claim_builds_or_skip_release_evidence(self):
+        record = deepcopy(self.dictionary_record)
+        record['components']['functions']['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+        args = (record, self.current, self.current, self.object(record['source_commit'] + '^{tree}'),
+                {name: value['source_tree_id'] for name, value in record['components'].items()})
+        with self.assertRaisesRegex(ValueError, 'RELEASE_PENDING'):
+            checker.validate_candidate(*args, release=True)
+        record['components']['functions']['image_digest_ref'] = 'registry.invalid/functions@sha256:' + 'f' * 64
+        with self.assertRaisesRegex(ValueError, 'cannot claim'):
+            self.validate(record)
+        record['components']['functions']['image_digest_ref'] = None
+        with patch.object(checker, 'validate_company_git_trees', side_effect=ValueError('missing preservation evidence')) as company:
+            with self.assertRaisesRegex(ValueError, 'missing preservation evidence'):
+                checker.validate_candidate(*args, release=True, company_repositories={'functions': 'synthetic-not-opened'})
+            company.assert_called_once()
+        with patch.object(checker, 'validate_company_git_trees'), patch.object(
+                checker, 'validate_release_builds', side_effect=ValueError('missing fixed build receipt')) as builds:
+            with self.assertRaisesRegex(ValueError, 'missing fixed build receipt'):
+                checker.validate_candidate(*args, release=True, company_repositories={'functions': 'synthetic-not-opened'})
+            builds.assert_called_once_with(record)
 
     def test_old_p4_is_selected_when_it_is_the_only_match(self):
         self.save(self.p4, self.record)

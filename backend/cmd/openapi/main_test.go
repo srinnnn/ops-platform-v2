@@ -43,3 +43,38 @@ func TestDelegatedAutomationHandlersRetainActualRequestFields(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowPresetAndUnknownRecoveryContracts(t *testing.T) {
+	for _, name := range []string{"workflow_templates.go", "workflow_template_presets.go"} {
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "internal", "core", name), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			if group, ok := decl.(*ast.GenDecl); ok {
+				for _, spec := range group.Specs {
+					if item, ok := spec.(*ast.TypeSpec); ok {
+						types[item.Name.Name] = item.Type
+					}
+				}
+			}
+		}
+	}
+	for _, path := range []string{"/api/core/v1/me/workflow-templates/{template_id}", "/api/core/v1/me/workflow-template-submissions/{idempotency_key}"} {
+		op, responses := map[string]any{}, map[string]any{}
+		workflowTemplateOperation(op, responses, "get", path, nil)
+		if op["requestBody"] != nil || len(op["parameters"].([]any)) != 0 {
+			t.Fatal("pure read acquired write/query contract", op)
+		}
+		response := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		fields := response["properties"].(map[string]any)
+		if path == "/api/core/v1/me/workflow-template-submissions/{idempotency_key}" {
+			fields = fields["template"].(map[string]any)["anyOf"].([]any)[0].(map[string]any)["properties"].(map[string]any)
+		}
+		for _, name := range []string{"preset", "archived", "can_use"} {
+			if fields[name] == nil {
+				t.Fatal("missing current object field", name)
+			}
+		}
+	}
+}

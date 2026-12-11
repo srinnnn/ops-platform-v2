@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,18 +13,23 @@ import (
 
 const workflowTemplateSchema = "0018_workflow_templates"
 
+// Keep the PostgreSQL result shape stable when the explicit optional migration
+// adds a column. SELECT * would invalidate a previously prepared read.
+var workflowTemplateColumns = []string{"id", "owner", "visibility", "brand_id", "module_id", "application_id", "name", "description", "archived", "revision", "created_at"}
+
 type workflowTemplate struct {
-	ID            string    `gorm:"primaryKey;size:128" json:"template_id"`
-	Owner         string    `gorm:"size:128;not null" json:"-"`
-	Visibility    string    `gorm:"size:16;not null" json:"scope"`
-	BrandID       string    `gorm:"size:128;not null;index:idx_workflow_templates_brand,priority:1" json:"brand_id"`
-	ModuleID      string    `gorm:"size:2;not null" json:"module_id"`
-	ApplicationID string    `gorm:"size:128;not null;index:idx_workflow_templates_brand,priority:2" json:"application_id"`
-	Name          string    `gorm:"size:60;not null" json:"name"`
-	Description   string    `gorm:"type:text;not null" json:"description"`
-	Archived      bool      `gorm:"not null;index:idx_workflow_templates_brand,priority:3" json:"archived"`
-	Revision      int64     `gorm:"not null" json:"revision"`
-	CreatedAt     time.Time `gorm:"not null" json:"created_at"`
+	ID            string                  `gorm:"primaryKey;size:128" json:"template_id"`
+	Owner         string                  `gorm:"size:128;not null" json:"-"`
+	Visibility    string                  `gorm:"size:16;not null" json:"scope"`
+	BrandID       string                  `gorm:"size:128;not null;index:idx_workflow_templates_brand,priority:1" json:"brand_id"`
+	ModuleID      string                  `gorm:"size:2;not null" json:"module_id"`
+	ApplicationID string                  `gorm:"size:128;not null;index:idx_workflow_templates_brand,priority:2" json:"application_id"`
+	Name          string                  `gorm:"size:60;not null" json:"name"`
+	Description   string                  `gorm:"type:text;not null" json:"description"`
+	Archived      bool                    `gorm:"not null;index:idx_workflow_templates_brand,priority:3" json:"archived"`
+	Revision      int64                   `gorm:"not null" json:"revision"`
+	CreatedAt     time.Time               `gorm:"not null" json:"created_at"`
+	Preset        *workflowTemplatePreset `gorm:"-" json:"preset,omitempty"`
 }
 
 func validateWorkflowTemplateSchema(db *gorm.DB) error {
@@ -53,7 +59,9 @@ func MigrateWorkflowTemplates(db *gorm.DB) error {
 
 func (a *App) registerWorkflowTemplates() {
 	a.Auth("GET /api/core/v1/me/workflow-templates", workflowTemplateHandler(a.listWorkflowTemplates))
+	a.Auth("GET /api/core/v1/me/workflow-templates/{template_id}", workflowTemplateHandler(readWorkflowTemplate))
 	a.Auth("POST /api/core/v1/me/workflow-templates", workflowTemplateHandler(createWorkflowTemplate))
+	a.Auth("GET /api/core/v1/me/workflow-template-submissions/{idempotency_key}", workflowTemplateHandler(readWorkflowTemplateSubmission))
 	a.Auth("POST /api/core/v1/me/workflow-templates/{template_id}/archives", workflowTemplateHandler(archiveWorkflowTemplate))
 }
 
@@ -98,7 +106,10 @@ func (a *App) listWorkflowTemplates(tx *gorm.DB, r *http.Request, p Principal) (
 		query = query.Where("visibility = ?", scope)
 	}
 	var candidates []workflowTemplate
-	if err := query.Order("created_at DESC, id DESC").Find(&candidates).Error; err != nil {
+	if err := query.Select(workflowTemplateColumns).Order("created_at DESC, id DESC").Find(&candidates).Error; err != nil {
+		return nil, err
+	}
+	if err := readWorkflowTemplatePresets(tx, candidates); err != nil {
 		return nil, err
 	}
 	type listedTemplate struct {
@@ -107,16 +118,22 @@ func (a *App) listWorkflowTemplates(tx *gorm.DB, r *http.Request, p Principal) (
 	}
 	type templateAccess struct{ visible, usable bool }
 	items := make([]listedTemplate, 0, len(candidates))
-	type applicationScope struct{ brand, module, application string }
+	type applicationScope struct {
+		brand, module, application string
+		preset                     bool
+	}
 	accessByScope := make(map[applicationScope]templateAccess)
 	for _, item := range candidates {
-		key := applicationScope{item.BrandID, item.ModuleID, item.ApplicationID}
+		key := applicationScope{item.BrandID, item.ModuleID, item.ApplicationID, item.Preset != nil}
 		access, cached := accessByScope[key]
 		if !cached {
 			err := authorizeAccess(tx, p, item.BrandID, item.ModuleID, item.ApplicationID, "view", false)
 			if err == nil {
 				access.visible = true
 				err = authorizeWorkbenchUse(tx, p, item.BrandID, item.ModuleID, item.ApplicationID)
+				if err == nil && item.Preset != nil {
+					err = authorizeAccess(tx, p, item.BrandID, item.ModuleID, item.ApplicationID, "file.upload", false)
+				}
 				access.usable = err == nil
 			} else if isAuthorizationDenial(err) {
 				// Administrative inspection can expose a template without employee use rights.
@@ -149,11 +166,12 @@ func lockWorkflowTemplateActor(tx *gorm.DB, p Principal) (Employee, error) {
 
 func createWorkflowTemplate(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	var input struct {
-		Name          string `json:"name"`
-		Description   string `json:"description"`
-		Scope         string `json:"scope"`
-		BrandID       string `json:"brand_id"`
-		ApplicationID string `json:"application_id"`
+		Name          string          `json:"name"`
+		Description   string          `json:"description"`
+		Scope         string          `json:"scope"`
+		BrandID       string          `json:"brand_id"`
+		ApplicationID string          `json:"application_id"`
+		Preset        json.RawMessage `json:"preset,omitempty"`
 	}
 	if err := decode(r, &input); err != nil {
 		return nil, err
@@ -181,11 +199,39 @@ func createWorkflowTemplate(tx *gorm.DB, r *http.Request, p Principal) (any, err
 	if err := authorize(tx, p, input.BrandID, app.ModuleID, input.ApplicationID, "view"); err != nil {
 		return nil, err
 	}
+	preset, err := parseWorkflowTemplatePreset(input.Preset, input.BrandID, app.ModuleID, input.ApplicationID)
+	if err != nil {
+		return nil, err
+	}
+	input.Preset = nil
+	if preset != nil {
+		installed, err := workflowTemplatePresetInstalled(tx)
+		if err != nil {
+			return nil, err
+		}
+		if !installed {
+			return nil, fail("WORKFLOW_TEMPLATE_PRESET_MIGRATION_REQUIRED", 503)
+		}
+		input.Preset, err = json.Marshal(preset)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return idem(tx, p, r.Header.Get("Idempotency-Key"), "workflow-template:create", input, func() (any, error) {
 		item := workflowTemplate{ID: newID(), Owner: p.EmployeeID, Visibility: input.Scope, BrandID: input.BrandID,
 			ModuleID: app.ModuleID, ApplicationID: input.ApplicationID, Name: input.Name, Description: input.Description, Revision: 1, CreatedAt: now()}
 		if err := tx.Create(&item).Error; err != nil {
 			return nil, err
+		}
+		if preset != nil {
+			result := tx.Model(&workflowTemplatePresetStorage{}).Where("id = ?", item.ID).Update("preset", string(input.Preset))
+			if result.Error != nil {
+				return nil, result.Error
+			}
+			if result.RowsAffected != 1 {
+				return nil, fail("DEPENDENCY_UNAVAILABLE", 503)
+			}
+			item.Preset = preset
 		}
 		return item, audit(tx, p, "workflow-template.create", item.BrandID, item.ApplicationID, "success", map[string]any{"template_id": item.ID, "scope": item.Visibility})
 	})
@@ -213,7 +259,7 @@ func archiveWorkflowTemplate(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		query = query.Where("visibility = ? AND owner = ?", "personal", actor.ID)
 	}
 	var item workflowTemplate
-	if err := authorizationLookup(query.Take(&item).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+	if err := authorizationLookup(query.Select(workflowTemplateColumns).Take(&item).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return nil, err
 	}
 	return idem(tx, p, r.Header.Get("Idempotency-Key"), "workflow-template:archive:"+id, input, func() (any, error) {

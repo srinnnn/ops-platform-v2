@@ -9,8 +9,8 @@ function isId(value: unknown): value is string {
 type ArchiveProps = { task: unknown; brandId: string; applicationId: string };
 type Receipt = { file_id: string; authorization_id: string; expires_at: string };
 
-function FileDownload({ label, fileId, brandId, storageKey }: {
-  label: string; fileId: string; brandId: string; storageKey: string;
+export function FileDownload({ label, fileId, brandId, storageKey, reason, className }: {
+  label: string; fileId: string; brandId: string; storageKey: string; reason?:string; className?:string;
 }) {
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +32,7 @@ function FileDownload({ label, fileId, brandId, storageKey }: {
       const path = '/files/' + encodeURIComponent(fileId);
       const receipt = await coreRequest<Receipt>(path + '/access-authorizations', {
         method: 'POST', idempotencyKey: operation, signal,
-        body: { brand_id: brandId, operation: 'DOWNLOAD', reason: '下载本人复查任务的' + label },
+        body: { brand_id: brandId, operation: 'DOWNLOAD', reason: reason ?? '下载本人复查任务的' + label },
       });
       if (signal.aborted) return;
       if (receipt?.file_id !== fileId || !isId(receipt.authorization_id) ||
@@ -72,7 +72,7 @@ function FileDownload({ label, fileId, brandId, storageKey }: {
     }
   }
 
-  return <><button type="button" disabled={busy} onClick={() => void download()}>
+  return <><button className={className} type="button" disabled={busy} onClick={() => void download()}>
     {busy ? '正在下载' : '下载'}{label}
   </button>{error && <p role="alert">{error}</p>}</>;
 }

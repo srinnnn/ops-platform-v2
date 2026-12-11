@@ -1,10 +1,10 @@
 import {keepDialogTabFocus} from '../ui/dialogFocus';
 import React, {lazy, Suspense, useCallback, useEffect, useId, useRef, useState} from 'react';
-import {Link, useLocation, useSearchParams} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {ApiError, coreAll, coreRequest} from '../api/core';
 import {bioreApp, bioreBrand} from '../api/p4';
 import {brandName, type Application, type Brand} from './catalog';
-import {workflowTemplateEndpoint, type WorkflowTemplate} from './workflowTemplate';
+import {workflowTemplateEndpoint,isAnfReviewPreset,type AnfReviewPreset,type WorkflowTemplate} from './workflowTemplate';
 import {findLocalPreparation, saveLocalPreparation} from './reviewNavigation';
 import {registeredReviewTool,useReviewShops} from './reviewEnrollment';
 import type {ReviewFlow} from './reviewTaskSubmission';
@@ -64,17 +64,21 @@ const unavailable = {
 const LocalBioreReview = import.meta.env.MODE === 'local-biore' ? lazy(() => import('./BioreReview')) : undefined;
 const EnrolledReview=lazy(()=>import('./EnrolledReview'));
 const PilotReview=lazy(()=>import('./PilotReview'));
+const AnfReviewPreparation = lazy(() => import('./AnfReviewPreparation'));
+const anfApplication = 'p4-anf-hco-review';
+const anfBrands = new Set(['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef']);
+
 
 type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW';
+  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'ANF_HCO_REVIEW';
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
 function validPreset(preset: WorkflowTemplate['preset']) {
-  return preset === undefined || (preset !== null && typeof preset === 'object' &&
+  return preset === undefined || (preset !== null && typeof preset === 'object' && 'sheet' in preset &&
     Object.keys(preset).length === 1 && typeof preset.sheet === 'string' &&
     preset.sheet.trim().length>0 && [...preset.sheet].length<=31 &&
     !/[\x00-\x1f\\\/?*\[\]:]/u.test(preset.sheet));
@@ -96,8 +100,8 @@ function useTaskTemplates(brand:string, module:string, appId:string, snapshot:ob
         item.brand_id!==brand || item.module_id!==module || item.application_id!==appId || item.archived!==false ||
         (item.scope!=='personal' && item.scope!=='company') || typeof item.name!=='string' || !item.name.trim() ||
         typeof item.description!=='string' ||
-        (item.preset!==undefined && (brand!==bioreBrand || appId!==bioreApp || module!=='P4' ||
-          item.can_use!==true || !validPreset(item.preset))))) throw new ApiError(200,'INVALID_RESPONSE');
+        (item.preset!==undefined && (module!=='P4'||item.can_use!==true||
+          !(brand===bioreBrand&&appId===bioreApp&&validPreset(item.preset)||anfBrands.has(brand)&&appId===anfApplication&&isAnfReviewPreset(item.preset)))))) throw new ApiError(200,'INVALID_RESPONSE');
       setResult({key,snapshot,attempt,items:items.filter(item=>item.can_use===true)});
     }).catch(()=>{
       if (!controller.signal.aborted) setResult({key,snapshot,attempt,items:null});
@@ -138,12 +142,14 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const [preparationError,setPreparationError]=useState('');
   const [plannedTime,setPlannedTime]=useState<string|null>(null);
   const [validationBusy,setValidationBusy]=useState(false);
+  const [anfPreparation,setAnfPreparation]=useState<{scope:string;taskName:string;plannedTime:string|null;notification?:NotificationPreference;preset?:AnfReviewPreset}>();
   const [collectorPreparation,setCollectorPreparation]=useState<{scope:string;flow:ReviewFlow;application:Application}>();
   const [validationPending,setValidationPending]=useState<Submission|null>(null);
   const validationRequest=useRef<AbortController|null>(null);
   const validationRunning=useRef(false);
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  const navigate=useNavigate();
   const module = workbenches.find(item => item.module === params.get('module'))?.module || '';
   const availableBrands = directory?.brands.filter(item => item.status === 'ACTIVE');
   const knownBrand = !availableBrands || availableBrands.some(item => item.brand_id === brand);
@@ -153,6 +159,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const appId = application?.application_id || '';
   const canOpenValidation=Boolean(employee&&directory&&module==='P1'&&appId===PLATFORM_VALIDATION_APP);
   const canOpenCollector=Boolean(employee&&directory&&module==='P4'&&registeredReviewTool(brand,appId)&&application?.actions.includes('file.upload'));
+  const canOpenAnf=Boolean(employee&&directory&&module==='P4'&&appId===anfApplication&&anfBrands.has(brand));
   useEffect(()=>{
     validationRequest.current?.abort();validationRunning.current=false;setValidationBusy(false);setValidationPending(null);setPreparationError('');
     if(!canOpenValidation||!employee||!brand)return;
@@ -184,7 +191,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !((canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW'))
+          (response.reason === 'AVAILABLE' ? !((canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
@@ -193,11 +200,11 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     }).catch(error => {
       if (controller.signal.aborted) return;
       const denied=error instanceof ApiError&&[401,403,404].includes(error.status);
-      if(denied||!canOpenCollector)setApprovedReviewScope(undefined);
+      if(denied||!(canOpenCollector||canOpenAnf))setApprovedReviewScope(undefined);
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -218,7 +225,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     setParams(next, {replace:true,state:location.state});
   }
 
-  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&current.response.entry==='P4_COLLECTOR_REVIEW')));
+  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&current.response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&current.response.entry==='ANF_HCO_REVIEW')));
   const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canLaunch;
   const {templates,refresh:refreshTemplates} = useTaskTemplates(brand,module,appId,accessSnapshot,canReadTemplates);
   const selectedTemplate = templates?.find(item=>item.template_id===templateId);
@@ -262,9 +269,20 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     setCollectorPreparation({scope:approvalScope,application:application!,flow:{taskName:taskName.trim(),plannedTime,
       ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient,...(plannedTime&&reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}}:{})}});
   }
+    function openAnfPreparation() {
+    if (!canLaunch || !canOpenAnf || !application?.actions.includes('file.upload') || sensitive ||
+      !validExecutionName(taskName.trim()) || !validPlannedTime || !validReminder || !templateReady) return;
+    // Keep the intent confirmed on the original form while refreshed permissions
+    // are checked. A directory refresh must never silently remove a reminder.
+    setAnfPreparation({scope:approvalScope,taskName:taskName.trim(),plannedTime,
+      ...(isAnfReviewPreset(selectedTemplate?.preset)?{preset:structuredClone(selectedTemplate.preset)}:{}),
+      ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient,
+        ...(plannedTime&&reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}}:{})});
+  }
+
   const preparation=findLocalPreparation(employee,location.state?.localPreparationId,params.get('task_id'));
   const rechecking = approvedReviewScope === approvalScope &&
-    !directory?.error && (directory?.loading || (canOpenLocalBiore && canExecute && !current));
+    !directory?.error && (directory?.loading || ((canOpenLocalBiore||canOpenAnf) && canExecute && !current));
   if(employee&&collectorPreparation?.scope===approvalScope&&(collectorEnabled||collectorRechecking)){
     const flow={...collectorPreparation.flow,onSubmitted:()=>{window.dispatchEvent(new Event(platformTasksChanged));onClose?.();}};
     const collectorApp=application??collectorPreparation.application;
@@ -274,12 +292,33 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   }
   const reviewEnabled = canLaunch && templateReady;
   const checkingTemplate = canLaunch && Boolean(templateId) && templates===undefined;
+  const canUploadOriginal = Boolean(application?.actions.includes('file.upload'));
+  const anfReviewEnabled = reviewEnabled && canOpenAnf && canUploadOriginal;
+  if (employee && anfPreparation?.scope===approvalScope && (directory?.loading || canUploadOriginal) &&
+      (anfReviewEnabled || rechecking || checkingTemplate) && anfBrands.has(brand)) {
+    return <><div hidden={!anfReviewEnabled} inert={!anfReviewEnabled}>
+      <Suspense fallback={<p role="status">正在打开复查准备…</p>}>
+        <AnfReviewPreparation key={approvalScope} scope={{employee_id:employee,brand_id:brand,application_id:anfApplication,
+          shop_id:brand==='e4df136a99874a164cf5910e8f8921c9'?'ANF0S01':'HCO0S01'}}
+          taskName={anfPreparation.taskName} plannedTime={anfPreparation.plannedTime}
+          notification={anfPreparation.notification}
+          preset={anfPreparation.preset} onSaveTemplate={preset=>navigate('/workspace/templates?'+new URLSearchParams({brand_id:brand}),
+            {state:{workflowDraft:{employee_id:employee,brand_id:brand,application_id:anfApplication,name:anfPreparation.taskName,preset}}})}
+          onSubmitted={onClose?()=>{window.dispatchEvent(new Event(platformTasksChanged));onClose();}:undefined}
+          suspended={!anfReviewEnabled} onBack={()=>setAnfPreparation(undefined)} onDenied={error=>{
+            if (error instanceof ApiError && [401,403,404].includes(error.status)) {
+              setApprovedReviewScope(undefined);setAccess({key,snapshot:accessSnapshot,error:'当前账号无权使用该应用创建任务。'});
+            }
+          }}/>
+      </Suspense>
+    </div>{!anfReviewEnabled&&<p role="status">正在核对应用执行资格…</p>}</>;
+  }
   if (LocalBioreReview && employee && (reviewEnabled || rechecking || checkingTemplate) && params.get('task_entry') === 'biore') {
     return <>
       {!reviewEnabled && <p role="status">正在核对应用执行资格…</p>}
       <div hidden={!reviewEnabled} inert={!reviewEnabled}>
         <Suspense fallback={<p role="status">正在打开应用…</p>}>
-          <LocalBioreReview key={approvalScope} employee={employee} canCreate initialPlannedTime={preparation?.plannedTime} initialTaskName={preparation?.taskName} initialNotification={preparation?.notification} preparationId={preparation?.id} preferredSheet={selectedTemplate?.preset?.sheet} suspended={!reviewEnabled} onDenied={error=>{
+          <LocalBioreReview key={approvalScope} employee={employee} canCreate initialPlannedTime={preparation?.plannedTime} initialTaskName={preparation?.taskName} initialNotification={preparation?.notification} preparationId={preparation?.id} preferredSheet={selectedTemplate?.preset&&'sheet' in selectedTemplate.preset?selectedTemplate.preset.sheet:undefined} suspended={!reviewEnabled} onDenied={error=>{
             if (error instanceof ApiError && [401,403,404].includes(error.status)) {
               setApprovedReviewScope(undefined);
               setAccess({key,snapshot:accessSnapshot,error:'当前账号无权使用该应用创建任务。'});
@@ -332,13 +371,14 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       <p className="task-create-note" role={sensitive?'alert':undefined}>{sensitive?'该应用尚未接入敏感操作审批，暂不能创建此类任务。':'敏感操作不会因选择立即执行而自动越过审批。系统会在执行前暂停并要求有权限的员工确认。'}</p>
     </>}
     {current?.response && current.response.reason !== 'AVAILABLE' && <p>{unavailable[current.response.reason]}</p>}
+    {canOpenAnf && !application?.actions.includes('file.upload') && <p>当前账号缺少复查原表上传权限。</p>}
     {canLaunch&&canOpenLocalBiore && <p className="task-create-note">复查准备页沿用这里选择的执行方式。敏感操作需先完成该应用的服务端审批接入。</p>}
   </section>
   {validationPending&&<p role="status">请先核对原任务结果，避免重复创建。</p>}
   {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
-    <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
+    <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(canOpenAnf&&!application?.actions.includes('file.upload'))||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else if(canOpenAnf)openAnfPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
   </footer>}
   </>;
 }

@@ -920,6 +920,13 @@ Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application
 
 `POST /api/core/v1/me/workflow-templates/{template_id}/archives` 使用 `expected_revision` 及 `Idempotency-Key` 归档。个人模板仅所有者可归档，公开模板仅有效超管可归档。返回 200 与 `template_id`、`archived=true` 和新 `revision`，并保留归档记录。新建与归档写审计，说明正文不进入审计。
 
+AF/HCO可在原创建请求中携带`preset`，限定为两项已批准品牌、P4及`p4-anf-hco-review`。预设最多64 KiB UTF-8 JSON，保存活动编号、工作表、可选累计基准、筛选条件及逐筛选列表头；拒绝未知或重复JSON字段。`baseline_sheet`省略、显式null和字符串分别保留。预设不保存文件、凭据、授权、排期或接收人，不能替代本次原表预检。当前员工使用带预设的模板，还须具备该范围的`file.upload`权限；公司模板发布仍只允许有效超级管理员。预设经校验后的原始意图参与原创建幂等检查，重复或改参请求沿用既有规则。
+
+`GET /api/core/v1/me/workflow-template-submissions/{idempotency_key}`只读当前调用者原`workflow-template:create`幂等记录及当前模板，返回`status=FOUND|NOT_FOUND`和`template`；`NOT_FOUND`时模板为null，不代表可以安全换键重发。`GET /api/core/v1/me/workflow-templates/{template_id}`读回当前模板，包括`archived/can_use/preset`，私有模板须为所有者，公司模板须有当前查看权限。已归档模板不能使用；归档后的读回还应确认编号、范围及版本。两项GET不写入、不自动重试，返回前继续使用现有身份与权限校验。
+
+`0018_workflow_templates`旧模型保持原列，普通模板在没有预设迁移时继续可读写。已有`0026_workflow_template_presets`仅给同一模板表增加可空TEXT列`preset`及其迁移记录，无新表或历史行回填。非空预设必须先具备已验证的0026；缺少0026、孤立列没有账本或列类型不符时拒绝保存预设，不自动修复。显式`migrate`命令在0018之后调用原0026迁移，已安装时幂等校验；服务启动及普通读写请求均不执行DDL。恢复这份既有实现不表示已在任何公司或SIT数据库执行迁移，实际0026应用状态须单独只读核实。
+
+
 此版本只保存模板元数据及应用范围，不接受凭据、权限、业务载荷或执行状态。使用模板不能新增授权或产生任务，执行时仍需独立校验。未执行模板迁移时返回 503。
 
 ### 员工反馈
@@ -1041,6 +1048,12 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及来源公式文字；未知属性为null，`verified_attributes`只列已确认的属性。`semantic_status`区分`unknown/related_reference/document_matched/configuration_label_explicit`；相关文档仅由`reference_only`关系引用，不等于已应用定义。`definitions`保存来源原文及定位、警示；`conventions`独立保存交易公告中的两条概念事实，限定为交易概念，不自动回填全部同名字段，也不执行公式或SQL。
 
 `sources`保留来源种类、证据文件名、SHA-256、核实日期、已核官方域名/路径及必要非秘密定位；`source_pointer`定位该证据内的原始出现位置。核实日期不等于厂商发布日期，来源文件摘要不等于整个目录摘要。版本存储、生成与维护方式见[资料存储说明](PLATFORM_DICTIONARY.md)。本契约与接口专项只证明后端行为，不替代Portal或真实SIT验收。
+## AF/HCO准备状态与派发
+
+AF/HCO新准备流程可先保存原件、创建草稿工作区并建立本人绑定；这些动作不代表可以执行。立即派发、排期及后续执行准入同时核对工作区摘要和私有`payload.task`的`preparation_state`：各自缺少字段时保留旧任务兼容，存在字段时必须为准确的`FROZEN`；显式null、`DRAFT`及其他值均拒绝。摘要和私有任务必须分别满足条件，不能仅凭原件已归档或其中一侧冻结放行。现有身份、权限、范围、绑定和执行校验继续生效。
+
+AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的准备任务，分页继续扫描后续合法条目；不读取或公开私有payload。原三品牌投影、统计及已批准来源不因该准备流程改变。此处定义候选行为，不表示SIT或真实店铺性能已经验收。
+
 ## 已登记工作区的服务端执行候选
 
 本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。采集型三品牌沿原 `POST /automation/my-review-executions`、`POST /automation/my-review-schedules`、排期列表与取消接口；仅增加既有三品牌精确登记范围的准入、列表和到期过滤，原AF/HCO及碧柔路径不变。创建业务任务和上传原表不等于执行；由既有业务确认入口选择立即派发或排期后，才取得真实 execution_id。

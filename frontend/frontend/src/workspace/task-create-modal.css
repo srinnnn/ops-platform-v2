@@ -83,3 +83,12 @@
 .task-create-check { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
 .task-create-note { padding: 10px; background: var(--dw-bg); color: var(--dw-muted); border: 1px solid var(--dw-line); border-radius: 6px; }
 .task-create-dialog input:not([type="radio"]):not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-height: 40px; padding: 6px 10px; color: inherit; font: inherit; background: var(--dw-white); border: 1px solid var(--dw-line); border-radius: 6px; }
+
+.anf-review-preparation fieldset { min-width: 0; padding: 0; margin: 16px 0; border: 0; }
+.anf-review-preparation legend { margin-bottom: 8px; font-weight: 600; }
+.anf-review-preparation details { margin-block: 16px; }
+.anf-review-preparation select[multiple] { min-height: 120px; }
+.anf-review-task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
+.anf-review-preparation .task-create-actions > .dw-button { min-height:36px; }
+.anf-review-preparation .anf-review-submit:not(:disabled) { background: var(--dw-blue); border-color: var(--dw-blue); color: var(--dw-white); }
+.anf-review-preparation .anf-review-submit:hover:not(:disabled) { background: color-mix(in srgb, var(--dw-blue) 90%, var(--dw-ink)); }

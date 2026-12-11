@@ -1,0 +1,246 @@
+import React from 'react';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {ApiError} from '../api/core';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
+import * as api from '../api/anfReview';
+import * as submissions from '../api/anfReviewSubmission';
+import * as metadata from '../api/anfReviewMetadata';
+import {readReviewCollection} from '../api/reviewCollections';
+import AnfReviewPreparation from './AnfReviewPreparation';
+
+vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
+vi.mock('../api/anfReviewSubmission',()=>({startAnfSubmission:vi.fn(),getPendingAnfSubmission:vi.fn(),resumeAnfSubmission:vi.fn(),archiveCompletedAnfSubmission:vi.fn(),correctRejectedAnfSchedule:vi.fn()}));
+vi.mock('../api/anfReviewMetadata',()=>({readAnfTaskMetadata:vi.fn(),prepareAnfTaskMetadata:vi.fn(),confirmAnfTaskMetadata:vi.fn(),renewUnappliedAnfMetadata:vi.fn()}));
+vi.mock('../api/reviewCollections',async original=>({...await original<typeof import('../api/reviewCollections')>(),readReviewCollection:vi.fn()}));
+const scope:api.AnfScope={employee_id:'fixture-owner',brand_id:'e4df136a99874a164cf5910e8f8921c9',application_id:'p4-anf-hco-review',shop_id:'ANF0S01'};
+const props={scope,taskName:'AF 商品与标签复查',plannedTime:null,onBack:vi.fn(),onDenied:vi.fn()};
+const meta={version:1 as const,scope,submissionKey:'key',name:{display_name:props.taskName,operationId:'op',idempotencyKey:'idem'}};
+const headers=[{index:0,label:'Brand',letter:'A'},{index:1,label:'Price Flag',letter:'B'},{index:2,label:'商品编号',letter:'C'},{index:3,label:'分组',letter:'D'}];
+const sheet=(name:string)=>({name,valid:true,fields:{brand:0,flag:1,code:2},headers,estimated_rows:2,error:null,price_flag_options:[{value:'RL',count:1},{value:'OTHER',count:1}]});
+let pending:submissions.AnfSubmission|null;
+const journal=()=>({version:1,scope,key:'key',phase:'CREATE_PENDING',attempted:{create:false,upload:false,dispatch:false}} as submissions.AnfSubmission);
+const task=()=>({...scope,task_id:'fixture-task',execution_id:'fixture-execution',state:'QUEUED'} as api.AnfTask);
+beforeEach(()=>{
+  vi.clearAllMocks();pending=null;
+  vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(()=>pending);
+  vi.mocked(submissions.startAnfSubmission).mockImplementation(async()=>{pending=journal();return pending;});
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementation(async()=>{pending={...pending!,phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution'};return task();});
+  vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(null);
+  vi.mocked(metadata.prepareAnfTaskMetadata).mockResolvedValue(meta);
+  vi.mocked(metadata.confirmAnfTaskMetadata).mockResolvedValue(meta);
+  vi.mocked(metadata.renewUnappliedAnfMetadata).mockResolvedValue(meta);
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValue({sheets:[sheet('current'),sheet('baseline')]} as api.AnfInspection);
+  vi.mocked(api.previewAnfWorkbook).mockResolvedValue({additive_checked:false,sheets:[{sheet_name:'current',data_rows:2,matched_rows:1,unique_count:1,is_baseline:false}]} as api.AnfPreview);
+  vi.mocked(readReviewCollection).mockResolvedValue({...task(),module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
+});
+afterEach(cleanup);
+it('临时重新核权不取消已发出的只读原表检查，恢复后可继续，不创建任务',async()=>{
+  let requestSignal:AbortSignal|undefined, finish!:(result:api.AnfInspection)=>void;
+  vi.mocked(api.prepareAnfWorkbook).mockImplementation((_scope,_file,signal)=>{
+    requestSignal=signal;return new Promise(resolve=>{finish=resolve;});
+  });
+  const view=render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  view.rerender(<AnfReviewPreparation {...props} suspended/>);
+  expect(requestSignal?.aborted).toBe(false);
+  expect((screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement).disabled).toBe(true);
+  view.rerender(<AnfReviewPreparation {...props}/>);
+  await act(async()=>finish({sheets:[sheet('current')]} as api.AnfInspection));
+  expect(await screen.findByRole('checkbox',{name:'current'})).toBeTruthy();
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledTimes(1);
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+it('真正离开已授权范围时仍取消未完成原表读取',()=>{
+  let requestSignal:AbortSignal|undefined;
+  vi.mocked(api.prepareAnfWorkbook).mockImplementation((_scope,_file,signal)=>{
+    requestSignal=signal;return new Promise(()=>{});
+  });
+  const view=render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  view.unmount();
+  expect(requestSignal?.aborted).toBe(true);
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+it('受保护任务提交遇到重新核权仍立即取消，不能按只读请求继续',async()=>{
+  const view=render(<AnfReviewPreparation {...props}/>);
+  await prepare();
+  let requestSignal:AbortSignal|undefined;
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementation((_scope,_file,signal)=>{
+    requestSignal=signal;return new Promise(()=>{});
+  });
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  await waitFor(()=>expect(requestSignal).toBeInstanceOf(AbortSignal));
+  view.rerender(<AnfReviewPreparation {...props} suspended/>);
+  expect(requestSignal?.aborted).toBe(true);
+  expect(submissions.resumeAnfSubmission).toHaveBeenCalledTimes(1);
+  expect(metadata.confirmAnfTaskMetadata).not.toHaveBeenCalled();
+});
+it('只有权威确认未生效时才在原准备页面修正时间，同任务继续设置',async()=>{
+  pending={...journal(),phase:'SCHEDULE_PENDING',task_id:'fixture-task',scheduled_for:'2035-01-02T02:00:00.000Z',attempted:{create:true,upload:true,dispatch:false,schedule:true}};
+  vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
+  const rejected={...task(),execution_id:undefined,state:'PREPARED',scheduled_for:'2035-01-02T02:00:00Z',schedule_rejection:{outcome:'NOT_APPLIED' as const,due_at:'2035-01-02T02:00:00Z',code:'REVIEW_SCHEDULE_OUTSIDE_BINDING'}};
+  vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce(rejected).mockResolvedValue(task());
+  vi.mocked(submissions.correctRejectedAnfSchedule).mockResolvedValue({...task(),state:'SCHEDULED',schedule_id:'schedule-1',scheduled_for:'2035-01-03T02:00:00Z'});
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
+  const input=await screen.findByLabelText('新的计划时间');
+  fireEvent.change(input,{target:{value:'2035-01-03T10:00'}});
+  fireEvent.click(screen.getByRole('button',{name:'确认修正原任务时间'}));
+  await waitFor(()=>expect(submissions.correctRejectedAnfSchedule).toHaveBeenCalledWith(scope,'key',new Date('2035-01-03T10:00').toISOString(),expect.any(AbortSignal)));
+  await waitFor(()=>expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalled());
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+it('排期提前保留原接收对象，必须明确选新提醒时间才能提交',async()=>{
+  pending={...journal(),phase:'SCHEDULE_PENDING',task_id:'fixture-task',scheduled_for:'2035-01-10T02:00:00.000Z',attempted:{create:true,upload:true,dispatch:false,schedule:true}};
+  vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue({...meta,notification:{operationId:'notify-op',idempotencyKey:'notify-idem',preference:{enabled:true,kind:'person',recipient_id:'cd2a1cb3-aa2d-4a52-87b2-145729f13ef9',remind_at:'2035-01-09T02:00:00Z'}}});
+  vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_id:undefined,state:'PREPARED',scheduled_for:'2035-01-10T02:00:00Z',schedule_rejection:{outcome:'NOT_APPLIED',due_at:'2035-01-10T02:00:00Z',code:'REVIEW_SCHEDULE_OUTSIDE_BINDING'}}).mockResolvedValue(task());
+  vi.mocked(submissions.correctRejectedAnfSchedule).mockResolvedValue(task());
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
+  fireEvent.change(await screen.findByLabelText('新的计划时间'),{target:{value:'2035-01-03T10:00'}});
+  expect((screen.getByRole('button',{name:'确认修正原任务时间'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('新的提醒时间'),{target:{value:'2035-01-03T09:00'}});
+  fireEvent.click(screen.getByRole('button',{name:'确认修正原任务时间'}));
+  await waitFor(()=>expect(submissions.correctRejectedAnfSchedule).toHaveBeenCalledWith(scope,'key',new Date('2035-01-03T10:00').toISOString(),expect.any(AbortSignal),new Date('2035-01-03T09:00').toISOString()));
+});
+async function inspect() {
+  const source=new File(['synthetic fixture'],'source.xlsx');
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[source]}});
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  await screen.findByRole('checkbox',{name:'current'});
+  return source;
+}
+async function prepare() {
+  const source=await inspect();
+  fireEvent.click(screen.getByRole('checkbox',{name:'current'}));
+  fireEvent.change(screen.getByLabelText('活动编号'),{target:{value:'P123'}});
+  fireEvent.click(screen.getByRole('button',{name:'核对原表范围'}));
+  await screen.findByRole('region',{name:'原表范围预览'});
+  return source;
+}
+it('真实来源候选、原表范围及已有任务入口沿用创建框架，不因准备而派发',async ()=>{
+  render(<AnfReviewPreparation {...props}/>);const source=await prepare();
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal));
+  expect(screen.getByRole('checkbox',{name:'OTHER（1）'})).toBeTruthy();
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  const launch=await screen.findByRole('link',{name:'打开员工机执行复查'});
+  expect(launch.getAttribute('href')).toContain('ops-p4-review://start?');
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({activity_id:'P123',sheets:['current']}),undefined,expect.objectContaining({additive_checked:false}));
+  expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal));
+  expect(screen.getByText('此任务尚未接入采集进度，数量与完整性未知。')).toBeTruthy();
+  expect(screen.queryByText('复查通过')).toBeNull();
+});
+it('原表、筛选或活动变化后原预览失效，不能沿用旧确认',async ()=>{
+  render(<AnfReviewPreparation {...props}/>);await prepare();
+  fireEvent.click(screen.getByRole('checkbox',{name:'OTHER（1）'}));
+  expect(screen.queryByRole('region',{name:'原表范围预览'})).toBeNull();
+  expect(screen.getByRole('button',{name:'确认原表并创建任务'}).hasAttribute('disabled')).toBe(true);
+});
+it('累计基准只能选独立工作表，基准和列筛选保留表名内连续空格',async ()=>{
+  const baseline='累计  基准';
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({sheets:[sheet('current'),sheet(baseline)]} as api.AnfInspection);
+  vi.mocked(api.filterAnfWorkbook).mockResolvedValue({values:[{key:'s:selected',label:'选中分组',count:1}]} as api.AnfFilterValues);
+  render(<AnfReviewPreparation {...props}/>);await inspect();
+  fireEvent.click(screen.getByRole('checkbox',{name:'current'}));
+  const basis=screen.getByLabelText('累计基准');
+  expect(within(basis).queryByRole('option',{name:'current'})).toBeNull();
+  fireEvent.change(basis,{target:{value:baseline}});
+  expect((basis as HTMLSelectElement).value).toBe(baseline);
+  fireEvent.click(screen.getByText('添加列筛选'));
+  fireEvent.change(screen.getByLabelText('工作表'),{target:{value:baseline}});
+  expect(within(screen.getByLabelText('筛选列')).getByRole('option',{name:'分组'})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('筛选列'),{target:{value:'3'}});
+  fireEvent.click(screen.getByRole('button',{name:'读取可选值'}));
+  await screen.findByRole('option',{name:'选中分组（1）'});
+  expect(api.filterAnfWorkbook).toHaveBeenCalledWith(scope,expect.any(File),expect.objectContaining({sheet_name:baseline,column_index:3,price_flags:['RL']}),expect.any(AbortSignal),undefined);
+});
+it('原定时选择进入同一提交记录，排期未到点不提供员工机执行入口',async ()=>{
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementation(async()=>{
+    pending={...pending!,phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution',schedule_id:'schedule-1'};
+    return {...task(),state:'SCHEDULED',schedule_id:'schedule-1',scheduled_for:'2035-01-02T02:00:00Z',schedule_status:'SCHEDULED'};
+  });
+  vi.mocked(readReviewCollection).mockResolvedValue({...task(),state:'SCHEDULED',module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
+  render(<AnfReviewPreparation {...props} plannedTime="2035-01-02T10:00:00+08:00"/>);const source=await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  await screen.findByRole('region',{name:'本次复查任务'});
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({activity_id:'P123'}),'2035-01-02T02:00:00.000Z',expect.objectContaining({additive_checked:false}));
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+  expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal));
+});
+it('模板必须重新读取原表并核对表头，带入规则后仍需本次范围预检',async()=>{
+  const preset={kind:'af-hco-review' as const,schema_version:1 as const,parameters:{activity_id:'P456',sheets:['current'],filters:[{sheet_name:'current',price_flags:['OTHER'],columns:[{column_index:3,values:['s:A']}]}],product_source:'DATA_QUERY' as const},column_headers:[{sheet_name:'current',column_index:3,label:'分组'}]};
+  const save=vi.fn();render(<AnfReviewPreparation {...props} preset={preset} onSaveTemplate={save}/>);
+  expect(api.prepareAnfWorkbook).not.toHaveBeenCalled();await inspect();
+  expect((screen.getByLabelText('活动编号') as HTMLInputElement).value).toBe('P456');
+  expect((screen.getByRole('checkbox',{name:'current'}) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole('checkbox',{name:'OTHER（1）'}) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole('button',{name:'确认原表并创建任务'}).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'核对原表范围'}));await screen.findByRole('region',{name:'原表范围预览'});
+  fireEvent.click(screen.getByRole('button',{name:'保存为模板'}));
+  expect(save).toHaveBeenCalledWith(preset);expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+it('新文件同一列已换表头，拒绝静默套用旧筛选',async()=>{
+  const preset={kind:'af-hco-review' as const,schema_version:1 as const,parameters:{activity_id:'P456',sheets:['current'],filters:[{sheet_name:'current',price_flags:['RL'],columns:[{column_index:3,values:['s:A']}]}],product_source:'DATA_QUERY' as const},column_headers:[{sheet_name:'current',column_index:3,label:'旧表头'}]};
+  render(<AnfReviewPreparation {...props} preset={preset}/>);await inspect();
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent','模板的工作表、标记或筛选列与本次原表不一致，请重新核对配置。');
+  expect((screen.getByRole('checkbox',{name:'current'}) as HTMLInputElement).checked).toBe(false);expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+it('提交结果未知保留原journal，恢复只查同任务不另起新键',async ()=>{
+  vi.mocked(submissions.resumeAnfSubmission).mockRejectedValueOnce(new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN'));
+  render(<AnfReviewPreparation {...props}/>);await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  await screen.findByRole('alert');
+  expect(pending).not.toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
+  await screen.findByRole('link',{name:'打开员工机执行复查'});
+  expect(submissions.startAnfSubmission).toHaveBeenCalledTimes(1);
+  expect(submissions.resumeAnfSubmission).toHaveBeenCalledTimes(2);
+});
+it('任务名或提醒未核实前不能唤起执行或清除原任务',async ()=>{
+  vi.mocked(metadata.confirmAnfTaskMetadata).mockRejectedValueOnce(new Error('原设置结果未知'));
+  render(<AnfReviewPreparation {...props}/>);await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  await screen.findByText('原设置结果未知');
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+  expect(screen.getByRole('button',{name:'准备另一项复查'}).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'核对任务设置'}));
+  await waitFor(()=>expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledTimes(2));
+});
+it('明确未保存的设置可重新登记同任务，不重新创建或清除原记录',async ()=>{
+  vi.mocked(metadata.confirmAnfTaskMetadata).mockRejectedValueOnce(new TaskStepNotApplied('name','op'));
+  render(<AnfReviewPreparation {...props}/>);await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  const retry=await screen.findByRole('button',{name:'重新登记任务名称'});
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByRole('link',{name:'打开员工机执行复查'});
+  expect(metadata.renewUnappliedAnfMetadata).toHaveBeenCalledWith(scope,'key',expect.any(TaskStepNotApplied),expect.any(AbortSignal));
+  expect(submissions.startAnfSubmission).toHaveBeenCalledTimes(1);
+  expect(submissions.archiveCompletedAnfSubmission).not.toHaveBeenCalled();
+});
+it('原设置和执行均核实后保留提交历史并关闭创建表单，完整过程回原任务详情读取',async()=>{
+  const done=vi.fn();render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(submissions.archiveCompletedAnfSubmission).toHaveBeenCalledWith(scope,{key:'key',task_id:'fixture-task',execution_id:'fixture-execution'});
+  expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledTimes(1);
+});
+it('读回期间另一标签创建了新记录时，归档仍携带原标识且不能关闭或移除新记录',async()=>{
+  let finish!:(value:never)=>void;
+  vi.mocked(readReviewCollection).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  vi.mocked(submissions.archiveCompletedAnfSubmission).mockRejectedValueOnce(new Error('记录已变化'));
+  const done=vi.fn();render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();
+  fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+  await waitFor(()=>expect(readReviewCollection).toHaveBeenCalled());
+  pending={...pending!,key:'other-key',task_id:'other-task',execution_id:'other-execution'};
+  finish({...task(),collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
+  await screen.findByText('记录已变化');
+  expect(submissions.archiveCompletedAnfSubmission).toHaveBeenCalledWith(scope,{key:'key',task_id:'fixture-task',execution_id:'fixture-execution'});
+  expect(done).not.toHaveBeenCalled();expect(pending.key).toBe('other-key');
+});

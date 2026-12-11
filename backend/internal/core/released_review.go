@@ -262,14 +262,38 @@ func releasedReviewOwner(db *gorm.DB, scope workspaceScope, owner string) error 
 	return nil
 }
 
+// Preparation keeps its original binding while draft. Each stored state must
+// independently be absent (legacy) or exactly FROZEN before execution admission.
+// An explicitly present null is not a legacy absent field.
+func releasedPreparationReady(row serviceTaskWorkspace) bool {
+	var summary map[string]any
+	var payload struct {
+		Task map[string]any `json:"task"`
+	}
+	if json.Unmarshal([]byte(row.Summary), &summary) != nil || json.Unmarshal([]byte(row.Payload), &payload) != nil {
+		return false
+	}
+	for _, body := range []map[string]any{summary, payload.Task} {
+		if value, exists := body["preparation_state"]; exists && value != "FROZEN" {
+			return false
+		}
+	}
+	return true
+}
+
+func reviewPreparationDraft(raw workspaceJSON) bool {
+	var body map[string]any
+	return json.Unmarshal([]byte(raw), &body) == nil && body["preparation_state"] == "DRAFT"
+}
+
 func (a *App) releasedReviewRequest(db *gorm.DB, body map[string]any, owner string) bool {
 	brand, app, task := mapString(body, "brand_id"), mapString(body, "application_id"), mapString(body, "task_id")
 	if mapString(body, "source_application") != "ops-p4-review" || mapString(body, "task_type") != "review" ||
 		!reviewDispatchEnvelope(body) || mapString(body, "target_account_ref") != digest([]string{brand, releasedReviewShop(brand)}) {
 		return false
 	}
-	_, ok := a.releasedReviewWorkspace(db, brand, app, task, owner)
-	return ok
+	row, ok := a.releasedReviewWorkspace(db, brand, app, task, owner)
+	return ok && releasedPreparationReady(row)
 }
 
 func (a *App) releasedReviewWorkspace(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {

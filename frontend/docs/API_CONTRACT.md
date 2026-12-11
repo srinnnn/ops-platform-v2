@@ -239,6 +239,14 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 效率分析读取 `/api/core/v1/admin/execution-timing`，按北京时间日期与可选 `brand_id`、`module_id` 过滤。选择全部时间时保留 `to` 并省略 `from`。`timing_state` 和 `human_effort.state` 区分来源未接入、无有效样本和已有样本。精确机器运行耗时取 `execution_total_ms`。旧服务缺该字段或无有效样本时保留空值。人工工时只计入已确认基准、范围可比且有完成证据的样本。人工数据源不可用（UNAVAILABLE）时单独说明，仍可显示机器耗时。零基准时降低比例为空，投入增加时保留负节省。品牌运营复用 Core 派发统计，按品牌清单筛选，派发状态以 Core 记录为准。
 
+### AF/HCO 原表准备与恢复
+
+当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，普通员工本人提醒及超级管理员选员工的规则不变。
+
+原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。筛选与预览沿现有接口传 `{preparation_id,selection}`，确认时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
+
+准备页的 AF 模板保存包含 `kind=af-hco-review`、`schema_version=1`、原参数与筛选列表头；模板不保存文件、账号或授权。草稿按员工和品牌带到原模板页，保存、归档或断线恢复均核对原提交记录。使用时重新选择原表并核对表头及本次预览。AF 详情独立展示原任务的采集、结论和归档状态，管理中心原三品牌监控保持现有契约。
+
 ### 工作流模板与创建任务入口
 
 从「我的工作流」使用模板时，Portal 带入模板登记的品牌、工作台、应用及模板编号。创建任务页重新读取当前品牌权限、应用入口状态，以 `GET /api/core/v1/me/workflow-templates?brand_id=…&application_id=…` 查询当前员工可用模板。页面只选中范围相同且未归档的记录。切换品牌、工作台或应用会移除模板选择。当前基础版只支持选择模板和准备任务范围，历史执行仍沿用 Core 的发布门禁。

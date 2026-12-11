@@ -22,6 +22,12 @@ CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND)
 COMPONENT_TARGETS = {'core': ('backend', 'ops-core', 'main'),
                      'portal': ('frontend', 'ops-portal', 'build/portal-bee-static-build'),
                      'functions': ('functions', 'ops-p1-data', 'master')}
+APPROVED_FUNCTIONS_BRANCH = 'codex/af-hco-p4-n13-15e7683'
+FUNCTIONS_BRANCH_EXCLUSIONS = {
+    'p4/tools/columbia/manifest.json': 'employee_client',
+    'p4/tools/rapido/manifest.json': 'employee_client',
+    'p2-image/backend/requirements.txt': 'outside_component_scope',
+}
 HEX256 = re.compile(r'[a-f0-9]{64}')
 
 
@@ -282,6 +288,10 @@ def explicit_company_mapping(record, name, component, before, after, repo):
                 raise ValueError('Equivalent replacement requires fixed target objects')
             if role == 'source_only' and item.get('source_only_kind') not in ('local_validation', 'employee_client', 'outside_component_scope'):
                 raise ValueError('Source-only disposition requires an explicit delivery role')
+            if (role == 'source_only' and name == 'functions'
+                    and component.get('target_branch') == APPROVED_FUNCTIONS_BRANCH and path in FUNCTIONS_BRANCH_EXCLUSIONS):
+                if item.get('source_only_kind') != FUNCTIONS_BRANCH_EXCLUSIONS[path] or path in before or path in after:
+                    raise ValueError('Approved Functions exclusion requires its reviewed role and absence from both company trees: ' + path)
             if role == 'source_only' and replacements:
                 raise ValueError('Source-only cannot claim a replacement')
             seen = set()
@@ -474,8 +484,10 @@ def validate_candidate(record, current, source, source_tree_id, component_trees,
         raise ValueError('Candidate mapping must cover every component file, blob and mode exactly')
     for name, (prefix, repository, branch) in COMPONENT_TARGETS.items():
         component = record['components'][name]
-        if ((component.get('source_prefix'), component.get('target_repository'), component.get('target_branch')) !=
-                (prefix, repository, branch) or component.get('source_tree_id') != component_trees[name]):
+        branch_matches = component.get('target_branch') == branch or (
+            name == 'functions' and component.get('target_branch') == APPROVED_FUNCTIONS_BRANCH)
+        if ((component.get('source_prefix'), component.get('target_repository')) !=
+                (prefix, repository) or not branch_matches or component.get('source_tree_id') != component_trees[name]):
             raise ValueError('Candidate component tree or delivery target mismatch: ' + name)
         for field in ('target_base_sha', 'delivery_sha', 'target_tree_id'):
             if component.get(field) is not None and not SHA.fullmatch(component[field]):

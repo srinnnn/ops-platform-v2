@@ -350,3 +350,78 @@ func TestReleasedReviewStoredIdentityBindingAndRevocation(t *testing.T) {
 		})
 	}
 }
+
+func TestReleasedPreparationRequiresBothStoredStates(t *testing.T) {
+	for _, c := range []struct {
+		name, summary, payload string
+		ready                  bool
+	}{
+		{"legacy", `{}`, `{"task":{}}`, true},
+		{"frozen", `{"preparation_state":"FROZEN"}`, `{"task":{"preparation_state":"FROZEN"}}`, true},
+		{"legacy-summary", `{}`, `{"task":{"preparation_state":"FROZEN"}}`, true},
+		{"legacy-payload", `{"preparation_state":"FROZEN"}`, `{"task":{}}`, true},
+		{"draft-summary", `{"preparation_state":"DRAFT"}`, `{"task":{"preparation_state":"FROZEN"}}`, false},
+		{"draft-payload", `{"preparation_state":"FROZEN"}`, `{"task":{"preparation_state":"DRAFT"}}`, false},
+		{"null-summary", `{"preparation_state":null}`, `{"task":{"preparation_state":"FROZEN"}}`, false},
+		{"null-payload", `{"preparation_state":"FROZEN"}`, `{"task":{"preparation_state":null}}`, false},
+		{"empty-state", `{"preparation_state":""}`, `{"task":{}}`, false},
+		{"unknown-state", `{}`, `{"task":{"preparation_state":"READY"}}`, false},
+		{"wrong-type", `{"preparation_state":{}}`, `{"task":{}}`, false},
+		{"invalid-summary", `{`, `{"task":{}}`, false},
+		{"invalid-payload", `{}`, `{"task":[]}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			row := serviceTaskWorkspace{Summary: workspaceJSON(c.summary), Payload: workspaceJSON(c.payload)}
+			if got := releasedPreparationReady(row); got != c.ready {
+				t.Fatalf("ready=%v, want %v", got, c.ready)
+			}
+		})
+	}
+}
+
+func TestReleasedPreparationDraftCanBindButCannotDispatchOrSchedule(t *testing.T) {
+	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+		t.Run(brand, func(t *testing.T) {
+			f := newReleasedReviewFixture(t, brand)
+			task := "prepared-draft"
+			req := f.workspaceRequest(task)
+			var summary map[string]any
+			if err := json.Unmarshal(req.Summary, &summary); err != nil {
+				t.Fatal(err)
+			}
+			summary["preparation_state"] = "DRAFT"
+			req.Summary = mustJSON(summary)
+			req.Payload = mustJSON(map[string]any{"task": summary, "archive": map[string]any{}})
+			f.send(t, "POST", f.workspacePath(), "", f.workspace, req, 201)
+			intent := f.scope(task)
+			intent["employee_id"] = "user"
+			f.send(t, "POST", "/service-task-intents", "", f.workload, intent, 200)
+			binding := f.scope(task)
+			delete(binding, "task_id")
+			f.send(t, "PUT", "/service-task-bindings/"+task, f.login, "", binding, 200)
+			for _, states := range [][2]any{{"DRAFT", "DRAFT"}, {"DRAFT", "FROZEN"}, {"FROZEN", "DRAFT"}, {nil, "FROZEN"}, {"FROZEN", nil}} {
+				summary["preparation_state"] = states[0]
+				storedSummary := mustJSON(summary)
+				summary["preparation_state"] = states[1]
+				payload := mustJSON(map[string]any{"task": summary, "archive": map[string]any{}})
+				if err := f.a.DB.Model(&serviceTaskWorkspace{}).Where("task_id = ?", task).Updates(map[string]any{"summary": string(storedSummary), "payload": string(payload)}).Error; err != nil {
+					t.Fatal(err)
+				}
+				if f.a.releasedReviewRequest(f.a.DB, f.envelope(task), "user") {
+					t.Fatalf("unfrozen states admitted: %v", states)
+				}
+				f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 503)
+				f.send(t, "POST", "/automation/my-review-schedules", f.login, "", map[string]any{"due_at": now().Add(time.Minute), "envelope": f.envelope(task)}, 503)
+			}
+			var executions int64
+			if err := f.a.DB.Model(&Execution{}).Count(&executions).Error; err != nil || executions != 0 {
+				t.Fatalf("draft created executions: %d, %v", executions, err)
+			}
+			summary["preparation_state"] = "FROZEN"
+			if err := f.a.DB.Model(&serviceTaskWorkspace{}).Where("task_id = ?", task).Updates(map[string]any{"summary": string(mustJSON(summary)), "payload": string(mustJSON(map[string]any{"task": summary, "archive": map[string]any{}}))}).Error; err != nil {
+				t.Fatal(err)
+			}
+			f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 202)
+		})
+	}
+}

@@ -245,6 +245,118 @@ class CompanyGitObjectTests(unittest.TestCase):
         graft=repo/'info/grafts';graft.parent.mkdir(exist_ok=True);graft.write_text(good+'\n')
         with self.assertRaisesRegex(ValueError,'grafts'):checker.validate_company_git_trees(self.record,self.repos)
 
+class FunctionsBranchExclusionTests(unittest.TestCase):
+    setUp = CompanyGitObjectTests.setUp
+    tearDown = CompanyGitObjectTests.tearDown
+    command = CompanyGitObjectTests.command
+    blob = CompanyGitObjectTests.blob
+    commit = CompanyGitObjectTests.commit
+
+    def mktree(self, repo, files):
+        nested = {}
+        for path, oid in files.items():
+            node = nested
+            parts = path.split('/')
+            for part in parts[:-1]:
+                node = node.setdefault(part, {})
+            node[parts[-1]] = oid
+        def write(node):
+            lines = ['040000 tree ' + write(value) + '\t' + name if isinstance(value, dict)
+                     else '100644 blob ' + value + '\t' + name for name, value in sorted(node.items())]
+            return self.command(repo, ['mktree'], ('\n'.join(lines) + '\n').encode())
+        return write(nested)
+
+    def configure(self, present_before=(), present_after=(), *, branch=checker.APPROVED_FUNCTIONS_BRANCH, successor=False):
+        # Synthetic company Git history: cleanup is a prior approved commit,
+        # never a deletion performed or excused by this candidate validator.
+        repo = self.repos['functions']
+        original_base, _, _, canonical, retained = self.original['functions']
+        clean = {'app.py': canonical, 'company-only.cfg': retained}
+        seed = {**clean, **{path: retained for path in checker.FUNCTIONS_BRANCH_EXCLUSIONS}}
+        seed_commit = self.commit(repo, self.mktree(repo, seed), original_base)
+        before = {**clean, **{path: retained for path in present_before}}
+        base = self.commit(repo, self.mktree(repo, before), seed_commit)
+        if successor:
+            base = self.commit(repo, self.mktree(repo, before), base)
+        after = {**clean, **{path: retained for path in present_after}}
+        target = self.mktree(repo, after)
+        component = self.record['components']['functions']
+        component.update(target_branch=branch, target_base_sha=base,
+                         delivery_sha=self.commit(repo, target, base), target_tree_id=target)
+        items = [{'component': 'functions', 'path': 'functions/app.py', 'component_path': 'app.py',
+                  'mode': '100644', 'git_object_id': canonical, 'company_path': 'app.py',
+                  'company_mode': '100644', 'company_git_object_id': canonical,
+                  'base_mode': '100644', 'base_git_object_id': canonical,
+                  'role': 'source_exact', 'reason': 'Synthetic worker source'}]
+        for path, kind in checker.FUNCTIONS_BRANCH_EXCLUSIONS.items():
+            items.append({'component': 'functions', 'path': 'functions/' + path, 'component_path': path,
+                          'mode': '100644', 'git_object_id': canonical, 'company_path': None,
+                          'company_mode': None, 'company_git_object_id': None, 'base_mode': None,
+                          'base_git_object_id': None, 'role': 'source_only', 'source_only_kind': kind,
+                          'reason': 'Synthetic reviewed exclusion from an already-clean company base'})
+        self.record['file_mapping'] = [item for item in self.record['file_mapping'] if item['component'] != 'functions'] + items
+        component['preserved_company_files'] = [dict(path=p, mode='100644', git_object_id=oid)
+                                                for p, oid in sorted(before.items()) if p != 'app.py']
+        return items
+
+    def validate(self):
+        component = self.record['components']['functions']
+        receipt = {key: component[key] for key in ('target_base_sha', 'delivery_sha', 'target_tree_id',
+                                                  'source_tree_id', 'preserved_company_files')}
+        receipt.update(source_commit=self.record['source_commit'],
+                       file_mapping=[item for item in self.record['file_mapping'] if item['component'] == 'functions'],
+                       company_additions=[])
+        path = 'governance/evidence/functions-preserve.json'
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(receipt).encode()
+        file.write_bytes(raw)
+        component.update(preservation_receipt_path=path, preservation_receipt_sha256=hashlib.sha256(raw).hexdigest())
+        with patch.object(checker, 'ROOT', self.root):
+            checker.validate_company_git_trees(self.record, self.repos)
+
+    def test_three_reviewed_exclusions_accept_clean_base_and_its_successor(self):
+        self.assertEqual(checker.FUNCTIONS_BRANCH_EXCLUSIONS, {
+            'p4/tools/columbia/manifest.json': 'employee_client',
+            'p4/tools/rapido/manifest.json': 'employee_client',
+            'p2-image/backend/requirements.txt': 'outside_component_scope'})
+        for successor in (False, True):
+            with self.subTest(successor=successor):
+                self.configure(successor=successor)
+                self.validate()
+
+    def test_reviewed_exclusions_reject_files_in_either_company_tree_and_master_cannot_delete(self):
+        for path in checker.FUNCTIONS_BRANCH_EXCLUSIONS:
+            for before, after in (((path,), (path,)), ((), (path,))):
+                self.configure(before, after)
+                with self.subTest(path=path, before=before), self.assertRaisesRegex(ValueError, 'absence from both company trees'):
+                    self.validate()
+            self.configure((path,), (), branch='master')
+            with self.subTest(path=path, branch='master'), self.assertRaisesRegex(ValueError, 'base file was deleted'):
+                self.validate()
+
+    def test_reviewed_exclusions_still_require_empty_target_tuple_exact_kind_and_reason(self):
+        for field, value in (('company_path', 'other.py'), ('company_mode', '100644'),
+                             ('company_git_object_id', 'a' * 40), ('base_mode', '100644'),
+                             ('base_git_object_id', 'b' * 40), ('reason', ''),
+                             ('source_only_kind', 'local_validation')):
+            items = self.configure()
+            items[1][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate()
+
+    def test_unrelated_source_only_still_can_preserve_different_company_source(self):
+        self.configure()
+        canonical, retained = self.original['functions'][3:]
+        self.record['file_mapping'].append({'component': 'functions', 'path': 'functions/company-only.cfg',
+            'component_path': 'company-only.cfg', 'mode': '100644', 'git_object_id': canonical,
+            'company_path': None, 'company_mode': None, 'company_git_object_id': None,
+            'base_mode': None, 'base_git_object_id': None, 'role': 'source_only',
+            'source_only_kind': 'local_validation', 'reason': 'Synthetic company-only configuration stays unchanged'})
+        self.assertNotEqual(canonical, retained)
+        self.validate()
+
+
 class ExplicitCompanyMappingTests(unittest.TestCase):
     setUp = CompanyGitObjectTests.setUp
     tearDown = CompanyGitObjectTests.tearDown

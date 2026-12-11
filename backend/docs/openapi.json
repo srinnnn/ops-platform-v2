@@ -11188,9 +11188,108 @@
         }
       }
     },
+    "/api/core/v1/me/task-notification-employees": {
+      "get": {
+        "description": "Superadmin-only search of active employees with unique trusted self bindings in an authorized business scope. Returns personal recipient UUIDs and employee names, never Feishu identifiers.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "minLength": 2,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "recipient_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "recipient_id",
+                          "display_name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "type": "array"
+                    },
+                    "state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "items",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Trusted personal recipient directory"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Missing or unauthorized business scope"
+          },
+          "422": {
+            "description": "Invalid query or business scope"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/me/task-notification-recipients": {
       "get": {
-        "description": "Current employee's authorized directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Read only.",
+        "description": "Current employee's authorized legacy directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Reading this directory does not grant permission to send; legacy scoped recipients require superadmin send authorization.",
         "parameters": [
           {
             "in": "query",
@@ -11294,6 +11393,95 @@
           },
           "422": {
             "description": "Invalid search or scope"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/task-notification-self": {
+      "get": {
+        "description": "Return only the authenticated employee trusted self binding after validating the requested business scope. No search, no new tables, no Feishu identifier disclosure.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "has_more": {
+                      "const": false
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "recipient_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "recipient_id",
+                          "display_name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 1,
+                      "type": "array"
+                    },
+                    "state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "items",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Trusted personal recipient directory"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Missing or unauthorized business scope"
+          },
+          "422": {
+            "description": "Invalid query or business scope"
           },
           "503": {
             "description": "Dependency unavailable or outcome unknown"

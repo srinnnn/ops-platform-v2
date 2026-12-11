@@ -309,6 +309,8 @@ PostgreSQL 迁移 `0013_biore_report_rules` 依赖 `0011_service_task_workspaces
 
 TaskNotification 保存执行、员工、授权接收绑定、飞书应用快照、接收标识快照、原任务生成的文本、提醒时间、状态、认领期限、消息编号、版本及重试时间。执行号、触发类型和事件版本联合唯一，状态和提醒时间联合索引用于扫描。REMINDER 行保存 Enabled 偏好，WAITING_FOR_USER 行在有效租约、BUSY 资源及唯一已认证事件均核对后生成。
 
+本人关联复用现有 TaskNotificationRecipientBinding，不新增表或字段：brand_id、application_id 同为空且 kind=person 的记录专门表示已受信核实的员工本人飞书映射。employee_id 与 provider_application_id 固定归属；不得由姓名、联系人数量或普通范围绑定自动推断。每员工、每飞书应用必须只有一条有效本人映射，读取、登记和实际发送均核对唯一性及当前业务授权；缺失或重复时不选、不发。受信维护流程可以复用已核实的本人标识，不能跨飞书应用复制标识。原非空品牌/应用的范围绑定保留原语义。
+
 TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌、应用、个人或群及飞书身份映射。普通员工 API 不创建和修改绑定。修改绑定不会改变已保存投递的接收人或所属飞书应用，发送前检测快照不一致并抑制。
 
 先持久认领再发送，成功后记录 ACCEPTED 和 message_id，同时记录发送审计。认领后进程中断或提交结果不确定时保留 CLAIMED，超期归 UNKNOWN。取消、撤权、员工停用等资格变化在最终发送前重检。外部消息不具有数据库回滚能力，UNKNOWN 需核对原投递，不能盲目重放。

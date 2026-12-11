@@ -257,38 +257,100 @@ func TestPlatformValidationUnknownDoesNotStartAnotherExecution(t *testing.T) {
 	}
 }
 
-func TestPlatformValidationNotificationScansDoNotTouchOutsideScope(t *testing.T) {
-	a := notificationFixture(t)
-	a.Config.PlatformValidation = &PlatformValidationConfig{BrandID: "nb", EmployeeID: "user", NotificationRecipientID: "a1111111-1111-4111-8111-111111111111"}
-	rows := []TaskNotification{
-		{ID: "outside-pending", ExecutionID: "ne", EmployeeID: "user", Trigger: "REMINDER", Enabled: true, Status: "PENDING", RemindAt: now().Add(-time.Minute), Revision: 1},
-		{ID: "outside-claimed", ExecutionID: "ne", EmployeeID: "user", Trigger: "WAITING_FOR_USER", EventRevision: 4, Status: "CLAIMED", ClaimUntil: now().Add(-time.Minute), Revision: 1},
-	}
-	if err := a.DB.Create(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := a.DB.Model(&Execution{}).Where("id = ?", "ne").Update("state", "WAITING_FOR_USER").Error; err != nil {
-		t.Fatal(err)
-	}
-	sender := &notificationTestSender{}
-	if err := a.RunTaskNotificationPass(context.Background(), sender); err != nil {
-		t.Fatal(err)
-	}
-	var after []TaskNotification
-	if err := a.DB.Order("id").Find(&after).Error; err != nil {
-		t.Fatal(err)
-	}
-	// Store and compare in deterministic order rather than accepting a zero send
-	// count alone: expiry/suppression/WAIT enqueue are writes too.
-	if len(after) != 2 || sender.calls != 0 {
-		t.Fatalf("rows%d sends%d", len(after), sender.calls)
-	}
-	for _, row := range after {
-		for _, old := range rows {
-			if row.ID == old.ID && digest(row) != digest(old) {
-				t.Fatalf("outside row changed: %s", row.ID)
+func TestPlatformValidationConfigurationCoexistsWithBusinessNotifications(t *testing.T) {
+	for _, revoked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "authorized", true: "revoked"}[revoked], func(t *testing.T) {
+			a := notificationFixture(t)
+			// Retain an unrelated acceptance configuration whose application/brand
+			// is not enabled. It must neither grant access nor close business work.
+			a.Config.PlatformValidation = &PlatformValidationConfig{BrandID: "disabled-validation", EmployeeID: "admin", NotificationRecipientID: "b2222222-2222-4222-8222-222222222222"}
+			configuration := digest(a.Config.PlatformValidation)
+			pref := notificationCreate(t, a)
+			seedTrustedNotificationWait(t, a, 1)
+			stale := TaskNotification{ID: "business-expired-claim", ExecutionID: "ne", EmployeeID: "user", Trigger: "WAITING_FOR_USER", EventRevision: 9, Status: "CLAIMED", ClaimUntil: now().Add(-time.Minute), Revision: 1}
+			if err := a.DB.Create(&stale).Error; err != nil {
+				t.Fatal(err)
 			}
+			if revoked {
+				if err := a.DB.Model(&Grant{}).Where("id = ?", "ng").Update("status", "REVOKED").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			sender := &notificationTestSender{result: feishu.Result{Status: feishu.Accepted, MessageID: "om_synthetic_business"}}
+			for i := 0; i < 2; i++ {
+				if err := a.RunTaskNotificationPass(context.Background(), sender); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var reminder, wait, expired TaskNotification
+			if err := a.DB.Take(&reminder, "id = ?", pref.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := a.DB.Take(&wait, "execution_id = ? AND trigger = ? AND event_revision = ?", "ne", "WAITING_FOR_USER", 1).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := a.DB.Take(&expired, "id = ?", stale.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			status, calls := "ACCEPTED", 2
+			if revoked {
+				status, calls = "SUPPRESSED", 0
+			}
+			if reminder.Status != status || wait.Status != status || expired.Status != "UNKNOWN" || sender.calls != calls || configuration != digest(a.Config.PlatformValidation) {
+				t.Fatalf("reminder=%s wait=%s expired=%s calls=%d", reminder.Status, wait.Status, expired.Status, sender.calls)
+			}
+			if _, err := a.platformValidationOwner(a.DB, Principal{Kind: "employee", EmployeeID: "admin"}); err == nil {
+				t.Fatal("disabled acceptance application became authorized")
+			}
+		})
+	}
+}
+
+func TestPlatformValidationCreateRejectsOtherConfiguredRecipient(t *testing.T) {
+	a := validationHTTPFixture(t, true)
+	c := a.Config.PlatformValidation
+	other := TaskNotificationRecipientBinding{ID: "b2222222-2222-4222-8222-222222222222", EmployeeID: c.EmployeeID, BrandID: c.BrandID, ApplicationID: platformValidationApplication, Kind: "person", ProviderApplicationID: "fixture-app", ProviderID: "ou_other_synthetic", Active: true}
+	if err := a.DB.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	body := `{"task_id":"reject-other-recipient","display_name":"合成验收","require_confirmation":false,"notification":{"recipient_id":"` + other.ID + `"}}`
+	response := receiptHTTP(a, "POST", "/api/core/v1/me/platform-validation/tasks", "admin", receiptTestOperation, receiptTestKey, body)
+	requireReceiptHTTP(t, response, 403, "PERMISSION_DENIED")
+	var count int64
+	if err := a.DB.Model(&Execution{}).Where("source_application = ?", platformValidationSource).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("rejected task persisted: count=%d err=%v", count, err)
+	}
+}
+
+func TestPlatformValidationAndBusinessNotificationsBothApproved(t *testing.T) {
+	a := validationFixture(t)
+	seedNotificationFixture(t, a)
+	c := a.Config.PlatformValidation
+	c.NotificationRecipientID = "b2222222-2222-4222-8222-222222222222"
+	business := notificationCreate(t, a)
+	ex := validationCreate(t, a, "coexisting-approved", false, nil)
+	binding := TaskNotificationRecipientBinding{ID: c.NotificationRecipientID, EmployeeID: c.EmployeeID, BrandID: c.BrandID, ApplicationID: platformValidationApplication, Kind: "person", ProviderApplicationID: "fixture-app", ProviderID: "ou_synthetic_acceptance", Active: true}
+	if err := a.DB.Create(&binding).Error; err != nil {
+		t.Fatal(err)
+	}
+	acceptance := TaskNotification{ID: newID(), ExecutionID: ex.ID, EmployeeID: ex.EmployeeID, Trigger: "REMINDER", Enabled: true, RecipientID: binding.ID, ProviderID: binding.ProviderID, ProviderApplicationID: binding.ProviderApplicationID, Kind: binding.Kind, Text: "合成验收提醒", Status: "PENDING", RemindAt: now().Add(-time.Minute), Revision: 1}
+	if err := a.DB.Create(&acceptance).Error; err != nil {
+		t.Fatal(err)
+	}
+	sender := &notificationTestSender{result: feishu.Result{Status: feishu.Accepted, MessageID: "om_synthetic_coexist"}}
+	for i := 0; i < 2; i++ {
+		if err := a.RunTaskNotificationPass(context.Background(), sender); err != nil {
+			t.Fatal(err)
 		}
+	}
+	for _, id := range []string{business.ID, acceptance.ID} {
+		var row TaskNotification
+		if err := a.DB.Take(&row, "id = ?", id).Error; err != nil || row.Status != "ACCEPTED" {
+			t.Fatalf("status=%s err=%v", row.Status, err)
+		}
+	}
+	if sender.calls != 2 {
+		t.Fatalf("calls=%d", sender.calls)
 	}
 }
 

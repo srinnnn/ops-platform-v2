@@ -196,8 +196,10 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			responses["404"] = map[string]any{"description": "No matching part visible to this task owner"}
 		}
 		delete(responses, "409")
+	case "/api/core/v1/me/task-notification-self", "/api/core/v1/me/task-notification-employees":
+		notificationIdentityOperation(op, responses, path, params)
 	case "/api/core/v1/me/task-notification-recipients":
-		op["description"] = "Current employee's authorized directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Read only."
+		op["description"] = "Current employee's authorized legacy directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Reading this directory does not grant permission to send; legacy scoped recipients require superadmin send authorization."
 		field := map[string]any{"type": "string"}
 		for _, k := range []string{"brand_id", "application_id", "kind", "q"} {
 			schema := field

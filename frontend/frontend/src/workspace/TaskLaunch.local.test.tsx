@@ -49,7 +49,7 @@ it('opens the existing preparation from the unchanged Create Task button only af
   vi.mocked(coreRequest).mockResolvedValue(available);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
@@ -63,7 +63,7 @@ it('passes the workstation schedule to the existing review form and rejects a st
   vi.mocked(coreRequest).mockResolvedValue(available);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
   await waitFor(()=>expect(button.disabled).toBe(false));
@@ -87,7 +87,7 @@ it.each(['personal','company'])('passes the current authorized %s template prefe
     const select=screen.getByRole('combobox',{name:'使用模板（可选）'}) as HTMLSelectElement;
     expect(select.value).toBe('test-template');
   });
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   expect((await screen.findByLabelText('模板工作表')).textContent).toBe('第二张');
@@ -159,18 +159,17 @@ it('uses the pinned local desktop draft contract without changing the file ident
 
 const recipientID='80000000-0000-4000-8000-000000000003';
 function recipientTransport(path:string){
-  return Promise.resolve(path.startsWith('/me/task-notification-recipients?')?
+  return Promise.resolve(path.startsWith('/me/task-notification-self?')?
     {state:'AVAILABLE',items:[{recipient_id:recipientID,display_name:'合成个人'}],has_more:false}:available);
 }
-it('requires a selected authorized contact and passes an immediate preference without a fabricated date',async()=>{
+it('自动绑定本人并传递立即提醒设置，不伪造提醒时间',async()=>{
   vi.mocked(coreRequest).mockImplementation(recipientTransport as never);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('选择接收对象'),{target:{value:'合成'}});
-  fireEvent.click(await screen.findByRole('button',{name:'合成个人'}));
+  await waitFor(()=>expect(document.querySelector<HTMLInputElement>('[name="recipient_id"]')?.value).toBe(recipientID));
   await waitFor(()=>expect(button.disabled).toBe(false));
   fireEvent.click(button);
   expect((await screen.findByLabelText('复查通知设置')).textContent).toBe(JSON.stringify({enabled:true,kind:'person',recipient_id:recipientID}));
@@ -180,8 +179,7 @@ it('does not retain a recipient while an authorization snapshot is refreshed',as
   function page(snapshot:object){return <MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]}
     brand={bioreBrand} apps={[app]} employee="fixture" accessSnapshot={snapshot} onClose={vi.fn()}/></MemoryRouter>;}
   const view=render(page({}));
-  fireEvent.change(screen.getByLabelText('选择接收对象'),{target:{value:'合成'}});
-  fireEvent.click(await screen.findByRole('button',{name:'合成个人'}));
+  await waitFor(()=>expect(document.querySelector<HTMLInputElement>('[name="recipient_id"]')?.value).toBe(recipientID));
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
   await waitFor(()=>expect(button.disabled).toBe(false));
@@ -192,8 +190,7 @@ it('blocks a stale custom reminder and preserves the exact scheduled choice',asy
   vi.mocked(coreRequest).mockImplementation(recipientTransport as never);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
-  fireEvent.change(screen.getByLabelText('选择接收对象'),{target:{value:'合成'}});
-  fireEvent.click(await screen.findByRole('button',{name:'合成个人'}));
+  await waitFor(()=>expect(document.querySelector<HTMLInputElement>('[name="recipient_id"]')?.value).toBe(recipientID));
   fireEvent.click(screen.getByRole('radio',{name:'定时执行'}));
   fireEvent.change(screen.getByLabelText('计划执行时间'),{target:{value:'2099-01-01T12:00'}});
   fireEvent.change(screen.getByLabelText('提醒时间（自定义）'),{target:{value:'2099-01-01T12:01'}});
@@ -211,7 +208,7 @@ it('refuses sensitive execution when the application has no server-side approval
   vi.mocked(coreRequest).mockResolvedValue(available);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
   await waitFor(()=>expect(button.disabled).toBe(false));
@@ -226,7 +223,7 @@ it('requires a meaningful task name and carries the trimmed value to the origina
   vi.mocked(coreRequest).mockResolvedValue(available);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   await screen.findByText(/复查准备页沿用/);
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
@@ -250,8 +247,26 @@ it.each([503,'network'] as const)('原Biore准备重核%s仍按原规则清除�
     return {items:[],next_cursor:null} as never;
   });
   const page=(snapshot:object)=><MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand} apps={[app]} employee="fixture" accessSnapshot={snapshot} onClose={vi.fn()}/></MemoryRouter>;
-  const view=render(page({}));fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'原Biore准备'}});
+  const view=render(page({}));fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'原Biore准备'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;await waitFor(()=>expect(button.disabled).toBe(false));fireEvent.click(button);
   const input=await screen.findByLabelText('复查准备值');phase='failure';view.rerender(page({}));await screen.findByText('暂时无法核对应用状态。');expect(input.isConnected).toBe(false);
   phase='pending';fireEvent.click(screen.getByRole('button',{name:'重新核对'}));await waitFor(()=>expect(screen.queryByText('暂时无法核对应用状态。')).toBeNull());expect(screen.queryByLabelText('复查准备值')).toBeNull();
+});
+
+it('超管必须明确选择员工后才能创建任务并传递该员工的提醒设置',async()=>{
+  vi.mocked(coreRequest).mockImplementation(((path:string)=>Promise.resolve(path.startsWith('/me/task-notification-employees?')?
+    {state:'AVAILABLE',items:[{recipient_id:recipientID,display_name:'合成员工'}],has_more:false}:available)) as never);
+  render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
+    apps={[app]} employee="fixture" isSuperadmin onClose={vi.fn()}/></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成超管任务'}});
+  await screen.findByLabelText('选择接收员工');
+  const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('选择接收员工'),{target:{value:'合成'}});
+  const employee=await screen.findByRole('button',{name:'合成员工'});
+  expect(button.disabled).toBe(true);
+  fireEvent.click(employee);
+  await waitFor(()=>expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect((await screen.findByLabelText('复查通知设置')).textContent).toBe(JSON.stringify({enabled:true,kind:'person',recipient_id:recipientID}));
 });

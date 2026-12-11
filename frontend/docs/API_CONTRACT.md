@@ -249,7 +249,7 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 ### A17 通用任务提醒接线
 
-员工通过 `GET /me/task-notification-recipients` 选择 Core 当前授权目录中的 UUID。创建入口保存品牌、应用、员工及授权快照，输入文字不能作为收件人。定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
+员工勾选“通过飞书提醒我”后，通过 `GET /me/task-notification-self?brand_id=...&application_id=...` 自动取得登录员工已核实的本人绑定，普通员工不再搜索或选择联系人。超级管理员通过 `/me/task-notification-employees?brand_id=...&application_id=...&q=...` 搜索并选择员工，不能手填收件标识。仅唯一有效的本人绑定可以提交；未绑定、重复绑定或读取失败时阻止带提醒提交。创建入口保存品牌、应用、员工及授权快照；范围或授权快照改变立即撤销旧选择。定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
 
 既有本机复查入口确认并取得真实 `execution_id` 后，调用 `POST /me/executions/{execution_id}/notifications`，body 为 `{recipient_id,remind_at?}`，携带持久保存的 `Operation-Id` 与 `Idempotency-Key`。首次响应和同键重放响应不视为送达证明：读取原 `/operations/{operation_id}` 的 COMMITTED 回执，再 GET 同执行通知核对原接收人、时间和模式，按服务端 `result_ref.execution_id` 核对对象及版本并完成 OBJECT_VERIFIED，释放写入门禁。通知 ACCEPTED、UNKNOWN、SUPPRESSED 等保持 Core 原语义，页面保存成功不等于飞书送达。
 

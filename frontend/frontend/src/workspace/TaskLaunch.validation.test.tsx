@@ -21,7 +21,7 @@ async function open(close=vi.fn()){
  render(<MemoryRouter initialEntries={['/workspace/create?brand_id=isolated-brand&module=P1&application_id=platform-validation']}><TaskLaunch brand={brand.brand_id} apps={[app]} directory={{brands:[brand]}} employee="owner" onClose={close}/></MemoryRouter>);
  await screen.findByText('当前应用暂无可用模板。');
  fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'隔离任务'}});
- fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));return close;
+ fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));return close;
 }
 it('uses the confirmed modal for only the explicitly released validation application',async()=>{
  const close=await open();vi.mocked(resumeValidationSubmission).mockImplementation(async()=>{stored=null;return {execution_id:'exec'} as never;});

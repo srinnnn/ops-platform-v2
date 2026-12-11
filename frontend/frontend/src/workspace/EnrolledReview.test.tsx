@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import EnrolledReview from './EnrolledReview';
 import type { Shop } from './reviewEnrollment';
@@ -6,7 +6,7 @@ import { saveReviewFile } from './reviewEnrollment';
 
 vi.mock('../api/http.js',async original=>({...await original<typeof import('../api/http.js')>(),csrfValue:()=> 'fixture-csrf'}));
 vi.mock('./reviewEnrollment',async original=>({...await original<typeof import('./reviewEnrollment')>(),saveReviewFile:vi.fn()}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();vi.restoreAllMocks();});
 const shop:Shop={tool:'rapido',brand_id:'fixture-brand',application_id:'fixture-app',shop_id:'fixture-shop',label:'测试店铺'};
 const task={...shop,employee_id:'fixture-employee',operation:'coupon',task_id:'a'.repeat(32),standard_sha256:'b'.repeat(64),state:'PREPARED'};
 const actions=['view','execute','file.upload'];
@@ -280,4 +280,93 @@ it.each(['task','execution','owner','brand'] as const)('详情补交拒绝返回
   fireEvent.submit(screen.getByRole('button',{name:'补交并读取原任务'}).closest('form')!);
   expect((await screen.findByRole('alert')).textContent).toContain('返回的任务与当前选择不符');
   expect(screen.getByText('任务 aaaaaaaa')).toBeTruthy();
+});
+
+
+it('同店同原表预览确认只编码一次，换店与换文件重新编码且失败保留原结果',async()=>{
+  let selected=new File(['first synthetic workbook'],'source.xlsx');
+  const NativeFormData=FormData;
+  vi.stubGlobal('FormData',class extends NativeFormData{constructor(form?:HTMLFormElement){super(form);if(form)this.set('brand',selected);}});
+  const reads=vi.spyOn(FileReader.prototype,'readAsDataURL');
+  const bodies:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
+    if(options?.method!=='POST')return Response.json({items:[]});
+    bodies.push(JSON.parse(String(options.body)));
+    if(path.includes('/preview?'))return Response.json({preview_sha256:'d'.repeat(64),preview:{sheet:'活动',column:'A'}});
+    return Response.json({detail:'SERVICE_UNAVAILABLE'},{status:503});
+  }));
+  const other={...columbiaShop,shop_id:'other-shop',label:'第二店铺'};
+  render(<EnrolledReview shops={[columbiaShop,other]} employee={task.employee_id} actions={actions} onDenied={()=>{}}/>);
+  fireEvent.change(screen.getByLabelText('店铺'),{target:{value:shop.shop_id}});
+  fireEvent.change(screen.getByLabelText('复核项目'),{target:{value:'coupon'}});
+  fireEvent.change(screen.getByLabelText('品牌原表'),{target:{files:[selected]}});
+  const form=screen.getByRole('button',{name:'预览原表范围'}).closest('form')!;
+  fireEvent.submit(form);await screen.findByRole('button',{name:'确认预览并复核'});
+  fireEvent.submit(form);await screen.findByRole('alert');
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(bodies[0].brand_xlsx).toBe(bodies[1].brand_xlsx);
+  expect(screen.getByRole('button',{name:'确认预览并复核'})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('店铺'),{target:{value:other.shop_id}});
+  fireEvent.submit(form);await screen.findByRole('button',{name:'确认预览并复核'});
+  expect(reads).toHaveBeenCalledTimes(2);
+  selected=new File(['different synthetic workbook'],'source.xlsx');
+  fireEvent.change(screen.getByLabelText('品牌原表'),{target:{files:[selected]}});
+  fireEvent.submit(form);await screen.findByRole('button',{name:'确认预览并复核'});
+  expect(reads).toHaveBeenCalledTimes(3);
+  expect(bodies[3].brand_xlsx).not.toBe(bodies[0].brand_xlsx);
+});
+
+it('大量结果每页最多50条且末页人工处理保留原issue编号和回读',async()=>{
+  const rows=Array.from({length:75},(_,i)=>({id:i+1,key:'SKU-'+(i+1),status:'不一致'}));
+  let current={...task,operation:'listing_before',state:'COMPLETED',review_result:{result_sha256:'c'.repeat(64)},issue_handling_revision:0,result:{outcome:'FAIL',results:rows}};
+  const writes:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
+    if(path.includes('/tasks?'))return Response.json({items:[current]});
+    if(path.endsWith('/issue-handling')){writes.push(JSON.parse(String(options?.body)));current={...current,issue_handling_revision:1};}
+    return Response.json(current);
+  }));
+  render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/上架前复核 · aaaaaaaa/}));
+  const details=(await screen.findByText('逐项复核结果（75条）')).closest('details')!;
+  fireEvent.click(within(details).getByText('逐项复核结果（75条）'));
+  expect(within(details).getAllByRole('listitem')).toHaveLength(50);
+  expect(within(details).queryByText('SKU-51',{exact:true})).toBeNull();
+  const pager=within(details).getByRole('navigation',{name:'逐项复核结果分页'});
+  fireEvent.click(within(pager).getByRole('button',{name:'下一页'}));
+  expect(within(details).getAllByRole('listitem')).toHaveLength(25);
+  expect(within(details).getByText('SKU-75',{exact:true})).toBeTruthy();
+  fireEvent.click(within(details).getByRole('checkbox',{name:'已处理／特殊要求 · SKU-51 · —'}));
+  await waitFor(()=>expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({issue_id:'51',standard_sha256:task.standard_sha256,result_sha256:'c'.repeat(64),expected_revision:0});
+  await waitFor(()=>expect(within(details).getByText('SKU-75',{exact:true})).toBeTruthy());
+  fireEvent.click(within(pager).getByRole('button',{name:'上一页'}));
+  expect(within(details).getByText('SKU-1',{exact:true})).toBeTruthy();
+});
+
+it('生成加工表分页只渲染可见行，下载与使用仍携带完整原文件',async()=>{
+  const original={...task,operation:'listing_before',standard_files:[{role:'original',name:'原表.xlsx'}]};
+  const generated={...generation,generated:{...generation.generated,count:75,sheets:[{name:'合成加工表',rows:[['商家编码'],...Array.from({length:75},(_,i)=>['GENERATED-'+(i+1)])]}]}};
+  const captures:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
+    if(path.includes('/tasks?'))return Response.json({items:[original]});
+    if(path.endsWith('/generate-products'))return Response.json(generated);
+    if(path.endsWith('/captures')){captures.push(JSON.parse(String(options?.body)));return Response.json({...original,state:'COMPLETED',result:{outcome:'PASS'}});}
+    return Response.json(original);
+  }));
+  render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={[...actions,'file.download']} onDenied={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/上架前复核 · aaaaaaaa/}));
+  fireEvent.click(await screen.findByRole('button',{name:'按原三列表生成加工表'}));
+  await screen.findByText('GENERATED-1');
+  expect(screen.getAllByRole('row')).toHaveLength(51);
+  const pager=screen.getByRole('navigation',{name:'合成加工表分页'});
+  fireEvent.click(within(pager).getByRole('button',{name:'下一页'}));
+  expect(screen.getAllByRole('row')).toHaveLength(26);
+  expect(screen.getByText('GENERATED-75')).toBeTruthy();
+  expect(screen.getByRole('columnheader',{name:'商家编码'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'下载生成加工表'}));
+  await waitFor(()=>expect(saveReviewFile).toHaveBeenCalled());
+  const blob=vi.mocked(saveReviewFile).mock.calls.at(-1)![0];expect(blob.size).toBe(atob(generated.processed.base64).length);
+  fireEvent.click(screen.getByRole('button',{name:'使用生成表并复核'}));
+  await waitFor(()=>expect(captures).toHaveLength(1));
+  expect(captures[0]).toMatchObject({task_id:task.task_id,files:{processed:generated.processed},collection_complete:true});
 });

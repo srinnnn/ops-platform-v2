@@ -42,7 +42,7 @@ test.each([[app,'/api/core/v1/bape'],['p4-anf-hco-review','/api/p4/v1']])('route
   fireEvent.click(screen.getByRole('button',{name:'补交未确认的文件'}));
   await waitFor(()=>expect(fetcher).toHaveBeenCalledWith(prefix+'/tasks/resume-task/archive/retry',expect.objectContaining({method:'POST'})));
 });
-afterEach(()=>{cleanup();vi.unstubAllGlobals();sessionStorage.clear();});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.useRealTimers();sessionStorage.clear();});
 
 test('BAPE selects a shop, confirms mapping and posts a scoped P4 task',async()=>{
   const row={task_id:'sample-task',brand_id:'test-bape',application_id:app,shop_id:'shop',state:'QUEUED'};
@@ -221,4 +221,29 @@ test('只读BAPE详情保留原结果和下载，不显示补交执行控件',as
   expect(screen.queryByRole('button',{name:'补交未确认的文件'})).toBeNull();
   expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
   expect(screen.queryByLabelText('查询已有任务')).toBeNull();
+});
+
+
+test('长表头请求只显示真实等待秒数，超过十秒不伪造完成或强制失败',async()=>{
+  let finish!:(value:Response)=>void;
+  const inspection=new Promise<Response>(resolve=>{finish=resolve;});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+    if(url.includes('/pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'合成店铺'}]});
+    if(url.endsWith('/inspection'))return inspection;
+    return Response.json({items:[]});
+  }));
+  render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate/>);
+  await screen.findByText('合成店铺');
+  fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByRole('button',{name:'预览表头'}));
+  act(()=>vi.advanceTimersByTime(11000));
+  expect(screen.getByRole('status').textContent).toContain('已等待 11 秒');
+  expect(screen.getByRole('button',{name:'正在读取表头…'}).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByText('确认字段映射')).toBeNull();
+  expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
+  vi.useRealTimers();
+  await act(async()=>finish(Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]})));
+  await screen.findByText('确认字段映射');
+  expect(screen.queryByText(/已等待/)).toBeNull();
 });

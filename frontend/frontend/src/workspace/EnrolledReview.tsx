@@ -1,7 +1,7 @@
 import './three-brand-review.css';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow} from './reviewTaskSubmission';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { encodedFile, reviewRequest, saveReviewFile, type Shop } from './reviewEnrollment';
 import { referenceId } from '../api/p4';
 import { coreRequest } from '../api/core';
@@ -32,21 +32,30 @@ function resultText(value:unknown):string {
 }
 function resultField(key:string,value:unknown):string {return key==='status'&&typeof value==='string'?(statuses[value]??value):resultText(value);}
 function ResultFields({row,hideFingerprints=false}:{row:Row;hideFingerprints?:boolean}) {return <dl>{Object.entries(row).filter(([key])=>!hideFingerprints||!['data','rules'].includes(key)).map(([key,value])=><div key={key}><dt>{resultLabels[key]??key}</dt><dd>{resultField(key,value)}</dd></div>)}</dl>;}
+function PagedRows<T>({rows,label,skip=0,children}:{rows:T[];label:string;skip?:number;children:(visible:T[],offset:number)=>ReactNode}) {
+  const count=Math.max(0,rows.length-skip);
+  const [page,setPage]=useState(0),last=Math.max(0,Math.ceil(count/50)-1),current=Math.min(page,last),offset=current*50;
+  return <>{children(rows.slice(offset+skip,offset+skip+50),offset)}{count>50&&<nav aria-label={label+'分页'} className="pilot-navigation">
+    <button type="button" disabled={current===0} onClick={()=>setPage(current-1)}>上一页</button>
+    <span>第 {current+1} / {last+1} 页 · 共 {count} 条</span>
+    <button type="button" disabled={current===last} onClick={()=>setPage(current+1)}>下一页</button>
+  </nav>}</>;
+}
 function ResultDetails({task,busy,onHandling}:{task:Task;busy:boolean;onHandling?:((row:Row,handled:boolean)=>void)}) {
   const result=task.result!;
   const datasets:Record<string,string>={results:'逐项复核结果',records:'逐条复核结果',rule_records:'券金额与门槛核对',backend_records:'后台商品',mapping_records:'大表转换依据',style_records:'商品款号核对',overlap_records:'价格来源重叠',brand_only:'仅原表记录',issues:'异常提示'};
   const time=result.timeReview as Row|undefined;
   return <>{result.summary&&typeof result.summary==='object'?<details><summary>任务汇总</summary><ResultFields row={result.summary as Row}/></details>:null}{Object.entries(datasets).map(([key,label])=>{
     const rows=result[key];if(!Array.isArray(rows)||!rows.length)return null;
-    return <details key={key}><summary>{label}（{rows.length}条）</summary><ol>{rows.map((row,index)=>{
+    return <details key={key}><summary>{label}（{rows.length}条）</summary><PagedRows key={task.task_id+':'+task.standard_sha256+':'+task.review_result?.result_sha256+':'+key} rows={rows} label={label}>{(visible,offset)=><ol start={offset+1}>{visible.map((row,index)=>{
       const saved=task.issue_handling?.[String(row?.id)];
-      return <li key={index}>{row&&typeof row==='object'?<ResultFields row={row} hideFingerprints={key==='records'&&task.tool==='rapido'&&task.operation==='coupon'}/>:resultText(row)}
+      return <li key={offset+index}>{row&&typeof row==='object'?<ResultFields row={row} hideFingerprints={key==='records'&&task.tool==='rapido'&&task.operation==='coupon'}/>:resultText(row)}
         {key==='results'&&row?.id!=null&&row.status!=='一致'&&onHandling&&<label><input type="checkbox" disabled={busy} checked={saved?.handled===true} onChange={event=>onHandling(row,event.target.checked)}/>已处理／特殊要求 · {resultText(row.key)} · {resultText(row.field)}</label>}
         {key==='results'&&saved&&<p>{saved.handled?'已人工处理':'已取消人工处理'} · {saved.time} · {saved.reason} · 原结论：{saved.originalStatus}</p>}
       </li>;
-    })}</ol></details>;
+    })}</ol>}</PagedRows></details>;
   })}{result.notices!=null&&<p>补充提示：{resultText(result.notices)}</p>}
-  {time&&<details open><summary>有效期时间核查</summary><p>固定有效期 {resultText(time.fixedCount)} 张 · 领取后有效 {resultText(time.relativeCount)} 张 · 时间待确认 {resultText(time.pendingCount)} 张 · 重叠 {resultText(time.overlapCount)} 组 · 边界相接 {resultText(time.boundaryCount)} 组</p><p>时区：{resultText(time.timezone)} · 核查时间：{resultText(time.computedAt)}</p><ul>{Array.isArray(time.windows)&&time.windows.map((row:Row,index:number)=><li key={index}>{resultText(row.name||row.number)} · {resultText(row.publication)} · {resultText(row.stage)} · {resultText(row.start)} → {resultText(row.end)}{row.overlapCount!==undefined&&<> · 与 {resultText(row.overlapCount)} 张券重叠</>}{row.boundaryCount!==undefined&&<> · 与 {resultText(row.boundaryCount)} 张券边界相接</>}{row.reason!=null&&<p>{resultText(row.reason)}</p>}</li>)}</ul></details>}</>;
+  {time&&<details open><summary>有效期时间核查</summary><p>固定有效期 {resultText(time.fixedCount)} 张 · 领取后有效 {resultText(time.relativeCount)} 张 · 时间待确认 {resultText(time.pendingCount)} 张 · 重叠 {resultText(time.overlapCount)} 组 · 边界相接 {resultText(time.boundaryCount)} 组</p><p>时区：{resultText(time.timezone)} · 核查时间：{resultText(time.computedAt)}</p>{Array.isArray(time.windows)&&<PagedRows key={task.task_id+':'+task.standard_sha256} rows={time.windows as Row[]} label="有效期时间核查">{(visible,offset)=><ul>{visible.map((row,index)=><li key={offset+index}>{resultText(row.name||row.number)} · {resultText(row.publication)} · {resultText(row.stage)} · {resultText(row.start)} → {resultText(row.end)}{row.overlapCount!==undefined&&<> · 与 {resultText(row.overlapCount)} 张券重叠</>}{row.boundaryCount!==undefined&&<> · 与 {resultText(row.boundaryCount)} 张券边界相接</>}{row.reason!=null&&<p>{resultText(row.reason)}</p>}</li>)}</ul>}</PagedRows>}</details>}</>;
 }
 
 function WorkbookPreview({values,kind}:{values:Record<string,unknown>;kind:string}) {
@@ -79,6 +88,11 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   const [coupon,setCoupon]=useState(''),[decision,setDecision]=useState('pending'),[note,setNote]=useState('');
   const [generated,setGenerated]=useState<GeneratedProducts|null>(null);
   const requestKey=useRef(''),active=useRef<AbortController|null>(null);
+  const encodingScope=JSON.stringify([employee,first.brand_id,first.application_id,shop]);
+  const encodings=useRef({scope:encodingScope,files:new WeakMap<File,Promise<string>>()});
+  if(encodings.current.scope!==encodingScope)encodings.current={scope:encodingScope,files:new WeakMap()};
+  const [waitingSeconds,setWaitingSeconds]=useState(0);
+  useEffect(()=>{if(!busy)return;const start=Date.now();setWaitingSeconds(0);const timer=setInterval(()=>setWaitingSeconds(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer);},[busy]);
   const id=first.application_id,brand=first.brand_id,tool=first.tool;
   const query=new URLSearchParams({brand_id:brand,application_id:id}).toString();
   const canWrite=['view','execute','file.upload'].every(action=>actions.includes(action));
@@ -133,7 +147,9 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
     for(const role of names){
       const value=values.get(role);
       if(value instanceof File && value.name){
-        const base64=await encodedFile(value);
+        let encoded=encodings.current.files.get(value);
+        if(!encoded){const cache=encodings.current.files;encoded=encodedFile(value).catch(error=>{cache.delete(value);throw error;});cache.set(value,encoded);}
+        const base64=await encoded;signal.throwIfAborted();
         if(col)payload[role+'_xlsx']=base64;else files[role]={name:value.name,base64};
       }
     }
@@ -169,7 +185,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   }
   return <section className="daily-workspace three-brand-review"><h3>{col?'哥伦比亚商品复核':'RAPIDO 商品复核'}</h3>
     {flow&&!openTask&&task&&<button className="dw-button" disabled={busy} onClick={()=>void run(async signal=>{const scope={employee_id:employee,brand_id:brand,application_id:id,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,signal);const current=await confirmReviewTask(scope,task,signal);if(!signal.aborted){show(current,task.task_id);setSettingsReady(true);setFailedSetting(undefined);flow.onSubmitted?.();}})}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
-    {canWrite&&(!openTask||recovering?.task_id===openTask)&&<form ref={formRef} onChange={()=>{requestKey.current='';setPreview(null);}} onSubmit={event=>{event.preventDefault();const form=event.currentTarget;void run(s=>submit(form,s));}}>
+    {canWrite&&(!openTask||recovering?.task_id===openTask)&&<form ref={formRef} onChange={event=>{requestKey.current='';setPreview(null);if(event.target instanceof HTMLInputElement&&event.target.type==='file')encodings.current.files=new WeakMap();}} onSubmit={event=>{event.preventDefault();const form=event.currentTarget;void run(s=>submit(form,s));}}>
       <fieldset className="daily-inputs" disabled={busy}><legend>{recovering?'补交原任务资料 · '+recovering.task_id.slice(-8):'创建任务'}</legend>
       {recovering&&<><p>请选择该任务原先使用的文件和字段。补交后读取原任务状态，不会重新执行。</p><button type="button" onClick={()=>{setRecovering(null);setPreview(null);requestKey.current='';formRef.current?.reset();}}>退出补交</button></>}
       <label>店铺<select required disabled={!!recovering} value={shop} onChange={e=>setShop(e.target.value)}><option value="">选择店铺</option>{shops.map(s=><option key={s.shop_id} value={s.shop_id}>{s.label}</option>)}</select></label>
@@ -185,7 +201,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
       </>}
       {preview&&<WorkbookPreview values={preview.values} kind={mode}/>}
       <button className="daily-primary">{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并读取原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
-    {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理…</p>}
+    {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理… 已等待 {waitingSeconds} 秒</p>}
     {!openTask&&<section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
       {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>}
     {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{statuses[task.result?.status??task.result?.outcome??task.state]??'待核对'}</p>
@@ -201,8 +217,8 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
           if(!s.aborted)setGenerated(data);
         })}>按原三列表生成加工表</button>
         {generated&&generated.task_id===task.task_id&&generated.standard_sha256===task.standard_sha256&&<details open><summary>生成商品信息 · {generated.generated.count} 行 · {generated.generated.issues.length} 项待确认</summary>
-          {generated.generated.sheets.map((sheet,index)=><section key={index}><h4>{sheet.name}</h4><table><tbody>{sheet.rows.map((row,i)=><tr key={i}>{row.map((value,j)=>i===0?<th key={j}>{resultText(value)}</th>:<td key={j}>{resultText(value)}</td>)}</tr>)}</tbody></table></section>)}
-          {!!generated.generated.issues.length&&<details open><summary>待确认明细</summary>{generated.generated.issues.map((row,index)=><ResultFields key={index} row={row}/>)}</details>}
+          {generated.generated.sheets.map((sheet,index)=><section key={index}><h4>{sheet.name}</h4><PagedRows key={generated.task_id+':'+generated.standard_sha256+':'+index} rows={sheet.rows} skip={1} label={sheet.name}>{(visible,offset)=><table><thead><tr>{sheet.rows[0]?.map((value,j)=><th key={j}>{resultText(value)}</th>)}</tr></thead><tbody>{visible.map((row,i)=><tr key={offset+i}>{row.map((value,j)=><td key={j}>{resultText(value)}</td>)}</tr>)}</tbody></table>}</PagedRows></section>)}
+          {!!generated.generated.issues.length&&<details open><summary>待确认明细</summary><PagedRows key={generated.task_id+':'+generated.standard_sha256} rows={generated.generated.issues} label="待确认明细">{(visible,offset)=>visible.map((row,index)=><ResultFields key={offset+index} row={row}/>)}</PagedRows></details>}
           <button disabled={busy} onClick={()=>void run(async()=>{const bytes=Uint8Array.from(atob(generated.processed.base64),character=>character.charCodeAt(0));saveReviewFile(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),generated.processed.name);})}>下载生成加工表</button>
           <button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('rapido/tasks/'+task.task_id+'/captures',s,{task_id:task.task_id,standard_sha256:task.standard_sha256,operation:'listing_before',collection_complete:true,files:{processed:generated.processed}});if(!s.aborted){show(data,task.task_id);refresh(value=>value+1);}})}>使用生成表并复核</button>
         </details>}

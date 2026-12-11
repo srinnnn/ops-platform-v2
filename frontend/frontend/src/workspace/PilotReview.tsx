@@ -59,6 +59,14 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const storageKey='review-pilot:'+JSON.stringify([employeeId,brandId,applicationId]);
   const [shops,setShops]=useState<Shop[]>([]);
   const [shop,setShop]=useState('');
+  const digestScope=JSON.stringify([employeeId,brandId,applicationId,shop]);
+  const digests=useRef({scope:digestScope,files:new WeakMap<File,Promise<string>>()});
+  if(digests.current.scope!==digestScope)digests.current={scope:digestScope,files:new WeakMap()};
+  function bapeFileDigest(file:File){
+    let digest=digests.current.files.get(file);
+    if(!digest){const cache=digests.current.files;digest=file.arrayBuffer().then(bytes=>crypto.subtle.digest('SHA-256',bytes)).then(bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')).catch(error=>{cache.delete(file);throw error;});cache.set(file,digest);}
+    return digest;
+  }
   const [file,setFile]=useState<File|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
   const [settingsReady,setSettingsReady]=useState(false),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
@@ -69,6 +77,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [listError,setListError]=useState('');
   const [shopRevision,refreshShops]=useState(0);
   const [busy,setBusy]=useState(false);
+  const [waitingSeconds,setWaitingSeconds]=useState(0);
+  useEffect(()=>{if(!bape||!busy)return;const start=Date.now();setWaitingSeconds(0);const timer=setInterval(()=>setWaitingSeconds(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer);},[bape,busy]);
   const [lookup,setLookup]=useState('');
   const [readTask,setReadTask]=useState(referenceId(openTask) ? openTask : '');
   const [recent,setRecent]=useState<PilotTask[]>([]);
@@ -173,7 +183,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           code_column:Number(fields.get('code')),price_column:Number(fields.get('price')),grain:fields.get('grain'),
           ...(fields.get('product') ? {product_column:Number(fields.get('product'))} : {})}));
         const create=async(originalKey:string)=>verify(await (await request(taskPath,'POST',data,{'Idempotency-Key':originalKey},controller.signal)).json());
-        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join(''),mapping:data.get('mapping')},flow,create,controller.signal):await create(key);
+        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:await bapeFileDigest(file),mapping:data.get('mapping')},flow,create,controller.signal):await create(key);
         setTask(created);
         if(flow){created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal);if(!controller.signal.aborted){setSettingsReady(true);flow.onSubmitted?.();}}
       }else{
@@ -237,7 +247,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </select></label>
       {shopError&&<div className="pilot-feedback" role="status">店铺未能读取。{shopError}
         <button type="button" onClick={()=>refreshShops(n=>n+1)}>重新读取店铺</button></div>}
-      <label>{bape?'目标价表':'复查原表'}<input type="file" accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);}} required/></label>
+      <label>{bape?'目标价表':'复查原表'}<input type="file" accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);digests.current.files=new WeakMap();}} required/></label>
       {bape?<>{!preview&&<button className="pilot-primary" type="button" onClick={inspect} disabled={busy||!file||!shop}>{busy?'正在读取表头…':'预览表头'}</button>}
         {preview&&<><p>请对照原表，确认商品编码和目标价所在的列。</p><BapeMapping inspection={preview}/></>}</>:<>
         <label>活动编号<input name="activity_id" pattern="P[0-9]+" required/></label>
@@ -276,6 +286,6 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       {files.filter(value=>referenceId(value.file_id)).map(value=><button key={value.file_id} onClick={()=>void download(value)}>下载 {value.name}</button>)}
     </div>}
     </div>
-    {message&&<p role="status" className="pilot-feedback">{message}</p>}
+    {(message||bape&&busy)&&<p role="status" className="pilot-feedback">{message||`正在读取或提交… 已等待 ${waitingSeconds} 秒`}</p>}
   </section>;
 }

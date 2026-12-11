@@ -4,8 +4,8 @@
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
   "source_ref": "HEAD",
-  "source_commit": "a5ebfe9a89a6dea0e47f14eda0c92436c4125714",
-  "source_tree_id": "d7817809a4956cee1ceeb52bbc089b853dd2fe20",
+  "source_commit": "8c031884b5ffd82d56b042a3c1590413254a87e0",
+  "source_tree_id": "4c9d32643ff506719e80d93c59d368a30504868c",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -15,7 +15,7 @@
       "target_base_sha": "e81b46670be379deb55b8db366abab76e460f2d2",
       "delivery_sha": "efc7c2d2edec8031e7e80376ce42074f7aa9d688",
       "target_tree_id": "5f5e5978b294bebe9c6230554aa92b5e01d871a0",
-      "preservation_receipt_path": "governance/evidence/joint-core-preservation-a5ebfe9.json",
+      "preservation_receipt_path": "governance/evidence/joint-core-preservation-8c03188.json",
       "preserved_company_files": [
         {
           "path": "Dockerfile.a21-recovery",
@@ -744,7 +744,7 @@
         "receipt_path": null
       },
       "image_digest_ref": null,
-      "preservation_receipt_sha256": "56382fe24e51031fe9c9e9febb31c701bd0c9915ab8b2087e500b1ea46a5ad28"
+      "preservation_receipt_sha256": "56901dc020dd04ef505b71a7617d89359071ec683358da61e594505787e30c0d"
     },
     "portal": {
       "source_prefix": "frontend",
@@ -754,7 +754,7 @@
       "target_base_sha": "4e4777c388c91b1a53bc94c1165c4596484aa815",
       "delivery_sha": "14fe76fd5629af33e30275f85f13c69a913a90be",
       "target_tree_id": "e7b11e007c37d1f7fca7751585492559dae5e5e3",
-      "preservation_receipt_path": "governance/evidence/joint-portal92-preservation-a5ebfe9.json",
+      "preservation_receipt_path": "governance/evidence/joint-portal92-preservation-8c03188.json",
       "preserved_company_files": [
         {
           "path": "delivery/a23-base-validation-source-origin.json",
@@ -973,17 +973,17 @@
         "receipt_path": null
       },
       "image_digest_ref": null,
-      "preservation_receipt_sha256": "d4bf7212922d61d0c91bac0b183f1bcc2d379335858bf774369760cd72638b8a"
+      "preservation_receipt_sha256": "aaddc69171ffe6e4903d211f56feae90879dfd1ac04df344228ff77d7c671db1"
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "68a3a81c654dd5c8d33fd40c8d97e02eb94abd3c",
+      "source_tree_id": "5f5785aebb3f2fca5b99b297c4d95163ae6a3331",
       "target_repository": "ops-p1-data",
       "target_branch": "codex/af-hco-p4-n13-15e7683",
       "target_base_sha": "6e542bfe00b8bad54fa818f5214130c3fed7021c",
-      "delivery_sha": "b88d7d2c82c4e6a0e5e3ec6c29feeb5057d93336",
-      "target_tree_id": "be33f5e3df230cb1c7b3ef123ba350f877ed80a4",
-      "preservation_receipt_path": "governance/evidence/joint-functions-preservation-a5ebfe9.json",
+      "delivery_sha": "7cb5381d5d7914c0a8509722cbc46461588a03dc",
+      "target_tree_id": "6b7a11df4b6caad768591e3b2ca6b1b9808c6415",
+      "preservation_receipt_path": "governance/evidence/joint-functions-preservation-8c03188.json",
       "preserved_company_files": [
         {
           "path": ".gitattributes",
@@ -2580,7 +2580,7 @@
         "receipt_path": null
       },
       "image_digest_ref": null,
-      "preservation_receipt_sha256": "45b85238f663e11924cc6f53fac0a4a246f2ebab39f3c05570291877aa49e80b"
+      "preservation_receipt_sha256": "2358108acba6227f84f737339212d9e297a130b9fb0d2ec79dbd84926a3ba889"
     }
   },
   "file_mapping": [
@@ -20147,14 +20147,14 @@
       "path": "functions/p4/anf_preparation.py",
       "component_path": "p4/anf_preparation.py",
       "mode": "100644",
-      "git_object_id": "bace7cf1f3a8f13abc0a2d7bd087b988a8d1a33c",
+      "git_object_id": "89950f3e343a754f763133c2012101c5430a159d",
       "company_path": "p4/anf_preparation.py",
       "company_mode": "100644",
-      "company_git_object_id": "bace7cf1f3a8f13abc0a2d7bd087b988a8d1a33c",
+      "company_git_object_id": "89950f3e343a754f763133c2012101c5430a159d",
       "base_mode": "100644",
       "base_git_object_id": "e9101f0443cb3e36dfd940729d58cd451a395ab5",
       "role": "source_exact",
-      "reason": "固定canonical与公司最终目标的mode和Git blob逐项相同。"
+      "reason": "新 canonical 与实际公司 7cb5381d5d7914c0a8509722cbc46461588a03dc 的完整文件及 mode 一致；JSON 预览修复及已有 async-generator 测试夹具同步已包含于实际 BEE12。"
     },
     {
       "component": "functions",
@@ -21386,14 +21386,14 @@
       "path": "functions/p4/tests/test_anf_preparation.py",
       "component_path": "p4/tests/test_anf_preparation.py",
       "mode": "100644",
-      "git_object_id": "4939c71b18bcbdfb1f05e90e0513d40bfee77475",
+      "git_object_id": "416dbfcc819427c1ee4ae034e6140a76c01bacff",
       "company_path": "p4/tests/test_anf_preparation.py",
       "company_mode": "100644",
-      "company_git_object_id": "0cebbb325bd37eb6372c4285a570b65f0c53dfa4",
+      "company_git_object_id": "416dbfcc819427c1ee4ae034e6140a76c01bacff",
       "base_mode": "100644",
       "base_git_object_id": "b05e6e486ac6256b404276dc274887aa54b266c6",
-      "role": "reviewed_adaptation",
-      "reason": "公司保留同步拒绝读取探针，验证超限准备输入在读取前拒绝；canonical使用async探针，目标以实际公司测试调用契约适配。"
+      "role": "source_exact",
+      "reason": "新 canonical 与实际公司 7cb5381d5d7914c0a8509722cbc46461588a03dc 的完整文件及 mode 一致；JSON 预览修复及已有 async-generator 测试夹具同步已包含于实际 BEE12。"
     },
     {
       "component": "functions",

@@ -74,3 +74,16 @@
 - 全三组件实际--release门禁已PASS1796映射，原公司Git树/父链/逐文件保全+3真实BEE回执及完整digest均核；原source-only候选字节还原不冒BUILT。固定完整构建来源归档governance/evidence/joint-three-component-built-source.json SHAe2b0db0ac42e9d6244d5bec1f204c321611536cd38a15cd27cf8f86201c935d9；deployment NOT_VERIFIED。
 - 116/108新专属五文件本机维护包已生成且独审无阻断、主控独立解压两程序SHA一致；目前仅交飞书协调方GUI文件管理上传节点，目标/service/data/ops-core/files/.feishu-core116-ff8842404fb6，不解压/执行/迁移/续登/停服。先查不存在再创建，结果未知先读回不重试。其余写入归主控。
 - fresh在途统计通知/gates/有效lease/占用locks均0；已有UNKNOWN1/QUEUED1不能称已关闭，二者均旧AF/HCO应用、lease=false，正只读分类协议字段；不清理、不造完成、不补发任务。模板原11列0行/hash empty已读，0026尚未执行。
+
+- 维护前HIPPO只读节点已回交（16:05–16:18+08，非停旧后快照）：原HA/21ledger/无preset不变；通知/gates/有效租约/占用锁0，空锁总3保留。原UNKNOWN1/QUEUED1已确认为旧AF/HCO review/1.1-draft.1、livelease=false；两workspace的summary/task均无preparation_state，一条合同af-hco-review-v1、一条缺合同。全9workspace无prep key/DRAFT/新3tool/unclassified tool；全12executions仅旧AF8+平台验收4，无新3scope。保留旧状态，不清理/补任务。
+- 模板旧11列只读聚合count0/uniqueID0/md5(empty)d41d8cd98f00b204e9800998ecf8427e，固定TimeZone Asia/Shanghai及DateStyle ISO,YMD。迁移后只比较旧列同语义聚合，不读模板正文。实际停旧后须重核即时门禁。
+- 源与构建固定证据仅元数据提交c6b2aa8d59b2cb80180518127d8c26084ab412c4，Draft PR26已创建，源/边界/治理本地检查通过，CI run48743902321待终态；不涉及产品改动或新公司构建。GUI专属5文件上传仍由协调方单节点执行，主控未维护/DDL/HA写入。
+
+- PR26 run48743902321治理及同源集成已PASS，前端job149842774461实际FAIL（无产品变更也不据此判flaky）；backend Agent只读取真实日志定位，主控未重跑CI、未停服务/DDL/部署。后端CI仍待终态。
+- GUI上传确认现成界面无mkdir，主控已明确交同一协调方仅现成终端新目录创建节点：核当前9a Pod/hostname/父非symlink/目标不存在后umask077 mkdir700精确专属NAS目录，stat回读，再GUI五文件；未交程序执行/解压/迁移/HA或停旧。不因缺GUI按钮升级工单、不扩大目录/权限。
+
+- CI唯一失败已定位到canonical三品牌本人提醒测试过早点击按钮；公司14fe已含等待enabled修复，BEE92结果不能直接证明旧canonical测试稳定。仅摘一行waitFor后21项定向PASS，完整测试文件逐字节等公司14fe blob f0f06e4fad74d0fbe79a263ceace440769df02d6。新canonical产品测试源已本机提交a5ebfe9a89a6dea0e47f14eda0c92436c4125714，尚未push；运行产品/目录SHA不变，不重打公司三包。sources Agent正按新source重绑全部映射/回执到joint/source-a5ebfe9，旧349c成功与原CI失败保留，待正式门禁后一次推PR26新头。
+- NAS专属5件GUI已上传且远端完整SHA/checksums/gzip-t全部exit0，与本机逐件一致，主控已读原结果JSON；未解压/执行上传程序/DDL/HA/停旧。两旧9a Pod实际imageID现已由主控CLI逐个读回均等108完整manifest5506e8c77d3670036e97f595a5ec34762cd8b363ef6f666da519b3c089e55e1d，raw YAML/环境值未保存。
+
+- 新a5eb源重绑已完成，主控正式全三--release再次PASS1796，常规candidate/治理/边界也PASS；唯一映射变更是上述测试现在与公司14fe exact，其他1795项不变。Core/Fn子树原样，Portal新6fa886d4bf3f0c3aedb5d91767029aeb6badf92e；新BUILT归档SHA0a4cda3df111fee6d66baae5f8f31dd123c3697c3a497612a8c2a38bee1503eb，日常source-only仍PENDING且实际字节还原。新证据后缀a5ebfe9，旧349c成功与原PR26失败均保留，不冒被覆盖。
+- 现正独立窄审新来源重绑，随后一次推Draft26新头走必要CI；不盲重试旧失败job，不重建三个公司制品。目录/程序包已就绪，但CI与最终源门禁放行前不开始SIT维护。

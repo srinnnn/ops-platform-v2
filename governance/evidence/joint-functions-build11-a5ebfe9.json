@@ -1,0 +1,67 @@
+{
+  "repository": "ops-p1-data",
+  "delivery_sha": "b88d7d2c82c4e6a0e5e3ec6c29feeb5057d93336",
+  "target_tree_id": "be33f5e3df230cb1c7b3ef123ba350f877ed80a4",
+  "source_commit": "a5ebfe9a89a6dea0e47f14eda0c92436c4125714",
+  "build_number": 11,
+  "build_id": 1359058,
+  "result": "SUCCESS",
+  "image_digest_ref": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-p1-data@sha256:9b170d5ec89f88e3da1b17dba223a259b160b2a3d1fb10e36d194d24c99551c8",
+  "receipt_kind": "NORMALIZED_EXISTING_OWNER_VERIFIED_METADATA_NOT_ORIGINAL_PUBLICATION",
+  "owner_receipt_path": "D:\\AI_DEV\\artifacts\\ops-platform-v2\\p4-five-brand-unified-20261211\\functions-build11-verified-receipt.json",
+  "owner_receipt_sha256": "895219cc07f35fa52b19ec4587bd1e623f644367a13e38a615aeabe61f3f38b7",
+  "owner_receipt_original_fields": {
+    "status": "VERIFIED_BUILD_AND_REGISTRY_ONLY_NOT_DEPLOYED",
+    "canonical_contribution_sha": "614a07020bba5b70cb12c07828ae1afa57918ea1",
+    "company_branch": "codex/af-hco-p4-n13-15e7683",
+    "target_base_sha": "6e542bfe00b8bad54fa818f5214130c3fed7021c",
+    "delivery_sha": "b88d7d2c82c4e6a0e5e3ec6c29feeb5057d93336",
+    "delivery_tree": "be33f5e3df230cb1c7b3ef123ba350f877ed80a4",
+    "build_id": 1359058,
+    "build_number": 11,
+    "build_result": "SUCCESS",
+    "runtime_image_checks": 48,
+    "image_default_profile_checked_in_build": "enrolled-p4-reviews-shanghai-sit",
+    "publication": {
+      "action": "PUSHED_VERIFIED",
+      "build_number": "11",
+      "deployment": "NOT_RUN",
+      "image_id": "sha256:91911ea4d3bc03d331b58424e5da08f35613f2103fb6e7ac061ebb86482e864c",
+      "registry_digest": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-p1-data@sha256:9b170d5ec89f88e3da1b17dba223a259b160b2a3d1fb10e36d194d24c99551c8",
+      "source_revision": "b88d7d2c82c4e6a0e5e3ec6c29feeb5057d93336"
+    },
+    "security_scan_status": "00",
+    "security_finding_count": 0,
+    "deployment": "NOT_RUN",
+    "sit_profile_trust_pods_for_new_version": "NOT_VERIFIED_NOT_DEPLOYED",
+    "client_build_install_and_performance": "NOT_RUN_PAUSED",
+    "original_publication_json_and_archive_sha": "NOT_DOWNLOADED",
+    "original_runtime_proof_json": "NOT_DOWNLOADED",
+    "evidence_sha256": {
+      "functions-build11-status-latest.json": "be0a6bea2203d6cdadd8650e6f4ef88830dd653bc3f96c783396d6b22f60c1fe",
+      "functions-build11-logs.json": "63154c7e5b2ef58bc290825238e783cf48fb2288d3886381e372bcbab93186a7",
+      "functions-build11-security-final.json": "9597570879771c79bffb8b35173b1ece2a199bfe6fbe2196c7f1990a2f334b30"
+    },
+    "rollback_static_limits_evidence": "D:/AI_DEV/artifacts/ops-platform-v2/p4-rollback-static-compatibility-20261211/static-review.json"
+  },
+  "source_equivalence": {
+    "previous_canonical_source": "349c399848b6a82fff8adcccaee64f9c0a480991",
+    "current_canonical": "a5ebfe9a89a6dea0e47f14eda0c92436c4125714",
+    "previous_component_tree_id": "68a3a81c654dd5c8d33fd40c8d97e02eb94abd3c",
+    "current_component_tree_id": "68a3a81c654dd5c8d33fd40c8d97e02eb94abd3c",
+    "actual_company_delivery_unchanged": "b88d7d2c82c4e6a0e5e3ec6c29feeb5057d93336",
+    "actual_BEE_build_unchanged": 11,
+    "image_digest_unchanged": "alish-bzreg-registry-vpc.cn-shanghai.cr.aliyuncs.com/rsc-1zu/rsc-1zu_ops-p1-data@sha256:9b170d5ec89f88e3da1b17dba223a259b160b2a3d1fb10e36d194d24c99551c8",
+    "new_build_or_deployment_performed": false,
+    "kind": "EXACT_SAME_COMPONENT_TREE",
+    "same_component_tree": true,
+    "historical_source_equivalence": {
+      "actual_built_canonical_contribution": "614a07020bba5b70cb12c07828ae1afa57918ea1",
+      "current_canonical": "349c399848b6a82fff8adcccaee64f9c0a480991",
+      "same_functions_tree_id": "68a3a81c654dd5c8d33fd40c8d97e02eb94abd3c"
+    }
+  },
+  "original_publication_json_and_archive_sha": "NOT_DOWNLOADED",
+  "original_runtime_proof_json": "NOT_DOWNLOADED",
+  "deployment": "NOT_RUN"
+}

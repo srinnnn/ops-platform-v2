@@ -247,3 +247,28 @@ test('长表头请求只显示真实等待秒数，超过十秒不伪造完成�
   await screen.findByText('确认字段映射');
   expect(screen.queryByText(/已等待/)).toBeNull();
 });
+
+
+test('BAPE临时核权取消未知创建并保留映射文件，恢复沿原键且无自动重发',async()=>{
+  const keys:string[]=[],signals:AbortSignal[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(url.includes('/pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'合成店铺'}]});
+    if(url.includes('/tasks?'))return Response.json({items:[]});
+    if(url.endsWith('/inspection'))return Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]});
+    keys.push(new Headers(options?.headers).get('Idempotency-Key')!);signals.push(options!.signal!);
+    if(keys.length===1)return new Promise<Response>((_resolve,reject)=>options!.signal!.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))));
+    return Response.json({detail:'UNKNOWN'},{status:503});
+  }));
+  const ui=(suspended=false)=><PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate suspended={suspended}/>;
+  const view=render(ui());await screen.findByText('合成店铺');
+  const input=screen.getByLabelText('目标价表') as HTMLInputElement,file=new File(['synthetic'],'same.xlsx');fireEvent.change(input,{target:{files:[file]}});
+  fireEvent.click(screen.getByRole('button',{name:'预览表头'}));await screen.findByText('确认字段映射');
+  fireEvent.change(screen.getByLabelText('编码列序号'),{target:{value:'1'}});fireEvent.change(screen.getByLabelText('目标价列序号'),{target:{value:'2'}});
+  const form=screen.getByRole('button',{name:'发起价格核验'}).closest('form')!;
+  fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(1));
+  view.rerender(ui(true));expect(signals[0].aborted).toBe(true);
+  fireEvent.submit(form);await Promise.resolve();expect(keys).toHaveLength(1);
+  view.rerender(ui());expect(input.files?.[0]).toBe(file);expect((screen.getByLabelText('编码列序号') as HTMLInputElement).value).toBe('1');
+  expect(keys).toHaveLength(1);fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(2));expect(keys[1]).toBe(keys[0]);
+  expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
+});

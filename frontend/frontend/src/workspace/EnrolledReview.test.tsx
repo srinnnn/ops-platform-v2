@@ -325,7 +325,8 @@ it('大量结果每页最多50条且末页人工处理保留原issue编号和回
     if(path.endsWith('/issue-handling')){writes.push(JSON.parse(String(options?.body)));current={...current,issue_handling_revision:1};}
     return Response.json(current);
   }));
-  render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={()=>{}}/>);
+  const deny=()=>{},ui=(suspended=false)=><EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={deny} suspended={suspended}/>;
+  const view=render(ui());
   fireEvent.click(await screen.findByRole('button',{name:/上架前复核 · aaaaaaaa/}));
   const details=(await screen.findByText('逐项复核结果（75条）')).closest('details')!;
   fireEvent.click(within(details).getByText('逐项复核结果（75条）'));
@@ -335,6 +336,7 @@ it('大量结果每页最多50条且末页人工处理保留原issue编号和回
   fireEvent.click(within(pager).getByRole('button',{name:'下一页'}));
   expect(within(details).getAllByRole('listitem')).toHaveLength(25);
   expect(within(details).getByText('SKU-75',{exact:true})).toBeTruthy();
+  view.rerender(ui(true));view.rerender(ui());expect(details.isConnected).toBe(true);expect(within(details).getAllByRole('listitem')).toHaveLength(25);
   fireEvent.click(within(details).getByRole('checkbox',{name:'已处理／特殊要求 · SKU-51 · —'}));
   await waitFor(()=>expect(writes).toHaveLength(1));
   expect(writes[0]).toMatchObject({issue_id:'51',standard_sha256:task.standard_sha256,result_sha256:'c'.repeat(64),expected_revision:0});
@@ -369,4 +371,28 @@ it('生成加工表分页只渲染可见行，下载与使用仍携带完整原�
   fireEvent.click(screen.getByRole('button',{name:'使用生成表并复核'}));
   await waitFor(()=>expect(captures).toHaveLength(1));
   expect(captures[0]).toMatchObject({task_id:task.task_id,files:{processed:generated.processed},collection_complete:true});
+});
+
+
+it('临时核权取消在途提交但保留文件预览，恢复同提交键且不自动重发或永锁',async()=>{
+  const keys:string[]=[],signals:AbortSignal[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(path:string,options?:RequestInit)=>{
+    if(options?.method!=='POST')return Response.json({items:[]});
+    if(path.includes('/preview?'))return Response.json({preview_sha256:'d'.repeat(64),preview:{sheet:'活动',column:'A'}});
+    keys.push(new Headers(options?.headers).get('Idempotency-Key')!);signals.push(options!.signal!);
+    if(keys.length===1)return new Promise<Response>((_resolve,reject)=>options!.signal!.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))));
+    return Response.json({detail:'UNKNOWN'},{status:503});
+  }));
+  const deny=vi.fn(),ui=(suspended=false)=><EnrolledReview shops={[columbiaShop]} employee={task.employee_id} actions={actions} onDenied={deny} suspended={suspended}/>;
+  const view=render(ui());fireEvent.change(screen.getByLabelText('复核项目'),{target:{value:'coupon'}});
+  const input=screen.getByLabelText('品牌原表') as HTMLInputElement,file=new File(['synthetic'],'same.xlsx');fireEvent.change(input,{target:{files:[file]}});
+  const form=screen.getByRole('button',{name:'预览原表范围'}).closest('form')!;
+  fireEvent.submit(form);await screen.findByRole('button',{name:'确认预览并复核'});
+  fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(1));
+  view.rerender(ui(true));expect(signals[0].aborted).toBe(true);
+  fireEvent.submit(form);await Promise.resolve();expect(keys).toHaveLength(1);
+  view.rerender(ui());expect(screen.getByLabelText('品牌原表')).toBe(input);expect(input.files?.[0]).toBe(file);
+  expect(screen.getByRole('button',{name:'确认预览并复核'})).toBeTruthy();expect(keys).toHaveLength(1);
+  fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(2));expect(keys[1]).toBe(keys[0]);
+  await screen.findByRole('alert');expect(deny).toHaveBeenCalledTimes(1);
 });

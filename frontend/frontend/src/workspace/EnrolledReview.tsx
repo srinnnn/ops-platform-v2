@@ -1,7 +1,7 @@
 import './three-brand-review.css';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow} from './reviewTaskSubmission';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { encodedFile, reviewRequest, saveReviewFile, type Shop } from './reviewEnrollment';
 import { referenceId } from '../api/p4';
 import { coreRequest } from '../api/core';
@@ -75,7 +75,7 @@ function WorkbookPreview({values,kind}:{values:Record<string,unknown>;kind:strin
     </dl>{kind==='coupon'&&Array.isArray(selection.samples)&&<ul aria-label="款号预览">{selection.samples.map((row,i)=>row&&typeof row==='object'&&typeof row.style==='string'?<li key={i}>{row.style}</li>:null)}</ul>}</section>;
   })}</details>;
 }
-export default function EnrolledReview({shops,employee,actions,onDenied,flow,openTask,expectedExecution}:{shops:Shop[];employee:string;actions:string[];onDenied:(error:unknown)=>void;flow?:ReviewFlow;openTask?:string;expectedExecution?:string}){
+export default function EnrolledReview({shops,employee,actions,onDenied,flow,openTask,expectedExecution,suspended=false}:{shops:Shop[];employee:string;actions:string[];onDenied:(error:unknown)=>void;flow?:ReviewFlow;openTask?:string;expectedExecution?:string;suspended?:boolean}){
   const first=shops[0], col=first.tool==='columbia', modes=col?columbiaModes:rapidoModes;
   const [mode,setMode]=useState(Object.keys(modes)[0]),[shop,setShop]=useState(shops.length===1?first.shop_id:'');
   const [settingsReady,setSettingsReady]=useState(false),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
@@ -88,6 +88,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   const [coupon,setCoupon]=useState(''),[decision,setDecision]=useState('pending'),[note,setNote]=useState('');
   const [generated,setGenerated]=useState<GeneratedProducts|null>(null);
   const requestKey=useRef(''),active=useRef<AbortController|null>(null);
+  useLayoutEffect(()=>{if(suspended){active.current?.abort();active.current=null;setBusy(false);}},[suspended]);
   const encodingScope=JSON.stringify([employee,first.brand_id,first.application_id,shop]);
   const encodings=useRef({scope:encodingScope,files:new WeakMap<File,Promise<string>>()});
   if(encodings.current.scope!==encodingScope)encodings.current={scope:encodingScope,files:new WeakMap()};
@@ -120,10 +121,10 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
     return ()=>c.abort();
   },[query,employee,version,openTask,onDenied]);
   async function run(fn:(s:AbortSignal)=>Promise<void>){
-    if(active.current)return;
+    if(suspended||active.current)return;
     const c=new AbortController();active.current=c;setBusy(true);setError('');
     try{await fn(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
-    finally{if(!c.signal.aborted){active.current=null;setBusy(false);}}
+    finally{if(active.current===c){active.current=null;setBusy(false);}}
   }
   function show(data:Task,expected?:string){
     if(!scoped(data)||(openTask&&data.task_id!==openTask)||(expected&&data.task_id!==expected)||(expectedExecution&&data.execution_id!==expectedExecution))throw Error('返回的任务与当前选择不符。');

@@ -2,7 +2,7 @@ import React from 'react';
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {coreAll, coreRequest} from '../api/core';
+import {ApiError, coreAll, coreRequest} from '../api/core';
 import {bioreApp, bioreBrand, draftTask} from '../api/p4';
 import {TaskLaunchModal} from './TaskLaunch';
 
@@ -236,4 +236,22 @@ it('requires a meaningful task name and carries the trimmed value to the origina
   expect(button.disabled).toBe(false);
   fireEvent.click(button);
   expect((await screen.findByLabelText('复查任务名称')).textContent).toBe('核对资料');
+});
+
+
+it.each([503,'network'] as const)('原Biore准备重核%s仍按原规则清除，不沿用新三品牌保留策略',async failure=>{
+  let phase='available';
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path.startsWith('/me/workbench-task-entry')){
+      if(phase==='failure')throw failure==='network'?TypeError('synthetic offline'):new ApiError(503,'SERVICE_UNAVAILABLE');
+      if(phase==='pending')return new Promise(()=>{});
+      return available;
+    }
+    return {items:[],next_cursor:null} as never;
+  });
+  const page=(snapshot:object)=><MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand} apps={[app]} employee="fixture" accessSnapshot={snapshot} onClose={vi.fn()}/></MemoryRouter>;
+  const view=render(page({}));fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'原Biore准备'}});
+  const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;await waitFor(()=>expect(button.disabled).toBe(false));fireEvent.click(button);
+  const input=await screen.findByLabelText('复查准备值');phase='failure';view.rerender(page({}));await screen.findByText('暂时无法核对应用状态。');expect(input.isConnected).toBe(false);
+  phase='pending';fireEvent.click(screen.getByRole('button',{name:'重新核对'}));await waitFor(()=>expect(screen.queryByText('暂时无法核对应用状态。')).toBeNull());expect(screen.queryByLabelText('复查准备值')).toBeNull();
 });

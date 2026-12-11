@@ -9,7 +9,8 @@ import (
 )
 
 const dictionaryVersion = "2026-12-11-evidence-v1"
-const latestDictionaryVersion = "2026-12-11-evidence-v2"
+const previousDictionaryVersion = "2026-12-11-evidence-v2"
+const latestDictionaryVersion = "2026-12-11-evidence-v3"
 const dictionaryFile = "platform_dictionary_catalogs/tencent-youshu." + dictionaryVersion + ".json"
 
 func currentDictionary(t *testing.T) ([]byte, platformDictionaryResponse) {
@@ -199,7 +200,7 @@ func firstModel(c map[string]any) map[string]any {
 func TestPlatformDictionaryVersionsAndPinnedBytes(t *testing.T) {
 	raw, c := currentDictionary(t)
 	catalogs, versions, err := loadPlatformDictionaries(platformDictionaryFiles)
-	if err != nil || len(versions) != 2 || versions[0] != latestDictionaryVersion || versions[1] != dictionaryVersion || len(catalogs[versions[0]].Datasets) != 28 {
+	if err != nil || len(versions) != 3 || versions[0] != latestDictionaryVersion || versions[1] != previousDictionaryVersion || versions[2] != dictionaryVersion || len(catalogs[versions[0]].Datasets) != 28 {
 		t.Fatalf("versions: %v %v", versions, err)
 	}
 	// A semantically identical reformat must not overwrite an already frozen version.
@@ -241,11 +242,15 @@ func TestPlatformDictionaryHTTPContract(t *testing.T) {
 	// a single candidate is selected; this is not a vendor query dataset.
 	for _, response := range []map[string]any{got, one, again} {
 		versions := response["versions"].([]any)
-		if len(versions) != 2 || versions[0] != latestDictionaryVersion || versions[1] != dictionaryVersion || response["schema_version"] != float64(2) || response["scope"] != "current_authorized_visible_scope" {
+		if len(versions) != 3 || versions[0] != latestDictionaryVersion || versions[1] != previousDictionaryVersion || versions[2] != dictionaryVersion || response["schema_version"] != float64(2) || response["scope"] != "current_authorized_visible_scope" {
 			t.Fatal("version identity missing")
 		}
 		coverage := response["coverage"].(map[string]any)
-		if coverage["candidates"] != float64(28) || coverage["ui_occurrences"] != float64(399) || coverage["named_configuration_occurrences"] != float64(310) || coverage["unique_field_count"] != nil || coverage["platform_complete"] != false {
+		expectedModels, expectedConfigurations := float64(310), 7
+		if response["catalog_version"] == latestDictionaryVersion {
+			expectedModels, expectedConfigurations = 735, 8
+		}
+		if coverage["candidates"] != float64(28) || coverage["ui_occurrences"] != float64(399) || coverage["named_configuration_occurrences"] != expectedModels || coverage["unique_field_count"] != nil || coverage["platform_complete"] != false {
 			t.Fatal("snapshot occurrence counts changed meaning")
 		}
 		sources := map[string]map[string]any{}
@@ -260,7 +265,7 @@ func TestPlatformDictionaryHTTPContract(t *testing.T) {
 				configurationSources++
 			}
 		}
-		if configurationSources != 7 || sources[response["baseline_source_id"].(string)]["kind"] != "frozen_baseline" || sources[response["assessment_source_id"].(string)]["kind"] != "source_assessment" {
+		if configurationSources != expectedConfigurations || sources[response["baseline_source_id"].(string)]["kind"] != "frozen_baseline" || sources[response["assessment_source_id"].(string)]["kind"] != "source_assessment" {
 			t.Fatal("source identities lost in response")
 		}
 		if len(response["conventions"].([]any)) != 2 || len(response["definitions"].([]any)) != 49 {
@@ -327,5 +332,30 @@ func TestPlatformDictionaryHTTPContract(t *testing.T) {
 
 	if strings.Contains(got["status"].(string), "confirmed") {
 		t.Fatal("unverified source promoted")
+	}
+}
+
+func TestPlatformDictionaryCurrentChannelStructure(t *testing.T) {
+	a := testApp(t)
+	got := mgRequest(t, a, "GET", "/admin/platform-dictionary?platform=tencent-youshu&dataset=candidate-17", "admin", "", nil, 200)
+	d := got["datasets"].([]any)[0].(map[string]any)
+	exported, models, notes := d["export_fields"].([]any), d["model_fields"].([]any), d["report_notes"].([]any)
+	if len(exported) != 24 || len(models) != 425 || len(notes) != 7 {
+		t.Fatal("live source completeness lost")
+	}
+	for _, raw := range exported {
+		field := raw.(map[string]any)
+		p := field["parent_candidates"].([]any)
+		if len(p) != 1 || p[0].(map[string]any)["widget_id"] != float64(35605880) || field["semantic_status"] != "unknown" {
+			t.Fatal("table association or semantic boundary changed")
+		}
+	}
+	legacy := mgRequest(t, a, "GET", "/admin/platform-dictionary?platform=tencent-youshu&dataset=candidate-17&version="+previousDictionaryVersion, "admin", "", nil, 200)
+	ld := legacy["datasets"].([]any)[0].(map[string]any)
+	if _, ok := ld["report_notes"]; ok {
+		t.Fatal("old v2 acquired v3 notes")
+	}
+	if len(ld["model_fields"].([]any)) != 0 {
+		t.Fatal("old v2 acquired v3 model identities")
 	}
 }

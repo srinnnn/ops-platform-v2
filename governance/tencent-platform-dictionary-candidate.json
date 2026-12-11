@@ -4,12 +4,12 @@
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
   "source_ref": "HEAD",
-  "source_commit": "c05b996249da74ce0e3841f88cf376349b7ed7f9",
-  "source_tree_id": "3f022532404fb9bcdf59aea96f820e547c54c808",
+  "source_commit": "89e227d740986ff12de3ba993330cd58e969a450",
+  "source_tree_id": "30b26b0e3dc453c573e6b3b79635dab06d39f0a1",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "960f4162f0401fa6977c06e3a4c16928d39e41aa",
+      "source_tree_id": "4b29ff178353f1d4c51ef1b654e39a939bf99fb7",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "9ad12f68702d3f020ae8478410f1ed1473c66b6e",
+      "source_tree_id": "2c80a5bf7c06303cc8107cb1fb78e342fa511e75",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -440,7 +440,7 @@
       "path": "backend/cmd/openapi/platform_dictionary_test.go",
       "component_path": "cmd/openapi/platform_dictionary_test.go",
       "mode": "100644",
-      "git_object_id": "ba2af8941ca72733f068ab49f2d54095889a688c",
+      "git_object_id": "ea8f2ba0d5679c271cdf2c93db567d0cf2e16955",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -872,7 +872,7 @@
       "path": "backend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "34553b6068462180414a9a0a53145bac7c6cbebe",
+      "git_object_id": "2a985bc3ac96aeed1643efec5c0ba9d06022e38e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -1079,7 +1079,7 @@
       "path": "backend/docs/PLATFORM_DICTIONARY.md",
       "component_path": "docs/PLATFORM_DICTIONARY.md",
       "mode": "100644",
-      "git_object_id": "2c58023b3aa35a7ebbadfbb721b43013b441a0ac",
+      "git_object_id": "caaf3a992ba234c4be200978e837c34f3ffa6318",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -1178,7 +1178,7 @@
       "path": "backend/docs/openapi.json",
       "component_path": "docs/openapi.json",
       "mode": "100644",
-      "git_object_id": "476fcf7d40ab86f19cba20dc937de4b813525738",
+      "git_object_id": "044dce092d872a5cebf609d8fc0df45df2d7ef3a",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2735,7 +2735,7 @@
       "path": "backend/internal/core/platform_dictionary.go",
       "component_path": "internal/core/platform_dictionary.go",
       "mode": "100644",
-      "git_object_id": "7c2449e0ac5f681f4943467f3b98bd0a2bddd3d3",
+      "git_object_id": "c30ece9fd8781e61a36c8acbf088571e684e39d6",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2759,10 +2759,19 @@
     },
     {
       "component": "core",
+      "path": "backend/internal/core/platform_dictionary_catalogs/tencent-youshu.2026-12-11-evidence-v3.json",
+      "component_path": "internal/core/platform_dictionary_catalogs/tencent-youshu.2026-12-11-evidence-v3.json",
+      "mode": "100644",
+      "git_object_id": "f0b56b219697587d71a6e1dc2c2d236d365ca945",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
       "path": "backend/internal/core/platform_dictionary_export_test.go",
       "component_path": "internal/core/platform_dictionary_export_test.go",
       "mode": "100644",
-      "git_object_id": "5369dc656ccd6f8e5b59525c121991d73827fb00",
+      "git_object_id": "cedba4cff073c6269117055efc651ac52ea939ec",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2771,7 +2780,7 @@
       "path": "backend/internal/core/platform_dictionary_test.go",
       "component_path": "internal/core/platform_dictionary_test.go",
       "mode": "100644",
-      "git_object_id": "98e4e63007bf6bdf47ee03dcc86d72ae7329a25a",
+      "git_object_id": "90009cd7d830236e642dc0cb3e5a94109044bb4c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2780,7 +2789,7 @@
       "path": "backend/internal/core/platform_dictionary_validation.go",
       "component_path": "internal/core/platform_dictionary_validation.go",
       "mode": "100644",
-      "git_object_id": "4d9546e8370e2eaafd629fa88500d40e422313b4",
+      "git_object_id": "1074c32cd35649c5833625042194f8cd8ba6bcd3",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4211,7 +4220,7 @@
       "path": "backend/scripts/supplement_platform_dictionary_exports.py",
       "component_path": "scripts/supplement_platform_dictionary_exports.py",
       "mode": "100644",
-      "git_object_id": "8316f9204deeed843322145aeeeb04e7fb5a532a",
+      "git_object_id": "07b15ff2c3162edf8bd643e1b7b957bbb626c2d2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4265,7 +4274,7 @@
       "path": "backend/scripts/test_supplement_platform_dictionary_exports.py",
       "component_path": "scripts/test_supplement_platform_dictionary_exports.py",
       "mode": "100644",
-      "git_object_id": "4fae3e0e8ec74c51475ec2b189afe2e8e9f6aa40",
+      "git_object_id": "ba25412d7dc232711a4c01f2ecc65f4b1a639703",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4994,7 +5003,7 @@
       "path": "frontend/frontend/src/admin/PlatformDictionary.test.tsx",
       "component_path": "frontend/src/admin/PlatformDictionary.test.tsx",
       "mode": "100644",
-      "git_object_id": "b01c2a56c38bb7b6223b6e799ce1aacac8f06a76",
+      "git_object_id": "fdc65bf1edcec63fcdf80aa9aae91251b4555ef6",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5003,7 +5012,7 @@
       "path": "frontend/frontend/src/admin/PlatformDictionary.tsx",
       "component_path": "frontend/src/admin/PlatformDictionary.tsx",
       "mode": "100644",
-      "git_object_id": "bc16f096c0924babea87bb1762ceeed690e8c976",
+      "git_object_id": "015169451efaafa1a8b3ece5e66d54376285fbfb",
       "company_mode": null,
       "company_git_object_id": null
     },

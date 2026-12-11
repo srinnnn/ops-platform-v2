@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "APPEND_ONLY_CHANNEL_LIVE_CONFIGURATION_BASELINE",
+  "checked_at": "2026-12-11",
+  "base_catalog_version": "2026-12-11-evidence-v2",
+  "base_catalog_sha256": "fd6ea165681dfd4c009c0870342684187852ed6f38b57697fc1cf32dd9e2059d",
+  "files": [
+    {
+      "file": "youshu-channel-config-live-fields-20261211.json",
+      "sha256": "d736616b473136ec06efa4c9c28d634d914d70404e07924fb31c1d6dc90b9183"
+    },
+    {
+      "file": "youshu-channel-tabs-live-20261211.json",
+      "sha256": "c3a4e9b21b7d6af72130b4175c9e13fc694906f1b159de00cef0d2595e26e336"
+    },
+    {
+      "file": "tencent-youshu-channel-live-assessment-20261211.json",
+      "sha256": "6af31cbbb3d85ea0f7fd47545ec0f634b3df6488cbab36598f53a5086ecb2eb3"
+    }
+  ],
+  "status": "SANITIZED_MODEL_GRAPH_FIELDS_NOTES_AND_TWO_TAB_DOM_FROZEN"
+}

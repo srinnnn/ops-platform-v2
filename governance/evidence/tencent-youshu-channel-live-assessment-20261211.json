@@ -1,0 +1,525 @@
+{
+  "schema_version": 1,
+  "kind": "CHANNEL_LIVE_CONFIGURATION_ASSESSMENT",
+  "checked_at": "2026-12-11",
+  "dataset_id": "candidate-17",
+  "report_id": "916",
+  "application_id": "9",
+  "previous_assessment_file": "tencent-youshu-channel-assessment-20261211.json",
+  "backend_observation": {
+    "status": "RECOVERED_CONFIGURATION_RESPONSE_AND_TWO_TAB_DOM_OBSERVED",
+    "previous_500_is_historical_not_current": true,
+    "model_configuration_acquired": true,
+    "configuration_source_file": "youshu-channel-config-live-fields-20261211.json",
+    "widget_list_status_code": 0,
+    "top_level_widgets": 73,
+    "graph_widgets": 168,
+    "returned_named_field_occurrences": 425,
+    "fields_not_returned_widgets": [
+      {
+        "widget_id": 35605786,
+        "source_pointer": "/widgets/13/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605787,
+        "source_pointer": "/widgets/13/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605788,
+        "source_pointer": "/widgets/13/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605789,
+        "source_pointer": "/widgets/13/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605803,
+        "source_pointer": "/widgets/14/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605804,
+        "source_pointer": "/widgets/14/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605805,
+        "source_pointer": "/widgets/14/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605806,
+        "source_pointer": "/widgets/14/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605832,
+        "source_pointer": "/widgets/15/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605833,
+        "source_pointer": "/widgets/15/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605834,
+        "source_pointer": "/widgets/15/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605835,
+        "source_pointer": "/widgets/15/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605742,
+        "source_pointer": "/widgets/18/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605743,
+        "source_pointer": "/widgets/18/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605744,
+        "source_pointer": "/widgets/18/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605745,
+        "source_pointer": "/widgets/18/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605755,
+        "source_pointer": "/widgets/19/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605756,
+        "source_pointer": "/widgets/19/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605757,
+        "source_pointer": "/widgets/19/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605758,
+        "source_pointer": "/widgets/19/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605768,
+        "source_pointer": "/widgets/20/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605769,
+        "source_pointer": "/widgets/20/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605793,
+        "source_pointer": "/widgets/21/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605794,
+        "source_pointer": "/widgets/21/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605814,
+        "source_pointer": "/widgets/22/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605815,
+        "source_pointer": "/widgets/22/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605838,
+        "source_pointer": "/widgets/23/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605839,
+        "source_pointer": "/widgets/23/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605857,
+        "source_pointer": "/widgets/24/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605858,
+        "source_pointer": "/widgets/24/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605859,
+        "source_pointer": "/widgets/24/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605860,
+        "source_pointer": "/widgets/24/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605718,
+        "source_pointer": "/widgets/25/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605719,
+        "source_pointer": "/widgets/25/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605720,
+        "source_pointer": "/widgets/25/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605721,
+        "source_pointer": "/widgets/25/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605747,
+        "source_pointer": "/widgets/26/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605748,
+        "source_pointer": "/widgets/26/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605771,
+        "source_pointer": "/widgets/27/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605772,
+        "source_pointer": "/widgets/27/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605796,
+        "source_pointer": "/widgets/28/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605797,
+        "source_pointer": "/widgets/28/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605819,
+        "source_pointer": "/widgets/29/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605820,
+        "source_pointer": "/widgets/29/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605842,
+        "source_pointer": "/widgets/30/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605843,
+        "source_pointer": "/widgets/30/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605862,
+        "source_pointer": "/widgets/31/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605863,
+        "source_pointer": "/widgets/31/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605864,
+        "source_pointer": "/widgets/31/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605865,
+        "source_pointer": "/widgets/31/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605723,
+        "source_pointer": "/widgets/32/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605724,
+        "source_pointer": "/widgets/32/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605750,
+        "source_pointer": "/widgets/33/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605751,
+        "source_pointer": "/widgets/33/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605867,
+        "source_pointer": "/widgets/38/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605868,
+        "source_pointer": "/widgets/38/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605726,
+        "source_pointer": "/widgets/39/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605727,
+        "source_pointer": "/widgets/39/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605870,
+        "source_pointer": "/widgets/46/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605871,
+        "source_pointer": "/widgets/46/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605762,
+        "source_pointer": "/widgets/48/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605763,
+        "source_pointer": "/widgets/48/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605764,
+        "source_pointer": "/widgets/48/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605765,
+        "source_pointer": "/widgets/48/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605766,
+        "source_pointer": "/widgets/48/children/4/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605778,
+        "source_pointer": "/widgets/49/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605779,
+        "source_pointer": "/widgets/49/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605780,
+        "source_pointer": "/widgets/49/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605781,
+        "source_pointer": "/widgets/49/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605782,
+        "source_pointer": "/widgets/49/children/4/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605808,
+        "source_pointer": "/widgets/50/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605809,
+        "source_pointer": "/widgets/50/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605810,
+        "source_pointer": "/widgets/50/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605811,
+        "source_pointer": "/widgets/50/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605812,
+        "source_pointer": "/widgets/50/children/4/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605824,
+        "source_pointer": "/widgets/51/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605825,
+        "source_pointer": "/widgets/51/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605826,
+        "source_pointer": "/widgets/51/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605827,
+        "source_pointer": "/widgets/51/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605828,
+        "source_pointer": "/widgets/51/children/4/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605847,
+        "source_pointer": "/widgets/52/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605848,
+        "source_pointer": "/widgets/52/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605849,
+        "source_pointer": "/widgets/52/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605850,
+        "source_pointer": "/widgets/52/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605851,
+        "source_pointer": "/widgets/52/children/4/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605731,
+        "source_pointer": "/widgets/61/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605732,
+        "source_pointer": "/widgets/61/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605733,
+        "source_pointer": "/widgets/61/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605734,
+        "source_pointer": "/widgets/61/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605735,
+        "source_pointer": "/widgets/61/children/4/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605875,
+        "source_pointer": "/widgets/67/children/0/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605876,
+        "source_pointer": "/widgets/67/children/1/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605877,
+        "source_pointer": "/widgets/67/children/2/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605878,
+        "source_pointer": "/widgets/67/children/3/fields",
+        "fields_returned": false
+      },
+      {
+        "widget_id": 35605879,
+        "source_pointer": "/widgets/67/children/4/fields",
+        "fields_returned": false
+      }
+    ],
+    "scope": "本次完整 widget/list 响应的返回字段白名单；95个子组件未返回 fields，不等于没有字段；不代表全平台字段完整。",
+    "business_rows_saved": false,
+    "credentials_saved": false
+  },
+  "tab_observation": {
+    "source_file": "youshu-channel-tabs-live-20261211.json",
+    "observed_tabs": [
+      "场景值聚类",
+      "引流渠道"
+    ],
+    "limits": "两个页签仅记录实际可见组件编号和标题，未把隐藏模型配置当作页面实见标签。"
+  },
+  "export_binding": {
+    "widget_id": 35605880,
+    "title": "二级渠道明细表",
+    "column_count": 24,
+    "basis": "24列长度、位置与列名逐列同序完全一致；不凭单个同名字段关联。",
+    "semantic_status": "unknown",
+    "physical_or_api_identity_confirmed": false
+  },
+  "report_notes": {
+    "count": 7,
+    "scope": "保留原始说明字符串和同名差异警示，不作为模型字段 matched 定义，不自动回填任何公式。"
+  },
+  "other_workbook": {
+    "file_name": "Y26 BBI.xlsx",
+    "platform_source_status": "UNVERIFIED_AWAITING_USER_SOURCE",
+    "catalog_fields_added": 0
+  },
+  "outcome": "渠道报表本次配置已取得，原500失败记录保留为历史；字段口径、95未返回fields的组件、平台覆盖与BBI来源仍待核实。"
+}

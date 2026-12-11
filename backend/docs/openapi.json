@@ -2457,6 +2457,36 @@
                             },
                             "type": "array"
                           },
+                          "report_notes": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "warnings": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "widget_id": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
                           "section": {
                             "type": "string"
                           },

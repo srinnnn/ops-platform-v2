@@ -400,7 +400,7 @@ it('导出列独立保留原顺序和来源，不冒充页面标签、模型身�
   vi.mocked(coreRequest).mockResolvedValue(exportCatalog());render(<PlatformDictionary/>);
   const region=await ready();
   expect(within(region).getByRole('heading',{name:'导出字段'})).toBeTruthy();
-  expect(within(region).getByText('已核对导出列名与顺序，模型身份和统计口径仍待核实。')).toBeTruthy();
+  expect(within(region).getByText('已核对导出列名与顺序，统计口径仍按各项来源核实。')).toBeTruthy();
   const sameName=fieldDetails(region,'合成同名');expect(sameName).toHaveLength(3);
   const exported=sameName.find(node=>within(node).queryByText('合成导出分组 · 导出列位置1'))!;
   expect(exported).toBeTruthy();
@@ -543,4 +543,24 @@ it('管理员旧地址带品牌时只请求平台字典，不加载品牌',async
   expect(vi.mocked(coreRequest).mock.calls.every(([url])=>url==='/admin/platform-dictionary?platform=tencent-youshu')).toBe(true);
   expect(screen.queryByRole('combobox',{name:'品牌范围'})).toBeNull();
   expect(document.title).toBe('数据字典 · 管理中心');
+});
+
+it('整表结构已核对时展示后台组件，原文说明及冲突不成为字段定义',async()=>{
+  const value=exportCatalog();
+  value.datasets=value.datasets.map(item=>({...item,...(item.id==='synthetic-a'?{
+    export_fields:('export_fields' in item?item.export_fields:undefined)?.map(field=>({...field,parent_candidates:[{widget_id:501,title:'合成已核组件'}]})),
+    report_notes:[{id:'note-000',widget_id:501,content:'合成说明：按单日统计\n同名说明：表达甲\n同名说明：表达乙',source_id:'synthetic-configuration',source_pointer:'/notes/0/note',warnings:['原文同名说明存在不同计算表达，未自动选用。']}],
+  }:{})}));
+  vi.mocked(coreRequest).mockResolvedValue(value);render(<PlatformDictionary/>);const region=await ready();
+  const exported=fieldDetails(region,'合成同名').find(node=>within(node).queryByText('合成导出分组 · 导出列位置1'))!;
+  expect(within(exported).getByText('已核对整表列名与顺序，对应后台组件：合成已核组件（501）。')).toBeTruthy();
+  expect(ownAttribute(exported,'字段定义')).toBe('待核实');
+  expect(within(exported).queryByText(/同名说明：/)).toBeNull();
+  const note=within(region).getByText('报表口径原文（组件501）',{selector:'summary'}).closest('details')!;
+  expect(within(note).getByText('以下为本报表后台配置原文，未自动绑定到同名字段。')).toBeTruthy();
+  expect(within(note).getByText('原文同名说明存在不同计算表达，未自动选用。')).toBeTruthy();
+  expect(within(note).getByText('同名说明：表达甲')).toBeTruthy();expect(within(note).getByText('同名说明：表达乙')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'合成说明'}});
+  expect(screen.getByRole('region',{name:'合成栏目甲 / 合成入口甲'})).toBeTruthy();
+  expect(screen.queryByText('没有匹配的字段。')).toBeNull();
 });

@@ -1,6 +1,6 @@
 # 腾讯有数渠道字典补齐
 
-进度：55%（实际字段来源、独立导出结构、新版本/接口/页面、本地完整交付基线及两轮独审通过；主线CI、公司交付与SIT待核）。
+进度：70%（916真实配置、24列整表对应、口径原文、v3实现与回归/独审已核；最终源码CI、公司构建与SIT待核；BBI来源仍待信息）。
 
 目标：按原后台916的两个页签与用户24列导出补齐真实依据，不按品牌展示，不编模型ID/定义/公式，不覆盖旧版本。
 
@@ -21,3 +21,19 @@
 原项目baseplatform精确全基线选集在D盘临时文件目录实际通过：54.86s，Core50.560s，全部包成功。首次相同目标因C盘仅约111MB空闲导致链接器磁盘空间不足；仅将GOTMPDIR切至现有D盘后完成，不改测试/业务配置或清共享缓存。types/build及15项前端专项通过。两个原失败不伪装为通过；正确交付选集与原日志独立保留。
 
 固定产品source c05b996249da74ce0e3841f88cf376349b7ed7f9；prepare-candidate新1800条+历史772条SOURCE_ONLY通过，release_state仍PENDING无新构建通过声明；来源检查器9项通过。公司Core/Portal仅本地候选准备，尚未push/MR/构建；GitLab目标与hook节点正在只读核对，后续精确记录。模型及BBI来源仍外部待核，不因当前本地实现而称全口径完成。
+
+PR29 head994dc9c7b897b1218c7509b7e19dbbcb288c33dd，CI48769902682在跑（治理/前端/同源集成已实际success；backend仍进行），未提前合并。公司仅本地候选：Corea90af56b64dca73850bca5b151b306e74361d33d/父efc/tree7b6a12bf46d6597405fdeccde8a46452007cdc4d，Portal150cf0cd3c8e8cda44ac04f0cd59a08ba87a0774/父14fe/treedcf3165b21fc30ed60be409f096f65642ff35948；未push，不将本地SHA冒实际公司delivery。公司Core11路径最小适配，595其余文件blob/mode保留，OpenAPI仅字典路径变更；公司Go9顶层/74子项及契约专项通过。
+
+后续发布范围：仅Core+Portal资料/展示；无DDL、不改业务配置/权限/信任/密钥/设备或Functions。若需原SIT短维护方式，按已获准同一ops-core原Deployment空闲d02、全旧进程退出、固定新程序和当前116回退原件、读库指纹后仅显式renew-ha-contract；本轮不执行migrate。现116保留AF冻结守卫，与Fn7cb当前合成闭环已经核实，不能拿旧9a当回退。实际新制品齐/来源门禁/切换前fresh在途门禁未过之前不维护。
+
+PR29五job SUCCESS/run48769902682，实际merge9774f66417930ba51dafcd3d3ef9b78b125ce14b；native fetch整tree与994dc审查头一致。已切新现场分支codex/tencent-channel-sit-9774f66，不在已合支继续开发。公司源已push唯一真实review支；Core最终30f9ae9d8ea21d962a8dd10c203c211dc744ffdd/tree ec6c0e53b9f213d40d1993550e606038c1d1236a仅把新canonical治理依赖test撤回公司包，canonical测试及PASS保留；原efc无该路径，零原公司文件删除，595原文件字节/模式不变。Source-only/local_validation精确声明，未改产品或测试/扫描门禁。Portal150不变。Feishu仅代两个真实GitLab MR审阅合并节点，Root不并行公司写；尚无新的公司构建或SIT更新。
+
+【来源恢复后的当前优先事实】2026-12-11约19:20正常reload后，Chrome916 getReport恢复并实际出现BI iframe。Root在同iframe既有认证内只读GET已观察的widget/list，未将票据移出浏览器，保存白名单元数据至youshu-channel-config-live-fields-20261211.json：73根/168含子组件、425有名字段、95子组件未附fields、7原文说明。实际切换场景值聚类与引流两tab，定位组件集合入tabs-live文件。widget35605880二级渠道明细表24列与Excel逐列同序完全相同。仍不以响应完整当全平台完整、不把95未返回字段当无字段。
+
+v2已主线冻结，不覆盖；改追加v3真实模型/组件/原文及24列整表结构关联。Root前端改动16专项已通过；backend Agent做严格整表关联及notes来源校验，sources Agent做冻结输入/v3生成器；新代码须必要专项与独审后再固定最终源。原文“下单支付转化率”重复且计算表达冲突，保原文警示不选公式。BBI仍待来源信息。公司Portal70已合65e23fb53de9b7ac300e578460b54cadbbecb1d3（tree同150），Core30未MR/未合；两个job仍next117/93、未构建。已明确暂停公司构建，待v3最终联合源一次打包；不回退已合MR或改历史。
+
+v3首次真实集成拒绝两处生成器来源域构造错误：UI observation误带Path，以及将非official来源放进ReferenceSourceIDs。已保留失败/旧未发布草稿，修生成器保UI Path=nil及官方参考列表原样，不放宽Go守卫；新的最终v3 SHA b212ba8a14aec861a6225216ae062d4396dc334cddeadc0fab760f3c1fa68bf8已统一pin，正在真实Go加载/HTTP回归。字段/原文/原证据未被修改。
+
+v3最终严格加载/版本/HTTP专项PASS：Core2.124s、OpenAPI0.485s；Python8项0.309s、前端16项、tsc/build4.32s；原baseplatform全基线73.16s成功（Core60.065s）；两轮独审无遗留阻断，最终pin与成品b212精确相同，成品OpenAPI只字典响应增加可选report_notes，旧路径/权限/字段保留。
+
+最终v3产品source89e227d740986ff12de3ba993330cd58e969a450，SOURCE_ONLY1801条与772历史基础已核。格式检查仅提示两份已冻结原始脱敏元数据文件的末尾空行，保留其实际捕获字节和固定摘要，未冒称该检查全通过；产品/目录文件无此问题。公司仍未新build。Core最终适配只本地沿30合c05→89，canonical治理测试继续local_validation，不进入拆仓。

@@ -1022,14 +1022,8 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 
 ## 管理中心平台数据字典
 
-`GET /api/core/v1/admin/platform-dictionary?platform=tencent-youshu&dataset=&version=`
+当前工作节点为资料存储与版本（③），读取入口仍为`GET /api/core/v1/admin/platform-dictionary?platform=tencent-youshu&dataset=&version=`，沿用有效超级管理员鉴权、只读及原有参数拒绝规则，不新增写入口、取数、品牌绑定或权限。
 
-仅现有有效超级管理员可读；普通员工及服务身份返回403，未登录返回401。沿用现有身份验证，不新增角色、授权、品牌或店铺绑定。此接口不依赖业务Functions、P1授权或旧品牌字段字典，也不导入、覆盖旧字典。
+原未发布十项样例结构已退出默认目录，其文件仅保存在`platform-dictionary-unpublished/`作未发布参考，不作为已发布历史版本提供兼容读取。当前版本化存储采用schema_version=2，来源、UI出现位置、模型配置身份、已核定义及明确未知/覆盖缺口分开，具体见[资料存储说明](PLATFORM_DICTIONARY.md)。生成式OpenAPI库存仅随实际Go结构同步；面向Portal的完整读取契约及页面在④验收，不把③当作页面或SIT交付完成。
 
-`platform`必填且仅允许`tencent-youshu`。`dataset`和`version`可省略或留空；版本默认为按名称倒序的最新嵌入版本，命名须以ISO日期开头。数据集标识只用于本目录分组，不表示可查询API数据集。未知、重复、格式错误查询参数返回400；未知版本或数据集返回404。筛选数据集不改变完整版本的摘要。版本不存在不回退到最新版。
-
-响应为`platform_id/platform_name/catalog_version/catalog_sha256/status/sources/datasets/versions`；`sources`为`{title,url,checked_at}`数组，`checked_at`是官方资料实际核实日期（YYYY-MM-DD），不是官方发布日期。`versions`列出保留的全部版本。`catalog_sha256`为对应原始UTF-8 JSON文件全部字节的SHA-256，含结尾换行。
-
-每个数据集有`id/name/description/grain/source_url/fields/unverified_attributes`；每个字段有`key/name/definition/data_type/unit/source_url/unverified_attributes`。字段键使用官方原名，不编造英文接口字段。未核实的描述、粒度、类型、单位返回`null`且在`unverified_attributes`列出；字段原名、定义、官方来源不可为空。`verified`仅表示当前收录元数据有官方依据，不表示查询接口、物理表、业务数据或联通性已经核实。无正式字段时必须为`awaiting_source`且`datasets: []`。
-
-当前已核实两个总览指标组（今日概括、核心指标），每组五项；它们不是完整平台字段全集。目录以只读版本化JSON嵌入Core，通过受控代码审核和部署发布新版本；发布后旧版本文件保留，不就地覆盖。启动时拒绝非法目录及非白名单官方来源；没有HTTP写接口、在线抓取、数据库迁移或业务数据写入。详细来源、限制与维护方式见[平台字典来源](PLATFORM_DICTIONARY.md)。
+`catalog_sha256`仍为对应原始UTF-8 JSON文件全部字节的SHA-256；筛选入口不改变摘要。版本只能追加，历史已发布文件及其固定摘要不可就地改写。当前`evidence_and_gaps_verified`只表示资料证据与缺口已核实，不表示全平台全集、定义口径或来源公共标准全部确认。

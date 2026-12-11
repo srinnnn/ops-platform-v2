@@ -1917,6 +1917,12 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "assessment_source_id": {
+                      "type": "string"
+                    },
+                    "baseline_source_id": {
+                      "type": "string"
+                    },
                     "catalog_sha256": {
                       "pattern": "^[0-9a-f]{64}$",
                       "type": "string"
@@ -1924,66 +1930,21 @@
                     "catalog_version": {
                       "type": "string"
                     },
-                    "datasets": {
+                    "conventions": {
                       "items": {
                         "additionalProperties": false,
                         "properties": {
-                          "description": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
+                          "amount_basis": {
+                            "type": "string"
                           },
-                          "fields": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "data_type": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "definition": {
-                                  "type": "string"
-                                },
-                                "key": {
-                                  "type": "string"
-                                },
-                                "name": {
-                                  "type": "string"
-                                },
-                                "source_url": {
-                                  "type": "string"
-                                },
-                                "unit": {
-                                  "anyOf": [
-                                    {
-                                      "type": "string"
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "unverified_attributes": {
-                                  "items": {
-                                    "type": "string"
-                                  },
-                                  "type": "array"
-                                }
-                              },
-                              "type": "object"
-                            },
-                            "type": "array"
+                          "announcement_title": {
+                            "type": "string"
+                          },
+                          "applicability": {
+                            "type": "string"
+                          },
+                          "entry_label": {
+                            "type": "string"
                           },
                           "grain": {
                             "anyOf": [
@@ -2001,10 +1962,832 @@
                           "name": {
                             "type": "string"
                           },
-                          "source_url": {
+                          "observed_at_candidate_id": {
                             "type": "string"
                           },
-                          "unverified_attributes": {
+                          "order_basis": {
+                            "type": "string"
+                          },
+                          "refresh_frequency": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "scope": {
+                            "type": "string"
+                          },
+                          "source_id": {
+                            "type": "string"
+                          },
+                          "source_pointer": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "coverage": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "candidates": {
+                          "type": "integer"
+                        },
+                        "complete_configuration_reports": {
+                          "type": "integer"
+                        },
+                        "datasource_unconfigured_reports": {
+                          "type": "integer"
+                        },
+                        "named_configuration_occurrences": {
+                          "type": "integer"
+                        },
+                        "platform_complete": {
+                          "type": "boolean"
+                        },
+                        "ui_occurrences": {
+                          "type": "integer"
+                        },
+                        "unique_field_count": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unnamed_configuration_occurrences": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "datasets": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "complete_configuration_source_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "configuration_status": {
+                            "type": "string"
+                          },
+                          "coverage_status": {
+                            "type": "string"
+                          },
+                          "evidence_status": {
+                            "type": "string"
+                          },
+                          "gaps": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "locator": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "application_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "origin": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "report_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "model_fields": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "api_key": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "attributes": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "formula": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "grain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refresh_frequency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "unit": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "model_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "physical_column_name": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "physical_type": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "position": {
+                                  "type": "integer"
+                                },
+                                "raw_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "raw_table_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "references": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "reference_id": {
+                                        "type": "string"
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "semantic_status": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "verified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "widget_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "widget_id": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "navigation_group": {
+                            "type": "string"
+                          },
+                          "reference_source_ids": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "section": {
+                            "type": "string"
+                          },
+                          "source_standardness": {
+                            "type": "string"
+                          },
+                          "ui_fields": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "attributes": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "formula": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "grain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refresh_frequency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "unit": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "group_label": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "group_order": {
+                                  "type": "integer"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "parent_candidates": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "widget_id": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "position": {
+                                  "type": "integer"
+                                },
+                                "raw_label": {
+                                  "type": "string"
+                                },
+                                "raw_position": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "array": {
+                                          "type": "string"
+                                        },
+                                        "zero_based_index": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "references": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "reference_id": {
+                                        "type": "string"
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "semantic_status": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "verified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "unnamed_configuration_entries": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "api_key": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "attributes": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "formula": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "grain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refresh_frequency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "unit": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "model_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "physical_column_name": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "physical_type": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "position": {
+                                  "type": "integer"
+                                },
+                                "raw_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "raw_table_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "references": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "reference_id": {
+                                        "type": "string"
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "semantic_status": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "verified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "widget_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "widget_id": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "widgets": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "children": {
+                                  "items": {
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "type": "integer"
+                                },
+                                "parent_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "raw_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "definitions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attributes": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "definition": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "formula": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "grain": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "refresh_frequency": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unit": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "conflict_group": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "document_path": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "location": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "global_paragraph_ordinal": {
+                                "type": "integer"
+                              },
+                              "html_column": {
+                                "type": "integer"
+                              },
+                              "html_line": {
+                                "type": "integer"
+                              },
+                              "html_tag": {
+                                "type": "string"
+                              },
+                              "section_paragraph_ordinal": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "source_id": {
+                            "type": "string"
+                          },
+                          "warnings": {
                             "items": {
                               "type": "string"
                             },
@@ -2022,18 +2805,60 @@
                     "platform_name": {
                       "type": "string"
                     },
+                    "schema_version": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
                     "sources": {
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "article_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "checked_at": {
                             "type": "string"
                           },
-                          "title": {
+                          "evidence_file": {
                             "type": "string"
                           },
-                          "url": {
+                          "evidence_sha256": {
                             "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "path": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "type": "object"
@@ -2042,8 +2867,7 @@
                     },
                     "status": {
                       "enum": [
-                        "awaiting_source",
-                        "verified"
+                        "evidence_and_gaps_verified"
                       ],
                       "type": "string"
                     },
@@ -2068,7 +2892,7 @@
                 }
               }
             },
-            "description": "平台目录；verified只表示已收录的元数据有官方依据，不表示查询接口或物理表已核实。"
+            "description": "版本化资料目录；仅表示证据与明确缺口已核实，不表示全部字段口径或平台公共标准已确认。"
           },
           "400": {
             "description": "非法、未知或重复参数"

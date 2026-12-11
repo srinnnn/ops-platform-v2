@@ -51,14 +51,19 @@ func TestPlatformDictionaryGeneratedContract(t *testing.T) {
 		t.Fatal("tenant binding leaked into catalog schema")
 	}
 	datasets := properties["datasets"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	fields := datasets["fields"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	for _, name := range []string{"key", "name", "definition", "data_type", "unit", "source_url", "unverified_attributes"} {
-		if fields[name] == nil {
-			t.Fatalf("missing field metadata %s", name)
+	ui := datasets["ui_fields"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	models := datasets["model_fields"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	if ui["source_pointer"] == nil || ui["model_field_id"] != nil {
+		t.Fatal("UI position and model identity domains mixed")
+	}
+	for _, name := range []string{"model_field_id", "raw_field_type_code", "physical_column_name", "physical_type", "api_key"} {
+		if models[name] == nil || models[name].(map[string]any)["anyOf"] == nil {
+			t.Fatalf("model identity/unknown attribute %s lost nullability", name)
 		}
 	}
-	if fields["data_type"].(map[string]any)["anyOf"] == nil || fields["unit"].(map[string]any)["anyOf"] == nil {
-		t.Fatal("unknown attributes lost nullability")
+	attrs := ui["attributes"].(map[string]any)["properties"].(map[string]any)
+	if attrs["definition"].(map[string]any)["anyOf"] == nil || attrs["unit"].(map[string]any)["anyOf"] == nil {
+		t.Fatal("unknown semantics lost nullability")
 	}
 	for _, pair := range [][2]string{{"post", "/api/core/v1/admin/platform-dictionary"}, {"get", "/api/core/v1/brands/x/field-dictionary"}} {
 		other := map[string]any{}

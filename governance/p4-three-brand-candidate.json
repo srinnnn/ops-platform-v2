@@ -3,19 +3,19 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "744c3ec70161ebce5ad8b4301bdaf5d35f3c3c8e",
-  "source_commit": "744c3ec70161ebce5ad8b4301bdaf5d35f3c3c8e",
-  "source_tree_id": "3b60cd000852c7998ae11d8ef586823b6b4008aa",
+  "source_ref": "6deca4fb7e88382574171f423a872bde4eb85f0c",
+  "source_commit": "6deca4fb7e88382574171f423a872bde4eb85f0c",
+  "source_tree_id": "c8a07b484f8dcc4f92d5f015ccc8230e0f67f3a1",
   "components": {
     "core": {
       "source_prefix": "backend",
       "source_tree_id": "b0fa6f245e7b113644fbbd84de40d1ea925f2090",
       "target_repository": "ops-core",
       "target_branch": "main",
-      "target_base_sha": "d1d2012df69dbb387f897c70cbac758aaf7b12d4",
-      "delivery_sha": "405470c2211ecde085f6d1b7e50a0a4fadcc9628",
-      "target_tree_id": "c472c209fc27adee91b5ae854a2f0faf64ff2e14",
-      "preservation_receipt_sha256": "57b67b87b7b9a1288cd527a6c6a742ee9e9ccecd231a9af1d00cfb26374042e1",
+      "target_base_sha": "9a9b3f49694d33ff118f7f1806adbdd69dabbfa8",
+      "delivery_sha": "30f6484973649a4dfd19619b2a2c515fa036678b",
+      "target_tree_id": "a019066dc3b7e67665d838a9b1f905919943367a",
+      "preservation_receipt_sha256": "52b045a1acb5cc4eab520ae57f17c31a4245cc7b4e1b5081181a20f7f451b0cf",
       "preservation_receipt_path": "governance/evidence/p4-company-core-objects.json",
       "preserved_company_files": [
         {
@@ -674,6 +674,16 @@
           "git_object_id": "06b39c389a12bad2aa3eadb6d56e95920aec5d87"
         },
         {
+          "path": "internal/core/task_notification_self.go",
+          "mode": "100644",
+          "git_object_id": "ca5dd14a4e4162208dc16a15af326e40a3c788da"
+        },
+        {
+          "path": "internal/core/task_notification_self_test.go",
+          "mode": "100644",
+          "git_object_id": "4a6629b593cdd82102eb0535e1fa906c3b10cf83"
+        },
+        {
           "path": "internal/core/workflow_template_portal_e2e_test.go",
           "mode": "100644",
           "git_object_id": "d949d83a8d576b542c1221cd8f4f66da47ba7ab3"
@@ -781,13 +791,13 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "db4f4ba2f3549b84a2ce37985b7a94c06708245a",
+      "source_tree_id": "025b0aa338dcf27f2df8c4b8a81de614d4d0873d",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
-      "target_base_sha": "655eaf477393ac39db82687b916463ced6d8046d",
-      "delivery_sha": "9409ebaf9892337bd319d8774660d42f63284356",
-      "target_tree_id": "822a8eeadcc39f409204c0b6a3808deafb600381",
-      "preservation_receipt_sha256": "b6030efa297db2a51b05f85ebebfa1c52a844bd4ce0aec3f75ec6dae1663a42b",
+      "target_base_sha": "ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d",
+      "delivery_sha": "0a37490c2257c3f601dab0302329edba05631b03",
+      "target_tree_id": "579c8b642de0c4d669979e154fae28908f27f758",
+      "preservation_receipt_sha256": "140c88681af948fd5e5533cfb7e5c75fff6c181237cd3265b095ca2da80f965b",
       "preservation_receipt_path": "governance/evidence/p4-company-portal-objects.json",
       "preserved_company_files": [
         {
@@ -923,7 +933,7 @@
         {
           "path": "frontend/src/api/anfReviewMetadata.test.ts",
           "mode": "100644",
-          "git_object_id": "07c475a5152c6a3ef5d4db27b5043ca6dacaffac"
+          "git_object_id": "4d208b2da8d295c2ce5fb8093e2a614565a5ebcd"
         },
         {
           "path": "frontend/src/api/anfReviewMetadata.ts",
@@ -1093,7 +1103,7 @@
         {
           "path": "frontend/src/workspace/TaskLaunch.anf.test.tsx",
           "mode": "100644",
-          "git_object_id": "f084fb81dd0ba6cc29b3d4b4e9e360c6ed31180f"
+          "git_object_id": "0b8eba588e86c9d180182f47be9985068bfb5dbe"
         },
         {
           "path": "frontend/src/workspace/review-result.css",
@@ -1118,7 +1128,7 @@
         {
           "path": "tools/test-af-hco-nginx.py",
           "mode": "100644",
-          "git_object_id": "8d47e8644b12d5a764314cbe55eb684d8719e860"
+          "git_object_id": "71e556b0022d7f1edc247b548c6c9506dfd21e38"
         },
         {
           "path": "tools/test-af-hco-original-size.py",
@@ -1202,7 +1212,7 @@
       "target_base_sha": "c15ad5cbb21bf6fff992689c92385d5ff25350d9",
       "delivery_sha": "80c5d39ab4a885c205109c424d90ab89c5b47402",
       "target_tree_id": "5e681aa5cff813408c10edaf2855a39f3b6f1f3d",
-      "preservation_receipt_sha256": "df50403d7523a3e2bb89ae0f203a909d4f1df2d631a47d5ce683952c4708d1e8",
+      "preservation_receipt_sha256": "4f276708b5e4a8159258abf651cd6ab77321b1641a8ed79c53339d186522ea35",
       "preservation_receipt_path": "governance/evidence/p4-company-functions-objects.json",
       "preserved_company_files": [
         {
@@ -2848,7 +2858,7 @@
       "base_mode": "100644",
       "base_git_object_id": "51f83439b8043b97e272f96e64aeea30dea774c2",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -2934,7 +2944,7 @@
       "base_mode": "100644",
       "base_git_object_id": "4c0de1570f1619ee641ff44c89a47f35e702b6d6",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -2948,7 +2958,7 @@
       "base_mode": "100644",
       "base_git_object_id": "470daac4753dba82a4d54c818e12ec2e40e309d5",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3116,7 +3126,7 @@
       "base_mode": "100644",
       "base_git_object_id": "3a43c1262ff07330066a9f76649d2ed37ba890cc",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3130,7 +3140,7 @@
       "base_mode": "100644",
       "base_git_object_id": "e30c49bb656517ad5c25a15c8bcc236a7f397547",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3312,7 +3322,7 @@
       "base_mode": "100644",
       "base_git_object_id": "f33288d4057955069e5564b17710f1a7e3e0abae",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3396,7 +3406,7 @@
       "base_mode": "100644",
       "base_git_object_id": "4e60286775fe939d680aa5ea81876848fbe0aa2b",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3452,7 +3462,7 @@
       "base_mode": "100644",
       "base_git_object_id": "a0ee4f4d803ba187172520f15043ac3505da03c8",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3747,7 +3757,7 @@
       "base_mode": "100644",
       "base_git_object_id": "06383f2abd877ad9c635172e693c5cd0c8aaebc8",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -3981,9 +3991,9 @@
       "git_object_id": "d10c2c7923f7a281073d33c4e0edaf7458b2f658",
       "company_path": "docs/API_CONTRACT.md",
       "company_mode": "100644",
-      "company_git_object_id": "a2849159666c6e13b8123df709cc33db54cf9262",
+      "company_git_object_id": "4a42262d9f1d48f9a5900f1a17f2516d9d0f54c9",
       "base_mode": "100644",
-      "base_git_object_id": "2fe5185b55b445e2e3fecbececa12662ffa51544",
+      "base_git_object_id": "1a104cfd0d26012a239769084c65f9bce38d8f5e",
       "role": "reviewed_adaptation",
       "reason": "Keep all company AF/preset contracts; append exact source service execution and three-brand read sections."
     },
@@ -3999,7 +4009,7 @@
       "base_mode": "100644",
       "base_git_object_id": "bb370915b6398d3c708c0d5479eb6e3aa26d11fe",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -4093,9 +4103,9 @@
       "git_object_id": "2d72e69bf29bb2cd2041e56e2961dd0cf6c216d8",
       "company_path": "docs/DATABASE.md",
       "company_mode": "100644",
-      "company_git_object_id": "ed47dcad77dd6aed2c65f1b0dc1a271345becb1d",
+      "company_git_object_id": "08ed77649c6a7533cfbcecfde65b8ac6c730b151",
       "base_mode": "100644",
-      "base_git_object_id": "35b0e5a67b3cc2e44f19054afcc24b44584f68db",
+      "base_git_object_id": "3c91d16867c6c50a2d8f073103e6c1ad415f2672",
       "role": "reviewed_adaptation",
       "reason": "Keep company 0026/schema and historical notes; append source no-new-schema service execution contract."
     },
@@ -4139,7 +4149,7 @@
       "base_mode": "100644",
       "base_git_object_id": "c2875474e98f586be40c9d1031e0240470ff6441",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -4303,11 +4313,11 @@
       "git_object_id": "35fc96d4811f90a3cf57e3aeae0f8bede00762c1",
       "company_path": "docs/PLATFORM_VALIDATION.md",
       "company_mode": "100644",
-      "company_git_object_id": "35fc96d4811f90a3cf57e3aeae0f8bede00762c1",
+      "company_git_object_id": "93d22fac4d6fb2a0b4e1dbc403625777db8fe5e9",
       "base_mode": "100644",
-      "base_git_object_id": "35fc96d4811f90a3cf57e3aeae0f8bede00762c1",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "93d22fac4d6fb2a0b4e1dbc403625777db8fe5e9",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -4444,9 +4454,9 @@
       "git_object_id": "6bfc6589eef3a3a4667aa2698957506471b412c7",
       "company_path": "docs/openapi.json",
       "company_mode": "100644",
-      "company_git_object_id": "16164567b3440b55c3692d532f69cdedcaa07f75",
+      "company_git_object_id": "47deb546c6e4971eb55d81f718a18bb744bfc131",
       "base_mode": "100644",
-      "base_git_object_id": "ac66501708cb913d4bd56180501c0caeb25a989b",
+      "base_git_object_id": "5127319368ee19f986e197bc58dd37f218bb5053",
       "role": "reviewed_adaptation",
       "reason": "Generated from this company candidate and preserved preset schemas, not copied from monorepo."
     },
@@ -4677,7 +4687,7 @@
       "base_mode": "100644",
       "base_git_object_id": "dd60d9905b9a70adcbd01cae1919f51913bcea12",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -4691,7 +4701,7 @@
       "base_mode": "100644",
       "base_git_object_id": "5c7cc3d75b0d3c8e804dd41452c1ac1e29ce97e7",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -4771,11 +4781,11 @@
       "git_object_id": "50d73fc2ff77d961d19156754085e942b2b10161",
       "company_path": "internal/core/auditing.go",
       "company_mode": "100644",
-      "company_git_object_id": "50d73fc2ff77d961d19156754085e942b2b10161",
+      "company_git_object_id": "9892953bb6cd2a2c51c25817c4e50825d8720f14",
       "base_mode": "100644",
-      "base_git_object_id": "1ed6e8194bc53032c4209885020ac8e4d5f8a167",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "4765a0ba40a4493d968e894f8d6dfbfc4a404221",
+      "role": "reviewed_adaptation",
+      "reason": "在原已审三品牌只读审计路由上保留新公司9a通知身份与员工搜索两条GET；不增加写权限。"
     },
     {
       "component": "core",
@@ -5027,7 +5037,7 @@
       "base_mode": "100644",
       "base_git_object_id": "909ef1866abf16d45303b6bc5f43acf7ffb9206e",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5167,7 +5177,7 @@
       "base_mode": "100644",
       "base_git_object_id": "8ea9bbe709716d089039d525168f875befa4ed5f",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5363,7 +5373,7 @@
       "base_mode": "100644",
       "base_git_object_id": "9338405905bf8e339a236e4610abaa5886a657d3",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5391,7 +5401,7 @@
       "base_mode": "100644",
       "base_git_object_id": "e517b8ded37324fb689231000353f2de9d6a2811",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5419,7 +5429,7 @@
       "base_mode": "100644",
       "base_git_object_id": "524775b22483c87c5905cdac4b257db37f2c2dac",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5503,7 +5513,7 @@
       "base_mode": "100644",
       "base_git_object_id": "b02b947031b4e4a642da3454cbc3c09038654995",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5699,7 +5709,7 @@
       "base_mode": "100644",
       "base_git_object_id": "f8f97d2a8c516897397c952f3063be087e21ffaf",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -5923,7 +5933,7 @@
       "base_mode": "100644",
       "base_git_object_id": "28071a799142878877999d82e9755dfc719c134e",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -6413,7 +6423,7 @@
       "base_mode": "100644",
       "base_git_object_id": "a8e962c26e75bfd9c111a83969eec83cc012ee32",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -6899,11 +6909,11 @@
       "git_object_id": "9d6f5fc4e54ac0013ff8b4317488408b572335f3",
       "company_path": "internal/core/platform_validation.go",
       "company_mode": "100644",
-      "company_git_object_id": "9d6f5fc4e54ac0013ff8b4317488408b572335f3",
+      "company_git_object_id": "2613dea9e63908258b2c0576d9dde8ef585e20b0",
       "base_mode": "100644",
-      "base_git_object_id": "9d6f5fc4e54ac0013ff8b4317488408b572335f3",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "2613dea9e63908258b2c0576d9dde8ef585e20b0",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -6917,7 +6927,7 @@
       "base_mode": "100644",
       "base_git_object_id": "755c503ff4c8f02de65315ef3453479a4314ef3d",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -6927,11 +6937,11 @@
       "git_object_id": "e927451ab5e49e12f2b7d630f11f83e3c0efe11f",
       "company_path": "internal/core/platform_validation_test.go",
       "company_mode": "100644",
-      "company_git_object_id": "0bb001cfd65d10e26d03ee65b8788c75e84793fd",
+      "company_git_object_id": "8624fd882f373d6eb5e2a9d7e5e0e814a6343f45",
       "base_mode": "100644",
-      "base_git_object_id": "0bb001cfd65d10e26d03ee65b8788c75e84793fd",
+      "base_git_object_id": "8624fd882f373d6eb5e2a9d7e5e0e814a6343f45",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -7491,7 +7501,7 @@
       "base_mode": "100644",
       "base_git_object_id": "86095851fc82105ee828cad43a5c9a5715058980",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8117,11 +8127,11 @@
       "git_object_id": "87afc5a07c00e10f0b61265805b702a8d510dd9c",
       "company_path": "internal/core/task_notification_binding_directory_test.go",
       "company_mode": "100644",
-      "company_git_object_id": "87afc5a07c00e10f0b61265805b702a8d510dd9c",
+      "company_git_object_id": "d43ccdceb3a1589e3b417aa0afd9c2d4139cfb3d",
       "base_mode": "100644",
-      "base_git_object_id": "87afc5a07c00e10f0b61265805b702a8d510dd9c",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "d43ccdceb3a1589e3b417aa0afd9c2d4139cfb3d",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8173,11 +8183,11 @@
       "git_object_id": "f16d95348d6b8d753c8dbcf777e1c89e38a2efe1",
       "company_path": "internal/core/task_notifications.go",
       "company_mode": "100644",
-      "company_git_object_id": "f16d95348d6b8d753c8dbcf777e1c89e38a2efe1",
+      "company_git_object_id": "912e2c6b74d8cf7975eb4a7b83461ee7b5091426",
       "base_mode": "100644",
-      "base_git_object_id": "f16d95348d6b8d753c8dbcf777e1c89e38a2efe1",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "912e2c6b74d8cf7975eb4a7b83461ee7b5091426",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8187,11 +8197,11 @@
       "git_object_id": "3c80e2e0311b6cf97dc3be9f9eef885a4bd34a83",
       "company_path": "internal/core/task_notifications_test.go",
       "company_mode": "100644",
-      "company_git_object_id": "3c80e2e0311b6cf97dc3be9f9eef885a4bd34a83",
+      "company_git_object_id": "9290c685982e7fcd85ad54dde24fd630390da016",
       "base_mode": "100644",
-      "base_git_object_id": "3c80e2e0311b6cf97dc3be9f9eef885a4bd34a83",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "9290c685982e7fcd85ad54dde24fd630390da016",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8616,7 +8626,7 @@
       "base_mode": "100644",
       "base_git_object_id": "beb4a028b930cdfc8bd805edbac517f80753f675",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8654,11 +8664,11 @@
       "git_object_id": "6337fc6432c992f19e3d60b6b0897b50e1679472",
       "company_path": "internal/core/workspace_service_execution_base_test.go",
       "company_mode": "100644",
-      "company_git_object_id": "6337fc6432c992f19e3d60b6b0897b50e1679472",
+      "company_git_object_id": "b1b40279a579bdbc9caf1ca47ed9adaaf1735da0",
       "base_mode": null,
       "base_git_object_id": null,
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "role": "reviewed_adaptation",
+      "reason": "只调整P4合成提醒绑定为9a当前唯一员工本人身份（去旧品牌应用scope）；产品通知守卫和原执行断言保留。"
     },
     {
       "component": "core",
@@ -8770,7 +8780,7 @@
       "base_mode": "100644",
       "base_git_object_id": "9b4a060de668a40b73a0d9c99403109234a3481b",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8784,7 +8794,7 @@
       "base_mode": "100644",
       "base_git_object_id": "b10ba71a4ecfff36c35b0c70be1586ae89156c4d",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8924,7 +8934,7 @@
       "base_mode": "100644",
       "base_git_object_id": "11d3804f85510388cd6756748cc874a8e9f336fe",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -8994,7 +9004,7 @@
       "base_mode": "100644",
       "base_git_object_id": "7053e3e49617cf0341d9abc7de0f295c2d61b790",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -9064,7 +9074,7 @@
       "base_mode": "100644",
       "base_git_object_id": "3c6ad75567f3ec7212fdcc75bfd7604a00add4b8",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 d1d2012df69dbb387f897c70cbac758aaf7b12d4 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 9a9b3f49694d33ff118f7f1806adbdd69dabbfa8 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "core",
@@ -21061,7 +21071,7 @@
       "base_mode": "100644",
       "base_git_object_id": "8a175c5f123032970e2256cd97d3766f2948ff8d",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21089,7 +21099,7 @@
       "base_mode": "100644",
       "base_git_object_id": "bd53ce8ebe8c211dbedddcbb9de0ee09c9d4fa42",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21103,7 +21113,7 @@
       "base_mode": "100644",
       "base_git_object_id": "aee697189411a31ee63cd5e08e395c2f7b5da2c3",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21131,7 +21141,7 @@
       "base_mode": "100644",
       "base_git_object_id": "b7d5347c370affec8e408fb58e4aef0c81462d27",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21175,7 +21185,7 @@
       "base_mode": "100644",
       "base_git_object_id": "7dfdcdc5f425ac85c2edbd1ddb493e2be12cb6e0",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21259,7 +21269,7 @@
       "base_mode": "100644",
       "base_git_object_id": "81b542ae727114e137a133bc5dbf040e126b8afa",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21298,9 +21308,9 @@
       "git_object_id": "7aa36e314accca9e72379748df037c69d3a44ae9",
       "company_path": "docs/API_CONTRACT.md",
       "company_mode": "100644",
-      "company_git_object_id": "a1355c59e8afd295faedbcef821f4ec9ad533625",
+      "company_git_object_id": "0e469a299eefb503ddf0fcdfff559ef983772156",
       "base_mode": "100644",
-      "base_git_object_id": "6d223b08a2993cc317ac6b5eb192dbaa02808f24",
+      "base_git_object_id": "5409bbe86a8fc29650d962df659d038d0c437b38",
       "role": "reviewed_adaptation",
       "reason": "Update existing company documentation with candidate scope and unverified boundaries; no release claim."
     },
@@ -21723,7 +21733,7 @@
       "base_mode": "100644",
       "base_git_object_id": "9567921471b8d99266eb5892b39f2c92992ff79a",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21737,7 +21747,7 @@
       "base_mode": "100644",
       "base_git_object_id": "364dc581c509a2e63bb4baa45dbc7b8462f1d25f",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21765,7 +21775,7 @@
       "base_mode": "100644",
       "base_git_object_id": "3771f9a35b7477ff414912bb6f06aa0a2e46b80b",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21779,7 +21789,7 @@
       "base_mode": "100644",
       "base_git_object_id": "252d6bb74e0f9e95668feb2ea076e8610bac12e2",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21835,7 +21845,7 @@
       "base_mode": "100644",
       "base_git_object_id": "050b991a864887f9f7fc421b2705b1a6088c0db3",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21849,7 +21859,7 @@
       "base_mode": "100644",
       "base_git_object_id": "c6e1124f264a12ca606ee5bdbff9205ae8750e49",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21863,7 +21873,7 @@
       "base_mode": "100644",
       "base_git_object_id": "5ef82f41a76daa717c752ef894606474225da1d5",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21877,7 +21887,7 @@
       "base_mode": "100644",
       "base_git_object_id": "3bfcbfce6e8cf489c9a5de2583ef58818c4dbd94",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21891,7 +21901,7 @@
       "base_mode": "100644",
       "base_git_object_id": "7f6ef32078d989b68a5978e292a8e52f176f9946",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21905,7 +21915,7 @@
       "base_mode": "100644",
       "base_git_object_id": "1b54deed3332a2ba89d6630ef8b0d9d76563ea86",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21919,7 +21929,7 @@
       "base_mode": "100644",
       "base_git_object_id": "150be8d43c77178a0b2be3eac67f758b04ad3f53",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21933,7 +21943,7 @@
       "base_mode": "100644",
       "base_git_object_id": "ee9af2041576489aa627b8e393c23ae61bdde65e",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21961,7 +21971,7 @@
       "base_mode": "100644",
       "base_git_object_id": "ecd4c7d8a0c70f57fa513ed3f8ed85078361ce84",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -21975,7 +21985,7 @@
       "base_mode": "100644",
       "base_git_object_id": "d51f6a1195ec3cb94d6cd8189fb0a6c927704ccd",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22129,7 +22139,7 @@
       "base_mode": "100644",
       "base_git_object_id": "b0929a4ab9453a92e1f1c6a17bb00dc8503c64a7",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22157,7 +22167,7 @@
       "base_mode": "100644",
       "base_git_object_id": "f2acf051703f53f7eed79edfa93fe8e81e74b7a2",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22171,7 +22181,7 @@
       "base_mode": "100644",
       "base_git_object_id": "e2ded5eb8af284341c39efdbe54596fb4b6812d3",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22185,7 +22195,7 @@
       "base_mode": "100644",
       "base_git_object_id": "6d806f766d5f3c72c17ff828dcc3cf3ab6c708ab",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22283,7 +22293,7 @@
       "base_mode": "100644",
       "base_git_object_id": "b2e6acb19065d5a50047ce8e2eb97f76e67a065f",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22423,7 +22433,7 @@
       "base_mode": "100644",
       "base_git_object_id": "eafca1e2c433abeed31121a33834b9d11602a443",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22437,7 +22447,7 @@
       "base_mode": "100644",
       "base_git_object_id": "5d449f98a4b9bc9147f74a6ff491573b66d29fda",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22451,7 +22461,7 @@
       "base_mode": "100644",
       "base_git_object_id": "6d89d96e151e4cce0bd5b17d91f54a95ac411806",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22465,7 +22475,7 @@
       "base_mode": "100644",
       "base_git_object_id": "d9285c57c1aadbc5367f94249de351927c9534c7",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -22535,7 +22545,7 @@
       "base_mode": "100644",
       "base_git_object_id": "915fcb57e24967f6ed5411f4063f5912bf775d69",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25163,11 +25173,11 @@
       "git_object_id": "eb89b672ef3ed3953aef64d57f915b0222c1a5fd",
       "company_path": "frontend/src/workspace/EmployeeWorkspace.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "13c2c038f1e71caa6ee52c7a7b5bd6f1aaad2947",
+      "company_git_object_id": "31e4268662cf376e26bf002eff70de4f35d0b5a3",
       "base_mode": "100644",
-      "base_git_object_id": "13c2c038f1e71caa6ee52c7a7b5bd6f1aaad2947",
+      "base_git_object_id": "31e4268662cf376e26bf002eff70de4f35d0b5a3",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25188,10 +25198,10 @@
       "path": "frontend/frontend/src/workspace/EnrolledReview.test.tsx",
       "component_path": "frontend/src/workspace/EnrolledReview.test.tsx",
       "mode": "100644",
-      "git_object_id": "293eaf5fa813e64e1eb1472274905d61543901c5",
+      "git_object_id": "b282dcb684b1197d1036b9941685211fd30b54e8",
       "company_path": "frontend/src/workspace/EnrolledReview.test.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "293eaf5fa813e64e1eb1472274905d61543901c5",
+      "company_git_object_id": "b282dcb684b1197d1036b9941685211fd30b54e8",
       "base_mode": "100644",
       "base_git_object_id": "63f662308582308caede9212ad8de3893590a463",
       "role": "source_exact",
@@ -25202,10 +25212,10 @@
       "path": "frontend/frontend/src/workspace/EnrolledReview.tsx",
       "component_path": "frontend/src/workspace/EnrolledReview.tsx",
       "mode": "100644",
-      "git_object_id": "b6c395e13e2f1b7a423da9e30e9bafe85ec9cb8a",
+      "git_object_id": "a79461aecc794bf60fed727aca076648a7b3b831",
       "company_path": "frontend/src/workspace/EnrolledReview.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "b6c395e13e2f1b7a423da9e30e9bafe85ec9cb8a",
+      "company_git_object_id": "a79461aecc794bf60fed727aca076648a7b3b831",
       "base_mode": "100644",
       "base_git_object_id": "b86c836d9fa809f632b28d34b49176fc558b20d5",
       "role": "source_exact",
@@ -25314,10 +25324,10 @@
       "path": "frontend/frontend/src/workspace/PilotReview.test.tsx",
       "component_path": "frontend/src/workspace/PilotReview.test.tsx",
       "mode": "100644",
-      "git_object_id": "2dd371694e8172cac4ffe8e2169b3a02c6f68be9",
+      "git_object_id": "1caeaf88da5c6e5229faf4fe7e9c645d384be952",
       "company_path": "frontend/src/workspace/PilotReview.test.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "2dd371694e8172cac4ffe8e2169b3a02c6f68be9",
+      "company_git_object_id": "1caeaf88da5c6e5229faf4fe7e9c645d384be952",
       "base_mode": "100644",
       "base_git_object_id": "c1017d259a77b66a03328bd1f5aa4d88e4b84c5b",
       "role": "source_exact",
@@ -25328,10 +25338,10 @@
       "path": "frontend/frontend/src/workspace/PilotReview.tsx",
       "component_path": "frontend/src/workspace/PilotReview.tsx",
       "mode": "100644",
-      "git_object_id": "a169f210217ad0791d8da5951093ccf4b00485a7",
+      "git_object_id": "13a88b175d33bb5a9695aa34911cb1297829d968",
       "company_path": "frontend/src/workspace/PilotReview.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "a169f210217ad0791d8da5951093ccf4b00485a7",
+      "company_git_object_id": "13a88b175d33bb5a9695aa34911cb1297829d968",
       "base_mode": "100644",
       "base_git_object_id": "a906a6b0378d3d32419c94efacffcec78ce6f1bc",
       "role": "source_exact",
@@ -25433,7 +25443,7 @@
       "base_mode": "100644",
       "base_git_object_id": "68e5b54506ce78c88e497f7340fa3c4a9ac699dc",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25538,14 +25548,14 @@
       "path": "frontend/frontend/src/workspace/TaskLaunch.local.test.tsx",
       "component_path": "frontend/src/workspace/TaskLaunch.local.test.tsx",
       "mode": "100644",
-      "git_object_id": "3a5428ea55c9d87a30b16a567c2ded37da4fdcb3",
+      "git_object_id": "a5bdb21f4f1278d6c21b5ee9221fd503c6fff121",
       "company_path": "frontend/src/workspace/TaskLaunch.local.test.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "3a5428ea55c9d87a30b16a567c2ded37da4fdcb3",
+      "company_git_object_id": "f94cb480deef53fcf59768698e20d450ae89e372",
       "base_mode": "100644",
-      "base_git_object_id": "3a5428ea55c9d87a30b16a567c2ded37da4fdcb3",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "4872805755c05b7dd9ba80ccce340de4e4950ec3",
+      "role": "reviewed_adaptation",
+      "reason": "保留公司ec9员工提醒身份收紧测试和AF原上传重核条件，追加新三品牌暂态503与网络恢复的邻接Biore反例。"
     },
     {
       "component": "portal",
@@ -25566,26 +25576,26 @@
       "path": "frontend/frontend/src/workspace/TaskLaunch.three-brand.test.tsx",
       "component_path": "frontend/src/workspace/TaskLaunch.three-brand.test.tsx",
       "mode": "100644",
-      "git_object_id": "03477ae52483ea2b41b129614ececb092e90f511",
+      "git_object_id": "4ea5c50902e2c57dd79210b17ca3ed7e3f02774e",
       "company_path": "frontend/src/workspace/TaskLaunch.three-brand.test.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "03477ae52483ea2b41b129614ececb092e90f511",
+      "company_git_object_id": "b870682cb4bb7e01e45443f58213a4fe69ec0456",
       "base_mode": null,
       "base_git_object_id": null,
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "role": "reviewed_adaptation",
+      "reason": "原三品牌行为断言全部保留；仅按公司ec9已批准本人提醒接口与文案调整测试交互及合成self响应。"
     },
     {
       "component": "portal",
       "path": "frontend/frontend/src/workspace/TaskLaunch.tsx",
       "component_path": "frontend/src/workspace/TaskLaunch.tsx",
       "mode": "100644",
-      "git_object_id": "87ede277fb3a71315b9e5f51c0e9ee5b83da7d4e",
+      "git_object_id": "418895d42bf0752b4312f02410b314c339483952",
       "company_path": "frontend/src/workspace/TaskLaunch.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "7c7e0d5dbbca6f705208a4ee1d04d23760187719",
+      "company_git_object_id": "8a440d8603c6fcbfad383b8d242cf0d402a084c5",
       "base_mode": "100644",
-      "base_git_object_id": "d1af7956810868fa45c9cfdefe17158d4116d28e",
+      "base_git_object_id": "1cd8ebb27fdb8d654fabe7549d3bce92f00d1123",
       "role": "reviewed_adaptation",
       "reason": "Keep company task shell/AF/validation; recognize exact Core P4_COLLECTOR_REVIEW and block creation until task metadata/timing is truly supported."
     },
@@ -25597,11 +25607,11 @@
       "git_object_id": "055bad909f04a0b76ac5d123cd12e16dc95e9993",
       "company_path": "frontend/src/workspace/TaskLaunch.validation.test.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "055bad909f04a0b76ac5d123cd12e16dc95e9993",
+      "company_git_object_id": "7cc2decff09a1534dfcf5ba319fd601783ccf71e",
       "base_mode": "100644",
-      "base_git_object_id": "055bad909f04a0b76ac5d123cd12e16dc95e9993",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "7cc2decff09a1534dfcf5ba319fd601783ccf71e",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25611,11 +25621,11 @@
       "git_object_id": "417eaa12ccd901fee7af107c5118a9f4e49e4e2d",
       "company_path": "frontend/src/workspace/TaskNotificationFields.test.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "417eaa12ccd901fee7af107c5118a9f4e49e4e2d",
+      "company_git_object_id": "7bf7d7a5ab6e1d176309a2dceb7adbb4be5612ad",
       "base_mode": "100644",
-      "base_git_object_id": "417eaa12ccd901fee7af107c5118a9f4e49e4e2d",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "7bf7d7a5ab6e1d176309a2dceb7adbb4be5612ad",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25625,11 +25635,11 @@
       "git_object_id": "328ecfb9e02780e515eabcc8bfb2d9e43b6a628e",
       "company_path": "frontend/src/workspace/TaskNotificationFields.tsx",
       "company_mode": "100644",
-      "company_git_object_id": "328ecfb9e02780e515eabcc8bfb2d9e43b6a628e",
+      "company_git_object_id": "183a1cdaddd6502d61eb77beb5ae0c951dec4990",
       "base_mode": "100644",
-      "base_git_object_id": "328ecfb9e02780e515eabcc8bfb2d9e43b6a628e",
-      "role": "source_exact",
-      "reason": "固定源与公司交付的mode/Git blob逐项完全一致。"
+      "base_git_object_id": "183a1cdaddd6502d61eb77beb5ae0c951dec4990",
+      "role": "company_preserved",
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25657,7 +25667,7 @@
       "base_mode": "100644",
       "base_git_object_id": "828c8af1855a33dff4353946d30912608b5f322d",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -25671,7 +25681,7 @@
       "base_mode": "100644",
       "base_git_object_id": "f8215d447fbee01bf8cec6742831ecc76c490384",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -26063,7 +26073,7 @@
       "base_mode": "100644",
       "base_git_object_id": "1c39d009f1d20379180a899c0d3594fd96c6c851",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -26091,7 +26101,7 @@
       "base_mode": "100644",
       "base_git_object_id": "1b4a569e944ee55369da60ef8204938701d1fd13",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -26553,7 +26563,7 @@
       "base_mode": "100644",
       "base_git_object_id": "6ecd8c41115e7f0e2fead4f817bbf4fc630ed65c",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -26581,7 +26591,7 @@
       "base_mode": "100644",
       "base_git_object_id": "03f9d73b93142e60197405b1687825ec50f8952c",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",
@@ -26679,7 +26689,7 @@
       "base_mode": "100644",
       "base_git_object_id": "05555c638b5cef67f3869089ad19d835a90fcbe7",
       "role": "company_preserved",
-      "reason": "完整保留本次公司基线 655eaf477393ac39db82687b916463ced6d8046d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
+      "reason": "完整保留本次公司基线 ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d 的原mode/Git blob；固定mono对象不同，不用mono覆盖公司原AF/历史服务消费者。"
     },
     {
       "component": "portal",

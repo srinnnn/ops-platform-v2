@@ -1580,7 +1580,7 @@
       "reason": "本轮已审公司profile/current-master构建/原BAPE ABI保护与专测；保原固定AF发布资产。"
     }
   ],
-  "source_commit": "744c3ec70161ebce5ad8b4301bdaf5d35f3c3c8e",
+  "source_commit": "6deca4fb7e88382574171f423a872bde4eb85f0c",
   "file_mapping": [
     {
       "component": "functions",

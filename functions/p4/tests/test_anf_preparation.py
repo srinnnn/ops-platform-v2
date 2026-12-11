@@ -412,7 +412,10 @@ def test_stored_preparation_ownership_scope_and_size(stored_api, monkeypatch):
     policy['actions'] = ['view','execute']
     assert client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,json=body).status_code == 403
     policy['actions'] = ['view','execute','file.upload']
-    monkeypatch.setattr(anf_preparation,'canonical', lambda value: b'x'*(12*1024**2+1))
+    original_canonical = anf_preparation.canonical
+    monkeypatch.setattr(anf_preparation, 'canonical', lambda value:
+        b'x'*(12*1024**2+1) if isinstance(value, dict) and set(value) == {'task', 'archive'}
+        else original_canonical(value))
     assert client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,json=body).status_code == 413
     assert not workspace.state.get(tid).get('_preparation_results')
 
@@ -492,7 +495,10 @@ def test_issued_preview_survives_other_tab_and_capacity_rejection(stored_api, mo
     second_selection = dict(sheets=['current'],filters=[dict(sheet_name='current',price_flags=['OTHER'],columns=[])])
     if reject_second:
         with monkeypatch.context() as limit:
-            limit.setattr(anf_preparation,'canonical',lambda value: b'x'*(12*1024**2+1))
+            original_canonical = anf_preparation.canonical
+            limit.setattr(anf_preparation, 'canonical', lambda value:
+                b'x'*(12*1024**2+1) if isinstance(value, dict) and set(value) == {'task', 'archive'}
+                else original_canonical(value))
             assert preview(second_selection).status_code == 413
     else:
         second = preview(second_selection)
@@ -513,3 +519,140 @@ def test_issued_preview_survives_other_tab_and_capacity_rejection(stored_api, mo
     assert package['sheets'][1]['sheet_name'] == 'baseline'
     assert package['sheets'][1]['codes'] == ['SYNTHETIC01']
     assert files.uploads == 1
+
+
+
+@pytest.fixture
+def json_core_stored_api(stored_api):
+    """Run the real workspace client/state; only Core's HTTP storage is synthetic."""
+    client, policy, workspace, files = stored_api
+    original_state = workspace.state
+    rows, requests, damage = {}, [], [False]
+    prefix = '/api/core/v1/service-task-workspaces/P4/' + APP + '/'
+
+    def core(request):
+        assert request.url.path.startswith(prefix)
+        brand, resource, *task_id = request.url.path[len(prefix):].split('/')
+        assert resource == 'tasks'
+        requests.append((request.method, request.url.path))
+        if request.method == 'GET' and not task_id:
+            matching = [row for (row_brand, _), row in rows.items() if row_brand == brand
+                        and row['employee_id'] == request.url.params['employee_id']
+                        and ('idempotency_key' not in request.url.params
+                             or row['idempotency_key'] == request.url.params['idempotency_key'])]
+            return httpx.Response(200, json={'items': [{k: val for k, val in row.items() if k != 'payload'}
+                                                      for row in matching], 'next_cursor': None})
+        # The request and response cross the JSON wire. No deepcopy echo of Python tuples.
+        if request.method == 'POST':
+            body = json.loads(request.content)
+            key = (brand, body['task_id'])
+            assert key not in rows
+            rows[key] = {**body, 'revision': 1}
+            return httpx.Response(201, json=rows[key])
+        assert len(task_id) == 1
+        key = (brand, task_id[0])
+        if key not in rows:
+            return httpx.Response(404, json={'error': {'code': 'TASK_WORKSPACE_NOT_FOUND'}})
+        if request.method == 'PUT':
+            body = json.loads(request.content)
+            if body['expected_revision'] != rows[key]['revision']:
+                return httpx.Response(409, json={'error': {'code': 'TASK_WORKSPACE_REVISION_CONFLICT'}})
+            rows[key] = {**rows[key], 'payload': body['payload'], 'summary': body['summary'],
+                         'revision': rows[key]['revision'] + 1}
+            reply = deepcopy(rows[key])
+            if damage[0]:
+                reply['payload']['task']['standard_sha256'] = 'f' * 64
+            return httpx.Response(200, json=reply)
+        assert request.method == 'GET'
+        return httpx.Response(200, json=rows[key])
+
+    with httpx.Client(base_url='https://core.synthetic.invalid/api/core/v1/',
+                      transport=httpx.MockTransport(core)) as http:
+        workspace.state = CorePilotState({(brand, app): TaskWorkspaceClient(
+            http, 'P4', app, brand, lambda: 'synthetic_workspace')
+            for brand, app, _ in workspace.scopes})
+        try:
+            yield client, workspace, files, rows, requests, damage
+        finally:
+            workspace.state = original_state
+
+
+@pytest.mark.parametrize('baseline', [None, 'baseline'])
+def test_stored_preview_and_freeze_cross_real_workspace_json(json_core_stored_api, monkeypatch, baseline):
+    client, workspace, files, rows, requests, _ = json_core_stored_api
+    created = create_stored(client, workbook())
+    assert created.status_code == 200, created.text
+    tid = created.json()['preparation']['task_id']
+    current_filter = dict(sheet_name='current', price_flags=['RL'],
+                          columns=[dict(column_index=3, values=['s:A', 's:B'])])
+    selection = dict(sheets=['current'], baseline_sheet=baseline, filters=[current_filter])
+    if baseline:
+        selection['filters'].append(dict(sheet_name=baseline, price_flags=['RL'],
+            columns=[dict(column_index=3, values=['s:A'])]))
+    parsed = []
+    original_parse = anf_preparation.read_selected_sheets
+    def parse(*args, **kwargs):
+        result = original_parse(*args, **kwargs)
+        parsed.extend(result)
+        return result
+    monkeypatch.setattr(anf_preparation, 'read_selected_sheets', parse)
+    def preview():
+        return client.post(PREFIX+'workbook-previews', params=scope(), headers=WRITE,
+                           json={'preparation_id': tid, 'selection': selection})
+    result = preview()
+    assert result.status_code == 200, result.text
+    assert parsed and all(isinstance(row.codes, tuple) and isinstance(row.price_flags, tuple)
+                          and isinstance(row.applied_filters, tuple) for row in parsed)
+    if baseline:
+        assert parsed[0].new_codes == ('SYNTHETIC02', 'SYNTHETIC02')
+    task = workspace.state.get(tid)
+    entry, = task['_preparation_results'].values()
+    assert entry['result'] == result.json()
+    current = entry['parsed'][0]
+    assert current['codes'] == ['SYNTHETIC01', 'SYNTHETIC02', 'SYNTHETIC02']
+    assert current['price_flags'] == entry['result']['sheets'][0]['price_flags'] == ['RL']
+    assert current['applied_filters'] == entry['result']['sheets'][0]['applied_filters']
+    assert current['applied_filters'][0]['values'] == [dict(key='s:A', label='A'), dict(key='s:B', label='B')]
+    assert len(entry['parsed']) == (2 if baseline else 1)
+    if baseline:
+        assert current['new_codes'] == ['SYNTHETIC02', 'SYNTHETIC02']
+        assert entry['parsed'][1]['codes'] == ['SYNTHETIC01']
+    else:
+        assert current['new_codes'] is None
+    revision = task['revision']
+    puts = sum(method == 'PUT' for method, _ in requests)
+    assert preview().json() == result.json()
+    assert workspace.state.get(tid)['revision'] == revision
+    assert sum(method == 'PUT' for method, _ in requests) == puts
+    assert files.reads == 1 and files.uploads == 1
+    monkeypatch.setattr(anf_preparation, 'read_selected_sheets', lambda *a, **k: pytest.fail('freeze parsed again'))
+    parameters = {key: value for key, value in selection.items() if value is not None}
+    body = {'parameters': {**parameters, 'activity_id': 'P1', 'product_source': 'DATA_QUERY'},
+            'preview_sha256': result.json()['preview_sha256']}
+    def freeze(value):
+        return client.post(PREFIX+'workbook-preparations/'+tid+'/freeze', params=scope(),
+                           headers={**WRITE, 'Idempotency-Key': 'prepare-one'}, json=value)
+    frozen = freeze(body)
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()['task_id'] == tid and frozen.json()['preparation_state'] == 'FROZEN'
+    task = workspace.state.get(tid)
+    assert task['_prepared_input']['binding']['parameters'] == body['parameters']
+    assert task['_prepared_input']['sheets'][0]['codes'] == current['codes']
+    assert '_preparation_results' not in task
+    puts = sum(method == 'PUT' for method, _ in requests)
+    assert freeze(body).json() == frozen.json()
+    assert freeze({**body, 'parameters': {**body['parameters'], 'activity_id': 'P2'}}).status_code == 409
+    assert sum(method == 'PUT' for method, _ in requests) == puts
+    assert files.reads == 1 and files.uploads == 1
+
+
+def test_workspace_json_still_rejects_changed_response_payload(json_core_stored_api):
+    client, workspace, _, _, _, damage = json_core_stored_api
+    result = create_stored(client, workbook())
+    assert result.status_code == 200, result.text
+    tid = result.json()['preparation']['task_id']
+    damage[0] = True
+    with pytest.raises(HTTPException) as rejected:
+        workspace.state.mutate(tid, lambda task: task.update(synthetic_change='expected'))
+    assert rejected.value.status_code == 503
+    assert rejected.value.__cause__.code == 'TASK_WORKSPACE_RESPONSE_INVALID'

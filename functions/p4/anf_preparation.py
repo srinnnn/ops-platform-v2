@@ -260,7 +260,8 @@ def register_anf_preparation(app, workspace, Sheet):
             result['preview_sha256'] = digest(dict(task_id=tid, employee_id=owner, scope=scope,
                 standard_sha256=task['standard_sha256'], selection=selected.model_dump(), parsed=captured,
                 rule_version='af-hco-review-rules-v1'))
-        entry = dict(result=result, selection=selected.model_dump(), parsed=captured)
+        # Match Core's JSON wire form before its strict committed-payload readback.
+        entry = strict_json(canonical(dict(result=result, selection=selected.model_dump(), parsed=captured)))
         def record(current):
             if current.get('preparation_state') != 'DRAFT':
                 raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')

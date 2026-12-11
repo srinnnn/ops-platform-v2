@@ -3,13 +3,13 @@
   "kind": "TENCENT_PLATFORM_DICTIONARY_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "417b6bb7135a384f59d8144125ce0f2056b1423c",
-  "source_commit": "417b6bb7135a384f59d8144125ce0f2056b1423c",
-  "source_tree_id": "2e52e85bb61fa15ee4270b5cfb9a5edce0b244eb",
+  "source_ref": "d40d741fab7a6bdb1e34ed0ee35c842570959f91",
+  "source_commit": "d40d741fab7a6bdb1e34ed0ee35c842570959f91",
+  "source_tree_id": "0336e89826598ad5d1b95fe01fc6bb236a94da04",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "69d05d91732ae15068138fcbb4f5ebbcdeb478f7",
+      "source_tree_id": "4b1e54f2ec4b50ad8de554606a0e14595817da1c",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -4085,7 +4085,7 @@
       "path": "backend/scripts/check-base-config.py",
       "component_path": "scripts/check-base-config.py",
       "mode": "100644",
-      "git_object_id": "91d99c6f6d5b9182e74b98b0e7704b160808f31a",
+      "git_object_id": "1ab5920f3f255c3140da877206e6caa8779d6a03",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4130,7 +4130,7 @@
       "path": "backend/scripts/test_base_config.py",
       "component_path": "scripts/test_base_config.py",
       "mode": "100644",
-      "git_object_id": "ce0b6e6697cb0200d140ba9c3233207a5ace4972",
+      "git_object_id": "2fb8459716e8caf9acf71d89935450732f4482dc",
       "company_mode": null,
       "company_git_object_id": null
     },

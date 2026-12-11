@@ -176,16 +176,69 @@ def fixed_evidence(path, expected_hash):
     return json.loads(raw)
 
 
-def explicit_company_mapping(record, name, component, before, after):
+def replaced_portal_client_artifacts(repo, name, component, before, after):
+    """Only the owned 0.3 installer may be retired, with its current manifest."""
+    import hashlib
+    rows = component.get('replaced_client_artifacts', [])
+    if not isinstance(rows, list) or len(rows) > 1:
+        raise ValueError('Invalid replaced client artifact list')
+    if not rows:
+        return set()
+    folder = 'frontend/public/assets/employee-client/0.3.0/'
+    pattern = re.compile(re.escape(folder) + r'OpsEmployeeAgentSetup-0\.3\.0-[a-f0-9]{12}\.exe')
+    item = rows[0]
+    fields = {'role', 'path', 'mode', 'git_object_id', 'replacement_path', 'replacement_mode',
+              'replacement_git_object_id', 'manifest_git_object_id', 'reason'}
+    if (name != 'portal' or not isinstance(item, dict) or set(item) != fields
+            or item['role'] != 'same_version_client_replacement'
+            or not isinstance(item['reason'], str) or not item['reason'].strip()):
+        raise ValueError('Unapproved replaced client artifact')
+    old, new = delivery_path(item['path']), delivery_path(item['replacement_path'])
+    if (not pattern.fullmatch(old) or not pattern.fullmatch(new) or old == new or old in after or new in before
+            or item['mode'] != '100644' or item['replacement_mode'] != '100644'
+            or any(not isinstance(item[k], str) or not SHA.fullmatch(item[k])
+                   for k in ('git_object_id', 'replacement_git_object_id', 'manifest_git_object_id'))
+            or before.get(old) != ('100644', item['git_object_id'])
+            or after.get(new) != ('100644', item['replacement_git_object_id'])
+            or after.get(folder + 'manifest.json') != ('100644', item['manifest_git_object_id'])
+            or before.get(folder + 'manifest.json', (None, None))[0] != '100644'
+            or {p for p in before if p.startswith(folder)} != {folder + 'manifest.json', old}
+            or {p for p in after if p.startswith(folder)} != {folder + 'manifest.json', new}):
+        raise ValueError('Replaced client artifact tuple or directory differs')
+    size = int(company_git(repo, 'cat-file', '-s', item['replacement_git_object_id']))
+    manifest_size = int(company_git(repo, 'cat-file', '-s', item['manifest_git_object_id']))
+    if not 0 < size < 60_000_000 or not 0 < manifest_size <= 4096:
+        raise ValueError('Replacement client artifact size exceeds contract')
+    manifest = json.loads(company_git(repo, 'cat-file', 'blob', item['manifest_git_object_id']))
+    keys = {'version', 'platform', 'mode', 'signed', 'source_commit', 'installer_path', 'installer_sha256', 'installer_bytes'}
+    if (not isinstance(manifest, dict) or set(manifest) != keys or manifest['version'] != '0.3.0'
+            or manifest['platform'] != 'windows-x64' or manifest['mode'] != 'NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE'
+            or manifest['signed'] is not False or not isinstance(manifest['source_commit'], str)
+            or not SHA.fullmatch(manifest['source_commit']) or not isinstance(manifest['installer_sha256'], str)
+            or not HEX256.fullmatch(manifest['installer_sha256']) or type(manifest['installer_bytes']) is not int
+            or manifest['installer_bytes'] != size
+            or manifest['installer_path'] != '/assets/employee-client/0.3.0/' + PurePosixPath(new).name
+            or PurePosixPath(new).name != 'OpsEmployeeAgentSetup-0.3.0-' + manifest['installer_sha256'][:12] + '.exe'):
+        raise ValueError('Replacement client manifest differs from contract')
+    raw = company_git(repo, 'cat-file', 'blob', item['replacement_git_object_id'])
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != manifest['installer_sha256']:
+        raise ValueError('Replacement client bytes differ from manifest')
+    return {old}
+
+
+def explicit_company_mapping(record, name, component, before, after, repo):
     """Bind reviewed per-file dispositions; absence is never its own approval."""
     items = [v for v in record['file_mapping'] if v['component'] == name]
     receipt = fixed_evidence(component.get('preservation_receipt_path'), component.get('preservation_receipt_sha256'))
     expected = {key: component[key] for key in ('target_base_sha', 'delivery_sha', 'target_tree_id', 'source_tree_id')}
     expected.update(source_commit=record['source_commit'], file_mapping=items,
                     company_additions=component.get('company_additions', []))
+    if 'replaced_client_artifacts' in component:
+        expected['replaced_client_artifacts'] = component['replaced_client_artifacts']
     if any(receipt.get(k) != v for k, v in expected.items()):
         raise ValueError('Explicit mapping differs from fixed preservation evidence: ' + name)
-    if set(before) - set(after):
+    retired = replaced_portal_client_artifacts(repo, name, component, before, after)
+    if set(before) - set(after) != retired:
         raise ValueError('Company base file was deleted: ' + name)
     mapped, sources = set(), set()
     def target(item):
@@ -248,7 +301,7 @@ def explicit_company_mapping(record, name, component, before, after):
                 or item.get('role') not in ('target_added', 'reviewed_adaptation')):
             raise ValueError('Invalid explicit target addition role')
     preserved = [{'path': p, 'mode': m, 'git_object_id': oid}
-                 for p, (m, oid) in sorted(before.items()) if p not in mapped]
+                 for p, (m, oid) in sorted(before.items()) if p not in mapped and p not in retired]
     if any(after.get(v['path']) != (v['mode'], v['git_object_id']) for v in preserved):
         raise ValueError('Company-only base file was deleted or changed: ' + name)
     if set(after) != mapped | {v['path'] for v in preserved}:
@@ -285,8 +338,8 @@ def validate_company_git_trees(record, repositories):
                                input_data=''.join(oid + '\n' for oid in objects).encode())
         if observed.splitlines() != [(oid + ' blob').encode() for oid in objects]:
             raise ValueError('Actual company blob is missing or has the wrong object type: ' + name)
-        if any('role' in v or 'company_path' in v for v in record['file_mapping'] if v['component'] == name):
-            explicit_company_mapping(record, name, component, before, after)
+        if 'replaced_client_artifacts' in component or any('role' in v or 'company_path' in v for v in record['file_mapping'] if v['component'] == name):
+            explicit_company_mapping(record, name, component, before, after, repo)
             continue
         mapped = set()
         differences = set()

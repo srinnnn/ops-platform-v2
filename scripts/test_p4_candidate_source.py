@@ -344,4 +344,143 @@ class ExplicitCompanyMappingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'blob is missing'):self.validate()
 
 
+class ClientArtifactReplacementTests(unittest.TestCase):
+    setUp = CompanyGitObjectTests.setUp
+    tearDown = CompanyGitObjectTests.tearDown
+    command = CompanyGitObjectTests.command
+    blob = CompanyGitObjectTests.blob
+    commit = CompanyGitObjectTests.commit
+    mktree = CompanyGitObjectTests.mktree
+
+    def nested_tree(self, files):
+        repo = self.repos['portal']
+        groups = {}
+        lines = []
+        for path, oid in files.items():
+            head, slash, tail = path.partition('/')
+            if slash:groups.setdefault(head, {})[tail] = oid
+            else:lines.append('100644 blob '+oid+'\t'+head+'\n')
+        for head, children in groups.items():
+            lines.append('040000 tree '+self.nested_tree(children)+'\t'+head+'\n')
+        return self.command(repo, ['mktree'], ''.join(sorted(lines)).encode())
+
+    def fixture(self):
+        self.folder = 'frontend/public/assets/employee-client/0.3.0/'
+        self.raw = b'synthetic replacement installer'
+        digest = hashlib.sha256(self.raw).hexdigest()
+        self.old = self.folder+'OpsEmployeeAgentSetup-0.3.0-'+hashlib.sha256(b'old').hexdigest()[:12]+'.exe'
+        self.new = self.folder+'OpsEmployeeAgentSetup-0.3.0-'+digest[:12]+'.exe'
+        repo = self.repos['portal']
+        canonical, retained = self.original['portal'][3:]
+        self.old_oid = self.blob(repo, b'old')
+        self.new_oid = self.blob(repo, self.raw)
+        self.manifest = dict(version='0.3.0', platform='windows-x64', mode='NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE',
+            signed=False, source_commit='a'*40, installer_path='/assets/employee-client/0.3.0/'+Path(self.new).name,
+            installer_sha256=digest, installer_bytes=len(self.raw))
+        self.base_files = {'company-only.cfg':retained, self.old:self.old_oid,
+                          self.folder+'manifest.json':self.blob(repo, b'old manifest')}
+        self.base = self.commit(repo, self.nested_tree(self.base_files))
+        self.files = {'company-only.cfg':retained, 'app.py':canonical, self.new:self.new_oid}
+        component = self.record['components']['portal']
+        component['target_base_sha'] = self.base
+        item = next(v for v in self.record['file_mapping'] if v['component']=='portal')
+        item.update(company_path='app.py', role='source_exact', reason='Synthetic exact source', base_mode=None, base_git_object_id=None)
+        self.retired = dict(role='same_version_client_replacement', path=self.old, mode='100644', git_object_id=self.old_oid,
+            replacement_path=self.new, replacement_mode='100644', replacement_git_object_id=self.new_oid,
+            manifest_git_object_id='', reason='Synthetic same-version replacement of oversized legacy installer')
+        component['replaced_client_artifacts'] = [self.retired]
+        self.bind()
+
+    def bind(self):
+        repo = self.repos['portal']; component = self.record['components']['portal']
+        manifest_oid = self.blob(repo, json.dumps(self.manifest).encode())
+        self.files[self.folder+'manifest.json'] = manifest_oid
+        self.retired['manifest_git_object_id'] = manifest_oid
+        tree = self.nested_tree(self.files)
+        component.update(delivery_sha=self.commit(repo, tree, self.base), target_tree_id=tree,
+                         preserved_company_files=[dict(path=p, mode='100644', git_object_id=oid) for p,oid in sorted(self.base_files.items())
+                             if p not in (self.old, self.folder+'manifest.json')])
+        component['company_additions'] = [dict(company_path=p, company_mode='100644', company_git_object_id=oid,
+            base_mode='100644' if p in self.base_files else None, base_git_object_id=self.base_files.get(p),
+            role='reviewed_adaptation' if p in self.base_files else 'target_added', reason='Synthetic owned client artifact')
+            for p,oid in self.files.items() if p not in ('app.py','company-only.cfg')]
+        self.bind_receipt()
+
+    def bind_receipt(self):
+        component = self.record['components']['portal']
+        receipt = {k:component[k] for k in ('target_base_sha','delivery_sha','target_tree_id','source_tree_id','preserved_company_files','company_additions','replaced_client_artifacts')}
+        receipt.update(source_commit=self.record['source_commit'], file_mapping=[v for v in self.record['file_mapping'] if v['component']=='portal'])
+        path = 'governance/evidence/portal-preserve.json'; (self.root/path).parent.mkdir(parents=True, exist_ok=True)
+        raw=json.dumps(receipt).encode(); (self.root/path).write_bytes(raw)
+        component.update(preservation_receipt_path=path, preservation_receipt_sha256=hashlib.sha256(raw).hexdigest())
+
+    def validate(self):
+        with patch.object(checker,'ROOT',self.root):checker.validate_company_git_trees(self.record,self.repos)
+
+    def test_only_manifest_bound_same_version_replacement_is_accepted(self):
+        self.fixture(); self.validate()
+        self.assertEqual(self.command(self.repos['portal'],['cat-file','-t',self.old_oid]),'blob')
+        self.record['components']['portal'].pop('replaced_client_artifacts')
+        with self.assertRaisesRegex(ValueError,'base file was deleted'):self.validate()
+
+    def test_source_deletion_and_old_02_artifacts_cannot_be_retired(self):
+        self.fixture()
+        for path in ('company-only.cfg', 'frontend/src/AF.tsx', self.old.replace('/0.3.0/','/0.2.0/'), self.folder+'*.exe'):
+            self.retired['path']=path; self.bind()
+            with self.subTest(path=path), self.assertRaises(ValueError):self.validate()
+
+    def test_real_other_base_deletion_and_old_02_deletion_stay_forbidden(self):
+        self.fixture()
+        self.files.pop('company-only.cfg'); self.bind()
+        with self.assertRaisesRegex(ValueError,'base file was deleted'):self.validate()
+        self.files['company-only.cfg'] = self.base_files['company-only.cfg']
+        legacy = 'frontend/public/assets/employee-client/0.2.0/old.exe'
+        self.base_files[legacy] = self.old_oid
+        self.base = self.commit(self.repos['portal'], self.nested_tree(self.base_files))
+        self.record['components']['portal']['target_base_sha'] = self.base
+        self.bind()
+        with self.assertRaisesRegex(ValueError,'base file was deleted'):self.validate()
+
+    def test_wrong_or_broad_retirement_record_is_rejected(self):
+        self.fixture(); original=deepcopy(self.retired)
+        for change in ({'role':'delete'}, {'replacement_path':self.old}, {'git_object_id':'0'*40},
+                       {'replacement_git_object_id':'0'*40}, {'replacement_mode':'100755'}, {'reason':''}):
+            self.retired.clear(); self.retired.update(original); self.retired.update(change); self.bind()
+            with self.subTest(change=change), self.assertRaises(ValueError):self.validate()
+        self.retired.clear(); self.retired.update(original); self.bind()
+        self.record['components']['portal']['replaced_client_artifacts'].append(deepcopy(self.retired))
+        self.bind_receipt()
+        with self.assertRaises(ValueError):self.validate()
+        self.record['components']['portal']['replaced_client_artifacts'] = [self.retired]
+        self.retired['manifest_git_object_id'] = '0'*40; self.bind_receipt()
+        with self.assertRaisesRegex(ValueError,'tuple'):self.validate()
+
+    def test_manifest_wrong_pointer_size_and_sha_are_rejected(self):
+        self.fixture(); original=deepcopy(self.manifest)
+        for change in ({'installer_path':'/assets/employee-client/0.3.0/wrong.exe'},
+                       {'installer_bytes':60_000_000}, {'installer_bytes':True},
+                       {'installer_sha256':'f'*64}, {'installer_sha256':self.manifest['installer_sha256'][:12]+'f'*52},
+                       {'source_commit':'wrong'}, {'version':'0.4.0'}):
+            self.manifest=deepcopy(original); self.manifest.update(change); self.bind()
+            with self.subTest(change=change), self.assertRaises(ValueError):self.validate()
+
+    def test_missing_new_blob_and_unmapped_new_target_are_rejected(self):
+        self.fixture(); repo=self.repos['portal']; path=repo/'objects'/self.new_oid[:2]/self.new_oid[2:]
+        raw=path.read_bytes(); path.chmod(stat.S_IWRITE|stat.S_IREAD); path.unlink()
+        with self.assertRaisesRegex(ValueError,'blob is missing'):self.validate()
+        path.write_bytes(raw)
+        self.record['components']['portal']['company_additions']=[v for v in self.record['components']['portal']['company_additions'] if v['company_path']!=self.new]
+        self.bind_receipt()
+        with self.assertRaisesRegex(ValueError,'unmapped addition'):self.validate()
+
+    def test_actual_blob_size_boundary_and_fixed_receipt_are_enforced(self):
+        self.fixture(); original=checker.company_git
+        def size(repo,*args,**kwargs):
+            if args==('cat-file','-s',self.new_oid):return b'60000000\n'
+            return original(repo,*args,**kwargs)
+        with patch.object(checker,'company_git',side_effect=size), self.assertRaisesRegex(ValueError,'size exceeds'):self.validate()
+        self.retired['reason']='changed after fixed evidence'
+        with self.assertRaisesRegex(ValueError,'evidence'):self.validate()
+
+
 if __name__=='__main__':unittest.main()

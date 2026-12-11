@@ -131,6 +131,7 @@ type platformDictionaryDataset struct {
 	CoverageStatus                string                         `json:"coverage_status"`
 	Gaps                          []string                       `json:"gaps"`
 	UIFields                      []platformDictionaryField      `json:"ui_fields"`
+	ExportFields                  []platformDictionaryField      `json:"export_fields,omitempty"`
 	ModelFields                   []platformDictionaryModelField `json:"model_fields"`
 	UnnamedConfigurationEntries   []platformDictionaryModelField `json:"unnamed_configuration_entries"`
 	Widgets                       []platformDictionaryWidget     `json:"widgets"`
@@ -140,6 +141,7 @@ type platformDictionaryDataset struct {
 type platformDictionaryCoverage struct {
 	Candidates                      int  `json:"candidates"`
 	UIOccurrences                   int  `json:"ui_occurrences"`
+	ExportColumnOccurrences         int  `json:"export_column_occurrences,omitempty"`
 	CompleteConfigurationReports    int  `json:"complete_configuration_reports"`
 	NamedConfigurationOccurrences   int  `json:"named_configuration_occurrences"`
 	UnnamedConfigurationOccurrences int  `json:"unnamed_configuration_occurrences"`
@@ -225,6 +227,7 @@ func decodePlatformDictionary(raw []byte) (platformDictionaryResponse, error) {
 // Pins are append-only. Published version bytes must never be overwritten.
 var platformDictionaryDigests = map[string]string{
 	"2026-12-11-evidence-v1": "1ebdaa3fb499a49cfced4eea1b278e88a692290b15d704ef6a9e1a60a25ff61a",
+	"2026-12-11-evidence-v2": "fd6ea165681dfd4c009c0870342684187852ed6f38b57697fc1cf32dd9e2059d",
 }
 
 func loadPlatformDictionaries(files fs.FS) (map[string]platformDictionaryResponse, []string, error) {

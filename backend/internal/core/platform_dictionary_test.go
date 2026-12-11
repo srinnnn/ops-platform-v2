@@ -9,6 +9,7 @@ import (
 )
 
 const dictionaryVersion = "2026-12-11-evidence-v1"
+const latestDictionaryVersion = "2026-12-11-evidence-v2"
 const dictionaryFile = "platform_dictionary_catalogs/tencent-youshu." + dictionaryVersion + ".json"
 
 func currentDictionary(t *testing.T) ([]byte, platformDictionaryResponse) {
@@ -198,7 +199,7 @@ func firstModel(c map[string]any) map[string]any {
 func TestPlatformDictionaryVersionsAndPinnedBytes(t *testing.T) {
 	raw, c := currentDictionary(t)
 	catalogs, versions, err := loadPlatformDictionaries(platformDictionaryFiles)
-	if err != nil || len(versions) != 1 || versions[0] != dictionaryVersion || len(catalogs[versions[0]].Datasets) != 28 {
+	if err != nil || len(versions) != 2 || versions[0] != latestDictionaryVersion || versions[1] != dictionaryVersion || len(catalogs[versions[0]].Datasets) != 28 {
 		t.Fatalf("versions: %v %v", versions, err)
 	}
 	// A semantically identical reformat must not overwrite an already frozen version.
@@ -225,7 +226,7 @@ func TestPlatformDictionaryHTTPContract(t *testing.T) {
 	a := testApp(t)
 	p := "/admin/platform-dictionary?platform=tencent-youshu"
 	got := mgRequest(t, a, "GET", p, "admin", "", nil, 200)
-	if got["catalog_version"] != dictionaryVersion || got["status"] != "evidence_and_gaps_verified" || len(got["datasets"].([]any)) != 28 {
+	if got["catalog_version"] != latestDictionaryVersion || got["status"] != "evidence_and_gaps_verified" || len(got["datasets"].([]any)) != 28 {
 		t.Fatal("new default not read")
 	}
 	one := mgRequest(t, a, "GET", p+"&dataset=candidate-01", "admin", "", nil, 200)
@@ -233,14 +234,14 @@ func TestPlatformDictionaryHTTPContract(t *testing.T) {
 		t.Fatal("selection changed immutable version")
 	}
 	again := mgRequest(t, a, "GET", p+"&version="+dictionaryVersion, "admin", "", nil, 200)
-	if len(again["datasets"].([]any)) != 28 {
+	if len(again["datasets"].([]any)) != 28 || again["catalog_version"] != dictionaryVersion || again["catalog_sha256"] != "1ebdaa3fb499a49cfced4eea1b278e88a692290b15d704ef6a9e1a60a25ff61a" {
 		t.Fatal("selection mutated storage")
 	}
 	// Source and coverage describe the complete immutable version even when
 	// a single candidate is selected; this is not a vendor query dataset.
 	for _, response := range []map[string]any{got, one, again} {
 		versions := response["versions"].([]any)
-		if len(versions) != 1 || versions[0] != dictionaryVersion || response["schema_version"] != float64(2) || response["scope"] != "current_authorized_visible_scope" {
+		if len(versions) != 2 || versions[0] != latestDictionaryVersion || versions[1] != dictionaryVersion || response["schema_version"] != float64(2) || response["scope"] != "current_authorized_visible_scope" {
 			t.Fatal("version identity missing")
 		}
 		coverage := response["coverage"].(map[string]any)

@@ -22,7 +22,7 @@ func dictionarySource(s platformDictionarySource) bool {
 		return false
 	}
 	switch s.Kind {
-	case "frozen_baseline", "source_assessment":
+	case "frozen_baseline", "source_assessment", "provided_export_schema":
 		return s.Origin == nil && s.Path == nil && s.ArticleID == nil
 	case "ui_observation":
 		return s.Origin != nil && *s.Origin == "https://youshu.tencent.com" && s.Path == nil && s.ArticleID == nil
@@ -191,6 +191,7 @@ func validatePlatformDictionary(c platformDictionaryCatalog) error {
 		definitions[d.ID] = d
 	}
 	counts := platformDictionaryCoverage{Candidates: len(c.Datasets)}
+	exportSources := map[string]bool{}
 	ids := map[string]bool{}
 	locators := map[string]bool{}
 	for pi, d := range c.Datasets {
@@ -280,6 +281,17 @@ func validatePlatformDictionary(c platformDictionaryCatalog) error {
 				}
 			}
 		}
+		for fi, f := range d.ExportFields {
+			if f.ID != fmt.Sprintf("export-%03d", fi) || f.Role != "export_column" || !dictionaryText(f.Name) || f.RawLabel != f.Name || f.Position != fi || f.GroupLabel == nil || !dictionaryText(*f.GroupLabel) || f.GroupOrder != 1 || sources[f.SourceID].Kind != "provided_export_schema" || f.SourcePointer != fmt.Sprintf("/sheets/0/columns/%d", fi) || f.RawPosition != nil || f.ParentCandidates == nil || len(f.ParentCandidates) != 0 || f.SemanticStatus != "unknown" || f.VerifiedAttributes == nil || len(f.VerifiedAttributes) != 0 || f.References == nil || len(f.References) != 0 {
+				return invalid
+			}
+			for _, value := range dictionaryAttributeMap(f.Attributes) {
+				if value != nil {
+					return invalid
+				}
+			}
+			exportSources[f.SourceID] = true
+		}
 		modelIDs := map[string]bool{}
 		sourcePositions := map[string]bool{}
 		widgetFieldIDs := map[int64]bool{}
@@ -319,8 +331,14 @@ func validatePlatformDictionary(c platformDictionaryCatalog) error {
 			}
 		}
 		counts.UIOccurrences += len(d.UIFields)
+		counts.ExportColumnOccurrences += len(d.ExportFields)
 		counts.NamedConfigurationOccurrences += len(d.ModelFields)
 		counts.UnnamedConfigurationOccurrences += len(d.UnnamedConfigurationEntries)
+	}
+	for id, source := range sources {
+		if source.Kind == "provided_export_schema" && !exportSources[id] {
+			return invalid
+		}
 	}
 	conventions := map[string]bool{}
 	for _, notice := range c.Conventions {

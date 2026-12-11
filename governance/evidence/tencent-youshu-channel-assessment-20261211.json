@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "kind": "CHANNEL_DICTIONARY_SUPPLEMENT_ASSESSMENT",
+  "checked_at": "2026-12-11",
+  "report_id": "916",
+  "dataset_id": "candidate-17",
+  "export_columns": 24,
+  "backend_observation": {
+    "browser": "Chrome",
+    "authentication": "getUserInfo code 0, switch-ka code 0",
+    "observed_request": "POST /dc/api/xiaoma/getReport",
+    "request_resource_id": 916,
+    "http_status": 200,
+    "response": {
+      "code": 500,
+      "message": "",
+      "data": null
+    },
+    "model_configuration_acquired": false,
+    "ui_message": "报表数据源未配置，请联系 youshu@tencent.com",
+    "interpretation": "报表加载接口失败；不能仅凭页面兜底文案认定数据源实际未配置",
+    "business_rows_saved": false,
+    "credentials_saved": false
+  },
+  "other_workbook": {
+    "file_name": "Y26 BBI.xlsx",
+    "sha256": "ee942a60402bdb197cd3e3e51b189baecd60a668513040eee7b15e2dc9d993a7",
+    "observed_schema": "64列订单/SKU/OMS/WMS出入库明细及透视汇总",
+    "platform_source_status": "UNVERIFIED",
+    "catalog_fields_added": 0
+  },
+  "outcome": "仅补充有源可核的24列导出结构；两个页签的实时配置、字段模型身份、统计口径和BBI来源仍待核实"
+}

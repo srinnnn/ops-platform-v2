@@ -1894,6 +1894,7 @@
             }
           },
           {
+            "description": "本目录候选入口ID；省略或空值读取全目录，不是取数接口数据集。",
             "in": "query",
             "name": "dataset",
             "required": false,
@@ -1902,6 +1903,7 @@
             }
           },
           {
+            "description": "省略或空值读取最新嵌入版本；未知版本返回404，不回退。",
             "in": "query",
             "name": "version",
             "required": false,
@@ -2879,13 +2881,20 @@
                     }
                   },
                   "required": [
+                    "assessment_source_id",
+                    "baseline_source_id",
+                    "catalog_sha256",
+                    "catalog_version",
+                    "conventions",
+                    "coverage",
+                    "datasets",
+                    "definitions",
                     "platform_id",
                     "platform_name",
-                    "catalog_version",
-                    "catalog_sha256",
-                    "status",
+                    "schema_version",
+                    "scope",
                     "sources",
-                    "datasets",
+                    "status",
                     "versions"
                   ],
                   "type": "object"

@@ -221,7 +221,7 @@ func TestPlatformDictionaryVersionsAndPinnedBytes(t *testing.T) {
 		t.Fatal("frozen catalog changed; append a new version instead")
 	}
 }
-func TestPlatformDictionaryHTTPMinimalStorageAdaptation(t *testing.T) {
+func TestPlatformDictionaryHTTPContract(t *testing.T) {
 	a := testApp(t)
 	p := "/admin/platform-dictionary?platform=tencent-youshu"
 	got := mgRequest(t, a, "GET", p, "admin", "", nil, 200)
@@ -236,13 +236,94 @@ func TestPlatformDictionaryHTTPMinimalStorageAdaptation(t *testing.T) {
 	if len(again["datasets"].([]any)) != 28 {
 		t.Fatal("selection mutated storage")
 	}
-	mgRequest(t, a, "GET", p, "user", "", nil, 403)
-	mgRequest(t, a, "GET", p, "", "", nil, 401)
-	for _, query := range []string{"", "?platform=other", "?platform=tencent-youshu&brand_id=x", "?platform=tencent-youshu&platform=tencent-youshu", "?platform=tencent-youshu&version=../old"} {
-		mgRequest(t, a, "GET", "/admin/platform-dictionary"+query, "admin", "", nil, 400)
+	// Source and coverage describe the complete immutable version even when
+	// a single candidate is selected; this is not a vendor query dataset.
+	for _, response := range []map[string]any{got, one, again} {
+		versions := response["versions"].([]any)
+		if len(versions) != 1 || versions[0] != dictionaryVersion || response["schema_version"] != float64(2) || response["scope"] != "current_authorized_visible_scope" {
+			t.Fatal("version identity missing")
+		}
+		coverage := response["coverage"].(map[string]any)
+		if coverage["candidates"] != float64(28) || coverage["ui_occurrences"] != float64(399) || coverage["named_configuration_occurrences"] != float64(310) || coverage["unique_field_count"] != nil || coverage["platform_complete"] != false {
+			t.Fatal("snapshot occurrence counts changed meaning")
+		}
+		sources := map[string]map[string]any{}
+		configurationSources := 0
+		for _, item := range response["sources"].([]any) {
+			source := item.(map[string]any)
+			sources[source["id"].(string)] = source
+			if !platformDictionarySHA.MatchString(source["evidence_sha256"].(string)) {
+				t.Fatal("source digest missing")
+			}
+			if source["kind"] == "model_configuration" {
+				configurationSources++
+			}
+		}
+		if configurationSources != 7 || sources[response["baseline_source_id"].(string)]["kind"] != "frozen_baseline" || sources[response["assessment_source_id"].(string)]["kind"] != "source_assessment" {
+			t.Fatal("source identities lost in response")
+		}
+		if len(response["conventions"].([]any)) != 2 || len(response["definitions"].([]any)) != 49 {
+			t.Fatal("source definitions lost during selection")
+		}
+		for _, item := range response["datasets"].([]any) {
+			dataset := item.(map[string]any)
+			if dataset["source_standardness"] != "unverified" {
+				t.Fatal("source standardized without proof")
+			}
+			for _, u := range dataset["ui_fields"].([]any) {
+				field := u.(map[string]any)
+				if sources[field["source_id"].(string)] == nil {
+					t.Fatal("UI source reference missing")
+				}
+				if _, exists := field["model_field_id"]; exists {
+					t.Fatal("UI acquired an unbound model identity")
+				}
+			}
+			for _, m := range dataset["model_fields"].([]any) {
+				field := m.(map[string]any)
+				if field["physical_column_name"] != nil || field["physical_type"] != nil || field["api_key"] != nil {
+					t.Fatal("raw model identity treated as physical/API identity")
+				}
+			}
+		}
 	}
-	mgRequest(t, a, "GET", p+"&version=2026-12-09-official-overview-v1", "admin", "", nil, 404)
-	mgRequest(t, a, "GET", p+"&dataset=missing", "admin", "", nil, 404)
+	blank := mgRequest(t, a, "GET", p+"&dataset=&version=", "admin", "", nil, 200)
+	if blank["catalog_sha256"] != got["catalog_sha256"] {
+		t.Fatal("blank optional filters changed version")
+	}
+	for _, tc := range []struct {
+		name, actor, query string
+		status             int
+		code               string
+	}{
+		{"employee", "user", "?platform=tencent-youshu", 403, "PERMISSION_DENIED"},
+		{"anonymous", "", "?platform=tencent-youshu", 401, "UNAUTHENTICATED"},
+		{"missing platform", "admin", "", 400, "VALIDATION_ERROR"},
+		{"wrong platform", "admin", "?platform=other", 400, "VALIDATION_ERROR"},
+		{"brand binding", "admin", "?platform=tencent-youshu&brand_id=x", 400, "VALIDATION_ERROR"},
+		{"duplicate platform", "admin", "?platform=tencent-youshu&platform=tencent-youshu", 400, "VALIDATION_ERROR"},
+		{"duplicate dataset", "admin", "?platform=tencent-youshu&dataset=candidate-01&dataset=candidate-01", 400, "VALIDATION_ERROR"},
+		{"duplicate version", "admin", "?platform=tencent-youshu&version=&version=", 400, "VALIDATION_ERROR"},
+		{"invalid version syntax", "admin", "?platform=tencent-youshu&version=../old", 400, "VALIDATION_ERROR"},
+		{"invalid dataset syntax", "admin", "?platform=tencent-youshu&dataset=../candidate", 400, "VALIDATION_ERROR"},
+		{"malformed query", "admin", "?platform=tencent-youshu&dataset=%ZZ", 400, "VALIDATION_ERROR"},
+		{"unpublished sample", "admin", "?platform=tencent-youshu&version=2026-12-09-official-overview-v1", 404, "PLATFORM_DICTIONARY_VERSION_NOT_FOUND"},
+		{"missing version", "admin", "?platform=tencent-youshu&version=missing", 404, "PLATFORM_DICTIONARY_VERSION_NOT_FOUND"},
+		{"missing dataset", "admin", "?platform=tencent-youshu&dataset=missing", 404, "PLATFORM_DICTIONARY_DATASET_NOT_FOUND"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := mgRequest(t, a, "GET", "/admin/platform-dictionary"+tc.query, tc.actor, "", nil, tc.status)
+			if result["error"].(map[string]any)["code"] != tc.code {
+				t.Fatalf("wrong error code: %v", result)
+			}
+		})
+	}
+	// Authorization is checked again for subsequent reads, not cached with data.
+	if err := a.DB.Model(&Employee{}).Where("id = ?", "admin").Update("superadmin", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	mgRequest(t, a, "GET", p, "admin", "", nil, 403)
+
 	if strings.Contains(got["status"].(string), "confirmed") {
 		t.Fatal("unverified source promoted")
 	}

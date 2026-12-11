@@ -47,6 +47,15 @@ func TestPlatformDictionaryGeneratedContract(t *testing.T) {
 			t.Fatalf("missing response field %s", name)
 		}
 	}
+	required := map[string]bool{}
+	for _, key := range result["required"].([]string) {
+		required[key] = true
+	}
+	for key := range properties {
+		if !required[key] {
+			t.Fatalf("response property %s is always returned but not required", key)
+		}
+	}
 	if properties["brand_id"] != nil || properties["shop_id"] != nil {
 		t.Fatal("tenant binding leaked into catalog schema")
 	}

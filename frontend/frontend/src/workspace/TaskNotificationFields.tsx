@@ -1,57 +1,50 @@
-import React, {useEffect, useId, useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {coreRequest} from '../api/core';
 
 export type RecipientChoice = {kind:'person'|'group'; recipient_id:string};
 type Recipient = {recipient_id:string; display_name:string};
 interface Directory {state:'NOT_CONNECTED'|'UNAVAILABLE'|'AVAILABLE'; items:Recipient[]; has_more:boolean}
 
-export default function TaskNotificationFields({brand,app,allowed,accessSnapshot,onSelection}:{
-  brand:string;app:string;allowed:boolean;accessSnapshot?:object;onSelection?:(choice:RecipientChoice|undefined)=>void;
+export default function TaskNotificationFields({employee,brand,app,allowed,isSuperadmin=false,accessSnapshot,onSelection}:{
+  employee:string;brand:string;app:string;allowed:boolean;isSuperadmin?:boolean;accessSnapshot?:object;onSelection?:(choice:RecipientChoice|undefined)=>void;
 }) {
-  const [kind,setKind]=useState<'person'|'group'>('person');
   const [query,setQuery]=useState('');
-  const [selected,setSelected]=useState<Recipient>();
+  const [selected,setSelected]=useState<{key:string;id:string;accessSnapshot?:object}>();
   const [result,setResult]=useState<{key:string;accessSnapshot?:object;value:Directory}>();
-  const listId=useId();
-  const term=query.trim();
-  const key=JSON.stringify([brand,app,kind,term]);
-  const searchable=allowed && [...term].length>=2 && [...term].length<=40;
+  const term=isSuperadmin?query.trim():'';
+  const key=JSON.stringify([employee,brand,app,isSuperadmin,term]);
+  const enabled=allowed && Boolean(employee && brand && app);
+  const searchable=enabled && (!isSuperadmin || [...term].length>=2 && [...term].length<=40);
+  useEffect(()=>{setSelected(undefined);},[employee,brand,app,isSuperadmin,enabled,accessSnapshot]);
   useEffect(()=>{
     setResult(undefined);
-    setSelected(undefined);
     if(!searchable)return;
     const controller=new AbortController();
-    const timer=setTimeout(()=>{
-      const params=new URLSearchParams({brand_id:brand,application_id:app,kind,q:term});
-      coreRequest<Directory>('/me/task-notification-recipients?'+params,{signal:controller.signal}).then(value=>{
-        if(controller.signal.aborted)return;
-        if(!['AVAILABLE','NOT_CONNECTED','UNAVAILABLE'].includes(value.state) || !Array.isArray(value.items) ||
-          typeof value.has_more!=='boolean' || value.items.length>20 ||
-          value.items.some(r=>!r || typeof r.recipient_id!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(r.recipient_id) || typeof r.display_name!=='string' || !r.display_name.trim()) ||
-          new Set(value.items.map(r=>r.recipient_id)).size!==value.items.length ||
-          (value.state!=='AVAILABLE' && (value.items.length || value.has_more)))throw Error('Invalid recipient directory');
-        setResult({key,accessSnapshot,value});
-      }).catch(()=>{if(!controller.signal.aborted)setResult({key,accessSnapshot,value:{state:'UNAVAILABLE',items:[],has_more:false}});});
-    },200);
-    return ()=>{clearTimeout(timer);controller.abort();};
-  },[brand,app,kind,term,key,searchable,accessSnapshot]);
+    const params=new URLSearchParams({brand_id:brand,application_id:app});
+    if(isSuperadmin)params.set('q',term);
+    coreRequest<Directory>((isSuperadmin?'/me/task-notification-employees?':'/me/task-notification-self?')+params,{signal:controller.signal}).then(value=>{
+      if(controller.signal.aborted)return;
+      if(!['AVAILABLE','NOT_CONNECTED','UNAVAILABLE'].includes(value.state) || !Array.isArray(value.items) ||
+        typeof value.has_more!=='boolean' || value.items.length>(isSuperadmin?20:1) ||
+        value.items.some(r=>!r || typeof r.recipient_id!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(r.recipient_id) || typeof r.display_name!=='string' || !r.display_name.trim()) ||
+        new Set(value.items.map(r=>r.recipient_id)).size!==value.items.length ||
+        (value.state!=='AVAILABLE' && (value.items.length!==0 || value.has_more)) ||
+        (!isSuperadmin && (value.has_more || value.state==='AVAILABLE' && value.items.length!==1)))throw Error('Invalid recipient response');
+      setResult({key,accessSnapshot,value});
+    }).catch(()=>{if(!controller.signal.aborted)setResult({key,accessSnapshot,value:{state:'UNAVAILABLE',items:[],has_more:false}});});
+    return ()=>controller.abort();
+  },[brand,app,key,searchable,isSuperadmin,term,accessSnapshot]);
   const value=searchable && result?.key===key && result.accessSnapshot===accessSnapshot ? result.value : undefined;
-  const choice=value?.items.find(r=>r.recipient_id===selected?.recipient_id);
-  useEffect(()=>{onSelection?.(choice?{kind,recipient_id:choice.recipient_id}:undefined);},[choice,kind,onSelection]);
+  const choice=value?.state==='AVAILABLE'?(isSuperadmin?value.items.find(r=>selected?.key===key && selected.accessSnapshot===accessSnapshot && selected.id===r.recipient_id):value.items[0]):undefined;
+  useEffect(()=>{onSelection?.(choice?{kind:'person',recipient_id:choice.recipient_id}:undefined);},[choice,onSelection]);
   return <div className="dw-task-scope task-create-scope">
-    <label>飞书接收对象<select value={kind} onChange={event=>{
-      setKind(event.target.value==='group'?'group':'person');setQuery('');setSelected(undefined);
-    }}><option value="person">个人</option><option value="group">群聊</option></select></label>
-    <div>{choice && <input type="hidden" name="recipient_id" value={choice.recipient_id}/>}
-      <label>选择接收对象<input type="search" maxLength={40} value={choice?.display_name ?? query}
-      disabled={!allowed} placeholder={kind==='person'?'搜索并选择联系人':'搜索并选择群聊'}
-      aria-controls={listId} onChange={event=>{setSelected(undefined);setQuery(event.target.value);}}/></label>
-      <div id={listId}>{!choice && value?.items.map(r=><button key={r.recipient_id} type="button" className="dw-button"
-        onClick={()=>setSelected(r)}>{r.display_name}{value.items.some(other=>other.recipient_id!==r.recipient_id && other.display_name===r.display_name) && ' · '+r.recipient_id}</button>)}</div>
-      {value && !choice && <small role="status">{value.state==='NOT_CONNECTED'?'飞书接收对象目录尚未接入。'
-        :value.state==='UNAVAILABLE'?'暂时无法读取接收对象。':!value.items.length?'没有匹配的接收对象。'
-        :value.has_more?'请继续输入以缩小范围。':''}</small>}
-    </div>
+    {choice && <input type="hidden" name="recipient_id" value={choice.recipient_id}/>}
+    {isSuperadmin && <label>选择接收员工<input type="search" placeholder="搜索员工" maxLength={40} disabled={!enabled}
+      value={choice?.display_name??query} onChange={event=>{setQuery(event.target.value);setSelected(undefined);}}/></label>}
+    {isSuperadmin && !choice && value?.items.map(r=><button key={r.recipient_id} type="button" className="dw-button"
+      onClick={()=>setSelected({key,id:r.recipient_id,accessSnapshot})}>{r.display_name}{value.items.some(o=>o.recipient_id!==r.recipient_id && o.display_name===r.display_name)&&' · '+r.recipient_id}</button>)}
+    {!isSuperadmin && enabled && !choice && <small role="status">{!value?'正在核对你的飞书账号…':value.state==='NOT_CONNECTED'?'你的飞书账号尚未绑定。':'暂时无法读取你的飞书账号。'}</small>}
+    {isSuperadmin && value && !choice && <small role="status">{value.state==='NOT_CONNECTED'?'员工飞书账号尚未绑定。':value.state==='UNAVAILABLE'?'暂时无法读取员工飞书账号。':!value.items.length?'没有匹配的员工。':value.has_more?'请继续输入以缩小范围。':''}</small>}
   </div>;
 }
 

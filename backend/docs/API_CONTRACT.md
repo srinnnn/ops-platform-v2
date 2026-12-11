@@ -976,8 +976,14 @@ GET /api/core/v1/admin/business-exceptions 仅限在职超级管理员。from、
 
 GET /api/core/v1/me/platform-tasks/{execution_id} 仅返回当前员工在该执行所属品牌、应用和模块仍可查看的详情。历史复查沿用员工列表同一项业务范围和有效任务绑定检查。派发状态 state 来自 Core。error_code 仅公开 LEASE_EXPIRED、HEARTBEAT_EXPIRED、RESOURCE_REVOKED、EXECUTION_EXPIRED。业务状态 business_state 单独取自已核验的业务结果，默认 UNKNOWN。可选 employee_task_evidence_view 默认关闭；来源 public.ops_employee_task_evidence 按六项 TEXT 员工编号、品牌、模块、应用、执行编号、任务编号（列名 employee_id、brand_id、module_id、application_id、execution_id、task_id）精确唯一匹配，缺任务编号传空字符串。获批来源为该次执行提供 business_state（COMPLETED、FAILED、UNKNOWN）、可向该员工公开的 evidence_ref（终态必需）、可空 operation_id。提供方负责验证业务终态与执行、引用及回执间的实际关联。Core 核对回执开关、在线账本、操作编号和本人归属，仅返回回执编号和状态。未覆盖返回 NOT_CONNECTED，坏源返回 UNAVAILABLE，均保留基础派发事实，业务结果为 UNKNOWN。详情不提供操作按钮或写入行为。
 
-员工创建任务表单从 GET /api/core/v1/me/task-notification-recipients 查询允许选择的通知对象。brand_id、application_id、kind（person 或 group）、q 均必填。员工须具备该品牌、模块、应用范围的员工查看、执行及入口要求的其他操作权限；历史专项仍受既有范围门禁。q 取 2–40 字符显示名前缀，大小写不敏感，不支持通配符。返回 state、最多 20 个仅含 recipient_id 和 display_name 的对象、has_more。可选 task_notification_directory_view 默认关闭。获批 PostgreSQL 来源 public.ops_task_notification_directories 按 employee_id、brand_id、module_id、application_id、kind 五个 TEXT 字段唯一标明确切授权范围。complete BOOLEAN 为真时，recipients JSONB 数组只能含获准公开的内部随机 UUIDv4 和显示名；源端负责及时撤除已失效人员、群组及成员关系，禁止投影飞书账号、外部标识、凭据或联系方式。每范围至多 2000 项、按 PostgreSQL JSONB 文本 UTF-8 计 512 KiB；超限返回 UNAVAILABLE 和 reason=DIRECTORY_LIMIT_EXCEEDED，无部分结果。显示名和检索支持中英文括号、方括号、& 及中英文连接号。重复范围、重复编号、非法字段或源故障返回 UNAVAILABLE；未覆盖或未配置返回 NOT_CONNECTED；获批目录为空或无匹配返回 AVAILABLE 和空数组。接口不发送通知，也不创建、执行任务。
+历史联系人搜索接口 GET /api/core/v1/me/task-notification-recipients 保留原受控目录语义；新创建表单使用下述本人关联接口。brand_id、application_id、kind（person 或 group）、q 均必填。员工须具备该品牌、模块、应用范围的员工查看、执行及入口要求的其他操作权限；历史专项仍受既有范围门禁。q 取 2–40 字符显示名前缀，大小写不敏感，不支持通配符。返回 state、最多 20 个仅含 recipient_id 和 display_name 的对象、has_more。可选 task_notification_directory_view 默认关闭。获批 PostgreSQL 来源 public.ops_task_notification_directories 按 employee_id、brand_id、module_id、application_id、kind 五个 TEXT 字段唯一标明确切授权范围。complete BOOLEAN 为真时，recipients JSONB 数组只能含获准公开的内部随机 UUIDv4 和显示名；源端负责及时撤除已失效人员、群组及成员关系，禁止投影飞书账号、外部标识、凭据或联系方式。每范围至多 2000 项、按 PostgreSQL JSONB 文本 UTF-8 计 512 KiB；超限返回 UNAVAILABLE 和 reason=DIRECTORY_LIMIT_EXCEEDED，无部分结果。显示名和检索支持中英文括号、方括号、& 及中英文连接号。重复范围、重复编号、非法字段或源故障返回 UNAVAILABLE；未覆盖或未配置返回 NOT_CONNECTED；获批目录为空或无匹配返回 AVAILABLE 和空数组。接口不发送通知，也不创建、执行任务。
 
+
+## 登录员工本人飞书关联
+
+GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。不新增表或字段。
+
+GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2至40字符），仅当前有效超级管理员可搜索所有有效员工已核实且唯一的本人飞书绑定；仍要求当前任务业务范围权限。返回原目录结构，每页最多20项，has_more提示缩小搜索。普通员工访问此搜索接口或伪造他人绑定均拒绝；管理员失去超管身份或接收员工停用后，尚未发送的消息不再投递。
 
 ## 通用任务飞书提醒
 

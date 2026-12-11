@@ -171,7 +171,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
   const {brands,access}=useWorkspace(user,brandId);
-  return <TaskLaunchModal employee={user.employee_id} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
+  return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
     loading={!access} error={access?.message} onClose={onClose}/>;
 }
 

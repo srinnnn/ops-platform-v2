@@ -23,6 +23,8 @@ type TaskNotificationConfig struct {
 }
 
 // TaskNotificationRecipientBinding is provisioned by trusted administration, never by the employee API.
+// A person binding with both BrandID and ApplicationID empty explicitly identifies
+// the employee's own Feishu account. Scoped contacts never imply that identity.
 type TaskNotificationRecipientBinding struct {
 	ID                    string `gorm:"primaryKey;size:36"`
 	EmployeeID            string `gorm:"size:128;not null"`
@@ -288,8 +290,35 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 	if a.Config.TaskNotifications == nil {
 		return binding, fail("TASK_NOTIFICATION_NOT_AVAILABLE", 503)
 	}
-	if err := authorizationLookup(lock(tx).Take(&binding, "id = ? AND employee_id = ? AND brand_id = ? AND application_id = ? AND active = ?", id, ex.EmployeeID, ex.BrandID, mapString(ex.Envelope, "application_id"), true).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+	var actor Employee
+	if err := authorizationLookup(notificationAuthLock(tx).Take(&actor, "id = ? AND status = ?", ex.EmployeeID, "ACTIVE").Error, "PERMISSION_DENIED", 403); err != nil {
 		return binding, err
+	}
+	if err := authorizationLookup(lock(tx).Take(&binding, "id = ? AND active = ?", id, true).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+		return binding, err
+	}
+	appID := mapString(ex.Envelope, "application_id")
+	self := binding.BrandID == "" && binding.ApplicationID == "" && binding.Kind == "person"
+	if !actor.Superadmin && (!self || binding.EmployeeID != actor.ID) {
+		return binding, fail("PERMISSION_DENIED", 403)
+	}
+	if self {
+		p := Principal{Kind: "employee", EmployeeID: ex.EmployeeID, Subject: ex.EmployeeID}
+		if err := a.authorizeNotificationSelfScope(tx, p, ex.BrandID, appID); err != nil {
+			return binding, err
+		}
+		if err := authorizeNotificationSelfTarget(tx, ex.EmployeeID, binding.EmployeeID); err != nil {
+			return binding, err
+		}
+		self, found, err := a.readNotificationSelfBinding(tx, binding.EmployeeID)
+		if err != nil {
+			return binding, err
+		}
+		if !found || self.ID != binding.ID {
+			return binding, fail("TASK_NOTIFICATION_RECIPIENT_INVALID", 422)
+		}
+	} else if binding.EmployeeID != ex.EmployeeID || binding.BrandID != ex.BrandID || binding.ApplicationID != appID {
+		return binding, fail("RESOURCE_NOT_FOUND", 404)
 	}
 	if c := a.Config.PlatformValidation; c != nil && (binding.ID != c.NotificationRecipientID || binding.Kind != "person") {
 		return binding, fail("PERMISSION_DENIED", 403)

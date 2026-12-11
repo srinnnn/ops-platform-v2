@@ -53,7 +53,8 @@ func seedNotificationFixture(t *testing.T, a *App) *App {
 		&ModuleMembership{EmployeeID: "user", BrandID: "nb", ModuleID: "P1", Active: true, Confirmed: true, Epoch: 1},
 		&Grant{ID: "ng", EmployeeID: "user", BrandID: "nb", ApplicationID: "na", ModuleID: "P1", Epoch: 1, Status: "ACTIVE", Actions: []string{"view", "execute"}, StartsAt: syntheticGrantStart()},
 		&Execution{ID: "ne", EmployeeID: "user", BrandID: "nb", Envelope: map[string]any{"application_id": "na", "task_id": "模拟项目通知任务"}, State: "QUEUED", ExpiresAt: now().Add(time.Hour)},
-		&TaskNotificationRecipientBinding{ID: "a1111111-1111-4111-8111-111111111111", EmployeeID: "user", BrandID: "nb", ApplicationID: "na", Kind: "person", ProviderApplicationID: "fixture-app", ProviderID: "ou_fixture", Name: "合成接收者", Active: true},
+		// Ordinary employees send only to their explicitly registered own account.
+		&TaskNotificationRecipientBinding{ID: "a1111111-1111-4111-8111-111111111111", EmployeeID: "user", Kind: "person", ProviderApplicationID: "fixture-app", ProviderID: "ou_fixture", Name: "合成本人", Active: true},
 	} {
 		if err := a.DB.Create(row).Error; err != nil {
 			t.Fatal(err)

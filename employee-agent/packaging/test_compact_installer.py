@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import installer
+import build_compact_installer as compact
 from build_compact_installer import enforce_size, MAX_INSTALLER_BYTES, container_script, nsis_string
 from slim_transport import restore_directory, digest
 from test_slim_transport import archive_at
@@ -36,6 +37,64 @@ def directory_at(root):
 
 
 class CompactInstallerTests(unittest.TestCase):
+    def shell_at(self,root):
+        import tkinter,shutil
+        library=Path(tkinter.Tcl().eval('info library'))
+        shell=root/'shell'
+        shutil.copytree(library/'tzdata',shell/'_internal/_tcl_data/tzdata')
+        for name in ('_internal/_tcl_data/clock.tcl','_internal/_tcl_data/encoding/cp936.enc',
+                     '_internal/_tk_data/ttk/clamTheme.tcl','review-payloads/af/_tcl_data/tzdata/Europe/London','OpsEmployeeAgentSetup.exe'):
+            path=shell/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'untouched-fixture')
+        return shell
+
+    def test_shell_tz_trim_reuses_parent_six_and_preserves_all_other_bytes(self):
+        from build import _PARENT_TCL_ZONES
+        with tempfile.TemporaryDirectory() as temp:
+            shell=self.shell_at(Path(temp))
+            before={p.relative_to(shell).as_posix():p.read_bytes() for p in shell.rglob('*') if p.is_file()}
+            removed=compact.trim_shell_timezones(shell)
+            after={p.relative_to(shell).as_posix():p.read_bytes() for p in shell.rglob('*') if p.is_file()}
+            prefix='_internal/_tcl_data/tzdata/'
+            expected={name:raw for name,raw in before.items() if not name.startswith(prefix) or name.removeprefix(prefix) in _PARENT_TCL_ZONES}
+            self.assertEqual(after,expected)
+            self.assertEqual(removed,len(before)-len(after))
+            self.assertEqual({n.removeprefix(prefix) for n in after if n.startswith(prefix)},set(_PARENT_TCL_ZONES))
+            transport=Path(temp)/'transport';transport.mkdir();archive=transport/'release.tar';archive.write_bytes(b'unchanged-transport')
+            script=container_script(shell,transport,Path(temp)/'setup.exe')
+            self.assertEqual(script.count('File /oname='),len(after)+1)
+            self.assertIn('File /oname=Shanghai',script)
+            self.assertNotIn('File /oname=New_York',script)
+            self.assertLess(script.index('File /oname=release.tar'),script.index('skip_transport:'))
+            self.assertLess(script.index('File /oname=OpsEmployeeAgentSetup.exe'),script.index('CreateProcessW'))
+            self.assertEqual(archive.read_bytes(),b'unchanged-transport')
+
+    def test_missing_or_changed_retained_timezone_refuses_before_deleting(self):
+        for kind in ('missing','changed','hardlink'):
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as temp:
+                root=Path(temp);shell=self.shell_at(root);target=shell/'_internal/_tcl_data/tzdata/Asia/Shanghai'
+                if kind=='missing':target.unlink()
+                elif kind=='changed':target.write_bytes(b'changed')
+                else:
+                    import os
+                    os.link(target,root/'shared-file')
+                before={p.relative_to(shell).as_posix():p.read_bytes() for p in shell.rglob('*') if p.is_file()}
+                with self.assertRaises((ValueError,RuntimeError)):compact.trim_shell_timezones(shell)
+                self.assertEqual(before,{p.relative_to(shell).as_posix():p.read_bytes() for p in shell.rglob('*') if p.is_file()})
+
+    def test_actual_shell_trim_keeps_original_tcl_clock_chinese_theme_and_buttons(self):
+        import shutil
+        from test_build_layout import TclResourceScopeTests
+        original=TclResourceScopeTests()
+        def shell_rows(rows):
+            with tempfile.TemporaryDirectory() as temp:
+                shell=Path(temp)/'shell'
+                for name,source,_ in rows:
+                    target=shell/'_internal'/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(source,target)
+                compact.trim_shell_timezones(shell)
+                return [row for row in rows if (shell/'_internal'/row[0]).is_file()]
+        original.filtered_data=shell_rows
+        original.test_actual_trimmed_tcl_local_utc_shanghai_aliases_chinese_theme_and_after()
+
     def test_directory_matches_original_bytes_without_changing_source(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); source, sha, exe = directory_at(root)

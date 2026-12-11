@@ -12,8 +12,8 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 AGENT = HERE.parent
 sys.path.insert(0, str(AGENT))
-from build import verify_locked_versions
-from installer import review_release
+from build import verify_locked_versions, _PARENT_TCL_ZONES
+from installer import review_release, reject_links
 from client_layout import source_record
 from slim_transport import restore_directory, restore_tar, digest, HEX, MAX_FILES, MAX_BYTES
 from review_payload import verify_payload, payload_slot, DIRECTORY
@@ -32,6 +32,32 @@ def nsis_string(value):
     if any(c in value for c in ('"', '\r', '\n', '\x00')):
         raise ValueError('INVALID_NSIS_PATH')
     return value.replace('$', '$$')
+
+
+def trim_shell_timezones(shell):
+    """Trim only the new build's shell Tcl zones using the parent's exact scope."""
+    import tkinter
+    root=Path(shell)/'_internal/_tcl_data/tzdata'
+    reject_links(root)
+    if not root.is_dir():raise ValueError('SHELL_TCL_TIMEZONES_MISSING')
+    paths=list(root.rglob('*'))
+    for path in paths:
+        reject_links(path)
+        if not path.is_file() and not path.is_dir():raise ValueError('SHELL_TCL_TIMEZONE_UNTRUSTED')
+    original=Path(tkinter.Tcl().eval('info library'))/'tzdata'
+    # Check every kept original before deleting any newly compiled extra file.
+    for name in _PARENT_TCL_ZONES:
+        target=root/name;source=original/name
+        reject_links(target);reject_links(source)
+        if not target.is_file() or not source.is_file() or digest(target)!=digest(source):
+            raise ValueError('SHELL_TCL_TIMEZONE_CHANGED')
+    removed=0
+    for path in paths:
+        if path.is_file() and path.relative_to(root).as_posix() not in _PARENT_TCL_ZONES:
+            path.unlink();removed+=1
+    for path in sorted((p for p in paths if p.is_dir()),key=lambda p:len(p.parts),reverse=True):
+        if not any(path.iterdir()):path.rmdir()
+    return removed
 
 
 def container_script(shell, transport, output):
@@ -149,6 +175,7 @@ def build(release, archive, compiler, output):
         '--distpath', str(output / 'shell-dist'), '--workpath', str(output / 'build'), '--specpath', str(output),
         str(stage / 'native_setup_entry.py')], check=True, cwd=stage,
         env=dict(os.environ, PYINSTALLER_CONFIG_DIR=str(cache), TEMP=str(temporary), TMP=str(temporary)))
+    trimmed_zones=trim_shell_timezones(output/'shell-dist/OpsEmployeeAgentSetup')
     dist = output / 'dist'
     dist.mkdir()
     setup = dist / 'OpsEmployeeAgentSetup-0.3.0-Compact.exe'
@@ -164,6 +191,7 @@ def build(release, archive, compiler, output):
     enforce_size(zipped)
     proof = {'mode':'LOSSLESS_NATIVE_OFFLINE_CANDIDATE', 'installer_bytes':exe_bytes,
         'installer_sha256':digest(setup), 'zip_bytes':zipped.stat().st_size, 'zip_sha256':digest(zipped),
+        'shell_timezone_files_removed':trimmed_zones,
         'max_installer_bytes':MAX_INSTALLER_BYTES, 'all_original_bytes_match':True, 'restored_files':len(originals),
         'agent_sha256':record['agent_sha256'], 'payload_sha256':record['payload_sha256'], 'layout_sha256':layout_sha,
         'transport_sha256':digest(archive), 'native_tar_sha256':digest(native_tar), 'source_files':sources, 'dependencies':dependencies,

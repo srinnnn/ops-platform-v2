@@ -53,3 +53,9 @@
 - Portal独审发现模板Core缺口，已恢复公司e81既有13件（7文件exact、只显式migrate、不自动迁移），本地模板14通过/3明确skip、真实PortalTS→临时Core HTTP回读通过，正独审。现成PG16.15本轮已不可用，不搭新环境，不把旧PG通过当本轮实绩。复审抓到WorkflowPreset未被必跑regex选中，主控已补精确前缀，等复查。
 - Feishu fresh只读亲验SIT只有0018_workflow_templates，无0026且workflow_templates无preset列；旧‘联合全无schema差量’已纠正，字典本身依旧无DDL。0026是AF参数模板的独立现有迁移依赖，不套原维护授权；待完整方案/必要复审后向本人一次说明新增DDL，当前绝未执行。旧9a源码已离线证实认识0026且模板两模块与本次exact，仅证明源级兼容，不冒实际二进制回退演练。
 - 已从实际公司Git对象新建仅本机独立Core/Portal候选工作树 tencent-joint-company-core/ops-core（e81）、tencent-joint-company-portal/ops-portal（4e），均已附本聊天，尚无产品修改/提交/推送。原别人的工作树保持干净，不因commit-graph warning改图/对象；使用NO_LAZY_FETCH/NO_REPLACE只读核实。
+## 固定源码与最后本地门禁
+- 联合产品提交349c399848b6a82fff8adcccaee64f9c0a480991已固定，包含通知、字典、五品牌、AF准备冻结及完整模板恢复。Functions组件树与614/8e原审提交一致。字典目录SHA仍1ebdaa3fb499a49cfced4eea1b278e88a692290b15d704ef6a9e1a60a25ff61a。
+- 主控最后本地实际：Core base53 required逐项存在/选中；Core45.243s、cmd/core1.495s、OpenAPI1.070s全部PASS；scripts完整84项155.692s PASS。前端1031 PASS/12skip、types/build/native代理与浏览器本轮结果如前。PG/旧固定二进制3项仍明确skip，不算通过。
+- 从该已提交产品生成字典独立candidate，完整1796映射+772历史基础实核通过；Functions目标只设已批专用literal branch，状态SOURCE_FIXED/PENDING，不冒已release。P4原清单未改。没有将任何公司构建/镜像写入source-only候选。
+- 公司Core/Portal独立树正在逐文件最终适配和全公司本地验证，唯一Functions构建窗口已交回：b88/BEE11(id1359058) SUCCESS、实际48 runtime检查PASS，扫描00/0漏洞；完整manifest 9b170d5ec89f88e3da1b17dba223a259b160b2a3d1fb10e36d194d24c99551c8已核入库。原runtime/publication/archive独立文件未下载不报取得。SIT部署/所有新Pod/profile/真实业务未验。
+- SIT21项真实账本版本已只读提取，后续按本次CLI和最终受控配置排他核对，不能因编号空洞猜缺其他迁移。新增0026授权仍未请求/执行，待具体制品和回退方案可审后一次说明。9a/ec9只可在放行新协议业务前、无新DRAFT/新3及UNKNOWN/在途时作为条件回退；出现新协议数据后不旧版恢复业务，不DROP列/删账本/删任务或回两trust。

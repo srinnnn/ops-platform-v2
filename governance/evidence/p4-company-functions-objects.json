@@ -1,7 +1,7 @@
 {
   "target_base_sha": "c15ad5cbb21bf6fff992689c92385d5ff25350d9",
-  "delivery_sha": "80c5d39ab4a885c205109c424d90ab89c5b47402",
-  "target_tree_id": "5e681aa5cff813408c10edaf2855a39f3b6f1f3d",
+  "delivery_sha": "c70ca77676a7e4ca19477a88a5dbc32f28f9e4f8",
+  "target_tree_id": "2d4b4d2e7af46deacc89c8f5f4e33ebb7a92a71b",
   "source_tree_id": "3245d16219433e09cf0039e94fc405770adb90e7",
   "preserved_company_files": [
     {
@@ -1537,7 +1537,7 @@
     {
       "company_path": "delivery/p4/check-af-hco-image.py",
       "company_mode": "100644",
-      "company_git_object_id": "451fa10794a799e364c15d645d807479a6538058",
+      "company_git_object_id": "3f3b3f671f415d67e9fe2f53027a35d750bc3e22",
       "base_mode": "100644",
       "base_git_object_id": "8f5ad700eb81aa1ae911da4f922fffff1ac2dbf6",
       "role": "reviewed_adaptation",
@@ -1555,7 +1555,7 @@
     {
       "company_path": "delivery/p4/test_current_p4_build.py",
       "company_mode": "100644",
-      "company_git_object_id": "0fedd51ae5a7644bffe941572f9edf3d22d31605",
+      "company_git_object_id": "7382d6a9d25e2e1f5cf683efce2a53b3b5c9cd49",
       "base_mode": null,
       "base_git_object_id": null,
       "role": "target_added",
@@ -1580,7 +1580,7 @@
       "reason": "本轮已审公司profile/current-master构建/原BAPE ABI保护与专测；保原固定AF发布资产。"
     }
   ],
-  "source_commit": "6deca4fb7e88382574171f423a872bde4eb85f0c",
+  "source_commit": "a53ee74269499d8a4d9a8ea1264df9bd67c88448",
   "file_mapping": [
     {
       "component": "functions",

@@ -66,15 +66,15 @@ def assert_review_functions_scope(names):
         raise ValueError('UNAPPROVED_REVIEW_DEPENDENCY')
 
 
-PRESERVED_AF_MANIFEST = '3ca864626d8bdf54d2fca56d38b707afa241948d453040778e9f5cf7bb68e695'
+PRESERVED_AF_MANIFEST = 'b9923ea22b75ea10e7e93f76dc3ac79da88948caf575dfd45e8abf283cf0b2a4'
 
 
 def assert_preserved_review_payload(root):
-    """Only the complete already-reviewed M9 artifact is a production AF input."""
+    """Only the complete already-reviewed M10 artifact is a production AF input."""
     from review_payload import verify_payload
     value=verify_payload(root,PRESERVED_AF_MANIFEST)
     names={entry['path'].removeprefix('code/') for entry in value['files'] if entry['path'].startswith('code/functions/')}
-    if (value['mode']!='NATIVE_REVIEW_CHILD_CANDIDATE' or len(value['files'])!=1119
+    if (value['mode']!='NATIVE_REVIEW_CHILD_CANDIDATE' or len(value['files'])!=1158
             or names!={'functions/'+name for name in AF_HCO_FILES}|{'functions/p4/review_acceptance.py'}):
         raise ValueError('UNAPPROVED_PRESERVED_AF_PAYLOAD')
     return value

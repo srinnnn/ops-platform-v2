@@ -15,7 +15,7 @@ from review_payload import payload_slot
 def release(root, tag):
     root.mkdir(); executable = root/'agent.exe'; executable.write_bytes(tag.encode())
     contents={'runtime/python.exe':b'synthetic-not-an-executable','code/employee-agent/review_child.py':tag.encode()}
-    manifest={'format_version':1,'mode':'LOCAL_SYNTHETIC_TEST_ONLY','portal_origin':'https://rscsiyu-sit.baozun.com','playwright':'1.63.0',
+    manifest={'format_version':1,'mode':'LOCAL_SYNTHETIC_TEST_ONLY','portal_origin':'https://rscsiyu-sit.baozun.com','playwright':'1.65.3','playwright_overlay_wheel_sha256':'679ef01e2b5af0d46338945614abb1d9243bba6c89a541ea1683140f25582cb4',
         'files':[{'path':name,'bytes':len(raw),'sha256':sha256(raw).hexdigest()} for name,raw in sorted(contents.items())]}
     raw=json.dumps(manifest,sort_keys=True).encode(); expected=sha256(raw).hexdigest(); payload=root/'review-payloads'/payload_slot(expected)
     payload.mkdir(parents=True)

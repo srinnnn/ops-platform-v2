@@ -52,6 +52,8 @@ class NativeThemeBuildTests(unittest.TestCase):
             with ZipFile(out/'source-snapshot.zip') as archive:
                 self.assertEqual(archive.read('af-child/functions/p4/review_acceptance.py'),b'SYNTHETIC_FIXED_M9_CODE')
                 self.assertIn('af-child/package-manifest.json',archive.namelist())
+                self.assertIn('af-child-source-proof.json',archive.namelist())
+                self.assertIn('af-child-m9-source-proof.json',archive.namelist())
             self.assertEqual(manifest['af_payload_source'],{'kind':'UNIT_TEST_ONLY'})
             self.assertEqual(len(calls),1);self.assertFalse(manifest['delivery_acceptance']);self.assertIsNone(manifest['installer_sha256'])
             self.assertEqual(manifest['installed_optional_bytes'],0)

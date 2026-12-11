@@ -9,6 +9,8 @@ import stat
 
 DIRECTORY = 'review-payloads'
 MANIFEST = 'package-manifest.json'
+PLAYWRIGHT_VERSION = '1.65.3'
+PLAYWRIGHT_WHEEL_SHA256 = '679ef01e2b5af0d46338945614abb1d9243bba6c89a541ea1683140f25582cb4'
 
 
 def payload_slot(expected):
@@ -60,7 +62,7 @@ def _payload(root, expected):
         raise ValueError('REVIEW_PAYLOAD_MANIFEST_CHANGED')
     value = json.loads(manifest)
     if value.get('format_version') != 1 or value.get('mode') not in ('NATIVE_REVIEW_CHILD_CANDIDATE', 'LOCAL_SYNTHETIC_TEST_ONLY') or \
-            value.get('portal_origin') != 'https://rscsiyu-sit.baozun.com' or value.get('playwright') != '1.63.0' or not isinstance(value.get('files'), list):
+            value.get('portal_origin') != 'https://rscsiyu-sit.baozun.com' or value.get('playwright') != PLAYWRIGHT_VERSION or value.get('playwright_overlay_wheel_sha256') != PLAYWRIGHT_WHEEL_SHA256 or not isinstance(value.get('files'), list):
         raise ValueError('INVALID_REVIEW_PAYLOAD')
     seen = set()
     for entry in value['files']:

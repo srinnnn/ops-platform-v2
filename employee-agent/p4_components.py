@@ -153,6 +153,42 @@ def collector_browser(collectors):
     return BrowserControl(data, collectors=loaded, verify_data=lambda: ensure_private_data_dir(data, allow_create=False))
 
 
+def _bape_configuration(data):
+    """Read existing scoped references and evidence; never provision private data."""
+    from private_data import ensure_private_data_dir
+    from browser_control import _reject_reparse
+    from p4.bape_stop_protocol import configured_signer
+    from p4.tools.bape.client_collector.catalog_export_browser import CatalogExportBrowser
+    from types import SimpleNamespace
+    import secrets
+    try:
+        # A protected root nested in BASE data would violate its original child ACL guard.
+        owned = _reject_reparse(data.parent / 'bape-collector')
+        ensure_private_data_dir(owned, allow_create=False)
+        folder = data / 'collector-stop-signers' / 'bape'
+        path = _reject_reparse(folder / 'signer.json')
+        if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 4096:
+            raise ValueError()
+        raw = path.read_text(encoding='utf-8')
+        value = json.loads(raw)
+        if (set(value) != {'brand_id','store_id','key_id','key_file'} or
+                (value['brand_id'], value['store_id']) != ('b3fcfcc319ba669fae2a92780cc62601','22')):
+            raise ValueError()
+        key = _reject_reparse(Path(value['key_file']))
+        if not key.is_absolute() or not key.is_relative_to(folder) or configured_signer(raw,'22','') is None:
+            raise ValueError()
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError):
+        raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED') from None
+    try:
+        contract = CatalogExportBrowser(SimpleNamespace(runtime=owned,brand_code='BAPE',store_name='Bape商城'))._contract()
+        if contract['store_id'] != '22' or contract.get('container_format') != 'ZIP' or contract.get('exclusive_operator') is not True:
+            raise ValueError()
+    except Exception:
+        raise ValueError('BAPE_EXPORT_CONTRACT_REQUIRED') from None
+    return {'P4_BAPE_COLLECTOR_ROOT':str(owned), 'P4_BAPE_STOP_SIGNER_JSON':raw,
+            'P4_LOCAL_TOOL_BEARER':secrets.token_urlsafe(32)}
+
+
 def start_review(start_url):
     # Validate the original task scope before any Chrome process is launched.
     root = _checked_component_root()
@@ -163,6 +199,7 @@ def start_review(start_url):
         raise ValueError('AF_HCO_REQUIRES_ISOLATED_REVIEW_CHILD')
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    bape_config = _bape_configuration(data) if scope['application_id'] == 'p4-bape-price-verification' else None
     collectors = prepare_collectors()
     browser = collector_browser(collectors)
     control = None
@@ -189,6 +226,7 @@ def start_review(start_url):
     webbrowser.open = open_page
     try:
         options = {'collector_control': control} if control is not None else {}
+        if bape_config is not None: options['bape_config'] = bape_config
         run_component('portable', ['--portal-origin', 'https://rscsiyu-sit.baozun.com', '--root', str(data / 'p4-sessions'), start_url], **options)
     finally:
         webbrowser.open = original
@@ -226,7 +264,7 @@ def _checked_component_root():
     return root
 
 
-def run_component(name, arguments, *, collector_control=None):
+def run_component(name, arguments, *, collector_control=None, bape_config=None):
     if name not in COMPONENTS:
         raise ValueError('不支持的采集组件')
     root = _checked_component_root()
@@ -234,8 +272,10 @@ def run_component(name, arguments, *, collector_control=None):
         _native_streams()
     sys.path.insert(0, str(root))
     sys.argv = [COMPONENTS[name], *arguments]
-    if name == 'portable' and collector_control is not None:
-        return importlib.import_module(COMPONENTS[name]).main(collector_control=collector_control)
+    if name == 'portable' and (collector_control is not None or bape_config is not None):
+        options = {'collector_control':collector_control} if collector_control is not None else {}
+        if bape_config is not None: options['bape_config'] = bape_config
+        return importlib.import_module(COMPONENTS[name]).main(**options)
     runpy.run_module(COMPONENTS[name], run_name='__main__', alter_sys=True)
 
 

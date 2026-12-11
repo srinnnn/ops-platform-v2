@@ -208,3 +208,49 @@ def test_new_review_runner_rejects_mismatched_authoritative_input_before_local_u
         with pytest.raises(ValueError, match='ANF_TASK_BINDING_MISMATCH'):
             run_af_hco_review_assignment(r,l,assignment,verify_lease=lambda:None,journal=tmp_path/'unused.json')
     assert not (tmp_path/'unused.json').exists()
+
+
+def test_explicit_bape_configuration_works_without_global_environment(monkeypatch,tmp_path):
+    import os
+    for key in ('P4_BAPE_COLLECTOR_ROOT','P4_BAPE_STOP_SIGNER_JSON','P4_BAPE_LOCAL_TOOL_BEARER'):
+        monkeypatch.delenv(key,raising=False)
+    scope=dict(brand_id='b3fcfcc319ba669fae2a92780cc62601',application_id='p4-bape-price-verification',task_id='synthetic-task')
+    settings={'P4_BAPE_COLLECTOR_ROOT':str(tmp_path),'P4_BAPE_STOP_SIGNER_JSON':'synthetic-reference','P4_LOCAL_TOOL_BEARER':'synthetic-ephemeral-'+'x'*32}
+    before=dict(os.environ);runs=[];browsed=[]
+    def approval(request):
+        return httpx.Response(200,json={**scope,'device_bearer':'synthetic-device-'+'x'*40,'resource_id':'resource',
+            'resource_generation':1,'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat()})
+    portable.start_portable_review(scope,'https://fixture.invalid',tmp_path,'invalid-origin','',Event(),
+        transport=httpx.MockTransport(approval),bape_config=settings,browser_open=lambda url:browsed.append(url) or True,
+        run=lambda *a,**kw:runs.append(kw))
+    assert runs[0]['config']['P4_LOCAL_TOOL_BEARER']==settings['P4_LOCAL_TOOL_BEARER']
+    assert runs[0]['config']['P4_BAPE_STOP_SIGNER_JSON']==settings['P4_BAPE_STOP_SIGNER_JSON']
+    assert runs[0]['task_id']=='synthetic-task' and 'P4_ANF_PROTOCOL' not in runs[0]['config']
+    assert dict(os.environ)==before and len(browsed)==1
+
+
+@pytest.mark.parametrize('application',['p4-rapido-review','p4-columbia-review','p4-anf-hco-review'])
+def test_bape_arguments_cannot_enter_other_scope_before_browser(application,tmp_path):
+    with pytest.raises(ValueError,match='BAPE_CLIENT_CONFIGURATION_REQUIRED'):
+        portable.start_portable_review(dict(application_id=application),'https://fixture.invalid',tmp_path,'','',Event(),
+            bape_config={'P4_BAPE_COLLECTOR_ROOT':str(tmp_path),'P4_BAPE_STOP_SIGNER_JSON':'synthetic','P4_LOCAL_TOOL_BEARER':'x'*32},
+            browser_open=lambda *_:pytest.fail('Must not open a browser'))
+
+
+@pytest.mark.parametrize('change',[{'P4_LOCAL_TOOL_BEARER':'short'}, {'extra':'not-allowed'}, {'P4_BAPE_STOP_SIGNER_JSON':None}])
+def test_bad_explicit_bape_configuration_never_opens_portal(tmp_path,change):
+    settings={'P4_BAPE_COLLECTOR_ROOT':str(tmp_path),'P4_BAPE_STOP_SIGNER_JSON':'synthetic','P4_LOCAL_TOOL_BEARER':'x'*32,**change}
+    with pytest.raises(ValueError,match='BAPE_CLIENT_CONFIGURATION_REQUIRED'):
+        portable.start_portable_review(dict(application_id='p4-bape-price-verification'),'https://fixture.invalid',tmp_path,'','',Event(),
+            bape_config=settings,browser_open=lambda *_:pytest.fail('Invalid settings must not open a browser'))
+
+
+def test_portable_main_passes_explicit_bape_settings(monkeypatch,tmp_path):
+    scope=dict(brand_id='b3fcfcc319ba669fae2a92780cc62601',application_id='p4-bape-price-verification',task_id='synthetic-task')
+    settings={'P4_BAPE_COLLECTOR_ROOT':str(tmp_path),'P4_BAPE_STOP_SIGNER_JSON':'synthetic','P4_LOCAL_TOOL_BEARER':'x'*32}
+    calls=[]
+    monkeypatch.setattr(sys,'argv',['portable','--portal-origin','https://fixture.invalid','--root',str(tmp_path),'ops-p4-review://start?'+urlencode(scope)])
+    monkeypatch.setattr(portable.signal,'signal',lambda *a:None)
+    monkeypatch.setattr(portable,'start_portable_review',lambda *a,**kw:calls.append(kw))
+    portable.main(bape_config=settings)
+    assert len(calls)==1 and calls[0]['bape_config'] is settings

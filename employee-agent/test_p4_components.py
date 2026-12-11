@@ -192,5 +192,88 @@ class TestP4Components(unittest.TestCase):
             run.assert_called_once_with('native-host', ['--config', str(Path('C:/synthetic') / 'OpsPlatformAgent/data/p4-native.json'), origin])
 
 
+class TestBapeLocalWiring(unittest.TestCase):
+    def setUp(self):
+        before=list(sys.path)
+        sys.path.insert(0,str(Path(__file__).resolve().parent.parent / "functions"))
+        self.addCleanup(lambda:sys.path.__setitem__(slice(None),before))
+
+    def prepare(self, root):
+        from base64 import urlsafe_b64encode
+        from p4.tools.bape.client_collector.catalog_export_browser import CATALOG_EXPORT_CHECKS
+        data=root/'data'; data.mkdir()
+        owned=root/'bape-collector'; owned.mkdir()
+        directory=data/'collector-stop-signers'/'bape'; directory.mkdir(parents=True)
+        key=directory/'proof.key'; key.write_bytes(urlsafe_b64encode(b's'*32).rstrip(b'='))
+        meta=dict(brand_id='b3fcfcc319ba669fae2a92780cc62601',store_id='22',key_id='synthetic',key_file=str(key))
+        (directory/'signer.json').write_text(json.dumps(meta),encoding='utf-8')
+        contract=dict(version='synthetic',brand_code='BAPE',store_name='Bape商城',store_id='22',operator_id='1',
+            identity_encoding='SHA256_NAMES_V1',operator_name_sha256='a'*64,operator_display_name_sha256='b'*64,
+            event_type='1',evidence_file='evidence.json',all_goods_query={'type':2,'storeId':'22'},
+            record_status_values={'pending':['0','1','2'],'complete':['3'],'failed':[]},container_format='ZIP',
+            exclusive_operator=True,binding_window_seconds=120,record_status_rule='GOODS_COUNTS_V1')
+        proof={**contract,'kind':'CATALOG_EXPORT_CONTRACT_EVIDENCE','checks':{k:True for k in
+            (*CATALOG_EXPORT_CHECKS,'zip_container_members','exclusive_operator_confirmed','record_scope_normalization')}}
+        raw=json.dumps(proof).encode();(owned/'evidence.json').write_bytes(raw)
+        contract['evidence_sha256']=hashlib.sha256(raw).hexdigest()
+        (owned/'catalog-export-contract.json').write_text(json.dumps(contract),encoding='utf-8')
+        return data,owned,directory
+
+    def test_existing_contract_and_signer_pass_explicitly_without_environment_or_nested_acl(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data,owned,directory=self.prepare(Path(folder))
+            calls=[]
+            guard=SimpleNamespace(ensure_private_data_dir=lambda path,**kw:calls.append((path,kw)))
+            before=dict(p4_components.os.environ)
+            with patch.dict(sys.modules,{'private_data':guard}):
+                first=p4_components._bape_configuration(data);second=p4_components._bape_configuration(data)
+            self.assertEqual(first['P4_BAPE_COLLECTOR_ROOT'],str(owned))
+            self.assertTrue(all(path==owned and kw=={'allow_create':False} for path,kw in calls))
+            self.assertNotEqual(first['P4_LOCAL_TOOL_BEARER'],second['P4_LOCAL_TOOL_BEARER'])
+            self.assertGreaterEqual(len(first['P4_LOCAL_TOOL_BEARER']),32)
+            self.assertEqual(before,dict(p4_components.os.environ))
+
+    def test_missing_or_wrong_signer_and_evidence_reject_before_collectors_or_browser(self):
+        link='ops-p4-review://start?brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification&task_id=synthetic'
+        for failure in ('signer-missing','wrong-scope','evidence-missing','evidence-tampered','unchecked-contract'):
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as folder:
+                data,owned,directory=self.prepare(Path(folder))
+                if failure=='signer-missing':(directory/'signer.json').unlink()
+                if failure=='wrong-scope':
+                    p=directory/'signer.json';value=json.loads(p.read_text());value['store_id']='other';p.write_text(json.dumps(value))
+                if failure=='evidence-missing':(owned/'evidence.json').unlink()
+                if failure=='evidence-tampered':(owned/'evidence.json').write_text('{}')
+                if failure=='unchecked-contract':
+                    p=owned/'evidence.json';proof=json.loads(p.read_text());proof['checks']['all_goods_scope']=False;raw=json.dumps(proof).encode();p.write_bytes(raw)
+                    p=owned/'catalog-export-contract.json';contract=json.loads(p.read_text());contract['evidence_sha256']=hashlib.sha256(raw).hexdigest();p.write_text(json.dumps(contract))
+                guard=SimpleNamespace(ensure_private_data_dir=lambda path,**kw:path)
+                with patch.dict(sys.modules,{'private_data':guard}),patch.dict(p4_components.os.environ,{'LOCALAPPDATA':str(data.parent.parent)}),patch.object(p4_components,'prepare_collectors') as prepare,patch.object(p4_components,'collector_browser') as browser:
+                    # start_review uses its fixed BASE path; only redirect that first guard to the synthetic BASE.
+                    guard.ensure_private_data_dir=lambda path,**kw:data if Path(path).name=='data' else path
+                    with self.assertRaises(ValueError) as error:p4_components.start_review(link)
+                    self.assertNotIn('ssss',str(error.exception));prepare.assert_not_called();browser.assert_not_called()
+
+    def test_actual_start_review_validates_then_passes_bape_settings_without_browser_start(self):
+        link='ops-p4-review://start?brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification&task_id=synthetic'
+        with tempfile.TemporaryDirectory() as folder:
+            data,owned,directory=self.prepare(Path(folder))
+            guard=SimpleNamespace(ensure_private_data_dir=lambda path,**kw:data if Path(path).name=='data' else path)
+            with patch.dict(sys.modules,{'private_data':guard}),patch.object(p4_components,'prepare_collectors',return_value=Path(folder)),patch.object(p4_components,'collector_browser') as factory,patch.object(p4_components,'run_component') as run:
+                before=dict(p4_components.os.environ)
+                p4_components.start_review(link)
+                args,kwargs=run.call_args
+                self.assertEqual(args[0],'portable');self.assertEqual(kwargs['bape_config']['P4_BAPE_COLLECTOR_ROOT'],str(owned))
+                self.assertGreaterEqual(len(kwargs['bape_config']['P4_LOCAL_TOOL_BEARER']),32)
+                factory.return_value.start.assert_not_called();factory.return_value.close.assert_called_once()
+                self.assertEqual(before,dict(p4_components.os.environ))
+
+    def test_bape_config_reaches_portable_main_as_local_argument(self):
+        config={'synthetic':'reference'}
+        entry=SimpleNamespace(main=lambda **kw:kw)
+        with patch.object(p4_components.importlib,'import_module',return_value=entry),patch.object(p4_components.sys,'argv',[]),patch.object(p4_components.sys,'path',list(sys.path)),patch.object(p4_components.runpy,'run_module') as child:
+            result=p4_components.run_component('portable',[],bape_config=config)
+            self.assertIs(result['bape_config'],config);child.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

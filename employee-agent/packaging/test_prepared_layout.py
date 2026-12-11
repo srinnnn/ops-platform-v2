@@ -51,7 +51,7 @@ class PreparedLayoutTests(unittest.TestCase):
             payload=next((root/'review-payloads').iterdir())
             import json
             expected=json.loads((prepared.root/'review-release.json').read_text())['payload_sha256']
-            self.assertEqual(verify_payload(payload,expected)['playwright'],'1.63.0')
+            self.assertEqual(verify_payload(payload,expected)['playwright'],'1.65.3')
 
     def test_finalization_failure_restores_original_runtime_and_data(self):
         with tempfile.TemporaryDirectory() as temp:

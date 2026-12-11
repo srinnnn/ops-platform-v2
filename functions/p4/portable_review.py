@@ -151,20 +151,29 @@ def supports_legacy_collection(origin, token):
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                           *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device,
-                          collector_channel=None, collector_launch_url=None, collector_control=None):
+                          collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None):
     portal = https_origin(portal)
     collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review')
-    bape_config = {}
+    bape_settings = {}
+    if bape_config is not None:
+        if (scope['application_id'] != 'p4-bape-price-verification' or not isinstance(bape_config,dict) or
+                set(bape_config) != {'P4_BAPE_COLLECTOR_ROOT','P4_BAPE_STOP_SIGNER_JSON','P4_LOCAL_TOOL_BEARER'} or
+                any(not isinstance(v,str) or not v for v in bape_config.values()) or
+                not bape_config['P4_LOCAL_TOOL_BEARER'].isascii() or len(bape_config['P4_LOCAL_TOOL_BEARER']) < 32):
+            raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
+        bape_settings = {k:bape_config[k] for k in ('P4_BAPE_COLLECTOR_ROOT','P4_BAPE_STOP_SIGNER_JSON')}
+        local_token = bape_config['P4_LOCAL_TOOL_BEARER']
     if scope['application_id'] == 'p4-bape-price-verification':
-        for name in ('P4_BAPE_COLLECTOR_ROOT', 'P4_BAPE_STOP_SIGNER_JSON'):
-            if not os.environ.get(name):
-                raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
-            bape_config[name] = os.environ[name]
+        if bape_config is None:
+            for name in ('P4_BAPE_COLLECTOR_ROOT', 'P4_BAPE_STOP_SIGNER_JSON'):
+                if not os.environ.get(name):
+                    raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
+                bape_settings[name] = os.environ[name]
         local_origin = 'http://127.0.0.1'
     if collector:
         if not collector_channel or not collector_launch_url:
             raise ValueError('P4_COLLECTOR_CONFIGURATION_REQUIRED')
-    elif not bape_config:
+    elif not bape_settings:
         local_origin = loopback_tool_origin(local_origin)
     if not collector and not local_token:
         raise ValueError("P4_LOCAL_TOOL_CONFIGURATION_REQUIRED")
@@ -200,12 +209,12 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
     if collector:
         config.update(P4_COLLECTOR_CHANNEL=str(collector_channel),
                       P4_COLLECTOR_LAUNCH_URL=collector_launch_url)
-    config.update(bape_config)
+    config.update(bape_settings)
     options = {'collector_control': collector_control} if collector_control is not None and collector else {}
     run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires, **options)
 
 
-def main(*, collector_control=None):
+def main(*, collector_control=None, bape_config=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portal-origin", required=True, help="Trusted HTTPS Portal origin from installation")
     parser.add_argument("--root", type=Path, required=True)
@@ -219,6 +228,8 @@ def main(*, collector_control=None):
     try:
         scope = parse_start_url(args.start_url)
         anf = scope["application_id"] == "p4-anf-hco-review"
+        if bape_config is not None and scope['application_id'] != 'p4-bape-price-verification':
+            raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
         local_origin = args.anf_local_origin if anf else args.bape_local_origin
         name = "P4_ANF_LOCAL_TOOL_BEARER" if anf else "P4_BAPE_LOCAL_TOOL_BEARER"
         token = os.getenv(name, "")
@@ -237,7 +248,8 @@ def main(*, collector_control=None):
                 start_portable_review(scope, args.portal_origin, args.root, origin, token, stop)
         else:
             start_portable_review(scope, args.portal_origin, args.root, local_origin, token, stop,
-                                  collector_control=collector_control, browser_open=webbrowser.open, **options)
+                                  collector_control=collector_control, browser_open=webbrowser.open,
+                                  **({'bape_config':bape_config} if bape_config is not None else {}), **options)
     except (ValueError, OSError) as exc:
         # Keep browser/HTTP response bodies and temporary credentials out of launcher diagnostics.
         if type(exc) is ValueError and str(exc).isidentifier() and str(exc).isupper():

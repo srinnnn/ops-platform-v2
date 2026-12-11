@@ -19,21 +19,33 @@ PARENT_FILES = ('app.py', 'review_adapter.py', 'review_link.py', 'review_payload
     'desktop_theme.py', 'assets/baozun-rsc.png','p4_components.py')
 
 # Fixed original build artifact, never a user installation or a caller override.
-PRESERVED_AF_ARTIFACT = Path(r'\\?\D:\AI_DEV\artifacts\ops-platform-v2\core-cloud-preflight\af-hco-p4-plan\n15-af-real-20261210\client-m9')
-PRESERVED_AF_PAYLOAD = PRESERVED_AF_ARTIFACT/'b/release/review-payloads/3ca864626d8bdf54'
-PRESERVED_AF_PROOF_SHA256 = 'dea19ef62c743a28fda62afa602a357c89b04ccd992dba6a5c3352ad39881bae'
+PRESERVED_AF_ARTIFACT = Path('D:/AI_DEV/artifacts/ops-platform-v2/p4-preserved-af-m10-20261211')
+PRESERVED_AF_PAYLOAD = PRESERVED_AF_ARTIFACT/'b/release/review-payloads/b9923ea22b75ea10'
+PRESERVED_AF_PROOF_SHA256 = '56bbf96033d75d5bb7dc6c21c771dad86b06225f37b5f0e20ae47a29f838309b'
+PRESERVED_M9_PROOF_SHA256 = 'dea19ef62c743a28fda62afa602a357c89b04ccd992dba6a5c3352ad39881bae'
 
 
 def preserved_af_provenance():
-    path=reject_path(PRESERVED_AF_ARTIFACT/'source-proof.json')
-    raw=path.read_bytes()
+    raw=reject_path(PRESERVED_AF_ARTIFACT/'input-proof.json').read_bytes()
     if sha256(raw).hexdigest()!=PRESERVED_AF_PROOF_SHA256:
         raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
-    proof=json.loads(raw)
-    return {'kind':'VERIFIED_M9_ARTIFACT','payload_sha256':PRESERVED_AF_MANIFEST,
+    previous=reject_path(PRESERVED_AF_ARTIFACT/'m9-source-proof.json').read_bytes()
+    if sha256(previous).hexdigest()!=PRESERVED_M9_PROOF_SHA256:
+        raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
+    proof, m9=json.loads(raw), json.loads(previous)
+    declaration=json.loads((PRESERVED_AF_PAYLOAD/MANIFEST).read_bytes())
+    code={entry['path'].removeprefix('code/'):entry['sha256']
+          for entry in declaration['files'] if entry['path'].startswith('code/')}
+    if (len(code)!=35 or any(proof['source_sha256'].get(name)!=digest for name,digest in code.items())
+            or any(m9['source_sha256'].get(name)!=digest for name,digest in code.items()
+                   if name!='employee-agent/review_child.py')):
+        raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
+    return {'kind':'VERIFIED_M10_ARTIFACT','payload_sha256':PRESERVED_AF_MANIFEST,
             'artifact':str(PRESERVED_AF_PAYLOAD),'source_proof_sha256':PRESERVED_AF_PROOF_SHA256,
-            'fixed_base_commit':proof['base'],'patch_commit':proof['patch_commit'],
-            'portable_review_entire_file_equals_M6':proof['portable_review_entire_file_equals_M6']}
+            'm9_source_proof_sha256':PRESERVED_M9_PROOF_SHA256,
+            'fixed_base_commit':m9['base'],'patch_commit':m9['patch_commit'],
+            'source_overlay_commit':proof['commit'],
+            'portable_review_entire_file_equals_M6':m9['portable_review_entire_file_equals_M6']}
 
 
 def assemble_review_payload(output, *, fixture=None):
@@ -150,7 +162,9 @@ def build_native_review(output, *, fixture=None, installer=False):
         for name,raw in components.items():z.writestr('p4-components/'+name,raw)
         for name,raw in af_sources.items():z.writestr('af-child/'+name,raw)
         z.writestr('af-child/'+MANIFEST,(payload/MANIFEST).read_bytes())
-        if not fixture:z.writestr('af-child-source-proof.json',(PRESERVED_AF_ARTIFACT/'source-proof.json').read_bytes())
+        if not fixture:
+            z.writestr('af-child-source-proof.json',(PRESERVED_AF_ARTIFACT/'input-proof.json').read_bytes())
+            z.writestr('af-child-m9-source-proof.json',(PRESERVED_AF_ARTIFACT/'m9-source-proof.json').read_bytes())
     unchanged()
     base_bytes=sum(item['size'] for item in record['files'].values())
     optional_bytes=sum(item['size'] for item in record['optional_files'].values())
@@ -159,7 +173,7 @@ def build_native_review(output, *, fixture=None, installer=False):
         'client_baseline_commit':'bc17e740ad16900f4fb2ab9d87d833ae1be43289',
         'p4_increment_base':'bc81addf1f9dc0117ff9186c77834be9848e5dfa',
         'parent_dependencies':dependencies,'parent_source_files':snapshots,'source_files':snapshot,'schema_sha256':schema_hash,
-        'parent_playwright':'1.65.3','child_playwright':'1.63.0','worker_runtime_version':'1.0.0',
+        'parent_playwright':'1.65.3','child_playwright':'1.65.3','worker_runtime_version':'1.0.0',
         'af_payload_source':af_provenance,
         'payload_sha256':payload_hash,'client_sha256':receipt['agent_sha256'],'installer_sha256':None,
         'installed_base_bytes':base_bytes,'installed_optional_bytes':optional_bytes,'installed_bytes':base_bytes+optional_bytes,

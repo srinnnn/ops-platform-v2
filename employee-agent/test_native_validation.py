@@ -85,11 +85,11 @@ class NativeValidationTests(unittest.TestCase):
             self.assertEqual(len(created),7)
             self.assertEqual([p.wait.call_args.kwargs['timeout'] for p in created],[30,30,30,30,30,45,30])
 
-    def test_m9_outer_label_cannot_bypass_real_payload_before_install(self):
+    def test_m10_outer_label_cannot_bypass_real_payload_before_install(self):
         with tempfile.TemporaryDirectory() as folder:
             output=self.fixture(folder)
             record=json.loads((output/'build-manifest.json').read_text())
-            record['af_payload_source']={'kind':'VERIFIED_M9_ARTIFACT','payload_sha256':validator.PRESERVED_AF_MANIFEST}
+            record['af_payload_source']={'kind':'VERIFIED_M10_ARTIFACT','payload_sha256':validator.PRESERVED_AF_MANIFEST}
             (output/'build-manifest.json').write_text(json.dumps(record))
             with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'install') as install,patch.object(validator.subprocess,'Popen') as spawn:
                 with self.assertRaises(ValueError):validator.validate(output)

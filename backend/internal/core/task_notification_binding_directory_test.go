@@ -4,6 +4,11 @@ import "testing"
 
 func TestTaskNotificationBindingDirectoryIsScoped(t *testing.T) {
 	a := notificationFixture(t)
+	// Legacy scoped contacts remain searchable; they no longer imply self identity.
+	if err := a.DB.Model(&TaskNotificationRecipientBinding{}).Where("id = ?", immediateNotificationRecipient).
+		Updates(map[string]any{"brand_id": "nb", "application_id": "na"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	path := "/me/task-notification-recipients?brand_id=nb&application_id=na&kind=person&q="
 	requestIDCall(t, a, "GET", path+"合成", "user", "", nil, 200)
 	result, err := a.readTaskNotificationBindings(a.DB, "user", "nb", "na", "person", "合成")

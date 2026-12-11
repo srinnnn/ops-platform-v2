@@ -223,7 +223,39 @@ test "$(docker exec "$container" cat /tmp/check-body)" = rscsiyu-sit.baozun.com
 check_http /api/p4/v1/tasks 503
 stop_gracefully
 
+# Exercise the optional AF/HCO transport with the image's own configuration.
+# The isolated fixture is not a merchant service or a business execution test.
+container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit \
+    --env CORE_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
+    --env AF_HCO_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
+    --env PORTAL_SIT_SERVER_NAME=portal.fixture.invalid "$image_id")
+wait_ready
+check_http /p4/connect 200
+docker exec "$container" cmp /tmp/check-body /opt/portal/index.html
+actual=$(docker exec "$container" curl --silent --show-error --max-time 5 \
+    --request POST --output /tmp/check-body --write-out '%{http_code}' \
+    http://127.0.0.1:8080/api/p4/v1/anf/workbook-inspections)
+test "$actual" = 200
+test "$(docker exec "$container" cat /tmp/check-body)" = CORE_SYNTHETIC
+check_http /api/p4/v1/anf/workbook-inspections 405
+for entry in 'POST /api/p4/v1/anf/workbook-preparations' 'GET /api/p4/v1/anf/workbook-preparations' 'POST /api/p4/v1/anf/workbook-preparations/task-fixture/freeze' 'GET /api/p4/v1/tasks/task-fixture/input/prepared'; do
+    set -- $entry
+    actual=$(docker exec "$container" curl --silent --show-error --max-time 5 \
+        --request "$1" --output /tmp/check-body --write-out '%{http_code}' \
+        "http://127.0.0.1:8080$2")
+    test "$actual" = 200
+    test "$(docker exec "$container" cat /tmp/check-body)" = CORE_SYNTHETIC
+done
+for path in /api/p4/v2/standards /api/p4/v1/bape/tasks /api/p4/v1/anf/activity-lists /p4/old-entry; do
+    check_http "$path" 503
+done
+sha256sum deploy/af-hco-proxy.location | cut -d ' ' -f 1 > "$output/af-hco-proxy-source.sha256"
+test "$(docker exec "$container" sha256sum /etc/nginx/af-hco-proxy.location | cut -d ' ' -f 1)" = "$(cat "$output/af-hco-proxy-source.sha256")"
+stop_gracefully
+printf 'af_hco_optional_transport_unmasked=PASS\naf_hco_connect_original_spa=PASS\nhistorical_routes_closed=PASS\n' >> "$output/image-smoke.txt"
+
 # Save the verified image so a separate authorized release can reuse these bytes.
+python3 tools/test-af-hco-original-size.py "$image_id" | tee "$output/original-size-smoke.txt"
 image_archive="$output/image-verified.tar.gz"
 docker image save "$image_id" | gzip -n > "$image_archive.tmp"
 gzip -t "$image_archive.tmp"

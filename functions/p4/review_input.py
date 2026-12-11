@@ -48,7 +48,7 @@ def _parameters(value):
 
 def review_input(task):
     """Only new review tasks have this contract; old records remain unconnected."""
-    if task.get('execution_contract') != EXECUTION_CONTRACT:
+    if task.get('execution_contract') != EXECUTION_CONTRACT or task.get('preparation_state') == 'DRAFT':
         return {'source_state': 'NOT_CONNECTED'}
     try:
         standard = task.get('standard_sha256')

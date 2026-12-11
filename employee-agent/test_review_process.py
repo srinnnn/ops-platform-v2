@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 import tempfile
+from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, patch
 
@@ -13,6 +14,34 @@ URL = 'ops-anf-employee://review?brand_id=e4df136a99874a164cf5910e8f8921c9&appli
 
 
 class ReviewProcessTests(unittest.TestCase):
+    def test_ready_timing_is_saved_before_child_exit_without_url_or_secret(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); data = root / 'private'; data.mkdir()
+            child = Mock(pid=1234, returncode=0)
+            child.stdout = io.StringIO('{"event":"CHILD_READY"}\n{"event":"CHILD_FINISHED"}\n')
+            child.stdin = io.StringIO()
+            def poll():
+                until = monotonic() + 2
+                while monotonic() < until:
+                    journals = list((data / 'launches').glob('*.jsonl'))
+                    if journals:
+                        rows = [json.loads(line) for line in journals[0].read_text().splitlines()]
+                        if any(row['event'] == 'CHILD_READY' for row in rows):
+                            self.assertNotIn('EXITED', [row['event'] for row in rows])
+                            return 0
+                    sleep(.01)
+                self.fail('子进程尚未退出时必须保存就绪时点')
+            child.poll.side_effect = poll
+            with patch('review_adapter.verify_payload'), patch('private_data.ensure_private_data_dir', return_value=data):
+                launch_review_link(URL, installation=root, expected_manifest='a' * 64,
+                    environ={'LOCALAPPDATA': str(root)}, process_factory=Mock(return_value=child))
+            rows = [json.loads(line) for line in next((data / 'launches').glob('*.jsonl')).read_text().splitlines()]
+            self.assertGreaterEqual(rows[0]['payload_verification_seconds'], 0)
+            self.assertIn('launch_started_at', rows[0])
+            elapsed = [row['launch_elapsed_seconds'] for row in rows]
+            self.assertEqual(elapsed, sorted(elapsed))
+            self.assertTrue(all('at' in row for row in rows))
+
     def test_native_parent_never_imports_p4_and_launches_fixed_isolated_child_without_argv_secret(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); data = root / 'private'; data.mkdir()
@@ -59,7 +88,7 @@ class ReviewProcessTests(unittest.TestCase):
             child.kill.assert_not_called();child.terminate.assert_not_called()
             records=[json.loads(line) for line in next((data/'launches').glob('*.jsonl')).read_text().splitlines()]
             self.assertNotIn('EXITED',[row['event'] for row in records])
-            self.assertEqual(records[-1],{'event':'STOP_UNKNOWN','pid':9})
+            self.assertEqual({key: records[-1][key] for key in ('event', 'pid')}, {'event':'STOP_UNKNOWN','pid':9})
 
 
 if __name__=='__main__':unittest.main()

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"gorm.io/gorm"
@@ -40,6 +41,45 @@ func validationDisableExecutionAndSending(a *App) {
 	a.Mux = http.NewServeMux()
 	a.registerOperationReceiptReads()
 	a.registerPlatformValidation()
+}
+
+// Cancelled transactions can make database/sql discard the last connection of
+// the test's shared-memory SQLite database. Keep its lifetime independent of
+// the worker pool, as it is for a persistent database. The original worker pool
+// retains its one-connection limit and its connection initialization.
+func keepValidationSQLiteFixtureAlive(t *testing.T, a *App) {
+	t.Helper()
+	if a.Config.DatabaseDriver != "sqlite" {
+		return
+	}
+	pool, err := sql.Open("sqlite", a.Config.DatabaseDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	keeper, err := pool.Conn(context.Background())
+	if err != nil {
+		_ = pool.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = keeper.Close(); _ = pool.Close() })
+}
+
+func TestPlatformValidationSQLiteFixtureSurvivesConnectionDiscard(t *testing.T) {
+	a := validationHTTPFixture(t, false)
+	keepValidationSQLiteFixtureAlive(t, a)
+	ex := validationCreate(t, a, "fixture-connection-discard", false, nil)
+	pool, err := a.DB.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Force the same loss of the worker pool's last connection, without relying
+	// on the timer/cancellation race or changing the application's code.
+	pool.SetMaxIdleConns(0)
+	if pool.Stats().OpenConnections != 0 {
+		t.Fatal("fixture did not discard its worker connection")
+	}
+	requireReceiptHTTP(t, receiptReadRequest(a, "admin", "GET", "/api/core/v1/me/platform-validation/tasks/"+ex.ID, ""), 200, "")
 }
 
 func TestPlatformValidationDisabledConfigHistoricalGETAndACK(t *testing.T) {
@@ -164,6 +204,7 @@ func TestPlatformValidationDisabledConfigHistoryNeedsNoOptionalNotificationSchem
 
 func TestPlatformValidationAtomicNotificationSurvivesSlowClientAndGuardsACK(t *testing.T) {
 	a := validationHTTPFixture(t, true)
+	keepValidationSQLiteFixtureAlive(t, a)
 	path := "/api/core/v1/me/platform-validation/tasks"
 	body := `{"task_id":"atomic-slow-client","display_name":"合成原子通知","require_confirmation":false,"notification":{"recipient_id":"a1111111-1111-4111-8111-111111111111"}}`
 	created := receiptHTTP(a, "POST", path, "admin", receiptTestOperation, receiptTestKey, body)

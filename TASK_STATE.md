@@ -504,3 +504,11 @@ DONE 只表示操作完成，VERIFIED 才计权重。到期未验收须明确报
 - 本次验证 C:/Users/18092/.codex/skills/software-delivery-control/SKILL.md 与 C:/Users/18092/.agents/skills/software-delivery-control/SKILL.md 均不存在；搜索两个技能根、skill-backups、skill-install-staging，未找到 1.6.4，仅找到 1.6.3 及更旧备份。未安装、恢复或修改全局配置，未把旧版冒充指定版本。
 - 门禁已解除。保留项目既有流程、测试、独立复审、真实环境验收及权限/数据边界；未安装旧技能或修改全局配置。
 - 当前推进：核工作区与远端漂移，补齐实际店铺绑定、原流程及 Demo 对照，完成节点①；按依赖实施公共链路与各品牌适配。
+
+## 本人通知与最新主线最小整合节点（2026-12-11）
+
+- 本节点进度：90%。在 `codex/feishu-main-integration-20261211`、基线 `1c368d4452b6e21baf6b017ca37afd840ba3eec5` 无提交移植 `4f1dfb8` 和 `4f41756` 业务差异；原 `60ec1ce` 增量门禁未移植。主线三品牌能力、Functions 历史档、新来源门禁及原来源记录保持。
+- DONE：三处实际文本冲突保留双方增量；三品牌测试改为本人自动提醒，原准备、重核暂停与撤权清理断言保留。补齐本人／超管接口 OpenAPI 生成规则与边界测试；机械比较只新增两条身份目录路径、纠正旧目录超管说明，其余既有 P4 契约不变。
+- VERIFIED：前端专项 74/74、类型检查与生产构建；Core `TestTaskNotification|TestPlatformValidation` 专项及 OpenAPI 包测试；历史来源回归 9 项、三品牌候选回归 31 项；治理、模块边界及差异格式。Go 使用既有 1.26.2 和离线只读依赖，真实数据库测试入口清空；未进行真实 PostgreSQL/MySQL 并发验收或全量后端长跑。
+- 待主控：源码未提交，实际 `check_delivery_source.py --candidate` 因源码未提交拒绝通过。固定业务提交、确认工作区干净后，以该提交运行 `--prepare-candidate --source-ref <固定提交>`，再提交新候选映射并验证 `--candidate`；三组件构建及镜像保持 PENDING，不复用旧构建。本节点未提交、联网写入或发布。
+- 发布证据边界：综合产品发布仍需三个组件固定公司 Git 基线／交付树、逐文件保全证据、成功构建回执及完整镜像摘要。Core108、Portal89 与 AF/HCO 专用 Functions9 不能证明整合后三品牌综合版本。前端仅复用旧树依赖目录，无依赖安装；本轮 dist 清理被自动审批以“策略阻止”拒绝，原因未知，产物保留。

@@ -1,5 +1,6 @@
 """Verify one immutable versioned child payload before execution or installation."""
 from hashlib import sha256
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -80,10 +81,13 @@ def _payload(root, expected):
 
 def verify_payload(root, expected):
     value, actual = _payload(root, expected)
-    for entry in value['files']:
+    def verify_member(entry):
         raw = actual[entry['path']][0].read_bytes()
         if len(raw) != entry['bytes'] or sha256(raw).hexdigest() != entry['sha256']:
             raise ValueError('REVIEW_PAYLOAD_CONTENT_CHANGED')
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for _ in pool.map(verify_member, value['files']):
+            pass
     return value
 
 

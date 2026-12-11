@@ -23,6 +23,8 @@ type TaskNotificationConfig struct {
 }
 
 // TaskNotificationRecipientBinding is provisioned by trusted administration, never by the employee API.
+// A person binding with both BrandID and ApplicationID empty explicitly identifies
+// the employee's own Feishu account. Scoped contacts never imply that identity.
 type TaskNotificationRecipientBinding struct {
 	ID                    string `gorm:"primaryKey;size:36"`
 	EmployeeID            string `gorm:"size:128;not null"`
@@ -269,8 +271,10 @@ func (a *App) notificationExecution(tx *gorm.DB, p Principal, id string) (Execut
 	if err := authorizationLookup(lock(tx).Take(&ex, "id = ? AND employee_id = ?", id, p.EmployeeID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return ex, err
 	}
-	if scope := a.platformValidationScope(); scope != nil && !scope.matches(ex) {
-		return ex, fail("RESOURCE_NOT_FOUND", 404)
+	if ex.SourceApplication == platformValidationSource {
+		if scope := a.platformValidationScope(); scope != nil && !scope.matches(ex) {
+			return ex, fail("RESOURCE_NOT_FOUND", 404)
+		}
 	}
 	appID := mapString(ex.Envelope, "application_id")
 	var app Application
@@ -288,11 +292,40 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 	if a.Config.TaskNotifications == nil {
 		return binding, fail("TASK_NOTIFICATION_NOT_AVAILABLE", 503)
 	}
-	if err := authorizationLookup(lock(tx).Take(&binding, "id = ? AND employee_id = ? AND brand_id = ? AND application_id = ? AND active = ?", id, ex.EmployeeID, ex.BrandID, mapString(ex.Envelope, "application_id"), true).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+	var actor Employee
+	if err := authorizationLookup(notificationAuthLock(tx).Take(&actor, "id = ? AND status = ?", ex.EmployeeID, "ACTIVE").Error, "PERMISSION_DENIED", 403); err != nil {
 		return binding, err
 	}
-	if c := a.Config.PlatformValidation; c != nil && (binding.ID != c.NotificationRecipientID || binding.Kind != "person") {
+	if err := authorizationLookup(lock(tx).Take(&binding, "id = ? AND active = ?", id, true).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+		return binding, err
+	}
+	appID := mapString(ex.Envelope, "application_id")
+	self := binding.BrandID == "" && binding.ApplicationID == "" && binding.Kind == "person"
+	if !actor.Superadmin && (!self || binding.EmployeeID != actor.ID) {
 		return binding, fail("PERMISSION_DENIED", 403)
+	}
+	if self {
+		p := Principal{Kind: "employee", EmployeeID: ex.EmployeeID, Subject: ex.EmployeeID}
+		if err := a.authorizeNotificationSelfScope(tx, p, ex.BrandID, appID); err != nil {
+			return binding, err
+		}
+		if err := authorizeNotificationSelfTarget(tx, ex.EmployeeID, binding.EmployeeID); err != nil {
+			return binding, err
+		}
+		self, found, err := a.readNotificationSelfBinding(tx, binding.EmployeeID)
+		if err != nil {
+			return binding, err
+		}
+		if !found || self.ID != binding.ID {
+			return binding, fail("TASK_NOTIFICATION_RECIPIENT_INVALID", 422)
+		}
+	} else if binding.EmployeeID != ex.EmployeeID || binding.BrandID != ex.BrandID || binding.ApplicationID != appID {
+		return binding, fail("RESOURCE_NOT_FOUND", 404)
+	}
+	if scope := a.platformValidationScope(); scope != nil && scope.matches(ex) {
+		if binding.ID != a.Config.PlatformValidation.NotificationRecipientID || binding.Kind != "person" {
+			return binding, fail("PERMISSION_DENIED", 403)
+		}
 	}
 	prefix := "ou_"
 	if binding.Kind == "group" {
@@ -477,15 +510,14 @@ func (a *App) RunTaskNotificationPass(ctx context.Context, sender TaskNotificati
 		return fail("TASK_NOTIFICATION_NOT_AVAILABLE", 503)
 	}
 	db := a.DB.WithContext(ctx)
-	scope := a.platformValidationScope()
 	if err := a.enqueueTaskNotificationWaits(db); err != nil {
 		return err
 	}
-	if err := scope.notifications(db.Model(&TaskNotification{})).Where("status = ? AND claim_until <= ?", "CLAIMED", now()).Updates(map[string]any{"status": "UNKNOWN", "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
+	if err := db.Model(&TaskNotification{}).Where("status = ? AND claim_until <= ?", "CLAIMED", now()).Updates(map[string]any{"status": "UNKNOWN", "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
 		return err
 	}
 	var rows []TaskNotification
-	if err := scope.notifications(db).Where("status = ? AND remind_at <= ? AND retry_after <= ?", "PENDING", now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
+	if err := db.Where("status = ? AND remind_at <= ? AND retry_after <= ?", "PENDING", now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, candidate := range rows {
@@ -519,9 +551,6 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		var snapshot Execution
 		if err := tx.Take(&snapshot, "id = ?", row.ExecutionID).Error; err != nil {
 			return err
-		}
-		if scope := a.platformValidationScope(); scope != nil && !scope.matches(snapshot) {
-			return fail("PERMISSION_DENIED", 403)
 		}
 		authErr := lockNotificationAuthorization(tx, snapshot)
 		var ex Execution
@@ -686,7 +715,7 @@ func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
 	after := ""
 	for {
 		var prefs []TaskNotification
-		if err := a.platformValidationScope().notifications(db).Where("trigger = ? AND enabled = ? AND id > ?", "REMINDER", true, after).Order("id").Limit(40).Find(&prefs).Error; err != nil {
+		if err := db.Where("trigger = ? AND enabled = ? AND id > ?", "REMINDER", true, after).Order("id").Limit(40).Find(&prefs).Error; err != nil {
 			return err
 		}
 		for _, pref := range prefs {

@@ -1,4 +1,6 @@
 """Stateless, authorized AF/HCO source workbook preparation."""
+from dataclasses import asdict
+import re
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,12 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from .file_archive import MAX_FILE_BYTES
-from .platform import digest
+from .file_archive import AF_HCO_SOURCE_EXPANDED_BYTES, MAX_FILE_BYTES, original_file_limit
+from .platform import digest, canonical
 from .stop_proof import strict_json
 from .tools.anf.anf.domain import ReviewError, compare_stage_products
 from .tools.anf.anf.workbooks import (
-    ColumnFilter, SheetFilter, inspect_workbook, read_filter_values, read_selected_sheets,
+    ColumnFilter, SheetFilter, SheetProducts, inspect_workbook, read_filter_values, read_selected_sheets,
 )
 
 
@@ -56,11 +58,12 @@ def register_anf_preparation(app, workspace, Sheet):
             ColumnFilter(rule.column_index, tuple(rule.values)) for rule in item.columns
         ))
 
-    async def upload(request, operation):
-        _, scope = await run_in_threadpool(query_scope, request)
+    async def upload(request, operation, persistent=False):
+        owner, scope = await run_in_threadpool(query_scope, request)
+        max_bytes = original_file_limit(scope)
         raw = bytearray()
         async for chunk in request.stream():
-            if len(raw) + len(chunk) > MAX_FILE_BYTES + 65536:
+            if len(raw) + len(chunk) > max_bytes + 65536:
                 raise HTTPException(413, 'FILE_SIZE_LIMIT')
             raw.extend(chunk)
         sent = False
@@ -80,8 +83,8 @@ def register_anf_preparation(app, workspace, Sheet):
             name = file.filename or ''
             if not name.lower().endswith('.xlsx') or len(name) > 180 or any(c in name for c in '/\\') or any(ord(c) < 32 for c in name):
                 raise HTTPException(422, 'INVALID_ARTIFACT_NAME')
-            data = await file.read(MAX_FILE_BYTES + 1)
-            if len(data) > MAX_FILE_BYTES:
+            data = await file.read(max_bytes + 1)
+            if len(data) > max_bytes:
                 raise HTTPException(413, 'FILE_SIZE_LIMIT')
             if not data:
                 raise HTTPException(422, 'EMPTY_ARTIFACT')
@@ -89,21 +92,14 @@ def register_anf_preparation(app, workspace, Sheet):
                 selected = {'inspect': Inspection, 'values': FilterValues, 'preview': Preview}[operation].model_validate(strict_json(selection))
             except (ValueError, TypeError, ValidationError, RecursionError):
                 raise HTTPException(422, 'INVALID_WORKBOOK_SELECTION') from None
+            if persistent:
+                return await run_in_threadpool(save_original, request, owner, scope, data, name)
             return await run_in_threadpool(prepare, data, name, scope, selected, operation)
 
-    def read_preparation(path, data, name, scope, selection, operation):
+    def read_preparation(path, data, name, scope, selection, operation, capture=None):
         result = dict(scope=scope, standard_sha256=sha256(data).hexdigest(), file_name=name, file_size=len(data))
         if operation == 'inspect':
-            sheets = inspect_workbook(path)
-            for sheet in sheets:
-                sheet.setdefault('headers', [])
-                sheet.setdefault('estimated_rows', None)
-                sheet['price_flag_options'] = []
-                if sheet['valid']:
-                    flags = read_filter_values(path, sheet['name'], sheet['fields']['flag'], scope['brand'])
-                    sheet['price_flag_options'] = [dict(value=item['key'][2:], count=item['count'])
-                        for item in flags['values'] if item['key'].startswith('s:') and item['key'][2:]]
-            result['sheets'] = sheets
+            result['sheets'] = inspect_workbook(path, brand=scope['brand'])
         elif operation == 'values':
             result.update(read_filter_values(path, selection.sheet_name, selection.column_index,
                                              scope['brand'], filter_config(selection)))
@@ -123,16 +119,22 @@ def register_anf_preparation(app, workspace, Sheet):
                 matched_rows=len(row.codes), unique_count=len(set(row.codes)), price_flags=row.price_flags,
                 applied_filters=row.applied_filters, is_baseline=row.sheet_name == baseline) for row in parsed]
             result['additive_checked'] = bool(baseline)
+            if capture is not None:
+                capture.extend(asdict(row) for row in parsed)
         return result
 
-    def prepare(data, name, scope, selection, operation):
+    def prepare(data, name, scope, selection, operation, capture=None):
+        from .bape_routes import validate_source_archive
+        limit = original_file_limit(scope)
+        validate_source_archive(data, max_bytes=limit,
+                             max_expanded_bytes=AF_HCO_SOURCE_EXPANDED_BYTES if limit > MAX_FILE_BYTES else 80 * 1024**2)
         failure = None
         try:
             with TemporaryDirectory(prefix='ops-p4-anf-preview-') as folder:
                 path = Path(folder) / 'source.xlsx'
                 path.write_bytes(data)
                 try:
-                    result = read_preparation(path, data, name, scope, selection, operation)
+                    result = read_preparation(path, data, name, scope, selection, operation, capture)
                 except ReviewError as error:
                     # Release parser traceback/ZIP readers before Windows removes the source.
                     failure = str(error)
@@ -142,16 +144,221 @@ def register_anf_preparation(app, workspace, Sheet):
         except OSError:
             raise HTTPException(503, 'WORKBOOK_PREPARATION_UNAVAILABLE') from None
 
+    def preparation_key(request):
+        key = request.headers.get('idempotency-key', '')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,160}', key):
+            raise HTTPException(422, 'INVALID_PREPARATION_KEY')
+        return key
+
+    def preparation_ref(task):
+        return dict(task_id=task['task_id'], key=task['_preparation_key'], employee_id=task['employee_id'],
+                    original_state=workspace.state.snapshot(task)['inputs']['state'])
+
+    def preparation_task(request, tid, owner, scope):
+        if not isinstance(tid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', tid):
+            raise HTTPException(422, 'INVALID_PREPARATION_ID')
+        task = workspace.owned(request, tid, 'execute')
+        if (task['employee_id'] != owner or any(task.get(k) != scope[k] for k in scope)
+                or not task.get('_preparation_key')):
+            raise HTTPException(404, 'TASK_NOT_FOUND')
+        return task
+
+    def bounded(task):
+        if len(canonical({'task': {k:v for k,v in task.items() if k not in ('revision', '_pilot_archive')},
+                          'archive': task.get('_pilot_archive', {})})) > 12 * 1024**2:
+            raise HTTPException(413, 'WORKBOOK_PREPARATION_TOO_LARGE')
+
+    def recover_archive(task):
+        from .core_files import FileArchiveError, ServiceFileArchive
+        files = ServiceFileArchive(workspace.service)
+        class ReceiptOnly:
+            def recover(self, current, item):
+                return files.recover(current, item)
+            def archive(self, current, item, content):
+                # The local test storage can retain original bytes; recovery still must not upload.
+                found = self.recover(current, item)
+                if found is None:
+                    raise FileArchiveError('FILE_RESUBMISSION_REQUIRED')
+                return found
+        workspace.state.retry(task, ReceiptOnly())
+
+    def save_original(request, owner, scope, data, name):
+        from .file_archive import ArchiveFile
+        from .pilot import XLSX
+        key = preparation_key(request)
+        fingerprint = sha256(data).hexdigest()
+        lookup = digest([scope['brand_id'], scope['application_id'], scope['shop_id'], key])
+        existing = workspace.state.find(owner, lookup, (scope['brand_id'], scope['application_id']))
+        if existing:
+            if (existing.get('_preparation_key') != key or existing['shop_id'] != scope['shop_id']
+                    or existing['standard_sha256'] != fingerprint or existing.get('_original_name') != name):
+                raise HTTPException(409, 'IDEMPOTENCY_CONFLICT')
+            phase = workspace.state.snapshot(existing)['inputs']['state']
+            if phase == 'NOT_STAGED':
+                # The authoritative task proves no archive operation was reserved.
+                workspace.authority.bind(request, existing)
+                workspace.stage(existing, 'inputs', existing['task_id'],
+                                ArchiveFile('original', 'frozen_plan_source', name, XLSX, data))
+                existing = workspace.require_tool(existing['task_id'])
+            elif phase == 'PENDING':
+                # An unknown upload is reconciled through its original operation, never re-uploaded.
+                recover_archive(existing)
+                existing = workspace.require_tool(existing['task_id'])
+            if workspace.state.snapshot(existing)['inputs']['state'] != 'VERIFIED':
+                raise HTTPException(503, 'ORIGINAL_RECEIPT_PENDING')
+            return {**existing['_inspection'], 'preparation': preparation_ref(existing)}
+        inspection = prepare(data, name, scope, Inspection(), 'inspect')
+        fields = dict(**scope, tool='anf', operation='activity_review', standard_sha256=fingerprint,
+                      parameters={}, pilot=1, execution_contract='af-hco-review-v1',
+                      preparation_state='DRAFT', _preparation_key=key, _original_name=name, _inspection=inspection)
+        bounded(fields)
+        task = workspace.state.create(owner, lookup, fields)
+        workspace.authority.bind(request, task)
+        snapshot = workspace.stage(task, 'inputs', task['task_id'],
+                                   ArchiveFile('original', 'frozen_plan_source', name, XLSX, data))
+        if snapshot['inputs']['state'] != 'VERIFIED':
+            raise HTTPException(503, 'ORIGINAL_RECEIPT_PENDING')
+        task = workspace.require_tool(task['task_id'])
+        return {**task['_inspection'], 'preparation': preparation_ref(task)}
+
+    def original_bytes(task):
+        from .core_files import file_scope
+        phase = workspace.state.snapshot(task)['inputs']
+        if phase['state'] != 'VERIFIED' or len(phase['files']) != 1:
+            raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
+        item = phase['files'][0]
+        return workspace.service.read_original(file_scope(task), item['operation_id'],
+                    expected_size=item['size'], expected_sha256=task['standard_sha256'])
+
+    async def stored_prepare(request, operation):
+        owner, scope = await run_in_threadpool(query_scope, request)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk) > 131072:
+                raise HTTPException(413, 'WORKBOOK_SELECTION_TOO_LARGE')
+            raw.extend(chunk)
+        try:
+            body = strict_json(raw)
+            if not isinstance(body, dict) or set(body) != {'preparation_id', 'selection'}:
+                raise ValueError()
+            selected = {'values': FilterValues, 'preview': Preview}[operation].model_validate(body['selection'])
+        except (ValueError, TypeError, ValidationError, RecursionError):
+            raise HTTPException(422, 'INVALID_WORKBOOK_SELECTION') from None
+        return await run_in_threadpool(stored_result, request, owner, scope, body['preparation_id'], selected, operation)
+
+    def stored_result(request, owner, scope, tid, selected, operation):
+        task = preparation_task(request, tid, owner, scope)
+        if task.get('preparation_state') != 'DRAFT':
+            raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
+        signature = digest(dict(operation=operation, selection=selected.model_dump(), standard_sha256=task['standard_sha256']))
+        previous = task.get('_preparation_results', {}).get(signature)
+        if previous:
+            return previous['result']
+        captured = []
+        result = prepare(original_bytes(task), task['_original_name'], scope, selected, operation, captured)
+        if operation == 'preview':
+            result['preview_sha256'] = digest(dict(task_id=tid, employee_id=owner, scope=scope,
+                standard_sha256=task['standard_sha256'], selection=selected.model_dump(), parsed=captured,
+                rule_version='af-hco-review-rules-v1'))
+        entry = dict(result=result, selection=selected.model_dump(), parsed=captured)
+        def record(current):
+            if current.get('preparation_state') != 'DRAFT':
+                raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
+            # Issued previews remain usable by other tabs until this task freezes.
+            # A new result over the workspace limit rolls back without erasing old previews.
+            results = dict(current.get('_preparation_results', {}))
+            if operation == 'values':
+                results = {k:v for k,v in results.items() if v.get('parsed')}
+            results[signature] = entry
+            current['_preparation_results'] = results
+            bounded(current)
+        workspace.state.mutate(tid, record)
+        return result
+
+    @app.post('/api/p4/v1/anf/workbook-preparations')
+    async def create_preparation(request: Request):
+        preparation_key(request)
+        return await upload(request, 'inspect', persistent=True)
+
+    @app.get('/api/p4/v1/anf/workbook-preparations')
+    def lookup_preparation(request: Request):
+        owner, scope = query_scope(request, lookup=True)
+        key = request.query_params['idempotency_key']
+        task = workspace.state.find(owner, digest([scope['brand_id'], scope['application_id'], scope['shop_id'], key]),
+                                    (scope['brand_id'], scope['application_id']))
+        if task is None:
+            return dict(status='NOT_FOUND', scope=scope, preparation=None, inspection=None, task=None)
+        task = preparation_task(request, task['task_id'], owner, scope)
+        if workspace.state.snapshot(task)['inputs']['state'] == 'PENDING':
+            recover_archive(task)
+            task = workspace.require_tool(task['task_id'])
+        return dict(status='FOUND', scope=scope, preparation=preparation_ref(task), inspection={**task['_inspection'], 'preparation': preparation_ref(task)},
+                    task=workspace.public(task) if task.get('preparation_state') == 'FROZEN' else None)
+
+    @app.post('/api/p4/v1/anf/workbook-preparations/{tid}/freeze')
+    async def freeze_preparation(tid: str, request: Request):
+        owner, scope = await run_in_threadpool(query_scope, request)
+        key = preparation_key(request)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk) > 131072:
+                raise HTTPException(413, 'WORKBOOK_SELECTION_TOO_LARGE')
+            raw.extend(chunk)
+        try:
+            body = strict_json(raw)
+            if not isinstance(body, dict) or set(body) != {'parameters', 'preview_sha256'}:
+                raise ValueError()
+            from .pilot import AnfPlan
+            params = AnfPlan.model_validate(body['parameters']).model_dump(exclude_none=True)
+            if params.get('workbook_id') is not None or not isinstance(body['preview_sha256'], str):
+                raise ValueError()
+        except (ValueError, TypeError, ValidationError, RecursionError):
+            raise HTTPException(422, 'INVALID_WORKBOOK_SELECTION') from None
+        def freeze():
+            from .tools.anf.anf.prepared_input import build_prepared_input
+            preparation_task(request, tid, owner, scope)
+            frozen_hash = digest(dict(parameters=params, preview_sha256=body['preview_sha256']))
+            def apply(current):
+                if current['_preparation_key'] != key:
+                    raise HTTPException(409, 'IDEMPOTENCY_CONFLICT')
+                if current.get('preparation_state') == 'FROZEN':
+                    if current.get('_freeze_sha256') != frozen_hash:
+                        raise HTTPException(409, 'PREPARATION_FREEZE_CONFLICT')
+                    return
+                if workspace.state.snapshot(current)['inputs']['state'] != 'VERIFIED':
+                    raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
+                selection = {k:v for k,v in params.items() if k in ('sheets', 'baseline_sheet', 'filters')}
+                selection.setdefault('baseline_sheet', None)
+                entries = [v for v in current.get('_preparation_results', {}).values()
+                           if v['result'].get('preview_sha256') == body['preview_sha256'] and v['selection'] == selection]
+                if len(entries) != 1:
+                    raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
+                parsed = [SheetProducts(row['sheet_name'], row['data_rows'], tuple(row['codes']),
+                    tuple(row['new_codes']) if row['new_codes'] is not None else None,
+                    tuple(row['price_flags']), tuple(row['applied_filters'])) for row in entries[0]['parsed']]
+                current.update(parameters=params, preparation_state='FROZEN', _freeze_sha256=frozen_hash)
+                package = build_prepared_input(current, parsed)
+                current.update(_prepared_input=package, prepared_input_sha256=package['sha256'])
+                current.pop('_preparation_results', None)
+                bounded(current)
+            task = workspace.state.mutate(tid, apply)
+            return workspace.public(task)
+        return await run_in_threadpool(freeze)
+
     @app.post('/api/p4/v1/anf/workbook-inspections')
     async def inspections(request: Request):
         return await upload(request, 'inspect')
 
     @app.post('/api/p4/v1/anf/workbook-filter-values')
     async def values(request: Request):
+        if request.headers.get('content-type', '').split(';')[0] == 'application/json':
+            return await stored_prepare(request, 'values')
         return await upload(request, 'values')
 
     @app.post('/api/p4/v1/anf/workbook-previews')
     async def previews(request: Request):
+        if request.headers.get('content-type', '').split(';')[0] == 'application/json':
+            return await stored_prepare(request, 'preview')
         return await upload(request, 'preview')
 
     @app.get('/api/p4/v1/anf/task-preparations')

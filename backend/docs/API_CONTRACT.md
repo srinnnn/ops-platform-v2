@@ -920,6 +920,13 @@ Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application
 
 `POST /api/core/v1/me/workflow-templates/{template_id}/archives` 使用 `expected_revision` 及 `Idempotency-Key` 归档。个人模板仅所有者可归档，公开模板仅有效超管可归档。返回 200 与 `template_id`、`archived=true` 和新 `revision`，并保留归档记录。新建与归档写审计，说明正文不进入审计。
 
+AF/HCO可在原创建请求中携带`preset`，限定为两项已批准品牌、P4及`p4-anf-hco-review`。预设最多64 KiB UTF-8 JSON，保存活动编号、工作表、可选累计基准、筛选条件及逐筛选列表头；拒绝未知或重复JSON字段。`baseline_sheet`省略、显式null和字符串分别保留。预设不保存文件、凭据、授权、排期或接收人，不能替代本次原表预检。当前员工使用带预设的模板，还须具备该范围的`file.upload`权限；公司模板发布仍只允许有效超级管理员。预设经校验后的原始意图参与原创建幂等检查，重复或改参请求沿用既有规则。
+
+`GET /api/core/v1/me/workflow-template-submissions/{idempotency_key}`只读当前调用者原`workflow-template:create`幂等记录及当前模板，返回`status=FOUND|NOT_FOUND`和`template`；`NOT_FOUND`时模板为null，不代表可以安全换键重发。`GET /api/core/v1/me/workflow-templates/{template_id}`读回当前模板，包括`archived/can_use/preset`，私有模板须为所有者，公司模板须有当前查看权限。已归档模板不能使用；归档后的读回还应确认编号、范围及版本。两项GET不写入、不自动重试，返回前继续使用现有身份与权限校验。
+
+`0018_workflow_templates`旧模型保持原列，普通模板在没有预设迁移时继续可读写。已有`0026_workflow_template_presets`仅给同一模板表增加可空TEXT列`preset`及其迁移记录，无新表或历史行回填。非空预设必须先具备已验证的0026；缺少0026、孤立列没有账本或列类型不符时拒绝保存预设，不自动修复。显式`migrate`命令在0018之后调用原0026迁移，已安装时幂等校验；服务启动及普通读写请求均不执行DDL。恢复这份既有实现不表示已在任何公司或SIT数据库执行迁移，实际0026应用状态须单独只读核实。
+
+
 此版本只保存模板元数据及应用范围，不接受凭据、权限、业务载荷或执行状态。使用模板不能新增授权或产生任务，执行时仍需独立校验。未执行模板迁移时返回 503。
 
 ### 员工反馈
@@ -976,8 +983,14 @@ GET /api/core/v1/admin/business-exceptions 仅限在职超级管理员。from、
 
 GET /api/core/v1/me/platform-tasks/{execution_id} 仅返回当前员工在该执行所属品牌、应用和模块仍可查看的详情。历史复查沿用员工列表同一项业务范围和有效任务绑定检查。派发状态 state 来自 Core。error_code 仅公开 LEASE_EXPIRED、HEARTBEAT_EXPIRED、RESOURCE_REVOKED、EXECUTION_EXPIRED。业务状态 business_state 单独取自已核验的业务结果，默认 UNKNOWN。可选 employee_task_evidence_view 默认关闭；来源 public.ops_employee_task_evidence 按六项 TEXT 员工编号、品牌、模块、应用、执行编号、任务编号（列名 employee_id、brand_id、module_id、application_id、execution_id、task_id）精确唯一匹配，缺任务编号传空字符串。获批来源为该次执行提供 business_state（COMPLETED、FAILED、UNKNOWN）、可向该员工公开的 evidence_ref（终态必需）、可空 operation_id。提供方负责验证业务终态与执行、引用及回执间的实际关联。Core 核对回执开关、在线账本、操作编号和本人归属，仅返回回执编号和状态。未覆盖返回 NOT_CONNECTED，坏源返回 UNAVAILABLE，均保留基础派发事实，业务结果为 UNKNOWN。详情不提供操作按钮或写入行为。
 
-员工创建任务表单从 GET /api/core/v1/me/task-notification-recipients 查询允许选择的通知对象。brand_id、application_id、kind（person 或 group）、q 均必填。员工须具备该品牌、模块、应用范围的员工查看、执行及入口要求的其他操作权限；历史专项仍受既有范围门禁。q 取 2–40 字符显示名前缀，大小写不敏感，不支持通配符。返回 state、最多 20 个仅含 recipient_id 和 display_name 的对象、has_more。可选 task_notification_directory_view 默认关闭。获批 PostgreSQL 来源 public.ops_task_notification_directories 按 employee_id、brand_id、module_id、application_id、kind 五个 TEXT 字段唯一标明确切授权范围。complete BOOLEAN 为真时，recipients JSONB 数组只能含获准公开的内部随机 UUIDv4 和显示名；源端负责及时撤除已失效人员、群组及成员关系，禁止投影飞书账号、外部标识、凭据或联系方式。每范围至多 2000 项、按 PostgreSQL JSONB 文本 UTF-8 计 512 KiB；超限返回 UNAVAILABLE 和 reason=DIRECTORY_LIMIT_EXCEEDED，无部分结果。显示名和检索支持中英文括号、方括号、& 及中英文连接号。重复范围、重复编号、非法字段或源故障返回 UNAVAILABLE；未覆盖或未配置返回 NOT_CONNECTED；获批目录为空或无匹配返回 AVAILABLE 和空数组。接口不发送通知，也不创建、执行任务。
+历史联系人搜索接口 GET /api/core/v1/me/task-notification-recipients 保留原受控目录语义；新创建表单使用下述本人关联接口。brand_id、application_id、kind（person 或 group）、q 均必填。员工须具备该品牌、模块、应用范围的员工查看、执行及入口要求的其他操作权限；历史专项仍受既有范围门禁。q 取 2–40 字符显示名前缀，大小写不敏感，不支持通配符。返回 state、最多 20 个仅含 recipient_id 和 display_name 的对象、has_more。可选 task_notification_directory_view 默认关闭。获批 PostgreSQL 来源 public.ops_task_notification_directories 按 employee_id、brand_id、module_id、application_id、kind 五个 TEXT 字段唯一标明确切授权范围。complete BOOLEAN 为真时，recipients JSONB 数组只能含获准公开的内部随机 UUIDv4 和显示名；源端负责及时撤除已失效人员、群组及成员关系，禁止投影飞书账号、外部标识、凭据或联系方式。每范围至多 2000 项、按 PostgreSQL JSONB 文本 UTF-8 计 512 KiB；超限返回 UNAVAILABLE 和 reason=DIRECTORY_LIMIT_EXCEEDED，无部分结果。显示名和检索支持中英文括号、方括号、& 及中英文连接号。重复范围、重复编号、非法字段或源故障返回 UNAVAILABLE；未覆盖或未配置返回 NOT_CONNECTED；获批目录为空或无匹配返回 AVAILABLE 和空数组。接口不发送通知，也不创建、执行任务。
 
+
+## 登录员工本人飞书关联
+
+GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。不新增表或字段。
+
+GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2至40字符），仅当前有效超级管理员可搜索所有有效员工已核实且唯一的本人飞书绑定；仍要求当前任务业务范围权限。返回原目录结构，每页最多20项，has_more提示缩小搜索。普通员工访问此搜索接口或伪造他人绑定均拒绝；管理员失去超管身份或接收员工停用后，尚未发送的消息不再投递。
 
 ## 通用任务飞书提醒
 
@@ -1035,6 +1048,12 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及来源公式文字；未知属性为null，`verified_attributes`只列已确认的属性。`semantic_status`区分`unknown/related_reference/document_matched/configuration_label_explicit`；相关文档仅由`reference_only`关系引用，不等于已应用定义。`definitions`保存来源原文及定位、警示；`conventions`独立保存交易公告中的两条概念事实，限定为交易概念，不自动回填全部同名字段，也不执行公式或SQL。
 
 `sources`保留来源种类、证据文件名、SHA-256、核实日期、已核官方域名/路径及必要非秘密定位；`source_pointer`定位该证据内的原始出现位置。核实日期不等于厂商发布日期，来源文件摘要不等于整个目录摘要。版本存储、生成与维护方式见[资料存储说明](PLATFORM_DICTIONARY.md)。本契约与接口专项只证明后端行为，不替代Portal或真实SIT验收。
+## AF/HCO准备状态与派发
+
+AF/HCO新准备流程可先保存原件、创建草稿工作区并建立本人绑定；这些动作不代表可以执行。立即派发、排期及后续执行准入同时核对工作区摘要和私有`payload.task`的`preparation_state`：各自缺少字段时保留旧任务兼容，存在字段时必须为准确的`FROZEN`；显式null、`DRAFT`及其他值均拒绝。摘要和私有任务必须分别满足条件，不能仅凭原件已归档或其中一侧冻结放行。现有身份、权限、范围、绑定和执行校验继续生效。
+
+AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的准备任务，分页继续扫描后续合法条目；不读取或公开私有payload。原三品牌投影、统计及已批准来源不因该准备流程改变。此处定义候选行为，不表示SIT或真实店铺性能已经验收。
+
 ## 已登记工作区的服务端执行候选
 
 本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。采集型三品牌沿原 `POST /automation/my-review-executions`、`POST /automation/my-review-schedules`、排期列表与取消接口；仅增加既有三品牌精确登记范围的准入、列表和到期过滤，原AF/HCO及碧柔路径不变。创建业务任务和上传原表不等于执行；由既有业务确认入口选择立即派发或排期后，才取得真实 execution_id。

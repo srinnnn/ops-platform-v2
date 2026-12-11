@@ -41,7 +41,7 @@ def _capture(capture):
 def _run(args, payload):
     completed = subprocess.run(args, input=json.dumps(payload, ensure_ascii=False, allow_nan=False),
                                capture_output=True, text=True, encoding="utf-8", timeout=90,
-                               cwd=ROOT)
+                               cwd=ROOT.parent)
     if completed.returncode:
         # Original errors contain generated temporary paths only, never caller paths.
         lines = completed.stderr.strip().splitlines()

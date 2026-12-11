@@ -104,7 +104,7 @@ def open_read_only(path: Path):
         raise ReviewError("无法读取 XLSX 工作簿，请确认文件格式及完整性") from exc
 
 
-def inspect_workbook(path: Path) -> list[dict]:
+def inspect_workbook(path: Path, *, brand: str | None = None) -> list[dict]:
     book = open_read_only(path)
     try:
         result = []
@@ -118,6 +118,18 @@ def inspect_workbook(path: Path) -> list[dict]:
                                "error": None, "estimated_rows": max((sheet.max_row or 1)-1, 0)})
             except ReviewError as exc:
                 result.append({"name": sheet.title, "valid": False, "fields": {}, "error": str(exc)})
+        if brand is not None:
+            for sheet in result:
+                sheet.setdefault('headers', [])
+                sheet.setdefault('estimated_rows', None)
+                sheet['price_flag_options'] = []
+                if sheet['valid']:
+                    store_for_brand(brand)
+                    flags = _workbook_filter_values(book, sheet['name'], sheet['fields']['flag'], brand)
+                    sheet['price_flag_options'] = [
+                        dict(value=item['key'][2:], count=item['count']) for item in flags['values']
+                        if item['key'].startswith('s:') and item['key'][2:]
+                    ]
         return result
     finally:
         book.close()
@@ -128,28 +140,34 @@ def read_filter_values(path: Path, sheet_name: str, column_index: int, brand: st
     store_for_brand(brand)
     book=open_read_only(path)
     try:
-        if sheet_name not in book.sheetnames:raise ReviewError('工作表不存在')
-        rows=book[sheet_name].iter_rows(values_only=True);headers=next(rows,());fields=map_headers(headers)
-        if not 0<=column_index<len(headers) or not isinstance(headers[column_index],str) or not headers[column_index].strip():
-            raise ReviewError('筛选表头不存在')
+        return _workbook_filter_values(book, sheet_name, column_index, brand, config)
+    finally:
+        book.close()
+
+
+def _workbook_filter_values(book, sheet_name: str, column_index: int, brand: str,
+                            config: SheetFilter | None = None) -> dict:
+    if sheet_name not in book.sheetnames:raise ReviewError('工作表不存在')
+    rows=book[sheet_name].iter_rows(values_only=True);headers=next(rows,());fields=map_headers(headers)
+    if not 0<=column_index<len(headers) or not isinstance(headers[column_index],str) or not headers[column_index].strip():
+        raise ReviewError('筛选表头不存在')
+    if config:
+        if config.sheet_name!=sheet_name or any(c.column_index==column_index for c in config.columns):
+            raise ReviewError('递进条件须来自当前工作表的前置列，不能重复目标列')
+        validate_filter_columns(headers,fields,config,brand)
+    accepted=[(c.column_index,set(c.values)) for c in config.columns] if config else []
+    counts=Counter()
+    for row in rows:
+        value=row[fields['brand']]
+        if not isinstance(value,str) or value.strip()!=brand:continue
         if config:
-            if config.sheet_name!=sheet_name or any(c.column_index==column_index for c in config.columns):
-                raise ReviewError('递进条件须来自当前工作表的前置列，不能重复目标列')
-            validate_filter_columns(headers,fields,config,brand)
-        accepted=[(c.column_index,set(c.values)) for c in config.columns] if config else []
-        counts=Counter()
-        for row in rows:
-            value=row[fields['brand']]
-            if not isinstance(value,str) or value.strip()!=brand:continue
-            if config:
-                flag=row[fields['flag']]
-                if not isinstance(flag,str) or flag.strip() not in config.price_flags:continue
-                if not all(filter_value_key(row[index]) in values for index,values in accepted):continue
-            counts[filter_value_key(row[column_index])]+=1
-        return {'sheet_name':sheet_name,'column_index':column_index,'header':headers[column_index].strip(),
-                'values':[{'key':key,'label':filter_value_label(key),'count':count}
-                          for key,count in sorted(counts.items(),key=lambda item:(filter_value_label(item[0]),item[0]))]}
-    finally:book.close()
+            flag=row[fields['flag']]
+            if not isinstance(flag,str) or flag.strip() not in config.price_flags:continue
+            if not all(filter_value_key(row[index]) in values for index,values in accepted):continue
+        counts[filter_value_key(row[column_index])]+=1
+    return {'sheet_name':sheet_name,'column_index':column_index,'header':headers[column_index].strip(),
+            'values':[{'key':key,'label':filter_value_label(key),'count':count}
+                      for key,count in sorted(counts.items(),key=lambda item:(filter_value_label(item[0]),item[0]))]}
 
 
 def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stage_sheets: list[str] | None = None,

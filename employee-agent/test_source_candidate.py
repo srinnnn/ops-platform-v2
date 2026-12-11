@@ -15,10 +15,10 @@ from source_candidate import build_source_candidate, install_source_candidate, p
 
 
 class SourceCandidateTests(unittest.TestCase):
-    def test_review_functions_import_closure_stays_exactly_29_without_legacy_host(self):
+    def test_review_functions_import_closure_stays_exactly_30_without_legacy_host(self):
         closure = _functions_closure(Path(__file__).resolve().parents[1]/'functions')
         assert_review_functions_scope(closure)
-        self.assertEqual(len(closure), 29)
+        self.assertEqual(len(closure), 30)
         self.assertFalse(any('anf_employee_host' in name for name in closure))
         self.assertEqual({name.removeprefix('functions/') for name in closure}, AF_HCO_FILES)
         root = Path(__file__).resolve().parents[1]

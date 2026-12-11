@@ -295,3 +295,44 @@ def test_container_profile_selects_only_dedicated_cli():
     assert 'ENV OPS_P4_CONTAINER_PROFILE=af-hco-review-shanghai-sit' in dedicated
     assert 'ENV_ORIGIN=' not in dedicated
     assert dockerfile.rstrip().endswith('FROM p4-runtime AS p4-only')
+
+
+
+def test_prepared_input_image_has_exact_source_and_context_allowlist():
+    import re
+    root = Path(__file__).parents[2]
+    text = (root / 'Dockerfile').read_text(encoding='utf-8')
+    copied = re.search(r'^COPY (p4/tools/anf/anf/domain.py .+) /app/p4/tools/anf/anf/$', text, re.M).group(1).split()
+    required = {'p4/tools/anf/anf/' + name + '.py' for name in ('domain', 'workbooks', 'prepared_input')}
+    assert set(copied) == required and len(copied) == len(required)
+    rules = (root / '.dockerignore').read_text(encoding='utf-8').splitlines()
+    for path in ('p4/', 'p4/tools/', 'p4/tools/anf/', 'p4/tools/anf/anf/', *sorted(required)):
+        assert rules.count('!' + path) == 1
+    assert [line for line in rules if line.startswith('!p4/tools/anf/anf/')] == [
+        '!p4/tools/anf/anf/', '!p4/tools/anf/anf/domain.py',
+        '!p4/tools/anf/anf/workbooks.py', '!p4/tools/anf/anf/prepared_input.py']
+
+
+def test_prepared_input_imports_from_cropped_actual_image_sources(tmp_path):
+    import re
+    import shutil
+    import subprocess
+    import sys
+    root = Path(__file__).parents[2]
+    text = (root / 'Dockerfile').read_text(encoding='utf-8')
+    copied = re.search(r'^COPY (p4/tools/anf/anf/domain.py .+) /app/p4/tools/anf/anf/$', text, re.M).group(1).split()
+    for path in copied:
+        destination = tmp_path / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / path, destination)
+    script = """import pathlib, sys
+root=pathlib.Path(sys.argv[1]).resolve();sys.path.insert(0,str(root))
+from p4.tools.anf.anf import prepared_input
+assert pathlib.Path(prepared_input.__file__).resolve().is_relative_to(root)
+assert callable(prepared_input.prepared_binding) and callable(prepared_input.validate_prepared_input)
+print('PREPARED_INPUT_IMPORT_OK')
+"""
+    result = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(tmp_path)],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == 'PREPARED_INPUT_IMPORT_OK\n'

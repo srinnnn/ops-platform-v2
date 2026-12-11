@@ -182,3 +182,14 @@ Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可�
 三品牌创建接口仅保存已确认原表，不自动派发或计算。员工在原弹窗确认后调用原 `POST /api/p4/v1/tasks/{task_id}/dispatch`（无正文）或 `/schedule`（仅 `due_at`），`GET` 同任务读取 Core 的真实执行号和排期。离线 Columbia 五模式由同进程按 Core 租约领取，继续调用原算法和原归档，完成回执引用原报告 FileRecord；未知领取沿原键恢复，已开始计算不得重算。
 
 仅当同任务原表已核实、服务端从未提交或已收到确定拒绝、且当前 Core 已授权读回证明没有执行时，任务 GET 才返回 `execution_rejection={outcome:"NOT_APPLIED",code,...}`；定时若已有服务端时间，`due_at` 与 `scheduled_for` 同原确认时刻。首次在提交前因会话防伪等原因被拒时，两者均缺失，可继续原弹窗时间。未知、超时或不可信的未找到响应不构成重新提交依据。
+
+
+## AF/HCO一次上传准备与冻结（本地候选）
+
+原有检查、列值和预览继续支持无状态multipart；精确AF/HCO范围原表上限20MiB、ZIP展开上限128MiB，其他范围和结果文件保留原10MiB限额。新增准备输入读取必须同时通过原任务范围、有效租约及`AF_HCO_REVIEW_V1`协议校验。
+
+`POST /api/p4/v1/anf/workbook-preparations`沿用原scope及multipart（file/selection={}），要求唯一`Idempotency-Key`。创建同一DRAFT准备稿、按原员工与任务绑定归档原件；响应原检查元数据/sheets及`preparation:{task_id,key,employee_id,original_state}`。准备稿不计正式任务/管理统计，不准派发排期。未知结果用同路径GET及scope/idempotency_key读回FOUND/NOT_FOUND、preparation、inspection；仅FROZEN返回公开task，否则task=null，原件PENDING不准继续。
+
+原values/preview接口保留multipart；新增JSON `{preparation_id,selection}`使用同任务已核验原件，无浏览器重复上传。检查及所有已签发预览保留在原工作区直到冻结，列值只保留最新结果；新增结果超过载荷上限时拒绝本次新增且保留先前预览，预览响应`preview_sha256`绑定原件、员工/范围、完整筛选、解析结果和规则。`POST /anf/workbook-preparations/{task_id}/freeze`携带原准备键及`{parameters,preview_sha256}`，核验同一预览后冻结同任务，无再次下载/解析。同键同冻结返回原任务，不同输入409；工作区载荷超过12MiB拒绝且不截断。
+
+新任务公开只含`prepared_input_sha256`，内部完整执行数据不出现在任务/列表。`GET /tasks/{task_id}/input/prepared`要求有效设备租约、FROZEN和原件VERIFIED，返回绑定原件SHA/员工/品牌/应用/店铺/完整参数及规则版本的执行数据，摘要错误拒绝；旧任务继续原件输入协议。文件权限、原件追溯、完整复查和结果归档不变。以上为本地候选，不表示公司已部署。

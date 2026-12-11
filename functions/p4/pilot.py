@@ -19,7 +19,7 @@ from .adapters import normalize_http
 from .anf_preparation import register_anf_preparation
 from .collection_schema import Collection, EXECUTION_CONTRACT
 from .core_files import FileArchiveError, ServiceFileArchive, file_scope
-from .file_archive import ArchiveFile, MAX_FILE_BYTES
+from .file_archive import ArchiveFile, MAX_FILE_BYTES, AF_HCO_SOURCE_EXPANDED_BYTES, original_file_limit
 from .pilot_state import CorePilotState, LocalPilotState, public_task
 from .pilot_schedule import projected_schedule, register_pilot_schedules
 from .platform import TaskInput, digest
@@ -234,15 +234,19 @@ class Workspace:
 
     def original(self, request, tid, content, name):
         task = self.owned(request, tid, "execute")
+        if task.get("preparation_state") is not None:
+            raise HTTPException(409, "PREPARATION_ORIGINAL_IMMUTABLE")
         if (
             not content
-            or len(content) > MAX_FILE_BYTES
+            or len(content) > original_file_limit(task)
             or hashlib.sha256(content).hexdigest() != task["standard_sha256"]
         ):
             raise HTTPException(422, "ORIGINAL_HASH_MISMATCH")
         from .bape_routes import inspect_source_bytes
 
-        book = inspect_source_bytes(content)
+        limit = original_file_limit(task)
+        book = inspect_source_bytes(content, max_bytes=limit,
+                                    max_expanded_bytes=AF_HCO_SOURCE_EXPANDED_BYTES if limit > MAX_FILE_BYTES else 80 * 1024**2)
         try:
             params = task["parameters"]
             if task["tool"] == "anf":
@@ -287,6 +291,8 @@ class Workspace:
 
     def dispatch(self, request, tid):
         task = self.owned(request, tid, "execute")
+        if task.get("preparation_state") not in (None, "FROZEN"):
+            raise HTTPException(409, "PREPARATION_NOT_FROZEN")
         if self.executions is not None and self.executions.handles(task):
             return self.executions.submit(request, task)
         if task.get('scheduled_for') is not None:
@@ -296,6 +302,8 @@ class Workspace:
             raise HTTPException(409, "ORIGINAL_RECEIPT_REQUIRED")
         if not task.get("execution_id"):
             def reserve_immediate(current):
+                if current.get("preparation_state") not in (None, "FROZEN"):
+                    raise HTTPException(409, "PREPARATION_NOT_FROZEN")
                 if current.get('scheduled_for') is not None:
                     raise HTTPException(409,'TASK_ALREADY_SCHEDULED')
                 if not current.get('execution_id') and not current.get('dispatch_issued_at'):
@@ -385,10 +393,10 @@ class Workspace:
         return {**expected_ack, "state": "RECORDED"}
 
 
-async def read_body(req):
+async def read_body(req, limit=MAX_FILE_BYTES):
     content = bytearray()
     async for chunk in req.stream():
-        if len(content) + len(chunk) > MAX_FILE_BYTES:
+        if len(content) + len(chunk) > limit:
             raise HTTPException(413, "FILE_SIZE_LIMIT")
         content.extend(chunk)
     if not content:
@@ -490,9 +498,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
 
     @app.put(PREFIX + "/tasks/{tid}/original")
     async def original(request: Request, tid: str, x_p4_filename: str = Header()):
-        await run_in_threadpool(workspace.owned, request, tid, "execute")
+        task = await run_in_threadpool(workspace.owned, request, tid, "execute")
         return await run_in_threadpool(
-            workspace.original, request, tid, await read_body(request), unquote(x_p4_filename)
+            workspace.original, request, tid, await read_body(request, original_file_limit(task)), unquote(x_p4_filename)
         )
 
     @app.post(PREFIX + "/tasks/{tid}/dispatch")
@@ -556,6 +564,26 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         if form.collection is None:
             response.pop('collection')
         return response
+
+    @app.get(PREFIX + "/tasks/{tid}/input/prepared")
+    def prepared_input(request: Request, tid: str):
+        from .tools.anf.anf.prepared_input import validate_prepared_input
+        task = workspace.leased(request, tid)
+        if not af_hco_review_task(task) or request.headers.get("X-P4-Anf-Protocol") != "AF_HCO_REVIEW_V1":
+            raise HTTPException(409, "AF_HCO_REVIEW_WORKER_REQUIRED")
+        if task.get('preparation_state') != 'FROZEN' or not task.get('_prepared_input'):
+            raise HTTPException(409, 'PREPARED_INPUT_UNAVAILABLE')
+        original = workspace.state.snapshot(task)['inputs']
+        if original['state'] != 'VERIFIED' or len(original['files']) != 1:
+            raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
+        package = task['_prepared_input']
+        try:
+            validate_prepared_input(package, task)
+        except (ValueError, TypeError, KeyError) as error:
+            raise HTTPException(409, 'PREPARED_INPUT_MISMATCH') from error
+        if package['sha256'] != task.get('prepared_input_sha256'):
+            raise HTTPException(409, 'PREPARED_INPUT_MISMATCH')
+        return package
 
     @app.get(PREFIX + "/tasks/{tid}/input/content")
     def source(request: Request, tid: str):

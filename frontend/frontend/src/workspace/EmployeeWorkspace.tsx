@@ -161,7 +161,12 @@ function Station({user,section,brandId,children,title,taskDialog}:{
           <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}/></>
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='templates' && (access && !access.message
-        ? <WorkflowTemplates readApps={readTemplateApps} brand={brandId} brands={brands} apps={access.apps} admin={user.is_superadmin}/>
+        ? <WorkflowTemplates key={user.employee_id+':'+brandId} readApps={readTemplateApps} brand={brandId} brands={brands} apps={access.apps} admin={user.is_superadmin}
+          employee={user.employee_id} draft={location.state?.workflowDraft} onDraftConsumed={draft=>{
+            if(location.state?.workflowDraft!==draft)return;
+            const {workflowDraft:_,...remaining}=location.state;
+            navigate(location.pathname+location.search+location.hash,{replace:true,state:remaining});
+          }}/>
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='feedback' && <EmployeeFeedback key={user.employee_id} brands={brands} currentBrandId={brandId} directoryError={access?.message} retryDirectory={retry}/>}
     </>}
@@ -171,7 +176,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
   const {brands,access}=useWorkspace(user,brandId);
-  return <TaskLaunchModal employee={user.employee_id} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
+  return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
     loading={!access} error={access?.message} onClose={onClose}/>;
 }
 

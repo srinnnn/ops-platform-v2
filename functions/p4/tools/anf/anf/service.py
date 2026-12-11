@@ -17,6 +17,7 @@ from .domain import ACTIVE_STATUSES, CollectionError, LoginRequired, ReviewError
 from .pioneer import PRODUCT_STORE_CODES, PioneerBrowser, ProductPage
 from .workbooks import SheetFilter, read_selected_sheets, validate_filter_columns
 from .records import ReviewRecords, TERMINAL_STATES
+from .prepared_input import validate_prepared_input
 from .stop_receipts import ExecutionScope, StopReceiptScope, canonical_json, sign_stop_receipt
 
 LOGGER = logging.getLogger(__name__)
@@ -131,7 +132,12 @@ class ReviewService:
             book = self.workbooks.get(workbook_id)
             if book is None:
                 raise ReviewError("文件引用不存在，请重新选择文件")
-            available = {s['name']: s for s in book['sheets']}
+            prepared = 'prepared_input' in book
+            if prepared:
+                validate_prepared_input(book['prepared_input'], book['prepared_task'])
+                available = {s['sheet_name']: {'valid': True} for s in book['prepared_input']['sheets']}
+            else:
+                available = {s['name']: s for s in book['sheets']}
             if not sheets or len(set(sheets)) != len(sheets) or any(s not in available or not available[s]['valid'] for s in sheets):
                 raise ReviewError("请选择存在且字段有效、不重复的工作表")
             if baseline_sheet is not None and (baseline_sheet in sheets or baseline_sheet not in available or not available[baseline_sheet]['valid']):
@@ -140,6 +146,8 @@ class ReviewService:
             if len({s.sheet_name for s in sheet_filters})!=len(sheet_filters) or any(s.sheet_name not in selected for s in sheet_filters):
                 raise ReviewError('筛选条件必须对应所选Sheet或累计基准且不能重复')
             for config in sheet_filters:
+                if prepared:
+                    continue  # Already checked against the exact task below, not synthetic headers.
                 meta=available[config.sheet_name]
                 columns=meta.get('headers',[])
                 headers=['']*(max((c['index'] for c in columns),default=-1)+1)
@@ -149,13 +157,27 @@ class ReviewService:
                       'columns':[{'column_index':c.column_index,'values':list(c.values)} for c in s.columns]}
                      for s in sheet_filters]
             payload = {"workbook_id": workbook_id, "sheets": sheets, "activity_id": activity_id, "brand": brand, "baseline_sheet": baseline_sheet,'filters':filters,'product_source':product_source}
+            if prepared:
+                binding = book['prepared_input']['binding']
+                expected = dict(binding['parameters'])
+                expected['filters'] = [{'sheet_name': f['sheet_name'], 'price_flags': f.get('price_flags', ['RL']),
+                                        'columns': f.get('columns', [])} for f in expected.get('filters', [])]
+                if (p4_execution is None or binding['brand'] != brand
+                        or binding['task_id'] != p4_execution.task_id
+                        or binding['brand_id'] != p4_execution.brand_id
+                        or binding['application_id'] != p4_execution.application_id
+                        or binding['shop_id'] != p4_execution.store_id
+                        or any(payload[k] != expected.get(k, default) for k, default in
+                               (('sheets', None), ('activity_id', None), ('baseline_sheet', None),
+                                ('filters', []), ('product_source', 'DATA_QUERY')))):
+                    raise ReviewError('准备结果与本次执行范围不匹配')
             if p4_execution is not None:
                 signer = self.stop_signers.get(brand.lower())
                 if signer is None:
                     raise CollectionError('P4_STOP_SIGNER_UNAVAILABLE')
                 if (signer[0], PRODUCT_STORE_CODES[brand], book['sha256']) != (
                     p4_execution.brand_id, p4_execution.store_id, p4_execution.input_sha256,
-                ) or hash_file(book['path']) != p4_execution.input_sha256:
+                ) or (not prepared and hash_file(book['path']) != p4_execution.input_sha256):
                     raise ReviewError('P4_STOP_BINDING_MISMATCH')
                 execution_key = (p4_execution.task_id, p4_execution.execution_id)
                 existing = self.bound_reviews.get(execution_key)
@@ -192,6 +214,8 @@ class ReviewService:
                    "conflict_check": {"status": "UNKNOWN", "conflicts": []}, "errors": [],
                    "evidence_path": str(self.records.result_path(review_id)),
                    "archive_status":"SAVED", "log_started_at":datetime.now(SHANGHAI).isoformat(), "log_failed":False}
+            if prepared:
+                job['prepared_input_sha256'] = book['prepared_input']['sha256']
             try:
                 if p4_execution is not None:
                     job['p4_bound'] = True
@@ -369,10 +393,12 @@ class ReviewService:
                 self.browser.begin(self.settings.task_timeout)
                 self.browser.set_brand(brand)
                 self._log(review_id,'products','INFO','phase_started','商品复核开始')
-                progress("读取 Excel 全部数据行（包括隐藏行）")
+                progress("核对已确认的原表筛选结果" if 'prepared_input' in book else "读取 Excel 全部数据行（包括隐藏行）")
                 selected = sheets + ([baseline_sheet] if baseline_sheet else [])
-                parsed = read_selected_sheets(book['path'], selected, brand=brand, stage_sheets=sheets if baseline_sheet else None,
-                                               sheet_filters=sheet_filters)
+                parsed = (validate_prepared_input(book['prepared_input'], book['prepared_task'])
+                          if 'prepared_input' in book else
+                          read_selected_sheets(book['path'], selected, brand=brand, stage_sheets=sheets if baseline_sheet else None,
+                                               sheet_filters=sheet_filters))
                 self._update(review_id,{'filter_rules':[{'sheet_name':s.sheet_name,'price_flags':s.price_flags,
                                                         'columns':s.applied_filters} for s in parsed]})
                 file_sheets = parsed[:len(sheets)]
@@ -381,7 +407,7 @@ class ReviewService:
                     # Validate the additive file contract before spending time collecting the backend.
                     for s in file_sheets:
                         compare_stage_products(s.sheet_name, baseline.sheet_name, baseline.codes, s.codes, s.new_codes, [])
-                if hash_file(book['path']) != book['sha256']:
+                if 'prepared_input' not in book and hash_file(book['path']) != book['sha256']:
                     raise ReviewError("上传文件在解析期间发生变化")
                 timings['excel_seconds']=round(monotonic()-run_started,3)
                 product_started=monotonic()

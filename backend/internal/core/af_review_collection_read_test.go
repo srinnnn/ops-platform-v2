@@ -168,7 +168,16 @@ func TestAFReviewCollectionPaginationFiltersBeforeLimitAndBindsCursor(t *testing
 	reviewCollectionRow(t, a, anfToolkitBrand, "first", "user")
 	for i := range 130 {
 		row := reviewCollectionRow(t, a, anfToolkitBrand, fmt.Sprintf("hidden-%03d", i), "user")
-		if err := a.DB.Model(&serviceTaskWorkspace{}).Where("task_key = ?", row.TaskKey).Update("summary", "{}").Error; err != nil {
+		summary := workspaceJSON(`{}`)
+		if i%2 != 0 {
+			var body map[string]any
+			if err := json.Unmarshal([]byte(row.Summary), &body); err != nil {
+				t.Fatal(err)
+			}
+			body["preparation_state"] = "DRAFT"
+			summary = workspaceJSON(mustJSON(body))
+		}
+		if err := a.DB.Model(&serviceTaskWorkspace{}).Where("task_key = ?", row.TaskKey).Update("summary", string(summary)).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -186,4 +195,48 @@ func TestAFReviewCollectionPaginationFiltersBeforeLimitAndBindsCursor(t *testing
 		t.Fatal(two)
 	}
 	mgRequest(t, a, "GET", path+"&cursor="+url.QueryEscape(token), "user", "", nil, 409)
+}
+
+func TestAFReviewCollectionDraftHiddenFromEmployeeAndAdmin(t *testing.T) {
+	a := reviewCollectionFixture(t)
+	frozen := reviewCollectionRow(t, a, anfToolkitBrand, "first-frozen", "user")
+	draft := reviewCollectionRow(t, a, anfToolkitBrand, "draft", "user")
+	reviewCollectionRow(t, a, anfToolkitBrand, "last-legacy", "user")
+	var body map[string]any
+	if err := json.Unmarshal([]byte(frozen.Summary), &body); err != nil {
+		t.Fatal(err)
+	}
+	body["preparation_state"] = "FROZEN"
+	if err := a.DB.Model(&frozen).Update("summary", string(mustJSON(body))).Error; err != nil {
+		t.Fatal(err)
+	}
+	body = nil
+	if err := json.Unmarshal([]byte(draft.Summary), &body); err != nil {
+		t.Fatal(err)
+	}
+	body["preparation_state"] = "DRAFT"
+	draft.Summary = workspaceJSON(mustJSON(body))
+	if err := a.DB.Model(&draft).Update("summary", string(draft.Summary)).Error; err != nil {
+		t.Fatal(err)
+	}
+	scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", app: anfHcoToolkitApp, brand: anfToolkitBrand}
+	if _, visible := reviewCollectionProjection(draft, scope); visible {
+		t.Fatal("draft public projection accepted")
+	}
+	for _, admin := range []bool{false, true} {
+		who := "user"
+		if admin {
+			who = "admin"
+		}
+		mgRequest(t, a, "GET", reviewCollectionPath(admin, anfToolkitBrand, "draft"), who, "", nil, 404)
+		path := reviewCollectionPath(admin, anfToolkitBrand, "") + "&limit=1"
+		one := mgRequest(t, a, "GET", path, who, "", nil, 200)
+		if items := mrItems(t, one); len(items) != 1 || items[0]["task_id"] != "last-legacy" {
+			t.Fatal(one)
+		}
+		two := mgRequest(t, a, "GET", path+"&cursor="+url.QueryEscape(one["next_cursor"].(string)), who, "", nil, 200)
+		if items := mrItems(t, two); len(items) != 1 || items[0]["task_id"] != "first-frozen" || two["next_cursor"] != nil {
+			t.Fatal(two)
+		}
+	}
 }

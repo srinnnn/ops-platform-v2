@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "state": "RUNNING",
+  "phase": "ACTIVITIES",
+  "updated_at": "2026-12-07T12:00:20+08:00",
+  "started_at": "2026-12-07T11:59:00+08:00",
+  "finished_at": null,
+  "source": "DATA_QUERY",
+  "error_code": null,
+  "products": {"records": 350, "total": 350, "pages": 4, "complete": true},
+  "activities": {"records": 4, "total": 4, "details_read": 1, "details_total": 2, "complete": false}
+}

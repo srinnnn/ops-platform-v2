@@ -22,14 +22,21 @@ def _workbook(file):
     return content, inspect_source_bytes(content)
 
 
-def inspect_source_bytes(content):
-    if len(content) > MAX_FILE_BYTES:
+def validate_source_archive(content, *, max_bytes=MAX_FILE_BYTES, max_expanded_bytes=80 * 1024**2):
+    if len(content) > max_bytes:
         raise HTTPException(413, "BAPE_TARGET_TOO_LARGE")
     try:
         with ZipFile(BytesIO(content)) as archive:
             entries = archive.infolist()
-            if len(entries) > 2000 or sum(item.file_size for item in entries) > 80 * 1024**2:
+            if len(entries) > 2000 or sum(item.file_size for item in entries) > max_expanded_bytes:
                 raise HTTPException(413, "BAPE_TARGET_TOO_LARGE")
+    except (BadZipFile, ValueError, KeyError, OSError):
+        raise HTTPException(422, "BAPE_INVALID_WORKBOOK") from None
+
+
+def inspect_source_bytes(content, *, max_bytes=MAX_FILE_BYTES, max_expanded_bytes=80 * 1024**2):
+    validate_source_archive(content, max_bytes=max_bytes, max_expanded_bytes=max_expanded_bytes)
+    try:
         book = load_workbook(BytesIO(content), read_only=True, data_only=False, keep_links=False)
     except (BadZipFile, ValueError, KeyError, OSError, InvalidFileException, ParseError):
         raise HTTPException(422, "BAPE_INVALID_WORKBOOK") from None

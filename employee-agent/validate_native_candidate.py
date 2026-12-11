@@ -1,5 +1,7 @@
 """Artifact acceptance only; preserve failed owned runs, never kill on timeout."""
 import json
+import math
+from datetime import datetime
 import os
 from pathlib import Path
 import shutil
@@ -41,9 +43,16 @@ def _journal_snapshot(profile):
             try:
                 row = json.loads(line)
                 if (not isinstance(row, dict) or row.get('event') not in EVENTS
-                        or set(row)-{'event', 'pid', 'code'}
+                        or set(row)-{'event', 'pid', 'code', 'at', 'launch_started_at', 'launch_elapsed_seconds', 'payload_verification_seconds'}
                         or any(type(row[key]) is not int for key in ('pid', 'code') if key in row)):
                     raise ValueError('unsafe journal record')
+                for key in ('at', 'launch_started_at'):
+                    if key in row:
+                        if not isinstance(row[key], str) or len(row[key]) > 40 or datetime.fromisoformat(row[key]).tzinfo is None:
+                            raise ValueError('unsafe journal timestamp')
+                for key in ('launch_elapsed_seconds', 'payload_verification_seconds'):
+                    if key in row and (type(row[key]) not in (int, float) or not math.isfinite(row[key]) or row[key] < 0):
+                        raise ValueError('unsafe journal duration')
                 records.append(row)
             except (ValueError, TypeError):
                 rejected += 1

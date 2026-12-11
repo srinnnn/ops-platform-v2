@@ -299,7 +299,9 @@ func (a *App) createPlatformValidationTask(tx *gorm.DB, r *http.Request, p Princ
 		if err = validateTaskNotificationRequestSchema(tx); err != nil {
 			return nil, err
 		}
-		binding, err = a.notificationBinding(tx, Execution{EmployeeID: s.EmployeeID, BrandID: s.BrandID, Envelope: map[string]any{"application_id": s.ApplicationID}}, b.Notification.RecipientID)
+		binding, err = a.notificationBinding(tx, Execution{EmployeeID: s.EmployeeID, BrandID: s.BrandID,
+			SourceApplication: s.SourceApplication, AccountRef: s.AccountRef,
+			Envelope: map[string]any{"application_id": s.ApplicationID}}, b.Notification.RecipientID)
 		if err != nil {
 			return nil, err
 		}

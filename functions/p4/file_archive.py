@@ -163,7 +163,8 @@ class TaskFileArchive:
         object_ids = {item.object_id for item in files}
         if len(object_ids) != len(files):
             raise FileArchiveError("ARCHIVE_DUPLICATE_FILE_ROLE")
-        if any(len(item.content) > MAX_FILE_BYTES for item in files):
+        limit = original_file_limit(self.store.get(task_id)) if phase == "inputs" else MAX_FILE_BYTES
+        if any(len(item.content) > limit for item in files):
             raise FileArchiveError("FILE_SIZE_LIMIT")
         updated = db.execute(
             """UPDATE task_file_archive SET staged=?, local_ref=?, error=NULL

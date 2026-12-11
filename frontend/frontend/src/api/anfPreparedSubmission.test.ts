@@ -1,0 +1,109 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {webcrypto} from 'node:crypto';
+import {describeAnfFile,prepareAnfWorkbook,filterAnfWorkbook,previewAnfWorkbook,type AnfScope,type AnfPreview} from './anfReview';
+import {archiveCompletedAnfSubmission,startAnfSubmission,resumeAnfSubmission,getPendingAnfSubmission} from './anfReviewSubmission';
+
+const scope:AnfScope={employee_id:'owner',brand_id:'e4df136a99874a164cf5910e8f8921c9',application_id:'p4-anf-hco-review',shop_id:'ANF0S01'};
+const parameters={activity_id:'P123',sheets:['current'],filters:[],product_source:'DATA_QUERY' as const};
+const signal=()=>new AbortController().signal;
+const answer=(value:unknown)=>new Response(JSON.stringify(value),{status:200});
+beforeEach(()=>{
+  localStorage.clear();vi.stubGlobal('crypto',webcrypto);
+  vi.stubGlobal('navigator',{locks:{request:async (_name:unknown,_options:unknown,callback:(lock:object)=>unknown)=>callback({})}});
+  vi.spyOn(document,'cookie','get').mockReturnValue('__Host-ops-core-csrf=synthetic');
+});
+afterEach(()=>{localStorage.clear();vi.unstubAllGlobals();vi.restoreAllMocks();});
+async function fixture(){
+  const f=new File(['synthetic'],'plan.xlsx'),read=vi.fn(async()=>new TextEncoder().encode('synthetic').buffer);
+  Object.defineProperty(f,'arrayBuffer',{value:read});
+  const source=await describeAnfFile(f),calls:{path:string;method:string;body:BodyInit|null|undefined}[]=[];
+  let preparation={task_id:'prepared-task',key:'',employee_id:scope.employee_id,original_state:'VERIFIED'},frozen=false;
+  const controls={loseUpload:false,loseFreeze:false,wrongOwner:false,rejectFreeze:false};
+  const metadata={scope:{brand_id:scope.brand_id,application_id:scope.application_id,shop_id:scope.shop_id,brand:'ANF'},standard_sha256:source.sha256,file_name:f.name,file_size:f.size};
+  const inspection=()=>({...metadata,preparation:{...preparation,employee_id:controls.wrongOwner?'other':scope.employee_id},sheets:[{name:'current',valid:true,fields:{brand:0,flag:1,code:2},headers:[{index:0,label:'Brand',letter:'A'}],estimated_rows:2,error:null,price_flag_options:[{value:'RL',count:2}]}]});
+  const preview=()=>({...metadata,preparation,preview_sha256:'b'.repeat(64),additive_checked:false,sheets:[{sheet_name:'current',data_rows:2,matched_rows:2,unique_count:1,price_flags:['RL'],applied_filters:[],is_baseline:false}]});
+  const task=()=>({...scope,task_id:preparation.task_id,tool:'anf',operation:'activity_review',brand:'ANF',pilot:1,execution_contract:'af-hco-review-v1',standard_sha256:source.sha256,parameters,state:'PREPARED',revision:2,
+    file_archive:{state:'PENDING',inputs:{state:'VERIFIED',files:[{object_id:'original',role:'frozen_plan_source',name:f.name,mime:'application/octet-stream',size:f.size,sha256:source.sha256,operation_id:'original-op',file_id:'original-file'}]},output:{state:'NOT_STAGED',files:[]}}});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:RequestInit)=>{
+    const parsed=new URL(url,'https://portal.test'),path=parsed.pathname,method=options.method??'GET';calls.push({path,method,body:options.body});
+    if(path.endsWith('/workbook-preparations')){
+      if(method==='GET')return answer({status:'FOUND',preparation,inspection:inspection(),task:frozen?task():null});
+      preparation={...preparation,key:new Headers(options.headers).get('Idempotency-Key')!};
+      if(controls.loseUpload)throw Error('lost upload response');
+      return answer(inspection());
+    }
+    if(path.endsWith('/workbook-filter-values'))return answer({...metadata,preparation,sheet_name:'current',column_index:3,header:'Group',values:[{key:'s:A',label:'A',count:2}]});
+    if(path.endsWith('/workbook-previews'))return answer(preview());
+    if(path.endsWith('/freeze')){if(controls.rejectFreeze)return new Response(JSON.stringify({detail:'PERMISSION_DENIED'}),{status:403});frozen=true;if(controls.loseFreeze)throw Error('lost freeze response');return answer(task());}
+    if(path.endsWith('/dispatch'))return answer({...task(),state:'QUEUED',revision:3,execution_id:'execution-1'});
+    throw Error('unexpected request '+path);
+  }));
+  return {f,read,calls,controls,preview,inspection};
+}
+it('一次上传后筛选和预览仅传引用，确认冻结同任务而不再创建或上传',async()=>{
+  const test=await fixture(),inspection=await prepareAnfWorkbook(scope,test.f,signal());
+  await filterAnfWorkbook(scope,test.f,{sheet_name:'current',price_flags:['RL'],columns:[],column_index:3},signal(),inspection.preparation);
+  const preview=await previewAnfWorkbook(scope,test.f,parameters,signal(),inspection.preparation);
+  const journal=await startAnfSubmission(scope,test.f,parameters,undefined,preview);
+  expect(journal.phase).toBe('FREEZE_PENDING');expect(journal.key).toBe(inspection.preparation!.key);
+  expect((await resumeAnfSubmission(scope,test.f,signal(),journal.key)).execution_id).toBe('execution-1');
+  expect(test.calls.filter(call=>call.body instanceof FormData)).toHaveLength(1);
+  expect(test.calls.map(call=>call.path.split('/').at(-1))).toEqual(['workbook-preparations','workbook-filter-values','workbook-previews','freeze','dispatch']);
+  expect(JSON.parse(test.calls[1].body as string)).toMatchObject({preparation_id:'prepared-task'});
+  expect(test.read).toHaveBeenCalledTimes(1);
+});
+it('原件响应丢失后只查原准备键，不再次发送文件',async()=>{
+  const test=await fixture();test.controls.loseUpload=true;
+  await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toBeTruthy();
+  expect((await prepareAnfWorkbook(scope,test.f,signal())).preparation!.task_id).toBe('prepared-task');
+  expect(test.calls.map(call=>call.method)).toEqual(['POST','GET']);
+});
+it('冻结响应丢失后只读回同稿已冻结任务，再继续原派发',async()=>{
+  const test=await fixture(),inspection=await prepareAnfWorkbook(scope,test.f,signal());
+  const preview=await previewAnfWorkbook(scope,test.f,parameters,signal(),inspection.preparation);
+  const journal=await startAnfSubmission(scope,test.f,parameters,undefined,preview);test.controls.loseFreeze=true;
+  await expect(resumeAnfSubmission(scope,test.f,signal(),journal.key)).rejects.toBeTruthy();
+  expect(getPendingAnfSubmission(scope)?.phase).toBe('FREEZE_PENDING');
+  expect((await resumeAnfSubmission(scope,test.f,signal(),journal.key)).execution_id).toBe('execution-1');
+  expect(test.calls.filter(call=>call.path.endsWith('/freeze'))).toHaveLength(1);
+  expect(test.calls.slice(-2).map(call=>call.method)).toEqual(['GET','POST']);
+});
+it('准备回执绑定另一员工时拒绝，不读取筛选或派发',async()=>{
+  const test=await fixture();test.controls.wrongOwner=true;
+  await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toBeTruthy();
+  expect(test.calls).toHaveLength(1);
+});
+
+it('另一页签已消费同稿后，迟到预览不能重新提交或沿用旧执行',async()=>{
+  const test=await fixture(),inspection=await prepareAnfWorkbook(scope,test.f,signal());
+  const stalePreview=await previewAnfWorkbook(scope,test.f,parameters,signal(),inspection.preparation);
+  const journal=await startAnfSubmission(scope,test.f,parameters,undefined,stalePreview);
+  const task=await resumeAnfSubmission(scope,test.f,signal(),journal.key);
+  await archiveCompletedAnfSubmission(scope,{key:journal.key,task_id:task.task_id,execution_id:task.execution_id!});
+  const count=test.calls.length;
+  await expect(startAnfSubmission(scope,test.f,parameters,undefined,stalePreview)).rejects.toThrow('原表准备记录');
+  expect(getPendingAnfSubmission(scope)).toBeNull();expect(test.calls).toHaveLength(count);
+});
+it('已归档完成记录存在时，即使准备记录被旧页恢复也拒绝再消费',async()=>{
+  const test=await fixture(),inspection=await prepareAnfWorkbook(scope,test.f,signal());
+  const stalePreview=await previewAnfWorkbook(scope,test.f,parameters,signal(),inspection.preparation);
+  const preparationKey=Object.keys(localStorage).find(key=>key.startsWith('ops-anf-workbook:'))!,saved=localStorage.getItem(preparationKey)!;
+  const journal=await startAnfSubmission(scope,test.f,parameters,undefined,stalePreview);
+  const task=await resumeAnfSubmission(scope,test.f,signal(),journal.key);
+  await archiveCompletedAnfSubmission(scope,{key:journal.key,task_id:task.task_id,execution_id:task.execution_id!});
+  localStorage.setItem(preparationKey,saved);
+  await expect(startAnfSubmission(scope,test.f,parameters,undefined,stalePreview)).rejects.toThrow('已经提交完成');
+  expect(getPendingAnfSubmission(scope)).toBeNull();
+});
+
+it('冻结前权限拒绝后先读回原草稿，再以同键同任务继续，不重复创建或上传',async()=>{
+  const test=await fixture(),inspection=await prepareAnfWorkbook(scope,test.f,signal());
+  const preview=await previewAnfWorkbook(scope,test.f,parameters,signal(),inspection.preparation);
+  const journal=await startAnfSubmission(scope,test.f,parameters,undefined,preview);test.controls.rejectFreeze=true;
+  await expect(resumeAnfSubmission(scope,test.f,signal(),journal.key)).rejects.toMatchObject({status:403,outcome:'NOT_APPLIED'});
+  expect(getPendingAnfSubmission(scope)).toMatchObject({key:journal.key,freeze_rejected:true});
+  test.controls.rejectFreeze=false;const before=test.calls.length;
+  expect((await resumeAnfSubmission(scope,test.f,signal(),journal.key)).execution_id).toBe('execution-1');
+  expect(test.calls.slice(before).map(call=>[call.path.split('/').at(-1),call.method])).toEqual([['workbook-preparations','GET'],['freeze','POST'],['dispatch','POST']]);
+  expect(test.calls.filter(call=>call.body instanceof FormData)).toHaveLength(1);
+});

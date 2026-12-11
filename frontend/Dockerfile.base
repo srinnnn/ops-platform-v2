@@ -16,6 +16,7 @@ RUN test -n "${PORTAL_SOURCE_REPOSITORY}" \
     && useradd --uid 700 --gid 700 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin vmuser
 COPY deploy/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/core-base.location /etc/nginx/core-sit.location
+COPY deploy/af-hco-proxy.location /etc/nginx/af-hco-proxy.location
 COPY --chown=0:0 --chmod=0755 deploy/ops-portal-base /usr/local/bin/ops-portal
 COPY --chown=0:0 --chmod=0440 deploy/portal-sit-sudoers /etc/sudoers.d/portal-sit
 COPY frontend/dist/ /opt/portal/

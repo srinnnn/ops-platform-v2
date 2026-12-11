@@ -31,6 +31,18 @@ def price_files(sale=80):
 
 
 class BrandEnginesTest(unittest.TestCase):
+    def test_wrapper_child_imports_stdlib_platform_and_uuid(self):
+        import sys
+        from p4.brand_engines import _run
+        # Exercise the POSIX uuid dependency on every host, including Windows.
+        code = ("import json,platform,sysconfig,uuid; from pathlib import Path; "
+                "print(json.dumps({'platform':str(Path(platform.__file__).resolve()),"
+                "'stdlib':str((Path(sysconfig.get_path('stdlib'))/'platform.py').resolve()),"
+                "'uuid':uuid.UUID(int=0).hex}))")
+        result = _run([sys.executable, "-B", "-c", code], {})
+        self.assertEqual(result['platform'], result['stdlib'])
+        self.assertEqual(result['uuid'], '0' * 32)
+
     def test_columbia_summary_uses_original_direct_status_and_rejects_empty_pass(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / 'tools/columbia/python_engine/price_review/direct_engine.py').read_text(encoding='utf-8')

@@ -62,6 +62,7 @@ foreach ($rule in $rules) {
         $rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None) { throw 'UNSAFE_DATA_DIRECTORY' }
 }
 foreach ($name in $allowed) { if (@($rules | Where-Object { $_.IdentityReference.Value -eq $name }).Count -ne 1) { throw 'UNSAFE_DATA_DIRECTORY' } }
+$networkRoots = @($browserProfiles | ForEach-Object { $prefix = $_; @('Cache','Network','Safe Browsing Network','Shared Dictionary') | ForEach-Object { $prefix + '\Default\' + $_ } })
 function Check-Child([string]$entry) {
     $attrs = [System.IO.File]::GetAttributes($entry)
     if (($attrs -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'UNSAFE_DATA_DIRECTORY' }
@@ -75,7 +76,6 @@ function Check-Child([string]$entry) {
     if ($childAcl.AreAccessRulesProtected) { throw 'UNSAFE_DATA_DIRECTORY' }
     $relative = $entry.Substring($path.Length).TrimStart('\')
     $isDirectory = ($attrs -band [System.IO.FileAttributes]::Directory) -ne 0
-    $networkRoots = @($browserProfiles | ForEach-Object { $prefix = $_; @('Cache','Network','Safe Browsing Network','Shared Dictionary') | ForEach-Object { $prefix + '\Default\' + $_ } })
     $networkRoot = @($networkRoots | Where-Object { $relative -eq $_ -or $relative.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
     $capabilityRules = @($childRules | Where-Object { $_.IdentityReference.Value -eq $chromeNetworkSid })
     foreach ($rule in $childRules) {

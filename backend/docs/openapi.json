@@ -11188,9 +11188,108 @@
         }
       }
     },
+    "/api/core/v1/me/task-notification-employees": {
+      "get": {
+        "description": "Superadmin-only search of active employees with unique trusted self bindings in an authorized business scope. Returns personal recipient UUIDs and employee names, never Feishu identifiers.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "minLength": 2,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "recipient_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "recipient_id",
+                          "display_name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "type": "array"
+                    },
+                    "state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "items",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Trusted personal recipient directory"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Missing or unauthorized business scope"
+          },
+          "422": {
+            "description": "Invalid query or business scope"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/me/task-notification-recipients": {
       "get": {
-        "description": "Current employee's authorized directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Read only.",
+        "description": "Current employee's authorized legacy directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Reading this directory does not grant permission to send; legacy scoped recipients require superadmin send authorization.",
         "parameters": [
           {
             "in": "query",
@@ -11301,6 +11400,95 @@
         }
       }
     },
+    "/api/core/v1/me/task-notification-self": {
+      "get": {
+        "description": "Return only the authenticated employee trusted self binding after validating the requested business scope. No search, no new tables, no Feishu identifier disclosure.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "has_more": {
+                      "const": false
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "recipient_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "recipient_id",
+                          "display_name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 1,
+                      "type": "array"
+                    },
+                    "state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "items",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Trusted personal recipient directory"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Missing or unauthorized business scope"
+          },
+          "422": {
+            "description": "Invalid query or business scope"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/me/workbench-task-entry": {
       "get": {
         "description": "Read task entry availability for one brand and application under the employee's current view grant. Legacy enrollment does not enable the entry.",
@@ -11398,6 +11586,290 @@
         }
       }
     },
+    "/api/core/v1/me/workflow-template-submissions/{idempotency_key}": {
+      "get": {
+        "description": "Read the original employee-owned create idempotency key only; FOUND returns the current original template including archive/use state. NOT_FOUND does not prove an in-flight create was not applied. No writes or retries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idempotency_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "FOUND",
+                        "NOT_FOUND"
+                      ],
+                      "type": "string"
+                    },
+                    "template": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "application_id": {
+                              "type": "string"
+                            },
+                            "archived": {
+                              "type": "boolean"
+                            },
+                            "brand_id": {
+                              "type": "string"
+                            },
+                            "can_use": {
+                              "description": "Current employee holds view and execute in this exact brand/module/application scope, plus file.upload when required by the workbench entry; business execution release is separately gated.",
+                              "type": "boolean"
+                            },
+                            "created_at": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "module_id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "preset": {
+                              "additionalProperties": false,
+                              "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                              "properties": {
+                                "column_headers": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "column_index": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "label": {
+                                        "maxLength": 256,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "sheet_name": {
+                                        "maxLength": 31,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "sheet_name",
+                                      "column_index",
+                                      "label"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 7680,
+                                  "minItems": 0,
+                                  "type": "array",
+                                  "uniqueItems": true
+                                },
+                                "kind": {
+                                  "const": "af-hco-review"
+                                },
+                                "parameters": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "activity_id": {
+                                      "pattern": "^P[0-9]{1,79}$",
+                                      "type": "string"
+                                    },
+                                    "baseline_sheet": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 31,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "filters": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "columns": {
+                                            "items": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "column_index": {
+                                                  "maximum": 9007199254740991,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "values": {
+                                                  "items": {
+                                                    "maxLength": 2048,
+                                                    "minLength": 1,
+                                                    "pattern": "^(s:|n:|d:|b:|null:)",
+                                                    "type": "string"
+                                                  },
+                                                  "maxItems": 20000,
+                                                  "minItems": 1,
+                                                  "type": "array",
+                                                  "uniqueItems": true
+                                                }
+                                              },
+                                              "required": [
+                                                "column_index",
+                                                "values"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 30,
+                                            "minItems": 0,
+                                            "type": "array",
+                                            "uniqueItems": true
+                                          },
+                                          "price_flags": {
+                                            "items": {
+                                              "maxLength": 2048,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            },
+                                            "maxItems": 100,
+                                            "minItems": 1,
+                                            "type": "array",
+                                            "uniqueItems": true
+                                          },
+                                          "sheet_name": {
+                                            "maxLength": 31,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "sheet_name",
+                                          "price_flags",
+                                          "columns"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 256,
+                                      "minItems": 0,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    },
+                                    "product_source": {
+                                      "enum": [
+                                        "DATA_QUERY",
+                                        "PAGE"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "sheets": {
+                                      "items": {
+                                        "maxLength": 31,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "maxItems": 255,
+                                      "minItems": 1,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    }
+                                  },
+                                  "required": [
+                                    "activity_id",
+                                    "sheets",
+                                    "filters",
+                                    "product_source"
+                                  ],
+                                  "type": "object"
+                                },
+                                "schema_version": {
+                                  "const": 1
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "schema_version",
+                                "parameters",
+                                "column_headers"
+                              ],
+                              "type": "object"
+                            },
+                            "revision": {
+                              "type": "integer"
+                            },
+                            "scope": {
+                              "enum": [
+                                "personal",
+                                "company"
+                              ],
+                              "type": "string"
+                            },
+                            "template_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "template_id",
+                            "scope",
+                            "brand_id",
+                            "module_id",
+                            "application_id",
+                            "name",
+                            "description",
+                            "archived",
+                            "revision",
+                            "created_at",
+                            "can_use"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "template"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Workflow template result"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Template or brand not found or not visible to the caller"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/me/workflow-templates": {
       "get": {
         "description": "Employee's private templates and permitted company templates, newest first.",
@@ -11482,6 +11954,169 @@
                           "name": {
                             "type": "string"
                           },
+                          "preset": {
+                            "additionalProperties": false,
+                            "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                            "properties": {
+                              "column_headers": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "column_index": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "label": {
+                                      "maxLength": 256,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "sheet_name": {
+                                      "maxLength": 31,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "sheet_name",
+                                    "column_index",
+                                    "label"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 7680,
+                                "minItems": 0,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "kind": {
+                                "const": "af-hco-review"
+                              },
+                              "parameters": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "activity_id": {
+                                    "pattern": "^P[0-9]{1,79}$",
+                                    "type": "string"
+                                  },
+                                  "baseline_sheet": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 31,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "filters": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "columns": {
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "column_index": {
+                                                "maximum": 9007199254740991,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "values": {
+                                                "items": {
+                                                  "maxLength": 2048,
+                                                  "minLength": 1,
+                                                  "pattern": "^(s:|n:|d:|b:|null:)",
+                                                  "type": "string"
+                                                },
+                                                "maxItems": 20000,
+                                                "minItems": 1,
+                                                "type": "array",
+                                                "uniqueItems": true
+                                              }
+                                            },
+                                            "required": [
+                                              "column_index",
+                                              "values"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 30,
+                                          "minItems": 0,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        },
+                                        "price_flags": {
+                                          "items": {
+                                            "maxLength": 2048,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "maxItems": 100,
+                                          "minItems": 1,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        },
+                                        "sheet_name": {
+                                          "maxLength": 31,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "sheet_name",
+                                        "price_flags",
+                                        "columns"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 256,
+                                    "minItems": 0,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "product_source": {
+                                    "enum": [
+                                      "DATA_QUERY",
+                                      "PAGE"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "sheets": {
+                                    "items": {
+                                      "maxLength": 31,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "maxItems": 255,
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  }
+                                },
+                                "required": [
+                                  "activity_id",
+                                  "sheets",
+                                  "filters",
+                                  "product_source"
+                                ],
+                                "type": "object"
+                              },
+                              "schema_version": {
+                                "const": 1
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "schema_version",
+                              "parameters",
+                              "column_headers"
+                            ],
+                            "type": "object"
+                          },
                           "revision": {
                             "type": "integer"
                           },
@@ -11548,7 +12183,7 @@
         }
       },
       "post": {
-        "description": "Create metadata only. Personal scope is the default; company scope requires an active superadmin.",
+        "description": "Create template metadata and optional AF/HCO review preset, limited to 64 KiB UTF-8 JSON and exact AF/HCO brand/P4/application scope. No file, credential, permission, schedule or recipient is saved. Personal scope is default; company requires an active superadmin. Existing idempotency covers the canonical preset.",
         "parameters": [
           {
             "in": "header",
@@ -11579,6 +12214,176 @@
                     "maxLength": 60,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "preset": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                        "properties": {
+                          "column_headers": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "column_index": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "label": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "sheet_name": {
+                                  "maxLength": 31,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "sheet_name",
+                                "column_index",
+                                "label"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 7680,
+                            "minItems": 0,
+                            "type": "array",
+                            "uniqueItems": true
+                          },
+                          "kind": {
+                            "const": "af-hco-review"
+                          },
+                          "parameters": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "activity_id": {
+                                "pattern": "^P[0-9]{1,79}$",
+                                "type": "string"
+                              },
+                              "baseline_sheet": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 31,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "filters": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "columns": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "column_index": {
+                                            "maximum": 9007199254740991,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "values": {
+                                            "items": {
+                                              "maxLength": 2048,
+                                              "minLength": 1,
+                                              "pattern": "^(s:|n:|d:|b:|null:)",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 20000,
+                                            "minItems": 1,
+                                            "type": "array",
+                                            "uniqueItems": true
+                                          }
+                                        },
+                                        "required": [
+                                          "column_index",
+                                          "values"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 30,
+                                      "minItems": 0,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    },
+                                    "price_flags": {
+                                      "items": {
+                                        "maxLength": 2048,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "maxItems": 100,
+                                      "minItems": 1,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    },
+                                    "sheet_name": {
+                                      "maxLength": 31,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "sheet_name",
+                                    "price_flags",
+                                    "columns"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 256,
+                                "minItems": 0,
+                                "type": "array",
+                                "uniqueItems": true
+                              },
+                              "product_source": {
+                                "enum": [
+                                  "DATA_QUERY",
+                                  "PAGE"
+                                ],
+                                "type": "string"
+                              },
+                              "sheets": {
+                                "items": {
+                                  "maxLength": 31,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "maxItems": 255,
+                                "minItems": 1,
+                                "type": "array",
+                                "uniqueItems": true
+                              }
+                            },
+                            "required": [
+                              "activity_id",
+                              "sheets",
+                              "filters",
+                              "product_source"
+                            ],
+                            "type": "object"
+                          },
+                          "schema_version": {
+                            "const": 1
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "schema_version",
+                          "parameters",
+                          "column_headers"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "scope": {
                     "enum": [
@@ -11628,6 +12433,169 @@
                     "name": {
                       "type": "string"
                     },
+                    "preset": {
+                      "additionalProperties": false,
+                      "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                      "properties": {
+                        "column_headers": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "column_index": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "label": {
+                                "maxLength": 256,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sheet_name": {
+                                "maxLength": 31,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "sheet_name",
+                              "column_index",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 7680,
+                          "minItems": 0,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "kind": {
+                          "const": "af-hco-review"
+                        },
+                        "parameters": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "activity_id": {
+                              "pattern": "^P[0-9]{1,79}$",
+                              "type": "string"
+                            },
+                            "baseline_sheet": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 31,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "filters": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "columns": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "column_index": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "values": {
+                                          "items": {
+                                            "maxLength": 2048,
+                                            "minLength": 1,
+                                            "pattern": "^(s:|n:|d:|b:|null:)",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 20000,
+                                          "minItems": 1,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        }
+                                      },
+                                      "required": [
+                                        "column_index",
+                                        "values"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 30,
+                                    "minItems": 0,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "price_flags": {
+                                    "items": {
+                                      "maxLength": 2048,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "maxItems": 100,
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "sheet_name": {
+                                    "maxLength": 31,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sheet_name",
+                                  "price_flags",
+                                  "columns"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 256,
+                              "minItems": 0,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "product_source": {
+                              "enum": [
+                                "DATA_QUERY",
+                                "PAGE"
+                              ],
+                              "type": "string"
+                            },
+                            "sheets": {
+                              "items": {
+                                "maxLength": 31,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 255,
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "activity_id",
+                            "sheets",
+                            "filters",
+                            "product_source"
+                          ],
+                          "type": "object"
+                        },
+                        "schema_version": {
+                          "const": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "schema_version",
+                        "parameters",
+                        "column_headers"
+                      ],
+                      "type": "object"
+                    },
                     "revision": {
                       "type": "integer"
                     },
@@ -11671,6 +12639,266 @@
           },
           "409": {
             "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/workflow-templates/{template_id}": {
+      "get": {
+        "description": "Read the current template including archived state. Private templates require ownership; company templates require current view permission. Archived templates cannot be used. A missing template is not archive confirmation.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "can_use": {
+                      "description": "Current employee holds view and execute in this exact brand/module/application scope, plus file.upload when required by the workbench entry; business execution release is separately gated.",
+                      "type": "boolean"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "module_id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "preset": {
+                      "additionalProperties": false,
+                      "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                      "properties": {
+                        "column_headers": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "column_index": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "label": {
+                                "maxLength": 256,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "sheet_name": {
+                                "maxLength": 31,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "sheet_name",
+                              "column_index",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 7680,
+                          "minItems": 0,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "kind": {
+                          "const": "af-hco-review"
+                        },
+                        "parameters": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "activity_id": {
+                              "pattern": "^P[0-9]{1,79}$",
+                              "type": "string"
+                            },
+                            "baseline_sheet": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 31,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "filters": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "columns": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "column_index": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "values": {
+                                          "items": {
+                                            "maxLength": 2048,
+                                            "minLength": 1,
+                                            "pattern": "^(s:|n:|d:|b:|null:)",
+                                            "type": "string"
+                                          },
+                                          "maxItems": 20000,
+                                          "minItems": 1,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        }
+                                      },
+                                      "required": [
+                                        "column_index",
+                                        "values"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 30,
+                                    "minItems": 0,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "price_flags": {
+                                    "items": {
+                                      "maxLength": 2048,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "maxItems": 100,
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "sheet_name": {
+                                    "maxLength": 31,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sheet_name",
+                                  "price_flags",
+                                  "columns"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 256,
+                              "minItems": 0,
+                              "type": "array",
+                              "uniqueItems": true
+                            },
+                            "product_source": {
+                              "enum": [
+                                "DATA_QUERY",
+                                "PAGE"
+                              ],
+                              "type": "string"
+                            },
+                            "sheets": {
+                              "items": {
+                                "maxLength": 31,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "maxItems": 255,
+                              "minItems": 1,
+                              "type": "array",
+                              "uniqueItems": true
+                            }
+                          },
+                          "required": [
+                            "activity_id",
+                            "sheets",
+                            "filters",
+                            "product_source"
+                          ],
+                          "type": "object"
+                        },
+                        "schema_version": {
+                          "const": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "schema_version",
+                        "parameters",
+                        "column_headers"
+                      ],
+                      "type": "object"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "enum": [
+                        "personal",
+                        "company"
+                      ],
+                      "type": "string"
+                    },
+                    "template_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "template_id",
+                    "scope",
+                    "brand_id",
+                    "module_id",
+                    "application_id",
+                    "name",
+                    "description",
+                    "archived",
+                    "revision",
+                    "created_at",
+                    "can_use"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Workflow template result"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Template or brand not found or not visible to the caller"
           },
           "422": {
             "description": "Invalid input"

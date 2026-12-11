@@ -52,7 +52,7 @@ def public_task(task, archive):
     if task.get("coupon_review_result"):
         task = {**task, "result": task["coupon_review_result"]}
     state = task["state"]
-    if archive["inputs"]["state"] == "VERIFIED" and state == "AWAITING_ORIGINAL":
+    if archive["inputs"]["state"] == "VERIFIED" and state == "AWAITING_ORIGINAL" and task.get("preparation_state") != "DRAFT":
         state = "PREPARED"
     if archive["state"] == "VERIFIED" and task.get("result"):
         state = "COMPLETED" if task["result"]["complete"] else "INCOMPLETE"
@@ -60,7 +60,7 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape") else {}),
@@ -131,7 +131,7 @@ def projection(task):
         "brand", "brand_id", "application_id", "shop_id", "tool", "pilot", "task_id",
         "employee_id", "state", "standard_sha256", "execution_id", "progress_revision",
         "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
-        "schedule_id", "scheduled_for", "schedule_status",
+        "schedule_id", "scheduled_for", "schedule_status", "preparation_state", "prepared_input_sha256",
     )
     if task.get("tool") in ("rapido", "columbia", "bape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
@@ -199,6 +199,7 @@ class LocalPilotState:
             rows = self.store.db.execute(
                 """SELECT id FROM tasks WHERE owner=? AND json_extract(body,'$.brand_id')=?
                    AND json_extract(body,'$.application_id')=? AND json_extract(body,'$.pilot')=1
+                   AND coalesce(json_extract(body,'$.preparation_state'),'') != 'DRAFT'
                    AND json_extract(body,'$.shop_id') IN (SELECT value FROM json_each(?))
                    ORDER BY rowid DESC LIMIT 51 OFFSET ?""",
                 (owner, brand, app, json.dumps(shops), cursor),
@@ -361,6 +362,15 @@ class CorePilotState:
         return archive_snapshot(task)
 
     def listing(self, owner, brand, app, shops, cursor):
+        while True:
+            result = self._listing_page(owner, brand, app, shops, cursor)
+            if result["items"] or result["next_cursor"] is None:
+                return result
+            if result["next_cursor"] <= cursor:
+                raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+            cursor = result["next_cursor"]
+
+    def _listing_page(self, owner, brand, app, shops, cursor):
         client = self.clients.get((brand, app))
         if not client:
             return {"items": [], "next_cursor": None}
@@ -377,7 +387,7 @@ class CorePilotState:
                     or view["pilot"] != 1
                 ):
                     raise ValueError("Invalid summary scope")
-                if view["shop_id"] in shops:
+                if view["shop_id"] in shops and view.get("preparation_state") != "DRAFT":
                     items.append({**view, "revision": document["revision"]})
             cursor = result["next_cursor"]
             if cursor is not None and (not isinstance(cursor, str) or not re.fullmatch(r"[0-9]+", cursor)):

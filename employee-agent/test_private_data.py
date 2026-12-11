@@ -70,7 +70,7 @@ class PrivateDataTests(unittest.TestCase):
                     "AccessControlType='Allow'; FileSystemRights=" + str(mask) + "; InheritanceFlags='None'; PropagationFlags='None' } }")
                 script = _ACL_SCRIPT.replace(needle, injected)
                 self.assertNotEqual(script, _ACL_SCRIPT)
-                env = dict(os.environ, OPS_AGENT_PRIVATE_DIR=str(path), OPS_AGENT_ACL_MODE="VERIFY")
+                env = dict(os.environ, OPS_AGENT_PRIVATE_DIR=str(path), OPS_AGENT_ACL_MODE="VERIFY", OPS_AGENT_DATA_MODE="BASE")
                 result = subprocess.run([_trusted_powershell(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
                                          base64.b64encode(script.encode("utf-16le")).decode("ascii")],
                                         env=env, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)

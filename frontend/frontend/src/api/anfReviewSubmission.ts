@@ -1,0 +1,249 @@
+import {ApiError} from './core';
+import {readAnfTaskMetadata,reviseUnsubmittedAnfReminder} from './anfReviewMetadata';
+import {assertCurrentAnfPreparation, clearAnfWorkbookPreparation, freezeAnfWorkbook, recoverFrozenAnfWorkbook, readAnfWorkbookFreeze, anfApplication, anfCanonical, anfMaxOriginalBytes, assertAnfScope, createAnfTask, describeAnfFile, dispatchAnfTask, lookupAnfPreparation,
+  normalizeAnfParameters, normalizeAnfSchedule, readAnfTask, scheduleAnfTask, uploadAnfOriginal, type AnfPreview, type AnfPreparedPreview, type AnfCreateBody, type AnfFile, type AnfParameters, type AnfScope, type AnfTask} from './anfReview';
+
+export type AnfSubmission = {
+  version: 1; scope: AnfScope; key: string; file: AnfFile; body: AnfCreateBody;
+  preparation?: AnfPreparedPreview; freeze_rejected?: boolean;
+  phase: 'FREEZE_PENDING' | 'CREATE_PENDING' | 'UPLOAD_PENDING' | 'DISPATCH_PENDING' | 'SCHEDULE_PENDING' | 'COMPLETE';
+  attempted: {create: boolean; upload: boolean; dispatch: boolean; schedule?:boolean};
+  task_id?: string; task_revision?: number; execution_id?: string; scheduled_for?:string; schedule_id?:string;
+};
+const storageError = () => new Error('无法安全读取或保存原任务，请保留当前页面和原表，不要重新创建。');
+const unknown = () => new ApiError(0, 'NETWORK_UNAVAILABLE', '', 'UNKNOWN');
+function storageKey(scope: AnfScope) {
+  assertAnfScope(scope);
+  return 'ops-anf-review:' + JSON.stringify([scope.employee_id, scope.brand_id, scope.application_id, scope.shop_id]);
+}
+const keys = (value: object, allowed: string[]) => Object.keys(value).every(k => allowed.includes(k));
+function valid(value: unknown, scope: AnfScope): value is AnfSubmission {
+  try {
+    const v = value as AnfSubmission;
+    if (!v || v.version !== 1 || !keys(v, ['version', 'scope', 'key', 'file', 'body', 'phase', 'attempted', 'task_id', 'task_revision', 'execution_id', 'scheduled_for', 'schedule_id', 'preparation', 'freeze_rejected']) ||
+        anfCanonical(v.scope) !== anfCanonical(scope) || !/^[A-Za-z0-9_-]{1,160}$/.test(v.key) ||
+        !v.file || !keys(v.file, ['name', 'size', 'sha256']) || !Number.isSafeInteger(v.file.size) || v.file.size < 1 || v.file.size > anfMaxOriginalBytes ||
+        typeof v.file.name !== 'string' || !/\.xlsx$/i.test(v.file.name) || v.file.name.length > 180 || /[/\\\u0000-\u001f\u007f]/.test(v.file.name) || !/^[a-f0-9]{64}$/.test(v.file.sha256) ||
+        !v.body || !keys(v.body, ['brand_id', 'application_id', 'shop_id', 'tool', 'operation', 'standard_sha256', 'parameters']) ||
+        v.body.brand_id !== scope.brand_id || v.body.application_id !== anfApplication || v.body.shop_id !== scope.shop_id ||
+        v.body.tool !== 'anf' || v.body.operation !== 'activity_review' || v.body.standard_sha256 !== v.file.sha256 ||
+        anfCanonical(normalizeAnfParameters(v.body.parameters)) !== anfCanonical(v.body.parameters) ||
+        !['FREEZE_PENDING', 'CREATE_PENDING', 'UPLOAD_PENDING', 'DISPATCH_PENDING', 'SCHEDULE_PENDING', 'COMPLETE'].includes(v.phase) ||
+        !v.attempted || !keys(v.attempted, ['create', 'upload', 'dispatch', 'schedule']) || !['create', 'upload', 'dispatch'].every(k => typeof v.attempted[k as keyof typeof v.attempted] === 'boolean') ||
+        v.task_id !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(v.task_id) ||
+        v.task_revision !== undefined && (!Number.isSafeInteger(v.task_revision) || v.task_revision < 1) ||
+        v.execution_id !== undefined && !/^[A-Za-z0-9_-]{1,160}$/.test(v.execution_id) ||
+        v.scheduled_for!==undefined&&(normalizeAnfSchedule(v.scheduled_for)!==v.scheduled_for||typeof v.attempted.schedule!=='boolean'||v.attempted.dispatch||v.phase==='DISPATCH_PENDING')||
+        v.scheduled_for===undefined&&(v.attempted.schedule!==undefined||v.schedule_id!==undefined||v.phase==='SCHEDULE_PENDING')||
+        v.schedule_id!==undefined&&!/^[A-Za-z0-9_-]{1,128}$/.test(v.schedule_id)) return false;
+    if (v.preparation && (v.preparation.key !== v.key || v.preparation.employee_id !== scope.employee_id || v.preparation.task_id !== v.task_id || v.preparation.original_state !== 'VERIFIED' || !/^[a-f0-9]{64}$/.test(v.preparation.preview_sha256))) return false;
+    if (v.freeze_rejected !== undefined && (v.freeze_rejected !== true || !v.preparation || v.phase !== 'FREEZE_PENDING' || !v.attempted.create)) return false;
+    if (v.phase === 'FREEZE_PENDING' && (!v.preparation || !v.task_id)) return false;
+    return (v.phase === 'FREEZE_PENDING' ? Boolean(v.preparation) : v.phase === 'CREATE_PENDING' ? v.task_id === undefined : v.attempted.create && v.task_id !== undefined && v.task_revision !== undefined) &&
+      (!v.attempted.upload || v.attempted.create) && (!v.attempted.dispatch || v.attempted.upload) &&
+      (!v.attempted.schedule||v.attempted.upload) &&
+      (v.phase !== 'COMPLETE' || v.execution_id !== undefined&&(v.scheduled_for===undefined||v.schedule_id!==undefined));
+  } catch {return false;}
+}
+export function getPendingAnfSubmission(scope: AnfScope): AnfSubmission | null {
+  try {
+    const raw = localStorage.getItem(storageKey(scope)); if (raw === null) return null;
+    const value: unknown = JSON.parse(raw); if (!valid(value, scope)) throw storageError(); return value;
+  } catch {throw storageError();}
+}
+export type AnfSubmissionIdentity={key:string;task_id:string;execution_id:string};
+export function findAnfSubmissionForTask(scope:AnfScope,taskId:string,executionId:string):AnfSubmission|null {
+  const prefix=storageKey(scope),matches:AnfSubmission[]=[];
+  try{
+    for(let index=0;index<localStorage.length;index++){
+      const key=localStorage.key(index);
+      if(key!==prefix&&!key?.startsWith(prefix+':completed:'))continue;
+      const value:unknown=JSON.parse(localStorage.getItem(key!)??'null');
+      if(!valid(value,scope))throw storageError();
+      if(value.task_id===taskId&&value.execution_id===executionId){
+        if(value.phase!=='COMPLETE'||key!==prefix&&key!==prefix+':completed:'+value.key)throw storageError();
+        matches.push(value);
+      }
+    }
+    if(matches.length>1)throw storageError();
+    return matches[0]??null;
+  }catch{throw storageError();}
+}
+function save(value: AnfSubmission, expected: AnfSubmission | null) {
+  if (!valid(value, value.scope) || anfCanonical(getPendingAnfSubmission(value.scope)) !== anfCanonical(expected)) throw storageError();
+  const key = storageKey(value.scope), encoded = JSON.stringify(value);
+  try { localStorage.setItem(key, encoded); if (localStorage.getItem(key) !== encoded) throw storageError(); }
+  catch {throw storageError();}
+}
+async function exclusive<T>(scope: AnfScope, fn: () => Promise<T>): Promise<T> {
+  const name = storageKey(scope);
+  // Chromium's native cross-tab lock guards one durable journal, not a second task ledger.
+  if (!navigator.locks) throw storageError();
+  return navigator.locks.request(name, {mode: 'exclusive', ifAvailable: true}, lock => {
+    if (!lock) throw new Error('原任务正在另一个页面提交，请回到原页面核对。');
+    return fn();
+  });
+}
+export async function startAnfSubmission(scope: AnfScope, file: File, parameters: AnfParameters, scheduledFor?:string, preview?:AnfPreview): Promise<AnfSubmission> {
+  assertAnfScope(scope);
+  const bodyParameters = normalizeAnfParameters(parameters);
+  const due=scheduledFor===undefined?undefined:normalizeAnfSchedule(scheduledFor);
+  if(due!==undefined&&Date.parse(due)<=Date.now())throw new Error('请选择未来的计划执行时间。');
+  const source = await describeAnfFile(file);
+  return exclusive(scope, async () => {
+    if (getPendingAnfSubmission(scope)) throw new Error('已有原任务待核对，请先完成或保存原任务。');
+    const prepared = preview?.preparation;
+    if (prepared && (!preview?.preview_sha256 || prepared.employee_id !== scope.employee_id || prepared.original_state !== 'VERIFIED' || preview.standard_sha256 !== source.sha256 || preview.file_name !== source.name || preview.file_size !== source.size)) throw storageError();
+    if (prepared) {
+      const reference = {...prepared,preview_sha256:preview!.preview_sha256!};
+      assertCurrentAnfPreparation(scope,source,reference);
+      if (localStorage.getItem(storageKey(scope)+':completed:'+prepared.key) !== null)
+        throw new Error('这份原表准备记录已经提交完成，请重新读取原表。');
+    }
+    const value: AnfSubmission = {version: 1, scope: {...scope}, key: prepared?.key ?? crypto.randomUUID(), file: source,
+      ...(prepared ? {preparation:{...prepared,preview_sha256:preview!.preview_sha256!},task_id:prepared.task_id} : {}),
+      body: {brand_id: scope.brand_id, application_id: scope.application_id, shop_id: scope.shop_id, tool: 'anf',
+        operation: 'activity_review', standard_sha256: source.sha256, parameters: bodyParameters},
+      phase: prepared ? 'FREEZE_PENDING' : 'CREATE_PENDING', attempted: {create: false, upload: false, dispatch: false,...(due?{schedule:false}:{})},...(due?{scheduled_for:due}:{})};
+    save(value, null); return JSON.parse(JSON.stringify(value)) as AnfSubmission;
+  });
+}
+function assertMatched(task: AnfTask, journal: AnfSubmission) {
+  if (journal.task_id !== undefined && task.task_id !== journal.task_id || task.standard_sha256 !== journal.file.sha256 ||
+      anfCanonical(normalizeAnfParameters(task.parameters)) !== anfCanonical(journal.body.parameters) ||
+      journal.task_revision !== undefined && task.revision < journal.task_revision || journal.execution_id !== undefined && task.execution_id !== journal.execution_id) throw new ApiError(200, 'INVALID_RESPONSE');
+  for (const file of task.file_archive.inputs.files) {
+    if (file.object_id !== 'original' || file.role !== 'frozen_plan_source' || file.name !== journal.file.name || file.sha256 !== journal.file.sha256 || file.size !== journal.file.size) throw new ApiError(200, 'INVALID_RESPONSE');
+  }
+  if (task.file_archive.inputs.state === 'VERIFIED' && task.file_archive.inputs.files.length !== 1 || task.execution_id && task.file_archive.inputs.state !== 'VERIFIED') throw new ApiError(200, 'INVALID_RESPONSE');
+  if(journal.scheduled_for){
+    if(task.scheduled_for!==undefined&&normalizeAnfSchedule(task.scheduled_for)!==journal.scheduled_for||
+      task.execution_id&&(!task.schedule_id||task.scheduled_for===undefined)||journal.schedule_id!==undefined&&task.schedule_id!==journal.schedule_id)throw new ApiError(200,'INVALID_RESPONSE');
+  }else if(task.scheduled_for!==undefined||task.schedule_id!==undefined)throw new ApiError(200,'INVALID_RESPONSE');
+}
+function observe(journal: AnfSubmission, task: AnfTask): AnfSubmission {
+  assertMatched(task, journal);
+  const value: AnfSubmission = {...journal, attempted: {...journal.attempted}, task_id: task.task_id, task_revision: task.revision,
+    phase: task.execution_id ? 'COMPLETE' : task.file_archive.inputs.state === 'VERIFIED' ? journal.scheduled_for?'SCHEDULE_PENDING':'DISPATCH_PENDING' : 'UPLOAD_PENDING',
+    ...(task.execution_id ? {execution_id: task.execution_id} : {}),...(task.schedule_id?{schedule_id:task.schedule_id}:{})};
+  // A verified original may have been completed by the first request whose response was lost.
+  if (task.file_archive.inputs.state === 'VERIFIED') value.attempted.upload = true;
+  if (task.execution_id){if(journal.scheduled_for)value.attempted.schedule=true;else value.attempted.dispatch = true;}
+  delete value.freeze_rejected;
+  save(value, journal); return value;
+}
+export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: AbortSignal, expectedKey:string,
+  waitForOriginal: (receipt:Promise<AnfTask>)=>Promise<AnfTask> = receipt=>receipt): Promise<AnfTask> {
+  return exclusive(scope, async () => {
+    let journal = getPendingAnfSubmission(scope); if (!journal||journal.key!==expectedKey) throw storageError();
+    const source = await describeAnfFile(file);
+    if (anfCanonical(source) !== anfCanonical(journal.file)) throw new Error('所选文件与原任务不一致，请选择同一份原表。');
+    signal.throwIfAborted();
+    let task: AnfTask;
+    if (journal.preparation && journal.phase === 'FREEZE_PENDING') {
+      let observed: AnfTask | null = null;
+      if (journal.attempted.create) {
+        observed = journal.freeze_rejected
+          ? await readAnfWorkbookFreeze(scope,journal.preparation,signal)
+          : await recoverFrozenAnfWorkbook(scope,journal.preparation,signal);
+      }
+      if (observed) task = observed;
+      else {
+        const next = {...journal,attempted:{...journal.attempted,create:true}};
+        delete next.freeze_rejected;
+        save(next,journal); journal = next;
+        try {task = await freezeAnfWorkbook(scope,journal.body.parameters,journal.preparation!,signal);}
+        catch(error) {
+          if (error instanceof ApiError && error.outcome === 'NOT_APPLIED' &&
+              (error.status === 401 || error.status === 403 || error.status === 409 && error.code === 'PREVIEW_BINDING_MISMATCH')) {
+            const rejected = {...journal,freeze_rejected:true}; save(rejected,journal);
+          }
+          throw error;
+        }
+      }
+      journal = observe(journal,task);
+    } else if (journal.attempted.create) {
+      const recovered = await lookupAnfPreparation(scope, journal.key, signal);
+      if (!recovered) throw unknown();
+      assertMatched(recovered, journal);
+      task = await readAnfTask(scope, recovered.task_id, signal);
+      if (task.revision < recovered.revision) throw new ApiError(200, 'INVALID_RESPONSE');
+      journal = observe(journal, task);
+    } else {
+      const next = {...journal, attempted: {...journal.attempted, create: true}};
+      save(next, journal); journal = next;
+      task = await createAnfTask(scope, journal.body, journal.key, signal);
+      journal = observe(journal, task);
+    }
+    if (task.execution_id) return task;
+    if (task.file_archive.inputs.state !== 'VERIFIED') {
+      if (journal.attempted.upload || task.file_archive.inputs.state !== 'NOT_STAGED' || task.file_archive.inputs.files.length || task.state !== 'AWAITING_ORIGINAL') throw unknown();
+      signal.throwIfAborted();
+      const next = {...journal, attempted: {...journal.attempted, upload: true}};
+      save(next, journal); journal = next;
+      task = await waitForOriginal(uploadAnfOriginal(scope, task.task_id, file, signal));
+      signal.throwIfAborted();
+      journal = observe(journal, task);
+      if (task.file_archive.inputs.state !== 'VERIFIED') throw unknown();
+    }
+    if(journal.scheduled_for){
+      if(task.schedule_rejection)return task;
+      if(journal.attempted.schedule||task.dispatch_issued_at||task.state!=='PREPARED')throw unknown();
+      const next={...journal,attempted:{...journal.attempted,schedule:true}};
+      save(next,journal);journal=next;
+      task=await scheduleAnfTask(scope,task.task_id,journal.scheduled_for!,signal);
+      journal=observe(journal,task);
+      if(!task.execution_id||journal.phase!=='COMPLETE')throw unknown();
+      return task;
+    }
+    if (journal.attempted.dispatch || task.dispatch_issued_at || task.state !== 'PREPARED') throw unknown();
+    const next = {...journal, attempted: {...journal.attempted, dispatch: true}};
+    save(next, journal); journal = next;
+    task = await dispatchAnfTask(scope, task.task_id, signal);
+    journal = observe(journal, task);
+    if (!task.execution_id || journal.phase !== 'COMPLETE') throw unknown();
+    return task;
+  });
+}
+
+// A changed time is permitted only after a fresh authoritative read proves
+// that the original scheduled write did not apply. It is still the same task.
+export async function correctRejectedAnfSchedule(scope:AnfScope,expectedKey:string,dueAt:string,signal:AbortSignal,remindAt?:string):Promise<AnfTask>{
+  return exclusive(scope,async()=>{
+    const original=getPendingAnfSubmission(scope),due=normalizeAnfSchedule(dueAt);
+    if(!original||original.key!==expectedKey||!original.task_id||!original.scheduled_for||original.execution_id||
+      !original.attempted.schedule||due===original.scheduled_for||Date.parse(due)<=Date.now())throw storageError();
+    const task=await readAnfTask(scope,original.task_id,signal);assertMatched(task,original);
+    if(!task.schedule_rejection||normalizeAnfSchedule(task.schedule_rejection.due_at)!==original.scheduled_for||
+      task.execution_id||task.schedule_id||task.file_archive.inputs.state!=='VERIFIED')throw unknown();
+    signal.throwIfAborted();
+    const history=storageKey(scope)+':schedule-rejected:'+original.key+':'+encodeURIComponent(original.scheduled_for);
+    const encoded=JSON.stringify(original),previous=localStorage.getItem(history);
+    if(previous!==null&&previous!==encoded)throw storageError();
+    localStorage.setItem(history,encoded);if(localStorage.getItem(history)!==encoded)throw storageError();
+    const metadata=readAnfTaskMetadata(scope,original.key);
+    if(metadata?.notification?.preference.remind_at!==undefined){
+      if(remindAt===undefined)throw new Error('请同时确认新的提醒时间，不会自动修改或关闭原提醒。');
+      await reviseUnsubmittedAnfReminder(scope,original.key,original.task_id,original.scheduled_for,due,remindAt,signal);
+    }else if(remindAt!==undefined)throw new Error('本次只修正原排期，不新增提醒设置。');
+    const next:AnfSubmission={...original,scheduled_for:due,phase:'SCHEDULE_PENDING',attempted:{...original.attempted,schedule:true}};
+    save(next,original);
+    const corrected=await scheduleAnfTask(scope,original.task_id,due,signal);
+    observe(next,corrected);return corrected;
+  });
+}
+export async function archiveCompletedAnfSubmission(scope: AnfScope, expected:AnfSubmissionIdentity): Promise<void> {
+  return exclusive(scope, async () => {
+    const value = getPendingAnfSubmission(scope);
+    if (!value || value.phase !== 'COMPLETE'||value.key!==expected.key||value.task_id!==expected.task_id||value.execution_id!==expected.execution_id) throw storageError();
+    const key = storageKey(scope), historyKey = key + ':completed:' + value.key, encoded = JSON.stringify(value);
+    try {
+      const previous = localStorage.getItem(historyKey);
+      if (previous !== null && previous !== encoded) throw storageError();
+      localStorage.setItem(historyKey, encoded); if (localStorage.getItem(historyKey) !== encoded) throw storageError();
+      if (anfCanonical(getPendingAnfSubmission(scope)) !== anfCanonical(value)) throw storageError();
+      localStorage.removeItem(key); if (localStorage.getItem(key) !== null) throw storageError();
+      if (value.preparation) clearAnfWorkbookPreparation(scope,value.key);
+    } catch {throw storageError();}
+  });
+}

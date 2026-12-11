@@ -13,6 +13,7 @@ from openpyxl import Workbook
 import pytest
 
 from p4 import anf_preparation
+from p4.tools.anf.anf import workbooks
 from p4.pilot import create_pilot_app
 from p4.pilot_authority import PilotAuthority
 from p4.pilot_state import CorePilotState
@@ -54,7 +55,7 @@ def workbook():
 
 
 @pytest.fixture
-def api(tmp_path):
+def api(tmp_path, request):
     policy = {'actions': ['view', 'execute', 'file.upload']}
     def core(request):
         owner = request.headers.get('cookie', '').split(SESSION+'=')[-1].split(';')[0]
@@ -67,7 +68,7 @@ def api(tmp_path):
             })
         raise AssertionError(request.url)
     authority = PilotAuthority(ORIGIN, ORIGIN, None, transport=httpx.MockTransport(core))
-    app = create_pilot_app(tmp_path/'state', authority, SCOPES)
+    app = create_pilot_app(tmp_path/'state', authority, getattr(request, 'param', SCOPES))
     with TestClient(app, base_url=ORIGIN) as client:
         client.cookies.update({SESSION: 'employee-one', CSRF: 'synthetic-csrf'})
         yield client, policy, app.state.pilot
@@ -80,11 +81,19 @@ def post(api, route, selection, brand='ANF', *, content=None, **kwargs):
 
 
 @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
-def test_inspection_filters_and_additive_preview_use_original_rules(api, brand):
+def test_inspection_filters_and_additive_preview_use_original_rules(api, brand, monkeypatch):
     client, _, state = api
     content = workbook()
+    opened = []
+    original_open = workbooks.open_read_only
+    def track_open(path):
+        opened.append(path)
+        return original_open(path)
+    monkeypatch.setattr(workbooks, 'open_read_only', track_open)
     result = post(client, 'workbook-inspections', {}, brand, content=content)
     assert result.status_code == 200, result.text
+    assert len(opened) == 1
+    assert not opened[0].parent.exists()
     inspected = result.json()
     assert inspected['scope'] == {**scope(brand), 'brand': brand}
     assert inspected['standard_sha256'] == sha256(content).hexdigest()
@@ -111,6 +120,23 @@ def test_inspection_filters_and_additive_preview_use_original_rules(api, brand):
     assert filtered.json()['sheets'][0]['matched_rows'] == 1
     assert filtered.json()['additive_checked'] is False
     assert state.state.store.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 0
+
+
+def test_inspection_price_flags_keep_normalization_types_and_brand_scope(api):
+    client, _, _ = api
+    book = Workbook()
+    sheet = book.active
+    sheet.append(['Brand', 'Price Flag', '商品编号'])
+    for brand, flag in [(' HCO ', ' RL '), ('HCO', 'RL'), ('HCO', ' A '), ('HCO', ' '),
+                        ('HCO', None), ('HCO', 7), ('HCO', True), (' ', 'X'), ('ANF', 'X')]:
+        sheet.append([brand, flag, 'synthetic'])
+    buffer = BytesIO()
+    book.save(buffer)
+    book.close()
+    response = post(client, 'workbook-inspections', {}, 'HCO', content=buffer.getvalue())
+    assert response.status_code == 200
+    assert response.json()['sheets'][0]['price_flag_options'] == [
+        {'value': 'A', 'count': 1}, {'value': 'RL', 'count': 2}]
 
 
 def test_cascading_values_and_business_invalid_selections(api):
@@ -150,7 +176,7 @@ def test_permissions_checked_before_any_multipart_or_xlsx_read(api, monkeypatch,
     policy['actions'].remove(action)
     async def forbidden(*args, **kwargs):
         raise AssertionError('unauthorized file must not be parsed')
-        yield b''  # Starlette may obtain the generator before any request bytes are read.
+        yield  # Preserve Request.stream's lazy async-generator contract.
     monkeypatch.setattr(anf_preparation.Request, 'stream', forbidden)
     response = post(client, 'workbook-inspections', {}, content=b'not a workbook')
     assert response.status_code == 403
@@ -188,11 +214,12 @@ def test_bounds_duplicate_fields_and_temporary_cleanup(api, monkeypatch):
     monkeypatch.setattr(anf_preparation, 'TemporaryDirectory', temp)
     assert post(client, 'workbook-inspections', {}).status_code == 200
     assert post(client, 'workbook-inspections', {}, content=b'bad workbook').status_code == 422
+    assert len(paths) == 1  # Invalid ZIP data is rejected before creating a source file.
     # An early exception inside an open XLSX iterator must also release its ZIP handle.
     assert post(client, 'workbook-filter-values', dict(sheet_name='current', column_index=3,
         columns=[dict(column_index=3, values=['s:B'])])).status_code == 422
-    assert len(paths) == 3 and all(not p.exists() for p in paths)
-    monkeypatch.setattr(anf_preparation, 'MAX_FILE_BYTES', 16)
+    assert len(paths) == 2 and all(not p.exists() for p in paths)
+    monkeypatch.setattr(anf_preparation, 'original_file_limit', lambda scope: 16)
     assert post(client, 'workbook-inspections', {}, content=b'x'*17).status_code == 413
     assert client.post(PREFIX+'workbook-inspections', params=scope(), headers=WRITE, content=b'x'*65553).status_code == 413
     assert post(client, 'workbook-inspections', {}, content=b'').status_code == 422
@@ -279,3 +306,210 @@ def test_core_lookup_fails_closed_on_inconclusive_or_mismatched_readback(failure
         with pytest.raises(HTTPException) as error:
             state.find('employee', 'key', ('anf', APP))
         assert error.value.status_code == 503
+
+
+class PreparationFiles:
+    def __init__(self):
+        self.data, self.receipts = {}, {}
+        self.uploads = self.reads = 0
+    def receipt(self, scope, operation_id):
+        return self.receipts.get(operation_id)
+    def upload(self, scope, operation_id, role, name, content, sha256):
+        from p4.core_files import ServiceFileReceipt
+        self.uploads += 1
+        result = ServiceFileReceipt(operation_id, 'file'+operation_id, len(content), sha256, role, name)
+        self.receipts[operation_id] = result
+        self.data[operation_id] = content
+        return result
+    def read_original(self, scope, operation_id, **expected):
+        self.reads += 1
+        return self.data[operation_id]
+
+@pytest.fixture
+def stored_api(api, monkeypatch):
+    client, policy, workspace = api
+    files = PreparationFiles()
+    workspace.scopes = {(b,a,row['brand']+'0S01'):{**row,'shop_id':row['brand']+'0S01'}
+                        for (b,a,shop),row in workspace.scopes.items()}
+    monkeypatch.setitem(globals(),'scope',lambda brand='ANF': dict(brand_id=brand.lower(), application_id=APP,shop_id=brand+'0S01'))
+    workspace.service = files
+    monkeypatch.setattr(workspace.authority, 'bind', lambda request, task: None)
+    return client, policy, workspace, files
+
+def create_stored(client, content, key='prepare-one'):
+    return client.post(PREFIX+'workbook-preparations', params=scope(),
+        headers={**WRITE, 'Idempotency-Key':key}, files={'file':('original.xlsx',content)},data={'selection':'{}'})
+
+def test_stored_single_archive_freeze_and_recovery(stored_api, monkeypatch):
+    client, _, workspace, files = stored_api
+    raw = workbook()
+    initial = create_stored(client,raw)
+    assert initial.status_code == 200, initial.text
+    tid = initial.json()['preparation']['task_id']
+    assert files.uploads == 1
+    assert create_stored(client,raw).json() == initial.json() and files.uploads == 1
+    assert create_stored(client,raw+b'changed').status_code == 409
+    assert workspace.state.listing('employee-one','anf',APP,['ANF0S01'],0)['items'] == []
+    assert client.post('/api/p4/v1/tasks/'+tid+'/dispatch',headers=WRITE).status_code == 409
+    assert client.post('/api/p4/v1/tasks/'+tid+'/schedule',headers=WRITE,json={'due_at':'2099-01-01T00:00:00Z'}).status_code == 409
+    selection = dict(sheets=['current'],baseline_sheet='baseline',filters=[])
+    def preview():
+        return client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,
+            json={'preparation_id':tid,'selection':selection})
+    result = preview()
+    assert result.status_code == 200, result.text
+    assert preview().json() == result.json() and files.reads == 1
+    params = {**selection, 'activity_id':'P1','product_source':'DATA_QUERY'}
+    body = dict(parameters=params,preview_sha256=result.json()['preview_sha256'])
+    def freeze(value=body,key='prepare-one'):
+        return client.post(PREFIX+'workbook-preparations/'+tid+'/freeze',params=scope(),
+            headers={**WRITE,'Idempotency-Key':key},json=value)
+    assert freeze(key='wrong').status_code == 409
+    assert freeze({**body,'preview_sha256':'0'*64}).status_code == 409
+    monkeypatch.setattr(anf_preparation, 'read_selected_sheets', lambda *a,**k: pytest.fail('freeze parsed again'))
+    frozen = freeze()
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()['task_id'] == tid and frozen.json()['preparation_state'] == 'FROZEN'
+    assert not any(k.startswith('_') for k in frozen.json())
+    assert files.uploads == 1 and files.reads == 1
+    from fastapi import HTTPException
+    def deny(*args):
+        raise HTTPException(403, 'PERMISSION_DENIED')
+    monkeypatch.setattr(workspace,'leased',deny)
+    assert client.get('/api/p4/v1/tasks/'+tid+'/input/prepared').status_code == 403
+    monkeypatch.setattr(workspace,'leased',lambda request, task_id: workspace.state.get(task_id))
+    assert client.get('/api/p4/v1/tasks/'+tid+'/input/prepared').status_code == 409
+    protocol = {'X-P4-Anf-Protocol': 'AF_HCO_REVIEW_V1'}
+    assert client.get('/api/p4/v1/tasks/'+tid+'/input/prepared',
+                      headers={'X-P4-Anf-Protocol': 'ANF_COLLECTION_V1'}).status_code == 409
+    for change in ({'execution_contract': None}, {'shop_id': 'outside'}):
+        with monkeypatch.context() as wrong:
+            wrong.setattr(workspace, 'leased', lambda request, task_id: {**workspace.state.get(task_id), **change})
+            assert client.get('/api/p4/v1/tasks/'+tid+'/input/prepared', headers=protocol).status_code == 409
+    package = client.get('/api/p4/v1/tasks/'+tid+'/input/prepared', headers=protocol)
+    assert package.status_code == 200 and package.json()['sha256'] == frozen.json()['prepared_input_sha256']
+    def corrupt(current):
+        current['_prepared_input']['sheets'][0]['codes'] = ['TAMPERED']
+    workspace.state.mutate(tid,corrupt)
+    assert client.get('/api/p4/v1/tasks/'+tid+'/input/prepared', headers=protocol).status_code == 409
+    assert freeze().status_code == 200
+    assert freeze({**body,'parameters':{**params,'activity_id':'P2'}}).status_code == 409
+    lookup = client.get(PREFIX+'workbook-preparations',params={**scope(),'idempotency_key':'prepare-one'})
+    assert lookup.json()['task']['prepared_input_sha256'] == frozen.json()['prepared_input_sha256']
+    assert lookup.json()['inspection']['preparation']['task_id'] == tid
+    assert workspace.state.listing('employee-one','anf',APP,['ANF0S01'],0)['items'][0]['task_id'] == tid
+
+def test_stored_preparation_ownership_scope_and_size(stored_api, monkeypatch):
+    client, policy, workspace, files = stored_api
+    result = create_stored(client, workbook())
+    assert result.status_code == 200, result.text
+    tid = result.json()['preparation']['task_id']
+    body = {'preparation_id':tid,'selection':{'sheets':['current'],'filters':[]}}
+    client.cookies.set(SESSION,'employee-two')
+    assert client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,json=body).status_code == 404
+    client.cookies.set(SESSION,'employee-one')
+    assert client.post(PREFIX+'workbook-previews',params=scope('HCO'),headers=WRITE,json=body).status_code == 404
+    policy['actions'] = ['view','execute']
+    assert client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,json=body).status_code == 403
+    policy['actions'] = ['view','execute','file.upload']
+    monkeypatch.setattr(anf_preparation,'canonical', lambda value: b'x'*(12*1024**2+1))
+    assert client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,json=body).status_code == 413
+    assert not workspace.state.get(tid).get('_preparation_results')
+
+
+def test_preparation_concurrent_freezes_keep_one_input(stored_api):
+    from concurrent.futures import ThreadPoolExecutor
+    client, _, workspace, files = stored_api
+    created = create_stored(client,workbook()).json()
+    tid = created['preparation']['task_id']
+    selection = dict(sheets=['current'], filters=[])
+    preview = client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,
+        json={'preparation_id':tid,'selection':selection})
+    assert preview.status_code == 200, preview.text
+    def freeze(activity):
+        return client.post(PREFIX+'workbook-preparations/'+tid+'/freeze',params=scope(),
+            headers={**WRITE,'Idempotency-Key':'prepare-one'},json={
+                'parameters':{**selection,'activity_id':activity,'product_source':'DATA_QUERY'},
+                'preview_sha256':preview.json()['preview_sha256']})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(freeze,['P1','P2']))
+    assert sorted(r.status_code for r in responses) == [200,409]
+    task = workspace.state.get(tid)
+    assert task['_prepared_input']['binding']['parameters'] == task['parameters']
+    assert files.uploads == 1 and files.reads == 1
+
+
+def test_preparation_resumes_only_authoritative_not_staged(stored_api, monkeypatch):
+    client, _, workspace, files = stored_api
+    raw = workbook()
+    def unavailable(request, task):
+        raise HTTPException(503, 'SYNTHETIC_BIND_UNAVAILABLE')
+    monkeypatch.setattr(workspace.authority,'bind',unavailable)
+    assert create_stored(client,raw).status_code == 503
+    lookup = client.get(PREFIX+'workbook-preparations',params={**scope(),'idempotency_key':'prepare-one'}).json()
+    assert lookup['preparation']['original_state'] == 'NOT_STAGED' and files.uploads == 0
+    tid = lookup['preparation']['task_id']
+    monkeypatch.setattr(workspace.authority,'bind',lambda *args: None)
+    resumed = create_stored(client,raw)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()['preparation']['task_id'] == tid and files.uploads == 1
+
+
+def test_preparation_pending_recovery_never_resends_bytes(stored_api, monkeypatch):
+    from p4.core_files import ServiceFileReceipt
+    client, _, workspace, files = stored_api
+    raw = workbook()
+    attempts = []
+    def unknown(scope, operation_id, **kwargs):
+        attempts.append(operation_id)
+        raise httpx.ReadTimeout('synthetic unknown upload')
+    monkeypatch.setattr(files,'upload',unknown)
+    assert create_stored(client,raw).status_code == 503
+    query = {**scope(),'idempotency_key':'prepare-one'}
+    first = client.get(PREFIX+'workbook-preparations',params=query).json()
+    assert first['preparation']['original_state'] == 'PENDING'
+    assert create_stored(client,raw).status_code == 503 and len(attempts) == 1
+    task = workspace.state.get(first['preparation']['task_id'])
+    item = workspace.state.snapshot(task)['inputs']['files'][0]
+    op = item['operation_id']
+    files.receipts[op] = ServiceFileReceipt(op,'file'+op,len(raw),sha256(raw).hexdigest(),'original','original.xlsx')
+    files.data[op] = raw
+    recovered = client.get(PREFIX+'workbook-preparations',params=query).json()
+    assert recovered['preparation']['original_state'] == 'VERIFIED' and len(attempts) == 1
+
+
+@pytest.mark.parametrize('reject_second', [False, True])
+def test_issued_preview_survives_other_tab_and_capacity_rejection(stored_api, monkeypatch, reject_second):
+    client, _, workspace, files = stored_api
+    created = create_stored(client,workbook()).json()
+    tid = created['preparation']['task_id']
+    first_selection = dict(sheets=['current'],baseline_sheet='baseline',filters=[])
+    def preview(selection):
+        return client.post(PREFIX+'workbook-previews',params=scope(),headers=WRITE,
+            json={'preparation_id':tid,'selection':selection})
+    first = preview(first_selection)
+    assert first.status_code == 200, first.text
+    second_selection = dict(sheets=['current'],filters=[dict(sheet_name='current',price_flags=['OTHER'],columns=[])])
+    if reject_second:
+        with monkeypatch.context() as limit:
+            limit.setattr(anf_preparation,'canonical',lambda value: b'x'*(12*1024**2+1))
+            assert preview(second_selection).status_code == 413
+    else:
+        second = preview(second_selection)
+        assert second.status_code == 200, second.text
+        assert second.json()['preview_sha256'] != first.json()['preview_sha256']
+    # Tab A still owns its previously issued preview, even after tab B changed selection.
+    params = {**first_selection,'activity_id':'P1','product_source':'DATA_QUERY'}
+    frozen = client.post(PREFIX+'workbook-preparations/'+tid+'/freeze',params=scope(),
+        headers={**WRITE,'Idempotency-Key':'prepare-one'},
+        json={'parameters':params,'preview_sha256':first.json()['preview_sha256']})
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()['parameters'] == params
+    task = workspace.state.get(tid)
+    package = task['_prepared_input']
+    assert package['binding']['parameters'] == params
+    assert package['sheets'][0]['codes'] == ['SYNTHETIC01','SYNTHETIC02','SYNTHETIC02']
+    assert package['sheets'][0]['new_codes'] == ['SYNTHETIC02','SYNTHETIC02']
+    assert package['sheets'][1]['sheet_name'] == 'baseline'
+    assert package['sheets'][1]['codes'] == ['SYNTHETIC01']
+    assert files.uploads == 1

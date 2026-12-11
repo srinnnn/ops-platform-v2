@@ -18,6 +18,9 @@ func (a *App) registerReviewCollectionReads() {
 }
 
 func reviewCollectionProjection(row serviceTaskWorkspace, scope workspaceScope) (map[string]any, bool) {
+	if reviewPreparationDraft(row.Summary) {
+		return nil, false
+	}
 	var stored map[string]any
 	decoder := json.NewDecoder(bytes.NewBufferString(string(row.Summary)))
 	decoder.UseNumber()
@@ -111,6 +114,9 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 		// Never select payload: only the existing P4 public summary may leave storage.
 		columns := "sequence_id,task_key,employee_scope,task_id,employee_id,revision,summary"
 		project := func(row serviceTaskWorkspace) (map[string]any, error) {
+			if reviewPreparationDraft(row.Summary) {
+				return nil, nil
+			}
 			if q.employee != "" && row.EmployeeID != q.employee {
 				return nil, nil
 			}

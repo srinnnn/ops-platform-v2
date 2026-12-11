@@ -1,0 +1,9 @@
+.review-result-detail { font-variant-numeric: tabular-nums; }
+.review-result-detail h5 { margin-block: 16px 8px; font-size: 14px; }
+.review-result-detail details { padding-block: 8px; border-bottom: 1px solid var(--dw-line); }
+.review-result-detail summary { cursor: pointer; }
+.review-result-detail code { overflow-wrap: anywhere; }
+.review-result-detail td > div + div { margin-top: 8px; }
+.review-result-detail small { display: block; color: var(--dw-muted); }
+.review-result-detail .station-table { overflow: auto; }
+.review-collection-detail dd, .review-collection-detail code { overflow-wrap: anywhere; }

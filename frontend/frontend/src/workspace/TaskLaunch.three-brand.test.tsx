@@ -20,12 +20,12 @@ function open(brand:string,application:string,entry='P4_COLLECTOR_REVIEW',reason
   const app={application_id:application,module_id:'P4',name:'合成复查应用',active:true,revision:1,
     actions:['view','execute',...(upload?['file.upload']:[])]};
   vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/workbench-task-entry')?
-    {brand_id:brand,application_id:application,module_id:'P4',entry,reason} as never:path.startsWith('/me/task-notification-recipients')?{state:'AVAILABLE',items:[{recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e',display_name:'合成接收人'}],has_more:false} as never:{items:[],next_cursor:null} as never);
+    {brand_id:brand,application_id:application,module_id:'P4',entry,reason} as never:path.startsWith('/me/task-notification-self')?{state:'AVAILABLE',items:[{recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e',display_name:'合成接收人'}],has_more:false} as never:{items:[],next_cursor:null} as never);
   render(<MemoryRouter initialEntries={['/workspace/create?'+new URLSearchParams({brand_id:brand,module:'P4',application_id:application})]}>
     <TaskLaunch employee="fixture-owner" brand={brand} apps={[app]} directory={{brands:[{brand_id:brand,name:'合成品牌',status:'ACTIVE',access_epoch:1,revision:1}]}} onClose={vi.fn()}/>
   </MemoryRouter>);
   fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'保留本次任务设置'}});
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
 }
 it.each(scopes)('原弹窗打开三品牌准备并保留名称和定时，不创建执行：%s',async(brand,application)=>{
   open(brand,application);
@@ -48,11 +48,11 @@ it.each<[string,string,boolean]>([[scopes[0][0],scopes[1][1],true],[scopes[1][0]
   expect(screen.getByRole('button',{name:'创建任务'}).hasAttribute('disabled')).toBe(true);
 });
 
-it('原提醒接收对象随同名称传入准备，不在打开准备时发送消息',async()=>{
-  open(scopes[1][0],scopes[1][1]);await screen.findByText('当前应用暂无可用模板。');
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
-  fireEvent.change(screen.getByRole('searchbox',{name:'选择接收对象'}),{target:{value:'合成接收人'}});
-  fireEvent.click(await screen.findByRole('button',{name:'合成接收人'}));
+it.each(scopes)('本人提醒随同名称传入三品牌准备，不在打开准备时发送消息：%s',async(brand,application)=>{
+  open(brand,application);await screen.findByText('当前应用暂无可用模板。');
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
+  await waitFor(()=>expect(document.querySelector<HTMLInputElement>('[name="recipient_id"]')?.value).toBe('e18796eb-9547-4ac2-a61a-06c742e7743e'));
+  expect(screen.queryByRole('searchbox')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));await screen.findByRole('region',{name:'三品牌准备'});
   expect(preparation.mock.calls.at(-1)![0].flow.notification).toEqual({enabled:true,kind:'person',recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e'});
   expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);
@@ -96,7 +96,7 @@ it.each(scopes)('同范围定时核权期间保留原组件文件，核权恢复
   const ui=(snapshot:object,loading=false,granted=true,owner="fixture-owner")=><MemoryRouter initialEntries={['/workspace/create?'+new URLSearchParams({brand_id:brand,module:'P4',application_id:application})]}><TaskLaunch employee={owner} brand={brand} apps={loading?[]:[{...app,actions:granted?app.actions:['view']}]} directory={{brands:loading?[]:[{brand_id:brand,name:'合成品牌',status:'ACTIVE',access_epoch:1,revision:1}],accessSnapshot:snapshot,loading}} onClose={vi.fn()}/></MemoryRouter>;
   const view=render(ui({}));
   fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'保留同一准备'}});
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   await screen.findByText('当前应用暂无可用模板。');fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   const region=await screen.findByRole('region',{name:'三品牌准备'}),input=screen.getByLabelText('合成原表') as HTMLInputElement;
   const file=new File(['synthetic'],'same.xlsx');fireEvent.change(input,{target:{files:[file]}});
@@ -125,7 +125,7 @@ it('已打开准备后的实际403会清除旧组件文件，恢复授权不会�
   });
   const app={application_id:application,module_id:'P4',name:'合成复查应用',active:true,revision:1,actions:['view','execute','file.upload']};
   const ui=(snapshot:object)=><MemoryRouter initialEntries={['/workspace/create?'+new URLSearchParams({brand_id:brand,module:'P4',application_id:application})]}><TaskLaunch employee="fixture-owner" brand={brand} apps={[app]} directory={{brands:[{brand_id:brand,name:'合成品牌',status:'ACTIVE',access_epoch:1,revision:1}],accessSnapshot:snapshot}} onClose={vi.fn()}/></MemoryRouter>;
-  const view=render(ui({}));fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'合成准备'}});fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));await screen.findByText('当前应用暂无可用模板。');fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
+  const view=render(ui({}));fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'合成准备'}});fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));await screen.findByText('当前应用暂无可用模板。');fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   const region=await screen.findByRole('region',{name:'三品牌准备'});denied=true;view.rerender(ui({}));
   await screen.findByText('当前账号无权使用该应用创建任务。');expect(region.isConnected).toBe(false);
   denied=false;view.rerender(ui({}));await screen.findByText('当前应用暂无可用模板。');expect(screen.queryByRole('region',{name:'三品牌准备'})).toBeNull();
@@ -143,7 +143,7 @@ it.each([503,'network'] as const)('已核准同scope重核遇%s保原DOM文件�
   });
   const app={application_id:application,module_id:'P4',name:'合成复查应用',active:true,revision:1,actions:['view','execute','file.upload']};
   const ui=(snapshot:object)=><MemoryRouter initialEntries={['/workspace/create?'+new URLSearchParams({brand_id:brand,module:'P4',application_id:application})]}><TaskLaunch employee="fixture-owner" brand={brand} apps={[app]} directory={{brands:[{brand_id:brand,name:'合成品牌',status:'ACTIVE',access_epoch:1,revision:1}],accessSnapshot:snapshot}} onClose={vi.fn()}/></MemoryRouter>;
-  const view=render(ui({}));fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'失败时保留原准备'}});fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书发送执行提醒和需要人工介入的通知'}));await screen.findByText('当前应用暂无可用模板。');fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
+  const view=render(ui({}));fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'失败时保留原准备'}});fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));await screen.findByText('当前应用暂无可用模板。');fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   const region=await screen.findByRole('region',{name:'三品牌准备'}),input=screen.getByLabelText('合成原表') as HTMLInputElement,file=new File(['synthetic'],'same.xlsx');fireEvent.change(input,{target:{files:[file]}});
   broken=true;view.rerender(ui({}));await screen.findByText('暂时无法核对应用状态。');
   expect(region.isConnected).toBe(true);expect(region.closest('[hidden][inert]')).toBeTruthy();expect(preparation.mock.calls.at(-1)![0].suspended).toBe(true);

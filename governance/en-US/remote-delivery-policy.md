@@ -21,6 +21,8 @@ Server terminals reached by SSH, VNC or remote desktop allow explicit read-only 
 | backend/ | ops-core | main |
 | functions/ | ops-p1-data | master |
 
+Defaults remain unchanged. The owner-approved five-brand joint service delivery may additionally reuse only the existing `ops-p1-data` branch `codex/af-hco-p4-n13-15e7683`, application and build job. Arbitrary branches are not permitted. `scripts/check_delivery_source.py` retains source and company-object, per-file preservation, build and image checks. Service-only exclusions require the real base after the approved removals; canonical source and history remain intact, with no new deletion exemption.
+
 Reconcile approved files against each verified corporate base. Preserve corporate assets, history and rollback versions. Never replace a component repository with the whole monorepo. Portal retains its root build, Node 24, pnpm 11.19.0, Nginx, SIT and registry parameters. Review P2 asset assembly and P2/P3 same-origin routes. Core retains its 50 registered company-only paths, SIT profile, release files and root build context and adopts the shared-node image cleanup correction. Keep the Functions P4 pilot, verify P1 offline inputs, review formal P2 dependencies and workbench assembly separately, and retain opt-in P3 and Core authorization. Record P4-only, P1/P4 pilots, four-domain integration and formal four-domain delivery independently.
 
 <a id="gates"></a>

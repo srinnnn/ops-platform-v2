@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "APPEND_ONLY_DICTIONARY_SUPPLEMENT_BASELINE",
+  "checked_at": "2026-12-11",
+  "base_catalog_version": "2026-12-11-evidence-v1",
+  "base_catalog_sha256": "1ebdaa3fb499a49cfced4eea1b278e88a692290b15d704ef6a9e1a60a25ff61a",
+  "files": [
+    {
+      "file": "tencent-youshu-channel-export-20261211.json",
+      "sha256": "596ca861da395afa4175487066aad8c958cd72b588130dc6c0f489406df2c320"
+    },
+    {
+      "file": "tencent-youshu-channel-assessment-20261211.json",
+      "sha256": "59dd3bf4b79ff3c513c127d920bf707508e835600e21d56c7e08f16b61ab4fda"
+    }
+  ],
+  "status": "EXPORT_SCHEMA_AND_CURRENT_BACKEND_GAP_FROZEN"
+}

@@ -347,6 +347,30 @@ const fixture={
   ]
 };
 const catalog=()=>structuredClone(fixture);
+function exportCatalog(){
+  const value=catalog();
+  const exportFields=Array.from({length:24},(_,position)=>({
+    id:'synthetic-export-'+position,
+    name:position===0?'合成同名':'合成导出列'+(position+1),
+    source_id:'synthetic-export',
+    source_pointer:'/columns/'+position,
+    semantic_status:'unknown',
+    attributes:{definition:null,unit:null,grain:null,refresh_frequency:null},
+    references:[],
+    role:'export_column',
+    group_label:'合成导出分组',
+    position,
+    parent_candidates:[],
+  }));
+  return {...value,
+    coverage:{...value.coverage,export_column_occurrences:24},
+    sources:[...value.sources,{
+      id:'synthetic-export',kind:'provided_export_schema',origin:null,path:null,article_id:null,
+      evidence_file:'synthetic-export-schema.json',evidence_sha256:'c'.repeat(64),checked_at:'2026-12-11',
+    }],
+    datasets:value.datasets.map(item=>item.id==='synthetic-a'?{...item,export_fields:exportFields}:item),
+  };
+}
 const ready=()=>screen.findByRole('region',{name:'合成栏目甲 / 合成入口甲'});
 function fieldDetails(region:HTMLElement,name:string){
   return within(region).getAllByText(name,{selector:'summary'}).map(node=>node.closest('details')!);
@@ -371,6 +395,54 @@ it('同名页面标签和模型记录分开，未知属性不变成已确认类�
   expect(within(modelRecord).getByText('物理列 / 类型').nextElementSibling?.textContent).toBe('待核实 / 待核实');
   expect(screen.getByText(/出现次数包含重复，不代表唯一指标总数/)).toBeTruthy();
   expect(within(region).getByText('空名配置（1条）')).toBeTruthy();
+});
+it('导出列独立保留原顺序和来源，不冒充页面标签、模型身份或已确认口径',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue(exportCatalog());render(<PlatformDictionary/>);
+  const region=await ready();
+  expect(within(region).getByRole('heading',{name:'导出字段'})).toBeTruthy();
+  expect(within(region).getByText('已核对导出列名与顺序，模型身份和统计口径仍待核实。')).toBeTruthy();
+  const sameName=fieldDetails(region,'合成同名');expect(sameName).toHaveLength(3);
+  const exported=sameName.find(node=>within(node).queryByText('合成导出分组 · 导出列位置1'))!;
+  expect(exported).toBeTruthy();
+  expect(within(exported).queryByText(/页面位置|模型字段编号|组件字段编号|物理列|取数接口键/)).toBeNull();
+  expect(within(exported).getByText('定义待核实')).toBeTruthy();
+  for(const label of ['字段定义','单位','统计粒度','更新频率'])expect(ownAttribute(exported,label)).toBe('待核实');
+  expect(within(exported).getByText('用户提供的导出表结构 · 2026-12-11')).toBeTruthy();
+  expect(within(exported).queryByText('查看官方资料')).toBeNull();
+  const first=within(region).getByText('合成导出分组 · 导出列位置1');
+  const last=within(region).getByText('合成导出分组 · 导出列位置24');
+  expect(first.compareDocumentPosition(last)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('另已核对24次导出列出现。')).toBeTruthy();
+  expect(screen.getByText(/3次页面标签出现，2次有名模型配置出现/)).toBeTruthy();
+});
+it('只有导出字段的入口可搜索，空导出数组不显示新分组',async()=>{
+  const value=exportCatalog();
+  value.datasets=value.datasets.map(item=>({...item,ui_fields:[],model_fields:[]}));
+  vi.mocked(coreRequest).mockResolvedValue(value);render(<PlatformDictionary/>);await ready();
+  expect(screen.queryByText('当前所选范围未取得可展示字段，请查看入口的待核实范围。')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'合成导出列24'}});
+  const region=screen.getByRole('region',{name:'合成栏目甲 / 合成入口甲'});
+  expect(fieldDetails(region,'合成导出列24')).toHaveLength(1);
+  expect(screen.queryByText('没有匹配的字段。')).toBeNull();
+  expect(screen.queryByRole('heading',{name:'页面标签'})).toBeNull();
+  expect(screen.queryByRole('heading',{name:'模型配置'})).toBeNull();
+  expect(screen.queryByRole('region',{name:'合成栏目乙 / 合成入口乙'})).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:''}});
+  fireEvent.change(screen.getByRole('combobox',{name:'分析入口'}),{target:{value:'synthetic-a'}});
+  vi.mocked(coreRequest).mockResolvedValue({...value,catalog_version:'v1',datasets:value.datasets.map(item=>({...item,export_fields:[]}))});
+  // 重读后空数组仍是有效旧契约的可选增量，不产生空的导出分组。
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v1'}});
+  await ready();expect(screen.queryByRole('heading',{name:'导出字段'})).toBeNull();
+});
+it('旧资料v1缺少导出属性仍可查看并与新增版本切换',async()=>{
+  vi.mocked(coreRequest).mockResolvedValueOnce(exportCatalog()).mockResolvedValueOnce({...catalog(),catalog_version:'v1'});
+  render(<PlatformDictionary/>);await ready();
+  fireEvent.change(screen.getByRole('combobox',{name:'版本'}),{target:{value:'v1'}});await ready();
+  expect(screen.getByText('版本 v1')).toBeTruthy();
+  expect(screen.getByText('合成已匹配',{selector:'summary'})).toBeTruthy();
+  expect(screen.queryByRole('heading',{name:'导出字段'})).toBeNull();
+  expect(screen.queryByText(/另已核对.*导出列出现/)).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 it('相关参考不覆盖定义，已匹配定义和原名明示粒度分别呈现',async()=>{
   vi.mocked(coreRequest).mockResolvedValue(catalog());render(<PlatformDictionary/>);

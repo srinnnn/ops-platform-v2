@@ -1048,6 +1048,8 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及来源公式文字；未知属性为null，`verified_attributes`只列已确认的属性。`semantic_status`区分`unknown/related_reference/document_matched/configuration_label_explicit`；相关文档仅由`reference_only`关系引用，不等于已应用定义。`definitions`保存来源原文及定位、警示；`conventions`独立保存交易公告中的两条概念事实，限定为交易概念，不自动回填全部同名字段，也不执行公式或SQL。
 
 `sources`保留来源种类、证据文件名、SHA-256、核实日期、已核官方域名/路径及必要非秘密定位；`source_pointer`定位该证据内的原始出现位置。核实日期不等于厂商发布日期，来源文件摘要不等于整个目录摘要。版本存储、生成与维护方式见[资料存储说明](PLATFORM_DICTIONARY.md)。本契约与接口专项只证明后端行为，不替代Portal或真实SIT验收。
+2026-12-11资料v2追加可选`datasets[].export_fields`及`coverage.export_column_occurrences`：仅表示用户提供导出表的列名、顺序、分组与来源摘要，独立于`ui_fields`和`model_fields`，不作为已核模型、物理列、接口键或统计定义。来源种类`provided_export_schema`不声明官方域名；只保存脱离业务行的表结构证据。字段角色固定`export_column`，属性与口径保持未知。原v1省略新增可选属性，内容摘要不变；默认读取v2，显式v1仍可读。
+
 ## AF/HCO准备状态与派发
 
 AF/HCO新准备流程可先保存原件、创建草稿工作区并建立本人绑定；这些动作不代表可以执行。立即派发、排期及后续执行准入同时核对工作区摘要和私有`payload.task`的`preparation_state`：各自缺少字段时保留旧任务兼容，存在字段时必须为准确的`FROZEN`；显式null、`DRAFT`及其他值均拒绝。摘要和私有任务必须分别满足条件，不能仅凭原件已归档或其中一侧冻结放行。现有身份、权限、范围、绑定和执行校验继续生效。

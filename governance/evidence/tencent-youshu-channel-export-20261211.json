@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "kind": "USER_PROVIDED_EXPORT_SCHEMA",
+  "checked_at": "2026-12-11",
+  "input": {
+    "file_name": "Y25-MTD UV.xlsx",
+    "sha256": "e99c939b82515b99b9ae8bed4cf956e54c8833cde0e28b5d3d6044a918243726"
+  },
+  "provenance": {
+    "status": "provided_file_and_screenshot_association_not_backend_model_identity",
+    "user_claim": "业务表示从有数平台导出",
+    "report_id": "916",
+    "application_id": "9",
+    "origin": "https://youshu.tencent.com",
+    "path": "/dc/auto/report/page",
+    "navigation": [
+      "全触点分析",
+      "个性化报表",
+      "渠道分析"
+    ],
+    "screenshot_tabs": [
+      "场景值聚类",
+      "引流渠道"
+    ],
+    "matched_export_group": "场景值聚类 / 二级渠道明细表",
+    "screenshots": [
+      {
+        "file_name": "codex-clipboard-879ea196-3f6c-4f7b-aeb0-baadba99aae7.jpg",
+        "sha256": "a03f98a97d0b8d72bb727d8b1d5ee1b4a4b7400f353fdb1522f5e85be68bc30f"
+      },
+      {
+        "file_name": "codex-clipboard-6a61c699-86a0-4736-9c54-eabc6a66711e.jpg",
+        "sha256": "ab858955acfabcd1c83e33f2999fe0e37e8c69d34ba405fb51e44a8c34d3699b"
+      }
+    ]
+  },
+  "sheets": [
+    {
+      "name": "二级渠道明细表-2026-12-11 17-03-23",
+      "columns": [
+        {
+          "position": 0,
+          "name": "日期",
+          "cell": "A1"
+        },
+        {
+          "position": 1,
+          "name": "一级渠道",
+          "cell": "B1"
+        },
+        {
+          "position": 2,
+          "name": "小程序场景值",
+          "cell": "C1"
+        },
+        {
+          "position": 3,
+          "name": "一级渠道编码",
+          "cell": "D1"
+        },
+        {
+          "position": 4,
+          "name": "场景值ID",
+          "cell": "E1"
+        },
+        {
+          "position": 5,
+          "name": "PV",
+          "cell": "F1"
+        },
+        {
+          "position": 6,
+          "name": "UV",
+          "cell": "G1"
+        },
+        {
+          "position": 7,
+          "name": "加车次数",
+          "cell": "H1"
+        },
+        {
+          "position": 8,
+          "name": "加车人数",
+          "cell": "I1"
+        },
+        {
+          "position": 9,
+          "name": "下单人数",
+          "cell": "J1"
+        },
+        {
+          "position": 10,
+          "name": "下单订单数",
+          "cell": "K1"
+        },
+        {
+          "position": 11,
+          "name": "下单金额",
+          "cell": "L1"
+        },
+        {
+          "position": 12,
+          "name": "下单商品数",
+          "cell": "M1"
+        },
+        {
+          "position": 13,
+          "name": "成交人数",
+          "cell": "N1"
+        },
+        {
+          "position": 14,
+          "name": "成交订单数",
+          "cell": "O1"
+        },
+        {
+          "position": 15,
+          "name": "成交金额",
+          "cell": "P1"
+        },
+        {
+          "position": 16,
+          "name": "客单价",
+          "cell": "Q1"
+        },
+        {
+          "position": 17,
+          "name": "笔单价",
+          "cell": "R1"
+        },
+        {
+          "position": 18,
+          "name": "UV支付转化率",
+          "cell": "S1"
+        },
+        {
+          "position": 19,
+          "name": "支付商品数",
+          "cell": "T1"
+        },
+        {
+          "position": 20,
+          "name": "退款人数",
+          "cell": "U1"
+        },
+        {
+          "position": 21,
+          "name": "退款订单数",
+          "cell": "V1"
+        },
+        {
+          "position": 22,
+          "name": "退款金额",
+          "cell": "W1"
+        },
+        {
+          "position": 23,
+          "name": "退款商品数",
+          "cell": "X1"
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "仅保存列名、列顺序与来源摘要，不保存业务行",
+    "文件与截图能关联导出结构，不能证明后台模型ID、物理键、字段定义、去重或归因口径",
+    "不执行品牌映射、业务计算或导入"
+  ]
+}

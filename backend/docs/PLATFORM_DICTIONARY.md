@@ -21,3 +21,9 @@ Core负责版本化资料存储与只读投影。资料来自②固定证据清�
 旧十项样例及空样例从未发布，原字节归档于[未发布参考](platform-dictionary-unpublished/README.md)，不再嵌入或作为可读取历史版本，不为它们增加兼容结构。旧品牌字段字典及消费者不变。
 
 实际核实层级只从来源逐项继承；生成成功或存储测试通过不等于字段全集、全部口径、Portal或SIT验收通过。
+
+## 用户导出结构补充
+
+资料v2的`export_fields`单独保留用户提供导出列名、顺序及原分组，`export_column_occurrences`单独计数，不混入UI/模型出现次数。`provided_export_schema`只证明提供文件中的表结构，与截图报表的关联有独立核对记录，不证明后台模型身份或统计口径。24列均保留未知属性，BBI订单出入库来源未证实，不加入平台字段。
+
+补充生成器`backend/scripts/supplement_platform_dictionary_exports.py`先核原v1字节与新增冻结清单，再生成新文件；不读取业务行、不查询网络或推断字段口径。对应冻结元数据见`governance/evidence/tencent-youshu-channel-{export,assessment,baseline}-20261211.json`。当前916报表加载接口返回500的缺口照实保留，不能以页面兜底提示认定数据源确实未配置。原v1字节和摘要保留。

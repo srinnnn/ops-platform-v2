@@ -29,6 +29,10 @@ def link(scope=SCOPE):
     return "ops-p4-review://start?" + urlencode(scope)
 
 
+def anf_link(scope=SCOPE):
+    return "ops-anf-employee://review?" + urlencode(scope)
+
+
 def grant():
     return {
         **SCOPE,
@@ -48,6 +52,97 @@ class ImmediatePoll:
 
 
 class PortableReviewTests(unittest.TestCase):
+    def setUp(self):
+        # Only owned local HTTP is synthetic here; the exact new v1 producer
+        # contract is supplied rather than skipping capability negotiation.
+        original = httpx.Client
+        def capability(request):
+            self.assertEqual(request.url.path, "/api/review-capabilities")
+            self.assertEqual(request.headers["Authorization"], "Bearer fixture-local")
+            return httpx.Response(200, json={"contract_version": 1,
+                "application_id": "p4-anf-hco-review", "brands": ["ANF", "HCO"],
+                "checks": ["product_scope", "activity_label_conflicts"]})
+        def clients(*args, **kwargs):
+            if kwargs.get("base_url") == LOCAL_ORIGIN:
+                kwargs["transport"] = httpx.MockTransport(capability)
+            return original(*args, **kwargs)
+        self.client_patch = patch("p4.portable_review.httpx.Client", side_effect=clients)
+        self.client_patch.start()
+        self.addCleanup(self.client_patch.stop)
+
+    def test_portal_anf_link_normalizes_both_registered_brands(self):
+        for brand in (SCOPE["brand_id"], "ac21743329a6a4f80f7be4438c19c5ef"):
+            scope = SCOPE | {"brand_id": brand}
+            with self.subTest(brand=brand):
+                self.assertEqual(parse_start_url(anf_link(scope)), parse_start_url(link(scope)))
+        bape = SCOPE | {"brand_id": "b3fcfcc319ba669fae2a92780cc62601",
+                        "application_id": "p4-bape-price-verification"}
+        self.assertEqual(parse_start_url(link(bape)), bape)
+
+    def test_portal_anf_link_refuses_other_apps_and_untrusted_url_parts(self):
+        bape = SCOPE | {"brand_id": "b3fcfcc319ba669fae2a92780cc62601",
+                        "application_id": "p4-bape-price-verification"}
+        for invalid in (
+            anf_link(bape),
+            anf_link(SCOPE | {"brand_id": bape["brand_id"]}),
+            anf_link(SCOPE | {"brand_id": "unregistered"}),
+            anf_link(SCOPE | {"application_id": "p1-daily"}),
+            anf_link(SCOPE | {"task_id": "bad/id"}),
+            anf_link(SCOPE | {"task_id": ""}),
+            anf_link() + "&task_id=other",
+            anf_link() + "&%74ask_id=other",
+            anf_link() + "&portal_origin=https%3A%2F%2Fevil.invalid",
+            anf_link() + "&script=execute",
+            anf_link() + "#fragment",
+            anf_link() + "#",
+            link() + "#",
+            anf_link().replace("://review", "://user@review"),
+            anf_link().replace("://review", "://review.evil.invalid"),
+            anf_link().replace("://review", "://review:443"),
+            anf_link().replace("://review", "://review/"),
+            anf_link().replace("://review", "://start"),
+            anf_link().replace("ops-anf-employee", "ops-bape-employee"),
+            anf_link().replace("ops-anf-employee", "https"),
+            anf_link().replace("ops-anf-employee", "javascript"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                parse_start_url(invalid)
+
+    def test_portal_anf_link_exchanges_only_for_installation_origin_and_exact_task(self):
+        for brand in (SCOPE["brand_id"], "ac21743329a6a4f80f7be4438c19c5ef"):
+            scope = parse_start_url(anf_link(SCOPE | {"brand_id": brand}))
+            tabs, calls, runs = [], [], []
+
+            def fixture_core(request):
+                self.assertEqual(str(request.url), PORTAL + REDEEM)
+                body = json.loads(request.content)
+                self.assertEqual(set(body), {"code_verifier"})
+                calls.append(body)
+                return httpx.Response(200, json=grant() | scope)
+
+            def run(root, local_origin, stop, *, config, task_id, expires_at):
+                runs.append(task_id)
+                self.assertEqual(config["P4_DEVICE_ORIGIN"], PORTAL)
+                self.assertEqual(config["P4_DEVICE_BRAND_ID"], brand)
+                self.assertEqual(config["P4_DEVICE_APPLICATION_ID"], scope["application_id"])
+                self.assertEqual(local_origin, LOCAL_ORIGIN)
+
+            with self.subTest(brand=brand), TemporaryDirectory() as directory:
+                start_portable_review(
+                    scope, PORTAL, Path(directory), LOCAL_ORIGIN, "fixture-local", ImmediatePoll(),
+                    browser_open=lambda url: tabs.append(url) or True,
+                    transport=httpx.MockTransport(fixture_core), run=run,
+                )
+                self.assertFalse(list(Path(directory).iterdir()))
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(runs, [scope["task_id"]])
+            self.assertEqual(len(tabs), 1)
+            self.assertEqual(urlsplit(tabs[0]).netloc, "portal.invalid")
+            approved_scope = parse_qs(urlsplit(tabs[0]).fragment)
+            self.assertEqual(approved_scope["brand_id"], [brand])
+            self.assertEqual(approved_scope["task_id"], [scope["task_id"]])
+            self.assertNotIn(calls[0]["code_verifier"], tabs[0])
+
     def test_start_link_allows_exact_task_and_brand_scope(self):
         self.assertEqual(SCOPE, parse_start_url(link()))
         for invalid in (
@@ -148,6 +243,7 @@ class PortableReviewTests(unittest.TestCase):
             "P4_RESOURCE_GENERATION": 1,
             "P4_DEVICE_BEARER": "fixture-" + "d" * 40,
             "P4_LOCAL_TOOL_BEARER": "fixture-local",
+            "P4_ANF_PROTOCOL": "AF_HCO_REVIEW_V1",
         }
         for result in (True, ExecutionReconciliationRequired("needs confirmation")):
             with TemporaryDirectory() as directory, patch("p4.pilot_worker.Worker") as worker:
@@ -156,15 +252,50 @@ class PortableReviewTests(unittest.TestCase):
                     step.side_effect = result
                 else:
                     step.return_value = result
-                serve_pilot_device(
-                    Path(directory), LOCAL_ORIGIN, ImmediatePoll(), config=config,
-                    task_id=SCOPE["task_id"], expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
-                )
+                if isinstance(result, Exception):
+                    with self.assertRaisesRegex(ExecutionReconciliationRequired, "PILOT_TASK_RECONCILIATION_REQUIRED"):
+                        serve_pilot_device(Path(directory), LOCAL_ORIGIN, ImmediatePoll(), config=config,
+                            task_id=SCOPE["task_id"], expires_at=datetime.now(timezone.utc)+timedelta(minutes=2))
+                else:
+                    serve_pilot_device(Path(directory), LOCAL_ORIGIN, ImmediatePoll(), config=config,
+                        task_id=SCOPE["task_id"], expires_at=datetime.now(timezone.utc)+timedelta(minutes=2))
                 step.assert_called_once_with()
                 self.assertEqual(worker.call_args.kwargs["task_id"], SCOPE["task_id"])
         with TemporaryDirectory() as directory, patch("p4.pilot_worker.Worker") as worker:
-            serve_pilot_device(
-                Path(directory), LOCAL_ORIGIN, ImmediatePoll(), config=config,
-                task_id=SCOPE["task_id"], expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
-            )
+            with self.assertRaisesRegex(ExecutionReconciliationRequired, "PILOT_TASK_NOT_COMPLETED"):
+                serve_pilot_device(Path(directory), LOCAL_ORIGIN, ImmediatePoll(), config=config,
+                    task_id=SCOPE["task_id"], expires_at=datetime.now(timezone.utc)-timedelta(seconds=1))
             worker.return_value.step.assert_not_called()
+
+    def test_single_task_authority_loss_or_stop_is_not_success(self):
+        config = {"P4_DEVICE_ORIGIN":PORTAL,"P4_DEVICE_BRAND_ID":SCOPE["brand_id"],
+            "P4_DEVICE_APPLICATION_ID":SCOPE["application_id"],"P4_RESOURCE_ID":"fixture-resource",
+            "P4_RESOURCE_GENERATION":1,"P4_DEVICE_BEARER":"fixture-"+"d"*40,"P4_LOCAL_TOOL_BEARER":"fixture-local","P4_ANF_PROTOCOL":"AF_HCO_REVIEW_V1"}
+        for status in (401,403,410):
+            with self.subTest(status=status), TemporaryDirectory() as directory, patch("p4.pilot_worker.Worker") as worker:
+                request=httpx.Request('POST',PORTAL+'/api/core/v1/automation/executions/e/lease-checks')
+                response=httpx.Response(status,request=request)
+                worker.return_value.step.side_effect=httpx.HTTPStatusError('synthetic',request=request,response=response)
+                with self.assertRaisesRegex(ExecutionReconciliationRequired,"PILOT_TASK_AUTHORIZATION_UNAVAILABLE"):
+                    serve_pilot_device(Path(directory),LOCAL_ORIGIN,ImmediatePoll(),config=config,
+                        task_id=SCOPE['task_id'],expires_at=datetime.now(timezone.utc)+timedelta(minutes=2))
+                worker.return_value.step.assert_called_once_with()
+
+        with TemporaryDirectory() as directory, patch("p4.pilot_worker.Worker") as worker:
+            stop=Event()
+            worker.return_value.step.side_effect=lambda:stop.set()
+            with self.assertRaisesRegex(ExecutionReconciliationRequired,"PILOT_TASK_NOT_COMPLETED"):
+                serve_pilot_device(Path(directory),LOCAL_ORIGIN,stop,config=config,
+                    task_id=SCOPE['task_id'],expires_at=datetime.now(timezone.utc)+timedelta(minutes=2))
+            worker.return_value.step.assert_called_once_with()
+
+        # The retained non-portable service loop still defers reconciliation
+        # and exits normally when its own stop signal is set.
+        with TemporaryDirectory() as directory, patch("p4.pilot_worker.Worker") as worker:
+            stop=Event()
+            def deferred():
+                stop.set()
+                raise ExecutionReconciliationRequired('synthetic')
+            worker.return_value.step.side_effect=deferred
+            self.assertIsNone(serve_pilot_device(Path(directory),LOCAL_ORIGIN,stop,config={**config,"P4_ANF_PROTOCOL":"ANF_COLLECTION_V1"}))
+            worker.return_value.step.assert_called_once_with()

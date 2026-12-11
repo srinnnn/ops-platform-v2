@@ -7,7 +7,7 @@ from typing import Literal
 from datetime import date
 
 from fastapi import FastAPI, File, Header, UploadFile, HTTPException, Request, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
@@ -15,9 +15,6 @@ from starlette.concurrency import run_in_threadpool
 from .domain import CollectionError, LoginRequired, ReviewError
 from .service import ReviewService, Settings, hash_file
 from .workbooks import ColumnFilter, SheetFilter, inspect_workbook, read_filter_values, read_selected_sheets
-from .daily_api import DAILY_PLATFORM_CONTRACT_VERIFIED, register_daily_input_routes, register_daily_report_routes
-from .daily_records import DailyDraftConflict
-from .daily_service import DailyService
 from .archive_api import register_archive_routes, require_archive_token
 from .stop_receipts import ExecutionScope, configured_signers
 
@@ -65,18 +62,51 @@ class ReviewRequest(FilterPreviewRequest):
 
 
 def create_app(settings: Settings | None = None, browser_factory=None, *, archive_token=None) -> FastAPI:
+    """Historical local tool, including its retained daily-report features."""
+    return _create_app(settings, browser_factory, archive_token=archive_token, include_daily=True)
+
+
+def create_review_app(settings: Settings | None = None, browser_factory=None, *, archive_token=None) -> FastAPI:
+    """P4-only entry: never register or start the historical P1 daily service."""
+    if browser_factory is None:
+        from .pioneer import PioneerBrowser
+        browser_factory = PioneerBrowser  # Daily downloads are disabled by default.
+    return _create_app(settings, browser_factory, archive_token=archive_token, include_daily=False)
+
+
+class ReviewStaticFiles(StaticFiles):
+    """Expose only the reviewed P4 assets, including for direct/deep-link requests."""
+    allowed = frozenset({'tokens.css', 'style.css', 'filters.js', 'app.js'})
+
+    async def get_response(self, path, scope):
+        if path not in self.allowed:
+            raise HTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
+def _create_app(settings, browser_factory, *, archive_token, include_daily) -> FastAPI:
     service = ReviewService(settings or Settings.from_environment(), browser_factory, stop_signers=configured_signers())
-    try:
-        daily_service = DailyService(service)
-    except (OSError, ReviewError):
-        service.close()
-        raise
+    daily_service = None
+    if include_daily:
+        from .daily_api import DAILY_PLATFORM_CONTRACT_VERIFIED, register_daily_input_routes, register_daily_report_routes
+        from .daily_records import DailyDraftConflict
+        from .daily_service import DailyService
+        try:
+            daily_service = DailyService(service)
+        except (OSError, ReviewError):
+            service.close()
+            raise
 
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        daily_service.close()
-        await run_in_threadpool(service.close)
+        try:
+            yield
+        finally:
+            try:
+                if daily_service is not None:
+                    daily_service.close()
+            finally:
+                await run_in_threadpool(service.close)
 
     app = FastAPI(title='ANF 活动复核', lifespan=lifespan)
     if archive_token is None:
@@ -85,7 +115,8 @@ def create_app(settings: Settings | None = None, browser_factory=None, *, archiv
     if archive_token:
         register_archive_routes(app, service, archive_token)
     app.state.service = service
-    app.state.daily_service = daily_service
+    if daily_service is not None:
+        app.state.daily_service = daily_service
 
     @app.middleware('http')
     async def local_origin_only(request: Request, call_next):
@@ -104,9 +135,10 @@ def create_app(settings: Settings | None = None, browser_factory=None, *, archiv
     async def invalid_input(request, exc):
         return JSONResponse({'message': str(exc)}, status_code=422)
 
-    @app.exception_handler(DailyDraftConflict)
-    async def draft_conflict(request, exc):
-        return JSONResponse({'message': str(exc)}, status_code=409)
+    if include_daily:
+        @app.exception_handler(DailyDraftConflict)
+        async def draft_conflict(request, exc):
+            return JSONResponse({'message': str(exc)}, status_code=409)
 
     @app.exception_handler(CollectionError)
     async def unavailable_source(request, exc):
@@ -114,19 +146,29 @@ def create_app(settings: Settings | None = None, browser_factory=None, *, archiv
 
     @app.get('/')
     def index():
+        if not include_daily:
+            html = (STATIC / 'index.html').read_text(encoding='utf-8')
+            return HTMLResponse(html.replace('<a href="/daily">每日报数</a>', ''))
         return FileResponse(STATIC / 'index.html')
 
-    @app.get('/daily')
-    def daily_page():
-        return FileResponse(STATIC / 'daily.html')
+    @app.get('/api/review-capabilities')
+    def review_capabilities():
+        return {'contract_version': 1, 'application_id': 'p4-anf-hco-review',
+                'brands': ['ANF', 'HCO'],
+                'checks': ['product_scope', 'activity_label_conflicts']}
 
-    @app.get('/api/daily-capabilities')
-    def daily_capabilities():
-        return {'contract_version': 14, 'contract_status': 'FILE_AUTHORITY',
-                'confirmed_genders': daily_service.gender_confirmations(),
-                'input_preparation': True, 'report_generation': True,
-                'platform_collection': DAILY_PLATFORM_CONTRACT_VERIFIED,
-                'message': '以下载文件为依据，生成取消前主报及取消后补充数据；缺去年取消不影响主报。'}
+    if include_daily:
+        @app.get('/daily')
+        def daily_page():
+            return FileResponse(STATIC / 'daily.html')
+
+        @app.get('/api/daily-capabilities')
+        def daily_capabilities():
+            return {'contract_version': 14, 'contract_status': 'FILE_AUTHORITY',
+                    'confirmed_genders': daily_service.gender_confirmations(),
+                    'input_preparation': True, 'report_generation': True,
+                    'platform_collection': DAILY_PLATFORM_CONTRACT_VERIFIED,
+                    'message': '以下载文件为依据，生成取消前主报及取消后补充数据；缺去年取消不影响主报。'}
 
     @app.post('/api/session/connect')
     async def connect(brand: Literal['ANF','HCO'] = 'ANF'):
@@ -166,8 +208,9 @@ def create_app(settings: Settings | None = None, browser_factory=None, *, archiv
         finally:
             await file.close()
 
-    register_daily_input_routes(app, service, upload_workbook)
-    register_daily_report_routes(app, daily_service)
+    if include_daily:
+        register_daily_input_routes(app, service, upload_workbook)
+        register_daily_report_routes(app, daily_service)
 
     @app.post('/api/reviews', status_code=202)
     async def start_review(request: ReviewRequest, authorization: str = Header(default="")):
@@ -239,5 +282,6 @@ def create_app(settings: Settings | None = None, browser_factory=None, *, archiv
         except KeyError:
             raise HTTPException(status_code=404,detail='任务不存在或记录损坏')
 
-    app.mount('/static', StaticFiles(directory=STATIC), name='static')
+    files = StaticFiles if include_daily else ReviewStaticFiles
+    app.mount('/static', files(directory=STATIC), name='static')
     return app

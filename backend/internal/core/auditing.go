@@ -31,6 +31,9 @@ type auditInput struct {
 }
 
 func (a *App) registerAuditing() {
+	a.managementReadAuth("GET /api/core/v1/admin/review-collections", a.reviewCollections)
+	a.managementReadAuth("GET /api/core/v1/admin/review-collections/summary", a.reviewCollectionSummary)
+	a.managementReadAuth("GET /api/core/v1/admin/review-collections/{task_id}", a.reviewCollectionDetail)
 	a.managementReadAuth("GET /api/core/v1/me/task-notification-recipients", a.taskNotificationRecipients)
 	a.managementReadAuth("GET /api/core/v1/me/platform-tasks/{execution_id}", a.platformTaskDetail)
 	a.Auth("GET /api/core/v1/me/platform-tasks", a.platformTasks)

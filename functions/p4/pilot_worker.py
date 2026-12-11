@@ -3,33 +3,175 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from contextlib import ExitStack
 import hashlib
 import io
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from time import sleep
 from urllib.parse import urlsplit
+from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import httpx
 
-from .anf_archive import AnfArchive
 from .core_files import read_bytes
-from .file_archive import MAX_FILE_BYTES
-from .platform import digest
-from .web_authority import https_origin
-from .web_device_worker import ExecutionReconciliationRequired, Worker, persist, portable_stop_context
-from .web_employee import _id, _json
+from .file_archive import MAX_FILE_BYTES, original_file_limit
+from .core_files import digest
+from .core_files import https_origin
+from .web_device_worker import ExecutionReconciliationRequired, Worker, persist, portable_stop_context, stop_execution_context
+from .core_files import _id, _json
 
 LOG = logging.getLogger(__name__)
+AF_HCO_REVIEW_PROTOCOL = "AF_HCO_REVIEW_V1"
+ANF_COLLECTION_PROTOCOL = "ANF_COLLECTION_V1"
+
+
+class BrandCollectorWorker(Worker):
+    """Read back Functions facts and immutable archive, never the old local verdict."""
+    def __init__(self, *args, collector_control=None, **kwargs):
+        self.collector_control = collector_control
+        super().__init__(*args, **kwargs)
+        runner = self.runner
+        def run_once(remote, local, assignment, *, verify_lease):
+            pending = json.loads(self.journal.read_text('utf-8'))
+            if pending.get('brand_collector_started'):
+                raise ExecutionReconciliationRequired('BRAND_CAPTURE_RECONCILIATION_REQUIRED')
+            verify_lease()
+            persist(self.journal, {**pending, 'brand_collector_started': True})
+            return runner(remote, local, assignment, verify_lease=verify_lease)
+        self.runner = run_once
+
+    def step(self):
+        pending = json.loads(self.journal.read_text('utf-8')) if self.journal.exists() else {}
+        if pending.get('brand_collector_started') and 'report' not in pending:
+            raise ExecutionReconciliationRequired('BRAND_CAPTURE_RECONCILIATION_REQUIRED')
+        return super().step()
+
+    def read_back_result(self, assignment, report):
+        from .brand_capture_bridge import APPS
+        tool = next(k for k, value in APPS.items() if value == self.scope[1])
+        response = self.remote.get(
+            f"/api/p4/v1/{tool}/tasks/{_id(assignment['task_id'])}/collector-result",
+            headers=self.lease_headers(assignment))
+        if response.status_code == 409:
+            raise ExecutionReconciliationRequired('RESULT_READBACK_LEASE_UNCONFIRMED')
+        task = _json(response)
+        try:
+            fact, result = task['review_result'], task['result']
+            archive = task['file_archive']
+            files = archive['output']['files']
+            if (task['task_id'], task['execution_id'], task['brand_id'], task['application_id'], task['tool']) != (
+                    assignment['task_id'], assignment['execution_id'], *self.scope, tool):
+                raise ValueError()
+            sha = digest(result)
+            if (fact.get('producer') != 'FUNCTIONS' or fact.get('result_sha256') != sha or
+                    fact.get('standard_sha256') != task['standard_sha256'] or
+                    fact.get('capture_sha256') != task['capture_sha256'] or
+                    not re.fullmatch('[a-f0-9]{64}', task['standard_sha256']) or
+                    not re.fullmatch('[a-f0-9]{64}', task['capture_sha256']) or
+                    fact.get('outcome') != result['outcome'] or fact.get('complete') != result['complete'] or
+                    task.get('state') not in ('COMPLETED', 'INCOMPLETE') or
+                    report != {'result_id': task['task_id'], 'result_sha256': sha} or
+                    archive['state'] != 'VERIFIED' or archive['output']['state'] != 'VERIFIED' or
+                    len(files) != 1 or not isinstance(files[0]['sha256'], str) or
+                    not re.fullmatch('[a-f0-9]{64}', files[0]['sha256']) or type(files[0]['size']) is not int or files[0]['size'] <= 0):
+                raise ValueError()
+            output = {'file_id': _id(files[0]['file_id']), 'sha256': files[0]['sha256'], 'size': files[0]['size']}
+            if self.collector_control is not None:
+                from .collector_stop_receipts import collector_run_id
+                output['stop_context'] = {**stop_execution_context(assignment, task, self.rid, self.gen),
+                                          'local_run_id': collector_run_id(task['task_id'], sha, output)}
+                output['result_sha256'] = sha
+            return output
+        except (KeyError, ValueError, TypeError, IndexError):
+            raise ExecutionReconciliationRequired('BRAND_RESULT_READBACK_UNCONFIRMED') from None
+
+    def record_stop_proof(self, pending, assignment):
+        if self.collector_control is None:
+            return super().record_stop_proof(pending, assignment)
+        verified = pending['verified_output']
+        artifact = {key: verified[key] for key in ('file_id', 'sha256', 'size')}
+        proof = self.collector_control.proof(verified['stop_context'], artifact, verified['result_sha256'])
+        if pending.get('stop_proof') is not None and pending['stop_proof'] != proof:
+            raise ExecutionReconciliationRequired('STOP_PROOF_BINDING_MISMATCH')
+        if pending.get('stop_proof_receipt'):
+            return
+        if 'stop_proof' not in pending:
+            pending['stop_proof'] = proof
+            persist(self.journal, pending)
+        proof = pending['stop_proof']
+        response = self.remote.post('/api/p4/v1/tasks/' + assignment['task_id'] + '/stop-proof',
+                                    json=proof, headers=self.lease_headers(assignment))
+        if response.status_code in (409, 422):
+            raise ExecutionReconciliationRequired('STOP_PROOF_BINDING_UNCONFIRMED')
+        confirmed = _json(response)
+        if confirmed != {'task_id': assignment['task_id'], 'execution_id': assignment['execution_id'],
+                         'proof_sha256': digest(proof), 'state': 'RECORDED'}:
+            raise ExecutionReconciliationRequired('STOP_PROOF_RECEIPT_UNCONFIRMED')
+        pending['stop_proof_receipt'] = confirmed
+        persist(self.journal, pending)
+
+
+def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, launch_url,
+                         launch=None, wait=sleep, timeout=None, on_quiesced=None):
+    import time
+    import threading
+    import webbrowser
+    from .brand_capture_bridge import BrandCaptureBridge
+    from .collector_transport import CollectorSession
+    check_lease = verify_lease
+    lease_lock = threading.RLock()
+    def verify_lease():
+        # Both the polling thread and native RPC thread use Core's revisioned lease.
+        with lease_lock:
+            check_lease()
+    bridge = BrandCaptureBridge(remote, assignment, tool, verify_lease=verify_lease)
+    context = bridge.context()
+    parsed = urlsplit(launch_url)
+    if (parsed.scheme != 'chrome-extension' or not parsed.netloc or
+            any(c not in 'abcdefghijklmnop' for c in parsed.netloc) or len(parsed.netloc) != 32 or
+            parsed.path != '/collector.html' or parsed.query or parsed.fragment):
+        raise ValueError('COLLECTOR_LAUNCH_URL_REQUIRED')
+    with CollectorSession(bridge, channel) as session:
+        verify_lease()
+        if not (launch or webbrowser.open)(launch_url + '?p4_task=' + bridge.tid):
+            raise ValueError('COLLECTOR_LAUNCH_UNCONFIRMED')
+        # The existing task grant and verify_lease own the lifetime; coupon review
+        # may legitimately take longer than a generic ten-minute browser timeout.
+        deadline = time.monotonic() + timeout if timeout is not None else float('inf')
+        while time.monotonic() < deadline:
+            verify_lease()
+            with session.lock:
+                received = session.last_task is not None and session.consumed and not session.downloads
+            if received:
+                task = bridge.result()
+                archive = task.get('file_archive') or {}
+                checks = task.get('coupon_checks') or {}
+                coupon_ids = context.get('coupon_ids') or []
+                reviewed = (bool(coupon_ids) and set(checks) == set(coupon_ids) and
+                            all(value in ('passed', 'problem') for value in checks.values()))
+                if (task.get('result') is not None and archive.get('state') == 'VERIFIED' and
+                        (context.get('operation') != 'coupon' or tool != 'rapido' or
+                         reviewed)):
+                    report = {'result_id': bridge.tid, 'result_sha256': digest(task['result'])}
+                    break
+            wait(1)
+        else:
+            raise ExecutionReconciliationRequired('BRAND_CAPTURE_OUTCOME_UNKNOWN')
+    if on_quiesced is not None:
+        on_quiesced(bridge.tid, assignment['execution_id'], session.stop_facts)
+    return report
 
 
 def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
     tid, eid = _id(assignment["task_id"]), _id(assignment["execution_id"])
     path = f"/api/p4/v1/tasks/{tid}"
     headers = {
+        "X-P4-Anf-Protocol": "ANF_COLLECTION_V1",
         "X-P4-Execution-Id": eid,
         "X-P4-Lease-Id": _id(assignment["lease_id"]),
         "X-P4-Fencing-Token": str(assignment["fencing_token"]),
@@ -68,12 +210,129 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
     saved = json.loads(journal.read_bytes()) if journal.is_file() else {"execution_id": eid}
     if saved["execution_id"] != eid:
         raise ValueError("ANF_EXECUTION_RECONCILIATION_REQUIRED")
+    if "run_id" not in saved:
+        if any(key in saved for key in ("start_attempted", "review_id")):
+            raise ExecutionReconciliationRequired("ANF_LEGACY_RUN_RECONCILIATION_REQUIRED")
+        saved["run_id"] = uuid4().hex
+        persist(journal, saved)
+    run_id = saved["run_id"]
+    form = {
+        **{key: task[key] for key in ("task_id", "execution_id", "brand", "brand_id", "shop_id")},
+        "run_id": run_id, "p4_execution": proof_context,
+    }
+    listing = task.get("operation") == "anf_activity_list"
+    if listing:
+        if assignment.get("task_type") != "anf_activity_list":
+            raise ValueError("ANF_ACTIVITY_LIST_ASSIGNMENT_MISMATCH")
+    else:
+        if assignment.get("task_type") == "anf_activity_list":
+            raise ValueError("ANF_ACTIVITY_LIST_ASSIGNMENT_MISMATCH")
+        form.update(activity_id=task["parameters"]["activity_id"], source=task["parameters"].get("product_source", "DATA_QUERY"))
+    verify_lease()
+    progress("RUNNING")
+    reply = _json(local.post("/api/p4-activity-list-collections" if listing else "/api/p4-collections", json=form))
+    if reply != {"run_id": run_id}:
+        raise ValueError("ANF_COLLECTION_BINDING_MISMATCH")
+    while True:
+        verify_lease()
+        response = local.get("/api/p4-collections/" + run_id)
+        if response.status_code == 409:
+            progress("UNKNOWN")
+            raise ExecutionReconciliationRequired("ANF_COLLECTION_NOT_CONFIRMED")
+        data = _json(response)
+        if data.get("run_id") != run_id or data.get("state") not in {"COLLECTING", "COLLECTED"}:
+            raise ValueError("ANF_COLLECTION_BINDING_MISMATCH")
+        if data["state"] == "COLLECTED":
+            break
+        wait(2)
+    verify_lease()
+    response = remote.post(path + ("/anf-activity-list-collection" if listing else "/anf-collection"),
+                           headers=headers, json=data["collection"])
+    if response.status_code in (413, 422):
+        progress("UNKNOWN")
+        raise ExecutionReconciliationRequired("ANF_COLLECTION_REJECTED")
+    receipt = _json(response)
+    if ((receipt.get("task_id"), receipt.get("execution_id"), receipt.get("result_id")) != (tid, eid, run_id)
+            or not isinstance(receipt.get("result_sha256"), str) or len(receipt["result_sha256"]) != 64):
+        raise ValueError("RESULT_RECEIPT_MISMATCH")
+    return receipt
+
+
+def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
+    from .anf_archive import AnfArchive
+    from .collection_schema import Collection, EXECUTION_CONTRACT
+    from .review_result_schema import result_projection
+    tid, eid = _id(assignment["task_id"]), _id(assignment["execution_id"])
+    path = f"/api/p4/v1/tasks/{tid}"
+    headers = {
+        "X-P4-Anf-Protocol": AF_HCO_REVIEW_PROTOCOL,
+        "X-P4-Execution-Id": eid,
+        "X-P4-Lease-Id": _id(assignment["lease_id"]),
+        "X-P4-Fencing-Token": str(assignment["fencing_token"]),
+    }
+    verify_lease()
+    task = _json(remote.get(path + "/input", headers=headers))
+    if (
+        task.get("execution_contract") != EXECUTION_CONTRACT
+        or task.get("operation") != "activity_review"
+        or assignment.get("task_type") != "review"
+        or task.get("application_id") != "p4-anf-hco-review"
+        or task.get("shop_id") != {"ANF": "ANF0S01", "HCO": "HCO0S01"}.get(task.get("brand"))
+        or assignment["payload_ref"] != tid
+        or task["task_id"] != tid
+        or task["execution_id"] != eid
+        or task["tool"] != "anf"
+        or task["brand"] not in ("ANF", "HCO")
+        or any(assignment[k] != task[k] for k in ("brand_id", "application_id"))
+        or assignment.get("execution_target") != "EMPLOYEE_AGENT"
+    ):
+        raise ValueError("ANF_TASK_BINDING_MISMATCH")
+    proof_context = None
+    if portable:
+        proof_context = portable_stop_context(remote, assignment, task)
+        capability = local.get("/api/p4-stop-receipts/capabilities")
+        if not capability.is_success:
+            raise ExecutionReconciliationRequired("ANF_STOP_PROOF_CAPABILITY_UNAVAILABLE")
+        scopes = _json(capability).get("scopes")
+        exact_scope = {"brand_id": task["brand_id"], "store_id": task["shop_id"]}
+        if not isinstance(scopes, list) or exact_scope not in scopes:
+            raise ExecutionReconciliationRequired("ANF_STOP_PROOF_CAPABILITY_UNAVAILABLE")
+
+    def progress(status, collection=None):
+        if task.get("result_receipt") or (task.get("progress_status") == status and (collection is None or task.get('collection') == collection)):
+            return
+        form = {"revision": task.get("progress_revision", 0) + 1, "status": status}
+        if collection is not None:
+            form['collection'] = Collection.model_validate(collection).model_dump()
+        if _json(remote.post(path + "/progress", headers=headers, json=form)) != form:
+            raise ValueError("PROGRESS_RECEIPT_MISMATCH")
+        task.update(progress_revision=form["revision"], progress_status=status)
+        if collection is not None:
+            task['collection'] = form['collection']
+
+    saved = json.loads(journal.read_bytes()) if journal.is_file() else {"execution_id": eid}
+    if saved["execution_id"] != eid:
+        raise ValueError("ANF_EXECUTION_RECONCILIATION_REQUIRED")
     params = dict(task["parameters"])
     workbook = params.pop("workbook_id", None) or saved.get("workbook_id")
+    if saved.get('review_id') and task.get('execution_contract') == EXECUTION_CONTRACT:
+        # A restarted local service retains review records but not its in-memory
+        # workbook registry. Publish the interruption before consulting that registry.
+        recovered = _json(local.get('/api/reviews/' + _id(saved['review_id'])))
+        if recovered.get('state') == 'INTERRUPTED' and recovered.get('collection') is not None:
+            request = recovered.get('request') or {}
+            if (recovered.get('review_id') != saved['review_id'] or recovered.get('brand') != task['brand']
+                    or recovered.get('file_sha256') != task['standard_sha256']
+                    or request.get('activity_id') != params.get('activity_id')
+                    or request.get('sheets') != params.get('sheets')):
+                raise ExecutionReconciliationRequired('ANF_INTERRUPTED_SCOPE_MISMATCH')
+            verify_lease()
+            progress('UNKNOWN', recovered['collection'])
+            raise ExecutionReconciliationRequired('ANF_EXECUTION_INTERRUPTED')
     if not workbook:
         item = task["file_archive"]["inputs"]["files"][0]
         with remote.stream("GET", path + "/input/content", headers=headers) as res:
-            content = read_bytes(res, MAX_FILE_BYTES)
+            content = read_bytes(res, original_file_limit(task))
         if hashlib.sha256(content).hexdigest() != task["standard_sha256"]:
             raise ValueError("ANF_INPUT_CHANGED")
         verify_lease()
@@ -103,6 +362,11 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
     while True:
         verify_lease()
         review = _json(local.get("/api/reviews/" + rid))
+        if task.get('execution_contract') == EXECUTION_CONTRACT and review.get('collection') is not None:
+            collection = review['collection']
+            status = ('AUTH_EXPIRED' if collection['state'] == 'WAITING_LOGIN' else
+                      'UNKNOWN' if collection['state'] in {'FAILED', 'UNKNOWN', 'INCOMPLETE'} else 'RUNNING')
+            progress(status, collection)
         if review["state"] not in {"RUNNING", "PREPARED", "PENDING", "QUEUED"}:
             break
         wait(2)
@@ -133,7 +397,8 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
         product_check={"status": review["product_check"]["status"]},
         conflict_check={"status": review["conflict_check"]["status"]},
     )
-    details = {"review": summary, "output_sha256": sha, "output_size": len(data)}
+    details = {"review": summary, "output_sha256": sha, "output_size": len(data),
+               "review_result": result_projection(review)}
     verify_lease()
     receipt = _json(
         remote.post(path + "/results", headers=headers, json={"result_id": rid, "details": details})
@@ -179,13 +444,43 @@ def loopback_tool_origin(value):
     return value.rstrip("/")
 
 
-def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None):
+def anf_review_online(local):
+    """Probe the P4 contract, never the retained P1 daily-report service."""
+    response = local.get('/api/review-capabilities')
+    if not response.is_success:
+        return False
+    try:
+        payload = response.json()
+    except ValueError:
+        return False
+    return (isinstance(payload, dict)
+            and type(payload.get('contract_version')) is int
+            and payload['contract_version'] == 1
+            and payload.get('application_id') == 'p4-anf-hco-review'
+            and payload.get('brands') == ['ANF', 'HCO']
+            and payload.get('checks') == ['product_scope', 'activity_label_conflicts'])
+
+
+def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None):
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
-    tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape"}[app]
+    tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
+            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia"}[app]
+    protocol = env.get("P4_ANF_PROTOCOL", ANF_COLLECTION_PROTOCOL)
+    if protocol not in (ANF_COLLECTION_PROTOCOL, AF_HCO_REVIEW_PROTOCOL):
+        raise ValueError("INVALID_ANF_WORKER_PROTOCOL")
+    new_review = tool == "anf" and protocol == AF_HCO_REVIEW_PROTOCOL
+    if new_review and task_id is None:
+        raise ValueError("AF_HCO_PORTABLE_TASK_REQUIRED")
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
-    local_origin = loopback_tool_origin(local_origin)
+    collector = tool in ('rapido', 'columbia')
+    if collector and task_id is None:
+        raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
+    if collector and collector_control is None:
+        raise ValueError('COLLECTOR_STOP_CONTROL_REQUIRED')
+    internal_bape = tool == 'bape'
+    local_origin = 'http://127.0.0.1' if collector or internal_bape else loopback_tool_origin(local_origin)
     if task_id is not None:
         _id(task_id)
     if (task_id is None) != (expires_at is None):
@@ -195,12 +490,17 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
         return (expires_at - datetime.now(timezone.utc)).total_seconds() if expires_at else float("inf")
 
     bearer = env["P4_DEVICE_BEARER"]
-    token = env["P4_LOCAL_TOOL_BEARER"]
-    if not bearer or not token:
+    token = '' if collector else env["P4_LOCAL_TOOL_BEARER"]
+    if not bearer or (not collector and not token):
         raise ValueError("DEVICE_CONFIG_REQUIRED")
+    if internal_bape and (not env.get('P4_BAPE_COLLECTOR_ROOT') or not env.get('P4_BAPE_STOP_SIGNER_JSON')):
+        raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
+    if internal_bape and task_id is None:
+        raise ValueError('BAPE_TASK_SCOPED_GRANT_REQUIRED')
     root = Path(root) / digest([brand, app, rid, gen])
     root.mkdir(parents=True, exist_ok=True)
     with (
+        ExitStack() as local_runtime,
         httpx.Client(
             base_url=origin + "/api/core/v1/automation/",
             headers={"Authorization": "Bearer " + bearer},
@@ -213,6 +513,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 "Authorization": "Bearer " + bearer,
                 "X-P4-Resource-Id": rid,
                 "X-P4-Resource-Generation": str(gen),
+                **({"X-P4-Anf-Protocol": protocol} if tool == "anf" else {}),
             },
             trust_env=False,
             timeout=30,
@@ -221,8 +522,11 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             base_url=local_origin, headers={"Authorization": "Bearer " + token}, trust_env=False, timeout=30
         ) as local,
     ):
+        bape_local = None
+        bape_scope = None
 
         def run(remote, local, a, *, verify_lease):
+            nonlocal bape_local, bape_scope
             check_lease = verify_lease
 
             def verify_lease():
@@ -230,8 +534,22 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     raise RuntimeError("PILOT_DEVICE_STOPPING")
                 check_lease()
 
+            if tool in ('rapido', 'columbia'):
+                verify_lease()
+                current = _json(remote.get('/api/p4/v1/tasks/' + _id(a['task_id']) + '/input',
+                                           headers=Worker.lease_headers(a)))
+                portable_stop_context(remote, a, current)
+                report = run_brand_assignment(
+                    remote, a, tool=tool, verify_lease=verify_lease,
+                    channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'],
+                    on_quiesced=collector_control.rpc_stopped if collector_control is not None else None)
+                verify_lease()
+                worker.read_back_result(a, report)
+                return report
+
             if tool == "anf":
-                return run_anf_assignment(
+                runner = run_af_hco_review_assignment if new_review else run_anf_assignment
+                return runner(
                     remote,
                     local,
                     a,
@@ -240,10 +558,42 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     portable=task_id is not None,
                 )
             from .bape_employee import run_bape_assignment
+            from .bape_client_runtime import BapeClientRuntime, serve_bape_client
+            from .bape_stop_protocol import configured_signer
+            from .web_device_worker import stop_execution_context
+            from private_data import ensure_private_data_dir
 
-            return run_bape_assignment(remote, local, a, verify_lease=verify_lease, portable=task_id is not None)
+            verify_lease()
+            task = _json(remote.get(f"/api/p4/v1/tasks/{_id(a['task_id'])}/input", headers=Worker.lease_headers(a)))
+            if (task.get('task_id'), task.get('execution_id'), task.get('brand_id'),
+                    task.get('application_id'), task.get('tool')) != (
+                    a['task_id'], a['execution_id'], brand, app, 'bape'):
+                raise ValueError('BAPE_INPUT_SCOPE_MISMATCH')
+            scope = (portable_stop_context(remote, a, task) if task_id is not None else
+                     stop_execution_context(a, task, rid, gen))
+            if bape_local is None:
+                private_root = Path(env['P4_BAPE_COLLECTOR_ROOT']).absolute()
+                def verify_private_root():
+                    ensure_private_data_dir(private_root, allow_create=False)
+                verify_private_root()
+                contract = json.loads((private_root / 'catalog-export-contract.json').read_text(encoding='utf-8'))
+                if (contract.get('brand_code'), contract.get('store_id')) != ('BAPE', task['shop_id']):
+                    raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
+                signer = configured_signer(env['P4_BAPE_STOP_SIGNER_JSON'], task['shop_id'], token)
+                runtime = BapeClientRuntime(private_root, scope, contract['store_name'], signer,
+                                            verify_private_root=verify_private_root)
+                origin = local_runtime.enter_context(serve_bape_client(runtime, token))
+                bape_local = local_runtime.enter_context(httpx.Client(base_url=origin,
+                    headers={'Authorization':'Bearer ' + token}, trust_env=False, timeout=60))
+                bape_scope = scope
+                worker.local = bape_local
+            elif bape_scope != scope:
+                raise ExecutionReconciliationRequired('BAPE_CLIENT_TASK_SCOPE_MISMATCH')
+            return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None)
 
-        worker = Worker(
+        worker_type = BrandCollectorWorker if tool in ('rapido', 'columbia') else Worker
+        options = {'collector_control': collector_control} if collector else {}
+        worker = worker_type(
             core,
             remote,
             local,
@@ -252,29 +602,35 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             root / "assignment.json",
             scope=(brand, app),
             task_id=task_id,
+            runtime_version=(config or {}).get("P4_AGENT_VERSION", "1.0.0"),
             runner=run,
-            online=lambda local: local.get(
-                "/api/daily-capabilities" if tool == "anf" else "/api/v1/brands/BAPE/prices/status"
+            online=(lambda local: True) if tool in ('rapido', 'columbia', 'bape') else anf_review_online if new_review else lambda local: local.get(
+                "/api/p4-collections/capabilities" if tool == "anf" else "/api/v1/brands/BAPE/prices/status"
             ).is_success,
+            **options,
         )
         while not stop.is_set() and seconds_left() > 0:
             try:
                 finished = worker.step()
                 if task_id is not None and finished:
+                    if collector_control is not None:
+                        collector_control.completed()
                     return
             except ExecutionReconciliationRequired:
                 if task_id is not None:
                     LOG.warning("P4 task requires reconciliation. Local execution has stopped.")
-                    return
+                    raise ExecutionReconciliationRequired("PILOT_TASK_RECONCILIATION_REQUIRED") from None
                 LOG.warning("Pilot task deferred (ExecutionReconciliationRequired)")
             except httpx.HTTPStatusError as exc:
                 if task_id is not None and exc.response.status_code in {401, 403, 410}:
                     LOG.warning("P4 task authorization is unavailable. Local execution has stopped.")
-                    return
+                    raise ExecutionReconciliationRequired("PILOT_TASK_AUTHORIZATION_UNAVAILABLE") from None
                 LOG.warning("Pilot task deferred (%s)", type(exc).__name__)
             except (OSError, httpx.HTTPError, ValueError, RuntimeError, KeyError) as exc:
                 LOG.warning("Pilot task deferred (%s)", type(exc).__name__)
             stop.wait(max(0, min(5, seconds_left())))
+        if task_id is not None:
+            raise ExecutionReconciliationRequired("PILOT_TASK_NOT_COMPLETED")
 
 
 def main():
@@ -285,7 +641,7 @@ def main():
     parser = argparse.ArgumentParser(description="Serve a Core-leased P4 review on this employee device")
     parser.add_argument("--root", type=Path, required=True, help="Device-owned durable journal directory")
     parser.add_argument(
-        "--local-origin", required=True, help="Loopback origin of the installed review tool"
+        "--local-origin", help="Loopback origin of the installed review tool (ANF/BAPE only)"
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

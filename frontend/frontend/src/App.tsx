@@ -8,6 +8,8 @@ import OperationReceiptsPage from './admin/OperationReceiptsPage';
 import { operationReceiptsEnabled } from './api/operations';
 import { legacyRoute } from './workspace/catalog';
 import {pendingLocalPreparationLogin} from './workspace/reviewNavigation';
+import PilotHandoffPage from './workspace/PilotHandoffPage';
+import {parsePilotHandoff,rememberPilotLogin,pendingPilotLoginPath,clearPilotLogin} from './workspace/pilotHandoff';
 import './portal.css';
 import './layout/portal-daylight.css';
 
@@ -15,6 +17,14 @@ import EmployeeWorkspace from './workspace/EmployeeWorkspace';
 import EmployeeClientDownload from './downloads/EmployeeClientDownload';
 import {rememberDeviceBindingLogin,pendingDeviceBindingLogin,clearResumedDeviceBinding} from './downloads/deviceBindingNavigation';
 import StationCockpit from './admin/StationCockpit';
+import {registeredReviewTool} from './workspace/reviewEnrollment';
+
+function releasedHandoff(hash:string) {
+  const value=parsePilotHandoff(hash);
+  return value&&(value.application_id==='p4-anf-hco-review'&&
+    ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(value.brand_id)
+      ||registeredReviewTool(value.brand_id,value.application_id))?value:null;
+}
 
 function LegacyBrandEntry() {
   const {brandId,applicationId}=useParams();
@@ -32,11 +42,17 @@ function AuthenticatedApplication() {
   useEffect(()=>{const old=legacyRoute(location.hash);if(old) navigate(old,{replace:true});},[location.hash,navigate]);
   useEffect(()=>{window.scrollTo?.(0,0);},[location.pathname]);
   useEffect(()=>{if(auth.status==='authenticated')clearResumedDeviceBinding(location.pathname,location.search,location.hash);},[auth.status,location.pathname,location.search,location.hash]);
+  useEffect(()=>{if(auth.status==='authenticated'&&location.pathname==='/p4/connect')clearPilotLogin();},[auth.status,location.pathname,location.hash]);
   if(auth.status==='booting' || auth.status==='anonymous' || auth.status==='error') {
-    return <LoginPage beforeLogin={()=>rememberDeviceBindingLogin(location.pathname,location.search,location.hash)}/>;
+    return <LoginPage beforeLogin={()=>{
+      rememberDeviceBindingLogin(location.pathname,location.search,location.hash);
+      if(location.pathname==='/p4/connect'&&releasedHandoff(location.hash))rememberPilotLogin(location.hash);
+    }}/>;
   }
   const resume=import.meta.env.MODE==='local-biore'?pendingLocalPreparationLogin(auth.user?.employee_id):null;
-  const landing=pendingDeviceBindingLogin() ?? resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');
+  const pendingPilot=pendingPilotLoginPath();
+  const pilotResume=pendingPilot&&releasedHandoff(pendingPilot.slice(pendingPilot.indexOf('#')))?pendingPilot:null;
+  const landing=pendingDeviceBindingLogin() ?? pilotResume ?? resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');
   if(location.pathname==='/home') return <Navigate to={landing} state={resume?.state} replace/>;
   if(location.pathname==='/login') return <Navigate to={landing} state={resume?.state} replace/>;
   if(location.pathname==='/' && !legacyRoute(location.hash)) return <Navigate to={landing} state={resume?.state} replace/>;
@@ -51,7 +67,9 @@ function AuthenticatedApplication() {
     <Route path="/brands/:brandId" element={<LegacyBrandEntry/>}/>
     <Route path="/downloads" element={employee('员工机客户端',<EmployeeClientDownload/>)}/>
     <Route path="/welcome" element={<Navigate replace to={landing}/>}/>
-    <Route path="/p4/connect" element={<Navigate replace to="/workspace"/>}/>
+    <Route path="/p4/connect" element={releasedHandoff(location.hash)
+      ?employee('本机复查',<PilotHandoffPage key={scope+location.hash} handoff={releasedHandoff(location.hash)}/> )
+      :<Navigate replace to="/workspace"/>}/>
     {operationReceiptsEnabled() && <Route path="/operations" element={employee('我的操作',<OperationReceiptsPage employeeId={user.employee_id}/>)}/>}
     <Route path="/assets" element={<Navigate to={user.is_superadmin?'/admin/assets':'/workspace'} replace/>}/>
     <Route path="/admin" element={<Navigate to="/admin/cockpit" replace/>}/>

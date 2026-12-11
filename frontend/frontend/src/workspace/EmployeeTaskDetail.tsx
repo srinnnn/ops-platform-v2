@@ -1,4 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
+import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
+import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
 import {dispatchLabel, isDispatchModule, type DispatchRow} from '../api/platformTasks';
@@ -26,6 +28,7 @@ const errors: Record<string,string> = {
 
 type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[]};
 export default function EmployeeTaskDetail(props:DetailProps){
+  if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
 }
 function CoreTaskDetail({row, brands, apps}: {

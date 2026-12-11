@@ -41,7 +41,7 @@ jobs:
             python3 scripts/check_governance.py
             bash scripts/ci-security.sh --all
           fi
-          python3 scripts/check_delivery_source.py
+          python3 scripts/check_delivery_source.py --candidate
           python3 scripts/check_boundaries.py
           python3 -m unittest discover -s scripts
       - id: select

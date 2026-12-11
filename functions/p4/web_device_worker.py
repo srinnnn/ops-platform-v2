@@ -10,14 +10,19 @@ from uuid import uuid4
 
 import httpx
 
-from .platform import digest
-from .web_authority import APP, BRAND, https_origin
-from .web_employee import _id, _json, run_web_assignment
+from .core_files import digest
+from .core_files import APP, BRAND, https_origin
+from .core_files import _id, _json
 
 LOG = logging.getLogger(__name__)
 VERSION = "1.0.0"
 SHA256 = re.compile(r"[a-f0-9]{64}")
 COMPLETION_STATES = ("UPLOAD_PENDING", "VALIDATING", "EXECUTION_COMPLETED")
+
+
+def run_web_assignment(*args, **kwargs):
+    from .web_employee import run_web_assignment as deliver
+    return deliver(*args, **kwargs)
 
 
 class ExecutionReconciliationRequired(ValueError):
@@ -59,7 +64,8 @@ def collector_online(local):
 
 class Worker:
     def __init__(self, core, remote, local, resource, generation, journal, *, scope=(BRAND, APP),
-                 runner=None, online=None, task_id=None):
+                 runner=None, online=None, task_id=None, runtime_version=VERSION):
+        self.runtime_version = runtime_version
         self.scope = scope
         self.task_id = task_id
         self.runner, self.online = runner or run_web_assignment, online or collector_online
@@ -75,7 +81,7 @@ class Worker:
         row = _json(self.core.get(self.resource))
         return _json(self.core.post(self.resource + "/heartbeats", json={
             "resource_generation": self.gen, "expected_revision": row["revision"], "event_id": uuid4().hex,
-            "runtime_version": VERSION, "observed_at": datetime.now(timezone.utc).isoformat()}))
+            "runtime_version": self.runtime_version, "observed_at": datetime.now(timezone.utc).isoformat()}))
 
     @staticmethod
     def lease_headers(assignment):

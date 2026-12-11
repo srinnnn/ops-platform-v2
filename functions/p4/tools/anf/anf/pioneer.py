@@ -100,6 +100,18 @@ def parse_product_search_response(data: object, offset: int, size: int, allow_fu
     return total,codes
 
 
+def _page_product_codes(snapshot: dict) -> list[str]:
+    if snapshot['headers'] != ['商品信息', '商品名称', '销售价', '上下架状态']:
+        raise CollectionError('商品预览字段发生变化')
+    codes = []
+    for row in snapshot['rows']:
+        match = re.search(r'SPU编码:\s*(\S+)', row[0]) if row and isinstance(row[0], str) else None
+        if not match:
+            raise CollectionError('商品记录缺失 SPU 编码')
+        codes.append(match[1])
+    return codes
+
+
 def product_scope_sha256(payload: dict) -> str:
     scope={key:value for key,value in payload.items() if key not in ('offset','size')}
     return sha256(json.dumps(scope,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
@@ -250,7 +262,14 @@ class PageAccumulator:
         return self.count
 
 
-SNAPSHOT_JS = """root => {
+# Read the store and the requested data in one synchronous browser evaluation.
+SCOPED_DOM = """([root, expectedStore]) => {
+ const selected=document.querySelectorAll('.unex-org-select .ant-select-selection-selected-value');
+ if(selected.length!==1 || selected[0].innerText.trim()!==expectedStore)return null;
+"""
+
+DETAIL_JS = SCOPED_DOM + "return document.querySelector(root)?.innerText ?? null;}"
+SNAPSHOT_JS = SCOPED_DOM + """
  const e=document.querySelector(root); if(!e)return null;
  const pagination=e.querySelector('.ant-pagination');
  const total=pagination?.innerText.match(/共\\s*(\\d+)\\s*条/);
@@ -472,6 +491,14 @@ class PioneerBrowser:
         self._ensure_store(page)
         return page
 
+    def _scoped_dom(self, page, script, root):
+        self._allowed(page)
+        value = page.evaluate(script, [root, self.store])
+        self._allowed(page)
+        if value is None:
+            raise CollectionError("店铺或数据区域已变化，本次采集已停止")
+        return value
+
     def _snapshot(self, page, root: str, expected_page: int = 1, previous: list | None = None) -> dict:
         self._check()
         self.stage = f"等待 {root} 第 {expected_page} 页"
@@ -485,14 +512,15 @@ class PioneerBrowser:
         }""", arg=[root, expected_page, previous])
         except PlaywrightTimeout as exc:
             self._allowed(page)
-            observed = page.evaluate(SNAPSHOT_JS, root)
+            observed = self._scoped_dom(page, SNAPSHOT_JS, root)
             self.evidence.append({"kind": "page_timeout", "expected_page": expected_page,
                                   "observed_page": observed['page'] if observed else None,
                                   "source_total": observed['total'] if observed else None,
                                   "row_count": len(observed['rows']) if observed else 0})
             raise CollectionError(f"分页等待超时：预期第 {expected_page} 页；未重试，已保留页级证据") from exc
-        snapshot = page.evaluate(SNAPSHOT_JS, root)
-        self._allowed(page)
+        snapshot = self._scoped_dom(page, SNAPSHOT_JS, root)
+        if snapshot['loading'] or snapshot['page'] != expected_page or snapshot['total'] is None:
+            raise CollectionError("当前页已变化，本次采集已停止")
         return snapshot
 
     def _set_page_size(self, page, root: str):
@@ -559,8 +587,7 @@ class PioneerBrowser:
         page.locator('main tr.ant-table-row').get_by_text('查看', exact=True).click()
         page.get_by_text('促销详情', exact=True).last.wait_for(state='visible')
         page.wait_for_function("key=>{const t=document.querySelector('main')?.innerText||'';return t.includes('展示标签：')&&t.includes(key);}", arg=activity_id)
-        self._assert_store(page)
-        source_activity = parse_detail_text(page.locator('main').inner_text(), activity_id, record['status'])
+        source_activity = parse_detail_text(self._scoped_dom(page, DETAIL_JS, 'main'), activity_id, record['status'])
         activity = apply_list_validity(source_activity, record)
         self.evidence.append({"kind": "activity_detail", **source_activity.public()})
         if 'original_end' in record:
@@ -634,9 +661,13 @@ class PioneerBrowser:
             self.product_progress.update(page=number,retry_count=attempt)
             transient=False;reply=None
             try:
+                self._assert_store(page)
+                if payload.get('storeCode') != [PRODUCT_STORE_CODES[self.brand]]:
+                    raise CollectionError('商品查询店铺与采集任务不一致')
                 projected=deepcopy(payload);projected['returnFields']=['spuCode']
                 reply=page.context.request.post(PRODUCT_SEARCH_URL,data=projected,
                       timeout=min(self.page_timeout,self.deadline-monotonic())*1000,max_redirects=0)
+                self._assert_store(page)
                 status=reply.status
                 if status==401 or 300<=status<400:raise LoginRequired('商品数据查询登录失效，请手动登录后新建任务')
                 if status in (502,503,504):transient=True
@@ -714,14 +745,7 @@ class PioneerBrowser:
         while True:
             self.product_progress.update(page=number)
             snap = self._snapshot(page, '[role="dialog"]', number)
-            page_codes = []
-            if snap['headers'] != ['商品信息', '商品名称', '销售价', '上下架状态']:
-                raise CollectionError("商品预览字段发生变化")
-            for row in snap['rows']:
-                match = re.search(r"SPU编码:\s*(\S+)", row[0]) if row else None
-                if not match:
-                    raise CollectionError("商品记录缺失 SPU 编码")
-                page_codes.append(match[1])
+            page_codes = _page_product_codes(snap)
             pages.add(number, snap['total'], page_codes)
             if on_page:on_page(ProductPage(number,snap['total'],tuple(page_codes),'PAGE','',0,
                                           datetime.now(SHANGHAI).isoformat(),activity_id,self.store))
@@ -738,12 +762,32 @@ class PioneerBrowser:
             self.product_progress.update(page=number)
             self._snapshot(page, '[role="dialog"]', number, snap['rows'])
         pages.finish()
-        # Re-preview the unchanged filter to verify source total and first page did not change.
-        dialog.get_by_role('button', name='预览筛选结果', exact=True).click()
-        verify = self._snapshot(page, '[role="dialog"]', 1)
-        first_codes = [re.search(r"SPU编码:\s*(\S+)", row[0])[1] for row in verify['rows']]
-        if verify['total'] != pages.total or first_codes != codes[:len(first_codes)]:
-            raise CollectionError("采集首尾校验发现商品范围变化")
+        # Re-preview with the same page-size policy, then actually reread the
+        # last captured page. Equal total/first-page rows cannot prove its data.
+        last_page = number
+        try:
+            dialog.get_by_role('button', name='预览筛选结果', exact=True).click()
+            self._snapshot(page, '[role="dialog"]')
+            self._set_page_size(page, '[role="dialog"]')
+            verify = self._snapshot(page, '[role="dialog"]', 1)
+            first_codes = _page_product_codes(verify)
+            if verify['total'] != pages.total or first_codes != codes[:pages.evidence[0]['row_count']]:
+                raise CollectionError('采集首尾校验发现商品范围变化')
+            for number in range(2, last_page + 1):
+                next_button = dialog.locator('.ant-pagination-next')
+                if 'ant-pagination-disabled' in (next_button.get_attribute('class') or ''):
+                    raise CollectionError('商品末页复查分页提前结束')
+                next_button.click()
+                verify = self._snapshot(page, '[role="dialog"]', number, verify['rows'])
+                if verify['total'] != pages.total:
+                    raise CollectionError('商品末页复查发现总数变化')
+            last_codes = _page_product_codes(verify)
+            if (last_codes != codes[len(codes)-pages.evidence[-1]['row_count']:]
+                    or 'ant-pagination-disabled' not in (dialog.locator('.ant-pagination-next').get_attribute('class') or '')):
+                raise CollectionError('商品采集末页复查发现数据或分页状态变化')
+        except (CollectionError, PlaywrightError):
+            product_evidence.update(status='UNKNOWN', end_check='UNKNOWN')
+            raise
         product_evidence.update(status="COMPLETE", total=pages.total, end_check="PASS")
         dialog.get_by_role('button', name='关 闭', exact=True).click()
         return activity, codes

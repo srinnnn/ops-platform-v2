@@ -39,31 +39,9 @@ def check(release, state):
         assert sidecar.get("/api/application").status_code == 404
         assert sidecar.post(PREFIX+"batches/abc/execute").status_code == 404
         assert sidecar.post(PREFIX+"verifications",headers={"Origin":"https://other.example"}).status_code == 403
-        source=BytesIO()
-        wb=Workbook()
-        wb.active.title="Fixture"
-        wb.active.append(["PLU","目标价"])
-        wb.active.append(["ABCDEFGHIJKLM","12.30"])
-        wb.save(source)
-        data=source.getvalue()
-        h={"Idempotency-Key":"test-verify"}
-        def upload():
-            receipt = sidecar.post(PREFIX+"files", files={"file":("target.xlsx",data)},headers=h)
-            assert receipt.status_code == 201, receipt.text
-            return receipt.json()
-        f=upload()
-        assert f["file_id"]==upload()["file_id"]
-        assert f["sha256"]==sha256(data).hexdigest()
-        mapping={"sheet":"Fixture","header_row":1,"code_column":1,"price_column":2,"grain":"PLU"}
-        with patch.object(runtime.service.backend,"submit_catalog_export") as submit:
-            batch = sidecar.post(PREFIX+"verifications",json={"file_id":f["file_id"],"mapping":mapping},headers=h)
-            assert batch.status_code == 200, batch.text
-            bid = batch.json()["id"]
-            runtime.service.pool.submit(lambda:None).result(timeout=15)
-            info=sidecar.get(PREFIX+"batches/"+bid).json()
-            assert info["request"]["mode"] == "VERIFY"
-            assert info["verification_run"]["phase"] == "BLOCKED"
-            submit.assert_not_called()
+        assert sidecar.post(PREFIX+"files").status_code == 404
+        assert sidecar.post(PREFIX+"verifications").status_code == 404
+        assert sidecar.get(PREFIX+"status").json()["capabilities"]["catalog_export_verification"] is False
 
 
 if __name__ == "__main__":

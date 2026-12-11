@@ -12,13 +12,11 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .platform import canonical
+from .core_files import canonical
+from .bape_stop_protocol import StopReceiptState, CollectionReceiptState, configured_signer, ID, RUN_ID, APP, SHA256_PATTERN
 from .web_device_worker import persist
 
 
-ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
-RUN_ID = r"^[a-f0-9]{32}$"
-APP = "p4-bape-price-verification"
 
 
 class Execution(BaseModel):
@@ -33,34 +31,14 @@ class Execution(BaseModel):
     resource_generation: int = Field(gt=0)
     lease_id: str = Field(pattern=ID)
     fencing_token: int = Field(gt=0)
-    input_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    input_sha256: str = Field(pattern=SHA256_PATTERN)
 
 
 class ReceiptRequest(Execution):
     local_run_id: str = Field(pattern=RUN_ID)
 
 
-def configured_signer(raw, store, bearer):
-    if raw is None:
-        return None
-    try:
-        data = json.loads(raw)
-        if (data.keys() != {"brand_id", "store_id", "key_id", "key_file"} or data["store_id"] != store
-                or not all(re.fullmatch(ID, data[k]) for k in ("brand_id", "store_id", "key_id"))):
-            raise ValueError
-        path = Path(data["key_file"])
-        if not path.is_absolute() or path.resolve() != path:
-            raise ValueError
-        with path.open("rb") as source:
-            encoded = source.read(128).strip()
-        if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", encoded) or encoded == bearer.encode():
-            raise ValueError
-        key = urlsafe_b64decode(encoded + b"=")
-        if len(key) != 32 or urlsafe_b64encode(key).rstrip(b"=") != encoded:
-            raise ValueError
-        return data["brand_id"], data["key_id"], key
-    except (AttributeError, OSError, TypeError, ValueError):
-        raise ValueError("BAPE_STOP_SIGNER_CONFIG_INVALID") from None
+
 
 
 def _scope(model, raw):
@@ -85,63 +63,12 @@ def _close_run(service, run_id):
             and all(getattr(backend, name) is None for name in ("context", "page", "_pw", "_lock")))
 
 
-class BapeStopReceipts:
-    def __init__(self, root, store, signer):
-        if root.resolve() != root:
-            raise ValueError("BAPE_STOP_STATE_PATH_INVALID")
-        root.mkdir(exist_ok=True)
-        self.root, self.store = root, store
-        self.brand, self.key_id, self.key = signer
-        self.active = None
-        self.close_future = None
-        for path in root.glob("*.json"):
-            row = self._read(path)
-            if self._saved_receipt(row) is None:
-                # The old browser owner may have disappeared before proving closure.
-                raise ValueError("BAPE_STOP_PRIOR_EXECUTION_UNKNOWN")
-
-    def _path(self, task_id):
-        return self.root / (sha256(task_id.encode()).hexdigest() + ".json")
+class BapeStopReceipts(StopReceiptState):
+    error = HTTPException
 
     @staticmethod
-    def _read(path):
-        if path.resolve() != path or path.stat().st_nlink != 1:
-            raise ValueError("BAPE_STOP_STATE_PATH_INVALID")
-        return json.loads(path.read_text(encoding="utf-8"))
-
-    def _saved_receipt(self, row):
-        receipt = row.get("receipt")
-        if receipt is None:
-            return None
-        payload, signature = receipt["payload"], receipt["signature"]
-        binding = {**row["scope"], "local_run_id": row["run_id"], "key_id": self.key_id}
-        if (payload["brand_id"], payload["store_id"]) != (self.brand, self.store) or any(
-                payload.get(name) != value for name, value in binding.items()):
-            raise ValueError("BAPE_STOP_STORED_RECEIPT_INVALID")
-        if not hmac.compare_digest(signature, hmac.digest(self.key, canonical(payload), "sha256").hex()):
-            raise ValueError("BAPE_STOP_STORED_RECEIPT_INVALID")
-        return receipt
-
-    def begin(self, scope, task_key, body, file_hash):
-        scope = _scope(Execution, scope)
-        if (scope["brand_id"], scope["store_id"], scope["task_id"], scope["input_sha256"]) != (
-            self.brand, self.store, task_key, file_hash,
-        ):
-            raise HTTPException(409, "BAPE_STOP_BINDING_MISMATCH")
-        path = self._path(scope["task_id"])
-        fields = {"scope": scope, "request_sha256": sha256(canonical(body)).hexdigest()}
-        if path.exists():
-            row = self._read(path)
-            if any(row[name] != value for name, value in fields.items()):
-                raise HTTPException(409, "BAPE_STOP_BINDING_CONFLICT")
-            if row.get("batch_id"):
-                return row["batch_id"], False
-            return None, False
-        if self.active is not None:
-            raise HTTPException(409, "BAPE_STOP_PREVIOUS_RUN_PENDING")
-        persist(path, fields)
-        self.active = scope["task_id"]
-        return None, True
+    def validate_scope(raw, receipt=False):
+        return _scope(ReceiptRequest if receipt else Execution, raw)
 
     def started(self, task_id, batch):
         path = self._path(task_id)
@@ -155,34 +82,8 @@ class BapeStopReceipts:
             raise HTTPException(409, "BAPE_STOP_BINDING_MISMATCH")
         persist(path, {**row, "batch_id": batch_id, "run_id": run_id})
 
-    def receipt(self, raw, service):
-        expected = _scope(ReceiptRequest, raw)
-        run_id = expected.pop("local_run_id")
-        path = self._path(expected["task_id"])
-        if not path.exists():
-            raise HTTPException(404, "BAPE_STOP_RUN_BINDING_NOT_FOUND")
-        row = self._read(path)
-        if row["scope"] != expected or row.get("run_id") != run_id:
-            raise HTTPException(404, "BAPE_STOP_RUN_BINDING_NOT_FOUND")
-        receipt = self._saved_receipt(row)
-        if receipt is not None:
-            return receipt
-        if self.active != expected["task_id"]:
-            raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
-        if self.close_future is None:
-            self.close_future = service.pool.submit(_close_run, service, run_id)
-        if not self.close_future.done():
-            raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
-        if self.close_future.exception() is not None:
-            raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
-        if self.close_future.result() is not True:
-            self.close_future = None
-            raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
-        payload = {
-            **expected, "local_run_id": run_id, "key_id": self.key_id, "version": "P4_STOP_V1",
-            "stopped_at": datetime.now(timezone.utc).isoformat(), "active_operations": 0, "control_channel": "CLOSED",
-        }
-        receipt = {"payload": payload, "signature": hmac.digest(self.key, canonical(payload), "sha256").hex()}
-        persist(path, {**row, "receipt": receipt})
-        self.active = self.close_future = None
-        return receipt
+    close_run = staticmethod(_close_run)
+
+
+class BapeCollectionStopReceipts(CollectionReceiptState, BapeStopReceipts):
+    pass

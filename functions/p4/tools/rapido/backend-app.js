@@ -1,3 +1,4 @@
+import {platformTask,collectorContext,submitCapture} from './brand-capture.js';
 import {createIssueHandling,handlingCounts} from './issue-handling.js';
 import {DiskTask,isExtension} from './native-records.js?v=issue-handling-20261026';
 import {RESULT_HEADERS,matchesResult,appendResultCells} from './result-view.js?v=issue-handling-20261026';
@@ -47,6 +48,16 @@ function invalidate(){handling.reset();report=null;selected=null;$('export').dis
 async function store(){const value={report,names,logs,date:new Date().toISOString(),issueHandling:handling.records,diskManifest:diskTask?.manifest};if(diskTask)await diskTask.finish(value);try{if(JSON.stringify(value).length>6000000){log('结果过大，请导出 CSV；未保存历史。');return;}if(globalThis.chrome?.storage?.local)await chrome.storage.local.set({backendReview:value});else localStorage.setItem('backendReview',JSON.stringify(value));}catch{log('无法保存历史，请导出结果。');}}
 for(const id of [...Object.keys(labels),'map-one','map-zero','confirm'])$(id).onchange=()=>{if(id!=='confirm')$('confirm').checked=false;invalidate();status.textContent='文件或规则已变化，请重新复核。';};
 $('run-backend').onclick=async()=>{
+ if(platformTask()){
+  if(busy)return;busy=true;
+  try{
+   if(!$('confirm').checked)throw Error('请先确认本批数据及字段对应。');
+   const context=await collectorContext('rapido');if(context.operation!=='listing_after')throw Error('任务类型不一致');
+   const task=await submitCapture(context,{collection_complete:true,files:{backend:$('backend').files[0]}});
+   report=task.result;display();status.textContent='中台复核完成，原任务已保存。';
+  }catch(error){status.textContent=error.message;}finally{busy=false;}
+  return;
+ }
  if(busy)return;status.className='';if(!$('backend').files[0]){status.textContent='请选择后台商品导出表。';return;}if(!Object.keys(labels).some(k=>k!=='backend'&&$(k).files[0])){status.textContent='请至少提供一份复核依据表。';return;}if(!$('confirm').checked){status.textContent='请先确认本批数据及字段对应。';return;}
  busy=true;invalidate();logs=[];names={};diskTask=null;const controls=[...card.querySelectorAll('input,select,button')];controls.forEach(n=>n.disabled=true);
  try{if(isExtension())diskTask=await DiskTask.create('post',Object.fromEntries(Object.keys(labels).map(id=>[id,$(id).files[0]])),{mapping:{'1':$('map-one').value,'0':$('map-zero').value}});const data={mapping:{'1':$('map-one').value}};if($('map-zero').value)data.mapping['0']=$('map-zero').value;for(const id of Object.keys(labels)){const f=$(id).files[0];if(!f)continue;status.textContent='正在读取 '+f.name;names[id]=f.name;data[id]=await readExcel(f);log(`${labels[id]}：${f.name}`);}if(diskTask)await diskTask.confirmP4();report=reviewBackend(data);log('规则：上架空白跳过；仅对调价清单所列货号的全部 SKU 核对销售价→吊牌价、促销价/换购价→促销价（导出表可名为售价）及促销起止时间；吊牌价与促销价分别核对，允许不同；上架清单中的未调价商品按清单吊牌价核对促销价；其余商品跳过价格复核；时间按分钟。');log('跟随映射：'+JSON.stringify(data.mapping));log('完成：'+JSON.stringify(report.counts));for(const n of report.notices)log(n);await store();display();status.textContent=diskTask?'复核完成，记录已保存：'+diskTask.directory.displayPath:'网页预览复核完成；未连接本机日志组件。';}catch(e){if(diskTask)await diskTask.fail(e).catch(()=>{});invalidate();status.className='error';status.textContent=e.message;log('复核失败：'+e.message);$('summary-title').textContent='复核未完成';$('summary-text').textContent=e.message;}finally{busy=false;controls.forEach(n=>n.disabled=false);}

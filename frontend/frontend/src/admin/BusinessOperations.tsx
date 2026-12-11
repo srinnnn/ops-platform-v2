@@ -6,6 +6,7 @@ import DetailDrawer from './DetailDrawer';
 import BusinessDetailFacts from './BusinessDetailFacts';
 import BusinessExceptions from './BusinessExceptions';
 import BusinessOutcomeTrend from './BusinessOutcomeTrend';
+import ReviewCollections from './ReviewCollections';
 import './business-operations.css';
 
 const domains = {
@@ -98,6 +99,7 @@ export default function BusinessOperations({summary,scopeLabel,scope,detailsDisa
       </div>
     </section>
     {detail && detailRows && <DetailDrawer closeLabel="关闭派发明细" title={domains[detail.domain].label+'派发明细'} trigger={detail.trigger} onClose={()=>setDetail(null)}>
+      {detail.domain==='P4'&&<ReviewCollections scope={scope && {...scope,application:summary.application || scope.application}}/>}
       <BusinessDetailFacts scope={scope && {...scope,application:summary.application || scope.application}} moduleId={detail.domain}/>
       <p className="business-operations-note">同一 Core 汇总快照</p>
       {unclassified>0 && <p className="business-operations-note">另有 {value(unclassified)} 条派发缺少可核验的业务域归属。</p>}

@@ -144,6 +144,10 @@ class ReviewRecords:
                 evidence = json.loads(path.read_text(encoding='utf-8'))
                 job.update(state='INTERRUPTED', finished_at=local_now().isoformat(),
                            progress='上次运行异常中断；保留已完成分项，不自动重新采集')
+                collection = job.get('collection')
+                if isinstance(collection, dict) and collection.get('schema_version') == 1:
+                    collection.update(state='UNKNOWN', error_code='INTERNAL_ERROR',
+                                      updated_at=job['finished_at'], finished_at=job['finished_at'])
                 job.setdefault('errors', []).append({'phase':'task','code':'PROCESS_INTERRUPTED',
                                                      'message':'上次任务未正常结束，未完成分项仍为未完成'})
                 evidence['result'] = job

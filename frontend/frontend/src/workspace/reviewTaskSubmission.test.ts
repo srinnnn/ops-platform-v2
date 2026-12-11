@@ -1,0 +1,83 @@
+import {webcrypto} from 'node:crypto';
+import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import {prepareReviewTask,confirmReviewTask,readReviewSubmission,renewReviewSetting,type ReviewTask} from './reviewTaskSubmission';
+import {reviewRequest} from './reviewEnrollment';
+import {saveExecutionName} from '../api/executionNames';
+import {saveTaskNotification} from '../api/taskNotifications';
+import {getOperation} from '../api/operations';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
+vi.mock('./reviewEnrollment',async original=>({...await original<typeof import('./reviewEnrollment')>(),reviewRequest:vi.fn()}));
+vi.mock('../api/executionNames',async original=>({...await original<typeof import('../api/executionNames')>(),saveExecutionName:vi.fn()}));
+vi.mock('../api/taskNotifications',async original=>({...await original<typeof import('../api/taskNotifications')>(),saveTaskNotification:vi.fn()}));
+vi.mock('../api/operations',async original=>({...await original<typeof import('../api/operations')>(),getOperation:vi.fn()}));
+const scope={employee_id:'owner',brand_id:'44fb5b8cf9f4700a8ca57bd06605377e',application_id:'p4-columbia-review',shop_id:'synthetic-shop'};
+const task:ReviewTask={...scope,task_id:'a'.repeat(32),standard_sha256:'b'.repeat(64),state:'PREPARED'};
+const signal=()=>new AbortController().signal;
+beforeEach(()=>{localStorage.clear();vi.stubGlobal('crypto',webcrypto);Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async(_name:unknown,_options:unknown,fn:(lock:object)=>unknown)=>fn({})}});});
+afterEach(()=>{vi.unstubAllGlobals();vi.resetAllMocks();});
+it('立即执行先取得同任务真实执行编号，再沿原帮手保存名称与提醒',async()=>{
+  const create=vi.fn(async()=>task),flow={taskName:'离线原表核对',plannedTime:null,notification:{enabled:true,kind:'person',recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e'} as const};
+  await prepareReviewTask(scope,{original:'same hash'},flow,create,signal());
+  vi.mocked(reviewRequest).mockImplementation(async(path)=>path.endsWith('/dispatch')?{...task,execution_id:'real-eid',state:'QUEUED'}:task);
+  const current=await confirmReviewTask(scope,task,signal());
+  expect(current.execution_id).toBe('real-eid');expect(create).toHaveBeenCalledTimes(1);
+  expect(reviewRequest).toHaveBeenCalledWith('tasks/'+task.task_id+'/dispatch',expect.anything(),undefined,undefined,'POST');
+  expect(saveExecutionName).toHaveBeenCalledWith('owner','real-eid',expect.objectContaining({display_name:flow.taskName}),expect.anything());
+  expect(saveTaskNotification).toHaveBeenCalledWith('owner','real-eid',expect.objectContaining({preference:flow.notification}),expect.anything());
+  expect(readReviewSubmission(scope)).toBeNull();expect(readReviewSubmission(scope,task.task_id)?.execution_id).toBe('real-eid');
+});
+it('定时原样传due_at，不能默改立即；读回必须同一排期',async()=>{
+  const due='2099-01-01T08:00:00.000Z';await prepareReviewTask(scope,{}, {taskName:'定时核对',plannedTime:due},async()=>task,signal());
+  vi.mocked(reviewRequest).mockImplementation(async path=>path.endsWith('/schedule')?{...task,execution_id:'scheduled-eid',schedule_id:'sid',scheduled_for:due,state:'SCHEDULED'}:task);
+  await confirmReviewTask(scope,task,signal());
+  expect(reviewRequest).toHaveBeenCalledWith('tasks/'+task.task_id+'/schedule',expect.anything(),{due_at:due},undefined,'POST');
+  expect(vi.mocked(reviewRequest).mock.calls.some(([path])=>path.endsWith('/dispatch'))).toBe(false);
+});
+it('准备未知用同key同原表恢复，改变原表或换owner不能继续该提交',async()=>{
+  const create=vi.fn().mockRejectedValueOnce(Error('unknown')).mockResolvedValue(task),flow={taskName:'原任务',plannedTime:null};
+  await expect(prepareReviewTask(scope,{source:'one'},flow,create,signal())).rejects.toThrow('unknown');
+  await expect(prepareReviewTask(scope,{source:'changed'},flow,create,signal())).rejects.toThrow('同一原表');
+  await prepareReviewTask(scope,{source:'one'},flow,create,signal());
+  expect(create.mock.calls[0][0]).toBe(create.mock.calls[1][0]);
+  expect(readReviewSubmission({...scope,employee_id:'another'})).toBeNull();
+});
+it('执行响应未知后只GET原任务，不重发执行；服务器后来返回原eid时继续元数据',async()=>{
+  await prepareReviewTask(scope,{}, {taskName:'原任务',plannedTime:null},async()=>task,signal());
+  vi.mocked(reviewRequest).mockImplementation(async path=>{if(path.endsWith('/dispatch'))throw Error('unknown');return task;});
+  await expect(confirmReviewTask(scope,task,signal())).rejects.toThrow('unknown');
+  await expect(confirmReviewTask(scope,task,signal())).rejects.toThrow('尚未确认');
+  expect(vi.mocked(reviewRequest).mock.calls.filter(([path])=>path.endsWith('/dispatch'))).toHaveLength(1);
+  vi.mocked(reviewRequest).mockResolvedValue({...task,execution_id:'original-eid'});
+  await confirmReviewTask(scope,task,signal());expect(saveExecutionName).toHaveBeenCalledTimes(1);
+});
+it('名称明确未生效只更新该步骤原操作号，不重建任务或执行',async()=>{
+  await prepareReviewTask(scope,{}, {taskName:'原任务',plannedTime:null},async()=>task,signal());
+  const original=readReviewSubmission(scope)!;
+  vi.mocked(reviewRequest).mockResolvedValue({...task,execution_id:'original-eid'});
+  vi.mocked(saveExecutionName).mockRejectedValueOnce(new TaskStepNotApplied('name',original.name.operationId));
+  await expect(confirmReviewTask(scope,task,signal())).rejects.toBeInstanceOf(TaskStepNotApplied);
+  vi.mocked(getOperation).mockResolvedValue({state:'NOT_APPLIED',operation_type:'execution.display-name.update'} as never);
+  await renewReviewSetting(scope,task.task_id,'name',signal());
+  expect(readReviewSubmission(scope)?.name.operationId).not.toBe(original.name.operationId);
+  await confirmReviewTask(scope,task,signal());expect(vi.mocked(reviewRequest).mock.calls.every(([path])=>!path.endsWith('/dispatch'))).toBe(true);
+});
+it('服务端错误归属或定时回执缺失不能保存名称及提醒',async()=>{
+  await prepareReviewTask(scope,{}, {taskName:'原任务',plannedTime:null},async()=>task,signal());
+  vi.mocked(reviewRequest).mockResolvedValue({...task,employee_id:'other',execution_id:'wrong-eid'});
+  await expect(confirmReviewTask(scope,task,signal())).rejects.toThrow('当前员工');expect(saveExecutionName).not.toHaveBeenCalled();
+});
+it('已保存设置不能被新表单名称静默替换',async()=>{
+  const create=vi.fn(async()=>task);
+  await prepareReviewTask(scope,{}, {taskName:'原任务',plannedTime:null},create,signal());
+  await expect(prepareReviewTask(scope,{}, {taskName:'新任务',plannedTime:null},create,signal())).rejects.toThrow('不能改写');
+  expect(create).toHaveBeenCalledTimes(1);
+});
+it('历史任务的设置恢复不得覆盖同店铺另一在途提交',async()=>{
+  await prepareReviewTask(scope,{}, {taskName:'旧任务',plannedTime:null},async()=>task,signal());
+  vi.mocked(reviewRequest).mockResolvedValue({...task,execution_id:'old-eid'});
+  await confirmReviewTask(scope,task,signal());
+  const next={...task,task_id:'c'.repeat(32)};
+  await prepareReviewTask(scope,{source:'next'}, {taskName:'新任务',plannedTime:null},async()=>next,signal());
+  await expect(confirmReviewTask(scope,task,signal())).rejects.toThrow('不能覆盖');
+  expect(readReviewSubmission(scope)?.task_id).toBe(next.task_id);
+});

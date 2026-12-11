@@ -189,21 +189,22 @@ def test_new_process_recovers_original_receipt_and_progress(pilot, commit_before
                 "different_skus": 0, "compared_skus": 1, "issues": 0, "input_rows": 1,
             }
             assert second.post(path + "/results", json={"result_id": "existing-result", "details": result},
-                               headers=agent).status_code == 200
-            tools.fail_upload = len(tools.uploads) + 1
-            tools.commit_before_failure = True
+                               headers=agent).status_code == 403
+            uploaded_ops = tools.uploads.copy()
             uploaded = second.put(path + "/archive/output", content=output,
                                   headers={**agent, "X-P4-Sha256": output_hash, "X-P4-Filename": "output.csv"})
-            assert uploaded.status_code == 503, uploaded.text
+            assert uploaded.status_code == 403, uploaded.text
+            assert tools.uploads == uploaded_ops
     tools.pending_operation = False
     with fresh_process() as third:
         detail = third.get(path, headers=headers).json()
         if pilot["tool"] == "bape":
-            assert detail["state"] == "ARCHIVE_PENDING"
+            assert detail["state"] == "RUNNING"
             uploaded_ops = tools.uploads.copy()
             detail = third.post(path + "/archive/retry", headers=headers).json()
-            assert detail["state"] == "COMPLETED" and detail["review_outcome"] == "PASS"
-            assert detail["file_archive"]["output"]["files"][0]["operation_id"] == uploaded_ops[-1]
+            assert detail["state"] == "RUNNING" and detail.get("review_outcome") is None
+            assert not detail.get("result")
+            assert detail["file_archive"]["output"]["files"] == []
             assert tools.uploads == uploaded_ops
         else:
             assert detail["state"] == "RUNNING"

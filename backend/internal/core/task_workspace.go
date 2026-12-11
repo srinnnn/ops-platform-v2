@@ -202,6 +202,7 @@ func (a *App) registerTaskWorkspaces() {
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.readTaskWorkspace)
 	a.Mux.HandleFunc("PUT /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.replaceTaskWorkspace)
 	a.registerWorkspaceFiles()
+	a.registerWorkspaceExecutions()
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules", a.readBioreReportRules)
 }
 
@@ -234,6 +235,9 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	err := coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
 		if err := scope.authorize(tx, in.EmployeeID, "execute"); err != nil {
+			return err
+		}
+		if err := a.checkReleasedWorkspaceCreate(tx, scope, in); err != nil {
 			return err
 		}
 		// Keep the binding/workspace lock order consistent with replacement. A
@@ -436,7 +440,11 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	err := coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
 		var err error
-		row, err = findWorkspace(tx, scope, task)
+		workspaceDB := tx
+		if a.releasedReviewScope(scope.brand, scope.app) {
+			workspaceDB = lock(tx)
+		}
+		row, err = findWorkspace(workspaceDB, scope, task)
 		if err != nil {
 			return err
 		}
@@ -444,6 +452,9 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if err = scope.checkBinding(tx, row, true); err != nil {
+			return err
+		}
+		if err = a.checkReleasedWorkspaceReplace(tx, scope, row, in); err != nil {
 			return err
 		}
 		result := tx.Model(&serviceTaskWorkspace{}).Where("sequence_id = ? AND revision = ?", row.SequenceID, in.ExpectedRevision).

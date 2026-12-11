@@ -59,12 +59,20 @@ class TaskWorkspaceClient:
         self.path = f"service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks"
 
     def _request(self, method: str, path: str, expected: tuple[int, ...], **kwargs) -> dict:
+        return self._request_at(method, self.path + path, expected, **kwargs)
+
+    def _request_at(self, method: str, path: str, expected: tuple[int, ...], *, idempotency_key=None, **kwargs) -> dict:
         token = self.bearer()
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_~-]{1,8192}", token):
             raise WorkspaceError(503, "TASK_WORKSPACE_CREDENTIAL_UNAVAILABLE")
+        headers = {"Authorization": f"Bearer {token}"}
+        if idempotency_key is not None:
+            if not isinstance(idempotency_key, str) or not _ID.fullmatch(idempotency_key):
+                raise WorkspaceError(422, "IDEMPOTENCY_KEY_REQUIRED")
+            headers["Idempotency-Key"] = idempotency_key
         try:
             response = self.http.request(
-                method, self.path + path, headers={"Authorization": f"Bearer {token}"},
+                method, path, headers=headers,
                 follow_redirects=False, **kwargs,
             )
         except httpx.RequestError as error:

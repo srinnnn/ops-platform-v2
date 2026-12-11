@@ -16,6 +16,10 @@ See the V2 verification guide for build inputs and local commands. The source re
 
 启用 ANF/HCO 和 BAPE 时，发布变量使用 `OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit`，`OPS_FIRST_PILOTS_CONFIG_JSON` 填正式登记的 `review_pilots`。使用 `p4-only` 时先只配置 P4 范围，`daily_report` 随组合镜像另行开启。各品牌的工作区密钥由 Bee 单独注入。仓库的 `first-pilots-ci.json` 只供无网络的合成检查。
 
+同一现有服务仅运行已登记的 AF、HCO、BAPE、Rapido、Columbia 时，显式选择 `OPS_P4_CONTAINER_PROFILE=enrolled-p4-reviews-shanghai-sit`。入口只在 `ENV_ORIGIN=sit` 接受，沿 `OPS_AF_HCO_REVIEW_CONFIG_JSON` 的原 AF/HCO 两条配置，并只消费 `OPS_FIRST_PILOTS_CONFIG_JSON.review_pilots` 中固定三品牌的三条配置；该组合不启动碧柔、日报或其他历史业务。原默认入口、AF/HCO 专用模式和原 first-pilots 模式不变，AF/HCO 仍使用原严格合同和旧任务过滤。
+
+该组合要求五个范围的独立工作区凭据及精确停止信任全部齐备。`OPS_P4_STOP_PROOF_TRUST_JSON` 五条信任在五范围内统一验证一次，密钥不得相互复用或与工作负载、工作区凭据复用；缺少任何范围则拒绝启动。不得把五条信任交给原 AF/HCO-only 模式。配置只保存引用，密钥由受控渠道分别注入；健康检查仅返回实际五个范围的停止证明就绪状态，不表示真实店铺已验收。
+
 P4 服务以 `python -m p4.cli --container --port 8080 --config <挂载配置的路径>` 启动。按 [网页配置示例](biore-web.example.json) 设置 `mode=biore_web`、`public_origin` 员工访问 Portal 的 HTTPS 源地址、`biore_archive_core_origin` 受信 Core HTTPS 源地址。受控运行环境分别注入 `OPS_BUSINESS_CORE_WORKLOAD_SECRET` 用于归档和 `OPS_P4_BIORE_WORKSPACE_SECRET` 用于工作区。两个凭据各自使用独立 32 字节值的规范无填充 base64url 表示。网页运行只挂载配置文件，工作区由 Core 提供。同源入口将 `/api/p4/v2/*` 转发到 P4 并保留会话和 CSRF，`/api/core/v1/*` 继续转发到 Core。本地检查可只读挂载 `ci.json` 并显式传入 `--config`。
 
 The image requires an explicit mounted configuration or a supported SIT profile. For isolated smoke tests, mount the synthetic CI configuration read-only and pass its path with `--config`.

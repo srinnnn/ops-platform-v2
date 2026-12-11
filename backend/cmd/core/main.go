@@ -47,7 +47,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("ops-core", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	config := flags.String("config", "", "Nonsecret configuration JSON path")
-	command := flags.String("command", "serve", "serve, bee-start, migrate, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, migrate-biore-report-rules, publish-biore-report-rules, version")
+	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, migrate-biore-report-rules, publish-biore-report-rules, version")
 	listen := flags.String("listen", "127.0.0.1:8000", "HTTP bind IP and port (default loopback)")
 	allowNonLoopback := flags.Bool("allow-non-loopback", false, "Allow an explicitly configured non-loopback listener")
 	employee := flags.String("employee-id", "", "Verified employee identifier")
@@ -74,6 +74,10 @@ func run(args []string) error {
 	}
 	dictionaryCommand := *command == "import-field-dictionary" || *command == "publish-field-dictionary"
 	ruleCommand := *command == "migrate-biore-report-rules" || *command == "publish-biore-report-rules"
+	reviewSessionMigration := *command == "migrate-review-sessions"
+	if reviewSessionMigration && *expectedDatabase == "" {
+		return errors.New("REVIEW_SESSION_DATABASE_CONFIRMATION_REQUIRED")
+	}
 	if core.BasePlatformDelivery() && (ruleCommand || dictionaryCommand) {
 		return errors.New("BASE_PLATFORM_BUSINESS_COMMAND_FORBIDDEN")
 	}
@@ -84,7 +88,7 @@ func run(args []string) error {
 		if *dryRun == *execute || (*execute && *expectedDatabase == "") {
 			return errors.New("BRAND_INITIALIZATION_MODE_REQUIRED")
 		}
-	} else if *dryRun || *execute || (!dictionaryCommand && !ruleCommand && *expectedDatabase != "") {
+	} else if *dryRun || *execute || (!dictionaryCommand && !ruleCommand && !reviewSessionMigration && *expectedDatabase != "") {
 		return errors.New("COMMAND_INVALID")
 	}
 	if !dictionaryCommand && (*dictionaryVersion != "" || *dictionarySource != "" || (!ruleCommand && *dictionaryActive != "")) {
@@ -140,7 +144,7 @@ func run(args []string) error {
 		return maintainBioreRules(c, *expectedDatabase, change)
 	}
 	switch *command {
-	case "serve", "migrate", "cleanup-auth", "bootstrap-admin", "register-uac-domain-account", "uac-domain-account-registration", "revoke-uac-domain-account", "database-fingerprint", "register-ha-contract", "renew-ha-contract", "inspect-local-files", "recover-local-uploads", "initialize-brand-master", "import-field-dictionary", "publish-field-dictionary":
+	case "serve", "migrate", "migrate-review-sessions", "cleanup-auth", "bootstrap-admin", "register-uac-domain-account", "uac-domain-account-registration", "revoke-uac-domain-account", "database-fingerprint", "register-ha-contract", "renew-ha-contract", "inspect-local-files", "recover-local-uploads", "initialize-brand-master", "import-field-dictionary", "publish-field-dictionary":
 	default:
 		return errors.New("UNKNOWN_COMMAND")
 	}
@@ -149,6 +153,12 @@ func run(args []string) error {
 		fingerprint, err := core.DatabaseFingerprint(c)
 		if err != nil || fingerprint != *expectedDatabase {
 			return errors.New("BRAND_INITIALIZATION_DATABASE_MISMATCH")
+		}
+	}
+	if reviewSessionMigration {
+		fingerprint, err := core.DatabaseFingerprint(c)
+		if err != nil || fingerprint != *expectedDatabase {
+			return errors.New("REVIEW_SESSION_DATABASE_MISMATCH")
 		}
 	}
 	if *command == "serve" {
@@ -162,7 +172,7 @@ func run(args []string) error {
 				workspaceActivation: os.Getenv("OPS_CORE_SIT_WORKSPACE_ACTIVATE"),
 				workstationSchema:   os.Getenv("OPS_CORE_SIT_WORKSTATION_SCHEMA"),
 			}
-			if err := release.validateBaseAutomaticRelease(request, admin); err != nil {
+			if err := release.validateBaseAutomaticRelease(request, admin, c); err != nil {
 				return err
 			}
 			if release.workstationSchema != "" && (request != "" || admin != "" || release.workspaceActivation != "") {
@@ -240,6 +250,13 @@ func run(args []string) error {
 		defer pool.Close()
 	}
 	db = db.WithContext(ctx)
+	if reviewSessionMigration {
+		if err := core.MigrateReviewSessions(db); err != nil {
+			return errors.New("REVIEW_SESSION_MIGRATION_FAILED")
+		}
+		fmt.Println("REVIEW_SESSION_MIGRATION_APPLIED")
+		return nil
+	}
 	if *command == "inspect-local-files" {
 		keys, err := core.InspectLocalFiles(ctx, c, db)
 		if err != nil {

@@ -104,7 +104,15 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 		return nil, fail("REVIEW_TASK_NOT_QUEUED", 409)
 	}
 	g.ExecutionID = ex.ID
+	if _, err := a.reviewAcceptanceSource(tx, g); err != nil {
+		return nil, err
+	}
 	g.ExpiresAt = earliestReviewSessionTime(now().Add(reviewSessionExecutionTTL), login.ExpiresAt, ex.ExpiresAt)
+	for _, item := range a.Config.ReviewAcceptanceTasks {
+		if item.TaskID == g.TaskID {
+			g.ExpiresAt = earliestReviewSessionTime(g.ExpiresAt, item.ExpiresAt)
+		}
+	}
 	g.RedeemBy = earliestReviewSessionTime(g.RedeemBy, g.ExpiresAt)
 	row := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&g)
 	if row.Error != nil {
@@ -166,6 +174,9 @@ func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Exe
 	if !binding.matchesExecution(ex) || ex.Kind != "EMPLOYEE_AGENT" || !ex.ExpiresAt.After(now()) {
 		return ex, fail("RESOURCE_NOT_FOUND", 404)
 	}
+	if basePlatformDelivery && !a.admittedReviewExecution(tx, ex) {
+		return ex, fail("RESOURCE_NOT_FOUND", 404)
+	}
 	return ex, a.checkHCOReviewShop(tx, ex)
 }
 
@@ -200,6 +211,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var g reviewSessionGrant
+	var collectionSource map[string]any
 	challenge := reviewProofDigest(b.Verifier)
 	bearer := reviewSessionBearerPrefix + reviewProofDigest("ops-core/p4-review/session\x00"+b.Verifier)
 	fingerprint := textHash(bearer)
@@ -221,6 +233,10 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		ex, err := a.reviewSessionExecution(tx, g)
+		if err != nil {
+			return err
+		}
+		collectionSource, err = a.reviewAcceptanceSource(tx, g)
 		if err != nil {
 			return err
 		}
@@ -262,9 +278,13 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	a.respond(w, map[string]any{"device_bearer": bearer, "resource_id": g.ResourceID,
+	response := map[string]any{"device_bearer": bearer, "resource_id": g.ResourceID,
 		"resource_generation": 1, "expires_at": g.ExpiresAt, "brand_id": g.BrandID,
-		"application_id": g.ApplicationID, "task_id": g.TaskID})
+		"application_id": g.ApplicationID, "task_id": g.TaskID}
+	if collectionSource != nil {
+		response["collection_source"] = collectionSource
+	}
+	a.respond(w, response)
 }
 
 func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bearer string) (Principal, error) {
@@ -302,6 +322,9 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		return Principal{}, err
 	}
 	if _, err := a.reviewSessionExecution(tx, grant); err != nil {
+		return Principal{}, err
+	}
+	if _, err := a.reviewAcceptanceSource(tx, grant); err != nil {
 		return Principal{}, err
 	}
 	return Principal{Kind: "resource", Subject: grant.ResourceID, EmployeeID: grant.EmployeeID,

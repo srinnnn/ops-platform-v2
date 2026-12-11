@@ -53,13 +53,21 @@ func (r beeReleaseStartup) renewSource(ctx context.Context, c core.Config, db *g
 	if !ok || previous == "" || (initializeBrands && (brandAdmin == "" || strings.Contains(brandAdmin, "|"))) {
 		return startupFailure("SOURCE_RENEW_REQUEST_INVALID")
 	}
+	if core.BasePlatformDelivery() && initializeBrands {
+		return startupFailure("SOURCE_RENEW_REQUEST_INVALID")
+	}
 	end, err := firstReleaseWindow(c, window, time.Now())
 	if err != nil || end.IsZero() {
 		return err
 	}
 	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
-	code, err := core.RenewSITSource(c, db.WithContext(ctx), vault, previous, brandAdmin)
+	var code string
+	if core.BasePlatformDelivery() {
+		code, err = core.RenewSITReviewEnrollment(c, db.WithContext(ctx), vault, previous)
+	} else {
+		code, err = core.RenewSITSource(c, db.WithContext(ctx), vault, previous, brandAdmin)
+	}
 	if err != nil {
 		return startupFailure(code)
 	}

@@ -20,6 +20,9 @@ from .rituals_archive import RitualsFileArchive
 from .core_files import CoreFiles, FileArchiveError, ServiceFileArchive
 from .file_archive import PHASES, TaskFileArchive, error_code
 
+
+from .collector_transport import CollectorSession
+
 class LeasedClient:
     def __init__(self,client,resource,assignment,revision,on_failure=None):
         self.client,self.resource,self.assignment,self.revision=client,resource,assignment,revision

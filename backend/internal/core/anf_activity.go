@@ -117,6 +117,18 @@ type reviewSessionRedemption struct {
 
 func (d reviewSessionRedemption) registration(brand, app, taskType string) (string, []string, error) {
 	caps := []string{"review", reviewCapability(brand, app), "p4-session"}
+	if basePlatformDelivery && anfActivityScope(brand, app) {
+		if taskType != "review" {
+			return "", nil, fail("PERMISSION_DENIED", 403)
+		}
+		if d.Version == "" && d.Capabilities == nil {
+			return "1.0.0", caps, nil
+		}
+		if !versionAtLeast(d.Version, "1.0.0") || len(d.Capabilities) != 1 || d.Capabilities[0] != "review" {
+			return "", nil, fail("VALIDATION_ERROR", 422)
+		}
+		return d.Version, caps, nil
+	}
 	if d.Version == "" && d.Capabilities == nil {
 		if taskType == anfActivityList {
 			return "", nil, fail("REVIEW_AGENT_CAPABILITY_REQUIRED", 409)

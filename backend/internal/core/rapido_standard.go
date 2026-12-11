@@ -16,6 +16,15 @@ func (a *App) archiveFileLineage(access serviceArchiveAccess, input serviceArchi
 	}
 	registered := a.Config.SharedWorkload != nil && a.Config.SharedWorkload.RapidoCollection != nil &&
 		*a.Config.SharedWorkload.RapidoCollection == (ReviewPilotScope{s.BrandID, s.ApplicationID})
+	if !registered && s.BrandID == rapidoSITBrand && s.ApplicationID == rapidoSITApplication && s == access.scope {
+		workload := a.Config.SharedWorkload
+		_, workspace := a.taskWorkspaceGrants[taskWorkspaceScopeKey{s.ModuleID, s.ApplicationID, s.BrandID}]
+		if workload != nil && workspace && access.principal.Kind == "service" && access.principal.Subject == workload.ServiceID && validID(access.principal.EmployeeID) {
+			for _, pilot := range workload.ReviewPilots {
+				registered = registered || pilot == (ReviewPilotScope{s.BrandID, s.ApplicationID})
+			}
+		}
+	}
 	if registered {
 		if (input.Role != "original" || input.Filename != "rapido-standard.json") &&
 			(input.Role != "result" || input.Filename != "rapido-review.json") {

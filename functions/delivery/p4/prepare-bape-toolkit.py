@@ -1,4 +1,4 @@
-"""Prepare the approved BAPE V24 ZIP and Core NAS catalogue in a new directory."""
+"""Prepare the approved BAPE current-account ZIP and Core NAS catalogue."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import re
 from shutil import copyfile
 
 
-SHA256 = "21ebeeef8e107ea422947d1e2ae13b9b1447b90d3d4dd209587068ec81dab359"
+SHA256 = "26fff65a2e88da4a984c1afc34a14e21a0caeb76bb06ec1e9c4c99fb67099435"
+VERSION = "bape-lite-current-account-20261208"
 APP = "p4-bape-price-verification"
 
 
@@ -33,7 +34,7 @@ def prepare(package: Path, brand_id: str, output: Path) -> None:
         "brand_id": brand_id,
         "application_id": APP,
         "items": [{
-            "id": "bape-v24", "version": "24",
+            "id": "bape-v24", "version": VERSION,
             "size": destination.stat().st_size, "sha256": SHA256,
         }],
     }

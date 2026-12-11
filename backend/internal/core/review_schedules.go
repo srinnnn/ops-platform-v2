@@ -37,7 +37,7 @@ func (a *App) ReviewSchedulesAvailable() bool {
 }
 
 func (a *App) ReviewScheduleDispatchEnabled() bool {
-	return !basePlatformDelivery && a.ReviewSchedulesAvailable()
+	return a.ReviewSchedulesAvailable() && (!basePlatformDelivery || len(a.Config.ReleasedReviewScopes) > 0 && a.Config.validateReleasedReviews() == nil || a.hasRegisteredPilotScope())
 }
 func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if p.Kind != "employee" {
@@ -52,7 +52,7 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 		return nil, err
 	}
 	brand, app, task := mapString(b.Envelope, "brand_id"), mapString(b.Envelope, "application_id"), mapString(b.Envelope, "task_id")
-	if brand != bioreToolkitBrand || app != "p4-biore-review" {
+	if basePlatformDelivery && !a.admittedReviewRequest(tx, b.Envelope, p.EmployeeID) || !basePlatformDelivery && (brand != bioreToolkitBrand || app != "p4-biore-review") {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task}
@@ -104,15 +104,32 @@ func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (an
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	rows := []reviewSchedule{}
-	if err := authorize(tx, p, bioreToolkitBrand, "P4", "p4-biore-review", "view"); err != nil {
-		var denied *APIError
-		if errors.As(err, &denied) && (denied.Status == 403 || denied.Status == 404) {
-			return map[string]any{"items": rows}, nil
-		}
-		return nil, err
+	scopes := []ReviewPilotScope{{BrandID: bioreToolkitBrand, ApplicationID: "p4-biore-review"}}
+	if basePlatformDelivery && a.Config.validateReleasedReviews() == nil {
+		scopes = append(scopes, a.Config.ReleasedReviewScopes...)
 	}
-	err := tx.Where("employee_id = ? AND brand_id = ? AND application_id = ?", p.EmployeeID, bioreToolkitBrand, "p4-biore-review").Order("due_at desc,id").Find(&rows).Error
-	return map[string]any{"items": rows}, err
+	if c := a.Config.SharedWorkload; c != nil {
+		for _, scope := range c.ReviewPilots {
+			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+				scopes = append(scopes, scope)
+			}
+		}
+	}
+	for _, scope := range scopes {
+		if err := authorize(tx, p, scope.BrandID, "P4", scope.ApplicationID, "view"); err != nil {
+			var denied *APIError
+			if errors.As(err, &denied) && (denied.Status == 403 || denied.Status == 404) {
+				continue
+			}
+			return nil, err
+		}
+		var found []reviewSchedule
+		if err := tx.Where("employee_id = ? AND brand_id = ? AND application_id = ?", p.EmployeeID, scope.BrandID, scope.ApplicationID).Order("due_at desc,id").Find(&found).Error; err != nil {
+			return nil, err
+		}
+		rows = append(rows, found...)
+	}
+	return map[string]any{"items": rows}, nil
 }
 func (a *App) cancelReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if p.Kind != "employee" {
@@ -143,49 +160,119 @@ func transitionSchedule(tx *gorm.DB, row *reviewSchedule, status, state string) 
 	return tx.Model(row).Update("status", status).Error
 }
 func (a *App) DispatchReviewSchedules(ctx context.Context) error {
-	if basePlatformDelivery {
+	if !a.ReviewScheduleDispatchEnabled() {
 		return nil
 	}
 	db := a.DB.WithContext(ctx)
-	var ids []string
-	if err := db.Model(&reviewSchedule{}).Where("status = ? AND due_at <= ?", "SCHEDULED", now()).Order("due_at,id").Limit(100).Pluck("id", &ids).Error; err != nil {
+	if err := a.expireWorkspaceExecutions(db); err != nil {
 		return err
 	}
-	for _, id := range ids {
-		err := coreTransaction(db, func(tx *gorm.DB) error {
-			var row reviewSchedule
-			if err := lock(tx).First(&row, "id = ?", id).Error; err != nil {
-				return err
+	query := db.Model(&reviewSchedule{}).Where("status = ? AND due_at <= ?", "SCHEDULED", now())
+	if basePlatformDelivery {
+		allowed := db.Where("1 = 0")
+		for _, scope := range a.Config.ReleasedReviewScopes {
+			if a.releasedReviewScope(scope.BrandID, scope.ApplicationID) {
+				allowed = allowed.Or("brand_id = ? AND application_id = ?", scope.BrandID, scope.ApplicationID)
 			}
-			if row.Status != "SCHEDULED" || row.DueAt.After(now()) {
-				return nil
+		}
+		for _, scope := range a.Config.SharedWorkload.ReviewPilots {
+			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+				allowed = allowed.Or("brand_id = ? AND application_id = ?", scope.BrandID, scope.ApplicationID)
 			}
-			var ex Execution
-			if err := lock(tx).First(&ex, "id = ?", row.ExecutionID).Error; err != nil {
-				return err
-			}
-			if ex.State != "SCHEDULED" {
-				return tx.Model(&row).Update("status", "BLOCKED").Error
-			}
-			b, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: row.BrandID, ApplicationID: row.ApplicationID, TaskID: row.TaskID})
-			if err == nil && (b.EmployeeID != row.EmployeeID || b.Revision != row.BindingRevision || b.ExecutionID != ex.ID || !b.matchesExecution(ex) || !ex.ExpiresAt.After(now())) {
-				err = fail("PERMISSION_DENIED", 403)
-			}
-			if err == nil {
-				err = armReauthorize(tx, ex)
-			}
-			if err != nil {
-				var ae *APIError
-				if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404) {
-					return transitionSchedule(tx, &row, "BLOCKED", "CANCELLED")
-				}
-				return err
-			}
-			return transitionSchedule(tx, &row, "DISPATCHED", "QUEUED")
-		})
-		if err != nil {
+		}
+		query = query.Where(allowed)
+	}
+	processed := 0
+	var after time.Time
+	afterID := ""
+	for {
+		batchQuery := query
+		if afterID != "" {
+			batchQuery = batchQuery.Where("due_at > ? OR (due_at = ? AND id > ?)", after, after, afterID)
+		}
+		var candidates []reviewSchedule
+		if err := batchQuery.Order("due_at,id").Limit(100).Find(&candidates).Error; err != nil {
 			return err
 		}
+		for _, candidate := range candidates {
+			id := candidate.ID
+			eligible := false
+			err := coreTransaction(db, func(tx *gorm.DB) error {
+				var row reviewSchedule
+				if err := lock(tx).First(&row, "id = ?", id).Error; err != nil {
+					return err
+				}
+				if row.Status != "SCHEDULED" || row.DueAt.After(now()) {
+					return nil
+				}
+				var ex Execution
+				if err := lock(tx).First(&ex, "id = ?", row.ExecutionID).Error; err != nil {
+					return err
+				}
+				if basePlatformDelivery {
+					// Historical schedules have no new execution contract and stay intact.
+					scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: row.BrandID, app: row.ApplicationID}
+					var workspace serviceTaskWorkspace
+					if err := tx.Take(&workspace, "task_key = ?", scope.key("task", row.TaskID)).Error; err != nil {
+						if errors.Is(err, gorm.ErrRecordNotFound) {
+							return nil
+						}
+						return err
+					}
+					if a.releasedReviewScope(scope.brand, scope.app) {
+						if !releasedSummaryMatches(workspace.Summary, scope, row.TaskID, row.EmployeeID) || !releasedPayloadMatches(workspace.Payload, scope, row.TaskID, row.EmployeeID) {
+							return nil
+						}
+					} else if !a.registeredPilotScope(scope.brand, scope.app) || !registeredPilotMatches(workspace.Summary, workspace.Payload, scope, row.TaskID, row.EmployeeID) {
+						return nil
+					}
+				}
+				eligible = true
+				if ex.State != "SCHEDULED" {
+					return tx.Model(&row).Update("status", "BLOCKED").Error
+				}
+				b, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: row.BrandID, ApplicationID: row.ApplicationID, TaskID: row.TaskID})
+				if err == nil && (b.EmployeeID != row.EmployeeID || b.Revision != row.BindingRevision || b.ExecutionID != ex.ID || !b.matchesExecution(ex) || !ex.ExpiresAt.After(now())) {
+					err = fail("PERMISSION_DENIED", 403)
+				}
+				if err == nil {
+					err = armReauthorize(tx, ex)
+				}
+				if err == nil && basePlatformDelivery {
+					if workspaceServerExecution(ex) {
+						s := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: row.BrandID, app: row.ApplicationID}
+						_, bound, e := a.serviceExecutionWorkspace(tx, s, row.TaskID)
+						err = e
+						if err == nil && bound.ExecutionID != ex.ID {
+							err = fail("PERMISSION_DENIED", 403)
+						}
+					} else if !a.admittedReviewExecution(tx, ex) {
+						err = fail("PERMISSION_DENIED", 403)
+					}
+				}
+				if err != nil {
+					var ae *APIError
+					if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404) {
+						return transitionSchedule(tx, &row, "BLOCKED", "CANCELLED")
+					}
+					return err
+				}
+				return transitionSchedule(tx, &row, "DISPATCHED", "QUEUED")
+			})
+			if err != nil {
+				return err
+			}
+			if eligible {
+				processed++
+				if processed >= 100 {
+					return nil
+				}
+			}
+		}
+		if len(candidates) < 100 {
+			return nil
+		}
+		last := candidates[len(candidates)-1]
+		after, afterID = last.DueAt, last.ID
 	}
-	return nil
 }

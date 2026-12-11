@@ -14,15 +14,14 @@ import sys
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import ValidationError
 
 from .bape_release import verify_release
-from .bape_stop_receipts import BapeStopReceipts, configured_signer
+from .bape_stop_receipts import BapeCollectionStopReceipts, configured_signer
 
 
 PREFIX = "/api/v1/brands/BAPE/prices/"
 MAX_BODY = (10 << 20) + (256 << 10)
-READ = re.compile(r"status|batches/[a-f0-9]{32}|verifications/[a-f0-9]{32}/reports/(summary|details)")
+READ = re.compile(r"status|captures/[a-f0-9]{32}(/content)?")
 
 
 def load_release(release):
@@ -70,29 +69,6 @@ def _json_object(raw):
     raise HTTPException(422, "BAPE_STOP_REQUEST_INVALID")
 
 
-async def _start_verification(runtime, client, stops, raw, headers):
-    from bape_launch.brand_api import PublicVerificationRequest
-    from bape_launch.domain import GenerationError
-
-    body = _json_object(raw)
-    scope = body.pop("p4_execution", None)
-    try:
-        request = PublicVerificationRequest.model_validate(body)
-        source = await run_in_threadpool(runtime.resolve_file, request.file_id)
-    except (GenerationError, ValidationError):
-        raise HTTPException(422, "BAPE_STOP_REQUEST_INVALID") from None
-    task_key = headers.get("idempotency-key")
-    batch, first = stops.begin(scope, task_key, body, source["sha256"])
-    if batch:
-        return await client.get(PREFIX + "batches/" + batch)
-    if first and runtime.service.connection["state"] == "NOT_CONNECTED":
-        runtime.service.connect()
-    result = await client.post(PREFIX + "verifications", json=body, headers=headers)
-    if result.is_success:
-        stops.started(task_key, result.json())
-    return result
-
-
 def create_sidecar(inner, origin, bearer, *, require_site_catalog=False, stop_receipts=None):
     if not isinstance(bearer, str) or not bearer.isascii() or len(bearer) < 32:
         raise ValueError("P4_LOCAL_TOOL_BEARER_REQUIRED")
@@ -118,6 +94,11 @@ def create_sidecar(inner, origin, bearer, *, require_site_catalog=False, stop_re
                 client.headers.update({"Origin": origin, "X-CSRF-Token": identity["csrf_token"]})
                 app.state.inner_client = client
                 app.state.stop_lock = Lock()
+                from .bape_collector import BapeCollector
+                runtime = inner.state.brands["BAPE"]
+                app.state.collector = BapeCollector(runtime.service.backend, runtime.service.runtime / "p4-captures", runtime.config.store_id)
+                if stop_receipts is not None:
+                    stop_receipts.collector = app.state.collector
                 yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -128,7 +109,7 @@ def create_sidecar(inner, origin, bearer, *, require_site_catalog=False, stop_re
             raise HTTPException(401, "P4_LOCAL_TOOL_AUTH_REQUIRED")
         if request.headers.get("origin") or request.url.query:
             raise HTTPException(403, "DEVICE_ONLY")
-        commands = {"files", "verifications", "browser/connect"}
+        commands = {"captures", "browser/connect"}
         if stop_receipts is not None:
             commands.add("p4-stop-receipts")
         if ((request.method == "GET" and not READ.fullmatch(route))
@@ -141,29 +122,66 @@ def create_sidecar(inner, origin, bearer, *, require_site_catalog=False, stop_re
                 raise HTTPException(413, "BAPE_TARGET_TOO_LARGE")
             raw.extend(part)
         headers = {h:request.headers[h] for h in ("content-type", "idempotency-key") if h in request.headers}
-        if stop_receipts is not None:
-            async with app.state.stop_lock:
-                return await dispatch(request.method, route, bytes(raw), headers)
-        return await dispatch(request.method, route, bytes(raw), headers)
+        async with app.state.stop_lock:
+            return await dispatch(request.method, route, bytes(raw), headers)
 
     async def dispatch(method, route, raw, headers):
         client = app.state.inner_client
         runtime = inner.state.brands["BAPE"]
         if route == "p4-stop-receipts":
             receipt = stop_receipts.receipt(_json_object(raw), runtime.service)
-            return Response(content=json.dumps(receipt), media_type="application/json", headers={"Cache-Control": "no-store"})
+            return Response(json.dumps(receipt), media_type="application/json", headers={"Cache-Control": "no-store"})
+        if route == "captures" or route.startswith("captures/"):
+            if method == "POST":
+                body = _json_object(raw)
+                scope = body.pop("p4_execution", None)
+                if set(body) != {"task_id"} or headers.get("idempotency-key") != body["task_id"]:
+                    raise HTTPException(422, "BAPE_CAPTURE_REQUEST_INVALID")
+                ident = body["task_id"]
+                if stop_receipts is not None:
+                    stop_receipts.bind_collection(scope, ident)
+            else:
+                ident = route.split("/")[1]
+                # A read must never create or start an unbound export.
+                state_path = app.state.collector.root / ident / "state.json"
+                if not state_path.is_file() or state_path.resolve() != state_path:
+                    raise HTTPException(404, "BAPE_CAPTURE_NOT_FOUND")
+                if stop_receipts is not None:
+                    binding_path = stop_receipts._path(ident)
+                    if not binding_path.is_file():
+                        raise HTTPException(404, "BAPE_CAPTURE_NOT_FOUND")
+                    binding = stop_receipts._read(binding_path)
+                    if binding.get("run_id") != ident or binding.get("scope", {}).get("task_id") != ident:
+                        raise HTTPException(409, "BAPE_STOP_BINDING_MISMATCH")
+                    if (app.state.collector.status(ident)["phase"] != "COMPLETE"
+                            and stop_receipts.active != ident):
+                        raise HTTPException(409, "BAPE_STOP_BINDING_MISMATCH")
+            if route.endswith("/content"):
+                content = await run_in_threadpool(app.state.collector.content, ident)
+                return Response(content, media_type="application/zip", headers={"Cache-Control": "no-store"})
+            service = runtime.service
+            def advance():
+                if app.state.collector.status(ident)["phase"] == "COMPLETE":
+                    return app.state.collector.status(ident)
+                if stop_receipts is not None and stop_receipts.close_future is not None:
+                    raise ValueError("P4_STOP_NOT_CONFIRMED")
+                if service.connection["state"] == "NOT_CONNECTED":
+                    service._connect()
+                return app.state.collector.step(ident)
+            try:
+                value = await run_in_threadpool(lambda: service.pool.submit(advance).result())
+            except ValueError as exc:
+                raise HTTPException(422, "BAPE_CAPTURE_REQUEST_INVALID") from exc
+            return Response(json.dumps(value), media_type="application/json", headers={"Cache-Control": "no-store"})
+        if route == "browser/connect" and stop_receipts is not None and (stop_receipts.active is not None or stop_receipts.close_future is not None):
+            raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
         if require_site_catalog and method == "POST":
             status = await client.get(PREFIX + "status")
             if status.status_code == 401:
                 raise HTTPException(503, "V24_SESSION_EXPIRED_RESTART_SIDECAR")
             if not status.is_success or not await run_in_threadpool(_matching_site_catalog, inner):
                 raise HTTPException(503, "BAPE_SITE_CATALOG_NOT_READY")
-        if stop_receipts is not None and route == "browser/connect" and stop_receipts.close_future is not None:
-            raise HTTPException(409, "P4_STOP_NOT_CONFIRMED")
-        if stop_receipts is not None and route == "verifications":
-            response = await _start_verification(runtime, client, stop_receipts, raw, headers)
-        else:
-            response = await client.request(method, PREFIX + route, content=raw, headers=headers)
+        response = await client.request(method, PREFIX + route, content=raw, headers=headers)
         if response.status_code == 401:
             raise HTTPException(503, "V24_SESSION_EXPIRED_RESTART_SIDECAR")
         if route == "status" and response.is_success and (require_site_catalog or stop_receipts is not None):
@@ -176,8 +194,16 @@ def create_sidecar(inner, origin, bearer, *, require_site_catalog=False, stop_re
             if stop_receipts is not None:
                 payload["capabilities"]["p4_stop_proof"] = True
                 payload["p4_stop_proof_brand_id"] = stop_receipts.brand
+            payload["capabilities"]["catalog_export_collection"] = not require_site_catalog or await run_in_threadpool(_matching_site_catalog, inner)
+            payload["capabilities"]["catalog_export_verification"] = False
             return Response(content=json.dumps(payload), media_type="application/json",
                             headers={"Cache-Control": "no-store"})
+        if route == "status" and response.is_success:
+            payload = response.json()
+            payload["capabilities"]["catalog_export_collection"] = True
+            payload["capabilities"]["catalog_export_verification"] = False
+            payload["capabilities"]["p4_stop_proof"] = False
+            return Response(json.dumps(payload), media_type="application/json", headers={"Cache-Control": "no-store"})
         return Response(content=response.content, status_code=response.status_code, headers={
             "Content-Type":response.headers.get("content-type","application/octet-stream"), "Cache-Control":"no-store"})
     return app
@@ -213,7 +239,7 @@ def main():
     marker = state / "p4-bape-sidecar.json"
     lock = state / "sidecar.lock"
     with exclusive_process_lock(lock):
-        expected = {"shop_id": args.shop_id}
+        expected = {"shop_id": args.shop_id, "mode": "COLLECTOR_ONLY_V1"}
         if signer is not None:
             expected.update(portable_brand_id=signer[0])
         if marker.exists():
@@ -224,7 +250,7 @@ def main():
         else:
             with marker.open("x", encoding="utf8") as handle:
                 json.dump(expected, handle)
-        stops = BapeStopReceipts(state / "p4-stop-receipts", args.shop_id, signer) if signer else None
+        stops = BapeCollectionStopReceipts(state / "p4-stop-receipts", args.shop_id, signer) if signer else None
         cfg = ApplicationConfig(host="127.0.0.1", port=args.port, deployment_mode="LOCAL", instance_id="p4-bape",
             session_ttl_seconds=86400, log_dir=state/"logs", brands=[BrandConfig(brand_code="BAPE",
             store_id=args.shop_id, store_name=args.shop_name, runtime=state/"runtime")])

@@ -1,0 +1,41 @@
+{
+  "base_commit": "91f867f25271914fd5d7c8ece62ef8c933aa2d54",
+  "overlays": [
+    {
+      "path": "functions/p4/review_result_schema.py",
+      "sha256": "5440b6f76bcf099340fc472a6d6ee5da5719750ff15a6f61e4f6a6f95eef9dcf",
+      "source_worktree": "D:\\AI_DEV\\worktrees\\ops-v2-af-hco-p4",
+      "evidence": "D:/AI_DEV/artifacts/ops-platform-v2/af-hco-result/result-review-r2-sha256.json",
+      "git_lf_sha256": "5440b6f76bcf099340fc472a6d6ee5da5719750ff15a6f61e4f6a6f95eef9dcf"
+    },
+    {
+      "path": "functions/p4/pilot_worker.py",
+      "sha256": "fdaf0995ceb076152b8af97651a3b88102a84b07e7e91b8db2a9340b7c7396c7",
+      "source_file": "D:/AI_DEV/artifacts/ops-platform-v2/core-cloud-preflight/af-hco-p4-plan/company-af-hco-protocol-adapter/p4/pilot_worker.py",
+      "evidence": "D:/AI_DEV/artifacts/ops-platform-v2/core-cloud-preflight/af-hco-p4-plan/company-af-hco-protocol-adapter/handoff.json",
+      "git_lf_sha256": "fb23ba2cea1287d78bbdfcadb2e03b9dc709249a0bda20ffaaed3ff31cb3de0d"
+    },
+    {
+      "path": "functions/p4/portable_review.py",
+      "sha256": "622795bcef75ec63d5ce88bf0eeefc6484df0e5db46dfcbf9682f1d544434725",
+      "source_file": "D:/AI_DEV/artifacts/ops-platform-v2/core-cloud-preflight/af-hco-p4-plan/company-af-hco-portable-merged-r2/p4/portable_review.py",
+      "evidence": "D:/AI_DEV/artifacts/ops-platform-v2/core-cloud-preflight/af-hco-p4-plan/company-af-hco-portable-merged-r2/handoff.json",
+      "git_lf_sha256": "622795bcef75ec63d5ce88bf0eeefc6484df0e5db46dfcbf9682f1d544434725"
+    },
+    {
+      "path": "functions/p4/web_device_worker.py",
+      "sha256": "01e4df51aeb8bc447ba601ae6213cd1a3c98bbbffd75fd38db1a13dbb6509500",
+      "source_worktree": "C:/Users/18092/.codex/worktrees/af-hco-company-client/ops-platform-v2",
+      "base_commit": "606ef256f867a73de144e1795fb3d90394e1cf9f",
+      "change": "Only preserve optional runtime_version constructor/heartbeat alignment with fixed company worker; default remains 1.0.0",
+      "evidence": "D:/AI_DEV/artifacts/ops-platform-v2/core-cloud-preflight/af-hco-p4-plan/company-client-integration-606ef256/handoff.json",
+      "git_lf_sha256": "01e4df51aeb8bc447ba601ae6213cd1a3c98bbbffd75fd38db1a13dbb6509500"
+    }
+  ],
+  "integration_base_commit": "606ef256f867a73de144e1795fb3d90394e1cf9f",
+  "company_source_commit": "a78057fc9cc492dee4e614612171726ed65c7232",
+  "github_source_commit": "85bf85a56f2ef601b7f330c8497a0fafe5158e4d",
+  "hash_semantics": "Historical 0.3.0 baseline overlays. The derived child package manifest records every current source file hash separately.",
+  "client_baseline_commit": "bc17e740ad16900f4fb2ab9d87d833ae1be43289",
+  "baseline_only": true
+}

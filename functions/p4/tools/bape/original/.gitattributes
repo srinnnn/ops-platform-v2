@@ -1,0 +1,2 @@
+# Keep verified original source bytes intact in both the platform and company component repo.
+*.py -text whitespace=-blank-at-eof,cr-at-eol

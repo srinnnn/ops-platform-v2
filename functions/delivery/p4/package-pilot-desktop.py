@@ -14,9 +14,10 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTHON_MODULES = (
-    "__init__", "adapters", "agent", "anf_archive", "archive_sources", "bape_employee", "bape_pilot",
-    "bape_release", "bape_sidecar", "bape_stop_receipts", "biore_archive_worker", "biore_handoff", "core_files", "file_archive",
+    "__init__", "adapters", "agent", "anf_archive", "archive_sources", "bape_employee", "bape_collector", "bape_pilot",
+    "bape_release", "bape_sidecar", "bape_stop_receipts", "brand_capture_bridge", "biore_archive_worker", "biore_handoff", "core_files", "file_archive",
     "pilot_worker", "platform", "portable_review", "web_authority", "web_device_worker", "web_employee",
+    "audit", "biore_archive", "external_archive", "rituals_archive", "native_host", "runtime",
 )
 WHEELS = {
     "anyio": "anyio-4.16.0-py3-none-any.whl",
@@ -75,10 +76,14 @@ def collect(commit):
 
 
 def add_v24_runtime(files, package):
-    expected_manifest = module_constant(files["p4/bape_release.py"], "SIT_MANIFEST_SHA256")
+    release_source = files["p4/bape_release.py"]
+    expected_manifests = {
+        module_constant(release_source, "SIT_MANIFEST_SHA256"),
+        module_constant(release_source, "CURRENT_ACCOUNT_MANIFEST_SHA256"),
+    }
     with ZipFile(package) as source:
         raw = source.read("package-manifest.json")
-        if sha256(raw).hexdigest() != expected_manifest:
+        if sha256(raw).hexdigest() not in expected_manifests:
             raise ValueError("P4_V24_SIT_MANIFEST_MISMATCH")
         manifest = json.loads(raw)
         members = {
@@ -86,8 +91,12 @@ def add_v24_runtime(files, package):
             if entry["path"].startswith(("runtime/python/", "vendor/"))
         }
         declared = "runtime/python/python.exe"
-        archive_names = [name for name in source.namelist() if name.startswith(("runtime/python/", "vendor/"))]
+        runtime_entries = [entry for entry in source.infolist()
+                           if entry.filename.startswith(("runtime/python/", "vendor/"))]
+        archive_names = [entry.filename for entry in runtime_entries]
         if set(archive_names) != members.keys() or len(archive_names) != len(members) or declared not in members:
+            raise ValueError("P4_V24_RUNTIME_MEMBER_MISMATCH")
+        if any(entry.is_dir() or stat.S_ISLNK(entry.external_attr >> 16) for entry in runtime_entries):
             raise ValueError("P4_V24_RUNTIME_MEMBER_MISMATCH")
         for name, entry in members.items():
             raw_file = source.read(name)
@@ -139,6 +148,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, help="Commit SHA")
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
-    parser.add_argument("--v24-runtime-zip", type=Path, help="Rebuilt approved V24 SIT ZIP for embedded Python runtime")
+    parser.add_argument("--v24-runtime-zip", type=Path, help="Approved current-account or V24 SIT ZIP for embedded Python runtime")
     args = parser.parse_args()
     print(build(args.source, args.output, args.v24_runtime_zip))

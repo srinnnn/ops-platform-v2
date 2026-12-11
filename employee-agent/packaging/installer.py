@@ -10,6 +10,7 @@ import tempfile
 import winreg
 import subprocess
 import re
+import ctypes
 
 APP = "agent.exe"
 MARKER = "installation.json"
@@ -17,11 +18,88 @@ UPGRADE = "upgrade-pending.json"
 UNINSTALL = "uninstall-pending.json"
 
 
+def notify_protocol_associations():
+    """Publish a verified handler change to the current user's Windows Shell."""
+    notify = ctypes.WinDLL('shell32').SHChangeNotify
+    notify.argtypes = (ctypes.c_long, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p)
+    notify.restype = None
+    notify(0x08000000, 0, None, None)  # SHCNE_ASSOCCHANGED / SHCNF_IDLIST.
+
+
+class WindowsReviewProtocolRegistry:
+    """Own only the exact per-user handler for this verified installation."""
+    key = r"Software\Classes\ops-p4-review"
+
+    def __init__(self, root):
+        self.root = checked(root)
+        target = str(self.root / APP)
+        if any(c in target for c in ('"', '\r', '\n', '\x00')):
+            raise ValueError("客户端协议路径无效")
+        self.layout = {
+            '': {'': 'URL:OPS AF/HCO Review', 'URL Protocol': '',
+                 'PublisherMarker': 'OpsPlatformEmployeeAgent-review-v1', 'Executable': target},
+            r'\shell': {}, r'\shell\open': {},
+            r'\shell\open\command': {'': '"' + target + '" --review-url "%1"'},
+        }
+
+    def assert_owned(self):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key):
+                pass
+        except FileNotFoundError:
+            return False
+        for suffix, expected in self.layout.items():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key + suffix) as key:
+                    subcount, count, _ = winreg.QueryInfoKey(key)
+                    actual = {winreg.EnumValue(key, i)[0]: winreg.EnumValue(key, i)[1:]
+                              for i in range(count)}
+                    children = {winreg.EnumKey(key, i) for i in range(subcount)}
+                    wanted = {'shell'} if suffix == '' else {'open'} if suffix == r'\shell' else {'command'} if suffix == r'\shell\open' else set()
+                    if actual != {name: (value, winreg.REG_SZ) for name, value in expected.items()} or children != wanted:
+                        raise RuntimeError("客户端协议入口已更改，已保留原设置")
+            except FileNotFoundError as exc:
+                raise RuntimeError("客户端协议入口不完整，已保留原设置") from exc
+        return True
+
+    def register(self):
+        target = self.root / APP
+        from client_layout import registration_hash
+        if not target.is_file() or target.stat().st_nlink != 1 or digest(target) != registration_hash(self.root):
+            raise RuntimeError("客户端安装尚未确认，未登记协议入口")
+        if self.assert_owned():
+            return
+        # Recheck the newly opened key before writing: an intervening foreign
+        # registration must be retained rather than overwritten.
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, self.key) as key:
+            if winreg.QueryInfoKey(key)[:2] != (0, 0):
+                raise RuntimeError("客户端协议入口已被占用，已保留原设置")
+            for name, value in self.layout[''].items():
+                winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+        for suffix, values in list(self.layout.items())[1:]:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, self.key + suffix) as key:
+                for name, value in values.items():
+                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+        self.assert_owned()
+        notify_protocol_associations()
+
+    def unregister(self):
+        if not self.assert_owned():
+            return
+        for suffix in reversed(self.layout):
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, self.key + suffix)
+        notify_protocol_associations()
+
+
 class WindowsUninstallRegistry:
     """Only the current user's product entry; no machine-wide changes."""
     key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpsPlatformEmployeeAgent"
 
+    def __init__(self, root=None):
+        self.protocol = WindowsReviewProtocolRegistry(root) if root is not None else None
+
     def register(self, uninstaller):
+        self.assert_owned()
         try:
             existing = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key)
         except FileNotFoundError:
@@ -41,8 +119,12 @@ class WindowsUninstallRegistry:
                               subprocess.list2cmdline([str(uninstaller), "uninstall"]))
             winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
             winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
+        if self.protocol is not None:
+            self.protocol.register()
 
     def assert_owned(self):
+        if self.protocol is not None:
+            self.protocol.assert_owned()
         try:
             key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key)
         except FileNotFoundError:
@@ -56,6 +138,8 @@ class WindowsUninstallRegistry:
                 raise RuntimeError("系统卸载入口不属于本程序，已保留")
     def unregister(self):
         self.assert_owned()
+        if self.protocol is not None:
+            self.protocol.unregister()
         try:
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, self.key)
         except FileNotFoundError:
@@ -96,6 +180,7 @@ def register_system_entry(root, installer, registry):
     if not installer.is_file() or installer.is_symlink():
         raise ValueError("卸载程序不可用")
     cache = checked(root).parent / ("uninstaller-" + digest(installer) + ".exe")
+    reject_links(cache)
     if cache.is_symlink():
         raise ValueError("卸载程序不能是链接")
     if cache.exists():
@@ -147,8 +232,11 @@ def upgrade(source, root):
     if not source.is_file() or source.is_symlink():
         raise ValueError("客户端安装文件不可用")
     new = digest(source)
+    review = review_release(source)
     if new == old:
+        stage_review_release(source, root, review)
         return "已安装"
+    stage_review_release(source, root, review)
     backup = root / ("agent.previous." + old + ".exe")
     reject_links(backup)
     if backup.exists():
@@ -210,6 +298,37 @@ def installed_hash(root):
     return record["sha256"]
 
 
+def review_release(source):
+    """Optional multi-file extension; legacy single-executable inputs are unchanged."""
+    value = _review_release_record(source)
+    if value is not None:
+        from review_payload import DIRECTORY, payload_slot, verify_payload
+        verify_payload(Path(source).parent / DIRECTORY / payload_slot(value['payload_sha256']), value['payload_sha256'])
+    return value
+
+
+def _review_release_record(source):
+    record = Path(source).parent / 'review-release.json'
+    reject_links(record)
+    if not record.exists():
+        return None
+    value = json.loads(record.read_text(encoding='utf-8'))
+    if set(value) != {'format_version', 'agent_sha256', 'payload_sha256'} or value['format_version'] != 1 or \
+            any(not isinstance(value[k], str) or not re.fullmatch('[a-f0-9]{64}', value[k]) for k in ('agent_sha256', 'payload_sha256')) or \
+            digest(Path(source)) != value['agent_sha256']:
+        raise RuntimeError('配套运行环境记录不符，已停止安装')
+    return value
+
+
+def stage_review_release(source, root, record):
+    if record is None:
+        return
+    from review_payload import DIRECTORY, payload_slot, stage_payload
+    slot = payload_slot(record['payload_sha256'])
+    stage_payload(Path(source).parent / DIRECTORY / slot,
+                  root / DIRECTORY / slot, record['payload_sha256'])
+
+
 def launch_installed(root):
     """Start only the verified installed payload, without modifying user data."""
     root = checked(root)
@@ -229,14 +348,17 @@ def install(source, root):
     if not source.is_file() or source.is_symlink():
         raise ValueError("客户端安装文件不可用")
     source_hash = digest(source)
+    review = review_release(source)
     root.mkdir(parents=True, exist_ok=True)
     target, marker = root / APP, root / MARKER
     if target.exists() or marker.exists():
         if target.is_file() and marker.is_file() and installed_hash(root) == digest(target) == source_hash:
+            stage_review_release(source, root, review)
             return "已安装"
         raise RuntimeError("安装位置已有不同文件，已保留原文件")
     created = False
     try:
+        stage_review_release(source, root, review)
         with source.open("rb") as inp, target.open("xb") as out:
             created = True
             shutil.copyfileobj(inp, out)
@@ -285,7 +407,97 @@ def uninstall(root, registry=None):
     return "卸载完成，个人数据已保留"
 
 
-def main():
+_recover_single = recover_upgrade
+_install_single = install
+_upgrade_single = upgrade
+_uninstall_single = uninstall
+_installed_hash_single = installed_hash
+
+
+def installed_hash(root):
+    from client_layout import read_record,validate_layout,verify_layout
+    try:value=read_record(Path(root)/MARKER)
+    except (OSError,ValueError) as exc:raise RuntimeError("安装记录不存在或损坏，已保留文件") from exc
+    if isinstance(value,dict) and 'files' in value:
+        validate_layout(value);verify_layout(Path(root),value)
+        return value['sha256']
+    return _installed_hash_single(root)
+
+
+def recover_upgrade(root):
+    from client_layout import recover_upgrade as recover
+    return recover(Path(root))
+
+
+def install(source,root):
+    from client_layout import PAYLOAD,apply_layout
+    source=Path(source)
+    if source.is_dir() and (source/PAYLOAD).exists():return apply_layout(source,Path(root))
+    if (source.parent/PAYLOAD).exists():
+        review=_review_release_record(source)
+        if review is None:raise RuntimeError('AF/HCO配套运行环境缺失')
+        stage_review_release(source,root,review)
+        return apply_layout(source.parent,Path(root))
+    return _install_single(source,root)
+
+
+def upgrade(source,root):
+    from client_layout import PAYLOAD,apply_layout
+    source=Path(source)
+    if source.is_dir() and (source/PAYLOAD).exists():return apply_layout(source,Path(root),upgrade_existing=True)
+    if (source.parent/PAYLOAD).exists():
+        review=_review_release_record(source)
+        if review is None:raise RuntimeError('AF/HCO配套运行环境缺失')
+        stage_review_release(source,root,review)
+        return apply_layout(source.parent,Path(root),upgrade_existing=True)
+    return _upgrade_single(source,root)
+
+
+def uninstall(root,registry=None):
+    from client_layout import read_record,uninstall as remove
+    root=Path(root)
+    record=read_record(root/(UNINSTALL if (root/UNINSTALL).exists() else MARKER))
+    if isinstance(record,dict) and 'files' in record:return remove(root,registry)
+    return _uninstall_single(root,registry)
+
+
+def install_product(source,root,*,upgrading=False,installer_source=None):
+    from client_layout import PreparedLayout
+    try:
+        return _install_product(source,root,upgrading=upgrading,installer_source=installer_source)
+    finally:
+        if isinstance(source,PreparedLayout):source.release_af()
+
+
+def _install_product(source,root,*,upgrading=False,installer_source=None):
+    from client_layout import PAYLOAD,PreparedLayout,install_with_integration
+    prepared=source if isinstance(source,PreparedLayout) else None
+    source=Path(source)
+    if getattr(sys,'frozen',False) and installer_source is None:
+        raise RuntimeError('请使用完整离线安装包')
+    if (source.parent/PAYLOAD).is_file():
+        if prepared is not None and prepared.checksum(source.parent/'review-release.json')!=digest(source.parent/'review-release.json'):
+            raise RuntimeError('本次解包配套记录已更改')
+        review=_review_release_record(source)
+        if review is None:raise RuntimeError('AF/HCO配套运行环境缺失')
+        if prepared is None:
+            stage_review_release(source,root,review)
+        else:
+            from review_payload import DIRECTORY,payload_slot
+            slot=payload_slot(review['payload_sha256'])
+            prepared.stage_review(source.parent/DIRECTORY/slot,Path(root)/DIRECTORY/slot,review['payload_sha256'])
+        return install_with_integration(prepared if prepared is not None else source.parent,Path(root),upgrading=upgrading,installer_source=installer_source)
+    result=upgrade(source,root) if upgrading else install(source,root)
+    if getattr(sys,'frozen',False):
+        if installer_source is None:raise RuntimeError('请使用完整离线安装包')
+        register_system_entry(root,installer_source,WindowsUninstallRegistry(root))
+    return result
+
+
+def main(bundle_root=None, prepare_source=None, installer_source=None,*,payload_source=None):
+    if payload_source is not None:
+        print('当前运行程序不含完整离线安装载荷，请使用完整安装包',file=sys.stderr)
+        return 1
     parser = argparse.ArgumentParser(description="员工机客户端安装程序")
     parser.add_argument("action", nargs="?", choices=("install", "upgrade", "uninstall"))
     args = parser.parse_args()
@@ -293,16 +505,17 @@ def main():
     if not local:
         parser.error("无法找到当前用户的本地应用目录")
     root = Path(local) / "OpsPlatformAgent" / "app"
-    bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    bundle = Path(bundle_root) if bundle_root is not None else Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     if args.action is None:
-        return graphical_install(bundle / APP, root)
+        return graphical_install(bundle / APP, root, prepare_source=prepare_source, installer_source=installer_source)
     try:
         if args.action == "uninstall":
-            result = uninstall(root, WindowsUninstallRegistry())
+            result = uninstall(root, WindowsUninstallRegistry(root))
         else:
-            result = install(bundle / APP, root) if args.action == "install" else upgrade(bundle / APP, root)
             if getattr(sys, "frozen", False):
-                register_system_entry(root, sys.executable, WindowsUninstallRegistry())
+                WindowsUninstallRegistry(root).assert_owned()
+            source = prepare_source() if prepare_source is not None else bundle / APP
+            result = install_product(source,root,upgrading=args.action=='upgrade',installer_source=installer_source)
         print(result)
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
@@ -310,7 +523,7 @@ def main():
     return 0
 
 
-def graphical_install(source, root):
+def graphical_install(source, root, prepare_source=None, installer_source=None):
     root = Path(root)
     import tkinter as tk
     from tkinter import messagebox
@@ -326,26 +539,73 @@ def graphical_install(source, root):
     heading(frame, "安装员工机客户端", "安装到当前 Windows 用户，无需接管你的日常浏览器。")
     text = tk.StringVar(value="卸载时保留个人数据和浏览器登录信息。")
     surface = StatusSurface(frame, text, title="安装状态")
+    busy = False
+
+    def close():
+        if busy:
+            text.set("正在处理，请等待操作完成后关闭。")
+        else:
+            window.destroy()
+
+    window.protocol("WM_DELETE_WINDOW", close)
+
+    def execute(action):
+        if action == "uninstall":
+            return uninstall(root, WindowsUninstallRegistry(root) if getattr(sys, "frozen", False) else None)
+        if getattr(sys, "frozen", False):
+            WindowsUninstallRegistry(root).assert_owned()
+        actual_source = prepare_source() if prepare_source is not None else source
+        result = install_product(actual_source,root,upgrading=(root/MARKER).exists(),installer_source=installer_source)
+        return result
 
     def perform(action):
+        nonlocal busy
+        if busy:
+            return
         question = "现在安装或升级 SIT 测试版客户端吗？" if action == "install" else "现在卸载客户端吗？个人数据和浏览器登录信息会保留。"
         if not messagebox.askyesno("请确认", question, parent=window):
             return
         buttons.set_enabled(False)
+        busy = True
         text.set("正在安装或升级客户端…" if action == "install" else "正在卸载客户端…")
         window.update_idletasks()
-        try:
-            if action == "uninstall":
-                result = uninstall(root, WindowsUninstallRegistry() if getattr(sys, "frozen", False) else None)
-            else:
-                result = upgrade(source, root) if (root / MARKER).exists() else install(source, root)
-                if getattr(sys, "frozen", False):
-                    register_system_entry(root, sys.executable, WindowsUninstallRegistry())
+        def finished(result):
+            nonlocal busy
             text.set(result)
-        except (OSError, ValueError, RuntimeError):
-            text.set("操作未完成，请联系管理员检查安装状态。")
-        finally:
+            busy = False
             buttons.set_enabled(True)
+
+        def work():
+            try:
+                return execute(action)
+            except (OSError, ValueError, RuntimeError):
+                return "操作未完成，请联系管理员检查安装状态。"
+
+        if prepare_source is None:
+            finished(work())
+        else:
+            # Tk stays on its creating thread; the release and installation work
+            # runs once in the background. Closing cannot interrupt file changes.
+            import queue
+            import threading
+            results = queue.SimpleQueue()
+
+            def run():
+                try:
+                    results.put(work())
+                except Exception:
+                    results.put("操作未完成，请联系管理员检查安装状态。")
+
+            def poll():
+                try:
+                    result = results.get_nowait()
+                except queue.Empty:
+                    window.after(80, poll)
+                else:
+                    finished(result)
+
+            threading.Thread(target=run, name="offline-installer").start()
+            window.after(80, poll)
 
     def launch():
         try:

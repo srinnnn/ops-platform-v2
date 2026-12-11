@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "kind": "OBSERVED_CHANNEL_TABS",
+  "checked_at": "2026-12-11",
+  "origin": "https://youshu.tencent.com",
+  "path": "/dc/auto/report/page",
+  "report_id": "916",
+  "application_id": "9",
+  "tabs": [
+    {
+      "checked_at": "2026-12-11",
+      "report_id": "916",
+      "tab": "场景值聚类",
+      "tabs": [
+        {
+          "label": "",
+          "checked": true
+        },
+        {
+          "label": "",
+          "checked": false
+        }
+      ],
+      "widgets": [
+        {
+          "widget_id": 35605854,
+          "title": ""
+        },
+        {
+          "widget_id": 35605855,
+          "title": "排行榜"
+        },
+        {
+          "widget_id": 35605856,
+          "title": "一级渠道分布"
+        },
+        {
+          "widget_id": 35605861,
+          "title": "二级渠道分布"
+        },
+        {
+          "widget_id": 35605866,
+          "title": "交叉分析"
+        },
+        {
+          "widget_id": 35605869,
+          "title": "渠道分析"
+        },
+        {
+          "widget_id": 35605872,
+          "title": "转化漏斗分析"
+        },
+        {
+          "widget_id": 35605873,
+          "title": "转化趋势"
+        },
+        {
+          "widget_id": 35605874,
+          "title": "渠道走势"
+        },
+        {
+          "widget_id": 35605880,
+          "title": "二级渠道明细表"
+        },
+        {
+          "widget_id": 35605881,
+          "title": "一级渠道明细表"
+        }
+      ]
+    },
+    {
+      "checked_at": "2026-12-11",
+      "report_id": "916",
+      "tab": "引流渠道",
+      "tabs": [
+        {
+          "label": "场景值聚类",
+          "checked": false
+        },
+        {
+          "label": "引流渠道",
+          "checked": true
+        }
+      ],
+      "widgets": [
+        {
+          "widget_id": 35605715,
+          "title": ""
+        },
+        {
+          "widget_id": 35605716,
+          "title": "排行榜"
+        },
+        {
+          "widget_id": 35605717,
+          "title": "饼图"
+        },
+        {
+          "widget_id": 35605722,
+          "title": "散点图"
+        },
+        {
+          "widget_id": 35605725,
+          "title": "趋势转化"
+        },
+        {
+          "widget_id": 35605728,
+          "title": "漏斗图"
+        },
+        {
+          "widget_id": 35605729,
+          "title": "转化趋势"
+        },
+        {
+          "widget_id": 35605730,
+          "title": "渠道走势"
+        },
+        {
+          "widget_id": 35605736,
+          "title": "引流渠道分类明细表"
+        },
+        {
+          "widget_id": 35605737,
+          "title": "引流渠道明细表"
+        }
+      ]
+    }
+  ]
+}
+

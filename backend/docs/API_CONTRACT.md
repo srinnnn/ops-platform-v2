@@ -1048,7 +1048,9 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及来源公式文字；未知属性为null，`verified_attributes`只列已确认的属性。`semantic_status`区分`unknown/related_reference/document_matched/configuration_label_explicit`；相关文档仅由`reference_only`关系引用，不等于已应用定义。`definitions`保存来源原文及定位、警示；`conventions`独立保存交易公告中的两条概念事实，限定为交易概念，不自动回填全部同名字段，也不执行公式或SQL。
 
 `sources`保留来源种类、证据文件名、SHA-256、核实日期、已核官方域名/路径及必要非秘密定位；`source_pointer`定位该证据内的原始出现位置。核实日期不等于厂商发布日期，来源文件摘要不等于整个目录摘要。版本存储、生成与维护方式见[资料存储说明](PLATFORM_DICTIONARY.md)。本契约与接口专项只证明后端行为，不替代Portal或真实SIT验收。
-2026-12-11资料v2追加可选`datasets[].export_fields`及`coverage.export_column_occurrences`：仅表示用户提供导出表的列名、顺序、分组与来源摘要，独立于`ui_fields`和`model_fields`，不作为已核模型、物理列、接口键或统计定义。来源种类`provided_export_schema`不声明官方域名；只保存脱离业务行的表结构证据。字段角色固定`export_column`，属性与口径保持未知。原v1省略新增可选属性，内容摘要不变；默认读取v2，显式v1仍可读。
+2026-12-11资料v2追加可选`datasets[].export_fields`及`coverage.export_column_occurrences`：仅表示用户提供导出表的列名、顺序、分组与来源摘要，独立于`ui_fields`和`model_fields`，不作为已核模型、物理列、接口键或统计定义。来源种类`provided_export_schema`不声明官方域名；只保存脱离业务行的表结构证据。字段角色固定`export_column`，属性与口径保持未知。原v1省略新增可选属性，内容摘要不变；默认读取最新已发布版本，显式旧版本仍可读。
+
+资料v3另保留可选`datasets[].report_notes`：来自本报表配置的原文说明、原组件ID、来源位置与原文冲突警示，独立于官方文档定义，不自动回填到同名字段。导出列的`parent_candidates`仅可为空，或整个导出集合共同指向一个已核后台组件；关联成立前须核该组件所有模型字段与导出列总数相同且逐位置名称相同。局部、混合、错序或同名错表关联均拒绝；关联只证明表结构，不证明物理列或统计口径。原v1/v2缺少新属性仍可读取。
 
 ## AF/HCO准备状态与派发
 

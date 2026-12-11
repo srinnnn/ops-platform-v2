@@ -9,7 +9,8 @@ type Definition = {id:string;label:string;source_id:string;document_path:string[
 type Field = {id:string;name:string;source_id:string;source_pointer:string;semantic_status:string;attributes:Attributes;references:Reference[]};
 type UIField = Field & {role:string;group_label:string|null;position:number;parent_candidates:{widget_id:number;title:string}[]};
 type ModelField = Field & {widget_id:number;model_field_id:number|null;widget_field_id:number|null;raw_field_type_code:number|null;raw_table_field_type_code:number|null;physical_column_name:string|null;physical_type:string|null;api_key:string|null};
-type Dataset = {id:string;name:string;section:string;navigation_group:string;evidence_status:string;configuration_status:string;gaps:string[];ui_fields:UIField[];export_fields?:UIField[];model_fields:ModelField[];unnamed_configuration_entries:ModelField[];widgets:{id:number;title:string;parent_id:number|null}[]};
+type ReportNote = {id:string;widget_id:number;content:string;source_id:string;source_pointer:string;warnings:string[]};
+type Dataset = {id:string;name:string;section:string;navigation_group:string;evidence_status:string;configuration_status:string;gaps:string[];ui_fields:UIField[];export_fields?:UIField[];report_notes?:ReportNote[];model_fields:ModelField[];unnamed_configuration_entries:ModelField[];widgets:{id:number;title:string;parent_id:number|null}[]};
 type Convention = {id:string;name:string;source_id:string;source_pointer:string;order_basis:string;amount_basis:string;applicability:string};
 type Catalog = {schema_version:number;catalog_version:string;catalog_sha256:string;versions:string[];sources:Source[];definitions:Definition[];datasets:Dataset[];conventions:Convention[];coverage:{candidates:number;ui_occurrences:number;named_configuration_occurrences:number;unnamed_configuration_occurrences:number;complete_configuration_reports:number;export_column_occurrences?:number}};
 
@@ -54,8 +55,10 @@ export default function PlatformDictionary(){
   });
   const fieldView=(field:Field,content:React.ReactNode)=><details key={JSON.stringify([field.id,q,dataset,section])}><summary>{field.name}</summary><p>{semantics[field.semantic_status]??'定义待核实'}</p>{content}<AttributesView value={field.attributes}/>{referencesView(field)}{sourceView(field.source_id,field.source_pointer)}</details>;
   const modelView=(field:ModelField,item:Dataset)=>fieldView(field,<dl><dt>所属组件</dt><dd>{item.widgets.find(w=>w.id===field.widget_id)?.title||'组件名称未提供'} · {field.widget_id}</dd><dt>模型字段编号</dt><dd>{field.model_field_id??'未提供'}</dd><dt>组件字段编号</dt><dd>{field.widget_field_id??'未提供'}</dd><dt>字段原始类型码</dt><dd>{field.raw_field_type_code??'未提供'}</dd><dt>表字段原始类型码</dt><dd>{field.raw_table_field_type_code??'未提供'}</dd><dt>物理列 / 类型</dt><dd>{field.physical_column_name??'待核实'} / {field.physical_type??'待核实'}</dd><dt>取数接口键</dt><dd>{field.api_key??'待核实'}</dd></dl>);
-  const hasMatches=rows.some(item=>item.ui_fields.some(matches)||item.model_fields.some(matches)||item.export_fields?.some(matches));
-  const visibleRows=q?rows.filter(item=>item.ui_fields.some(matches)||item.model_fields.some(matches)||item.export_fields?.some(matches)):rows;
+  const noteMatches=(note:ReportNote)=>note.content.toLowerCase().includes(q);
+  const entryMatches=(item:Dataset)=>item.ui_fields.some(matches)||item.model_fields.some(matches)||item.export_fields?.some(matches)||item.report_notes?.some(noteMatches);
+  const hasMatches=rows.some(entryMatches);
+  const visibleRows=q?rows.filter(entryMatches):rows;
   return <section className="dw-surface platform-dictionary" aria-label="平台数据字典">
     <div className="station-controls">
       <label>平台<select aria-label="平台" value="tencent-youshu" onChange={()=>{}}><option value="tencent-youshu">腾讯有数</option></select></label>
@@ -75,8 +78,9 @@ export default function PlatformDictionary(){
       {visibleRows.map(item=><section key={item.id} aria-label={item.section+' / '+item.name}><h2>{[item.section,item.navigation_group,item.name].filter(Boolean).join(' / ')}</h2>
         <p>{item.evidence_status==='datasource_not_configured'?'当前报表数据源未配置；未取得字段，不表示报表无字段。':item.configuration_status==='complete_single_response'?'已取得本次完整模型配置响应；页面指标覆盖与字段口径仍按下列依据逐项核实。':'已核对当前页面状态，完整模型配置仍待核实。'}</p>
         <details><summary>待核实范围</summary><ul>{item.gaps.map(gap=><li key={gap}>{gap}</li>)}</ul></details>
+        {!!item.report_notes?.length&&item.report_notes.filter(noteMatches).map(note=><details key={note.id}><summary>报表口径原文（组件{note.widget_id}）</summary><p>以下为本报表后台配置原文，未自动绑定到同名字段。</p>{note.warnings.map((warning,index)=><p key={index}>{warning}</p>)}{note.content.split('\n').map((line,index)=><p key={index}>{line}</p>)}{sourceView(note.source_id,note.source_pointer)}</details>)}
         {(!q||item.ui_fields.some(matches))&&<><h3>页面标签</h3>{!item.ui_fields.length&&<p>当前状态未取得可用标签，不能据此判断没有字段。</p>}{item.ui_fields.filter(matches).map(field=>fieldView(field,<><p>{roles[field.role]??'用途待核实'} · {field.group_label??'分组名称待核实'} · 页面位置{field.position+1}</p>{field.parent_candidates.length>0&&<p>{field.parent_candidates.length>1?'所属图表待核实，候选：':'所属图表：'}{field.parent_candidates.map(p=>p.title+'（'+p.widget_id+'）').join('、')}</p>}</>))}</>}
-        {!!item.export_fields?.length&&(!q||item.export_fields.some(matches))&&<><h3>导出字段</h3><p>已核对导出列名与顺序，模型身份和统计口径仍待核实。</p>{item.export_fields.filter(matches).map(field=>fieldView(field,<p>{field.group_label??'分组名称待核实'} · 导出列位置{field.position+1}</p>))}</>}
+        {!!item.export_fields?.length&&(!q||item.export_fields.some(matches))&&<><h3>导出字段</h3><p>已核对导出列名与顺序，统计口径仍按各项来源核实。</p>{item.export_fields.filter(matches).map(field=>fieldView(field,<><p>{field.group_label??'分组名称待核实'} · 导出列位置{field.position+1}</p>{field.parent_candidates.length===1?<p>已核对整表列名与顺序，对应后台组件：{field.parent_candidates[0].title}（{field.parent_candidates[0].widget_id}）。</p>:<p>对应后台组件仍待核实。</p>}</>))}</>}
         {(!q||item.model_fields.some(matches))&&<><h3>模型配置</h3><p>模型编号与原始类型码来自后台配置；物理列、数据类型及取数接口键分别核实。</p>{!item.model_fields.length&&<p>当前未取得有名模型字段。</p>}{item.model_fields.filter(matches).map(field=>modelView(field,item))}</>}
         {!q&&item.unnamed_configuration_entries.length>0&&<details><summary>空名配置（{item.unnamed_configuration_entries.length}条）</summary>{item.unnamed_configuration_entries.map(field=><div key={field.id}><p>组件{field.widget_id} · 模型字段编号{field.model_field_id??'未提供'} · 未提供名称</p>{sourceView(field.source_id,field.source_pointer)}</div>)}</details>}
       </section>)}

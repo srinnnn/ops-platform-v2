@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func dictionaryInvalid() error { return fmt.Errorf("invalid platform dictionary catalog") }
@@ -162,6 +163,46 @@ func dictionaryGraph(widgets []platformDictionaryWidget) (map[int64]platformDict
 	return graph, len(visited) == len(graph)
 }
 
+func dictionaryExportParent(d platformDictionaryDataset, graph map[int64]platformDictionaryWidget) bool {
+	if len(d.ExportFields) == 0 {
+		return true
+	}
+	parents := d.ExportFields[0].ParentCandidates
+	for _, f := range d.ExportFields {
+		if len(f.ParentCandidates) != len(parents) || len(parents) == 1 && f.ParentCandidates[0] != parents[0] {
+			return false
+		}
+	}
+	if len(parents) == 0 {
+		return true
+	}
+	parent := parents[0]
+	widget, ok := graph[parent.WidgetID]
+	if !ok || widget.Title != parent.Title {
+		return false
+	}
+	fields := make(map[int]string)
+	for _, f := range d.ModelFields {
+		if f.WidgetID == parent.WidgetID {
+			fields[f.Position] = f.Name
+		}
+	}
+	if len(fields) != len(d.ExportFields) {
+		return false
+	}
+	for _, f := range d.UnnamedConfigurationEntries {
+		if f.WidgetID == parent.WidgetID {
+			return false
+		}
+	}
+	for _, f := range d.ExportFields {
+		if fields[f.Position] != f.Name {
+			return false
+		}
+	}
+	return true
+}
+
 func validatePlatformDictionary(c platformDictionaryCatalog) error {
 	invalid := dictionaryInvalid()
 	if c.SchemaVersion != 2 || c.PlatformID != "tencent-youshu" || c.PlatformName != "腾讯有数" || !platformDictionaryVersion(c.CatalogVersion) || c.Status != "evidence_and_gaps_verified" || c.Scope != "current_authorized_visible_scope" || c.Sources == nil || c.Definitions == nil || len(c.Datasets) == 0 || c.Coverage.UniqueFieldCount != nil || c.Coverage.PlatformComplete {
@@ -282,7 +323,7 @@ func validatePlatformDictionary(c platformDictionaryCatalog) error {
 			}
 		}
 		for fi, f := range d.ExportFields {
-			if f.ID != fmt.Sprintf("export-%03d", fi) || f.Role != "export_column" || !dictionaryText(f.Name) || f.RawLabel != f.Name || f.Position != fi || f.GroupLabel == nil || !dictionaryText(*f.GroupLabel) || f.GroupOrder != 1 || sources[f.SourceID].Kind != "provided_export_schema" || f.SourcePointer != fmt.Sprintf("/sheets/0/columns/%d", fi) || f.RawPosition != nil || f.ParentCandidates == nil || len(f.ParentCandidates) != 0 || f.SemanticStatus != "unknown" || f.VerifiedAttributes == nil || len(f.VerifiedAttributes) != 0 || f.References == nil || len(f.References) != 0 {
+			if f.ID != fmt.Sprintf("export-%03d", fi) || f.Role != "export_column" || !dictionaryText(f.Name) || f.RawLabel != f.Name || f.Position != fi || f.GroupLabel == nil || !dictionaryText(*f.GroupLabel) || f.GroupOrder != 1 || sources[f.SourceID].Kind != "provided_export_schema" || f.SourcePointer != fmt.Sprintf("/sheets/0/columns/%d", fi) || f.RawPosition != nil || f.ParentCandidates == nil || len(f.ParentCandidates) > 1 || f.SemanticStatus != "unknown" || f.VerifiedAttributes == nil || len(f.VerifiedAttributes) != 0 || f.References == nil || len(f.References) != 0 {
 				return invalid
 			}
 			for _, value := range dictionaryAttributeMap(f.Attributes) {
@@ -328,6 +369,22 @@ func validatePlatformDictionary(c platformDictionaryCatalog) error {
 		for _, f := range d.UnnamedConfigurationEntries {
 			if !validateModel(f, false) {
 				return invalid
+			}
+		}
+		if !dictionaryExportParent(d, graph) {
+			return invalid
+		}
+		for ni, note := range d.ReportNotes {
+			if note.ID != fmt.Sprintf("note-%03d", ni) || d.CompleteConfigurationSourceID == nil || note.SourceID != *d.CompleteConfigurationSourceID || sources[note.SourceID].Kind != "model_configuration" || note.SourcePointer != fmt.Sprintf("/notes/%d/note", ni) || !utf8.ValidString(note.Content) || strings.TrimSpace(note.Content) == "" || utf8.RuneCountInString(note.Content) > 16384 || strings.ContainsRune(note.Content, '\x00') || note.Warnings == nil {
+				return invalid
+			}
+			if _, exists := graph[note.WidgetID]; !exists {
+				return invalid
+			}
+			for _, warning := range note.Warnings {
+				if !dictionaryText(warning) {
+					return invalid
+				}
 			}
 		}
 		counts.UIOccurrences += len(d.UIFields)

@@ -1,0 +1,5021 @@
+{
+  "schema_version": 1,
+  "kind": "SANITIZED_OBSERVED_WIDGET_LIST",
+  "checked_at": "2026-12-11",
+  "origin": "https://bi.zhls.qq.com",
+  "path": "/server/api/widget/list",
+  "portal_id": 3604,
+  "page_id": 144339,
+  "status_code": 0,
+  "redaction": "Only widget graph, all returned field identity/name/type entries and report notes; no credentials, account IDs, SQL, condition values or business rows",
+  "widgets": [
+    {
+      "widget_id": 35605783,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605798,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605829,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605854,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605715,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605739,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605752,
+      "title": "",
+      "type_id": 0,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605784,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835939,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605784,
+          "field_id": 110307502,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835940,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605784,
+          "field_id": 110307475,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835941,
+          "widget_field_name": "PV",
+          "widget_id": 35605784,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835942,
+          "widget_field_name": "UV",
+          "widget_id": 35605784,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835943,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605784,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835944,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605784,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605800,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836015,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605800,
+          "field_id": 110307502,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836016,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605800,
+          "field_id": 110307475,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836017,
+          "widget_field_name": "PV",
+          "widget_id": 35605800,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836018,
+          "widget_field_name": "UV",
+          "widget_id": 35605800,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836019,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605800,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836020,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605800,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605830,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836125,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605830,
+          "field_id": 110307502,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836126,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605830,
+          "field_id": 110307475,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836127,
+          "widget_field_name": "PV",
+          "widget_id": 35605830,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836128,
+          "widget_field_name": "UV",
+          "widget_id": 35605830,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836129,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605830,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836130,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605830,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605738,
+      "title": "",
+      "type_id": 501,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": []
+    },
+    {
+      "widget_id": 35605740,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835801,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605740,
+          "field_id": 110307502,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835802,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605740,
+          "field_id": 110307475,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835803,
+          "widget_field_name": "PV",
+          "widget_id": 35605740,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835804,
+          "widget_field_name": "UV",
+          "widget_id": 35605740,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835805,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605740,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835806,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605740,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605753,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835827,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605753,
+          "field_id": 110307502,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835828,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605753,
+          "field_id": 110307475,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835829,
+          "widget_field_name": "PV",
+          "widget_id": 35605753,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835830,
+          "widget_field_name": "UV",
+          "widget_id": 35605753,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835831,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605753,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835832,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605753,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605785,
+      "title": "饼图",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605786,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605785,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605787,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605785,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605788,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605785,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605789,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605785,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605802,
+      "title": "饼图",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605803,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605802,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605804,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605802,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605805,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605802,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605806,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605802,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605831,
+      "title": "饼图",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605832,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605831,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605833,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605831,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605834,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605831,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605835,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605831,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605855,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836266,
+          "widget_field_name": "一级渠道",
+          "widget_id": 35605855,
+          "field_id": 110307942,
+          "field_type": 1,
+          "table_field_type": 0
+        },
+        {
+          "widget_field_id": 128836267,
+          "widget_field_name": "一级渠道编码",
+          "widget_id": 35605855,
+          "field_id": 110307917,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836268,
+          "widget_field_name": "PV",
+          "widget_id": 35605855,
+          "field_id": 110307920,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836269,
+          "widget_field_name": "UV",
+          "widget_id": 35605855,
+          "field_id": 110307919,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836270,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605855,
+          "field_id": 110307921,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836271,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605855,
+          "field_id": 110307924,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605716,
+      "title": "排行榜",
+      "type_id": 18,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835708,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605716,
+          "field_id": 110307502,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835709,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605716,
+          "field_id": 110307475,
+          "field_type": 1,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835710,
+          "widget_field_name": "PV",
+          "widget_id": 35605716,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835711,
+          "widget_field_name": "UV",
+          "widget_id": 35605716,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835712,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605716,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835713,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605716,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605741,
+      "title": "饼图",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605742,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605741,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605743,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605741,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605744,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605741,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605745,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605741,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605754,
+      "title": "饼图",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605755,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605754,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605756,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605754,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605757,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605754,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605758,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605754,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605767,
+      "title": "散点图",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605768,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605767,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605769,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605767,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605792,
+      "title": "散点图",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605793,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605792,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605794,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605792,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605813,
+      "title": "散点图",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605814,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605813,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605815,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605813,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605837,
+      "title": "散点图",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605838,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605837,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605839,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605837,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605856,
+      "title": "一级渠道分布",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605857,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605856,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605858,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605856,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605859,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605856,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605860,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605856,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605717,
+      "title": "饼图",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605718,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605717,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605719,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605717,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605720,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605717,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605721,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605717,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605746,
+      "title": "散点图",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605747,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605746,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605748,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605746,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605770,
+      "title": "趋势转化",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605771,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605770,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605772,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605770,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605795,
+      "title": "趋势转化",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605796,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605795,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605797,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605795,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605818,
+      "title": "趋势转化",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605819,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605818,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605820,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605818,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605841,
+      "title": "趋势转化",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605842,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605841,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605843,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605841,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605861,
+      "title": "二级渠道分布",
+      "type_id": 4,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605862,
+          "title": "成交金额",
+          "type_id": 4,
+          "parent_id": 35605861,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605863,
+          "title": "成交订单数",
+          "type_id": 4,
+          "parent_id": 35605861,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605864,
+          "title": "PV",
+          "type_id": 4,
+          "parent_id": 35605861,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605865,
+          "title": "UV",
+          "type_id": 4,
+          "parent_id": 35605861,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605722,
+      "title": "散点图",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605723,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605722,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605724,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605722,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605749,
+      "title": "趋势转化",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605750,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605749,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605751,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605749,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605775,
+      "title": "漏斗图",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835920,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605775,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835921,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605775,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605799,
+      "title": "漏斗图",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836013,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605799,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836014,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605799,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605821,
+      "title": "漏斗图",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836106,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605821,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836107,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605821,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605844,
+      "title": "漏斗图",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836199,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605844,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836200,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605844,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605866,
+      "title": "交叉分析",
+      "type_id": 11,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605867,
+          "title": "成交人数/UV",
+          "type_id": 11,
+          "parent_id": 35605866,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605868,
+          "title": "成交金额/成交订单数",
+          "type_id": 11,
+          "parent_id": 35605866,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605725,
+      "title": "趋势转化",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605726,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605725,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605727,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605725,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605759,
+      "title": "漏斗图",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835841,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605759,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835842,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605759,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605760,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835843,
+          "widget_field_name": "日期",
+          "widget_id": 35605760,
+          "field_id": 110307473,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835844,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605760,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605776,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835922,
+          "widget_field_name": "日期",
+          "widget_id": 35605776,
+          "field_id": 110307473,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835923,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605776,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605801,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836021,
+          "widget_field_name": "日期",
+          "widget_id": 35605801,
+          "field_id": 110307473,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836022,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605801,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605822,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836108,
+          "widget_field_name": "日期",
+          "widget_id": 35605822,
+          "field_id": 110307473,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836109,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605822,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605845,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836201,
+          "widget_field_name": "日期",
+          "widget_id": 35605845,
+          "field_id": 110307473,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836202,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605845,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605869,
+      "title": "渠道分析",
+      "type_id": 25,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605870,
+          "title": "分渠道UV及支付转化",
+          "type_id": 25,
+          "parent_id": 35605869,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605871,
+          "title": "分渠道订单及金额",
+          "type_id": 25,
+          "parent_id": 35605869,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605728,
+      "title": "漏斗图",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835734,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605728,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835735,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605728,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605761,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605762,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605761,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605763,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605761,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605764,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605761,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605765,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605761,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605766,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605761,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605777,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605778,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605777,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605779,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605777,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605780,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605777,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605781,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605777,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605782,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605777,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605807,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605808,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605807,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605809,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605807,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605810,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605807,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605811,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605807,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605812,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605807,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605823,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605824,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605823,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605825,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605823,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605826,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605823,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605827,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605823,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605828,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605823,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605846,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605847,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605846,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605848,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605846,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605849,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605846,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605850,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605846,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605851,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605846,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605872,
+      "title": "转化漏斗分析",
+      "type_id": 9,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836304,
+          "widget_field_name": "访问人数",
+          "widget_id": 35605872,
+          "field_id": 110307919,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836305,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605872,
+          "field_id": 110307923,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605729,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835736,
+          "widget_field_name": "日期",
+          "widget_id": 35605729,
+          "field_id": 110307473,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835737,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605729,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605773,
+      "title": "引流渠道分类明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835872,
+          "widget_field_name": "日期",
+          "widget_id": 35605773,
+          "field_id": 110307503,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835873,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605773,
+          "field_id": 110307502,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835874,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605773,
+          "field_id": 110307475,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835875,
+          "widget_field_name": "PV",
+          "widget_id": 35605773,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835876,
+          "widget_field_name": "UV",
+          "widget_id": 35605773,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835877,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605773,
+          "field_id": 110307489,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835878,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605773,
+          "field_id": 110307490,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835879,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605773,
+          "field_id": 110307493,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835880,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605773,
+          "field_id": 110307494,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835881,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605773,
+          "field_id": 110307491,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835882,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605773,
+          "field_id": 110307495,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835883,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605773,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835884,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605773,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835885,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605773,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835886,
+          "widget_field_name": "客单价",
+          "widget_id": 35605773,
+          "field_id": 110307487,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835887,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605773,
+          "field_id": 110307486,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835888,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605773,
+          "field_id": 110307485,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835889,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605773,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835890,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605773,
+          "field_id": 110307488,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835891,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605773,
+          "field_id": 110307498,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835892,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605773,
+          "field_id": 110307499,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835893,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605773,
+          "field_id": 110307496,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835894,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605773,
+          "field_id": 110307500,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605790,
+      "title": "引流渠道分类明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835953,
+          "widget_field_name": "日期",
+          "widget_id": 35605790,
+          "field_id": 110307503,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835954,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605790,
+          "field_id": 110307502,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835955,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605790,
+          "field_id": 110307475,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835956,
+          "widget_field_name": "PV",
+          "widget_id": 35605790,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835957,
+          "widget_field_name": "UV",
+          "widget_id": 35605790,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835958,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605790,
+          "field_id": 110307489,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835959,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605790,
+          "field_id": 110307490,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835960,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605790,
+          "field_id": 110307493,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835961,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605790,
+          "field_id": 110307494,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835962,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605790,
+          "field_id": 110307491,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835963,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605790,
+          "field_id": 110307495,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835964,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605790,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835965,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605790,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835966,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605790,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835967,
+          "widget_field_name": "客单价",
+          "widget_id": 35605790,
+          "field_id": 110307487,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835968,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605790,
+          "field_id": 110307486,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835969,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605790,
+          "field_id": 110307485,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835970,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605790,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835971,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605790,
+          "field_id": 110307488,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835972,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605790,
+          "field_id": 110307498,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835973,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605790,
+          "field_id": 110307499,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835974,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605790,
+          "field_id": 110307496,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835975,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605790,
+          "field_id": 110307500,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605816,
+      "title": "引流渠道分类明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836052,
+          "widget_field_name": "日期",
+          "widget_id": 35605816,
+          "field_id": 110307503,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836053,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605816,
+          "field_id": 110307502,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836054,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605816,
+          "field_id": 110307475,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836055,
+          "widget_field_name": "PV",
+          "widget_id": 35605816,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836056,
+          "widget_field_name": "UV",
+          "widget_id": 35605816,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836057,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605816,
+          "field_id": 110307489,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836058,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605816,
+          "field_id": 110307490,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836059,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605816,
+          "field_id": 110307493,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836060,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605816,
+          "field_id": 110307494,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836061,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605816,
+          "field_id": 110307491,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836062,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605816,
+          "field_id": 110307495,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836063,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605816,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836064,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605816,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836065,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605816,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836066,
+          "widget_field_name": "客单价",
+          "widget_id": 35605816,
+          "field_id": 110307487,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836067,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605816,
+          "field_id": 110307486,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836068,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605816,
+          "field_id": 110307485,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836069,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605816,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836070,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605816,
+          "field_id": 110307488,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836071,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605816,
+          "field_id": 110307498,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836072,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605816,
+          "field_id": 110307499,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836073,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605816,
+          "field_id": 110307496,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836074,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605816,
+          "field_id": 110307500,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605836,
+      "title": "引流渠道分类明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836139,
+          "widget_field_name": "日期",
+          "widget_id": 35605836,
+          "field_id": 110307503,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836140,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605836,
+          "field_id": 110307502,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836141,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605836,
+          "field_id": 110307475,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836142,
+          "widget_field_name": "PV",
+          "widget_id": 35605836,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836143,
+          "widget_field_name": "UV",
+          "widget_id": 35605836,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836144,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605836,
+          "field_id": 110307489,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836145,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605836,
+          "field_id": 110307490,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836146,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605836,
+          "field_id": 110307493,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836147,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605836,
+          "field_id": 110307494,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836148,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605836,
+          "field_id": 110307491,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836149,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605836,
+          "field_id": 110307495,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836150,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605836,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836151,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605836,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836152,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605836,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836153,
+          "widget_field_name": "客单价",
+          "widget_id": 35605836,
+          "field_id": 110307487,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836154,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605836,
+          "field_id": 110307486,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836155,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605836,
+          "field_id": 110307485,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836156,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605836,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836157,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605836,
+          "field_id": 110307488,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836158,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605836,
+          "field_id": 110307498,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836159,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605836,
+          "field_id": 110307499,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836160,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605836,
+          "field_id": 110307496,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836161,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605836,
+          "field_id": 110307500,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605852,
+      "title": "引流渠道分类明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836218,
+          "widget_field_name": "日期",
+          "widget_id": 35605852,
+          "field_id": 110307503,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836219,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605852,
+          "field_id": 110307502,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836220,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605852,
+          "field_id": 110307475,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836221,
+          "widget_field_name": "PV",
+          "widget_id": 35605852,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836222,
+          "widget_field_name": "UV",
+          "widget_id": 35605852,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836223,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605852,
+          "field_id": 110307489,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836224,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605852,
+          "field_id": 110307490,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836225,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605852,
+          "field_id": 110307493,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836226,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605852,
+          "field_id": 110307494,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836227,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605852,
+          "field_id": 110307491,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836228,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605852,
+          "field_id": 110307495,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836229,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605852,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836230,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605852,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836231,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605852,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836232,
+          "widget_field_name": "客单价",
+          "widget_id": 35605852,
+          "field_id": 110307487,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836233,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605852,
+          "field_id": 110307486,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836234,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605852,
+          "field_id": 110307485,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836235,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605852,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836236,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605852,
+          "field_id": 110307488,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836237,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605852,
+          "field_id": 110307498,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836238,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605852,
+          "field_id": 110307499,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836239,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605852,
+          "field_id": 110307496,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836240,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605852,
+          "field_id": 110307500,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605873,
+      "title": "转化趋势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836306,
+          "widget_field_name": "日期",
+          "widget_id": 35605873,
+          "field_id": 110307943,
+          "field_type": 1,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836307,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605873,
+          "field_id": 110307925,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605730,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605731,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605730,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605732,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605730,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605733,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605730,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605734,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605730,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605735,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605730,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605774,
+      "title": "引流渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835895,
+          "widget_field_name": "日期",
+          "widget_id": 35605774,
+          "field_id": 110307532,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835896,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605774,
+          "field_id": 110307531,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835897,
+          "widget_field_name": "渠道描述",
+          "widget_id": 35605774,
+          "field_id": 110307530,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835898,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605774,
+          "field_id": 110307506,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835899,
+          "widget_field_name": "渠道编码",
+          "widget_id": 35605774,
+          "field_id": 110307505,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835900,
+          "widget_field_name": "PV",
+          "widget_id": 35605774,
+          "field_id": 110307508,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835901,
+          "widget_field_name": "UV",
+          "widget_id": 35605774,
+          "field_id": 110307507,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835902,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605774,
+          "field_id": 110307518,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835903,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605774,
+          "field_id": 110307519,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835904,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605774,
+          "field_id": 110307522,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835905,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605774,
+          "field_id": 110307523,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835906,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605774,
+          "field_id": 110307520,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835907,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605774,
+          "field_id": 110307524,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835908,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605774,
+          "field_id": 110307511,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835909,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605774,
+          "field_id": 110307512,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835910,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605774,
+          "field_id": 110307509,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835911,
+          "widget_field_name": "客单价",
+          "widget_id": 35605774,
+          "field_id": 110307516,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835912,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605774,
+          "field_id": 110307515,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835913,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605774,
+          "field_id": 110307514,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835914,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605774,
+          "field_id": 110307513,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835915,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605774,
+          "field_id": 110307517,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835916,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605774,
+          "field_id": 110307527,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835917,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605774,
+          "field_id": 110307528,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835918,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605774,
+          "field_id": 110307525,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835919,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605774,
+          "field_id": 110307529,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605791,
+      "title": "引流渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835976,
+          "widget_field_name": "日期",
+          "widget_id": 35605791,
+          "field_id": 110307532,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835977,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605791,
+          "field_id": 110307531,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835978,
+          "widget_field_name": "渠道描述",
+          "widget_id": 35605791,
+          "field_id": 110307530,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835979,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605791,
+          "field_id": 110307506,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835980,
+          "widget_field_name": "渠道编码",
+          "widget_id": 35605791,
+          "field_id": 110307505,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835981,
+          "widget_field_name": "PV",
+          "widget_id": 35605791,
+          "field_id": 110307508,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835982,
+          "widget_field_name": "UV",
+          "widget_id": 35605791,
+          "field_id": 110307507,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835983,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605791,
+          "field_id": 110307518,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835984,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605791,
+          "field_id": 110307519,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835985,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605791,
+          "field_id": 110307522,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835986,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605791,
+          "field_id": 110307523,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835987,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605791,
+          "field_id": 110307520,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835988,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605791,
+          "field_id": 110307524,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835989,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605791,
+          "field_id": 110307511,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835990,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605791,
+          "field_id": 110307512,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835991,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605791,
+          "field_id": 110307509,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835992,
+          "widget_field_name": "客单价",
+          "widget_id": 35605791,
+          "field_id": 110307516,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835993,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605791,
+          "field_id": 110307515,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835994,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605791,
+          "field_id": 110307514,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835995,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605791,
+          "field_id": 110307513,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835996,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605791,
+          "field_id": 110307517,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835997,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605791,
+          "field_id": 110307527,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835998,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605791,
+          "field_id": 110307528,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835999,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605791,
+          "field_id": 110307525,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836000,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605791,
+          "field_id": 110307529,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605817,
+      "title": "引流渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836075,
+          "widget_field_name": "日期",
+          "widget_id": 35605817,
+          "field_id": 110307532,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836076,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605817,
+          "field_id": 110307531,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836077,
+          "widget_field_name": "渠道描述",
+          "widget_id": 35605817,
+          "field_id": 110307530,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836078,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605817,
+          "field_id": 110307506,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836079,
+          "widget_field_name": "渠道编码",
+          "widget_id": 35605817,
+          "field_id": 110307505,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836080,
+          "widget_field_name": "PV",
+          "widget_id": 35605817,
+          "field_id": 110307508,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836081,
+          "widget_field_name": "UV",
+          "widget_id": 35605817,
+          "field_id": 110307507,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836082,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605817,
+          "field_id": 110307518,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836083,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605817,
+          "field_id": 110307519,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836084,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605817,
+          "field_id": 110307522,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836085,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605817,
+          "field_id": 110307523,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836086,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605817,
+          "field_id": 110307520,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836087,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605817,
+          "field_id": 110307524,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836088,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605817,
+          "field_id": 110307511,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836089,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605817,
+          "field_id": 110307512,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836090,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605817,
+          "field_id": 110307509,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836091,
+          "widget_field_name": "客单价",
+          "widget_id": 35605817,
+          "field_id": 110307516,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836092,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605817,
+          "field_id": 110307515,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836093,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605817,
+          "field_id": 110307514,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836094,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605817,
+          "field_id": 110307513,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836095,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605817,
+          "field_id": 110307517,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836096,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605817,
+          "field_id": 110307527,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836097,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605817,
+          "field_id": 110307528,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836098,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605817,
+          "field_id": 110307525,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836099,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605817,
+          "field_id": 110307529,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605840,
+      "title": "引流渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836168,
+          "widget_field_name": "日期",
+          "widget_id": 35605840,
+          "field_id": 110307532,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836169,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605840,
+          "field_id": 110307531,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836170,
+          "widget_field_name": "渠道描述",
+          "widget_id": 35605840,
+          "field_id": 110307530,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836171,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605840,
+          "field_id": 110307506,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836172,
+          "widget_field_name": "渠道编码",
+          "widget_id": 35605840,
+          "field_id": 110307505,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836173,
+          "widget_field_name": "PV",
+          "widget_id": 35605840,
+          "field_id": 110307508,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836174,
+          "widget_field_name": "UV",
+          "widget_id": 35605840,
+          "field_id": 110307507,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836175,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605840,
+          "field_id": 110307518,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836176,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605840,
+          "field_id": 110307519,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836177,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605840,
+          "field_id": 110307522,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836178,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605840,
+          "field_id": 110307523,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836179,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605840,
+          "field_id": 110307520,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836180,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605840,
+          "field_id": 110307524,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836181,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605840,
+          "field_id": 110307511,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836182,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605840,
+          "field_id": 110307512,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836183,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605840,
+          "field_id": 110307509,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836184,
+          "widget_field_name": "客单价",
+          "widget_id": 35605840,
+          "field_id": 110307516,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836185,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605840,
+          "field_id": 110307515,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836186,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605840,
+          "field_id": 110307514,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836187,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605840,
+          "field_id": 110307513,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836188,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605840,
+          "field_id": 110307517,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836189,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605840,
+          "field_id": 110307527,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836190,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605840,
+          "field_id": 110307528,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836191,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605840,
+          "field_id": 110307525,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836192,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605840,
+          "field_id": 110307529,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605853,
+      "title": "引流渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836241,
+          "widget_field_name": "日期",
+          "widget_id": 35605853,
+          "field_id": 110307532,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836242,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605853,
+          "field_id": 110307531,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836243,
+          "widget_field_name": "渠道描述",
+          "widget_id": 35605853,
+          "field_id": 110307530,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836244,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605853,
+          "field_id": 110307506,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836245,
+          "widget_field_name": "渠道编码",
+          "widget_id": 35605853,
+          "field_id": 110307505,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836246,
+          "widget_field_name": "PV",
+          "widget_id": 35605853,
+          "field_id": 110307508,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836247,
+          "widget_field_name": "UV",
+          "widget_id": 35605853,
+          "field_id": 110307507,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836248,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605853,
+          "field_id": 110307518,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836249,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605853,
+          "field_id": 110307519,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836250,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605853,
+          "field_id": 110307522,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836251,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605853,
+          "field_id": 110307523,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836252,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605853,
+          "field_id": 110307520,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836253,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605853,
+          "field_id": 110307524,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836254,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605853,
+          "field_id": 110307511,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836255,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605853,
+          "field_id": 110307512,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836256,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605853,
+          "field_id": 110307509,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836257,
+          "widget_field_name": "客单价",
+          "widget_id": 35605853,
+          "field_id": 110307516,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836258,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605853,
+          "field_id": 110307515,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836259,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605853,
+          "field_id": 110307514,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836260,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605853,
+          "field_id": 110307513,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836261,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605853,
+          "field_id": 110307517,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836262,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605853,
+          "field_id": 110307527,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836263,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605853,
+          "field_id": 110307528,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836264,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605853,
+          "field_id": 110307525,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836265,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605853,
+          "field_id": 110307529,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605874,
+      "title": "渠道走势",
+      "type_id": 3,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [],
+      "children": [
+        {
+          "widget_id": 35605875,
+          "title": "PV",
+          "type_id": 3,
+          "parent_id": 35605874,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605876,
+          "title": "UV",
+          "type_id": 3,
+          "parent_id": 35605874,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605877,
+          "title": "订单金额",
+          "type_id": 3,
+          "parent_id": 35605874,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605878,
+          "title": "订单笔数",
+          "type_id": 3,
+          "parent_id": 35605874,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        },
+        {
+          "widget_id": 35605879,
+          "title": "成交人数",
+          "type_id": 3,
+          "parent_id": 35605874,
+          "fields_returned": false,
+          "fields": [],
+          "children": []
+        }
+      ]
+    },
+    {
+      "widget_id": 35605736,
+      "title": "引流渠道分类明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835753,
+          "widget_field_name": "日期",
+          "widget_id": 35605736,
+          "field_id": 110307503,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835754,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605736,
+          "field_id": 110307502,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835755,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605736,
+          "field_id": 110307475,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835756,
+          "widget_field_name": "PV",
+          "widget_id": 35605736,
+          "field_id": 110307479,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835757,
+          "widget_field_name": "UV",
+          "widget_id": 35605736,
+          "field_id": 110307478,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835758,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605736,
+          "field_id": 110307489,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835759,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605736,
+          "field_id": 110307490,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835760,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605736,
+          "field_id": 110307493,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835761,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605736,
+          "field_id": 110307494,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835762,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605736,
+          "field_id": 110307491,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835763,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605736,
+          "field_id": 110307495,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835764,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605736,
+          "field_id": 110307482,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835765,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605736,
+          "field_id": 110307483,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835766,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605736,
+          "field_id": 110307480,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835767,
+          "widget_field_name": "客单价",
+          "widget_id": 35605736,
+          "field_id": 110307487,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835768,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605736,
+          "field_id": 110307486,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835769,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605736,
+          "field_id": 110307485,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835770,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605736,
+          "field_id": 110307484,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835771,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605736,
+          "field_id": 110307488,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835772,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605736,
+          "field_id": 110307498,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835773,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605736,
+          "field_id": 110307499,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835774,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605736,
+          "field_id": 110307496,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835775,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605736,
+          "field_id": 110307500,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605737,
+      "title": "引流渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128835776,
+          "widget_field_name": "日期",
+          "widget_id": 35605737,
+          "field_id": 110307532,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128835777,
+          "widget_field_name": "一级引流渠道",
+          "widget_id": 35605737,
+          "field_id": 110307531,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835778,
+          "widget_field_name": "渠道描述",
+          "widget_id": 35605737,
+          "field_id": 110307530,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835779,
+          "widget_field_name": "一级引流渠道编码",
+          "widget_id": 35605737,
+          "field_id": 110307506,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835780,
+          "widget_field_name": "渠道编码",
+          "widget_id": 35605737,
+          "field_id": 110307505,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128835781,
+          "widget_field_name": "PV",
+          "widget_id": 35605737,
+          "field_id": 110307508,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835782,
+          "widget_field_name": "UV",
+          "widget_id": 35605737,
+          "field_id": 110307507,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835783,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605737,
+          "field_id": 110307518,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835784,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605737,
+          "field_id": 110307519,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835785,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605737,
+          "field_id": 110307522,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835786,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605737,
+          "field_id": 110307523,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835787,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605737,
+          "field_id": 110307520,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835788,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605737,
+          "field_id": 110307524,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835789,
+          "widget_field_name": "成交用户数",
+          "widget_id": 35605737,
+          "field_id": 110307511,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835790,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605737,
+          "field_id": 110307512,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835791,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605737,
+          "field_id": 110307509,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835792,
+          "widget_field_name": "客单价",
+          "widget_id": 35605737,
+          "field_id": 110307516,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835793,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605737,
+          "field_id": 110307515,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835794,
+          "widget_field_name": "UV价值",
+          "widget_id": 35605737,
+          "field_id": 110307514,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835795,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605737,
+          "field_id": 110307513,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835796,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605737,
+          "field_id": 110307517,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835797,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605737,
+          "field_id": 110307527,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835798,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605737,
+          "field_id": 110307528,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835799,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605737,
+          "field_id": 110307525,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128835800,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605737,
+          "field_id": 110307529,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605880,
+      "title": "二级渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836323,
+          "widget_field_name": "日期",
+          "widget_id": 35605880,
+          "field_id": 110307972,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836324,
+          "widget_field_name": "一级渠道",
+          "widget_id": 35605880,
+          "field_id": 110307970,
+          "field_type": 2,
+          "table_field_type": 0
+        },
+        {
+          "widget_field_id": 128836325,
+          "widget_field_name": "小程序场景值",
+          "widget_id": 35605880,
+          "field_id": 110307971,
+          "field_type": 2,
+          "table_field_type": 0
+        },
+        {
+          "widget_field_id": 128836326,
+          "widget_field_name": "一级渠道编码",
+          "widget_id": 35605880,
+          "field_id": 110307945,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836327,
+          "widget_field_name": "场景值ID",
+          "widget_id": 35605880,
+          "field_id": 110307946,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836328,
+          "widget_field_name": "PV",
+          "widget_id": 35605880,
+          "field_id": 110307948,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836329,
+          "widget_field_name": "UV",
+          "widget_id": 35605880,
+          "field_id": 110307947,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836330,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605880,
+          "field_id": 110307958,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836331,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605880,
+          "field_id": 110307959,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836332,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605880,
+          "field_id": 110307962,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836333,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605880,
+          "field_id": 110307963,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836334,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605880,
+          "field_id": 110307960,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836335,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605880,
+          "field_id": 110307964,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836336,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605880,
+          "field_id": 110307951,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836337,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605880,
+          "field_id": 110307952,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836338,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605880,
+          "field_id": 110307949,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836339,
+          "widget_field_name": "客单价",
+          "widget_id": 35605880,
+          "field_id": 110307956,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836340,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605880,
+          "field_id": 110307955,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836341,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605880,
+          "field_id": 110307953,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836342,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605880,
+          "field_id": 110307957,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836343,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605880,
+          "field_id": 110307967,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836344,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605880,
+          "field_id": 110307968,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836345,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605880,
+          "field_id": 110307965,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836346,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605880,
+          "field_id": 110307969,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605882,
+      "title": "一级渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836369,
+          "widget_field_name": "日期",
+          "widget_id": 35605882,
+          "field_id": 110307943,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836370,
+          "widget_field_name": "一级渠道",
+          "widget_id": 35605882,
+          "field_id": 110307942,
+          "field_type": 2,
+          "table_field_type": 0
+        },
+        {
+          "widget_field_id": 128836371,
+          "widget_field_name": "一级渠道编码",
+          "widget_id": 35605882,
+          "field_id": 110307917,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836389,
+          "widget_field_name": "PV",
+          "widget_id": 35605882,
+          "field_id": 110307920,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836372,
+          "widget_field_name": "UV",
+          "widget_id": 35605882,
+          "field_id": 110307919,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836373,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605882,
+          "field_id": 110307930,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836374,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605882,
+          "field_id": 110307931,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836375,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605882,
+          "field_id": 110307934,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836376,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605882,
+          "field_id": 110307935,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836388,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605882,
+          "field_id": 110307932,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836377,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605882,
+          "field_id": 110307936,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836378,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605882,
+          "field_id": 110307923,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836379,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605882,
+          "field_id": 110307924,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836380,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605882,
+          "field_id": 110307921,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836381,
+          "widget_field_name": "客单价",
+          "widget_id": 35605882,
+          "field_id": 110307928,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836382,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605882,
+          "field_id": 110307927,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836383,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605882,
+          "field_id": 110307925,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836384,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605882,
+          "field_id": 110307929,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836385,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605882,
+          "field_id": 110307939,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836386,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605882,
+          "field_id": 110307940,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836387,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605882,
+          "field_id": 110307937,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    },
+    {
+      "widget_id": 35605881,
+      "title": "一级渠道明细表",
+      "type_id": 2,
+      "parent_id": 0,
+      "fields_returned": true,
+      "fields": [
+        {
+          "widget_field_id": 128836347,
+          "widget_field_name": "日期",
+          "widget_id": 35605881,
+          "field_id": 110307916,
+          "field_type": 2,
+          "table_field_type": 1
+        },
+        {
+          "widget_field_id": 128836348,
+          "widget_field_name": "一级渠道",
+          "widget_id": 35605881,
+          "field_id": 110307942,
+          "field_type": 2,
+          "table_field_type": 0
+        },
+        {
+          "widget_field_id": 128836349,
+          "widget_field_name": "一级渠道编码",
+          "widget_id": 35605881,
+          "field_id": 110307917,
+          "field_type": 2,
+          "table_field_type": 2
+        },
+        {
+          "widget_field_id": 128836350,
+          "widget_field_name": "PV",
+          "widget_id": 35605881,
+          "field_id": 110307920,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836351,
+          "widget_field_name": "UV",
+          "widget_id": 35605881,
+          "field_id": 110307919,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836352,
+          "widget_field_name": "加车次数",
+          "widget_id": 35605881,
+          "field_id": 110307930,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836353,
+          "widget_field_name": "加车人数",
+          "widget_id": 35605881,
+          "field_id": 110307931,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836354,
+          "widget_field_name": "下单人数",
+          "widget_id": 35605881,
+          "field_id": 110307934,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836355,
+          "widget_field_name": "下单订单数",
+          "widget_id": 35605881,
+          "field_id": 110307935,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836368,
+          "widget_field_name": "下单金额",
+          "widget_id": 35605881,
+          "field_id": 110307932,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836356,
+          "widget_field_name": "下单商品数",
+          "widget_id": 35605881,
+          "field_id": 110307936,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836357,
+          "widget_field_name": "成交人数",
+          "widget_id": 35605881,
+          "field_id": 110307923,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836358,
+          "widget_field_name": "成交订单数",
+          "widget_id": 35605881,
+          "field_id": 110307924,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836359,
+          "widget_field_name": "成交金额",
+          "widget_id": 35605881,
+          "field_id": 110307921,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836360,
+          "widget_field_name": "客单价",
+          "widget_id": 35605881,
+          "field_id": 110307928,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836361,
+          "widget_field_name": "笔单价",
+          "widget_id": 35605881,
+          "field_id": 110307927,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836362,
+          "widget_field_name": "UV支付转化率",
+          "widget_id": 35605881,
+          "field_id": 110307925,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836363,
+          "widget_field_name": "支付商品数",
+          "widget_id": 35605881,
+          "field_id": 110307929,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836364,
+          "widget_field_name": "退款人数",
+          "widget_id": 35605881,
+          "field_id": 110307939,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836365,
+          "widget_field_name": "退款订单数",
+          "widget_id": 35605881,
+          "field_id": 110307940,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836366,
+          "widget_field_name": "退款金额",
+          "widget_id": 35605881,
+          "field_id": 110307937,
+          "field_type": 2,
+          "table_field_type": 3
+        },
+        {
+          "widget_field_id": 128836367,
+          "widget_field_name": "退款商品数",
+          "widget_id": 35605881,
+          "field_id": 110307941,
+          "field_type": 2,
+          "table_field_type": 3
+        }
+      ],
+      "children": []
+    }
+  ],
+  "notes": [
+    {
+      "widget_id": 35605783,
+      "note": "PV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    },
+    {
+      "widget_id": 35605798,
+      "note": "PV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    },
+    {
+      "widget_id": 35605829,
+      "note": "PV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    },
+    {
+      "widget_id": 35605854,
+      "note": "场景值聚类：场景聚类是对有类似属性的场景值做了聚合，如1001和1023同相似的属性为能够让用户更加快捷的进入小程序，因此聚合为快捷入口。\nPV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    },
+    {
+      "widget_id": 35605715,
+      "note": "PV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    },
+    {
+      "widget_id": 35605739,
+      "note": "PV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    },
+    {
+      "widget_id": 35605752,
+      "note": "PV：统计时间内（指单日、自然周、自然月)归属当前渠道浏览次数总和\nUV：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的浏览用户数，一人多次浏览计为一人\n加购用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有加购物车行为用户\n下单人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道的有下单行为（不计是否支付）的用户总数\n下单笔数：统计时间内（指单日、自然周、自然月)归属该渠道下单笔数（不计是否支付）\n下单金额：统计时间内（指单日、自然周、自然月)归属该渠道下订单（不计是否支付）金额总和\n成交人数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道有支付行为的用户数，不计退款动作\n成交订单数：统计时间内（指单日、自然周、自然月)归属该渠道已支付订单数，不计状态变化\n成交金额：统计时间内（指单日、自然周、自然月)归属该渠道成交订单总金额，成交订单（已支付状态）总金额=订单实付金额+各优惠金额）\n实付金额：统计时间内（指单日、自然周、自然月)归属该渠道订单实付金额总和\n笔单价：统计时间内（指单日、自然周、自然月)归属该渠道成交总金额/成交总订单数\n客单价：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道实付总金额/总支付人数\n退款用户数：统计时间内（指单日、自然周-周内去重、自然月-月内去重)归属该渠道成功退款的用户数，一人多次退款记为一人\n退款订单数：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的订单总数，部分退款也计入计算\n退款金额：统计时间内（指单日、自然周、自然月)归属该渠道成功退款的金额总和\nUV支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户/浏览用户数；\n浏览加购转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购行为用户/浏览用户数；\n浏览下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/浏览用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/浏览用户数；\n加购下单转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)加购用户数/下单用户数；\n加购支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)支付用户数/加购用户数；\n下单支付转化率：统计时间内（指单日、自然周-周内去重、自然月-月内去重)下单用户数/支付用户数。"
+    }
+  ]
+}
+

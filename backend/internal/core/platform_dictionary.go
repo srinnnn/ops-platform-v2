@@ -113,6 +113,14 @@ type platformDictionaryWidget struct {
 	ParentID    *int64  `json:"parent_id"`
 	Children    []int64 `json:"children"`
 }
+type platformDictionaryReportNote struct {
+	ID            string   `json:"id"`
+	WidgetID      int64    `json:"widget_id"`
+	Content       string   `json:"content"`
+	SourceID      string   `json:"source_id"`
+	SourcePointer string   `json:"source_pointer"`
+	Warnings      []string `json:"warnings"`
+}
 type platformDictionaryLocator struct {
 	Origin        string  `json:"origin"`
 	Path          string  `json:"path"`
@@ -135,6 +143,7 @@ type platformDictionaryDataset struct {
 	ModelFields                   []platformDictionaryModelField `json:"model_fields"`
 	UnnamedConfigurationEntries   []platformDictionaryModelField `json:"unnamed_configuration_entries"`
 	Widgets                       []platformDictionaryWidget     `json:"widgets"`
+	ReportNotes                   []platformDictionaryReportNote `json:"report_notes,omitempty"`
 	ReferenceSourceIDs            []string                       `json:"reference_source_ids"`
 	CompleteConfigurationSourceID *string                        `json:"complete_configuration_source_id"`
 }
@@ -228,6 +237,7 @@ func decodePlatformDictionary(raw []byte) (platformDictionaryResponse, error) {
 var platformDictionaryDigests = map[string]string{
 	"2026-12-11-evidence-v1": "1ebdaa3fb499a49cfced4eea1b278e88a692290b15d704ef6a9e1a60a25ff61a",
 	"2026-12-11-evidence-v2": "fd6ea165681dfd4c009c0870342684187852ed6f38b57697fc1cf32dd9e2059d",
+	"2026-12-11-evidence-v3": "b212ba8a14aec861a6225216ae062d4396dc334cddeadc0fab760f3c1fa68bf8",
 }
 
 func loadPlatformDictionaries(files fs.FS) (map[string]platformDictionaryResponse, []string, error) {

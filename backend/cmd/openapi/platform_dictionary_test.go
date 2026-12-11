@@ -63,9 +63,13 @@ func TestPlatformDictionaryGeneratedContract(t *testing.T) {
 	ui := datasets["ui_fields"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
 	models := datasets["model_fields"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
 	exported := datasets["export_fields"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	notes := datasets["report_notes"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
 	coverage := properties["coverage"].(map[string]any)["properties"].(map[string]any)
 	if exported["source_pointer"] == nil || exported["group_label"] == nil || exported["position"] == nil || exported["model_field_id"] != nil || exported["api_key"] != nil || coverage["export_column_occurrences"] == nil {
 		t.Fatal("provided export structure mixed with model identity or omitted from contract")
+	}
+	if notes["content"] == nil || notes["source_pointer"] == nil || notes["warnings"] == nil || notes["model_field_id"] != nil || notes["attributes"] != nil {
+		t.Fatal("independent report notes lost their provenance or became field definitions")
 	}
 	if ui["source_pointer"] == nil || ui["model_field_id"] != nil {
 		t.Fatal("UI position and model identity domains mixed")

@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "source_commit": "8c031884b5ffd82d56b042a3c1590413254a87e0",
+  "built_record_sha256": "e7a31558959a87d5294aa8eb7edfe985bdd23009b459654c89835065d534b318",
+  "source_only_candidate_restored_byte_exact": true,
+  "exit_code": 0,
+  "error": null,
+  "new_functions_deployment": "NOT_RUN_CORE_PORTAL_UNCHANGED"
+}

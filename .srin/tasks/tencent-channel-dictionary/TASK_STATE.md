@@ -35,3 +35,5 @@ v2已主线冻结，不覆盖；改追加v3真实模型/组件/原文及24列整
 v3首次真实集成拒绝两处生成器来源域构造错误：UI observation误带Path，以及将非official来源放进ReferenceSourceIDs。已保留失败/旧未发布草稿，修生成器保UI Path=nil及官方参考列表原样，不放宽Go守卫；新的最终v3 SHA b212ba8a14aec861a6225216ae062d4396dc334cddeadc0fab760f3c1fa68bf8已统一pin，正在真实Go加载/HTTP回归。字段/原文/原证据未被修改。
 
 v3最终严格加载/版本/HTTP专项PASS：Core2.124s、OpenAPI0.485s；Python8项0.309s、前端16项、tsc/build4.32s；原baseplatform全基线73.16s成功（Core60.065s）；两轮独审无遗留阻断，最终pin与成品b212精确相同，成品OpenAPI只字典响应增加可选report_notes，旧路径/权限/字段保留。
+
+最终v3产品source89e227d740986ff12de3ba993330cd58e969a450，SOURCE_ONLY1801条与772历史基础已核。格式检查仅提示两份已冻结原始脱敏元数据文件的末尾空行，保留其实际捕获字节和固定摘要，未冒称该检查全通过；产品/目录文件无此问题。公司仍未新build。Core最终适配只本地沿30合c05→89，canonical治理测试继续local_validation，不进入拆仓。

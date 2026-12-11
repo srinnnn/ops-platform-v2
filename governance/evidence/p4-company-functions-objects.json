@@ -1,8 +1,8 @@
 {
   "target_base_sha": "c15ad5cbb21bf6fff992689c92385d5ff25350d9",
-  "delivery_sha": "c70ca77676a7e4ca19477a88a5dbc32f28f9e4f8",
-  "target_tree_id": "2d4b4d2e7af46deacc89c8f5f4e33ebb7a92a71b",
-  "source_tree_id": "3245d16219433e09cf0039e94fc405770adb90e7",
+  "delivery_sha": "0e1e33d57e4c02d35ae73a6754936a76396159c7",
+  "target_tree_id": "f91678402271b6b6bacc8c3260ebc2ffe2934327",
+  "source_tree_id": "bbea8611c1ee5f03a2ae04d12622dec3276f223b",
   "preserved_company_files": [
     {
       "path": ".gitattributes",
@@ -1580,7 +1580,7 @@
       "reason": "本轮已审公司profile/current-master构建/原BAPE ABI保护与专测；保原固定AF发布资产。"
     }
   ],
-  "source_commit": "a53ee74269499d8a4d9a8ea1264df9bd67c88448",
+  "source_commit": "bba81ee65a010f8b7b72f4b7b6e75ca60d21cbb6",
   "file_mapping": [
     {
       "component": "functions",
@@ -6073,10 +6073,10 @@
       "path": "functions/p4/brand_engines.py",
       "component_path": "p4/brand_engines.py",
       "mode": "100644",
-      "git_object_id": "470c117eca26815a67c9fef41b513bc1a5541ae5",
+      "git_object_id": "94721836a545117d124f752159e2a91b962b3caf",
       "company_path": "p4/brand_engines.py",
       "company_mode": "100644",
-      "company_git_object_id": "470c117eca26815a67c9fef41b513bc1a5541ae5",
+      "company_git_object_id": "94721836a545117d124f752159e2a91b962b3caf",
       "base_mode": null,
       "base_git_object_id": null,
       "role": "source_exact",
@@ -7274,10 +7274,10 @@
       "path": "functions/p4/tests/test_brand_engines.py",
       "component_path": "p4/tests/test_brand_engines.py",
       "mode": "100644",
-      "git_object_id": "29598addda0d99e6bdd857901eb809787743e1a5",
+      "git_object_id": "a392994f8910b6eb3feceeda4412ed5b62599534",
       "company_path": "p4/tests/test_brand_engines.py",
       "company_mode": "100644",
-      "company_git_object_id": "29598addda0d99e6bdd857901eb809787743e1a5",
+      "company_git_object_id": "a392994f8910b6eb3feceeda4412ed5b62599534",
       "base_mode": null,
       "base_git_object_id": null,
       "role": "source_exact",

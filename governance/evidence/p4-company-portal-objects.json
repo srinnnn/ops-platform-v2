@@ -397,7 +397,7 @@
       "reason": "公司原AF监控形态下三品牌独立明细/受控代理及来源记录，保原AF入口。"
     }
   ],
-  "source_commit": "a53ee74269499d8a4d9a8ea1264df9bd67c88448",
+  "source_commit": "bba81ee65a010f8b7b72f4b7b6e75ca60d21cbb6",
   "file_mapping": [
     {
       "component": "portal",

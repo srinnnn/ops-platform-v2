@@ -3,9 +3,9 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "a53ee74269499d8a4d9a8ea1264df9bd67c88448",
-  "source_commit": "a53ee74269499d8a4d9a8ea1264df9bd67c88448",
-  "source_tree_id": "65fccad43e329c67474176710729d4a0857a47b4",
+  "source_ref": "bba81ee65a010f8b7b72f4b7b6e75ca60d21cbb6",
+  "source_commit": "bba81ee65a010f8b7b72f4b7b6e75ca60d21cbb6",
+  "source_tree_id": "9001e5944603c764019e672b5e868a50aab0dd12",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -13,9 +13,9 @@
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": "c46a33f0f498d0bc84bd0b6c768f872527ae1fbf",
-      "delivery_sha": "436ed6fd1c1959279e28aa22dd11d2db5ca2181a",
+      "delivery_sha": "e81b46670be379deb55b8db366abab76e460f2d2",
       "target_tree_id": "b8fd7ddbe71ffb7e68425a9b672c7a6727e345fe",
-      "preservation_receipt_sha256": "7d3229ef7a3bc3d532efd0c43e80b818f976dae6b45071b3dc50b6e80c47e87d",
+      "preservation_receipt_sha256": "24fa5a4164d66a60dfc9e38aa08a3a6d7428aaf17b1859fa4ff52c6c631df5c8",
       "preservation_receipt_path": "governance/evidence/p4-company-core-objects.json",
       "preserved_company_files": [
         {
@@ -797,7 +797,7 @@
       "target_base_sha": "ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d",
       "delivery_sha": "4e4777c388c91b1a53bc94c1165c4596484aa815",
       "target_tree_id": "579c8b642de0c4d669979e154fae28908f27f758",
-      "preservation_receipt_sha256": "83087454f455aee205525376418301b680d044d74dcd371ac68dd240c383e111",
+      "preservation_receipt_sha256": "6714f8d48e0ff13396c70480aa2e6764c8e4bc9bf376496090b9327834d3f043",
       "preservation_receipt_path": "governance/evidence/p4-company-portal-objects.json",
       "preserved_company_files": [
         {
@@ -1206,13 +1206,13 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "3245d16219433e09cf0039e94fc405770adb90e7",
+      "source_tree_id": "bbea8611c1ee5f03a2ae04d12622dec3276f223b",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": "c15ad5cbb21bf6fff992689c92385d5ff25350d9",
-      "delivery_sha": "c70ca77676a7e4ca19477a88a5dbc32f28f9e4f8",
-      "target_tree_id": "2d4b4d2e7af46deacc89c8f5f4e33ebb7a92a71b",
-      "preservation_receipt_sha256": "5c90dc5ea38b820c28ffb27f19dce1f37fe54b783b9c98d5a83dbe61145b442e",
+      "delivery_sha": "0e1e33d57e4c02d35ae73a6754936a76396159c7",
+      "target_tree_id": "f91678402271b6b6bacc8c3260ebc2ffe2934327",
+      "preservation_receipt_sha256": "a192a8c83632214b5e5b27a5e52efdebffd84b4ca3491e4ca0a8520a3028ed91",
       "preservation_receipt_path": "governance/evidence/p4-company-functions-objects.json",
       "preserved_company_files": [
         {
@@ -13581,10 +13581,10 @@
       "path": "functions/p4/brand_engines.py",
       "component_path": "p4/brand_engines.py",
       "mode": "100644",
-      "git_object_id": "470c117eca26815a67c9fef41b513bc1a5541ae5",
+      "git_object_id": "94721836a545117d124f752159e2a91b962b3caf",
       "company_path": "p4/brand_engines.py",
       "company_mode": "100644",
-      "company_git_object_id": "470c117eca26815a67c9fef41b513bc1a5541ae5",
+      "company_git_object_id": "94721836a545117d124f752159e2a91b962b3caf",
       "base_mode": null,
       "base_git_object_id": null,
       "role": "source_exact",
@@ -14782,10 +14782,10 @@
       "path": "functions/p4/tests/test_brand_engines.py",
       "component_path": "p4/tests/test_brand_engines.py",
       "mode": "100644",
-      "git_object_id": "29598addda0d99e6bdd857901eb809787743e1a5",
+      "git_object_id": "a392994f8910b6eb3feceeda4412ed5b62599534",
       "company_path": "p4/tests/test_brand_engines.py",
       "company_mode": "100644",
-      "company_git_object_id": "29598addda0d99e6bdd857901eb809787743e1a5",
+      "company_git_object_id": "a392994f8910b6eb3feceeda4412ed5b62599534",
       "base_mode": null,
       "base_git_object_id": null,
       "role": "source_exact",

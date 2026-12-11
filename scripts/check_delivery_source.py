@@ -15,6 +15,10 @@ ADAPTATIONS = {"core": {"Jenkinsfile"}, "portal": {"Jenkinsfile", "tools/bee-pub
 RETIRED_CORE_PLANS = frozenset("backend/docs/" + name + ".md" for name in (
     "BRAND_MODEL_GAP_MATRIX", "DATABASE_PORTABILITY_GAP_MATRIX", "CONTRACT_GAP_REMEDIATION_V1"))
 CANDIDATE_PATH = ROOT / 'governance/p4-three-brand-candidate.json'
+DICTIONARY_CANDIDATE_PATH = ROOT / 'governance/tencent-platform-dictionary-candidate.json'
+P4_CANDIDATE_KIND = 'P4_THREE_BRAND_CANDIDATE'
+DICTIONARY_CANDIDATE_KIND = 'TENCENT_PLATFORM_DICTIONARY_CANDIDATE'
+CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND)
 COMPONENT_TARGETS = {'core': ('backend', 'ops-core', 'main'),
                      'portal': ('frontend', 'ops-portal', 'build/portal-bee-static-build'),
                      'functions': ('functions', 'ops-p1-data', 'master')}
@@ -109,7 +113,8 @@ def git_object(ref: str) -> str:
                                     '--end-of-options', ref], text=True).strip()
 
 
-def candidate_record(source_ref: str) -> dict:
+def candidate_record(source_ref: str, candidate_kind=P4_CANDIDATE_KIND) -> dict:
+    candidate_path(candidate_kind)
     commit = git_object(source_ref + '^{commit}')
     source = tree(commit)
     components = {}
@@ -126,7 +131,7 @@ def candidate_record(source_ref: str) -> dict:
             if path.startswith(prefix + '/'):
                 mapping.append({'component': name, 'path': path, 'component_path': path[len(prefix) + 1:],
                     'mode': mode, 'git_object_id': oid, 'company_mode': None, 'company_git_object_id': None})
-    return {'schema_version': 1, 'kind': 'P4_THREE_BRAND_CANDIDATE', 'status': 'SOURCE_FIXED',
+    return {'schema_version': 1, 'kind': candidate_kind, 'status': 'SOURCE_FIXED',
             'release_state': 'PENDING', 'source_ref': source_ref, 'source_commit': commit,
             'source_tree_id': git_object(commit + '^{tree}'), 'components': components, 'file_mapping': mapping}
 
@@ -398,18 +403,58 @@ def validate_release_builds(record):
             raise ValueError('Preservation receipt does not match actual Git proof: ' + name)
 
 
+def candidate_path(kind):
+    if kind == P4_CANDIDATE_KIND:
+        return CANDIDATE_PATH
+    if kind == DICTIONARY_CANDIDATE_KIND:
+        return DICTIONARY_CANDIDATE_PATH
+    raise ValueError('Unsupported fixed candidate kind')
+
+
+def application_entries(entries):
+    return {path: value for path, value in entries.items()
+            if any(path.startswith(prefix + '/') for prefix, _, _ in COMPONENT_TARGETS.values())}
+
+
+def select_candidate(current, candidate_kind=None):
+    """Select only by exact three-component Git blobs/modes, never by recency."""
+    kinds = CANDIDATE_KINDS if candidate_kind is None else (candidate_kind,)
+    matches = []
+    for kind in kinds:
+        path = candidate_path(kind)
+        if path.resolve() != path:
+            raise ValueError('Candidate manifest must not be linked')
+        if not path.exists():
+            if candidate_kind is not None:
+                raise ValueError('Selected fixed task candidate is missing')
+            continue
+        record = json.loads(path.read_text(encoding='utf-8'))
+        if record.get('kind') != kind:
+            raise ValueError('Fixed candidate path/kind mismatch: ' + path.name)
+        if record.get('status') != 'SOURCE_FIXED':
+            raise ValueError('PENDING_SOURCE: commit the product source and prepare its fixed candidate first')
+        if not SHA.fullmatch(record.get('source_commit') or ''):
+            raise ValueError('Invalid fixed candidate source')
+        source = tree(record['source_commit'])
+        if application_entries(current) == application_entries(source):
+            matches.append((record, source))
+    if not matches:
+        raise ValueError('Candidate application source changed; no fixed task candidate matches current blobs/modes')
+    if len(matches) != 1:
+        raise ValueError('Multiple fixed task candidates match current blobs/modes; use --candidate-kind explicitly')
+    return matches[0]
+
+
 def validate_candidate(record, current, source, source_tree_id, component_trees, *, release=False, company_repositories=None):
-    if (record.get('schema_version') != 1 or record.get('kind') != 'P4_THREE_BRAND_CANDIDATE'
+    if (record.get('schema_version') != 1 or record.get('kind') not in CANDIDATE_KINDS
             or record.get('status') != 'SOURCE_FIXED'):
         raise ValueError('PENDING_SOURCE: commit the product source and prepare its fixed candidate first')
     if (not SHA.fullmatch(record.get('source_commit') or '') or
             not isinstance(record.get('source_ref'), str) or not record['source_ref'] or
             record.get('source_tree_id') != source_tree_id or set(record.get('components', {})) != set(COMPONENT_TARGETS)):
         raise ValueError('Invalid fixed candidate source')
-    expected = {path: value for path, value in source.items()
-                if any(path.startswith(prefix + '/') for prefix, _, _ in COMPONENT_TARGETS.values())}
-    observed = {path: value for path, value in current.items()
-                if any(path.startswith(prefix + '/') for prefix, _, _ in COMPONENT_TARGETS.values())}
+    expected = application_entries(source)
+    observed = application_entries(current)
     if observed != expected:
         raise ValueError('Candidate application source changed; commit and prepare a new mapping')
     mapped = {}
@@ -457,7 +502,7 @@ def validate_foundation_history():
     return validate(manifest, tree(refs.pop()), tree(manifest['upstream_baseline']))
 
 
-def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_repositories=None):
+def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_repositories=None, candidate_kind=None):
     foundation_count = validate_foundation_history()
     if release and (not company_repositories or set(company_repositories) != set(COMPONENT_TARGETS)):
         raise ValueError('RELEASE_PENDING: explicit local Git repositories for core, portal and functions are required')
@@ -466,21 +511,24 @@ def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_r
     if dirty.strip():
         raise ValueError('Candidate source is uncommitted; no fixed-source or release verification is possible')
     if prepare:
-        record = candidate_record(source_ref)
-        if CANDIDATE_PATH.resolve() != CANDIDATE_PATH:
+        kind = candidate_kind or P4_CANDIDATE_KIND
+        path = candidate_path(kind)
+        record = candidate_record(source_ref) if kind == P4_CANDIDATE_KIND else candidate_record(source_ref, kind)
+        if path.resolve() != path:
             raise ValueError('Candidate manifest must not be linked')
-        if CANDIDATE_PATH.exists():
-            previous = json.loads(CANDIDATE_PATH.read_text(encoding='utf-8'))
-            if previous.get('kind') != 'P4_THREE_BRAND_CANDIDATE':
+        if path.exists():
+            previous = json.loads(path.read_text(encoding='utf-8'))
+            if previous.get('kind') != kind:
                 raise ValueError('Refusing to replace an unrelated document')
-        CANDIDATE_PATH.write_text(json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         print('PREPARED: committed three-component source mapping; company builds PENDING; NOT RELEASE VERIFIED')
         return
-    record = json.loads(CANDIDATE_PATH.read_text(encoding='utf-8'))
-    if record.get('status') != 'SOURCE_FIXED':
-        raise ValueError('PENDING_SOURCE: commit the product source and prepare its fixed candidate first')
+    # Release retains the original P4 default; another task must be explicit.
+    selected_kind = (candidate_kind or P4_CANDIDATE_KIND) if release else candidate_kind
+    current = tree('HEAD')
+    record, source = select_candidate(current, selected_kind)
     commit = record['source_commit']
-    count = validate_candidate(record, tree('HEAD'), tree(commit), git_object(commit + '^{tree}'),
+    count = validate_candidate(record, current, source, git_object(commit + '^{tree}'),
         {name: git_object(commit + ':' + prefix) for name, (prefix, _, _) in COMPONENT_TARGETS.items()},
         release=release, company_repositories=company_repositories)
     if release:
@@ -501,8 +549,11 @@ def main() -> None:
     mode.add_argument('--prepare-candidate', action='store_true', help='Write only the task candidate manifest from a committed ref')
     mode.add_argument('--release', action='store_true', help='Verify actual local company Git objects and fixed successful build receipts')
     parser.add_argument('--source-ref', default='HEAD')
+    parser.add_argument('--candidate-kind', choices=CANDIDATE_KINDS, help='Choose one of the two fixed task candidates; prepare/release default to P4')
     parser.add_argument('--company-repo', action='append', default=[], metavar='COMPONENT=PATH')
     args = parser.parse_args()
+    if args.candidate_kind and not (args.candidate or args.prepare_candidate or args.release):
+        parser.error('--candidate-kind requires a candidate/prepare/release mode')
     if args.candidate or args.prepare_candidate or args.release:
         repositories = {}
         for item in args.company_repo:
@@ -513,7 +564,7 @@ def main() -> None:
         if repositories and not args.release:
             parser.error('--company-repo is valid only with --release')
         candidate_main(prepare=args.prepare_candidate, source_ref=args.source_ref, release=args.release,
-                       company_repositories=repositories)
+                       company_repositories=repositories, candidate_kind=args.candidate_kind)
         return
     manifest = json.loads((ROOT / "governance/v2-base-delivery.json").read_text(encoding="utf-8"))
     current = tree("HEAD")

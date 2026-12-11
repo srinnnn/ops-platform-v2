@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthProvider.jsx';
 import DigitalWorkspaceShell, { DeskPageHeading } from '../layout/DigitalWorkspaceShell';
 import { brandName, type Brand } from '../workspace/catalog';
 import EmployeeFeedback from '../workspace/EmployeeFeedback';
-import FieldDictionary from '../workspace/FieldDictionary';
+import PlatformDictionary from './PlatformDictionary';
 import EfficiencyTiming from './EfficiencyTiming';
 import DispatchSummary, {type DispatchSummaryView} from './DispatchSummary';
 import DashboardOverview from './DashboardOverview';
@@ -44,7 +44,7 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
   const [directory,setDirectory]=useState(directoryLoading);
   const [query,setQuery]=useState('');
   const [status,setStatus]=useState('全部');
-  const needsBrands=section!=='system' && section!=='feedback';
+  const needsBrands=section!=='system' && section!=='feedback' && section!=='dictionary';
   useEffect(()=>{
     if(!needsBrands)return;
     let controller:AbortController;
@@ -153,7 +153,7 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     {needsBrands && !isOperations && missingBrand && <p role="alert">{brandUnavailable}</p>}
     {key==='system' && <SystemMonitoring key={JSON.stringify([user.employee_id,range,start,end])} range={range} start={start} end={end}/>}
     {key==='feedback' && <EmployeeFeedback key={user.employee_id} admin/>}
-    {key==='dictionary' && !directory && (!selected||context) && <FieldDictionary key={user.employee_id+selected} brands={shown} user={user}/>}
+    {key==='dictionary' && <PlatformDictionary key={user.employee_id}/>}
     {key==='efficiency' && !directory && (!selected||context) &&
       <EfficiencyTiming key={JSON.stringify([user.employee_id,selected,moduleId,range,start,end])}
         brand={selected} moduleId={moduleId} range={range} start={start} end={end}/>}

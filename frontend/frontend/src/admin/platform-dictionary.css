@@ -1,0 +1,18 @@
+.platform-dictionary {padding:20px;min-width:0}
+.platform-dictionary .station-controls {gap:16px;align-items:end}
+.platform-dictionary .station-controls label {display:grid;gap:6px;min-width:0;max-width:100%;color:var(--dw-muted)}
+.platform-dictionary .station-controls :is(select,input) {width:100%;max-width:100%;min-height:36px;font:inherit;color:var(--dw-ink);background:var(--dw-white);box-sizing:border-box}
+.platform-dictionary .station-controls input {min-width:200px}
+.platform-dictionary > section {margin-top:24px}
+.platform-dictionary h2 {font-size:16px}
+.platform-dictionary h3 {font-size:14px;margin-top:20px}
+.platform-dictionary .dictionary-source {border-left:2px solid var(--dw-line);padding-left:12px;margin-top:12px}
+.platform-dictionary summary {overflow-wrap:anywhere}
+.platform-dictionary p {line-height:1.6;overflow-wrap:anywhere}
+.platform-dictionary a {color:var(--dw-link)}
+.platform-dictionary details {padding:10px 0;border-bottom:1px solid var(--dw-line)}
+.platform-dictionary summary {cursor:pointer;line-height:1.6}
+.platform-dictionary dl {display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;margin:16px 0}
+.platform-dictionary dt {color:var(--dw-muted)}
+.platform-dictionary dd {margin:0;overflow-wrap:anywhere}
+@media(max-width:760px){.platform-dictionary .station-controls label{width:100%}.platform-dictionary .station-controls input{min-width:0}.platform-dictionary dl{grid-template-columns:1fr;gap:6px}}

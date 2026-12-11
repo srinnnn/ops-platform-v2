@@ -488,6 +488,9 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 		}
 		a.registerOperationReceiptReads()
 	}
+	if err := a.registerPlatformDictionary(); err != nil {
+		return nil, err
+	}
 	a.registerManagement()
 	a.registerManagementReads()
 	a.registerOIDC()

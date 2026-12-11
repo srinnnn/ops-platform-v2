@@ -7,3 +7,7 @@ Core retains its Go module for migration history, authorization, receipts, idemp
 P1 数据、P2 素材、P3 配置、P4 复查各由对应业务域负责。共享能力按 ADR-023 通过 Core 的已批准接口访问。P4 通过引用或快照消费 P3 结果，P3 现有预览按请求处理。此仓库迁移没有执行任何生产 DDL 或数据搬迁。
 
 P1 owns reporting data, P2 assets, P3 configuration, and P4 reviews. Access shared capabilities through the approved Core interfaces under ADR-023. P4 consumes P3 results through references or snapshots. The current P3 preview is request-scoped. No production DDL or data migration was executed for this source migration.
+
+## 平台字典元数据存储
+
+腾讯有数平台公共字典存为Core源码内版本化JSON，嵌入构建制品。完整文件SHA256及历史版本可回读，筛选不改变版本身份。首期维护经代码审核及部署，无运行时数据库写入或新增迁移；原品牌字段字典表及历史消费者保留。

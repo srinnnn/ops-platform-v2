@@ -1878,6 +1878,1049 @@
         }
       }
     },
+    "/api/core/v1/admin/platform-dictionary": {
+      "get": {
+        "description": "仅有效超级管理员；平台级只读元数据，独立于品牌、店铺、P1和Functions。详见API_CONTRACT.md。",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "enum": [
+                "tencent-youshu"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "本目录候选入口ID；省略或空值读取全目录，不是取数接口数据集。",
+            "in": "query",
+            "name": "dataset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "省略或空值读取最新嵌入版本；未知版本返回404，不回退。",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "assessment_source_id": {
+                      "type": "string"
+                    },
+                    "baseline_source_id": {
+                      "type": "string"
+                    },
+                    "catalog_sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "catalog_version": {
+                      "type": "string"
+                    },
+                    "conventions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount_basis": {
+                            "type": "string"
+                          },
+                          "announcement_title": {
+                            "type": "string"
+                          },
+                          "applicability": {
+                            "type": "string"
+                          },
+                          "entry_label": {
+                            "type": "string"
+                          },
+                          "grain": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "observed_at_candidate_id": {
+                            "type": "string"
+                          },
+                          "order_basis": {
+                            "type": "string"
+                          },
+                          "refresh_frequency": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "scope": {
+                            "type": "string"
+                          },
+                          "source_id": {
+                            "type": "string"
+                          },
+                          "source_pointer": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "coverage": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "candidates": {
+                          "type": "integer"
+                        },
+                        "complete_configuration_reports": {
+                          "type": "integer"
+                        },
+                        "datasource_unconfigured_reports": {
+                          "type": "integer"
+                        },
+                        "named_configuration_occurrences": {
+                          "type": "integer"
+                        },
+                        "platform_complete": {
+                          "type": "boolean"
+                        },
+                        "ui_occurrences": {
+                          "type": "integer"
+                        },
+                        "unique_field_count": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unnamed_configuration_occurrences": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "datasets": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "complete_configuration_source_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "configuration_status": {
+                            "type": "string"
+                          },
+                          "coverage_status": {
+                            "type": "string"
+                          },
+                          "evidence_status": {
+                            "type": "string"
+                          },
+                          "gaps": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "locator": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "application_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "origin": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "report_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "model_fields": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "api_key": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "attributes": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "formula": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "grain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refresh_frequency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "unit": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "model_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "physical_column_name": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "physical_type": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "position": {
+                                  "type": "integer"
+                                },
+                                "raw_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "raw_table_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "references": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "reference_id": {
+                                        "type": "string"
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "semantic_status": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "verified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "widget_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "widget_id": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "navigation_group": {
+                            "type": "string"
+                          },
+                          "reference_source_ids": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "section": {
+                            "type": "string"
+                          },
+                          "source_standardness": {
+                            "type": "string"
+                          },
+                          "ui_fields": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "attributes": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "formula": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "grain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refresh_frequency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "unit": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "group_label": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "group_order": {
+                                  "type": "integer"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "parent_candidates": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "widget_id": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "position": {
+                                  "type": "integer"
+                                },
+                                "raw_label": {
+                                  "type": "string"
+                                },
+                                "raw_position": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "array": {
+                                          "type": "string"
+                                        },
+                                        "zero_based_index": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "references": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "reference_id": {
+                                        "type": "string"
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "semantic_status": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "verified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "unnamed_configuration_entries": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "api_key": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "attributes": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "definition": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "formula": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "grain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "refresh_frequency": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "unit": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "model_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "physical_column_name": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "physical_type": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "position": {
+                                  "type": "integer"
+                                },
+                                "raw_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "raw_table_field_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "references": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "reference_id": {
+                                        "type": "string"
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "semantic_status": {
+                                  "type": "string"
+                                },
+                                "source_id": {
+                                  "type": "string"
+                                },
+                                "source_pointer": {
+                                  "type": "string"
+                                },
+                                "verified_attributes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "widget_field_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "widget_id": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "widgets": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "children": {
+                                  "items": {
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "type": "integer"
+                                },
+                                "parent_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "raw_type_code": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "definitions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attributes": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "definition": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "formula": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "grain": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "refresh_frequency": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unit": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "conflict_group": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "document_path": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "location": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "global_paragraph_ordinal": {
+                                "type": "integer"
+                              },
+                              "html_column": {
+                                "type": "integer"
+                              },
+                              "html_line": {
+                                "type": "integer"
+                              },
+                              "html_tag": {
+                                "type": "string"
+                              },
+                              "section_paragraph_ordinal": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "source_id": {
+                            "type": "string"
+                          },
+                          "warnings": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "platform_id": {
+                      "const": "tencent-youshu",
+                      "type": "string"
+                    },
+                    "platform_name": {
+                      "type": "string"
+                    },
+                    "schema_version": {
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "article_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "checked_at": {
+                            "type": "string"
+                          },
+                          "evidence_file": {
+                            "type": "string"
+                          },
+                          "evidence_sha256": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "path": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "enum": [
+                        "evidence_and_gaps_verified"
+                      ],
+                      "type": "string"
+                    },
+                    "versions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "assessment_source_id",
+                    "baseline_source_id",
+                    "catalog_sha256",
+                    "catalog_version",
+                    "conventions",
+                    "coverage",
+                    "datasets",
+                    "definitions",
+                    "platform_id",
+                    "platform_name",
+                    "schema_version",
+                    "scope",
+                    "sources",
+                    "status",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "版本化资料目录；仅表示证据与明确缺口已核实，不表示全部字段口径或平台公共标准已确认。"
+          },
+          "400": {
+            "description": "非法、未知或重复参数"
+          },
+          "401": {
+            "description": "未认证"
+          },
+          "403": {
+            "description": "非有效超级管理员"
+          },
+          "404": {
+            "description": "版本或数据集不存在"
+          },
+          "503": {
+            "description": "身份验证或授权依赖不可用"
+          }
+        }
+      }
+    },
     "/api/core/v1/admin/platform-task-summary": {
       "get": {
         "description": "Active Core superadmin only. Counts dispatch records by creation date (inclusive Asia/Shanghai), brand, application, source module, and current raw state. Unknown sources and missing scopes are excluded.",

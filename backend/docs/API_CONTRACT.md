@@ -1019,6 +1019,22 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 
 每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。
 
+
+## 管理中心平台数据字典
+
+`GET /api/core/v1/admin/platform-dictionary?platform=tencent-youshu&dataset=&version=` 仅供有效超级管理员读取。未认证返回401 `UNAUTHENTICATED`，普通员工及其他非有效超级管理员返回403 `PERMISSION_DENIED`；每次请求重核现有身份与权限。接口不依赖P1、Functions、品牌或店铺绑定，不查询业务数据，没有HTTP写接口。
+
+`platform`必填，只允许`tencent-youshu`。`dataset`是本目录候选入口ID，不是厂商查询数据集；省略或空值读取全部候选。`version`省略或空值读取按版本名倒序排列的最新嵌入版本，显式传入时只读该版本，不回退。两个可选参数均接受字母、数字、点、下划线或连字符组成的标识（首字符为字母或数字，最长128字符）。未知参数、重复参数（包括重复空值）、非法标识或不能解析的查询返回400 `VALIDATION_ERROR`。未知版本返回404 `PLATFORM_DICTIONARY_VERSION_NOT_FOUND`，未知候选入口返回404 `PLATFORM_DICTIONARY_DATASET_NOT_FOUND`；先核版本，再核入口。身份或授权依赖不可用沿用503错误。
+
+响应顶层始终包含`schema_version/platform_id/platform_name/catalog_version/catalog_sha256/status/scope/baseline_source_id/assessment_source_id/coverage/sources/definitions/conventions/datasets/versions`。当前`schema_version=2`；`scope=current_authorized_visible_scope`；`status=evidence_and_gaps_verified`仅表示资料证据与明确缺口已核实，不表示全平台字段、全部定义口径或来源公共标准全部确认。`versions`只列实际保留且通过摘要校验的嵌入版本。未发布旧十项及空样例已退出默认目录，只归档在`platform-dictionary-unpublished/`，不作为已发布历史版本提供读取兼容。
+
+`catalog_sha256`为完整版本原始UTF-8 JSON全部字节（包括末尾换行）的SHA-256。按`dataset`筛选仅减少`datasets`数组；版本、摘要、来源、定义、公告口径及`coverage`仍描述整个版本。`coverage`分别统计候选入口、UI出现位置、有名/空名配置出现及完整配置范围，不能相加当唯一字段数；`unique_field_count=null`、`platform_complete=false`。当前资料包含28个候选、399个UI位置、310处有名及6处空名配置出现；只取得7条完整配置响应，另21个候选完整配置未核，两份未配置数据源的入口明确保留缺口，不推断无字段。
+
+每个`datasets`项保留入口ID、名称、导航、非秘密页面定位、来源标准性、配置完整状态、覆盖与缺口，以及相互独立的`ui_fields/model_fields/unnamed_configuration_entries/widgets`。`ui_fields`是逐位置实见标签与界面角色，不带未绑定的模型标识；原表头、角色待核、同名不同位置均保留。`model_fields`只表示有名配置出现，模型字段ID、组件字段ID及原始类型码不代表物理列、数据库类型或取数API键；后几项本轮保持null。空名配置单列而不编名字。`widgets`保留父子关系；未能确定的UI父图保留多个候选，不因同名强配。
+
+UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及来源公式文字；未知属性为null，`verified_attributes`只列已确认的属性。`semantic_status`区分`unknown/related_reference/document_matched/configuration_label_explicit`；相关文档仅由`reference_only`关系引用，不等于已应用定义。`definitions`保存来源原文及定位、警示；`conventions`独立保存交易公告中的两条概念事实，限定为交易概念，不自动回填全部同名字段，也不执行公式或SQL。
+
+`sources`保留来源种类、证据文件名、SHA-256、核实日期、已核官方域名/路径及必要非秘密定位；`source_pointer`定位该证据内的原始出现位置。核实日期不等于厂商发布日期，来源文件摘要不等于整个目录摘要。版本存储、生成与维护方式见[资料存储说明](PLATFORM_DICTIONARY.md)。本契约与接口专项只证明后端行为，不替代Portal或真实SIT验收。
 ## 已登记工作区的服务端执行候选
 
 本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。采集型三品牌沿原 `POST /automation/my-review-executions`、`POST /automation/my-review-schedules`、排期列表与取消接口；仅增加既有三品牌精确登记范围的准入、列表和到期过滤，原AF/HCO及碧柔路径不变。创建业务任务和上传原表不等于执行；由既有业务确认入口选择立即派发或排期后，才取得真实 execution_id。

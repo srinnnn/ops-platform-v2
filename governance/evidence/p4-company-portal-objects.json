@@ -1,6 +1,6 @@
 {
   "target_base_sha": "ec9ef949d238f0f29db3305d54f1c5ff65f8bb6d",
-  "delivery_sha": "0a37490c2257c3f601dab0302329edba05631b03",
+  "delivery_sha": "4e4777c388c91b1a53bc94c1165c4596484aa815",
   "target_tree_id": "579c8b642de0c4d669979e154fae28908f27f758",
   "source_tree_id": "025b0aa338dcf27f2df8c4b8a81de614d4d0873d",
   "preserved_company_files": [
@@ -397,7 +397,7 @@
       "reason": "公司原AF监控形态下三品牌独立明细/受控代理及来源记录，保原AF入口。"
     }
   ],
-  "source_commit": "6deca4fb7e88382574171f423a872bde4eb85f0c",
+  "source_commit": "a53ee74269499d8a4d9a8ea1264df9bd67c88448",
   "file_mapping": [
     {
       "component": "portal",

@@ -171,6 +171,8 @@ def fixed_evidence(path, expected_hash):
     if full.resolve() != full or not full.is_file():
         raise ValueError('Release evidence is missing or linked')
     raw = full.read_bytes()
+    if b'\r' in raw:
+        raise ValueError('Fixed evidence must use LF line endings so Git preserves its hash')
     if not HEX256.fullmatch(expected_hash or '') or hashlib.sha256(raw).hexdigest() != expected_hash:
         raise ValueError('Release evidence hash mismatch')
     return json.loads(raw)
@@ -438,6 +440,9 @@ def validate_candidate(record, current, source, source_tree_id, component_trees,
                 or any(build.get(key) is not None for key in ('source', 'number', 'id', 'receipt_sha256'))
                 or component.get('image_digest_ref') is not None):
             raise ValueError('Source-only candidate cannot claim a successful build or image')
+        if not release and any(component.get(key) is not None for key in
+                               ('preservation_receipt_path','preservation_receipt_sha256')):
+            fixed_evidence(component.get('preservation_receipt_path'),component.get('preservation_receipt_sha256'))
     if release:
         validate_company_git_trees(record, company_repositories)
         validate_release_builds(record)

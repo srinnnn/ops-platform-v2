@@ -15,7 +15,7 @@
       "target_base_sha": "d1d2012df69dbb387f897c70cbac758aaf7b12d4",
       "delivery_sha": "405470c2211ecde085f6d1b7e50a0a4fadcc9628",
       "target_tree_id": "c472c209fc27adee91b5ae854a2f0faf64ff2e14",
-      "preservation_receipt_sha256": "7283d0c1c6823e935c411b22449d8c344c90c2a2f758c4c14d73ecbafb737638",
+      "preservation_receipt_sha256": "57b67b87b7b9a1288cd527a6c6a742ee9e9ccecd231a9af1d00cfb26374042e1",
       "preservation_receipt_path": "governance/evidence/p4-company-core-objects.json",
       "preserved_company_files": [
         {
@@ -787,7 +787,7 @@
       "target_base_sha": "655eaf477393ac39db82687b916463ced6d8046d",
       "delivery_sha": "9409ebaf9892337bd319d8774660d42f63284356",
       "target_tree_id": "822a8eeadcc39f409204c0b6a3808deafb600381",
-      "preservation_receipt_sha256": "24e26372e597989336542fdbf831da98741bebaa4997806a32875cc42aa4c075",
+      "preservation_receipt_sha256": "b6030efa297db2a51b05f85ebebfa1c52a844bd4ce0aec3f75ec6dae1663a42b",
       "preservation_receipt_path": "governance/evidence/p4-company-portal-objects.json",
       "preserved_company_files": [
         {
@@ -1202,7 +1202,7 @@
       "target_base_sha": "c15ad5cbb21bf6fff992689c92385d5ff25350d9",
       "delivery_sha": "80c5d39ab4a885c205109c424d90ab89c5b47402",
       "target_tree_id": "5e681aa5cff813408c10edaf2855a39f3b6f1f3d",
-      "preservation_receipt_sha256": "a85a01e6025f89e59524e138180b376475539d01f0ea99052cf642601b86aeb3",
+      "preservation_receipt_sha256": "df50403d7523a3e2bb89ae0f203a909d4f1df2d631a47d5ce683952c4708d1e8",
       "preservation_receipt_path": "governance/evidence/p4-company-functions-objects.json",
       "preserved_company_files": [
         {

@@ -84,6 +84,31 @@ class CandidateSourceTests(unittest.TestCase):
     def test_fixed_historical_foundation_is_still_checked(self):
         self.assertEqual(checker.validate_foundation_history(),772)
 
+    def pending_receipt(self, root, raw):
+        path='governance/evidence/core-preservation.json'
+        file=root/path;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(raw)
+        record=deepcopy(self.record)
+        record['components']['core'].update(preservation_receipt_path=path,
+            preservation_receipt_sha256=hashlib.sha256(raw).hexdigest())
+        return record,file
+
+    def test_pending_receipt_rejects_windows_line_endings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder).resolve();record,_=self.pending_receipt(root,b'{\r\n  "verified": true\r\n}\r\n')
+            with patch.object(checker,'ROOT',root),self.assertRaisesRegex(ValueError,'LF line endings'):
+                self.validate(record)
+
+    def test_pending_receipt_checks_canonical_bytes_and_digest_before_build(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder).resolve();record,file=self.pending_receipt(root,b'{\n  "verified": true\n}\n')
+            with patch.object(checker,'ROOT',root):
+                self.assertEqual(self.validate(record),len(self.record['file_mapping']))
+                record['components']['core']['preservation_receipt_sha256']=hashlib.sha256(file.read_bytes().replace(b'\n',b'\r\n')).hexdigest()
+                with self.assertRaisesRegex(ValueError,'hash mismatch'):self.validate(record)
+                record['components']['core']['preservation_receipt_sha256']=hashlib.sha256(file.read_bytes()).hexdigest()
+                file.write_bytes(b'{"verified":false}\n')
+                with self.assertRaisesRegex(ValueError,'hash mismatch'):self.validate(record)
+
     def test_non_delivery_still_cannot_omit_or_change_any_fixed_source(self):
         record = deepcopy(self.record)
         item = record['file_mapping'][0]

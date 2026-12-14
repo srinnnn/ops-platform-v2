@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
+import {describeAnfFile, prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
   type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
 import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule} from '../api/anfReviewSubmission';
@@ -19,7 +19,9 @@ type Props = {scope: AnfScope; taskName: string; plannedTime: string | null; not
 
 export default function AnfReviewPreparation({scope,taskName,plannedTime,notification,suspended=false,onBack,onDenied,onSubmitted,preset,onSaveTemplate}: Props) {
   const [file,setFile] = useState<File|null>(null);
-  const [inspection,setInspection] = useState<AnfInspection>();
+  const [verified,setInspection] = useState<AnfInspection>();
+  const [draftSheets,setDraftSheets] = useState<AnfInspection['sheets']>();
+  const inspection = draftSheets ? {sheets:draftSheets, preparation:undefined} : verified;
   const [selection,setSelection] = useState<AnfSelection>(emptySelection);
   const [activity,setActivity] = useState('');
   const [preview,setPreview] = useState<AnfPreview>();
@@ -92,7 +94,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   const selectedSheet = validSheets.find(sheet=>sheet.name===filterSheet);
   const filter = sheetFilter(filterSheet);
   const chosen = selectedSheet?.headers.find(column=>String(column.index)===filterColumn);
-  const frozen = busy || suspended || pending;
+  const frozen = (busy && !draftSheets) || suspended || pending;
   const launchScope = task?.state==='QUEUED' && metadataReady && facts?.execution_id===task.execution_id
     ? pilotScope(scope.brand_id,scope.application_id,task.task_id) : null;
   const configuredSheets = [...selection.sheets,...(selection.baseline_sheet?[selection.baseline_sheet]:[])];
@@ -165,13 +167,27 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
       <legend>复查原表</legend>
       <div className="dw-task-scope"><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
-        setFile(event.target.files?.[0]??null);setInspection(undefined);setPreview(undefined);setFilterValues(undefined);
+        const selected = event.target.files?.[0]??null;
+        if (selected && !pending) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
+        setFile(selected);setInspection(undefined);setPreview(undefined);setFilterValues(undefined);
         if (!pending) {setSelection(emptySelection());setFilterSheet('');setFilterColumn('');}
       }}/></label></div>
       {!pending && <button type="button" className="dw-button" disabled={!file} onClick={()=>void run(async signal=>{
         if (!file) return;
-        const result = await prepareAnfWorkbook(scope,file,signal);
-        if (!signal.aborted) {setInspection(result);setPreview(undefined);applyPreset(result);}
+        setPreview(undefined);
+        try {
+          const result = await prepareAnfWorkbook(scope,file,signal,sheets=>{
+            if (!signal.aborted && !preset && !verified) setDraftSheets(sheets);
+          });
+          if (!signal.aborted) {setInspection(result);applyPreset(result);}
+        } catch (cause) {
+          if (!signal.aborted && !verified) {
+            changed(emptySelection());setFilterSheet('');setFilterColumn('');
+          }
+          throw cause;
+        } finally {
+          if (!signal.aborted) setDraftSheets(undefined);
+        }
       },true)}>读取原表</button>}
     </fieldset>
     {!pending && inspection && <fieldset disabled={frozen} className="anf-review-fields">
@@ -208,7 +224,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
           <label>筛选列<select value={filterColumn} onChange={event=>{setFilterColumn(event.target.value);setFilterValues(undefined);setPickedValues([]);}}>
             <option value="">请选择列</option>{selectedSheet?.headers.filter(column=>column.index!==selectedSheet.fields.brand&&column.index!==selectedSheet.fields.flag&&
               !filter.columns.some(value=>value.column_index===column.index)).map(column=><option key={column.index} value={column.index}>{column.label}</option>)}</select></label></div>
-        <button type="button" className="dw-button" disabled={!chosen||!file} onClick={()=>void run(async signal=>{
+        <button type="button" className="dw-button" disabled={busy||!chosen||!file} onClick={()=>void run(async signal=>{
           if (!file || !chosen) return;
           const result = await filterAnfWorkbook(scope,file,{...filter,column_index:chosen.index},signal,inspection?.preparation);
           if (!signal.aborted) {setFilterValues(result);setPickedValues([]);}
@@ -220,7 +236,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
             if (chosen) replaceFilter({...filter,columns:[...filter.columns,{column_index:chosen.index,values:pickedValues}]});
           }}>应用筛选</button></>}
       </details>}
-      <button type="button" className="dw-button" disabled={!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
+      <button type="button" className="dw-button" disabled={busy||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
         if (!file) return;
         const result = await previewAnfWorkbook(scope,file,selection,signal,inspection?.preparation);
         if (!signal.aborted) setPreview(result);
@@ -232,7 +248,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         <td>{sheet.unique_count}</td><td>{sheet.is_baseline?'是':'—'}</td></tr>)}</tbody></table></div>
       <p>{preview.additive_checked?'累计新增口径已核对。':'本次不使用累计基准。'}</p></section>}
     {error && <p role="alert">{error}</p>}
-    {busy && <p role="status">正在核对原表或原任务…</p>}
+    {busy && <p role="status">{draftSheets?'可以先选工作表、价格标记和筛选列。原表归档后即可读取筛选值。':'正在核对原表或原任务…'}</p>}
     {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
       <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
       (!pending&&(!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button></footer>}

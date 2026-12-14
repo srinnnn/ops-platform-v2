@@ -220,7 +220,7 @@ export function clearAnfWorkbookPreparation(scope: AnfScope, key: string) {
   const row = readPreparationRecord(scope);
   if (row?.key === key) localStorage.removeItem(preparationStorageKey(scope));
 }
-export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal): Promise<AnfInspection> {
+export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void): Promise<AnfInspection> {
   assertAnfScope(scope);
   const source = await describeAnfFile(file), name = preparationStorageKey(scope);
   if (!navigator.locks) throw new Error('无法安全保存原表准备记录，请保留当前页面。');
@@ -231,20 +231,44 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
       const next: PreparationRecord = {scope:{...scope},file:source,key:crypto.randomUUID(),attempted:false};
       storePreparationRecord(next,row); row = next;
     }
+    const key = row.key;
+    const sendOriginal = () => {
+      const body = new FormData(); body.set('file',file); body.set('selection','{}');
+      return request('anf/workbook-preparations?' + query(scope),signal,{method:'POST',body,key,timeoutMs:180000});
+    };
     let data: unknown;
+    let resumedTask: string | undefined;
+    let draftSheets: AnfInspection['sheets'] | undefined;
     if (row.attempted) {
-      const params = query(scope); params.set('idempotency_key',row.key);
+      const params = query(scope); params.set('idempotency_key',key);
       const lookup = await request('anf/workbook-preparations?' + params,signal);
       if (!record(lookup) || lookup.status !== 'FOUND' || !record(lookup.inspection)) throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
       data = lookup.inspection;
+      const draft = lookup.inspection.preparation;
+      // Only a matching, unfrozen draft with no reserved upload may receive the file again.
+      if (record(draft) && draft.original_state === 'NOT_STAGED') {
+        metadata(data,scope,source);
+        responseScope(lookup.scope,scope);
+        if (row.preparation || lookup.task !== null || !record(lookup.preparation) ||
+            anfCanonical(lookup.preparation) !== anfCanonical(draft) || !id(draft.task_id) || draft.task_id.length > 128 ||
+            draft.employee_id !== scope.employee_id || draft.key !== key ||
+            anfCanonical(readPreparationRecord(scope)) !== anfCanonical(row)) throw invalid();
+        signal.throwIfAborted();
+        resumedTask = draft.task_id;
+        draftSheets = validateInspection(data).sheets;
+        onDraft?.(draftSheets);
+        data = await sendOriginal();
+      }
     } else {
       const next = {...row,attempted:true}; storePreparationRecord(next,row); row = next;
-      const body = new FormData(); body.set('file',file); body.set('selection','{}');
-      data = await request('anf/workbook-preparations?' + query(scope),signal,{method:'POST',body,key:row.key,timeoutMs:180000});
+      data = await sendOriginal();
     }
-    metadata(data,scope,source); preparationIdentity(data.preparation,scope,row.key);
-    if (data.preparation.original_state !== 'VERIFIED') throw new ApiError(503,'ORIGINAL_RECEIPT_PENDING','','UNKNOWN');
+    metadata(data,scope,source); preparationIdentity(data.preparation,scope,key);
+    const expectedTask = resumedTask ?? row.preparation?.task_id;
+    if (expectedTask && data.preparation.task_id !== expectedTask) throw invalid();
+    if (data.preparation.original_state !== 'VERIFIED') throw new Error('正在核对原表归档，请稍后再次点击“读取原表”。');
     const result = validateInspection(data);
+    if (draftSheets && anfCanonical(draftSheets) !== anfCanonical(result.sheets)) throw invalid();
     storePreparationRecord({...row,preparation:data.preparation},row);
     return result;
   });

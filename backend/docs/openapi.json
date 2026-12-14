@@ -3654,6 +3654,11 @@
                                 "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
                                 "type": "object"
                               },
+                              "collection_source_mode": {
+                                "const": "SIT_SYNTHETIC_ACCEPTANCE",
+                                "description": "Optional trusted historical source classification; absent without an issued source receipt. DATA_QUERY is a reading method and does not prove a real merchant source.",
+                                "type": "string"
+                              },
                               "employee_id": {
                                 "type": "string"
                               },
@@ -4335,6 +4340,11 @@
                         "collection": {
                           "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
                           "type": "object"
+                        },
+                        "collection_source_mode": {
+                          "const": "SIT_SYNTHETIC_ACCEPTANCE",
+                          "description": "Optional trusted historical source classification; absent without an issued source receipt. DATA_QUERY is a reading method and does not prove a real merchant source.",
+                          "type": "string"
                         },
                         "employee_id": {
                           "type": "string"
@@ -6502,7 +6512,7 @@
     },
     "/api/core/v1/automation/my-review-session-grants": {
       "post": {
-        "description": "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee.",
+        "description": "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee. Shanghai SIT AF/HCO freezes the approved source and original input per task/execution across challenges; approval alone is not evidence of synthetic collection.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6558,7 +6568,7 @@
             "description": "Feature unavailable or task missing for this employee"
           },
           "409": {
-            "description": "Task is no longer queued or challenge already corresponds to another approval"
+            "description": "Task is no longer queued, challenge corresponds to another approval, or the frozen task/execution source is missing, damaged or differs from this approval"
           },
           "422": {
             "description": "Invalid input"
@@ -6874,7 +6884,7 @@
     },
     "/api/core/v1/automation/review-session-grants/redeem": {
       "post": {
-        "description": "本机程序提交单次证明。ANF/HCO 活动列表设备同时声明 1.1.0 以上（含）版本及 review、anf_activity_list 两项能力。普通复查支持旧请求。相同证明和设备声明可在批准窗口内重复兑换。",
+        "description": "本机程序提交单次证明。ANF/HCO 活动列表设备同时声明 1.1.0 以上（含）版本及 review、anf_activity_list 两项能力。普通来源复查支持旧请求；合成来源首次及重复兑换均须声明 collection_source_protocol=af-hco-synthetic-v1，缺失或不匹配不签发凭据。该声明只证明客户端理解协议，不替代授权。相同证明和设备声明可在批准窗口内重复兑换；来源按任务/执行批准预留及实际资源签发回执冻结，不因配置移除而降级为真实来源。既有过期和撤销检查仍生效。",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6888,6 +6898,10 @@
                     "type": "array"
                   },
                   "code_verifier": {
+                    "type": "string"
+                  },
+                  "collection_source_protocol": {
+                    "description": "Optional for ordinary sources. Synthetic sources require the exact value af-hco-synthetic-v1 before any credential is issued, including redemption replay. This is capability negotiation, not authorization.",
                     "type": "string"
                   },
                   "runtime_version": {
@@ -6911,6 +6925,44 @@
                     },
                     "brand_id": {
                       "type": "string"
+                    },
+                    "collection_source": {
+                      "additionalProperties": false,
+                      "description": "Optional Core-attested synthetic source; ordinary source responses omit this field. Bound to the actual redeemed task and execution; never inferred from current configuration on replay.",
+                      "properties": {
+                        "application_id": {
+                          "const": "p4-anf-hco-review"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "dataset_id": {
+                          "const": "af-hco-device-link-v1"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "const": "SIT_SYNTHETIC_ACCEPTANCE"
+                        },
+                        "standard_sha256": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "dataset_id",
+                        "task_id",
+                        "execution_id",
+                        "brand_id",
+                        "application_id",
+                        "standard_sha256"
+                      ],
+                      "type": "object"
                     },
                     "device_bearer": {
                       "type": "string"
@@ -6955,7 +7007,7 @@
             "description": "No approval for this verifier, or the feature is unavailable"
           },
           "409": {
-            "description": "任务已被领取、活动列表需要新版设备，或重复兑换时设备声明发生变化"
+            "description": "任务已被领取、活动列表需要新版设备、设备声明变化，或 REVIEW_SOURCE_PROTOCOL_REQUIRED / REVIEW_SESSION_SOURCE_UNCONFIRMED：来源协议缺失、来源证明缺失/损坏或与批准意图不符；不签发凭据、不降级真实来源"
           },
           "410": {
             "description": "Approval window expired"
@@ -11190,6 +11242,11 @@
                             "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
                             "type": "object"
                           },
+                          "collection_source_mode": {
+                            "const": "SIT_SYNTHETIC_ACCEPTANCE",
+                            "description": "Optional trusted historical source classification; absent without an issued source receipt. DATA_QUERY is a reading method and does not prove a real merchant source.",
+                            "type": "string"
+                          },
                           "employee_id": {
                             "type": "string"
                           },
@@ -11324,6 +11381,11 @@
                     "collection": {
                       "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN.",
                       "type": "object"
+                    },
+                    "collection_source_mode": {
+                      "const": "SIT_SYNTHETIC_ACCEPTANCE",
+                      "description": "Optional trusted historical source classification; absent without an issued source receipt. DATA_QUERY is a reading method and does not prove a real merchant source.",
+                      "type": "string"
                     },
                     "employee_id": {
                       "type": "string"

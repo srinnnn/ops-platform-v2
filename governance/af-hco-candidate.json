@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "0ebc778a574151823063c912764c6b2710f92b02",
-  "source_commit": "0ebc778a574151823063c912764c6b2710f92b02",
-  "source_tree_id": "75c8bd8f94d680445163cf8de5919beeab0bc5cf",
+  "source_ref": "58f3cc5f584387c58b5d45b3a0e0715e267cf0ef",
+  "source_commit": "58f3cc5f584387c58b5d45b3a0e0715e267cf0ef",
+  "source_tree_id": "eb1bae85f2c2df2b3d0971a790a7fe977b63fec9",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "c404b4eb49992b9c53d0d3e5ce62b0810a741741",
+      "source_tree_id": "2c467701cc2a36f588e68cdf819e0dc7e3fa8e55",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -4562,7 +4562,7 @@
       "path": "frontend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
       "mode": "100644",
-      "git_object_id": "8be7f82fbd385823507291a9f4c66466310d007c",
+      "git_object_id": "858477d5601880be3f96899b02dbc049549010e4",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4823,7 +4823,7 @@
       "path": "frontend/frontend/src/admin/AdminPage.tsx",
       "component_path": "frontend/src/admin/AdminPage.tsx",
       "mode": "100644",
-      "git_object_id": "8a7f4e5979b93116aec34f26796710b07fe70155",
+      "git_object_id": "59865784a4744ea30d2d01a0fb3b2d747dc67779",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5045,6 +5045,24 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/src/admin/GrantBatch.test.tsx",
+      "component_path": "frontend/src/admin/GrantBatch.test.tsx",
+      "mode": "100644",
+      "git_object_id": "ec1b4837988b534e6cb98ec3912b1d5d78ba9f76",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/admin/GrantBatch.tsx",
+      "component_path": "frontend/src/admin/GrantBatch.tsx",
+      "mode": "100644",
+      "git_object_id": "7289e0b491a80ed62a5ca80221effdd9ccc6a29d",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/src/admin/OperationGuard.tsx",
       "component_path": "frontend/src/admin/OperationGuard.tsx",
       "mode": "100644",
@@ -5120,7 +5138,7 @@
       "path": "frontend/frontend/src/admin/SystemMonitoring.test.tsx",
       "component_path": "frontend/src/admin/SystemMonitoring.test.tsx",
       "mode": "100644",
-      "git_object_id": "0739e5cbb667f87c0fc80dfdfc858a8e3a4ab53f",
+      "git_object_id": "0de5fe18fc88d09dde4cc69390a44aaad5a525ca",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5129,7 +5147,7 @@
       "path": "frontend/frontend/src/admin/SystemMonitoring.tsx",
       "component_path": "frontend/src/admin/SystemMonitoring.tsx",
       "mode": "100644",
-      "git_object_id": "699d9dfac499654a06e560ea21ee19dd95089059",
+      "git_object_id": "2f51352b9dc0e6d474e948f2e390224176255e3e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5229,6 +5247,42 @@
       "component_path": "frontend/src/admin/efficiency.css",
       "mode": "100644",
       "git_object_id": "0338a4c9585c173ce24082aa0adccc933a0b03cf",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/admin/grantEligibility.test.ts",
+      "component_path": "frontend/src/admin/grantEligibility.test.ts",
+      "mode": "100644",
+      "git_object_id": "928e32874fd11bf4f685d861faa6c4be1bc73210",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/admin/grantEligibility.ts",
+      "component_path": "frontend/src/admin/grantEligibility.ts",
+      "mode": "100644",
+      "git_object_id": "e1d268a92fdcd3ed7ed275a7a6abec2ce4a6ed94",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/admin/grantPreflight.test.ts",
+      "component_path": "frontend/src/admin/grantPreflight.test.ts",
+      "mode": "100644",
+      "git_object_id": "5b1d64fb213de05fbfb61b965883439e56b7cf83",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/admin/grantPreflight.ts",
+      "component_path": "frontend/src/admin/grantPreflight.ts",
+      "mode": "100644",
+      "git_object_id": "b07b2f315376b2e7fc631a083a55a836f0cc9f37",
       "company_mode": null,
       "company_git_object_id": null
     },

@@ -1,5 +1,5 @@
 import React from 'react';
-import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {coreRequest} from '../api/core';
 import SystemMonitoring from './SystemMonitoring';
@@ -30,7 +30,46 @@ function renderMonitoring(response:typeof snapshot) {
   return render(<SystemMonitoring range="custom" start={from} end={to}/>);
 }
 
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();});
+
+it.each([
+  ['NO_DATA',[], '所选时段无运行异常。'],
+  ['UNAVAILABLE',[], '暂不可用'],
+  ['AVAILABLE',[], '未能核实'],
+  ['NO_DATA',snapshot.alerts.items, '未能核实'],
+] as const)('核对告警空态 %s（用例 %#）',async(state,items,label)=>{
+  renderMonitoring({...snapshot,alerts:{state,items:[...items]}});
+  await screen.findByText('探针可用');
+  expect(within(screen.getByRole('table',{name:'运行异常'})).getByText(label)).toBeTruthy();
+});
+
+it('自动刷新时保持同一异常详情并更新状态，异常消失后不再自动打开',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  vi.useFakeTimers({toFake:['setInterval','clearInterval']});
+  await act(async()=>{renderMonitoring(snapshot);});
+  fireEvent.click(screen.getByRole('button',{name:'查看'}));
+  const dialog=screen.getByRole('dialog');
+  vi.mocked(coreRequest).mockResolvedValueOnce({...snapshot,alerts:{state:'AVAILABLE',items:[
+    {...snapshot.alerts.items[0],status:'已恢复'},
+  ]}});
+  const tick=()=>act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});
+  await tick();
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(within(dialog).getByText(/已恢复/)).toBeTruthy();
+  vi.mocked(coreRequest).mockResolvedValueOnce({...snapshot,alerts:{state:'NO_DATA',items:[]}});
+  await tick();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await tick();
+  expect(screen.getByRole('button',{name:'查看'})).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'查看'}));
+  vi.mocked(coreRequest).mockRejectedValueOnce(new Error('offline'));
+  await tick();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('fixture-request')).toBeNull();
+  expect(within(screen.getByRole('table',{name:'运行异常'})).getByText('未能核实')).toBeTruthy();
+});
 
 it('按 Demo 顺序展示指标、服务及异常，并保留实时数据和刷新', async()=>{
   renderMonitoring(snapshot);

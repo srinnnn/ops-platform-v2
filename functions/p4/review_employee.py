@@ -91,7 +91,7 @@ def _prepare_merchant(scope, portal, origin, token, stop, config, expires_at, tr
 def run_review_employee(start_url, *, portal_origin, root, local_token, stop,
                         browser_open=webbrowser.open, transport=None, run=None,
                         browser_factory=None, startup_timeout=10, shutdown_timeout=10,
-                        login_poll_interval=1):
+                        login_poll_interval=1, approved_verifier=None):
     """The installation/calling client supplies origin, storage and existing token.
 
     Test hooks replace merchant/browser work, never the owned HTTP listener.
@@ -196,6 +196,8 @@ def run_review_employee(start_url, *, portal_origin, root, local_token, stop,
                 return (run or serve_pilot_device)(root, origin, approved_stop, config=config,
                                                    task_id=task_id, expires_at=expires_at)
             options = {'browser_open': browser_open, 'transport': transport, 'run': authorized_run}
+            if approved_verifier is not None:
+                options['approved_verifier'] = approved_verifier
             start_portable_review(scope, portal, profile / 'worker', local_origin,
                                   local_token, stop, **options)
         finally:

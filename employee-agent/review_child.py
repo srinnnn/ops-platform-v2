@@ -1,6 +1,7 @@
 """Route one approved AF/HCO link through the existing native employee client."""
 from pathlib import Path
 import argparse
+import re
 import json
 import os
 import signal
@@ -51,7 +52,7 @@ def preserve_unknown_stop(start_url):
             sleep(.1)
 
 
-def launch_review_link(start_url, *, environ=None, runner=None, ensure_data=ensure_private_data_dir, stop=None):
+def launch_review_link(start_url, *, environ=None, runner=None, ensure_data=ensure_private_data_dir, stop=None, approved_verifier=None):
     from review_link import validate_native_review_link
     validate_native_review_link(start_url)
     # The installation location, never the URL or current directory, locates Functions.
@@ -81,21 +82,31 @@ def launch_review_link(start_url, *, environ=None, runner=None, ensure_data=ensu
             for number in (signal.SIGINT, signal.SIGTERM):
                 previous[number] = signal.signal(number, lambda *_: stop.set())
     try:
-        return runner(start_url, portal_origin=SIT_ORIGIN, root=root, local_token=token, stop=stop)
+        options = {} if approved_verifier is None else {"approved_verifier": approved_verifier}
+        return runner(start_url, portal_origin=SIT_ORIGIN, root=root, local_token=token, stop=stop, **options)
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)
 
 
+def read_approval(stream):
+    line = stream.readline(46)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{42}[AEIMQUYcgkosw048]\n", line):
+        raise ValueError("INVALID_APPROVAL_PIPE")
+    return line[:-1]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--review-url', required=True)
+    parser.add_argument('--read-approval', action='store_true')
     args = parser.parse_args()
     from review_link import validate_native_review_link
     validate_native_review_link(args.review_url)
     from importlib.metadata import version
     if sys.version_info[:3] != (3, 12, 10) or version('playwright') != '1.63.0' or not (sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
         return 1
+    approval = read_approval(sys.stdin) if args.read_approval else None
     stop = Event()
     def input_control():
         while True:
@@ -105,7 +116,7 @@ def main():
     Thread(target=input_control, daemon=True).start()
     print(json.dumps({'event':'CHILD_READY'}), flush=True)
     try:
-        launch_review_link(args.review_url, stop=stop)
+        launch_review_link(args.review_url, stop=stop, approved_verifier=approval)
     except Exception as error:
         event = 'CHILD_STOP_UNKNOWN' if isinstance(error, ValueError) and str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN' else 'CHILD_REJECTED'
         print(json.dumps({'event':event}), flush=True)

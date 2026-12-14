@@ -139,6 +139,8 @@ class WindowsUninstallRegistry:
     def unregister(self):
         self.assert_owned()
         if self.protocol is not None:
+            from review_startup import Startup
+            Startup(self.protocol.root / APP).disable()
             self.protocol.unregister()
         try:
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, self.key)

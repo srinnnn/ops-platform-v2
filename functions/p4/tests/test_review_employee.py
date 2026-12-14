@@ -93,6 +93,12 @@ class EmployeeRuntimeTests(unittest.TestCase):
                                  runner=lambda *args, **kwargs:self.fail('merchant not ready'))
 
     def test_default_worker_waits_for_first_login_then_executes_and_returns_real_local_review(self):
+        self._exercise_review(None)
+
+    def test_bound_device_runs_exactly_once_without_portal_after_login(self):
+        self._exercise_review("a"*43)
+
+    def _exercise_review(self, proof):
         from openpyxl import Workbook
         from p4.platform import digest
         from p4.tools.anf.anf.domain import Activity, SHANGHAI, store_for_brand
@@ -133,6 +139,8 @@ class EmployeeRuntimeTests(unittest.TestCase):
             path = request.url.path; calls.append(path)
             data = json.loads(request.content) if request.content and 'json' in request.headers.get('content-type', '') else {}
             if path.endswith('/redeem'):
+                if proof is not None:
+                    self.assertEqual(data, {"code_verifier": proof})
                 return httpx.Response(200, json={k: task[k] for k in ('brand_id','application_id','task_id')} | dict(
                     resource_id='fixture-resource', resource_generation=1, device_bearer='fixture-'+'x'*40,
                     expires_at=(datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat()))
@@ -175,7 +183,8 @@ class EmployeeRuntimeTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch('p4.pilot_worker.httpx.Client', side_effect=clients), \
                 patch('p4.tools.anf.anf.app.configured_signers', return_value={'anf':(BRANDS[0], 'fixture-signer', b'x'*32)}):
             run_review_employee(link(), portal_origin=PORTAL, root=Path(folder), local_token=TOKEN,
-                stop=Event(), browser_factory=FirstLoginBrowser, browser_open=lambda url:True,
+                stop=Event(), browser_factory=FirstLoginBrowser, approved_verifier=proof,
+                browser_open=lambda url: self.fail("unexpected portal prompt") if proof else True,
                 transport=transport, login_poll_interval=.01)
             self.assertEqual(instances[0].review_count, 1)
             self.assertEqual(task['result']['review']['product_check']['status'], 'MATCH')

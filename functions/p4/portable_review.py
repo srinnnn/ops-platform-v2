@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 from threading import Event
@@ -150,7 +151,7 @@ def supports_legacy_collection(origin, token):
 
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
-                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device,
+                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None,
                           collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None):
     portal = https_origin(portal)
     collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review')
@@ -180,16 +181,24 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
     anf = scope["application_id"] == "p4-anf-hco-review"
     full_review = (anf and scope["brand_id"] in APPLICATIONS["p4-anf-hco-review"]
                    and supports_full_review(local_origin, local_token))
+    # Only the isolated employee child can supply a device-approved proof.
+    # A link can never carry authority or select this path.
+    if approved_verifier is not None and (
+            not full_review or not isinstance(approved_verifier, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", approved_verifier)):
+        raise ValueError("INVALID_DEVICE_REVIEW_PROOF")
     if anf and not full_review and not supports_legacy_collection(local_origin, local_token):
         raise ValueError("LOCAL_REVIEW_CAPABILITY_UNCONFIRMED")
     activity_list = anf and not full_review and supports_activity_list(local_origin, local_token)
     payload = collector_control.load_grant(scope, portal) if collector and collector_control is not None else None
     if payload is None:
-        verifier = base64url(secrets.token_bytes(32))
-        challenge = base64url(sha256(verifier.encode("ascii")).digest())
-        connect = portal + "/p4/connect#" + urlencode({**scope, "code_challenge": challenge})
-        if not browser_open(connect):
-            raise ValueError("P4_PORTAL_BROWSER_UNAVAILABLE")
+        verifier = approved_verifier
+        if verifier is None:
+            verifier = base64url(secrets.token_bytes(32))
+            challenge = base64url(sha256(verifier.encode("ascii")).digest())
+            connect = portal + "/p4/connect#" + urlencode({**scope, "code_challenge": challenge})
+            if not browser_open(connect):
+                raise ValueError("P4_PORTAL_BROWSER_UNAVAILABLE")
         with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
             payload = await_approval(client, verifier, stop, activity_list=activity_list)
     resource, generation, bearer, expires = validate_grant(payload, scope)

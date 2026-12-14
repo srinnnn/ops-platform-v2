@@ -214,6 +214,8 @@ Portal 核对品牌、应用、组件、文件版本、大小、SHA-256 和同�
 
 ### ANF/HCO 与 BAPE 跨电脑复查
 
+AF/HCO 使用原表创建时，先由 `GET /api/core/v1/me/device-bindings` 核对本人开启后台接收的在线电脑。确认创建后，仅在本页仍持有本次选择、任务和执行编号均回读一致时，向 `POST /api/core/v1/automation/my-review-starts` 提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。同一执行编号、同一选择可核对原回执。登记成功后无需再次打开员工机。模板、外链和恢复记录不能自动授权。
+
 Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `execute` 权限且状态为 `QUEUED` 的任务，Portal 以当前品牌和应用调用 `GET /api/core/v1/automation/my-review-resources?brand_id=…&application_id=…`。只有返回布尔值 `portable_review_available: true` 才显示本机入口。旧 Core 未返回该字段、响应失败或品牌未开启短期授权时，任务查看和本品牌工具集继续可用。
 
 `ops-p4-review://start?brand_id=…&application_id=…&task_id=…` 只交给本机执行程序三个业务标识。已安装的程序在浏览器打开同源 `/p4/connect#brand_id=…&application_id=…&task_id=…&code_challenge=…`。通过 SHA-256 得出的公开挑战使用无填充 base64url。

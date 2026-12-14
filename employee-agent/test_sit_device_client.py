@@ -68,6 +68,30 @@ class SITDeviceClientTests(unittest.TestCase):
             self.assertNotIn(secret, rendered)
         return caught.exception
 
+    def test_review_pickup_exact_route_transient_challenge_and_scope(self):
+        self.opener.open.side_effect = TimeoutError()
+        self.assert_private_error(lambda: self.device.take_review(self.identity))
+        first = self.opener.open.call_args.args[0]
+        self.assertEqual(first.full_url, SIT_ORIGIN + "/api/core/v1/automation/resources/synthetic-resource/review-starts")
+        self.assertEqual(first.get_header("Authorization"), "Bearer " + self.token)
+        scope = dict(brand_id="e4df136a99874a164cf5910e8f8921c9", application_id="p4-anf-hco-review", task_id="synthetic")
+        self.reply(dict(scope, available=True, execution_id="exec1"))
+        url, proof = self.device.take_review(self.identity)
+        self.assertEqual(url, "ops-p4-review://start?" + urllib.parse.urlencode(scope))
+        second = self.opener.open.call_args.args[0]
+        self.assertEqual(first.data, second.data)
+        self.assertEqual(json.loads(first.data), {"code_challenge": client._proof_digest(proof)})
+        self.reply({"available": False})
+        self.assertIsNone(self.device.take_review(self.identity))
+        self.assertNotEqual(first.data, self.opener.open.call_args.args[0].data)
+        self.device.disable_reviews(self.identity)
+        self.assertEqual(json.loads(self.opener.open.call_args.args[0].data), {"enabled": False})
+        for fields in ({"application_id": "p4-rapido-review"}, {"brand_id": "foreign"},
+                       {"task_id": "a&b"}, {"extra": "http://example.invalid"}, {"available": 1}):
+            self.reply(dict(scope, available=True, execution_id="exec1") | fields)
+            with self.assertRaises((ValueError, client.DeviceClientError)):
+                self.device.take_review(self.identity)
+
     def test_pkce_is_32_random_bytes_and_url_contains_only_public_values(self):
         verifier = base64.urlsafe_b64decode(self.pending.proof + "=")
         self.assertEqual(len(verifier), 32)

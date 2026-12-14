@@ -163,7 +163,7 @@ def build(release, archive, compiler, output):
     stage.mkdir()
     sources = {}
     for source in [HERE / name for name in ('native_setup_entry.py', 'slim_transport.py', 'installer.py','client_layout.py')] + [
-            AGENT / name for name in ('review_payload.py', 'native_buttons.py', 'desktop_theme.py', 'version.py')]:
+            AGENT / name for name in ('review_payload.py', 'review_startup.py', 'native_buttons.py', 'desktop_theme.py', 'version.py')]:
         sources[str(source)] = digest(source)
         shutil.copyfile(source, stage / source.name)
     shutil.copytree(AGENT / 'assets', stage / 'assets')

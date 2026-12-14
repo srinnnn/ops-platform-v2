@@ -1,7 +1,7 @@
-"""Serial, heartbeat-only SIT connection state for the native window.
+"""Serial, device-bound SIT connection state for the native window.
 
 The caller owns the GUI thread and invokes this model from one background
-thread. It never opens the legacy journals or any business execution API.
+thread. Only an online matching binding may request a single AF/HCO start.
 """
 from datetime import datetime, timezone
 import msvcrt
@@ -208,6 +208,23 @@ class Connection:
             self._last_heartbeat = None
             self._status = _NETWORK_BLOCKED
             return self._status
+
+    def current_binding(self):
+        self._open()
+        if self._online and self._identity and not self._blocked and self._pending is None:
+            self._basic_identity(self._identity)
+            from review_startup import binding_id
+            return binding_id(self._identity)
+        return None
+
+    def take_review(self, binding):
+        if not binding or self.current_binding() != binding:
+            raise ConnectionError("请先核实本机绑定。")
+        return self._client.take_review(self._identity)
+
+    def disable_reviews(self):
+        if self._identity and not self._blocked:
+            self._client.disable_reviews(self._identity)
 
     def reset(self):
         """Only an explicit user action may remove these two owned records."""

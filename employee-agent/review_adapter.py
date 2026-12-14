@@ -14,10 +14,14 @@ from review_payload import DIRECTORY, payload_slot, reject_path, verify_payload
 from review_payload_metadata import MANIFEST_SHA256
 
 
-def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFEST_SHA256, environ=None, process_factory=subprocess.Popen):
+def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFEST_SHA256, environ=None, process_factory=subprocess.Popen, approved_verifier=None, stop=None):
     launch_started = perf_counter()
     launch_started_at = datetime.now(timezone.utc).isoformat()
     validate_native_review_link(start_url)
+    if approved_verifier is not None:
+        from sit_device_client import _valid_proof
+        if not _valid_proof(approved_verifier):
+            raise ValueError("INVALID_APPROVAL_PIPE")
     env = dict(os.environ if environ is None else environ)
     local = env.get('LOCALAPPDATA', '')
     if not local or not Path(local).is_absolute():
@@ -41,12 +45,16 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
                     'launch_elapsed_seconds': round(perf_counter() - launch_started, 6), **fields}, sort_keys=True) + '\n')
                 journal.flush(); os.fsync(journal.fileno())
         argv = [str(payload / 'runtime/python.exe'), '-I', '-S', '-B', str(payload / 'code/employee-agent/review_child.py'), '--review-url', start_url]
+        if approved_verifier is not None:
+            argv.append('--read-approval')
         allowed = {'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
                    'COMMONPROGRAMFILES', 'COMSPEC', 'PATH', 'P4_ANF_LOCAL_TOOL_BEARER', 'ANF_P4_STOP_SIGNERS_JSON'}
         child_env = {k:v for k,v in env.items() if k.upper() in allowed}
         child_env['PYTHONDONTWRITEBYTECODE'] = '1'
         record('STARTING', launch_started_at=launch_started_at,
                payload_verification_seconds=round(verification_seconds, 6))
+        if stop is not None and stop.is_set():
+            raise ValueError('LOCAL_REVIEW_CANCELLED')
         process = process_factory(argv, cwd=str(payload), env=child_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding='utf-8', errors='strict', close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
         record('STARTED', pid=process.pid)
@@ -62,6 +70,9 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
                     pass
         reader = Thread(target=drain, daemon=True); reader.start()
         try:
+            if approved_verifier is not None:
+                process.stdin.write(approved_verifier + '\n')
+                process.stdin.flush()
             unknown_deadline = None
             while process.poll() is None:
                 if 'CHILD_STOP_UNKNOWN' in events:
@@ -73,8 +84,10 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
                         # Child retains the real lock if disk quarantine failed.
                         # Neither exit code nor killing it proves browser stop.
                         raise ValueError('LOCAL_REVIEW_STOP_UNKNOWN')
+                if stop is not None and stop.is_set():
+                    raise InterruptedError
                 sleep(.1)
-        except (KeyboardInterrupt, SystemExit):
+        except (InterruptedError, KeyboardInterrupt, SystemExit):
             record('STOP_REQUESTED')
             try:
                 process.stdin.write('STOP\n'); process.stdin.flush()

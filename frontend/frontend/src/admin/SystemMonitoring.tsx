@@ -49,6 +49,12 @@ function sourceText(state:SourceState|undefined) {
   return state && Object.hasOwn(sourceLabels,state) ? sourceLabels[state] : '未能核实';
 }
 
+function emptyAlertText(alerts?:RuntimeStatus['alerts']) {
+  if (alerts?.state==='NO_DATA' && alerts.items.length===0) return '所选时段无运行异常。';
+  if (alerts?.state==='AVAILABLE' || alerts?.state==='NO_DATA') return '未能核实';
+  return sourceText(alerts?.state);
+}
+
 function checkedTime(value:string) {
   return Number.isFinite(Date.parse(value))
     ? new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium'}).format(new Date(value))
@@ -82,6 +88,10 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
   const [status,setStatus] = useState<RuntimeStatus|null>(null);
   const [portal,setPortal] = useState<boolean|null>(null);
   const [notice,setNotice] = useState('');
+  useEffect(()=>{
+    setStatus(null);
+    setDetail(null);
+  },[from,to,refreshIdentity]);
   useEffect(() => {
     let controller:AbortController|undefined;
     function clear() {
@@ -94,8 +104,10 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
       return;
     }
     function load() {
-      clear();
-      if(document.hidden)return;
+      if(document.hidden) { clear(); return; }
+      controller?.abort();
+      setNotice('');
+      setPortal(null);
       controller=new AbortController();
       const {signal}=controller;
       void readPortalHealth(signal).then(value=>{if(!signal.aborted)setPortal(Boolean(value));})
@@ -104,23 +116,31 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
         if(signal.aborted)return;
         if(!validSnapshot(value,from,to)) throw new Error('Invalid runtime status response');
         setStatus(value);
+        setDetail(current=>current && value.alerts.state==='AVAILABLE' &&
+          value.alerts.items.some(item=>item.id===current.id) ? current : null);
       }).catch(error=>{
         if(signal.aborted)return;
+        setStatus(null);
+        setDetail(null);
         if(error instanceof ApiError && [401,403].includes(error.status)) {
           setNotice('当前账号无权查看运行状态。');
           if(error.status===403)void refreshIdentity();
         } else setNotice('暂时无法核实 Core 与数据库状态。');
       });
     }
+    function revalidate() {
+      clear();
+      load();
+    }
     load();
     const timer=window.setInterval(load,60_000);
-    document.addEventListener('visibilitychange',load);
-    window.addEventListener('pageshow',load);
+    document.addEventListener('visibilitychange',revalidate);
+    window.addEventListener('pageshow',revalidate);
     window.addEventListener('pagehide',clear);
     return ()=>{
       controller?.abort();window.clearInterval(timer);
-      document.removeEventListener('visibilitychange',load);
-      window.removeEventListener('pageshow',load);
+      document.removeEventListener('visibilitychange',revalidate);
+      window.removeEventListener('pageshow',revalidate);
       window.removeEventListener('pagehide',clear);
     };
   },[from,to,refresh,refreshIdentity]);
@@ -184,7 +204,7 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
       <div className="station-table"><table aria-labelledby="system-alerts-heading"><thead><tr><th>时间</th><th>服务</th><th>异常类型</th><th>级别</th><th>关联 ID</th><th>状态</th><th aria-label="操作"/></tr></thead>
         <tbody>{alerts.length ? alerts.map(item=><tr key={item.id}><td>{checkedTime(item.occurred_at)}</td><td>{item.service}</td><td>{item.category}</td>
           <td>{item.severity}</td><td>{item.request_id ?? '—'}</td><td>{item.status}</td><td><button type="button" className="monitoring-drill" onClick={e=>setDetail({id:item.id,trigger:e.currentTarget})}>查看</button></td></tr>)
-          : <tr><td colSpan={7}>{status?.alerts.state==='AVAILABLE'?'所选时段无运行异常。':sourceText(status?.alerts.state)}</td></tr>}</tbody>
+          : <tr><td colSpan={7}>{emptyAlertText(status?.alerts)}</td></tr>}</tbody>
       </table></div>
       {selected && detail && <DetailDrawer title={selected.service+' · '+selected.category} closeLabel="关闭异常详情" trigger={detail.trigger} onClose={()=>setDetail(null)}>
         <dl className="monitoring-alert-details">

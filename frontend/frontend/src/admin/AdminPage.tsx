@@ -1,3 +1,4 @@
+import GrantBatch from './GrantBatch';
 import DetailDrawer from './DetailDrawer';
 import EmployeeAccessDetail from './EmployeeAccessDetail';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -391,6 +392,7 @@ function Grants({initialEmployee}:{initialEmployee:string}) {
     const selectedBrand = brands.find(x => x.brand_id === brand);
     const moduleId = isModule(application?.module_id) ? application.module_id : undefined;
     const membershipReady = !!moduleId && verifiedMembershipScope === JSON.stringify([employee, brand, moduleId]);
+    const [batch,setBatch]=useState(false);
     function clearGrantDraft() {
         setVerifiedMembershipScope('');
         setRole('');
@@ -406,7 +408,15 @@ function Grants({initialEmployee}:{initialEmployee:string}) {
             throw new Error('READBACK_MISMATCH');
         }
     }
-    return <><p>选择员工和品牌查看已有授权。新增授权时请选择应用，切换员工、品牌或应用会清空未保存的内容。</p><div className="admin-form"><label>员工<select value={employee} onChange={e => { setRows([]); setError(''); clearGrantDraft(); setEmployee(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择员工</option>{employees.map(x => <option key={x.employee_id} value={x.employee_id}>{x.name}</option>)}</select></label><label>品牌<select value={brand} onChange={e => { setRows([]); setError(''); clearGrantDraft(); setBrand(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择品牌</option>{brands.map(x => <option key={x.brand_id} value={x.brand_id}>{x.name} · {x.status}</option>)}</select></label><label>应用<select disabled={mutation.busy || mutation.unknown} value={app} onChange={e => { clearGrantDraft(); setApp(e.target.value); }}><option value="">选择应用</option>{apps.map(x => <option key={x.application_id} value={x.application_id}>{x.name} · {x.module_id}</option>)}</select></label><button onClick={() => void load()} disabled={!employee || !brand || loading}>重新读取授权</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">读取授权中…</p>}
+    if (batch) return <>
+        <button type="button" className="dw-button" disabled={mutation.busy || mutation.unknown}
+            onClick={()=>{setBatch(false);void load();}}>返回个人授权</button>
+        <GrantBatch employees={employees} brands={brands} apps={apps}/>
+    </>;
+    return <><button type="button" className="dw-button"
+        disabled={mutation.busy || mutation.unknown || !employees.length || !apps.length || !brands.length}
+        onClick={()=>{clearGrantDraft();setApp('');setBatch(true);}}>批量授权</button>
+        <p>选择员工和品牌查看已有授权。新增授权时请选择应用，切换员工、品牌或应用会清空未保存的内容。</p><div className="admin-form"><label>员工<select value={employee} onChange={e => { setRows([]); setError(''); clearGrantDraft(); setEmployee(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择员工</option>{employees.map(x => <option key={x.employee_id} value={x.employee_id}>{x.name}</option>)}</select></label><label>品牌<select value={brand} onChange={e => { setRows([]); setError(''); clearGrantDraft(); setBrand(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择品牌</option>{brands.map(x => <option key={x.brand_id} value={x.brand_id}>{x.name} · {x.status}</option>)}</select></label><label>应用<select disabled={mutation.busy || mutation.unknown} value={app} onChange={e => { clearGrantDraft(); setApp(e.target.value); }}><option value="">选择应用</option>{apps.map(x => <option key={x.application_id} value={x.application_id}>{x.name} · {x.module_id}</option>)}</select></label><button onClick={() => void load()} disabled={!employee || !brand || loading}>重新读取授权</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">读取授权中…</p>}
         <label>授权或撤销原因<textarea form="employee-grant-form" disabled={mutation.busy || mutation.unknown} required maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/></label>
         <Table rows={rows.map(row => ({...row,
             application_name: apps.find(item => item.application_id === row.application_id)?.name || row.application_id,

@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "c18fc207f09c45cf6338c8e491c149480963cb12",
-  "source_commit": "c18fc207f09c45cf6338c8e491c149480963cb12",
-  "source_tree_id": "360a2a4f70204346e96a9c9e576d710112928930",
+  "source_ref": "758cbcc22067a21daa714b5b45d5e8f2964da42c",
+  "source_commit": "758cbcc22067a21daa714b5b45d5e8f2964da42c",
+  "source_tree_id": "4dd7daf074c2c5db30d82e88feddb9db020bec6f",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "7f6313fc09ffd4bef74cde80cdbfdb6b6008701a",
+      "source_tree_id": "46c82d3430b9596025ba571de8b4d1223c99995a",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -4562,7 +4562,7 @@
       "path": "frontend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
       "mode": "100644",
-      "git_object_id": "1b8ad44cdea94a386d236774556ce817b66d57d8",
+      "git_object_id": "0b42622b260112985ac13abd0a0501b0348e909e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7055,7 +7055,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.test.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.test.tsx",
       "mode": "100644",
-      "git_object_id": "61f9a853d1c5a0ae75ebaba622330736c69f092b",
+      "git_object_id": "3ced2e20c164fd349ee88751f34e41e90bb2a470",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7064,7 +7064,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.tsx",
       "mode": "100644",
-      "git_object_id": "1782d7d986e5576712aa3a2a3b2224bac1973382",
+      "git_object_id": "dbf1be3d988d0cdc02a535993865d57397ead3d9",
       "company_mode": null,
       "company_git_object_id": null
     },

@@ -190,6 +190,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         }
       },true)}>读取原表</button>}
     </fieldset>
+    {busy && readingWorkbook.current && <WorkbookProgress canSelect={Boolean(draftSheets)}/>}
     {!pending && inspection && <fieldset disabled={frozen} className="anf-review-fields">
       <legend>复查范围</legend>
       <div className="dw-task-scope"><label>活动编号<input value={activity} onChange={event=>{setActivity(event.target.value.trim());setPreview(undefined);}} placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
@@ -248,7 +249,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         <td>{sheet.unique_count}</td><td>{sheet.is_baseline?'是':'—'}</td></tr>)}</tbody></table></div>
       <p>{preview.additive_checked?'累计新增口径已核对。':'本次不使用累计基准。'}</p></section>}
     {error && <p role="alert">{error}</p>}
-    {busy && <p role="status">{draftSheets?'可以先选工作表、价格标记和筛选列。原表归档后即可读取筛选值。':'正在核对原表或原任务…'}</p>}
+    {busy && !readingWorkbook.current && <p role="status">正在核对原表或原任务…</p>}
     {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
       <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
       (!pending&&(!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button></footer>}
@@ -289,4 +290,20 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
       })}>准备另一项复查</button>
     </section>}
   </section>;
+}
+
+function WorkbookProgress({canSelect}: {canSelect: boolean}) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <div>
+    <div role="status">{canSelect
+      ? '原表正在归档，可以先选工作表、价格标记和筛选列。归档后即可读取筛选值。'
+      : '正在上传或读取原表，请保持页面打开。'}</div>
+    <progress aria-label="原表读取进度" style={{width:'100%'}}/>
+    <small>已等待 {seconds} 秒</small>
+  </div>;
 }

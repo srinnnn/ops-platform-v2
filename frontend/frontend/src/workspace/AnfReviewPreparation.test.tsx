@@ -43,6 +43,8 @@ it('临时重新核权不取消已发出的只读原表检查，恢复后可继�
   const view=render(<AnfReviewPreparation {...props}/>);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
   fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  expect(screen.getByRole('progressbar',{name:'原表读取进度'}).hasAttribute('value')).toBe(false);
+  expect(screen.getByText('已等待 0 秒')).toBeTruthy();
   view.rerender(<AnfReviewPreparation {...props} suspended/>);
   expect(requestSignal?.aborted).toBe(false);
   expect((screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement).disabled).toBe(true);
@@ -261,10 +263,12 @@ it('原草稿归档期间可选工作表和筛选列，但不能提前读取列�
   fireEvent.change(screen.getByLabelText('工作表'),{target:{value:'current'}});
   fireEvent.change(screen.getByLabelText('筛选列'),{target:{value:'3'}});
   const load=screen.getByRole('button',{name:'读取可选值'}) as HTMLButtonElement;
+  expect(screen.getByText(/原表正在归档/)).toBeTruthy();
   expect(load.disabled).toBe(true);
   expect((screen.getByRole('button',{name:'核对原表范围'}) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement).disabled).toBe(true);
   await act(async()=>done());
+  expect(screen.queryByRole('progressbar')).toBeNull();
   expect(load.disabled).toBe(false);
   expect((screen.getByLabelText('筛选列') as HTMLSelectElement).value).toBe('3');
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();

@@ -69,7 +69,8 @@ func reviewCollectionSchemaResponse(value map[string]any) map[string]any {
 
 func afReviewCollectionResponseSchema(path string) map[string]any {
 	item := map[string]any{"type": "object", "required": []string{"task_id", "employee_id", "application_id", "state", "review_input", "review_result"}, "properties": map[string]any{
-		"task_id": map[string]any{"type": "string"}, "employee_id": map[string]any{"type": "string"},
+		"collection_source_mode": map[string]any{"type": "string", "const": "SIT_SYNTHETIC_ACCEPTANCE", "description": "Optional trusted historical source classification; absent without an issued source receipt. DATA_QUERY is a reading method and does not prove a real merchant source."},
+		"task_id":                map[string]any{"type": "string"}, "employee_id": map[string]any{"type": "string"},
 		"application_id": map[string]any{"const": "p4-anf-hco-review"}, "brand_id": map[string]any{"enum": []string{"e4df136a99874a164cf5910e8f8921c9", "ac21743329a6a4f80f7be4438c19c5ef"}},
 		"state": map[string]any{"type": "string"}, "collection": map[string]any{"type": "object", "description": "Original AF/HCO schema_version=1 collection; missing or invalid facts stay UNKNOWN."},
 		"review_result": map[string]any{"type": "object", "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection."},

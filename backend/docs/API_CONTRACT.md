@@ -790,6 +790,8 @@ Portal 使用与碧柔品牌工具集相同的组件字段。清单中已有记�
 | POST `/api/core/v1/automation/review-session-grants/redeem` | 本机程序提交 JSON `code_verifier`。200 返回 `device_bearer`、`resource_id`、`resource_generation`、`expires_at`、`brand_id`、`application_id`、`task_id`。尚未批准返回 404。批准窗口过期返回 410。相同证明在批准窗口内重试返回同一个资源与凭据。 |
 | GET `/api/core/v1/automation/my-review-resources?brand_id=…&application_id=…` | 员工会话与当前 `execute` 权限。响应保留 `resources`，并给出布尔值 `portable_review_available`。Portal 仅在当前品牌应用明确返回 `true` 时显示短期授权入口。 |
 
+领取时可提交字符串 `collection_source_protocol` 声明客户端能力。来源由服务端决定，普通复查兼容旧请求。合成来源首次和重复领取均要求 `af-hco-synthetic-v1`，否则返回 409 `REVIEW_SOURCE_PROTOCOL_REQUIRED`。批准时锁定来源，实际签发时保存独立回执。合成来源响应含 `collection_source`，员工与管理端历史记录仅凭核实过的签发回执显示 `collection_source_mode`。
+
 ANF 和 HCO 的 Functions 可在已登记的 `p4-anf-hco-review` 范围派发只读活动列表。先以本品牌工作区身份保存任务摘要，包含 `task_type=anf_activity_list`、品牌、应用、任务和店铺，再沿用员工绑定和 `my-review-executions`。员工必须有当前品牌的执行权限。核心服务按摘要核对任务类型，并核对 `target_account_ref` 是原品牌和店铺的既有摘要。普通复查兼容历史工作区记录。两个任务类型不能互换。
 
 活动列表沿用 `1.1-draft.1`，派发方为 `ops-p4-review`，目标为 `EMPLOYEE_AGENT`，载荷版本为 `1.0.0`。`payload_ref` 和 `idempotency_key` 均等于任务编号。`task_type=anf_activity_list`、`required_runtime_capabilities=["anf_activity_list"]` 和 `required_agent_version=1.1.0` 必须同时满足。领取回执含原任务类型和账户范围，心跳、租约、归档和带签名的关闭回执沿用已有接口。

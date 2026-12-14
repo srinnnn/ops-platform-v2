@@ -54,12 +54,12 @@ func TestReviewAcceptanceExactTaskInputAndDefault(t *testing.T) {
 			proof := portableTestProof(t)
 			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{
 				"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": g.TaskID, "code_challenge": reviewProofDigest(proof)}, 200)
-			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
+			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "collection_source_protocol": "af-hco-synthetic-v1"}, 200)
 			returned := grant["collection_source"].(map[string]any)
 			if returned["mode"] != reviewAcceptanceMode || returned["execution_id"] != ex {
 				t.Fatal(returned)
 			}
-			replay := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
+			replay := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "collection_source_protocol": "af-hco-synthetic-v1"}, 200)
 			if replay["resource_id"] != grant["resource_id"] {
 				t.Fatal("retry created another resource")
 			}

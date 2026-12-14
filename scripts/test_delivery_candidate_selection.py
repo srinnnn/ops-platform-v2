@@ -17,6 +17,7 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         root = Path(self.temp.name).resolve()
         self.p4 = root / 'p4-three-brand-candidate.json'
         self.dictionary = root / 'tencent-platform-dictionary-candidate.json'
+        self.af = root / 'af-hco-candidate.json'
         self.current = {'backend/app.go': ('100644', '1' * 40),
                         'frontend/app.ts': ('100644', '2' * 40),
                         'functions/app.py': ('100644', '3' * 40)}
@@ -25,6 +26,7 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(checker, 'CANDIDATE_PATH', self.p4))
         self.stack.enter_context(patch.object(checker, 'DICTIONARY_CANDIDATE_PATH', self.dictionary))
+        self.stack.enter_context(patch.object(checker, 'AF_HCO_CANDIDATE_PATH', self.af))
         self.stack.enter_context(patch.object(checker, 'tree', side_effect=self.tree))
         self.stack.enter_context(patch.object(checker, 'git_object', side_effect=self.object))
         self.record = checker.candidate_record('HEAD')
@@ -168,6 +170,14 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         with patch.object(checker, 'validate_foundation_history', return_value=772), patch.object(
                 checker.subprocess, 'check_output', return_value=''), redirect_stdout(io.StringIO()):
             checker.candidate_main(prepare=True, **kwargs)
+
+    def test_af_hco_preparation_preserves_both_historical_records(self):
+        self.save(self.p4, self.old_record)
+        self.save(self.dictionary, self.dictionary_record)
+        originals = [path.read_bytes() for path in (self.p4, self.dictionary)]
+        self.prepare(candidate_kind=checker.AF_HCO_CANDIDATE_KIND)
+        self.assertEqual(originals, [path.read_bytes() for path in (self.p4, self.dictionary)])
+        self.assertEqual(json.loads(self.af.read_text())['kind'], checker.AF_HCO_CANDIDATE_KIND)
 
     def test_dictionary_prepare_does_not_write_p4_and_defaults_still_prepare_p4(self):
         self.save(self.p4, self.old_record)

@@ -18,7 +18,9 @@ CANDIDATE_PATH = ROOT / 'governance/p4-three-brand-candidate.json'
 DICTIONARY_CANDIDATE_PATH = ROOT / 'governance/tencent-platform-dictionary-candidate.json'
 P4_CANDIDATE_KIND = 'P4_THREE_BRAND_CANDIDATE'
 DICTIONARY_CANDIDATE_KIND = 'TENCENT_PLATFORM_DICTIONARY_CANDIDATE'
-CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND)
+AF_HCO_CANDIDATE_PATH = ROOT / 'governance/af-hco-candidate.json'
+AF_HCO_CANDIDATE_KIND = 'AF_HCO_CANDIDATE'
+CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND, AF_HCO_CANDIDATE_KIND)
 COMPONENT_TARGETS = {'core': ('backend', 'ops-core', 'main'),
                      'portal': ('frontend', 'ops-portal', 'build/portal-bee-static-build'),
                      'functions': ('functions', 'ops-p1-data', 'master')}
@@ -418,6 +420,8 @@ def candidate_path(kind):
         return CANDIDATE_PATH
     if kind == DICTIONARY_CANDIDATE_KIND:
         return DICTIONARY_CANDIDATE_PATH
+    if kind == AF_HCO_CANDIDATE_KIND:
+        return AF_HCO_CANDIDATE_PATH
     raise ValueError('Unsupported fixed candidate kind')
 
 
@@ -561,7 +565,7 @@ def main() -> None:
     mode.add_argument('--prepare-candidate', action='store_true', help='Write only the task candidate manifest from a committed ref')
     mode.add_argument('--release', action='store_true', help='Verify actual local company Git objects and fixed successful build receipts')
     parser.add_argument('--source-ref', default='HEAD')
-    parser.add_argument('--candidate-kind', choices=CANDIDATE_KINDS, help='Choose one of the two fixed task candidates; prepare/release default to P4')
+    parser.add_argument('--candidate-kind', choices=CANDIDATE_KINDS, help='Choose a fixed task candidate; prepare/release default to P4')
     parser.add_argument('--company-repo', action='append', default=[], metavar='COMPONENT=PATH')
     args = parser.parse_args()
     if args.candidate_kind and not (args.candidate or args.prepare_candidate or args.release):

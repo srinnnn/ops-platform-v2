@@ -163,6 +163,13 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				return nil, err
 			}
 			result["execution_source"] = source
+			if err := projectReviewSourceMode(db, result, binding, row, scope); err != nil {
+				var damaged *APIError
+				if errors.As(err, &damaged) && damaged.Code == "REVIEW_SESSION_SOURCE_UNCONFIRMED" {
+					return nil, nil
+				}
+				return nil, err
+			}
 			if q.state != "" && result["state"] != q.state {
 				return nil, nil
 			}

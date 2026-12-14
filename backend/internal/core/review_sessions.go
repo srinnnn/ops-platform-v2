@@ -104,7 +104,8 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 		return nil, fail("REVIEW_TASK_NOT_QUEUED", 409)
 	}
 	g.ExecutionID = ex.ID
-	if _, err := a.reviewAcceptanceSource(tx, g); err != nil {
+	collectionSource, err := a.reviewAcceptanceSource(tx, g)
+	if err != nil {
 		return nil, err
 	}
 	g.ExpiresAt = earliestReviewSessionTime(now().Add(reviewSessionExecutionTTL), login.ExpiresAt, ex.ExpiresAt)
@@ -127,7 +128,18 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 			existing.ExecutionID != g.ExecutionID || !existing.RedeemBy.After(now()) {
 			return nil, fail("REVIEW_SESSION_APPROVAL_CONFLICT", 409)
 		}
+		if err := a.confirmReviewSourceApproval(tx, existing, collectionSource); err != nil {
+			return nil, err
+		}
 		return reviewApprovalResult(existing), nil
+	}
+	if a.reviewSourceReceiptRequired(g) {
+		if err := rememberReviewSourceRecord(tx, g, collectionSource, reviewSourceApprovalScope); err != nil {
+			return nil, err
+		}
+		if err := rememberReviewSourceRecord(tx, g, collectionSource, reviewGrantApprovalScope); err != nil {
+			return nil, err
+		}
 	}
 	if err := audit(tx, p, "automation.review_session.approve", g.BrandID, g.TaskID, "success", nil); err != nil {
 		return nil, err
@@ -256,10 +268,20 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			if existing.RuntimeVersion != version || !slices.Equal(existing.Capabilities, capabilities) {
 				return fail("REVIEW_SESSION_RUNTIME_CONFLICT", 409)
 			}
-			return nil
+			collectionSource, err = a.frozenReviewSource(tx, g)
+			if err != nil {
+				return err
+			}
+			return requireReviewSourceProtocol(collectionSource, b.CollectionSourceProtocol)
 		}
 		if ex.State != "QUEUED" || ex.ResourceID != "" {
 			return fail("REVIEW_TASK_NOT_QUEUED", 409)
+		}
+		if err := a.confirmReviewSourceApproval(tx, g, collectionSource); err != nil {
+			return err
+		}
+		if err := requireReviewSourceProtocol(collectionSource, b.CollectionSourceProtocol); err != nil {
+			return err
 		}
 		res := Resource{ID: g.ResourceID, OwnerSubject: g.EmployeeID, EmployeeID: g.EmployeeID,
 			Kind: "EMPLOYEE_AGENT", Generation: 1, RuntimeVersion: version,
@@ -270,6 +292,11 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := tx.Model(&g).Update("credential_hash", fingerprint).Error; err != nil {
 			return err
+		}
+		if a.reviewSourceReceiptRequired(g) {
+			if err := rememberReviewSourceReceipt(tx, g, collectionSource); err != nil {
+				return err
+			}
 		}
 		p := Principal{Kind: "resource", Subject: g.ResourceID, EmployeeID: g.EmployeeID}
 		return audit(tx, p, "automation.review_session.redeem", g.BrandID, g.TaskID, "success", nil)
@@ -325,6 +352,11 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		return Principal{}, err
 	}
 	if _, err := a.reviewAcceptanceSource(tx, grant); err != nil {
+		return Principal{}, err
+	}
+	// Current configuration and authorization checks above remain mandatory.
+	// Issued source proof additionally prevents a credential changing source.
+	if _, err := a.frozenReviewSource(tx, grant); err != nil {
 		return Principal{}, err
 	}
 	return Principal{Kind: "resource", Subject: grant.ResourceID, EmployeeID: grant.EmployeeID,

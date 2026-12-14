@@ -108,16 +108,20 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		delete(responses, "409")
 		delete(responses, "422")
 	case "/api/core/v1/automation/my-review-session-grants":
-		op["description"] = "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee."
+		op["description"] = "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee. Shanghai SIT AF/HCO freezes the approved source and original input per task/execution across challenges; approval alone is not evidence of synthetic collection."
 		responses["200"] = reviewSessionResponse(false)
 		responses["404"] = map[string]any{"description": "Feature unavailable or task missing for this employee"}
-		responses["409"] = map[string]any{"description": "Task is no longer queued or challenge already corresponds to another approval"}
+		responses["409"] = map[string]any{"description": "Task is no longer queued, challenge corresponds to another approval, or the frozen task/execution source is missing, damaged or differs from this approval"}
 	case "/api/core/v1/automation/review-session-grants/redeem":
-		op["description"] = "本机程序提交单次证明。ANF/HCO 活动列表设备同时声明 1.1.0 以上（含）版本及 review、anf_activity_list 两项能力。普通复查支持旧请求。相同证明和设备声明可在批准窗口内重复兑换。"
+		op["description"] = "本机程序提交单次证明。ANF/HCO 活动列表设备同时声明 1.1.0 以上（含）版本及 review、anf_activity_list 两项能力。普通来源复查支持旧请求；合成来源首次及重复兑换均须声明 collection_source_protocol=af-hco-synthetic-v1，缺失或不匹配不签发凭据。该声明只证明客户端理解协议，不替代授权。相同证明和设备声明可在批准窗口内重复兑换；来源按任务/执行批准预留及实际资源签发回执冻结，不因配置移除而降级为真实来源。既有过期和撤销检查仍生效。"
+		request := op["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		request["properties"].(map[string]any)["collection_source_protocol"] = map[string]any{
+			"type": "string", "description": "Optional for ordinary sources. Synthetic sources require the exact value af-hco-synthetic-v1 before any credential is issued, including redemption replay. This is capability negotiation, not authorization.",
+		}
 		responses["200"] = reviewSessionResponse(true)
 		responses["404"] = map[string]any{"description": "No approval for this verifier, or the feature is unavailable"}
 		responses["410"] = map[string]any{"description": "Approval window expired"}
-		responses["409"] = map[string]any{"description": "任务已被领取、活动列表需要新版设备，或重复兑换时设备声明发生变化"}
+		responses["409"] = map[string]any{"description": "任务已被领取、活动列表需要新版设备、设备声明变化，或 REVIEW_SOURCE_PROTOCOL_REQUIRED / REVIEW_SESSION_SOURCE_UNCONFIRMED：来源协议缺失、来源证明缺失/损坏或与批准意图不符；不签发凭据、不降级真实来源"}
 	case "/api/core/v1/automation/my-review-executions":
 		op["description"] = "员工通过会话、CSRF、有效任务绑定及执行权限派发本人的复查。ANF/HCO 活动列表另核对工作区类型和店铺，要求同名设备能力及最低版本 1.1.0。"
 		op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "./execution-envelope.schema.json"}}}}
@@ -534,6 +538,13 @@ func reviewSessionResponse(redeem bool) map[string]any {
 		}
 		properties["resource_generation"] = map[string]any{"type": "integer", "minimum": 1}
 		required = append(required, "resource_generation")
+		fields := map[string]any{"mode": map[string]any{"const": "SIT_SYNTHETIC_ACCEPTANCE"}, "dataset_id": map[string]any{"const": "af-hco-device-link-v1"}, "application_id": map[string]any{"const": "p4-anf-hco-review"}, "standard_sha256": map[string]any{"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+		for _, key := range []string{"task_id", "execution_id", "brand_id"} {
+			fields[key] = map[string]any{"type": "string"}
+		}
+		properties["collection_source"] = map[string]any{"type": "object", "additionalProperties": false,
+			"required": []string{"mode", "dataset_id", "task_id", "execution_id", "brand_id", "application_id", "standard_sha256"}, "properties": fields,
+			"description": "Optional Core-attested synthetic source; ordinary source responses omit this field. Bound to the actual redeemed task and execution; never inferred from current configuration on replay."}
 	}
 	result := map[string]any{"type": "object", "required": required, "properties": properties}
 	return map[string]any{"description": description, "content": map[string]any{

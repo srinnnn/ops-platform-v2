@@ -1032,9 +1032,9 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 - `GET /api/core/v1/me/device-bindings/{binding_id}`：仅 ACTIVE、BOUND 本人读取上述元数据，配置关闭后仍可读历史。回执 result_ref.type 为 employee-device-binding；按此读回核实后用现有 OBJECT_VERIFIED 确认。
 - `POST /api/core/v1/device-bindings/redeem`：正文 `{binding_id?:string, code_verifier, runtime_version}`，无需浏览器Cookie。省略 binding_id 时按证明的唯一 SHA256 challenge 找批准；未批准统一404 DEVICE_BINDING_NOT_READY，不创建资源。runtime_version 为数字三段版本。首次兑换须在批准后5分钟及真实会话有效期内；成功200，恰返回 device_bearer、resource_id、resource_generation、employee_id、expires_at、origin。原证明和版本重复兑换恢复同一资源和同一凭据；恢复不会延长设备有效期，过批准期只允许已兑换者恢复。
 
-设备凭据使用独立 opsd. 前缀及既有 HA 签名密钥进行用途隔离，数据库仅存摘要。设备身份严格只可 `GET /api/core/v1/automation/resources/{resource_id}` 与 `POST /api/core/v1/automation/resources/{resource_id}/heartbeats`，只能访问本人绑定的同一ID、世代、版本及两项能力集合 device.heartbeat/device.status。GET 沿用资源8字段；心跳正文为 resource_generation、expected_revision、event_id、runtime_version、observed_at，返回 resource_id、resource_generation、revision、state、received_at。
+设备凭据使用独立 opsd. 前缀及既有 HA 签名密钥进行用途隔离，数据库仅存摘要。设备身份只可使用下述受限轮询及 `GET /api/core/v1/automation/resources/{resource_id}` 与 `POST /api/core/v1/automation/resources/{resource_id}/heartbeats`，只能访问本人绑定的同一ID、世代、版本及两项能力集合 device.heartbeat/device.status。GET 沿用资源8字段；心跳正文为 resource_generation、expected_revision、event_id、runtime_version、observed_at，返回 resource_id、resource_generation、revision、state、received_at。
 
-每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。
+每次请求重验 ACTIVE、BOUND、未撤销且未过期的绑定、原真实登录会话及资源；平台退出即失效。直接领取、事件、租约、员工及其他 API 全部拒绝；P1–P4 原编译门禁保持。关闭配置后批准/兑换返回503，设备认证拒绝，历史元数据与回执仍可读，不删除记录。未知写入先核对原回执，不换键重试。
 
 
 ## 管理中心平台数据字典
@@ -1092,3 +1092,10 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常只按已发布完整结果的 FAIL/UNKNOWN、任务或采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次；尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
 
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
+
+
+### AF/HCO 单次任务后台启动（开发候选）
+
+- GET `/api/core/v1/me/device-bindings` 需要本人登录，返回 `items`，沿用单台设备元数据。只列出本人绑定、心跳有效且最近 30 秒轮询过的电脑，过期时间取本人当前登录和原设备授权的较早者。
+- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
+- POST `/api/core/v1/automation/resources/{resource_id}/review-starts` 仅本人绑定设备凭据可用。发送 `{code_challenge}` 登记后台在线，仅返回 `{available:false}` 或 `{available:true,brand_id,application_id,task_id,execution_id}`。发送 `{enabled:false}` 停止显示在线，未兑换的授权暂停兑换。只有调度已入队的任务可领取。证明有效三分钟，丢失应答使用原证明重试，超时未兑换可由同一设备换新证明。后续沿用原兑换及领取接口，重新检查本人登录、绑定、设备世代和执行范围。兑换重试仅恢复同一短期凭据。

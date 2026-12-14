@@ -1,0 +1,338 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const reviewStartPollPattern = "POST /api/core/v1/automation/resources/{resource_id}/review-starts"
+const reviewStartScope = "core.review-start.v1"
+const reviewStartPrefix = "autostart-"
+const reviewStartPresence = 30 * time.Second
+
+type reviewStart struct {
+	BindingID     string `json:"binding_id"`
+	Generation    int64  `json:"resource_generation"`
+	BrandID       string `json:"brand_id"`
+	ApplicationID string `json:"application_id"`
+	TaskID        string `json:"task_id"`
+	ExecutionID   string `json:"execution_id"`
+}
+
+// A separate, replaceable presence snapshot per device. A heartbeat alone
+// (including those from older clients) never opts a device into background work.
+func presenceKey(id string) string { return digest([]string{"core.review-start.presence.v1", id}) }
+func setReviewPresence(tx *gorm.DB, id string, enabled bool) error {
+	row := IdempotencyRecord{KeyHash: presenceKey(id), Owner: id, RequestHash: digest(enabled), Response: "false", CreatedAt: now()}
+	if enabled {
+		row.Response = "true"
+	}
+	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key_hash"}}, DoUpdates: clause.AssignmentColumns([]string{"created_at", "response", "request_hash"})}).Create(&row).Error
+}
+
+func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bool) error {
+	if !a.Config.EmployeeDeviceBindings || b.CredentialHash == nil || b.RedeemedAt == nil {
+		return fail("PERMISSION_DENIED", 403)
+	}
+	if err := checkEmployeeDeviceLogin(tx, b); err != nil {
+		return err
+	}
+	var res Resource
+	if err := authorizationLookup(tx.Take(&res, "id = ?", b.ResourceID).Error, "PERMISSION_DENIED", 403); err != nil {
+		return err
+	}
+	if !deviceBindingResourceMatches(b, res) || res.State == "REVOKED" || res.State == "QUARANTINED" {
+		return fail("PERMISSION_DENIED", 403)
+	}
+	if !online {
+		return nil
+	}
+	if res.State != "READY" || res.LastHeartbeat == nil || now().Sub(*res.LastHeartbeat) > time.Duration(a.Config.HeartbeatSeconds)*time.Second {
+		return fail("REVIEW_DEVICE_OFFLINE", 409)
+	}
+	return authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ? AND created_at > ?", presenceKey(res.ID), res.ID, "true", now().Add(-reviewStartPresence)).Error, "REVIEW_DEVICE_OFFLINE", 409)
+}
+
+func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if err := requireBoundDeviceEmployee(tx, p); err != nil {
+		return nil, err
+	}
+	login, err := readLoginSessionDB(tx, r)
+	if err != nil {
+		return nil, err
+	}
+	if login.EmployeeID != p.EmployeeID {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	items := []employeeDeviceBindingView{}
+	if a.Config.EmployeeDeviceBindings {
+		var rows []employeeDeviceBinding
+		if err := tx.Where("employee_id = ? AND revoked = ? AND expires_at > ? AND redeemed_at IS NOT NULL", p.EmployeeID, false, now()).Order("approved_at DESC").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, b := range rows {
+			if err := a.activeReviewDevice(tx, b, true); err != nil {
+				var api *APIError
+				if errors.As(err, &api) && api.Status < 500 {
+					continue
+				}
+				return nil, err
+			}
+			view := deviceBindingView(b)
+			view.ExpiresAt = earliestReviewSessionTime(view.ExpiresAt, login.ExpiresAt)
+			items = append(items, view)
+		}
+	}
+	return reviewStartResponse(map[string]any{"items": items}), nil
+}
+func reviewStartResponse(v any) Result {
+	return Result{Status: 200, Headers: map[string]string{"Cache-Control": "no-store"}, Body: v}
+}
+
+// Serialize both approval paths against the same execution. A task already
+// assigned to a device must never acquire a second, browser-approved grant.
+func lockReviewStart(tx *gorm.DB, id string, automatic bool) error {
+	var ex Execution
+	if err := lock(tx).Take(&ex, "id = ?", id).Error; err != nil {
+		return err
+	}
+	if ex.ResourceID != "" || (ex.State != "QUEUED" && (!automatic || ex.State != "SCHEDULED")) {
+		return fail("REVIEW_TASK_NOT_QUEUED", 409)
+	}
+	if !automatic {
+		var count int64
+		if err := tx.Model(&reviewSessionGrant{}).Where("execution_id = ? AND resource_id LIKE ?", id, reviewStartPrefix+"%").Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			return fail("REVIEW_START_CONFLICT", 409)
+		}
+	}
+	return nil
+}
+
+func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if !a.Config.EmployeeDeviceBindings || p.Kind != "employee" {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	login, err := readLoginSessionDB(tx, r)
+	if err != nil {
+		return nil, err
+	}
+	if login.EmployeeID != p.EmployeeID {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if err := a.checkCSRF(r, login); err != nil {
+		return nil, err
+	}
+	var in reviewStart
+	r.Body = http.MaxBytesReader(nil, r.Body, 4096)
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if !validID(in.TaskID) || !validID(in.ExecutionID) || !validID(in.BindingID) || in.Generation < 1 {
+		return nil, fail("VALIDATION_ERROR", 422)
+	}
+	if in.ApplicationID != anfHcoToolkitApp || !a.releasedReviewScope(in.BrandID, in.ApplicationID) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if err := a.requirePortableReviewTrust(in.BrandID, in.ApplicationID); err != nil {
+		return nil, err
+	}
+	if gate := a.hcoGateFor(in.BrandID, in.ApplicationID); gate != nil {
+		if err := gate.allow(tx); err != nil {
+			return nil, err
+		}
+	}
+	g := reviewSessionGrant{EmployeeID: p.EmployeeID, LoginHash: login.SessionHash, BrandID: in.BrandID, ApplicationID: in.ApplicationID, TaskID: in.TaskID, ExecutionID: in.ExecutionID}
+	ex, err := a.reviewSessionExecution(tx, g)
+	if err != nil {
+		return nil, err
+	}
+	var device employeeDeviceBinding
+	if err := authorizationLookup(tx.Take(&device, "id = ? AND employee_id = ? AND generation = ?", in.BindingID, p.EmployeeID, in.Generation).Error, "PERMISSION_DENIED", 403); err != nil {
+		return nil, err
+	}
+	if err := a.activeReviewDevice(tx, device, false); err != nil {
+		return nil, err
+	}
+	_, err = idem(tx, reviewSourceReceiptPrincipal, in.ExecutionID, reviewStartScope, in, func() (any, error) {
+		if err := a.activeReviewDevice(tx, device, true); err != nil {
+			return nil, err
+		}
+		if err := lockReviewStart(tx, ex.ID, true); err != nil {
+			return nil, err
+		}
+		var n int64
+		if err := tx.Model(&reviewSessionGrant{}).Where("execution_id = ?", ex.ID).Count(&n).Error; err != nil {
+			return nil, err
+		}
+		if n != 0 {
+			return nil, fail("REVIEW_START_CONFLICT", 409)
+		}
+		due := now()
+		if ex.State == "SCHEDULED" {
+			var s reviewSchedule
+			if err := authorizationLookup(tx.Take(&s, "execution_id = ? AND task_id = ? AND employee_id = ? AND status = ?", ex.ID, in.TaskID, p.EmployeeID, "SCHEDULED").Error, "REVIEW_SCHEDULE_CONFLICT", 409); err != nil {
+				return nil, err
+			}
+			due = s.DueAt
+		}
+		// Pending challenges are deliberately outside the base64url proof alphabet.
+		g.Challenge = "!" + newID()
+		g.ResourceID = reviewStartPrefix + newID()
+		g.ExpiresAt = earliestReviewSessionTime(due.Add(reviewSessionExecutionTTL), login.ExpiresAt, device.ExpiresAt, ex.ExpiresAt)
+		for _, item := range a.Config.ReviewAcceptanceTasks {
+			if item.TaskID == g.TaskID {
+				g.ExpiresAt = earliestReviewSessionTime(g.ExpiresAt, item.ExpiresAt)
+			}
+		}
+		if !g.ExpiresAt.After(due) {
+			return nil, fail("REVIEW_START_OUTSIDE_LOGIN", 409)
+		}
+		g.RedeemBy = now()
+		source, err := a.reviewAcceptanceSource(tx, g)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Create(&g).Error; err != nil {
+			return nil, err
+		}
+		if a.reviewSourceReceiptRequired(g) {
+			for _, scope := range []string{reviewSourceApprovalScope, reviewGrantApprovalScope} {
+				if err := rememberReviewSourceRecord(tx, g, source, scope); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if err := audit(tx, p, "automation.review_start.approve", g.BrandID, g.TaskID, "success", map[string]any{"binding_id": device.ID, "execution_id": ex.ID}); err != nil {
+			return nil, err
+		}
+		return in, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return reviewStartResponse(in), nil
+}
+func (a *App) reviewStartDevice(tx *gorm.DB, g reviewSessionGrant) (employeeDeviceBinding, error) {
+	var b employeeDeviceBinding
+	if !strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+		return b, nil
+	}
+	if !a.Config.EmployeeDeviceBindings || g.ApplicationID != anfHcoToolkitApp || !a.releasedReviewScope(g.BrandID, g.ApplicationID) {
+		return b, fail("PERMISSION_DENIED", 403)
+	}
+	var record IdempotencyRecord
+	if err := authorizationLookup(tx.Take(&record, "key_hash = ?", reviewSourceKeyFor(reviewStartScope, g.ExecutionID)).Error, "PERMISSION_DENIED", 403); err != nil {
+		return b, err
+	}
+	var in reviewStart
+	if json.Unmarshal([]byte(record.Response), &in) != nil || digest(in) != record.RequestHash || in.BrandID != g.BrandID || in.ApplicationID != g.ApplicationID || in.TaskID != g.TaskID || in.ExecutionID != g.ExecutionID {
+		return b, fail("PERMISSION_DENIED", 403)
+	}
+	if err := authorizationLookup(tx.Take(&b, "id = ? AND employee_id = ? AND generation = ?", in.BindingID, g.EmployeeID, in.Generation).Error, "PERMISSION_DENIED", 403); err != nil {
+		return b, err
+	}
+	return b, a.activeReviewDevice(tx, b, false)
+}
+
+func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if !a.Config.EmployeeDeviceBindings || !p.Scopes["device.heartbeat"] || p.Kind != "resource" {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	var in struct {
+		Challenge string `json:"code_challenge"`
+		Enabled   *bool  `json:"enabled,omitempty"`
+	}
+	r.Body = http.MaxBytesReader(nil, r.Body, 4096)
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	idle := reviewStartResponse(map[string]any{"available": false})
+	if in.Enabled != nil && !*in.Enabled && in.Challenge == "" {
+		return idle, setReviewPresence(tx, p.ResourceID, false)
+	}
+	if in.Enabled != nil || !validReviewSessionProof(in.Challenge) {
+		return nil, fail("VALIDATION_ERROR", 422)
+	}
+	if err := setReviewPresence(tx, p.ResourceID, true); err != nil {
+		return nil, err
+	}
+	var grants []reviewSessionGrant
+	err := lock(tx).Where("employee_id = ? AND resource_id LIKE ? AND expires_at > ? AND credential_hash IS NULL AND (redeem_by <= ? OR challenge = ?)", p.EmployeeID, reviewStartPrefix+"%", now(), now(), in.Challenge).
+		Where("execution_id IN (?)", tx.Model(&Execution{}).Select("id").Where("employee_id = ? AND state = ?", p.EmployeeID, "QUEUED")).Order("expires_at, execution_id").Find(&grants).Error
+	if err != nil {
+		return nil, err
+	}
+	// A retry of a lost poll response must recover its original grant even
+	// when another queued execution sorts before it.
+	for i, g := range grants {
+		if g.Challenge == in.Challenge {
+			grants = grants[i : i+1]
+			break
+		}
+	}
+	for _, g := range grants {
+		device, err := a.reviewStartDevice(tx, g)
+		if err == nil && device.ResourceID != p.ResourceID {
+			continue
+		}
+		if err == nil {
+			err = checkReviewSessionLogin(tx, g)
+		}
+		if err == nil {
+			err = a.requirePortableReviewTrust(g.BrandID, g.ApplicationID)
+		}
+		if err == nil {
+			var ex Execution
+			ex, err = a.reviewSessionExecution(tx, g)
+			if err == nil && (ex.State != "QUEUED" || ex.ResourceID != "") {
+				continue
+			}
+		}
+		if err == nil {
+			var src map[string]any
+			src, err = a.reviewAcceptanceSource(tx, g)
+			if err == nil {
+				err = a.confirmReviewSourceApproval(tx, g, src)
+			}
+		}
+		if err != nil {
+			var api *APIError
+			if errors.As(err, &api) && api.Status < 500 {
+				continue
+			}
+			return nil, err
+		}
+		if g.Challenge != in.Challenge {
+			var count int64
+			if err := tx.Model(&reviewSessionGrant{}).Where("challenge = ?", in.Challenge).Count(&count).Error; err != nil {
+				return nil, err
+			}
+			if count != 0 {
+				return nil, fail("REVIEW_SESSION_APPROVAL_CONFLICT", 409)
+			}
+			row := tx.Model(&reviewSessionGrant{}).Where("challenge = ? AND credential_hash IS NULL AND redeem_by <= ?", g.Challenge, now()).Updates(map[string]any{"challenge": in.Challenge, "redeem_by": earliestReviewSessionTime(now().Add(reviewSessionApprovalTTL), g.ExpiresAt)})
+			if row.Error != nil {
+				return nil, row.Error
+			}
+			if row.RowsAffected != 1 {
+				return idle, nil
+			}
+			if err := audit(tx, p, "automation.review_start.poll", g.BrandID, g.TaskID, "success", map[string]any{"execution_id": g.ExecutionID}); err != nil {
+				return nil, err
+			}
+		} else if !g.RedeemBy.After(now()) {
+			return nil, fail("REVIEW_SESSION_APPROVAL_EXPIRED", 410)
+		}
+		return reviewStartResponse(map[string]any{"available": true, "brand_id": g.BrandID, "application_id": g.ApplicationID, "task_id": g.TaskID, "execution_id": g.ExecutionID}), nil
+	}
+	return idle, nil
+}

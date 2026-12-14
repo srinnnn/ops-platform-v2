@@ -12,7 +12,8 @@ from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parent/'packaging'))
 from installer import install, digest
-from source_candidate import assert_preserved_review_payload, PRESERVED_AF_MANIFEST
+from source_candidate import PRESERVED_AF_MANIFEST
+from native_review_build import verify_approved_payload
 from review_payload import verify_payload
 
 URL = 'ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9&application_id=p4-anf-hco-review&task_id=synthetic-task'
@@ -111,7 +112,7 @@ def validate(output, *, synthetic=False, evidence_path=None):
             assert declaration['preserved_af_manifest_sha256']==PRESERVED_AF_MANIFEST
             declaration=verify_payload(payload,manifest['payload_sha256'])
         else:
-            declaration=assert_preserved_review_payload(payload)
+            declaration=verify_approved_payload(payload)
         functions_file_count=sum(entry['path'].startswith('code/functions/') for entry in declaration['files'])
         root = Path(tempfile.mkdtemp(prefix='ops-native-pair-'))
         phase = 'INSTALLING'; publish('RUNNING_LOCAL_ONLY')

@@ -133,6 +133,8 @@ P4 使用独立工作区凭据 `OPS_P4_BIORE_WORKSPACE_SECRET` 调用 `/api/core
 
 ## P4 试点员工端短期任务授权
 
+AF/HCO 的本人指定设备可在确认创建后使用单次授权。统一员工机向 Core 轮询已到期且入队的任务，只将一次证明经标准输入交给隔离子进程。子进程沿用原兑换接口并核对品牌、应用和任务。证明无效或范围不符时停止，外链不能传入证明。手动入口仍走下述流程。
+
 Portal 对已排队的 ANF/HCO 活动复核、BAPE 价格核验任务提供 `ops-p4-review://start?brand_id=…&application_id=…&task_id=…`。员工端把本次生成的随机校验值的 SHA-256 摘要，通过 Portal 页 `/p4/connect#brand_id=…&application_id=…&task_id=…&code_challenge=…` 交给员工确认。Portal 以员工会话和 CSRF 调用 Core `POST /api/core/v1/automation/my-review-session-grants`。
 
 员工端调用同源 Core `POST /api/core/v1/automation/review-session-grants/redeem`，JSON 仅含 `code_verifier`。授权前返回 404，员工端在有界窗口内重试。成功回执的 `brand_id`、`application_id`、`task_id` 必须与启动链接一致，同时提供 `device_bearer`、`resource_id`、`resource_generation`、`expires_at`。员工端继续使用既有资源、租约、任务输入、结果与回执接口，拒绝领取或恢复其他任务。已登记的执行端保持原接口与启动参数。

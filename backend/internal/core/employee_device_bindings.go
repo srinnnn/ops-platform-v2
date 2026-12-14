@@ -20,7 +20,7 @@ const employeeDeviceBearerPrefix = "opsd."
 const employeeDeviceApprovalTTL = 5 * time.Minute
 
 // Public/non-Auth handlers must never fall back to an accompanying browser
-// cookie when a request explicitly presents the heartbeat-only device identity.
+// cookie when a request explicitly presents the bound device identity.
 func employeeDeviceRequestAllowed(r *http.Request) bool {
 	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+employeeDeviceBearerPrefix) {
 		return true
@@ -32,10 +32,11 @@ func employeeDeviceRequestAllowed(r *http.Request) bool {
 	if strings.Join(parts[:6], "/") != "/api/core/v1/automation/resources" || !validID(parts[6]) {
 		return false
 	}
-	return (r.Method == http.MethodGet && len(parts) == 7) || (r.Method == http.MethodPost && len(parts) == 8 && parts[7] == "heartbeats")
+	return (r.Method == http.MethodGet && len(parts) == 7) || (r.Method == http.MethodPost && len(parts) == 8 && (parts[7] == "heartbeats" || parts[7] == "review-starts"))
 }
 
-// This identity only observes its own device. It carries no business scope.
+// This identity can only observe its own resource, send heartbeats, and poll
+// for an employee-approved single task. It cannot claim business work.
 type employeeDeviceBinding struct {
 	ID             string    `gorm:"primaryKey;size:32"`
 	EmployeeID     string    `gorm:"size:128;not null;index:ix_employee_device_owner"`
@@ -296,7 +297,7 @@ func (a *App) employeeDevicePrincipal(tx *gorm.DB, r *http.Request, pattern, bea
 	if !a.Config.EmployeeDeviceBindings {
 		return Principal{}, fail("UNAUTHENTICATED", 401)
 	}
-	if pattern != "GET /api/core/v1/automation/resources/{resource_id}" && pattern != "POST /api/core/v1/automation/resources/{resource_id}/heartbeats" {
+	if pattern != reviewStartPollPattern && pattern != "GET /api/core/v1/automation/resources/{resource_id}" && pattern != "POST /api/core/v1/automation/resources/{resource_id}/heartbeats" {
 		return Principal{}, fail("UNAUTHENTICATED", 401)
 	}
 	token := strings.TrimPrefix(bearer, employeeDeviceBearerPrefix)

@@ -45,7 +45,7 @@ def build(release, prepared_transport, output):
     staging.mkdir()
     sources = {}
     for source in [HERE / 'slim_setup_entry.py', HERE / 'slim_transport.py', HERE / 'installer.py', HERE/'client_layout.py'] + [
-            AGENT / name for name in ('review_payload.py', 'native_buttons.py', 'desktop_theme.py', 'version.py')]:
+            AGENT / name for name in ('review_payload.py', 'review_startup.py', 'native_buttons.py', 'desktop_theme.py', 'version.py')]:
         target = staging / source.name
         shutil.copyfile(source, target)
         sources[str(source)] = digest(source)

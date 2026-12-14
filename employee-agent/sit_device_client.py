@@ -1,4 +1,4 @@
-"""SIT device approval exchange and own-device observation, without business APIs."""
+"""SIT device approval exchange and own-device observation, with a fixed AF/HCO pickup route."""
 import base64
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -8,6 +8,7 @@ import math
 import re
 import secrets
 import ssl
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -132,6 +133,7 @@ class SITDeviceClient:
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
                                                  urllib.request.HTTPSHandler(context=context))
         self._timeout = timeout
+        self._pending_review = None
 
     def _request(self, method, path, body=None, identity=None):
         try:
@@ -140,7 +142,8 @@ class SITDeviceClient:
                     raise DeviceClientError(_ERROR)
             else:
                 own = _own(identity)
-                if (method, path) not in (("GET", own), ("POST", own + "/heartbeats")):
+                if (method, path) not in (("GET", own), ("POST", own + "/heartbeats"),
+                                          ("POST", own + "/review-starts")):
                     raise DeviceClientError(_ERROR)
             payload = None if body is None else json.dumps(body, ensure_ascii=True, allow_nan=False).encode()
             if payload is not None and len(payload) > _LIMIT:
@@ -203,6 +206,36 @@ class SITDeviceClient:
             raise
         except Exception:
             raise DeviceClientError(_ERROR) from None
+
+    def disable_reviews(self, identity):
+        self._pending_review = None
+        reply = self._request("POST", _own(identity) + "/review-starts", {"enabled": False}, identity)
+        if set(reply) != {"available"} or reply["available"] is not False:
+            raise DeviceClientError(_ERROR)
+
+    def take_review(self, identity):
+        from review_link import validate_native_review_link
+        path = _own(identity) + "/review-starts"
+        now = time.monotonic()
+        pending = self._pending_review
+        if pending is None or pending[0] != identity or now >= pending[1]:
+            pending = (identity, now + 180, secrets.token_urlsafe(32))
+            self._pending_review = pending
+        proof = pending[2]
+        reply = self._request("POST", path, {"code_challenge": _proof_digest(proof)}, identity)
+        if set(reply) == {"available"} and reply["available"] is False:
+            self._pending_review = None
+            return None
+        if (set(reply) != {"available", "brand_id", "application_id", "task_id", "execution_id"}
+                or reply["available"] is not True or not all(type(reply[k]) is str for k in reply if k != "available")
+                or not re.fullmatch("[A-Za-z0-9_-]{1,128}", reply["execution_id"])):
+            raise DeviceClientError(_ERROR)
+        scope = {k: reply[k] for k in ("brand_id", "application_id", "task_id")}
+        url = "ops-p4-review://start?" + urllib.parse.urlencode(scope)
+        if validate_native_review_link(url) != scope:
+            raise DeviceClientError(_ERROR)
+        self._pending_review = None
+        return url, proof
 
     def read_status(self, identity):
         try:

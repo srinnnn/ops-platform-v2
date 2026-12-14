@@ -97,6 +97,9 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	if err := tx.Create(&row).Error; err != nil {
 		return nil, err
 	}
+	if err := a.queueReviewAdvance(tx, row); err != nil {
+		return nil, err
+	}
 	return Result{Status: 201, Body: row}, nil
 }
 func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (any, error) {

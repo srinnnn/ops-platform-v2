@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "758cbcc22067a21daa714b5b45d5e8f2964da42c",
-  "source_commit": "758cbcc22067a21daa714b5b45d5e8f2964da42c",
-  "source_tree_id": "4dd7daf074c2c5db30d82e88feddb9db020bec6f",
+  "source_ref": "0ebc778a574151823063c912764c6b2710f92b02",
+  "source_commit": "0ebc778a574151823063c912764c6b2710f92b02",
+  "source_tree_id": "75c8bd8f94d680445163cf8de5919beeab0bc5cf",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "46c82d3430b9596025ba571de8b4d1223c99995a",
+      "source_tree_id": "c404b4eb49992b9c53d0d3e5ce62b0810a741741",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -4562,7 +4562,7 @@
       "path": "frontend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
       "mode": "100644",
-      "git_object_id": "0b42622b260112985ac13abd0a0501b0348e909e",
+      "git_object_id": "8be7f82fbd385823507291a9f4c66466310d007c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4814,7 +4814,7 @@
       "path": "frontend/frontend/src/admin/AdminPage.test.jsx",
       "component_path": "frontend/src/admin/AdminPage.test.jsx",
       "mode": "100644",
-      "git_object_id": "1fbfa0ee557eb727d53574241e9d9b34b60a6407",
+      "git_object_id": "a96dea9ca3046ec48edc4d06fa35c94a58f0ebf3",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4823,7 +4823,7 @@
       "path": "frontend/frontend/src/admin/AdminPage.tsx",
       "component_path": "frontend/src/admin/AdminPage.tsx",
       "mode": "100644",
-      "git_object_id": "d575ab54c6e96b287b7951f675ee6f6e5f54f130",
+      "git_object_id": "8a7f4e5979b93116aec34f26796710b07fe70155",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5039,7 +5039,7 @@
       "path": "frontend/frontend/src/admin/EmployeeMemberships.tsx",
       "component_path": "frontend/src/admin/EmployeeMemberships.tsx",
       "mode": "100644",
-      "git_object_id": "54305005eb6f187134a02a248819f73b4a369ab8",
+      "git_object_id": "c8da16f666e5d6954178112ec5144b510b26828c",
       "company_mode": null,
       "company_git_object_id": null
     },

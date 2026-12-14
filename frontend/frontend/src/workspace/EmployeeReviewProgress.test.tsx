@@ -1,0 +1,47 @@
+import {act,cleanup,render,screen} from '@testing-library/react';
+import {afterEach,expect,it,vi} from 'vitest';
+import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
+import {EmployeeReviewProgress,reviewStep,pendingReviewResult,rememberReviewResult} from './EmployeeReviewProgress';
+
+vi.mock('../api/reviewCollections',()=>({readReviewCollection:vi.fn()}));
+vi.mock('./AnfReviewCollectionDetail',()=>({CollectionDetail:()=> <div>查看结果文件</div>}));
+const props={actorId:'owner',brandId:'ac21743329a6a4f80f7be4438c19c5ef',taskId:'task-012'};
+const item=(state:string)=>({state,review_outcome:'FAIL',collection:{state:'RUNNING',source_state:'AVAILABLE',
+  phase:'PRODUCTS',products:{records:15,total:300}}} as ReviewCollection);
+afterEach(()=>{cleanup();sessionStorage.clear();vi.useRealTimers();vi.resetAllMocks();});
+
+it('领取前不显示正在执行，归档完成后显示真实差异并停止读取',async()=>{
+  vi.useFakeTimers();
+  const read=vi.mocked(readReviewCollection).mockResolvedValueOnce(item('QUEUED')).mockResolvedValueOnce(item('RUNNING'))
+    .mockResolvedValueOnce(item('ARCHIVE_PENDING')).mockResolvedValue(item('COMPLETED'));
+  await act(async()=>{render(<EmployeeReviewProgress {...props}/>);});
+  expect(screen.getByRole('status').textContent).toBe('等待员工机领取');
+  expect(read.mock.calls[0][0]).toEqual({actorId:'owner',brandId:props.brandId,view:'employee'});
+  for(const label of ['正在采集商品 · 15 / 300','正在归档结果','复查完成，发现差异或冲突']){
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    expect(screen.getByRole('status').textContent).toBe(label);
+  }
+  expect(screen.getByText('查看结果文件')).toBeTruthy();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(12000);});
+  expect(read).toHaveBeenCalledTimes(4);
+});
+it('错误时保留手动刷新且卸载立即终止在途读取',async()=>{
+  const read=vi.mocked(readReviewCollection).mockRejectedValueOnce(Error()).mockReturnValue(new Promise(()=>{}));
+  const view=render(<EmployeeReviewProgress {...props}/>);
+  await screen.findByRole('alert');
+  await act(async()=>screen.getByRole('button').click());
+  view.unmount();
+  expect(read.mock.calls[1][2]?.aborted).toBe(true);
+});
+it('授权过期、登录失效和失败不误报运行中',()=>{
+  expect(reviewStep(item('QUEUED'),true)).toContain('尚未确认');
+  expect(reviewStep(item('AUTH_EXPIRED'),false)).toContain('登录');
+  expect(reviewStep(item('FAILED'),false)).toContain('失败');
+});
+it('登录只恢复站内结果地址，不保留其他参数',()=>{
+  const search='?brand_id='+props.brandId+'&task_id='+props.taskId;
+  rememberReviewResult(search+'&next=https://example.invalid');
+  expect(pendingReviewResult()).toBe('/workspace/review-result'+search);
+  rememberReviewResult('?brand_id=test&task_id=other');
+  expect(pendingReviewResult()).toBeNull();
+});

@@ -38,30 +38,34 @@ type TaskNotificationRecipientBinding struct {
 }
 
 type TaskNotification struct {
-	Immediate             bool      `gorm:"-" json:"immediate"`
-	Trigger               string    `gorm:"size:24;not null;uniqueIndex:ux_platform_notification_execution,priority:2" json:"trigger"`
-	EventRevision         int64     `gorm:"not null;uniqueIndex:ux_platform_notification_execution,priority:3" json:"event_revision"`
-	Enabled               bool      `gorm:"not null" json:"enabled"`
-	Revision              int64     `gorm:"not null" json:"revision"`
-	ID                    string    `gorm:"primaryKey;size:32" json:"notification_id"`
-	ExecutionID           string    `gorm:"uniqueIndex:ux_platform_notification_execution,priority:1;size:128;not null" json:"execution_id"`
-	EmployeeID            string    `gorm:"size:128;not null" json:"-"`
-	RecipientID           string    `gorm:"size:36;not null" json:"recipient_id"`
-	ProviderID            string    `gorm:"size:128;not null" json:"-"`
-	ProviderApplicationID string    `gorm:"size:128;not null" json:"-"`
-	Kind                  string    `gorm:"size:6;not null" json:"-"`
-	Text                  string    `gorm:"type:text;not null" json:"-"`
-	RemindAt              time.Time `gorm:"index:ix_platform_notification_due,priority:2;not null" json:"remind_at"`
-	Status                string    `gorm:"size:16;not null;index:ix_platform_notification_due,priority:1" json:"status"`
-	ClaimUntil            time.Time `gorm:"not null" json:"-"`
-	MessageID             string    `gorm:"size:128;not null" json:"message_id,omitempty"`
-	UpdatedAt             time.Time `gorm:"not null" json:"updated_at"`
-	RetryAfter            time.Time `gorm:"not null" json:"-"`
+	AdditionalRecipientIDs []string  `gorm:"-" json:"additional_recipient_ids,omitempty"`
+	IncludeResult          bool      `gorm:"-" json:"include_result,omitempty"`
+	Immediate              bool      `gorm:"-" json:"immediate"`
+	Trigger                string    `gorm:"size:24;not null;uniqueIndex:ux_platform_notification_execution,priority:2" json:"trigger"`
+	EventRevision          int64     `gorm:"not null;uniqueIndex:ux_platform_notification_execution,priority:3" json:"event_revision"`
+	Enabled                bool      `gorm:"not null" json:"enabled"`
+	Revision               int64     `gorm:"not null" json:"revision"`
+	ID                     string    `gorm:"primaryKey;size:32" json:"notification_id"`
+	ExecutionID            string    `gorm:"uniqueIndex:ux_platform_notification_execution,priority:1;size:128;not null" json:"execution_id"`
+	EmployeeID             string    `gorm:"size:128;not null" json:"-"`
+	RecipientID            string    `gorm:"size:36;not null" json:"recipient_id"`
+	ProviderID             string    `gorm:"size:128;not null" json:"-"`
+	ProviderApplicationID  string    `gorm:"size:128;not null" json:"-"`
+	Kind                   string    `gorm:"size:6;not null" json:"-"`
+	Text                   string    `gorm:"type:text;not null" json:"-"`
+	RemindAt               time.Time `gorm:"index:ix_platform_notification_due,priority:2;not null" json:"remind_at"`
+	Status                 string    `gorm:"size:16;not null;index:ix_platform_notification_due,priority:1" json:"status"`
+	ClaimUntil             time.Time `gorm:"not null" json:"-"`
+	MessageID              string    `gorm:"size:128;not null" json:"message_id,omitempty"`
+	UpdatedAt              time.Time `gorm:"not null" json:"updated_at"`
+	RetryAfter             time.Time `gorm:"not null" json:"-"`
 }
 
 type taskNotificationInput struct {
-	RecipientID string     `json:"recipient_id"`
-	RemindAt    *time.Time `json:"remind_at,omitempty"`
+	AdditionalRecipientIDs []string   `json:"additional_recipient_ids,omitempty"`
+	IncludeResult          bool       `json:"include_result,omitempty"`
+	RecipientID            string     `json:"recipient_id"`
+	RemindAt               *time.Time `json:"remind_at,omitempty"`
 }
 type taskNotificationCancel struct{}
 
@@ -76,6 +80,9 @@ func taskNotificationInputHash(input taskNotificationInput) string {
 	at := ""
 	if input.RemindAt != nil {
 		at = input.RemindAt.UTC().Format(time.RFC3339Nano)
+	}
+	if input.IncludeResult || len(input.AdditionalRecipientIDs) > 0 {
+		return digest([]any{input.RecipientID, at, input.IncludeResult, strings.Join(input.AdditionalRecipientIDs, ",")})
 	}
 	return textHash(input.RecipientID + "\n" + at)
 }
@@ -160,7 +167,18 @@ func notificationRequestSnapshot(tx *gorm.DB, row *TaskNotification) (taskNotifi
 		}
 		return request, err
 	}
-	row.Immediate = request.RequestHash == taskNotificationInputHash(taskNotificationInput{RecipientID: row.RecipientID})
+	var rows []TaskNotification
+	if err := tx.Select("trigger", "recipient_id").Where("execution_id = ? AND (trigger LIKE ? OR trigger = ?)", row.ExecutionID, "REMINDER:%", "RESULT:00").Order("trigger").Find(&rows).Error; err != nil {
+		return request, err
+	}
+	for _, child := range rows {
+		if child.Trigger == "RESULT:00" {
+			row.IncludeResult = true
+		} else {
+			row.AdditionalRecipientIDs = append(row.AdditionalRecipientIDs, child.RecipientID)
+		}
+	}
+	row.Immediate = request.RequestHash == taskNotificationInputHash(taskNotificationInput{RecipientID: row.RecipientID, IncludeResult: row.IncludeResult, AdditionalRecipientIDs: row.AdditionalRecipientIDs})
 	return request, nil
 }
 
@@ -301,7 +319,7 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 	}
 	appID := mapString(ex.Envelope, "application_id")
 	self := binding.BrandID == "" && binding.ApplicationID == "" && binding.Kind == "person"
-	if !actor.Superadmin && (!self || binding.EmployeeID != actor.ID) {
+	if !actor.Superadmin && !self {
 		return binding, fail("PERMISSION_DENIED", 403)
 	}
 	if self {
@@ -309,7 +327,7 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 		if err := a.authorizeNotificationSelfScope(tx, p, ex.BrandID, appID); err != nil {
 			return binding, err
 		}
-		if err := authorizeNotificationSelfTarget(tx, ex.EmployeeID, binding.EmployeeID); err != nil {
+		if err := authorizeNotificationSelfTarget(tx, ex, binding.EmployeeID); err != nil {
 			return binding, err
 		}
 		self, found, err := a.readNotificationSelfBinding(tx, binding.EmployeeID)
@@ -407,6 +425,9 @@ func (a *App) persistTaskNotification(tx *gorm.DB, p Principal, ex Execution, bi
 		name = string(runes[:256])
 	}
 	row := TaskNotification{Immediate: input.RemindAt == nil, Trigger: "REMINDER", Enabled: true, Revision: 1, ID: newID(), ExecutionID: ex.ID, EmployeeID: ex.EmployeeID, RecipientID: binding.ID, ProviderID: binding.ProviderID, ProviderApplicationID: binding.ProviderApplicationID, Kind: binding.Kind, Text: "【OPS PLATFORM V2 任务提醒】\n任务：" + name + "\n执行编号：" + ex.ID + "\n请进入员工工作站查看任务状态。", RemindAt: remindAt, Status: "PENDING", UpdatedAt: queuedAt}
+	if err := a.createReviewDeliveries(tx, ex, binding, input, &row); err != nil {
+		return nil, err
+	}
 	if err := tx.Create(&row).Error; err != nil {
 		return nil, err
 	}
@@ -465,6 +486,9 @@ func (a *App) cancelTaskNotification(tx *gorm.DB, r *http.Request, p Principal) 
 		if err := tx.Model(&row).Updates(values).Error; err != nil {
 			return nil, err
 		}
+		if err := tx.Model(&TaskNotification{}).Where("execution_id = ? AND (trigger LIKE ? OR trigger LIKE ?) AND status IN ?", ex.ID, "REMINDER:%", "RESULT:%", []string{"PENDING", "AWAITING"}).Updates(map[string]any{"status": "CANCELLED", "enabled": false, "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
+			return nil, err
+		}
 		row.Enabled = false
 		row.Revision++
 		return row, audit(tx, p, "task-notification.cancel", ex.BrandID, mapString(ex.Envelope, "application_id"), "success", map[string]any{"execution_id": ex.ID, "notification_id": row.ID})
@@ -517,13 +541,14 @@ func (a *App) RunTaskNotificationPass(ctx context.Context, sender TaskNotificati
 		return err
 	}
 	var rows []TaskNotification
-	if err := db.Where("status = ? AND remind_at <= ? AND retry_after <= ?", "PENDING", now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
+	terminal := db.Model(&Execution{}).Select("1").Where("executions.id = task_notifications.execution_id AND executions.state IN ?", []string{"EXECUTION_COMPLETED", "FAILED", "CANCELLED", "EXPIRED"})
+	if err := db.Where("(status = ? OR (status = ? AND EXISTS (?))) AND remind_at <= ? AND retry_after <= ?", "PENDING", "AWAITING", terminal, now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, candidate := range rows {
 		claimed := false
 		if err := coreTransaction(db, func(tx *gorm.DB) error {
-			update := tx.Model(&TaskNotification{}).Where("id = ? AND status = ?", candidate.ID, "PENDING").Updates(map[string]any{"status": "CLAIMED", "claim_until": now().Add(30 * time.Second), "updated_at": now(), "revision": gorm.Expr("revision + 1")})
+			update := tx.Model(&TaskNotification{}).Where("id = ? AND status = ? AND revision = ?", candidate.ID, candidate.Status, candidate.Revision).Updates(map[string]any{"status": "CLAIMED", "claim_until": now().Add(30 * time.Second), "updated_at": now(), "revision": gorm.Expr("revision + 1")})
 			claimed = update.RowsAffected == 1
 			return update.Error
 		}); err != nil {
@@ -532,14 +557,15 @@ func (a *App) RunTaskNotificationPass(ctx context.Context, sender TaskNotificati
 		if !claimed {
 			continue
 		}
-		if err := a.sendTaskNotification(ctx, db, sender, candidate.ID); err != nil {
+		if err := a.sendTaskNotification(ctx, db, sender, candidate); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender TaskNotificationSender, id string) error {
+func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender TaskNotificationSender, candidate TaskNotification) error {
+	id := candidate.ID
 	// Locking the employee and execution serializes cancellation/authorization writes
 	// with the final authorization check and the bounded provider request.
 	attempted := false
@@ -576,12 +602,28 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		}
 		status := "SUPPRESSED"
 		messageID := ""
-		eligible := authErr == nil && binding.ProviderID == row.ProviderID && binding.ProviderApplicationID == row.ProviderApplicationID && binding.Kind == row.Kind && !armTerminal(ex.State) && ex.ClosureState == "" && ex.State != "CANCEL_REQUESTED" && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now()))
+		eligible := authErr == nil && binding.ProviderID == row.ProviderID && binding.ProviderApplicationID == row.ProviderApplicationID && binding.Kind == row.Kind
 		var preference TaskNotification
 		if err := lock(tx).Take(&preference, "execution_id = ? AND trigger = ?", row.ExecutionID, "REMINDER").Error; err != nil {
 			return err
 		}
 		eligible = eligible && preference.Enabled
+		if strings.HasPrefix(row.Trigger, "RESULT:") {
+			if eligible {
+				text, err := a.reviewNotificationText(tx, ex, binding)
+				if err != nil && !isAuthorizationDenial(err) {
+					return err
+				}
+				if isAuthorizationDenial(err) || (text == "" && !ex.ExpiresAt.IsZero() && !ex.ExpiresAt.After(now())) {
+					eligible = false
+				} else if text == "" {
+					return tx.Model(&TaskNotification{}).Where("id = ? AND status = ?", id, "CLAIMED").Updates(map[string]any{"status": "AWAITING", "retry_after": now().Add(time.Minute), "revision": gorm.Expr("revision + 1"), "updated_at": now()}).Error
+				}
+				row.Text = text
+			}
+		} else {
+			eligible = eligible && !armTerminal(ex.State) && ex.ClosureState == "" && ex.State != "CANCEL_REQUESTED" && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now()))
+		}
 		if eligible && row.Trigger == "WAITING_FOR_USER" {
 			var err error
 			eligible, err = trustedTaskNotificationWait(tx, ex, row.EventRevision)
@@ -605,6 +647,10 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 			}
 		}
 		values := map[string]any{"status": status, "message_id": messageID, "updated_at": now(), "revision": gorm.Expr("revision + 1")}
+		if strings.HasPrefix(row.Trigger, "RESULT:") && attempted {
+			values["text"] = row.Text
+			values["event_revision"] = ex.EventRevision
+		}
 		if status == "PENDING" {
 			values["retry_after"] = now().Add(time.Minute)
 		}
@@ -614,6 +660,11 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		return audit(tx, Principal{Kind: "employee", EmployeeID: row.EmployeeID, Subject: row.EmployeeID}, "task-notification.delivery", ex.BrandID, mapString(ex.Envelope, "application_id"), "success", map[string]any{"execution_id": row.ExecutionID, "notification_id": row.ID, "delivery_status": status, "message_id": messageID})
 	})
 	if !attempted && err != nil {
+		// The transaction failed before touching Feishu. Only release this
+		// claim, after rollback, so another notification can still proceed.
+		if strings.HasPrefix(candidate.Trigger, "RESULT:") {
+			return db.Model(&TaskNotification{}).Where("id = ? AND status = ? AND revision = ?", id, "CLAIMED", candidate.Revision+1).Updates(map[string]any{"status": "AWAITING", "claim_until": time.Time{}, "retry_after": now().Add(time.Minute), "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error
+		}
 		var state interface{ SQLState() string }
 		if errors.As(err, &state) && state.SQLState() == "55P03" {
 			return db.Model(&TaskNotification{}).Where("id = ? AND status = ?", id, "CLAIMED").Updates(map[string]any{"status": "PENDING", "retry_after": now().Add(time.Second), "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error

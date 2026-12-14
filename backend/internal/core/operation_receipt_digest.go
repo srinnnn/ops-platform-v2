@@ -495,7 +495,7 @@ func normalizeReceiptFields(fields map[string]any, schema reflect.Type) (map[str
 		}
 		if schema == reflect.TypeFor[platformValidationCreate]() && name == "notification" {
 			if object, ok := value.(map[string]any); ok {
-				item, err := normalizeReceiptFields(object, reflect.TypeFor[taskNotificationInput]())
+				item, err := normalizeReceiptFields(object, reflect.TypeFor[validationNotificationInput]())
 				if err != nil {
 					return nil, err
 				}

@@ -23,10 +23,16 @@ class Client030IntegrationTests(unittest.TestCase):
         provenance=json.loads((root/'employee-agent/p4-integration-provenance.json').read_text(encoding='utf-8'))
         self.assertEqual(provenance['client_baseline_commit'],'bc17e740ad16900f4fb2ab9d87d833ae1be43289')
         pins={row['path']:row['sha256'] for row in provenance['baseline_imports']}
-        for name in ('review_adapter.py','review_child.py','review_link.py','review_payload.py','private_data.py','version.py'):
+        # 8e78e92 integrated the verified AF speed changes after the original import.
+        pins.update({
+            'employee-agent/review_adapter.py':'50de2d901042eef7c5d16e027b7327771db5ff03410bbebff61847424d0fd640',
+            'employee-agent/review_payload.py':'3c856f50130af33431ceb5d18ef5d07d3d8548a992e09679a6a8871d5ea1fecb',
+            'employee-agent/private_data.py':'ba0f3bc11d2c2871e13d1dcdf1d3ad27b473f07fe37d306157fcb28cc061e30b',
+        })
+        for name in ('review_adapter.py','review_child.py','review_link.py','review_payload.py','private_data.py'):
             self.assertEqual(sha256((root/'employee-agent'/name).read_bytes()).hexdigest(),pins['employee-agent/'+name],name)
         self.assertIn('review_profiles',inspect.signature(private_data.ensure_private_data_dir).parameters)
-        self.assertEqual((VERSION,DELIVERY_MODE),('0.3.0','NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE'))
+        self.assertEqual((VERSION,DELIVERY_MODE),('0.3.1','NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE'))
 
     def test_original_and_common_af_uris_still_call_only_original_isolated_adapter(self):
         for brand in ('e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'):

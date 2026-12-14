@@ -315,6 +315,8 @@ TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌�
 
 先持久认领再发送，成功后记录 ACCEPTED 和 message_id，同时记录发送审计。认领后进程中断或提交结果不确定时保留 CLAIMED，超期归 UNKNOWN。取消、撤权、员工停用等资格变化在最终发送前重检。外部消息不具有数据库回滚能力，UNKNOWN 需核对原投递，不能盲目重放。
 
+AF/HCO 订阅在同一事务保留主 REMINDER，并按收件人位置生成 REMINDER:01 至 REMINDER:19、RESULT:00 至 RESULT:19。位置只存在 trigger 中，event_revision 保留真实执行事件版本。结果行先处于 AWAITING，终态经核验后沿用原投递认领及审计。发送前读取结果暂时失败时，事务回滚后按本次认领版本恢复 AWAITING，延迟一分钟再检查。已尝试发送但回执不明时保留 UNKNOWN，不重发。执行已过期且仍无法核实结论时记为 SUPPRESSED。未订阅的历史记录不会生成结果行，无需结构迁移。
+
 ## 0023_task_notification_requests
 
 立即提醒使用独立 task_notification_requests 表，以 notification_id 为主键保存规范化请求摘要（绑定编号和省略或明确的 UTC 时间）。与新提醒在同一事务保存，用于跨操作号及幂等键识别语义冲突。立即模式不通过未来秒数模拟，也不改 0022 的表结构或已有记录值。

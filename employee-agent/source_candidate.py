@@ -16,7 +16,7 @@ from installer import checked, reject_links
 
 BASE = '91f867f25271914fd5d7c8ece62ef8c933aa2d54'
 CLIENT_SOURCE = '2b6e0a6d2cefe6e386aef852f8ca2a5cd59617b4'
-CLIENT_FILES = ('app.py', 'review_adapter.py', 'review_configuration.py', 'source_candidate.py', 'build_review_source.py', 'build.py',
+CLIENT_FILES = ('app.py', 'review_window.py', 'review_adapter.py', 'review_configuration.py', 'source_candidate.py', 'build_review_source.py', 'build.py',
     'p4_components.py','p4-integration-provenance.json','packaging/client_layout.py','packaging/hooks/hook-playwright.sync_api.py',
     'review_child.py', 'review_link.py', 'review_payload.py', 'review_payload_metadata.py', 'native_review_build.py',
     'functions-source-provenance.json',

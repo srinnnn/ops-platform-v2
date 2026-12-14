@@ -10195,6 +10195,15 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "additional_recipient_ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "include_result": {
+                    "type": "boolean"
+                  },
                   "recipient_id": {
                     "type": "string"
                   },
@@ -11514,7 +11523,7 @@
     },
     "/api/core/v1/me/task-notification-employees": {
       "get": {
-        "description": "Superadmin-only search of active employees with unique trusted self bindings in an authorized business scope. Returns personal recipient UUIDs and employee names, never Feishu identifiers.",
+        "description": "Search active employees with unique trusted personal bindings. AF/HCO operators can search colleagues with access to that brand and application. Other searches require superadmin status. Returns personal recipient UUIDs and employee names, never Feishu identifiers.",
         "parameters": [
           {
             "in": "query",

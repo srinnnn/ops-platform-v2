@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {EmployeeReviewProgress} from './EmployeeReviewProgress';
 import { Link } from 'react-router-dom';
 import { ApiError, coreRequest } from '../api/core';
 import { csrfValue } from '../api/http.js';
@@ -16,11 +17,12 @@ function handoffError(error: unknown) {
   return '授权尚未确认。请返回任务查看进度。';
 }
 
-export default function PilotHandoffPage({ handoff }: { handoff: PilotHandoff | null }) {
+export default function PilotHandoffPage({ handoff, actorId }: { actorId?:string; handoff: PilotHandoff | null }) {
   const brandId = handoff?.brand_id;
   const [brand, setBrand] = useState<Brand | null>(null);
   const [busy, setBusy] = useState(false);
-  const [granted, setGranted] = useState(false);
+  const [granted, setGranted] = useState(0);
+  const review=actorId && handoff?.application_id==='p4-anf-hco-review';
   const [error, setError] = useState('');
   const approved = useRef(false);
 
@@ -57,7 +59,7 @@ export default function PilotHandoffPage({ handoff }: { handoff: PilotHandoff | 
       if (!result || typeof result.expires_at !== 'string' || !(Date.parse(result.expires_at) > Date.now())) {
         throw new ApiError(200, 'INVALID_RESPONSE', '', 'UNKNOWN');
       }
-      setGranted(true);
+      setGranted(Date.parse(result.expires_at));
     } catch (error) {
       setError(handoffError(error));
     } finally {
@@ -72,15 +74,17 @@ export default function PilotHandoffPage({ handoff }: { handoff: PilotHandoff | 
   </section>;
 
   return <section className="biore-review" aria-labelledby="pilot-handoff-heading">
-    <h2 id="pilot-handoff-heading">授权本机执行复核</h2>
+    <h2 id="pilot-handoff-heading">{review && granted?'本机复查进度':'授权本机执行复核'}</h2>
     {brand ? <p>{brandName(brand)} · {pilotAppName(handoff)} · 任务 {handoff.task_id}</p>
       : !error && <p role="status">正在核对品牌…</p>}
     {!granted && <p>仅在你刚从任务页打开本机工具时确认。此次授权只用于这笔任务。</p>}
-    {granted ? <p role="status">已授权。执行程序领取任务后，进度会更新在原任务。</p>
+    {granted && review && actorId ? <EmployeeReviewProgress actorId={actorId} brandId={handoff.brand_id} taskId={handoff.task_id} expires={granted}/>
+      : granted ? <p role="status">已授权。执行程序领取任务后，进度会更新在原任务。</p>
       : brand && !error && <button type="button" disabled={busy} onClick={() => void authorize()}>
         {busy ? '正在授权…' : '允许本机执行'}
       </button>}
     {error && <p role="alert">{error}</p>}
-    <Link to={pilotTaskPath(handoff)}>返回任务</Link>
+    {review?<Link to={'/workspace/history?brand_id='+encodeURIComponent(handoff.brand_id)}>查看执行记录</Link>
+      :<Link to={pilotTaskPath(handoff)}>返回任务</Link>}
   </section>;
 }

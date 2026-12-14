@@ -60,3 +60,17 @@ it('reads suppression as suppression rather than delivery',async()=>{
   vi.mocked(coreRequest).mockResolvedValue({...row,status:'SUPPRESSED',enabled:false});
   expect((await readTaskNotification('exec-1',signal())).status).toBe('SUPPRESSED');
 });
+
+it('多人结果提醒保存全部接收人，回读不一致时禁止确认',async()=>{
+  const extra=crypto.randomUUID();
+  const options={include_result:true as const,additional_recipient_ids:[extra]};
+  const multi={...request,preference:{...request.preference,...options}};
+  vi.mocked(getOperation).mockRejectedValueOnce(new ApiError(404,'RESOURCE_NOT_FOUND')).mockResolvedValue(receipt as never);
+  vi.mocked(coreRequest).mockResolvedValueOnce({...row,...options}).mockResolvedValueOnce(row);
+  await expect(saveTaskNotification('owner','exec-1',multi,signal())).rejects.toMatchObject({code:'IDEMPOTENCY_CONFLICT'});
+  expect(vi.mocked(coreRequest).mock.calls[0][1]?.body).toEqual({recipient_id:row.recipient_id,...options});
+  expect(confirmOperation).not.toHaveBeenCalled();
+  vi.mocked(coreRequest).mockResolvedValueOnce({...row,...options});
+  await saveTaskNotification('owner','exec-1',multi,signal());
+  expect(confirmOperation).toHaveBeenCalledTimes(1);
+});

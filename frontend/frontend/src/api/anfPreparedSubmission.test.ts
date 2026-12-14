@@ -107,3 +107,43 @@ it('冻结前权限拒绝后先读回原草稿，再以同键同任务继续，�
   expect(test.calls.slice(before).map(call=>[call.path.split('/').at(-1),call.method])).toEqual([['workbook-preparations','GET'],['freeze','POST'],['dispatch','POST']]);
   expect(test.calls.filter(call=>call.body instanceof FormData)).toHaveLength(1);
 });
+
+async function interruptedDraft() {
+  const test = await fixture();
+  test.controls.loseUpload = true;
+  await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toBeTruthy();
+  test.controls.loseUpload = false;
+  const inspection = test.inspection();
+  const preparation = {...inspection.preparation,original_state:'NOT_STAGED'};
+  const lookup = {status:'FOUND',scope:inspection.scope,preparation,inspection:{...inspection,preparation},task:null};
+  return {test,lookup};
+}
+it('明确未开始归档的草稿仅在再次读表时按原编号补传一次',async()=>{
+  const {test,lookup}=await interruptedDraft();
+  vi.mocked(fetch).mockResolvedValueOnce(answer(lookup));
+  const result=await prepareAnfWorkbook(scope,test.f,signal());
+  expect(result.preparation).toEqual({...lookup.preparation,original_state:'VERIFIED'});
+  expect(vi.mocked(fetch).mock.calls.map(([,o])=>o?.method)).toEqual(['POST','GET','POST']);
+  expect((vi.mocked(fetch).mock.calls[2][1]?.body as FormData).get('file')).toBe(test.f);
+});
+it.each(['owner','key','hash','scope','frozen','conflict','pending','unknown'])('不向不确定或不匹配的草稿补传 %s',async kind=>{
+  const {test,lookup}=await interruptedDraft();
+  if(kind==='owner')lookup.preparation.employee_id='other';
+  if(kind==='key')lookup.preparation.key='other';
+  if(kind==='hash')lookup.inspection.standard_sha256='0'.repeat(64);
+  if(kind==='scope')lookup.scope={...lookup.scope,shop_id:'other'};
+  if(kind==='conflict')lookup.preparation={...lookup.preparation,task_id:'other'};
+  if(kind==='pending')lookup.preparation.original_state='PENDING';
+  if(kind==='unknown')lookup.status='NOT_FOUND';
+  vi.mocked(fetch).mockResolvedValueOnce(answer(kind==='frozen'?{...lookup,task:{}}:lookup));
+  await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+it('补传后拒绝指向其他草稿的归档回执',async()=>{
+  const {test,lookup}=await interruptedDraft();
+  const result=test.inspection();
+  result.preparation.task_id='other';
+  vi.mocked(fetch).mockResolvedValueOnce(answer(lookup)).mockResolvedValueOnce(answer(result));
+  await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  expect(fetch).toHaveBeenCalledTimes(3);
+});

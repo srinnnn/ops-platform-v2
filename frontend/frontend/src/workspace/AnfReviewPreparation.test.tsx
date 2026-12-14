@@ -125,7 +125,7 @@ async function prepare() {
 }
 it('真实来源候选、原表范围及已有任务入口沿用创建框架，不因准备而派发',async ()=>{
   render(<AnfReviewPreparation {...props}/>);const source=await prepare();
-  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal));
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),expect.any(Function));
   expect(screen.getByRole('checkbox',{name:'OTHER（1）'})).toBeTruthy();
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
@@ -243,4 +243,46 @@ it('读回期间另一标签创建了新记录时，归档仍携带原标识且�
   await screen.findByText('记录已变化');
   expect(submissions.archiveCompletedAnfSubmission).toHaveBeenCalledWith(scope,{key:'key',task_id:'fixture-task',execution_id:'fixture-execution'});
   expect(done).not.toHaveBeenCalled();expect(pending.key).toBe('other-key');
+});
+
+it('原草稿归档期间可选工作表和筛选列，但不能提前读取列值或提交',async()=>{
+  const sheets=[sheet('current')];
+  let done!:()=>void;
+  vi.mocked(api.prepareAnfWorkbook).mockImplementationOnce((_scope,_file,_signal,onDraft)=>{
+    onDraft!(sheets);
+    return new Promise(resolve=>{done=()=>resolve({sheets} as api.AnfInspection);});
+  });
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['sheet'],'source.xlsx')]}});
+  expect(api.prepareAnfWorkbook).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:'current'}));
+  fireEvent.click(screen.getByText('添加列筛选'));
+  fireEvent.change(screen.getByLabelText('工作表'),{target:{value:'current'}});
+  fireEvent.change(screen.getByLabelText('筛选列'),{target:{value:'3'}});
+  const load=screen.getByRole('button',{name:'读取可选值'}) as HTMLButtonElement;
+  expect(load.disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'核对原表范围'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement).disabled).toBe(true);
+  await act(async()=>done());
+  expect(load.disabled).toBe(false);
+  expect((screen.getByLabelText('筛选列') as HTMLSelectElement).value).toBe('3');
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+
+it('补传失败后重读不会引用已失效的工作表',async()=>{
+  let fail!:()=>void;
+  vi.mocked(api.prepareAnfWorkbook).mockImplementationOnce((_scope,_file,_signal,onDraft)=>{
+    onDraft!([sheet('old')]);
+    return new Promise((_,reject)=>{fail=()=>reject(new Error('归档异常'));});
+  }).mockResolvedValueOnce({sheets:[sheet('new')]} as api.AnfInspection);
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['sheet'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  fireEvent.click(await screen.findByRole('checkbox',{name:'old'}));
+  await act(async()=>fail());
+  expect(screen.getByRole('alert').textContent).toContain('归档异常');
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  expect(await screen.findByRole('checkbox',{name:'new'})).toBeTruthy();
+  expect(screen.queryByText('添加列筛选')).toBeNull();
 });

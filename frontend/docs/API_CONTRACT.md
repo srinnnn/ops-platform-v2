@@ -243,7 +243,7 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，普通员工本人提醒及超级管理员选员工的规则不变。
 
-原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。筛选与预览沿现有接口传 `{preparation_id,selection}`，确认时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
+原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。仅当用户再次点击读取且确认原草稿为 `NOT_STAGED`、未冻结、身份及文件一致，才允许原键补传。可先选择已核对的工作表、标记与列，读取列值、预览与提交须等原件核验通过。其余状态不补传。筛选与预览沿现有接口传 `{preparation_id,selection}`，确认时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
 
 准备页的 AF 模板保存包含 `kind=af-hco-review`、`schema_version=1`、原参数与筛选列表头；模板不保存文件、账号或授权。草稿按员工和品牌带到原模板页，保存、归档或断线恢复均核对原提交记录。使用时重新选择原表并核对表头及本次预览。AF 详情独立展示原任务的采集、结论和归档状态，管理中心原三品牌监控保持现有契约。
 

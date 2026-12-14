@@ -3,13 +3,13 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "272a32c0be0bca1281a477c9af623b7270952b1c",
-  "source_commit": "272a32c0be0bca1281a477c9af623b7270952b1c",
-  "source_tree_id": "9f2c1d27bb61f1527ed41a5b4b39c390091351a0",
+  "source_ref": "978210245559b3642ceffa487096590cd19bb788",
+  "source_commit": "978210245559b3642ceffa487096590cd19bb788",
+  "source_tree_id": "3b0286133a1155ee9ae45ce08eb60265a621dee3",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "0bd84888029762f99c348a2ff194465f5557b4b1",
+      "source_tree_id": "cfce9db444369b58a3a087c17b4354b112a1c07b",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "2c80a5bf7c06303cc8107cb1fb78e342fa511e75",
+      "source_tree_id": "b03bdef70aac7a97a971f9baca0f97b7a1fdf058",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -494,7 +494,7 @@
       "path": "backend/cmd/openapi/shared_integration.go",
       "component_path": "cmd/openapi/shared_integration.go",
       "mode": "100644",
-      "git_object_id": "cdcede61ff1e9e4d0060c39805f7f639b244d677",
+      "git_object_id": "187b93c8c0e68d57ae516d1ae9e4044b2a8d3bbd",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -881,7 +881,7 @@
       "path": "backend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "213af45626b5c731fddf01a4422f4ed5f527adb2",
+      "git_object_id": "57df86412a9c309b4922e57b6d3ec776b7005bd5",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -1187,7 +1187,7 @@
       "path": "backend/docs/openapi.json",
       "component_path": "docs/openapi.json",
       "mode": "100644",
-      "git_object_id": "d62265ab02fc0f67f0a6c29c999eae59e6d1fb60",
+      "git_object_id": "af46c7bc7a57315cff5f83715e3504d6ac3d6b7c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2213,7 +2213,16 @@
       "path": "backend/internal/core/file_download.go",
       "component_path": "internal/core/file_download.go",
       "mode": "100644",
-      "git_object_id": "cc88ea639690e085a08b1e89062c0d622cd6b2bd",
+      "git_object_id": "f24ec07de994116ddad825ef4237e390a74db314",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/internal/core/file_download_range_test.go",
+      "component_path": "internal/core/file_download_range_test.go",
+      "mode": "100644",
+      "git_object_id": "4c9d6043f0eed58bb2b09729dd63705baa278f12",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2321,7 +2330,7 @@
       "path": "backend/internal/core/files.go",
       "component_path": "internal/core/files.go",
       "mode": "100644",
-      "git_object_id": "2aacf838f4f7854f3a0bbd19f14081725bc211fa",
+      "git_object_id": "4f6983ef3a34295b01e6a3bf773d30541b0933af",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7415,7 +7424,7 @@
       "path": "frontend/frontend/src/workspace/ReviewArchive.tsx",
       "component_path": "frontend/src/workspace/ReviewArchive.tsx",
       "mode": "100644",
-      "git_object_id": "68e5b54506ce78c88e497f7340fa3c4a9ac699dc",
+      "git_object_id": "e24f0116aef3d5dd937701c7264580d8a2dd128d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7433,7 +7442,7 @@
       "path": "frontend/frontend/src/workspace/ReviewCollectionFiles.tsx",
       "component_path": "frontend/src/workspace/ReviewCollectionFiles.tsx",
       "mode": "100644",
-      "git_object_id": "6e92eb8802ee2e824ed7f5e71b02e59aea76a0ba",
+      "git_object_id": "4cf3657152166ad835b8359ba4906d2d9f9c7006",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7452,6 +7461,15 @@
       "component_path": "frontend/src/workspace/ReviewInputDetail.tsx",
       "mode": "100644",
       "git_object_id": "ad586d089d6b3b80fb872a7f8a59b3c284e66fdc",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/ReviewOriginalDownload.test.tsx",
+      "component_path": "frontend/src/workspace/ReviewOriginalDownload.test.tsx",
+      "mode": "100644",
+      "git_object_id": "e747f4934a0c0a23d67edb81d60dcb87f2335c7d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7713,6 +7731,15 @@
       "component_path": "frontend/src/workspace/dailyReport.ts",
       "mode": "100644",
       "git_object_id": "331bdccfd4d32910d8c515b24b541f71d8107d30",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/downloadReviewOriginal.ts",
+      "component_path": "frontend/src/workspace/downloadReviewOriginal.ts",
+      "mode": "100644",
+      "git_object_id": "8209129cf0852bdfb190e8cacde44b4d0f5d6049",
       "company_mode": null,
       "company_git_object_id": null
     },

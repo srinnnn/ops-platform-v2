@@ -195,6 +195,9 @@ def start_requested_review(value):
     application=parse_qs(parsed.query,strict_parsing=True,max_num_fields=3).get('application_id')
     if parsed.scheme=='ops-anf-employee' or application==['p4-anf-hco-review']:
         # Keep both original AF/HCO URI guards and the isolated 1.63 child.
+        if getattr(sys, 'frozen', False) and os.environ.get('OPS_REVIEW_SYNTHETIC_HEADLESS') != '1':
+            from review_window import run_review_window
+            return run_review_window(value)
         from review_adapter import launch_review_link
         return launch_review_link(value)
     from p4_components import start_review

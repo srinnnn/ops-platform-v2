@@ -9,7 +9,7 @@ func notificationIdentityOperation(op, responses map[string]any, path string, pa
 	maximum := 1
 	hasMore := map[string]any{"const": false}
 	if admin {
-		op["description"] = "Superadmin-only search of active employees with unique trusted self bindings in an authorized business scope. Returns personal recipient UUIDs and employee names, never Feishu identifiers."
+		op["description"] = "Search active employees with unique trusted personal bindings. AF/HCO operators can search colleagues with access to that brand and application. Other searches require superadmin status. Returns personal recipient UUIDs and employee names, never Feishu identifiers."
 		params = append(params, map[string]any{"name": "q", "in": "query", "required": true, "schema": map[string]any{"type": "string", "minLength": 2, "maxLength": 40}})
 		maximum = 20
 		hasMore = map[string]any{"type": "boolean"}

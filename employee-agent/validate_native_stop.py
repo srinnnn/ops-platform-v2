@@ -35,7 +35,7 @@ def validate(output):
             root = Path(folder); installed = root/'install'; local = root/'user'; temporary = root/'tmp'; temporary.mkdir()
             install(output/'release/agent.exe', installed)
             env = {k:v for k,v in os.environ.items() if k.upper() in {'SYSTEMROOT','WINDIR','COMSPEC','PATH','PROGRAMFILES','PROGRAMFILES(X86)','COMMONPROGRAMFILES','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE'}}
-            env.update(LOCALAPPDATA=str(local), APPDATA=str(local/'Roaming'), USERPROFILE=str(local), TEMP=str(temporary), TMP=str(temporary), P4_ANF_LOCAL_TOOL_BEARER='synthetic-native-only')
+            env.update(OPS_REVIEW_SYNTHETIC_HEADLESS='1', LOCALAPPDATA=str(local), APPDATA=str(local/'Roaming'), USERPROFILE=str(local), TEMP=str(temporary), TMP=str(temporary), P4_ANF_LOCAL_TOOL_BEARER='synthetic-native-only')
             task = 'synthetic-marker-failure' if fail else 'synthetic-stop-unknown'
             url = 'ops-p4-review://start?brand_id='+AF+'&application_id=p4-anf-hco-review&task_id='+task
             boundary = local/'native-boundary'; profile = local/'OpsPlatformAgent/p4-review'/AF

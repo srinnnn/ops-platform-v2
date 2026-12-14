@@ -38,13 +38,22 @@ func (a *App) readNotificationSelfBinding(db *gorm.DB, employee string) (TaskNot
 	return rows[0], true, nil
 }
 
-func authorizeNotificationSelfTarget(db *gorm.DB, actorID, targetID string) error {
+func authorizeNotificationSelfTarget(db *gorm.DB, ex Execution, targetID string) error {
+	actorID := ex.EmployeeID
 	var actor, target Employee
 	if err := authorizationLookup(db.Take(&actor, "id = ? AND status = ?", actorID, "ACTIVE").Error, "PERMISSION_DENIED", 403); err != nil {
 		return err
 	}
 	if actorID != targetID && !actor.Superadmin {
-		return fail("PERMISSION_DENIED", 403)
+		if !reviewNotificationScope(ex) {
+			return fail("PERMISSION_DENIED", 403)
+		}
+		peer := ex
+		peer.EmployeeID = targetID
+		if err := lockNotificationAuthorization(db, peer); err != nil {
+			return err
+		}
+		return reviewRecipientAccess(db, ex.BrandID, targetID)
 	}
 	// Hold the recipient's active state through the provider call as well. NOWAIT
 	// follows the existing send locks and avoids opposite cross-employee locks.
@@ -64,12 +73,14 @@ func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principa
 	ctx, cancel := auditQueryContext(r)
 	defer cancel()
 	db = db.WithContext(ctx)
+	restricted := false
 	verify := func() error {
 		var actor Employee
 		if err := authorizationLookup(db.Take(&actor, "id = ? AND status = ?", p.EmployeeID, "ACTIVE").Error, "PERMISSION_DENIED", 403); err != nil {
 			return err
 		}
-		if !actor.Superadmin {
+		restricted = !actor.Superadmin
+		if restricted && !anfActivityScope(q.Get("brand_id"), q.Get("application_id")) {
 			return fail("PERMISSION_DENIED", 403)
 		}
 		return a.authorizeNotificationSelfScope(db, p, q.Get("brand_id"), q.Get("application_id"))
@@ -82,26 +93,47 @@ func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principa
 		mapped := db.Model(&TaskNotificationRecipientBinding{}).Select("employee_id").
 			Where("brand_id = ? AND application_id = ? AND kind = ? AND provider_application_id = ? AND active = ?", "", "", "person", a.Config.TaskNotifications.AppID, true).
 			Group("employee_id").Having("COUNT(*) = ?", 1)
-		var employees []Employee
-		if err := db.Where("status = ? AND LOWER(name) LIKE ? AND id IN (?)", "ACTIVE", "%"+term+"%", mapped).Order("name, id").Limit(21).Find(&employees).Error; err != nil {
-			return nil, err
-		}
 		result = emptyDirectory("AVAILABLE")
-		result.HasMore = len(employees) > 20
-		if result.HasMore {
-			employees = employees[:20]
-		}
-		for _, employee := range employees {
-			binding, found, err := a.readNotificationSelfBinding(db, employee.ID)
-			if err != nil || !found {
-				result = emptyDirectory("UNAVAILABLE")
+		for offset := 0; len(result.Items) < 21; offset += 21 {
+			var employees []Employee
+			if err := db.Where("status = ? AND LOWER(name) LIKE ? AND id IN (?)", "ACTIVE", "%"+term+"%", mapped).Order("name, id").Offset(offset).Limit(21).Find(&employees).Error; err != nil {
+				return nil, err
+			}
+			for _, employee := range employees {
+				if restricted {
+					err := reviewRecipientAccess(db, q.Get("brand_id"), employee.ID)
+					if isAuthorizationDenial(err) {
+						continue
+					}
+					if err != nil {
+						return nil, err
+					}
+				}
+				binding, found, err := a.readNotificationSelfBinding(db, employee.ID)
+				if err != nil || !found {
+					result = emptyDirectory("UNAVAILABLE")
+					break
+				}
+				result.Items = append(result.Items, notificationRecipient{ID: binding.ID, Name: employee.Name})
+				if len(result.Items) == 21 {
+					break
+				}
+			}
+			if len(employees) < 21 || result.State == "UNAVAILABLE" {
 				break
 			}
-			result.Items = append(result.Items, notificationRecipient{ID: binding.ID, Name: employee.Name})
+		}
+		result.HasMore = len(result.Items) > 20
+		if result.HasMore {
+			result.Items = result.Items[:20]
 		}
 	}
+	before := restricted
 	if err := verify(); err != nil {
 		return nil, err
+	}
+	if before != restricted {
+		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	return Result{Status: 200, Headers: map[string]string{"Cache-Control": "no-store"}, Body: result}, nil
 }

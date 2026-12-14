@@ -22,12 +22,16 @@ type PlatformValidationConfig struct {
 	NotificationRecipientID string `json:"notification_recipient_id,omitempty"`
 }
 
+type validationNotificationInput struct {
+	RecipientID string     `json:"recipient_id"`
+	RemindAt    *time.Time `json:"remind_at,omitempty"`
+}
 type platformValidationCreate struct {
-	TaskID              string                 `json:"task_id"`
-	DisplayName         string                 `json:"display_name"`
-	RunAt               *time.Time             `json:"run_at,omitempty"`
-	RequireConfirmation bool                   `json:"require_confirmation"`
-	Notification        *taskNotificationInput `json:"notification,omitempty"`
+	TaskID              string                       `json:"task_id"`
+	DisplayName         string                       `json:"display_name"`
+	RunAt               *time.Time                   `json:"run_at,omitempty"`
+	RequireConfirmation bool                         `json:"require_confirmation"`
+	Notification        *validationNotificationInput `json:"notification,omitempty"`
 }
 type platformValidationConfirm struct {
 	ExpectedRevision int64 `json:"expected_revision"`
@@ -347,7 +351,7 @@ func (a *App) createPlatformValidationTask(tx *gorm.DB, r *http.Request, p Princ
 		return nil, err
 	}
 	if b.Notification != nil {
-		if _, err = a.persistTaskNotification(tx, p, ex, binding, *b.Notification); err != nil {
+		if _, err = a.persistTaskNotification(tx, p, ex, binding, taskNotificationInput{RecipientID: b.Notification.RecipientID, RemindAt: b.Notification.RemindAt}); err != nil {
 			return nil, err
 		}
 	}

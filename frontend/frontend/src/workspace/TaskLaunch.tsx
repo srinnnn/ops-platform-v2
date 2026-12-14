@@ -365,7 +365,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {directory && <>
       <p className="task-create-note">模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。</p>
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>setNotify(event.target.checked)}/>
-        {isSuperadmin?'通过飞书发送提醒':'通过飞书提醒我'}</label>
+        {isSuperadmin || canOpenAnf?'通过飞书发送提醒':'通过飞书提醒我'}</label>
       {notify && <TaskNotificationFields key={key} employee={employee??''} isSuperadmin={isSuperadmin} brand={brand} app={appId} allowed={Boolean(current?.response && canExecute && scopeReady && current.response.reason!=='NO_EXECUTE_PERMISSION')} accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}
       <label className="task-create-check"><input type="checkbox" checked={sensitive} onChange={event=>setSensitive(event.target.checked)}/>此任务包含敏感操作（如发布、正式配置变更）</label>
       <p className="task-create-note" role={sensitive?'alert':undefined}>{sensitive?'该应用尚未接入敏感操作审批，暂不能创建此类任务。':'敏感操作不会因选择立即执行而自动越过审批。系统会在执行前暂停并要求有权限的员工确认。'}</p>

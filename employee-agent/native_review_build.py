@@ -14,7 +14,7 @@ from version import VERSION, DELIVERY_MODE
 from packaging_limits import require_installer_size
 
 ROOT = Path(__file__).resolve().parent
-PARENT_FILES = ('app.py', 'review_adapter.py', 'review_configuration.py', 'review_link.py', 'review_payload.py', 'private_data.py', 'browser_control.py',
+PARENT_FILES = ('app.py', 'review_window.py', 'review_adapter.py', 'review_configuration.py', 'review_link.py', 'review_payload.py', 'private_data.py', 'browser_control.py',
     'device_identity.py', 'native_buttons.py', 'pending_device_binding.py', 'sit_connection.py', 'sit_device_client.py', 'sit_window.py', 'version.py',
     'desktop_theme.py', 'assets/baozun-rsc.png','p4_components.py')
 

@@ -992,13 +992,15 @@ GET /api/core/v1/me/platform-tasks/{execution_id} 仅返回当前员工在该执
 
 GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。不新增表或字段。
 
-GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2至40字符），仅当前有效超级管理员可搜索所有有效员工已核实且唯一的本人飞书绑定；仍要求当前任务业务范围权限。返回原目录结构，每页最多20项，has_more提示缩小搜索。普通员工访问此搜索接口或伪造他人绑定均拒绝；管理员失去超管身份或接收员工停用后，尚未发送的消息不再投递。
+GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。授权超级管理员可搜索所有有效员工的唯一个人飞书绑定。普通员工仅可在自己有查看和执行权限的 AF/HCO 核对范围内搜索有该品牌应用查看权限的在职员工。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
 
 ## 通用任务飞书提醒
 
 配置 task_notifications 并执行独立迁移后，员工可对自己的现有 execution 保存提醒。
 
 - POST /api/core/v1/me/executions/{execution_id}/notifications，JSON 必填 recipient_id（授权绑定的 UUID）。可选 remind_at 为未来 RFC3339 时间，须早于执行过期时间；省略或 null 表示立即提醒，由服务端采用当前时间排队。显式零值、过去时间及已过期执行被拒绝。
+- AF/HCO 核对可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
+- 新订阅按同一名单逐人发送执行提醒和结果摘要，主提醒的 status 只代表首位收件人的执行提醒。取消对整份名单生效。旧任务不补发。执行完成须核实收尾、任务绑定、执行和结果编号及业务结论，文件状态另核归档和文件记录。失败、取消、过期如实提示。仅任务本人在已确认的 SIT 门户源收到登录链接，其他人只收到摘要及联系创建人的提示。不会授权查看任务或下载文件。
 - 首次 POST 和 GET 同一路径返回 notification_id、execution_id、recipient_id、immediate、remind_at、status、message_id 和 revision。immediate 明确是否为立即模式，remind_at 始终为实际入队时间。PENDING 只表示已排队，不能当作已送达。
 - POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations，正文为空对象，取消尚待发送的提醒。
 

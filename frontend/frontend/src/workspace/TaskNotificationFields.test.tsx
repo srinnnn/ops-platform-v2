@@ -294,3 +294,26 @@ it('checks reminder ordering only when a notification is requested',()=>{
   page.rerender(<TaskTiming notify={false}/>);
   expect(screen.queryByText('提醒时间须晚于当前时间，且不能晚于计划执行时间。')).toBeNull();
 });
+
+it.each([false,true])('AF 默认本人，授权搜索可跨关键词多选和移除，权限刷新后清空其他人 admin=%s',async(isSuperadmin)=>{
+  const select=vi.fn(), second=crypto.randomUUID(),third=crypto.randomUUID();
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path.includes('notification-self'))return self as never;
+    const first=new URL(path,'https://example.invalid').searchParams.get('q')==='同事甲';
+    return {...self,items:[{display_name:first?'同事甲':'同事乙',recipient_id:first?second:third}]} as never;
+  });
+  const view=(accessSnapshot:object)=><TaskNotificationFields {...props} brand="e4df136a99874a164cf5910e8f8921c9"
+    app="p4-anf-hco-review" isSuperadmin={isSuperadmin} accessSnapshot={accessSnapshot} onSelection={select}/>;
+  const result=render(view({}));
+  const me=await screen.findByRole('checkbox',{name:/本人/});
+  expect((me as HTMLInputElement).checked).toBe(true);
+  for(const name of ['同事甲','同事乙']){
+    fireEvent.change(screen.getByRole('searchbox'),{target:{value:name}});
+    fireEvent.click(await screen.findByRole('checkbox',{name}));
+  }
+  expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:recipientID,include_result:true,additional_recipient_ids:[second,third]});
+  fireEvent.click(me);
+  expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:second,include_result:true,additional_recipient_ids:[third]});
+  result.rerender(view({}));
+  await waitFor(()=>expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:recipientID,include_result:true}));
+});

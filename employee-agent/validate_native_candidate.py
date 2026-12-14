@@ -121,7 +121,7 @@ def validate(output, *, synthetic=False, evidence_path=None):
         profile = root/'synthetic-user'; temporary = root/'process-temp'; temporary.mkdir()
         allowed = {'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATH', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'COMMONPROGRAMFILES', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE'}
         env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
-        env.update(LOCALAPPDATA=str(profile), APPDATA=str(profile/'Roaming'), USERPROFILE=str(profile), TEMP=str(temporary), TMP=str(temporary))
+        env.update(OPS_REVIEW_SYNTHETIC_HEADLESS='1', LOCALAPPDATA=str(profile), APPDATA=str(profile/'Roaming'), USERPROFILE=str(profile), TEMP=str(temporary), TMP=str(temporary))
         if synthetic:
             env['P4_ANF_LOCAL_TOOL_BEARER'] = 'synthetic-local-only-never-a-real-key'
 

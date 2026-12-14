@@ -21,7 +21,7 @@ async function open(brandId:string,entry:string,actions=app.actions,reason='AVAI
     <TaskLaunch employee="fixture-owner" brand={brandId} apps={[{...app,actions}]} directory={{brands:[brand]}} onClose={vi.fn()}/>
   </MemoryRouter>);
   fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'本次活动复查'}});
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/通过飞书/}));
 }
 it.each([[af,'ANF0S01'],[hco,'HCO0S01']])('已发布精确品牌在原创建弹窗打开准备，不自动创建执行：%s',async (brand,shop)=>{
   await open(brand,'ANF_HCO_REVIEW');
@@ -62,12 +62,12 @@ it('权限快照刷新重新鉴权，但保留进入准备时确认的原提醒�
   const view=render(renderLaunch({revision:1}));
   fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'本次活动复查'}});
   await waitFor(()=>expect(vi.mocked(coreRequest).mock.calls.some(([path])=>path.startsWith('/me/task-notification-self?'))).toBe(true));
-  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(screen.getByRole('searchbox',{name:'添加接收人'})).toBeTruthy();
   await waitFor(()=>expect(screen.getByRole('button',{name:'创建任务'}).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   await screen.findByRole('region',{name:'AF HCO 准备入口'});
   const original=preparation.mock.calls.at(-1)![0];
-  expect(original.notification).toEqual({enabled:true,kind:'person',recipient_id:recipient});
+  expect(original.notification).toEqual({enabled:true,kind:'person',recipient_id:recipient,include_result:true});
   view.rerender(renderLaunch({revision:2}));
   await waitFor(()=>expect(preparation.mock.calls.at(-1)?.[0].suspended).toBe(false));
   expect(preparation.mock.calls.at(-1)![0]).toMatchObject({taskName:'本次活动复查',notification:original.notification});
@@ -80,7 +80,7 @@ it.each(['执行资格','上传权限'])('重新核权期间隐藏准备数据�
   </MemoryRouter>;
   const view=render(launch({revision:1}));
   fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'本次活动复查'}});
-  fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:/通过飞书/}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'创建任务'}).hasAttribute('disabled')).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   await screen.findByRole('region',{name:'AF HCO 准备入口'});

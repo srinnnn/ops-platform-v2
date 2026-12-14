@@ -11,6 +11,7 @@ export default function ReviewCollectionFiles({task,actorId}:{task:ReviewCollect
       {item.value?.state==='VERIFIED'&&item.value.files.length===1&&actorId
         ?<FileDownload key={JSON.stringify([actorId,task.task_id,item.value.files[0].file_id])} label={item.label}
           fileId={item.value.files[0].file_id} brandId={task.brand_id} className="dw-button"
+          originalSha256={item.phase==='inputs' ? task.standard_sha256 ?? '' : undefined}
           reason={'核对复查任务的'+item.label} storageKey={'portal:review-file:'+JSON.stringify([actorId,task.brand_id,task.application_id,task.task_id,item.value.files[0].file_id])}/>
         :item.value?.state==='PENDING'?'归档结果待核实':'尚无已核验文件'}
     </dd></React.Fragment>)}</dl>

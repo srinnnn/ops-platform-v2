@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
@@ -235,9 +236,20 @@ func (a *App) registerFiles() {
 		if e != nil {
 			return nil, e
 		}
+		result := Result{Data: content, ContentType: "application/octet-stream", Headers: map[string]string{"Content-Disposition": "attachment"}}
+		if ranges := r.Header.Values("Range"); len(ranges) != 0 {
+			original, err := a.archivedWorkbook(tx, row)
+			if err != nil {
+				return nil, err
+			}
+			if original && !applyWorkbookRange(&result, ranges) {
+				return Result{Status: http.StatusRequestedRangeNotSatisfiable, Data: []byte{}, ContentType: result.ContentType,
+					Headers: map[string]string{"Accept-Ranges": "bytes", "Content-Range": "bytes */" + strconv.Itoa(len(content))}}, nil
+			}
+		}
 		if e = audit(tx, p, "file.download", row.BrandID, row.ApplicationID, "success", map[string]any{"file_id": row.ID}); e != nil {
 			return nil, e
 		}
-		return Result{Data: content, ContentType: "application/octet-stream", Headers: map[string]string{"Content-Disposition": "attachment"}}, nil
+		return result, nil
 	})
 }

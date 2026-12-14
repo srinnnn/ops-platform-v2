@@ -8,6 +8,19 @@ import (
 func sharedIntegrationOperation(op map[string]any, method, path string, params []any) {
 	responses := op["responses"].(map[string]any)
 	switch path {
+	case "/api/core/v1/files/{file_id}/content":
+		field := map[string]string{"type": "string"}
+		op["parameters"] = append(params,
+			map[string]any{"in": "query", "name": "brand_id", "required": true, "schema": field},
+			map[string]any{"in": "query", "name": "authorization_id", "required": true, "schema": field},
+			map[string]any{"in": "header", "name": "Range", "description": "One inclusive bytes=start-end range for AF/HCO P4 task source workbooks only. The final byte is capped at EOF. Ignored for other files.", "schema": field})
+		binary := map[string]any{"application/octet-stream": map[string]any{"schema": map[string]string{"type": "string", "format": "binary"}}}
+		rangeHeader := map[string]any{"schema": field}
+		responses["200"] = map[string]any{"description": "Complete verified file", "content": binary}
+		responses["206"] = map[string]any{"description": "Verified workbook byte range", "content": binary, "headers": map[string]any{
+			"Content-Range": rangeHeader, "Accept-Ranges": map[string]any{"schema": map[string]string{"type": "string", "const": "bytes"}},
+			"Content-Length": map[string]any{"schema": map[string]any{"type": "integer", "minimum": 1}}}}
+		responses["416"] = map[string]any{"description": "Invalid, multiple or unsatisfiable workbook range", "headers": map[string]any{"Content-Range": rangeHeader}}
 	case "/api/core/v1/me/workbench-task-entry":
 		workbenchTaskEntryOperation(op, responses, params)
 	case "/api/core/v1/admin/runtime-status":

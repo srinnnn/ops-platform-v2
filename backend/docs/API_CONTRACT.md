@@ -55,7 +55,7 @@ OIDC 刷新成功后使用原会话到期时间签发新的会话 Cookie，原 C
 | /audit-events、/statistics/usage、/statistics/audit-summary | 可信来源事件、幂等摄取、管理查询及分类统计；显式启用的审计汇总与新版时间分页见文末专项契约 |
 | /operations、/operations/{operation_id}、/operations/{operation_id}/acknowledgement | 显式启用后的本人回执列表、详情与确认；保持当前员工归属及独立核验门禁 |
 | /files、/files/metadata、/files/{id}/metadata | 有界上传、可信已保存引用核验及元数据 |
-| /files/{id}/access-authorizations、content | 60秒本地下载授权，使用时重新鉴权和hash核验 |
+| /files/{id}/access-authorizations、content | 60 秒下载授权。每次请求重新鉴权、核对整文件大小与 SHA-256，成功下载逐次审计。仅 AF/HCO 的 P4 应用 <code>p4-anf-hco-review</code> 任务原表（.xlsx，存储类型 application/octet-stream）支持单段 <code>Range: bytes=start-end</code>，两端均包含，末字节超过文件时截到文件末尾。成功返回 206、Accept-Ranges: bytes、Content-Range 和本段 Content-Length。格式错误、多段、倒序或起点越界返回 416 和 <code>Content-Range: bytes */总长度</code>。未指定范围或其他文件仍返回 200 整文件 |
 | /warehouse/datasets、queries、write-requests | 独立数据集授权、结构化查询、持久批次协调及回读 |
 | /automation/resources、executions、reconciliations | 资源注册/心跳/投递/领取/续租/报告/撤销/过期协调 |
 | /automation/executions/{id}/reconciliations、coordination-evidence、closure-evidence | 可信UNKNOWN协调、受控元数据读回及独立停止/清理验证 |

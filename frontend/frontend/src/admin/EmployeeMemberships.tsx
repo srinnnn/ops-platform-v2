@@ -116,6 +116,15 @@ export default function EmployeeMemberships({ employee, selectedBrand, moduleId,
     {directory.error && <button type="button" onClick={directory.reload}>重新读取品牌列表</button>}</>}
 
     {brandId && <>
+      {moduleId && !accessDenied && !brandMembership.error && !moduleMemberships.error && <p>
+        {!canManage ? '请先确认员工账号和品牌均已启用。'
+          : !brandVerified || !modulesVerified ? '正在核对品牌和板块权限…'
+          : ready ? '品牌和板块成员资格已生效，可以设置应用权限。'
+          : !parent.effective ? '请填写变更原因，先将员工加入品牌，再开通所属板块。'
+          : !modules.length ? (moduleMemberships.nextCursor ? '请加载更多板块，查找应用所属板块。' : '未找到应用所属板块，请核对品牌的应用开通情况。')
+          : modules.some(inconsistent) ? '品牌和板块信息不一致，请重新核对成员关系。'
+          : '品牌已开通。请填写变更原因，将员工加入应用所属板块。'}
+      </p>}
       {canManage && <label id={reasonId}>成员关系变更原因
         <input maxLength={500} value={reason} onChange={event => setReason(event.target.value)}
           disabled={mutation.busy || mutation.unknown} />

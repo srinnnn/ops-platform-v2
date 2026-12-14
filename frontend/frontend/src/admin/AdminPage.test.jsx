@@ -599,6 +599,32 @@ describe('Core management trust and recovery', () => {
         expect(options.body.get('module_id')).toBe('P1');
         expect(mocks.request.mock.calls[1][0]).toBe('/files/uploaded-file/metadata?brand_id=brand-one');
     });
+    it.each(['员工','品牌','应用'])('clears the grant draft when switching employee, brand or application %s',async(field)=>{
+        let employeeReads=0;
+        const grant = { grant_id: 'grant-one', revision: 1, employee_id: 'employee-one', brand_id: 'brand-one' };
+        mocks.list.mockImplementation(async(path)=>({items:path==='/employees'?[{...employee,revision:7+employeeReads++}]:path==='/admin/brands'?[{brand_id:'brand-one',name:'合成品牌',status:'ACTIVE'}]:path==='/applications'?[{application_id:'test-app',module_id:'P1',name:'合成应用',active:true,actions:['view']},{application_id:'other-app',module_id:'P1',name:'另一应用',active:true,actions:['view']}]:path.includes('/grants?')?[grant]:path.endsWith('/module-memberships')?[membershipView(1, 'P1')]:[],next_cursor:null}));
+        mocks.request.mockImplementation(async path => path.includes('/brand-memberships?') ? membershipView(1) : grant);
+        render(<AdminPage section="grants"/>);await screen.findByRole('option',{name:'合成应用 · P1'});
+        fireEvent.change(screen.getByLabelText('员工'),{target:{value:'employee-one'}});fireEvent.change(screen.getByLabelText('品牌'),{target:{value:'brand-one'}});fireEvent.change(screen.getByLabelText('应用'),{target:{value:'test-app'}});fireEvent.click(screen.getByLabelText('view'));fireEvent.change(screen.getByLabelText('授权或撤销原因'),{target:{value:'第一次授权'}});
+
+        fireEvent.change(screen.getByLabelText('生效时间'),{target:{value:'2030-01-02T09:30'}});
+        fireEvent.change(screen.getByLabelText(field),{target:{value:field==='应用'?'other-app':''}});
+        expect(screen.getByLabelText('授权或撤销原因').value).toBe('');
+        expect(screen.getByLabelText('生效时间').value).toBe('');
+        expect(screen.getByLabelText('view').checked).toBe(false);
+        expect(screen.getByRole('button',{name:'保存个人授权'}).disabled).toBe(true);
+        if (field === '应用') {
+            fireEvent.click(screen.getByLabelText('view'));
+            fireEvent.change(screen.getByLabelText('生效时间'),{target:{value:'2030-01-02T10:30'}});
+            fireEvent.change(screen.getByLabelText('授权或撤销原因'),{target:{value:'新应用授权'}});
+            const save = screen.getByRole('button',{name:'保存个人授权'});
+            await waitFor(()=>expect(save.disabled).toBe(false));
+            fireEvent.click(save);
+            await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('结果已更新'));
+            expect(mocks.request.mock.calls.find(([path])=>path.endsWith('/grants'))[1].body)
+                .toMatchObject({application_id:'other-app',reason:'新应用授权'});
+        }
+    });
     it('refreshes employee revision before a second grant',async()=>{
         let employeeReads=0;
         const grant = { grant_id: 'grant-one', revision: 1, employee_id: 'employee-one', brand_id: 'brand-one' };

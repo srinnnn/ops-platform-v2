@@ -391,6 +391,14 @@ function Grants({initialEmployee}:{initialEmployee:string}) {
     const selectedBrand = brands.find(x => x.brand_id === brand);
     const moduleId = isModule(application?.module_id) ? application.module_id : undefined;
     const membershipReady = !!moduleId && verifiedMembershipScope === JSON.stringify([employee, brand, moduleId]);
+    function clearGrantDraft() {
+        setVerifiedMembershipScope('');
+        setRole('');
+        setSelected([]);
+        setReason('');
+        setStarts('');
+        setExpires('');
+    }
     async function refresh(receipt: Row) {
         setEmployees(await all('/employees'));
         const grants = await load();
@@ -398,18 +406,25 @@ function Grants({initialEmployee}:{initialEmployee:string}) {
             throw new Error('READBACK_MISMATCH');
         }
     }
-    return <><p>为员工选择品牌和应用。先补齐品牌及对应板块的成员关系，再保存个人授权。</p><div className="admin-form"><label>员工<select value={employee} onChange={e => { setRows([]); setError(''); setVerifiedMembershipScope(''); setEmployee(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择员工</option>{employees.map(x => <option key={x.employee_id} value={x.employee_id}>{x.name}</option>)}</select></label><label>品牌<select value={brand} onChange={e => { setRows([]); setError(''); setVerifiedMembershipScope(''); setBrand(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择品牌</option>{brands.map(x => <option key={x.brand_id} value={x.brand_id}>{x.name} · {x.status}</option>)}</select></label><label>应用<select disabled={mutation.busy || mutation.unknown} value={app} onChange={e => { setVerifiedMembershipScope(''); setApp(e.target.value); setSelected([]); setRole(''); }}><option value="">选择应用</option>{apps.map(x => <option key={x.application_id} value={x.application_id}>{x.name} · {x.module_id}</option>)}</select></label><button onClick={() => void load()} disabled={!employee || !brand || loading}>重新读取授权</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">读取授权中…</p>}<Table rows={rows} columns={[['grant_id', '授权编号'], ['application_id', '应用'], ['role_id', '角色'], ['actions', '个人操作'], ['status', '状态'], ['starts_at', '生效时间'], ['expires_at', '到期时间'], ['reason', '原因']]} actions={row => <button disabled={row.status !== 'ACTIVE' || !reason.trim() || mutation.busy || mutation.unknown} onClick={() => void mutation.run('grants', `/employees/${enc(employee)}/grants/${enc(row.grant_id)}/revoke`, 'POST', { brand_id: brand, expected_revision: row.revision, reason }, refresh)}>撤销授权</button>}/>
+    return <><p>选择员工和品牌查看已有授权。新增授权时请选择应用，切换员工、品牌或应用会清空未保存的内容。</p><div className="admin-form"><label>员工<select value={employee} onChange={e => { setRows([]); setError(''); clearGrantDraft(); setEmployee(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择员工</option>{employees.map(x => <option key={x.employee_id} value={x.employee_id}>{x.name}</option>)}</select></label><label>品牌<select value={brand} onChange={e => { setRows([]); setError(''); clearGrantDraft(); setBrand(e.target.value); }} disabled={mutation.busy || mutation.unknown}><option value="">选择品牌</option>{brands.map(x => <option key={x.brand_id} value={x.brand_id}>{x.name} · {x.status}</option>)}</select></label><label>应用<select disabled={mutation.busy || mutation.unknown} value={app} onChange={e => { clearGrantDraft(); setApp(e.target.value); }}><option value="">选择应用</option>{apps.map(x => <option key={x.application_id} value={x.application_id}>{x.name} · {x.module_id}</option>)}</select></label><button onClick={() => void load()} disabled={!employee || !brand || loading}>重新读取授权</button></div>{error && <p role="alert">{error}</p>}{loading && <p role="status">读取授权中…</p>}
+        <label>授权或撤销原因<textarea form="employee-grant-form" disabled={mutation.busy || mutation.unknown} required maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/></label>
+        <Table rows={rows.map(row => ({...row,
+            application_name: apps.find(item => item.application_id === row.application_id)?.name || row.application_id,
+            role_name: roles.find(item => item.role_id === row.role_id)?.name || row.role_id,
+        }))} columns={[['grant_id', '授权编号'], ['application_name', '应用'], ['role_name', '角色'], ['actions', '个人操作'], ['status', '状态'], ['starts_at', '生效时间'], ['expires_at', '到期时间'], ['reason', '原因']]} actions={row => <button disabled={row.status !== 'ACTIVE' || !reason.trim() || mutation.busy || mutation.unknown} onClick={() => void mutation.run('grants', `/employees/${enc(employee)}/grants/${enc(row.grant_id)}/revoke`, 'POST', { brand_id: brand, expected_revision: row.revision, reason }, refresh)}>撤销授权</button>}/>
  {emp && selectedBrand && moduleId && <EmployeeMemberships
       key={JSON.stringify([employee, brand, app])}
       employee={{ employee_id: employee, name: emp.name, status: emp.status }}
       selectedBrand={{ brand_id: brand, name: selectedBrand.name, status: selectedBrand.status }}
       moduleId={moduleId} mutation={mutation} onReadiness={onMembershipReadiness} />}
- <form className="admin-form" onSubmit={e => {
+ <form id="employee-grant-form" className="admin-form" onSubmit={e => {
             e.preventDefault();
             if (!emp || !application || !membershipReady || (!role && !selected.length))
                 return;
             void mutation.run('grants', `/employees/${enc(employee)}/grants`, 'POST', { brand_id: brand, module_id: application.module_id, application_id: app, role_id: role || null, actions: role ? [] : selected, starts_at: new Date(starts).toISOString(), expires_at: expires ? new Date(expires).toISOString() : null, expected_revision: emp.revision, reason }, async receipt => { await refresh(receipt); setReason(''); });
-        }}><h3>新增个人授权</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>角色模板<select value={role} onChange={e => setRole(e.target.value)}><option value="">直接选择操作</option>{roles.filter(x => x.permissions.some((p: Row) => p.application_id === app)).map(x => <option key={x.role_id} value={x.role_id}>{x.name}</option>)}</select></label>{!role && application && <fieldset><legend>操作</legend>{application.actions.map((action: string) => <label key={action}><input type="checkbox" checked={selected.includes(action)} onChange={() => setSelected(selected.includes(action) ? selected.filter(x => x !== action) : [...selected, action])}/>{action}</label>)}</fieldset>}<label>生效时间<input required type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)}/></label><label>到期时间（留空为无到期时间）<input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)}/></label><label>授权或撤销原因<textarea required maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/></label><ActionButton type="submit" busy={mutation.busy} disabled={!employee || !brand || !application || !membershipReady || (!role && !selected.length)}>保存个人授权</ActionButton></fieldset></form></>;
+        }}><h3>新增个人授权</h3>
+        {emp && selectedBrand && application && <p>为 {emp.name} 开通 {selectedBrand.name} 的 {application.name}。
+            {membershipReady ? '请选择角色或具体操作，填写生效时间和原因后保存。' : '请先核对上方的品牌和板块成员关系。'}</p>}<fieldset disabled={mutation.busy || mutation.unknown}><label>角色模板<select value={role} onChange={e => setRole(e.target.value)}><option value="">直接选择操作</option>{roles.filter(x => x.permissions.some((p: Row) => p.application_id === app)).map(x => <option key={x.role_id} value={x.role_id}>{x.name}</option>)}</select></label>{!role && application && <fieldset><legend>操作</legend>{application.actions.map((action: string) => <label key={action}><input type="checkbox" checked={selected.includes(action)} onChange={() => setSelected(selected.includes(action) ? selected.filter(x => x !== action) : [...selected, action])}/>{action}</label>)}</fieldset>}<label>生效时间<input required type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)}/></label><label>到期时间（留空为无到期时间）<input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)}/></label><ActionButton type="submit" busy={mutation.busy} disabled={!employee || !brand || !application || !membershipReady || (!role && !selected.length)}>保存个人授权</ActionButton></fieldset></form></>;
 }
 function UsageStatistics() {
     const [rows, setRows] = useState<Row[]>([]);

@@ -104,6 +104,92 @@ def open_read_only(path: Path):
         raise ReviewError("无法读取 XLSX 工作簿，请确认文件格式及完整性") from exc
 
 
+def _price_flag_options(sheet, fields, brand):
+    """Count only the two text columns needed before the user can select sheets."""
+    from xml.parsers import expat
+    from xml.etree.ElementTree import TreeBuilder
+    from openpyxl.worksheet._reader import WorkSheetParser
+    from openpyxl.xml.constants import SHEET_MAIN_NS
+
+    # Keep openpyxl's cell semantics (shared strings, rich text, cached formulas).
+    # A normal iter_rows(max_col=...) still decodes every cell of every row.
+    ns = SHEET_MAIN_NS + '}'
+    row_tag, cell_tag = ns + 'row', ns + 'c'
+    columns = {get_column_letter(fields[key]+1): key for key in ('brand', 'flag')}
+    counts = Counter()
+    parser = expat.ParserCreate(namespace_separator='}')
+    row = {}
+    row_number = 0
+    in_row = False
+    last_row = sheet.max_row
+    current = None
+    builder = None
+
+    def reject_doctype(*_):
+        raise ReviewError('无法读取包含文档类型声明的工作表')
+
+    def start(tag, attrs):
+        nonlocal current, builder, row_number, in_row
+        if builder is not None:
+            builder.start('{'+tag if '}' in tag else tag, attrs)
+        elif tag == row_tag:
+            # Non-canonical rows need the full reader's dimension and gap handling.
+            if in_row or not attrs.get('r', '').isdecimal() or int(attrs['r']) <= row_number:
+                raise _FullRowRequired
+            row_number = int(attrs['r'])
+            if last_row and row_number > last_row:
+                raise _FullRowRequired
+            in_row = True
+            row.clear()
+        elif tag == cell_tag and in_row and row_number > 1:
+            if 'r' not in attrs:
+                raise _FullRowRequired
+            current = columns.get(attrs['r'].rstrip('0123456789').upper())
+            if current:
+                builder = TreeBuilder()
+                builder.start('{'+tag, attrs)
+                parser.CharacterDataHandler = builder.data
+
+    def end(tag):
+        nonlocal builder, in_row
+        if builder is not None:
+            element = builder.end('{'+tag if '}' in tag else tag)
+            if tag == cell_tag:
+                parser.CharacterDataHandler = None
+                builder = None
+                row[current] = reader.parse_cell(element)['value']
+        elif tag == row_tag:
+            in_row = False
+            owner, flag = row.get('brand'), row.get('flag')
+            if isinstance(owner, str) and owner.strip() == brand:
+                key = filter_value_key(flag)
+                if key.startswith('s:') and key[2:]:
+                    counts[key[2:]] += 1
+
+    parser.StartDoctypeDeclHandler = reject_doctype
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    book = sheet.parent
+    with sheet._get_source() as stream:
+        reader = WorkSheetParser(stream, sheet._shared_strings, data_only=True, epoch=book.epoch,
+                                 date_formats=book._date_formats, timedelta_formats=book._timedelta_formats)
+        try:
+            parser.ParseFile(stream)
+        except _FullRowRequired:
+            flags = _workbook_filter_values(book, sheet.title, fields['flag'], brand)
+            return [dict(value=item['key'][2:], count=item['count']) for item in flags['values']
+                    if item['key'].startswith('s:') and item['key'][2:]]
+        except ReviewError:
+            raise
+        except (expat.ExpatError, IndexError, ValueError, KeyError) as exc:
+            raise ReviewError('无法读取 XLSX 工作表，请确认文件格式及完整性') from exc
+    return [dict(value=value, count=counts[value]) for value in sorted(counts)]
+
+
+class _FullRowRequired(Exception):
+    """Use the original reader for implicit coordinates or inconsistent dimensions."""
+
+
 def inspect_workbook(path: Path, *, brand: str | None = None) -> list[dict]:
     book = open_read_only(path)
     try:
@@ -125,11 +211,7 @@ def inspect_workbook(path: Path, *, brand: str | None = None) -> list[dict]:
                 sheet['price_flag_options'] = []
                 if sheet['valid']:
                     store_for_brand(brand)
-                    flags = _workbook_filter_values(book, sheet['name'], sheet['fields']['flag'], brand)
-                    sheet['price_flag_options'] = [
-                        dict(value=item['key'][2:], count=item['count']) for item in flags['values']
-                        if item['key'].startswith('s:') and item['key'][2:]
-                    ]
+                    sheet['price_flag_options'] = _price_flag_options(book[sheet['name']], sheet['fields'], brand)
         return result
     finally:
         book.close()

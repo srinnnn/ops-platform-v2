@@ -1,0 +1,134 @@
+{
+  "code/employee-agent/review_child.py": {
+    "base_sha256": "4798860bb29ef7014dd63fc9a0328c7fceb728ebf581c040b46adfb7d2a4ccde",
+    "changes": [
+      {
+        "line": 4,
+        "before": [],
+        "after": [
+          "import re\n"
+        ]
+      },
+      {
+        "line": 39,
+        "before": [
+          "def launch_review_link(start_url, *, environ=None, runner=None, ensure_data=ensure_private_data_dir, stop=None):\n"
+        ],
+        "after": [
+          "def launch_review_link(start_url, *, environ=None, runner=None, ensure_data=ensure_private_data_dir, stop=None, approved_verifier=None):\n"
+        ]
+      },
+      {
+        "line": 69,
+        "before": [
+          "        return runner(start_url, portal_origin=SIT_ORIGIN, root=root, local_token=token, stop=stop)\n"
+        ],
+        "after": [
+          "        options = {} if approved_verifier is None else {\"approved_verifier\": approved_verifier}\n",
+          "        return runner(start_url, portal_origin=SIT_ORIGIN, root=root, local_token=token, stop=stop, **options)\n"
+        ]
+      },
+      {
+        "line": 75,
+        "before": [],
+        "after": [
+          "def read_approval(stream):\n",
+          "    line = stream.readline(46)\n",
+          "    if not re.fullmatch(r\"[a-zA-Z0-9_-]{42}[AEIMQUYcgkosw048]\\n\", line):\n",
+          "        raise ValueError(\"INVALID_APPROVAL_PIPE\")\n",
+          "    return line[:-1]\n",
+          "\n",
+          "\n"
+        ]
+      },
+      {
+        "line": 78,
+        "before": [],
+        "after": [
+          "    parser.add_argument('--read-approval', action='store_true')\n"
+        ]
+      },
+      {
+        "line": 84,
+        "before": [],
+        "after": [
+          "    approval = read_approval(sys.stdin) if args.read_approval else None\n"
+        ]
+      },
+      {
+        "line": 93,
+        "before": [
+          "        launch_review_link(args.review_url, stop=stop)\n"
+        ],
+        "after": [
+          "        launch_review_link(args.review_url, stop=stop, approved_verifier=approval)\n"
+        ]
+      }
+    ]
+  },
+  "code/functions/p4/review_employee.py": {
+    "base_sha256": "6fe08980d91f7329dc86d506ef2869555610b0769ba09b6179cb72f4178c28ac",
+    "changes": [
+      {
+        "line": 139,
+        "before": [
+          "                        login_poll_interval=1):\n"
+        ],
+        "after": [
+          "                        login_poll_interval=1, approved_verifier=None):\n"
+        ]
+      },
+      {
+        "line": 254,
+        "before": [],
+        "after": [
+          "            if approved_verifier is not None:\n",
+          "                options['approved_verifier'] = approved_verifier\n"
+        ]
+      }
+    ]
+  },
+  "code/functions/p4/portable_review.py": {
+    "base_sha256": "f071c6bf9d37382e79c02a08c4ca8140399e38ba236485842c595e0777f18931",
+    "changes": [
+      {
+        "line": 12,
+        "before": [],
+        "after": [
+          "import re\n"
+        ]
+      },
+      {
+        "line": 157,
+        "before": [
+          "                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device,\n"
+        ],
+        "after": [
+          "                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None,\n"
+        ]
+      },
+      {
+        "line": 175,
+        "before": [
+          "    verifier = base64url(secrets.token_bytes(32))\n",
+          "    challenge = base64url(sha256(verifier.encode(\"ascii\")).digest())\n",
+          "    connect = portal + \"/p4/connect#\" + urlencode({**scope, \"code_challenge\": challenge})\n",
+          "    if not browser_open(connect):\n",
+          "        raise ValueError(\"P4_PORTAL_BROWSER_UNAVAILABLE\")\n"
+        ],
+        "after": [
+          "    verifier = approved_verifier\n",
+          "    if verifier is not None:\n",
+          "        if not full_review or not isinstance(verifier, str) or not re.fullmatch(r\"[A-Za-z0-9_-]{43}\", verifier):\n",
+          "            raise ValueError(\"INVALID_DEVICE_REVIEW_PROOF\")\n",
+          "    else:\n",
+          "        verifier = base64url(secrets.token_bytes(32))\n",
+          "        challenge = base64url(sha256(verifier.encode(\"ascii\")).digest())\n",
+          "        connect = portal + \"/p4/connect#\" + urlencode({**scope, \"code_challenge\": challenge})\n",
+          "        if not browser_open(connect):\n",
+          "            raise ValueError(\"P4_PORTAL_BROWSER_UNAVAILABLE\")\n"
+        ]
+      }
+    ]
+  }
+}

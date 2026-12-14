@@ -67,7 +67,7 @@ class NativeValidationTests(unittest.TestCase):
     def test_timeout_writes_failed_receipt_preserves_prior_cases_workspace_and_safe_child_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
             output=self.fixture(folder,functions=2);factory,created=self.process_factory(timeout_at=6)
-            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'assert_preserved_review_payload',side_effect=lambda path:json.loads((path/'package-manifest.json').read_text())), \
+            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'verify_approved_payload',side_effect=lambda path:json.loads((path/'package-manifest.json').read_text())), \
                     patch.object(validator,'install',side_effect=self.simulated_install),patch.object(validator.subprocess,'Popen',side_effect=factory):
                 with self.assertRaises(subprocess.TimeoutExpired):validator.validate(output)
             receipt=json.loads((output/'native-lifecycle-evidence.json').read_text())
@@ -87,7 +87,7 @@ class NativeValidationTests(unittest.TestCase):
     def test_success_still_requires_original_child_proof_and_cleans_only_confirmed_owned_workspace(self):
         with tempfile.TemporaryDirectory() as folder:
             output=self.fixture(folder);factory,created=self.process_factory()
-            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'assert_preserved_review_payload',side_effect=lambda path:json.loads((path/'package-manifest.json').read_text())), \
+            with patch.object(validator,'digest',return_value='b'*64),patch.object(validator,'verify_approved_payload',side_effect=lambda path:json.loads((path/'package-manifest.json').read_text())), \
                     patch.object(validator,'install',side_effect=self.simulated_install),patch.object(validator.subprocess,'Popen',side_effect=factory):
                 result=validator.validate(output)
             self.assertEqual(result['functions_file_count'],30)

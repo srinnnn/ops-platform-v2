@@ -94,6 +94,24 @@ class PreservedAFBuildTests(unittest.TestCase):
                 self.assertEqual((output/'code/employee-agent/review_child.py').read_bytes(),launcher.read_bytes())
                 with self.assertRaises(ValueError):source.assert_preserved_review_payload(output)
 
+    def test_single_approval_only_changes_three_fixed_af700_sources(self):
+        replacements = dict(native.approval_sources())
+        self.assertEqual(set(replacements), {"code/employee-agent/review_child.py",
+                                           "code/functions/p4/review_employee.py",
+                                           "code/functions/p4/portable_review.py"})
+        child = replacements["code/employee-agent/review_child.py"]
+        self.assertIn(b"preserve_pioneer_stop", child)
+        self.assertIn(b"1.65.3", child)
+        self.assertIn(b"read_approval(sys.stdin)", child)
+        worker = replacements["code/functions/p4/review_employee.py"]
+        self.assertIn(b"setup.enter_context(_profile_lock(brand_root))", worker)
+        self.assertIn(b"SYNTHETIC_COLLECTION_PROTOCOL", worker)
+        self.assertIn(b"options['approved_verifier']", worker)
+        portable = replacements["code/functions/p4/portable_review.py"]
+        self.assertIn(b"validate_grant(payload, scope)", portable)
+        self.assertIn(b"verifier = approved_verifier", portable)
+        self.assertIn(b"if not browser_open(connect)", portable)
+
     def test_source_proof_is_pinned_and_cannot_be_relabelled(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);proof=root/'source-proof.json';proof.write_text('{}')

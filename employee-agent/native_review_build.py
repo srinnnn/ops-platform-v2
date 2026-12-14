@@ -78,6 +78,52 @@ def assemble_review_payload(output, *, fixture=None):
     return PRESERVED_AF_MANIFEST
 
 
+def approval_sources():
+    """Preserve the AF700 two-profile locks, synthetic protocol and isolated runtime."""
+    patch = json.loads((ROOT / 'review_approval_patch.json').read_bytes())
+    if set(patch) != {'code/employee-agent/review_child.py', 'code/functions/p4/portable_review.py',
+                      'code/functions/p4/review_employee.py'}:
+        raise ValueError('INVALID_APPROVAL_SOURCE_SET')
+    for name, changes in patch.items():
+        raw = reject_path(PRESERVED_AF_PAYLOAD / name).read_bytes().replace(b'\r\n', b'\n')
+        if sha256(raw).hexdigest() != changes['base_sha256']:
+            raise ValueError('INVALID_APPROVAL_BASE')
+        lines = raw.decode().splitlines(True)
+        for change in reversed(changes['changes']):
+            start = change['line'] - 1
+            end = start + len(change['before'])
+            if lines[start:end] != change['before']:
+                raise ValueError('INVALID_APPROVAL_PATCH')
+            lines[start:end] = change['after']
+        updated = ''.join(lines).encode()
+        compile(updated, name, 'exec')
+        yield name, updated
+
+
+def approval_manifest(declaration, replacements):
+    manifest = dict(declaration, preserved_af_manifest_sha256=PRESERVED_AF_MANIFEST)
+    manifest['files'] = [dict(row, bytes=len(replacements[row['path']]),
+                              sha256=sha256(replacements[row['path']]).hexdigest())
+                         if row['path'] in replacements else row for row in declaration['files']]
+    return (json.dumps(manifest, sort_keys=True, indent=2) + '\n').encode()
+
+
+def apply_approval(output):
+    declaration = assert_preserved_review_payload(output)
+    replacements = dict(approval_sources())
+    for name, raw in replacements.items():
+        reject_path(output / name).write_bytes(raw)
+    manifest = approval_manifest(declaration, replacements)
+    (output / MANIFEST).write_bytes(manifest)
+    return sha256(manifest).hexdigest()
+
+
+def verify_approved_payload(payload):
+    declaration = assert_preserved_review_payload(PRESERVED_AF_PAYLOAD)
+    manifest = approval_manifest(declaration, dict(approval_sources()))
+    return verify_payload(payload, sha256(manifest).hexdigest())
+
+
 def _hash(path):
     return sha256(Path(path).read_bytes()).hexdigest()
 
@@ -129,9 +175,11 @@ def build_native_review(output, *, fixture=None, installer=False):
     output=reject_path(output);output.mkdir(parents=True,exist_ok=False)
     staged_payload=output/'child-staging'
     payload_hash=assemble_review_payload(staged_payload,fixture=fixture)
+    if not fixture:
+        payload_hash = apply_approval(staged_payload)
     release=output/'release';release.mkdir()
     payload=release/DIRECTORY/payload_slot(payload_hash);payload.parent.mkdir();staged_payload.rename(payload)
-    declaration=verify_payload(payload,payload_hash) if fixture else assert_preserved_review_payload(payload)
+    declaration=verify_payload(payload,payload_hash) if fixture else verify_approved_payload(payload)
     af_sources={entry['path'].removeprefix('code/'):(payload/entry['path']).read_bytes()
                 for entry in declaration['files'] if entry['path'].startswith('code/')}
     af_provenance={'kind':'LOCAL_SYNTHETIC_TEST_ONLY'} if fixture else preserved_af_provenance()
@@ -163,7 +211,7 @@ def build_native_review(output, *, fixture=None, installer=False):
     (release/'review-release.json').write_text(json.dumps(receipt,sort_keys=True)+'\n',encoding='utf-8')
     def unchanged():
         if not fixture:
-            assert_preserved_review_payload(payload)
+            verify_approved_payload(payload)
             if preserved_af_provenance()!=af_provenance:raise ValueError('PRESERVED_AF_SOURCE_PROOF_CHANGED')
         if build.digest(build.SCHEMA)!=schema_hash or build.source_snapshot()!=snapshot or build.p4_assets()!=components:
             raise ValueError('CLIENT_SOURCE_CHANGED_DURING_BUILD')
@@ -187,6 +235,7 @@ def build_native_review(output, *, fixture=None, installer=False):
         'parent_dependencies':dependencies,'parent_source_files':snapshots,'source_files':snapshot,'schema_sha256':schema_hash,
         'parent_playwright':'1.65.3','child_playwright':'1.65.3','worker_runtime_version':'1.0.0',
         'af_payload_source':af_provenance,
+        'af_approval_patch_sha256':None if fixture else _hash(ROOT / 'review_approval_patch.json'),
         'payload_sha256':payload_hash,'client_sha256':receipt['agent_sha256'],'installer_sha256':None,
         'installed_base_bytes':base_bytes,'installed_optional_bytes':optional_bytes,'installed_bytes':base_bytes+optional_bytes,
         'af_payload_bytes':sum(p.stat().st_size for p in payload.rglob('*') if p.is_file()),

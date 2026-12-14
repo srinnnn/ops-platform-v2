@@ -143,6 +143,37 @@ class PortableReviewTests(unittest.TestCase):
             self.assertEqual(approved_scope["task_id"], [scope["task_id"]])
             self.assertNotIn(calls[0]["code_verifier"], tabs[0])
 
+    def test_device_approved_proof_is_redeemed_only_for_exact_task_without_browser(self):
+        proof = urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
+        for brand in (SCOPE["brand_id"], "ac21743329a6a4f80f7be4438c19c5ef"):
+            scope = dict(SCOPE, brand_id=brand)
+            with self.subTest(brand=brand), TemporaryDirectory() as directory:
+                runs, requests = [], []
+                def exchange(request):
+                    self.assertEqual(str(request.url), PORTAL + REDEEM)
+                    self.assertEqual(json.loads(request.content), {"code_verifier": proof})
+                    requests.append(request)
+                    return httpx.Response(200, json=grant() | scope | {"resource_id": "autostart-" + "a"*32})
+                def start(value, target=scope):
+                    start_portable_review(target, PORTAL, Path(directory), LOCAL_ORIGIN,
+                        "fixture-local", Event(), approved_verifier=value,
+                        browser_open=lambda *_: self.fail("unexpected browser"),
+                        transport=httpx.MockTransport(exchange),
+                        run=lambda *args, **kw: runs.append(kw["task_id"]))
+                for invalid in ("", "x"*42, "?"*43, 123):
+                    with self.assertRaisesRegex(ValueError, "INVALID_DEVICE_REVIEW_PROOF"):
+                        start(invalid)
+                self.assertFalse(requests)
+                with self.assertRaisesRegex(ValueError, "P4_GRANT_SCOPE_MISMATCH"):
+                    start(proof, dict(scope, task_id="different"))
+                self.assertFalse(runs)
+                start(proof)
+                self.assertEqual(runs, [scope["task_id"]])
+                self.assertEqual(len(requests), 2)
+                self.assertFalse(list(Path(directory).iterdir()))
+                with self.assertRaises(ValueError):
+                    parse_start_url(link(scope) + "&approved_verifier=" + proof)
+
     def test_start_link_allows_exact_task_and_brand_scope(self):
         self.assertEqual(SCOPE, parse_start_url(link()))
         for invalid in (

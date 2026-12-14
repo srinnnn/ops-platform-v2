@@ -1,7 +1,7 @@
 import React from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {ApiError} from '../api/core';
+import {ApiError,coreRequest} from '../api/core';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import * as api from '../api/anfReview';
 import * as submissions from '../api/anfReviewSubmission';
@@ -9,6 +9,7 @@ import * as metadata from '../api/anfReviewMetadata';
 import {readReviewCollection} from '../api/reviewCollections';
 import AnfReviewPreparation from './AnfReviewPreparation';
 
+vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
 vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
 vi.mock('../api/anfReviewSubmission',()=>({startAnfSubmission:vi.fn(),getPendingAnfSubmission:vi.fn(),resumeAnfSubmission:vi.fn(),archiveCompletedAnfSubmission:vi.fn(),correctRejectedAnfSchedule:vi.fn()}));
 vi.mock('../api/anfReviewMetadata',()=>({readAnfTaskMetadata:vi.fn(),prepareAnfTaskMetadata:vi.fn(),confirmAnfTaskMetadata:vi.fn(),renewUnappliedAnfMetadata:vi.fn()}));
@@ -289,4 +290,109 @@ it('补传失败后重读不会引用已失效的工作表',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
   expect(await screen.findByRole('checkbox',{name:'new'})).toBeTruthy();
   expect(screen.queryByText('添加列筛选')).toBeNull();
+});
+
+const computer={revoked:false,redeemed:true,employee_id:scope.employee_id,binding_id:'b'.repeat(32),resource_id:'a'.repeat(32),
+  resource_generation:3,device_name:'工作电脑',expires_at:'2040-01-02T02:00:00Z'};
+const prepareComputer=(items=[computer])=>{
+  const preparation={task_id:'fixture-task',key:'key',employee_id:scope.employee_id,original_state:'VERIFIED' as const};
+  vi.mocked(api.previewAnfWorkbook).mockResolvedValueOnce({preparation,additive_checked:false,sheets:[]} as unknown as api.AnfPreview);
+  vi.mocked(submissions.startAnfSubmission).mockImplementationOnce(async()=>{
+    pending={...journal(),task_id:preparation.task_id};return pending;
+  });
+  vi.mocked(coreRequest).mockImplementation(async (path,options)=>{
+    if(path==='/me/device-bindings')return {items};
+    if(path==='/automation/my-review-starts')return options?.body;
+    throw new Error('unexpected request');
+  });
+};
+const writes=()=>vi.mocked(coreRequest).mock.calls.filter(([,options])=>options?.method==='POST');
+const create=()=>fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
+it.each([null,'2035-01-02T02:00:00Z'])('唯一电脑仅在本次创建核实后授权一次，关闭前核实登记 %s',async plannedTime=>{
+  prepareComputer();
+  const done=vi.fn();
+  render(<AnfReviewPreparation {...props} plannedTime={plannedTime} onSubmitted={done}/>);await prepare();
+  await screen.findByText('工作电脑');
+  expect(screen.getByText(plannedTime?/到点自动执行/:/立即自动执行/)).toBeTruthy();
+  expect(writes()).toHaveLength(0);
+  create();
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(writes()).toEqual([['/automation/my-review-starts',{method:'POST',signal:expect.any(AbortSignal),body:{
+    binding_id:computer.binding_id,resource_generation:3,task_id:'fixture-task',execution_id:'fixture-execution',
+    brand_id:scope.brand_id,application_id:scope.application_id}}]]);
+  expect(vi.mocked(readReviewCollection).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(coreRequest).mock.invocationCallOrder[1]);
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+});
+it('多台电脑必须选择，外链参数不能代选或批准，回执不符只能按原设备核对',async()=>{
+  const other={...computer,binding_id:'d'.repeat(32),device_name:'第二台'};
+  prepareComputer([computer,other]);
+  window.history.replaceState({},'','/?binding_id='+computer.binding_id);
+  const done=vi.fn();
+  render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();
+  const select=await screen.findByLabelText('选择执行电脑');
+  create();expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  fireEvent.change(select,{target:{value:other.binding_id}});
+  vi.mocked(coreRequest).mockResolvedValueOnce({binding_id:computer.binding_id});
+  create();await screen.findByText(/自动执行登记结果待确认/);
+  expect(done).not.toHaveBeenCalled();
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'核对自动执行登记'}));
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(writes().map(([,options])=>options?.body)).toEqual([expect.objectContaining({binding_id:other.binding_id}),writes()[0][1]?.body]);
+  expect(submissions.startAnfSubmission).toHaveBeenCalledTimes(1);
+  window.history.replaceState({},'','/');
+});
+it.each([{items:[]},{items:[{...computer,revoked:true}]},{items:[{...computer,redeemed:false}]},{items:[{...computer,employee_id:'someone-else'}]},{items:[{...computer,expires_at:'2000-01-02T02:00:00Z'}]}])('无本人有效电脑仅提供手动方式 %j',async ({items})=>{
+  prepareComputer(items);
+  const done=vi.fn();render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();
+  await screen.findByText(/直接创建需在执行时手动打开员工机/);
+  create();await screen.findByRole('link',{name:'打开员工机执行复查'});
+  expect(writes()).toHaveLength(0);expect(done).not.toHaveBeenCalled();
+});
+it('读取历史待恢复记录即使电脑可用也不自动批准',async()=>{
+  prepareComputer();
+  pending={...journal(),task_id:'fixture-task'};
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
+  await screen.findByRole('link',{name:'打开员工机执行复查'});
+  expect(writes()).toHaveLength(0);
+});
+
+it('电脑离线后只核对同一任务同一台电脑，不发起新任务',async()=>{
+  prepareComputer();
+  const done=vi.fn();render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();
+  await screen.findByText('工作电脑');
+  vi.mocked(coreRequest).mockRejectedValueOnce(new ApiError(409,'REVIEW_DEVICE_OFFLINE'));
+  create();await screen.findByText(/执行电脑已离线/);
+  expect(done).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'核对自动执行登记'}));
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(writes()).toHaveLength(2);
+  expect(writes()[1][1]?.body).toEqual(writes()[0][1]?.body);
+  expect(submissions.startAnfSubmission).toHaveBeenCalledTimes(1);
+});
+it('执行记录不匹配时，不能为其他任务登记',async()=>{
+  prepareComputer();
+  vi.mocked(readReviewCollection).mockResolvedValueOnce({...task(),task_id:'another-task'} as never);
+  render(<AnfReviewPreparation {...props}/>);await prepare();
+  await screen.findByText('工作电脑');create();
+  await screen.findByText(/任务与执行记录尚未核实/);
+  expect(writes()).toHaveLength(0);
+});
+it('HCO 按本次品牌、店铺和执行记录登记到点执行',async()=>{
+  const hco={...scope,brand_id:'ac21743329a6a4f80f7be4438c19c5ef',shop_id:'HCO0S01'};
+  const plannedTime='2035-01-02T02:00:00Z';
+  prepareComputer();
+  const scheduled={...task(),...hco,state:'SCHEDULED',scheduled_for:plannedTime,schedule_id:'schedule'};
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementationOnce(async()=>{
+    pending={...pending!,scope:hco,phase:'COMPLETE',execution_id:scheduled.execution_id};
+    return scheduled;
+  });
+  vi.mocked(readReviewCollection).mockResolvedValueOnce({...scheduled,collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
+  const done=vi.fn();render(<AnfReviewPreparation {...props} scope={hco} plannedTime={plannedTime} onSubmitted={done}/>);await prepare();
+  await screen.findByText('工作电脑');create();
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][1]?.body).toMatchObject({brand_id:hco.brand_id,execution_id:scheduled.execution_id,task_id:scheduled.task_id});
 });

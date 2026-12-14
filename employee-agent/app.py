@@ -235,6 +235,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", action="version", version=VERSION)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--background", help=argparse.SUPPRESS)
     mode.add_argument("--review-url", help="由中台打开当前电脑的 AF/HCO 复查任务")
     mode.add_argument("--local-simulation", action="store_true", help="仅启动本机合成测试窗口，不连接 SIT")
     mode.add_argument("--local-core-profile", help="连接本机隔离 Core 的合成任务配置")
@@ -260,7 +261,10 @@ def main():
                 run_window(args.mock_core, network_factory=factory)
             else:
                 from sit_window import run_sit_window
-                run_sit_window()
+                if args.background is None:
+                    run_sit_window()
+                else:
+                    run_sit_window(background=args.background)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError, ImportError):
             from tkinter import messagebox
             messagebox.showerror("无法启动", "无法确认运行环境或本地数据保护，请联系管理员检查。")

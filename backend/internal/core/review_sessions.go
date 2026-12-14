@@ -48,6 +48,9 @@ func reviewProofDigest(value string) string {
 }
 
 func (a *App) registerReviewSessions() {
+	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
+	a.Auth("POST /api/core/v1/automation/my-review-starts", a.approveReviewStart)
+	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/review-starts", a.pollReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-session-grants", a.approveReviewSession)
 	a.Mux.HandleFunc("POST /api/core/v1/automation/review-session-grants/redeem", a.redeemReviewSession)
 	a.Mux.HandleFunc("POST /api/core/v1/service-review-closures/{task_id}", a.postReviewClosure)
@@ -104,6 +107,9 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 		return nil, fail("REVIEW_TASK_NOT_QUEUED", 409)
 	}
 	g.ExecutionID = ex.ID
+	if err := lockReviewStart(tx, ex.ID, false); err != nil {
+		return nil, err
+	}
 	collectionSource, err := a.reviewAcceptanceSource(tx, g)
 	if err != nil {
 		return nil, err
@@ -244,6 +250,15 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 		if err := checkReviewSessionLogin(tx, g); err != nil {
 			return err
 		}
+		device, err := a.reviewStartDevice(tx, g)
+		if err != nil {
+			return err
+		}
+		if device.ID != "" && g.CredentialHash == nil {
+			if err := authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true").Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+				return err
+			}
+		}
 		ex, err := a.reviewSessionExecution(tx, g)
 		if err != nil {
 			return err
@@ -346,6 +361,9 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		return Principal{}, err
 	}
 	if err := checkReviewSessionLogin(tx, grant); err != nil {
+		return Principal{}, err
+	}
+	if _, err := a.reviewStartDevice(tx, grant); err != nil {
 		return Principal{}, err
 	}
 	if _, err := a.reviewSessionExecution(tx, grant); err != nil {

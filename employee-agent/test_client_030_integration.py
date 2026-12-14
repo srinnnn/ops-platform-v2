@@ -24,8 +24,10 @@ class Client030IntegrationTests(unittest.TestCase):
         self.assertEqual(provenance['client_baseline_commit'],'bc17e740ad16900f4fb2ab9d87d833ae1be43289')
         pins={row['path']:row['sha256'] for row in provenance['baseline_imports']}
         # 8e78e92 integrated the verified AF speed changes after the original import.
+        # Device-bound single-use approvals extend only the isolated pipe endpoints.
         pins.update({
-            'employee-agent/review_adapter.py':'50de2d901042eef7c5d16e027b7327771db5ff03410bbebff61847424d0fd640',
+            'employee-agent/review_child.py':'a6f3205ccdec01ef115f7781e35b065a745cf1bca6ff1f4cfa9541bd8518a1b5',
+            'employee-agent/review_adapter.py':'14cc06986c52826123066be47b72f6f080775f73b31f39abdaf7b2069917a848',
             'employee-agent/review_payload.py':'3c856f50130af33431ceb5d18ef5d07d3d8548a992e09679a6a8871d5ea1fecb',
             'employee-agent/private_data.py':'ba0f3bc11d2c2871e13d1dcdf1d3ad27b473f07fe37d306157fcb28cc061e30b',
         })

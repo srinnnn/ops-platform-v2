@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { coreRequest } from '../api/core';
 import { apiFetch } from '../api/http.js';
+import { downloadReviewOriginal } from './downloadReviewOriginal';
 
 function isId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
@@ -9,8 +10,9 @@ function isId(value: unknown): value is string {
 type ArchiveProps = { task: unknown; brandId: string; applicationId: string };
 type Receipt = { file_id: string; authorization_id: string; expires_at: string };
 
-export function FileDownload({ label, fileId, brandId, storageKey, reason, className }: {
+export function FileDownload({ label, fileId, brandId, storageKey, reason, className, originalSha256 }: {
   label: string; fileId: string; brandId: string; storageKey: string; reason?:string; className?:string;
+  originalSha256?: string;
 }) {
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,6 +27,9 @@ export function FileDownload({ label, fileId, brandId, storageKey, reason, class
     setBusy(true);
     setError('');
     try {
+      if (originalSha256 !== undefined && !/^[a-f0-9]{64}$/.test(originalSha256)) {
+        throw new Error('此任务缺少有效的原表校验信息，无法下载原表。');
+      }
       // Keep only the opaque operation key. Core replays the same immutable grant
       // after an uncertain response, including when this task is opened again.
       const operation = sessionStorage.getItem(storageKey) || crypto.randomUUID();
@@ -44,15 +49,23 @@ export function FileDownload({ label, fileId, brandId, storageKey, reason, class
         throw new Error('下载授权已到期，请重新下载。');
       }
       const query = new URLSearchParams({ brand_id: brandId, authorization_id: receipt.authorization_id });
-      const response = await apiFetch(path + '/content?' + query, { signal });
-      if (response.status === 403) {
+      const source = path + '/content?' + query;
+      let content: Blob;
+      if (originalSha256 !== undefined) {
+        // A confirmed grant cannot be renewed by replaying its operation after a broken transfer.
         sessionStorage.removeItem(storageKey);
-        throw new Error('当前没有文件下载权限或授权已过期。');
+        content = await downloadReviewOriginal(source, originalSha256, signal);
+      } else {
+        const response = await apiFetch(source, { signal });
+        if (response.status === 403) {
+          sessionStorage.removeItem(storageKey);
+          throw new Error('当前没有文件下载权限或授权已过期。');
+        }
+        if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/octet-stream') {
+          throw new Error('文件内容暂不可用。');
+        }
+        content = await response.blob();
       }
-      if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/octet-stream') {
-        throw new Error('文件内容暂不可用。');
-      }
-      const content = await response.blob();
       if (signal.aborted) return;
       const url = URL.createObjectURL(content);
       const link = document.createElement('a');
@@ -61,7 +74,7 @@ export function FileDownload({ label, fileId, brandId, storageKey, reason, class
       link.download = label + '-' + fileId + (label === '原表' ? '.xlsx' : '.zip');
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      sessionStorage.removeItem(storageKey);
+      if (originalSha256 === undefined) sessionStorage.removeItem(storageKey);
     } catch (cause) {
       if (!signal.aborted) setError(cause instanceof Error ? cause.message : '下载失败。');
     } finally {

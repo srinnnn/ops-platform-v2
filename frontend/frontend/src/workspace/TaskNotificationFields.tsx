@@ -6,6 +6,7 @@ type Recipient = {recipient_id:string; display_name:string};
 interface Directory {state:'NOT_CONNECTED'|'UNAVAILABLE'|'AVAILABLE'; items:Recipient[]; has_more:boolean}
 
 type FieldProps = {
+  scheduledReview?:boolean;
   employee:string;brand:string;app:string;allowed:boolean;isSuperadmin?:boolean;accessSnapshot?:object;onSelection?:(choice:RecipientChoice|undefined)=>void;
 };
 function useDirectory({employee,brand,app,allowed,accessSnapshot}:FieldProps, isSuperadmin:boolean, query:string) {
@@ -80,7 +81,7 @@ function ReviewRecipients(props:FieldProps) {
   const candidates=matches?.items.filter(item=>!selected.has(item.recipient_id) && item.recipient_id!==owner?.recipient_id)??[];
   const choices=[...(owner?[owner]:[]),...items.filter(item=>item.recipient_id!==owner?.recipient_id),...candidates];
   return <div className="dw-task-scope task-create-scope" role="group" aria-label="飞书接收人">
-    <small>所选员工会收到任务提醒和复查结论，结果文件仅任务本人可从提醒中打开。</small>
+    <small>{props.scheduledReview?'所选员工只接收复查结论，':'所选员工会收到任务提醒和复查结论，'}结果文件仅任务本人可从提醒中打开。</small>
     {enabled && !owner && <small role="status">{!self?'正在核对你的飞书账号…':self.state==='NOT_CONNECTED'?'你的飞书账号尚未绑定。':'暂时无法读取你的飞书账号。'}</small>}
     <label>添加接收人<input type="search" placeholder="输入至少两个字搜索员工" maxLength={40}
       disabled={!enabled || !self} value={query} onChange={event=>setQuery(event.target.value)}/></label>
@@ -101,8 +102,8 @@ function localMinute(offset:number){
   return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
 
-export function TaskTiming({notify,initialPlan,onSchedule,onReminder}:{
-  notify:boolean; initialPlan?:string|null; onSchedule?:(planned:string|null)=>void;onReminder?:(reminder:string|null)=>void;
+export function TaskTiming({notify,review=false,initialPlan,onSchedule,onReminder}:{
+  notify:boolean; review?:boolean; initialPlan?:string|null; onSchedule?:(planned:string|null)=>void;onReminder?:(reminder:string|null)=>void;
 }){
   const [scheduled,setScheduled]=useState(initialPlan!==null && initialPlan!==undefined);
   const [planned,setPlanned]=useState(()=>initialPlan ?? localMinute(60));
@@ -111,7 +112,7 @@ export function TaskTiming({notify,initialPlan,onSchedule,onReminder}:{
   const now=Date.now();
   const invalidPlan=!Number.isFinite(planTime) || planTime<=now;
   const invalidReminder=!Number.isFinite(reminderTime) || reminderTime<=now || reminderTime>planTime;
-  useEffect(()=>{onReminder?.(scheduled?reminder:null);},[scheduled,reminder,onReminder]);
+  useEffect(()=>{onReminder?.(scheduled&&!review?reminder:null);},[scheduled,review,reminder,onReminder]);
   function chooseMode(schedule:boolean) {
     setScheduled(schedule);
     onSchedule?.(schedule ? planned : null);
@@ -127,9 +128,9 @@ export function TaskTiming({notify,initialPlan,onSchedule,onReminder}:{
           setPlanned(event.target.value);
           onSchedule?.(event.target.value);
         }}/></label>
-      <label>提醒时间（自定义）<input type="datetime-local" value={reminder} disabled={!notify}
-        aria-invalid={notify && invalidReminder} onChange={event=>setReminder(event.target.value)}/></label>
-      {invalidPlan?<small role="status">请选择未来的计划执行时间。</small>:notify && invalidReminder &&
+      {review ? <small>已绑定飞书的任务本人将在执行前 5 分钟收到提醒。不足 5 分钟时，创建后即安排发送。</small> : <label>提醒时间（自定义）<input type="datetime-local" value={reminder} disabled={!notify}
+        aria-invalid={notify && invalidReminder} onChange={event=>setReminder(event.target.value)}/></label>}
+      {invalidPlan?<small role="status">请选择未来的计划执行时间。</small>:!review && notify && invalidReminder &&
         <small role="status">提醒时间须晚于当前时间，且不能晚于计划执行时间。</small>}
     </div>}
   </>;

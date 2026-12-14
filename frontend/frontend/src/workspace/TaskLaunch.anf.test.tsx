@@ -98,3 +98,12 @@ it.each(['执行资格','上传权限'])('重新核权期间隐藏准备数据�
   }
   expect(screen.queryByRole('region',{name:'AF HCO 准备入口',hidden:true})).toBeNull();
 });
+
+it('定时复查自动提醒任务本人，结果收件人单独选择',async()=>{
+  await open(af,'ANF_HCO_REVIEW');
+  await screen.findByText('当前应用暂无可用模板。');
+  fireEvent.click(screen.getByRole('radio',{name:'定时执行'}));
+  expect(screen.queryByLabelText('提醒时间（自定义）')).toBeNull();
+  expect(screen.getByText(/执行前 5 分钟/)).toBeTruthy();
+  expect(screen.getByLabelText('通过飞书发送复查结果')).toBeTruthy();
+});

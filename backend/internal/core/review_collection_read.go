@@ -67,7 +67,7 @@ func (a *App) reviewCollectionScope(db *gorm.DB, p Principal, q reviewCollection
 	key := taskWorkspaceScopeKey{"P4", q.app, q.brand}
 	grant, ok := a.taskWorkspaceGrants[key]
 	c := a.Config.SharedWorkload
-	registered := false
+	registered := q.app == ritualsPriceAuditApp && a.registeredPilotScope(q.brand, q.app)
 	if c != nil {
 		if contains([]string{"p4-bape-price-verification", "p4-rapido-review", "p4-columbia-review"}, q.app) {
 			for _, s := range c.ReviewPilots {
@@ -116,8 +116,8 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
 		item := projectReviewCollection(row, scope, bound)
+		var ex Execution
 		if item.BindingState == "BOUND" && binding.ExecutionID != "" {
-			var ex Execution
 			err := db.Take(&ex, "id = ?", binding.ExecutionID).Error
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
@@ -135,6 +135,11 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 		}
 		if err := verifyReviewArchive(db, scope, &item); err != nil {
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+		}
+		if scope.app == ritualsPriceAuditApp && item.executionID != "" {
+			if _, err := a.reconcileRitualsReview(db, ex, &item); err != nil {
+				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+			}
 		}
 		if q.state != "" && item.State != q.state || q.operation != "" && item.Operation != q.operation {
 			continue
@@ -279,6 +284,9 @@ func (a *App) reviewCollectionSummary(db *gorm.DB, r *http.Request, p Principal)
 		return nil, err
 	}
 	totals := newReviewTotals()
+	if q.app == ritualsPriceAuditApp {
+		totals.outcomes["INCOMPLETE"] = 0
+	}
 	for _, row := range rows {
 		totals.add(registeredFacts(row))
 	}

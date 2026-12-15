@@ -81,7 +81,7 @@ def assemble_review_payload(output, *, fixture=None):
 def approval_sources():
     """Preserve the AF700 two-profile locks, synthetic protocol and isolated runtime."""
     raw_patch = (ROOT / 'review_approval_patch.json').read_bytes()
-    if sha256(raw_patch).hexdigest() != '63c2d37523e36cb0ada17671590cc5f302d516fa51c7a4e93c25ca49ae34c4fe':
+    if sha256(raw_patch).hexdigest() != '012207633434adcb314c22f161e170b4934ac801853f40b35ae0f1d94f2f75ca':
         raise ValueError('INVALID_APPROVAL_PATCH_DIGEST')
     patch = json.loads(raw_patch)
     if set(patch) != {'code/employee-agent/review_child.py', 'code/functions/p4/portable_review.py',

@@ -11,6 +11,7 @@ import winreg
 import subprocess
 import re
 import ctypes
+from contextlib import contextmanager
 
 APP = "agent.exe"
 
@@ -473,20 +474,187 @@ def upgrade(source,root):
     return _upgrade_single(source,root)
 
 
+SHORTCUT_NAME = 'OPS 员工机客户端.lnk'
+
+
+def _shell_folder(folder_id):
+    path = ctypes.create_unicode_buffer(260)
+    if ctypes.WinDLL('shell32').SHGetFolderPathW(None, folder_id, None, 0, path) != 0 or not Path(path.value).is_absolute():
+        raise OSError('无法读取当前用户目录')
+    return Path(path.value)
+
+
+_SHORTCUT_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$path = $env:OPS_LINK_PATH
+$target = $env:OPS_LINK_TARGET
+$marker = 'OpsPlatformAgent Desktop v1'
+$shell = New-Object -ComObject WScript.Shell
+function Test-OwnedShortcut($file) {
+    $link = $shell.CreateShortcut($file)
+    return ($link.TargetPath -eq $target -and !$link.Arguments -and $link.Description -ceq $marker)
+}
+if ([IO.File]::Exists($path)) {
+    if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -or !(Test-OwnedShortcut $path)) { exit 2 }
+    if ($env:OPS_LINK_ACTION -eq 'remove') { [IO.File]::Delete($path) }
+} elseif ($env:OPS_LINK_ACTION -eq 'create') {
+    $temp = [IO.Path]::Combine([IO.Path]::GetDirectoryName($path), [guid]::NewGuid().ToString() + '.lnk')
+    try {
+        $link = $shell.CreateShortcut($temp)
+        $link.TargetPath = $target
+        $link.WorkingDirectory = [IO.Path]::GetDirectoryName($target)
+        $link.Description = $marker
+        $link.Save()
+        if (!(Test-OwnedShortcut $temp)) { exit 1 }
+        [IO.File]::Move($temp, $path)
+    } finally { [IO.File]::Delete($temp) }
+}
+"""
+
+
+def _desktop_result(root, result, *, remove=False):
+    if not getattr(sys, 'frozen', False):
+        return result
+    try:
+        if Path(root) != _shell_folder(0x1c) / 'OpsPlatformAgent' / 'app':
+            return result
+        desktop = _shell_folder(0x10)  # DesktopDirectory honors redirected desktops.
+        system = ctypes.create_unicode_buffer(260)
+        if not 0 < ctypes.WinDLL('kernel32').GetSystemDirectoryW(system, len(system)) < len(system):
+            raise OSError('无法读取系统目录')
+        powershell = Path(system.value) / 'WindowsPowerShell/v1.0/powershell.exe'
+        proc = subprocess.run(
+            [str(powershell), '-NoProfile', '-NonInteractive', '-Command', _SHORTCUT_SCRIPT],
+            env=dict(os.environ, OPS_LINK_PATH=str(desktop / SHORTCUT_NAME), OPS_LINK_TARGET=str(Path(root) / APP),
+                     OPS_LINK_ACTION='remove' if remove else 'create'),
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=15, capture_output=True)
+        if proc.returncode == 0:
+            return result
+        if proc.returncode == 2:
+            return result + '。已保留桌面同名文件。' + ('' if remove else '如需创建快捷方式，请先将同名文件改名，再运行安装包。')
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return result + ('。桌面快捷方式清理结果待确认。' if remove else '。请检查桌面快捷方式，若未创建，可从安装程序启动客户端。')
+
+
+@contextmanager
+def _exclusive_product_change(root):
+    # A second installer can stage its payload before it publishes a journal.
+    # Keep one handle through staging, registration, recovery and cleanup.
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    identity = hashlib.sha256(os.path.normcase(os.path.abspath(root)).encode('utf-8')).hexdigest()
+    ctypes.set_last_error(0)
+    handle = kernel.CreateMutexW(None, False, 'Global\\OpsPlatformAgent-' + identity)
+    if not handle:
+        raise RuntimeError('无法确认安装状态，请稍后重试。')
+    try:
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            raise RuntimeError('其他安装程序正在处理，请等它完成后重试。')
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def uninstall(root,registry=None):
     from client_layout import read_record,uninstall as remove
     root=Path(root)
-    record=read_record(root/(UNINSTALL if (root/UNINSTALL).exists() else MARKER))
-    if isinstance(record,dict) and 'files' in record:return remove(root,registry)
-    return _uninstall_single(root,registry)
+    with _exclusive_product_change(root):
+        record=read_record(root/(UNINSTALL if (root/UNINSTALL).exists() else MARKER))
+        result = remove(root,registry) if isinstance(record,dict) and 'files' in record else _uninstall_single(root,registry)
+    return _desktop_result(root, result, remove=True) if registry is not None else result
 
 
 def install_product(source,root,*,upgrading=False,installer_source=None):
     from client_layout import PreparedLayout
     try:
-        return _install_product(source,root,upgrading=upgrading,installer_source=installer_source)
+        with _exclusive_product_change(root):
+            result = _install_product(source,root,upgrading=upgrading,installer_source=installer_source)
+        return _desktop_result(root, result)
     finally:
         if isinstance(source,PreparedLayout):source.release_af()
+
+
+def _remove_old_program(path):
+    from client_layout import read_record, record_id, verify_layout, remove_layout
+    reject_links(path)
+    if re.fullmatch(r'layout[.](previous|stage)[.][0-9a-f]{16}', path.name):
+        record = read_record(path / MARKER)
+        if record_id(record) != path.name.split('.')[-1]:
+            raise ValueError('旧程序目录与记录不一致')
+        verify_layout(path, record, strict=True)
+        remove_layout(path, record)
+        (path / MARKER).unlink()
+        path.rmdir()
+    else:
+        match = re.fullmatch(r'(?:agent[.]previous[.]|uninstaller-)([0-9a-f]{64})[.]exe', path.name)
+        if not match or not path.is_file() or digest(path) != match[1]:
+            raise ValueError('旧程序摘要不一致')
+        path.unlink()
+
+
+def _remove_old_payload(slot):
+    from review_payload import MANIFEST, payload_slot, verify_payload
+    reject_links(slot)
+    manifest = slot / MANIFEST
+    reject_links(manifest)
+    checksum = digest(manifest)
+    if payload_slot(checksum) != slot.name:
+        raise ValueError('旧运行包目录与记录不一致')
+    entries = verify_payload(slot, checksum)['files']
+    directories = set()
+    # Try the running executable first. Never recurse into unlisted directories.
+    for entry in sorted(entries, key=lambda item: item['path'] != 'runtime/python.exe'):
+        path = slot / entry['path']
+        reject_links(path)
+        path.unlink()
+        directories.update((slot / parent) for parent in Path(entry['path']).parents if parent != Path('.'))
+    for directory in sorted(directories, key=lambda path: -len(path.parts)):
+        directory.rmdir()
+    manifest.unlink()
+    slot.rmdir()
+
+
+def _cleanup_after_upgrade(root, review, installer_source):
+    from review_payload import DIRECTORY, payload_slot
+    from client_layout import read_record, registry_value
+    # The product transaction has committed. Never turn a cleanup warning into
+    # a failed upgrade or touch another installation's pending rollback.
+    errors = (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError)
+    complete = True
+    try:
+        checked(root)
+        if (root / UPGRADE).exists() or (root / UNINSTALL).exists() or (
+                read_record(root / MARKER)['sha256'] != review['agent_sha256']):
+            return False
+        current = payload_slot(review['payload_sha256'])
+        candidates = [(path, _remove_old_program) for path in root.iterdir()
+                      if re.fullmatch(r'layout[.](previous|stage)[.][0-9a-f]{16}|agent[.]previous[.][0-9a-f]{64}[.]exe', path.name)]
+        payloads = root / DIRECTORY
+        reject_links(payloads)
+        candidates.extend((path, _remove_old_payload) for path in payloads.iterdir()
+                          if re.fullmatch('[0-9a-f]{16}', path.name) and path.name != current)
+        if installer_source is not None and root.name == 'app' and root.parent.name == 'OpsPlatformAgent':
+            setup_hash = digest(Path(installer_source))
+            cache = root.parent / ('uninstaller-' + setup_hash + '.exe')
+            command = subprocess.list2cmdline([str(cache), 'uninstall'])
+            if registry_value(WindowsUninstallRegistry.key, 'UninstallString') != (command, winreg.REG_SZ):
+                return False
+            reject_links(cache)
+            if not cache.is_file() or digest(cache) != setup_hash:
+                return False
+            candidates.extend((path, _remove_old_program) for path in root.parent.iterdir()
+                              if re.fullmatch('uninstaller-[0-9a-f]{64}[.]exe', path.name) and path != cache)
+        for path, remove in candidates:
+            try:
+                remove(path)
+            except errors:
+                complete = False
+    except errors:
+        return False
+    return complete
 
 
 def _install_product(source,root,*,upgrading=False,installer_source=None):
@@ -506,7 +674,10 @@ def _install_product(source,root,*,upgrading=False,installer_source=None):
             from review_payload import DIRECTORY,payload_slot
             slot=payload_slot(review['payload_sha256'])
             prepared.stage_review(source.parent/DIRECTORY/slot,Path(root)/DIRECTORY/slot,review['payload_sha256'])
-        return install_with_integration(prepared if prepared is not None else source.parent,Path(root),upgrading=upgrading,installer_source=installer_source)
+        result = install_with_integration(prepared if prepared is not None else source.parent,Path(root),upgrading=upgrading,installer_source=installer_source)
+        if upgrading and not _cleanup_after_upgrade(Path(root), review, installer_source):
+            return result + '。部分旧程序未能清理，已保留未确认的文件。请关闭客户端后重新运行安装包。'
+        return result
     result=upgrade(source,root) if upgrading else install(source,root)
     if getattr(sys,'frozen',False):
         if installer_source is None:raise RuntimeError('请使用完整离线安装包')

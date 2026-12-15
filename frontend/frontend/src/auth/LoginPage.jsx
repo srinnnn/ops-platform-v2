@@ -10,11 +10,14 @@ export default function LoginPage({ beforeLogin } = {}) {
   const [loading, setLoading] = useState(false);
   const [localError, setLocalError] = useState('');
   const running = useRef(false);
-  const submit = () => {
+  const submit = async () => {
     if (running.current) return;
     running.current = true;
     setLoading(true); setLocalError('');
-    try { beforeLogin?.(); login(); }
+    try {
+      beforeLogin?.();
+      if (await login() === false) { running.current = false; setLoading(false); }
+    }
     catch { running.current = false; setLoading(false); setLocalError('无法打开公司登录，请重试。'); }
   };
   return <div className="space-shell space-login" data-surface="welcome">

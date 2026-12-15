@@ -280,7 +280,7 @@ func (a *App) redeemEmployeeDeviceBinding(w http.ResponseWriter, r *http.Request
 		if err := tx.Save(&b).Error; err != nil {
 			return err
 		}
-		return audit(tx, Principal{Kind: "employee", Subject: b.EmployeeID, EmployeeID: b.EmployeeID}, "employee-device.redeem", "", "", "success", map[string]any{"binding_id": b.ID, "resource_id": b.ResourceID})
+		return audit(tx, Principal{Kind: "employee", Subject: b.EmployeeID, EmployeeID: b.EmployeeID}, "employee-device.redeem", "", "", "success", map[string]any{"binding_id": b.ID, "resource_id": b.ResourceID, "runtime_version": b.RuntimeVersion})
 	})
 	if err != nil {
 		a.error(w, err)

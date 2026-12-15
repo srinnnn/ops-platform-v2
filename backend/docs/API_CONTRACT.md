@@ -32,7 +32,7 @@ Portal 可在员工管理流程调用以下 Core 接口。操作者使用已登�
 | 给已有员工补登记 | `PATCH /employees/{employee_id}`，例如 `{"uac_login":"jm000001","expected_revision":1,"reason":"员工首次开通"}` | 200，返回原员工记录。传入列表中原有的员工 ID 及当前版本。 |
 | 读取状态 | `GET /employees/{employee_id}/uac-registration` | 200，返回 `employee_id` 和 `status`。未登记为 `UNREGISTERED`，已预登记且等待首次绑定为 `PENDING`，已有身份映射为 `BOUND`。 |
 
-登录名取员工真实的小写 UAC 登录名，按原值精确匹配；工号和拼音账号使用同一字段。显式传入大写、空串或 `null` 返回 422。单独补登记会校验员工版本，成功后员工行的版本保持原值，登记结果由状态接口读回。同一员工重复登记同一账号可安全重试。响应只提供员工及登记状态，员工权限仍由独立的权限接口管理。账号占用、与已有登记冲突或尝试替换绑定时返回 409。重新读取员工版本与登记状态后再决定后续动作。
+登录名取员工真实的小写 UAC 登录名，按原值精确匹配；工号和拼音账号使用同一字段。显式传入大写、空串或 `null` 返回 422。单独补登记会校验员工版本，成功后员工行的版本保持原值，登记结果由状态接口读回。同一员工重复登记同一账号可安全重试。新增和修改的响应仍返回员工记录。仅超管登记状态接口可额外读取 work_id（手填登录名或登录后已核实的 preferred_username）和 uac_id（已绑定且核实的 sub）。历史摘要不可逆，字段缺失时不推测，待下次登录补齐。员工权限仍由独立的权限接口管理。账号占用、与已有登记冲突或尝试替换绑定时返回 409。重新读取员工版本与登记状态后再决定后续动作。
 
 OIDC 刷新成功后使用原会话到期时间签发新的会话 Cookie，原 Cookie 随数据库激活事务失效。刷新返回 `503` 且结果为 `UNKNOWN` 时须重新登录，客户端不得自动重放刷新请求。
 
@@ -670,6 +670,30 @@ SHA-256 `ac342a4824342242b3806b5a85f54f9b2b3ee8a923f2861575fe00f6e65ff9cb`
 
 `GET /customize_health` 与 `GET /health/ready` 共用处理逻辑，供 BEE 容器探针匿名读取。HA 校验通过且数据库查询成功时返回 HTTP 200 和 `status=ready`；数据库查询失败时返回 HTTP 503 和 `DEPENDENCY_UNAVAILABLE`。两个入口都经过相同的 HA 校验和请求日志处理。
 
+<a id="maintenance"></a>
+## 独立维护服务
+
+本节仅适用于 `cmd/maintenance`。正常 Core 的探针语义和 OpenAPI 保持不变。维护程序在 8000 端口处理 HTTP，不接受命令行参数，不读取业务配置。入口须透传状态码、响应头和响应体，禁止把失败请求转交另一副本重试。
+
+| 请求 | HTTP 状态 | 语义 |
+| --- | --- | --- |
+| GET 或 HEAD /customize_health | 200 | 维护进程能响应，业务仍不可用 |
+| GET 或 HEAD /api/core/v1/maintenance-status | 200 | 只读维护状态 |
+| 其他业务路径或写入方法 | 503 | 未受理，不写入、不跳转、不修改会话 |
+
+路径精确匹配，不带查询参数。固定响应头为 `X-Ops-Maintenance: 1`、`Cache-Control: no-store` 和 JSON 内容类型。除 HEAD 无正文外，响应为 `{"status":"maintenance","business_available":false}`。该服务不处理身份、业务数据或用户输入，不提供执行命令的入口。
+
+在 backend 目录用修补后的 Go 1.26 工具链（至少 1.26.12）执行以下检查。构建脚本只生成独立 Linux 程序，不启动容器、不上传镜像。扫描对象是该程序，不代表整个平台或运行环境的安全结论。
+
+```sh
+go test -mod=readonly -count=1 ./cmd/maintenance
+go vet -mod=readonly ./cmd/maintenance
+python3 scripts/verify_maintenance.py
+govulncheck -mode binary dist/maintenance/ops-maintenance
+```
+
+交付时单独使用 `Dockerfile.maintenance`。使用非特权用户、只读根文件系统，移除全部附加能力，禁止提权和业务目录、凭据或服务账号令牌挂载。限制出站流量，只允许入口与探针访问。直接向主进程发送 SIGTERM，给足 6 秒排空时间并预留退出余量。不得继承 Core 的 Shell 启停钩子或启动参数。未确认独立部署配置、路由、恢复方式和回退版本前，不得切换业务流量。
+
 ## P1 品牌字段字典
 
 `GET /api/core/v1/brands/{brand_id}/field-dictionary?application_id={application_id}` 返回当前品牌的字段映射元数据。可追加 URL 编码的 `report` 精确匹配一个报表或功能。由 P1 在员工会话上下文调用，Core 校验启用的品牌、P1 应用和 `dictionary.read` 操作权限。该操作允许读取此品牌全部 P1 映射，报表筛选仅缩小结果范围。
@@ -819,6 +843,10 @@ Core 核对任务绑定、员工权限、登录、资源心跳、有效租约和
 Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负载，并独立核对当前指派、任务绑定、归档与店铺锁。上海 SIT 的 `portable-active` 配置限定 ANF 和 BAPE。其他已登记试点继续使用各自已有授权模式。旧通用关闭验证器与本接口独立。正式场景启用前须核对 P4 服务端和员工工具的签名配置。
 
 受限审计读取接口 `GET /api/core/v1/audit-events` 新增可见事件 `identity.login.success`，分类为 `AUTHENTICATION`。管理员可按 `actor_id` 筛选；详情含员工系统 ID、回调请求 ID 和匹配方式。Portal 及其他审计消费者沿用现有字段和分页。登录与回调的 HTTP 错误码、响应结构和 Cookie 校验规则保持原契约。
+
+登录尝试通过浏览器校验并成功消耗后，明确失败的回调按 AUTHENTICATION 分类记为 `identity.login.failed`，状态为 failed。仅记录请求编号和阶段，不推断员工身份，不计入成功登录人数。无效或重复尝试、事务提交结果未知的请求不记为失败。失败审计写入异常沿用维护告警，不改变登录结果。
+
+设备兑换成功的 `employee-device.redeem` 详情增加 `runtime_version`，取绑定时验证的版本。恢复同一次兑换及心跳不会新增绑定事件。
 
 ## A&F 和 Hollister 的日报工作台
 
@@ -990,27 +1018,33 @@ GET /api/core/v1/me/platform-tasks/{execution_id} 仅返回当前员工在该执
 
 ## 登录员工本人飞书关联
 
-GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。不新增表或字段。
+GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。无关联时 reason 说明缺少可信工号 NO_NUMBER、通讯录权限不足 NO_PERMISSION、无匹配 UNBOUND、冲突 CONFLICT、离职或停用 DISABLED、已撤销 REVOKED 或服务不可用 UNAVAILABLE。
 
-GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。授权超级管理员可搜索所有有效员工的唯一个人飞书绑定。普通员工仅可在自己有查看和执行权限的 AF/HCO 核对范围内搜索有该品牌应用查看权限的在职员工。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
+启用 0027 后，UAC 登录提交成功再独立核对已验证的人事工号。通讯录必须返回同工号、唯一、在职、账号活跃且未离职的应用内身份。已有可信本人绑定不自动替换。停用后原投递不能跟随新绑定，主动撤销后登录不再自动关联。
+
+超级管理员 GET `/api/core/v1/employees/{employee_id}/feishu-identity` 返回 employee_id、employee_number、status、binding_id 和 revision。BOUND 为已关联。POST 同路径的 /recheck 或 /revoke 提交 expected_revision，撤销还须提交当前 binding_id。只撤销该员工在本应用的指定本人关联。显式重新匹配可恢复已撤销的关联。沿用幂等键和操作回执，操作类型 employee.feishu.recheck、employee.feishu.revoke。审计不记录工号原文或外部账号。
+
+GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。AF、HCO、BAPE、Rapido、Columbia 复查按姓名或已验证工号搜索。发起人须可查看和执行，接收人须在职且可查看该品牌应用，管理员选择同样受限。可选 employee_number 用于同名核对，未关联行的 recipient_id 为空并附 reason。GET /api/core/v1/me/task-notification-last 只接收同样的品牌、应用参数，按执行创建时间读取本人最近启用的复查设置，复核当前权限和绑定快照后返回可复用名单。五品牌以外维持超管检索有效本人绑定的旧规则。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
 
 ## 通用任务飞书提醒
 
 配置 task_notifications 并执行独立迁移后，员工可对自己的现有 execution 保存提醒。
 
 - POST /api/core/v1/me/executions/{execution_id}/notifications，JSON 必填 recipient_id（授权绑定的 UUID）。可选 remind_at 为未来 RFC3339 时间，须早于执行过期时间；省略或 null 表示立即提醒，由服务端采用当前时间排队。显式零值、过去时间及已过期执行被拒绝。
-- AF/HCO 核对可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
-- 新订阅按同一名单逐人发送执行提醒和结果摘要，主提醒的 status 只代表首位收件人的执行提醒。取消对整份名单生效。旧任务不补发。执行完成须核实收尾、任务绑定、执行和结果编号及业务结论，文件状态另核归档和文件记录。失败、取消、过期如实提示。仅任务本人在已确认的 SIT 门户源收到登录链接，其他人只收到摘要及联系创建人的提示。不会授权查看任务或下载文件。
+- 上述五品牌复查可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
+- 即时任务按名单发送任务卡片和结果摘要。定时任务单独向本人提前五分钟提醒，所选人订阅结果。快速完成或失败的复查仅在未过期、明确订阅结果且未指定提醒时间时可补登记结果，跳过启动提醒。主提醒的 status 只代表首位收件人的执行提醒。取消对整份名单生效。旧任务不补发。执行完成须核实收尾、任务绑定、执行和结果编号及业务结论，文件状态另核归档和文件记录。失败、取消、过期如实提示。仅任务本人在已确认的 SIT 门户源收到登录链接，其他人只收到摘要及联系创建人的提示。不会授权查看任务或下载文件。
 - 首次 POST 和 GET 同一路径返回 notification_id、execution_id、recipient_id、immediate、remind_at、status、message_id 和 revision。immediate 明确是否为立即模式，remind_at 始终为实际入队时间。PENDING 只表示已排队，不能当作已送达。
 - POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations，正文为空对象，取消尚待发送的提醒。
 
-POST 使用现有 Idempotency-Key 和 Operation-Id 契约，受保护写入产生 COMMITTED 操作回执。员工只能操作自己的执行并须持有当前品牌、模块、应用权限。服务及设备身份无权调用这些员工接口，包括重放已有操作。每个执行保存一条 REMINDER 偏好，重复同一请求复用原提醒，更换接收对象或时间返回冲突。同一偏好还会对每个经 Core 认证的 WAITING_FOR_USER 事件生成独立通知。取消关闭 Enabled，保留已有发送记录。GET 返回主 REMINDER 偏好，已发送记录的状态和消息编号不因取消被抹去。
+POST 使用现有 Idempotency-Key 和 Operation-Id 契约，受保护写入产生 COMMITTED 操作回执。员工只能操作自己的执行并须持有当前品牌、模块、应用权限。服务及设备身份无权调用这些员工接口，包括重放已有操作。每个执行保存一条 REMINDER 偏好，重复同一请求复用原提醒，更换接收对象或时间返回冲突。同一偏好对经核实的 WAITING_FOR_USER、AUTH_EXPIRED 事件仅提醒本人。OUTCOME_UNKNOWN 按事件和收件人去重发送待确认卡片，保留最终结果订阅。取消关闭 Enabled，保留已有发送记录。GET 返回主 REMINDER 偏好，已发送记录的状态和消息编号不因取消被抹去。
 
 立即请求持久保存省略时间的语义，换用新的操作号或幂等键重复提交仍复用原提醒和原时间；把立即模式改成显式时间（即使等于原实际入队时间）或反向修改均返回 TASK_NOTIFICATION_CONFLICT。相同操作号和幂等键重放沿用操作回执响应，而非再次返回通知对象。GET /api/core/v1/operations/{operation_id} 的 result_ref 对通知返回服务端校验的 execution_id；Portal 按该编号 GET 通知并核对 notification_id 后，通过原 PUT /operations/{operation_id}/acknowledgement 的 OBJECT_VERIFIED 完成确认，释放写入门禁。UNKNOWN 先查询该操作回执，不生成新键重发。
 
 接收对象使用受信管理配置的 TaskNotificationRecipientBinding，员工请求不能提交任意飞书用户、群编号或自由消息正文。绑定包含员工、品牌、应用、飞书应用和个人或群身份，发送前重新校验。消息正文优先采用已保存的执行显示名，没有显示名时使用原任务标识；已保存通知正文不追溯改写。
 
 ACCEPTED 表示飞书返回有效消息编号。REJECTED 表示明确拒绝，UNKNOWN 表示结果待核对，SUPPRESSED 表示发送前资格失效，CANCELLED 表示已取消。仅消息端点从未被调用的情况恢复为 PENDING，并延后扫描。UNKNOWN 不自动重发。接口不返回 provider_id 或应用密钥。
+
+GET `/api/core/v1/me/executions/{execution_id}/notifications/history` 仅向仍有任务查看及执行权限的本人返回逐条 items，含通知编号、触发类型、接收人姓名、状态、版本、更新时间和可用的消息编号。POST 同级 /retry 提交 notification_id 和 expected_revision。只有无消息编号的 REJECTED 可以重新排队，需重新核权并核对原绑定，操作类型 task-notification.retry。UNKNOWN 只核对原认领对应的可信回执，缺少证据时保留待确认。任务结果待确认与飞书发送结果待确认分别记录。
 
 ## 员工执行显示名
 
@@ -1077,11 +1111,25 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 真实执行复用Execution.Kind=SERVER_WORKER，SourceApplication=ops-p4-review，ResourceID为空，无浏览器关闭证明；租约使用现LeaseSeconds并受执行/绑定有效期约束。本轮不增加续租接口。原到期循环把尚未领取的过期执行置EXPIRED，已领取租约过期置OUTCOME_UNKNOWN，不重新排队；已知回报重放仍受当前所有者授权检查。未登记/未开放503，范围或当前授权拒绝401/403，任务不存在404，CAS/不同幂等内容/绑定冲突/租约或未核实结果409，无效输入422。这里只定义本地候选契约，不代表SIT真实业务已验收。
 
-## 三品牌复查真实监控（p4-review-v2）
+## 已登记复查监控（p4-review-v2）
 
-同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，不使用三品牌 `FUNCTIONS` producer，也不将三品牌输入混入 AF/HCO；三品牌统计接口不据此生成 AF/HCO 统计。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
+### Rituals 上新价格复查（开发候选）
 
-管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：三品牌 ReviewPilots、既有 RapidoCollection 或 Columbia 专属 P4 WorkspaceScope；不以品牌名或应用名猜品牌范围。
+基础版仅在 `workspace_scopes`、`review_pilots` 及 `portable_review_closure_scopes` 同时登记 P4 的 `6fda585d42e1e842fcdc26a34888c3be` / `rituals-price-audit`，且独立工作区凭据与便携会话有效时启用。仅有历史 PDF 工作区不能派发。当前员工同时具备 `view`、`execute` 和 `file.upload` 权限时，`GET /api/core/v1/me/workbench-task-entry` 返回 `RITUALS_REVIEW` / `AVAILABLE`。未修改默认登记、存量五品牌范围或数据库结构。
+
+上海 SIT 基础版沿用有时效的续登记入口。六范围目标须在原五范围之后追加 Rituals，使用 `bee-rituals-workspace` 对应的 `OPS_CORE_TASK_WORKSPACE_RITUALS_SECRET_SHA256`，且只接受原五范围的精确前驱或已登记的同一目标。既有两范围与五范围之间的变更保留，不允许由两范围直接切换到六范围。
+
+复用 `ops-p4-review` 的单次员工机执行、领取、租约及回执。任务号为 32 位小写十六进制，店铺范围标识为 `sit-rituals-review`，工具和操作为 `rituals` 和 `price`。派发前核对 Functions 确认摘要、派发时间和唯一原件 `confirmed-standard.json` 的归档回执。PDF 分片沿用专属私有归档，设备不提供核价结论。此范围不开放定时任务。
+
+员工读取 `GET /api/core/v1/automation/my-review-executions/{task_id}` 时，Rituals 仅在实际执行为 `EXECUTION_COMPLETED` 且停止证明、归档结果文件均已核实时返回 `closure_state=RECEIVED`、`result_ref`（任务号）、`result_sha256`、`output_file_id` 和 `output_sha256`。绑定过期后仅允许仍具有查看和执行权限的原员工读取同一范围、未撤销且已核实完成的回执，不续期，不授权写入。
+
+管理中心沿用下述接口。Rituals 额外要求同一执行的停止证明与结果摘要、归档文件一致，且原件和结果包均已核实。执行中、执行结果未知或归档待确认时保留处理记录，不展示最终核价结论。采集完整时，服务端结果 `complete=true` 才可给出 PASS。已有确证错价的任务保留 FAIL，即使其他款号仍待核实。没有确证错价且 `complete=false`、结果摘要齐全时可给出 INCOMPLETE。未绑定、采集不完整或缺少可信结果时保留 UNKNOWN。Rituals 的 `outcomes` 增加独立的 INCOMPLETE 计数，该类计入已出结果数和异常任务数，按任务去重。归档和实测耗时分别核对。
+
+### 公共读取规则
+
+同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，沿用原有结果来源，其他采集应用的输入与统计均与 AF/HCO 隔离。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
+
+管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：原三品牌 ReviewPilots、既有 RapidoCollection、Columbia 专属 P4 WorkspaceScope 或上述 Rituals 完整登记；不以品牌名或应用名猜品牌范围。
 
 三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。
 
@@ -1089,7 +1137,7 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 公开摘要版本为 `summary_version="p4-review-v2"`。`identity` 包含 `task_id,employee_id,brand_id,application_id,shop_id,tool,operation`；`collection={state,complete,recordCount,fileCount}`；`review_result={producer,complete,outcome,result_sha256,standard_sha256,capture_sha256}`。只有已鉴权专属工作区、有效匹配绑定、`producer=FUNCTIONS`、完整服务端结果、真实非空 SHA256 及顶层和结果中的标准/采集摘要一致才认可结果。producer 字符串本身不是鉴权。通常要求采集 COMPLETE；Columbia 的 fixed-price/legacy/fixed-price-custom/membership/direct 历史运算允许 NOT_REQUIRED（计数及complete为null）。业务结论、任务状态、归档状态分别展示。未测耗时返回 null，不推算节省工时。 Rapido 优惠券的 collection 可选保留 identity_source="COLLECTOR_OBSERVED"、context_kind="MERCHANT_GLOBAL"、coupon_shop_scope="UNKNOWN"、coupon_brand_scope="UNKNOWN"；仅接受这些精确枚举，缺失或其他值不输出为已核事实。商家全局券范围与原算法 PASS/FAIL 并列保留，不表示店铺或品牌已独立核验；不传商家主体、原始 URL、选择器、预期店铺或客户记录。
 
-统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常只按已发布完整结果的 FAIL/UNKNOWN、任务或采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次；尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
+统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常按已发布完整结果的 FAIL/UNKNOWN、Rituals 已核实的 INCOMPLETE 结论或任务、采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次。尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
 
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
 

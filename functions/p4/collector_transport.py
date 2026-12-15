@@ -32,6 +32,13 @@ class CollectorSession:
                 raise ValueError('COLLECTOR_TASK_MISMATCH')
             self.bridge.verify_lease()
             op = message.get('op')
+            if op == 'collector_abort' and self.bridge.tool == 'rituals':
+                if self.last_task is None:
+                    self.bridge.stage = 'INTERRUPTED'
+                else:
+                    # A lost native reply cannot revoke an already submitted POST.
+                    self.consumed = True
+                return {'task_id': self.bridge.tid, 'stopped': True}
             if op == 'collector_finish':
                 if self.last_task is None:
                     raise ValueError('COLLECTOR_RESULT_NOT_RECEIVED')
@@ -60,7 +67,7 @@ class CollectorSession:
                         hashlib.sha256(entry['data']).hexdigest() != entry['sha256']):
                     raise ValueError('COLLECTOR_UPLOAD_MISMATCH')
                 decoded = json.loads(entry['data'])
-                if decoded.get('op') not in ('collector_capture', 'collector_coupon_review'):
+                if decoded.get('op') not in ('collector_capture', 'collector_coupon_review', 'collector_plan'):
                     raise ValueError('UNSUPPORTED_OPERATION')
                 return self.dispatch(decoded)
             if op == 'collector_download_chunk':
@@ -75,6 +82,8 @@ class CollectorSession:
                 return {'data': base64.b64encode(data).decode(), 'offset': offset + len(data)}
             if op == 'collector_context':
                 value = self.bridge.context()
+            elif op == 'collector_plan' and self.bridge.tool == 'rituals':
+                value = self.bridge.plan(message.get('packet'))
             elif op == 'collector_capture':
                 value = self.bridge.capture(message.get('packet'))
                 self.last_task = value

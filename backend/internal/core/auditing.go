@@ -35,6 +35,7 @@ func (a *App) registerAuditing() {
 	a.managementReadAuth("GET /api/core/v1/admin/review-collections/summary", a.reviewCollectionSummary)
 	a.managementReadAuth("GET /api/core/v1/admin/review-collections/{task_id}", a.reviewCollectionDetail)
 
+	a.managementReadAuth("GET /api/core/v1/me/task-notification-last", a.taskNotificationLast)
 	a.managementReadAuth("GET /api/core/v1/me/task-notification-self", a.taskNotificationSelf)
 	a.managementReadAuth("GET /api/core/v1/me/task-notification-employees", a.taskNotificationEmployees)
 	a.managementReadAuth("GET /api/core/v1/me/task-notification-recipients", a.taskNotificationRecipients)

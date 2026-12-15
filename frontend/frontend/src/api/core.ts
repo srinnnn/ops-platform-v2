@@ -1,4 +1,4 @@
-import { apiFetch } from './http.js';
+import { apiFetch, isMaintenanceResponse } from './http.js';
 
 export interface CoreOptions {
   method?: string;
@@ -24,7 +24,7 @@ export interface CoreAuthContext {
   error: string;
   logoutNotice: string;
   refresh: () => Promise<boolean>;
-  login: () => void;
+  login: () => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
@@ -50,6 +50,7 @@ const messages: Record<string, string> = {
   OIDC_CONFIGURATION_REQUIRED: '公司登录尚未配置，请联系平台管理员。',
   DEPENDENCY_UNAVAILABLE: '依赖服务暂不可用，请稍后检查。',
   NETWORK_UNAVAILABLE: '网络连接失败。',
+  MAINTENANCE: '系统维护期间未受理这次请求，请核对后再操作。',
   HTTP_202: 'Core 已受理请求，正在等待可核验的最终结果。',
   INVALID_RESPONSE: '服务响应不符合当前契约。',
 };
@@ -89,6 +90,7 @@ export async function coreRequest<T>(path: string, options: CoreOptions = {}): P
   try { payload = await response.json(); }
   catch { throw new ApiError(response.status, 'INVALID_RESPONSE', safeRequestId(response.headers.get('X-Request-ID')), mutating ? 'UNKNOWN' : 'NOT_APPLIED'); }
   if (!response.ok) {
+    if (isMaintenanceResponse(response, payload)) throw new ApiError(503, 'MAINTENANCE');
     const detail = (payload as { error?: { code?: unknown; request_id?: unknown; outcome?: unknown; retryable?: unknown } } | null)?.error;
     const code = typeof detail?.code === 'string' && /^[A-Z0-9_]{1,100}$/.test(detail.code) ? detail.code : `HTTP_${response.status}`;
     const requestId = safeRequestId(detail?.request_id);

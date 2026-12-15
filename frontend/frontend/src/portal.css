@@ -1,3 +1,4 @@
+.feedback-dialog.maintenance-dialog::backdrop { background: var(--feedback-subtle, #f2f4f7); }
 .integration-notice{margin:24px clamp(16px,4vw,58px);padding:16px 20px;border:1px solid #b9d4e2;border-radius:12px;color:#285870;background:#f0f8fb;line-height:1.8}
 .admin-section-navigation{display:flex;gap:8px;flex-wrap:wrap;padding:24px clamp(16px,4vw,58px) 0}.admin-section-navigation a{display:block;padding:10px 14px;border-radius:8px;color:var(--brand-navy);text-decoration:none;border:1px solid #d7e5ed;min-height:44px}.admin-section-navigation a[aria-current]{background:var(--brand-navy);color:white}
 .workspace-boundary{padding:14px 0;color:#53788c}.workspace-module{margin:26px 0}.workspace-module>p{color:#637d8f}

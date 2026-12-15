@@ -60,11 +60,15 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
-        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape") else {}),
+        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
     }
+    if task.get("tool") == "rituals":
+        result["batch_id"] = task["parameters"]["pdf_confirmation"]["batch_id"]
+        if state == "PREPARED" and not task.get("pdf_confirmation_sha256"):
+            result["state"] = "AWAITING_ORIGINAL"
     rejection = public_schedule_rejection(task)
     if rejection is not None:
         result['schedule_rejection'] = rejection
@@ -136,6 +140,10 @@ def projection(task):
     if (task.get("tool") == "anf" and task.get("application_id") == "p4-anf-hco-review"
             and task.get("brand") in ("ANF", "HCO")):
         keys += ("created_at", "updated_at")
+    if task.get("tool") == "rituals":
+        keys += ("operation", "batch_id", "capture_sha256", "dispatch_issued_at", "summary_version",
+                 "identity", "created_at", "updated_at", "timing", "executionFinishedAt",
+                 "deliveryFinishedAt", "result_receipt")
     if task.get("tool") in ("rapido", "columbia", "bape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
@@ -273,6 +281,11 @@ class CorePilotState:
     def create(self, owner, key, fields):
         if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
             fields = {**fields, "summary_version": "p4-review-v2"}
+        if self.enrolled_review_profile and fields.get("tool") == "rituals":
+            # The retained PDF handler calls create() only after the operator confirms.
+            if not fields.get("parameters", {}).get("pdf_confirmation"):
+                raise HTTPException(409, "RITUALS_PDF_CONFIRMATION_REQUIRED")
+            fields = {**fields, "operation": "price", "summary_version": "p4-review-v2"}
         scope = fields["brand_id"], fields["application_id"]
         task = {
             **fields, "task_id": uuid4().hex, "employee_id": owner,

@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 管理中心主线适配 / Admin integration
+
+复查统计兼容 Rituals 独立范围。审计展示明确失败的登录回调和绑定时的员工机版本。保留主线员工机实现，原 0.3.1 安装包仅代表已核实的历史制品。
+
+Preserve Rituals scope, record failed login callbacks and show the device version reported at binding.
+
 ## 2026-12-15 · 管理数据接入候选（待现场验证）
 
 - 管理员可查字典查询、合并日报、工作台图片保存和排序图片复核批次记录。总览下钻保留应用筛选。提醒状态已记录、飞书已受理和结果待确认分别显示。
@@ -7,6 +13,25 @@
 - 复查启动、领取、会话和定时事件按实际应用归属记录。按上海自然日分别核对登录人数、可信业务人数与执行事件。
 - 五品牌可按任务创建日、员工及异常类型核查 P4 明细和汇总。缺失时长与日期不补零，历史记录不重写。
 - 员工端 0.3.1 保留安装、分页修复与设备内串行接续。下载入口校验实际安装器摘要，缺件不提供旧版。现场验证见[接入清单](ADMIN-COVERAGE.md#candidate)。
+## 2026-12-15 · 飞书关联与通知本地候选
+
+五品牌任务支持按权限选择接收人、本人登录提醒、结果卡片、发送记录与重试。员工详情支持核对和撤销。未改真实绑定或线上版本。
+
+## 独立维护响应与 Portal 恢复检查 / Maintenance responder and Portal recovery
+
+增加[独立维护程序](../backend/docs/API_CONTRACT.md#maintenance)和 Portal 维护提示。维护期间拒绝业务请求，恢复时重新检查身份和工作范围。GitHub 自动检查维护程序的依赖、编译结果和已知漏洞。本次交付不切换环境，也不变更迁移或版本登记。
+
+A standalone Go responder rejects business requests during maintenance. Portal checks session and scope before restoring the workspace. This change does not deploy the service or run migrations.
+
+## 2026-12-15 · Rituals 新品核价（源码候选，未发布）
+
+员工在工作站选择品牌 PDF、核对页码及商品标准。统一员工端只采集两个渠道的必要字段，中台核价后提供款号和规格差异、原文、历史及明细导出。已有五品牌配置仍可单独运行。本次未改数据库、公司配置、安装包版本或下载清单。
+
+## 2026-12-15 · 计划维护与恢复 / Planned maintenance and recovery
+
+新增[交付标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)，规定维护响应、任务排空、独立续登记、恢复及回退验收。仅更新规范，未改变运行环境。
+
+The [delivery standard](../governance/en-US/remote-delivery-policy.md#maintenance) now covers maintenance responses, draining, isolated renewal, recovery and rollback checks. Documentation only.
 
 ## 2026-12-15 · 版本与管理中心覆盖核查 / Version and reporting review
 

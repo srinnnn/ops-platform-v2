@@ -144,6 +144,8 @@ def register_pilot_schedules(app,workspace,stamp):
     @app.post('/api/p4/v1/tasks/{tid}/schedule')
     def schedule(request:Request,tid:str,form:ScheduleInput):
         task=workspace.owned(request,tid,'execute')
+        if task['tool'] == 'rituals':
+            raise HTTPException(409, 'RITUALS_IMMEDIATE_DISPATCH_REQUIRED')
         workspace.owned(request,tid,'view')
         if task.get('preparation_state') not in (None, 'FROZEN'):
             raise HTTPException(409,'PREPARATION_NOT_FROZEN')

@@ -34,23 +34,31 @@ class SITWindowTests(unittest.TestCase):
 
     def test_dispatch_preserves_last_result_without_claiming_offline_pickup(self):
         for status, outcome in ((sit_window._FINISHED_WAITING, "已结束"),
-                                (sit_window._REJECTED_WAITING, "结果待确认，不会重跑")):
+                                (sit_window._REJECTED_WAITING, "结果待确认，请勿重复提交")):
             message, action, enabled = sit_window._background_view(status, True, False, False)
             self.assertIn(outcome, message)
             self.assertIn("连接恢复", message)
             self.assertNotIn("等待下一项", message)
-            self.assertEqual((action, enabled), ("停用后台接收", True))
+            self.assertEqual((action, enabled), ("关闭登录自启", True))
             self.assertEqual(sit_window._background_view(status, True, False, True)[0], status)
 
     def test_background_state_cannot_claim_waiting_for_work_when_offline(self):
-        waiting = "已开启登录后后台运行。等待本人确认的 AF/HCO 任务。"
+        from unittest.mock import Mock
+        startup, connection = Mock(), Mock()
+        startup.current.return_value = connection.current_binding.return_value = 'a'*64
+        connection.take_review.return_value = None
+        with patch('review_adapter.reserve_dispatch'):
+            waiting = sit_window.BackgroundReview(startup, threading.Event()).update(connection, 'tick')
+        self.assertIn("等待本人已确认的复查任务", waiting)
         message, action, enabled = sit_window._background_view(waiting, True, False, False)
-        self.assertNotIn("等待本人确认", message)
-        self.assertEqual(action, "停用后台接收")
+        self.assertNotIn("等待本人已确认", message)
+        self.assertIn("连接恢复", message)
+        self.assertIn("等待本人已确认的复查任务", sit_window._background_view(waiting, True, False, True)[0])
+        self.assertEqual(action, "关闭登录自启")
         self.assertTrue(enabled)
-        self.assertFalse(sit_window._background_view("后台运行已关闭。", False, False, False)[2])
-        self.assertTrue(sit_window._background_view("后台运行已关闭。", False, False, True)[2])
-        running = "正在执行本人已确认的 AF/HCO 任务。"
+        self.assertFalse(sit_window._background_view("连接后自动接收本人已确认的任务。", False, False, False)[2])
+        self.assertTrue(sit_window._background_view("连接后自动接收本人已确认的任务。", False, False, True)[2])
+        running = "正在执行本人已确认的复查任务。"
         self.assertEqual(sit_window._background_view(running, True, True, False), (running, action, True))
         self.assertFalse(sit_window._background_view("正在停止本机执行…", False, True, True)[2])
 

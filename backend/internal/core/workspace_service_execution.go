@@ -231,6 +231,9 @@ func (a *App) createWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 				if err := tx.Create(&plan).Error; err != nil {
 					return nil, err
 				}
+				if err := a.queueReviewAdvance(tx, plan); err != nil {
+					return nil, err
+				}
 				out["schedule_id"] = plan.ID
 				details = scheduleAuditFields(plan)
 			}

@@ -1,3 +1,4 @@
+import {ritualsApp,stages} from '../workspace/rituals/task';
 import {CollectionDetail} from '../workspace/AnfReviewCollectionDetail';
 import {reviewActionLabel} from '../workspace/ReviewTaskTrace';
 import {isActivity,type Stats,type Task} from './ReviewCollectionsData';
@@ -15,6 +16,10 @@ const labels=new Map(Object.entries({
   CLEANUP_PENDING:'等待清理',
 }));
 const label=(s?:string)=>labels.get(s??'')??'待核实';
+const location=(task:Task)=>task.application_id===ritualsApp?
+  task.shop_id?'小程序、微信小店':'渠道待核实':task.shop_id||'店铺待核实';
+const progress=(task:Task)=>task.application_id===ritualsApp&&Object.hasOwn(stages,task.state)?stages[task.state]:label(task.state);
+const conclusion=(task:Task)=>isActivity(task)?label(task.review_outcome):task.outcome==='INCOMPLETE'?'核验不完整':label(task.outcome);
 const ms=(n:number|null)=>n===null?'—':n.toLocaleString('zh-CN')+' 毫秒';
 const beijing=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium'});
 
@@ -26,6 +31,7 @@ export function Metrics({data}:{data:Stats}){
       <div><dt>{partial?'已覆盖任务':'任务总量'}</dt><dd>{data.total}</dd></div>
       <div><dt>一致</dt><dd>{data.outcomes.PASS}</dd></div>
       <div><dt>发现差异</dt><dd>{data.outcomes.FAIL}</dd></div>
+      {data.outcomes.INCOMPLETE!==undefined&&<div><dt>核验不完整</dt><dd>{data.outcomes.INCOMPLETE}</dd></div>}
       <div><dt>待核对</dt><dd>{data.outcomes.UNKNOWN}</dd></div>
     </dl>
     <p>异常任务 {data.exception_count} 笔 · 执行或采集异常 {data.technical_failure_count} 笔 · 复查有差异 {data.business_difference_count} 笔</p>
@@ -48,13 +54,13 @@ export function TaskList({items,select,employee,selected}:{
         const capture=activity&&item.collection.source_state!=='AVAILABLE'?
           item.collection.source_state==='NOT_CONNECTED'?'采集未接入':'采集暂不可用':label(item.collection?.state);
         return <tr key={item.task_id}>
-          <th scope="row">{item.shop_id||'店铺待核实'}<small>{item.task_id.slice(-8)}</small>
+          <th scope="row">{location(item)}<small>{item.task_id.slice(-8)}</small>
             <button type="button" className="review-owner" title="仅查看此员工" aria-label={'仅查看此员工 '+item.employee_id}
               onClick={()=>employee(item.employee_id)}>{(activity&&item.employee_name)||item.employee_id}</button></th>
-          <td>{label(item.state)}<small>{capture}</small>
+          <td>{progress(item)}<small>{capture}</small>
             {activity&&item.collection.source_state==='AVAILABLE'&&item.collection.products.pages!==null&&<small>商品已读 {item.collection.products.pages} 页</small>}
             {!activity&&<small><span>计算 </span>{ms(item.timing.executionMs)}</small>}</td>
-          <td>{label(activity?item.review_outcome:item.outcome)}
+          <td>{conclusion(item)}
             {activity&&item.collection_source_mode==='SIT_SYNTHETIC_ACCEPTANCE'&&<small>合成联调</small>}
             <small>{item.file_archive?.state?label(item.file_archive.state):'归档待核实'}</small>
             {!activity&&<small>回传 {ms(item.timing.deliveryMs)}</small>}</td>
@@ -75,9 +81,9 @@ export function Facts({row}:{row:Task}){
     {time}
     {row.source_state==='UNKNOWN'&&<p>任务来源待核实，暂不能确认复查结论。</p>}
     <dl className="review-facts">
-      <dt>员工</dt><dd>{row.employee_id}</dd><dt>店铺</dt><dd>{row.shop_id||'待核实'}</dd>
-      <dt>任务状态</dt><dd>{label(row.state)} · {label(row.binding_state)}</dd>
-      <dt>复查结论</dt><dd>{label(row.outcome)}</dd>
+      <dt>员工</dt><dd>{row.employee_id}</dd><dt>{row.application_id===ritualsApp?'渠道':'店铺'}</dt><dd>{location(row)}</dd>
+      <dt>任务状态</dt><dd>{progress(row)} · {label(row.binding_state)}</dd>
+      <dt>复查结论</dt><dd>{conclusion(row)}</dd>
       <dt>采集情况</dt><dd>{label(row.collection?.state)} · 记录 {row.collection?.recordCount??'—'} 条 · 文件 {row.collection?.fileCount??'—'} 个</dd>
       <dt>结果归档</dt><dd>{label(row.file_archive?.state)}</dd>
       <dt>计算耗时</dt><dd>{ms(row.timing.executionMs)}</dd>

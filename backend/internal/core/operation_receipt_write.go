@@ -305,7 +305,7 @@ func reserveLegacyExecution(tx *gorm.DB, p Principal, input *receiptRequest) (*r
 }
 
 func employeeExecutionReceipt(operationType string) bool {
-	return operationType == "employee-device.approve" || operationType == "task-notification.create" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update" || operationType == "platform-validation.task.create" || operationType == "platform-validation.task.confirm"
+	return operationType == "employee-device.approve" || operationType == "task-notification.create" || operationType == "task-notification.retry" || operationType == "task-notification.cancel" || operationType == "execution.display-name.update" || operationType == "platform-validation.task.create" || operationType == "platform-validation.task.confirm"
 }
 
 func lockManagementActor(tx *gorm.DB, p Principal, operationType string) (Employee, error) {
@@ -375,6 +375,9 @@ func recordCommittedOperation(tx *gorm.DB, row *OperationReceipt, actor Employee
 		}
 		row.ResultType, row.ResultID, row.ResultRevision = receiptString("task-notification"), &obj.ID, &obj.Revision
 		row.ResultEmployeeID, row.ResultBrandID, row.ResultModuleID, row.ResultApplicationID = &obj.EmployeeID, &execution.BrandID, &application.ModuleID, &applicationID
+	case feishuIdentityView:
+		row.ResultType, row.ResultID, row.ResultRevision = receiptString("feishu-identity"), &obj.stateID, &obj.Revision
+		row.ResultEmployeeID = &obj.EmployeeID
 	case Employee:
 		row.ResultType, row.ResultID, row.ResultRevision = receiptString("employee"), &obj.ID, &obj.Revision
 	case Brand:

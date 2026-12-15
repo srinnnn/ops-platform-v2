@@ -23,7 +23,7 @@ CLIENT_FILES = ('app.py', 'review_window.py', 'review_adapter.py', 'review_confi
     'browser_control.py', 'private_data.py', 'native_buttons.py', 'device_identity.py', 'pending_device_binding.py',
     'sit_connection.py', 'sit_device_client.py', 'sit_window.py', 'version.py', 'packaging/installer.py',
     'requirements.txt', 'requirements-lock.txt', 'requirements-build.txt', 'source-provenance.json', 'README.md',
-    'desktop_theme.py', 'assets/baozun-rsc.png', 'packaging_limits.py',
+    'desktop_theme.py', 'assets/baozun-rsc.png', 'assets/baozun-rsc.ico', 'packaging_limits.py',
     'packaging/build_compact_installer.py', 'packaging/native_setup_entry.py',
     'packaging/build_slim_installer.py', 'packaging/slim_setup_entry.py',
     'packaging/slim_transport.py', 'packaging/make_slim_transport.py')
@@ -51,8 +51,8 @@ AF_HCO_FILES = frozenset({
 EXCLUDED_LEGACY_FILES = frozenset({
     'p4/bape_employee.py', 'p4/bape_pilot.py',
     # Exact branches unused by the unchanged AF/HCO child; packaged separately
-    # in the parent's three-brand collector closure.
-    'p4/brand_capture_bridge.py','p4/collector_stop_receipts.py','p4/runtime.py',
+    # in the parent's four-brand collector closure.
+    'p4/brand_capture_bridge.py','p4/collector_stop_receipts.py','p4/rituals_device.py','p4/runtime.py',
     'p4/bape_client_runtime.py','p4/bape_stop_receipts.py',
     'p4/collector_transport.py','p4/bape_stop_protocol.py',
     'p4/biore_archive_worker.py', 'p4/biore_handoff.py',

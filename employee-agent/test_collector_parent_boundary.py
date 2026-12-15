@@ -13,7 +13,18 @@ import p4_components
 
 
 class ParentCollectorBoundaryTests(unittest.TestCase):
-    def test_packaged_sources_execute_all_three_collectors_without_server_packages(self):
+    def test_bundler_searches_the_checked_collector_set_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            spec = build.parent_spec(root, root / 'native-source', root / 'p4-components')
+            parsed = ast.parse(spec.read_text(encoding='utf-8'))
+            analysis = next(n for n in ast.walk(parsed) if isinstance(n, ast.Call)
+                            and isinstance(n.func, ast.Name) and n.func.id == 'Analysis')
+            paths = ast.literal_eval(next(k.value for k in analysis.keywords if k.arg == 'pathex'))
+            self.assertIn(str(root / 'p4-components'), paths)
+            self.assertNotIn(str(build.ROOT.parent / 'functions'), paths)
+
+    def test_packaged_sources_execute_all_four_collectors_without_server_packages(self):
         files=build.p4_assets()
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
@@ -37,7 +48,7 @@ for path in manifest['files']:
   importlib.import_module(path[:-3].replace('/','.'))
 from p4.collector_transport import CollectorSession
 from p4.native_host import DeviceCollectorProxy
-for tool in ('rapido','columbia'):
+for tool in ('rapido','columbia','rituals'):
  bridge=SimpleNamespace(tid='task-'+tool,tool=tool,verify_lease=lambda:None,context=lambda:{'records':[]})
  channel=root/(tool+'.json')
  with CollectorSession(bridge,channel) as session:
@@ -62,12 +73,12 @@ with serve_bape_client(value,h['TOKEN']) as origin,httpx.Client(base_url=origin,
  assert reply.json()['payload']['control_channel']=='CLOSED'
 assert value.closed and value.backend.context is None
 assert not [name for name in sys.modules if any(name==prefix or name.startswith(prefix+'.') for prefix in denied)]
-print('THREE_PARENT_COLLECTORS_NO_SERVER_OR_ENGINE')
+print('FOUR_PARENT_COLLECTORS_NO_SERVER_OR_ENGINE')
 '''
             test=build.ROOT.parent/'functions/p4/tests/test_bape_client_runtime.py'
             result=subprocess.run([sys.executable,'-B','-c',script,str(root),str(test)],capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertIn('THREE_PARENT_COLLECTORS_NO_SERVER_OR_ENGINE',result.stdout)
+            self.assertIn('FOUR_PARENT_COLLECTORS_NO_SERVER_OR_ENGINE',result.stdout)
 
     def test_fixed_closure_rejects_new_legacy_or_server_import(self):
         source=build.ROOT.parent/'functions'

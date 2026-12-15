@@ -68,6 +68,59 @@ class SITDeviceClientTests(unittest.TestCase):
             self.assertNotIn(secret, rendered)
         return caught.exception
 
+    def test_review_starts_six_scopes_bind_brand_to_application(self):
+        from review_link import BRANDS, COLLECTOR_BRANDS
+        scopes = [(brand, 'p4-anf-hco-review') for brand in BRANDS]
+        scopes.extend((brand, app) for app, brand in COLLECTOR_BRANDS.items())
+        self.assertEqual(len(scopes), 6)
+        for brand, app in scopes:
+            for candidate in {application for _, application in scopes}:
+                result = dict(brand_id=brand, application_id=candidate, task_id='a'*32)
+                self.reply(dict(result, available=True, execution_id='execution'))
+                if candidate != app:
+                    with self.assertRaises((ValueError, client.DeviceClientError)):
+                        self.device.take_review(self.identity)
+                    continue
+                url, proof, execution = self.device.take_review(self.identity)
+                self.assertEqual(execution, 'execution')
+                self.assertEqual(url, 'ops-p4-review://start?' + urllib.parse.urlencode(result))
+                self.assertNotIn(proof, url)
+                self.assertEqual(json.loads(self.opener.open.call_args.args[0].data),
+                                 {'code_challenge': client._proof_digest(proof), 'pilot_auto': True})
+
+    def test_only_legacy_validation_reuses_challenge_for_af_hco(self):
+        for brand, app in [('e4df136a99874a164cf5910e8f8921c9','p4-anf-hco-review'),
+                           ('842552234f8c9496f6c55ba2359ae221','p4-rapido-review')]:
+            calls = []
+            def respond(request, **kwargs):
+                calls.append(json.loads(request.data))
+                if len(calls) == 1:
+                    raise urllib.error.HTTPError(request.full_url, 422, 'invalid', {},
+                        io.BytesIO(b'{"error":{"code":"VALIDATION_ERROR"}}'))
+                return Response(dict(available=True,brand_id=brand,application_id=app,task_id='task',
+                                     execution_id='execution'),request.full_url)
+            self.opener.open.side_effect = respond
+            if app == 'p4-anf-hco-review':
+                _, proof, _ = self.device.take_review(self.identity)
+                self.assertEqual(calls[0]['code_challenge'],client._proof_digest(proof))
+            else:
+                with self.assertRaises(ValueError):
+                    self.device.take_review(self.identity)
+            self.assertEqual(calls,[{'code_challenge':calls[0]['code_challenge'],'pilot_auto':True},
+                                    {'code_challenge':calls[0]['code_challenge']}])
+
+    def test_review_no_downgrade_on_other_errors_or_disable(self):
+        for status,code,count in ((401,'VALIDATION_ERROR',1),(403,'PERMISSION_DENIED',1),
+                (422,'OTHER',1),(503,'VALIDATION_ERROR',1),(422,'VALIDATION_ERROR',2)):
+            self.opener.open.reset_mock()
+            self.error(status,code)
+            self.assert_private_error(lambda:self.device.take_review(self.identity))
+            self.assertEqual(self.opener.open.call_count,count)
+        self.opener.open.reset_mock()
+        self.assert_private_error(lambda:self.device.disable_reviews(self.identity))
+        self.assertEqual(self.opener.open.call_count,1)
+        self.assertEqual(json.loads(self.opener.open.call_args.args[0].data),{'enabled':False})
+
     def test_review_pickup_exact_route_transient_challenge_and_scope(self):
         self.opener.open.side_effect = TimeoutError()
         self.assert_private_error(lambda: self.device.take_review(self.identity))
@@ -81,7 +134,7 @@ class SITDeviceClientTests(unittest.TestCase):
         self.assertEqual(url, "ops-p4-review://start?" + urllib.parse.urlencode(scope))
         second = self.opener.open.call_args.args[0]
         self.assertEqual(first.data, second.data)
-        self.assertEqual(json.loads(first.data), {"code_challenge": client._proof_digest(proof)})
+        self.assertEqual(json.loads(first.data), {"code_challenge": client._proof_digest(proof), "pilot_auto": True})
         self.reply({"available": False})
         self.assertIsNone(self.device.take_review(self.identity))
         self.assertNotEqual(first.data, self.opener.open.call_args.args[0].data)

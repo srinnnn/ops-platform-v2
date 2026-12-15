@@ -12,6 +12,12 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 # Portal消费的Core契约
 
+## 计划维护期间的 Core 请求
+
+Portal 仅在同源 Core 请求同时返回 503、`X-Ops-Maintenance: 1` 及 JSON 中 `status=maintenance`、`business_available=false` 时显示维护提示。普通 503、探针成功或网络错误不作为维护信号。此响应不会触发退出，也不会自动重交业务请求。未获明确响应的写请求仍需查询回执。
+
+页面保留能安全保留的输入，允许手动检查。自动检查间隔依次为 5、10、20、30 秒，此后每 30 秒一次。恢复先读取 `/api/core/v1/me`，原账号、角色和当前工作范围通过核对后才能继续。会话过期或账号变化时清空旧工作区，角色或员工版本变化时重新加载。不得凭健康检查恢复业务。
+
 ## P4 三品牌候选接线
 
 三品牌创建弹窗保留任务名称、立即/定时和提醒，先完成原资料准备，再经原同任务 `dispatch` 或 `schedule {due_at}` 接口取得真实执行编号，沿已有名称和提醒接口分别核回执；结果未知不另建任务。仅同员工、品牌、应用、任务、标准和排期的服务端 `NOT_APPLIED` 事实允许恢复原提交；若服务明确 `NOT_SUBMITTED` 且尚未记录任何排期时间，则继续原本地记录的时间，不伪造服务端排期。已有任一服务端排期时间时仍需两处时间与原选择一致；HTTP 403、缺少防伪信息或本地错误本身均不证明未执行。
@@ -53,7 +59,7 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 V1 收尾联调固定 Core `5b97e4b8833ab0283e5fc8e116851d48849206ac`，API 前缀 `/api/core/v1`。工具从固定提交归档。三个管理读取依据文末 V1.1 专项批准，其余能力按各自契约和准入范围处理。
 
-身份：GET /auth/login浏览器跳转，callback由Core处理；GET /me返回employee_id/name/status/is_superadmin/revision。401匿名，其他依赖失败不能假装未登录。POST logout遵守返回logged_out/upstream_revoked；不盲跳上游URL。过期需要重新登录，不自动重放写入。
+身份：GET /auth/login浏览器跳转，callback由Core处理；GET /me返回employee_id/name/status/is_superadmin/revision。401匿名，其他依赖失败不能假装未登录。POST logout 确认 logged_out 后清除本地身份。仅当 upstream_logout 为 BROWSER_REDIRECT_REQUIRED 且地址符合公司 SIT UAC 退出端点、参数与当前 HTTPS 根回调时，浏览器继续前往 UAC。令牌撤销不代表浏览器已退出。过期需要重新登录，不自动重放写入。
 
 Cookie由Core持有，JS只读__Host-ops-core-csrf并发X-CSRF-Token；请求same-origin且拒绝重定向。Token/设备身份不进入浏览器存储。HTTPS/Origin由Core正常校验，无假员工头。
 
@@ -83,7 +89,7 @@ ApiError保留HTTP status、code、requestId、outcome和服务端严格boolean�
 | POST /files | Multipart 顺序为 brand_id、module_id、application_id、可选 task_id、可选 previous_file_id、file。使用幂等键，由浏览器生成 boundary |
 | 文件元数据与下载 | GET /files/{id}/metadata?brand_id；POST /files/{id}/access-authorizations；GET /files/{id}/content?brand_id&authorization_id |
 
-员工登记使用 Core `6ec9a47` 的契约。新增从 `POST /employees` 一次提交姓名和可选的 `uac_login`。补登记使用 `PATCH /employees/{employee_id}`，请求仅包含 `uac_login`、当前 `expected_revision` 和 `reason`。登记写入沿用 CSRF、幂等键和受控写入门禁；配置启用时沿用 Operation-Id。单独登记不递增员工版本，Portal 除核对员工记录外还读取登记状态；无法读回时保持现有核验流程。Core 不返回登录名原文。登记与超级管理员授权分别处理。
+员工登记使用 Core `6ec9a47` 的契约。新增从 `POST /employees` 一次提交姓名和可选的 `uac_login`。补登记使用 `PATCH /employees/{employee_id}`，请求仅包含 `uac_login`、当前 `expected_revision` 和 `reason`。登记写入沿用 CSRF、幂等键和受控写入门禁；配置启用时沿用 Operation-Id。单独登记不递增员工版本，Portal 除核对员工记录外还读取登记状态；无法读回时保持现有核验流程。仅超管登记状态接口返回可选 work_id（登记的工号或拼音，登录后取已验证的 preferred_username）和 uac_id（已验证的 sub）。缺值时不回退到 employee_id。登记与超级管理员授权分别处理。
 
 上一整改批次在 Core `0254aeca3edcf2ea475f8f76afb2def7ee9f6ec7` 完成静态核对与 47 次合成 HTTPS 请求。本批验证记录见实施状态。
 
@@ -243,7 +249,7 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 ### AF/HCO 原表准备与恢复
 
-当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，普通员工本人提醒及超级管理员选员工的规则不变。
+当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，五品牌共用下述通知规则。
 
 原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。仅当用户再次点击读取且确认原草稿为 `NOT_STAGED`、未冻结、身份及文件一致，才允许原键补传。可先选择已核对的工作表、标记与列，读取列值、预览与提交须等原件核验通过。其余状态不补传。筛选与预览沿现有接口传 `{preparation_id,selection}`，确认时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
 
@@ -259,9 +265,9 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 ### A17 通用任务提醒接线
 
-员工勾选“通过飞书提醒我”后，通过 `GET /me/task-notification-self?brand_id=...&application_id=...` 自动取得登录员工已核实的本人绑定，AF/HCO 活动复查默认选中本人，普通员工也可搜索并多选同一品牌应用范围内的员工。其他应用普通员工仍仅可选本人。超级管理员通过 `/me/task-notification-employees?brand_id=...&application_id=...&q=...` 搜索并选择员工，不能手填收件标识。仅唯一有效的本人绑定可以提交；未绑定、重复绑定或读取失败时阻止带提醒提交。创建入口保存品牌、应用、员工及授权快照；范围或授权快照改变立即撤销旧选择。定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
+员工勾选“通过飞书提醒我”后，通过 `GET /me/task-notification-self?brand_id=...&application_id=...` 自动取得登录员工已核实的本人绑定，AF、HCO、BAPE、Rapido、Columbia 复查默认选中本人。可按姓名或工号搜索并多选同品牌应用内有查看权限的在职员工。未关联显示原因。使用上次接收人时 GET /me/task-notification-last，由 Core 重查范围及绑定。其他应用普通员工仍仅可选本人。超级管理员通过 `/me/task-notification-employees?brand_id=...&application_id=...&q=...` 搜索并选择员工，不能手填收件标识。仅唯一有效的本人绑定可以提交；未绑定、重复绑定或读取失败时阻止带提醒提交。创建入口保存品牌、应用、员工及授权快照；范围或授权快照改变立即撤销旧选择。五品牌复查定时由服务端向本人提前五分钟提醒，其他定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
 
-既有本机复查入口确认并取得真实 `execution_id` 后，调用 `POST /me/executions/{execution_id}/notifications`，AF/HCO 勾选提醒后提交 `{recipient_id,include_result:true,additional_recipient_ids?,remind_at?}`，首位以外至多再选 19 人。回读时一并核对完整名单与结果提醒选项。仅本人通知附登录后可见的结果入口，其他同事收到结论和文件归档状态。其他应用继续提交 `{recipient_id,remind_at?}`，携带持久保存的 `Operation-Id` 与 `Idempotency-Key`。首次响应和同键重放响应不视为送达证明：读取原 `/operations/{operation_id}` 的 COMMITTED 回执，再 GET 同执行通知核对原接收人、时间和模式，按服务端 `result_ref.execution_id` 核对对象及版本并完成 OBJECT_VERIFIED，释放写入门禁。通知 ACCEPTED、UNKNOWN、SUPPRESSED 等保持 Core 原语义，页面保存成功不等于飞书送达。
+既有本机复查入口确认并取得真实 `execution_id` 后，调用 `POST /me/executions/{execution_id}/notifications`，五品牌复查勾选提醒后提交 `{recipient_id,include_result:true,additional_recipient_ids?,remind_at?}`，首位以外至多再选 19 人。回读时一并核对完整名单与结果提醒选项。仅本人通知附登录后可见的结果入口，其他同事仅收到授权摘要。详情从同路径 /history 读取投递状态，仅对明确拒绝且无消息编号的记录确认后 POST /retry，待确认只读原回执。员工管理通过 /employees/{employee_id}/feishu-identity 查看状态，/recheck 重新匹配，/revoke 按当前关联编号和版本撤销。其他应用继续提交 `{recipient_id,remind_at?}`，携带持久保存的 `Operation-Id` 与 `Idempotency-Key`。首次响应和同键重放响应不视为送达证明：读取原 `/operations/{operation_id}` 的 COMMITTED 回执，再 GET 同执行通知核对原接收人、时间和模式，按服务端 `result_ref.execution_id` 核对对象及版本并完成 OBJECT_VERIFIED，释放写入门禁。通知 ACCEPTED、UNKNOWN、SUPPRESSED 等保持 Core 原语义，页面保存成功不等于飞书送达。
 
 断线恢复仅查询原操作回执；PENDING/UNKNOWN/NOT_APPLIED 不自动换键重送。原回执不存在时才使用原键提交。草稿POST响应丢失后按原草稿键与文件身份恢复并绑定准备设置，历史任务不能继承新任务的接收人。默认基础版仍拒绝未发布历史业务入口；本机 local-biore 接线不代表专项发布获准。
 
@@ -291,3 +297,7 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 数仓权限变更同时展示数据集与目标员工编号，未记录授权方向时不推断授予或撤销。文件事件保留关联任务编号。P4 业务执行明细中，`ops-p4-review` 的 `review.result` 处于 `partial` 时显示复查结果待确认。使用统计缺少明细，不推断复查结论。
 
 管理端按已登记品牌应用读取列表、独立汇总和详情。使用 date_basis=task_created 的创建日口径。缺失、部分覆盖和已接入零值分别显示。使用统计按北京时间日期读取，常规五分钟刷新。下载页和构建脚本共享 employeeClientReleases.json，新版不匹配时停止提供下载，历史 0.3.0 仅供留档核验。
+
+### 管理中心审计展示
+
+使用统计按事件数展示登录失败，成功登录人数按员工去重。设备绑定审计显示绑定时员工机版本，缺少有效版本时显示“未记录”。Rituals 独立显示核验不完整笔数，汇总不可信时仍可查看已核实的任务明细。

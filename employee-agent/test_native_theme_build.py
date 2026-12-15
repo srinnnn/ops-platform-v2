@@ -19,7 +19,7 @@ class NativeThemeBuildTests(unittest.TestCase):
             archives=list(output.glob('*.zip'))
             self.assertEqual(len(archives),1)
             with ZipFile(archives[0]) as archive:
-                for name in ('desktop_theme.py','assets/baozun-rsc.png'):
+                for name in ('desktop_theme.py','assets/baozun-rsc.png','assets/baozun-rsc.ico'):
                     matches=[path for path in archive.namelist() if path.endswith('employee-agent/'+name)]
                     self.assertEqual(len(matches),1)
                     self.assertEqual(archive.read(matches[0]),(native.ROOT/name).read_bytes())
@@ -39,6 +39,7 @@ class NativeThemeBuildTests(unittest.TestCase):
             def compile(argv,**kwargs):
                 calls.append(argv)
                 spec=Path(argv[-1]).read_text(encoding='utf-8')
+                self.assertIn('icon='+repr(str(native.ROOT/'assets/baozun-rsc.ico')),spec)
                 self.assertIn('assets',spec);self.assertIn('p4-components',spec)
                 self.assertEqual((out/'native-source/assets/baozun-rsc.png').read_bytes(),(native.ROOT/'assets/baozun-rsc.png').read_bytes())
                 layout=out/'client/app';(layout/'_internal').mkdir(parents=True)

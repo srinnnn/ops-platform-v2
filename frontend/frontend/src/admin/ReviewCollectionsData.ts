@@ -2,6 +2,7 @@ import {ApiError,coreRequest} from '../api/core';
 import {readReviewCollection,readReviewCollections,reviewApplication,type ReviewCollection,type ReviewSource,type ReviewException} from '../api/reviewCollections';
 import type {ReviewAuditEvent,ReviewReceiptTrace,TraceSource} from '../api/reviewAuditTrace';
 import {validProjection} from '../api/managementCoverage';
+import {isRituals,ritualsApp} from '../workspace/rituals/task';
 import {registeredReviewTool} from '../workspace/reviewEnrollment';
 
 const path='/admin/review-collections';
@@ -12,14 +13,15 @@ const pilotApps=[
 const activities=new Map([['e4df136a99874a164cf5910e8f8921c9','AF'],['ac21743329a6a4f80f7be4438c19c5ef','HCO']]);
 export function reviewScope(brand:string,application?:string) {
   const activity=activities.get(brand);
-  const app=activity ? [reviewApplication,activity+' 活动复查'] : pilotApps.find(([id])=>registeredReviewTool(brand,id));
+  const app=activity ? [reviewApplication,activity+' 活动复查'] :
+    isRituals(brand,ritualsApp) ? [ritualsApp,'Rituals 上新价格复查'] : pilotApps.find(([id])=>registeredReviewTool(brand,id));
   if (!app || (application && application!==app[0])) return;
   return {brand,application:app[0],label:app[1]};
 }
 
 export type Range={brand:string;application:string;actor:string;from:string;to:string;employee:string;state:string;exception:ReviewException|''};
 type Outcome='PASS'|'FAIL'|'UNKNOWN';
-export type Stats={source_state:'AVAILABLE'|'NO_DATA'|'PARTIAL';total:number;outcomes:Record<Outcome,number>;
+export type Stats={source_state:'AVAILABLE'|'NO_DATA'|'PARTIAL';total:number;outcomes:Record<Outcome,number> & {INCOMPLETE?:number};
   technical_failure_count:number;business_difference_count:number;
   exception_count:number;result_count:number;collection_complete:number;collection_incomplete:number;collection_unknown:number;
   archive_verified:number;archive_pending:number;archive_unknown:number};
@@ -28,7 +30,7 @@ type Upload=Pick<ReviewReceiptTrace,'operation_id'|'operation_type'|'state'> & {
 type PilotTrace={coverage:'CONFIRMED_ONLINE_LINKS_ONLY';operation_receipts:TraceSource<Upload>;audit_events:TraceSource<ReviewAuditEvent>};
 type Pilot={
   task_id:string;brand_id:string;application_id:string;employee_id:string;shop_id:string;state:string;operation:string;
-  source_state:'AVAILABLE'|'UNKNOWN';binding_state:string;created_at:string|null;outcome:Outcome;
+  source_state:'AVAILABLE'|'UNKNOWN';binding_state:string;created_at:string|null;outcome:Outcome|'INCOMPLETE';
   collection:{state:string;recordCount:number|null;fileCount:number|null;coupon_shop_scope?:string;coupon_brand_scope?:string}|null;
   timing:{executionMs:number|null;deliveryMs:number|null};file_archive:{state:string}|null;trace?:PilotTrace;
 };
@@ -74,20 +76,25 @@ export async function summary(scope:Range,signal:AbortSignal) {
   if (data?.source_state==='NOT_CONNECTED'||data?.source_state==='UNAVAILABLE') return data;
   if (!data || !['AVAILABLE','NO_DATA','PARTIAL'].includes(data.source_state) || !data.outcomes) throw invalid();
   const {total,outcomes,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown}=data;
+  const rituals=scope.application===ritualsApp;
+  if(rituals?!count(outcomes.INCOMPLETE):outcomes.INCOMPLETE!==undefined)throw invalid();
+  const incomplete=outcomes.INCOMPLETE??0;
   if (![total,outcomes.PASS,outcomes.FAIL,outcomes.UNKNOWN,data.exception_count,data.result_count,data.technical_failure_count,data.business_difference_count,
     collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown]
-    .every(n=>count(n)&&n<=total) || outcomes.PASS+outcomes.FAIL+outcomes.UNKNOWN!==total ||
+    .every(n=>count(n)&&n<=total) || outcomes.PASS+outcomes.FAIL+outcomes.UNKNOWN+incomplete!==total ||
     collection_complete+collection_incomplete+collection_unknown!==total ||
     archive_verified+archive_pending+archive_unknown!==total || (data.source_state==='NO_DATA'&&total!==0) ||
     data.technical_failure_count>data.exception_count || data.business_difference_count>data.exception_count ||
-    data.business_difference_count!==outcomes.FAIL || data.result_count<outcomes.PASS+outcomes.FAIL) throw invalid();
+    data.business_difference_count!==outcomes.FAIL || data.result_count<outcomes.PASS+outcomes.FAIL+incomplete ||
+    data.technical_failure_count<incomplete) throw invalid();
   return data;
 }
 
 function pilot(row:Pilot,scope:Range) {
   if(!row || !id(row.task_id)||!id(row.employee_id)||row.brand_id!==scope.brand||row.application_id!==scope.application||
      (scope.employee && scope.employee!==row.employee_id)||(scope.state && scope.state!==row.state)||
-     !['AVAILABLE','UNKNOWN'].includes(row.source_state)||!['PASS','FAIL','UNKNOWN'].includes(row.outcome)||
+     !['AVAILABLE','UNKNOWN'].includes(row.source_state)||
+     !(['PASS','FAIL','UNKNOWN'].includes(row.outcome)||scope.application===ritualsApp&&row.outcome==='INCOMPLETE')||
      !['BOUND','NOT_BOUND','REVOKED','CONFLICT'].includes(row.binding_state)||!id(row.state)||
      (row.outcome!=='UNKNOWN'&&(row.binding_state!=='BOUND'||row.source_state!=='AVAILABLE'))||
      (row.source_state==='AVAILABLE'&&(!id(row.shop_id)||!id(row.operation)))||

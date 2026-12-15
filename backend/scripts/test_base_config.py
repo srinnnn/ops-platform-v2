@@ -62,6 +62,32 @@ class BaseConfigTest(unittest.TestCase):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
             )
 
+    def test_rituals_only_as_exact_sixth_workspace(self):
+        config = enrolled_profile()
+        ref = "bee-rituals-workspace"
+        bindings = config["secret_provider"]["bindings"]
+        bindings[ref] = "OPS_CORE_TASK_WORKSPACE_RITUALS_SECRET_SHA256"
+        self.assertNotEqual(self.run_profile(config).returncode, 0)
+        scope = dict(brand_id="6fda585d42e1e842fcdc26a34888c3be", application_id="rituals-price-audit")
+        workload = config["shared_workload"]
+        workload["review_pilots"].append(dict(scope))
+        workload["workspace_scopes"].append(dict(scope, module_id="P4", verifier_ref=ref))
+        config["portable_review_closure_scopes"].append(dict(scope))
+        self.assertEqual(self.run_profile(config).returncode, 0)
+        for rows in (workload["review_pilots"], workload["workspace_scopes"],
+                     config["portable_review_closure_scopes"], config["released_review_scopes"]):
+            rows.append(dict(scope))
+            self.assertNotEqual(self.run_profile(config).returncode, 0)
+            rows.pop()
+            rows.reverse()
+            if len(rows) == 6:
+                self.assertNotEqual(self.run_profile(config).returncode, 0)
+            rows.reverse()
+        bindings[ref] = "OPS_CORE_TASK_WORKSPACE_BAPE_SECRET_SHA256"
+        self.assertNotEqual(self.run_profile(config).returncode, 0)
+        del bindings[ref]
+        self.assertNotEqual(self.run_profile(config).returncode, 0)
+
     def test_receipts_required_and_upload_explicit(self):
         for value in ({}, {"operation_receipts": False}, {"operation_receipts": True},
                       {"operation_receipts": True, "operation_receipt_uploads": False},

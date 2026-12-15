@@ -87,8 +87,6 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
     verification_seconds = perf_counter() - verification_started
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(local) / 'OpsPlatformAgent/p4-review', review_profiles=True)
-    from review_configuration import installed_review_environment
-    env = installed_review_environment(data, env)
     logs = data / 'launches'; logs.mkdir(exist_ok=True)
     destination = reject_path(logs / (uuid4().hex + '.jsonl'))
     # Manual protocol launches have their own parent process. Serialize them
@@ -104,10 +102,8 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
         argv = [str(payload / 'runtime/python.exe'), '-I', '-S', '-B', str(payload / 'code/employee-agent/review_child.py'), '--review-url', start_url]
         if approved_verifier is not None:
             argv.append('--read-approval')
-        allowed = {'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
-                   'COMMONPROGRAMFILES', 'COMSPEC', 'PATH', 'P4_ANF_LOCAL_TOOL_BEARER', 'ANF_P4_STOP_SIGNERS_JSON'}
-        child_env = {k:v for k,v in env.items() if k.upper() in allowed}
-        child_env['PYTHONDONTWRITEBYTECODE'] = '1'
+        from review_configuration import child_environment
+        child_env = child_environment(env)
         record('STARTING', launch_started_at=launch_started_at,
                payload_verification_seconds=round(verification_seconds, 6))
         if stop is not None and stop.is_set():

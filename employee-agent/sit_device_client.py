@@ -25,6 +25,10 @@ class DeviceClientError(RuntimeError):
     pass
 
 
+class _LegacyReviewPoll(DeviceClientError):
+    pass
+
+
 class DeviceBindingNotReady(DeviceClientError):
     pass
 
@@ -163,6 +167,12 @@ class SITDeviceClient:
                     if len(raw) > _LIMIT:
                         raise DeviceClientError(_ERROR)
                     details = json.loads(raw, object_pairs_hook=_object)
+                    if (identity is not None and path == own + "/review-starts" and method == "POST"
+                            and isinstance(body, dict) and body.get("pilot_auto") is True
+                            and error.code == 422 and error.geturl() == url and type(details) is dict
+                            and type(details.get("error")) is dict
+                            and details["error"].get("code") == "VALIDATION_ERROR"):
+                        raise _LegacyReviewPoll(_ERROR) from None
                     if (identity is None and error.code == 404 and type(details) is dict and
                             type(details.get("error")) is dict and details["error"].get("code") == "DEVICE_BINDING_NOT_READY"):
                         raise DeviceBindingNotReady("请先在公司登录页面批准此设备，再使用原绑定请求继续。") from None
@@ -179,7 +189,7 @@ class SITDeviceClient:
             if type(result) is not dict:
                 raise DeviceClientError(_ERROR)
             return result
-        except DeviceBindingNotReady:
+        except (DeviceBindingNotReady, _LegacyReviewPoll):
             raise
         except Exception:
             # No response contents, URL, headers, verifier or credential enter errors.
@@ -214,7 +224,7 @@ class SITDeviceClient:
             raise DeviceClientError(_ERROR)
 
     def take_review(self, identity):
-        from review_link import validate_native_review_link
+        from review_link import validate_dispatch_link, validate_native_review_link
         path = _own(identity) + "/review-starts"
         now = time.monotonic()
         pending = self._pending_review
@@ -222,7 +232,14 @@ class SITDeviceClient:
             pending = (identity, now + 180, secrets.token_urlsafe(32))
             self._pending_review = pending
         proof = pending[2]
-        reply = self._request("POST", path, {"code_challenge": _proof_digest(proof)}, identity)
+        challenge = _proof_digest(proof)
+        validate = validate_dispatch_link
+        try:
+            reply = self._request("POST", path, {"code_challenge": challenge, "pilot_auto": True}, identity)
+        except _LegacyReviewPoll:
+            # Older Core rejects unknown fields before recording presence or allocating a grant.
+            validate = validate_native_review_link
+            reply = self._request("POST", path, {"code_challenge": challenge}, identity)
         if set(reply) == {"available"} and reply["available"] is False:
             self._pending_review = None
             return None
@@ -232,7 +249,7 @@ class SITDeviceClient:
             raise DeviceClientError(_ERROR)
         scope = {k: reply[k] for k in ("brand_id", "application_id", "task_id")}
         url = "ops-p4-review://start?" + urllib.parse.urlencode(scope)
-        if validate_native_review_link(url) != scope:
+        if validate(url) != scope:
             raise DeviceClientError(_ERROR)
         self._pending_review = None
         return url, proof, reply["execution_id"]

@@ -42,7 +42,7 @@ func reviewCollectionReceiptTrace(db *gorm.DB, scope workspaceScope, row service
 	named := db.Where("1 = 0")
 	if executionID != "" {
 		for pattern, route := range receiptRoutes {
-			if pattern != "PUT /api/core/v1/me/executions/{execution_id}/display-name" && pattern != "POST /api/core/v1/me/executions/{execution_id}/notifications" && pattern != "POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations" {
+			if pattern != "PUT /api/core/v1/me/executions/{execution_id}/display-name" && pattern != "POST /api/core/v1/me/executions/{execution_id}/notifications" && pattern != "POST /api/core/v1/me/executions/{execution_id}/notifications/retry" && pattern != "POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations" {
 				continue
 			}
 			named = named.Or("(operation_receipts.operation_type = ? AND EXISTS (SELECT 1 FROM operation_replay_keys k WHERE k.operation_id_hash = operation_receipts.operation_id_hash AND k.employee_id = operation_receipts.employee_id AND k.operation_type = operation_receipts.operation_type AND k.legacy_scope_hash = ? AND k.scope_hash = ?))", route.operationType, textHash(route.scope+":"+executionID), textHash(string(appendReceiptJCS(nil, []string{executionID}))))
@@ -174,7 +174,7 @@ func reviewCollectionAuditTrace(db *gorm.DB, scope workspaceScope, row serviceTa
 				return invalid
 			}
 		}
-		if !reviewTraceAuditID(event.ID) || !release && !assignment && !contains([]string{"execute", "file.upload", "file.download", "execution.display-name.update", "task-notification.create", "task-notification.cancel", "task-notification.delivery", "automation.expiry", "automation.execution.submit", "automation.execution.cancel", "automation.execution.reconciled", "automation.lease.renew", "automation.execution.event", "automation.execution.closure", "automation.review_closure.register", "automation.review_closure.release"}, event.Action) || event.OccurredAt.IsZero() || !contains([]string{"success", "failed", "cancelled", "partial"}, event.Status) || event.ExecutionID != nil && *event.ExecutionID != executionID || event.TaskID != nil && *event.TaskID != row.TaskID {
+		if !reviewTraceAuditID(event.ID) || !release && !assignment && !contains([]string{"execute", "file.upload", "file.download", "execution.display-name.update", "task-notification.create", "task-notification.cancel", "task-notification.delivery", "task-notification.retry", "task-notification.ack", "automation.expiry", "automation.execution.submit", "automation.execution.cancel", "automation.execution.reconciled", "automation.lease.renew", "automation.execution.event", "automation.execution.closure", "automation.review_closure.register", "automation.review_closure.release"}, event.Action) || event.OccurredAt.IsZero() || !contains([]string{"success", "failed", "cancelled", "partial"}, event.Status) || event.ExecutionID != nil && *event.ExecutionID != executionID || event.TaskID != nil && *event.TaskID != row.TaskID {
 			return invalid
 		}
 		if schedule || event.Action == "automation.execution.submit" && event.ScheduleID != nil {

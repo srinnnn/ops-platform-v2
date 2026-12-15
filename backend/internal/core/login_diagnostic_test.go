@@ -100,13 +100,41 @@ func TestLoginCallbackDiagnostics(t *testing.T) {
 	}
 }
 
+func TestLoginFailureAuditOnlyCountsConsumedAttempt(t *testing.T) {
+	f := oidcTestFixture(t)
+	state := f.start(t)
+	for i := 0; i < 2; i++ {
+		res, err := f.browser.Get(f.server.URL + "/api/core/v1/auth/callback?state=" + state + "&error=access_denied")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode < 400 {
+			t.Fatal(res.StatusCode)
+		}
+	}
+	var events []AuditEvent
+	if err := f.app.DB.Where("action = ?", "identity.login.failed").Find(&events).Error; err != nil || len(events) != 1 {
+		t.Fatal(err, len(events))
+	}
+	ev := events[0]
+	if ev.Status != "failed" || ev.ActorID != "" || ev.Category != "AUTHENTICATION" || len(ev.Details) != 2 || ev.Details["stage"] != "callback" || ev.Details["request_id"] == nil {
+		t.Fatal("unexpected login failure details", ev.Details)
+	}
+}
+
 func TestLoginAuditFailureRollsBackSession(t *testing.T) {
 	f := oidcTestFixture(t)
+	enableDomainAccountFixture(t, f.app)
+	f.preferredUsername = "fixture.login"
 	if err := f.app.DB.Exec("CREATE TRIGGER block_login_audit BEFORE INSERT ON audit_events WHEN NEW.action='identity.login.success' BEGIN SELECT RAISE(ABORT,'fixture'); END").Error; err != nil {
 		t.Fatal(err)
 	}
 	if status := f.callback(t, f.start(t)); status != 503 || validationSessionCount(t, f) != 0 {
 		t.Fatalf("unexpected session after failed audit: %d", status)
+	}
+	if got, err := f.app.adminLoginRegistration(f.app.DB, "synthetic-employee"); err != nil || len(got) != 2 {
+		t.Fatal("login identifiers were not rolled back with the session", err)
 	}
 }
 

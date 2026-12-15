@@ -38,6 +38,10 @@ function auditObject(row: AuditRow) {
 }
 function relatedObjects(row: AuditRow): [string, string][] {
   if (row.category !== 'MANAGEMENT') return [];
+  if (row.action === 'employee-device.redeem' && row.source_application === 'ops-core') {
+    const version = auditID(row,'runtime_version');
+    return [['绑定时员工机版本', version && /^\d+\.\d+\.\d+$/.test(version) ? version : '未记录']];
+  }
   if (row.action === 'warehouse.dataset.grant') {
     const employee = auditID(row, 'employee_id');
     if (employee) return [['目标员工', employee]];

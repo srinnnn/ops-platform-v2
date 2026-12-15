@@ -14,7 +14,7 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 	if method != "get" || path != base && path != base+"/summary" && path != base+"/{task_id}" {
 		return
 	}
-	op["description"] = "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result."
+	op["description"] = "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result."
 	for _, name := range []string{"brand_id", "application_id", "employee_id", "state", "operation", "from", "to"} {
 		value := map[string]any{"type": "string"}
 		if name == "from" || name == "to" {
@@ -57,7 +57,7 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 			result["properties"].(map[string]any)["application_id"] = map[string]any{"type": "string", "not": map[string]any{"const": "p4-anf-hco-review"}}
 		}
 		result = map[string]any{"oneOf": []any{result, afReviewCollectionResponseSchema(path)}}
-		op["description"] = op["description"].(string) + " Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract."
+		op["description"] = op["description"].(string) + " Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the registered collector FUNCTIONS producer contract."
 	}
 	op["parameters"] = append(params,
 		map[string]any{"name": "date_basis", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"task_created"}}},

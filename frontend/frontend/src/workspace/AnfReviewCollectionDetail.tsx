@@ -4,6 +4,7 @@ import ReviewResultDetail from './ReviewResultDetail';
 import ReviewCollectionFiles from './ReviewCollectionFiles';
 import ReviewInputDetail from './ReviewInputDetail';
 import ReviewTaskTrace from './ReviewTaskTrace';
+import TaskNotificationHistory from './TaskNotificationHistory';
 
 const states: Record<string, string> = {AWAITING_ORIGINAL:'等待原表', PREPARED:'准备完成', SCHEDULED:'已排期', BLOCKED:'排期已阻止', QUEUED:'待执行', CLAIMED:'已领取',
   RUNNING:'执行中', WAITING_FOR_USER:'等待员工确认', AUTH_EXPIRED:'登录已过期', UPLOAD_PENDING:'待上传', VALIDATING:'核验中',
@@ -53,5 +54,7 @@ export function CollectionDetail({task,actorId,admin=false}: {task: ReviewCollec
     {admin&&<ReviewTaskTrace trace={task.trace}/>}
     <ReviewResultDetail result={task.review_result}/>
     {actorId&&<ReviewCollectionFiles task={task} actorId={actorId}/>}
+    {!admin && actorId===task.employee_id && task.execution_id &&
+      <TaskNotificationHistory actor={actorId} execution={task.execution_id}/>}
   </section>;
 }

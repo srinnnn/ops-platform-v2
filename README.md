@@ -1,5 +1,7 @@
 # OPS PLATFORM V2.0 · 品牌运营中台
 
+飞书关联与五品牌任务提醒已在独立分支本地开发，尚未上线。接入条件见 [Core 开发说明](backend/docs/DEVELOPMENT.md#feishu-notifications)。
+
 为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。
 
 ## 开发进度 · 2026-12-15
@@ -9,6 +11,7 @@
 | 范围 | 最新记录 |
 | --- | --- |
 | Windows 员工机 | [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。本分支下载和构建只选 0.3.1，已核[固定来源与安装包摘要](frontend/frontend/src/downloads/employeeClientReleases.json)。SIT 下载、安装及设备回读待验 |
+| Rituals 新品核价 | 源码候选。运营确认 PDF 标准后，由员工机采集小程序与微信小店价格，中台核价并归档。未发版，待配置与实店核验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |
 | 数据与日志 | [本地候选](docs/ADMIN-COVERAGE.md#candidate)新增字典查询、合并日报、图片保存与排序复核批次审计。活跃与业务趋势仍需核实正式来源。基础阶段 24/24 仅为历史里程碑 |
 
@@ -73,6 +76,8 @@ flowchart TD
 > **关于历史代码**：仓库内保留了 P1–P4 等旧业务代码，它们默认处于**未上架（OFFLINE）**状态，代码存在不代表功能可用。修改公共层时，请先确认调用关系，不要看到旧名称就直接删除。
 
 ---
+
+[计划维护响应程序](backend/docs/API_CONTRACT.md#maintenance)与 Core 独立构建。Portal 收到明确的维护响应后提示用户并自动检查恢复状态。环境接入与切换需要单独验收。
 
 ## 本地开发与验证
 
@@ -143,5 +148,6 @@ bash scripts/base-system.sh
 
 ### 常用文档
 - **规范与治理**：[规则索引](RULES-INDEX.md) · [远程交付规范](governance/zh-CN/remote-delivery-policy.md) · [分支状态登记](governance/branch-register.json)
+- [计划维护与恢复标准](governance/zh-CN/remote-delivery-policy.md#maintenance) · [Planned maintenance and recovery](governance/en-US/remote-delivery-policy.md#maintenance)
 - **接口与数据**：[Core OpenAPI](backend/docs/openapi.json) · [Portal API 契约](frontend/docs/API_CONTRACT.md) · [Core 数据库说明](backend/docs/DATABASE.md) · [统一数据库说明](docs/DATABASE.md)
 - **历史记录**：[版本变更记录 CHANGELOG](docs/CHANGELOG.md) · [历史迁移治理](governance/zh-CN/migration.md) · [历史稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md) · [早期六节点记录](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)

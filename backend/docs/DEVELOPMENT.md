@@ -719,19 +719,20 @@ Portal 使用既有品牌工具集接口获取员工采集包，按清单内下�
 
 使用合成身份验证登录诊断可运行 `go test ./internal/core ./internal/logging -run "Test(Login|SuperadminUACEnrollmentThroughLogin)"`。测试覆盖浏览器标记、过期、重复回调、首次和后续匹配、会话与审计写入回滚，以及日志序列化字段限制。
 
+<a id="feishu-notifications"></a>
 ## 飞书发送组件候选
 
-internal/feishu 提供企业自建应用的文本发送组件。仅连接飞书官方 HTTPS 域名，取得并缓存应用访问令牌，支持个人 open_id 与群 chat_id，拒绝重定向。调用者负责已授权的接收对象、持久化投递编号和正文。不同接收对象或事件必须使用不同编号。ACCEPTED 表示飞书返回有效消息编号，不能证明接收方已读。断线、歧义响应等保留 UNKNOWN，组件不自动重发。
+internal/feishu 提供企业自建应用的通讯录查询与卡片发送组件。仅连接飞书官方 HTTPS 域名，取得并缓存应用访问令牌，支持个人 open_id 与群 chat_id，拒绝重定向。调用者负责已授权的接收对象、持久化投递编号和正文。不同接收对象或事件必须使用不同编号。ACCEPTED 表示飞书返回有效消息编号，不能证明接收方已读。断线、歧义响应等保留 UNKNOWN，组件不自动重发。
 
-本组件尚未接入 Core 后台任务、运行配置或提醒迁移。A15 仍待完整接线和获准范围内的真实送达验证。现有 API、数据库和部署行为未变化。应用密钥仅由服务端密钥管理注入，不写入仓库或浏览器页面。
+上线前核对 [飞书员工筛选](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/directory-v1/employee/filter) 的 directory:employee:list、工号 work.job_number、人事状态 work.staff_status、激活状态 base.active_status 和离职状态 base.is_resigned 的读取权限及通讯录可见范围。应用可用范围不能证明这些权限。另需已授权机器人发送能力和可信人事工号来源。先核实 0027 迁移及历史绑定，未授权时不得填入真实工号、绑定或发送消息。应用密钥仅由服务端密钥管理注入，不写入仓库或浏览器页面。
 
 隔离验证使用 go test ./internal/feishu -count=1 和 go vet ./internal/feishu，HTTP 由内存传输替身提供，不访问真实飞书。
 
 ## A15 自动触发接线候选
 
-已新增提醒持久化、员工接口、回执反查和主进程后台接线。配置 task_notifications 使用 app_id 和 secret_ref；采用 bee-env 时，secret_provider.bindings 必须将该 secret_ref 独立映射至 OPS_CORE_TASK_NOTIFICATION_APP_SECRET，并由平台按秘密变量注入。未配置通知时不读取该变量，不能保留多余映射；缺值或角色错配会拒绝初始化。不得把真实密钥写入配置或输出。须先通过受信途径配置当前员工/品牌/应用的接收绑定，显式执行 migrate 顺序安装 0022_platform_task_notifications 和 0023_task_notification_requests。0023 保留旧提醒值并回填原显式请求摘要；启动不自动迁移。未在上海 SIT 执行配置、迁移或部署。
+已新增提醒持久化、员工接口、回执反查和主进程后台接线。配置 task_notifications 使用 app_id 和 secret_ref；采用 bee-env 时，secret_provider.bindings 必须将该 secret_ref 独立映射至 OPS_CORE_TASK_NOTIFICATION_APP_SECRET，并由平台按秘密变量注入。未配置通知时不读取该变量，不能保留多余映射；缺值或角色错配会拒绝初始化。不得把真实密钥写入配置或输出。须先通过受信途径配置当前员工/品牌/应用的接收绑定，显式执行 migrate 顺序安装 0022_platform_task_notifications、0023_task_notification_requests 和 0027_feishu_employee_identities。0023 保留旧提醒值并回填原显式请求摘要；启动不自动迁移。未在上海 SIT 执行配置、迁移或部署。
 
-定向验证使用 go test -tags baseplatform ./internal/core -run TestTaskNotifications -count=1。PostgreSQL 并发验收使用独立无网络合成库，真实飞书端到端验收另外绑定固定源码、明确获准的接收对象与单次投递证据。后台启动方法不依赖浏览器轮询。前述单独发送组件候选的未接线说明为当时状态，当前以本节为准。
+定向验证使用 go test -tags baseplatform ./internal/core -run TestTaskNotifications -count=1。PostgreSQL 并发验收使用独立无网络合成库，真实飞书端到端验收另外绑定固定源码、明确获准的接收对象与单次投递证据。后台启动方法不依赖浏览器轮询。
 
 A17 立即提醒无需前端提供 remind_at；该字段省略时服务端排队，immediate 响应标记立即模式。幂等回执重放后按 result_ref.execution_id 回读通知并确认原操作，不新建重复提醒。命令迁移及启动门禁验证：go test -tags baseplatform ./cmd/core -run TestTaskNotificationExplicitMigrationCLI -count=1。所有定向测试使用合成发送器，不发送真实飞书消息。
 

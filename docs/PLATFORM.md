@@ -59,7 +59,7 @@ flowchart TD
 | 登录与选范围 | 公司 UAC 验证身份，Core 匹配预先开通的员工，按品牌、应用、模块、操作和有效期判断权限。Portal 据此显示入口 |
 | 发起操作 | 简单查询或管理操作可直接返回。需要后台执行的业务保留任务与输入引用，按契约立即执行或排期 |
 | 选择执行位置 | 服务端可完成的计算交给业务服务。依赖员工本机浏览器和业务登录态的部分交给获准设备。混合流程由员工机采集、服务端校验计算 |
-| 回传与查看 | 执行方回报进度与产出，Core 协调通用状态和文件访问。员工在工作站读回结果，管理员按权限追溯。通知只辅助提醒 |
+| 回传与查看 | 执行方回报进度与产出，Core 协调通用状态和文件访问。员工在工作站读回结果，管理员按权限追溯。通知只辅助提醒。飞书个人关联由 Core 按已核实的人事工号和应用通讯录核对，不能扩大品牌、任务或文件访问范围 |
 | 处理中断 | 保留原任务、执行与回执关联，先核实实际结果。结果未知的写入不能盲目重放。授权、设备在线与业务完成分别判断 |
 
 <a id="data"></a>
@@ -127,6 +127,8 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 
 开发从最新 main 派生，通过 PR 集成。按[交付规范](../governance/zh-CN/remote-delivery-policy.md)逐文件同步获准组件，保留公司配置。区分代码合入、SIT 验证和生产发布。具体构建号、版本、进度及事故记录放在对应交付记录中。
 
+计划停机时，按[维护标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)分离对外维护响应和一次性版本变更。Portal 负责提示与恢复，独立 Go 服务只响应维护请求，获准任务负责续登记或迁移。各环境的实现情况需分别验收。
+
 <a id="decisions"></a>
 ## 7. 新需求怎么落位
 
@@ -145,6 +147,8 @@ One employee workspace serves authorized brands and applications. Superadmins ma
 P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Use a bound Windows device for authorized work requiring a local browser session. Server-side processing can run independently or complete a hybrid flow.
 
 The monorepo feeds separate Portal, Core and Functions builds and a Windows installer. Verify deployed versions independently of main. Update this guide with lasting changes to direction, ownership, runtime or deployment. Keep incident details and progress in task records. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
+
+The [maintenance standard](../governance/en-US/remote-delivery-policy.md#maintenance) assigns notices and recovery to Portal, maintenance responses to a dedicated Go service, and renewal or migration to an authorized one-time job. Verify implementation per environment.
 
 For admin reporting, map each feature to its trusted producer, scope, metric, Core read endpoint and visible result. Audit events, dispatch attempts, unique business outcomes and runtime health have different units. Verify deduplication, access revocation and missing coverage. The optional business outcome view is disabled by default.
 

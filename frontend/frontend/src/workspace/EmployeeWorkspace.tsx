@@ -1,10 +1,11 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useContext, useEffect, useState} from 'react';
 import {flushSync} from 'react-dom';
 import {Link, Navigate, useLocation, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {ApiError, coreAll, type CoreEmployee} from '../api/core';
 import {operationReceiptsEnabled} from '../api/operations';
+import {MaintenanceContext, type ScopeResult} from '../auth/Maintenance';
 import DigitalWorkspaceShell, {DeskPageHeading} from '../layout/DigitalWorkspaceShell';
-import {allowedActions, readBrandAccess} from './brandAccess';
+import {allowedActions, readBrandAccess, ScopeMismatch} from './brandAccess';
 import {brandName, type Application, type Brand} from './catalog';
 import BrandSelect from '../ui/BrandSelect';
 import EmployeeFeedback from './EmployeeFeedback';
@@ -52,55 +53,73 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
 }
 
 function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string) {
+  const recovery=useContext(MaintenanceContext);
   const [brands,setBrands]=useState<Brand[]>([]);
   const [access,setAccess]=useState<Access|null>(null);
   const [revision,setRevision]=useState(0);
+  const [readVersion,setReadVersion]=useState(0);
   useEffect(()=>{
     let request:AbortController|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
     function cancel(){request?.abort();clearTimeout(timer);}
-    function suspend(){cancel();flushSync(()=>{setBrands([]);setAccess(null);});}
-    async function load(){
+    function suspend(){cancel();if(!recovery?.active)flushSync(()=>{setBrands([]);setAccess(null);});}
+    async function load(recoverySignal?:AbortSignal):Promise<ScopeResult>{
+      if(recovery?.active && !recoverySignal)return false;
       cancel();
-      if(document.hidden)return;
-      if(!brandId && workbenchModule)setAccess(null);
+      if(document.hidden)return false;
+      if(!brandId && workbenchModule && !recoverySignal)setAccess(null);
       const controller=new AbortController();
       request=controller;
-      const {signal}=controller;
+      const signal=recoverySignal?AbortSignal.any([recoverySignal,controller.signal]):controller.signal;
+      let next:Access;
+      let directory:Brand[];
       try{
-        const directory=(await coreAll<Brand>('/brands',signal)).filter(b=>b.status==='ACTIVE');
-        if(signal.aborted)return;
-        setBrands(directory);
+        directory=(await coreAll<Brand>('/brands',signal)).filter(b=>b.status==='ACTIVE');
+        if(signal.aborted)return false;
         const brand=directory.find(b=>b.brand_id===brandId);
         if(!brand){
           if(!brandId && workbenchModule){
             const workbenchBrands=await readWorkbenchBrands(user,directory,workbenchModule,signal);
-            if(signal.aborted)return;
-            setAccess({scope:brandId,apps:[],workbenchBrands});
+            if(signal.aborted)return false;
+            next={scope:brandId,apps:[],workbenchBrands};
           }else{
-            setAccess({scope:brandId,apps:[],message:brandId?'该品牌不存在或当前账号无权访问。':undefined});
+            next={scope:brandId,apps:[],message:brandId?'该品牌不存在或当前账号无权访问。':undefined};
           }
         }else{
           const apps=await readVisibleApps(user,brandId,signal);
-          if(signal.aborted)return;
-          setAccess({scope:brandId,brand,apps});
+          if(signal.aborted)return false;
+          next={scope:brandId,brand,apps};
         }
-        timer=setTimeout(load,60000);
       }catch(error){
-        if(signal.aborted)return;
-        setBrands([]);setAccess({scope:brandId,apps:[],message:error instanceof ApiError && [401,403].includes(error.status)
-          ? '当前账号已无权读取该工作范围。':'工作范围暂时无法读取，请刷新后再试。'});
+        if(signal.aborted || (recovery?.active && !recoverySignal))return false;
+        if(recoverySignal && error instanceof ScopeMismatch)throw new ApiError(403,'PERMISSION_DENIED');
+        const denied=error instanceof ApiError && [401,403,404].includes(error.status);
+        if(recoverySignal && !denied)return false;
+        directory=[];
+        next={scope:brandId,apps:[],message:denied
+          ? '当前账号已无权读取该工作范围。':'工作范围暂时无法读取，请刷新后再试。'};
       }
+      // Stage results during recovery until the session has been rechecked.
+      const apply=()=>{
+        if(signal.aborted)return;
+        setBrands(directory);
+        setAccess(next);
+        if(recoverySignal)setReadVersion(n=>n+1);
+        timer=setTimeout(load,60000);
+      };
+      if(!recoverySignal && !recovery?.active)apply();
+      return {signal,apply};
     }
     function visibility(){if(document.hidden)suspend();else void load();}
     function restore(event:PageTransitionEvent){if(event.persisted)void load();}
+    recovery?.checks.add(load);
     void load();
     document.addEventListener('visibilitychange',visibility);
     window.addEventListener('pagehide',suspend);
     window.addEventListener('pageshow',restore);
-    return ()=>{cancel();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('pageshow',restore);};
-  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision]);
-  return {brands,access:access?.scope===brandId?access:null,retry:()=>{setAccess(null);setRevision(n=>n+1);}};
+    return ()=>{recovery?.checks.delete(load);cancel();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('pageshow',restore);};
+  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision,recovery]);
+  return {brands,readVersion,access:access?.scope===brandId?access:null,retry:()=>{setAccess(null);setRevision(n=>n+1);}};
 }
 
 function Station({user,section,brandId,children,title,taskDialog}:{
@@ -110,7 +129,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   const location=useLocation();
   const navigate=useNavigate();
   const workbench=workbenches.find(item=>item.id===section);
-  const {brands,access,retry}=useWorkspace(user,brandId,workbench?.module);
+  const {brands,access,retry,readVersion}=useWorkspace(user,brandId,workbench?.module);
   const readTemplateApps=useCallback((id:string,signal:AbortSignal)=>readVisibleApps(user,id,signal),[user.employee_id,user.revision,user.is_superadmin]);
   const scoped=(path:string)=>brandId?path+'?'+new URLSearchParams({brand_id:brandId}):path;
   const tool=[createAction,...tools].find(item=>item.id===section);
@@ -134,6 +153,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
       if(section==='home' && field instanceof HTMLInputElement && !field.disabled){field.focus();return;}
       navigate(scoped('/workspace'),{state:{focusTaskSearch:true},replace:section==='home'});
     }}><span aria-hidden="true">⌕</span>搜索</button>}>
+    <React.Fragment key={section==='feedback'?'feedback':readVersion}>
     {children ?? <>
       {section==='templates' && (!access || access.message) && <WorkflowTemplatesHeading/>}
       {section!=='feedback' && section!=='templates' && <DeskPageHeading title={section==='home'?'今天，把重要的工作交给系统。':workbench?.title ?? current}
@@ -170,6 +190,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='feedback' && <EmployeeFeedback key={user.employee_id} brands={brands} currentBrandId={brandId} directoryError={access?.message} retryDirectory={retry}/>}
     </>}
+    </React.Fragment>
     {taskDialog}
   </DigitalWorkspaceShell>;
 }

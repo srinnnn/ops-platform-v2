@@ -68,8 +68,24 @@ def _prepare_merchant(scope, portal, origin, token, stop, config, expires_at, tr
         # Reuse the exact heartbeat contract without claiming a lease while login waits.
         worker = Worker(core, None, local, config['P4_RESOURCE_ID'],
                         config['P4_RESOURCE_GENERATION'], Path())  # heartbeat never uses its journal
+        waiting_for_login = False
+        failures = 0
         while not stop.is_set() and datetime.now(timezone.utc) < expires_at:
-            heartbeat = worker.heartbeat()
+            try:
+                heartbeat = worker.heartbeat()
+            except (httpx.TimeoutException, httpx.NetworkError):
+                # The next heartbeat reads the current device revision first.
+                # Never replay a merchant request or task while the device is unverified.
+                if not waiting_for_login or failures >= 3:
+                    raise
+                delay = min(2 ** failures, (expires_at - datetime.now(timezone.utc)).total_seconds())
+                failures += 1
+                if delay > 0:
+                    stop.wait(delay)
+                continue
+            failures = 0
+            if stop.is_set() or datetime.now(timezone.utc) >= expires_at:
+                break
             if heartbeat.get('state') != 'READY':
                 raise ValueError('REVIEW_DEVICE_NOT_READY')
             response = local.post('/api/session/connect', params={'brand': brand})
@@ -84,8 +100,47 @@ def _prepare_merchant(scope, portal, origin, token, stop, config, expires_at, tr
                 return
             if connection.get('status') != 'WAITING_FOR_OPERATOR':
                 raise ValueError('REVIEW_MERCHANT_NOT_READY')
+            waiting_for_login = True
             stop.wait(interval)
     raise ValueError('REVIEW_LOGIN_CANCELLED_OR_EXPIRED')
+
+
+def _prepare_tool_signer(service, portal, task, grant, scope, transport=None):
+    """Use a private connection. Never pass the redemption proof or signing key to the worker."""
+    import base64
+    from hashlib import sha256
+    import httpx
+    import re
+    try:
+        verifier, resource, generation, bearer = grant
+        if (any(task[k] != scope[k] for k in ("brand_id", "application_id", "task_id"))
+                or resource != scope["resource_id"] or generation != scope["resource_generation"]):
+            raise ValueError
+        headers = {
+            "Authorization": "Bearer " + bearer,
+            "X-P4-Resource-Id": resource, "X-P4-Resource-Generation": str(generation),
+            "X-P4-Execution-Id": scope["execution_id"], "X-P4-Lease-Id": scope["lease_id"],
+            "X-P4-Fencing-Token": str(scope["fencing_token"]), "X-P4-Anf-Protocol": "AF_HCO_REVIEW_V1",
+        }
+        with httpx.Client(base_url=portal, transport=transport, trust_env=False,
+                          follow_redirects=False, timeout=10) as client:
+            response = client.post("/api/p4/v1/tasks/" + task["task_id"] + "/stop-credential",
+                                   headers=headers, content=verifier.encode("ascii"))
+        if response.status_code != 200 or len(response.content) > 4096:
+            raise ValueError
+        issued = response.json()
+        if (set(issued) != {"scope", "key_id", "key"} or issued["scope"] != scope
+                or any(type(issued["scope"][k]) is not type(v) for k, v in scope.items())
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43}", issued["key"])):
+            raise ValueError
+        key = base64.urlsafe_b64decode(issued["key"] + "=")
+        if (base64.urlsafe_b64encode(key).decode() != issued["key"] + "="
+                or issued["key_id"] != "task-v1-" + sha256(key).hexdigest()):
+            raise ValueError
+        brand = {"ANF0S01": "anf", "HCO0S01": "hco"}[scope["store_id"]]
+        service.stop_signers = {brand: (scope["brand_id"], issued["key_id"], key)}
+    except Exception:
+        raise ValueError("ANF_TASK_CREDENTIAL_UNAVAILABLE") from None
 
 
 def run_review_employee(start_url, *, portal_origin, root, local_token, stop,
@@ -183,19 +238,29 @@ def run_review_employee(start_url, *, portal_origin, root, local_token, stop,
             app.state.service.close()
             lifetime.close()
             raise
+        grant = []
         try:
             deadline = monotonic() + startup_timeout
             while not server.started:
                 if not thread.is_alive() or monotonic() >= deadline or stop.is_set():
                     raise ValueError('LOCAL_REVIEW_START_FAILED')
                 sleep(.01)
+
+            def on_tool_grant(verifier, resource, generation, bearer):
+                grant[:] = [verifier, resource, generation, bearer]
+
+            def prepare_signer(context):
+                _prepare_tool_signer(app.state.service, portal, scope, grant, context, transport)
+
             def authorized_run(root, origin, approved_stop, *, config, task_id, expires_at):
                 _prepare_merchant(scope, portal, origin, local_token, approved_stop,
                                   config, expires_at, transport, login_poll_interval)
                 from .pilot_worker import serve_pilot_device
                 return (run or serve_pilot_device)(root, origin, approved_stop, config=config,
-                                                   task_id=task_id, expires_at=expires_at)
+                                                   task_id=task_id, expires_at=expires_at,
+                                                   **({} if run else {'prepare_signer': prepare_signer}))
             options = {'browser_open': browser_open, 'transport': transport, 'run': authorized_run}
+            options['on_tool_grant'] = on_tool_grant
             if approved_verifier is not None:
                 options['approved_verifier'] = approved_verifier
             start_portable_review(scope, portal, profile / 'worker', local_origin,
@@ -205,8 +270,11 @@ def run_review_employee(start_url, *, portal_origin, root, local_token, stop,
             stopping = getattr(app.state.service.browser, 'stopping', None)
             if stopping is not None:
                 stopping.set()
+            grant.clear()
             server.should_exit = True
             thread.join(shutdown_timeout)
+            if not thread.is_alive():
+                app.state.service.stop_signers.clear()
             if thread.is_alive():
                 raise ValueError('LOCAL_REVIEW_STOP_UNKNOWN')
             if 'SHUTDOWN_UNCONFIRMED' in failures:

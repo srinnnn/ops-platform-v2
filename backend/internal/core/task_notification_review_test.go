@@ -190,6 +190,11 @@ func TestTaskNotificationReviewResultGuards(t *testing.T) {
 			pass := func() { must(a.RunTaskNotificationPass(context.Background(), m)) }
 			pass()
 			switch tc {
+			case "unknown":
+				pass()
+				if len(m["ou_fixture"]) != 1 || !strings.Contains(m["ou_fixture"][0], "结果待确认") {
+					t.Fatal(m)
+				}
 			case "late-closure":
 				if len(m) != 0 {
 					t.Fatal(m)

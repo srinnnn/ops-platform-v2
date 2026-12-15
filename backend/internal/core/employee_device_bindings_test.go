@@ -226,8 +226,15 @@ func TestEmployeeDeviceOrdinaryOwnerReceiptRedeemHeartbeatAndLostResponse(t *tes
 		t.Fatal("heartbeat or redemption recovery changed device event counts", len(events))
 	}
 	for _, event := range events {
+		fields := 2
+		if event.Action == "employee-device.redeem" {
+			fields++
+			if event.Details["runtime_version"] != "1.0.0" {
+				t.Fatal("missing binding version")
+			}
+		}
 		if event.ActorID != "user" || event.Category != "MANAGEMENT" || event.Status != "success" ||
-			event.Details["binding_id"] != id || event.Details["resource_id"] != rid || len(event.Details) != 2 {
+			event.Details["binding_id"] != id || event.Details["resource_id"] != rid || len(event.Details) != fields {
 			t.Fatal("unexpected device audit scope")
 		}
 	}

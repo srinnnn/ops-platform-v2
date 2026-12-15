@@ -322,6 +322,9 @@ func run(args []string) error {
 			if err := core.MigrateTaskNotificationRequests(db); err != nil {
 				return errors.New("TASK_NOTIFICATION_REQUEST_MIGRATION_FAILED")
 			}
+			if err := core.MigrateFeishuEmployeeIdentities(db); err != nil {
+				return errors.New("FEISHU_IDENTITY_MIGRATION_FAILED")
+			}
 		}
 		if c.FieldDictionary != nil && c.FieldDictionary.Storage == "postgresql" {
 			if err := core.MigrateFieldDictionary(db); err != nil {

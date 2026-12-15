@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,7 +15,9 @@ import (
 
 const releasedReviewContract = "af-hco-review-v1"
 
-// The three already enrolled collectors use their existing Functions projection,
+var ritualsTaskID = regexp.MustCompile("^[0-9a-f]{32}$")
+
+// The enrolled collectors use their existing Functions projection,
 // never the AF/HCO execution contract. Configuration alone grants no employee access.
 func registeredPilotShop(brand, app string) (string, string) {
 	switch {
@@ -22,7 +25,9 @@ func registeredPilotShop(brand, app string) (string, string) {
 		return "22", "bape"
 	case brand == rapidoSITBrand && app == rapidoSITApplication:
 		return "sit-rapido-review", "rapido"
-	case brand == "44fb5b8cf9f4700a8ca57bd06605377e" && app == "p4-columbia-review":
+	case brand == ritualsPriceAuditBrand && app == ritualsPriceAuditApp:
+		return "sit-rituals-review", "rituals"
+	case brand == columbiaSITBrand && app == columbiaSITApplication:
 		return "sit-columbia-review", "columbia"
 	}
 	return "", ""
@@ -85,12 +90,22 @@ func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope
 	// Public state may advance from immutable archive facts before payload state.
 	view.registeredPilotTask.State = t.State
 	shop, tool := registeredPilotShop(scope.brand, scope.app)
+	if view.Result == nil {
+		return false
+	}
+	outcome := view.Result.Outcome
+	validOutcome := contains([]string{"PASS", "FAIL", "UNKNOWN"}, outcome)
+	if scope.app == ritualsPriceAuditApp {
+		if !ritualsTaskID.MatchString(task) || t.Operation != "price" {
+			return false
+		}
+		validOutcome = view.Result.ritualsConclusion() || !view.Result.Complete && outcome == "UNKNOWN"
+	}
 	return shop != "" && t == view.registeredPilotTask && t.Pilot == 1 && t.Contract == "" && validID(task) && validID(owner) &&
 		t.TaskID == task && t.EmployeeID == owner && t.BrandID == scope.brand && t.ApplicationID == scope.app &&
 		t.ShopID == shop && t.Tool == tool && validID(t.Operation) && validID(t.State) && validSHA256(t.StandardSHA256) &&
 		view.Version == reviewCollectionVersion && view.Identity == (reviewCollectionIdentity{task, owner, scope.brand, scope.app, shop, tool, t.Operation}) &&
-		view.Result != nil && view.Result.Producer == "FUNCTIONS" && view.Result.StandardSHA256 == t.StandardSHA256 &&
-		contains([]string{"PASS", "FAIL", "UNKNOWN"}, view.Result.Outcome) &&
+		validOutcome && view.Result.Producer == "FUNCTIONS" && view.Result.StandardSHA256 == t.StandardSHA256 &&
 		(!view.Result.Complete && view.Result.ResultSHA256 == "" && view.Result.Outcome == "UNKNOWN" || validSHA256(view.Result.ResultSHA256))
 }
 
@@ -130,6 +145,9 @@ func registeredPilotOriginal(db *gorm.DB, scope workspaceScope, row serviceTaskW
 		return false
 	}
 	f := doc.Archive.Inputs.Files[0]
+	if scope.app == ritualsPriceAuditApp && f.Name != "confirmed-standard.json" {
+		return false
+	}
 	if !validID(f.FileID) || !validID(f.OperationID) || f.SHA256 != doc.Task.StandardSHA256 || f.Size <= 0 {
 		return false
 	}
@@ -162,6 +180,23 @@ func (a *App) admittedReviewRequest(db *gorm.DB, body map[string]any, owner stri
 		return false
 	}
 	row, ok := a.registeredPilotWorkspace(db, brand, app, task, owner)
+	if ok && app == ritualsPriceAuditApp {
+		if authorizeAccess(db, Principal{Kind: "employee", EmployeeID: row.EmployeeID}, brand, "P4", app, "file.upload", false) != nil {
+			return false
+		}
+		// The employee token alone cannot initiate collection before Functions
+		// has confirmed the standard and reserved this immediate dispatch.
+		var doc struct {
+			Task struct {
+				IssuedAt     string `json:"dispatch_issued_at"`
+				Confirmation string `json:"pdf_confirmation_sha256"`
+			} `json:"task"`
+		}
+		if json.Unmarshal([]byte(row.Payload), &doc) != nil || !validSHA256(doc.Task.Confirmation) ||
+			doc.Task.IssuedAt == "" || doc.Task.IssuedAt != mapString(body, "issued_at") {
+			return false
+		}
+	}
 	return ok && registeredPilotOriginal(db, workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: brand, app: app}, row)
 }
 
@@ -393,7 +428,7 @@ func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
 	db := a.DB.WithContext(r.Context())
 	if path == "/api/core/v1/automation/my-review-schedules" {
 		envelope, ok := body["envelope"].(map[string]any)
-		return ok && a.admittedReviewRequest(db, envelope, "")
+		return ok && mapString(envelope, "application_id") != ritualsPriceAuditApp && a.admittedReviewRequest(db, envelope, "")
 	}
 	if path == "/api/core/v1/automation/review-session-grants/redeem" {
 		verifier := mapString(body, "code_verifier")

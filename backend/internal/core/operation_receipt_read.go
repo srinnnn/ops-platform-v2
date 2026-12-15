@@ -486,8 +486,10 @@ func receiptResultType(operationType string) string {
 		return "platform-validation-task"
 	case "execution.display-name.update":
 		return "execution-display-name"
-	case "task-notification.create", "task-notification.cancel":
+	case "task-notification.create", "task-notification.retry", "task-notification.cancel":
 		return "task-notification"
+	case "employee.feishu.recheck", "employee.feishu.revoke":
+		return "feishu-identity"
 	case "employee.create", "employee.update", "employee.superadmin.update":
 		return "employee"
 	case "brand.create", "brand.update":
@@ -645,6 +647,15 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 			return receiptAccessIneligible, facts, err
 		}
 		version, facts.expectedState, selfReadback = notification.Revision, notification.Status, true
+	case "feishu-identity":
+		var row FeishuIdentityState
+		if err := query.Take(&row, "id = ?", ref.ID).Error; err != nil {
+			return receiptReadbackLookupFailure(err)
+		}
+		if row.EmployeeID != ref.EmployeeID || row.ID != digest([]string{row.ProviderApplicationID, row.EmployeeID}) {
+			return receiptReadbackMismatch, facts, nil
+		}
+		version, facts.expectedState = row.Revision, digest([]any{row.Status, row.BindingID, row.ProviderKey, row.NumberKey})
 	case "employee":
 		var row Employee
 		if err := query.First(&row, "id = ?", ref.ID).Error; err != nil {

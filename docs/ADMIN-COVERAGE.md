@@ -5,13 +5,17 @@
 本表按固定提交核对业务入口、事件写入、Core 读取与 Portal 消费代码。范围为下列功能路径，未连接公司 SIT、实际数据库或员工机。**代码缺口**表示指出的路径未覆盖或字段不一致。**待核**表示需要配置、样本或真实页面证据。**有写入**只证明存在对应事件。未把单个接口、测试夹具或历史模块视为全链验收。
 
 <a id="progress"></a>
+## 本次开发范围
+
+管理中心分支以主线 fd3c1f0 重新整合，原覆盖表保留 966dbd5 的历史记录。Rituals 按独立应用读取，核验不完整和业务差异分列。五品牌通知授权范围不变。设备绑定详情显示兑换时上报的版本，历史缺失显示未记录，不能据此推断当前安装版本。
+
 ## 固定基线进度
 
 | 对象 | 当前可确认 | 仍需核对 |
 | --- | --- | --- |
 | 基础建设 | [A1–A24](../governance/foundation-baseline.json) 为 2026-12-07 第一阶段验收，含 0.2.0 基础连接 | 不能据此推算整体进度 |
-| 员工机 | 负责人确认安装包 0.3.1，[version.py](../employee-agent/version.py) 同为 0.3.1。[客户端说明](../employee-agent/README.md) 包含五品牌执行分工 | 制品摘要、安装后回读和 SIT 覆盖未在本次实测 |
-| Portal 分发 | [下载解析](../frontend/frontend/src/downloads/employeeClientRelease.ts)、[构建校验](../frontend/tools/verify-employee-client.py)和[测试](../frontend/frontend/src/downloads/employeeClientRelease.test.tsx)仍以 0.3.0 为基线 | 同步可信清单、文件名、版本、源码提交、大小、SHA-256 与构建检查。保留校验，实测页面下载并安装回读 |
+| 员工机 | 负责人确认安装包 0.3.1，[version.py](../employee-agent/version.py) 同为 0.3.1。[客户端说明](../employee-agent/README.md) 保留已登记的五品牌，增加 Rituals 源码候选 | 制品摘要、安装后回读和 SIT 覆盖未在本次实测 |
+| Portal 分发 | [下载解析](../frontend/frontend/src/downloads/employeeClientRelease.ts)、[构建校验](../frontend/tools/verify-employee-client.py)和[测试](../frontend/frontend/src/downloads/employeeClientRelease.test.tsx)已在本候选固定 0.3.1 历史制品 | 该制品不能证明后续 Rituals 等功能已打包。须核对实际分发、安装与设备回读 |
 | 业务开发 | [#37](https://github.com/srinnnn/ops-platform-v2/pull/37) 授权与监控交互、[#39](https://github.com/srinnnn/ops-platform-v2/pull/39) 指定电脑后台领取与定时提醒、[#40](https://github.com/srinnnn/ops-platform-v2/pull/40) 架构指引均已合入 | [AF/HCO 候选清单](../governance/af-hco-candidate.json) 发布状态 PENDING。无本次现场发布证据 |
 | 后续调度升级 | 主线可查排期、执行和设备领取 | 多任务并行与异常自动接续未取得独立验收记录，不能按计划计为已交付 |
 
@@ -24,7 +28,7 @@
 | --- | --- | --- |
 | 高 | [启动批准、轮询](../backend/internal/core/review_starts.go)及[会话批准、兑换](../backend/internal/core/review_sessions.go)四处将 g.TaskID 传给 [audit 的应用参数](../backend/internal/core/core.go) | 应用筛选漏数、同一应用按任务拆散。用两个不同任务验证 application_id 为真实应用，task_id 单独关联。历史记录单列评估 |
 | 高 | [通用自动化](../backend/internal/core/automation.go)的提交、取消、续租、事件和收尾等路径应用字段为空。[工作区执行](../backend/internal/core/workspace_service_execution.go)另有带应用的路径 | 分路径核对可归属的执行事件。全局资源操作保持全局，禁止猜测历史归属 |
-| 高 | [复查选择器](../frontend/frontend/src/admin/ReviewCollections.tsx)仅列 BAPE、Rapido、Columbia，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总范围只覆盖三品牌 | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
+| 高 | [复查选择器](../frontend/frontend/src/admin/ReviewCollections.tsx)列出 BAPE、Rapido、Columbia 和 Rituals，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总增加按授权登记的 Rituals | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
 | 高 | [实时任务概览](../backend/internal/core/task_dashboard.go)和[前端](../frontend/frontend/src/admin/TaskSummary.tsx)仅定义 P1、P4 试点来源 | P2、P3 无此概览来源，P1、P4 也仅限配置范围。按模块显示覆盖范围，未接入不填 0 |
 | 中 | [使用统计](../backend/internal/core/auditing.go)按分类、员工、品牌、应用、状态分组，未按动作、模块或日期细分 | 同一应用内不同功能无法从此接口分别计数。用同应用两个动作验证明细与聚合，避免把多次心跳或轮询当作多次使用 |
 | 中 | [定时复查](../backend/internal/core/review_schedules.go)创建复用派发，取消、阻断和到期状态转换未见逐次专属审计 | 逐次验证操作者或系统来源、计划编号、结果及失败原因，区别普通执行取消 |
@@ -121,6 +125,13 @@
 | 执行和交付耗时 | 有效工作区 | 工作区回执 | 按各自完成日 | execution_timing 读 service_task_workspaces | 效率分析 | UI EffortBreakdown | NOT RUN | 非全域，机器耗时不可替代工时 | 966dbd5 |
 | 平台状态与数据库连接池 | 全局 | 实时探测 | 当前实例 | runtime_status 按请求取实例和连接池状态 | 综合驾驶舱、系统运行监控 | runtime_status、UI SystemMonitoring | NOT RUN | 未证全副本，不能替代历史监控 | 966dbd5 |
 
+### 主线新增能力
+
+| 功能 | 日志证据 | 管理中心统计与待补项 |
+| --- | --- | --- |
+| 定时提醒、飞书结果通知 | [创建、取消、投递](../backend/internal/core/task_notifications.go)有记录 | 本地候选已接入五品牌投递历史、重试及员工关联审计，任务详情逐条读回。飞书接收不证明已读，真实通讯录和送达待另行授权验证 |
+| P4 Rituals 新品核价（候选） | [员工与管理端共用核验](../backend/internal/core/rituals_review_receipt.go)。分开统计一致、差异、资料不完整和待核对。耗时读自任务记录 | 执行完成、原件和报告归档、停止证明对应同一任务后才显示结论。待核实双渠道店铺和公司环境回执 |
+
 <a id="environment"></a>
 ## 九个可选统计视图与独立业务日趋势
 
@@ -169,7 +180,7 @@
 | 业务运行分析 → P4 | 选品牌匹配 AF、HCO、BAPE、Rapido 或 Columbia 对应应用。AF/HCO 任务投影补创建和更新时间。列表、汇总及详情按任务创建日核对，支持员工、状态和异常筛选。技术异常与业务差异可重叠，异常总量按任务取并集，包含已有结果但结论未知。采集完整性、结果、归档各自统计，追踪可核的操作回执及审计 | review_collection_summary、review_collection_archive_trace、af_review_collection_trace、UI ReviewCollections | 创建日缺失只计可确认范围并提示部分覆盖。未接入不计零。仍须逐品牌核分页、权限变更、原件与输出、历史日期。创建日不代表业务完成日 |
 | 员工机与下载 | 0.3.1 员工端源码已固定于 `d2567bb7c0f01a96ec1fa65ce68b4714d8c472fb`。保留分页快照修复和安装校验，手动与自动启动共用本机锁，同一执行和证明防重复启动。Portal 和构建校验共读 employeeClientReleases.json，下载目标为 0.3.1 | test_review_background.py、test_preserved_af_build.py、test_installer_layout.py、UI employeeClientRelease、test_verify_employee_client.py | 本地复核 47,660,411 字节，SHA-256 为 8bf5c633ee38a4a0ef783e0edc691984f5d2bb1dd46c75f352efb88a7dc2ee9e。112 份源码和契约与固定提交相符，离线清单和解包校验通过。旧 0.3.0 记录只供旧件校验。待核实际制品、安装、启动、版本展示和下载一致性。停止结果未知时需核实原执行，不能承诺跨重启自动恢复 |
 
-九个可选视图与独立日趋势仍按上文逐项待核。business_outcome_coverage 测试限定了工作区投影与历史数据的边界，未提供实际生产作业。登录失败有诊断记录，缺少管理中心失败统计。静态下载、P2 本地加工、P3 预览、数仓启用和其他未列路径沿用基线缺口。
+九个可选视图与独立日趋势仍按上文逐项待核。business_outcome_coverage 测试限定了工作区投影与历史数据的边界，未提供实际生产作业。有效登录尝试被消耗后，明确失败的回调进入审计和每日事件数，不计入登录人数。未通过浏览器校验、重复回调和提交结果未知的请求不记为失败。静态下载、P2 本地加工、P3 预览、数仓启用和其他未列路径沿用基线缺口。
 
 ### 历史影响的只读估算
 

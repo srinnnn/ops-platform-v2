@@ -54,7 +54,7 @@ class ReviewProcessTests(unittest.TestCase):
                     'PYTHONPATH':'untrusted','HTTP_PROXY':'untrusted','PLAYWRIGHT_NODEJS_PATH':'untrusted'},process_factory=factory),0)
             argv=factory.call_args.args[0]; options=factory.call_args.kwargs
             self.assertEqual(argv[1:4],['-I','-S','-B']);self.assertTrue(argv[0].endswith('runtime\\python.exe'))
-            self.assertNotIn('synthetic-secret',str(argv));self.assertEqual(options['env']['P4_ANF_LOCAL_TOOL_BEARER'],'synthetic-secret')
+            self.assertNotIn('synthetic-secret',str(argv));self.assertNotIn('P4_ANF_LOCAL_TOOL_BEARER', options['env'])
             self.assertFalse({'P4_DEVICE_BEARER','PYTHONPATH','HTTP_PROXY','PLAYWRIGHT_NODEJS_PATH'}&options['env'].keys())
             text=next((data/'launches').glob('*.jsonl')).read_text()
             self.assertNotIn(URL,text);self.assertNotIn('synthetic-secret',text)

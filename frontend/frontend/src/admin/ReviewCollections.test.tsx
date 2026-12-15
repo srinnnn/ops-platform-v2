@@ -277,3 +277,42 @@ it.each([af,scope.brand])('复查生命周期审计共用中文动作，未知�
   for(const code of codes)expect(history).not.toContain(code);
   expect(history.match(/其他操作/g)).toHaveLength(3);
 });
+
+const ritualsBrand='6fda585d42e1e842fcdc26a34888c3be';
+const ritualsApp='rituals-price-audit';
+const ritualsTask={...row,brand_id:ritualsBrand,application_id:ritualsApp,shop_id:'sit-rituals-review',
+  operation:'price',state:'INCOMPLETE',outcome:'INCOMPLETE',file_archive:{state:'VERIFIED'}};
+const ritualsStats={...summary,total:28,outcomes:{...summary.outcomes,INCOMPLETE:3},collection_complete:25,
+  collection_incomplete:1,result_count:24,archive_verified:23,archive_unknown:3,technical_failure_count:3,exception_count:4};
+it('Rituals 的不完整结论、待核对、采集与归档分别统计，详情使用同一应用',async()=>{
+  api.mockImplementation(async path=>path.includes('/summary?')?ritualsStats:path.includes('/'+row.task_id+'?')?ritualsTask:
+    {...basis,items:[ritualsTask],next_cursor:null});
+  render(<ReviewCollections scope={{...scope,brand:ritualsBrand}}/>);
+  expect(screen.getByRole('heading',{name:'Rituals 上新价格复查'})).toBeTruthy();
+  expect(await screen.findByText('28')).toBeTruthy();
+  expect(screen.getByText('核验不完整',{selector:'dt'}).nextElementSibling?.textContent).toBe('3');
+  expect(screen.getByText('待核对').nextElementSibling?.textContent).toBe('4');
+  fireEvent.click(screen.getByText('查看采集、结果和归档统计'));
+  expect(screen.getByText(/采集完整 25 笔/)).toBeTruthy();
+  expect(screen.getByText(/已出结果 24 笔 · 归档已核验 23 笔/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/查看任务/}));
+  const detail=await screen.findByRole('region',{name:'复查任务详情'});
+  expect(await within(detail).findByText('已核验归档')).toBeTruthy();
+  expect(within(detail).getByText('小程序、微信小店')).toBeTruthy();
+  expect(within(detail).getByText('核验不完整')).toBeTruthy();
+  expect(screen.queryByText(ritualsTask.shop_id)).toBeNull();
+  expect(api.mock.calls.every(([path])=>path.includes('application_id='+ritualsApp)&&path.includes('brand_id='+ritualsBrand))).toBe(true);
+});
+it('Rituals 明确返回核验不完整为零时展示零',async()=>{
+  api.mockImplementation(async path=>path.includes('/summary?')?{...summary,outcomes:{...summary.outcomes,INCOMPLETE:0}}:
+    {...basis,items:[{...ritualsTask,outcome:'FAIL',state:'COMPLETED'}],next_cursor:null});
+  render(<ReviewCollections scope={{...scope,brand:ritualsBrand}}/>);
+  expect((await screen.findByText('核验不完整',{selector:'dt'})).nextElementSibling?.textContent).toBe('0');
+});
+it.each([summary,{...ritualsStats,technical_failure_count:2},{...ritualsStats,result_count:21},{...ritualsStats,total:27}])('Rituals 缺少不完整计数或统计不一致时不展示总量',async stats=>{
+  api.mockImplementation(async path=>path.includes('/summary?')?stats:{...basis,items:[ritualsTask],next_cursor:null});
+  render(<ReviewCollections scope={{...scope,brand:ritualsBrand,application:ritualsApp}}/>);
+  expect((await screen.findByRole('alert')).textContent).toContain('复查统计暂不可用');
+  expect(screen.queryByText('任务总量')).toBeNull();
+  expect(await screen.findByRole('button',{name:/查看任务/})).toBeTruthy();
+});

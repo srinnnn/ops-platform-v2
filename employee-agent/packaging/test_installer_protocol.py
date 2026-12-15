@@ -98,13 +98,58 @@ class ProtocolTests(unittest.TestCase):
     def test_frozen_cli_installs_upgrades_and_removes_both_owned_entries(self):
         bundle = self.base/'bundle'; bundle.mkdir(); (bundle/'agent.exe').write_bytes(b'first')
         local = self.base/'cli-user'
-        with patch.object(sys, 'frozen', True, create=True), patch.object(sys, '_MEIPASS', str(bundle), create=True), patch.dict(installer.os.environ, {'LOCALAPPDATA':str(local)}):
+        desktop = self.base/'重定向桌面 & 空格'
+        desktop.mkdir()
+        link = desktop/'OPS 员工机客户端.lnk'
+        folders = {0x10:desktop, 0x1c:local}
+        with patch.object(installer, '_shell_folder', side_effect=folders.__getitem__), \
+                patch.object(sys, 'frozen', True, create=True), patch.object(sys, '_MEIPASS', str(bundle), create=True), patch.dict(installer.os.environ, {'LOCALAPPDATA':str(local)}):
             for action in ('install', 'upgrade', 'uninstall'):
                 if action == 'upgrade': (bundle/'agent.exe').write_bytes(b'second')
                 with patch.object(sys, 'argv', ['setup', action]): self.assertEqual(installer.main(installer_source=self.source),0)
                 root=local/'OpsPlatformAgent/app'
-                if action != 'uninstall': self.assertTrue(installer.WindowsReviewProtocolRegistry(root).assert_owned())
+                if action != 'uninstall':
+                    self.assertTrue(installer.WindowsReviewProtocolRegistry(root).assert_owned())
+                    self.assertEqual(list(desktop.iterdir()), [link])
+                    if action == 'install':
+                        original = link.read_bytes()
+                    else:
+                        self.assertEqual(link.read_bytes(), original)
+                    installer.subprocess.run([
+                        'powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                        '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK); '
+                        'if ($s.TargetPath -ne $env:TEST_EXE -or $s.Arguments) {exit 1}'
+                    ], check=True, timeout=15, creationflags=installer.subprocess.CREATE_NO_WINDOW,
+                        env=dict(os.environ, TEST_LINK=str(link), TEST_EXE=str(root/'agent.exe')))
+                else:
+                    self.assertEqual(list(desktop.iterdir()), [])
             self.assertEqual(self.registry.keys,{})
+
+    def test_desktop_upgrade_repairs_missing_link_and_preserves_other_files(self):
+        local = self.base/'local'
+        root = local/'OpsPlatformAgent/app'
+        root.mkdir(parents=True)
+        (root/'agent.exe').write_bytes(b'synthetic')
+        desktop = self.base/'mock desktop'
+        desktop.mkdir()
+        link = desktop/installer.SHORTCUT_NAME
+        with patch.object(sys, 'frozen', True, create=True), \
+                patch.object(installer, '_shell_folder', side_effect={0x10:desktop, 0x1c:local}.__getitem__), \
+                patch.object(installer, '_install_product', return_value='ok'):
+            self.assertEqual(installer.install_product(self.source, root, upgrading=True), 'ok')
+            self.assertTrue(link.is_file())
+            link.write_bytes(b'unrelated')
+            self.assertNotEqual(installer.install_product(self.source, root, upgrading=True), 'ok')
+            self.assertEqual(link.read_bytes(), b'unrelated')
+            installer._desktop_result(root, 'ok', remove=True)
+            self.assertEqual(link.read_bytes(), b'unrelated')
+
+    def test_nonstandard_root_never_looks_up_desktop(self):
+        with patch.object(sys, 'frozen', True, create=True), \
+                patch.object(installer, '_shell_folder', side_effect={0x1c:self.base}.__getitem__), \
+                patch.object(installer.subprocess, 'run') as run:
+            self.assertEqual(installer._desktop_result(self.root, 'ok'), 'ok')
+            run.assert_not_called()
 
     def test_frozen_cli_foreign_protocol_rejects_before_installing_files(self):
         bundle=self.base/'bundle';bundle.mkdir();(bundle/'agent.exe').write_bytes(b'synthetic')

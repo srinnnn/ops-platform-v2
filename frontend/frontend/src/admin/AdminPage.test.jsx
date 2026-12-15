@@ -9,9 +9,9 @@ vi.mock('../api/employeeUac', async importOriginal => ({
     ...await importOriginal(),
     readUacRegistration: mocks.uac,
     verifyUacRegistration: async employeeId => {
-        const status = await mocks.uac(employeeId);
-        if (status === 'UNREGISTERED') throw new Error('synthetic unverified registration');
-        return status;
+        const record = await mocks.uac(employeeId);
+        if (record.status === 'UNREGISTERED') throw new Error('synthetic unverified registration');
+        return record;
     },
 }));
 vi.mock('../auth/AuthProvider.jsx', () => ({ useAuth: () => ({ user: mocks.user }) }));
@@ -44,7 +44,7 @@ beforeEach(() => {
     // These recovery cases exercise the pre-receipt session record.
     vi.stubEnv('VITE_CORE_OPERATION_RECEIPTS', 'false');
     vi.stubEnv('VITE_CORE_OPERATION_RECEIPT_UPLOADS', 'false');
- mocks.user = { is_superadmin: true, employee_id: 'synthetic-admin' }; mocks.request.mockReset(); mocks.uac.mockReset().mockResolvedValue('UNREGISTERED'); mocks.list.mockReset(); mocks.list.mockResolvedValue({ items: [employee], next_cursor: null }); });
+ mocks.user = { is_superadmin: true, employee_id: 'synthetic-admin' }; mocks.request.mockReset(); mocks.uac.mockReset().mockResolvedValue({status:'UNREGISTERED'}); mocks.list.mockReset(); mocks.list.mockResolvedValue({ items: [employee], next_cursor: null }); });
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('确认版管理区域', () => {
@@ -63,6 +63,7 @@ describe('确认版管理区域', () => {
             {...event, action: 'warehouse.dataset.grant', receipt_id: 'r6', details: {dataset_id: 'daily', employee_id: 'target-employee'}},
             {...event, action: 'file.download', receipt_id: 'r7', details: {file_id: 'evidence-7', task_id: 'task-7'}},
             {...event, action: 'file.upload', receipt_id: 'r8', details: {file_id: 'evidence-8', task_id: 'task-8'}},
+            {...event, action: 'employee-device.redeem', receipt_id: 'binding-version', details: {resource_id:'device-one',runtime_version:'0.3.1'}},
             {...review, receipt_id: 'r9'},
             {...review, receipt_id: 'other-source', source_application: 'ops-p1-data'},
             {...review, receipt_id: 'other-type', details: {event_type: 'other'}},
@@ -92,6 +93,7 @@ describe('确认版管理区域', () => {
             expect(screen.queryByText('private')).toBeNull();
             fireEvent.click(screen.getByRole('button', {name: '关闭审计详情'}));
             for (const [primary, secondary, label, result] of [
+                ['device-one','0.3.1','绑定时员工机版本','完成设备绑定'],
                 ['daily','target-employee','目标员工','变更数仓数据集权限'],
                 ['evidence-7','task-7','关联任务','请求下载文件'],
                 ['evidence-8','task-8','关联任务','上传文件'],
@@ -134,6 +136,8 @@ describe('确认版管理区域', () => {
     });
 
     it('员工目录仅检索已读页面，加载完整目录后显示计数，撤权后清除目录', async () => {
+        mocks.uac.mockImplementation(async id => id === 'employee-two'
+            ? {status: 'BOUND', work_id: 'jm000234', uac_id: 'returned-42'} : {status: 'UNREGISTERED'});
         const inactive = {...employee, employee_id: 'employee-two', name: '停用合成员工', status: 'INACTIVE', is_superadmin: true};
         mocks.list.mockResolvedValueOnce({items: [employee], next_cursor: 'page-two'})
             .mockResolvedValueOnce({items: [inactive], next_cursor: null})
@@ -142,7 +146,7 @@ describe('确认版管理区域', () => {
         await screen.findByText('筛选仅覆盖已加载账号。可继续加载后查看其余员工。');
         const metrics = screen.getByRole('region', {name: '员工账号概况'});
         expect(within(metrics).queryByText('1')).toBeNull();
-        fireEvent.change(screen.getByLabelText('姓名或系统 ID'), {target: {value: 'employee-two'}});
+        fireEvent.change(screen.getByLabelText('姓名、工号 ID 或 UAC 回传 ID'), {target: {value: 'JM000234'}});
         expect(screen.queryByRole('button', {name: '编辑 合成员工'})).toBeNull();
         fireEvent.click(screen.getByRole('button', {name: '加载下一页'}));
         await screen.findByRole('button', {name: '编辑 停用合成员工'});
@@ -153,7 +157,12 @@ describe('确认版管理区域', () => {
         fireEvent.click(screen.getByRole('button', {name: '清除筛选'}));
         fireEvent.click(screen.getByRole('button', {name: '编辑 停用合成员工'}));
         expect(document.activeElement).toBe(screen.getByLabelText('名称'));
-        expect(screen.getByLabelText('系统 ID').value).toBe('employee-two');
+        expect(screen.getByLabelText('工号 ID').value).toBe('jm000234');
+        expect(screen.getByLabelText('UAC 回传 ID').value).toBe('returned-42');
+        expect(document.body.textContent).not.toContain('employee-two');
+        fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'returned-42'}});
+        expect(screen.getByText('停用合成员工')).toBeTruthy();
+        expect(screen.queryByText('合成员工')).toBeNull();
         fireEvent.click(screen.getByRole('button', {name: '重新读取列表'}));
         await screen.findByRole('alert');
         expect(screen.queryByText(inactive.name)).toBeNull();
@@ -242,12 +251,13 @@ describe('确认版管理区域', () => {
 describe('UAC 登录名登记', () => {
     it('登记已有员工，只写入登录名并按原员工 ID 读回状态', async () => {
         mocks.request.mockImplementation(async () => {
-            mocks.uac.mockResolvedValue('PENDING');
+            mocks.uac.mockResolvedValue({status:'PENDING', work_id:'fixture.pinyin'});
             return employee;
         });
         render(<AdminPage section="employees"/>);
         fireEvent.click(await screen.findByRole('button', { name: '编辑 合成员工' }));
-        expect(screen.getByLabelText('系统 ID').readOnly).toBe(true);
+        expect(screen.queryByLabelText('系统 ID')).toBeNull();
+        expect(screen.getByLabelText('工号 ID').readOnly).toBe(true);
         const login = await screen.findByLabelText('UAC 登录名');
         fireEvent.change(login, { target: { value: 'fixture.pinyin' } });
         fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '首次开通' } });
@@ -258,12 +268,29 @@ describe('UAC 登录名登记', () => {
             method: 'PATCH', body: { uac_login: 'fixture.pinyin', expected_revision: 7, reason: '首次开通' },
             idempotencyKey: expect.any(String),
         }));
-        expect(screen.getByText('待首次登录')).toBeTruthy();
+        expect(screen.getByLabelText('工号 ID').value).toBe('fixture.pinyin');
+        expect(screen.getByLabelText('UAC 回传 ID').value).toBe('待首次登录');
         expect(screen.queryByRole('button', { name: '保存登录名' })).toBeNull();
-        mocks.uac.mockResolvedValue('BOUND');
+        mocks.uac.mockResolvedValue({status:'BOUND', work_id:'fixture.pinyin', uac_id:'subject-9'});
         fireEvent.click(screen.getByRole('button', { name: '重新读取列表' }));
         expect(await screen.findByText('已绑定')).toBeTruthy();
         expect(screen.queryByLabelText('UAC 登录名')).toBeNull();
+    });
+
+    it('新增时手填的工号在首次登录前可查，不能拿系统编号代替 UAC 回传值', async () => {
+        mocks.request.mockImplementation(async () => {
+            mocks.uac.mockResolvedValue({status:'PENDING', work_id:'jm000123'});
+            return employee;
+        });
+        render(<AdminPage section="employees" areaPresentation/>);
+        fireEvent.click(await screen.findByRole('button', {name:'新增员工'}));
+        fireEvent.change(screen.getByLabelText('名称'), {target:{value:employee.name}});
+        fireEvent.change(screen.getByLabelText('UAC 登录名'), {target:{value:'jm000123'}});
+        fireEvent.click(screen.getByRole('button', {name:'保存员工'}));
+        expect(await screen.findByText('jm000123')).toBeTruthy();
+        expect(screen.getByLabelText('工号 ID').value).toBe('jm000123');
+        expect(screen.getByLabelText('UAC 回传 ID').value).toBe('待首次登录');
+        expect(document.body.textContent).not.toContain(employee.employee_id);
     });
 
     it('新增员工一次提交，冲突保留输入，且大写不发请求', async () => {
@@ -296,9 +323,9 @@ describe('UAC 登录名登记', () => {
         fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '首次开通' } });
         fireEvent.click(screen.getByRole('button', { name: '保存登录名' }));
         await screen.findByText(/已锁定再次提交/);
-        mocks.uac.mockResolvedValue('PENDING');
+        mocks.uac.mockResolvedValue({status:'PENDING', work_id:'fixture.pinyin'});
         fireEvent.click(screen.getByRole('button', { name: '重新读取已保存结果' }));
-        await screen.findByText('待首次登录');
+        await screen.findByText('fixture.pinyin');
         expect(mocks.request).toHaveBeenCalledTimes(1);
     });
 });

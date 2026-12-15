@@ -10,11 +10,12 @@ it('平台查询、设备绑定和状态更新按管理事件分组，不推断�
    'file.download','task-notification.delivery','warehouse.dataset.grant','warehouse.write.accepted','warehouse.write.result','warehouse.write.readback'];
  const items=actions.map(action=>({action,source_application:'ops-core',actor_id:'admin',category:'MANAGEMENT',
    status:action==='warehouse.write.result'?'partial':'success',count:action==='platform_dictionary.read'?2:1}));
+ items.push({action:'identity.login.failed',source_application:'ops-core',actor_id:'',category:'AUTHENTICATION',status:'failed',count:2});
  items.push({action:'execute',source_application:'ops-p4-review',actor_id:'admin',category:'BUSINESS',status:'partial',count:1});
  vi.mocked(coreRequest).mockImplementation(async path=>({date:String(path).split('=')[1],items,business_execute_count:0,business_employee_count:0,login_employee_count:0}));
  render(<UsageStatistics/>);
  expect(await screen.findByText(/已记录登录 0 人，成功执行业务 0 人，共 0 次/)).toBeTruthy();
- for(const label of ['创建 AF 与 HCO 合并日报','保存合并日报草稿','替换合并日报来源','保存工作台图片','创建排序图片复核批次','更新排序图片复核批次',
+ for(const label of ['登录失败','创建 AF 与 HCO 合并日报','保存合并日报草稿','替换合并日报来源','保存工作台图片','创建排序图片复核批次','更新排序图片复核批次',
    '查看平台数据字典','查看品牌字段字典','批准设备绑定','完成设备绑定','请求下载文件','记录提醒投递状态',
    '已记录状态','变更数仓数据集权限','受理数仓写入','写入结果待确认','回查确认数仓已写入'])expect(screen.getByText(label)).toBeTruthy();
  expect(screen.getByRole('row',{name:/执行业务 未完整 1/})).toBeTruthy();

@@ -42,22 +42,19 @@ def _connection_view(status):
 
 
 _FINISHED_WAITING = "上个任务已结束，正在等待下一项。"
-_REJECTED_WAITING = "上一项结果待确认，不会重跑。等待下一项。"
+_REJECTED_WAITING = "上一项结果待确认，请勿重复提交。等待下一项。"
+
+
+_WAITING_FOR_REVIEW = "正在等待本人已确认的复查任务。"
 
 
 def _background_view(message, enabled, running, online):
-    if message == "后台运行已关闭。":
-        message = ("开启后，登录 Windows 时自动启动。\n仅接收本人已确认的 AF/HCO 任务。"
-                   if online else "连接后可开启后台接收。\n开启后，下次登录 Windows 时会自动启动。")
-    elif message == "已开启登录后后台运行。等待本人确认的 AF/HCO 任务。":
-        message = ("已开启，登录 Windows 时自动启动。\n等待本人确认的 AF/HCO 任务。"
-                   if online else "已保留登录后启动设置。连接恢复后才能接收新任务。")
+    if message == _WAITING_FOR_REVIEW and not online:
+        message = "连接恢复后才能接收新任务。"
     elif not online and message in (_FINISHED_WAITING, _REJECTED_WAITING):
-        outcome = "上个任务已结束。" if message == _FINISHED_WAITING else "上一项结果待确认，不会重跑。"
+        outcome = "上个任务已结束。" if message == _FINISHED_WAITING else "上一项结果待确认，请勿重复提交。"
         message = outcome + "连接恢复后才能接收新任务。"
-    elif message == "自动执行已暂停，请核对本机绑定或停用后台运行。":
-        message = "接收已暂停。请核对本机绑定，或停用后台接收。"
-    return message, "停用后台接收" if enabled else "开启后台接收", enabled or (online and not running)
+    return message, "关闭登录自启" if enabled else "开启登录自启", enabled or (online and message != "正在停止本机执行…")
 
 
 def _background_controls(frame, note, toggle):
@@ -66,19 +63,18 @@ def _background_controls(frame, note, toggle):
     row.pack(fill="x")
     control = tk.Frame(row, bg=PAGE)
     control.pack(side="right", anchor="n", padx=(14, 0))
-    button = NativeButtons(control, [("开启后台接收", toggle)], daylight=True, primary_index=None, button_width=176)
+    button = NativeButtons(control, [("开启登录自启", toggle)], daylight=True, primary_index=None, button_width=176)
     button.set_enabled(False)
-    tk.Label(row, text="后台接收任务", bg=PAGE, fg=INK, font=(FONT, -15, "bold")).pack(anchor="w")
+    tk.Label(row, text="任务接收与 Windows 登录自启", bg=PAGE, fg=INK, font=(FONT, -15, "bold")).pack(anchor="w")
     tk.Label(row, textvariable=note, bg=PAGE, fg=MUTED, font=(FONT, -14),
              height=2, anchor="nw", justify="left", wraplength=352).pack(fill="x", pady=(5, 0))
-    tk.Label(frame, text="空闲时关闭窗口会退出客户端，本次不再接收任务。执行中关闭只会最小化。",
+    tk.Label(frame, text="连接后自动接收本人已确认任务。登录自启只影响下次登录 Windows。空闲时关闭即退出，执行中关闭只会最小化。",
              bg=PAGE, fg=MUTED, font=(FONT, -13), justify="left", wraplength=536).pack(anchor="w", pady=(10, 0))
     return button
 
 
 class BackgroundReview:
-    def __init__(self, startup, closing, *, settings=None):
-        self.settings = settings
+    def __init__(self, startup, closing):
         self.startup = startup
         self.closing = closing
         self.thread = None
@@ -88,16 +84,93 @@ class BackgroundReview:
         self.finished = threading.Event()
         self._dispatch = threading.Lock()
         self._uncertain = False
+        self.progress = queue.SimpleQueue()
+        self._shown = set()
+        self.manual = False
+        self.manual_stop = threading.Event()
+
+    def start_manual(self, url):
+        """Called by the UI. Retry only a busy poll, never queue behind a task."""
+        from review_link import validate_native_review_link
+        scope = validate_native_review_link(url)
+        if not self._dispatch.acquire(blocking=False):
+            return False
+        try:
+            key = (scope['brand_id'], scope['task_id'])
+            if key in self._shown:
+                self.progress.put((scope, 'duplicate'))
+                return True
+            if self.closing.is_set():
+                return True
+            if self.running() or self._uncertain:
+                self.progress.put((None, 'blocked'))
+                return True
+            self.manual = True
+            self._shown.add(key)
+            self.progress.put((scope, 'checking'))
+            self.thread = threading.Thread(target=self._manual, args=(url, scope), name='review-launch')
+            try:
+                self.thread.start()
+            except Exception:
+                self.thread = None
+                self._shown.discard(key)
+                self.progress.put((scope, 'failed'))
+            return True
+        finally:
+            self._dispatch.release()
+
+    def _manual(self, url, scope):
+        from review_window import execute, TERMINAL
+        from review_adapter import reserve_dispatch
+        outcome = 'unknown'
+
+        def publish(state):
+            nonlocal outcome
+            if state in TERMINAL:
+                outcome = state
+            else:
+                self.progress.put((scope, state))
+
+        try:
+            with reserve_dispatch() as owner:
+                execute(url, publish, reservation=owner, stop=self.manual_stop)
+        except Exception as exc:
+            if exc.args == ('LOCAL_REVIEW_IN_PROGRESS',):
+                outcome = 'busy'
+        finally:
+            if outcome in ('busy', 'configuration'):
+                self._shown.discard((scope['brand_id'], scope['task_id']))
+            if outcome == 'unknown':
+                self._uncertain = True
+                self.result = '停止结果待确认，已暂停接续。请在工作站核实。'
+            self.progress.put((scope, outcome))
+            self.finished.set()
 
     def _run(self, url, proof, reservation):
+        scope = None
+        outcome = 'unknown'
         try:
-            from review_adapter import launch_review_link
-            if launch_review_link(url, approved_verifier=proof, stop=self.stop, reservation=reservation) != 0:
+            from review_link import validate_dispatch_link
+            scope = validate_dispatch_link(url)
+            self._shown.add((scope['brand_id'], scope['task_id']))
+            self.progress.put((scope, 'automatic'))
+            if self.closing.is_set() or self.stop.is_set():
+                raise RuntimeError("REVIEW_STOPPING")
+            if scope['application_id'] == 'p4-anf-hco-review':
+                from review_adapter import launch_review_link
+                run = launch_review_link
+            else:
+                from p4_components import start_review
+                run = start_review
+            if run(url, approved_verifier=proof, stop=self.stop, reservation=reservation) != 0:
                 raise RuntimeError("REVIEW_NOT_CONFIRMED")
+            outcome = 'finished'
             self.result = _FINISHED_WAITING
         except Exception as exc:
             # A child whose exit could not be established may still own the profile.
             self._uncertain = exc.args != ("LOCAL_REVIEW_CHILD_REJECTED",)
+            if not self._uncertain:
+                outcome = 'failed'
             self.result = ("停止结果待确认，已暂停接续。请在工作站核实。" if self._uncertain else
                            _REJECTED_WAITING)
         except BaseException:
@@ -106,6 +179,8 @@ class BackgroundReview:
             raise
         finally:
             reservation.close()
+            if scope:
+                self.progress.put((scope, outcome))
             self.finished.set()
 
     def running(self):
@@ -118,14 +193,26 @@ class BackgroundReview:
         return True
 
     def disable(self):
-        self.stop.set()
         self.startup.disable()
         self.enabled = False
 
     def close(self):
+        self.manual_stop.set()
         self.stop.set()
         if self.thread:
             self.thread.join()
+
+    def reset_binding(self, connection):
+        with self._dispatch:
+            if self.running() or self._uncertain:
+                raise RuntimeError("REVIEW_IN_PROGRESS")
+            if self.startup.current():
+                self.disable()
+            try:
+                connection.disable_reviews()
+            except Exception:
+                pass  # Core also expires availability after 30 seconds.
+            connection.reset()
 
     def update(self, connection, action):
         if not self._dispatch.acquire(blocking=False):
@@ -136,30 +223,26 @@ class BackgroundReview:
             self._dispatch.release()
 
     def _update(self, connection, action):
+        binding = connection.current_binding()
         if action == "enable":
             if self._uncertain:
                 return self.result
-            if self.closing.is_set() or self.running():
-                return "请待当前任务结束后再开启。"
-            if not connection.current_binding():
+            if self.closing.is_set() or not binding:
                 return "请先连接上海 SIT 并确认本机绑定。"
-            self.startup.enable(connection.current_binding())
-            if not self.closing.is_set():
-                self.stop.clear()
-                self.result = ""
-        binding = self.startup.current()
-        self.enabled = binding is not None
+            self.startup.enable(binding)
+        elif action == "disable":
+            self.disable()
+        startup_binding = self.startup.current()
+        self.enabled = startup_binding is not None
         if self.running():
-            return "正在停止本机执行…" if self.stop.is_set() else "正在执行本人已确认的 AF/HCO 任务。"
-        if not self.enabled:
-            return "后台运行已关闭。" + self.result
+            return "正在停止本机执行…" if self.stop.is_set() else "正在执行本人已确认的复查任务。"
         if self._uncertain:
             return self.result
-        if self.stop.is_set() or binding != connection.current_binding():
-            return "自动执行已暂停，请核对本机绑定或停用后台运行。"
+        if not binding or self.stop.is_set():
+            return "接收已暂停，连接恢复后才能接收新任务。"
+        if self.enabled and startup_binding != binding:
+            return "接收已暂停，登录自启与当前绑定不符。请关闭登录自启后再核对。"
         if not self.closing.is_set():
-            if self.settings is not None and not self.settings():
-                return "未接收任务，请联系管理员检查本机 AF/HCO 执行配置。"
             from review_adapter import reserve_dispatch
             try:
                 reservation = reserve_dispatch()
@@ -170,21 +253,25 @@ class BackgroundReview:
             started = False
             try:
                 if (self.closing.is_set() or self.stop.is_set()
-                        or not binding == self.startup.current() == connection.current_binding()):
+                        or binding != connection.current_binding() or startup_binding != self.startup.current()):
                     return "设备状态已变化，未领取任务。"
+                # The shared poll reveals the brand only after allocation.
                 try:
                     task = connection.take_review(binding)
                 except FileExistsError:
-                    return "该授权已领取，不会重跑。请在工作站核实。"
+                    return "该授权已使用，本次未重复启动。请在工作站核实。"
                 except Exception:
                     return "领取结果待确认，正在向工作站核对。"
                 if not task:
-                    return self.result or "已开启登录后后台运行。等待本人确认的 AF/HCO 任务。"
+                    return self.result or _WAITING_FOR_REVIEW
                 if (self.closing.is_set() or self.stop.is_set()
-                        or not binding == self.startup.current() == connection.current_binding()):
+                        or binding != connection.current_binding() or startup_binding != self.startup.current()):
                     return "设备状态已变化，未启动任务。请在工作站核实。"
+                from review_link import validate_dispatch_link
+                scope = validate_dispatch_link(task[0])
                 previous = self.result
                 self.result = ""
+                self.manual = False
                 self.thread = threading.Thread(target=self._run, args=(*task, reservation), name="ops-approved-review")
                 try:
                     self.thread.start()
@@ -197,36 +284,45 @@ class BackgroundReview:
                 if previous:
                     return ("上一项结果待确认，正在接续下一项。" if "待确认" in previous
                             else "正在接续下一项已确认任务。")
-                return "正在启动本人已确认的 AF/HCO 任务。"
+                return "正在启动本人已确认的复查任务。"
             finally:
                 if not started:
                     reservation.close()
         return "后台接收正在关闭。"
 
 
-def run_sit_window(*, background=None):
-    from sit_connection import Connection
-
+def run_sit_window(*, background=None, initial_review=None):
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         raise RuntimeError("找不到本机应用数据目录")
     data = ensure_private_data_dir(Path(local) / "OpsPlatformAgent" / "data")
-    jobs, results = queue.Queue(), queue.Queue()
 
     exiting = threading.Event()
     review = None
     executable = Path(sys.executable)
     if getattr(sys, "frozen", False) and executable == Path(local) / "OpsPlatformAgent/app/agent.exe":
         from review_startup import Startup
-        def settings():
-            # Lightweight availability probe only. The adapter validates the full
-            # private directory and settings before handing anything to the child.
-            from review_payload import reject_path
-            return bool(os.environ.get("P4_ANF_LOCAL_TOOL_BEARER")) or reject_path(
-                data.parent / "p4-review" / "local-tool.key").is_file()
-        review = BackgroundReview(Startup(executable), exiting, settings=settings)
+        review = BackgroundReview(Startup(executable), exiting)
     if background is not None and (review is None or background != review.startup.current()):
         return
+
+    if initial_review and not review:
+        raise RuntimeError("请使用已安装的员工机客户端")
+    if review:
+        from review_window import WindowChannel
+        channel = WindowChannel(data)
+        try:
+            if channel.claim(initial_review, background):
+                _run_window(data, review, exiting, channel, initial_review, background)
+        finally:
+            channel.close()
+    else:
+        _run_window(data, None, exiting, None, None, None)
+
+
+def _run_window(data, review, exiting, channel, initial_review, background):
+    from sit_connection import Connection
+    jobs, results = queue.Queue(), queue.Queue()
 
     def worker():
         connection = None
@@ -242,27 +338,12 @@ def run_sit_window(*, background=None):
                         results.put(("url", connection.connect()))
                     elif action == "reset":
                         if review:
-                            if review.running():
-                                raise RuntimeError("REVIEW_IN_PROGRESS")
-                            if review.startup.current():
-                                review.disable()
-                                try:
-                                    connection.disable_reviews()
-                                except Exception:
-                                    pass  # Core also expires availability after 30 seconds.
-                                results.put(("review", ("后台运行已关闭。", False, False)))
-                        connection.reset()
-                        results.put(("status", "原本机连接已解除，请点击连接上海 SIT。"))
+                            review.reset_binding(connection)
+                            results.put(("review", ("连接后自动接收本人已确认的任务。", False, False)))
+                        else:
+                            connection.reset()
+                        results.put(("reset", "原本机连接已解除，请点击连接上海 SIT。"))
                     elif action in ("tick", "enable", "disable"):
-                        if action == "disable":
-                            try:
-                                review.disable()
-                                connection.disable_reviews()
-                            except Exception:
-                                results.put(("review", ("已暂停本次运行，停用结果待核实，请检查登录启动设置。",
-                                                        review.enabled, review.running())))
-                                results.put(("error", "请检查网络与设备连接。"))
-                                continue
                         status = connection.tick()
                         if review:
                             try:
@@ -273,13 +354,13 @@ def run_sit_window(*, background=None):
                         results.put(("status", status))
                 except Exception:
                     # Do not display arbitrary exception text, URLs, or credentials.
-                    results.put(("error", "连接暂时无法核实，已保留原记录；请检查网络或重新登录中台。"))
+                    results.put(("reset" if action == "reset" else "error", "连接暂时无法核实，已保留原记录；请检查网络或重新登录中台。"))
         except Exception:
             results.put(("fatal", "无法安全恢复本机连接，或客户端已在运行；请保留数据并联系管理员。"))
         finally:
             if review:
                 review.close()
-                if review.enabled and connection is not None:
+                if connection is not None:
                     try:
                         connection.disable_reviews()
                     except Exception:
@@ -299,7 +380,8 @@ def run_sit_window(*, background=None):
         surface = StatusSurface(frame, state, title="本机连接")
         surface.configure(height=114)
         busy, closing, ready = False, False, False
-        online = False
+        online = rebinding = False
+        pending = initial_review
         background_state = None
 
         def show_background():
@@ -308,13 +390,14 @@ def run_sit_window(*, background=None):
             message, label, available = _background_view(*background_state, online)
             note.set(message)
             background_button.set_label(0, label)
-            background_button.set_enabled(available)
+            background_button.set_enabled(available and not busy)
 
         def submit(action):
-            nonlocal busy
-            if closing or not ready or busy:
+            nonlocal busy, rebinding
+            if closing or not ready or busy or rebinding:
                 return
             busy = True
+            rebinding = action == "reset"
             if action in ("connect", "reset"):
                 buttons.set_enabled(False)
                 if review:
@@ -335,12 +418,16 @@ def run_sit_window(*, background=None):
             submit("connect")
 
         def reset():
-            if closing or busy or not ready:
+            nonlocal rebinding
+            if closing or busy or not ready or rebinding:
                 return
-            if review and review.running():
-                messagebox.showinfo("正在执行", "请先停用后台接收，待本机执行停止后再重新绑定。", parent=root)
+            if review and (pending or review.running() or review._uncertain):
+                messagebox.showinfo("暂不能重新绑定", "请先核实原任务，确认本机执行已停止后再重新绑定。", parent=root)
                 return
-            if messagebox.askyesno("重新绑定", "停用后台接收，解除这台电脑保存的连接并重新进行公司身份确认？历史任务和其他本机数据会保留。", parent=root):
+            rebinding = True
+            confirmed = messagebox.askyesno("重新绑定", "关闭登录自启，解除这台电脑保存的连接并重新进行公司身份确认？历史任务和其他本机数据会保留。", parent=root)
+            rebinding = False
+            if confirmed:
                 submit("reset")
 
         def workspace():
@@ -358,20 +445,29 @@ def run_sit_window(*, background=None):
         if review:
             note = tk.StringVar(value="正在检查后台设置…")
             def toggle():
-                if not ready or closing:
+                if not ready or closing or rebinding or busy:
                     return
-                if review.enabled:
-                    if review.running() and not messagebox.askyesno(
-                            "停用后台接收", "这会中断当前任务，并取消下次登录时自动启动。确认停用吗？", parent=root):
-                        return
-                    review.stop.set()
                 background_button.set_enabled(False)
-                note.set("正在停用后台接收…" if review.enabled else "正在开启后台接收…")
-                jobs.put("disable" if review.enabled else "enable")
+                note.set("正在更新 Windows 登录自启设置…")
+                submit("disable" if review.enabled else "enable")
             background_button = _background_controls(frame, note, toggle)
             buttons.tab_with(background_button)
             if background:
                 root.iconify()
+            from review_window import TaskPanel
+            panel = TaskPanel(frame, root, buttons, background_button)
+
+            def activate(url):
+                nonlocal pending
+                root.deiconify()
+                root.lift()
+                if url:
+                    if rebinding:
+                        state.set("正在重新绑定，未启动复查。绑定完成后请从原任务重新打开。")
+                    elif pending:
+                        panel.blocked()
+                    else:
+                        pending = url
         version_label(frame, VERSION)
         root.update_idletasks()
         height = root.winfo_reqheight()
@@ -380,8 +476,19 @@ def run_sit_window(*, background=None):
 
         def close():
             nonlocal closing
-            if review and review.minimize_if_running(root):
-                return
+            if review and not closing:
+                if pending or review.running():
+                    root.iconify()
+                    return
+                if not review._dispatch.acquire(blocking=False):
+                    root.after(100, close)
+                    return
+                try:
+                    if review.minimize_if_running(root):
+                        return
+                    exiting.set()
+                finally:
+                    review._dispatch.release()
             if not closing:
                 closing = True
                 exiting.set()
@@ -393,7 +500,19 @@ def run_sit_window(*, background=None):
                 jobs.put("close")
 
         def poll():
-            nonlocal busy, ready, online, background_state
+            nonlocal busy, ready, online, background_state, rebinding, pending
+            if review and not closing:
+                if ready:
+                    channel.poll(activate)
+                    if pending and review.start_manual(pending):
+                        pending = None
+                while not review.progress.empty():
+                    scope, stage = review.progress.get()
+                    if scope:
+                        panel.display(scope, stage)
+                    else:
+                        panel.blocked()
+                    show_background()
             while not results.empty():
                 kind, value = results.get_nowait()
                 if kind == "closed":
@@ -403,16 +522,21 @@ def run_sit_window(*, background=None):
                     ready = True
                     if not closing:
                         buttons.set_enabled(True)
+                        if review and pending and review.start_manual(pending):
+                            pending = None
                         submit("tick")
                     continue
                 if kind == "review":
                     if not closing:
                         background_state = value
                     continue
-                busy = False
+                if rebinding and kind not in ("reset", "fatal"):
+                    continue
+                busy = rebinding = False
                 buttons.set_enabled(not closing and ready)
                 if kind == "fatal":
                     ready = False
+                    pending = None
                     buttons.set_enabled(False)
                     state.set(value)
                     messagebox.showerror("无法恢复连接", value, parent=root)

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ApiError} from '../api/core';
 import type {OutcomeScope} from '../api/businessOutcomes';
 import {reviewApplication,type ReviewCollection,type ReviewException} from '../api/reviewCollections';
+import {ritualsApp,stages} from '../workspace/rituals/task';
 import {useAuth} from '../auth/AuthProvider.jsx';
 import {detail,isActivity,list,reviewScope,summary,type Range,type Task} from './ReviewCollectionsData';
 import {Facts,Metrics,states,TaskList} from './ReviewCollectionsFacts';
@@ -49,8 +50,8 @@ function Monitor({range,title,checkExecution}:{range:Range;title:string;checkExe
         pattern="[a-zA-Z0-9_\-]{1,128}" onChange={e=>setDraft({...draft,employee:e.target.value})}/></label>
       <label>任务状态<select value={draft.state} onChange={e=>setDraft({...draft,state:e.target.value})}>
         <option value="">全部状态</option>
-        {Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-        {range.application!==reviewApplication&&<>
+        {Object.entries(range.application===ritualsApp?stages:states).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        {range.application!==reviewApplication&&range.application!==ritualsApp&&<>
           <option value="WAITING_FOR_CAPTURE">等待采集</option><option value="EXPIRED">已过期</option>
         </>}
       </select></label>

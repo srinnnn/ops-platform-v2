@@ -28,6 +28,16 @@ def p4_assets(*,functions=None):
     functions = Path(functions) if functions is not None else ROOT.parent / 'functions'
     assembler = runpy.run_path(str(functions / 'delivery/p4/package-brand-collector.py'))
     files = assembler['internal_assets'](lambda path: (functions / path).read_bytes())
+    rituals = functions / 'p4/tools/rituals/extension/device'
+    assets = {name: (rituals / name).read_bytes() for name in
+              ('manifest.json', 'collector.html', 'collector.mjs', 'merchant.mjs', 'transport.mjs')}
+    identity = assembler['extension_id'](json.loads(assets['manifest.json'])['key'])
+    assets['collector-manifest.json'] = (json.dumps({
+        'mode': 'COLLECTOR_ONLY_V1', 'tool': 'rituals', 'extension_id': identity,
+        'launch_url': f'chrome-extension://{identity}/collector.html',
+        'files': [{'path': p, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
+                  for p, raw in sorted(assets.items())]}, indent=2) + '\n').encode()
+    files.update({'collectors/rituals/' + name: raw for name, raw in assets.items()})
     modules = set(COLLECTOR_MODULES)
     legacy = {
         'pilot_worker': {'run_af_hco_review_assignment': {'anf_archive','collection_schema','review_result_schema','tools.anf.anf.prepared_input'},
@@ -71,7 +81,7 @@ def parent_spec(output, staging, component_dir):
     script=f'''
 from PyInstaller.utils.hooks import collect_all
 extra=collect_all('jsonschema')
-a=Analysis([{str(staging/"app.py")!r}],pathex={[str(staging),str(ROOT/"packaging"),str(ROOT.parent/"functions")]!r},
+a=Analysis([{str(staging/"app.py")!r}],pathex={[str(staging),str(ROOT/"packaging"),str(component_dir)]!r},
     binaries=extra[1],datas=extra[0]+{[(str(component_dir),"p4-components"),(str(staging/"assets"),"assets"),(str(SCHEMA),"backend/docs")]!r},
     hiddenimports=extra[2]+["installer","client_layout"]+{["p4."+name for name in COLLECTOR_MODULES]!r},
     hookspath={[str(ROOT/"packaging/hooks")]!r},excludes={["setuptools",*PARENT_FORBIDDEN]!r},noarchive=False,optimize=0)
@@ -89,6 +99,7 @@ a.datas=[row for row in a.datas if not row[0].replace(chr(92),'/').startswith('_
     or row[0].replace(chr(92),'/').removeprefix('_tcl_data/tzdata/') in {_PARENT_TCL_ZONES!r}]
 pyz=PYZ(a.pure)
 thin=EXE(pyz,a.scripts,[],exclude_binaries=True,name="agent",debug=False,
+    icon={str(ROOT/"assets"/"baozun-rsc.ico")!r},
     bootloader_ignore_signals=False,strip=False,upx=True,console=False,disable_windowed_traceback=False)
 layout=COLLECT(thin,a.binaries,a.datas,strip=False,upx=True,name="app")
 '''

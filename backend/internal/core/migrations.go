@@ -35,7 +35,7 @@ func migrateCoreBase(db *gorm.DB) error {
 	dictionary := false
 	schedules := false
 	notifications, notificationRequests := false, false
-	displayNames, devices := false, false
+	displayNames, devices, feishuIdentities := false, false, false
 	if hasLedger {
 		var rows []SchemaMigration
 		if err = db.Find(&rows).Error; err != nil {
@@ -43,6 +43,8 @@ func migrateCoreBase(db *gorm.DB) error {
 		}
 		for _, r := range rows {
 			switch r.Version {
+			case feishuIdentitySchema:
+				feishuIdentities = true
 			case employeeDeviceBindingSchema:
 				devices = true
 			case executionDisplayNameSchema:
@@ -133,7 +135,7 @@ func migrateCoreBase(db *gorm.DB) error {
 	knownModels = append(knownModels, &antaImage{}, &antaImageBinding{})
 	knownModels = append(knownModels, &workflowTemplate{})
 	knownModels = append(knownModels, &TaskNotification{}, &TaskNotificationRecipientBinding{}, &taskNotificationRequest{})
-	knownModels = append(knownModels, &executionDisplayName{}, &employeeDeviceBinding{})
+	knownModels = append(knownModels, &executionDisplayName{}, &employeeDeviceBinding{}, &TrustedEmployeeNumber{}, &FeishuIdentityState{})
 	for _, model := range append(knownModels, fieldDictionaryModels()...) {
 		st := &gorm.Statement{DB: db}
 		if e := st.Parse(model); e != nil {
@@ -145,6 +147,13 @@ func migrateCoreBase(db *gorm.DB) error {
 		if !allowed[table] {
 			return errors.New("MIGRATION_UNKNOWN_TABLE")
 		}
+	}
+	if feishuIdentities {
+		if err := validateFeishuIdentitySchema(db); err != nil {
+			return err
+		}
+	} else if db.Migrator().HasTable(&TrustedEmployeeNumber{}) || db.Migrator().HasTable(&FeishuIdentityState{}) {
+		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
 	}
 	if devices {
 		if !current {

@@ -43,6 +43,91 @@ class BackgroundTests(unittest.TestCase):
     def offer(index):
         return URL + str(index), "A"*43, "execution-" + str(index)
 
+    def test_mixed_six_brand_dispatch_with_approved_links(self):
+        from review_link import BRANDS, COLLECTOR_BRANDS
+        scopes = list(COLLECTOR_BRANDS.items()) + [('p4-anf-hco-review', brand) for brand in sorted(BRANDS)]
+        offers = [(f'ops-p4-review://start?brand_id={brand}&application_id={app}&task_id={i:032x}',
+                   'A'*43, f'execution-{i}') for i,(app,brand) in enumerate(scopes*2)]
+        with tempfile.TemporaryDirectory() as folder, patch('review_adapter.launch_review_link',return_value=0) as af, \
+                patch('p4_components.start_review',return_value=0) as collector:
+            review, connection = self.dispatch(folder, offers+[offers[0]])
+            for i,(url,proof,_) in enumerate(offers):
+                review.update(connection, 'tick')
+                review.thread.join(2)
+                self.assertFalse(review.running())
+                launch = collector if scopes[i % len(scopes)][0] in COLLECTOR_BRANDS else af
+                self.assertEqual(launch.call_args.args, (url,))
+                self.assertEqual(launch.call_args.kwargs['approved_verifier'], proof)
+                self.assertTrue(launch.call_args.kwargs['reservation'].closed)
+            self.assertIn('本次未重复启动', review.update(connection, 'tick'))
+            self.assertEqual((collector.call_count, af.call_count), (8,4))
+
+    def test_four_collectors_redeem_device_proof_offline_without_global_browser_or_manual_cache(self):
+        from datetime import datetime, timedelta, timezone
+        import httpx, json, webbrowser
+        import app, p4_components
+        from review_link import COLLECTOR_BRANDS, PORTAL
+        from review_adapter import reserve_dispatch
+        with patch.object(sys, 'path', [str(p4_components.resource_root()), *sys.path]):
+            from p4 import portable_review as portable
+            from p4.collector_stop_receipts import SCOPES
+        original_open, original_args = webbrowser.open, sys.argv
+        original_start = portable.start_portable_review
+        data = self.profiles.parent/'data'
+        data.mkdir()
+        proof = 'A'*43
+        for application, brand in COLLECTOR_BRANDS.items():
+            scope = dict(brand_id=brand, application_id=application, task_id='a'*32)
+            url = f'ops-p4-review://start?brand_id={brand}&application_id={application}&task_id={scope["task_id"]}'
+            stop = Event()
+            bape = {'P4_BAPE_COLLECTOR_ROOT':str(data), 'P4_BAPE_STOP_SIGNER_JSON':'synthetic',
+                    'P4_LOCAL_TOOL_BEARER':'x'*32}
+            def redeem(request):
+                self.assertEqual(str(request.url), PORTAL + portable.REDEEM)
+                self.assertEqual(json.loads(request.content), {'code_verifier':proof})
+                return httpx.Response(200,json=dict(scope,resource_id='resource',resource_generation=2,
+                    device_bearer='x'*32,expires_at=(datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat()))
+            def run(root, origin, signal, **kwargs):
+                self.assertIs(signal,stop)
+                self.assertIs(sys.argv,original_args)
+                self.assertIs(webbrowser.open,original_open)
+                self.assertEqual(root,data/'p4-sessions')
+                self.assertEqual(kwargs['config']['P4_DEVICE_BRAND_ID'],brand)
+                self.assertEqual(kwargs['config']['P4_DEVICE_APPLICATION_ID'],application)
+                self.assertNotIn(proof,str(kwargs['config']))
+                if application in SCOPES:
+                    launch = kwargs['collector_launch']
+                    target = kwargs['config']['P4_COLLECTOR_LAUNCH_URL']
+                    self.assertEqual(kwargs['config']['P4_COLLECTOR_CHANNEL'],str(root/(SCOPES[application][2]+'-collector.json')))
+                    with self.assertRaises(ValueError):launch(target+'?p4_task=foreign')
+                    self.assertTrue(launch(target+'?p4_task='+scope['task_id']))
+                else:
+                    self.assertNotIn('collector_launch',kwargs)
+                    self.assertEqual(kwargs['config']['P4_BAPE_COLLECTOR_ROOT'],str(data))
+            worker = Mock(side_effect=run)
+            def offline(*args, **kwargs):
+                return original_start(*args,transport=httpx.MockTransport(redeem),run=worker,**kwargs)
+            with self.subTest(application=application), reserve_dispatch() as owner, \
+                    patch('private_data.ensure_private_data_dir',return_value=data), \
+                    patch.object(p4_components,'_bape_configuration',return_value=bape), \
+                    patch.object(p4_components,'prepare_collectors',return_value=data), \
+                    patch.object(p4_components,'collector_browser') as browser, \
+                    patch('p4.collector_stop_receipts.configured_tool_signer'), \
+                    patch('p4.collector_stop_receipts.CollectorStopControl') as control, \
+                    patch.object(portable,'start_portable_review',side_effect=offline):
+                browser.return_value.context = browser.return_value.playwright = None
+                with self.assertRaisesRegex(RuntimeError,'LOCAL_REVIEW_IN_PROGRESS'):
+                    app.start_requested_review(url)
+                self.assertEqual(p4_components.start_review(url,approved_verifier=proof,stop=stop,reservation=owner),0)
+                worker.assert_called_once()
+                control.return_value.load_grant.assert_not_called()
+                control.return_value.save_grant.assert_not_called()
+                browser.return_value.close.assert_called_once()
+                stop.set()
+                with self.assertRaises(ValueError):
+                    p4_components.start_review(url,approved_verifier=proof,stop=stop,reservation=owner)
+                worker.assert_called_once()
+
     def test_ten_approved_reviews_continue_serially(self):
         offers = [self.offer(i) for i in range(10)]
         with tempfile.TemporaryDirectory() as folder, patch("review_adapter.launch_review_link", return_value=0) as launch:
@@ -65,11 +150,11 @@ class BackgroundTests(unittest.TestCase):
             review.update(connection, "tick")
             review.thread.join(2)
             self.assertIn("待确认", review.result)
-            self.assertIn("不会重跑", review.update(connection, "tick"))
+            self.assertIn("本次未重复启动", review.update(connection, "tick"))
             self.assertIn("接续", review.update(connection, "tick"))
             review.thread.join(2)
             restarted, same = self.dispatch(folder, [first])
-            self.assertIn("不会重跑", restarted.update(same, "tick"))
+            self.assertIn("本次未重复启动", restarted.update(same, "tick"))
             self.assertEqual([call.args[0] for call in launch.call_args_list], [first[0],second[0]])
             for entry in (Path(folder)/"review-starts").iterdir():
                 self.assertRegex(entry.name, "^[a-f0-9]{64}$")
@@ -213,16 +298,17 @@ class BackgroundTests(unittest.TestCase):
             app.disable()
             registry.DeleteValue.assert_called_once()
 
-    def test_only_enabled_online_same_binding_runs_serially_and_can_stop(self):
+    def test_online_runs_without_startup_and_toggling_does_not_interrupt(self):
         startup, device, exiting = Mock(), Mock(), Event()
         review = BackgroundReview(startup, exiting)
         startup.current.return_value = None
-        device.current_binding.return_value = "a"*64
+        device.current_binding.return_value = None
         review.update(device, "tick")
+        device.current_binding.return_value = "a"*64
         startup.current.return_value = "b"*64
         review.update(device, "tick")
         device.take_review.assert_not_called()
-        startup.current.return_value = "a"*64
+        startup.current.return_value = None
         device.take_review.return_value = (URL, "A"*43)
         entered = Event()
 
@@ -231,15 +317,20 @@ class BackgroundTests(unittest.TestCase):
             stop.wait(3)
 
         with patch("review_adapter.launch_review_link", side_effect=run) as launch:
-            review.update(device, "enable")
+            review.update(device, "tick")
             self.assertTrue(entered.wait(1))
+            startup.enable.assert_not_called()
+            review.update(device, "enable")
+            startup.enable.assert_called_once_with("a"*64)
             window = Mock()
             self.assertTrue(review.minimize_if_running(window))
             window.iconify.assert_called_once()
             self.assertFalse(review.stop.is_set())
             review.update(device, "tick")
             device.take_review.assert_called_once_with("a"*64)
-            review.disable()
+            review.update(device, "disable")
+            self.assertFalse(review.stop.is_set())
+            device.disable_reviews.assert_not_called()
             review.close()
             self.assertFalse(review.running())
             self.assertFalse(review.minimize_if_running(window))

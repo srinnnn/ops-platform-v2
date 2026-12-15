@@ -52,6 +52,7 @@ export function auditAction(row: EventRow) {
     return '执行业务';
   }
   if (row.category === 'AUTHENTICATION' && row.action === 'identity.login.success') return '登录成功';
+  if (row.category === 'AUTHENTICATION' && row.action === 'identity.login.failed') return '登录失败';
   return row.action;
 }
 

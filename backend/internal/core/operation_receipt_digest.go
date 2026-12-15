@@ -28,8 +28,11 @@ var receiptRoutes = map[string]receiptRoute{
 	"POST /api/core/v1/me/platform-validation/tasks":                             {"platform-validation.task.create", "platform-validation.submit", nil},
 	"POST /api/core/v1/me/platform-validation/tasks/{execution_id}/confirmation": {"platform-validation.task.confirm", "platform-validation.confirm", []string{"execution_id"}},
 	"PUT /api/core/v1/me/executions/{execution_id}/display-name":                 {"execution.display-name.update", "execution-display-name:update", []string{"execution_id"}},
+	"POST /api/core/v1/me/executions/{execution_id}/notifications/retry":         {"task-notification.retry", "task-notification:retry", []string{"execution_id"}},
 	"POST /api/core/v1/me/executions/{execution_id}/notifications":               {"task-notification.create", "task-notification:create", []string{"execution_id"}},
 	"POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations": {"task-notification.cancel", "task-notification:cancel", []string{"execution_id"}},
+	"POST /api/core/v1/employees/{employee_id}/feishu-identity/recheck":          {"employee.feishu.recheck", "employee:feishu:recheck", []string{"employee_id"}},
+	"POST /api/core/v1/employees/{employee_id}/feishu-identity/revoke":           {"employee.feishu.revoke", "employee:feishu:revoke", []string{"employee_id"}},
 	"POST /api/core/v1/employees":                                                {"employee.create", "employees:create", nil},
 	"PATCH /api/core/v1/employees/{employee_id}":                                 {"employee.update", "employee:update", []string{"employee_id"}},
 	"PUT /api/core/v1/employees/{employee_id}/superadmin":                        {"employee.superadmin.update", "employee:superadmin", []string{"employee_id"}},
@@ -158,9 +161,9 @@ func operationReceiptInput(r *http.Request, employeeID string) (*receiptRequest,
 		input.scopeParts = []string{input.Payload["task_id"].(string)}
 	case "platform-validation.task.confirm":
 		input.scopeParts = []string{r.PathValue("execution_id")}
-	case "task-notification.create", "task-notification.cancel", "execution.display-name.update":
+	case "task-notification.create", "task-notification.retry", "task-notification.cancel", "execution.display-name.update":
 		input.scopeParts = []string{r.PathValue("execution_id")}
-	case "employee.update", "employee.superadmin.update":
+	case "employee.update", "employee.superadmin.update", "employee.feishu.recheck", "employee.feishu.revoke":
 		input.scopeParts = []string{input.TargetEmployeeID}
 	case "brand.update":
 		input.BrandID = r.PathValue("brand_id")
@@ -208,8 +211,12 @@ func receiptDTO(operationType string) any {
 		return &executionDisplayNameInput{}
 	case "task-notification.create":
 		return &taskNotificationInput{}
+	case "task-notification.retry":
+		return &retryNotificationInput{}
 	case "task-notification.cancel":
 		return &taskNotificationCancel{}
+	case "employee.feishu.recheck", "employee.feishu.revoke":
+		return &feishuIdentityInput{}
 	case "employee.create":
 		return &mgNamed{}
 	case "employee.update":
@@ -275,7 +282,17 @@ func (i *receiptRequest) validateDTO(dto any) error {
 		if !recipientUUID.MatchString(b.RecipientID) || (b.RemindAt != nil && b.RemindAt.IsZero()) {
 			return invalid
 		}
+	case *retryNotificationInput:
+		if !validID(b.ID) || b.Expected < 1 {
+			return invalid
+		}
+		i.ExpectedRevision = b.Expected
 	case *taskNotificationCancel:
+	case *feishuIdentityInput:
+		if !b.valid(i.OperationType == "employee.feishu.revoke") {
+			return invalid
+		}
+		i.ExpectedRevision = b.Expected
 	case *mgNamed:
 		if !checkName(b.Name) {
 			return invalid

@@ -102,7 +102,7 @@ class PreservedAFBuildTests(unittest.TestCase):
                                            "code/functions/p4/pilot_worker.py",
                                            "code/functions/p4/tools/anf/anf/records.py"})
         for name, digest in {
-            "pilot_worker.py": "fdf730403393ee8bb67a38cd44dc9c50c3959e8c643657e1a150f0598a4a7582",
+            "pilot_worker.py": "d06a4c7f315335e10879edd2ba0272c290221d9c7078a782d945f322a61f473f",
             "tools/anf/anf/records.py": "b67a70794342f93d0f4aba95dc868f64f3b9005b23cd6a93808dfc076a4a5925",
         }.items():
             self.assertEqual(sha256(replacements["code/functions/p4/" + name]).hexdigest(), digest)

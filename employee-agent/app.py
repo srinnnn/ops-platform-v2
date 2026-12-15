@@ -190,10 +190,14 @@ def local_core_workflow(profile_path):
 
 
 def start_requested_review(value):
-    from urllib.parse import parse_qs, urlsplit
-    parsed=urlsplit(value)
-    application=parse_qs(parsed.query,strict_parsing=True,max_num_fields=3).get('application_id')
-    if parsed.scheme=='ops-anf-employee' or application==['p4-anf-hco-review']:
+    from review_link import validate_dispatch_link
+    # Windows can insert a root slash. Keep the original query byte-for-byte.
+    if isinstance(value, str) and len(value) <= 1024:
+        endpoint, separator, query = value.partition('?')
+        if separator and endpoint in ('ops-p4-review://start/', 'ops-anf-employee://review/'):
+            value = endpoint[:-1] + separator + query
+    scope = validate_dispatch_link(value)
+    if scope['application_id'] == 'p4-anf-hco-review':
         # Keep both original AF/HCO URI guards and the isolated 1.63 child.
         if getattr(sys, 'frozen', False) and os.environ.get('OPS_REVIEW_SYNTHETIC_HEADLESS') != '1':
             from review_window import run_review_window
@@ -201,7 +205,9 @@ def start_requested_review(value):
         from review_adapter import launch_review_link
         return launch_review_link(value)
     from p4_components import start_review
-    return start_review(value)
+    from review_adapter import reserve_dispatch
+    with reserve_dispatch():
+        return start_review(value)
 
 
 def main():

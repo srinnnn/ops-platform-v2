@@ -28,12 +28,15 @@ from .core_files import _id, _json
 LOG = logging.getLogger(__name__)
 AF_HCO_REVIEW_PROTOCOL = "AF_HCO_REVIEW_V1"
 ANF_COLLECTION_PROTOCOL = "ANF_COLLECTION_V1"
+RITUALS_APP = "rituals-price-audit"
+RITUALS_BRAND = "6fda585d42e1e842fcdc26a34888c3be"
 
 
 class BrandCollectorWorker(Worker):
     """Read back Functions facts and immutable archive, never the old local verdict."""
     def __init__(self, *args, collector_control=None, **kwargs):
         self.collector_control = collector_control
+        self.rituals_closed = None
         super().__init__(*args, **kwargs)
         runner = self.runner
         def run_once(remote, local, assignment, *, verify_lease):
@@ -42,18 +45,61 @@ class BrandCollectorWorker(Worker):
                 raise ExecutionReconciliationRequired('BRAND_CAPTURE_RECONCILIATION_REQUIRED')
             verify_lease()
             persist(self.journal, {**pending, 'brand_collector_started': True})
-            return runner(remote, local, assignment, verify_lease=verify_lease)
+            report = runner(remote, local, assignment, verify_lease=verify_lease)
+            if self.rituals_closed:
+                report['rituals_closed'] = self.rituals_closed
+            return report
         self.runner = run_once
+
+    def save_rituals_shutdown(self, bridge):
+        pending = json.loads(self.journal.read_text('utf-8'))
+        if pending['assignment'] != bridge.assignment:
+            raise ExecutionReconciliationRequired('RITUALS_ASSIGNMENT_CHANGED')
+        self.rituals_closed = self.collector_control.rituals_shutdown(
+            bridge.assignment, self.rid, self.gen, snapshot=bridge.snapshot())
+        persist(self.journal, {**pending, 'rituals_closed': self.rituals_closed})
+
+    def resume_rituals(self, pending, saved):
+        from .rituals_device import RitualsDevice
+        assignment = pending['assignment']
+        self.check_task(assignment)
+        try:
+            self.rituals_closed = self.collector_control.rituals_shutdown(
+                assignment, self.rid, self.gen, saved=saved)
+        except (KeyError, TypeError, ValueError):
+            raise ExecutionReconciliationRequired('RITUALS_SHUTDOWN_UNCONFIRMED') from None
+        if 'report' in pending:
+            return
+
+        def check_lease():
+            # No claim, renewal, event or upload while reconciling a closed collector.
+            lease = dict(resource_id=self.rid, resource_generation=self.gen, lease_id=assignment['lease_id'],
+                         fencing_token=assignment['fencing_token'], task_id=self.task_id,
+                         brand_id=self.scope[0], application_id=self.scope[1])
+            eid = _id(assignment['execution_id'])
+            value = _json(self.core.post('executions/' + eid + '/lease-checks', json=lease))
+            if any(value.get(k) != v for k, v in {**lease, 'execution_id': eid}.items()):
+                raise ExecutionReconciliationRequired('RITUALS_READBACK_LEASE_MISMATCH')
+
+        bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
+        bridge.restore(self.rituals_closed['snapshot'])
+        pending['report'] = {**bridge.report(), 'rituals_closed': self.rituals_closed}
+        del pending['rituals_closed']
+        persist(self.journal, pending)
 
     def step(self):
         pending = json.loads(self.journal.read_text('utf-8')) if self.journal.exists() else {}
+        if self.scope[1] == RITUALS_APP:
+            saved = pending.get('report', pending).get('rituals_closed')
+            if saved:
+                self.resume_rituals(pending, saved)
         if pending.get('brand_collector_started') and 'report' not in pending:
             raise ExecutionReconciliationRequired('BRAND_CAPTURE_RECONCILIATION_REQUIRED')
         return super().step()
 
     def read_back_result(self, assignment, report):
         from .brand_capture_bridge import APPS
-        tool = next(k for k, value in APPS.items() if value == self.scope[1])
+        tool = 'rituals' if self.scope[1] == RITUALS_APP else next(k for k, value in APPS.items() if value == self.scope[1])
         response = self.remote.get(
             f"/api/p4/v1/{tool}/tasks/{_id(assignment['task_id'])}/collector-result",
             headers=self.lease_headers(assignment))
@@ -61,6 +107,14 @@ class BrandCollectorWorker(Worker):
             raise ExecutionReconciliationRequired('RESULT_READBACK_LEASE_UNCONFIRMED')
         task = _json(response)
         try:
+            if tool == 'rituals':
+                from .rituals_device import check_scope
+                check_scope(task, assignment)
+                if self.rituals_closed:
+                    snapshot = self.rituals_closed['snapshot']
+                    if any(task.get(key) != snapshot[key] for key in ('standard_sha256', 'capture_sha256')):
+                        raise ValueError()
+                    report = {key: value for key, value in report.items() if key != 'rituals_closed'}
             fact, result = task['review_result'], task['result']
             archive = task['file_archive']
             files = archive['output']['files']
@@ -117,7 +171,7 @@ class BrandCollectorWorker(Worker):
 
 
 def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, launch_url,
-                         launch=None, wait=sleep, timeout=None, on_quiesced=None):
+                         launch=None, wait=sleep, timeout=None, on_quiesced=None, on_rituals_shutdown=None):
     import time
     import threading
     import webbrowser
@@ -129,7 +183,15 @@ def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, lau
         # Both the polling thread and native RPC thread use Core's revisioned lease.
         with lease_lock:
             check_lease()
-    bridge = BrandCaptureBridge(remote, assignment, tool, verify_lease=verify_lease)
+    if tool == 'rituals':
+        from .rituals_device import EXTENSION_ID, RitualsDevice
+        if launch_url != f'chrome-extension://{EXTENSION_ID}/collector.html':
+            raise ValueError('RITUALS_LAUNCH_MISMATCH')
+        bridge = RitualsDevice(remote, assignment, verify_lease=verify_lease)
+        # Allow approval/login plus the ten-minute catalogue freshness window.
+        timeout = min(timeout, 780) if timeout is not None else 780
+    else:
+        bridge = BrandCaptureBridge(remote, assignment, tool, verify_lease=verify_lease)
     context = bridge.context()
     parsed = urlsplit(launch_url)
     if (parsed.scheme != 'chrome-extension' or not parsed.netloc or
@@ -143,10 +205,20 @@ def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, lau
         # The existing task grant and verify_lease own the lifetime; coupon review
         # may legitimately take longer than a generic ten-minute browser timeout.
         deadline = time.monotonic() + timeout if timeout is not None else float('inf')
+        finish_deadline = None
         while time.monotonic() < deadline:
-            verify_lease()
             with session.lock:
+                if tool == 'rituals':
+                    if bridge.stage in ('INTERRUPTED', 'UNKNOWN'):
+                        raise ExecutionReconciliationRequired('RITUALS_CAPTURE_INTERRUPTED')
+                    if bridge.stage in ('RECEIVED', 'AWAIT_RECEIPT'):
+                        # A missing final native acknowledgement cannot trigger another POST.
+                        finish_deadline = finish_deadline or time.monotonic() + 5
+                        if session.consumed or time.monotonic() >= finish_deadline:
+                            break
                 received = session.last_task is not None and session.consumed and not session.downloads
+            if finish_deadline is None:
+                verify_lease()
             if received:
                 task = bridge.result()
                 archive = task.get('file_archive') or {}
@@ -161,9 +233,14 @@ def run_brand_assignment(remote, assignment, *, tool, verify_lease, channel, lau
                     break
             wait(1)
         else:
-            raise ExecutionReconciliationRequired('BRAND_CAPTURE_OUTCOME_UNKNOWN')
+            if tool != 'rituals' or bridge.stage not in ('RECEIVED', 'AWAIT_RECEIPT'):
+                raise ExecutionReconciliationRequired('BRAND_CAPTURE_OUTCOME_UNKNOWN')
     if on_quiesced is not None:
         on_quiesced(bridge.tid, assignment['execution_id'], session.stop_facts)
+    if tool == 'rituals':
+        if on_rituals_shutdown:
+            on_rituals_shutdown(bridge)
+        return bridge.report(wait)
     return report
 
 
@@ -258,7 +335,7 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
     return receipt
 
 
-def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
+def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep, prepare_signer=None):
     from .anf_archive import AnfArchive
     from .tools.anf.anf.prepared_input import prepared_binding, validate_prepared_input
     from .collection_schema import Collection, EXECUTION_CONTRACT
@@ -294,6 +371,10 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
     proof_context = None
     if portable:
         proof_context = portable_stop_context(remote, assignment, task)
+        if prepare_signer is not None:
+            verify_lease()
+            prepare_signer(dict(proof_context))
+            verify_lease()
         capability = local.get("/api/p4-stop-receipts/capabilities")
         if not capability.is_success:
             raise ExecutionReconciliationRequired("ANF_STOP_PROOF_CAPABILITY_UNAVAILABLE")
@@ -496,12 +577,14 @@ def anf_review_online(local):
             and payload.get('checks') == ['product_scope', 'activity_label_conflicts'])
 
 
-def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None):
+def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None, collector_launch=None, prepare_signer=None):
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
     tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
-            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia"}[app]
+            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals"}[app]
+    if tool == "rituals" and (brand != RITUALS_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")):
+        raise ValueError("RITUALS_SCOPE_MISMATCH")
     protocol = env.get("P4_ANF_PROTOCOL", ANF_COLLECTION_PROTOCOL)
     if protocol not in (ANF_COLLECTION_PROTOCOL, AF_HCO_REVIEW_PROTOCOL):
         raise ValueError("INVALID_ANF_WORKER_PROTOCOL")
@@ -509,7 +592,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     if new_review and task_id is None:
         raise ValueError("AF_HCO_PORTABLE_TASK_REQUIRED")
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
-    collector = tool in ('rapido', 'columbia')
+    collector = tool in ('rapido', 'columbia', 'rituals')
     if collector and task_id is None:
         raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
     if collector and collector_control is None:
@@ -569,15 +652,17 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     raise RuntimeError("PILOT_DEVICE_STOPPING")
                 check_lease()
 
-            if tool in ('rapido', 'columbia'):
-                verify_lease()
-                current = _json(remote.get('/api/p4/v1/tasks/' + _id(a['task_id']) + '/input',
-                                           headers=Worker.lease_headers(a)))
-                portable_stop_context(remote, a, current)
+            if collector:
+                if tool != 'rituals':
+                    verify_lease()
+                    current = _json(remote.get('/api/p4/v1/tasks/' + _id(a['task_id']) + '/input',
+                                               headers=Worker.lease_headers(a)))
+                    portable_stop_context(remote, a, current)
                 report = run_brand_assignment(
                     remote, a, tool=tool, verify_lease=verify_lease,
                     channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'],
-                    on_quiesced=collector_control.rpc_stopped if collector_control is not None else None)
+                    launch=collector_launch, on_quiesced=collector_control.rpc_stopped if collector_control is not None else None,
+                    **({'on_rituals_shutdown': worker.save_rituals_shutdown} if tool == 'rituals' else {}))
                 verify_lease()
                 worker.read_back_result(a, report)
                 return report
@@ -591,6 +676,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     verify_lease=verify_lease,
                     journal=root / ("review-" + _id(a["execution_id"]) + ".json"),
                     portable=task_id is not None,
+                    **({"prepare_signer": prepare_signer} if new_review else {}),
                 )
             from .bape_employee import run_bape_assignment
             from .bape_client_runtime import BapeClientRuntime, serve_bape_client
@@ -626,7 +712,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 raise ExecutionReconciliationRequired('BAPE_CLIENT_TASK_SCOPE_MISMATCH')
             return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None)
 
-        worker_type = BrandCollectorWorker if tool in ('rapido', 'columbia') else Worker
+        worker_type = BrandCollectorWorker if collector else Worker
         options = {'collector_control': collector_control} if collector else {}
         worker = worker_type(
             core,
@@ -639,7 +725,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             task_id=task_id,
             runtime_version=(config or {}).get("P4_AGENT_VERSION", "1.0.0"),
             runner=run,
-            online=(lambda local: True) if tool in ('rapido', 'columbia', 'bape') else anf_review_online if new_review else lambda local: local.get(
+            online=(lambda local: True) if collector or internal_bape else anf_review_online if new_review else lambda local: local.get(
                 "/api/p4-collections/capabilities" if tool == "anf" else "/api/v1/brands/BAPE/prices/status"
             ).is_success,
             **options,
@@ -651,7 +737,14 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     if collector_control is not None:
                         collector_control.completed()
                     return
-            except ExecutionReconciliationRequired:
+            except ExecutionReconciliationRequired as exc:
+                if tool == 'rituals' and worker.rituals_closed and worker.journal.is_file():
+                    from .rituals_device import RitualsArchivePending
+                    if isinstance(exc, RitualsArchivePending):
+                        # Re-enter through resume_rituals, which verifies the signed
+                        # shutdown and checks the original lease before every read.
+                        stop.wait(max(0, min(3, seconds_left())))
+                        continue
                 if task_id is not None:
                     LOG.warning("P4 task requires reconciliation. Local execution has stopped.")
                     raise ExecutionReconciliationRequired("PILOT_TASK_RECONCILIATION_REQUIRED") from None

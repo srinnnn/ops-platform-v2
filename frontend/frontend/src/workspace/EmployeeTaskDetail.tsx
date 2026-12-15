@@ -1,5 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {isRituals} from './rituals/task';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
+import TaskNotificationHistory from './TaskNotificationHistory';
+import {reviewApplication} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
@@ -27,7 +30,23 @@ const errors: Record<string,string> = {
 };
 
 type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[]};
+const RitualsWorkspace=React.lazy(()=>import('./RitualsWorkspace'));
+function RitualsDetail({row,apps}:DetailProps){
+  const {user}=useAuth();
+  const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
+  const [denied,setDenied]=useState(false);
+  const handleDenied=React.useCallback((error:unknown)=>{
+    if(error instanceof ApiError&&[401,403,404].includes(error.status))setDenied(true);
+  },[]);
+  if(!user?.employee_id||!app?.actions.includes('view')||denied||!row.execution_id)
+    return <p role="alert">当前账号无法查看此核价任务，请核对品牌及访问权限。</p>;
+  return <React.Suspense fallback={<p role="status">正在读取核价任务…</p>}>
+    <RitualsWorkspace brandId={row.brand_id} employee={user.employee_id} actions={app.actions}
+      openTask={row.task_id} expectedExecution={row.execution_id} onDenied={handleDenied}/>
+  </React.Suspense>;
+}
 export default function EmployeeTaskDetail(props:DetailProps){
+  if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
   if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
 }
@@ -65,7 +84,7 @@ function CoreTaskDetail({row, brands, apps}: {
   },[row,module]);
   if(failure)return <p role="alert">{failure}</p>;
   if(!detail)return <p role="status">正在读取任务详情…</p>;
-  return <dl className="dw-dispatch-detail">
+  return <><dl className="dw-dispatch-detail">
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
@@ -79,7 +98,15 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.error_code && errors[detail.error_code] && <><dt>异常原因</dt><dd>{errors[detail.error_code]}</dd></>}
     {detail.receipt && <><dt>回执编号</dt><dd>{detail.receipt.operation_id}</dd>
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
-  </dl>;
+  </dl>
+  {detail.application_id===reviewApplication && detail.module_id==='P4' &&
+    <ReviewNotifications execution={detail.execution_id}/>}
+  </>;
+}
+
+function ReviewNotifications({execution}:{execution:string}) {
+  const {user}=useAuth();
+  return <TaskNotificationHistory actor={user?.employee_id||''} execution={execution}/>;
 }
 
 function ValidationTaskDetail({row,brands,apps}:DetailProps){

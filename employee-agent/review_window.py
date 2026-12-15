@@ -1,12 +1,13 @@
 """Read-only progress view for the isolated AF/HCO client."""
 import json
-from queue import SimpleQueue
+import os
+from pathlib import Path
+import sys
+import time
+from urllib.parse import urlencode
 import subprocess
-from threading import Thread
-import webbrowser
 
-from review_link import PORTAL, validate_native_review_link
-from version import VERSION
+from review_link import validate_native_review_link
 
 STATES = {
     'checking': ('正在检查客户端', '正在核对本机配置和复查组件，请稍候。'),
@@ -14,21 +15,24 @@ STATES = {
     'ready': ('复查工具运行中', '请在浏览器中确认授权，按提示登录商家后台。授权后请等待执行结束。运行时关闭窗口只会最小化。'),
     'finishing': ('正在收尾', '已收到本机结束回执，正在等待复查工具退出。'),
     'finished': ('本机运行已结束', '复查结论请以工作站的任务详情为准。若结果还未显示，请稍后查看原任务。'),
-    'invalid': ('无法识别任务', '请从工作站的原任务重新打开复查。'),
-    'configuration': ('缺少本机配置', '请联系管理员核对这台电脑的复查配置。'),
+    'automatic': ('正在执行已确认的任务', '请等待本机执行结束，进度和复查结论可在工作站查看。'),
+    'busy': ('未启动本次复查', '本机已有任务在运行。请先核对执行记录，等待当前任务结束。'),
+    'configuration': ('缺少本机配置', '本次未启动。请联系管理员修复，仍在排队的任务可能自动开始，请勿重复提交。'),
     'failed': ('本机运行未确认完成', '请先查看原任务状态，不要重复启动。如仍无法确认，请联系管理员核对本机配置和运行记录。'),
     'unknown': ('无法确认复查工具已停止', '请勿重新启动任务。请联系管理员确认本机浏览器和原任务的状态。'),
 }
-TERMINAL = {'finished', 'invalid', 'configuration', 'failed', 'unknown'}
+TERMINAL = {'finished', 'busy', 'configuration', 'failed', 'unknown'}
 
 
-def execute(url, publish):
+def execute(url, publish, *, reservation=None, stop=None):
     from review_adapter import launch_review_link
 
-    stop_unknown = False
+    started = stop_unknown = False
 
     def start(*args, **kwargs):
+        nonlocal started
         process = subprocess.Popen(*args, **kwargs)
+        started = True
         publish('started')
         # Observe the same pipe the pinned adapter drains. Never consume an
         # extra line or pass child output through to the user interface.
@@ -54,99 +58,227 @@ def execute(url, publish):
         return process
 
     try:
-        result = launch_review_link(url, process_factory=start)
+        result = launch_review_link(url, process_factory=start, reservation=reservation, stop=stop)
     except Exception as error:
-        if stop_unknown or str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN':
+        if (stop_unknown or str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN'
+                or (started and error.args != ('LOCAL_REVIEW_CHILD_REJECTED',))):
             publish('unknown')
         elif str(error) == 'P4_LOCAL_TOOL_CONFIGURATION_REQUIRED':
             publish('configuration')
         else:
             publish('failed')
     else:
-        publish('finished' if result == 0 else 'failed')
+        publish('finished' if result == 0 else 'unknown')
 
 
 def run_review_window(url):
-    import tkinter as tk
-    from tkinter import messagebox
-    from desktop_theme import window_body, StatusSurface, PAGE, INK, FONT, MUTED
-    from native_buttons import NativeButtons
+    from sit_window import run_sit_window
+    validate_native_review_link(url)
+    run_sit_window(initial_review=url)
+    return 0
 
+
+def _packet(url):
+    if url is None:
+        return b'focus'
+    if any(ch in url for ch in '\t\r\n'):
+        raise ValueError('INVALID_ACTIVATION')
+    scope = validate_native_review_link(url)
+    legacy = int(url.startswith('ops-anf-employee:'))
+    return f"{legacy}:{scope['brand_id']}:{scope['task_id']}".encode('ascii')
+
+
+def _decode(packet):
+    if packet == b'focus':
+        return None
+    legacy, brand, task = packet.decode('ascii').split(':')
+    if legacy not in ('0', '1'):
+        raise ValueError('INVALID_ACTIVATION')
+    endpoint = 'ops-anf-employee://review' if legacy == '1' else 'ops-p4-review://start'
+    url = endpoint + '?' + urlencode(dict(brand_id=brand, application_id='p4-anf-hco-review', task_id=task))
+    if _packet(url) != packet:
+        raise ValueError('INVALID_ACTIVATION')
+    return url
+
+
+def _session(pid):
+    import ctypes as c
+    session = c.c_ulong()
+    if not c.windll.kernel32.ProcessIdToSessionId(pid, c.byref(session)):
+        raise OSError('SESSION_UNAVAILABLE')
+    return session.value
+
+
+def _check_peer(handle, *, server):
+    import _winapi as win
+    import ctypes as c
+    kernel = c.windll.kernel32
+    pid = c.c_ulong()
+    query = kernel.GetNamedPipeServerProcessId if server else kernel.GetNamedPipeClientProcessId
+    if not query(c.c_void_p(handle), c.byref(pid)) or _session(pid.value) != _session(os.getpid()):
+        raise OSError('INVALID_WINDOW_PEER')
+    process = win.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
     try:
-        scope = validate_native_review_link(url)
-    except ValueError:
-        scope = None
-    root = tk.Tk()
-    title = 'AF / HCO 活动复查'
-    if scope:
-        title = ('AF' if scope['brand_id'] == 'e4df136a99874a164cf5910e8f8921c9' else 'HCO') + ' 活动复查'
-    body = window_body(root, title, 'OPS 员工机客户端   ·   版本 ' + VERSION)
-    heading = tk.StringVar(root)
-    detail = tk.StringVar(root)
-    tk.Label(body, textvariable=heading, background=PAGE, foreground=INK,
-             font=(FONT, -24, 'bold')).pack(anchor='w')
-    tk.Label(body, text='在工作站的“执行记录”中打开原任务，查看进度和结果。', background=PAGE,
-             foreground=MUTED).pack(anchor='w', pady=(8, 12))
-    surface = StatusSurface(body, detail, title='运行提示')
-    actions = tk.Frame(body, background=PAGE)
-    actions.pack(anchor='w')
-    if scope:
-        task = tk.StringVar(root, value=scope['task_id'])
-        row = tk.Frame(body, background=PAGE)
-        row.pack(fill='x', pady=(18, 0))
-        tk.Label(row, text='任务编号', background=PAGE, foreground=MUTED).pack(side='left')
-        tk.Entry(row, textvariable=task, state='readonly', readonlybackground=PAGE, relief='flat',
-                 foreground=MUTED).pack(side='left', fill='x', expand=True, padx=8)
+        size = c.c_ulong(32768)
+        image = c.create_unicode_buffer(size.value)
+        if not kernel.QueryFullProcessImageNameW(c.c_void_p(process), 0, image, c.byref(size)):
+            raise OSError('INVALID_WINDOW_PEER')
+        if Path(image.value) != Path(sys.executable):
+            raise OSError('INVALID_WINDOW_PEER')
+    finally:
+        win.CloseHandle(process)
 
-    updates = SimpleQueue()
-    status = 'checking'
-    controls = None
 
-    def close():
-        if status in TERMINAL:
-            root.destroy()
-        else:
-            root.iconify()
+class WindowChannel:
+    """One local, nonblocking pipe. No URL, proof, command line or persisted queue."""
+    def __init__(self, data):
+        import hashlib
+        key = hashlib.sha256(os.fsencode(os.path.normcase(data))).hexdigest()
+        self.name = rf'\\.\pipe\OpsReview-{_session(os.getpid())}-{key}'
+        self.handle = None
+        self.connected = False
+        self.answered = False
 
-    def workspace():
+    def claim(self, url, background):
+        import _winapi as win
+        packet = _packet(url)
         try:
-            if webbrowser.open(PORTAL + ('/workspace/history?brand_id=' + scope['brand_id'] if scope else '/workspace')):
+            self.handle = win.CreateNamedPipe(self.name, win.PIPE_ACCESS_DUPLEX | win.FILE_FLAG_FIRST_PIPE_INSTANCE,
+                win.PIPE_TYPE_MESSAGE | win.PIPE_READMODE_MESSAGE | 1 | 8,  # NOWAIT, REJECT_REMOTE_CLIENTS
+                1, 32, 512, 0, 0)
+            return True
+        except OSError as exc:
+            if exc.winerror not in (5, win.ERROR_PIPE_BUSY):
+                raise
+        if background:
+            return False
+        deadline = time.monotonic() + 6
+        while True:
+            try:
+                # SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS: no server impersonation.
+                handle = win.CreateFile(self.name, win.GENERIC_READ | win.GENERIC_WRITE,
+                                        0, 0, win.OPEN_EXISTING, 0x100000, 0)
+                break
+            except OSError as exc:
+                if exc.winerror != win.ERROR_PIPE_BUSY or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.04)
+        try:
+            _check_peer(handle, server=True)
+            if win.WriteFile(handle, packet)[0] != len(packet):
+                raise OSError('INCOMPLETE_ACTIVATION')
+            while time.monotonic() < deadline:
+                if win.PeekNamedPipe(handle, 0)[0]:
+                    if win.ReadFile(handle, 8)[0] == b'OK':
+                        return False
+                    break
+                time.sleep(.04)
+            raise OSError('ACTIVATION_NOT_CONFIRMED')
+        finally:
+            win.CloseHandle(handle)
+
+    def poll(self, accept):
+        import _winapi as win
+        import ctypes as c
+        try:
+            if not self.connected:
+                try:
+                    win.ConnectNamedPipe(self.handle, False)
+                except OSError as exc:
+                    if exc.winerror == 536:  # ERROR_PIPE_LISTENING
+                        return
+                    if exc.winerror != win.ERROR_PIPE_CONNECTED:
+                        raise
+                self.connected = True
+                self.deadline = time.monotonic() + 2
+                _check_peer(self.handle, server=False)
+            if time.monotonic() < self.deadline:
+                length = win.PeekNamedPipe(self.handle, 0)[0]
+                if not length:
+                    return
+                if not self.answered and length <= 512:
+                    packet, error = win.ReadFile(self.handle, 512)
+                    if not error:
+                        self.answered = True
+                        accept(_decode(packet))
+                        win.WriteFile(self.handle, b'OK')
+                        return
+        except (OSError, ValueError):
+            pass
+        c.windll.kernel32.DisconnectNamedPipe(c.c_void_p(self.handle))
+        self.connected = self.answered = False
+
+    def close(self):
+        if self.handle is not None:
+            import _winapi as win
+            win.CloseHandle(self.handle)
+            self.handle = None
+
+
+class TaskPanel:
+    def __init__(self, parent, root, buttons, background):
+        import tkinter as tk
+        from desktop_theme import PAGE, LINE, INK, FONT, MUTED
+        from native_buttons import NativeButtons
+
+        self.root = root
+        self.scope = None
+        self.buttons, self.background = buttons, background
+        self.row = tk.Frame(parent, bg=PAGE)
+        tk.Frame(self.row, bg=LINE, height=1).pack(fill='x', pady=(14, 12))
+        self.heading = tk.StringVar(root)
+        self.detail = tk.StringVar(root)
+        self.task = tk.StringVar(root)
+        actions = tk.Frame(self.row, bg=PAGE)
+        actions.pack(side='right', anchor='n', padx=(14, 0))
+        self.links = NativeButtons(actions, [('查看执行记录', self.history), ('升级与卸载', self.help_client)],
+                                   daylight=True, primary_index=None, button_width=176)
+        tk.Label(self.row, textvariable=self.heading, bg=PAGE, fg=INK, font=(FONT, -15, 'bold')).pack(anchor='w')
+        tk.Entry(self.row, textvariable=self.task, state='readonly', readonlybackground=PAGE, relief='flat',
+                 fg=MUTED, font=(FONT, -13)).pack(fill='x', pady=4)
+        tk.Label(self.row, textvariable=self.detail, bg=PAGE, fg=MUTED, justify='left',
+                 font=(FONT, -14), wraplength=350, height=3, anchor='nw').pack(fill='x')
+
+    def display(self, scope, stage):
+        if stage == 'duplicate':
+            if scope != self.scope:
+                self.detail.set('刚才打开的任务已处理过，未重复启动。此处仍显示当前任务，请在工作站核对原任务。')
+            return
+        self.scope = scope
+        self.brand = scope['brand_id']
+        brand = {'e4df136a99874a164cf5910e8f8921c9': 'AF', 'ac21743329a6a4f80f7be4438c19c5ef': 'HCO',
+                 'b3fcfcc319ba669fae2a92780cc62601': 'BAPE', '842552234f8c9496f6c55ba2359ae221': 'Rapido',
+                 '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia'}[self.brand]
+        label, hint = STATES[stage]
+        prefix = '上次任务 · ' if stage in TERMINAL else ''
+        self.heading.set(prefix + brand + ' 复查 · ' + label)
+        self.detail.set(hint)
+        self.task.set('任务编号  ' + scope['task_id'])
+        if not self.row.winfo_manager():
+            self.row.pack(fill='x', after=self.buttons.frame)
+            self.buttons.tab_with(self.links, self.background)
+            self.root.update_idletasks()
+            height = self.root.winfo_reqheight()
+            self.root.minsize(600, height)
+            self.root.geometry(f'{max(600, self.root.winfo_width())}x{height}')
+
+    def blocked(self):
+        self.detail.set('本机尚未确认空闲，未启动其他任务。请先查看执行记录。')
+
+    def history(self):
+        import webbrowser
+        from tkinter import messagebox
+        from review_link import PORTAL
+        try:
+            if webbrowser.open_new_tab(PORTAL + '/workspace/history?brand_id=' + self.brand):
                 return
         except (OSError, webbrowser.Error):
             pass
-        messagebox.showerror('无法打开工作站', '请检查默认浏览器，或返回原任务页面。', parent=root)
+        messagebox.showerror('无法打开工作站', '请检查默认浏览器，或返回原任务页面。', parent=self.root)
 
-    def help_client():
+    def help_client(self):
+        from tkinter import messagebox
+        from version import VERSION
         messagebox.showinfo('客户端版本 ' + VERSION,
-            '请等所有任务结束后退出客户端。\n\n升级时，请使用管理员发布的新版安装包，点击“安装或升级”，无需先卸载。\n\n卸载时，请在 Windows 设置 → 应用 → 已安装的应用中找到“OPS 员工机客户端”，选择卸载。', parent=root)
-
-    def display(state):
-        nonlocal status, controls
-        status = state
-        label, hint = STATES[state]
-        root.title(title + ' · ' + label)
-        heading.set(label)
-        detail.set(hint)
-        if controls is None or status in TERMINAL:
-            if controls:
-                controls.frame.destroy()
-            controls = NativeButtons(actions, [('查看执行记录', workspace), ('升级与卸载', help_client),
-                ('退出' if status in TERMINAL else '最小化', close)], daylight=True, horizontal=True)
-
-    def poll():
-        while not updates.empty():
-            display(updates.get_nowait())
-            if status in TERMINAL:
-                return
-        root.after(100, poll)
-
-    root.protocol('WM_DELETE_WINDOW', close)
-    display('checking' if scope else 'invalid')
-    if scope:
-        worker = Thread(target=execute, args=(url, updates.put), name='review-launch')
-        root.after_idle(worker.start)
-        root.after(100, poll)
-    root.mainloop()
-    if status != 'finished':
-        raise ValueError('REVIEW_NOT_CONFIRMED')
-    return 0
+            '任务结束后请退出客户端，使用管理员发布的新版安装包升级。卸载请在 Windows 设置的“已安装的应用”中选择 OPS 员工机客户端。',
+            parent=self.root)

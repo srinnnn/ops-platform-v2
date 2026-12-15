@@ -239,8 +239,11 @@ class NativeButtons:
                 if resource:
                     gdi32.DeleteObject(resource)
 
-    def tab_with(self, other):
-        self._tab_handles = other._tab_handles = self.handles + other.handles
+    def tab_with(self, *others):
+        groups = (self, *others)
+        handles = [handle for group in groups for handle in group.handles]
+        for group in groups:
+            group._tab_handles = handles
 
     def set_primary(self, index):
         if self._primary_index != index:

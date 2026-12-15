@@ -112,6 +112,70 @@ func TestApprovedReviewEnrollmentExactSymmetricProfiles(t *testing.T) {
 	}
 }
 
+func ritualsEnrollmentTarget(t *testing.T, five Config) Config {
+	t.Helper()
+	next := cloneReviewConfig(t, five)
+	scope := TaskWorkspaceScope{ModuleID: "P4", BrandID: ritualsPriceAuditBrand, ApplicationID: ritualsPriceAuditApp, VerifierRef: "bee-rituals-workspace"}
+	pilot := ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID}
+	next.SharedWorkload.WorkspaceScopes = append(next.SharedWorkload.WorkspaceScopes, scope)
+	next.SharedWorkload.ReviewPilots = append(next.SharedWorkload.ReviewPilots, pilot)
+	next.PortableReviewClosureScopes = append(next.PortableReviewClosureScopes, pilot)
+	next.SecretProvider.Bindings[scope.VerifierRef] = "OPS_CORE_TASK_WORKSPACE_RITUALS_SECRET_SHA256"
+	return next
+}
+
+func TestApprovedReviewRitualsExactPredecessor(t *testing.T) {
+	two, vault := reviewEnrollmentFixture(t)
+	five, err := ApprovedReviewEnrollmentPeer(two)
+	if err != nil {
+		t.Fatal(err)
+	}
+	six := ritualsEnrollmentTarget(t, five)
+	if !basePlatformDelivery {
+		if _, err := ApprovedReviewEnrollmentPeer(six); err == nil {
+			t.Fatal("non-base enrollment accepted")
+		}
+		return
+	}
+	vault.values[ritualsWorkspaceRef] = textHash("synthetic-rituals")
+	t.Setenv(ritualsWorkspaceEnv, vault.values[ritualsWorkspaceRef])
+	if err := six.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	prior, err := ApprovedReviewEnrollmentPeer(six)
+	if err != nil || !reflect.DeepEqual(five, prior) {
+		t.Fatal("exact five-scope predecessor required", err)
+	}
+	for _, change := range []func(*Config){
+		func(c *Config) { c.SharedWorkload.WorkspaceScopes[5].BrandID = bapeToolkitBrand },
+		func(c *Config) { c.SharedWorkload.WorkspaceScopes[5].ApplicationID = rapidoSITApplication },
+		func(c *Config) { c.SharedWorkload.ReviewPilots[5].BrandID = bapeToolkitBrand },
+		func(c *Config) { c.PortableReviewClosureScopes = c.PortableReviewClosureScopes[:5] },
+		func(c *Config) { delete(c.SecretProvider.Bindings, ritualsWorkspaceRef) },
+		func(c *Config) {
+			c.SecretProvider.Bindings[ritualsWorkspaceRef] = "OPS_CORE_TASK_WORKSPACE_OTHER_SECRET_SHA256"
+		},
+		func(c *Config) { c.SharedWorkload.WorkspaceScopes[2].VerifierRef = "changed" },
+		func(c *Config) {
+			c.SharedWorkload.WorkspaceScopes = append(c.SharedWorkload.WorkspaceScopes, c.SharedWorkload.WorkspaceScopes[5])
+		},
+	} {
+		bad := cloneReviewConfig(t, six)
+		change(&bad)
+		if _, err := ApprovedReviewEnrollmentPeer(bad); err == nil {
+			t.Fatal("foreign or partial six-scope profile")
+		}
+	}
+	next, err := ExpectedHAContract(six, vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ritualsWorkspaceEnv, textHash("changed secret"))
+	if _, err := approvedReviewEnrollmentContract(six, next, strings.Repeat("b", 40), vault, nil, nil); err == nil {
+		t.Fatal("changed Rituals verifier snapshot accepted")
+	}
+}
+
 func TestApprovedReviewEnrollmentExactContractsAndGuards(t *testing.T) {
 	c, vault := reviewEnrollmentFixture(t)
 	expanded, err := ApprovedReviewEnrollmentPeer(c)
@@ -119,7 +183,13 @@ func TestApprovedReviewEnrollmentExactContractsAndGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous := strings.Repeat("b", 40)
-	for _, target := range []Config{expanded, c} {
+	targets := []Config{expanded, c}
+	if basePlatformDelivery {
+		vault.values[ritualsWorkspaceRef] = textHash("synthetic-rituals")
+		t.Setenv(ritualsWorkspaceEnv, vault.values[ritualsWorkspaceRef])
+		targets = append(targets, ritualsEnrollmentTarget(t, expanded))
+	}
+	for _, target := range targets {
 		next, err := ExpectedHAContract(target, vault)
 		if err != nil {
 			t.Fatal(err)

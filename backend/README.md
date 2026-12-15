@@ -12,6 +12,8 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # ops-core
 
+飞书通知本地候选。按可信工号关联员工，支持核对、撤销、五品牌按权限通知、发送历史和安全重试。详见[接口契约](docs/API_CONTRACT.md)。
+
 当前开发先读[文档入口](docs/README.md)及[基础平台边界](../governance/zh-CN/foundation-boundary.md)。已验版本以[固定基线](../governance/foundation-baseline.json)为准；下文历次候选、试点和授权状态保留其当时语义，不自动开放历史Functions。
 
 基础版工作站可读取已登记的个人历史复查摘要。部署参数与现有员工授权、任务绑定的核对方式见[历史复查](docs/API_CONTRACT.md#员工工作台和管理中心的-core-派发记录)。
@@ -27,6 +29,10 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、审计统计、文件、受控数仓及自动化资源管理。不管理 P1-P4 业务任务生命周期、业务重试或最终成功，不跨库。
 
 全局架构唯一来源为 [ops-platform-docs](https://github.com/srinnnn/ops-platform-docs)。[ADR-019](https://github.com/srinnnn/ops-platform-docs/blob/main/05_DECISIONS/ADR/ADR-019.md) 批准 Core 使用 Go、P1-P4 工具后端使用 Python、Portal 只提供统一前端；[ADR-020](https://github.com/srinnnn/ops-platform-docs/blob/main/05_DECISIONS/ADR/ADR-020.md) 规定 Core 每环境选择一种数据库、正式设计使用两个 Core 副本。
+
+## 计划维护服务
+
+`cmd/maintenance` 只处理维护期间的 HTTP 请求。它独立构建，不能代替正常 Core、迁移程序或版本续登记任务。见[维护响应与验证](docs/API_CONTRACT.md#maintenance)和[交付标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)。
 
 ## 当前源码与验证状态
 

@@ -18,12 +18,13 @@ import webbrowser
 
 import httpx
 
-from .pilot_worker import loopback_tool_origin, serve_pilot_device
+from .pilot_worker import RITUALS_APP, RITUALS_BRAND, loopback_tool_origin, serve_pilot_device
 from .core_files import https_origin
 from .core_files import _id
 
 
 APPLICATIONS = {
+    RITUALS_APP: {RITUALS_BRAND},
     "p4-anf-hco-review": {
         "e4df136a99874a164cf5910e8f8921c9",
         "ac21743329a6a4f80f7be4438c19c5ef",
@@ -55,6 +56,8 @@ def parse_start_url(value):
         raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
     if scope["brand_id"] not in APPLICATIONS.get(scope["application_id"], ()):
         raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
+    if scope["application_id"] == RITUALS_APP and not re.fullmatch("[0-9a-f]{32}", scope["task_id"]):
+        raise ValueError("INVALID_P4_START_LINK")
     return scope
 
 
@@ -151,10 +154,19 @@ def supports_legacy_collection(origin, token):
 
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
-                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None,
-                          collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None):
+                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None, on_tool_grant=None,
+                          collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None,
+                          collector_launch=None):
+    if approved_verifier is not None:
+        if (not isinstance(scope, dict) or set(scope) != set(PARAMETERS)
+                or not isinstance(approved_verifier, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{43}", approved_verifier)):
+            raise ValueError("INVALID_DEVICE_REVIEW_PROOF")
+        scope = {key: _id(scope[key]) for key in PARAMETERS}
+        if scope["brand_id"] not in APPLICATIONS.get(scope["application_id"], ()):
+            raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
     portal = https_origin(portal)
-    collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review')
+    collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', RITUALS_APP)
     bape_settings = {}
     if bape_config is not None:
         if (scope['application_id'] != 'p4-bape-price-verification' or not isinstance(bape_config,dict) or
@@ -172,6 +184,10 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                 bape_settings[name] = os.environ[name]
         local_origin = 'http://127.0.0.1'
     if collector:
+        if approved_verifier is not None and collector_control is None:
+            raise ValueError('COLLECTOR_STOP_CONTROL_REQUIRED')
+        if collector_launch is not None and not callable(collector_launch):
+            raise ValueError('COLLECTOR_LAUNCH_URL_REQUIRED')
         if not collector_channel or not collector_launch_url:
             raise ValueError('P4_COLLECTOR_CONFIGURATION_REQUIRED')
     elif not bape_settings:
@@ -183,14 +199,14 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                    and supports_full_review(local_origin, local_token))
     # Only the isolated employee child can supply a device-approved proof.
     # A link can never carry authority or select this path.
-    if approved_verifier is not None and (
-            not full_review or not isinstance(approved_verifier, str)
-            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", approved_verifier)):
+    if approved_verifier is not None and anf and not full_review:
         raise ValueError("INVALID_DEVICE_REVIEW_PROOF")
     if anf and not full_review and not supports_legacy_collection(local_origin, local_token):
         raise ValueError("LOCAL_REVIEW_CAPABILITY_UNCONFIRMED")
     activity_list = anf and not full_review and supports_activity_list(local_origin, local_token)
-    payload = collector_control.load_grant(scope, portal) if collector and collector_control is not None else None
+    # A new approval must redeem its own proof, never restore or persist a manual grant.
+    manual_cache = collector and collector_control is not None and approved_verifier is None
+    payload = collector_control.load_grant(scope, portal) if manual_cache else None
     if payload is None:
         verifier = approved_verifier
         if verifier is None:
@@ -202,7 +218,9 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
             payload = await_approval(client, verifier, stop, activity_list=activity_list)
     resource, generation, bearer, expires = validate_grant(payload, scope)
-    if collector and collector_control is not None:
+    if full_review and on_tool_grant is not None:
+        on_tool_grant(verifier, resource, generation, bearer)
+    if manual_cache:
         collector_control.save_grant(scope, portal, payload)
     config = {
         "P4_DEVICE_ORIGIN": portal,
@@ -220,6 +238,8 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                       P4_COLLECTOR_LAUNCH_URL=collector_launch_url)
     config.update(bape_settings)
     options = {'collector_control': collector_control} if collector_control is not None and collector else {}
+    if collector and collector_launch is not None:
+        options['collector_launch'] = collector_launch
     run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires, **options)
 
 
@@ -243,11 +263,14 @@ def main(*, collector_control=None, bape_config=None):
         name = "P4_ANF_LOCAL_TOOL_BEARER" if anf else "P4_BAPE_LOCAL_TOOL_BEARER"
         token = os.getenv(name, "")
         app = scope['application_id']
-        tool = {'p4-rapido-review':'rapido', 'p4-columbia-review':'columbia'}.get(app)
+        tool = {RITUALS_APP:'rituals', 'p4-rapido-review':'rapido', 'p4-columbia-review':'columbia'}.get(app)
         options = {}
         if tool:
-            extension = {'rapido':'elpelebimjpllllbjgjmbifbgpggbhbn',
-                         'columbia':'bkelninghhoijkmonjhhddegpdonleco'}[tool]
+            if tool == 'rituals':
+                from .rituals_device import EXTENSION_ID as extension
+            else:
+                extension = {'rapido':'elpelebimjpllllbjgjmbifbgpggbhbn',
+                             'columbia':'bkelninghhoijkmonjhhddegpdonleco'}[tool]
             options = {'collector_channel':args.root / (tool + '-collector.json'),
                        'collector_launch_url':f'chrome-extension://{extension}/collector.html'}
         if anf and (Path(__file__).parent / "anf_employee_host.py").is_file():

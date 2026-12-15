@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-12-15 · 版本与管理中心覆盖核查 / Version and reporting review
+
+员工机源码与负责人确认的安装包为 0.3.1。Portal 下载解析及构建校验仍指向 0.3.0。新增[功能接入清单](ADMIN-COVERAGE.md)，区分操作审计、任务派发、业务统计与运行监控。未变更程序、分发清单或环境。
+
+Client source and reported installer are 0.3.1. Portal still pins 0.3.0. Documentation only, with no deployment claims.
+
 ## 中台发展方向与运行架构 / Platform direction and runtime
 
 [中台总览](PLATFORM.md)说明业务分工、执行位置、数据归属及交付路径。首页、AI 开发入口和任务卡已关联。仅更新文档，不改变运行行为或发布状态。

@@ -168,7 +168,7 @@ def reject_linked_children(data):
                     raise RuntimeError("数据目录包含不安全文件")
 
 
-def ensure_private_data_dir(data, allow_create=True, *, review_profiles=False):
+def ensure_private_data_dir(data, allow_create=True, *, review_profiles=False, acl_timeout=60):
     if type(review_profiles) is not bool:
         raise ValueError("无效的客户端数据范围")
     data = _reject_reparse(Path(data))
@@ -198,7 +198,7 @@ def ensure_private_data_dir(data, allow_create=True, *, review_profiles=False):
     encoded = base64.b64encode(_ACL_SCRIPT.encode("utf-16le")).decode("ascii")
     try:
         result = subprocess.run([_trusted_powershell(), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                                env=env, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+                                env=env, capture_output=True, timeout=acl_timeout, creationflags=subprocess.CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise RuntimeError("客户端数据目录安全检查超时，已停止使用") from None
     if result.returncode != 0:

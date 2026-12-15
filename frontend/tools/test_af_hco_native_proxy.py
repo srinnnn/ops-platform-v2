@@ -27,7 +27,9 @@ class AfHcoProxy(unittest.TestCase):
                 received.append((self.command, self.path))
                 body = json.dumps(dict(method=self.command, path=self.path, host=self.headers['Host'],
                     csrf=self.headers.get('X-CSRF-Token'), key=self.headers.get('Idempotency-Key'))).encode()
-                self.send_response(200); self.send_header('Content-Length', str(len(body)))
+                self.send_response(200)
+                self.send_header('Cache-Control', 'public, max-age=300')
+                self.send_header('Content-Length', str(len(body)))
                 self.end_headers(); self.wfile.write(body)
             do_GET = do_POST = do_PUT = answer
             def log_message(self, *args): pass
@@ -60,7 +62,10 @@ class AfHcoProxy(unittest.TestCase):
                         connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
                         try:
                             connection.request(method, path, '{}', {'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': 'synthetic-key'})
-                            response = connection.getresponse(); return response.status, response.read()
+                            response = connection.getresponse()
+                            if path.split('?')[0] == '/api/p4/v1/tasks/task-fixture/stop-credential':
+                                self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+                            return response.status, response.read()
                         finally: connection.close()
                     prefix = '/api/p4/v1/'
                     routes = [('POST', 'tasks'), ('GET', 'anf/task-preparations')]
@@ -69,14 +74,14 @@ class AfHcoProxy(unittest.TestCase):
                     routes += [('POST', 'anf/workbook-preparations/task-fixture/freeze')]
                     routes += [('GET', 'tasks/task-fixture' + value) for value in ('', '/input', '/input/content', '/input/prepared')]
                     routes += [('PUT', 'tasks/task-fixture/' + value) for value in ('original', 'archive/output')]
-                    routes += [('POST', 'tasks/task-fixture/' + value) for value in ('dispatch', 'schedule', 'progress', 'results', 'stop-proof')]
+                    routes += [('POST', 'tasks/task-fixture/' + value) for value in ('dispatch', 'schedule', 'progress', 'results', 'stop-proof', 'stop-credential')]
                     for method, path in routes:
                         with self.subTest(method=method, path=path):
                             status, raw = request(method, prefix + path + '?probe=fixture')
                             self.assertEqual(status, 200); body = json.loads(raw)
                             self.assertEqual(body, dict(method=method, path=prefix + path + '?probe=fixture',
                                 host='portal.fixture.invalid', csrf='synthetic-csrf', key='synthetic-key'))
-                    self.assertEqual(len(received), 19)
+                    self.assertEqual(len(received), 20)
                     # The joint profile keeps the three already enrolled read scopes.
                     for brand, application in (
                         ('b3fcfcc319ba669fae2a92780cc62601', 'p4-bape-price-verification'),
@@ -87,15 +92,23 @@ class AfHcoProxy(unittest.TestCase):
                             query = '?brand_id=' + brand + '&application_id=' + application
                             with self.subTest(enrolled=application, path=path):
                                 self.assertEqual(request('GET', prefix + path + query)[0], 200)
-                    self.assertEqual(len(received), 25)
-                    for method, path in [('DELETE', 'anf/workbook-preparations'), ('GET', 'anf/workbook-preparations/task-fixture/freeze'),
+                    self.assertEqual(len(received), 26)
+                    for method in ('GET', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'):
+                        with self.subTest(forbidden=method):
+                            self.assertEqual(request(method, prefix + 'tasks/task-fixture/stop-credential')[0], 405)
+                    for brand in ('bape', 'rapido', 'columbia'):
+                        with self.subTest(forbidden=brand):
+                            self.assertEqual(request('POST', prefix + brand + '/tasks/task-fixture/stop-credential')[0], 503)
+                    for method, path in [('POST', 'tasks/task.fixture/stop-credential'),
+                            ('POST', 'tasks/task-fixture/stop-credential/extra'),
+                            ('DELETE', 'anf/workbook-preparations'), ('GET', 'anf/workbook-preparations/task-fixture/freeze'),
                             ('POST', 'tasks/task-fixture/input/prepared'), ('POST', 'anf/workbook-preparations/task.fixture/freeze'),
                             ('POST', 'anf/workbook-preparations/task-fixture/freeze/extra'), ('POST', 'bape/execute'),
                             ('GET', 'tasks?brand_id=unregistered&application_id=p4-bape-price-verification'),
                             ('GET', 'pilot-shops?brand_id=unregistered&application_id=p4-bape-price-verification')]:
                         with self.subTest(method=method, path=path):
                             self.assertIn(request(method, prefix + path)[0], (400, 403, 404, 405, 503))
-                    self.assertEqual(len(received), 25)
+                    self.assertEqual(len(received), 26)
                 finally:
                     subprocess.run([*args, '-s', 'quit'], cwd=root, capture_output=True, timeout=5)
                     proc.wait(timeout=10)

@@ -62,6 +62,10 @@ def test_bape_preparation_does_not_dispatch():
 
 
 class Devices:
+    def claim_service_execution(self, client, key):
+        # The simultaneous Columbia service poll has no offline work in this fixture.
+        return {"execution": None}
+
     def __init__(self):
         self.calls = 0
         self.receipt = None

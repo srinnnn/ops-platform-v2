@@ -16,6 +16,14 @@ from slim_transport import restore_directory, digest
 from test_slim_transport import archive_at
 
 
+class DistributionNameTests(unittest.TestCase):
+    def test_both_names_follow_binary_version(self):
+        with patch.object(compact, 'VERSION', '1.2.3'):
+            self.assertEqual(compact.distribution_paths(Path('dist')), (
+                Path('dist/OpsEmployeeAgentSetup-1.2.3-Compact.exe'),
+                Path('dist/员工机客户端-1.2.3-完整离线60M版.zip')))
+
+
 def native_entry():
     spec = importlib.util.spec_from_file_location('native_under_test', Path(__file__).with_name('native_setup_entry.py'))
     module = importlib.util.module_from_spec(spec)

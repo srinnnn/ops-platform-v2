@@ -4,9 +4,21 @@ from urllib.parse import parse_qsl, urlsplit
 
 BRANDS = frozenset(('e4df136a99874a164cf5910e8f8921c9', 'ac21743329a6a4f80f7be4438c19c5ef'))
 PORTAL = 'https://rscsiyu-sit.baozun.com'
+COLLECTOR_BRANDS = {
+    'p4-bape-price-verification': 'b3fcfcc319ba669fae2a92780cc62601',
+    'p4-rapido-review': '842552234f8c9496f6c55ba2359ae221',
+    'p4-columbia-review': '44fb5b8cf9f4700a8ca57bd06605377e',
+}
 
 
 def validate_native_review_link(value):
+    scope = validate_dispatch_link(value)
+    if scope['application_id'] != 'p4-anf-hco-review':
+        raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
+    return scope
+
+
+def validate_dispatch_link(value):
     if not isinstance(value, str) or not value.startswith(('ops-p4-review://start?', 'ops-anf-employee://review?')) or '#' in value or len(value) > 1024:
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
     parts = urlsplit(value)
@@ -17,7 +29,12 @@ def validate_native_review_link(value):
     except (ValueError, UnicodeError):
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK') from None
     scope = dict(pairs)
-    if len(pairs) != 3 or set(scope) != {'brand_id', 'application_id', 'task_id'} or scope['brand_id'] not in BRANDS or \
-            scope['application_id'] != 'p4-anf-hco-review' or not re.fullmatch('[A-Za-z0-9_-]{1,128}', scope['task_id']):
+    if len(pairs) != 3 or set(scope) != {'brand_id', 'application_id', 'task_id'} or not re.fullmatch(
+            '[A-Za-z0-9][A-Za-z0-9_-]{0,127}', scope['task_id']):
+        raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
+    if scope['application_id'] == 'p4-anf-hco-review':
+        if scope['brand_id'] not in BRANDS:
+            raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
+    elif parts.scheme != 'ops-p4-review' or COLLECTOR_BRANDS.get(scope['application_id']) != scope['brand_id']:
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
     return scope

@@ -26,7 +26,8 @@ class TestP4Components(unittest.TestCase):
                                   ('"C:/other/agent.exe" --review-url "%1"', False),
                                   ('"'+executable+'" --other "%1"', False)]:
             with self.subTest(command=command), tempfile.TemporaryDirectory() as folder:
-                root = Path(folder); collectors = root / 'collectors'; data = root / 'data'; data.mkdir()
+                root = Path(folder); collectors = root / 'collectors'
+                data = root / 'OpsPlatformAgent/data'; data.mkdir(parents=True)
                 for tool, ident in [('rapido','a'*32),('columbia','b'*32)]:
                     target = collectors / tool; target.mkdir(parents=True)
                     (target / 'collector-manifest.json').write_text(json.dumps({'extension_id':ident}))
@@ -52,6 +53,33 @@ class TestP4Components(unittest.TestCase):
                             p4_components.setup_integration()
                         browser.assert_not_called()
                         self.assertEqual(saved[key],command)
+
+    def test_prepare_exit_codes_exclude_private_exception_text(self):
+        for code in range(41,48):
+            def fail(progress):
+                progress(code)
+                raise ValueError('sensitive-name')
+            with patch.object(sys, 'argv', ['agent.exe','--p4-prepare']), patch.object(p4_components,'setup_integration',fail):
+                self.assertEqual(app.main(), code)
+
+    def test_exact_host_case_only_and_immutable_metadata(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            exe=Path(folder)/'Agent.exe'
+            exe.write_bytes(b'fixture')
+            expected={'path':str(exe),'allowed_origins':['chrome-extension://abc/'],'type':'stdio'}
+            def check(**changes):
+                raw=(json.dumps(dict(expected, **changes),indent=2)+'\n').encode()
+                return p4_components._matches_configuration(raw, expected)
+            self.assertTrue(check())
+            if sys.platform=='win32':
+                self.assertTrue(check(path=str(exe).lower()))
+            for bad in (str(exe.parent)+r'\.\Agent.exe',str(exe)+' ',str(exe)+' --other',
+                        str(exe)+'\n',str(exe.with_name('other.exe')),str(exe).replace('Agent','AGENT~1')):
+                self.assertFalse(check(path=bad))
+            self.assertFalse(check(allowed_origins=['chrome-extension://ABC/']))
+            self.assertFalse(check(type='STDIO'))
+            self.assertFalse(check(extra=True))
 
     def test_invalid_review_scope_never_starts_a_browser(self):
         with patch.object(p4_components,'collector_browser',side_effect=AssertionError('Chrome must not start')):

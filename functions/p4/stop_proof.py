@@ -1,6 +1,6 @@
 """Task-scoped proof verification for controlled review tool signers."""
 
-from base64 import urlsafe_b64decode
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -21,6 +21,8 @@ BINDINGS = (
     "task_id", "execution_id", *SCOPE_FIELDS, "resource_id", "resource_generation",
     "lease_id", "fencing_token", "local_run_id", "input_sha256",
 )
+TASK_FIELDS = tuple(field for field in BINDINGS if field != "local_run_id")
+TASK_KEY_ID = re.compile(r"task-v1-[0-9a-f]{64}")
 TOOL_FIELDS = {"version", "key_id", "stopped_at", "active_operations", "control_channel"}
 TRUST_ENV = "OPS_P4_STOP_PROOF_TRUST_JSON"
 
@@ -59,7 +61,23 @@ class StopProofVerifier:
     def supports(self, task):
         return (task["brand_id"], task["application_id"], task["shop_id"]) in self._scopes
 
-    def verify(self, proof, expected, *, dispatched_at, now=None):
+    def _task_key(self, expected, key_id=None):
+        scope = {field: expected[field] for field in TASK_FIELDS}
+        owner = tuple(scope[field] for field in SCOPE_FIELDS)
+        for signer in self._signers.values():
+            if signer.scope != owner:
+                continue
+            key = hmac.digest(signer.credential, b"P4_STOP_TASK_KEY_V1\x00" + canonical(scope), "sha256")
+            identifier = "task-v1-" + sha256(key).hexdigest()
+            if identifier not in self._signers and (key_id is None or hmac.compare_digest(identifier, key_id)):
+                return identifier, key, scope
+        raise ValueError("STOP_PROOF_SIGNER_NOT_TRUSTED")
+
+    def task_credential(self, expected):
+        identifier, key, scope = self._task_key(expected)
+        return {"key_id": identifier, "key": urlsafe_b64encode(key).rstrip(b"=").decode("ascii"), "scope": scope}
+
+    def verify(self, proof, expected, *, dispatched_at, now=None, allow_task_key=False):
         if not isinstance(proof, dict) or proof.keys() != {"payload", "signature"}:
             raise ValueError("INVALID_STOP_PROOF")
         payload, signature = proof["payload"], proof["signature"]
@@ -73,7 +91,11 @@ class StopProofVerifier:
         ):
             raise ValueError("INVALID_STOP_PROOF")
         signer = self._signers.get(payload["key_id"])
-        if signer is None or signer.scope != tuple(expected[field] for field in SCOPE_FIELDS):
+        if signer is not None and signer.scope == tuple(expected[field] for field in SCOPE_FIELDS):
+            credential = signer.credential
+        elif allow_task_key and TASK_KEY_ID.fullmatch(payload["key_id"]):
+            _, credential, _ = self._task_key(expected, payload["key_id"])
+        else:
             raise ValueError("STOP_PROOF_SIGNER_NOT_TRUSTED")
         if any(type(payload[field]) is not type(expected[field]) or payload[field] != expected[field]
                for field in BINDINGS):
@@ -81,7 +103,7 @@ class StopProofVerifier:
         stopped = utc_datetime(payload["stopped_at"])
         if stopped < utc_datetime(dispatched_at) or stopped > (now or datetime.now(timezone.utc)) + timedelta(seconds=30):
             raise ValueError("STOP_PROOF_TIME_MISMATCH")
-        generated = hmac.digest(signer.credential, canonical(payload), "sha256").hex()
+        generated = hmac.digest(credential, canonical(payload), "sha256").hex()
         if not hmac.compare_digest(signature, generated):
             raise ValueError("STOP_PROOF_SIGNATURE_MISMATCH")
         return sha256(canonical(proof)).hexdigest()

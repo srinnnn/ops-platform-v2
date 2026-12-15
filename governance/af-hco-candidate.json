@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "52585a01e0ca7b016ad67d02a31a3175396c223f",
-  "source_commit": "52585a01e0ca7b016ad67d02a31a3175396c223f",
-  "source_tree_id": "7c0b3ba47ae5b1f9504fe19080700e8804d9eec4",
+  "source_ref": "7af0a33df572fa366175d596e7897c91b87dc545",
+  "source_commit": "7af0a33df572fa366175d596e7897c91b87dc545",
+  "source_tree_id": "6b78bdead0f6317d100984b7874e2bfaba67ca8a",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "6b9b2205707793269f68ad329bec85d629a67c11",
+      "source_tree_id": "6e2eb5452b6263a336fd8098c4d2df8fdc5eb138",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "4148d48583e7d99ac8c573f370c2dd0b89b342dc",
+      "source_tree_id": "2567087c17234d68af932bb715d17c95292aad9d",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -4544,7 +4544,7 @@
       "path": "frontend/deploy/core-base.location",
       "component_path": "deploy/core-base.location",
       "mode": "100644",
-      "git_object_id": "279c98f2afc7d1fcbcaf437af1c4d8cdb3e41ece",
+      "git_object_id": "eb96f8c19fb8339dbc0619912a88930c00a40307",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8513,7 +8513,7 @@
       "path": "frontend/tools/test-af-hco-nginx.py",
       "component_path": "tools/test-af-hco-nginx.py",
       "mode": "100644",
-      "git_object_id": "5cab736010079e08e81da6791825dd74ab3cbd21",
+      "git_object_id": "dad0e1094182d329bbae81da66f84f622fadd0ac",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8531,7 +8531,7 @@
       "path": "frontend/tools/test_af_hco_native_proxy.py",
       "component_path": "tools/test_af_hco_native_proxy.py",
       "mode": "100644",
-      "git_object_id": "dbf095e0694977225f15f8b0c973d66c2a75a4b7",
+      "git_object_id": "e405501e447202e237b25875fae6b69179270f66",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10322,7 +10322,7 @@
       "path": "functions/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "a1d8acc19f017ae53a00d2f5e250c3a8fa076969",
+      "git_object_id": "ef0dc9e351dc792b5b880a6d2080f69304ec03ef",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12059,7 +12059,7 @@
       "path": "functions/p4/pilot.py",
       "component_path": "p4/pilot.py",
       "mode": "100644",
-      "git_object_id": "0ec8cc7deab564e8a94fea01b2df3681d6383469",
+      "git_object_id": "b4a4ef26da56c73daa91d3ca31a150e8a1e69f35",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12104,7 +12104,7 @@
       "path": "functions/p4/pilot_worker.py",
       "component_path": "p4/pilot_worker.py",
       "mode": "100644",
-      "git_object_id": "c2c7dea3a06416eba0002c3cc957932444e60b56",
+      "git_object_id": "aa020f76f30dee79047e6f1fe4cd56f6581a4bc0",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12122,7 +12122,7 @@
       "path": "functions/p4/portable_review.py",
       "component_path": "p4/portable_review.py",
       "mode": "100644",
-      "git_object_id": "2cb20ed434165ddf641ccf362906b56ec22a6814",
+      "git_object_id": "b19438185c4ff8aefc1294a9e28b58c6f475f9ee",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12149,7 +12149,7 @@
       "path": "functions/p4/review_employee.py",
       "component_path": "p4/review_employee.py",
       "mode": "100644",
-      "git_object_id": "e76fdbb6ea1437f0cceccb65c993351ac9c5b500",
+      "git_object_id": "19519749e84f7eddd40f0204e32fae4f699d1c19",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12221,7 +12221,7 @@
       "path": "functions/p4/stop_proof.py",
       "component_path": "p4/stop_proof.py",
       "mode": "100644",
-      "git_object_id": "d9fee79142a76c19101c889d1124467c3605b5f2",
+      "git_object_id": "ce135701ec1075591917015d92941b0eae00a601",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12509,7 +12509,7 @@
       "path": "functions/p4/tests/test_brand_execution.py",
       "component_path": "p4/tests/test_brand_execution.py",
       "mode": "100644",
-      "git_object_id": "89014e144971e051058d52d38dc3fc125c9d1259",
+      "git_object_id": "8190aa93a05fa8ab3f7b20cc51fb4855ada48013",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12536,7 +12536,7 @@
       "path": "functions/p4/tests/test_brand_review.py",
       "component_path": "p4/tests/test_brand_review.py",
       "mode": "100644",
-      "git_object_id": "a0aa1ff38cfc1412f65c092639e0c542bd49451b",
+      "git_object_id": "44baf7f43daf236402a497a3580650c2822f5f8d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12824,7 +12824,7 @@
       "path": "functions/p4/tests/test_portable_review.py",
       "component_path": "p4/tests/test_portable_review.py",
       "mode": "100644",
-      "git_object_id": "f9b7fd8710e91a8513de6dda27e4b9296e0821de",
+      "git_object_id": "2da4db86d0d10cad9ea50f77a100be0c99df9da3",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12878,7 +12878,7 @@
       "path": "functions/p4/tests/test_review_employee.py",
       "component_path": "p4/tests/test_review_employee.py",
       "mode": "100644",
-      "git_object_id": "91b22670fe2a3d7e84a2bd608af2ef610a9f7e8d",
+      "git_object_id": "6f9e1d660745ca096db547215f4c3ef10d934c67",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12951,6 +12951,15 @@
       "component_path": "p4/tests/test_start_renewal_race.py",
       "mode": "100644",
       "git_object_id": "312bf5ffb2e654a65bd8fc409663ccb5601f4444",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tests/test_task_credential.py",
+      "component_path": "p4/tests/test_task_credential.py",
+      "mode": "100644",
+      "git_object_id": "34b560d3454f73e3f244aebb27604a96a4abd147",
       "company_mode": null,
       "company_git_object_id": null
     },

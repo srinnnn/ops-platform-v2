@@ -167,6 +167,8 @@ Rapido上架前后 `POST /rapido/tasks/{task_id}/issue-handling` 使用本人会
 
 获得同一次有效任务租约后，`GET /api/p4/v1/tasks/{task_id}/input` 在对应品牌、应用和店铺已配置受信签名者时包含 `stop_proof_required: true`。短期员工端在本机复核启动前检查本机工具声明的停止证明范围，并在启动时绑定任务、执行、设备代次、租约、栅栏编号及原表 SHA-256。已登记设备继续使用原启动协议。
 
+AF/HCO 活动复查的受控工具在领取有效任务后，向 POST /api/p4/v1/tasks/{task_id}/stop-credential 提交原始 43 字节的本人批准证明，携带该次执行的设备会话和租约头。服务验证证明与 Core 兑换的会话一致，复核员工、原表、品牌、店铺、任务及租约后才返回仅限本次的 key_id、key 和 scope。响应禁止缓存。密钥仅留在工具内存，执行器只转交签名回执。结果产生后不再签发，租约失效后停止回执不再接受。旧版受信工具仍可使用已登记的签名。该机制信任受控客户端及其子程序，批准证明不能独立验证程序身份。请勿记录请求体、响应或凭据。
+
 执行端取得本机工具签发的 `{payload,signature}` 后，调用 `POST /api/p4/v1/tasks/{task_id}/stop-proof`。请求使用同一次设备租约。签名为 HMAC-SHA256 的小写十六进制，内容为 UTF-8 编码、键排序、无空格的 `P4_STOP_V1` JSON payload。签名绑定 `key_id,task_id,execution_id,brand_id,application_id,store_id,resource_id,resource_generation,lease_id,fencing_token,local_run_id,input_sha256,stopped_at,active_operations,control_channel`。有效回执要求原工具正在处理的活动数为 0 且控制通道为 `CLOSED`。P4 校验配置信任、当次租约、结果与已核验归档后，通过 Core 的任务级服务凭据登记证明。成功响应为 `{task_id,execution_id,proof_sha256,state:'RECORDED'}`，摘要覆盖完整签名回执。
 
 短期执行端完成事件的 `result_ref` 为本次持久化结果编号。直到 Core 明确返回 `closure_state=RECEIVED`，任务保持待核对状态。ANF/HCO 工具暂时返回 `409 P4_STOP_NOT_CONFIRMED` 时，员工端在授权时间内继续等同一份回执。

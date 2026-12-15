@@ -2,6 +2,16 @@
 
 为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。
 
+## 开发进度 · 2026-12-15
+
+[管理中心接入清单](docs/ADMIN-COVERAGE.md) · [按功能查看日志与统计](docs/ADMIN-COVERAGE.md#features) · [尚待核实的统计来源](docs/ADMIN-COVERAGE.md#environment)
+
+| 范围 | 最新记录 |
+| --- | --- |
+| Windows 员工机 | [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。Portal 主线下载清单及构建校验仍锁定 0.3.0，实际在用版本需独立核实 |
+| 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |
+| 数据与日志 | [缺口及优先级](docs/ADMIN-COVERAGE.md#gaps)区分代码缺口与现场待核。基础阶段 24/24 仅为历史里程碑 |
+
 ## 开发方向与整体运行架构
 
 **一个工作站服务多个品牌。** 员工按权限进入品牌和应用，完成操作、查看进度、取回结果。新增品牌优先复用现有能力，差异留在业务配置与规则中。
@@ -127,7 +137,7 @@ bash scripts/base-system.sh
 
 - **统一源码提交**：`d691b21d0a7835b2d1367b6c26948bb2cbcedc6d`
 - **公司构建号**：Core `BEE #93` / Portal `BEE #71`
-- **客户端版本**：`0.2.0`（Windows x64，未签名 SIT 测试版）
+- **当时验收的客户端版本**：`0.2.0`（Windows x64，未签名 SIT 测试版）
 - **数据库**：PostgreSQL 16.15（44 张表、20 条迁移记录）
 - **基线详情**：[基础验收基线](governance/foundation-baseline.json) · [逐文件交付来源](governance/v2-base-delivery.json)
 

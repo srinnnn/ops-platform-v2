@@ -68,8 +68,24 @@ def _prepare_merchant(scope, portal, origin, token, stop, config, expires_at, tr
         # Reuse the exact heartbeat contract without claiming a lease while login waits.
         worker = Worker(core, None, local, config['P4_RESOURCE_ID'],
                         config['P4_RESOURCE_GENERATION'], Path())  # heartbeat never uses its journal
+        waiting_for_login = False
+        failures = 0
         while not stop.is_set() and datetime.now(timezone.utc) < expires_at:
-            heartbeat = worker.heartbeat()
+            try:
+                heartbeat = worker.heartbeat()
+            except (httpx.TimeoutException, httpx.NetworkError):
+                # The next heartbeat reads the current device revision first.
+                # Never replay a merchant request or task while the device is unverified.
+                if not waiting_for_login or failures >= 3:
+                    raise
+                delay = min(2 ** failures, (expires_at - datetime.now(timezone.utc)).total_seconds())
+                failures += 1
+                if delay > 0:
+                    stop.wait(delay)
+                continue
+            failures = 0
+            if stop.is_set() or datetime.now(timezone.utc) >= expires_at:
+                break
             if heartbeat.get('state') != 'READY':
                 raise ValueError('REVIEW_DEVICE_NOT_READY')
             response = local.post('/api/session/connect', params={'brand': brand})
@@ -84,6 +100,7 @@ def _prepare_merchant(scope, portal, origin, token, stop, config, expires_at, tr
                 return
             if connection.get('status') != 'WAITING_FOR_OPERATOR':
                 raise ValueError('REVIEW_MERCHANT_NOT_READY')
+            waiting_for_login = True
             stop.wait(interval)
     raise ValueError('REVIEW_LOGIN_CANCELLED_OR_EXPIRED')
 

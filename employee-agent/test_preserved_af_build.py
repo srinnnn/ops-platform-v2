@@ -94,12 +94,20 @@ class PreservedAFBuildTests(unittest.TestCase):
                 self.assertEqual((output/'code/employee-agent/review_child.py').read_bytes(),launcher.read_bytes())
                 with self.assertRaises(ValueError):source.assert_preserved_review_payload(output)
 
-    def test_single_approval_only_changes_three_fixed_af700_sources(self):
+    def test_single_approval_preserves_five_fixed_sources_including_e559_pagination(self):
         replacements = dict(native.approval_sources())
         self.assertEqual(set(replacements), {"code/employee-agent/review_child.py",
                                            "code/functions/p4/review_employee.py",
-                                           "code/functions/p4/portable_review.py"})
+                                           "code/functions/p4/portable_review.py",
+                                           "code/functions/p4/pilot_worker.py",
+                                           "code/functions/p4/tools/anf/anf/records.py"})
+        for name, digest in {
+            "pilot_worker.py": "fdf730403393ee8bb67a38cd44dc9c50c3959e8c643657e1a150f0598a4a7582",
+            "tools/anf/anf/records.py": "b67a70794342f93d0f4aba95dc868f64f3b9005b23cd6a93808dfc076a4a5925",
+        }.items():
+            self.assertEqual(sha256(replacements["code/functions/p4/" + name]).hexdigest(), digest)
         child = replacements["code/employee-agent/review_child.py"]
+        self.assertIn(b"REVIEW_PROFILE_STOP_UNKNOWN", child)
         self.assertIn(b"preserve_pioneer_stop", child)
         self.assertIn(b"1.65.3", child)
         self.assertIn(b"read_approval(sys.stdin)", child)
@@ -111,6 +119,17 @@ class PreservedAFBuildTests(unittest.TestCase):
         self.assertIn(b"validate_grant(payload, scope)", portable)
         self.assertIn(b"verifier = approved_verifier", portable)
         self.assertIn(b"if not browser_open(connect)", portable)
+
+    def test_default_build_rejects_missing_pagination_patch(self):
+        name = 'review_approval_patch.json'
+        original = json.loads((native.ROOT / name).read_bytes())
+        for path in ('pilot_worker.py', 'tools/anf/anf/records.py'):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                partial = original.copy()
+                del partial['code/functions/p4/' + path]
+                (Path(temp) / name).write_bytes(json.dumps(partial).encode())
+                with patch.object(native, 'ROOT', Path(temp)), self.assertRaisesRegex(ValueError, 'INVALID_APPROVAL_PATCH_DIGEST'):
+                    dict(native.approval_sources())
 
     def test_source_proof_is_pinned_and_cannot_be_relabelled(self):
         with tempfile.TemporaryDirectory() as temp:

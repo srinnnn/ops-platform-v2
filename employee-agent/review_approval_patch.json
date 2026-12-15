@@ -63,12 +63,58 @@
         "after": [
           "        launch_review_link(args.review_url, stop=stop, approved_verifier=approval)\n"
         ]
+      },
+      {
+        "line": 95,
+        "before": [
+          "        event = 'CHILD_STOP_UNKNOWN' if isinstance(error, ValueError) and str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN' else 'CHILD_REJECTED'\n"
+        ],
+        "after": [
+          "        event = 'CHILD_STOP_UNKNOWN' if isinstance(error, ValueError) and str(error) in {'LOCAL_REVIEW_STOP_UNKNOWN', 'REVIEW_PROFILE_STOP_UNKNOWN'} else 'CHILD_REJECTED'\n"
+        ]
       }
     ]
   },
   "code/functions/p4/review_employee.py": {
     "base_sha256": "6fe08980d91f7329dc86d506ef2869555610b0769ba09b6179cb72f4178c28ac",
     "changes": [
+      {
+        "line": 116,
+        "before": [
+          "        while not stop.is_set() and datetime.now(timezone.utc) < expires_at:\n",
+          "            heartbeat = worker.heartbeat()\n"
+        ],
+        "after": [
+          "        waiting_for_login = False\n",
+          "        failures = 0\n",
+          "        while not stop.is_set() and datetime.now(timezone.utc) < expires_at:\n",
+          "            try:\n",
+          "                heartbeat = worker.heartbeat()\n",
+          "            except (httpx.TimeoutException, httpx.NetworkError):\n",
+          "                # The next heartbeat reads the current device revision first.\n",
+          "                # Never replay a merchant request or task while the device is unverified.\n",
+          "                if not waiting_for_login or failures >= 3:\n",
+          "                    raise\n",
+          "                delay = min(2 ** failures, (expires_at - datetime.now(timezone.utc)).total_seconds())\n",
+          "                failures += 1\n",
+          "                if delay > 0:\n",
+          "                    stop.wait(delay)\n",
+          "                continue\n",
+          "            failures = 0\n",
+          "            if stop.is_set() or datetime.now(timezone.utc) >= expires_at:\n",
+          "                break\n"
+        ]
+      },
+      {
+        "line": 132,
+        "before": [
+          "            stop.wait(interval)\n"
+        ],
+        "after": [
+          "            waiting_for_login = True\n",
+          "            stop.wait(interval)\n"
+        ]
+      },
       {
         "line": 139,
         "before": [
@@ -127,6 +173,88 @@
           "        connect = portal + \"/p4/connect#\" + urlencode({**scope, \"code_challenge\": challenge})\n",
           "        if not browser_open(connect):\n",
           "            raise ValueError(\"P4_PORTAL_BROWSER_UNAVAILABLE\")\n"
+        ]
+      }
+    ]
+  },
+  "code/functions/p4/pilot_worker.py": {
+    "base_sha256": "17eabf55adc866d2198cfb256490ac1c3189128469bf23dae53723b317001853",
+    "changes": [
+      {
+        "line": 193,
+        "before": [],
+        "after": [
+          "\n",
+          "    def check_failed_archive(review):\n",
+          "        if (review.get('archive_status') != 'FAILED'\n",
+          "                or review.get('state') not in {'PARTIAL', 'FAILED', 'WAITING_FOR_OPERATOR', 'COMPLETED'}):\n",
+          "            return\n",
+          "        # The local archive rejects this terminal run even if a later snapshot exists.\n",
+          "        request = review.get('request') or {}\n",
+          "        if (review.get('review_id') != saved['review_id'] or review.get('brand') != task['brand']\n",
+          "                or review.get('file_sha256') != task['standard_sha256']\n",
+          "                or not workbook or request.get('workbook_id') != workbook\n",
+          "                or request.get('activity_id') != params.get('activity_id')\n",
+          "                or request.get('sheets') != params.get('sheets')):\n",
+          "            raise ExecutionReconciliationRequired('ANF_ARCHIVE_SCOPE_MISMATCH')\n",
+          "        verify_lease()\n",
+          "        try:\n",
+          "            progress('UNKNOWN', review.get('collection'))\n",
+          "        except (httpx.HTTPError, ValueError, KeyError, RuntimeError, OSError) as exc:\n",
+          "            raise ExecutionReconciliationRequired('ANF_ARCHIVE_FAILURE_UNCONFIRMED') from exc\n",
+          "        raise ExecutionReconciliationRequired('ANF_EVIDENCE_WRITE_FAILED')\n",
+          "\n"
+        ]
+      },
+      {
+        "line": 197,
+        "before": [],
+        "after": [
+          "        check_failed_archive(recovered)\n"
+        ]
+      },
+      {
+        "line": 266,
+        "before": [],
+        "after": [
+          "        check_failed_archive(review)\n"
+        ]
+      }
+    ]
+  },
+  "code/functions/p4/tools/anf/anf/records.py": {
+    "base_sha256": "96d4e40c3555ba16698f2b7d3c3cea9eb2e2b6290a3dc71bac9f89d11a1aa5c7",
+    "changes": [
+      {
+        "line": 12,
+        "before": [],
+        "after": [
+          "from time import sleep\n"
+        ]
+      },
+      {
+        "line": 106,
+        "before": [
+          "        temporary.replace(destination)\n"
+        ],
+        "after": [
+          "        # Windows may return ACCESS_DENIED when a reader holds the old snapshot.\n",
+          "        # Repeat only the atomic rename, never the page write or the collection.\n",
+          "        delays = iter((0.05, 0.10, 0.20))\n",
+          "        while True:\n",
+          "            try:\n",
+          "                temporary.replace(destination)\n",
+          "                return\n",
+          "            except OSError as exc:\n",
+          "                delay = next(delays, None)\n",
+          "                if (destination.name != 'result.json' or delay is None\n",
+          "                        or getattr(exc, 'winerror', None) not in (5, 32, 33)\n",
+          "                        or not destination.is_file() or destination.is_symlink()):\n",
+          "                    raise\n",
+          "                before = (temporary.lstat(), destination.lstat())\n",
+          "                sleep(delay)\n",
+          "                if before != (temporary.lstat(), destination.lstat()) or temporary.is_symlink():\n",
+          "                    raise\n"
         ]
       }
     ]

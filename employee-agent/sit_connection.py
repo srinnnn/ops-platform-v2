@@ -4,6 +4,7 @@ The caller owns the GUI thread and invokes this model from one background
 thread. Only an online matching binding may request a single AF/HCO start.
 """
 from datetime import datetime, timezone
+from hashlib import sha256
 import msvcrt
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from browser_control import _reject_reparse
 import device_identity as identities
 import pending_device_binding as pending_store
 from private_data import ensure_private_data_dir
-from sit_device_client import DeviceBindingNotReady, SITDeviceClient, begin_binding
+from sit_device_client import DeviceBindingNotReady, SITDeviceClient, begin_binding, _proof_digest, _valid_proof
 from version import VERSION
 
 _LOCK = "connection.lock"
@@ -220,7 +221,25 @@ class Connection:
     def take_review(self, binding):
         if not binding or self.current_binding() != binding:
             raise ConnectionError("请先核实本机绑定。")
-        return self._client.take_review(self._identity)
+        offer = self._client.take_review(self._identity)
+        if offer is None:
+            return None
+        url, proof, execution_id = offer
+        # Core may safely reassign the same execution with a fresh challenge.
+        # A repeated response to the original poll must never launch it twice.
+        if self.current_binding() != binding or self._lock_file is None:
+            raise ConnectionError("设备绑定已变化，请核对任务状态。")
+        if not _valid_proof(proof):
+            raise ConnectionError("启动授权无效。")
+        digest = sha256((execution_id + "\0" + _proof_digest(proof)).encode("ascii")).hexdigest()
+        directory = _reject_reparse(self._directory / "review-starts")
+        directory.mkdir(exist_ok=True)
+        marker = _reject_reparse(directory / digest)
+        with marker.open("xb") as stream:
+            stream.write(b"1")
+            stream.flush()
+            os.fsync(stream.fileno())
+        return url, proof
 
     def disable_reviews(self):
         if self._identity and not self._blocked:

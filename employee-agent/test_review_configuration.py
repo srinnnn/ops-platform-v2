@@ -8,6 +8,25 @@ from review_configuration import installed_review_environment
 
 
 class InstalledReviewConfigurationTests(unittest.TestCase):
+    def test_probe_reports_exact_missing_items_and_never_opens_signing_key(self):
+        from review_configuration import review_configuration_issues, AF_BRANDS
+        from review_link import BRANDS
+        self.assertEqual(set(AF_BRANDS.values()), BRANDS)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            key = root / 'synthetic.key'
+            self.assertEqual(review_configuration_issues(root, {}), dict.fromkeys(BRANDS, 'credentials'))
+            key.write_bytes(b'x' * 43)
+            env = {'ANF_P4_STOP_SIGNERS_JSON': json.dumps({'anf': {
+                'brand_id': AF_BRANDS['anf'], 'key_id': 'test', 'key_file': str(key)}})}
+            with patch.object(Path, 'open', side_effect=AssertionError('no secret reads')):
+                self.assertEqual(review_configuration_issues(root, env),
+                                 {AF_BRANDS['anf']: 'credential', AF_BRANDS['hco']: 'credentials'})
+                env['P4_ANF_LOCAL_TOOL_BEARER'] = 'synthetic'
+                self.assertEqual(review_configuration_issues(root, env), {AF_BRANDS['hco']: 'signer'})
+                env['ANF_P4_STOP_SIGNERS_JSON'] = 'invalid'
+                self.assertEqual(review_configuration_issues(root, env), dict.fromkeys(BRANDS, 'signer'))
+
     def test_missing_files_do_not_create_a_secret_or_adopt_core_device_credential(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

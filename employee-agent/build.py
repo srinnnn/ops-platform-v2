@@ -89,6 +89,7 @@ a.datas=[row for row in a.datas if not row[0].replace(chr(92),'/').startswith('_
     or row[0].replace(chr(92),'/').removeprefix('_tcl_data/tzdata/') in {_PARENT_TCL_ZONES!r}]
 pyz=PYZ(a.pure)
 thin=EXE(pyz,a.scripts,[],exclude_binaries=True,name="agent",debug=False,
+    icon={str(ROOT/"assets"/"baozun-rsc.ico")!r},
     bootloader_ignore_signals=False,strip=False,upx=True,console=False,disable_windowed_traceback=False)
 layout=COLLECT(thin,a.binaries,a.datas,strip=False,upx=True,name="app")
 '''

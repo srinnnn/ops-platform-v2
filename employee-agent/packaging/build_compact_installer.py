@@ -18,9 +18,15 @@ from client_layout import source_record
 from slim_transport import restore_directory, restore_tar, digest, HEX, MAX_FILES, MAX_BYTES
 from review_payload import verify_payload, payload_slot, DIRECTORY
 from packaging_limits import MAX_WINDOWS_INSTALLER_BYTES, require_installer_size
+from version import VERSION
 
 MAX_INSTALLER_BYTES = MAX_WINDOWS_INSTALLER_BYTES
 NSIS_VERSION = 'v3.13'
+
+
+def distribution_paths(dist):
+    return (dist / f'OpsEmployeeAgentSetup-{VERSION}-Compact.exe',
+            dist / f'员工机客户端-{VERSION}-完整离线60M版.zip')
 
 
 def enforce_size(path):
@@ -178,14 +184,13 @@ def build(release, archive, compiler, output):
     trimmed_zones=trim_shell_timezones(output/'shell-dist/OpsEmployeeAgentSetup')
     dist = output / 'dist'
     dist.mkdir()
-    setup = dist / 'OpsEmployeeAgentSetup-0.3.0-Compact.exe'
+    setup, zipped = distribution_paths(dist)
     script = output / 'container.nsi'
     script.write_text(container_script(output / 'shell-dist/OpsEmployeeAgentSetup', transport, setup), encoding='utf8')
     subprocess.run([str(compiler), '/V2', str(script)], check=True)
     if any(digest(Path(path)) != value for path, value in sources.items()):
         raise ValueError('BUILD_SOURCE_CHANGED')
     exe_bytes = enforce_size(setup)
-    zipped = dist / '员工机客户端-0.3.0-完整离线60M版.zip'
     with zipfile.ZipFile(zipped, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(setup, setup.name)
     enforce_size(zipped)

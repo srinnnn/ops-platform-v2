@@ -49,6 +49,41 @@ class Browser:
 
 
 class EmployeeRuntimeTests(unittest.TestCase):
+    def test_login_wait_heartbeat_interruptions(self):
+        from p4.review_employee import _prepare_merchant
+        from p4.tools.anf.anf.domain import store_for_brand
+        from unittest.mock import Mock
+        from datetime import datetime, timedelta, timezone
+        ready = {'state': 'READY'}
+        timeout = httpx.ReadTimeout('interrupted')
+        for brand, name in zip(BRANDS, ('ANF', 'HCO')):
+            for steps, error, count in (
+                    ([ready, timeout, ready], None, 2),
+                    ([ready] + [timeout] * 4, httpx.ReadTimeout, 1),
+                    ([ready, {'state':'OFFLINE'}], ValueError, 1),
+                    ([ready, httpx.HTTPStatusError('denied', request=None,
+                            response=httpx.Response(403))], httpx.HTTPStatusError, 1),
+                    ([timeout], httpx.ReadTimeout, 0)):
+                with self.subTest(brand=name, error=error, count=count):
+                    stop = Mock()
+                    stop.is_set.return_value = False
+                    post = Mock(side_effect=[
+                        httpx.Response(200, request=httpx.Request('POST', PORTAL),
+                                       json={'status':'WAITING_FOR_OPERATOR'}),
+                        httpx.Response(200, request=httpx.Request('POST', PORTAL),
+                                       json={'status':'CONNECTED','brand':name,'store':store_for_brand(name)})])
+                    args = ({'brand_id':brand}, PORTAL, PORTAL, TOKEN, stop,
+                            {'P4_DEVICE_BEARER':TOKEN,'P4_RESOURCE_ID':'a'*32,'P4_RESOURCE_GENERATION':1},
+                            datetime.now(timezone.utc)+timedelta(minutes=1), None, 1)
+                    with patch('p4.review_employee.Worker.heartbeat', side_effect=steps), \
+                            patch.object(httpx.Client,'post',post):
+                        if error:
+                            with self.assertRaises(error):
+                                _prepare_merchant(*args)
+                        else:
+                            _prepare_merchant(*args)
+                    self.assertEqual(post.call_count, count)
+
     def test_explicit_login_required_http_response_can_wait_then_continue(self):
         from p4.tools.anf.anf.domain import LoginRequired
         class LoginNeeded(Browser):

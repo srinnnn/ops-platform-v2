@@ -1,5 +1,6 @@
 """Native 1.65 client delegates P4 only to its verified independent 1.63 process."""
 import json
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
@@ -9,12 +10,65 @@ from threading import Lock, Thread
 from time import monotonic, perf_counter, sleep
 from uuid import uuid4
 
-from review_link import validate_native_review_link
+from review_link import BRANDS, validate_native_review_link
 from review_payload import DIRECTORY, payload_slot, reject_path, verify_payload
 from review_payload_metadata import MANIFEST_SHA256
 
 
-def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFEST_SHA256, environ=None, process_factory=subprocess.Popen, approved_verifier=None, stop=None):
+def _lock_file(path):
+    import msvcrt
+    owner = reject_path(path).open('a+b')
+    try:
+        owner.seek(0)
+        msvcrt.locking(owner.fileno(), msvcrt.LK_NBLCK, 1)
+        return owner
+    except OSError:
+        owner.close()
+        raise RuntimeError('LOCAL_REVIEW_IN_PROGRESS') from None
+
+
+def _check_profiles(data):
+    for brand in BRANDS:
+        directory = reject_path(data / brand)
+        if reject_path(directory / '.review-stop-unknown').exists():
+            raise RuntimeError('LOCAL_REVIEW_STOP_UNKNOWN')
+        lock = reject_path(directory / '.review-employee.lock')
+        if lock.exists():
+            _lock_file(lock).close()
+
+
+def reserve_dispatch():
+    local = Path(os.environ.get('LOCALAPPDATA', ''))
+    if not local.is_absolute():
+        raise RuntimeError('EMPLOYEE_DATA_LOCATION_REQUIRED')
+    data = reject_path(local / 'OpsPlatformAgent/p4-review')
+    if not data.exists():
+        from private_data import ensure_private_data_dir
+        data = ensure_private_data_dir(data, review_profiles=True)
+    logs = reject_path(data / 'launches')
+    logs.mkdir(exist_ok=True)
+    owner = _lock_file(logs / 'review.lock')
+    try:
+        _check_profiles(data)
+        return owner
+    except BaseException:
+        owner.close()
+        raise
+
+
+@contextmanager
+def _dispatch_owner(logs, reservation=None):
+    path = reject_path(logs / 'review.lock')
+    if reservation is not None:
+        if reservation.closed or not os.path.samestat(os.fstat(reservation.fileno()), path.stat()):
+            raise RuntimeError('LOCAL_REVIEW_IN_PROGRESS')
+        yield
+        return
+    with _lock_file(path):
+        yield
+
+
+def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFEST_SHA256, environ=None, process_factory=subprocess.Popen, approved_verifier=None, stop=None, reservation=None):
     launch_started = perf_counter()
     launch_started_at = datetime.now(timezone.utc).isoformat()
     validate_native_review_link(start_url)
@@ -37,7 +91,10 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
     env = installed_review_environment(data, env)
     logs = data / 'launches'; logs.mkdir(exist_ok=True)
     destination = reject_path(logs / (uuid4().hex + '.jsonl'))
-    with destination.open('x', encoding='utf-8') as journal:
+    # Manual protocol launches have their own parent process. Serialize them
+    # with automatic starts before either parent can create a child.
+    with _dispatch_owner(logs, reservation), destination.open('x', encoding='utf-8') as journal:
+        _check_profiles(data)
         journal_lock = Lock()
         def record(event, **fields):
             with journal_lock:
@@ -59,15 +116,23 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
             stderr=subprocess.DEVNULL, text=True, encoding='utf-8', errors='strict', close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
         record('STARTED', pid=process.pid)
         events = []
+        unreadable = []
         def drain():
+            try:
+                read_events()
+            except Exception:
+                unreadable.append(True)
+        def read_events():
             for raw in iter(lambda: process.stdout.readline(8193), ''):
                 try:
                     event = json.loads(raw)
                     if set(event) == {'event'} and event['event'] in ('CHILD_READY', 'CHILD_FINISHED', 'CHILD_REJECTED', 'CHILD_STOP_UNKNOWN'):
                         record(event['event'])
                         events.append(event['event'])
+                    else:
+                        unreadable.append(True)
                 except (ValueError, TypeError):
-                    pass
+                    unreadable.append(True)
         reader = Thread(target=drain, daemon=True); reader.start()
         try:
             if approved_verifier is not None:
@@ -106,6 +171,11 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
             record('STOP_UNKNOWN', pid=process.pid)
             raise ValueError('LOCAL_REVIEW_STOP_UNKNOWN')
         record('EXITED', pid=process.pid, code=process.returncode)
-        if process.returncode != 0 or events != ['CHILD_READY', 'CHILD_FINISHED']:
+        if unreadable or 'CHILD_STOP_UNKNOWN' in events:
+            raise ValueError('LOCAL_REVIEW_STOP_UNKNOWN')
+        _check_profiles(data)
+        if process.returncode == 1 and events == ['CHILD_READY', 'CHILD_REJECTED']:
             raise ValueError('LOCAL_REVIEW_CHILD_REJECTED')
+        if process.returncode != 0 or events != ['CHILD_READY', 'CHILD_FINISHED']:
+            raise ValueError('LOCAL_REVIEW_STOP_UNKNOWN')
         return 0

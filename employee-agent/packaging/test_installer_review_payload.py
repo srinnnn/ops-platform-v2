@@ -92,6 +92,79 @@ class ReviewPayloadInstallerTests(unittest.TestCase):
             for payload in (old,new):self.assertTrue((target/'review-payloads'/payload.name).is_dir())
             self.assertEqual((target/'af-existing.json').read_bytes(),b'keep-configuration')
 
+    def test_committed_product_upgrade_removes_only_verified_obsolete_programs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            first, old = release(base/'first', 'old')
+            second, new = release(base/'second', 'new')
+            fileset(first)
+            after = fileset(second)
+            home = base/'OpsPlatformAgent'
+            root = home/'app'
+            installer.install_product(first, root)
+            private = home/'data'/'credentials.json'
+            private.parent.mkdir()
+            private.write_bytes(b'keep')
+            stale = root/('agent.previous.' + digest(first) + '.exe')
+            stale.write_bytes(first.read_bytes())
+            old_cache = home/('uninstaller-' + digest(first) + '.exe')
+            old_cache.write_bytes(first.read_bytes())
+            cache = home/('uninstaller-' + digest(second) + '.exe')
+            cache.write_bytes(second.read_bytes())
+            command = installer.subprocess.list2cmdline([str(cache), 'uninstall'])
+            with patch.object(client_layout, 'registry_value', return_value=(command, installer.winreg.REG_SZ)):
+                self.assertEqual(installer.install_product(second, root, upgrading=True, installer_source=second), '升级完成')
+            client_layout.verify_layout(root, after)
+            self.assertFalse(stale.exists() or old_cache.exists() or (root/'review-payloads'/old.name).exists())
+            self.assertFalse(list(root.glob('layout.previous.*')))
+            self.assertEqual(private.read_bytes(), b'keep')
+            self.assertEqual(cache.read_bytes(), second.read_bytes())
+            self.assertTrue((root/'review-payloads'/new.name/'runtime/python.exe').is_file())
+
+    def test_changed_or_linked_files_survive_product_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            first, old = release(base/'first', 'old')
+            second, _ = release(base/'second', 'new')
+            fileset(first)
+            after = fileset(second)
+            root = base/'app'
+            installer.install_product(first, root)
+            foreign = root/'review-payloads'/old.name/'user.txt'
+            changed = root/('agent.previous.' + '0'*64 + '.exe')
+            linked = root/('agent.previous.' + digest(first) + '.exe')
+            os.link(first, linked)
+            foreign.write_bytes(b'keep')
+            changed.write_bytes(b'keep')
+            self.assertIn('部分旧程序未能清理', installer.install_product(second, root, upgrading=True))
+            client_layout.verify_layout(root, after)
+            self.assertEqual(foreign.read_bytes(), b'keep')
+            self.assertEqual(changed.read_bytes(), b'keep')
+            self.assertTrue(linked.samefile(first))
+
+    def test_overlapping_install_cannot_remove_another_installers_payload(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            first, _ = release(base/'first', 'old')
+            second, _ = release(base/'second', 'new')
+            third, _ = release(base/'third', 'concurrent')
+            fileset(first)
+            after = fileset(second)
+            fileset(third)
+            root = base/'app'
+            installer.install_product(first, root)
+            cleanup = installer._cleanup_after_upgrade
+
+            def overlap(*args):
+                with patch.object(installer, '_cleanup_after_upgrade', return_value=True):
+                    with self.assertRaisesRegex(RuntimeError, '正在处理'):
+                        installer.install_product(third, root, upgrading=True)
+                return cleanup(*args)
+
+            with patch.object(installer, '_cleanup_after_upgrade', side_effect=overlap):
+                self.assertEqual(installer.install_product(second, root, upgrading=True), '升级完成')
+            client_layout.verify_layout(root, after)
+
     def test_changed_new_payload_rejects_before_touching_old_installation(self):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder);first,_=release(base/'first','old');second,payload=release(base/'second','new');target=base/'app'

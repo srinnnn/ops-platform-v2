@@ -496,7 +496,7 @@ def anf_review_online(local):
             and payload.get('checks') == ['product_scope', 'activity_label_conflicts'])
 
 
-def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None):
+def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None, collector_launch=None):
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
@@ -577,7 +577,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 report = run_brand_assignment(
                     remote, a, tool=tool, verify_lease=verify_lease,
                     channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'],
-                    on_quiesced=collector_control.rpc_stopped if collector_control is not None else None)
+                    launch=collector_launch, on_quiesced=collector_control.rpc_stopped if collector_control is not None else None)
                 verify_lease()
                 worker.read_back_result(a, report)
                 return report

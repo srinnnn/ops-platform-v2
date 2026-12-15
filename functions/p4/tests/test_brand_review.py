@@ -493,6 +493,10 @@ def test_leased_collector_dispatch_context_capture_and_reject(setup, monkeypatch
     app, client, _, calls = setup
     checked = []
     class Devices:
+        def claim_service_execution(self, client, key):
+            # The simultaneous Columbia service poll has no offline work in this fixture.
+            return {"execution": None}
+
         def read_execution(self, request, task):
             if not any(item[0] == 'dispatch' for item in checked):
                 return None

@@ -8,6 +8,7 @@ import unittest
 import sys
 from unittest.mock import patch
 import installer
+import review_startup
 
 
 class Key:
@@ -19,8 +20,9 @@ class Key:
 class Registry:
     HKEY_CURRENT_USER = 'HKCU'
     REG_SZ, REG_DWORD = 1, 4
+    KEY_QUERY_VALUE, KEY_SET_VALUE = 1, 2
     def __init__(self): self.keys = {}; self.writes = 0
-    def OpenKey(self, hive, path):
+    def OpenKey(self, hive, path, reserved=0, access=None):
         assert hive == self.HKEY_CURRENT_USER
         if path not in self.keys: raise FileNotFoundError(path)
         return Key(path)
@@ -28,6 +30,10 @@ class Registry:
         assert hive == self.HKEY_CURRENT_USER
         self.keys.setdefault(path, {})
         return Key(path)
+    def CreateKeyEx(self, hive, path, reserved, access):
+        return self.CreateKey(hive, path)
+    def DeleteValue(self, key, name):
+        del self.keys[key.path][name]
     def SetValueEx(self, key, name, unused, kind, value):
         self.writes += 1; self.keys[key.path][name] = (value, kind)
     def QueryValueEx(self, key, name):
@@ -54,6 +60,12 @@ class ProtocolTests(unittest.TestCase):
         installer.install(self.source, self.root)
         self.registry = Registry(); self.patch = patch.object(installer, 'winreg', self.registry)
         self.patch.start(); self.addCleanup(self.patch.stop)
+        # Uninstall delegates startup cleanup to a separately imported module.
+        startup_patch = patch.object(review_startup, 'winreg', self.registry)
+        startup_patch.start(); self.addCleanup(startup_patch.stop)
+        # The layout uninstaller also checks ownership of the browser host.
+        layout_patch = patch('client_layout.winreg', self.registry)
+        layout_patch.start(); self.addCleanup(layout_patch.stop)
         self.notify_patch = patch.object(installer, 'notify_protocol_associations')
         self.notify = self.notify_patch.start(); self.addCleanup(self.notify_patch.stop)
 
@@ -86,13 +98,58 @@ class ProtocolTests(unittest.TestCase):
     def test_frozen_cli_installs_upgrades_and_removes_both_owned_entries(self):
         bundle = self.base/'bundle'; bundle.mkdir(); (bundle/'agent.exe').write_bytes(b'first')
         local = self.base/'cli-user'
-        with patch.object(sys, 'frozen', True, create=True), patch.object(sys, '_MEIPASS', str(bundle), create=True), patch.dict(installer.os.environ, {'LOCALAPPDATA':str(local)}):
+        desktop = self.base/'重定向桌面 & 空格'
+        desktop.mkdir()
+        link = desktop/'OPS 员工机客户端.lnk'
+        folders = {0x10:desktop, 0x1c:local}
+        with patch.object(installer, '_shell_folder', side_effect=folders.__getitem__), \
+                patch.object(sys, 'frozen', True, create=True), patch.object(sys, '_MEIPASS', str(bundle), create=True), patch.dict(installer.os.environ, {'LOCALAPPDATA':str(local)}):
             for action in ('install', 'upgrade', 'uninstall'):
                 if action == 'upgrade': (bundle/'agent.exe').write_bytes(b'second')
                 with patch.object(sys, 'argv', ['setup', action]): self.assertEqual(installer.main(installer_source=self.source),0)
                 root=local/'OpsPlatformAgent/app'
-                if action != 'uninstall': self.assertTrue(installer.WindowsReviewProtocolRegistry(root).assert_owned())
+                if action != 'uninstall':
+                    self.assertTrue(installer.WindowsReviewProtocolRegistry(root).assert_owned())
+                    self.assertEqual(list(desktop.iterdir()), [link])
+                    if action == 'install':
+                        original = link.read_bytes()
+                    else:
+                        self.assertEqual(link.read_bytes(), original)
+                    installer.subprocess.run([
+                        'powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                        '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK); '
+                        'if ($s.TargetPath -ne $env:TEST_EXE -or $s.Arguments) {exit 1}'
+                    ], check=True, timeout=15, creationflags=installer.subprocess.CREATE_NO_WINDOW,
+                        env=dict(os.environ, TEST_LINK=str(link), TEST_EXE=str(root/'agent.exe')))
+                else:
+                    self.assertEqual(list(desktop.iterdir()), [])
             self.assertEqual(self.registry.keys,{})
+
+    def test_desktop_upgrade_repairs_missing_link_and_preserves_other_files(self):
+        local = self.base/'local'
+        root = local/'OpsPlatformAgent/app'
+        root.mkdir(parents=True)
+        (root/'agent.exe').write_bytes(b'synthetic')
+        desktop = self.base/'mock desktop'
+        desktop.mkdir()
+        link = desktop/installer.SHORTCUT_NAME
+        with patch.object(sys, 'frozen', True, create=True), \
+                patch.object(installer, '_shell_folder', side_effect={0x10:desktop, 0x1c:local}.__getitem__), \
+                patch.object(installer, '_install_product', return_value='ok'):
+            self.assertEqual(installer.install_product(self.source, root, upgrading=True), 'ok')
+            self.assertTrue(link.is_file())
+            link.write_bytes(b'unrelated')
+            self.assertNotEqual(installer.install_product(self.source, root, upgrading=True), 'ok')
+            self.assertEqual(link.read_bytes(), b'unrelated')
+            installer._desktop_result(root, 'ok', remove=True)
+            self.assertEqual(link.read_bytes(), b'unrelated')
+
+    def test_nonstandard_root_never_looks_up_desktop(self):
+        with patch.object(sys, 'frozen', True, create=True), \
+                patch.object(installer, '_shell_folder', side_effect={0x1c:self.base}.__getitem__), \
+                patch.object(installer.subprocess, 'run') as run:
+            self.assertEqual(installer._desktop_result(self.root, 'ok'), 'ok')
+            run.assert_not_called()
 
     def test_frozen_cli_foreign_protocol_rejects_before_installing_files(self):
         bundle=self.base/'bundle';bundle.mkdir();(bundle/'agent.exe').write_bytes(b'synthetic')
@@ -141,6 +198,68 @@ class ProtocolTests(unittest.TestCase):
         (self.root/installer.MARKER).write_text(json.dumps(record))
         (self.root/installer.UPGRADE).write_text(json.dumps({'fileset':True,'old':None,'new':record}))
         return record
+
+    def check_startup_uninstall(self, interrupted):
+        self.pending_layout()
+        (self.root/installer.UPGRADE).unlink()
+        registered = review_startup.Startup(Path(str(self.root).lower())/'agent.exe')
+        registered.enable('a'*64)
+        root = self.root.with_name(self.root.name.upper())
+        registry = installer.WindowsUninstallRegistry(root)
+        if interrupted:
+            with patch.object(self.registry, 'DeleteValue', side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    installer.uninstall(root, registry)
+            self.assertTrue((root/installer.UNINSTALL).exists())
+            self.assertFalse((root/installer.APP).exists())
+            self.assertEqual(registered.current(), 'a'*64)
+        installer.uninstall(root, registry)
+        self.assertIsNone(registered.current())
+        self.assertFalse((root/installer.UNINSTALL).exists())
+        self.assertFalse((root/installer.APP).exists())
+
+    def test_host_removal_requires_owned_config_and_executable(self):
+        import client_layout
+        host = self.base/'OpsPlatformAgent/data/p4-native-host.json'
+        host.parent.mkdir(parents=True)
+        exe = str(self.root/installer.APP)
+        self.pending_layout()
+        (self.root/installer.UPGRADE).unlink()
+        with patch.dict(os.environ, LOCALAPPDATA=str(self.base)):
+            for pointer, program, kind in [(str(host)+'.other',exe,1),(str(host),exe+' --other',1),
+                                           (str(host),exe,4),(str(host),exe.replace('agent.exe',r'.\agent.exe'),1)]:
+                self.registry.keys[client_layout._HOST]={'':(pointer,kind)}
+                host.write_text(json.dumps({'path':program}),encoding='utf8')
+                client_layout.remove_owned_collectors(self.root)
+                self.assertIn(client_layout._HOST, self.registry.keys)
+            self.registry.keys[client_layout._HOST]={'':(str(host).upper(),1)}
+            host.write_text(json.dumps({'path':exe.upper()}),encoding='utf8')
+            installer.uninstall(self.root,installer.WindowsUninstallRegistry(self.root))
+            self.assertNotIn(client_layout._HOST,self.registry.keys)
+            self.assertTrue(host.is_file())
+
+    def test_layout_uninstall_enabled_startup_case_only(self):
+        self.check_startup_uninstall(False)
+
+    def test_layout_retry_after_startup_removal_interrupted(self):
+        self.check_startup_uninstall(True)
+
+    def test_foreign_startup_preserved(self):
+        app = review_startup.Startup(self.root/'agent.exe')
+        binding = 'a'*64
+        app.enable(binding)
+        entry = self.registry.keys[review_startup._KEY]
+        value = app.prefix + binding
+        for foreign in (value.replace('agent.exe','other.exe'), value.replace('agent.exe','..\\other\\agent.exe'),
+                        value.replace('agent.exe','.\\agent.exe'), value.replace('agent.exe','AGENT~1.EXE'),
+                        value.replace('\\','/'), value.replace('"',''), value.replace('--background','--BACKGROUND'),
+                        value.replace(' --','  --'), value+' ', value+'\n', value+' --extra',
+                        app.prefix + 'A'*64, value[:-1], value.replace('installation','ınstallation')):
+            with self.subTest(foreign=foreign):
+                entry[review_startup._NAME] = (foreign, self.registry.REG_SZ)
+                with self.assertRaisesRegex(ValueError, 'STARTUP_ENTRY_NOT_OWNED'):
+                    app.disable()
+                self.assertEqual(entry[review_startup._NAME][0], foreign)
 
     def test_pending_layout_registration_checks_full_target_once(self):
         import client_layout

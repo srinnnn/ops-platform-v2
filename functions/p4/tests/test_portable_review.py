@@ -70,6 +70,81 @@ class PortableReviewTests(unittest.TestCase):
         self.client_patch.start()
         self.addCleanup(self.client_patch.stop)
 
+    def test_collector_launch_is_forwarded_by_worker_without_global_browser_change(self):
+        from p4 import pilot_worker
+        from unittest.mock import Mock
+        import webbrowser
+        original = webbrowser.open
+        launch, control = Mock(return_value=True), Mock()
+        config = dict(P4_DEVICE_ORIGIN=PORTAL, P4_DEVICE_BRAND_ID="842552234f8c9496f6c55ba2359ae221",
+                      P4_DEVICE_APPLICATION_ID="p4-rapido-review", P4_RESOURCE_ID="synthetic",
+                      P4_RESOURCE_GENERATION=1, P4_DEVICE_BEARER="d"*43, P4_COLLECTOR_CHANNEL="local",
+                      P4_COLLECTOR_LAUNCH_URL="chrome-extension://" + "a"*32 + "/collector.html")
+        with TemporaryDirectory() as root, patch.object(pilot_worker, "BrandCollectorWorker") as worker, \
+                patch.object(pilot_worker.Worker, "lease_headers", return_value={}), \
+                patch.object(pilot_worker, "portable_stop_context"), \
+                patch.object(pilot_worker, "run_brand_assignment", return_value={}) as assign:
+            def step():
+                remote = Mock()
+                remote.get.return_value.json.return_value = {}
+                worker.call_args.kwargs["runner"](remote, None, {"task_id": "t1"}, verify_lease=lambda: None)
+                return True
+            worker.return_value.step.side_effect = step
+            serve_pilot_device(root, None, Event(), config=config, task_id="t1", collector_control=control,
+                               collector_launch=launch, expires_at=datetime.now(timezone.utc)+timedelta(minutes=1))
+            self.assertIs(assign.call_args.kwargs["launch"], launch)
+            self.assertIs(assign.call_args.kwargs["on_quiesced"], control.rpc_stopped)
+            self.assertIs(webbrowser.open, original)
+            control.completed.assert_called_once_with()
+
+    def test_registered_device_proofs_are_fresh_and_scoped(self):
+        proof = "p" * 43
+        class NoCache:
+            def load_grant(self, *args):
+                raise AssertionError("manual cache read")
+            def save_grant(self, *args):
+                raise AssertionError("automatic grant persisted")
+        for app, brand in (("p4-bape-price-verification", "b3fcfcc319ba669fae2a92780cc62601"),
+                           ("p4-rapido-review", "842552234f8c9496f6c55ba2359ae221"),
+                           ("p4-columbia-review", "44fb5b8cf9f4700a8ca57bd06605377e")):
+            with self.subTest(app=app), TemporaryDirectory() as directory:
+                scope = dict(SCOPE, application_id=app, brand_id=brand)
+                calls, requests = [], []
+                launch = lambda url: True
+                options = dict(collector_control=NoCache(), collector_channel=Path(directory)/"channel",
+                               collector_launch_url="chrome-extension://" + "a"*32 + "/collector.html",
+                               collector_launch=launch)
+                if app == "p4-bape-price-verification":
+                    options = dict(bape_config={"P4_BAPE_COLLECTOR_ROOT": directory,
+                        "P4_BAPE_STOP_SIGNER_JSON": "fixture", "P4_LOCAL_TOOL_BEARER": "t"*40})
+                def exchange(request):
+                    self.assertEqual(str(request.url), PORTAL + REDEEM)
+                    self.assertEqual(json.loads(request.content), {"code_verifier": proof})
+                    requests.append(request)
+                    return httpx.Response(200, json=grant() | scope)
+                def start(target, code=proof):
+                    start_portable_review(target, PORTAL, Path(directory), None, "", Event(),
+                        approved_verifier=code, transport=httpx.MockTransport(exchange),
+                        browser_open=lambda *_: self.fail("unexpected confirmation"),
+                        run=lambda *a, **kw: calls.append(kw), **options)
+                for wrong in (dict(scope, brand_id=SCOPE["brand_id"]), dict(scope, task_id="../bad"),
+                              dict(scope, employee_id="unexpected"), dict(scope, application_id="unknown")):
+                    with self.assertRaises(ValueError):
+                        start(wrong)
+                with self.assertRaises(ValueError):
+                    start(scope, "!"*43)
+                self.assertFalse(requests)
+                with self.assertRaisesRegex(ValueError, "P4_GRANT_SCOPE_MISMATCH"):
+                    start(dict(scope, task_id="other"))
+                self.assertFalse(calls)
+                start(scope)
+                self.assertEqual(len(requests), 2)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["task_id"], scope["task_id"])
+                self.assertIs(calls[0].get("collector_launch"), options.get("collector_launch"))
+                self.assertNotIn(proof, str(calls))
+                self.assertFalse(list(Path(directory).iterdir()))
+
     def test_portal_anf_link_normalizes_both_registered_brands(self):
         for brand in (SCOPE["brand_id"], "ac21743329a6a4f80f7be4438c19c5ef"):
             scope = SCOPE | {"brand_id": brand}

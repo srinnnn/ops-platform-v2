@@ -272,6 +272,21 @@ func main() {
 			platformDictionaryOperation(op, method, path)
 			receiptOpenAPIOperation(op, method, path, params, types, protectedRoutes[pattern])
 			sharedIntegrationOperation(op, method, path, params)
+			responses := op["responses"].(map[string]any)
+			if strings.Contains(path, "/feishu-identity") {
+				if method == "post" {
+					input := schema(types["feishuIdentityInput"], 0)
+					input["required"] = []string{"expected_revision"}
+					if strings.HasSuffix(path, "/revoke") {
+						input["required"] = []string{"expected_revision", "binding_id"}
+					}
+					op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": input}}}
+				}
+				responses["200"] = map[string]any{"description": "Superadmin only. Verified work number and personal binding state without provider identifiers.", "content": map[string]any{"application/json": map[string]any{"schema": schema(types["feishuIdentityView"], 0)}}}
+			}
+			if strings.HasSuffix(path, "/notifications/history") {
+				responses["200"] = map[string]any{"description": "Authorized task owner delivery history", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "properties": map[string]any{"items": map[string]any{"type": "array", "items": schema(types["notificationHistoryItem"], 0)}}}}}}
+			}
 			if method == "get" {
 				auditDashboardOperation(op, path)
 			}

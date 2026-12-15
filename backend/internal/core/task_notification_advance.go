@@ -13,7 +13,7 @@ const reviewAdvance = "REVIEW_ADVANCE"
 const advancePending = "ADVANCE_PENDING"
 
 func (a *App) queueReviewAdvance(tx *gorm.DB, s reviewSchedule) error {
-	if !anfActivityScope(s.BrandID, s.ApplicationID) || a.Config.TaskNotifications == nil {
+	if !notificationReviewPair(s.BrandID, s.ApplicationID) || a.Config.TaskNotifications == nil {
 		return nil
 	}
 	b, ok, err := a.readNotificationSelfBinding(tx, s.EmployeeID)
@@ -54,10 +54,7 @@ func reviewAdvanceText(tx *gorm.DB, ex Execution, b TaskNotificationRecipientBin
 	if name == "" {
 		name = s.TaskID
 	}
-	brand := "AF"
-	if ex.BrandID == hcoToolkitBrand {
-		brand = "HCO"
-	}
+	brand := notificationBrand(ex)
 	at := now()
 	if !s.DueAt.After(at) || s.DueAt.After(at.Add(5*time.Minute)) {
 		return "", nil

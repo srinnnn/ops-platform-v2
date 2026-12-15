@@ -1,3 +1,18 @@
+# 飞书身份关联与任务通知 · 本地验收归档
+
+分支 `codex/feishu-notifications-1215`，基线 `966dbd53be907ba8943900b83a1590c37eae7819`。本地进度 87.5%（7/8，最后一步以本条记录所在提交的 Git 回读为准）。范围限 Core 与 Portal 本地开发、合成测试、原生复审、文档及本地提交。保留以下其他任务原文。
+
+1. VERIFIED 独立工作树与 GitHub main 基线一致。UAC 登录名不足以证明工号。飞书 [工号筛选](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/directory-v1/employee/filter) 使用应用可见范围内的 work_info.job_number。
+2. VERIFIED 登录后独立关联，增量迁移 0027、唯一在职、冲突、离职、精确撤销和并发保护见 TestFeishuIdentity 系列。
+3. VERIFIED AF、HCO、BAPE、Rapido、Columbia 复查接收人按权限筛选。见 TestTaskNotificationSearchReuseAndOwnerOnly、TestTaskNotificationRegisteredBrands。
+4. VERIFIED 本人提前提醒、登录授权、任务结果及异常、待确认卡片。明确拒绝才允许重试，结果未知只核对原认领回执。见 TestTaskNotificationHistorySafeRetry、TestTaskNotificationReconcileExactClaim、TestWorkspaceServiceScheduleNameReminderAndExpiry。
+5. VERIFIED 门户类型检查和构建通过。Vitest 1132 通过，历史工作站 12 项原有跳过。Chrome 本地合成组件与 Core 内存库联调通过，覆盖本人默认选中、工号搜索、多选、复用、拒绝重试与撤销读回。1366 和 375 宽度、明暗主题无横向溢出。未使用公司登录或真实投递。
+6. VERIFIED Go 1.26.0、baseplatform 相关回归通过，5 条 PostgreSQL 测试或子例缺隔离库跳过。go vet、OpenAPI 再生成比对、治理与边界检查通过，脚本 85 项通过。go test ./... 有 18 项失败，逐项用未改基线复现，失败名单无新增。涉及缺失 bee-sit.json、BAPE catalog、冻结信封字节和旧 SIT 范围断言。未修改这些资产或门禁。
+7. VERIFIED 原生审查者检查实际差异及调用链。首轮发现服务端排期提前提醒、快速结束补登记与断线恢复、失去查看权限后仍可读记录。修复及回归后第二轮通过，复审代码树 `f99745e50af0720da530aa9c883e49728af6957c`。此后仅更新说明与本记录。
+8. DONE 契约、开发说明、清单和变更记录已同步。交付限本地，禁止推送、合并、发布或外发。
+
+上线另需获准人事工号来源、通讯录范围与字段权限、机器人发送权限、迁移与真实验收。已有个人关联沿用，三名新增成员未写入。上述外部条件不属于本地交付。
+
 # P4 三品牌接入、管理中心监控及真实 SIT 验收
 
 ## 目标与当前状态

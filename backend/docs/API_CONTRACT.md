@@ -990,27 +990,33 @@ GET /api/core/v1/me/platform-tasks/{execution_id} 仅返回当前员工在该执
 
 ## 登录员工本人飞书关联
 
-GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。不新增表或字段。
+GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id；从可信登录身份确定员工，不接受 employee_id、姓名、飞书标识或自由联系人。先核对请求业务范围的员工授权，再返回唯一有效的本人绑定，返回沿用 state、items、has_more 结构：AVAILABLE 时恰好一项，未绑定返回 NOT_CONNECTED，重复或无效绑定返回 UNAVAILABLE，has_more 恒为 false，不暴露飞书标识。本人映射复用现有接收绑定表中 brand_id/application_id 均空、kind=person 的受信记录；普通范围联系人不自动成为本人。通知登记及实际发送均重查当前授权、唯一本人映射和飞书应用归属；未配置通知、停用或异常绑定均不发送。无关联时 reason 说明缺少可信工号 NO_NUMBER、通讯录权限不足 NO_PERMISSION、无匹配 UNBOUND、冲突 CONFLICT、离职或停用 DISABLED、已撤销 REVOKED 或服务不可用 UNAVAILABLE。
 
-GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。授权超级管理员可搜索所有有效员工的唯一个人飞书绑定。普通员工仅可在自己有查看和执行权限的 AF/HCO 核对范围内搜索有该品牌应用查看权限的在职员工。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
+启用 0027 后，UAC 登录提交成功再独立核对已验证的人事工号。通讯录必须返回同工号、唯一、在职、账号活跃且未离职的应用内身份。已有可信本人绑定不自动替换。停用后原投递不能跟随新绑定，主动撤销后登录不再自动关联。
+
+超级管理员 GET `/api/core/v1/employees/{employee_id}/feishu-identity` 返回 employee_id、employee_number、status、binding_id 和 revision。BOUND 为已关联。POST 同路径的 /recheck 或 /revoke 提交 expected_revision，撤销还须提交当前 binding_id。只撤销该员工在本应用的指定本人关联。显式重新匹配可恢复已撤销的关联。沿用幂等键和操作回执，操作类型 employee.feishu.recheck、employee.feishu.revoke。审计不记录工号原文或外部账号。
+
+GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。AF、HCO、BAPE、Rapido、Columbia 复查按姓名或已验证工号搜索。发起人须可查看和执行，接收人须在职且可查看该品牌应用，管理员选择同样受限。可选 employee_number 用于同名核对，未关联行的 recipient_id 为空并附 reason。GET /api/core/v1/me/task-notification-last 只接收同样的品牌、应用参数，按执行创建时间读取本人最近启用的复查设置，复核当前权限和绑定快照后返回可复用名单。五品牌以外维持超管检索有效本人绑定的旧规则。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
 
 ## 通用任务飞书提醒
 
 配置 task_notifications 并执行独立迁移后，员工可对自己的现有 execution 保存提醒。
 
 - POST /api/core/v1/me/executions/{execution_id}/notifications，JSON 必填 recipient_id（授权绑定的 UUID）。可选 remind_at 为未来 RFC3339 时间，须早于执行过期时间；省略或 null 表示立即提醒，由服务端采用当前时间排队。显式零值、过去时间及已过期执行被拒绝。
-- AF/HCO 核对可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
-- 新订阅按同一名单逐人发送执行提醒和结果摘要，主提醒的 status 只代表首位收件人的执行提醒。取消对整份名单生效。旧任务不补发。执行完成须核实收尾、任务绑定、执行和结果编号及业务结论，文件状态另核归档和文件记录。失败、取消、过期如实提示。仅任务本人在已确认的 SIT 门户源收到登录链接，其他人只收到摘要及联系创建人的提示。不会授权查看任务或下载文件。
+- 上述五品牌复查可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
+- 即时任务按名单发送任务卡片和结果摘要。定时任务单独向本人提前五分钟提醒，所选人订阅结果。快速完成或失败的复查仅在未过期、明确订阅结果且未指定提醒时间时可补登记结果，跳过启动提醒。主提醒的 status 只代表首位收件人的执行提醒。取消对整份名单生效。旧任务不补发。执行完成须核实收尾、任务绑定、执行和结果编号及业务结论，文件状态另核归档和文件记录。失败、取消、过期如实提示。仅任务本人在已确认的 SIT 门户源收到登录链接，其他人只收到摘要及联系创建人的提示。不会授权查看任务或下载文件。
 - 首次 POST 和 GET 同一路径返回 notification_id、execution_id、recipient_id、immediate、remind_at、status、message_id 和 revision。immediate 明确是否为立即模式，remind_at 始终为实际入队时间。PENDING 只表示已排队，不能当作已送达。
 - POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations，正文为空对象，取消尚待发送的提醒。
 
-POST 使用现有 Idempotency-Key 和 Operation-Id 契约，受保护写入产生 COMMITTED 操作回执。员工只能操作自己的执行并须持有当前品牌、模块、应用权限。服务及设备身份无权调用这些员工接口，包括重放已有操作。每个执行保存一条 REMINDER 偏好，重复同一请求复用原提醒，更换接收对象或时间返回冲突。同一偏好还会对每个经 Core 认证的 WAITING_FOR_USER 事件生成独立通知。取消关闭 Enabled，保留已有发送记录。GET 返回主 REMINDER 偏好，已发送记录的状态和消息编号不因取消被抹去。
+POST 使用现有 Idempotency-Key 和 Operation-Id 契约，受保护写入产生 COMMITTED 操作回执。员工只能操作自己的执行并须持有当前品牌、模块、应用权限。服务及设备身份无权调用这些员工接口，包括重放已有操作。每个执行保存一条 REMINDER 偏好，重复同一请求复用原提醒，更换接收对象或时间返回冲突。同一偏好对经核实的 WAITING_FOR_USER、AUTH_EXPIRED 事件仅提醒本人。OUTCOME_UNKNOWN 按事件和收件人去重发送待确认卡片，保留最终结果订阅。取消关闭 Enabled，保留已有发送记录。GET 返回主 REMINDER 偏好，已发送记录的状态和消息编号不因取消被抹去。
 
 立即请求持久保存省略时间的语义，换用新的操作号或幂等键重复提交仍复用原提醒和原时间；把立即模式改成显式时间（即使等于原实际入队时间）或反向修改均返回 TASK_NOTIFICATION_CONFLICT。相同操作号和幂等键重放沿用操作回执响应，而非再次返回通知对象。GET /api/core/v1/operations/{operation_id} 的 result_ref 对通知返回服务端校验的 execution_id；Portal 按该编号 GET 通知并核对 notification_id 后，通过原 PUT /operations/{operation_id}/acknowledgement 的 OBJECT_VERIFIED 完成确认，释放写入门禁。UNKNOWN 先查询该操作回执，不生成新键重发。
 
 接收对象使用受信管理配置的 TaskNotificationRecipientBinding，员工请求不能提交任意飞书用户、群编号或自由消息正文。绑定包含员工、品牌、应用、飞书应用和个人或群身份，发送前重新校验。消息正文优先采用已保存的执行显示名，没有显示名时使用原任务标识；已保存通知正文不追溯改写。
 
 ACCEPTED 表示飞书返回有效消息编号。REJECTED 表示明确拒绝，UNKNOWN 表示结果待核对，SUPPRESSED 表示发送前资格失效，CANCELLED 表示已取消。仅消息端点从未被调用的情况恢复为 PENDING，并延后扫描。UNKNOWN 不自动重发。接口不返回 provider_id 或应用密钥。
+
+GET `/api/core/v1/me/executions/{execution_id}/notifications/history` 仅向仍有任务查看及执行权限的本人返回逐条 items，含通知编号、触发类型、接收人姓名、状态、版本、更新时间和可用的消息编号。POST 同级 /retry 提交 notification_id 和 expected_revision。只有无消息编号的 REJECTED 可以重新排队，需重新核权并核对原绑定，操作类型 task-notification.retry。UNKNOWN 只核对原认领对应的可信回执，缺少证据时保留待确认。任务结果待确认与飞书发送结果待确认分别记录。
 
 ## 员工执行显示名
 

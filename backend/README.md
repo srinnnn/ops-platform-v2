@@ -12,6 +12,8 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # ops-core
 
+飞书通知本地候选。按可信工号关联员工，支持核对、撤销、五品牌按权限通知、发送历史和安全重试。详见[接口契约](docs/API_CONTRACT.md)。
+
 当前开发先读[文档入口](docs/README.md)及[基础平台边界](../governance/zh-CN/foundation-boundary.md)。已验版本以[固定基线](../governance/foundation-baseline.json)为准；下文历次候选、试点和授权状态保留其当时语义，不自动开放历史Functions。
 
 基础版工作站可读取已登记的个人历史复查摘要。部署参数与现有员工授权、任务绑定的核对方式见[历史复查](docs/API_CONTRACT.md#员工工作台和管理中心的-core-派发记录)。

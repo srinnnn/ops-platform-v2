@@ -1,5 +1,5 @@
 import {saveExecutionName,validExecutionName,type ExecutionNameRequest} from '../api/executionNames';
-import {saveTaskNotification,isNotificationPreference,type NotificationPreference,type NotificationRequest} from '../api/taskNotifications';
+import {saveTaskNotification,isNotificationPreference,isNotificationRequest,type NotificationPreference,type NotificationRequest} from '../api/taskNotifications';
 import {platformTasksChanged} from '../api/platformTasks';
 import {ApiError,coreRequest} from '../api/core';
 import {readTaskNotification} from '../api/taskNotifications';
@@ -23,6 +23,7 @@ export function readReviewSubmission(scope:ReviewScope,taskId?:string):Journal|n
   const v=JSON.parse(raw) as Journal;
   if(!v||JSON.stringify(v.scope)!==JSON.stringify(scope)||!validExecutionName(v.name?.display_name)||
     !/^[a-f0-9]{64}$/.test(v.input)||typeof v.attempted!=='boolean'||typeof v.key!=='string'||
+    (v.notification!==undefined&&!isNotificationRequest(v.notification))||
     (v.due!==null&&!Number.isFinite(Date.parse(v.due))))throw Error('无法核对原任务提交记录，请保留原页面。');
   return v;
 }
@@ -96,13 +97,19 @@ export async function reviewSettingsConfirmed(scope:ReviewScope,task:ReviewTask,
   if(name.execution_id!==task.execution_id||!validExecutionName(name.display_name))return false;
   let notification;
   try{notification=await readTaskNotification(task.execution_id,signal);}catch(e){if(!(e instanceof ApiError)||e.status!==404||e.code!=='RESOURCE_NOT_FOUND')throw e;}
+  const pending=readReviewSubmission(scope);
+  if(pending?.task_id===task.task_id && pending.notification)return false;
   let named=false,notified=!notification,cursor:string|null=null;const seen=new Set<string>();
   for(let i=0;i<100;i++){
     const page=await listOperations(scope.employee_id,'recent',cursor,signal);
     for(const receipt of page.items){const ref=receipt.result_ref;
       if(receipt.state!=='COMMITTED'||receipt.acknowledgement_state!=='ACKNOWLEDGED'||!ref||ref.employee_id!==scope.employee_id||ref.brand_id!==scope.brand_id||ref.application_id!==scope.application_id||ref.module_id!=='P4')continue;
       if(receipt.operation_type==='execution.display-name.update'&&ref.id===task.execution_id&&ref.revision===name.revision)named=true;
-      if(notification&&['task-notification.create','task-notification.cancel'].includes(receipt.operation_type)&&ref.id===notification.notification_id&&ref.execution_id===task.execution_id&&ref.revision===notification.revision)notified=true;
+      // Claiming and sending advance the same notification's revision after registration.
+      if(notification && ref.type==='task-notification' && ref.id===notification.notification_id &&
+        ref.execution_id===task.execution_id && typeof ref.revision==='number' && Number.isSafeInteger(ref.revision) &&
+        ref.revision>0 && ref.revision<=notification.revision &&
+        ['task-notification.create','task-notification.cancel','task-notification.retry'].includes(receipt.operation_type))notified=true;
     }
     cursor=page.next_cursor;if(cursor===null)break;if(seen.has(cursor))return false;seen.add(cursor);
   }

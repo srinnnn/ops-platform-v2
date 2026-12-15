@@ -317,3 +317,57 @@ it.each([false,true])('AF 默认本人，授权搜索可跨关键词多选和移
   result.rerender(view({}));
   await waitFor(()=>expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:recipientID,include_result:true}));
 });
+
+const review={...props,brand:'44fb5b8cf9f4700a8ca57bd06605377e',app:'p4-columbia-review'};
+it('按工号搜索，未关联和冲突员工只显示原因，不提交姓名或工号',async()=>{
+  const select=vi.fn(),id=crypto.randomUUID();
+  vi.mocked(coreRequest).mockResolvedValueOnce({state:'NOT_CONNECTED',reason:'NO_PERMISSION',items:[],has_more:false})
+    .mockResolvedValueOnce({...self,items:[
+      {display_name:'同事',employee_number:'0011',recipient_id:'',reason:'UNBOUND'},
+      {display_name:'同事',employee_number:'0012',recipient_id:'',reason:'CONFLICT'},
+      {display_name:'同事',employee_number:'0013',recipient_id:id},
+    ]});
+  render(<TaskNotificationFields {...review} onSelection={select}/>);
+  await screen.findByText(/飞书通讯录权限不足/);
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'001'}});
+  expect((await screen.findByRole('checkbox',{name:/0011.*尚未关联/})).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('checkbox',{name:/0012.*身份冲突/}).hasAttribute('disabled')).toBe(true);
+  expect(vi.mocked(coreRequest).mock.calls[1][0]).toBe('/me/task-notification-employees?brand_id='+review.brand+'&application_id='+review.app+'&q=001');
+  expect(select).toHaveBeenLastCalledWith(undefined);
+  fireEvent.click(screen.getByRole('checkbox',{name:/0013/}));
+  expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:id,include_result:true});
+});
+it('复用名单须显式请求当前范围，只提交本次核权通过的名单，空名单或无效响应保留当前选择',async()=>{
+  const select=vi.fn(),id=crypto.randomUUID(),last=pending();
+  vi.mocked(coreRequest).mockResolvedValueOnce(self).mockReturnValueOnce(last.promise)
+    .mockResolvedValueOnce({...self,items:[]}).mockResolvedValueOnce({...self,has_more:true});
+  render(<TaskNotificationFields {...review} onSelection={select}/>);
+  const owner=await screen.findByRole('checkbox',{name:/本人/});
+  expect(coreRequest).toHaveBeenCalledTimes(1);
+  const reuse=screen.getByRole('button',{name:'使用上次接收人'});
+  fireEvent.click(reuse);
+  expect(vi.mocked(coreRequest).mock.calls[1][0]).toBe('/me/task-notification-last?brand_id='+review.brand+'&application_id='+review.app);
+  expect(owner.hasAttribute('disabled')).toBe(true);
+  expect(select).toHaveBeenLastCalledWith(undefined);
+  await act(async()=>last.resolve({...self,items:[{recipient_id:id,display_name:'合成同事'}]}));
+  expect((owner as HTMLInputElement).checked).toBe(false);
+  expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:id,include_result:true});
+  for(const notice of [/没有可复用/,/暂时无法核对上次/]){
+    fireEvent.click(reuse);
+    await screen.findByText(notice);
+    expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:id,include_result:true});
+  }
+});
+it('授权刷新后晚到的上次名单不可生效',async()=>{
+  const select=vi.fn(),last=pending(),stale=crypto.randomUUID();
+  vi.mocked(coreRequest).mockResolvedValueOnce(self).mockReturnValueOnce(last.promise).mockResolvedValueOnce(self);
+  const view=(snapshot:object)=><TaskNotificationFields {...review} accessSnapshot={snapshot} onSelection={select}/>;
+  const page=render(view({}));
+  await screen.findByRole('checkbox',{name:/本人/});
+  fireEvent.click(screen.getByRole('button',{name:'使用上次接收人'}));
+  page.rerender(view({}));
+  expect(vi.mocked(coreRequest).mock.calls[1][1]?.signal?.aborted).toBe(true);
+  await act(async()=>last.resolve({...self,items:[{recipient_id:stale,display_name:'旧同事'}]}));
+  expect(screen.queryByText('旧同事')).toBeNull();
+  expect(select).toHaveBeenLastCalledWith({kind:'person',recipient_id:recipientID,include_result:true});
+});

@@ -9283,6 +9283,268 @@
         }
       }
     },
+    "/api/core/v1/employees/{employee_id}/feishu-identity": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "binding_id": {
+                      "type": "string"
+                    },
+                    "employee_id": {
+                      "type": "string"
+                    },
+                    "employee_number": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Superadmin only. Verified work number and personal binding state without provider identifiers."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/employees/{employee_id}/feishu-identity/recheck": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "binding_id": {
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_revision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "binding_id": {
+                      "type": "string"
+                    },
+                    "employee_id": {
+                      "type": "string"
+                    },
+                    "employee_number": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Superadmin only. Verified work number and personal binding state without provider identifiers."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/employees/{employee_id}/feishu-identity/revoke": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "binding_id": {
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "binding_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "binding_id": {
+                      "type": "string"
+                    },
+                    "employee_id": {
+                      "type": "string"
+                    },
+                    "employee_number": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Superadmin only. Verified work number and personal binding state without provider identifiers."
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
     "/api/core/v1/employees/{employee_id}/grants": {
       "get": {
         "parameters": [
@@ -10424,6 +10686,153 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        },
+        "x-receipt-configuration": "operation_receipts"
+      }
+    },
+    "/api/core/v1/me/executions/{execution_id}/notifications/history": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "message_id": {
+                            "type": "string"
+                          },
+                          "notification_id": {
+                            "type": "string"
+                          },
+                          "recipient_name": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authorized task owner delivery history"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/executions/{execution_id}/notifications/retry": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on every client when the matching receipt route is enabled.",
+            "in": "header",
+            "name": "Operation-Id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "x-required-when-operation-receipts-enabled": true
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer"
+                  },
+                  "notification_id": {
+                    "type": "string"
+                  }
+                },
                 "type": "object"
               }
             }
@@ -11662,7 +12071,7 @@
     },
     "/api/core/v1/me/task-notification-employees": {
       "get": {
-        "description": "Search active employees with unique trusted personal bindings. AF/HCO operators can search colleagues with access to that brand and application. Other searches require superadmin status. Returns personal recipient UUIDs and employee names, never Feishu identifiers.",
+        "description": "Search five review brands by name or verified employee number after checking view permission. Unavailable employees have an empty recipient_id and a reason. Other searches require superadmin status.",
         "parameters": [
           {
             "in": "query",
@@ -11708,6 +12117,114 @@
                           "display_name": {
                             "type": "string"
                           },
+                          "employee_number": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "recipient_id": {
+                            "oneOf": [
+                              {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              {
+                                "const": ""
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "recipient_id",
+                          "display_name"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "type": "array"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "NOT_CONNECTED",
+                        "AVAILABLE",
+                        "UNAVAILABLE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "items",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Trusted personal recipient directory"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Missing or unauthorized business scope"
+          },
+          "422": {
+            "description": "Invalid query or business scope"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/me/task-notification-last": {
+      "get": {
+        "description": "Return only still-authorized personal recipients of the employee's last review in this scope.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "has_more": {
+                      "const": false
+                    },
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "employee_number": {
+                            "type": "string"
+                          },
                           "recipient_id": {
                             "format": "uuid",
                             "type": "string"
@@ -11721,6 +12238,9 @@
                       },
                       "maxItems": 20,
                       "type": "array"
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "state": {
                       "enum": [
@@ -11874,7 +12394,7 @@
     },
     "/api/core/v1/me/task-notification-self": {
       "get": {
-        "description": "Return only the authenticated employee trusted self binding after validating the requested business scope. No search, no new tables, no Feishu identifier disclosure.",
+        "description": "Return only the authenticated employee trusted self binding after validating the requested business scope. No search, no Feishu identifier disclosure.",
         "parameters": [
           {
             "in": "query",
@@ -11923,6 +12443,9 @@
                       },
                       "maxItems": 1,
                       "type": "array"
+                    },
+                    "reason": {
+                      "type": "string"
                     },
                     "state": {
                       "enum": [

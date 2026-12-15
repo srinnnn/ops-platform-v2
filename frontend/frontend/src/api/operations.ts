@@ -1,9 +1,11 @@
 import { ApiError, coreList, coreRequest, type CorePage } from './core';
+import {readIdentity} from './feishuIdentity';
+import {readDeliveryHistory} from './taskNotificationHistory';
 
 export type AcknowledgementMode = 'OBJECT_VERIFIED' | 'OUTCOME_ACKNOWLEDGED';
 type OperationState = 'PENDING' | 'UNKNOWN' | 'COMMITTED' | 'NOT_APPLIED';
 type Reference = {
-    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name' | 'platform-validation-task' | 'employee-device-binding';
+    type: 'employee' | 'brand' | 'application' | 'role' | 'grant' | 'file' | 'task-notification' | 'execution-display-name' | 'platform-validation-task' | 'employee-device-binding' | 'feishu-identity';
     id: string;
     employee_id?: string;
     execution_id?: string;
@@ -124,6 +126,15 @@ async function findObject(path: string, matches: (row: Row) => boolean, signal: 
 async function verifyObject(actor: string, row: OperationReceipt, signal: AbortSignal) {
     const ref = row.result_ref;
     if (!ref || !validID(ref.id)) throw new Error('回执缺少有效的对象引用。');
+    if(ref.type==='feishu-identity') {
+        const revoke=row.operation_type==='employee.feishu.revoke';
+        if(positive(ref.revision) && /^[0-9a-f]{64}$/.test(ref.id) && validID(ref.employee_id) &&
+          (revoke || row.operation_type==='employee.feishu.recheck')) {
+            const identity=await readIdentity(ref.employee_id,signal);
+            if(identity.revision>ref.revision || identity.revision===ref.revision && (!revoke || identity.status==='REVOKED'))return;
+        }
+        throw new Error('员工飞书关联与回执不匹配，请重新核对。');
+    }
     if(ref.type==='employee-device-binding'){
         if(ref.employee_id!==actor||row.operation_type!=='employee-device.approve'||!positive(ref.revision))throw new Error('设备连接回执不属于当前员工，确认未提交。');
         const object=await coreRequest<Row>(`/me/device-bindings/${enc(ref.id)}`,{signal});
@@ -140,6 +151,12 @@ async function verifyObject(actor: string, row: OperationReceipt, signal: AbortS
         throw new Error('验收任务或所属范围与回执不匹配，确认未提交。');
     }
     if(ref.type==='task-notification' && validID(ref.execution_id) && ref.employee_id===actor && positive(ref.revision)) {
+        if(row.operation_type==='task-notification.retry') {
+            const rows=await readDeliveryHistory(ref.execution_id,signal);
+            const notification=rows.find(item=>item.notification_id===ref.id);
+            if(notification && notification.revision>=ref.revision)return;
+            throw new Error('本次重试与发送记录不匹配，请重新核对。');
+        }
         const object=await coreRequest<Row>(`/me/executions/${enc(ref.execution_id)}/notifications`,{signal});
         if(object?.notification_id===ref.id && object.execution_id===ref.execution_id &&
             positive(object.revision) && object.revision>=ref.revision) return;

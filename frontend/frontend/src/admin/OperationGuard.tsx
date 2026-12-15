@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { coreAll, coreRequest } from '../api/core';
+import {identityPath,isIdentity,readIdentity} from '../api/feishuIdentity';
 import { isModule, membershipWriteTarget, verifyMembership, type ModuleId } from '../api/management';
 import { verifyUacRegistration } from '../api/employeeUac';
 import { getOperation, openOperations, operationReceiptUploadsEnabled, operationReceiptsChanged, operationReceiptsEnabled, receiptOccupiesGate } from '../api/operations';
@@ -34,13 +35,13 @@ const catalogs = {
     roles: { path: '/roles', id: 'role_id' },
 } as const;
 type Catalog = keyof typeof catalogs;
-type OperationType = Catalog | 'grants' | 'file-upload' | 'download-authorization' | 'membership';
+type OperationType = Catalog | 'grants' | 'file-upload' | 'download-authorization' | 'membership' | 'feishu-identity';
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && idPattern.test(value);
 const isRevision = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 const isCatalog = (value: unknown): value is Catalog => typeof value === 'string' && Object.hasOwn(catalogs, value);
-const isType = (value: unknown): value is OperationType => isCatalog(value) || value === 'grants' || value === 'file-upload' || value === 'download-authorization' || value === 'membership';
+const isType = (value: unknown): value is OperationType => isCatalog(value) || value === 'grants' || value === 'file-upload' || value === 'download-authorization' || value === 'membership' || value === 'feishu-identity';
 
 type Target = { id: string; version: number; employeeId?: string; brandId?: string; moduleId?: ModuleId; epoch?: number };
 type StoredOperation = { key: string; type: OperationType; phase: 'unverified' | 'applied'; target?: Target };
@@ -71,9 +72,17 @@ function describeTarget(type: OperationType, value: Receipt | undefined): Target
     if (isId(value.employee_id)) return { id, version, brandId: value.brand_id, employeeId: value.employee_id };
 }
 
+function identityTarget(path:string,body:unknown,value:Receipt):Target|undefined {
+    const employee=value?.employee_id, expected=(body as {expected_revision?:number})?.expected_revision;
+    if(!isId(employee) || !isIdentity(value,employee) || typeof expected!=='number' ||
+        !Number.isSafeInteger(expected) || value.revision!==expected+1)return;
+    const base=identityPath(employee);
+    if(path===base+'/recheck' || path===base+'/revoke' && value.status==='REVOKED')return {id:employee,version:value.revision};
+}
+
 function parseTarget(type: OperationType, target: Target | undefined) {
     if (!target || !isId(target.id) || !isRevision(target.version)) return;
-    if (isCatalog(type)) return { id: target.id, version: target.version };
+    if (isCatalog(type) || type==='feishu-identity') return { id: target.id, version: target.version };
     if (!isId(target.brandId)) return;
     if (type === 'membership' && isRevision(target.epoch) && (target.moduleId === undefined || isModule(target.moduleId))) {
         return { id: target.id, version: target.version, brandId: target.brandId, moduleId: target.moduleId, epoch: target.epoch };
@@ -84,6 +93,11 @@ function parseTarget(type: OperationType, target: Target | undefined) {
 
 async function readTarget(type: OperationType, target: Target) {
     const enc = encodeURIComponent;
+    if(type==='feishu-identity') {
+        const identity=await readIdentity(target.id);
+        if(identity.revision>=target.version)return;
+        throw new Error('READBACK_MISMATCH');
+    }
     if (type === 'membership' && target.brandId && target.epoch) {
         return verifyMembership(target.id, target.brandId, target.moduleId, target.epoch, target.version);
     }
@@ -306,7 +320,8 @@ export function OperationGuard({ children, navigateToOperations }: { children: R
         const selfDemotion = type === 'employees' && method === 'PUT'
             && path === `/employees/${encodeURIComponent(actor)}/superadmin`
             && (body as { enabled?: boolean } | undefined)?.enabled === false;
-        const target = type === 'membership' ? membershipWriteTarget(path, body, result) : describeTarget(type, result);
+        const target = type === 'membership' ? membershipWriteTarget(path, body, result)
+            : type==='feishu-identity' ? identityTarget(path, body, result) : describeTarget(type, result);
         const confirmed: StoredOperation = target ? { ...stored, phase: 'applied', target } : stored;
         if (target) {
             try {

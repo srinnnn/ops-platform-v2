@@ -239,6 +239,7 @@ func mgRolePermissions(tx *gorm.DB, perms []Permission) error {
 }
 
 func (a *App) registerManagement() {
+	a.registerFeishuIdentities()
 	a.Auth("GET /api/core/v1/me", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		var e Employee
 		if p.EmployeeID == "" {
@@ -350,6 +351,11 @@ func (a *App) registerManagement() {
 			if b.UACLogin != "" {
 				if _, err := a.registerEmployeeLogin(tx, p, eid, string(b.UACLogin), b.Reason); err != nil {
 					return nil, err
+				}
+			}
+			if b.Status != nil && *b.Status == "INACTIVE" {
+				if e := a.disableEmployeeFeishu(tx, p, eid); e != nil {
+					return nil, e
 				}
 			}
 			if e := audit(tx, p, "employee.update", "", "", "success", map[string]any{"employee_id": eid, "reason": b.Reason}); e != nil {

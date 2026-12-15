@@ -12,6 +12,10 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # 数据库边界
 
+## 飞书员工关联增量迁移 0027
+
+启用通知后按 0022、0023、0027 顺序迁移。trusted_employee_numbers 由获准人事源按 employee_id 提供原样 employee_number、verified_at、active。禁止从登录名、姓名、摘要回填。重复工号拒绝匹配。feishu_identity_states 按应用和员工摘要标识当前状态，保存工号摘要、绑定编号和版本，可空的应用内身份摘要唯一，防止并发重复认领。保留原通知和绑定表。旧版迁移校验不识别新账本，回退须使用认识 0027 的兼容版本，不能删除审计或绑定。
+
 员工派发搜索复用 `executions` 的现有可展示编号及 `brands.name`。品牌名只查询已获授权的匹配范围。本次沿用原有表和索引，无新增迁移。
 
 员工管理 API 使用现有的 `uac_domain_accounts` 保存版本化 HMAC。新增员工与账号登记在同一事务提交，关联键为 Core 生成的 `employees.id`。查询首次登录状态时，先检查 `identity_mappings`，再检查预登记，兼容历史上直接建立身份映射的员工。此变更沿用当前迁移版本。
@@ -309,7 +313,7 @@ PostgreSQL 迁移 `0013_biore_report_rules` 依赖 `0011_service_task_workspaces
 
 TaskNotification 保存执行、员工、授权接收绑定、飞书应用快照、接收标识快照、原任务生成的文本、提醒时间、状态、认领期限、消息编号、版本及重试时间。执行号、触发类型和事件版本联合唯一，状态和提醒时间联合索引用于扫描。REMINDER 行保存 Enabled 偏好，WAITING_FOR_USER 行在有效租约、BUSY 资源及唯一已认证事件均核对后生成。
 
-本人关联复用现有 TaskNotificationRecipientBinding，不新增表或字段：brand_id、application_id 同为空且 kind=person 的记录专门表示已受信核实的员工本人飞书映射。employee_id 与 provider_application_id 固定归属；不得由姓名、联系人数量或普通范围绑定自动推断。每员工、每飞书应用必须只有一条有效本人映射，读取、登记和实际发送均核对唯一性及当前业务授权；缺失或重复时不选、不发。受信维护流程可以复用已核实的本人标识，不能跨飞书应用复制标识。原非空品牌/应用的范围绑定保留原语义。
+本人关联沿用 TaskNotificationRecipientBinding。brand_id、application_id 同为空且 kind=person 的记录专门表示已受信核实的员工本人飞书映射。employee_id 与 provider_application_id 固定归属；不得由姓名、联系人数量或普通范围绑定自动推断。每员工、每飞书应用必须只有一条有效本人映射，读取、登记和实际发送均核对唯一性及当前业务授权；缺失或重复时不选、不发。受信维护流程可以复用已核实的本人标识，不能跨飞书应用复制标识。原非空品牌/应用的范围绑定保留原语义。
 
 TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌、应用、个人或群及飞书身份映射。普通员工 API 不创建和修改绑定。修改绑定不会改变已保存投递的接收人或所属飞书应用，发送前检测快照不一致并抑制。
 

@@ -61,8 +61,11 @@ func (a *App) createReviewDeliveries(tx *gorm.DB, ex Execution, primary TaskNoti
 }
 
 func notificationReviewPair(brand, app string) bool {
-	shop, _ := registeredPilotShop(brand, app)
-	return shop != "" || anfActivityScope(brand, app)
+	// Collector enrollment alone does not grant directory or notification access.
+	return anfActivityScope(brand, app) ||
+		brand == bapeToolkitBrand && app == bapeToolkitApp ||
+		brand == rapidoSITBrand && app == rapidoSITApplication ||
+		brand == columbiaSITBrand && app == columbiaSITApplication
 }
 
 func reviewNotificationScope(ex Execution) bool {

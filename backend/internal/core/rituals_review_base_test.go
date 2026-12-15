@@ -8,6 +8,22 @@ import (
 	"time"
 )
 
+func TestTaskNotificationRitualsOutsideFiveBrandScope(t *testing.T) {
+	f := newP4RegisteredFixture(t, "rituals")
+	a := seedNotificationFixture(t, f.a)
+	ex := Execution{BrandID: f.brand, SourceApplication: "ops-p4-review", Envelope: map[string]any{"application_id": f.app, "task_id": newID()}}
+	if notificationReviewPair(f.brand, f.app) || reviewNotificationScope(ex) {
+		t.Error("collector enrollment must not grant notification privileges")
+	}
+	q := "?brand_id=" + f.brand + "&application_id=" + f.app + "&q=target"
+	f.send(t, "GET", "/me/task-notification-employees"+q, f.login, "", nil, 403)
+	for _, input := range []taskNotificationInput{{IncludeResult: true}, {AdditionalRecipientIDs: []string{peerBinding}}} {
+		if err := a.createReviewDeliveries(a.DB, ex, TaskNotificationRecipientBinding{ID: immediateNotificationRecipient, Kind: "person"}, input, &TaskNotification{}); err == nil {
+			t.Fatal("Rituals must not create multi-recipient reminders or result subscriptions")
+		}
+	}
+}
+
 func TestRitualsOnlyEnrolledConfirmedImmediateTask(t *testing.T) {
 	f := newP4RegisteredFixture(t, "rituals")
 	history := Config{HistoricalReviewAccess: &HistoricalReviewAccessConfig{ServiceID: "historical", Scopes: []ReviewPilotScope{{f.brand, f.app}}}}

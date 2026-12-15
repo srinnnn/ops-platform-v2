@@ -19,8 +19,12 @@ class BuildLayoutTests(unittest.TestCase):
             out=Path(temp);spec=build.parent_spec(out,out/'source',out/'components');calls=[]
             analysis=SimpleNamespace(pure=[],scripts=['original'],binaries=[],datas=[])
             def make_exe(*args,**kw):calls.append((args,kw));return object()
+            def analyze(*args, **kwargs):
+                self.assertIn('p4.tools.anf', kwargs['excludes'])
+                self.assertNotIn('p4.tools.bape', kwargs['excludes'])
+                return analysis
             with patch('PyInstaller.utils.hooks.collect_all',return_value=([],[],[])):
-                exec(compile(spec.read_text(encoding='utf-8'),str(spec),'exec'),{'Analysis':lambda *a,**kw:analysis,'PYZ':lambda a:object(),
+                exec(compile(spec.read_text(encoding='utf-8'),str(spec),'exec'),{'Analysis':analyze,'PYZ':lambda a:object(),
                     'EXE':make_exe,'COLLECT':lambda *a,**kw:calls.append((a,kw))})
             self.assertEqual(len(calls),2);self.assertTrue(calls[0][1]['exclude_binaries']);self.assertEqual(calls[1][1]['name'],'app')
             text=spec.read_text(encoding='utf-8')

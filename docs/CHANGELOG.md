@@ -4,6 +4,18 @@
 
 五品牌任务支持按权限选择接收人、本人登录提醒、结果卡片、发送记录与重试。员工详情支持核对和撤销。未改真实绑定或线上版本。
 
+## 独立维护响应与 Portal 恢复检查 / Maintenance responder and Portal recovery
+
+增加[独立维护程序](../backend/docs/API_CONTRACT.md#maintenance)和 Portal 维护提示。维护期间拒绝业务请求，恢复时重新检查身份和工作范围。GitHub 自动检查维护程序的依赖、编译结果和已知漏洞。本次交付不切换环境，也不变更迁移或版本登记。
+
+A standalone Go responder rejects business requests during maintenance. Portal checks session and scope before restoring the workspace. This change does not deploy the service or run migrations.
+
+## 2026-12-15 · 计划维护与恢复 / Planned maintenance and recovery
+
+新增[交付标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)，规定维护响应、任务排空、独立续登记、恢复及回退验收。仅更新规范，未改变运行环境。
+
+The [delivery standard](../governance/en-US/remote-delivery-policy.md#maintenance) now covers maintenance responses, draining, isolated renewal, recovery and rollback checks. Documentation only.
+
 ## 2026-12-15 · 版本与管理中心覆盖核查 / Version and reporting review
 
 员工机源码与负责人确认的安装包为 0.3.1。Portal 下载解析及构建校验仍指向 0.3.0。新增[功能接入清单](ADMIN-COVERAGE.md)，区分操作审计、任务派发、业务统计与运行监控。未变更程序、分发清单或环境。

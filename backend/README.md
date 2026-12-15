@@ -30,6 +30,10 @@ Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、�
 
 全局架构唯一来源为 [ops-platform-docs](https://github.com/srinnnn/ops-platform-docs)。[ADR-019](https://github.com/srinnnn/ops-platform-docs/blob/main/05_DECISIONS/ADR/ADR-019.md) 批准 Core 使用 Go、P1-P4 工具后端使用 Python、Portal 只提供统一前端；[ADR-020](https://github.com/srinnnn/ops-platform-docs/blob/main/05_DECISIONS/ADR/ADR-020.md) 规定 Core 每环境选择一种数据库、正式设计使用两个 Core 副本。
 
+## 计划维护服务
+
+`cmd/maintenance` 只处理维护期间的 HTTP 请求。它独立构建，不能代替正常 Core、迁移程序或版本续登记任务。见[维护响应与验证](docs/API_CONTRACT.md#maintenance)和[交付标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)。
+
 ## 当前源码与验证状态
 
 本轮镜像配置内置基于 main `d14d50aefd28e59e767d7e904552e2e67771d0fd`（PR #51 已合并）。镜像随包提供非秘密 SIT 配置，沿用 bee-env；Jenkinsfile 和锁定依赖保持。`go.mod` 要求 Go 1.26.0；早期 [M0 技术选型](docs/M0_GO_TECH_SELECTION.md) 中的 Go 1.27 属于历史基线，当前构建方式见[开发说明](docs/DEVELOPMENT.md#bee-镜像构建)。

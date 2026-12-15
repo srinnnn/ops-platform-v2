@@ -18,16 +18,19 @@ class Startup:
         if not executable.is_absolute() or executable.name.lower() != "agent.exe":
             raise ValueError("INVALID_AGENT_PATH")
         self.prefix = f'"{executable}" --background '
+        # The uninstaller may spell AppData differently after agent.exe is gone.
+        # Compare only ASCII path case, without resolving aliases or normalizing syntax.
+        self._owned = re.compile(r'"(?ai:' + re.escape(str(executable)) + r')" --background ([0-9a-f]{64})')
 
     def _read(self, key):
         try:
             value, kind = winreg.QueryValueEx(key, _NAME)
         except FileNotFoundError:
             return None
-        if (kind != winreg.REG_SZ or not value.startswith(self.prefix)
-                or not re.fullmatch("[0-9a-f]{64}", value[len(self.prefix):])):
+        match = self._owned.fullmatch(value) if kind == winreg.REG_SZ and isinstance(value, str) else None
+        if not match:
             raise ValueError("STARTUP_ENTRY_NOT_OWNED")
-        return value[len(self.prefix):]
+        return match.group(1)
 
     def current(self):
         try:

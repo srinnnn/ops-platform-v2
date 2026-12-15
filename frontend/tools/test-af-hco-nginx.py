@@ -61,7 +61,7 @@ positive() {
     -H "$SYNTHETIC_COOKIE_HEADER" -H "$SYNTHETIC_CSRF_HEADER" \
     -H "$SYNTHETIC_REQUEST_KEY_HEADER" -H 'X-P4-Anf-Protocol: AF_HCO_REVIEW_V1' \
     -H 'X-Forwarded-Host: untrusted.invalid' -H 'X-Forwarded-Proto: http' \
-    -o /tmp/portal-nginx/response -w '%{http_code}' "http://127.0.0.1:8080$path?probe=fixture")
+    -D /tmp/portal-nginx/headers -o /tmp/portal-nginx/response -w '%{http_code}' "http://127.0.0.1:8080$path?probe=fixture")
   [ "$code" = 200 ] || { echo "AF_ROUTE_FAILED $method $path $code" >&2; exit 1; }
   printf 'AF_PROXY_RESPONSE '; cat /tmp/portal-nginx/response; printf '\n'
 }
@@ -73,10 +73,12 @@ positive POST /api/p4/v1/anf/workbook-preparations
 positive POST /api/p4/v1/anf/workbook-preparations/task-fixture/freeze
 for path in '' /input /input/content /input/prepared; do positive GET "/api/p4/v1/tasks/task-fixture$path"; done
 for path in original archive/output; do positive PUT "/api/p4/v1/tasks/task-fixture/$path"; done
-for path in dispatch schedule progress results stop-proof; do positive POST "/api/p4/v1/tasks/task-fixture/$path"; done
+for path in dispatch schedule progress results stop-proof stop-credential; do positive POST "/api/p4/v1/tasks/task-fixture/$path"; done
+grep -Eiq '^Cache-Control: no-store[[:space:]]*$' /tmp/portal-nginx/headers
 before=$(wc -l < /tmp/portal-nginx/upstream.log)
 for path in /api/p1/run /api/p2/run /api/p3/v1/health /api/p4/v2/standards \
     /api/p4/v1/bape/x /api/p4/v1/anf-collection /api/p4/v1/pilot-shops \
+    /api/p4/v1/rapido/tasks/task-fixture/stop-credential /api/p4/v1/tasks/task-fixture/stop-credential/extra \
     /api/p4/v1/tasks/task-fixture/archive/retry /api/p4/v1/tasks/task-fixture/stop-proof/extra \
     /api/p4/v1/anf/workbook-preparations/task-fixture/freeze/extra /api/p4/v1/anf/workbook-preparations/task.fixture/freeze \
     /api/p4/v1/tasks-evil /api/p4/v1/tasks/task.fixture /p1/old /p2/old /p3/old /p4/old /workbench/old \
@@ -84,13 +86,13 @@ for path in /api/p1/run /api/p2/run /api/p3/v1/health /api/p4/v2/standards \
   code=$(curl --path-as-is -sS --max-time 5 -X POST -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$path")
   case "$code" in 400|403|404|405|503) ;; *) echo "FORBIDDEN_ROUTE_REACHED $path $code" >&2; exit 1;; esac
 done
-for pair in 'GET /api/p4/v1/tasks' 'POST /api/p4/v1/tasks/task-fixture' 'GET /api/p4/v1/tasks/task-fixture/original' 'DELETE /api/p4/v1/tasks/task-fixture/dispatch' 'DELETE /api/p4/v1/anf/workbook-preparations' 'GET /api/p4/v1/anf/workbook-preparations/task-fixture/freeze' 'POST /api/p4/v1/tasks/task-fixture/input/prepared'; do
+for pair in 'GET /api/p4/v1/tasks/task-fixture/stop-credential' 'GET /api/p4/v1/tasks' 'POST /api/p4/v1/tasks/task-fixture' 'GET /api/p4/v1/tasks/task-fixture/original' 'DELETE /api/p4/v1/tasks/task-fixture/dispatch' 'DELETE /api/p4/v1/anf/workbook-preparations' 'GET /api/p4/v1/anf/workbook-preparations/task-fixture/freeze' 'POST /api/p4/v1/tasks/task-fixture/input/prepared'; do
   set -- $pair
   code=$(curl -sS --max-time 5 -X "$1" -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$2")
   [ "$code" = 405 ] || exit 1
 done
 after=$(wc -l < /tmp/portal-nginx/upstream.log)
-[ "$before" = 19 ] && [ "$after" = "$before" ]
+[ "$before" = 20 ] && [ "$after" = "$before" ]
 echo AF_HCO_NGINX_SCOPE_PASS
 '''
 
@@ -116,4 +118,4 @@ for line in text.splitlines():
 if result.returncode or 'AF_HCO_NGINX_SCOPE_PASS' not in text:
     sys.stderr.write(result.stderr.decode('utf-8', errors='replace'))
     raise SystemExit('AF_HCO_NGINX_REAL_FIXTURE_FAILED')
-print('AF_HCO_NGINX_SCOPE_PASS: 19 exact consumers, forbidden paths zero upstream hits, headers/query/length preserved, original approval page')
+print('AF_HCO_NGINX_SCOPE_PASS: 20 exact consumers, forbidden paths zero upstream hits, headers/query/length preserved, original approval page')

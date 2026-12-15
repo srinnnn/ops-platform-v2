@@ -190,10 +190,14 @@ def local_core_workflow(profile_path):
 
 
 def start_requested_review(value):
-    from urllib.parse import parse_qs, urlsplit
-    parsed=urlsplit(value)
-    application=parse_qs(parsed.query,strict_parsing=True,max_num_fields=3).get('application_id')
-    if parsed.scheme=='ops-anf-employee' or application==['p4-anf-hco-review']:
+    from review_link import validate_dispatch_link
+    # Windows can insert a root slash. Keep the original query byte-for-byte.
+    if isinstance(value, str) and len(value) <= 1024:
+        endpoint, separator, query = value.partition('?')
+        if separator and endpoint in ('ops-p4-review://start/', 'ops-anf-employee://review/'):
+            value = endpoint[:-1] + separator + query
+    scope = validate_dispatch_link(value)
+    if scope['application_id'] == 'p4-anf-hco-review':
         # Keep both original AF/HCO URI guards and the isolated 1.63 child.
         if getattr(sys, 'frozen', False) and os.environ.get('OPS_REVIEW_SYNTHETIC_HEADLESS') != '1':
             from review_window import run_review_window
@@ -201,7 +205,9 @@ def start_requested_review(value):
         from review_adapter import launch_review_link
         return launch_review_link(value)
     from p4_components import start_review
-    return start_review(value)
+    from review_adapter import reserve_dispatch
+    with reserve_dispatch():
+        return start_review(value)
 
 
 def main():
@@ -213,10 +219,18 @@ def main():
         from installer import main as installer_main
         return installer_main(payload_source=Path(sys.executable))
     if len(sys.argv)==2 and sys.argv[1] in ('--p4-check','--p4-prepare'):
-        from p4_components import check_components, setup_integration
+        stage = 41
+        def progress(code):
+            nonlocal stage
+            stage = code
         try:
-            (check_components if sys.argv[1]=='--p4-check' else setup_integration)()
-        except Exception:return 1
+            from p4_components import check_components, setup_integration
+            if sys.argv[1]=='--p4-check':
+                check_components()
+            else:
+                setup_integration(progress)
+        except Exception:
+            return stage if sys.argv[1]=='--p4-prepare' else 1
         return 0
     if len(sys.argv)>2 and sys.argv[1]=='--p4-component':
         from p4_components import run_component

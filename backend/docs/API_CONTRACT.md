@@ -670,6 +670,30 @@ SHA-256 `ac342a4824342242b3806b5a85f54f9b2b3ee8a923f2861575fe00f6e65ff9cb`
 
 `GET /customize_health` 与 `GET /health/ready` 共用处理逻辑，供 BEE 容器探针匿名读取。HA 校验通过且数据库查询成功时返回 HTTP 200 和 `status=ready`；数据库查询失败时返回 HTTP 503 和 `DEPENDENCY_UNAVAILABLE`。两个入口都经过相同的 HA 校验和请求日志处理。
 
+<a id="maintenance"></a>
+## 独立维护服务
+
+本节仅适用于 `cmd/maintenance`。正常 Core 的探针语义和 OpenAPI 保持不变。维护程序在 8000 端口处理 HTTP，不接受命令行参数，不读取业务配置。入口须透传状态码、响应头和响应体，禁止把失败请求转交另一副本重试。
+
+| 请求 | HTTP 状态 | 语义 |
+| --- | --- | --- |
+| GET 或 HEAD /customize_health | 200 | 维护进程能响应，业务仍不可用 |
+| GET 或 HEAD /api/core/v1/maintenance-status | 200 | 只读维护状态 |
+| 其他业务路径或写入方法 | 503 | 未受理，不写入、不跳转、不修改会话 |
+
+路径精确匹配，不带查询参数。固定响应头为 `X-Ops-Maintenance: 1`、`Cache-Control: no-store` 和 JSON 内容类型。除 HEAD 无正文外，响应为 `{"status":"maintenance","business_available":false}`。该服务不处理身份、业务数据或用户输入，不提供执行命令的入口。
+
+在 backend 目录用修补后的 Go 1.26 工具链（至少 1.26.12）执行以下检查。构建脚本只生成独立 Linux 程序，不启动容器、不上传镜像。扫描对象是该程序，不代表整个平台或运行环境的安全结论。
+
+```sh
+go test -mod=readonly -count=1 ./cmd/maintenance
+go vet -mod=readonly ./cmd/maintenance
+python3 scripts/verify_maintenance.py
+govulncheck -mode binary dist/maintenance/ops-maintenance
+```
+
+交付时单独使用 `Dockerfile.maintenance`。使用非特权用户、只读根文件系统，移除全部附加能力，禁止提权和业务目录、凭据或服务账号令牌挂载。限制出站流量，只允许入口与探针访问。直接向主进程发送 SIGTERM，给足 6 秒排空时间并预留退出余量。不得继承 Core 的 Shell 启停钩子或启动参数。未确认独立部署配置、路由、恢复方式和回退版本前，不得切换业务流量。
+
 ## P1 品牌字段字典
 
 `GET /api/core/v1/brands/{brand_id}/field-dictionary?application_id={application_id}` 返回当前品牌的字段映射元数据。可追加 URL 编码的 `report` 精确匹配一个报表或功能。由 P1 在员工会话上下文调用，Core 校验启用的品牌、P1 应用和 `dictionary.read` 操作权限。该操作允许读取此品牌全部 P1 映射，报表筛选仅缩小结果范围。

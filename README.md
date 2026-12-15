@@ -8,7 +8,7 @@
 
 | 范围 | 最新记录 |
 | --- | --- |
-| Windows 员工机 | [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。Portal 主线下载清单及构建校验仍锁定 0.3.0，实际在用版本需独立核实 |
+| Windows 员工机 | [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。本分支下载和构建只选 0.3.1，已核[固定来源与安装包摘要](frontend/frontend/src/downloads/employeeClientReleases.json)。SIT 下载、安装及设备回读待验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |
 | 数据与日志 | [缺口及优先级](docs/ADMIN-COVERAGE.md#gaps)区分代码缺口与现场待核。基础阶段 24/24 仅为历史里程碑 |
 

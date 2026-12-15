@@ -1099,3 +1099,9 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 - GET `/api/core/v1/me/device-bindings` 需要本人登录，返回 `items`，沿用单台设备元数据。只列出本人绑定、心跳有效且最近 30 秒轮询过的电脑，过期时间取本人当前登录和原设备授权的较早者。
 - POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
 - POST `/api/core/v1/automation/resources/{resource_id}/review-starts` 仅本人绑定设备凭据可用。发送 `{code_challenge}` 登记后台在线，仅返回 `{available:false}` 或 `{available:true,brand_id,application_id,task_id,execution_id}`。发送 `{enabled:false}` 停止显示在线，未兑换的授权暂停兑换。只有调度已入队的任务可领取。证明有效三分钟，丢失应答使用原证明重试，超时未兑换可由同一设备换新证明。后续沿用原兑换及领取接口，重新检查本人登录、绑定、设备世代和执行范围。兑换重试仅恢复同一短期凭据。
+
+## 管理中心按日核查
+
+GET /api/core/v1/statistics/usage 不带参数保留原响应。指定 date 时按北京时间自然日左闭右开读取已收到的事件，支持 actor_id、brand_id、module_id、application_id、action。items 按来源、分类、主体、品牌、应用、动作和状态分组，模块取应用目录。login_employee_count 为成功登录去重人数，按模块、品牌、应用或动作筛选时不可比，返回 null。business_employee_count 在身份未经核实的环境返回 null。business_execute_count 仅统计 P1–P4 可信模块成功 execute 事件，不等于唯一任务或交付次数。as_of 给出读取时点。
+
+管理端 review-collections、summary 与任务详情共用 date_basis=task_created 和 exception 可选条件。技术失败 technical_failure 与复核差异 business_difference 可同时成立，true 按异常任务去重。AF/HCO 旧模式不变。按创建日查询时 source 为 CORE_REVIEW_TASK_PROJECTION，缺可信创建时间标注 PARTIAL，未接入 NOT_CONNECTED 的汇总项为 null。结果、采集完整性和归档分别核对。原管理员后续撤权不抹去当时可信的管理记录，查询时仍核当前访问者权限。

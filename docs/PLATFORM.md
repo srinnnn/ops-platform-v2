@@ -147,3 +147,9 @@ P1 data, P2 assets, P3 configuration and P4 review are independent business doma
 The monorepo feeds separate Portal, Core and Functions builds and a Windows installer. Verify deployed versions independently of main. Update this guide with lasting changes to direction, ownership, runtime or deployment. Keep incident details and progress in task records. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
 
 For admin reporting, map each feature to its trusted producer, scope, metric, Core read endpoint and visible result. Audit events, dispatch attempts, unique business outcomes and runtime health have different units. Verify deduplication, access revocation and missing coverage. The optional business outcome view is disabled by default.
+
+## 任务生命周期与管理统计
+
+Core 以原任务、派发执行、会话、租约及审计记录为依据。复查列表、汇总和详情复用同一品牌与应用范围。业务模块提供任务时间及复核结论，员工机只按授权领取，Portal 不累加分页推算总量。登录、业务执行与复查发现差异分别统计。轮询、重试和心跳不能当作新业务完成。
+
+接入新模块时按[功能矩阵](ADMIN-COVERAGE.md#features)核实事件生产、持久化、去重、授权、查询、页面和原始回执。没有可核实来源的指标保留未接入状态，生效范围以部署回读为准。

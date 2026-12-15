@@ -3318,6 +3318,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "date_basis",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "task_created"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "exception",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "technical_failure",
+                "business_difference"
+              ]
+            }
           }
         ],
         "responses": {
@@ -3795,6 +3819,30 @@
               "format": "date",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "date_basis",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "task_created"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "exception",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "technical_failure",
+                "business_difference"
+              ]
+            }
           }
         ],
         "responses": {
@@ -4026,6 +4074,30 @@
             "schema": {
               "format": "date",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_basis",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "task_created"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "exception",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "technical_failure",
+                "business_difference"
+              ]
             }
           }
         ],
@@ -14412,7 +14484,7 @@
     },
     "/api/core/v1/service-file-uploads/{operation_id}": {
       "get": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-<64 lowercase hex>, filename evidence-<six digits>.json.part and a maximum of 1 MiB for each part.",
         "parameters": [
           {
             "in": "path",
@@ -14445,7 +14517,7 @@
         }
       },
       "put": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-<64 lowercase hex>, filename evidence-<six digits>.json.part and a maximum of 1 MiB for each part.",
         "parameters": [
           {
             "in": "path",
@@ -16683,7 +16755,57 @@
           "503": {
             "description": "Dependency unavailable or outcome unknown"
           }
-        }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/core/v1/warehouse/datasets": {

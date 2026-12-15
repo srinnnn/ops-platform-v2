@@ -15,10 +15,13 @@ type ReviewPilotScope struct {
 
 func additionalReviewApplication(app string) bool {
 	return app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
-		app == "p4-rapido-review" || app == "p4-columbia-review"
+		app == "p4-rapido-review" || app == "p4-columbia-review" || app == ritualsPriceAuditApp
 }
 
 func (a *App) reviewScopeEnabled(brand, app string) bool {
+	if app == ritualsPriceAuditApp {
+		return a.registeredPilotScope(brand, app)
+	}
 	if app == "p4-biore-review" {
 		return true
 	}
@@ -191,6 +194,9 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	}
 	if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
 		return nil, err
+	}
+	if app == ritualsPriceAuditApp {
+		return a.ritualsExecutionReceipt(tx, p, task)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task})
 	if err != nil {

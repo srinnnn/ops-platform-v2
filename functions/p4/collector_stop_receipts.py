@@ -11,6 +11,7 @@ from uuid import uuid4
 from .stop_proof import BINDINGS, ID, canonical, strict_json
 
 SCOPES = {
+    'rituals-price-audit': ('6fda585d42e1e842fcdc26a34888c3be', 'sit-rituals-review', 'rituals'),
     'p4-rapido-review': ('842552234f8c9496f6c55ba2359ae221', 'sit-rapido-review', 'rapido'),
     'p4-columbia-review': ('44fb5b8cf9f4700a8ca57bd06605377e', 'sit-columbia-review', 'columbia'),
 }
@@ -146,6 +147,28 @@ class CollectorStopControl:
         if facts != {'closed': True, 'active_operations': 0} or self.channel.exists():
             raise ValueError('COLLECTOR_RPC_STOP_UNCONFIRMED')
         self.quiesced = (task_id, execution_id)
+
+    def rituals_shutdown(self, assignment, resource, generation, *, snapshot=None, saved=None):
+        """Authenticate the local shutdown separately from the final result-bound proof."""
+        self.verify_private_root()
+        run = assignment['task_id'], assignment['execution_id']
+        scope = SCOPES['rituals-price-audit']
+        if (self.channel.exists() or self.signer[0] != (scope[0], 'rituals-price-audit', scope[1])
+                or (assignment['brand_id'], assignment['application_id']) != self.signer[0][:2]
+                or self.quiesced not in (None, run)):
+            raise ValueError('RITUALS_SHUTDOWN_SCOPE_MISMATCH')
+        if saved is None:
+            if self.quiesced != run or self.close_browser() is not True or self.channel.exists():
+                raise ValueError('RITUALS_SHUTDOWN_UNCONFIRMED')
+        else:
+            snapshot = saved['snapshot']
+        binding = ['RITUALS_SHUTDOWN_V1', assignment, resource, generation, self.signer[1], snapshot]
+        signature = hmac.digest(self.signer[2], canonical(binding), 'sha256').hex()
+        if saved is not None:
+            if not hmac.compare_digest(saved['signature'], signature):
+                raise ValueError('RITUALS_SHUTDOWN_BINDING_MISMATCH')
+            self.quiesced = run
+        return {'snapshot': snapshot, 'signature': signature}
 
     def proof(self, context, output, result_sha256):
         self.verify_private_root()

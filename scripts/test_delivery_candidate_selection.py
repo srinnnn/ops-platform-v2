@@ -18,6 +18,7 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         self.p4 = root / 'p4-three-brand-candidate.json'
         self.dictionary = root / 'tencent-platform-dictionary-candidate.json'
         self.af = root / 'af-hco-candidate.json'
+        self.rituals = root / 'rituals-review-candidate.json'
         self.current = {'backend/app.go': ('100644', '1' * 40),
                         'frontend/app.ts': ('100644', '2' * 40),
                         'functions/app.py': ('100644', '3' * 40)}
@@ -27,11 +28,22 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         self.stack.enter_context(patch.object(checker, 'CANDIDATE_PATH', self.p4))
         self.stack.enter_context(patch.object(checker, 'DICTIONARY_CANDIDATE_PATH', self.dictionary))
         self.stack.enter_context(patch.object(checker, 'AF_HCO_CANDIDATE_PATH', self.af))
+        self.stack.enter_context(patch.object(checker, 'RITUALS_CANDIDATE_PATH', self.rituals))
         self.stack.enter_context(patch.object(checker, 'tree', side_effect=self.tree))
         self.stack.enter_context(patch.object(checker, 'git_object', side_effect=self.object))
         self.record = checker.candidate_record('HEAD')
         self.old_record = checker.candidate_record('b' * 40)
         self.dictionary_record = checker.candidate_record('HEAD', checker.DICTIONARY_CANDIDATE_KIND)
+
+    def test_rituals_uses_its_own_pinned_candidate_without_replacing_af(self):
+        af = checker.candidate_record('b' * 40, checker.AF_HCO_CANDIDATE_KIND)
+        self.save(self.af, af)
+        selected = checker.candidate_record('a' * 40, checker.RITUALS_CANDIDATE_KIND)
+        self.save(self.rituals, selected)
+        self.assertEqual(checker.select_candidate(self.current)[0], selected)
+        self.assertEqual(json.loads(self.af.read_text()), af)
+        self.assertEqual(selected['release_state'], 'PENDING')
+        self.validate(selected)
 
     def tree(self, ref):
         return dict(self.previous if ref == 'b' * 40 else self.current)

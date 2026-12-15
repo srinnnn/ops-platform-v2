@@ -68,14 +68,14 @@ class SITDeviceClientTests(unittest.TestCase):
             self.assertNotIn(secret, rendered)
         return caught.exception
 
-    def test_review_starts_five_scopes_bind_brand_to_application(self):
+    def test_review_starts_six_scopes_bind_brand_to_application(self):
         from review_link import BRANDS, COLLECTOR_BRANDS
         scopes = [(brand, 'p4-anf-hco-review') for brand in BRANDS]
         scopes.extend((brand, app) for app, brand in COLLECTOR_BRANDS.items())
-        self.assertEqual(len(scopes), 5)
+        self.assertEqual(len(scopes), 6)
         for brand, app in scopes:
             for candidate in {application for _, application in scopes}:
-                result = dict(brand_id=brand, application_id=candidate, task_id='synthetic')
+                result = dict(brand_id=brand, application_id=candidate, task_id='a'*32)
                 self.reply(dict(result, available=True, execution_id='execution'))
                 if candidate != app:
                     with self.assertRaises((ValueError, client.DeviceClientError)):

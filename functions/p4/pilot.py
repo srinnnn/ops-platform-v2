@@ -29,7 +29,7 @@ from .review_result_schema import ReviewResult
 from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json, utc_datetime
 
 PREFIX = "/api/p4/v1"
-APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review"}
+APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review", "rituals": "rituals-price-audit"}
 OPERATIONS = {"anf": "activity_review", "bape": "price_review"}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SHA = re.compile(r"[a-f0-9]{64}")
@@ -135,9 +135,15 @@ class Workspace:
                 key in self.scopes
                 or not all(isinstance(v, str) and v.strip() for v in key)
                 or key[1] != APPS.get(tool)
-                or brand not in {"anf": ("ANF", "HCO"), "bape": ("BAPE",), "rapido": ("RAPIDO",), "columbia": ("Columbia",)}.get(tool, ())
+                or brand not in {"anf": ("ANF", "HCO"), "bape": ("BAPE",), "rapido": ("RAPIDO",), "columbia": ("Columbia",), "rituals": ("Rituals",)}.get(tool, ())
             ):
                 raise ValueError("INVALID_P4_PILOT_SCOPE")
+            if tool == "rituals":
+                from .rituals_enrollment import validate_scope
+                validate_scope(row)
+                if (not enrolled_review_profile or workspace_clients is None
+                        or not self.stop_proof_verifier.supports(row)):
+                    raise ValueError("RITUALS_ENROLLED_WORKSPACE_REQUIRED")
             self.scopes[key] = dict(row)
         if workspace_clients is None:
             self.state = LocalPilotState(root, enrolled_review_profile=enrolled_review_profile)
@@ -174,6 +180,9 @@ class Workspace:
         return self.af_hco_review_only or self.enrolled_review_profile and application == APPS['anf']
 
     def require_profile_task(self, task):
+        if task.get("tool") == "rituals":
+            from .rituals_enrollment import validate_task
+            validate_task(self, task)
         if self.strict_af_hco_scope(task.get('application_id')) and not af_hco_review_task(task):
             raise HTTPException(404, "TASK_NOT_FOUND")
         return task
@@ -236,6 +245,8 @@ class Workspace:
 
     def original(self, request, tid, content, name):
         task = self.owned(request, tid, "execute")
+        if task["tool"] == "rituals":
+            raise HTTPException(409, "RITUALS_STANDARD_ALREADY_FROZEN")
         if task.get("preparation_state") is not None:
             raise HTTPException(409, "PREPARATION_ORIGINAL_IMMUTABLE")
         if (
@@ -295,6 +306,9 @@ class Workspace:
         task = self.owned(request, tid, "execute")
         if task.get("preparation_state") not in (None, "FROZEN"):
             raise HTTPException(409, "PREPARATION_NOT_FROZEN")
+        if task["tool"] == "rituals":
+            from .rituals_enrollment import require_ready
+            require_ready(self, task)
         if self.executions is not None and self.executions.handles(task):
             return self.executions.submit(request, task)
         if task.get('scheduled_for') is not None:
@@ -339,6 +353,11 @@ class Workspace:
             # can reach a read response; GET never persists this recovered ID.
             task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
+        if task["tool"] == "rituals" and "_rituals_index" in task:
+            from .rituals_enrollment import lease_binding
+            plan = task["_rituals_index"]
+            if not isinstance(plan, dict) or plan.get("binding") != lease_binding(lease):
+                raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
         return task, lease
 
     def leased(self, request, tid):
@@ -387,7 +406,7 @@ class Workspace:
         snapshot = self.state.snapshot(task)
         files = snapshot["output"]["files"]
         receipt, result = task.get("result_receipt"), task.get("result")
-        brand_collector = task['tool'] in ('rapido', 'columbia')
+        brand_collector = task['tool'] in ('rapido', 'columbia', 'rituals')
         if brand_collector:
             from .collector_stop_receipts import collector_run_id
             public = self.public(task)
@@ -509,6 +528,13 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         owner = authority.employee(request, brand_id, application_id, "view")
         shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
         result=workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+        if application_id == APPS["rituals"]:
+            from .rituals_enrollment import employee_view
+            result["items"] = [employee_view(workspace.executions, request, row, summary=True)
+                               for row in result["items"] if row.get("summary_version") == "p4-review-v2"
+                               and row.get("tool") == "rituals" and row.get("operation") == "price"
+                               and re.fullmatch("[a-f0-9]{32}", row["task_id"])]
+            return result
         if workspace.strict_af_hco_scope(application_id):
             verified = []
             for item in result['items']:
@@ -546,6 +572,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.get(PREFIX + "/tasks/{tid}/input")
     def task_input(request: Request, tid: str):
         task = workspace.leased(request, tid)
+        if task["tool"] == "rituals":
+            raise HTTPException(409, "RITUALS_DEVICE_INPUT_REQUIRED")
         result = workspace.public(task)
         if workspace.stop_proof_verifier.supports(task):
             result["stop_proof_required"] = True
@@ -642,6 +670,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.get(PREFIX + "/tasks/{tid}/input/content")
     def source(request: Request, tid: str):
         task = workspace.leased(request, tid)
+        if task["tool"] == "rituals":
+            raise HTTPException(409, "RITUALS_DEVICE_INPUT_REQUIRED")
         if workspace.service is None:
             raise HTTPException(503, "CORE_FILE_SERVICE_UNAVAILABLE")
         original = workspace.state.snapshot(task)["inputs"]
@@ -659,7 +689,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.post(PREFIX + "/tasks/{tid}/results")
     def results(request: Request, tid: str, form: Result):
         task = workspace.leased(request, tid)
-        if task["tool"] in ("bape", "rapido", "columbia"):
+        if task["tool"] in ("bape", "rapido", "columbia", "rituals"):
             raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         details = form.details
         if (
@@ -743,7 +773,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         request: Request, tid: str, x_p4_filename: str = Header(), x_p4_sha256: str = Header()
     ):
         task = await run_in_threadpool(workspace.leased, request, tid)
-        if task["tool"] in ("bape", "rapido", "columbia"):
+        if task["tool"] in ("bape", "rapido", "columbia", "rituals"):
             raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         result = task.get("result")
         if not result:
@@ -775,6 +805,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         snapshot = workspace.state.retry(task, ServiceFileArchive(workspace.service))
         if any(snapshot[phase]["state"] == "PENDING" for phase in ("inputs", "output")):
             raise HTTPException(503, "FILE_RECEIPT_PENDING")
+        if task["tool"] == "rituals":
+            return workspace.detail(request, tid)
         return workspace.public(workspace.require_tool(tid))
 
     @app.get(PREFIX + "/tasks/{tid}/audit")
@@ -805,6 +837,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         for archive in archives:
             for item in archive["files"]:
                 if item.get("file_id") == file_id:
+                    if (task["tool"] == "rituals" and archive is snapshot["output"]
+                            and not workspace.executions.project(request, task).get("result")):
+                        raise HTTPException(409, "OUTPUT_RECEIPT_PENDING")
                     return task, item
         raise HTTPException(404, "FILE_NOT_FOUND")
 
@@ -831,6 +866,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     if not af_hco_review_only:
         from .bape_routes import install_bape_routes
         install_bape_routes(app)
+        if any(row["tool"] == "rituals" for row in workspace.scopes.values()):
+            from .rituals_enrollment import install
+            install(app, workspace, PREFIX, read_body)
         from .brand_review import install_brand_routes
         install_brand_routes(app)
         if enrolled_review_profile:

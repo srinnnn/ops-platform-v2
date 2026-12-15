@@ -34,11 +34,20 @@ type reviewCollectionResult struct {
 	StandardSHA256 string `json:"standard_sha256"`
 	CaptureSHA256  string `json:"capture_sha256"`
 }
+
+// A confirmed mismatch remains FAIL even when other rows are inconclusive.
+func (result *reviewCollectionResult) ritualsConclusion() bool {
+	return result != nil && (result.Outcome == "FAIL" ||
+		result.Outcome == "PASS" && result.Complete ||
+		result.Outcome == "INCOMPLETE" && !result.Complete)
+}
+
 type reviewCollectionTiming struct {
 	ExecutionMs *int64 `json:"executionMs"`
 	DeliveryMs  *int64 `json:"deliveryMs"`
 }
 type reviewCollectionPublic struct {
+	ExecutionID         string                   `json:"execution_id"`
 	FileArchive         *reviewCollectionArchive `json:"file_archive"`
 	Version             string                   `json:"summary_version"`
 	Identity            reviewCollectionIdentity `json:"identity"`
@@ -75,6 +84,7 @@ type reviewCollectionItem struct {
 	DeliveryFinishedAt  *time.Time               `json:"deliveryFinishedAt"`
 	FileArchive         *reviewCollectionArchive `json:"file_archive"`
 	Trace               map[string]any           `json:"trace,omitempty"`
+	ritualsCandidate    *reviewCollectionResult  `json:"-"`
 	executionID         string
 	TraceState          string `json:"trace_state"`
 }
@@ -103,6 +113,13 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	if scope.app == "p4-columbia-review" {
 		expectedTool = "columbia"
 	}
+	if scope.app == ritualsPriceAuditApp {
+		shop, tool := registeredPilotShop(scope.brand, scope.app)
+		if shop == "" || !ritualsTaskID.MatchString(id.TaskID) || id.ShopID != shop || id.Operation != "price" {
+			return out
+		}
+		expectedTool = tool
+	}
 	if id.Tool != expectedTool {
 		return out
 	}
@@ -111,7 +128,7 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	}
 	out.SourceState = "AVAILABLE"
 	out.FileArchive = data.FileArchive
-	if validID(data.State) {
+	if validID(data.State) && !(scope.app == ritualsPriceAuditApp && (data.State == "COMPLETED" || data.State == "INCOMPLETE")) {
 		out.State = data.State
 	}
 	out.Operation, out.ShopID, out.Tool = id.Operation, id.ShopID, id.Tool
@@ -150,9 +167,20 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	// The authenticated workspace scope establishes provenance; this string alone never does.
 	result := data.ReviewResult
 	captured := out.Collection != nil && (out.Collection.Complete != nil && *out.Collection.Complete && out.Collection.State == "COMPLETE" || out.Collection.State == "NOT_REQUIRED" && scope.app == "p4-columbia-review" && id.Tool == "columbia" && contains([]string{"fixed-price", "legacy", "fixed-price-custom", "membership", "direct"}, id.Operation))
-	if result != nil && result.Producer == "FUNCTIONS" && result.Complete && captured && contains([]string{"PASS", "FAIL", "UNKNOWN"}, result.Outcome) && validSHA256(result.ResultSHA256) && validSHA256(data.StandardSHA256) && validSHA256(data.CaptureSHA256) && result.StandardSHA256 == data.StandardSHA256 && result.CaptureSHA256 == data.CaptureSHA256 {
-		out.ReviewResult = result
-		out.Outcome = result.Outcome
+	validConclusion := result != nil && result.Complete && contains([]string{"PASS", "FAIL", "UNKNOWN"}, result.Outcome)
+	if scope.app == ritualsPriceAuditApp {
+		validConclusion = binding.ExecutionID != "" && binding.ExecutionID == data.ExecutionID && result.ritualsConclusion() &&
+			(data.State == "COMPLETED" && result.Complete || data.State == "INCOMPLETE" && !result.Complete)
+	}
+	if validConclusion && result.Producer == "FUNCTIONS" && captured && validSHA256(result.ResultSHA256) && validSHA256(data.StandardSHA256) && validSHA256(data.CaptureSHA256) && result.StandardSHA256 == data.StandardSHA256 && result.CaptureSHA256 == data.CaptureSHA256 {
+		if scope.app == ritualsPriceAuditApp {
+			// A Functions result can precede both the archive and device stop.
+			// Keep it private until the bound execution and receipt are reconciled.
+			out.ritualsCandidate = result
+		} else {
+			out.ReviewResult = result
+			out.Outcome = result.Outcome
+		}
 	}
 	out.Timing = data.Timing
 	out.ExecutionFinishedAt, out.DeliveryFinishedAt = data.ExecutionFinishedAt, data.DeliveryFinishedAt

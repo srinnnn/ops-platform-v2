@@ -2,7 +2,7 @@
 import json,struct,sys,argparse
 from pathlib import Path
 MAX=1024*1024
-COLLECTOR_OPS = {'collector_context', 'collector_capture', 'collector_coupon_review', 'collector_finish',
+COLLECTOR_OPS = {'collector_abort', 'collector_plan', 'collector_context', 'collector_capture', 'collector_coupon_review', 'collector_finish',
                  'collector_upload_start', 'collector_upload_chunk', 'collector_upload_commit',
                  'collector_download_chunk'}
 
@@ -15,6 +15,9 @@ class DeviceCollectorProxy:
     def handle(self, message):
         import httpx
         if not isinstance(message, dict) or message.get('op') not in COLLECTOR_OPS:
+            raise ValueError('UNSUPPORTED_OPERATION')
+        if ((message['op'] in ('collector_plan', 'collector_abort') and self.tool != 'rituals')
+                or (message['op'] == 'collector_coupon_review' and self.tool == 'rituals')):
             raise ValueError('UNSUPPORTED_OPERATION')
         entry = json.loads(self.channel.read_text(encoding='utf-8'))
         if entry.get('tool') != self.tool or message.get('task_id') != entry.get('task_id'):
@@ -117,7 +120,9 @@ def main():
         import msvcrt,os
         msvcrt.setmode(sys.stdin.fileno(),os.O_BINARY);msvcrt.setmode(sys.stdout.fileno(),os.O_BINARY)
     if cfg['mode']=='device_collector':
-        if tool not in ('rapido','columbia'):raise SystemExit('INVALID_TOOL')
+        if tool == 'rituals':
+            from .rituals_device import EXTENSION_ID
+            if args.origin != f'chrome-extension://{EXTENSION_ID}/':raise SystemExit('UNAPPROVED_EXTENSION_ORIGIN')
         serve(DeviceCollectorProxy(cfg['collector_channels'][tool],tool),sys.stdin.buffer,sys.stdout.buffer)
         return
     from .agent import Agent

@@ -26,3 +26,12 @@ description = "Synthetic request idempotency IDs in the archived P4 protocol evi
 condition = "AND"
 paths = ['(?:^|/)functions/p4/validation/live-synthetic-evidence\.json$']
 regexes = ['^[a-f0-9]{32}$']
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Fixed public Chrome identifier for the Rituals collector, encoded application path only"
+condition = "AND"
+paths = ['(?:^|/)functions/p4/tools/rituals/extension/device/manifest\.json$']
+regexes = ['^b3BzLXA0LXJldmlldy9yaXR1YWxzLXByaWNlLWF1ZGl0L2NvbGxlY3Rvci1vbmx5LXYx$']

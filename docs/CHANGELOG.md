@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 中台发展方向与运行架构 / Platform direction and runtime
+
+[中台总览](PLATFORM.md)说明业务分工、执行位置、数据归属及交付路径。首页、AI 开发入口和任务卡已关联。仅更新文档，不改变运行行为或发布状态。
+
+The overview now guides onboarding and architecture updates. Documentation only.
+
 ## AF/HCO 一次确认执行（本地开发，尚未发布）
 
 员工可自行开启登录后后台运行。确认创建时选择本人已绑定且在线的电脑，立即任务进入队列后由指定电脑接收，定时任务到点后接收。看到登记成功后可关闭网页。电脑需保持联网，员工机和登录授权需有效。停用、退出或更换设备后不会自动改派给其他电脑。

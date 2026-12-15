@@ -4,13 +4,17 @@ title: "变更记录"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-11-26
+updated_at: 2026-12-15
 maintainer: "待用户指定（角色：ops-p1-data 文档维护负责人）"
 applications: "ops-p1-data"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # 变更记录
+
+## 2026-12-15 · 日报审计补发（本地候选）
+
+补发前校验原事件归属、内容与摘要，防止将其他品牌的日报记入当前品牌。回执关联不明时保留待确认状态。
 
 ## 2026-11-27 · 正式镜像输入 / Formal image inputs
 

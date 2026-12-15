@@ -107,3 +107,34 @@ func TestBusinessOutcomeIndependentCoveragePG(t *testing.T) {
 	requireOutcomeGap(t, mrItems(t, read("brand-business-outcomes"+window))[0], "total", "confirmed_terminal_count")
 	requireOutcomeGap(t, read("business-outcomes" + window)["totals"].(map[string]any), "total", "pending", "confirmed_terminal_count")
 }
+
+func TestBusinessOutcomeWindowDistinctScope(t *testing.T) {
+	counts := func(total, done, pending, failed, unknown, confirmed int64) businessOutcomeCounts {
+		return businessOutcomeCounts{"AVAILABLE", &total, &done, &pending, &failed, &unknown, &confirmed}
+	}
+	all := "ALL"
+	w := brandOutcomeWindow{scopes: map[string]businessOutcomeCounts{}}
+	for _, module := range []string{"P1", "P4"} {
+		w.add(&module, counts(2, 1, 1, 0, 0, 1))
+	}
+	w.validateTotal()
+	if _, exists := w.scopes[all]; exists || w.invalid {
+		t.Fatal(w)
+	}
+	w.add(&all, counts(3, 1, 1, 0, 1, 1))
+	w.validateTotal()
+	if w.invalid || *w.scopes[all].Total != 3 {
+		t.Fatal(w)
+	}
+	w.add(&all, counts(3, 1, 1, 0, 1, 1))
+	if !w.invalid {
+		t.Fatal("duplicate window")
+	}
+	for _, bad := range []businessOutcomeCounts{counts(2, 1, 0, 1, 0, 1), counts(2, 1, 1, 0, 1, 1), counts(1<<53, 0, 0, 0, 0, 0)} {
+		window := brandOutcomeWindow{scopes: map[string]businessOutcomeCounts{}}
+		window.add(&all, bad)
+		if !window.invalid {
+			t.Fatal(bad)
+		}
+	}
+}

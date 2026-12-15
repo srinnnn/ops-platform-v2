@@ -10,7 +10,7 @@
 | --- | --- |
 | Windows 员工机 | [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。本分支下载和构建只选 0.3.1，已核[固定来源与安装包摘要](frontend/frontend/src/downloads/employeeClientReleases.json)。SIT 下载、安装及设备回读待验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |
-| 数据与日志 | [缺口及优先级](docs/ADMIN-COVERAGE.md#gaps)区分代码缺口与现场待核。基础阶段 24/24 仅为历史里程碑 |
+| 数据与日志 | [本地候选](docs/ADMIN-COVERAGE.md#candidate)新增字典查询、合并日报、图片保存与排序复核批次审计。活跃与业务趋势仍需核实正式来源。基础阶段 24/24 仅为历史里程碑 |
 
 ## 开发方向与整体运行架构
 

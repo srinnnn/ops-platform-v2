@@ -97,16 +97,20 @@ func readEmployeeActivity(db *gorm.DB, from, to, app string, brands []string) (m
 		if err := rows.Scan(&brand, &complete, &n); err != nil {
 			return nil, err
 		}
-		item := activityCount{BrandID: brand, State: "UNAVAILABLE"}
-		if _, duplicate := values[brand]; !duplicate && complete != nil {
-			if !*complete {
-				item.State = "NOT_CONNECTED"
-			} else if n != nil && *n >= 0 && *n <= 1<<53-1 {
-				item.State = "AVAILABLE"
-				item.Count = n
-			}
-		}
-		values[brand] = item
+		addActivitySnapshot(values, brand, complete, n)
 	}
 	return values, rows.Err()
+}
+
+func addActivitySnapshot(values map[string]activityCount, brand string, complete *bool, n *int64) {
+	item := activityCount{BrandID: brand, State: "UNAVAILABLE"}
+	if _, duplicate := values[brand]; !duplicate && complete != nil {
+		if !*complete {
+			item.State = "NOT_CONNECTED"
+		} else if n != nil && *n >= 0 && *n <= 1<<53-1 {
+			item.State = "AVAILABLE"
+			item.Count = n
+		}
+	}
+	values[brand] = item
 }

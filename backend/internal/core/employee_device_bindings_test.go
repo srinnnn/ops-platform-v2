@@ -218,6 +218,19 @@ func TestEmployeeDeviceOrdinaryOwnerReceiptRedeemHeartbeatAndLostResponse(t *tes
 	if recovered := f.redeem(t, "", proof); digest(recovered) != digest(first) {
 		t.Fatal("late lost-response recovery changed identity")
 	}
+	var events []AuditEvent
+	if err := f.app.DB.Where("action IN ?", []string{"employee-device.approve", "employee-device.redeem"}).Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Action == events[1].Action {
+		t.Fatal("heartbeat or redemption recovery changed device event counts", len(events))
+	}
+	for _, event := range events {
+		if event.ActorID != "user" || event.Category != "MANAGEMENT" || event.Status != "success" ||
+			event.Details["binding_id"] != id || event.Details["resource_id"] != rid || len(event.Details) != 2 {
+			t.Fatal("unexpected device audit scope")
+		}
+	}
 }
 
 func TestEmployeeDeviceApprovalRejectsUnboundInactiveAndForgedOwner(t *testing.T) {

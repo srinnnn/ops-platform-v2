@@ -30,6 +30,6 @@ func platformDictionaryOperation(op map[string]any, method, path string) {
 		"401": map[string]any{"description": "未认证"},
 		"403": map[string]any{"description": "非有效超级管理员"},
 		"404": map[string]any{"description": "版本或数据集不存在"},
-		"503": map[string]any{"description": "身份验证或授权依赖不可用"},
+		"503": map[string]any{"description": "身份验证、授权或查询审计不可用"},
 	}
 }

@@ -10,6 +10,7 @@ export { isUnknown } from './OperationGuard';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import StatefulButton from '../ui/StatefulButton.jsx';
 import AuditDashboard from './AuditDashboard';
+import {auditAction, auditResult} from './auditLabels';
 import AdminAreaOverview, {AdminAreaNotes} from './AdminAreaOverview';
 import Table from './AdminTable';
 import BrandOpenings from './BrandOpenings';
@@ -460,7 +461,7 @@ export function UsageStatistics() {
         const timer=setInterval(()=>{if(!document.hidden && date)reload(x=>x+1);},300000);
         return ()=>{clearInterval(timer);c.abort();};
     },[date,refresh]);
-    const names:Record<string,string>={AUTHENTICATION:'身份认证',BUSINESS:'业务',MANAGEMENT:'管理',success:'成功',failed:'失败',partial:'未完整',cancelled:'已取消',execute:'执行业务','identity.login.success':'登录成功','automation.review_start.poll':'查询待领任务','automation.execution.claim':'领取任务'};
+    const names:Record<string,string>={AUTHENTICATION:'身份认证',BUSINESS:'业务',MANAGEMENT:'管理',success:'成功',failed:'失败',partial:'未完整',cancelled:'已取消'};
     return <>
       <label>统计日期（北京时间）<input type="date" min="2000-01-01" max={today} value={date} onChange={e=>setDate(e.target.value)}/></label>
       <button disabled={!date} onClick={()=>reload(x=>x+1)}>刷新统计</button>
@@ -468,7 +469,11 @@ export function UsageStatistics() {
         <p>已记录登录 {page.login_employee_count} 人，{page.business_employee_count===null?"业务使用人数未核实":"成功执行业务 "+page.business_employee_count+" 人"}，共 {page.business_execute_count} 次。</p>
         <p>人数按员工跨品牌去重。下表展示已接入的审计事件，查询待领任务和心跳不计入业务执行次数。业务执行成功仍可能发现复查差异。</p>
         <Table rows={page.items} columns={[[ 'category','事件分类'],['actor_id','操作人'],['brand_id','品牌'],['module_id','模块'],['application_id','应用'],['action','操作'],['status','结果'],['count','事件数']]}
-          renderCell={(k,row)=>['category','action','status'].includes(k)&&Object.hasOwn(names,row[k])?names[row[k]]:undefined}/>
+          renderCell={(k,row)=>{
+            if(k==='action')return auditAction(row);
+            if(k==='status')return auditResult(row)??(Object.hasOwn(names,row.status)?names[row.status]:undefined);
+            if(k==='category' && Object.hasOwn(names,row.category))return names[row.category];
+          }}/>
       </>}
     </>;
 }

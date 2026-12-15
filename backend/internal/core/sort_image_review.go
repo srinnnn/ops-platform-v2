@@ -56,6 +56,7 @@ func (a *App) sortImageReview(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}
 	key := scope.key("image-review", p.EmployeeID, record)
+	var createdNonce string
 	if r.Method == http.MethodPost {
 		if err = validateSortImageRecord(in.Payload, in.Summary, brand, ticket, record); err != nil {
 			return nil, err
@@ -64,6 +65,7 @@ func (a *App) sortImageReview(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		if err = tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 			return nil, err
 		}
+		createdNonce = row.CreationNonce
 	}
 	var stored serviceTaskWorkspace
 	if err = authorizationLookup(tx.Take(&stored, "task_key = ? AND employee_id = ?", key, p.EmployeeID).Error, "TASK_WORKSPACE_NOT_FOUND", 404); err != nil {
@@ -96,6 +98,16 @@ func (a *App) sortImageReview(tx *gorm.DB, r *http.Request, p Principal) (any, e
 			return nil, fail("TASK_WORKSPACE_REVISION_CONFLICT", 409)
 		}
 		stored.Revision, stored.Payload, stored.Summary = change.ExpectedRevision+1, workspaceJSON(change.Payload), workspaceJSON(change.Summary)
+	}
+	// A batch is one employee operation. Image receipts and source chunks are not batches.
+	if record == ticket && (r.Method == http.MethodPut || createdNonce != "" && createdNonce == stored.CreationNonce) {
+		event := "p3.sort.review.create"
+		if r.Method == http.MethodPut {
+			event = "p3.sort.review.update"
+		}
+		if err := audit(tx, p, event, brand, sortCollectApp, "success", map[string]any{"task_id": ticket, "revision": stored.Revision}); err != nil {
+			return nil, err
+		}
 	}
 	return stored.envelope(true), nil
 }

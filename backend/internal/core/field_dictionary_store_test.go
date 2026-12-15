@@ -83,14 +83,21 @@ func verifyDictionaryVersionLifecycle(t *testing.T, base *App, replicaDB *gorm.D
 		t.Fatal(result)
 	}
 	auto, err := secondReplica.fieldDictionaryResult(replicaDB, id, "Daily", "one", true)
-	if err != nil || len(auto.(map[string]any)["mappings"].([]fieldMapping)) != 0 {
+	if err != nil || len(auto["mappings"].([]fieldMapping)) != 0 {
 		t.Fatalf("draft field was exposed to automatic consumption: %v %v", auto, err)
 	}
 	auto, err = secondReplica.fieldDictionaryResult(replicaDB, id, "Weekly", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mappings := auto.(map[string]any)["mappings"].([]fieldMapping)
+	mappings := auto["mappings"].([]fieldMapping)
+	var reads []AuditEvent
+	if err := replicaDB.Where("action = ?", "field_dictionary.read").Find(&reads).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(reads) != 1 || reads[0].Details["catalog_version"] != "one" || reads[0].Details["catalog_sha256"] != source.CatalogSHA256 {
+		t.Fatal("expected only the employee read of the published version", reads)
+	}
 	if len(mappings) != 1 || mappings[0].FieldID != "product.name" || mappings[0].MappingID != "b" {
 		t.Fatal(mappings)
 	}

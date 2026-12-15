@@ -88,16 +88,7 @@ func readDailyOutcomes(db *gorm.DB, from, to, brand, application, module string)
 		if err := rows.Scan(&day, &complete, &completed, &failed, &unknown); err != nil {
 			return nil, err
 		}
-		date := day.Format(time.DateOnly)
-		item := dailyOutcome{Date: date, State: "UNAVAILABLE"}
-		if _, duplicate := out[date]; !duplicate && complete != nil {
-			if !*complete {
-				item.State = "NOT_CONNECTED"
-			} else if date <= today && validDailyCount(completed) && validDailyCount(failed) && validDailyCount(unknown) {
-				item = dailyOutcome{date, "AVAILABLE", completed, failed, unknown}
-			}
-		}
-		out[date] = item
+		addDailyOutcome(out, day.Format(time.DateOnly), today, complete, completed, failed, unknown)
 	}
 	return out, rows.Err()
 }
@@ -133,4 +124,16 @@ func businessObservationScope(r *http.Request) (url.Values, time.Time, time.Time
 		return nil, time.Time{}, time.Time{}, fail("VALIDATION_ERROR", 422)
 	}
 	return q, start, end, nil
+}
+
+func addDailyOutcome(out map[string]dailyOutcome, date, today string, complete *bool, completed, failed, unknown *int64) {
+	item := dailyOutcome{Date: date, State: "UNAVAILABLE"}
+	if _, duplicate := out[date]; !duplicate && complete != nil {
+		if !*complete {
+			item.State = "NOT_CONNECTED"
+		} else if date <= today && validDailyCount(completed) && validDailyCount(failed) && validDailyCount(unknown) {
+			item = dailyOutcome{date, "AVAILABLE", completed, failed, unknown}
+		}
+	}
+	out[date] = item
 }

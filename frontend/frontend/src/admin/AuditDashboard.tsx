@@ -4,6 +4,7 @@ import { ApiError, coreAll, coreList, coreRequest } from '../api/core';
 import { message, type Failure } from './OperationGuard';
 import DetailDrawer from './DetailDrawer';
 import AdminTable from './AdminTable';
+import {auditAction, auditResult} from './auditLabels';
 import AdminAreaOverview from './AdminAreaOverview';
 import AuditTrend, { type AuditSummary } from './AuditTrend';
 
@@ -25,6 +26,27 @@ const displayID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 function auditID(row: AuditRow, ...keys: string[]) {
   const details = row.details as Record<string, unknown> | undefined;
   return keys.map(key => details?.[key]).find((value): value is string => typeof value === 'string' && displayID.test(value));
+}
+function auditObject(row: AuditRow) {
+  if (row.category === 'MANAGEMENT' && typeof row.action === 'string') {
+    if (row.action === 'platform_dictionary.read') return auditID(row, 'dataset_id', 'platform_id');
+    if (row.action.startsWith('warehouse.')) return auditID(row, 'operation_id', 'dataset_id');
+    if (row.action.startsWith('file.')) return auditID(row, 'file_id');
+    if (row.action.startsWith('task-notification.')) return auditID(row, 'execution_id');
+  }
+  return auditID(row, 'resource_id', 'employee_id', 'grant_id', 'role_id', 'task_id');
+}
+function relatedObjects(row: AuditRow): [string, string][] {
+  if (row.category !== 'MANAGEMENT') return [];
+  if (row.action === 'warehouse.dataset.grant') {
+    const employee = auditID(row, 'employee_id');
+    if (employee) return [['目标员工', employee]];
+  }
+  if (row.action === 'file.upload' || row.action === 'file.download') {
+    const task = auditID(row, 'task_id');
+    if (task) return [['关联任务', task]];
+  }
+  return [];
 }
 const auditTime = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium'});
 const auditStatuses: Record<string,string> = {success:'成功',failed:'失败',cancelled:'已取消',partial:'部分完成'};
@@ -233,7 +255,7 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
   }
 
   const resultFilter=<label>结果<select value={filters.status} onChange={event => setFilters({ ...filters, status: event.target.value })}>
-    <option value="">全部</option><option value="success">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="partial">部分完成</option>
+    <option value="">全部</option><option value="success">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="partial">部分完成或待确认</option>
   </select></label>;
 
   function catalogLabel(field: FilterCatalog, value: unknown) {
@@ -242,8 +264,8 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
 
   function filterDetails(row: AuditRow) {
     const text = keyword.trim().toLowerCase();
-    const candidates = [row.actor_id, catalogLabel('actor_id', row.actor_id), row.action, row.receipt_id,
-      auditID(row, 'resource_id', 'employee_id', 'grant_id', 'role_id', 'task_id'), auditID(row, 'request_id', 'correlation_id')];
+    const candidates = [row.actor_id, catalogLabel('actor_id', row.actor_id), row.action, auditAction(row), row.receipt_id,
+      auditObject(row), ...relatedObjects(row).map(([, id]) => id), auditID(row, 'request_id', 'correlation_id')];
     return (!category || row.category === category) && (!text || candidates.some(value => typeof value === 'string' && value.toLowerCase().includes(text)));
   }
 
@@ -260,11 +282,13 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
         if (column === 'occurred_at' && typeof row.occurred_at === 'string' && Number.isFinite(Date.parse(row.occurred_at))) {
           return <time dateTime={row.occurred_at}>{auditTime.format(new Date(row.occurred_at))}</time>;
         }
-        if (column === 'status' && typeof row.status === 'string') return auditStatuses[row.status];
+        if (column === 'status' && typeof row.status === 'string') return auditResult(row) ?? auditStatuses[row.status];
+        if (column === 'action') return auditAction(row);
         if (areaPresentation && column === 'category' && typeof row.category === 'string') return auditCategories[row.category];
         if (areaPresentation && column === 'scope') return [catalogLabel('brand_id',row.brand_id), catalogLabel('application_id',row.application_id)].filter(Boolean).join(' / ') || '—';
         if (areaPresentation && column === 'object') return <span className="area-demo-account">
-          {typeof row.action === 'string' && row.action}<small>{auditID(row, 'resource_id', 'employee_id', 'grant_id', 'role_id', 'task_id')}</small>
+          {auditAction(row)}<small>{auditObject(row)}</small>
+          {relatedObjects(row).map(([label,id]) => <small key={label}>{label} {id}</small>)}
         </span>;
         if (areaPresentation && column === 'receipt_id') return <span className="area-demo-account">
           {typeof row.receipt_id === 'string' ? row.receipt_id : '—'}<small>{auditID(row, 'request_id', 'correlation_id')}</small>
@@ -276,8 +300,11 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
         <dl className="dw-dispatch-detail">{[
           ['发生时间',typeof detail.row.occurred_at==='string' && Number.isFinite(Date.parse(detail.row.occurred_at))?auditTime.format(new Date(detail.row.occurred_at)):undefined],
           ['操作者',detail.row.actor_id],['品牌',detail.row.brand_id],['应用',detail.row.application_id],
-          ['操作',detail.row.action],['对象编号',auditID(detail.row,'resource_id','employee_id','grant_id','role_id','task_id')],
-          ['结果',auditStatuses[String(detail.row.status)]??detail.row.status],['回执编号',detail.row.receipt_id],
+          ['操作',auditAction(detail.row)],['对象编号',auditObject(detail.row)],
+          ...relatedObjects(detail.row),
+          ...(detail.row.category==='MANAGEMENT' && ['platform_dictionary.read','field_dictionary.read'].includes(String(detail.row.action))
+            ? [['字典版本',auditID(detail.row,'catalog_version')]] : []),
+          ['结果',auditResult(detail.row)??auditStatuses[String(detail.row.status)]??detail.row.status],['回执编号',detail.row.receipt_id],
           ['请求编号',auditID(detail.row,'request_id')],['关联编号',auditID(detail.row,'correlation_id')],
         ].map(([label,value])=><React.Fragment key={String(label)}><dt>{String(label)}</dt><dd>{typeof value==='string' && value?value:'—'}</dd></React.Fragment>)}</dl>
       </DetailDrawer>}

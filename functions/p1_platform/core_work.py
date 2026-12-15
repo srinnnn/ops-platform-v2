@@ -60,10 +60,10 @@ class CoreWork:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT OR IGNORE INTO core_work VALUES (?,?,?,NULL,NULL,?)",
                        (key, fingerprint, "WAITING_FOR_DELEGATION", encoded))
-            previous, state, reference, request_id = db.execute(
-                "SELECT fingerprint,state,reference,request_id FROM core_work WHERE key=?", (key,),
+            previous, state, reference, request_id, stored = db.execute(
+                "SELECT fingerprint,state,reference,request_id,payload_json FROM core_work WHERE key=?", (key,),
             ).fetchone()
-            if previous != fingerprint:
+            if previous != fingerprint or (path == "/audit-events" and stored != encoded):
                 # Pending pre-upgrade events already have a durable payload. Only
                 # accept the exact legacy encoding; never change a submitted event.
                 legacy = {**body, "duration_ms": 0}
@@ -71,7 +71,7 @@ class CoreWork:
                 if (path != "/audit-events" or body.get("event_type") != "REPORT_COMPLETED"
                         or body.get("duration_ms") is not None
                         or previous != hashlib.sha256(legacy_json.encode()).hexdigest()
-                        or db.execute("SELECT payload_json FROM core_work WHERE key=?", (key,)).fetchone()[0] != legacy_json):
+                        or stored != legacy_json):
                     raise ValueError("Core work payload changed for an existing stage")
                 body = legacy
             if self.sender is None or state != "WAITING_FOR_DELEGATION":
@@ -91,6 +91,8 @@ class CoreWork:
             reference = payload.get(ref_field)
             if not isinstance(reference, str) or not ID.fullmatch(reference):
                 raise ValueError("Core receipt has no usable ID")
+            if path == "/audit-events" and payload.get("event_id") != key:
+                raise ValueError("Core receipt does not identify the submitted event")
             return self._update(key, state_for(payload), reference, request_id)
         except (httpx.HTTPError, ValueError, AttributeError):
             return self._update(key, "UNKNOWN")
@@ -112,8 +114,12 @@ class CoreWork:
             row = db.execute("SELECT payload_json FROM core_work WHERE key=?", (key,)).fetchone()
         if not row:
             raise LookupError("No queued P1 audit event")
-        return self._submit(key, "/audit-events", json.loads(row[0]),
-                            {200, 202}, "receipt_id", lambda _: "RECORDED")
+        event = json.loads(row[0])
+        if not isinstance(event, dict) or not isinstance(event.get("occurred_at"), str) or not event["occurred_at"]:
+            raise ValueError("Invalid queued P1 audit event")
+        # Reconstruct the trusted scope and compare against both stored bytes
+        # and fingerprint inside _submit before accepting a queued event.
+        return self.audit_completed(task_id, event["occurred_at"])
 
     def write_warehouse(self, task_id: str, dataset_id: str, schema: str, batch_id: str,
                         validated_ref: str, sha256: str):

@@ -292,7 +292,7 @@ func (a *App) combinedDaily(tx *gorm.DB, r *http.Request, p Principal) (any, err
 		}
 	}
 	if r.Method == http.MethodPost {
-		return a.createCombinedDaily(tx, r, scope, employee)
+		return a.createCombinedDaily(tx, r, scope, p)
 	}
 	if !dailyReportID.MatchString(id) {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
@@ -316,6 +316,7 @@ func (a *App) combinedDaily(tx *gorm.DB, r *http.Request, p Principal) (any, err
 	if !write {
 		return doc, nil
 	}
+	event := "p1.combined.draft"
 	if store := r.PathValue("store"); store != "" {
 		changed, err := a.replaceCombinedSource(tx, r, scope, employee, store, &row, &data, doc, sources)
 		if err != nil {
@@ -324,6 +325,7 @@ func (a *App) combinedDaily(tx *gorm.DB, r *http.Request, p Principal) (any, err
 		if !changed {
 			return doc, nil
 		}
+		event = "p1.combined.source"
 	} else if err := editCombinedDraft(r, doc, &data); err != nil {
 		return nil, err
 	}
@@ -336,6 +338,9 @@ func (a *App) combinedDaily(tx *gorm.DB, r *http.Request, p Principal) (any, err
 		return nil, fail("REVISION_CONFLICT", 409)
 	}
 	row.Revision++
+	if err := auditCombinedDaily(tx, p, event, row); err != nil {
+		return nil, err
+	}
 	doc, _, e = a.combinedDailyView(tx, employee, row, data, true)
 	return doc, e
 }
@@ -379,7 +384,15 @@ func (a *App) listCombinedDaily(tx *gorm.DB, r *http.Request, scope workspaceSco
 	return map[string]any{"items": items, "page": page, "page_size": size, "total": total}, nil
 }
 
-func (a *App) createCombinedDaily(tx *gorm.DB, r *http.Request, scope workspaceScope, employee string) (any, error) {
+func auditCombinedDaily(tx *gorm.DB, p Principal, action string, row serviceTaskWorkspace) error {
+	// One cross-brand report, independent of the two stores' completion events.
+	return audit(tx, p, action, "", anfHcoDailyWorkspaceApp, "success", map[string]any{
+		"resource_id": row.TaskID, "revision": row.Revision, "brands": []string{anfToolkitBrand, hcoToolkitBrand},
+	})
+}
+
+func (a *App) createCombinedDaily(tx *gorm.DB, r *http.Request, scope workspaceScope, p Principal) (any, error) {
+	employee := p.EmployeeID
 	var in combinedDailySpec
 	if e := decode(r, &in); e != nil {
 		return nil, e
@@ -413,6 +426,9 @@ func (a *App) createCombinedDaily(tx *gorm.DB, r *http.Request, scope workspaceS
 		payload, _ := json.Marshal(record)
 		row = serviceTaskWorkspace{TaskKey: key, OwnerKey: key, EmployeeScope: scope.key("employee", employee), CreationNonce: newID(), TaskID: id, EmployeeID: employee, IdempotencyKey: in.Date, RequestSHA256: textHash(string(raw)), Revision: 1, Payload: workspaceJSON(payload), Summary: "{}"}
 		if err = tx.Create(&row).Error; err != nil {
+			return nil, err
+		}
+		if err = auditCombinedDaily(tx, p, "p1.combined.create", row); err != nil {
 			return nil, err
 		}
 	} else if err != nil {

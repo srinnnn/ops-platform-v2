@@ -1102,6 +1102,15 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 ## 管理中心按日核查
 
+以下事件复用 `audit_events` 和 `MANAGEMENT` 分类。通过 `GET /audit-events` 查看明细，通过带日期的 `GET /statistics/usage` 查看次数。它们不增加业务执行、活跃员工或业务终态数。
+
+| 操作 | 事件与范围 | 计数依据 |
+| --- | --- | --- |
+| 查询字典 | `platform_dictionary.read` 记录平台、实际版本和可选的数据集编号。`field_dictionary.read` 记录员工所选品牌、应用、目录摘要和已有版本 | 每次通过鉴权并成功取得目录的服务端查询一条，含有效空结果。拒绝请求、缺失版本、本地筛选和 P1 服务自动取数不计。审计失败返回 503，不返回目录 |
+| AF 与 HCO 合并日报 | `p1.combined.create`、`p1.combined.source`、`p1.combined.draft` 记录合并应用、报告编号、两个品牌和修订号 | 一份合并件只记一次，品牌列留空。仅实际替换来源、保存草稿才记修订，不记录正文 |
+| 安踏工作台图片 | `p2.workbench.image.save` 按品牌、应用、员工和图片编号确定事件标识 | 文件保存且有效后记一次。仅预留、读取和重复提交不增加次数。文件已保存但审计失败时结果待确认，原编号和相同内容可恢复，不延长保留时间 |
+| 新品排序图片复核 | `p3.sort.review.create` 和 `p3.sort.review.update` 记录品牌、应用、任务及批次修订号 | 仅新建批次和有效更新计数，排除重放、冲突、图片明细与原件分块。批次更新不证明模型调用、扣费或发布 |
+
 GET /api/core/v1/statistics/usage 不带参数保留原响应。指定 date 时按北京时间自然日左闭右开读取已收到的事件，支持 actor_id、brand_id、module_id、application_id、action。items 按来源、分类、主体、品牌、应用、动作和状态分组，模块取应用目录。login_employee_count 为成功登录去重人数，按模块、品牌、应用或动作筛选时不可比，返回 null。business_employee_count 在身份未经核实的环境返回 null。business_execute_count 仅统计 P1–P4 可信模块成功 execute 事件，不等于唯一任务或交付次数。as_of 给出读取时点。
 
 管理端 review-collections、summary 与任务详情共用 date_basis=task_created 和 exception 可选条件。技术失败 technical_failure 与复核差异 business_difference 可同时成立，true 按异常任务去重。AF/HCO 旧模式不变。按创建日查询时 source 为 CORE_REVIEW_TASK_PROJECTION，缺可信创建时间标注 PARTIAL，未接入 NOT_CONNECTED 的汇总项为 null。结果、采集完整性和归档分别核对。原管理员后续撤权不抹去当时可信的管理记录，查询时仍核当前访问者权限。

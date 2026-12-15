@@ -85,6 +85,19 @@ func TestLoginCallbackDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	callback(state, "x", "state_expired", 401)
+	var logins []AuditEvent
+	if err := f.app.DB.Where("category = ? AND action = ?", "AUTHENTICATION", "identity.login.success").Find(&logins).Error; err != nil || len(logins) != 1 {
+		t.Fatal("expected only the authenticated callback", err, len(logins))
+	}
+	date := logins[0].OccurredAt.In(auditShanghai).Format(time.DateOnly)
+	raw, err := dailyAuditUsage(f.app.DB, "date="+date, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := raw.(map[string]any)
+	if page["login_employee_count"] != 1 || page["business_employee_count"] != 0 || page["business_execute_count"] != int64(0) {
+		t.Fatal("login and business usage must remain separate")
+	}
 }
 
 func TestLoginAuditFailureRollsBackSession(t *testing.T) {

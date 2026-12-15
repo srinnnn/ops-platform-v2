@@ -321,6 +321,13 @@ func (a *App) registerPlatformDictionary() error {
 				return nil, fail("PLATFORM_DICTIONARY_DATASET_NOT_FOUND", 404)
 			}
 		}
+		details := map[string]any{"platform_id": result.PlatformID, "catalog_version": result.CatalogVersion}
+		if dataset != "" {
+			details["dataset_id"] = dataset
+		}
+		if err := audit(tx, p, "platform_dictionary.read", "", "", "success", details); err != nil {
+			return nil, err
+		}
 		return result, nil
 	})
 	return nil

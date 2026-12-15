@@ -96,6 +96,21 @@ func TestCombinedDailyRecoversOneStoreAndPreservesEmployeeDraft(t *testing.T) {
 		mgRequest(t, app, "POST", path, "user", "", spec, 200)["report_id"] != id {
 		t.Fatal("history import duplicated repaired record")
 	}
+	events := mrItems(t, mgRequest(t, app, "GET", "/audit-events?actor_id=user&application_id="+anfHcoDailyWorkspaceApp, "admin", "", nil, 200))
+	want := map[string]float64{"p1.combined.create": 1, "p1.combined.source": 2, "p1.combined.draft": 3}
+	for _, event := range events {
+		action := event["action"].(string)
+		details := event["details"].(map[string]any)
+		if event["brand_id"] != "" || event["category"] != "MANAGEMENT" || details["resource_id"] != id ||
+			len(details) != 3 || len(details["brands"].([]any)) != 2 || details["revision"] != want[action] {
+			t.Fatal("unexpected cross-brand audit", event)
+		}
+		delete(want, action)
+	}
+	if len(want) != 0 {
+		t.Fatal("missing combined daily audit", want)
+	}
+	checkManagementUsage(t, app, "user", "", anfHcoDailyWorkspaceApp, "P1", "p1.combined.create", "success", 1)
 	// A single-brand task may even have the same opaque bytes; its workspace is distinct.
 	seed("ANF", id, "other-unrelated-single", "COMPLETED", "user", true)
 	if call("GET", "", nil, 200)["source_task_ids"].(map[string]any)["ANF"] != anf {

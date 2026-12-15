@@ -266,4 +266,22 @@ func TestTaskNotificationReviewUnknownNeverReplays(t *testing.T) {
 	if result.Status != "UNKNOWN" || sender.calls != 1 {
 		t.Fatal(result.Status, sender.calls)
 	}
+	// The audit records a persisted transition. Only its delivery_status describes delivery.
+	var events []AuditEvent
+	if err := a.DB.Where("action = ? AND brand_id = ? AND application_id = ?", "task-notification.delivery", anfToolkitBrand, anfHcoToolkitApp).Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	matched := 0
+	for _, event := range events {
+		if event.Details["notification_id"] != result.ID {
+			continue
+		}
+		matched++
+		if event.Details["delivery_status"] != "UNKNOWN" || event.Details["execution_id"] != "review-ex" || event.Details["message_id"] != "" {
+			t.Fatal("unknown delivery misreported")
+		}
+	}
+	if matched != 1 {
+		t.Fatal("delivery audit count", matched)
+	}
 }

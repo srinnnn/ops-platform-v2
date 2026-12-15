@@ -77,6 +77,24 @@ func TestFieldDictionaryHTTP(t *testing.T) {
 	}
 	mgWrite(t, app, "PATCH", "/brands/"+id, map[string]any{"status": "INACTIVE", "expected_revision": 2, "reason": "close"}, 200)
 	mgRequest(t, app, "GET", path(id), "admin", "", nil, 403)
+	for brand, actor := range map[string]string{id: "user", second: "admin"} {
+		events := mrItems(t, mgRequest(t, app, "GET", "/audit-events?brand_id="+brand+"&application_id=daily", "admin", "", nil, 200))
+		count := 0
+		for _, event := range events {
+			if event["action"] != "field_dictionary.read" {
+				continue
+			}
+			count++
+			details := event["details"].(map[string]any)
+			if event["actor_id"] != actor || event["category"] != "MANAGEMENT" || event["status"] != "success" ||
+				len(details) != 1 || details["catalog_sha256"] != c.FieldDictionary.CatalogSHA256 {
+				t.Fatal(event)
+			}
+		}
+		if brand == id && count != 3 || brand == second && count != 1 {
+			t.Fatal("unexpected employee dictionary reads", brand, count)
+		}
+	}
 }
 
 func TestFieldDictionaryRejectsInvalidStartup(t *testing.T) {

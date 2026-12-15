@@ -297,6 +297,63 @@ it('品牌运营按 Core 的真实品牌状态筛选，缺源时保留确认版�
  expect(screen.queryByText('查看派发明细与应用筛选')).toBeNull();
 });
 
+it('总览、品牌下钻与业务运行保持应用范围，无新派发时仍能核对历史终态',async()=>{
+ const queries=[];
+ vi.stubGlobal('fetch',vi.fn(async url=>{
+  const {pathname,searchParams:q}=new URL(url,location.origin);
+  if(pathname.endsWith('/me'))return Response.json({employee_id:'admin',name:'合成管理员',status:'ACTIVE',is_superadmin:true,revision:1});
+  const from=q.get('from'),to=q.get('to'),application_id=q.get('application_id')||'';
+  const scope={from,to,application_id,brand_id:q.get('brand_id')||'',module_id:q.get('module_id')||''};
+  const data={state:'AVAILABLE',total:4,completed:1,failed:1,confirmed_terminal_count:2,unknown:1};
+  const endpoint=pathname.split('/').at(-1);
+  if(endpoint==='platform-task-summary'){
+   const items=[{brand_id:'alpha',application_id:'other',state:'FAILED',module_id:'P1',count:8}];
+   if(!scope.brand_id)items.push({brand_id:'beta',application_id:'daily',state:'QUEUED',module_id:'P1',count:1});
+   return Response.json({source:'core_executions',from,to,total:scope.brand_id?8:9,items});
+  }
+  if(from)queries.push({endpoint,application_id});
+  if(endpoint==='employee-activity')return Response.json({...scope,items:[{brand_id:scope.brand_id,state:'AVAILABLE',active_employee_count:0}]});
+  if(endpoint==='brand-business-outcomes')return Response.json({...scope,items:[{brand_id:'alpha',...data}]});
+  if(endpoint==='business-outcomes'){
+   const totals={...data,pending:1};
+   return Response.json({...scope,totals,domains:['P1','P2','P3','P4'].map(module_id=>({...totals,module_id}))});
+  }
+  if(endpoint==='business-outcome-trend')return Response.json({...scope,items:[{date:from,state:'AVAILABLE',completed:1,failed:1,unknown:1}]});
+  if(endpoint==='business-exceptions')return Response.json({...scope,state:'AVAILABLE',total:0,items:[]});
+  return Response.json({items:[{brand_id:'alpha',name:'合成品牌',status:'ACTIVE'}],next_cursor:null});
+ }));
+ window.history.replaceState({},'', '/admin/cockpit?window=custom&from=2026-12-03&to=2026-12-03');
+ render(<App/>);
+ fireEvent.click(await screen.findByText('查看派发明细与应用筛选'));
+ const filter=await screen.findByRole('combobox',{name:'应用'});
+ queries.length=0;
+ fireEvent.change(filter,{target:{value:'daily'}});
+ const brands=await screen.findByRole('link',{name:'进入品牌运营分析 →'});
+ expect(brands.getAttribute('href')).toContain('application_id=daily');
+ expect(screen.getByRole('link',{name:'查看业务运行 →'}).getAttribute('href')).toContain('application_id=daily');
+ expect(screen.getByRole('link',{name:'系统监控'}).getAttribute('href')).not.toContain('application_id');
+ fireEvent.click(brands);
+ const row=await screen.findByRole('row',{name:/合成品牌.*50%/});
+ expect(within(row).getAllByRole('cell').slice(1,6).map(cell=>cell.textContent)).toEqual(['4','50%','1','1','0']);
+ fireEvent.click(within(row).getByRole('button',{name:/下钻/}));
+ const drawer=within(await screen.findByRole('dialog'));
+ expect(drawer.queryByText('other')).toBeNull();
+ const target=drawer.getByRole('link',{name:/查看业务运行/});
+ expect(target.getAttribute('href')).toContain('application_id=daily');
+ fireEvent.click(target);
+ await waitFor(()=>expect(location.pathname).toBe('/admin/cockpit/business'));
+ expect(await within(screen.getByRole('group',{name:'任务总量'})).findByText('4')).toBeTruthy();
+ for(const endpoint of ['employee-activity','brand-business-outcomes','business-outcomes','business-outcome-trend','business-exceptions']){
+  const matching=queries.filter(item=>item.endpoint===endpoint);
+  expect(matching.length).toBeGreaterThan(0);
+  expect(matching.every(item=>item.application_id==='daily')).toBe(true);
+ }
+ fireEvent.click(screen.getByRole('button',{name:'清除应用筛选（daily）'}));
+ await waitFor(()=>expect(queries.some(item=>item.endpoint==='business-outcomes'&&!item.application_id)).toBe(true));
+ expect(location.search).not.toContain('application_id');
+ expect(location.search).toContain('brand_id=alpha');
+});
+
 it('业务运行的已确认指标和页签独立于派发快照',async()=>{
  const requests=vi.fn(async url=>{
   if(url.endsWith('/me'))return Response.json({employee_id:'admin',name:'合成管理员',status:'ACTIVE',is_superadmin:true,revision:1});

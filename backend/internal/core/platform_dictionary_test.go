@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 const dictionaryVersion = "2026-12-11-evidence-v1"
@@ -223,6 +224,73 @@ func TestPlatformDictionaryVersionsAndPinnedBytes(t *testing.T) {
 		t.Fatal("frozen catalog changed; append a new version instead")
 	}
 }
+func TestPlatformDictionaryReadAudit(t *testing.T) {
+	a := auditDashboardTestApp(t, true)
+	const path = "/admin/platform-dictionary?platform=tencent-youshu"
+	mgRequest(t, a, "GET", path, "", "", nil, 401)
+	mgRequest(t, a, "GET", path, "user", "", nil, 403)
+	mgRequest(t, a, "GET", path+"&version=missing", "admin", "", nil, 404)
+	mgRequest(t, a, "GET", path+"&dataset=missing", "admin", "", nil, 404)
+	mgRequest(t, a, "GET", path+"&search=private", "admin", "", nil, 400)
+	mgRequest(t, a, "GET", path, "admin", "", nil, 200)
+	mgRequest(t, a, "GET", path+"&version="+dictionaryVersion+"&dataset=candidate-01", "admin", "", nil, 200)
+	day := now().In(auditShanghai)
+	window := "&occurred_from=" + day.AddDate(0, 0, -1).Format(time.DateOnly) + "T00:00:00%2B08:00&occurred_to=" + day.AddDate(0, 0, 1).Format(time.DateOnly) + "T00:00:00%2B08:00"
+	events := mrItems(t, mgRequest(t, a, "GET", "/audit-events?sort=occurred_at_desc&limit=50"+window, "admin", "", nil, 200))
+	if len(events) != 2 {
+		t.Fatal(events)
+	}
+	byDate := map[string]int{}
+	versions := map[string]bool{}
+	for _, event := range events {
+		if event["source_application"] != "ops-core" || event["actor_id"] != "admin" ||
+			event["action"] != "platform_dictionary.read" || event["category"] != "MANAGEMENT" ||
+			event["status"] != "success" || event["brand_id"] != "" || event["application_id"] != "" {
+			t.Fatal(event)
+		}
+		details := event["details"].(map[string]any)
+		version := details["catalog_version"].(string)
+		versions[version] = true
+		if details["platform_id"] != "tencent-youshu" || (version == latestDictionaryVersion && len(details) != 2) ||
+			(version == dictionaryVersion && (len(details) != 3 || details["dataset_id"] != "candidate-01")) {
+			t.Fatal(details)
+		}
+		at, err := time.Parse(time.RFC3339Nano, event["occurred_at"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		byDate[at.In(auditShanghai).Format(time.DateOnly)]++
+	}
+	if !versions[latestDictionaryVersion] || !versions[dictionaryVersion] {
+		t.Fatal(versions)
+	}
+	for date, count := range byDate {
+		usage := mgRequest(t, a, "GET", "/statistics/usage?date="+date, "admin", "", nil, 200)
+		rows := mrItems(t, usage)
+		if len(rows) != 1 || rows[0]["action"] != "platform_dictionary.read" || rows[0]["count"] != float64(count) ||
+			usage["business_employee_count"] != float64(0) || usage["business_execute_count"] != float64(0) || usage["login_employee_count"] != float64(0) {
+			t.Fatal(usage)
+		}
+		summary, err := queryAuditSummary(a.DB, auditEventFilters{}, date, now(), true, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertAuditCount(t, summary.Totals.ManagementEvents, int64(count))
+		assertAuditCount(t, summary.Totals.PermissionChanges, 0)
+	}
+}
+
+func TestPlatformDictionaryAuditUnavailable(t *testing.T) {
+	a := testApp(t)
+	if err := a.DB.Exec("CREATE TRIGGER reject_dictionary_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'fixture'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	response := mgRequest(t, a, "GET", "/admin/platform-dictionary?platform=tencent-youshu", "admin", "", nil, 503)
+	if response["datasets"] != nil || response["error"].(map[string]any)["code"] != "DEPENDENCY_UNAVAILABLE" {
+		t.Fatal("unrecorded dictionary read returned data")
+	}
+}
+
 func TestPlatformDictionaryHTTPContract(t *testing.T) {
 	a := testApp(t)
 	p := "/admin/platform-dictionary?platform=tencent-youshu"

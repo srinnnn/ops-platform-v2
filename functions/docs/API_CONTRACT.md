@@ -4,7 +4,7 @@ title: "API 契约状态"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-11-23
+updated_at: 2026-12-15
 maintainer: "待用户指定（角色：ops-p1-data 文档维护负责人）"
 applications: "ops-p1-data"
 related_adrs: "见文档中心 ADR_INDEX.md"
@@ -199,3 +199,5 @@ Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可�
 ## 复查与审计时间
 
 P4 的 AF/HCO 工作区摘要沿用任务 created_at、updated_at，不用采集时间代填。审计上报中复核发现 FAIL 差异与程序失败分开，保留 review_outcome。未测得的 duration_ms 为 null。P1 重传仅在原文和指纹一致时沿用旧事件，避免改变原有幂等键含义。
+
+P1 的 `flush_report_audit` 按当前员工、品牌、应用、任务与原发生时间核对待发日报。范围不符时停止发送。Core 回包必须包含原 `event_id` 和有效 `receipt_id`，否则结果待确认，不自动重发。未获得服务委托时只保留待办。此校验不启动补发服务。

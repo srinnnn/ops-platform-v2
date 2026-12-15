@@ -170,3 +170,91 @@ func TestFiveReviewAFVerifiedFilesAndHistoricalAccess(t *testing.T) {
 		t.Fatal("revoked binding counted", got)
 	}
 }
+
+// Keep all scopes in one database. AF and HCO share an application, so
+// filtering by application alone would count another brand's result.
+func TestFiveReviewSharedDatabaseDispatchAndResults(t *testing.T) {
+	a := reviewCollectionFixture(t)
+	cfg := a.Config.SharedWorkload
+	a.SharedTaskTrust = &persistedTaskTrust{db: a.DB, service: cfg.ServiceID}
+	cases := []struct{ task, brand, app, outcome string }{
+		{"af", anfToolkitBrand, anfHcoToolkitApp, "FAIL"},
+		{"hco", hcoToolkitBrand, anfHcoToolkitApp, "PASS"},
+		{"bape", bapeToolkitBrand, bapeToolkitApp, "PASS"},
+		{"rapido", "842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "FAIL"},
+		{"columbia", "44fb5b8cf9f4700a8ca57bd06605377e", "p4-columbia-review", "PASS"},
+	}
+	at := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
+	for _, c := range cases {
+		s := workspaceScope{service: cfg.ServiceID, module: "P4", brand: c.brand, app: c.app}
+		if c.app == anfHcoToolkitApp {
+			row := reviewCollectionRow(t, a, c.brand, c.task, "user")
+			stored := collectionSchemaValue(t, string(row.Summary))
+			stored["state"], stored["created_at"], stored["review_outcome"] = "COMPLETED", at.Format(time.RFC3339), c.outcome
+			stored["review_result"] = resultFixture(t)
+			if c.outcome == "PASS" {
+				stored["review_result"] = resultFixtureFile(t, "af_hco_review_result_pass_v1.json")
+			}
+			if err := a.DB.Model(&row).Update("summary", string(mustJSON(stored))).Error; err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			for _, row := range []any{&Brand{ID: c.brand, Status: "ACTIVE", Epoch: 1}, &Application{ID: c.app, ModuleID: "P4", Active: true, Actions: []string{"view", "execute"}}, &BrandApplication{BrandID: c.brand, ApplicationID: c.app, Active: true}} {
+				if err := a.DB.Create(row).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg.ReviewPilots = append(cfg.ReviewPilots, ReviewPilotScope{BrandID: c.brand, ApplicationID: c.app})
+			a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", c.app, c.brand}] = taskWorkspaceGrant{verifier: textHash("fixture")}
+			data := reviewFixture(c.task, s)
+			data.CreatedAt, data.UpdatedAt, data.ExecutionFinishedAt = &at, &at, &at
+			data.ReviewResult.Outcome = c.outcome
+			addReviewFixture(t, a, s, c.task, data, true)
+		}
+		for _, state := range []string{"FAILED", "SUCCEEDED"} {
+			ex := Execution{ID: c.task + "-" + state, EmployeeID: "user", BrandID: c.brand, SourceApplication: "ops-p4-review", CreatedAt: at, ExpiresAt: at.Add(time.Hour), State: state, Envelope: map[string]any{"task_id": c.task, "application_id": c.app}}
+			if err := a.DB.Create(&ex).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	get := func(path string) map[string]any { return mgRequest(t, a, "GET", path, "admin", "", nil, 200) }
+	dispatch := "/admin/platform-task-summary?from=2026-12-15&to=2026-12-15"
+	if all := get(dispatch); all["total"] != float64(10) || len(mrItems(t, all)) != 10 {
+		t.Fatal(all)
+	}
+	for _, c := range cases {
+		t.Run(c.task, func(t *testing.T) {
+			s := workspaceScope{brand: c.brand, app: c.app}
+			scoped := get(dispatch + "&brand_id=" + c.brand + "&application_id=" + c.app)
+			if scoped["total"] != float64(2) {
+				t.Fatal(scoped)
+			}
+			for _, item := range mrItems(t, scoped) {
+				if item["brand_id"] != c.brand || item["application_id"] != c.app || item["module_id"] != "P4" || item["count"] != float64(1) {
+					t.Fatal(item)
+				}
+			}
+			filters := "&date_basis=task_created" + fiveDay
+			summary := reviewPath(s, "/summary") + filters
+			stats := get(summary)
+			differences := float64(0)
+			if c.outcome == "FAIL" {
+				differences = 1
+			}
+			if stats["source_state"] != "AVAILABLE" || stats["total"] != float64(1) || stats["result_count"] != float64(1) || stats["technical_failure_count"] != float64(0) || stats["business_difference_count"] != differences || stats["exception_count"] != differences || stats["outcomes"].(map[string]any)[c.outcome] != float64(1) {
+				t.Fatal(stats)
+			}
+			rows := mrItems(t, get(reviewPath(s, "")+filters))
+			if len(rows) != 1 || rows[0]["task_id"] != c.task {
+				t.Fatal(rows)
+			}
+			detail := get(reviewPath(s, "/"+c.task) + "&date_basis=task_created")
+			if detail["task_id"] != c.task || detail["brand_id"] != c.brand || detail["application_id"] != c.app {
+				t.Fatal(detail)
+			}
+			mrUpdate(t, a, &BrandApplication{}, "brand_id = ?", c.brand, map[string]any{"active": false})
+			mgRequest(t, a, "GET", summary, "admin", "", nil, 403)
+		})
+	}
+}

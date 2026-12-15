@@ -156,14 +156,20 @@
 
 | 入口 | 本批从写入到展示的变化 | 测试证据 | 剩余缺口 |
 | --- | --- | --- | --- |
+| 数据字典与设备 | 平台查询记实际版本和所选入口，员工品牌字典查到空集合也记一次。批准和兑换分别记录，重取凭据与心跳不增加绑定次数。管理中心使用统计和审计明细可核对 | platform_dictionary、field_dictionary、employee_device_bindings、UsageStatistics、AdminPage | 不统计本地筛选、自动取数、安装或导出 |
+| P1 合并日报 | 跨品牌创建、换源、存草稿按合并应用记录。原始和修复后的来源组合指向同一合并件时，重复请求不增加创建次数 | combined_daily、UsageStatistics | 不按单店分摊，合并件创建不证明已交付 |
+| P2 工作台 | 仅安踏图片保存成功后按员工、品牌和图片编号记一次。相同内容重传、权限拒绝和只有预留记录的上传不增加次数 | anta_images、UsageStatistics | 非素材库全量产出或图片加工量，旧图片重传以首次核实时间记账 |
+| P3 新品排序 | 图片复核按批次登记和成功修订分别审计。原件分块、单图记录、重复提交与冲突不增加批次数 | sort_image_review、UsageStatistics | 预览仍无中心事件，未核模型调用及费用 |
+| 提醒、文件与数仓 | 状态入账与实际投递分开。文件按服务端请求统计。数仓受理、结果待确认及回查成功按原操作编号追踪 | task_notification_review、files、warehouse、AdminPage | 安装、完整下载、消息已读和数仓现场启用均未证 |
+| 总览、品牌与业务运行 | 地址中的应用筛选用于派发、终态、活跃、异常和趋势。没有当期派发时仍保留指定应用。清除应用筛选保留品牌和日期 | AppNavigation、DashboardOverview、BusinessOperations、PlatformDispatches | 活跃、终态与独立逐日视图仍缺正式供数证据 |
 | AF/HCO 启动及五品牌会话 | 启动批准、轮询、会话批准及兑换通过 auditReviewGrant 取授权记录的应用，任务、执行、员工和 P4 单列在审计详情。新记录可按应用查询 | automation_audit、automation_audit_base | 旧记录不随代码更正。需分品牌核同应用两任务，验证隔离及重放 |
 | 执行与定时复查 | auditExecution 按已存执行记录取应用、品牌、任务及归属员工，保留实际操作人。覆盖提交、领取、取消、续租、事件、收尾、核对和过期等路径。排期创建沿用提交事件附计划编号、计划时间及状态，另记取消、系统派发或受阻原因。工作区过期更新与审计在同一事务内完成 | automation_audit、workspace_service_execution_base | 无有效应用编号仍留空。调度或审计成功不能证明业务成功，未核现场任务生命周期 |
-| P1 日报及 P4 结果 | 新事件缺少实测耗时传 null。P1 已持久化的旧零值仅在原文及摘要匹配时沿用。P4 复用已待发内容，完成且有业务差异发 review.result.difference，执行状态 success，Core 校验来源与任务并保留 FAIL，未知发 partial | test_admin_report_audit.py、test_audit_delivery.py | 仅覆盖实际调用上报的路径。旧 failed、零耗时及未上报任务需另核，待发事件不得改写 |
+| P1 日报及 P4 结果 | 新事件缺少实测耗时传 null。P1 补发核对员工、品牌、应用、任务、原文与摘要，仅接受原事件回执。P4 复用已待发内容，业务差异发 review.result.difference，执行状态 success，Core 保留 FAIL。review.result 的 partial 在审计明细显示复查结果待确认 | test_admin_report_audit.py、test_audit_delivery.py、TestAdminReportAndReviewUsage、AdminPage | 未接正式补发服务。旧 failed、零耗时及未上报任务需另核，待发事件不得改写 |
 | 使用统计 | 保留无参数查询。Portal 按上海日期请求 /statistics/usage?date=YYYY-MM-DD。Core 以发生日及接收截止时间分组，按应用目录标注模块。Core 可按员工、品牌、应用、动作、模块筛选。成功登录人数与可信来源匹配模块的成功 BUSINESS execute 分开，人数按员工去重，业务人数取决于可信配置 | audit_usage_day、UI UsageStatistics | 次数为审计事件数，包含已成功执行且发现差异的复查。目录缺失无法补模块。未覆盖来源不能据此认定零使用 |
 | 业务运行分析 → P4 | 选品牌匹配 AF、HCO、BAPE、Rapido 或 Columbia 对应应用。AF/HCO 任务投影补创建和更新时间。列表、汇总及详情按任务创建日核对，支持员工、状态和异常筛选。技术异常与业务差异可重叠，异常总量按任务取并集，包含已有结果但结论未知。采集完整性、结果、归档各自统计，追踪可核的操作回执及审计 | review_collection_summary、review_collection_archive_trace、af_review_collection_trace、UI ReviewCollections | 创建日缺失只计可确认范围并提示部分覆盖。未接入不计零。仍须逐品牌核分页、权限变更、原件与输出、历史日期。创建日不代表业务完成日 |
 | 员工机与下载 | 0.3.1 员工端源码已固定于 `d2567bb7c0f01a96ec1fa65ce68b4714d8c472fb`。保留分页快照修复和安装校验，手动与自动启动共用本机锁，同一执行和证明防重复启动。Portal 和构建校验共读 employeeClientReleases.json，下载目标为 0.3.1 | test_review_background.py、test_preserved_af_build.py、test_installer_layout.py、UI employeeClientRelease、test_verify_employee_client.py | 本地复核 47,660,411 字节，SHA-256 为 8bf5c633ee38a4a0ef783e0edc691984f5d2bb1dd46c75f352efb88a7dc2ee9e。112 份源码和契约与固定提交相符，离线清单和解包校验通过。旧 0.3.0 记录只供旧件校验。待核实际制品、安装、启动、版本展示和下载一致性。停止结果未知时需核实原执行，不能承诺跨重启自动恢复 |
 
-九个可选视图与独立日趋势仍按上文逐项待核。business_outcome_coverage 测试限定了工作区投影与历史数据的边界，未提供实际生产作业。登录失败、静态下载、字典浏览、P2 本地记录、P3 预览、数仓启用和其他未列路径沿用基线缺口。
+九个可选视图与独立日趋势仍按上文逐项待核。business_outcome_coverage 测试限定了工作区投影与历史数据的边界，未提供实际生产作业。登录失败有诊断记录，缺少管理中心失败统计。静态下载、P2 本地加工、P3 预览、数仓启用和其他未列路径沿用基线缺口。
 
 ### 历史影响的只读估算
 

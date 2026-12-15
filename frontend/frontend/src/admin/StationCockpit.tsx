@@ -96,7 +96,12 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     for(const key of ['brand_id','module_id','window','from','to'])next.delete(key);
     setParams(next);
   }
-  const scoped=(p:string)=>p+(params.size?'?'+params:'');
+  const applicationFilter={value:params.get('application_id')||'',onChange:(id:string)=>change('application_id',id)};
+  const scoped=(p:string,includeApplication=true)=>{
+    const next=new URLSearchParams(params);
+    if(!includeApplication)next.delete('application_id');
+    return p+(next.size?'?'+next:'');
+  };
   const shown=brands.filter(b=>(!selected||b.brand_id===selected)&&(status==='全部'||b.status===status)&&brandName(b).toLowerCase().includes(query.toLowerCase().trim()));
   const context=brands.find(b=>b.brand_id===selected);
   const ready=!directory && (!selected||Boolean(context));
@@ -120,7 +125,7 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     next.set('brand_id',brandId);
     return path('business')+'?'+next;
   }
-  const brandOperations=(summary:DispatchSummaryView)=><BrandOperations application={params.get('application_id')||undefined} summary={summary} brands={shown} scope={ready ? dispatchDates(range,start,end) : undefined}
+  const brandOperations=(summary:DispatchSummaryView)=><BrandOperations application={summary.application} summary={summary} brands={shown} scope={ready ? dispatchDates(range,start,end) : undefined}
     scopeLabel={scopeLabel} activeBrandCount={directory?null:brands.filter(b=>b.status==='ACTIVE').length}
     businessLink={businessLink}
     filters={<div className="station-controls">
@@ -130,12 +135,15 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
       </select>
     </div>}/>;
   const businessOperations=(summary:DispatchSummaryView)=><BusinessOperations summary={summary} scopeLabel={scopeLabel} detailsDisabled={!ready}
-    scope={ready ? {brand:selected,...dispatchDates(range,start,end)} : undefined}/>;
+    scope={ready ? {brand:selected,application:summary.application,...dispatchDates(range,start,end)} : undefined}/>;
   return <DigitalWorkspaceShell kind="admin" user={user} current={page.label} groups={adminGroups(params)} toolsLabel="管理入口"
     extraLinks={adminTools(params)}
     actions={key!=='feedback' && !isEfficiency && <div className="station-controls">
       {key!=='dictionary' && <select aria-label="时间范围" value={range} onChange={e=>change('window',e.target.value)}>{Object.entries(windows).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>}
-      {key!=='dictionary' && dateFields}{needsBrands && brandFilter}</div>}>
+      {key!=='dictionary' && dateFields}{needsBrands && brandFilter}
+      {(isOperations||key==='overview') && applicationFilter.value &&
+        <button className="dw-button" onClick={()=>applicationFilter.onChange('')}>清除应用筛选（{applicationFilter.value}）</button>}
+    </div>}>
     {key!=='feedback' && <DeskPageHeading title={page.title} eyebrow={page.eyebrow}
       subtitle={key==='overview'?'查看平台健康与派发情况，按品牌和时段核对。':page.subtitle}
       meta={key==='dictionary'?undefined:key==='overview'?'统计窗口：'+windowText:windowText}/>}
@@ -159,13 +167,13 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
         brand={selected} moduleId={moduleId} range={range} start={start} end={end}/>}
     {key==='overview' && <DashboardOverview key={JSON.stringify([user.employee_id,selected,range,start,end])}
       ready={!directory && (!selected||Boolean(context))} brand={selected} brands={selected?(context?[context]:[]):brands}
-      range={range} start={start} end={end} systemsLink={scoped(path('system'))}
+      range={range} start={start} end={end} systemsLink={scoped(path('system'),false)} applicationFilter={applicationFilter}
       businessLink={scoped(path('business'))} brandsLink={scoped(path('brands'))}/>}
     {key==='brands' && (ready ? <DispatchSummary key={summaryKey} brand={selected} brands={shown}
-      range={range} start={start} end={end} restrictToBrands showDetails={false} overview={brandOperations}/>
+      range={range} start={start} end={end} applicationFilter={applicationFilter} restrictToBrands showDetails={false} overview={brandOperations}/>
       : brandOperations(unavailableSummary))}
     {key==='business' && (ready ? <DispatchSummary key={summaryKey} brand={selected} brands={brands}
-      range={range} start={start} end={end} showDetails={false} overview={businessOperations}/>
+      range={range} start={start} end={end} applicationFilter={applicationFilter} showDetails={false} overview={businessOperations}/>
       : businessOperations(unavailableSummary))}
   </DigitalWorkspaceShell>;
 }

@@ -143,5 +143,6 @@ bash scripts/base-system.sh
 
 ### 常用文档
 - **规范与治理**：[规则索引](RULES-INDEX.md) · [远程交付规范](governance/zh-CN/remote-delivery-policy.md) · [分支状态登记](governance/branch-register.json)
+- [计划维护与恢复标准](governance/zh-CN/remote-delivery-policy.md#maintenance) · [Planned maintenance and recovery](governance/en-US/remote-delivery-policy.md#maintenance)
 - **接口与数据**：[Core OpenAPI](backend/docs/openapi.json) · [Portal API 契约](frontend/docs/API_CONTRACT.md) · [Core 数据库说明](backend/docs/DATABASE.md) · [统一数据库说明](docs/DATABASE.md)
 - **历史记录**：[版本变更记录 CHANGELOG](docs/CHANGELOG.md) · [历史迁移治理](governance/zh-CN/migration.md) · [历史稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md) · [早期六节点记录](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)

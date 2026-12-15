@@ -13,5 +13,6 @@
 | 迁移、边界和证据 / Migration, boundaries, and evidence | [简体中文](governance/zh-CN/migration.md) · [English](governance/en-US/migration.md) |
 | 变更及验证 / Changes and verification | [Changelog](docs/CHANGELOG.md) |
 | 远程访问与三仓交付 / Remote access and component delivery | [中文](governance/zh-CN/remote-delivery-policy.md) · [English](governance/en-US/remote-delivery-policy.md) |
+| 计划维护与恢复 / Planned maintenance and recovery | [中文](governance/zh-CN/remote-delivery-policy.md#maintenance) · [English](governance/en-US/remote-delivery-policy.md#maintenance) |
 | 来源选择与回退 / Source selection and rollback | [中文](governance/zh-CN/source-selection.md) · [English](governance/en-US/source-selection.md) |
 | 契约与数据 / Contracts and data | [API](docs/API_CONTRACT.md) · [数据库 / Database](docs/DATABASE.md) |

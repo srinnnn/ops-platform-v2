@@ -131,7 +131,7 @@ class EmployeeRuntimeTests(unittest.TestCase):
         self._exercise_review(None)
 
     def test_bound_device_runs_exactly_once_without_portal_after_login(self):
-        self._exercise_review("a"*43)
+        self._exercise_review("device-proof-" + "z"*30)
 
     def _exercise_review(self, proof):
         from openpyxl import Workbook
@@ -170,10 +170,14 @@ class EmployeeRuntimeTests(unittest.TestCase):
                           application_id=task['application_id'], source_application='ops-p4-review',
                           message_type='EXECUTION_ASSIGNMENT', task_type='review', execution_target='EMPLOYEE_AGENT',
                           payload_ref=task['task_id'], lease_id='fixture-lease', fencing_token=7)
+        from p4.stop_proof import StopProofVerifier, TrustedSigner
+        verifier = StopProofVerifier({"original": TrustedSigner((BRANDS[0], task["application_id"], task["shop_id"]), b"t"*32)})
+        private = {}
         def remote(request):
             path = request.url.path; calls.append(path)
             data = json.loads(request.content) if request.content and 'json' in request.headers.get('content-type', '') else {}
             if path.endswith('/redeem'):
+                private["proof"] = data["code_verifier"]
                 if proof is not None:
                     self.assertEqual(data, {"code_verifier": proof})
                 return httpx.Response(200, json={k: task[k] for k in ('brand_id','application_id','task_id')} | dict(
@@ -190,6 +194,13 @@ class EmployeeRuntimeTests(unittest.TestCase):
                 return httpx.Response(200, json=dict(event_id=data['event_id'], dispatch_state=data['status'],
                     execution_revision=data['event_revision'], lease_current=True, business_validation_required=False,
                     closure_state='RECEIVED' if data['status']=='EXECUTION_COMPLETED' else 'PENDING'))
+            if path.endswith('/stop-credential'):
+                self.assertEqual(request.content.decode(), private["proof"])
+                from p4.web_device_worker import stop_execution_context
+                scope = stop_execution_context(assignment, task, "fixture-resource", 1)
+                issued = verifier.task_credential(scope)
+                private["key"] = issued["key"]
+                return httpx.Response(200, json=issued)
             if path.endswith('/input/content'): return httpx.Response(200, content=content)
             if path.endswith('/input'): return httpx.Response(200, json=task)
             if path.endswith('/progress'):
@@ -207,6 +218,10 @@ class EmployeeRuntimeTests(unittest.TestCase):
                     {'file_id':'fixture-output', 'sha256':result['output_sha256'], 'size':result['output_size']}]})
                 return httpx.Response(200, json=task['file_archive'])
             if path.endswith('/stop-proof'):
+                from p4.web_device_worker import stop_execution_context
+                expected = stop_execution_context(assignment, task, "fixture-resource", 1)
+                expected["local_run_id"] = task["result_receipt"]["result_id"]
+                verifier.verify(data, expected, dispatched_at="2020-01-01T00:00:00Z", allow_task_key=True)
                 return httpx.Response(200, json=dict(task_id=task['task_id'], execution_id=task['execution_id'],
                                                     proof_sha256=digest(data), state='RECORDED'))
             self.fail('Unexpected fixture request: '+path)
@@ -216,11 +231,16 @@ class EmployeeRuntimeTests(unittest.TestCase):
             if str(kwargs.get('base_url', '')).startswith(PORTAL): kwargs['transport'] = transport
             return original_client(*args, **kwargs)
         with TemporaryDirectory() as folder, patch('p4.pilot_worker.httpx.Client', side_effect=clients), \
-                patch('p4.tools.anf.anf.app.configured_signers', return_value={'anf':(BRANDS[0], 'fixture-signer', b'x'*32)}):
+                patch('p4.tools.anf.anf.app.configured_signers', return_value={}):
             run_review_employee(link(), portal_origin=PORTAL, root=Path(folder), local_token=TOKEN,
                 stop=Event(), browser_factory=FirstLoginBrowser, approved_verifier=proof,
                 browser_open=lambda url: self.fail("unexpected portal prompt") if proof else True,
                 transport=transport, login_poll_interval=.01)
+            self.assertEqual(calls.count('/api/p4/v1/tasks/fixture-task/stop-credential'), 1)
+            for path in Path(folder).rglob('*'):
+                if path.is_file():
+                    for secret in private.values():
+                        self.assertNotIn(secret.encode(), path.read_bytes())
             self.assertEqual(instances[0].review_count, 1)
             self.assertEqual(task['result']['review']['product_check']['status'], 'MATCH')
             self.assertEqual(task['collection']['state'], 'COMPLETED')

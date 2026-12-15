@@ -43,41 +43,7 @@ class BackgroundTests(unittest.TestCase):
     def offer(index):
         return URL + str(index), "A"*43, "execution-" + str(index)
 
-    def test_missing_credentials_are_scoped_and_do_not_replay_or_block_rapido(self):
-        from review_link import validate_dispatch_link
-        first = self.offer(1)
-        scope = validate_dispatch_link(first[0])
-        next_task = ('ops-p4-review://start?brand_id=842552234f8c9496f6c55ba2359ae221'
-                     '&application_id=p4-rapido-review&task_id=rapido', 'A'*43, 'execution-2')
-        with tempfile.TemporaryDirectory() as folder, patch('review_adapter.launch_review_link') as af, \
-                patch('p4_components.start_review', return_value=0) as collector:
-            review, connection = self.dispatch(folder, [None, first, next_task, first])
-            review.settings = Mock(return_value={scope['brand_id']: 'credential'})
-            self.assertIn('执行凭据', review.update(connection, 'tick'))
-            self.assertIn('执行凭据', review.update(connection, 'tick'))
-            self.assertEqual(review.progress.get_nowait(), (scope, 'credential'))
-            self.assertFalse(review._uncertain)
-            review.update(connection, 'tick')
-            review.thread.join(2)
-            collector.assert_called_once()
-            review.settings.return_value = {}
-            self.assertIn('本次未重复启动', review.update(connection, 'tick'))
-            review.start_manual(first[0])
-            af.assert_not_called()
-
-    def test_manual_preflight_does_not_start_child(self):
-        from review_link import validate_native_review_link
-        scope = validate_native_review_link(URL)
-        review = BackgroundReview(Mock(), Event(), settings=lambda: {scope['brand_id']: 'signer'})
-        with patch('review_window.execute') as launch:
-            self.assertTrue(review.start_manual(URL))
-            review.thread.join(2)
-            launch.assert_not_called()
-            self.assertEqual(review.progress.get_nowait(), (scope, 'checking'))
-            self.assertEqual(review.progress.get_nowait(), (scope, 'signer'))
-            self.assertFalse(review._uncertain)
-
-    def test_mixed_five_brand_dispatch_with_shared_preflight(self):
+    def test_mixed_five_brand_dispatch_without_preinstalled_secrets(self):
         from review_link import BRANDS, COLLECTOR_BRANDS
         scopes = list(COLLECTOR_BRANDS.items()) + [('p4-anf-hco-review', brand) for brand in sorted(BRANDS)]
         offers = [(f'ops-p4-review://start?brand_id={brand}&application_id={app}&task_id=t{i}',
@@ -85,7 +51,6 @@ class BackgroundTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch('review_adapter.launch_review_link',return_value=0) as af, \
                 patch('p4_components.start_review',return_value=0) as collector:
             review, connection = self.dispatch(folder, offers+[offers[0]])
-            review.settings = Mock(return_value={})
             for i,(url,proof,_) in enumerate(offers):
                 review.update(connection, 'tick')
                 review.thread.join(2)
@@ -95,7 +60,7 @@ class BackgroundTests(unittest.TestCase):
                 self.assertEqual(launch.call_args.kwargs['approved_verifier'], proof)
                 self.assertTrue(launch.call_args.kwargs['reservation'].closed)
             self.assertIn('本次未重复启动', review.update(connection, 'tick'))
-            self.assertEqual((collector.call_count, af.call_count, review.settings.call_count), (6,4,15))
+            self.assertEqual((collector.call_count, af.call_count), (6,4))
 
     def test_three_collectors_redeem_device_proof_offline_without_global_browser_or_manual_cache(self):
         from datetime import datetime, timedelta, timezone

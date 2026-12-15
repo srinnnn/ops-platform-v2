@@ -21,10 +21,7 @@ STATES = {
     'failed': ('本机运行未确认完成', '请先查看原任务状态，不要重复启动。如仍无法确认，请联系管理员核对本机配置和运行记录。'),
     'unknown': ('无法确认复查工具已停止', '请勿重新启动任务。请联系管理员确认本机浏览器和原任务的状态。'),
 }
-MISSING = {'signer': '停止证明配置', 'credential': '本机执行凭据', 'credentials': '执行凭据和停止证明配置'}
-for code, item in MISSING.items():
-    STATES[code] = ('未启动', f'{item}缺失或无效。本次未启动。请联系管理员修复，仍在排队的任务可能自动开始，请勿重复提交。')
-TERMINAL = {*MISSING, 'finished', 'busy', 'configuration', 'failed', 'unknown'}
+TERMINAL = {'finished', 'busy', 'configuration', 'failed', 'unknown'}
 
 
 def execute(url, publish, *, reservation=None, stop=None):

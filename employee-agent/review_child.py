@@ -63,9 +63,9 @@ def launch_review_link(start_url, *, environ=None, runner=None, ensure_data=ensu
     if scope['application_id'] != 'p4-anf-hco-review':
         raise ValueError('UNSUPPORTED_EMPLOYEE_REVIEW_LINK')
     env = os.environ if environ is None else environ
-    token = env.get('P4_ANF_LOCAL_TOOL_BEARER', '')
-    if not isinstance(token, str) or not token or any(not 33 <= ord(c) <= 126 for c in token):
-        raise ValueError('P4_LOCAL_TOOL_CONFIGURATION_REQUIRED')
+    # The loopback listener lives only for this launch.
+    from secrets import token_urlsafe
+    token = token_urlsafe(32)
     local = env.get('LOCALAPPDATA', '')
     if not isinstance(local, str) or not local or not Path(local).is_absolute():
         raise ValueError('EMPLOYEE_DATA_LOCATION_REQUIRED')

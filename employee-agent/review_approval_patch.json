@@ -19,6 +19,19 @@
         ]
       },
       {
+        "line": 50,
+        "before": [
+          "    token = env.get('P4_ANF_LOCAL_TOOL_BEARER', '')\n",
+          "    if not isinstance(token, str) or not token or any(not 33 <= ord(c) <= 126 for c in token):\n",
+          "        raise ValueError('P4_LOCAL_TOOL_CONFIGURATION_REQUIRED')\n"
+        ],
+        "after": [
+          "    # The loopback listener lives only for this launch.\n",
+          "    from secrets import token_urlsafe\n",
+          "    token = token_urlsafe(32)\n"
+        ]
+      },
+      {
         "line": 69,
         "before": [
           "        return runner(start_url, portal_origin=SIT_ORIGIN, root=root, local_token=token, stop=stop)\n"
@@ -80,14 +93,18 @@
     "changes": [
       {
         "line": 116,
+        "before": [],
+        "after": [
+          "        waiting_for_login = False\n",
+          "        failures = 0\n"
+        ]
+      },
+      {
+        "line": 117,
         "before": [
-          "        while not stop.is_set() and datetime.now(timezone.utc) < expires_at:\n",
           "            heartbeat = worker.heartbeat()\n"
         ],
         "after": [
-          "        waiting_for_login = False\n",
-          "        failures = 0\n",
-          "        while not stop.is_set() and datetime.now(timezone.utc) < expires_at:\n",
           "            try:\n",
           "                heartbeat = worker.heartbeat()\n",
           "            except (httpx.TimeoutException, httpx.NetworkError):\n",
@@ -107,12 +124,53 @@
       },
       {
         "line": 132,
-        "before": [
-          "            stop.wait(interval)\n"
-        ],
+        "before": [],
         "after": [
-          "            waiting_for_login = True\n",
-          "            stop.wait(interval)\n"
+          "            waiting_for_login = True\n"
+        ]
+      },
+      {
+        "line": 134,
+        "before": [],
+        "after": [
+          "\n",
+          "\n",
+          "def _prepare_tool_signer(service, portal, task, grant, scope, transport=None):\n",
+          "    \"\"\"Use a private connection. Never pass the redemption proof or signing key to the worker.\"\"\"\n",
+          "    import base64\n",
+          "    from hashlib import sha256\n",
+          "    import httpx\n",
+          "    import re\n",
+          "    try:\n",
+          "        verifier, resource, generation, bearer = grant\n",
+          "        if (any(task[k] != scope[k] for k in (\"brand_id\", \"application_id\", \"task_id\"))\n",
+          "                or resource != scope[\"resource_id\"] or generation != scope[\"resource_generation\"]):\n",
+          "            raise ValueError\n",
+          "        headers = {\n",
+          "            \"Authorization\": \"Bearer \" + bearer,\n",
+          "            \"X-P4-Resource-Id\": resource, \"X-P4-Resource-Generation\": str(generation),\n",
+          "            \"X-P4-Execution-Id\": scope[\"execution_id\"], \"X-P4-Lease-Id\": scope[\"lease_id\"],\n",
+          "            \"X-P4-Fencing-Token\": str(scope[\"fencing_token\"]), \"X-P4-Anf-Protocol\": \"AF_HCO_REVIEW_V1\",\n",
+          "        }\n",
+          "        with httpx.Client(base_url=portal, transport=transport, trust_env=False,\n",
+          "                          follow_redirects=False, timeout=10) as client:\n",
+          "            response = client.post(\"/api/p4/v1/tasks/\" + task[\"task_id\"] + \"/stop-credential\",\n",
+          "                                   headers=headers, content=verifier.encode(\"ascii\"))\n",
+          "        if response.status_code != 200 or len(response.content) > 4096:\n",
+          "            raise ValueError\n",
+          "        issued = response.json()\n",
+          "        if (set(issued) != {\"scope\", \"key_id\", \"key\"} or issued[\"scope\"] != scope\n",
+          "                or any(type(issued[\"scope\"][k]) is not type(v) for k, v in scope.items())\n",
+          "                or not re.fullmatch(r\"[A-Za-z0-9_-]{43}\", issued[\"key\"])):\n",
+          "            raise ValueError\n",
+          "        key = base64.urlsafe_b64decode(issued[\"key\"] + \"=\")\n",
+          "        if (base64.urlsafe_b64encode(key).decode() != issued[\"key\"] + \"=\"\n",
+          "                or issued[\"key_id\"] != \"task-v1-\" + sha256(key).hexdigest()):\n",
+          "            raise ValueError\n",
+          "        brand = {\"ANF0S01\": \"anf\", \"HCO0S01\": \"hco\"}[scope[\"store_id\"]]\n",
+          "        service.stop_signers = {brand: (scope[\"brand_id\"], issued[\"key_id\"], key)}\n",
+          "    except Exception:\n",
+          "        raise ValueError(\"ANF_TASK_CREDENTIAL_UNAVAILABLE\") from None\n"
         ]
       },
       {
@@ -125,11 +183,57 @@
         ]
       },
       {
+        "line": 233,
+        "before": [],
+        "after": [
+          "        grant = []\n"
+        ]
+      },
+      {
+        "line": 239,
+        "before": [],
+        "after": [
+          "\n",
+          "            def on_tool_grant(verifier, resource, generation, bearer):\n",
+          "                grant[:] = [verifier, resource, generation, bearer]\n",
+          "\n",
+          "            def prepare_signer(context):\n",
+          "                _prepare_tool_signer(app.state.service, portal, scope, grant, context, transport)\n",
+          "\n"
+        ]
+      },
+      {
+        "line": 251,
+        "before": [
+          "                                                   task_id=task_id, expires_at=expires_at)\n"
+        ],
+        "after": [
+          "                                                   task_id=task_id, expires_at=expires_at,\n",
+          "                                                   **({} if run else {'prepare_signer': prepare_signer}))\n"
+        ]
+      },
+      {
         "line": 254,
         "before": [],
         "after": [
+          "            options['on_tool_grant'] = on_tool_grant\n",
           "            if approved_verifier is not None:\n",
           "                options['approved_verifier'] = approved_verifier\n"
+        ]
+      },
+      {
+        "line": 261,
+        "before": [],
+        "after": [
+          "            grant.clear()\n"
+        ]
+      },
+      {
+        "line": 263,
+        "before": [],
+        "after": [
+          "            if not thread.is_alive():\n",
+          "                app.state.service.stop_signers.clear()\n"
         ]
       }
     ]
@@ -150,7 +254,7 @@
           "                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device,\n"
         ],
         "after": [
-          "                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None,\n"
+          "                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None, on_tool_grant=None,\n"
         ]
       },
       {
@@ -174,12 +278,39 @@
           "        if not browser_open(connect):\n",
           "            raise ValueError(\"P4_PORTAL_BROWSER_UNAVAILABLE\")\n"
         ]
+      },
+      {
+        "line": 184,
+        "before": [],
+        "after": [
+          "    if full_review and on_tool_grant is not None:\n",
+          "        on_tool_grant(verifier, resource, generation, bearer)\n"
+        ]
       }
     ]
   },
   "code/functions/p4/pilot_worker.py": {
     "base_sha256": "17eabf55adc866d2198cfb256490ac1c3189128469bf23dae53723b317001853",
     "changes": [
+      {
+        "line": 126,
+        "before": [
+          "def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep, acceptance=None):\n"
+        ],
+        "after": [
+          "def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep, acceptance=None, prepare_signer=None):\n"
+        ]
+      },
+      {
+        "line": 163,
+        "before": [],
+        "after": [
+          "        if prepare_signer is not None:\n",
+          "            verify_lease()\n",
+          "            prepare_signer(dict(proof_context))\n",
+          "            verify_lease()\n"
+        ]
+      },
       {
         "line": 193,
         "before": [],
@@ -218,6 +349,22 @@
         "before": [],
         "after": [
           "        check_failed_archive(review)\n"
+        ]
+      },
+      {
+        "line": 365,
+        "before": [
+          "def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None):\n"
+        ],
+        "after": [
+          "def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, prepare_signer=None):\n"
+        ]
+      },
+      {
+        "line": 432,
+        "before": [],
+        "after": [
+          "                    **({\"prepare_signer\": prepare_signer} if new_review else {}),\n"
         ]
       }
     ]

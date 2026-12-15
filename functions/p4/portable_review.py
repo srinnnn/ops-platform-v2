@@ -151,7 +151,7 @@ def supports_legacy_collection(origin, token):
 
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
-                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None,
+                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None, on_tool_grant=None,
                           collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None,
                           collector_launch=None):
     if approved_verifier is not None:
@@ -215,6 +215,8 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         with httpx.Client(base_url=portal, transport=transport, trust_env=False, follow_redirects=False) as client:
             payload = await_approval(client, verifier, stop, activity_list=activity_list)
     resource, generation, bearer, expires = validate_grant(payload, scope)
+    if full_review and on_tool_grant is not None:
+        on_tool_grant(verifier, resource, generation, bearer)
     if manual_cache:
         collector_control.save_grant(scope, portal, payload)
     config = {

@@ -57,14 +57,6 @@ def _background_view(message, enabled, running, online):
     return message, "关闭登录自启" if enabled else "开启登录自启", enabled or (online and message != "正在停止本机执行…")
 
 
-def _configuration_warning(issues):
-    from review_configuration import AF_BRANDS
-    from review_window import MISSING
-    brands = '/'.join(label for name, label in (('anf', 'AF'), ('hco', 'HCO')) if AF_BRANDS[name] in issues)
-    missing = MISSING[next(iter(issues.values()))] if len(set(issues.values())) == 1 else MISSING['credentials']
-    return f"{brands} {missing}缺失或无效。请联系管理员修复，其他品牌仍可接收。"
-
-
 def _background_controls(frame, note, toggle):
     tk.Frame(frame, bg=LINE, height=1).pack(fill="x", pady=(22, 18))
     row = tk.Frame(frame, bg=PAGE)
@@ -82,8 +74,7 @@ def _background_controls(frame, note, toggle):
 
 
 class BackgroundReview:
-    def __init__(self, startup, closing, *, settings=None):
-        self.settings = settings
+    def __init__(self, startup, closing):
         self.startup = startup
         self.closing = closing
         self.thread = None
@@ -129,7 +120,7 @@ class BackgroundReview:
             self._dispatch.release()
 
     def _manual(self, url, scope):
-        from review_window import execute, TERMINAL, MISSING
+        from review_window import execute, TERMINAL
         from review_adapter import reserve_dispatch
         outcome = 'unknown'
 
@@ -142,16 +133,12 @@ class BackgroundReview:
 
         try:
             with reserve_dispatch() as owner:
-                issue = self.settings().get(scope['brand_id']) if self.settings else None
-                if issue:
-                    outcome = issue
-                else:
-                    execute(url, publish, reservation=owner, stop=self.manual_stop)
+                execute(url, publish, reservation=owner, stop=self.manual_stop)
         except Exception as exc:
             if exc.args == ('LOCAL_REVIEW_IN_PROGRESS',):
                 outcome = 'busy'
         finally:
-            if outcome in ('busy', 'configuration') or outcome in MISSING:
+            if outcome in ('busy', 'configuration'):
                 self._shown.discard((scope['brand_id'], scope['task_id']))
             if outcome == 'unknown':
                 self._uncertain = True
@@ -269,7 +256,6 @@ class BackgroundReview:
                         or binding != connection.current_binding() or startup_binding != self.startup.current()):
                     return "设备状态已变化，未领取任务。"
                 # The shared poll reveals the brand only after allocation.
-                issues = self.settings() if self.settings else {}
                 try:
                     task = connection.take_review(binding)
                 except FileExistsError:
@@ -277,19 +263,12 @@ class BackgroundReview:
                 except Exception:
                     return "领取结果待确认，正在向工作站核对。"
                 if not task:
-                    return _configuration_warning(issues) if issues else self.result or _WAITING_FOR_REVIEW
+                    return self.result or _WAITING_FOR_REVIEW
                 if (self.closing.is_set() or self.stop.is_set()
                         or binding != connection.current_binding() or startup_binding != self.startup.current()):
                     return "设备状态已变化，未启动任务。请在工作站核实。"
                 from review_link import validate_dispatch_link
                 scope = validate_dispatch_link(task[0])
-                if scope['application_id'] == 'p4-anf-hco-review' and self.settings:
-                    issues = self.settings()
-                if scope['brand_id'] in issues:
-                    self._shown.add((scope['brand_id'], scope['task_id']))
-                    self.progress.put((scope, issues[scope['brand_id']]))
-                    self.result = ""
-                    return _configuration_warning(issues)
                 previous = self.result
                 self.result = ""
                 self.manual = False
@@ -323,10 +302,7 @@ def run_sit_window(*, background=None, initial_review=None):
     executable = Path(sys.executable)
     if getattr(sys, "frozen", False) and executable == Path(local) / "OpsPlatformAgent/app/agent.exe":
         from review_startup import Startup
-        def settings():
-            from review_configuration import review_configuration_issues
-            return review_configuration_issues(data.parent / "p4-review", os.environ)
-        review = BackgroundReview(Startup(executable), exiting, settings=settings)
+        review = BackgroundReview(Startup(executable), exiting)
     if background is not None and (review is None or background != review.startup.current()):
         return
 

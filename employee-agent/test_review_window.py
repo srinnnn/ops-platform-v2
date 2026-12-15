@@ -19,7 +19,7 @@ URL = ('ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9'
 
 class ReviewWindowTests(unittest.TestCase):
     def test_missing_configuration_can_resume_with_new_authorization(self):
-        for stage in (*review_window.MISSING, 'configuration'):
+        for stage in ('configuration',):
             hint = review_window.STATES[stage][1]
             self.assertIn('本次未启动', hint)
             self.assertIn('可能自动开始', hint)
@@ -237,7 +237,7 @@ class ReviewWindowTests(unittest.TestCase):
         try:
             with patch('tkinter.Tk',return_value=root) as create, patch('review_window.TaskPanel',side_effect=capture), \
                     patch('sit_connection.Connection') as connection, patch('review_adapter.reserve_dispatch'), \
-                    patch('review_configuration.review_configuration_issues',return_value={}), patch('review_window.execute',side_effect=run) as launch, \
+                    patch('review_window.execute',side_effect=run) as launch, \
                     patch('sit_window.sys',installed), patch.dict(os.environ,LOCALAPPDATA=str(data)), \
                     patch('review_startup.Startup') as startup, patch('sit_window.ensure_private_data_dir',return_value=data):
                 startup.return_value.current.return_value=binding

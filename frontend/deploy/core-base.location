@@ -96,6 +96,13 @@ location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/(dispatch|schedule|progress|r
     include /etc/nginx/af-hco-proxy.location;
     if ($request_method != POST) { return 405; }
 }
+location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/stop-credential$" {
+    include /etc/nginx/af-hco-proxy.location;
+    if ($request_method != POST) { return 405; }
+    proxy_cache off;
+    proxy_hide_header Cache-Control;
+    add_header Cache-Control "no-store" always;
+}
 location /api/p4/ { return 503; }
 location = /p1 { return 503; }
 location ^~ /p1/ { return 503; }

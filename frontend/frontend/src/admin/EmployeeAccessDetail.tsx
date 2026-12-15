@@ -3,6 +3,7 @@ import {Link} from 'react-router-dom';
 import {coreAll} from '../api/core';
 import {readBrandMembership, readModuleMemberships} from '../api/management';
 import {areaPath} from './adminNavigation';
+import EmployeeFeishuIdentity from './EmployeeFeishuIdentity';
 
 interface DirectoryBrand {brand_id:string; name:string; display_name?:string}
 interface Scope {brand:DirectoryBrand; member:boolean; modules:string[]}
@@ -54,5 +55,6 @@ export default function EmployeeAccessDetail({employeeId,workId,uacId,status,rol
         (brand.display_name || brand.name)+' · '+modules.join('、')).join('；') || '暂无' : failed?'无法读取':'读取中…'}</dd>
     </dl>
     <Link className="dw-button" to={areaPath('employees','grants',new URLSearchParams({employee_id:employeeId}))}>员工授权</Link>
+    <EmployeeFeishuIdentity key={employeeId} employee={employeeId} active={status==='ACTIVE'}/>
   </>;
 }

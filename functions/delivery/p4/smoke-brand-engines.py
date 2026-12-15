@@ -3,6 +3,28 @@ from io import BytesIO
 from openpyxl import Workbook
 from p4.brand_engines import review_rapido, review_columbia, preview_columbia, summarize_review
 import subprocess
+from importlib.util import find_spec
+
+# Exercise both native loading and the exact server-only imports inside the built image.
+import pdfplumber
+import pypdfium2 as pdfium
+from p4.tools.rituals.src.rituals_audit.batch import verify_batch
+from p4.tools.rituals.src.rituals_audit.pdf_source import extract_pdf
+
+with pdfium.PdfDocument.new() as document:
+    document.new_page(120, 120).close()
+    pdf = BytesIO()
+    document.save(pdf)
+pdf.seek(0)
+with pdfplumber.open(pdf) as document:
+    assert len(document.pages) == 1
+if find_spec('p4.rituals_pdf') is not None:
+    from p4.rituals_pdf import install_pdf_routes
+    from p4.rituals_routes import check_standard
+    from p4.rituals_sources import derive
+    from p4.rituals_review import review_captures
+    from p4.rituals_capture_plan import prepare_fields
+    from p4.tools.rituals.src.rituals_audit.pdf_standard import confirm_pdf_standard
 
 
 def book(name, rows):

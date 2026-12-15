@@ -5,58 +5,23 @@ import RitualsWorkspace from '../RitualsWorkspace';
 vi.mock('../../api/http.js',async original=>({...await original<typeof import('../../api/http.js')>(),csrfValue:()=> 'fixture'}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
-it.each([true,false])('binds server-selected fields to their task and standard before accepting raw prices (matching=%s)',async matching=>{
-  const taskId='a'.repeat(32), standard='b'.repeat(64);
-  const row={task_id:taskId,brand_id:'sample',application_id:'rituals-price-audit',employee_id:'operator',
-    shop_id:'shop',standard_sha256:standard};
-  const uploads:BodyInit[]=[];
-  vi.stubGlobal('fetch',vi.fn(async(path:string,init:RequestInit)=>{
-    if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'示例店铺'}]});
-    if(path.includes('/tasks?'))return Response.json({items:[row]});
-    if(path.endsWith('/'+taskId))return Response.json(row);
-    if(path.endsWith('/resume'))return Response.json({task_id:taskId,standard_sha256:standard,codes:['001234']});
-    if(path.endsWith('/captures')&&init.body){
-      uploads.push(init.body);
-      if(uploads.length===1)return Response.json({format:'rituals-source-fields-v1',task_id:taskId,
-        standard_sha256:matching?standard:'c'.repeat(64),fields:{mini_program:{rows:[]},wechat_shop:{details:[]}}});
-      return Response.json({...row,result:{status:'PASS',rows:[]}});
-    }
-    throw Error('意外的请求');
-  }));
-  render(<RitualsWorkspace brandId="sample" employee="operator" actions={['view','execute','file.upload']} onDenied={vi.fn()}/>);
-  fireEvent.click(await screen.findByRole('button',{name:/查看任务/}));
-  fireEvent.click(await screen.findByRole('button',{name:/恢复原任务/}));
-  const input=await screen.findByLabelText(/双渠道采集文件/);
-  const index=new File(['{}'],'目录.json'),prices=new File(['{}'],'原始价格.json');
-  fireEvent.change(input,{target:{files:[index]}});
-  fireEvent.click(screen.getByRole('button',{name:'上传采集文件'}));
-  if(!matching){
-    expect((await screen.findByRole('alert')).textContent).toContain('字段清单与当前采集任务不符');
-    expect(screen.queryByRole('button',{name:'下载采集字段清单'})).toBeNull();
-    return;
-  }
-  await screen.findByRole('button',{name:'下载采集字段清单'});
-  const finish=screen.getByRole('button',{name:'提交资料并核价'}) as HTMLButtonElement;
-  expect(finish.disabled).toBe(true);
-  fireEvent.change(input,{target:{files:[prices]}});
-  fireEvent.click(finish);
-  expect(await screen.findByRole('heading',{name:/核价结果 · 一致/})).toBeTruthy();
-  expect(uploads).toEqual([index,prices]);
-});
-
 it('submits the original PDF and operator decisions with the same key after a lost reply',async()=>{
   const digest='c'.repeat(64), task='a'.repeat(32), rowPin='b'.repeat(64);
   const calls:{key:string|null;form:FormData}[]=[];
   const pdf=new File(['%PDF-1.4 synthetic fixture'],'synthetic.pdf',{type:'application/pdf'});
   const region={document_sha256:digest,page:1,bbox:[0,0,1,1],text:'SAMPLE CNY 19.90',method:'text'};
-  const candidate={candidate_id:'sample',code:'00981234',suggested_name:'Sample',suggested_specification:'100ml',
+  const candidate={candidate_id:'6fda585d42e1e842fcdc26a34888c3be',code:'00981234',suggested_name:'Sample',suggested_specification:'100ml',
     suggested_price_minor:1990,reasons:[],regions:[region]};
   const fetched=vi.fn(async(path:string,init:RequestInit)=>{
-    if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'合成店铺'}]});
+    if(path.includes('my-review-resources?'))return Response.json({portable_review_available:true});
+    if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'sit-rituals-review',label:'合成店铺'}]});
     if(path.includes('/tasks?'))return Response.json({items:[]});
+    if(path.endsWith('/tasks/'+task))return Response.json({task_id:task,tool:'rituals',operation:'price',brand_id:'6fda585d42e1e842fcdc26a34888c3be',application_id:'rituals-price-audit',
+      shop_id:'sit-rituals-review',employee_id:'operator',standard_sha256:rowPin,state:'PREPARED',collection_issued_at:1,
+      pdf_confirmation_sha256:digest,file_archive:{inputs:{state:'VERIFIED'}}});
     const url=new URL(path,'https://portal.invalid'), headers=new Headers(init.headers);
-    expect(url.searchParams.get('brand_id')).toBe('sample');
-    expect(url.searchParams.get('shop_id')).toBe('shop');
+    expect(url.searchParams.get('brand_id')).toBe('6fda585d42e1e842fcdc26a34888c3be');
+    expect(url.searchParams.get('shop_id')).toBe('sit-rituals-review');
     expect(headers.get('X-CSRF-Token')).toBe('fixture');
     if(url.pathname.endsWith('inspection')){
       expect(init.body).toBe(pdf);expect(headers.get('Content-Type')).toBe('application/pdf');
@@ -73,7 +38,7 @@ it('submits the original PDF and operator decisions with the same key after a lo
     throw new Error('unexpected call '+url.pathname);
   });
   vi.stubGlobal('fetch',fetched);
-  render(<RitualsWorkspace brandId="sample" employee="operator" actions={['view','execute','file.upload']} onDenied={()=>{}}/>);
+  render(<RitualsWorkspace brandId="6fda585d42e1e842fcdc26a34888c3be" employee="operator" actions={['view','execute','file.upload']} onDenied={()=>{}}/>);
   fireEvent.change(await screen.findByLabelText('选择本期PDF'),{target:{files:[pdf]}});
   fireEvent.change(await screen.findByLabelText('上新页码'),{target:{value:'1'}});
   fireEvent.click(screen.getByRole('button',{name:'确定页码'}));
@@ -89,7 +54,7 @@ it('submits the original PDF and operator decisions with the same key after a lo
   await waitFor(()=>expect(calls).toHaveLength(1));
   await waitFor(()=>expect((submit as HTMLButtonElement).matches(':disabled')).toBe(false));
   fireEvent.click(submit);
-  expect(await screen.findByRole('button',{name:'下载采集任务单'})).toBeTruthy();
+  expect(await screen.findByRole('button',{name:'开始双渠道核价'})).toBeTruthy();
   expect(calls).toHaveLength(2);
   expect(calls[0].key).toBeTruthy();expect(calls[0].key).toBe(calls[1].key);
   expect(calls[0].form.get('review')).toBe(calls[1].form.get('review'));

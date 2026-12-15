@@ -1,169 +1,211 @@
-import { useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api/core';
+import {useEffect,useRef,useState} from 'react';
+import {coreRequest} from '../api/core';
+import {pilotLaunchUrl,pilotScope} from './pilotHandoff';
+import {platformTasksChanged} from '../api/platformTasks';
 import RitualsStandard from './rituals/RitualsStandard';
-import { csrfValue } from '../api/http.js';
+import Results from './rituals/Results';
+import {canStart, checkDetail, digest, messageOf, outcomes, phase, request, ritualsApp, scoped, stages, taskId, terminal,
+  type Binding,type Scope,type Task} from './rituals/task';
+export {ritualsApp} from './rituals/task';
 
-export const ritualsApp = 'rituals-price-audit';
-const states:Record<string,string> = {PASS:'一致',FAIL:'价格不一致',INCOMPLETE:'待核对',NOT_LIVE:'未上架'};
-const idPattern = /^[a-f0-9]{32}$/;
-type Packet = {task_id:string;standard_sha256:string;codes:string[]};
-type FieldPlan = {format:'rituals-source-fields-v1';task_id:string;standard_sha256:string;fields:Record<string,unknown>};
-type Shop = {shop_id:string;label:string};
-type Channel = {status:string;matches:{sku_id:string;price_minor:number|null;difference_minor:number|null}[]};
-type Row = {code:string;name:string;status:string;channels:Record<string,Channel>};
-type Task = {task_id:string;brand_id:string;employee_id:string;application_id:string;shop_id:string;standard_sha256:string;
-  file_archive?:{inputs?:{state?:string}};
-  parameters?:{pdf_confirmation?:{manifest?:{selected_pages?:Record<string,number[]>}}};
-  result?:{status:string;rows:Row[]}};
-function packetOf(value:Packet) {
-  if (!value || !idPattern.test(value.task_id) || !/^[a-f0-9]{64}$/.test(value.standard_sha256) ||
-    !Array.isArray(value.codes) || !value.codes.length || !value.codes.every(code=>typeof code==='string' && /^\d{6,12}$/.test(code)))
-    throw new Error('采集任务单无效，请从最近任务重新读取。');
-  return {task_id:value.task_id,standard_sha256:value.standard_sha256,codes:value.codes};
+type Shop={shop_id:string;label:string};
+type Props=Scope & {suspended?:boolean;actions:string[];onDenied:(e:unknown)=>void;openTask?:string;expectedExecution?:string;initialBatch?:string;onBack?:()=>void};
+const hint:Record<string,string>={
+  PREPARED:'请在员工电脑登录小程序和微信小店，核对店铺后开始核价。',
+  QUEUED:'若浏览器提示，请允许打开员工端，并在授权页确认本次任务。员工端领取后会自动采集。',
+  AUTH_EXPIRED:'请在执行电脑重新登录商家后台，保留当前任务。',
+  WAITING_FOR_USER:'请在员工端查看需要确认的操作。',
+  FAILED:'请在员工端查看失败原因。此任务没有产生已核实的核价报告。',
+  BLOCKED:'请在员工端核对设备连接及店铺登录状态。',
+  UNKNOWN:'系统将继续核实原任务，请勿重复提交。'
+};
+function taskName(t:Task){return t.batch_id||t.parameters?.pdf_confirmation?.batch_id||'核价批次 '+t.task_id.slice(-8);}
+function statusText(t:Task){
+  if(t.execution_state==='EXECUTION_COMPLETED'&&t.file_archive?.state==='VERIFIED'&&['COMPLETED','INCOMPLETE'].includes(t.state)&&t.review_outcome&&Object.hasOwn(outcomes,t.review_outcome))return outcomes[t.review_outcome as keyof typeof outcomes];
+  return stages[phase(t)]??'结果待确认';
 }
-async function request(path:string,signal:AbortSignal,body?:BodyInit,key?:string,method=body?'POST':'GET',media='application/json') {
-  const headers = new Headers();
-  if (method==='POST') {
-    const csrf=csrfValue();
-    if (!csrf) throw new ApiError(403,'CSRF_FAILED');
-    headers.set('X-CSRF-Token',csrf);if(media)headers.set('Content-Type',media);
-    if(key) headers.set('Idempotency-Key',key);
-  }
-  const response=await fetch('/api/p4/v1/'+path,{method,body,headers,signal,cache:'no-store',redirect:'error',credentials:'same-origin'});
-  if(response.status===401) {if(!signal.aborted) window.dispatchEvent(new CustomEvent('portal-auth-expired'));throw new ApiError(401,'UNAUTHENTICATED');}
-  if(response.status===403) throw new ApiError(403,'PERMISSION_DENIED');
-  if(!response.ok) {
-    const failure=await response.json().catch(()=>null);
-    const message:Record<string,string>={
-      RITUALS_PDF_PROCESSOR_BUSY:'PDF 正在排队，请稍后重试。',
-      INVALID_PAGE_RANGE:'页码格式无效，请输入如 1-3,5 的页码。',
-      PAGE_OUT_OF_RANGE:'所选页码超出了原文页数。',
-      RITUALS_PDF_PAGE_NOT_CONFIRMED:'该页未纳入这次核价确认。',
-      SOURCE_REGION_NOT_IN_DOCUMENT:'原文与确认行不符，请重新查看原文。',
-      IMAGE_PAGE_REVIEW_NOTE_REQUIRED:'图片页需要填写人工核对结论。',
-      CANDIDATE_COVERAGE_NOT_CONFIRMED:'请纳入或说明排除全部所选页款号。',
-      RITUALS_CAPTURE_EXPIRED:'采集资料已过期，请使用同一任务单再次采集。',
-      RITUALS_TASK_BINDING_MISMATCH:'这份采集资料属于其他任务，请重新选择。',
-      RITUALS_CHANNEL_CAPTURE_REQUIRED:'需要小程序和微信小店两份采集资料。',
-    };
-    throw new Error(message[failure?.detail] || (response.status===422?'资料未通过校验，请核对文件和两个渠道。':'服务未确认操作结果，请核对最近任务。'));
-  }
-  return response.json();
+export default function RitualsWorkspace(props:Props){
+  if(!props.employee||!props.actions.includes('view'))return <p role="alert">当前账号没有查看核价任务的权限。</p>;
+  return <Workspace key={JSON.stringify([props.brandId,props.employee,props.actions,props.openTask,props.expectedExecution])} {...props}/>;
 }
-export default function RitualsWorkspace({brandId,employee,actions,onDenied}:{brandId:string;employee:string;actions:string[];onDenied:(e:unknown)=>void}) {
+
+function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution,initialBatch,onBack,suspended=false}:Props){
+  const halted=useRef(suspended);halted.current=suspended;
   const query='?'+new URLSearchParams({brand_id:brandId,application_id:ritualsApp});
-  const read=actions.includes('view'), write=read && actions.includes('execute') && actions.includes('file.upload');
-  const [shops,setShops]=useState<Shop[]>([]), [shop,setShop]=useState('');
-  const [history,setHistory]=useState<Task[]|null>(null), [revision,refresh]=useState(0);
-  const [facts,setFacts]=useState<File|null>(null);
-  const [fieldPlan,setFieldPlan]=useState<FieldPlan|null>(null);
-  const factsInput=useRef<HTMLInputElement>(null);
-  const [packet,setPacket]=useState<Packet|null>(null), [task,setTask]=useState<Task|null>(null);
-  const [sourcePage,setSourcePage]=useState<{page:number;image:string}|null>(null);
-  const [error,setError]=useState(''),[readError,setReadError]=useState(''),[busy,setBusy]=useState(false);
-  const packetHeading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{if(packet)packetHeading.current?.focus();},[packet]);
+  const write=!openTask&&actions.includes('execute')&&actions.includes('file.upload');
+  const [generation,newBatch]=useState(0);
+  const allowed=actions.includes('execute')&&actions.includes('file.upload');
+  const [launch,setLaunch]=useState<'checking'|'available'|'unavailable'>('checking');
+  const [capabilityCheck,verify]=useState(0);
+  const [shops,setShops]=useState<Shop[]>([]),[shop,setShop]=useState('');
+  const [history,setHistory]=useState<Task[]>(),[revision,refresh]=useState(0);
+  const [cursor,setCursor]=useState(0),[next,setNext]=useState<number>();
+  const [binding,select]=useState<Binding|undefined>(()=>openTask?{id:openTask,execution:expectedExecution}:undefined);
+  const [task,setTask]=useState<Task>(),[error,setError]=useState(''),[readError,setReadError]=useState('');
+  const [busy,setBusy]=useState(false),[paused,pause]=useState(false),[unknown,uncertain]=useState(false);
+  const [source,setSource]=useState<{page:number;image:string}>();
+  const [previewError,setPreviewError]=useState(''),[viewing,setViewing]=useState(false);
+  const [needsResume,setNeedsResume]=useState(false);
+  const [tick,recheck]=useState(0);
   const pending=useRef<AbortController|null>(null);
-  const scoped=(row:Task)=>row && idPattern.test(row.task_id) && row.employee_id===employee && row.brand_id===brandId && row.application_id===ritualsApp;
+  const denied=useRef(onDenied);denied.current=onDenied;
+  const scope={employee,brandId};
+  const checkDevice=!suspended&&allowed&&task&&!task.result&&(canStart(task)||phase(task)==='QUEUED')?task.task_id:'';
+  useEffect(()=>{
+    setLaunch('checking');
+    if(!checkDevice)return;
+    const c=new AbortController();
+    coreRequest<{portable_review_available:boolean}>('/automation/my-review-resources'+query,{signal:AbortSignal.any([c.signal,AbortSignal.timeout(10000)])})
+      .then(value=>{if(!c.signal.aborted)setLaunch(value?.portable_review_available===true?'available':'unavailable');})
+      .catch(e=>{if(!c.signal.aborted){denied.current(e);setLaunch('unavailable');}});
+    return ()=>c.abort();
+  },[query,checkDevice,capabilityCheck]);
+  const storageKey='ops-portal:rituals:'+JSON.stringify([employee,brandId,binding?.id]);
+  const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
-    if(!read) return;
-    const c=new AbortController();setReadError('');
-    Promise.all([request('pilot-shops'+query,c.signal),request('tasks'+query,c.signal)]).then(([directory,rows])=>{
-      if(!Array.isArray(directory.items)|| !directory.items.every((s:Shop)=>s && typeof s.shop_id==='string' && typeof s.label==='string') ||
-        !Array.isArray(rows.items)|| !rows.items.every(scoped)) throw new Error('店铺或任务记录与当前账号不符。');
-      if(!c.signal.aborted){setShops(directory.items);setShop(previous=>directory.items.some((s:Shop)=>s.shop_id===previous)?previous:directory.items.length===1?directory.items[0].shop_id:'');setHistory(rows.items);}
-    }).catch(e=>{if(!c.signal.aborted){onDenied(e);setReadError(e.message);setHistory(null);}});
+    if(openTask)return;
+    const c=new AbortController(); setReadError('');
+    Promise.all([request('pilot-shops'+query,c.signal),request('tasks'+query+'&cursor='+cursor,c.signal)]).then(([directory,rows])=>{
+      if(!Array.isArray(directory.items)||!directory.items.every((s:Shop)=>s&&s.shop_id&&typeof s.label==='string')||
+        !Array.isArray(rows.items)||!rows.items.every((row:Task)=>scoped(row,{employee,brandId})))
+        throw Error('店铺或任务记录与当前账号不符，请重新读取。');
+      if(c.signal.aborted)return;
+      setShops(directory.items);
+      setShop(previous=>directory.items.some((s:Shop)=>s.shop_id===previous)?previous:directory.items.length===1?directory.items[0].shop_id:'');
+      setHistory(rows.items);setNext(Number.isSafeInteger(rows.next_cursor)&&rows.next_cursor>cursor?rows.next_cursor:undefined);
+    }).catch(e=>{if(!c.signal.aborted){denied.current(e);setReadError(messageOf(e));}});
     return ()=>c.abort();
-  },[query,employee,read,revision,onDenied]);
-  async function run(action:(signal:AbortSignal)=>Promise<void>){
-    if(pending.current)return;
+  },[employee,brandId,query,revision,openTask,cursor]);
+  function choose(b?:Binding){
+    pending.current?.abort();pending.current=null;setBusy(false);setViewing(false);setSource(undefined);
+    setTask(undefined);select(b);setError('');setPreviewError('');uncertain(false);pause(false);setNeedsResume(false);
+    if(!b){setCursor(0);refresh(n=>n+1);}
+  }
+  useEffect(()=>{if(binding&&!openTask)heading.current?.focus();},[binding,openTask]);
+  useEffect(()=>{
+    if(!binding||busy||suspended)return;
+    if(!taskId.test(binding.id)){setError('任务编号无效，请从任务列表重新打开。');return;}
+    const c=new AbortController();
+    let timer:ReturnType<typeof setTimeout>,reads=0,failures=0;
+    const poll=async()=>{
+      let wait=4000;
+      try{
+        const row:Task=await request('tasks/'+binding.id,c.signal);
+        if(c.signal.aborted)return;
+        checkDetail(row,{employee,brandId},binding);
+        const notApplied=row.execution_rejection?.outcome==='NOT_APPLIED';
+        const waiting=!row.execution_id&&!terminal(row)&&!notApplied&&
+          (!!row.dispatch_issued_at||sessionStorage.getItem(storageKey)==='pending');
+        if(row.execution_id||terminal(row)||notApplied)sessionStorage.removeItem(storageKey);
+        setTask(row);setError('');uncertain(waiting);failures=0;
+        setNeedsResume(!waiting&&!row.execution_id&&!row.result&&!row.dispatch_issued_at&&
+          ['PREPARED','AWAITING_ORIGINAL'].includes(row.state)&&!canStart(row));
+        if(terminal(row)||(!waiting&&!row.execution_id&&['PREPARED','AWAITING_ORIGINAL'].includes(row.state)))return;
+        if(waiting)wait=2500;
+      }catch(e){
+        if(c.signal.aborted)return;
+        denied.current(e);setError(messageOf(e));setTask(undefined);
+        if(++failures>=3){pause(true);return;}
+      }
+      if(++reads>=150){pause(true);return;}
+      timer=setTimeout(poll,wait);
+    };
+    pause(false);void poll();
+    return ()=>{c.abort();clearTimeout(timer);};
+  },[binding,employee,brandId,busy,tick,storageKey,suspended]);
+  async function submit(row:Task,resume=false){
+    if(suspended||!binding||pending.current||!write||unknown||(!resume&&(!canStart(row)||launch!=='available')))return;
     const c=new AbortController();pending.current=c;setBusy(true);setError('');
-    try{await action(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);setError(e instanceof Error && !(e instanceof TypeError)?e.message:'连接中断，请先核对最近任务。');refresh(n=>n+1);}}
-    finally{if(!c.signal.aborted){pending.current=null;setBusy(false);}}
+    try{
+      if(resume){
+        const packet=await request('rituals/tasks/'+row.task_id+'/resume',c.signal,undefined,undefined,'POST');
+        if(packet.task_id!==row.task_id||packet.standard_sha256!==row.standard_sha256||!Array.isArray(packet.codes)||
+          packet.codes.length!==row.parameters?.rows?.length||!packet.codes.every((code:string,i:number)=>code===row.parameters?.rows?.[i].code))
+          throw Error('恢复的核价标准与原任务不符，请核对原件。');
+      }else{
+        if(sessionStorage.getItem(storageKey)==='pending'){uncertain(true);return;}
+        sessionStorage.setItem(storageKey,'pending');
+        const receipt=await request('tasks/'+row.task_id+'/dispatch',c.signal,undefined,undefined,'POST');
+        if(c.signal.aborted)return;
+        checkDetail(receipt,scope,{...binding,pin:row.standard_sha256,shop:row.shop_id});
+        if(!receipt.execution_id)throw Error('派发结果待确认');
+        sessionStorage.removeItem(storageKey);
+        setTask(receipt);select({...binding,execution:receipt.execution_id});
+        window.dispatchEvent(new Event(platformTasksChanged));
+        const link=pilotScope(brandId,ritualsApp,row.task_id);
+        if(!halted.current&&link&&phase(receipt)==='QUEUED'&&!receipt.result)window.location.assign(pilotLaunchUrl(link));
+      }
+    }catch(e){
+      if(!c.signal.aborted){denied.current(e);if(!resume)uncertain(true);setPreviewError(resume?messageOf(e):'');}
+    }finally{if(!c.signal.aborted){pending.current=null;setBusy(false);}}
   }
-  function present(row:Task,id:string){
-    if(!scoped(row)||row.task_id!==id)throw new Error('返回的核价记录与所选任务不符。');
-    if(row.result && (!Array.isArray(row.result.rows) || !Object.hasOwn(states,row.result.status) ||
-      !row.result.rows.every(item=>item && typeof item.code==='string' && typeof item.name==='string' &&
-        Object.hasOwn(states,item.status) && item.channels && Object.entries(item.channels).every(([name,ch])=>
-          ['mini_program','wechat_shop'].includes(name) && ch && Object.hasOwn(states,ch.status) && Array.isArray(ch.matches) &&
-          ch.matches.every(m=>m && typeof m.sku_id==='string' && [m.price_minor,m.difference_minor].every(v=>v===null || Number.isSafeInteger(v)))))))
-      throw new Error('核价明细格式有误，请重新读取该任务。');
-    setTask(row);setPacket(null);setFacts(null);setFieldPlan(null);setSourcePage(null);
+  async function original(id:string,pin:string,page:number){
+    if(pending.current)return;
+    const c=new AbortController();pending.current=c;setSource(undefined);setPreviewError('');setViewing(true);
+    try{
+      const value=await request('rituals/tasks/'+id+'/pdf-sources/'+pin+'/pages/'+page,c.signal);
+      if(value.document_sha256!==pin||value.page!==page||typeof value.base64!=='string'||!value.base64.startsWith('iVBORw0KGgo'))
+        throw Error('返回的原页与所选文件不符，请重新读取。');
+      if(!c.signal.aborted)setSource({page,image:'data:image/png;base64,'+value.base64});
+    }catch(e){if(!c.signal.aborted){denied.current(e);setPreviewError(messageOf(e));}}
+    finally{if(!c.signal.aborted){pending.current=null;setViewing(false);}}
   }
-  function savePacket(value:Packet|FieldPlan){
-    const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download=('format' in value?'rituals-fields-':'rituals-')+value.task_id+'.json';link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }
-  const confirmedPages=task?.file_archive?.inputs?.state==='VERIFIED'
-    ? Object.entries(task.parameters?.pdf_confirmation?.manifest?.selected_pages??{})
-      .filter(([digest,pages])=>/^[a-f0-9]{64}$/.test(digest) && Array.isArray(pages) &&
-        pages.length>0 && pages.every(page=>Number.isSafeInteger(page)&&page>0))
-    : [];
-  function openSource(taskId:string,digest:string,page:number){
-    setSourcePage(null);
-    void run(async signal=>{
-      const value=await request('rituals/tasks/'+taskId+'/pdf-sources/'+digest+'/pages/'+page,signal);
-      if(value?.document_sha256!==digest || value.page!==page || typeof value.base64!=='string' ||
-        !value.base64.startsWith('iVBORw0KGgo'))
-        throw new Error('返回的原页与所选文件不符，请重新读取。');
-      if(!signal.aborted)setSourcePage({page,image:'data:image/png;base64,'+value.base64});
-    });
-  }
-  return <section className="rituals-workspace" aria-label="双渠道价格核验"><div className="daily-workspace">
-    <h3>双渠道价格核验</h3>
-    {write && shops.length>0 && <div className="daily-inputs"><label>店铺<select required value={shop} disabled={busy} onChange={e=>{
-      setShop(e.target.value);setPacket(null);setTask(null);setFacts(null);setFieldPlan(null);}}>
-      <option value="">选择店铺</option>{shops.map(s=><option key={s.shop_id} value={s.shop_id}>{s.label}</option>)}</select></label></div>}
-    </div>
-    {write && shop && <RitualsStandard key={JSON.stringify([brandId,employee,shop])} brand={brandId} shop={shop}
+  const pages=task?.file_archive?.inputs?.state==='VERIFIED'?Object.entries(task.parameters?.pdf_confirmation?.manifest?.selected_pages??{})
+    .filter(([pin,numbers])=>digest.test(pin)&&Array.isArray(numbers)&&numbers.every(n=>Number.isSafeInteger(n)&&n>0)):[];
+  const selectedShop=shops.find(item=>item.shop_id===shop);
+  const current=unknown?'UNKNOWN':task?phase(task):'';
+  const link=allowed&&launch==='available'&&task?.execution_id&&current==='QUEUED'&&!task.result?
+    pilotScope(brandId,ritualsApp,task.task_id):null;
+  return <section className="rituals-workspace" aria-label="双渠道价格核验">
+    <div className="ra-head"><h2 tabIndex={-1} ref={heading}>Rituals 新品核价</h2>
+      {!openTask&&(binding?<button className="quiet" disabled={busy} onClick={()=>choose()}>返回核价工作台</button>:
+        onBack&&<button className="quiet" onClick={onBack}>切换应用</button>)}</div>
+    {!binding&&<>
+      {readError&&<p role="alert">{readError} <button className="quiet" onClick={()=>refresh(n=>n+1)}>重新读取</button></p>}
+      {!history&&!readError&&<p role="status">正在读取店铺和最近任务…</p>}
+      {write&&history&&!shops.length&&<p role="status">还没有可用的双渠道店铺，请联系管理员核对品牌配置。</p>}
+      {write&&shops.length>1&&<label>核价店铺 <select value={shop} onChange={e=>setShop(e.target.value)}>
+        <option value="">请选择店铺</option>{shops.map(s=><option key={s.shop_id} value={s.shop_id}>{s.label}</option>)}</select></label>}
+      {write&&selectedShop&&<p className="ra-shop">{selectedShop.label} · 小程序与微信小店 · 核对在售商品的基础销售价</p>}
+    </>}
+    {write&&selectedShop&&<div hidden={!!binding}><RitualsStandard key={shop+generation} brand={brandId} shop={shop} initialBatch={generation===0?initialBatch:undefined}
       request={request} onDenied={onDenied} onTask={value=>{
-        setPacket(packetOf(value));setTask(null);setFacts(null);setFieldPlan(null);refresh(n=>n+1);
-      }}/>}
-    <div className="daily-workspace">
-    {write && history && !shops.length && <p>此品牌尚未配置双渠道核价店铺。</p>}
-    {write && task && !task.result && !packet && <section className="daily-result"><h4>继续原任务</h4>
-      <p>取回原任务的采集单，继续采集两个渠道的价格。</p><button disabled={busy} onClick={()=>void run(async signal=>{
-        const next=packetOf(await request('rituals/tasks/'+task.task_id+'/resume',signal,undefined,undefined,'POST'));
-        if(next.task_id!==task.task_id || next.standard_sha256!==task.standard_sha256)throw new Error('恢复的采集单与原任务不符。');
-        if(!signal.aborted){setPacket(next);refresh(n=>n+1);}
-      })}>恢复原任务并取回采集单</button></section>}
-    {write && packet && <section className="daily-result"><h4 ref={packetHeading} tabIndex={-1}>采集两个渠道的在售价格</h4>
-      {fieldPlan ? <><p role="status">中台已选好需要采集的字段。将字段清单载入插件，采集完成后回传文件即可核价。</p>
-        <button type="button" onClick={()=>savePacket(fieldPlan)}>下载采集字段清单</button></>
-        : <><p>将任务单载入插件，再把插件导出的双渠道文件传回这里。</p>
-          <button type="button" onClick={()=>savePacket(packet)}>下载采集任务单</button></>}
-      <label>双渠道采集文件（JSON）<input ref={factsInput} key={packet.task_id} type="file" accept=".json" disabled={busy} onChange={e=>setFacts(e.target.files?.[0]||null)}/></label>
-      <button type="button" disabled={busy||!facts} onClick={()=>void run(async signal=>{
-        if(!facts)return;
-        const response=await request('rituals/tasks/'+packet.task_id+'/captures',signal,facts);
-        if(signal.aborted)return;
-        if(response?.format==='rituals-source-fields-v1'){
-          if(response.task_id!==packet.task_id||response.standard_sha256!==packet.standard_sha256||
-              !response.fields?.mini_program||!response.fields?.wechat_shop)throw new Error('字段清单与当前采集任务不符，请重新读取任务。');
-          setFieldPlan(response);setFacts(null);if(factsInput.current)factsInput.current.value='';
-        }else{present(response,packet.task_id);refresh(n=>n+1);}
-      })}>{fieldPlan?'提交资料并核价':'上传采集文件'}</button></section>}
-    {busy && <p role="status">正在处理…</p>}{error && <p role="alert">{error}</p>}
-    {task?.result && <section className="daily-result" aria-label="核价结果"><h4>核价结果 · {states[task.result.status]}</h4>
-      {task.result.rows.map(row=><details key={row.code}><summary>{row.code}　{row.name} · {states[row.status]}</summary>
-        {Object.entries(row.channels).map(([name,ch])=><div key={name}><b>{name==='mini_program'?'小程序':'微信小店'} · {states[ch.status]}</b>
-          {ch.matches.map((m,i)=><p key={i}>{m.sku_id} · 采集价格 {m.price_minor===null?'待确认':m.price_minor+' 分'} · 差额 {m.difference_minor===null?'待确认':m.difference_minor+' 分'}</p>)}</div>)}</details>)}</section>}
-    {task && confirmedPages.length>0 && <section className="daily-result" aria-label="核价原文">
-      <h4>核价原文</h4>
-      {confirmedPages.map(([digest,pages],index)=><div className="rituals-archive-pages" key={digest}>
-        <span>原文 {index+1}</span>
-        {pages.map(page=><button key={page} type="button" disabled={busy}
-          aria-label={'查看原文 '+(index+1)+' 第 '+page+' 页'} onClick={()=>openSource(task.task_id,digest,page)}>第 {page} 页</button>)}
+        if(!taskId.test(value.task_id)||!digest.test(value.standard_sha256))throw Error('无法确认标准已保存，请核对最近任务。');
+        newBatch(n=>n+1);choose({id:value.task_id,shop,pin:value.standard_sha256});
+      }}/></div>}
+    {!binding&&history&&<section className="ra-history"><h3>最近核价任务</h3>
+      {!history.length&&<p>还没有核价记录。确认标准后可在这里继续原任务。</p>}
+      {history.map(row=><div className="ra-head" key={row.task_id}>
+        <div><strong>{taskName(row)}</strong><small>{row.created_at&&Number.isFinite(Date.parse(row.created_at))?new Date(row.created_at).toLocaleString('zh-CN'):''} · {statusText(row)}</small></div>
+        <button className="quiet" onClick={()=>choose({id:row.task_id,shop:row.shop_id,pin:row.standard_sha256,execution:row.execution_id})}>查看任务 {row.task_id.slice(-8)}</button>
       </div>)}
-      {sourcePage && <img className="rituals-archive-page" src={sourcePage.image} alt={'核价原文第 '+sourcePage.page+' 页'}/>}
+      {cursor>0&&<button className="quiet" onClick={()=>setCursor(0)}>回到最新任务</button>}
+      {next!==undefined&&<button className="quiet" onClick={()=>setCursor(next)}>查看更早记录</button>}
     </section>}
-    {read ? <section className="daily-history"><header><h4>最近任务</h4><button onClick={()=>refresh(n=>n+1)}>重新读取</button></header>
-      {readError?<p role="alert">{readError}</p>:history===null?<p role="status">正在读取任务…</p>:!history.length?<p>你在这个品牌还没有核价任务。</p>:
-        <ul>{history.map(row=><li key={row.task_id}><button disabled={busy} onClick={()=>void run(async signal=>{
-          const record=await request('tasks/'+row.task_id,signal);if(!signal.aborted)present(record,row.task_id);
-        })}>查看任务 {row.task_id.slice(-8)}</button></li>)}</ul>}</section>:<p>当前账号尚无核价记录查看权限。</p>}
-  </div></section>;
+    {binding&&<>
+      {error&&<p role="alert">{error}</p>}
+      {!task&&!error&&<p role="status">正在核对原任务…</p>}
+      {task&&<><h3>{taskName(task)}</h3>
+        {!task.result&&<div className="ra-stage">
+          <strong role="status">{busy?'正在核实提交结果…':unknown?'结果待确认':statusText(task)}</strong>
+          <p>{hint[current]??(terminal(task)?'请查看任务记录。':'请保留原任务，系统会自动核对进度。')}</p>
+          {checkDevice&&launch==='checking'&&<p role="status">正在核对员工端授权…</p>}
+          {checkDevice&&launch==='unavailable'&&<p role="alert">暂时无法启动员工端。请核对员工端连接和品牌授权，已确认的标准会保留。 <button className="quiet" onClick={()=>verify(n=>n+1)}>重新核对</button></p>}
+          {link&&<a className="ra-launch" href={pilotLaunchUrl(link)}>打开员工端继续核价</a>}
+          {write&&!unknown&&canStart(task)&&launch==='available'&&<button disabled={busy||viewing} onClick={()=>submit(task)}>开始双渠道核价</button>}
+          {write&&needsResume&&<button disabled={busy||viewing} onClick={()=>submit(task,true)}>恢复原任务并核对标准</button>}
+        </div>}
+        {task.result&&<Results task={task} download={actions.includes('file.download')} onDenied={onDenied}/>}
+        {pages.length>0&&<section className="ra-original"><h3>核价原文</h3>
+          <div className="rituals-archive-pages">{pages.map(([pin,numbers],i)=>numbers.map(n=>
+            <button key={pin+n} className="quiet" disabled={viewing||busy} onClick={()=>original(task.task_id,pin,n)}>查看原文 {i+1} 第 {n} 页</button>))}</div>
+          {viewing&&<p role="status">正在读取原页…</p>}
+          {source&&<img className="rituals-archive-page" alt={'核价原文第 '+source.page+' 页'} src={source.image}/>}
+        </section>}
+      </>}
+      {previewError&&<p role="alert">{previewError}</p>}
+      {paused&&<p>暂时无法继续核实，请保留原任务。 <button className="quiet" onClick={()=>recheck(n=>n+1)}>核对原任务</button></p>}
+    </>}
+  </section>;
 }

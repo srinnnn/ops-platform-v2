@@ -24,7 +24,8 @@ class Client030IntegrationTests(unittest.TestCase):
         for application, brand in scopes:
             af = application == 'p4-anf-hco-review'
             for prefix in ['ops-p4-review://start'] + (['ops-anf-employee://review'] if af else []):
-                query = f'?brand_id={brand}&application_id={application}&task_id=synthetic%2Dtask'
+                task = 'a'*32 if application == 'rituals-price-audit' else 'synthetic%2Dtask'
+                query = f'?brand_id={brand}&application_id={application}&task_id={task}'
                 for path in ('', '/'):
                     value = prefix + path + query
                     for args in ([value], ['--review-url', value]):
@@ -60,12 +61,12 @@ class Client030IntegrationTests(unittest.TestCase):
         self.assertEqual(provenance['client_baseline_commit'],'bc17e740ad16900f4fb2ab9d87d833ae1be43289')
         pins={row['path']:row['sha256'] for row in provenance['baseline_imports']}
         # 8e78e92 integrated the verified AF speed changes after the original import.
-        # d2567bb pins the isolation and process-lock changes. The parent
-        # dispatch guard handles five brands; the original child stays AF/HCO only.
+        # 7af0a33 updated the AF/HCO adapter and child for task credentials. The parent
+        # dispatch guard handles six brands; the original child stays AF/HCO only.
         pins.update({
-            'employee-agent/review_child.py':'2cfbc20a28c0c14f352acdc1ba73ff7867dd76fa64b7f14e0b66b31bb5555a2e',
-            'employee-agent/review_adapter.py':'f3919ba13ac8bebad0e6fe1245371c3515ba73f17ea4232fe44dd9a4ff7e9b82',
-            'employee-agent/review_link.py':'5414a2c6556be368adf5154fd0af4c4198955841facc1d50227140fafa3187ea',
+            'employee-agent/review_child.py':'fbf980a58f2be5fe7cec8b345d3f1bd0fbb452810d936ee029dde50e05923ddf',
+            'employee-agent/review_adapter.py':'55ca140d7f050694c6e03ce2b1b86a206acbb3bcc4a1fd744d051b89738ee5b4',
+            'employee-agent/review_link.py':'47a1d90213ba60830cd19040a2837aa6e77395d36b74e6cf3262df3cbb622f09',
             'employee-agent/review_payload.py':'3c856f50130af33431ceb5d18ef5d07d3d8548a992e09679a6a8871d5ea1fecb',
             'employee-agent/private_data.py':'ec680b83cb70b8b8cfd471409563ee5ff7af90ca7b0cf4e6802433a516e2cc33',
         })
@@ -84,10 +85,11 @@ class Client030IntegrationTests(unittest.TestCase):
                          patch('review_adapter.launch_review_link',return_value=0) as af,patch('p4_components.start_review') as collector:
                         self.assertEqual(app.main(),0);af.assert_called_once_with(link);collector.assert_not_called()
 
-    def test_three_collector_scopes_never_enter_af_child(self):
+    def test_four_collector_scopes_never_enter_af_child(self):
         for brand,application in [('b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification'),
-            ('842552234f8c9496f6c55ba2359ae221','p4-rapido-review'),('44fb5b8cf9f4700a8ca57bd06605377e','p4-columbia-review')]:
-            link='ops-p4-review://start?brand_id='+brand+'&application_id='+application+'&task_id=synthetic'
+            ('842552234f8c9496f6c55ba2359ae221','p4-rapido-review'),('44fb5b8cf9f4700a8ca57bd06605377e','p4-columbia-review'),
+            ('6fda585d42e1e842fcdc26a34888c3be','rituals-price-audit')]:
+            link='ops-p4-review://start?brand_id='+brand+'&application_id='+application+'&task_id='+'a'*32
             with self.subTest(application=application),patch.object(sys,'argv',['agent.exe','--review-url',link]),\
                  patch('review_adapter.launch_review_link') as af,patch('p4_components.start_review') as collector,\
                  patch('review_adapter.reserve_dispatch') as reserve:

@@ -43,10 +43,10 @@ class BackgroundTests(unittest.TestCase):
     def offer(index):
         return URL + str(index), "A"*43, "execution-" + str(index)
 
-    def test_mixed_five_brand_dispatch_without_preinstalled_secrets(self):
+    def test_mixed_six_brand_dispatch_with_approved_links(self):
         from review_link import BRANDS, COLLECTOR_BRANDS
         scopes = list(COLLECTOR_BRANDS.items()) + [('p4-anf-hco-review', brand) for brand in sorted(BRANDS)]
-        offers = [(f'ops-p4-review://start?brand_id={brand}&application_id={app}&task_id=t{i}',
+        offers = [(f'ops-p4-review://start?brand_id={brand}&application_id={app}&task_id={i:032x}',
                    'A'*43, f'execution-{i}') for i,(app,brand) in enumerate(scopes*2)]
         with tempfile.TemporaryDirectory() as folder, patch('review_adapter.launch_review_link',return_value=0) as af, \
                 patch('p4_components.start_review',return_value=0) as collector:
@@ -55,14 +55,14 @@ class BackgroundTests(unittest.TestCase):
                 review.update(connection, 'tick')
                 review.thread.join(2)
                 self.assertFalse(review.running())
-                launch = collector if i%5 < 3 else af
+                launch = collector if scopes[i % len(scopes)][0] in COLLECTOR_BRANDS else af
                 self.assertEqual(launch.call_args.args, (url,))
                 self.assertEqual(launch.call_args.kwargs['approved_verifier'], proof)
                 self.assertTrue(launch.call_args.kwargs['reservation'].closed)
             self.assertIn('本次未重复启动', review.update(connection, 'tick'))
-            self.assertEqual((collector.call_count, af.call_count), (6,4))
+            self.assertEqual((collector.call_count, af.call_count), (8,4))
 
-    def test_three_collectors_redeem_device_proof_offline_without_global_browser_or_manual_cache(self):
+    def test_four_collectors_redeem_device_proof_offline_without_global_browser_or_manual_cache(self):
         from datetime import datetime, timedelta, timezone
         import httpx, json, webbrowser
         import app, p4_components
@@ -77,8 +77,8 @@ class BackgroundTests(unittest.TestCase):
         data.mkdir()
         proof = 'A'*43
         for application, brand in COLLECTOR_BRANDS.items():
-            scope = dict(brand_id=brand, application_id=application, task_id='offline')
-            url = f'ops-p4-review://start?brand_id={brand}&application_id={application}&task_id=offline'
+            scope = dict(brand_id=brand, application_id=application, task_id='a'*32)
+            url = f'ops-p4-review://start?brand_id={brand}&application_id={application}&task_id={scope["task_id"]}'
             stop = Event()
             bape = {'P4_BAPE_COLLECTOR_ROOT':str(data), 'P4_BAPE_STOP_SIGNER_JSON':'synthetic',
                     'P4_LOCAL_TOOL_BEARER':'x'*32}
@@ -100,7 +100,7 @@ class BackgroundTests(unittest.TestCase):
                     target = kwargs['config']['P4_COLLECTOR_LAUNCH_URL']
                     self.assertEqual(kwargs['config']['P4_COLLECTOR_CHANNEL'],str(root/(SCOPES[application][2]+'-collector.json')))
                     with self.assertRaises(ValueError):launch(target+'?p4_task=foreign')
-                    self.assertTrue(launch(target+'?p4_task=offline'))
+                    self.assertTrue(launch(target+'?p4_task='+scope['task_id']))
                 else:
                     self.assertNotIn('collector_launch',kwargs)
                     self.assertEqual(kwargs['config']['P4_BAPE_COLLECTOR_ROOT'],str(data))

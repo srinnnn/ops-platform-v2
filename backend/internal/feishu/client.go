@@ -70,6 +70,25 @@ func NewClient(appID, appSecret string) (*Client, error) {
 // SendText attempts one message submission. Reuse the persisted delivery ID only
 // for the same event, recipient and content. UNKNOWN must be reconciled before retry.
 func (c *Client) SendText(ctx context.Context, deliveryID string, recipient Recipient, text string) Result {
+	if strings.TrimSpace(text) == "" || len(text) > 2048 {
+		return Result{Status: NotSent}
+	}
+	content, _ := json.Marshal(map[string]string{"text": text})
+	return c.send(ctx, deliveryID, recipient, "text", content)
+}
+
+// Card bodies are plain text. Only Core can construct a navigation action.
+func (c *Client) SendCard(ctx context.Context, id string, recipient Recipient, title, text, link string) Result {
+	plain := func(s string) any { return map[string]string{"tag": "plain_text", "content": s} }
+	elements := []any{map[string]any{"tag": "div", "text": plain(text)}}
+	if link != "" {
+		elements = append(elements, map[string]any{"tag": "action", "actions": []any{map[string]any{"tag": "button", "type": "primary", "text": plain("登录工作站查看"), "url": link}}})
+	}
+	content, _ := json.Marshal(map[string]any{"header": map[string]any{"title": plain(title)}, "elements": elements})
+	return c.send(ctx, id, recipient, "interactive", content)
+}
+
+func (c *Client) send(ctx context.Context, deliveryID string, recipient Recipient, kind string, content []byte) Result {
 	receiveType := ""
 	switch recipient.Kind {
 	case Person:
@@ -81,15 +100,15 @@ func (c *Client) SendText(ctx context.Context, deliveryID string, recipient Reci
 			receiveType = "chat_id"
 		}
 	}
-	if receiveType == "" || !recipientPattern.MatchString(recipient.ID) || !deliveryIDPattern.MatchString(deliveryID) || strings.TrimSpace(text) == "" || len(text) > 2048 {
+	if receiveType == "" || !recipientPattern.MatchString(recipient.ID) || !deliveryIDPattern.MatchString(deliveryID) {
 		return Result{Status: NotSent}
 	}
 	token, err := c.accessToken(ctx)
 	if err != nil {
 		return Result{Status: NotSent}
 	}
-	content, _ := json.Marshal(map[string]string{"text": text})
-	body, _ := json.Marshal(map[string]string{"receive_id": recipient.ID, "msg_type": "text", "content": string(content), "uuid": deliveryID})
+
+	body, _ := json.Marshal(map[string]string{"receive_id": recipient.ID, "msg_type": kind, "content": string(content), "uuid": deliveryID})
 	endpoint := "https://open.feishu.cn/open-apis/im/v1/messages?" + url.Values{"receive_id_type": {receiveType}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {

@@ -60,12 +60,20 @@ func (a *App) createReviewDeliveries(tx *gorm.DB, ex Execution, primary TaskNoti
 	return nil
 }
 
-func reviewNotificationScope(ex Execution) bool {
-	return ex.SourceApplication == "ops-p4-review" && anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && validID(mapString(ex.Envelope, "task_id"))
+func notificationReviewPair(brand, app string) bool {
+	// Collector enrollment alone does not grant directory or notification access.
+	return anfActivityScope(brand, app) ||
+		brand == bapeToolkitBrand && app == bapeToolkitApp ||
+		brand == rapidoSITBrand && app == rapidoSITApplication ||
+		brand == columbiaSITBrand && app == columbiaSITApplication
 }
 
-func reviewRecipientAccess(tx *gorm.DB, brand, employee string) error {
-	return authorizeAccess(tx, Principal{Kind: "employee", EmployeeID: employee, Subject: employee}, brand, "P4", anfHcoToolkitApp, "view", false)
+func reviewNotificationScope(ex Execution) bool {
+	return ex.SourceApplication == "ops-p4-review" && notificationReviewPair(ex.BrandID, mapString(ex.Envelope, "application_id")) && validID(mapString(ex.Envelope, "task_id"))
+}
+
+func reviewRecipientAccess(tx *gorm.DB, brand, app, employee string) error {
+	return authorizeAccess(tx, Principal{Kind: "employee", EmployeeID: employee, Subject: employee}, brand, "P4", app, "view", false)
 }
 
 // Use only the same trusted projection as the owner's result page. An execution
@@ -74,8 +82,11 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	if !reviewNotificationScope(ex) || !armTerminal(ex.State) || to.Kind != "person" || to.BrandID != "" || to.ApplicationID != "" {
 		return "", nil
 	}
-	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" {
+	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" && !workspaceServerExecution(ex) {
 		return "", nil
+	}
+	if !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+		return a.pilotNotificationText(tx, ex, to)
 	}
 	task := mapString(ex.Envelope, "task_id")
 	p := Principal{Kind: "employee", EmployeeID: ex.EmployeeID, Subject: ex.EmployeeID}

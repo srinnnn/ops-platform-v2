@@ -105,6 +105,7 @@ func TestWorkspaceServiceExecutionLifecycleAndScopedArchive(t *testing.T) {
 	summary["capture_sha256"] = textHash("not-required")
 	summary["collection"] = map[string]any{"state": "NOT_REQUIRED"}
 	summary["state"] = "COMPLETED"
+	summary["execution_id"] = created["execution_id"]
 	archive := summary["file_archive"].(map[string]any)
 	archive["state"] = "VERIFIED"
 	archive["output"] = map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": "synthetic-output", "sha256": textHash("report bytes")}}}
@@ -142,6 +143,19 @@ func TestWorkspaceServiceExecutionLifecycleAndScopedArchive(t *testing.T) {
 	}
 	workspaceExecutionHTTP(t, f, "POST", path+"/reports", "report", report, 200, false)
 	current := workspaceExecutionHTTP(t, f, "GET", path, "", nil, 200, false)
+	seedNotificationFixture(t, f.a)
+	eid := created["execution_id"].(string)
+	body := map[string]any{"recipient_id": immediateNotificationRecipient, "include_result": true}
+	workspaceExecutionHTTP(t, f, "POST", "/me/executions/"+eid+"/notifications", "late-result", body, 200, true)
+	messages := &cardCapture{}
+	for i := 0; i < 2; i++ {
+		if err := f.a.RunTaskNotificationPass(context.Background(), messages); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(messages.cards) != 1 || messages.cards[0].title != "Columbia 复查完成" {
+		t.Fatal(messages.cards)
+	}
 	if current["revision"] != completed["revision"] {
 		t.Fatal(current)
 	}
@@ -153,6 +167,7 @@ func TestWorkspaceServiceExecutionLifecycleAndScopedArchive(t *testing.T) {
 
 func TestWorkspaceServiceScheduleNameReminderAndExpiry(t *testing.T) {
 	f := servicePrepared(t, "scheduled-service")
+	seedNotificationFixture(t, f.a)
 	path := serviceExecutionPath(f, "scheduled-service")
 	due := now().Add(time.Minute)
 	created := workspaceExecutionHTTP(t, f, "POST", path, "schedule", map[string]any{"expected_revision": 2, "due_at": due}, 202, false)
@@ -162,20 +177,24 @@ func TestWorkspaceServiceScheduleNameReminderAndExpiry(t *testing.T) {
 	if err := MigrateExecutionDisplayNames(f.a.DB); err != nil {
 		t.Fatal(err)
 	}
-	if err := MigrateTaskNotifications(f.a.DB); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 2; i++ {
+		snapshot := workspaceExecutionHTTP(t, f, "GET", path, "", nil, 200, false)
+		if snapshot["schedule_id"] != created["schedule_id"] {
+			t.Fatal(snapshot)
+		}
 	}
-	if err := MigrateTaskNotificationRequests(f.a.DB); err != nil {
-		t.Fatal(err)
+	cards := &cardCapture{}
+	for i := 0; i < 2; i++ {
+		if err := f.a.RunTaskNotificationPass(context.Background(), cards); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f.a.Config.TaskNotifications = &TaskNotificationConfig{AppID: "fixture-app", SecretRef: "fixture-secret"}
-	binding := TaskNotificationRecipientBinding{ID: "a1111111-1111-4111-8111-111111111111", EmployeeID: "user", BrandID: f.brand, ApplicationID: f.app, Kind: "person", ProviderApplicationID: "fixture-app", ProviderID: "ou_fixture", Name: "合成收件人", Active: true}
-	if err := f.a.DB.Create(&binding).Error; err != nil {
-		t.Fatal(err)
+	if len(cards.cards) != 1 || cards.cards[0].to != "ou_fixture" || cards.cards[0].title != "Columbia 定时复查即将开始" {
+		t.Fatal(cards.cards)
 	}
 	eid := created["execution_id"].(string)
 	workspaceExecutionHTTP(t, f, "PUT", "/me/executions/"+eid+"/display-name", "name", map[string]any{"display_name": "离线核价任务"}, 200, true)
-	workspaceExecutionHTTP(t, f, "POST", "/me/executions/"+eid+"/notifications", "reminder", map[string]any{"recipient_id": binding.ID, "remind_at": due.Add(-time.Second)}, 200, true)
+	workspaceExecutionHTTP(t, f, "POST", "/me/executions/"+eid+"/notifications", "reminder", map[string]any{"recipient_id": immediateNotificationRecipient, "include_result": true}, 200, true)
 	listed := f.send(t, "GET", "/automation/my-review-schedules", f.login, "", nil, 200)
 	if len(listed["items"].([]any)) != 1 {
 		t.Fatal(listed)

@@ -1,10 +1,18 @@
 # 变更记录 / Changelog
 
+## 2026-12-15 · 飞书关联与通知本地候选
+
+五品牌任务支持按权限选择接收人、本人登录提醒、结果卡片、发送记录与重试。员工详情支持核对和撤销。未改真实绑定或线上版本。
+
 ## 独立维护响应与 Portal 恢复检查 / Maintenance responder and Portal recovery
 
 增加[独立维护程序](../backend/docs/API_CONTRACT.md#maintenance)和 Portal 维护提示。维护期间拒绝业务请求，恢复时重新检查身份和工作范围。GitHub 自动检查维护程序的依赖、编译结果和已知漏洞。本次交付不切换环境，也不变更迁移或版本登记。
 
 A standalone Go responder rejects business requests during maintenance. Portal checks session and scope before restoring the workspace. This change does not deploy the service or run migrations.
+
+## 2026-12-15 · Rituals 新品核价（源码候选，未发布）
+
+员工在工作站选择品牌 PDF、核对页码及商品标准。统一员工端只采集两个渠道的必要字段，中台核价后提供款号和规格差异、原文、历史及明细导出。已有五品牌配置仍可单独运行。本次未改数据库、公司配置、安装包版本或下载清单。
 
 ## 2026-12-15 · 计划维护与恢复 / Planned maintenance and recovery
 

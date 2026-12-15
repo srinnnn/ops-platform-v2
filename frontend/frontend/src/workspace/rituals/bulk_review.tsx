@@ -25,13 +25,15 @@ export function BulkReviewTable({candidates,decisions,disabled,onEdit,onChannels
   }
   const channels:ReviewRow['channels']=[];if(mini)channels.push('mini_program');if(wechat)channels.push('wechat_shop');
   function row(code:string,items:Candidate[]):ReviewRow|null{
+    const decision=decisions[code];
+    if(decision?.kind==='include')return decision.row;
     const d=value(code,items),price=decimalFen(d.amount);
     if(!d.name.trim()||!d.specification.trim()||price===null||!channels.length)return null;
     const regions=[...new Map(items.flatMap(c=>c.regions).map(r=>[JSON.stringify(r),r])).values()];
     if(!regions.length||regions.length>20)return null;
     return {code,name:d.name.trim(),specification:d.specification.trim(),price_minor:price,currency:'CNY',
       price_field:'base_sale_price',channels:[...channels],source_regions:regions,
-      confirmation_note:'整表批量确认：操作者统一确认本表名称、规格、最终基础销售价及适用渠道；不是逐条点击确认。'};
+      confirmation_note:'操作者已批量确认名称、规格、基础销售价及适用渠道。'};
   }
   const eligible=[...candidates].filter(([code])=>decisions[code]?.kind!=='exclude');
   const ready=eligible.map(([code,items])=>row(code,items)).filter((r):r is ReviewRow=>r!==null);
@@ -51,12 +53,12 @@ export function BulkReviewTable({candidates,decisions,disabled,onEdit,onChannels
     try{
       if(!ready.length)throw new Error('请先补齐名称、规格、明确价格，并至少选择一个渠道');
       await onConfirm(ready);
-    setMessage(`已批量确认 ${ready.length} 款${eligible.length>ready.length?`；另有 ${eligible.length-ready.length} 款信息不完整，仍待处理`:''}。请提交下方标准版本。`);}
+    setMessage(`已批量确认 ${ready.length} 款${eligible.length>ready.length?`；另有 ${eligible.length-ready.length} 款信息不完整，仍待处理`:''}。请核对范围后提交标准。`);}
     catch(e){
       setMessage(e instanceof Error?e.message:'批量确认失败，请重试');}finally{setBusy(false);}
   }
   return <div className="bulk-review">
-    <p>直接查看和修改整表，无需逐个打开详情。缺失或冲突字段留空，补齐后可再次批量确认；已排除的款号保持排除。</p>
+    <p>补齐空白项后可批量确认。选择“查看原文”可单独修改或排除商品。</p>
     <fieldset disabled={disabled||busy}><legend>批量确认适用渠道</legend>
       <label><input type="checkbox" checked={mini} onChange={e=>changeChannel('mini',e.target.checked)}/>小程序</label>{' '}
       <label><input type="checkbox" checked={wechat} onChange={e=>changeChannel('wechat',e.target.checked)}/>微信小店</label>
@@ -70,6 +72,7 @@ export function BulkReviewTable({candidates,decisions,disabled,onEdit,onChannels
           <input aria-label={`${code} 规格`} value={d.specification} disabled={excluded||disabled||busy} placeholder="补充规格／版本" onChange={e=>edit(code,items,'specification',e.target.value)}/>
         </td><td><input aria-label={`${code} 标准价`} value={d.amount} disabled={excluded||disabled||busy} placeholder="缺失／冲突" onChange={e=>edit(code,items,'amount',e.target.value)}/></td>
         <td><span>{excluded?'已排除':decision?.kind==='include'?'已确认':row(code,items)?'待确认':'需补充'}</span>
+          {decision?.kind==='include'&&decision.row.channels.length===1&&<small>仅{decision.row.channels[0]==='mini_program'?'小程序':'微信小店'}</small>}
           <button className="quiet" disabled={disabled||busy} onClick={()=>onSource(items[0])}>查看原文 {code}</button>
         </td></tr>;})])}</tbody></table></div>
     <button disabled={disabled||busy||!candidates.size} onClick={()=>void confirm()}>一键确认全部（{ready.length} 款完整记录）</button>

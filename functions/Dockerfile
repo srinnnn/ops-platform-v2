@@ -44,6 +44,7 @@ COPY --from=review-node /usr/local/bin/node /opt/review-node/bin/node
 COPY --from=review-node /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /opt/review-node/lib/
 COPY p4/*.py /app/p4/
 COPY p4/tools/anf/anf/domain.py p4/tools/anf/anf/workbooks.py p4/tools/anf/anf/prepared_input.py /app/p4/tools/anf/anf/
+COPY p4/tools/rituals/src/rituals_audit/ /app/p4/tools/rituals/src/rituals_audit/
 COPY p4/tools/bape/original/ /app/p4/tools/bape/original/
 COPY p4/brand_engines.mjs /app/p4/
 COPY p4/tools/rapido/price-review.js p4/tools/rapido/task-core.js p4/tools/rapido/rules-reader.js p4/tools/rapido/backend-core.js p4/tools/rapido/core.js p4/tools/rapido/mapped-review.js p4/tools/rapido/product-generator.js p4/tools/rapido/excel.js /app/p4/tools/rapido/

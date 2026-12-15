@@ -7,6 +7,7 @@ import {assertReviewTask,confirmReviewTask,readReviewSubmission,reviewSettingsCo
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import PilotReview from './PilotReview';
 import EnrolledReview from './EnrolledReview';
+import TaskNotificationHistory from './TaskNotificationHistory';
 
 export default function EmployeeThreeBrandTask({row,apps}:{row:DispatchRow;apps:Application[];brands:Brand[]}){
   const {user}=useAuth(),actor=user?.employee_id??'';
@@ -46,5 +47,6 @@ export default function EmployeeThreeBrandTask({row,apps}:{row:DispatchRow;apps:
     {!current.ready&&pending&&canWrite&&<button className="dw-button" disabled={busy} onClick={()=>void resume()}>{step?'重新保存任务设置':'核对原任务设置'}</button>}
     {tool==='bape'?<PilotReview key={key} brandId={row.brand_id} applicationId={row.application_id} employeeId={actor} canCreate={false} canExecute={canWrite&&current.ready} openTask={row.task_id} expectedExecution={row.execution_id}/>:
       <EnrolledReview key={key} shops={[{...scope,label:scope.shop_id,tool}]} employee={actor} actions={actions} openTask={row.task_id} expectedExecution={row.execution_id} onDenied={denied}/>}
+    <TaskNotificationHistory actor={actor} execution={row.execution_id}/>
   </section>;
 }

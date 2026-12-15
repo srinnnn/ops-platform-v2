@@ -34,7 +34,7 @@ func TestNotificationIdentityContractsKeepSelfAndAdminBoundaries(t *testing.T) {
 			items := props["items"].(map[string]any)
 			item := items["items"].(map[string]any)
 			fields := item["properties"].(map[string]any)
-			if items["maxItems"] != maximum || len(fields) != 2 || fields["recipient_id"] == nil || fields["display_name"] == nil || item["additionalProperties"] != false {
+			if items["maxItems"] != maximum || len(fields) != map[bool]int{true: 4, false: 2}[admin] || admin && (fields["employee_number"] == nil || fields["reason"] == nil) || fields["recipient_id"] == nil || fields["display_name"] == nil || item["additionalProperties"] != false {
 				t.Fatal("recipient response exposed extra fields or lost its unique/bounded projection")
 			}
 			if !admin && props["has_more"].(map[string]any)["const"] != false {

@@ -28,7 +28,7 @@ class TestP4Components(unittest.TestCase):
             with self.subTest(command=command), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder); collectors = root / 'collectors'
                 data = root / 'OpsPlatformAgent/data'; data.mkdir(parents=True)
-                for tool, ident in [('rapido','a'*32),('columbia','b'*32)]:
+                for tool, ident in [('rapido','a'*32),('columbia','b'*32),('rituals','c'*32)]:
                     target = collectors / tool; target.mkdir(parents=True)
                     (target / 'collector-manifest.json').write_text(json.dumps({'extension_id':ident}))
                 protocol= r'Software\Classes\ops-p4-review'
@@ -48,6 +48,28 @@ class TestP4Components(unittest.TestCase):
                         browser.return_value.start.assert_called_once()
                         self.assertEqual(saved[key],command)
                         self.assertEqual(saved[protocol],untouched_root)
+                        # A supported upgrade accepts precisely the old pair, never a foreign path.
+                        paths = [data / 'p4-native.json', data / 'p4-native-host.json']
+                        installed = [path.read_bytes() for path in paths]
+                        cfg, host = map(json.loads, installed)
+                        del cfg['origins']['chrome-extension://' + 'c'*32 + '/']
+                        del cfg['collector_channels']['rituals']
+                        host['allowed_origins'].pop()
+                        for path, value in zip(paths, (cfg,host)):
+                            path.write_bytes((json.dumps(value,ensure_ascii=False,indent=2)+'\n').encode())
+                        old = [path.read_bytes() for path in paths]
+                        active = data / 'p4-sessions' / 'rapido-collector.json'
+                        active.write_text('active')
+                        with self.assertRaises(RuntimeError):
+                            p4_components.setup_integration()
+                        self.assertEqual(old,[path.read_bytes() for path in paths])
+                        active.unlink()
+                        p4_components.setup_integration()
+                        self.assertEqual(installed,[path.read_bytes() for path in paths])
+                        paths[1].write_bytes(b'{}')
+                        with self.assertRaises(RuntimeError):
+                            p4_components.setup_integration()
+                        self.assertEqual(paths[1].read_bytes(),b'{}')
                     else:
                         with self.assertRaisesRegex(RuntimeError,'已有其他采集入口'):
                             p4_components.setup_integration()

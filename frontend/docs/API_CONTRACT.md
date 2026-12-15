@@ -249,7 +249,7 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 ### AF/HCO 原表准备与恢复
 
-当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，普通员工本人提醒及超级管理员选员工的规则不变。
+当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，五品牌共用下述通知规则。
 
 原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。仅当用户再次点击读取且确认原草稿为 `NOT_STAGED`、未冻结、身份及文件一致，才允许原键补传。可先选择已核对的工作表、标记与列，读取列值、预览与提交须等原件核验通过。其余状态不补传。筛选与预览沿现有接口传 `{preparation_id,selection}`，确认时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
 
@@ -265,9 +265,9 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 ### A17 通用任务提醒接线
 
-员工勾选“通过飞书提醒我”后，通过 `GET /me/task-notification-self?brand_id=...&application_id=...` 自动取得登录员工已核实的本人绑定，AF/HCO 活动复查默认选中本人，普通员工也可搜索并多选同一品牌应用范围内的员工。其他应用普通员工仍仅可选本人。超级管理员通过 `/me/task-notification-employees?brand_id=...&application_id=...&q=...` 搜索并选择员工，不能手填收件标识。仅唯一有效的本人绑定可以提交；未绑定、重复绑定或读取失败时阻止带提醒提交。创建入口保存品牌、应用、员工及授权快照；范围或授权快照改变立即撤销旧选择。定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
+员工勾选“通过飞书提醒我”后，通过 `GET /me/task-notification-self?brand_id=...&application_id=...` 自动取得登录员工已核实的本人绑定，AF、HCO、BAPE、Rapido、Columbia 复查默认选中本人。可按姓名或工号搜索并多选同品牌应用内有查看权限的在职员工。未关联显示原因。使用上次接收人时 GET /me/task-notification-last，由 Core 重查范围及绑定。其他应用普通员工仍仅可选本人。超级管理员通过 `/me/task-notification-employees?brand_id=...&application_id=...&q=...` 搜索并选择员工，不能手填收件标识。仅唯一有效的本人绑定可以提交；未绑定、重复绑定或读取失败时阻止带提醒提交。创建入口保存品牌、应用、员工及授权快照；范围或授权快照改变立即撤销旧选择。五品牌复查定时由服务端向本人提前五分钟提醒，其他定时执行传明确 RFC3339 提醒时间；立即执行省略 `remind_at`，由配对 Core 0023 记录立即语义，前端不生成伪定时。
 
-既有本机复查入口确认并取得真实 `execution_id` 后，调用 `POST /me/executions/{execution_id}/notifications`，AF/HCO 勾选提醒后提交 `{recipient_id,include_result:true,additional_recipient_ids?,remind_at?}`，首位以外至多再选 19 人。回读时一并核对完整名单与结果提醒选项。仅本人通知附登录后可见的结果入口，其他同事收到结论和文件归档状态。其他应用继续提交 `{recipient_id,remind_at?}`，携带持久保存的 `Operation-Id` 与 `Idempotency-Key`。首次响应和同键重放响应不视为送达证明：读取原 `/operations/{operation_id}` 的 COMMITTED 回执，再 GET 同执行通知核对原接收人、时间和模式，按服务端 `result_ref.execution_id` 核对对象及版本并完成 OBJECT_VERIFIED，释放写入门禁。通知 ACCEPTED、UNKNOWN、SUPPRESSED 等保持 Core 原语义，页面保存成功不等于飞书送达。
+既有本机复查入口确认并取得真实 `execution_id` 后，调用 `POST /me/executions/{execution_id}/notifications`，五品牌复查勾选提醒后提交 `{recipient_id,include_result:true,additional_recipient_ids?,remind_at?}`，首位以外至多再选 19 人。回读时一并核对完整名单与结果提醒选项。仅本人通知附登录后可见的结果入口，其他同事仅收到授权摘要。详情从同路径 /history 读取投递状态，仅对明确拒绝且无消息编号的记录确认后 POST /retry，待确认只读原回执。员工管理通过 /employees/{employee_id}/feishu-identity 查看状态，/recheck 重新匹配，/revoke 按当前关联编号和版本撤销。其他应用继续提交 `{recipient_id,remind_at?}`，携带持久保存的 `Operation-Id` 与 `Idempotency-Key`。首次响应和同键重放响应不视为送达证明：读取原 `/operations/{operation_id}` 的 COMMITTED 回执，再 GET 同执行通知核对原接收人、时间和模式，按服务端 `result_ref.execution_id` 核对对象及版本并完成 OBJECT_VERIFIED，释放写入门禁。通知 ACCEPTED、UNKNOWN、SUPPRESSED 等保持 Core 原语义，页面保存成功不等于飞书送达。
 
 断线恢复仅查询原操作回执；PENDING/UNKNOWN/NOT_APPLIED 不自动换键重送。原回执不存在时才使用原键提交。草稿POST响应丢失后按原草稿键与文件身份恢复并绑定准备设置，历史任务不能继承新任务的接收人。默认基础版仍拒绝未发布历史业务入口；本机 local-biore 接线不代表专项发布获准。
 

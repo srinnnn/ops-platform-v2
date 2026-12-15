@@ -6,6 +6,7 @@ import {bioreApp, bioreBrand} from '../api/p4';
 import {brandName, type Application, type Brand} from './catalog';
 import {workflowTemplateEndpoint,isAnfReviewPreset,type AnfReviewPreset,type WorkflowTemplate} from './workflowTemplate';
 import {findLocalPreparation, saveLocalPreparation} from './reviewNavigation';
+import {isRituals} from './rituals/task';
 import {registeredReviewTool,useReviewShops} from './reviewEnrollment';
 import type {ReviewFlow} from './reviewTaskSubmission';
 import {validExecutionName} from '../api/executionNames';
@@ -62,6 +63,7 @@ const unavailable = {
   DEPENDENCY_UNAVAILABLE: '该应用的执行服务暂不可用。',
 };
 const LocalBioreReview = import.meta.env.MODE === 'local-biore' ? lazy(() => import('./BioreReview')) : undefined;
+const RitualsWorkspace=lazy(()=>import('./RitualsWorkspace'));
 const EnrolledReview=lazy(()=>import('./EnrolledReview'));
 const PilotReview=lazy(()=>import('./PilotReview'));
 const AnfReviewPreparation = lazy(() => import('./AnfReviewPreparation'));
@@ -73,7 +75,7 @@ type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'ANF_HCO_REVIEW';
+  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'RITUALS_REVIEW' | 'ANF_HCO_REVIEW';
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
@@ -158,8 +160,10 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const application = applications.find(app => app.application_id === params.get('application_id'));
   const appId = application?.application_id || '';
   const canOpenValidation=Boolean(employee&&directory&&module==='P1'&&appId===PLATFORM_VALIDATION_APP);
+  const canOpenRituals=Boolean(employee&&directory&&module==='P4'&&isRituals(brand,appId)&&application?.actions.includes('file.upload'));
   const canOpenCollector=Boolean(employee&&directory&&module==='P4'&&registeredReviewTool(brand,appId)&&application?.actions.includes('file.upload'));
   const canOpenAnf=Boolean(employee&&directory&&module==='P4'&&appId===anfApplication&&anfBrands.has(brand));
+  const reviewNotifications=canOpenAnf || canOpenCollector;
   useEffect(()=>{
     validationRequest.current?.abort();validationRunning.current=false;setValidationBusy(false);setValidationPending(null);setPreparationError('');
     if(!canOpenValidation||!employee||!brand)return;
@@ -172,12 +176,13 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
     brand === bioreBrand && module === 'P4' && appId === bioreApp && application?.actions.includes('file.upload'));
   const revision = application?.revision;
-  const key = JSON.stringify([brand, module, appId, revision, canExecute]);
+  const key = JSON.stringify([employee, isSuperadmin, brand, module, appId, revision, canExecute]);
   const accessSnapshot = directory?.accessSnapshot;
   const selectRecipient=useCallback((choice:RecipientChoice|undefined)=>{
     setRecipient(choice?{choice,key,snapshot:accessSnapshot}:undefined);
   },[key,accessSnapshot]);
   const approvalScope = JSON.stringify([employee, brand, module, params.get('application_id')]);
+  const [ritualsAccess,setRitualsAccess]=useState<{scope:string;actions:string[]}>();
   const [approvedReviewScope, setApprovedReviewScope] = useState<string>();
   const [access, setAccess] = useState<{key:string; snapshot?:object; response?:TaskEntry; error?:string;denied?:boolean} | null>(null);
   const [attempt, refresh] = useState(0);
@@ -191,20 +196,21 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !((canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
+          (response.reason === 'AVAILABLE' ? !((canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
       setAccess({key, snapshot:accessSnapshot, response});
+      setRitualsAccess(response.entry==='RITUALS_REVIEW'&&application?{scope:approvalScope,actions:application.actions}:undefined);
       setApprovedReviewScope(response.reason === 'AVAILABLE' ? approvalScope : undefined);
     }).catch(error => {
       if (controller.signal.aborted) return;
       const denied=error instanceof ApiError&&[401,403,404].includes(error.status);
-      if(denied||!(canOpenCollector||canOpenAnf))setApprovedReviewScope(undefined);
+      if(denied||!(canOpenCollector||canOpenAnf||canOpenRituals))setApprovedReviewScope(undefined);
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -232,7 +238,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const templateReady = !templateId || Boolean(selectedTemplate);
   const validPlannedTime = plannedTime===null || Date.parse(plannedTime)>Date.now();
   const chosenRecipient=recipient?.key===key && recipient.snapshot===accessSnapshot?recipient.choice:undefined;
-  const validReminder=!notify || Boolean(chosenRecipient && (canOpenAnf || plannedTime===null || reminderTime && Date.parse(reminderTime)>Date.now() && Date.parse(reminderTime)<=Date.parse(plannedTime)));
+  const validReminder=!notify || Boolean(chosenRecipient && (reviewNotifications || plannedTime===null || reminderTime && Date.parse(reminderTime)>Date.now() && Date.parse(reminderTime)<=Date.parse(plannedTime)));
   async function submitValidation(){
     if(!canLaunch||!canOpenValidation||!employee||validationRunning.current||sensitive)return;
     const controller=new AbortController();validationRequest.current=controller;validationRunning.current=true;setValidationBusy(true);setPreparationError('');
@@ -267,7 +273,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   function openCollectorPreparation(){
     if(!canLaunch||!canOpenCollector||sensitive||!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady)return;
     setCollectorPreparation({scope:approvalScope,application:application!,flow:{taskName:taskName.trim(),plannedTime,
-      ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient,...(plannedTime&&reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}}:{})}});
+      ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient}}:{})}});
   }
     function openAnfPreparation() {
     if (!canLaunch || !canOpenAnf || !application?.actions.includes('file.upload') || sensitive ||
@@ -282,6 +288,21 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const preparation=findLocalPreparation(employee,location.state?.localPreparationId,params.get('task_id'));
   const rechecking = approvedReviewScope === approvalScope &&
     !directory?.error && (directory?.loading || ((canOpenLocalBiore||canOpenAnf) && canExecute && !current));
+  const ritualsEnabled=canOpenRituals&&current?.response?.reason==='AVAILABLE'&&current.response.entry==='RITUALS_REVIEW';
+  const ritualsRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
+    Boolean(directory?.loading||(canOpenRituals&&canExecute&&(!current||current.error&&!current.denied)));
+  if(employee&&ritualsAccess?.scope===approvalScope&&(ritualsEnabled||ritualsRechecking)){
+    return <>
+      {!ritualsEnabled&&(current?.error?<p role="alert">{current.error} <button type="button" onClick={()=>refresh(n=>n+1)}>重新核对授权</button></p>:<p role="status">正在核对品牌授权，已填写的内容会保留。</p>)}
+      <div hidden={!ritualsEnabled} inert={!ritualsEnabled}>
+        <Suspense fallback={<p role="status">正在打开新品核价…</p>}>
+          <RitualsWorkspace key={approvalScope} brandId={brand} employee={employee} actions={ritualsAccess.actions}
+            suspended={!ritualsEnabled} initialBatch={taskName.trim()} openTask={params.get('task_id')||undefined}
+            onDenied={collectorDenied} onBack={()=>choose(module)}/>
+        </Suspense>
+      </div>
+    </>;
+  }
   if(employee&&collectorPreparation?.scope===approvalScope&&(collectorEnabled||collectorRechecking)){
     const flow={...collectorPreparation.flow,onSubmitted:()=>{window.dispatchEvent(new Event(platformTasksChanged));onClose?.();}};
     const collectorApp=application??collectorPreparation.application;
@@ -355,7 +376,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {appId && !canExecute && <p>{unavailable.NO_EXECUTE_PERMISSION}</p>}
     {appId && canExecute && !current && <p role="status">正在核对应用执行资格…</p>}
     {current?.error && <p role="alert">{current.error} <button className="dw-button" onClick={() => {setAccess(null); refresh(value => value + 1);}}>重新核对</button></p>}
-    {directory && <TaskTiming review={canOpenAnf} notify={notify} initialPlan={plannedTime}
+    {directory && <TaskTiming review={reviewNotifications} notify={notify} initialPlan={plannedTime}
       onSchedule={setPlannedTime} onReminder={setReminderTime}/>}
     {directory && !canReadTemplates && <div className="dw-task-scope"><label>使用模板（可选）
       <select disabled><option>不使用模板</option></select></label></div>}
@@ -364,8 +385,8 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {directory && <>
       <p className="task-create-note">模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。</p>
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>setNotify(event.target.checked)}/>
-        {canOpenAnf && plannedTime?'通过飞书发送复查结果':isSuperadmin || canOpenAnf?'通过飞书发送提醒':'通过飞书提醒我'}</label>
-      {notify && <TaskNotificationFields scheduledReview={Boolean(canOpenAnf && plannedTime)} key={key} employee={employee??''} isSuperadmin={isSuperadmin} brand={brand} app={appId} allowed={Boolean(current?.response && canExecute && scopeReady && current.response.reason!=='NO_EXECUTE_PERMISSION')} accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}
+        {reviewNotifications && plannedTime?'通过飞书发送复查结果':isSuperadmin || reviewNotifications?'通过飞书发送提醒':'通过飞书提醒我'}</label>
+      {notify && <TaskNotificationFields scheduledReview={Boolean(reviewNotifications && plannedTime)} key={key} employee={employee??''} isSuperadmin={isSuperadmin} brand={brand} app={appId} allowed={Boolean(current?.response && canExecute && scopeReady && (!reviewNotifications ? current.response.reason!=='NO_EXECUTE_PERMISSION' : canLaunch && application?.actions.includes('file.upload')))} accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}
       <label className="task-create-check"><input type="checkbox" checked={sensitive} onChange={event=>setSensitive(event.target.checked)}/>此任务包含敏感操作（如发布、正式配置变更）</label>
       <p className="task-create-note" role={sensitive?'alert':undefined}>{sensitive?'该应用尚未接入敏感操作审批，暂不能创建此类任务。':'敏感操作不会因选择立即执行而自动越过审批。系统会在执行前暂停并要求有权限的员工确认。'}</p>
     </>}

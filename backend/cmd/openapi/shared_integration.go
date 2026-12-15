@@ -143,7 +143,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 	case "/api/core/v1/automation/my-review-resources", "/api/core/v1/automation/my-review-executions/{task_id}":
 		op["description"] = "Employee session: online brand-scoped paired P4 agents and portable_review_available for the exact current brand and application."
 		if path == "/api/core/v1/automation/my-review-executions/{task_id}" {
-			op["description"] = "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task."
+			op["description"] = "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. Only verified Rituals completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256."
 		} else {
 			params = append(params, map[string]any{"in": "query", "name": "task_type", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"review", "anf_activity_list"}}})
 		}
@@ -213,7 +213,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			responses["404"] = map[string]any{"description": "No matching part visible to this task owner"}
 		}
 		delete(responses, "409")
-	case "/api/core/v1/me/task-notification-self", "/api/core/v1/me/task-notification-employees":
+	case "/api/core/v1/me/task-notification-last", "/api/core/v1/me/task-notification-self", "/api/core/v1/me/task-notification-employees":
 		notificationIdentityOperation(op, responses, path, params)
 	case "/api/core/v1/me/task-notification-recipients":
 		op["description"] = "Current employee's authorized legacy directory in the exact brand, module, application and recipient-kind scope. Literal case-insensitive name prefix, maximum 20 results. Reading this directory does not grant permission to send; legacy scoped recipients require superadmin send authorization."

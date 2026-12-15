@@ -12,6 +12,14 @@
 !p4/tools/anf/anf/
 !p4/tools/anf/anf/domain.py
 !p4/tools/anf/anf/workbooks.py
+!p4/tools/rituals/
+!p4/tools/rituals/src/
+!p4/tools/rituals/src/rituals_audit/
+!p4/tools/rituals/src/rituals_audit/__init__.py
+!p4/tools/rituals/src/rituals_audit/models.py
+!p4/tools/rituals/src/rituals_audit/batch.py
+!p4/tools/rituals/src/rituals_audit/pdf_source.py
+!p4/tools/rituals/src/rituals_audit/pdf_standard.py
 !p4/tools/bape/
 !p4/tools/bape/original/
 !p4/tools/bape/original/*.py

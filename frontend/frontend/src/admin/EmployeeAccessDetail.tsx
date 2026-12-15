@@ -24,8 +24,8 @@ async function readScope(employee:string, brand:DirectoryBrand, signal:AbortSign
   return {brand,member:membership.effective,modules};
 }
 
-export default function EmployeeAccessDetail({employeeId,status,role}:{
-  employeeId:string;status:string;role:boolean;
+export default function EmployeeAccessDetail({employeeId,workId,uacId,status,role}:{
+  employeeId:string;workId:string;uacId:string;status:string;role:boolean;
 }) {
   const [scopes,setScopes]=useState<Scope[]>();
   const [failed,setFailed]=useState(false);
@@ -46,7 +46,8 @@ export default function EmployeeAccessDetail({employeeId,status,role}:{
   },[employeeId]);
   return <>
     <dl className="dw-dispatch-detail">
-      <dt>账号</dt><dd>{employeeId}</dd><dt>账号状态</dt><dd>{status==='ACTIVE'?'有效':status==='INACTIVE'?'停用':'待核实'}</dd>
+      <dt>工号 ID</dt><dd>{workId}</dd><dt>UAC 回传 ID</dt><dd>{uacId}</dd>
+      <dt>账号状态</dt><dd>{status==='ACTIVE'?'有效':status==='INACTIVE'?'停用':'待核实'}</dd>
       <dt>角色</dt><dd>{role?'超级管理员':'员工'}</dd>
       <dt>品牌授权</dt><dd>{scopes ? scopes.map(({brand})=>brand.display_name || brand.name).join('、') || '暂无' : failed?'无法读取':'读取中…'}</dd>
       <dt>模块授权</dt><dd>{scopes ? scopes.filter(s=>s.modules.length).map(({brand,modules})=>

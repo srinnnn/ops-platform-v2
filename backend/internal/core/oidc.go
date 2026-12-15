@@ -472,6 +472,9 @@ func (a *App) oidcCallback(r *http.Request) (any, error) {
 		if err := tx.Create(&s).Error; err != nil {
 			return err
 		}
+		if err := a.recordVerifiedLogin(tx, employee.ID, identity, profile); err != nil {
+			return err
+		}
 		if err := writeAudit(tx, "AUTHENTICATION", Principal{Kind: "employee", EmployeeID: employee.ID}, "identity.login.success", "", "", "success", map[string]any{"employee_id": employee.ID, "request_id": serverRequestID(r), "match_method": matchMethod}); err != nil {
 			diag.Reason = "audit_write_failed"
 			return err

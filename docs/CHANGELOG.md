@@ -1,5 +1,9 @@
 # 变更记录 / Changelog
 
+## 2026-12-15 · 飞书关联与通知本地候选
+
+五品牌任务支持按权限选择接收人、本人登录提醒、结果卡片、发送记录与重试。员工详情支持核对和撤销。未改真实绑定或线上版本。
+
 ## 独立维护响应与 Portal 恢复检查 / Maintenance responder and Portal recovery
 
 增加[独立维护程序](../backend/docs/API_CONTRACT.md#maintenance)和 Portal 维护提示。维护期间拒绝业务请求，恢复时重新检查身份和工作范围。GitHub 自动检查维护程序的依赖、编译结果和已知漏洞。本次交付不切换环境，也不变更迁移或版本登记。

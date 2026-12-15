@@ -1,47 +1,77 @@
 import React, {useEffect, useState} from 'react';
+import {registeredReviewTool} from './reviewEnrollment';
 import {coreRequest} from '../api/core';
 
 export type RecipientChoice = {kind:'person'|'group'; recipient_id:string;include_result?:true;additional_recipient_ids?:string[]};
-type Recipient = {recipient_id:string; display_name:string};
-interface Directory {state:'NOT_CONNECTED'|'UNAVAILABLE'|'AVAILABLE'; items:Recipient[]; has_more:boolean}
+type Recipient = {recipient_id:string; display_name:string; employee_number?:string; reason?:string};
+interface Directory {state:'NOT_CONNECTED'|'UNAVAILABLE'|'AVAILABLE'; items:Recipient[]; has_more:boolean;reason?:string}
+type DirectorySource='self'|'employees'|'last';
+const reasons:Record<string,string>={
+  NO_NUMBER:'缺少工号，请联系管理员补齐',
+  NO_PERMISSION:'飞书通讯录权限不足，请联系管理员核对',
+  CONFLICT:'飞书身份冲突，需管理员核对',
+  UNBOUND:'尚未关联飞书账号',
+  DISABLED:'员工账号已停用',
+  REVOKED:'飞书关联已撤销',
+  UNAVAILABLE:'暂时无法核对飞书账号，请稍后重试',
+};
+function unavailableReason(reason:string|undefined){
+  return reason && Object.hasOwn(reasons,reason)?reasons[reason]:reasons.UNAVAILABLE;
+}
+function employeeLabel(item:Recipient){
+  return item.display_name+(item.employee_number?' · '+item.employee_number:'');
+}
 
 type FieldProps = {
   scheduledReview?:boolean;
   employee:string;brand:string;app:string;allowed:boolean;isSuperadmin?:boolean;accessSnapshot?:object;onSelection?:(choice:RecipientChoice|undefined)=>void;
 };
-function useDirectory({employee,brand,app,allowed,accessSnapshot}:FieldProps, isSuperadmin:boolean, query:string) {
+async function loadDirectory(brand:string,app:string,source:DirectorySource,signal:AbortSignal,term=''){
+  const params=new URLSearchParams({brand_id:brand,application_id:app});
+  if(source==='employees')params.set('q',term);
+  const value=await coreRequest<Directory>('/me/task-notification-'+source+'?'+params,{signal});
+  const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  if(!['AVAILABLE','NOT_CONNECTED','UNAVAILABLE'].includes(value.state) || !Array.isArray(value.items) ||
+    typeof value.has_more!=='boolean' || value.items.length>(source==='self'?1:20) ||
+    (value.reason!==undefined && (typeof value.reason!=='string'||value.state==='AVAILABLE')) ||
+    (value.state!=='AVAILABLE' && (value.items.length!==0 || value.has_more)) ||
+    (source!=='employees' && value.has_more) ||
+    (source==='self' && value.state==='AVAILABLE' && value.items.length!==1))throw Error('Invalid recipient response');
+  const seen=new Set<string>();
+  for(const item of value.items){
+    if(!item || typeof item.display_name!=='string' || !item.display_name.trim() ||
+      item.employee_number!==undefined && typeof item.employee_number!=='string')throw Error('Invalid employee');
+    if(source==='employees' && item.recipient_id==='' && typeof item.reason==='string' && item.reason)continue;
+    if(typeof item.recipient_id!=='string' || !uuid.test(item.recipient_id) || seen.has(item.recipient_id) ||
+      item.reason!==undefined)throw Error('Invalid recipient');
+    seen.add(item.recipient_id);
+  }
+  return value;
+}
+function useDirectory({employee,brand,app,allowed,accessSnapshot}:FieldProps, search:boolean, query:string) {
   const [result,setResult]=useState<{key:string;accessSnapshot?:object;value:Directory}>();
-  const term=isSuperadmin?query.trim():'';
-  const key=JSON.stringify([employee,brand,app,isSuperadmin,term]);
+  const term=search?query.trim():'';
+  const key=JSON.stringify([employee,brand,app,search,term]);
   const enabled=allowed && Boolean(employee && brand && app);
-  const searchable=enabled && (!isSuperadmin || [...term].length>=2 && [...term].length<=40);
+  const searchable=enabled && (!search || [...term].length>=2 && [...term].length<=40);
 
   useEffect(()=>{
     setResult(undefined);
     if(!searchable)return;
     const controller=new AbortController();
-    const params=new URLSearchParams({brand_id:brand,application_id:app});
-    if(isSuperadmin)params.set('q',term);
-    coreRequest<Directory>((isSuperadmin?'/me/task-notification-employees?':'/me/task-notification-self?')+params,{signal:controller.signal}).then(value=>{
-      if(controller.signal.aborted)return;
-      if(!['AVAILABLE','NOT_CONNECTED','UNAVAILABLE'].includes(value.state) || !Array.isArray(value.items) ||
-        typeof value.has_more!=='boolean' || value.items.length>(isSuperadmin?20:1) ||
-        value.items.some(r=>!r || typeof r.recipient_id!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(r.recipient_id) || typeof r.display_name!=='string' || !r.display_name.trim()) ||
-        new Set(value.items.map(r=>r.recipient_id)).size!==value.items.length ||
-        (value.state!=='AVAILABLE' && (value.items.length!==0 || value.has_more)) ||
-        (!isSuperadmin && (value.has_more || value.state==='AVAILABLE' && value.items.length!==1)))throw Error('Invalid recipient response');
-      setResult({key,accessSnapshot,value});
+    loadDirectory(brand,app,search?'employees':'self',controller.signal,term).then(value=>{
+      if(!controller.signal.aborted)setResult({key,accessSnapshot,value});
     }).catch(()=>{if(!controller.signal.aborted)setResult({key,accessSnapshot,value:{state:'UNAVAILABLE',items:[],has_more:false}});});
     return ()=>controller.abort();
-  },[brand,app,key,searchable,isSuperadmin,term,accessSnapshot]);
+  },[brand,app,key,searchable,search,term,accessSnapshot]);
   const value=searchable && result?.key===key && result.accessSnapshot===accessSnapshot ? result.value : undefined;
   return {value,key,enabled};
 }
 
 export default function TaskNotificationFields(props:FieldProps) {
   const {employee,brand,app,isSuperadmin=false}=props;
-  const review=app==='p4-anf-hco-review' && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand);
-  return review?<ReviewRecipients key={JSON.stringify([employee,brand,isSuperadmin,props.allowed])} {...props}/>:<SingleRecipient {...props}/>;
+  const review=registeredReviewTool(brand,app) || app==='p4-anf-hco-review' && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand);
+  return review?<ReviewRecipients key={JSON.stringify([employee,brand,app,isSuperadmin,props.allowed])} {...props}/>:<SingleRecipient {...props}/>;
 }
 
 function SingleRecipient(props:FieldProps) {
@@ -56,44 +86,86 @@ function SingleRecipient(props:FieldProps) {
     {choice && <input type="hidden" name="recipient_id" value={choice.recipient_id}/>}
     {isSuperadmin && <label>选择接收员工<input type="search" placeholder="搜索员工" maxLength={40} disabled={!enabled}
       value={choice?.display_name??query} onChange={event=>{setQuery(event.target.value);setSelected(undefined);}}/></label>}
-    {isSuperadmin && !choice && value?.items.map(r=><button key={r.recipient_id} type="button" className="dw-button"
-      onClick={()=>setSelected({key,id:r.recipient_id,accessSnapshot})}>{r.display_name}{value.items.some(o=>o.recipient_id!==r.recipient_id && o.display_name===r.display_name)&&' · '+r.recipient_id}</button>)}
-    {!isSuperadmin && enabled && !choice && <small role="status">{!value?'正在核对你的飞书账号…':value.state==='NOT_CONNECTED'?'你的飞书账号尚未绑定。':'暂时无法读取你的飞书账号。'}</small>}
+    {isSuperadmin && !choice && value?.items.map((r,index)=><button disabled={!r.recipient_id} key={r.recipient_id || 'unbound-'+index} type="button" className="dw-button"
+      onClick={()=>setSelected({key,id:r.recipient_id,accessSnapshot})}>{employeeLabel(r)}{!r.recipient_id?' · '+unavailableReason(r.reason):!r.employee_number && value.items.some(o=>o!==r && o.display_name===r.display_name)&&' · '+r.recipient_id}</button>)}
+    {!isSuperadmin && enabled && !choice && <small role="status">{!value?'正在核对你的飞书账号…':value.reason?unavailableReason(value.reason)+'。':value.state==='NOT_CONNECTED'?'你的飞书账号尚未绑定。':'暂时无法读取你的飞书账号。'}</small>}
     {isSuperadmin && value && !choice && <small role="status">{value.state==='NOT_CONNECTED'?'员工飞书账号尚未绑定。':value.state==='UNAVAILABLE'?'暂时无法读取员工飞书账号。':!value.items.length?'没有匹配的员工。':value.has_more?'请继续输入以缩小范围。':''}</small>}
   </div>;
 }
 
 function ReviewRecipients(props:FieldProps) {
-  const {accessSnapshot,onSelection}=props;
+  const {brand,app,accessSnapshot,onSelection}=props;
   const [query,setQuery]=useState('');
   const {value:self,enabled}=useDirectory(props,false,'');
   const {value:matches}=useDirectory(props,true,query);
   const [selection,setSelection]=useState<{snapshot?:object;items:Recipient[]}>();
+  const [checking,setChecking]=useState(false);
+  const [notice,setNotice]=useState('');
+  const pending=React.useRef<AbortController|null>(null);
+  useEffect(()=>{
+    setSelection(undefined);
+    setNotice('');
+    setChecking(false);
+    return ()=>{pending.current?.abort();pending.current=null;};
+  },[accessSnapshot]);
+  async function reuseLast(){
+    if(!enabled || !self || pending.current)return;
+    const controller=new AbortController();
+    pending.current=controller;
+    setChecking(true);
+    setNotice('');
+    try{
+      const last=await loadDirectory(brand,app,'last',controller.signal);
+      if(controller.signal.aborted)return;
+      if(last.state==='UNAVAILABLE')throw Error('Unavailable');
+      if(!last.items.length){
+        setNotice('上次没有可复用的接收人，当前选择已保留。');
+        return;
+      }
+      setQuery('');
+      setSelection({snapshot:accessSnapshot,items:last.items});
+      setNotice('已按当前权限选中 '+last.items.length+' 人，请核对名单。');
+    }catch{
+      if(!controller.signal.aborted)setNotice('暂时无法核对上次的名单，当前选择已保留，请稍后重试。');
+    }finally{
+      if(!controller.signal.aborted){pending.current=null;setChecking(false);}
+    }
+  }
   const owner=self?.state==='AVAILABLE'?self.items[0]:undefined;
   const items=React.useMemo(()=>selection && selection.snapshot===accessSnapshot ? selection.items : owner?[owner]:[],
     [selection,accessSnapshot,owner]);
   useEffect(()=>{
     const [first,...others]=items;
-    onSelection?.(enabled && first?{kind:'person',recipient_id:first.recipient_id,include_result:true,
+    onSelection?.(enabled && !checking && first?{kind:'person',recipient_id:first.recipient_id,include_result:true,
       ...(others.length?{additional_recipient_ids:others.map(item=>item.recipient_id)}:{})}:undefined);
-  },[items,onSelection,enabled]);
+  },[items,onSelection,enabled,checking]);
   const selected=new Set(items.map(item=>item.recipient_id));
   const candidates=matches?.items.filter(item=>!selected.has(item.recipient_id) && item.recipient_id!==owner?.recipient_id)??[];
   const choices=[...(owner?[owner]:[]),...items.filter(item=>item.recipient_id!==owner?.recipient_id),...candidates];
-  return <div className="dw-task-scope task-create-scope" role="group" aria-label="飞书接收人">
-    <small>{props.scheduledReview?'所选员工只接收复查结论，':'所选员工会收到任务提醒和复查结论，'}结果文件仅任务本人可从提醒中打开。</small>
-    {enabled && !owner && <small role="status">{!self?'正在核对你的飞书账号…':self.state==='NOT_CONNECTED'?'你的飞书账号尚未绑定。':'暂时无法读取你的飞书账号。'}</small>}
-    <label>添加接收人<input type="search" placeholder="输入至少两个字搜索员工" maxLength={40}
-      disabled={!enabled || !self} value={query} onChange={event=>setQuery(event.target.value)}/></label>
-    {choices.map(item=>{
+  return <div className="dw-task-scope task-create-scope task-create-recipients" role="group" aria-label="飞书接收人">
+    <small>{props.scheduledReview?'所选员工只接收复查结论。':'所选员工会收到任务提醒和复查结论。'}登录授权提醒和结果文件入口仅发送给任务本人。</small>
+    {enabled && !owner && <small role="status">{!self?'正在核对你的飞书账号…':
+      '本人无法接收提醒，'+unavailableReason(self.reason ?? (self.state==='NOT_CONNECTED'?'UNBOUND':'UNAVAILABLE'))+'。可选择其他员工或取消勾选飞书通知。'}</small>}
+    <label>添加接收人<input type="search" placeholder="输入姓名或工号，至少两个字符" maxLength={40}
+      disabled={!enabled || !self || checking} value={query} onChange={event=>setQuery(event.target.value)}/></label>
+    <button className="dw-button" type="button" disabled={!enabled || !self || checking}
+      onClick={()=>void reuseLast()}>{checking?'正在核对权限…':'使用上次接收人'}</button>
+    {notice && <small role="status">{notice}</small>}
+    {choices.map((item,index)=>{
       const checked=selected.has(item.recipient_id);
-      return <label key={item.recipient_id}><input type="checkbox" checked={checked}
-        disabled={!checked && items.length>=20}
-        onChange={()=>setSelection({snapshot:accessSnapshot,items:checked?items.filter(i=>i.recipient_id!==item.recipient_id):[...items,item]})}/>
-        {item===owner?'本人 · ':''}{item.display_name}{choices.some(i=>i!==item && i.display_name===item.display_name)&&' · '+item.recipient_id}</label>;
+      const ambiguous=item!==owner && !item.employee_number && choices.some(i=>i!==item && i.display_name===item.display_name);
+      return <label key={item.recipient_id || 'unbound-'+index}><input type="checkbox" checked={checked}
+        disabled={checking || !item.recipient_id || !checked && (items.length>=20 || ambiguous)}
+        onChange={()=>{
+          setNotice('');
+          setSelection({snapshot:accessSnapshot,items:checked?items.filter(i=>i.recipient_id!==item.recipient_id):[...items,item]});
+        }}/>
+        {item===owner?'本人 · ':''}{employeeLabel(item)}
+        {!item.recipient_id?' · '+unavailableReason(item.reason):ambiguous?' · 同名，请核对工号':''}</label>;
     })}
-    <small role="status">{items.length===20?'已选满 20 人。':matches && matches.state!=='AVAILABLE'?'暂时无法读取员工飞书账号。':
-      matches && !matches.items.length?'没有匹配的员工。':matches?.has_more?'请继续输入以缩小范围。':self && !items.length?'请至少选择一名接收人。':''}</small>
+    <small role="status">{items.length===20?'已选满 20 人。':matches && matches.state!=='AVAILABLE'?unavailableReason(matches.reason)+'。':
+      matches && !matches.items.length?'没有匹配的员工。':matches?.has_more?'请继续输入以缩小范围。':
+      query.trim() && !matches?([...query.trim()].length<2?'请至少输入两个字符。':'正在查找员工…'):self && !items.length?'请至少选择一名接收人。':''}</small>
   </div>;
 }
 

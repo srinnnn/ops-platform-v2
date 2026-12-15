@@ -1,5 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
+import TaskNotificationHistory from './TaskNotificationHistory';
+import {reviewApplication} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
@@ -65,7 +67,7 @@ function CoreTaskDetail({row, brands, apps}: {
   },[row,module]);
   if(failure)return <p role="alert">{failure}</p>;
   if(!detail)return <p role="status">正在读取任务详情…</p>;
-  return <dl className="dw-dispatch-detail">
+  return <><dl className="dw-dispatch-detail">
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
@@ -79,7 +81,15 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.error_code && errors[detail.error_code] && <><dt>异常原因</dt><dd>{errors[detail.error_code]}</dd></>}
     {detail.receipt && <><dt>回执编号</dt><dd>{detail.receipt.operation_id}</dd>
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
-  </dl>;
+  </dl>
+  {detail.application_id===reviewApplication && detail.module_id==='P4' &&
+    <ReviewNotifications execution={detail.execution_id}/>}
+  </>;
+}
+
+function ReviewNotifications({execution}:{execution:string}) {
+  const {user}=useAuth();
+  return <TaskNotificationHistory actor={user?.employee_id||''} execution={execution}/>;
 }
 
 function ValidationTaskDetail({row,brands,apps}:DetailProps){

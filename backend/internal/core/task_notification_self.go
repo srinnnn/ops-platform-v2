@@ -1,10 +1,10 @@
 package core
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -16,26 +16,17 @@ func (a *App) readNotificationSelfBinding(db *gorm.DB, employee string) (TaskNot
 	if a.Config.TaskNotifications == nil {
 		return zero, false, nil
 	}
-	var target Employee
-	if err := db.Take(&target, "id = ? AND status = ?", employee, "ACTIVE").Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return zero, false, nil
-		}
+	s, err := a.feishuIdentity(db, employee, false)
+	if err != nil {
 		return zero, false, err
 	}
-	var rows []TaskNotificationRecipientBinding
-	if err := db.Where("employee_id = ? AND brand_id = ? AND application_id = ? AND kind = ? AND provider_application_id = ? AND active = ?",
-		employee, "", "", "person", a.Config.TaskNotifications.AppID, true).Limit(2).Find(&rows).Error; err != nil {
-		return zero, false, err
+	if s.view.Status == "BOUND" {
+		return s.bindings[0], true, nil
 	}
-	if len(rows) == 0 {
-		return zero, false, nil
-	}
-	if len(rows) != 1 || !recipientUUID.MatchString(rows[0].ID) || !directoryName.MatchString(rows[0].Name) ||
-		!strings.HasPrefix(rows[0].ProviderID, "ou_") || len(rows[0].ProviderID) < 5 {
+	if s.view.Status == "CONFLICT" {
 		return zero, false, fail("TASK_NOTIFICATION_RECIPIENT_INVALID", 422)
 	}
-	return rows[0], true, nil
+	return zero, false, nil
 }
 
 func authorizeNotificationSelfTarget(db *gorm.DB, ex Execution, targetID string) error {
@@ -44,7 +35,7 @@ func authorizeNotificationSelfTarget(db *gorm.DB, ex Execution, targetID string)
 	if err := authorizationLookup(db.Take(&actor, "id = ? AND status = ?", actorID, "ACTIVE").Error, "PERMISSION_DENIED", 403); err != nil {
 		return err
 	}
-	if actorID != targetID && !actor.Superadmin {
+	if actorID != targetID && (!actor.Superadmin || reviewNotificationScope(ex)) {
 		if !reviewNotificationScope(ex) {
 			return fail("PERMISSION_DENIED", 403)
 		}
@@ -53,11 +44,22 @@ func authorizeNotificationSelfTarget(db *gorm.DB, ex Execution, targetID string)
 		if err := lockNotificationAuthorization(db, peer); err != nil {
 			return err
 		}
-		return reviewRecipientAccess(db, ex.BrandID, targetID)
+		return reviewRecipientAccess(db, ex.BrandID, mapString(ex.Envelope, "application_id"), targetID)
 	}
 	// Hold the recipient's active state through the provider call as well. NOWAIT
 	// follows the existing send locks and avoids opposite cross-employee locks.
 	return authorizationLookup(notificationAuthLock(db).Take(&target, "id = ? AND status = ?", targetID, "ACTIVE").Error, "RESOURCE_NOT_FOUND", 404)
+}
+
+type employeeRecipient struct {
+	notificationRecipient
+	Number string `json:"employee_number,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+type employeeDirectory struct {
+	State   string              `json:"state"`
+	Items   []employeeRecipient `json:"items"`
+	HasMore bool                `json:"has_more"`
 }
 
 func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -67,12 +69,14 @@ func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principa
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	term := strings.ToLower(strings.TrimSpace(q.Get("q")))
 	if err != nil || len(q) != 3 || len(q["brand_id"]) != 1 || len(q["application_id"]) != 1 || len(q["q"]) != 1 ||
-		!validID(q.Get("brand_id")) || !validID(q.Get("application_id")) || !directoryName.MatchString(term) || utf8.RuneCountInString(term) < 2 || utf8.RuneCountInString(term) > 40 {
+		!validID(q.Get("brand_id")) || !validID(q.Get("application_id")) || !directoryName.MatchString(term) && !trustedEmployeeNumberPattern.MatchString(term) || utf8.RuneCountInString(term) < 2 || utf8.RuneCountInString(term) > 40 {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	ctx, cancel := auditQueryContext(r)
 	defer cancel()
 	db = db.WithContext(ctx)
+	brand, app := q.Get("brand_id"), q.Get("application_id")
+	review := notificationReviewPair(brand, app)
 	restricted := false
 	verify := func() error {
 		var actor Employee
@@ -80,7 +84,7 @@ func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principa
 			return err
 		}
 		restricted = !actor.Superadmin
-		if restricted && !anfActivityScope(q.Get("brand_id"), q.Get("application_id")) {
+		if restricted && !review {
 			return fail("PERMISSION_DENIED", 403)
 		}
 		return a.authorizeNotificationSelfScope(db, p, q.Get("brand_id"), q.Get("application_id"))
@@ -88,20 +92,36 @@ func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principa
 	if err := verify(); err != nil {
 		return nil, err
 	}
-	result := emptyDirectory("NOT_CONNECTED")
+	result := employeeDirectory{State: "NOT_CONNECTED", Items: []employeeRecipient{}}
 	if a.Config.TaskNotifications != nil {
 		mapped := db.Model(&TaskNotificationRecipientBinding{}).Select("employee_id").
 			Where("brand_id = ? AND application_id = ? AND kind = ? AND provider_application_id = ? AND active = ?", "", "", "person", a.Config.TaskNotifications.AppID, true).
 			Group("employee_id").Having("COUNT(*) = ?", 1)
-		result = emptyDirectory("AVAILABLE")
+		result.State = "AVAILABLE"
+		query := db.Where("status = ?", "ACTIVE")
+		pattern := "%" + strings.ReplaceAll(term, "_", "!_") + "%"
+		if review {
+			ok, err := hasFeishuIdentitySchema(db)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				numbers := db.Model(&TrustedEmployeeNumber{}).Select("employee_id").Where("active = ? AND verified_at > ? AND verified_at <= ? AND LOWER(employee_number) LIKE ? ESCAPE '!'", true, time.Time{}, now(), pattern)
+				query = query.Where("(LOWER(name) LIKE ? ESCAPE '!' OR id IN (?))", pattern, numbers)
+			} else {
+				query = query.Where("LOWER(name) LIKE ? ESCAPE '!'", pattern)
+			}
+		} else {
+			query = query.Where("LOWER(name) LIKE ? ESCAPE '!' AND id IN (?)", pattern, mapped)
+		}
 		for offset := 0; len(result.Items) < 21; offset += 21 {
 			var employees []Employee
-			if err := db.Where("status = ? AND LOWER(name) LIKE ? AND id IN (?)", "ACTIVE", "%"+term+"%", mapped).Order("name, id").Offset(offset).Limit(21).Find(&employees).Error; err != nil {
+			if err := query.Session(&gorm.Session{}).Order("name, id").Offset(offset).Limit(21).Find(&employees).Error; err != nil {
 				return nil, err
 			}
 			for _, employee := range employees {
-				if restricted {
-					err := reviewRecipientAccess(db, q.Get("brand_id"), employee.ID)
+				if review {
+					err := reviewRecipientAccess(db, brand, app, employee.ID)
 					if isAuthorizationDenial(err) {
 						continue
 					}
@@ -109,12 +129,17 @@ func (a *App) taskNotificationEmployees(db *gorm.DB, r *http.Request, p Principa
 						return nil, err
 					}
 				}
-				binding, found, err := a.readNotificationSelfBinding(db, employee.ID)
-				if err != nil || !found {
-					result = emptyDirectory("UNAVAILABLE")
-					break
+				item, err := a.employeeRecipient(db, employee)
+				if err != nil {
+					return nil, err
 				}
-				result.Items = append(result.Items, notificationRecipient{ID: binding.ID, Name: employee.Name})
+				if !review {
+					item.Number = ""
+				}
+				if item.Reason == "DISABLED" || !review && item.ID == "" {
+					continue
+				}
+				result.Items = append(result.Items, item)
 				if len(result.Items) == 21 {
 					break
 				}
@@ -174,12 +199,17 @@ func (a *App) taskNotificationSelf(db *gorm.DB, r *http.Request, p Principal) (a
 		return nil, err
 	}
 	result := emptyDirectory("NOT_CONNECTED")
-	binding, found, err := a.readNotificationSelfBinding(db, p.EmployeeID)
+	s, err := a.feishuIdentity(db, p.EmployeeID, false)
 	if err != nil {
-		result = emptyDirectory("UNAVAILABLE")
-	} else if found {
+		return nil, err
+	}
+	result.Reason = s.view.Status
+	if s.view.Status == "CONFLICT" {
+		result.State = "UNAVAILABLE"
+	}
+	if s.view.Status == "BOUND" {
 		result = emptyDirectory("AVAILABLE")
-		result.Items = append(result.Items, notificationRecipient{ID: binding.ID, Name: binding.Name})
+		result.Items = append(result.Items, notificationRecipient{ID: s.view.BindingID, Name: s.bindings[0].Name})
 	}
 	if err := a.authorizeNotificationSelfScope(db, p, brand, app); err != nil {
 		return nil, err

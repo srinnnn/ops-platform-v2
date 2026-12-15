@@ -490,6 +490,9 @@ func (a *App) oidcCallback(r *http.Request) (any, error) {
 		a.cleanupTransientCredential(r, ref)
 		return nil, e
 	}
+	if err := a.linkFeishuAfterLogin(r.Context(), employee.ID, a.lookupEmployeeNumber); err != nil {
+		a.reportMaintenanceFailure(MaintenanceFailure{Operation: "feishu_identity_login", Cause: err})
+	}
 	diag.Reason = "created"
 	return Result{Status: 302, Headers: map[string]string{"Location": a.Config.PublicOrigin + "/"}, Cookies: []*http.Cookie{secureCookie(sessionCookie, rawSession, ttl, true), secureCookie(csrfCookie, csrf, ttl, false), secureCookie(browserCookie, "", -1, true)}}, nil
 }

@@ -270,6 +270,8 @@ func (a *App) ValidateTaskNotificationRuntime() error {
 }
 
 func (a *App) registerTaskNotifications() {
+	a.Auth("GET /api/core/v1/me/executions/{execution_id}/notifications/history", a.notificationHistory)
+	a.Auth("POST /api/core/v1/me/executions/{execution_id}/notifications/retry", a.retryNotification)
 	a.Auth("POST /api/core/v1/me/executions/{execution_id}/notifications", a.createTaskNotification)
 	a.Auth("GET /api/core/v1/me/executions/{execution_id}/notifications", a.getTaskNotification)
 	a.Auth("POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations", a.cancelTaskNotification)
@@ -299,6 +301,14 @@ func (a *App) notificationExecution(tx *gorm.DB, p Principal, id string) (Execut
 	if err := authorizationLookup(tx.Take(&app, "id = ?", appID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return ex, err
 	}
+	_, canRead := a.platformTaskAccess(tx, p)
+	allowed, err := canRead(ex, platformTask{ID: ex.ID, Task: mapString(ex.Envelope, "task_id"), Brand: ex.BrandID, moduleID: app.ModuleID, App: appID})
+	if err != nil {
+		return ex, err
+	}
+	if !allowed {
+		return ex, fail("PERMISSION_DENIED", 403)
+	}
 	if err := authorizeWorkbenchUse(tx, p, ex.BrandID, app.ModuleID, appID); err != nil {
 		return ex, err
 	}
@@ -319,7 +329,7 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 	}
 	appID := mapString(ex.Envelope, "application_id")
 	self := binding.BrandID == "" && binding.ApplicationID == "" && binding.Kind == "person"
-	if !actor.Superadmin && !self {
+	if (!actor.Superadmin || reviewNotificationScope(ex)) && !self {
 		return binding, fail("PERMISSION_DENIED", 403)
 	}
 	if self {
@@ -407,7 +417,10 @@ func (a *App) persistTaskNotification(tx *gorm.DB, p Principal, ex Execution, bi
 	if input.RemindAt != nil {
 		remindAt = input.RemindAt.UTC()
 	}
-	if (input.RemindAt != nil && !remindAt.After(queuedAt)) || (!ex.ExpiresAt.IsZero() && !remindAt.Before(ex.ExpiresAt)) || armTerminal(ex.State) || ex.ClosureState != "" || ex.State == "CANCEL_REQUESTED" {
+	// Offline computation may finish while Portal is confirming the name receipt.
+	resultOnly := reviewNotificationScope(ex) && input.IncludeResult && input.RemindAt == nil &&
+		!ex.ExpiresAt.IsZero() && ex.ExpiresAt.After(queuedAt) && contains([]string{"EXECUTION_COMPLETED", "FAILED"}, ex.State)
+	if (input.RemindAt != nil && !remindAt.After(queuedAt)) || (!ex.ExpiresAt.IsZero() && !remindAt.Before(ex.ExpiresAt)) || (!resultOnly && (armTerminal(ex.State) || ex.ClosureState != "" || ex.State == "CANCEL_REQUESTED")) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	name := mapString(ex.Envelope, "task_id")
@@ -430,7 +443,7 @@ func (a *App) persistTaskNotification(tx *gorm.DB, p Principal, ex Execution, bi
 		if err := tx.Model(&reviewSchedule{}).Where("task_id = ? AND execution_id = ?", mapString(ex.Envelope, "task_id"), ex.ID).Count(&count).Error; err != nil {
 			return nil, err
 		}
-		if count > 0 {
+		if count > 0 || resultOnly {
 			row.Status = "SUPPRESSED"
 			row.Text = ""
 		}
@@ -550,6 +563,9 @@ func (a *App) RunTaskNotificationPass(ctx context.Context, sender TaskNotificati
 	if err := db.Model(&TaskNotification{}).Where("status = ? AND claim_until <= ?", "CLAIMED", now()).Updates(map[string]any{"status": "UNKNOWN", "updated_at": now(), "revision": gorm.Expr("revision + 1")}).Error; err != nil {
 		return err
 	}
+	if err := reconcileNotificationClaims(db); err != nil {
+		return err
+	}
 	var rows []TaskNotification
 	terminal := db.Model(&Execution{}).Select("1").Where("executions.id = task_notifications.execution_id AND executions.state IN ?", []string{"EXECUTION_COMPLETED", "FAILED", "CANCELLED", "EXPIRED"})
 	if err := db.Where("(status IN ? OR (status = ? AND EXISTS (?))) AND remind_at <= ? AND retry_after <= ?", []string{"PENDING", advancePending}, "AWAITING", terminal, now(), now()).Order("remind_at, id").Limit(40).Find(&rows).Error; err != nil {
@@ -579,6 +595,7 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 	// Locking the employee and execution serializes cancellation/authorization writes
 	// with the final authorization check and the bounded provider request.
 	attempted := false
+	var ack *AuditEvent
 	err := coreTransaction(db, func(tx *gorm.DB) error {
 		var row TaskNotification
 		if err := tx.Take(&row, "id = ?", id).Error; err != nil {
@@ -607,7 +624,7 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		if err := lock(tx).Take(&locked, "id = ?", id).Error; err != nil {
 			return err
 		}
-		if locked.Status != "CLAIMED" || !locked.ClaimUntil.After(now()) {
+		if locked.Status != "CLAIMED" || locked.Revision != candidate.Revision+1 || !locked.ClaimUntil.After(now()) {
 			return nil
 		}
 		status := "SUPPRESSED"
@@ -644,8 +661,13 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 				}
 				row.Text = text
 			}
+		} else if strings.HasPrefix(row.Trigger, "UNCERTAIN:") {
+			eligible = eligible && reviewNotificationScope(ex) && ex.State == "OUTCOME_UNKNOWN" && row.EventRevision == ex.EventRevision
 		} else {
-			eligible = eligible && !armTerminal(ex.State) && ex.ClosureState == "" && ex.State != "CANCEL_REQUESTED" && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now()))
+			eligible = eligible && ex.State != "OUTCOME_UNKNOWN" && !armTerminal(ex.State) && ex.ClosureState == "" && ex.State != "CANCEL_REQUESTED" && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now()))
+		}
+		if row.Trigger == "WAITING_FOR_USER" {
+			eligible = eligible && binding.EmployeeID == ex.EmployeeID && binding.Kind == "person" && binding.BrandID == "" && binding.ApplicationID == ""
 		}
 		if eligible && row.Trigger == "WAITING_FOR_USER" {
 			var err error
@@ -657,7 +679,11 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		if eligible {
 			attempted = true
 			sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			result := sender.SendText(sendCtx, row.ID, feishu.Recipient{Kind: feishu.RecipientKind(row.Kind), ID: row.ProviderID}, row.Text)
+			result := a.sendNotificationCard(sendCtx, sender, ex, binding, row)
+			if result.Status == feishu.Accepted && result.MessageID != "" {
+				details := map[string]any{"execution_id": ex.ID, "notification_id": id, "claim_revision": locked.Revision, "message_id": result.MessageID}
+				ack = &AuditEvent{ID: newID(), Source: "ops-core", EventID: id, ActorID: row.EmployeeID, BrandID: ex.BrandID, ApplicationID: mapString(ex.Envelope, "application_id"), Action: "task-notification.ack", Status: "success", Category: "MANAGEMENT", Details: details, ContentHash: digest(details), OccurredAt: now(), ReceivedAt: now()}
+			}
 			cancel()
 			status = string(result.Status)
 			messageID = result.MessageID
@@ -688,6 +714,11 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		}
 		return audit(tx, Principal{Kind: "employee", EmployeeID: row.EmployeeID, Subject: row.EmployeeID}, "task-notification.delivery", ex.BrandID, mapString(ex.Envelope, "application_id"), "success", map[string]any{"execution_id": row.ExecutionID, "notification_id": row.ID, "delivery_status": status, "message_id": messageID})
 	})
+	if err != nil && ack != nil {
+		if recoveryErr := db.Clauses(clause.OnConflict{DoNothing: true}).Create(ack).Error; recoveryErr != nil {
+			return errors.Join(err, recoveryErr)
+		}
+	}
 	if !attempted && err != nil {
 		// The transaction failed before touching Feishu. Only release this
 		// claim, after rollback, so another notification can still proceed.
@@ -761,7 +792,7 @@ func lockNotificationAuthorization(tx *gorm.DB, ex Execution) error {
 }
 
 func trustedTaskNotificationWait(tx *gorm.DB, ex Execution, revision int64) (bool, error) {
-	if ex.State != "WAITING_FOR_USER" || ex.EventRevision != revision || revision < 1 || ex.LeaseID == "" || ex.Fence <= 0 || ex.LeaseExpiresAt == nil || !ex.LeaseExpiresAt.After(now()) {
+	if (ex.State != "WAITING_FOR_USER" && ex.State != "AUTH_EXPIRED") || ex.EventRevision != revision || revision < 1 || ex.LeaseID == "" || ex.Fence <= 0 || ex.LeaseExpiresAt == nil || !ex.LeaseExpiresAt.After(now()) {
 		return false, nil
 	}
 	var resource Resource
@@ -788,7 +819,7 @@ func trustedTaskNotificationWait(tx *gorm.DB, ex Execution, revision int64) (boo
 		return false, nil
 	}
 	event := matching[0]
-	return validID(event.EventID) && validID(mapString(event.Receipt, "receipt_id")) && event.Receipt["business_validation_required"] == false && mapString(event.Receipt, "event_id") == event.EventID && mapString(event.Report, "status") == "WAITING_FOR_USER" && mapString(event.Report, "task_id") == mapString(ex.Envelope, "task_id") && mapString(event.Report, "execution_id") == ex.ID && mapString(event.Report, "lease_id") == ex.LeaseID && mapInt(event.Report, "fencing_token") == ex.Fence, nil
+	return validID(event.EventID) && validID(mapString(event.Receipt, "receipt_id")) && event.Receipt["business_validation_required"] == false && mapString(event.Receipt, "event_id") == event.EventID && mapString(event.Report, "status") == ex.State && mapString(event.Report, "task_id") == mapString(ex.Envelope, "task_id") && mapString(event.Report, "execution_id") == ex.ID && mapString(event.Report, "lease_id") == ex.LeaseID && mapInt(event.Report, "fencing_token") == ex.Fence, nil
 }
 
 func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
@@ -805,7 +836,7 @@ func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
 				if err := tx.Take(&ex, "id = ?", pref.ExecutionID).Error; err != nil {
 					return err
 				}
-				if ex.State != "WAITING_FOR_USER" {
+				if !contains([]string{"WAITING_FOR_USER", "AUTH_EXPIRED", "OUTCOME_UNKNOWN"}, ex.State) {
 					return nil
 				}
 				if err := lockNotificationAuthorization(tx, ex); err != nil {
@@ -818,14 +849,29 @@ func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
 				if err := lock(tx).Take(&current, "id = ?", pref.ID).Error; err != nil {
 					return err
 				}
-				if !current.Enabled || current.Status == "SUPPRESSED" && current.Text == "" {
+				if !current.Enabled {
 					return nil
+				}
+				if ex.State == "OUTCOME_UNKNOWN" && reviewNotificationScope(ex) {
+					return queueUncertain(tx, ex)
 				}
 				trusted, err := trustedTaskNotificationWait(tx, ex, ex.EventRevision)
 				if err != nil || !trusted {
 					return err
 				}
+				owner, found, err := a.readNotificationSelfBinding(tx, ex.EmployeeID)
+				var api *APIError
+				if errors.As(err, &api) && api.Status == 422 {
+					return nil
+				}
+				if err != nil || !found {
+					return err
+				}
 				row := current
+				row.RecipientID = owner.ID
+				row.ProviderApplicationID = owner.ProviderApplicationID
+				row.ProviderID = owner.ProviderID
+				row.Kind = owner.Kind
 				row.ID = newID()
 				row.Trigger = "WAITING_FOR_USER"
 				row.EventRevision = ex.EventRevision
@@ -836,7 +882,7 @@ func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
 				row.RetryAfter = time.Time{}
 				row.RemindAt = now()
 				row.UpdatedAt = now()
-				row.Text = strings.Replace(current.Text, "【OPS PLATFORM V2 任务提醒】", "【OPS PLATFORM V2 人工确认提醒】", 1) + "\n状态：需要人工确认。"
+				row.Text = "任务编号：" + mapString(ex.Envelope, "task_id") + "\n请本人登录工作站，检查商家账号并完成授权或确认。"
 				return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "execution_id"}, {Name: "trigger"}, {Name: "event_revision"}}, DoNothing: true}).Create(&row).Error
 			})
 			if err != nil {

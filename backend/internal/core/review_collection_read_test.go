@@ -211,7 +211,12 @@ func TestReviewCollectionArchiveAndExactTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	phase := reviewCollectionArchivePhase{State: "VERIFIED", Files: []reviewCollectionArchiveFile{{"file", f.SHA256}}}
-	d.FileArchive = &reviewCollectionArchive{State: "VERIFIED", Inputs: phase, Output: phase}
+	output := f
+	output.ID, output.StorageKey, output.LineageID = "output", "result-path", "output"
+	if err := a.DB.Create(&output).Error; err != nil {
+		t.Fatal(err)
+	}
+	d.FileArchive = &reviewCollectionArchive{State: "VERIFIED", Inputs: phase, Output: reviewCollectionArchivePhase{State: "VERIFIED", Files: []reviewCollectionArchiveFile{{output.ID, output.SHA256}}}}
 	addReviewFixture(t, a, s, "task", d, true)
 	operation := "11111111-1111-4111-8111-111111111111"
 	kind, fileID, brand, module, app := "file", "file", s.brand, s.module, s.app

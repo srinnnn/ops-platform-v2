@@ -64,7 +64,16 @@ class CoreWork:
                 "SELECT fingerprint,state,reference,request_id FROM core_work WHERE key=?", (key,),
             ).fetchone()
             if previous != fingerprint:
-                raise ValueError("Core work payload changed for an existing stage")
+                # Pending pre-upgrade events already have a durable payload. Only
+                # accept the exact legacy encoding; never change a submitted event.
+                legacy = {**body, "duration_ms": 0}
+                legacy_json = json.dumps(legacy, sort_keys=True, allow_nan=False)
+                if (path != "/audit-events" or body.get("event_type") != "REPORT_COMPLETED"
+                        or body.get("duration_ms") is not None
+                        or previous != hashlib.sha256(legacy_json.encode()).hexdigest()
+                        or db.execute("SELECT payload_json FROM core_work WHERE key=?", (key,)).fetchone()[0] != legacy_json):
+                    raise ValueError("Core work payload changed for an existing stage")
+                body = legacy
             if self.sender is None or state != "WAITING_FOR_DELEGATION":
                 return {"state": "UNKNOWN" if state == "SUBMITTING" else state,
                         "reference": reference, "request_id": request_id}
@@ -93,7 +102,7 @@ class CoreWork:
             "occurred_at": occurred_at, "actor_id": self.actor.employee_id,
             "action": "execute", "resource_type": "report", "resource_id": task_id,
             "task_id": task_id, "correlation_id": task_id, "status": "success",
-            "duration_ms": 0, "error_code": None, "error_summary": None,
+            "duration_ms": None, "error_code": None, "error_summary": None,
             "source_application": "ops-p1-data", "event_schema_version": 1,
         }, {200, 202}, "receipt_id", lambda _: "RECORDED")
 

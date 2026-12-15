@@ -211,7 +211,7 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 				}
 			}
 		}
-		if err := audit(tx, p, "automation.review_start.approve", g.BrandID, g.TaskID, "success", map[string]any{"binding_id": device.ID, "execution_id": ex.ID}); err != nil {
+		if err := auditReviewGrant(tx, p, "automation.review_start.approve", g); err != nil {
 			return nil, err
 		}
 		return in, nil
@@ -326,7 +326,7 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 			if row.RowsAffected != 1 {
 				return idle, nil
 			}
-			if err := audit(tx, p, "automation.review_start.poll", g.BrandID, g.TaskID, "success", map[string]any{"execution_id": g.ExecutionID}); err != nil {
+			if err := auditReviewGrant(tx, p, "automation.review_start.poll", g); err != nil {
 				return nil, err
 			}
 		} else if !g.RedeemBy.After(now()) {

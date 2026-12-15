@@ -225,14 +225,16 @@ func (a *App) createWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			out := workspaceExecutionView(ex, row)
+			var details map[string]any
 			if b.DueAt != nil {
 				plan := reviewSchedule{ID: newID(), EmployeeID: row.EmployeeID, TaskID: row.TaskID, BrandID: s.brand, ApplicationID: s.app, BindingRevision: binding.Revision, DueAt: due, Status: "SCHEDULED", ExecutionID: ex.ID, RequestHash: digest(b)}
 				if err := tx.Create(&plan).Error; err != nil {
 					return nil, err
 				}
 				out["schedule_id"] = plan.ID
+				details = scheduleAuditFields(plan)
 			}
-			if err := audit(tx, p, "automation.execution.submit", s.brand, s.app, "success", map[string]any{"execution_id": ex.ID, "task_id": row.TaskID}); err != nil {
+			if err := auditExecution(tx, p, "automation.execution.submit", ex, "success", details); err != nil {
 				return nil, err
 			}
 			return out, nil
@@ -329,7 +331,7 @@ func (a *App) claimWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 				return nil, fail("EXECUTION_CLAIM_CONFLICT", 409)
 			}
 			p.EmployeeID = row.EmployeeID
-			if err := audit(tx, p, "automation.execution.claim", s.brand, s.app, "success", map[string]any{"execution_id": ex.ID, "task_id": row.TaskID}); err != nil {
+			if err := auditExecution(tx, p, "automation.execution.claim", ex, "success", nil); err != nil {
 				return nil, err
 			}
 			return map[string]any{"execution": workspaceExecutionView(ex, row)}, nil
@@ -394,7 +396,7 @@ func (a *App) reportWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 			ex.Revision++
 			ex.ResultRef = b.ResultRef
 			ex.ErrorCode = b.ErrorCode
-			if err := audit(tx, p, "automation.execution.event", s.brand, s.app, "success", map[string]any{"execution_id": ex.ID, "task_id": row.TaskID}); err != nil {
+			if err := auditExecution(tx, p, "automation.execution.event", ex, "success", map[string]any{"state": ex.State}); err != nil {
 				return nil, err
 			}
 			return workspaceExecutionView(ex, row), nil
@@ -417,7 +419,15 @@ func (a *App) expireWorkspaceExecutions(db *gorm.DB) error {
 		if ex.State == "QUEUED" {
 			state, code = "EXPIRED", "EXECUTION_EXPIRED"
 		}
-		if err := db.Model(&Execution{}).Where("id = ? AND revision = ? AND state = ?", ex.ID, ex.Revision, ex.State).Updates(map[string]any{"state": state, "error_code": code, "revision": gorm.Expr("revision + 1")}).Error; err != nil {
+		if err := coreTransaction(db, func(tx *gorm.DB) error {
+			updated := tx.Model(&Execution{}).Where("id = ? AND revision = ? AND state = ?", ex.ID, ex.Revision, ex.State).Updates(map[string]any{"state": state, "error_code": code, "revision": gorm.Expr("revision + 1")})
+			if updated.Error != nil || updated.RowsAffected == 0 {
+				return updated.Error
+			}
+			ex.Revision++
+			ex.State, ex.ErrorCode = state, code
+			return auditExecution(tx, Principal{Kind: "system", Subject: "ops-core"}, "automation.expiry", ex, "partial", map[string]any{"state": state, "reason_code": code})
+		}); err != nil {
 			return err
 		}
 	}

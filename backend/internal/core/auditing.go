@@ -23,7 +23,7 @@ type auditInput struct {
 	TaskID        *string   `json:"task_id"`
 	CorrelationID string    `json:"correlation_id"`
 	Status        string    `json:"status"`
-	Duration      int64     `json:"duration_ms"`
+	Duration      *int64    `json:"duration_ms"`
 	ErrorCode     *string   `json:"error_code"`
 	ErrorSummary  *string   `json:"error_summary"`
 	Source        string    `json:"source_application"`
@@ -60,7 +60,7 @@ func (a *App) registerAuditing() {
 		if b.Source != p.SourceApplication || b.ActorID != p.EmployeeID {
 			return nil, fail("PERMISSION_DENIED", 403)
 		}
-		if b.Schema != 1 || b.Duration < 0 || b.OccurredAt.IsZero() || b.OccurredAt.After(now()) || !checkModule(b.ModuleID) || !contains([]string{"success", "failed", "cancelled", "partial"}, b.Status) {
+		if b.Schema != 1 || (b.Duration != nil && *b.Duration < 0) || b.OccurredAt.IsZero() || b.OccurredAt.After(now()) || !checkModule(b.ModuleID) || !contains([]string{"success", "failed", "cancelled", "partial"}, b.Status) {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
 		for _, v := range []string{b.EventID, b.EventType, b.ActorID, b.BrandID, b.ApplicationID, b.Action, b.ResourceType, b.ResourceID, b.CorrelationID} {
@@ -84,6 +84,10 @@ func (a *App) registerAuditing() {
 		if e := authorize(tx, p, b.BrandID, b.ModuleID, b.ApplicationID, b.Action); e != nil {
 			return nil, e
 		}
+		difference := b.EventType == "review.result.difference"
+		if difference && (b.ModuleID != "P4" || b.Source != "ops-p4-review" || b.TaskID == nil || b.ResourceType != "review" || *b.TaskID != b.ResourceID || b.Action != "execute" || b.Status != "success") {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
 		hash := digest(b)
 		var existing AuditEvent
 		err := lock(tx).First(&existing, "source = ? AND event_id = ?", b.Source, b.EventID).Error
@@ -96,6 +100,9 @@ func (a *App) registerAuditing() {
 		}
 		if !duplicate {
 			existing = AuditEvent{ID: newID(), Source: b.Source, EventID: b.EventID, ActorID: b.ActorID, BrandID: b.BrandID, ApplicationID: b.ApplicationID, Action: b.Action, Status: b.Status, Category: "BUSINESS", ContentHash: hash, Details: map[string]any{"event_type": b.EventType, "module_id": b.ModuleID, "resource_type": b.ResourceType, "resource_id": b.ResourceID, "task_id": b.TaskID, "correlation_id": b.CorrelationID, "duration_ms": b.Duration, "error_code": b.ErrorCode, "event_schema_version": b.Schema}, OccurredAt: b.OccurredAt.UTC(), ReceivedAt: now()}
+			if difference {
+				existing.Details["review_outcome"] = "FAIL"
+			}
 			createdID := existing.ID
 			if e := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "source"}, {Name: "event_id"}}, DoNothing: true}).Create(&existing).Error; e != nil {
 				return nil, e
@@ -119,6 +126,9 @@ func (a *App) registerAuditing() {
 	a.Auth("GET /api/core/v1/statistics/usage", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if e := requireAdmin(tx, p); e != nil {
 			return nil, e
+		}
+		if r.URL.RawQuery != "" {
+			return dailyAuditUsage(tx, r.URL.RawQuery, a.Config.AuditDashboard != nil && a.Config.AuditDashboard.VerifiedBusinessActors)
 		}
 		type usage struct {
 			Category      string `json:"category"`

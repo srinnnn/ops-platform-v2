@@ -1,0 +1,12 @@
+{
+  "0.3.1": {
+    "source_commit": "d2567bb7c0f01a96ec1fa65ce68b4714d8c472fb",
+    "installer_sha256": "8bf5c633ee38a4a0ef783e0edc691984f5d2bb1dd46c75f352efb88a7dc2ee9e",
+    "installer_bytes": 47660411
+  },
+  "0.3.0": {
+    "source_commit": "a85848cdbbc742df7c11de1183b70c848624b1ac",
+    "installer_sha256": "3948a4aba5ce8a253a5bb55e09b19003b82f8a8011ccd49714e6165971db6dc1",
+    "installer_bytes": 56353949
+  }
+}

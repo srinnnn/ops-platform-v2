@@ -14,9 +14,9 @@ export default function EmployeeClientDownload() {
   return <>
     <DeskPageHeading title="员工机客户端" eyebrow="EMPLOYEE CLIENT" subtitle="安装客户端并连接上海 SIT，查看这台电脑的连接状态。"/>
     <section aria-label="客户端下载" className="dw-client-download">
-      <h2>Windows 客户端</h2>
+      <h2>Windows 客户端 0.3.1</h2>
       {loading?<p role="status">正在读取安装包信息…</p>:error?<p role="alert">{error}</p>:release?<>
-        <p>Windows 64 位 · {release.version}（SIT 测试版，未签名）</p>
+        <p>Windows 64 位 · {release.version} · {(release.installer_bytes/1_000_000).toFixed(2)} MB（SIT 测试版，未签名）</p>
         <a className="dw-button" href={release.installer_path} download>下载 Windows 客户端</a>
         <p>安装后点击“启动客户端”，再点击“连接上海 SIT”完成本人确认。</p>
         <p>SHA-256：<code>{release.installer_sha256}</code></p>

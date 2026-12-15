@@ -133,6 +133,9 @@ def projection(task):
         "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
         "schedule_id", "scheduled_for", "schedule_status", "preparation_state", "prepared_input_sha256",
     )
+    if (task.get("tool") == "anf" and task.get("application_id") == "p4-anf-hco-review"
+            and task.get("brand") in ("ANF", "HCO")):
+        keys += ("created_at", "updated_at")
     if task.get("tool") in ("rapido", "columbia", "bape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",

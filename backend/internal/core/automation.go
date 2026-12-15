@@ -183,7 +183,7 @@ func armUnknown(tx *gorm.DB, p Principal, e *Execution, r *Resource, requestID s
 			return nil, err
 		}
 	}
-	if er := audit(tx, p, "automation.expiry", e.BrandID, "", "partial", map[string]any{"execution_id": e.ID, "request_id": requestID}); er != nil {
+	if er := auditExecution(tx, p, "automation.expiry", *e, "partial", map[string]any{"request_id": requestID}); er != nil {
 		return nil, er
 	}
 	return Result{Status: 503, Body: map[string]any{"error": map[string]any{"code": "OUTCOME_UNKNOWN", "message": "OUTCOME_UNKNOWN", "outcome": "UNKNOWN", "retryable": false, "request_id": requestID}}}, nil
@@ -437,7 +437,7 @@ func (a *App) registerAutomation() {
 					return nil, e
 				}
 			}
-			if e := audit(tx, p, "automation.execution.cancel", ex.BrandID, "", "success", map[string]any{"execution_id": ex.ID}); e != nil {
+			if e := auditExecution(tx, p, "automation.execution.cancel", ex, "success", nil); e != nil {
 				return nil, e
 			}
 			return armReceipt(ex), nil
@@ -685,6 +685,9 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 			if e := saveRevision(tx, &res); e != nil {
 				return nil, e
 			}
+			if err := auditExecution(tx, p, "automation.execution.claim", ex, "success", nil); err != nil {
+				return nil, err
+			}
 			assignment := copyMap(ex.Envelope)
 			assignment["message_type"] = "EXECUTION_ASSIGNMENT"
 			assignment["execution_id"] = ex.ID
@@ -808,8 +811,8 @@ func (a *App) armRecover(tx *gorm.DB, r *http.Request, p Principal) (any, error)
 				return nil, err
 			}
 		}
-		if err := audit(tx, p, "automation.execution.reconciled", ex.BrandID, "", "success", map[string]any{
-			"execution_id": ex.ID, "verified_outcome_ref": b.OutcomeRef, "execution_state": state,
+		if err := auditExecution(tx, p, "automation.execution.reconciled", ex, "success", map[string]any{
+			"verified_outcome_ref": b.OutcomeRef, "execution_state": state,
 		}); err != nil {
 			return nil, err
 		}
@@ -887,7 +890,7 @@ func (a *App) armRenew(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if e := saveRevision(tx, &ex); e != nil {
 			return nil, e
 		}
-		if e := audit(tx, p, "automation.lease.renew", ex.BrandID, "", "success", map[string]any{"execution_id": ex.ID}); e != nil {
+		if e := auditExecution(tx, p, "automation.lease.renew", ex, "success", nil); e != nil {
 			return nil, e
 		}
 		return map[string]any{"execution_id": ex.ID, "lease_id": ex.LeaseID, "fencing_token": ex.Fence, "revision": ex.Revision, "lease_expires_at": ex.LeaseExpiresAt}, nil
@@ -990,7 +993,7 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 	if e := tx.Create(&ResourceEvent{ID: newID(), Sender: sender, EventID: mapString(b, "event_id"), ContentHash: digest(b), ExecutionID: ex.ID, Receipt: out, Report: copyMap(b)}).Error; e != nil {
 		return nil, e
 	}
-	if e := audit(tx, p, "automation.execution.event", ex.BrandID, "", "success", map[string]any{"execution_id": ex.ID, "state": ex.State}); e != nil {
+	if e := auditExecution(tx, p, "automation.execution.event", ex, "success", map[string]any{"state": ex.State, "event_revision": ex.EventRevision}); e != nil {
 		return nil, e
 	}
 	return out, nil
@@ -1067,7 +1070,7 @@ func (a *App) armCloseWithVerifier(tx *gorm.DB, r *http.Request, p Principal, ve
 		if e := saveRevision(tx, &res); e != nil {
 			return nil, e
 		}
-		if e := audit(tx, p, "automation.execution.closure", ex.BrandID, "", "success", map[string]any{"execution_id": ex.ID, "closure_state": ex.ClosureState}); e != nil {
+		if e := auditExecution(tx, p, "automation.execution.closure", ex, "success", map[string]any{"closure_state": ex.ClosureState}); e != nil {
 			return nil, e
 		}
 		return map[string]any{"execution_id": ex.ID, "closure_state": ex.ClosureState, "revision": ex.Revision}, nil
@@ -1200,6 +1203,10 @@ func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myRevie
 	return a.submitExecutionBody(tx, p, myReview, body, "QUEUED", "automation.submit")
 }
 func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string) (any, error) {
+	return a.submitExecutionWithSchedule(tx, p, myReview, body, state, operation, nil)
+}
+
+func (a *App) submitExecutionWithSchedule(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string, schedule *reviewSchedule) (any, error) {
 	if basePlatformDelivery && myReview {
 		if !a.admittedReviewRequest(tx, body, p.EmployeeID) {
 			return nil, fail("PERMISSION_DENIED", 403)
@@ -1257,7 +1264,11 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		if e := tx.Create(&ex).Error; e != nil {
 			return nil, e
 		}
-		if e := audit(tx, p, "automation.execution.submit", ex.BrandID, "", "success", map[string]any{"execution_id": ex.ID}); e != nil {
+		var details map[string]any
+		if schedule != nil {
+			details = scheduleAuditFields(*schedule)
+		}
+		if e := auditExecution(tx, p, "automation.execution.submit", ex, "success", details); e != nil {
 			return nil, e
 		}
 		return armReceipt(ex), nil

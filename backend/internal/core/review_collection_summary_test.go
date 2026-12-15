@@ -1,0 +1,172 @@
+package core
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+const fiveDay = "&from=2026-12-15&to=2026-12-15"
+
+func TestFiveReviewScopeFilters(t *testing.T) {
+	for _, app := range []string{"p4-bape-price-verification", "p4-columbia-review", "p4-rapido-review", anfToolkitBrand, hcoToolkitBrand} {
+		t.Run(app, func(t *testing.T) {
+			var a *App
+			var scope workspaceScope
+			activity := app == anfToolkitBrand || app == hcoToolkitBrand
+			basis := ""
+			if activity {
+				a = reviewCollectionFixture(t)
+				scope = workspaceScope{brand: app, app: anfHcoToolkitApp}
+				basis = "&date_basis=task_created"
+			} else {
+				a, scope = seedReviewCollection(t, app)
+			}
+			query := func(path, filter string) map[string]any {
+				return mgRequest(t, a, "GET", reviewPath(scope, path)+basis+fiveDay+filter, "admin", "", nil, 200)
+			}
+			empty := query("/summary", "")
+			if empty["source_state"] != "AVAILABLE" || empty["total"] != float64(0) {
+				t.Fatal(empty)
+			}
+			for _, task := range []struct {
+				id, created, state string
+				difference         bool
+			}{
+				{"missing", "", "RUNNING", false},
+				{"before", "2026-12-14T15:59:59Z", "FAILED", false},
+				{"start", "2026-12-14T16:00:00Z", "FAILED", false},
+				{"end", "2026-12-15T15:59:59.999Z", "COMPLETED", true},
+				{"after", "2026-12-15T16:00:00Z", "FAILED", false},
+			} {
+				if activity {
+					row := reviewCollectionRow(t, a, scope.brand, task.id, "user")
+					stored := collectionSchemaValue(t, string(row.Summary))
+					stored["state"] = task.state
+					stored["created_at"] = task.created
+					if task.difference {
+						stored["review_result"] = resultFixture(t)
+						stored["review_outcome"] = "FAIL"
+					}
+					raw, err := json.Marshal(stored)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := a.DB.Model(&row).Update("summary", string(raw)).Error; err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					data := reviewFixture(task.id, scope)
+					data.State = task.state
+					data.CreatedAt = nil
+					if task.created != "" {
+						at, err := time.Parse(time.RFC3339Nano, task.created)
+						if err != nil {
+							t.Fatal(err)
+						}
+						data.CreatedAt = &at
+					}
+					data.ReviewResult = nil
+					if task.difference {
+						data.ReviewResult = reviewFixture(task.id, scope).ReviewResult
+						data.ReviewResult.Outcome = "FAIL"
+					}
+					addReviewFixture(t, a, scope, task.id, data, true)
+				}
+			}
+			stats := query("/summary", "")
+			if stats["source_state"] != "PARTIAL" || stats["total"] != float64(2) || stats["technical_failure_count"] != float64(1) || stats["business_difference_count"] != float64(1) || stats["exception_count"] != float64(2) || stats["result_count"] != float64(1) {
+				t.Fatal(stats)
+			}
+			for filter, want := range map[string]int{"&state=FAILED": 1, "&employee_id=user": 2, "&employee_id=other": 0, "&exception=true": 2, "&exception=technical_failure": 1, "&exception=business_difference": 1, "&exception=technical_failure&state=COMPLETED": 0} {
+				page := query("", filter)
+				summary := query("/summary", filter)
+				if len(mrItems(t, page)) != want || summary["total"] != float64(want) || page["source_state"] != summary["source_state"] {
+					t.Fatal(filter, page, summary)
+				}
+			}
+			page := query("", "&limit=1")
+			if page["source_state"] != "PARTIAL" {
+				t.Fatal(page)
+			}
+			cursor := url.QueryEscape(page["next_cursor"].(string))
+			second := query("", "&limit=1&cursor="+cursor)
+			if second["source_state"] != "PARTIAL" || second["next_cursor"] != nil || len(mrItems(t, second)) != 1 || mrItems(t, page)[0]["task_id"] == mrItems(t, second)[0]["task_id"] {
+				t.Fatal(second)
+			}
+			detail := mgRequest(t, a, "GET", reviewPath(scope, "/end")+basis, "admin", "", nil, 200)
+			if detail["trace"] == nil || strings.Contains(string(mustJSON(detail)), "raw_token") {
+				t.Fatal(detail)
+			}
+			if activity && (detail["task_created_at"] != "2026-12-15T15:59:59.999Z" || page["source"] != "CORE_REVIEW_TASK_PROJECTION" || stats["date_basis"] != "task_created") {
+				t.Fatal(detail)
+			}
+			for _, bad := range []string{"&exception=false", "&exception=true&exception=true", "&date_basis=unknown", "&limit=1", "&cursor=any"} {
+				mgRequest(t, a, "GET", reviewPath(scope, "/summary")+bad, "admin", "", nil, 422)
+			}
+			mgRequest(t, a, "GET", reviewPath(scope, "/summary")+basis+fiveDay, "user", "", nil, 403)
+		})
+	}
+}
+
+func TestFiveReviewScopeAbsentAndUnion(t *testing.T) {
+	a := reviewCollectionFixture(t)
+	s := workspaceScope{brand: anfToolkitBrand, app: anfHcoToolkitApp}
+	a.Config.SharedWorkload = nil
+	stats := mgRequest(t, a, "GET", reviewPath(s, "/summary")+"&date_basis=task_created"+fiveDay, "admin", "", nil, 200)
+	if stats["source_state"] != "NOT_CONNECTED" || stats["total"] != nil || stats["technical_failure_count"] != nil {
+		t.Fatal(stats)
+	}
+	mgRequest(t, a, "GET", reviewPath(s, "/summary")+"&date_basis=task_created"+fiveDay, "user", "", nil, 403)
+	totals := newReviewTotals()
+	totals.add(reviewFacts{state: "FAILED", outcome: "FAIL", result: true})
+	if totals.exceptions != 1 || totals.technical != 1 || totals.differences != 1 {
+		t.Fatal(totals)
+	}
+}
+
+func TestFiveReviewAFVerifiedFilesAndHistoricalAccess(t *testing.T) {
+	a := reviewCollectionFixture(t)
+	row := reviewCollectionRow(t, a, anfToolkitBrand, "archive-check", "user")
+	stored := collectionSchemaValue(t, string(row.Summary))
+	stored["created_at"] = "2026-12-15T00:00:00Z"
+	archive := map[string]any{"state": "VERIFIED"}
+	stored["file_archive"] = archive
+	for _, name := range []string{"inputs", "output"} {
+		archive[name] = map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": name, "sha256": textHash(name)}}}
+	}
+	encoded, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB.Model(&row).Update("summary", string(encoded)).Error; err != nil {
+		t.Fatal(err)
+	}
+	scope := workspaceScope{app: anfHcoToolkitApp, brand: anfToolkitBrand}
+	summary := reviewPath(scope, "/summary") + "&date_basis=task_created" + fiveDay
+	read := func() map[string]any { return mgRequest(t, a, "GET", summary, "admin", "", nil, 200) }
+	if got := read(); got["archive_pending"] != float64(1) || got["archive_verified"] != float64(0) {
+		t.Fatal(got)
+	}
+	for _, name := range []string{"inputs", "output"} {
+		file := FileRecord{ID: name, BrandID: scope.brand, ModuleID: "P4", ApplicationID: scope.app, TaskID: row.TaskID, SHA256: textHash(name), CreatedBy: row.EmployeeID, StorageKey: newID(), LineageID: name, CreatedAt: now()}
+		if err := a.DB.Create(&file).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read(); got["archive_verified"] != float64(1) {
+		t.Fatal(got)
+	}
+	for _, query := range []string{"&exception=true", "&date_basis=task_created"} {
+		mgRequest(t, a, "GET", reviewCollectionPath(false, scope.brand, "")+query, "user", "", nil, 422)
+	}
+	if got := mgRequest(t, a, "GET", reviewCollectionPath(false, scope.brand, ""), "user", "", nil, 200); got["source"] != "core_service_task_workspaces" {
+		t.Fatal(got)
+	}
+	mrUpdate(t, a, &serviceTaskBinding{}, "task_id = ?", row.TaskID, map[string]any{"revoked": true})
+	if got := read(); got["total"] != float64(0) {
+		t.Fatal("revoked binding counted", got)
+	}
+}

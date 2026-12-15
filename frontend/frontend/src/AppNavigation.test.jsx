@@ -14,8 +14,8 @@ it('客户端下载有明确入口，不跳回首页且不把本机测试包当�
  expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
  expect(location.pathname).toBe('/downloads');
  expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
- expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.0/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
- expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json')).toBe(false);
+ expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.1/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
+ expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json'||url==='/assets/employee-client/0.3.0/manifest.json')).toBe(false);
  expect(document.querySelectorAll('a[download]')).toHaveLength(0);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
  expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
@@ -38,7 +38,7 @@ it('未登录电脑首次确认连接：公司登录后恢复原公开请求，�
 });
 function backend(admin=false){
  const fetch=vi.fn(async(url)=>{
- if(url==='/assets/employee-client/0.3.0/manifest.json'||url==='/assets/employee-client/0.2.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
+ if(url==='/assets/employee-client/0.3.1/manifest.json'||url==='/assets/employee-client/0.2.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
  const body=url.endsWith('/me')?{employee_id:'synthetic-employee',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:admin}:
  url.includes('/me/permissions')?{employee_id:'synthetic-employee',brand_id:'alpha',permissions:[{module_id:'P1',application_id:'daily',action:'view'}],authorization_revision:2}:
  /\/applications(?:\?|$)/.test(url)?{items:[{application_id:'daily',name:'日报',module_id:'P1',actions:['view'],active:true,revision:1}],next_cursor:null}:

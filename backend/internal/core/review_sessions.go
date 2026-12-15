@@ -147,7 +147,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 			return nil, err
 		}
 	}
-	if err := audit(tx, p, "automation.review_session.approve", g.BrandID, g.TaskID, "success", nil); err != nil {
+	if err := auditReviewGrant(tx, p, "automation.review_session.approve", g); err != nil {
 		return nil, err
 	}
 	return reviewApprovalResult(g), nil
@@ -314,7 +314,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p := Principal{Kind: "resource", Subject: g.ResourceID, EmployeeID: g.EmployeeID}
-		return audit(tx, p, "automation.review_session.redeem", g.BrandID, g.TaskID, "success", nil)
+		return auditReviewGrant(tx, p, "automation.review_session.redeem", g)
 	})
 	if err != nil {
 		a.error(w, err)

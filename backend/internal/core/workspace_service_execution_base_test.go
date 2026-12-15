@@ -175,7 +175,17 @@ func TestWorkspaceServiceScheduleNameReminderAndExpiry(t *testing.T) {
 	}
 	eid := created["execution_id"].(string)
 	workspaceExecutionHTTP(t, f, "PUT", "/me/executions/"+eid+"/display-name", "name", map[string]any{"display_name": "离线核价任务"}, 200, true)
-	workspaceExecutionHTTP(t, f, "POST", "/me/executions/"+eid+"/notifications", "reminder", map[string]any{"recipient_id": binding.ID, "remind_at": due.Add(-time.Second)}, 200, true)
+	// A scoped administrator recipient is not an employee's self binding.
+	workspaceExecutionHTTP(t, f, "POST", "/me/executions/"+eid+"/notifications", "scoped-denied", map[string]any{"recipient_id": binding.ID, "remind_at": due.Add(-time.Second)}, 403, true)
+	var notifications int64
+	if err := f.a.DB.Model(&TaskNotification{}).Where("execution_id = ?", eid).Count(&notifications).Error; err != nil || notifications != 0 {
+		t.Fatal("denied recipient persisted", err, notifications)
+	}
+	self := TaskNotificationRecipientBinding{ID: "b1111111-1111-4111-8111-111111111111", EmployeeID: "user", Kind: "person", ProviderApplicationID: "fixture-app", ProviderID: "ou_synthetic_self", Name: "合成本人员工", Active: true}
+	if err := f.a.DB.Create(&self).Error; err != nil {
+		t.Fatal(err)
+	}
+	workspaceExecutionHTTP(t, f, "POST", "/me/executions/"+eid+"/notifications", "reminder", map[string]any{"recipient_id": self.ID, "remind_at": due.Add(-time.Second)}, 200, true)
 	listed := f.send(t, "GET", "/automation/my-review-schedules", f.login, "", nil, 200)
 	if len(listed["items"].([]any)) != 1 {
 		t.Fatal(listed)

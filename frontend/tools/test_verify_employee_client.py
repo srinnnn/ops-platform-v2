@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('verify_client',Path(__file__).with_name('verify-employee-client.py'))
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
@@ -15,22 +16,102 @@ class ClientArtifactTests(unittest.TestCase):
             self.assertIsNone(module.verify(temp))
             with self.assertRaises(ValueError):module.verify(temp,True)
 
+    def test_release_slots_track_client_source_without_publishing_local_builds(self):
+        source = Path(__file__).resolve().parents[2] / 'employee-agent/version.py'
+        if source.is_file():
+            self.assertIn('VERSION = "0.3.1"', source.read_text(encoding='utf8'))
+        self.assertEqual(module.PINS['0.3.1'], {'source_commit': 'd2567bb7c0f01a96ec1fa65ce68b4714d8c472fb', 'installer_sha256': '8bf5c633ee38a4a0ef783e0edc691984f5d2bb1dd46c75f352efb88a7dc2ee9e', 'installer_bytes': 47660411})
+        self.assertEqual(module.PINS['0.3.0']['installer_bytes'], 56353949)
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.archive = b'historical offline fixture'
+        for guard in (patch.dict(module.PINS), patch.object(module, 'PORTAL84_BYTES', len(self.archive)),
+                      patch.object(module, 'PORTAL84_SHA256', hashlib.sha256(self.archive).hexdigest())):
+            guard.start()
+            self.addCleanup(guard.stop)
+
+    def stage(self, version):
+        folder = self.root / 'assets/employee-client' / version
+        folder.mkdir(parents=True)
+        body = b'synthetic-installer-' + version.encode()
+        digest = hashlib.sha256(body).hexdigest()
+        filename = 'OpsEmployeeAgentSetup-' + version + '-' + digest[:12] + '.exe'
+        (folder / filename).write_bytes(body)
+        if version == '0.3.0':
+            self.previous = folder / 'OpsEmployeeAgentSetup-0.3.0-70f412096d9d.exe'
+            self.previous.write_bytes(self.archive)
+        pin = dict(source_commit='a'*40, installer_sha256=digest, installer_bytes=len(body))
+        data = dict(version=version, platform='windows-x64', mode='NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE',
+                    signed=False, installer_path='/assets/employee-client/' + version + '/' + filename, **pin)
+        (folder / 'manifest.json').write_text(json.dumps(data), encoding='utf8')
+        return data, pin
+
+    def test_pending_package_blocks_archive_even_with_valid_prior_release(self):
+        old, module.PINS['0.3.0'] = self.stage('0.3.0')
+        self.assertIsNone(module.verify(self.root))
+        self.assertIsNone(module.read_manifest(self.root))
+        with self.assertRaises(ValueError):
+            module.verify(self.root, True)
+        with self.assertRaises(ValueError):
+            module.read_manifest(self.root, True)
+        self.stage('0.3.1')
+        module.PINS['0.3.1'] = None
+        with self.assertRaisesRegex(ValueError, 'Unpublished'):
+            module.verify(self.root, True)
+
+    def test_only_031_is_selected_and_history_is_verified(self):
+        old, module.PINS['0.3.0'] = self.stage('0.3.0')
+        new, module.PINS['0.3.1'] = self.stage('0.3.1')
+        self.assertEqual(module.verify(self.root, True), new)
+        self.assertEqual(module.read_manifest(self.root, True), new)
+        self.previous.write_bytes(b'x' * len(self.archive))
+        with self.assertRaisesRegex(ValueError, 'SHA256'):
+            module.verify(self.root, True)
+        self.previous.unlink()
+        with self.assertRaises(ValueError):
+            module.verify(self.root, True)
+        self.previous.write_bytes(self.archive)
+        (self.root / old['installer_path'].lstrip('/')).unlink()
+        with self.assertRaises(ValueError):
+            module.verify(self.root, True)
+
+    def test_no_silent_downgrade_if_new_manifest_missing(self):
+        _, module.PINS['0.3.0'] = self.stage('0.3.0')
+        module.PINS['0.3.1'] = dict(module.PINS['0.3.0'])
+        with self.assertRaises(ValueError):
+            module.verify(self.root, True)
+        self.assertIsNone(module.verify(self.root))
+
     def test_exact_bytes_and_path_are_required(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);folder=root/'assets/employee-client/0.3.0';folder.mkdir(parents=True)
-            body=b'synthetic-installer';digest=hashlib.sha256(body).hexdigest()
-            filename='OpsEmployeeAgentSetup-0.3.0-'+digest[:12]+'.exe';target=folder/filename;target.write_bytes(body)
-            data=dict(version='0.3.0',platform='windows-x64',mode='NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE',signed=False,source_commit='a'*40,installer_path='/assets/employee-client/0.3.0/'+filename,installer_sha256=digest,installer_bytes=len(body))
-            manifest=folder/'manifest.json'
-            def save(value):manifest.write_text(json.dumps(value),encoding='utf8')
-            save(data);self.assertEqual(module.verify(root,True),data)
-            for delta in ({'installer_path':'https://evil.invalid/setup.exe'},{'source_commit':'bad'},{'installer_sha256':'bad'},{'installer_bytes':True},{'installer_bytes':60_000_000},{'installer_bytes':60_000_001},{'version':'0.2.0'},{'mode':'SIT_BASE_CONNECTION_CANDIDATE'},{'signed':True},{'mode':'SIMULATION_ONLY'},{'extra':True}):
-                save(dict(data,**delta))
-                with self.assertRaises((ValueError,TypeError)):module.verify(root,True)
-            save(data);target.write_bytes(b'wrong-binary')
-            with self.assertRaises(ValueError):module.verify(root,True)
-            target.write_bytes(body);(folder/'unexpected.exe').write_bytes(b'old')
-            with self.assertRaises(ValueError):module.verify(root,True)
+        for version in ('0.3.1', '0.3.0'):
+            data, module.PINS[version] = self.stage(version)
+            target = self.root / data['installer_path'].lstrip('/')
+            body = target.read_bytes()
+            manifest = target.parent / 'manifest.json'
+            if version == '0.3.1':
+                current = data
+            self.assertEqual(module.verify(self.root, True), current)
+            for delta in ({'installer_path':'https://evil.invalid/setup.exe'}, {'source_commit':'b'*40},
+                          {'installer_sha256':'bad'}, {'installer_bytes':True}, {'installer_bytes':60_000_000},
+                          {'installer_bytes':60_000_001}, {'version':'0.2.0'}, {'mode':'SIT_BASE_CONNECTION_CANDIDATE'},
+                          {'signed':True}, {'mode':'SIMULATION_ONLY'}, {'extra':True}):
+                with self.subTest(version=version, change=delta), self.assertRaises(ValueError):
+                    manifest.write_text(json.dumps(dict(data, **delta)), encoding='utf8')
+                    module.verify(self.root, True)
+            manifest.write_text(json.dumps(data), encoding='utf8')
+            target.write_bytes(b'X' * len(body))
+            with self.assertRaisesRegex(ValueError, 'SHA256'):
+                module.verify(self.root, True)
+            target.write_bytes(body)
+            extra = target.parent / 'unexpected.exe'
+            extra.write_bytes(b'old')
+            with self.assertRaises(ValueError):
+                module.verify(self.root, True)
+            extra.unlink()
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

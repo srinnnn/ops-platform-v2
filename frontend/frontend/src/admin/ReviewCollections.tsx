@@ -1,53 +1,142 @@
-import {useEffect,useRef,useState} from 'react';
-import {coreRequest} from '../api/core';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {ApiError} from '../api/core';
 import type {OutcomeScope} from '../api/businessOutcomes';
+import {reviewApplication,type ReviewCollection,type ReviewException} from '../api/reviewCollections';
+import {useAuth} from '../auth/AuthProvider.jsx';
+import {detail,isActivity,list,reviewScope,summary,type Range,type Task} from './ReviewCollectionsData';
+import {Facts,Metrics,states,TaskList} from './ReviewCollectionsFacts';
+import './ReviewCollections.css';
 
-const applications={'p4-bape-price-verification':'BAPE 商品复查','p4-rapido-review':'Rapido 商品复查','p4-columbia-review':'Columbia 商品复查'};
-type Item={task_id:string;brand_id:string;application_id:string;employee_id:string;state:string;operation:string;shop_id:string;outcome:'PASS'|'FAIL'|'UNKNOWN';binding_state:string;collection?:{state?:string};timing?:{executionMs?:number|null;deliveryMs?:number|null}};
-type Page={source_state:string;items:Item[];next_cursor:string|null};
-type Summary={source_state:string;total:number|null;outcomes:{PASS:number;FAIL:number;UNKNOWN:number};exception_count:number|null};
-const labels:Record<string,string>={PASS:'一致',FAIL:'发现差异',UNKNOWN:'待核对',NOT_BOUND:'尚未绑定',BOUND:'已绑定',COMPLETED:'已完成',WAITING_FOR_CAPTURE:'等待采集',INCOMPLETE:'不完整',COMPLETE:'完整',NOT_REQUIRED:'无需采集'};
-const label=(value:string|undefined)=>value?labels[value]??'待核对':'待核对';
-const ms=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value.toLocaleString('zh-CN')+' 毫秒':'—';
-export default function ReviewCollections({scope}:{scope?:OutcomeScope}){
-  const [application,setApplication]=useState(scope?.application??'p4-bape-price-verification');
-  const [cursor,setCursor]=useState(''),[version,refresh]=useState(0);
-  const [result,setResult]=useState<{key:string;page:Page;summary:Summary}>(),[error,setError]=useState('');
-  const [selected,setSelected]=useState<Item|null>(null);
-  const detailRequest=useRef<AbortController|null>(null);
-  const brand=scope?.brand??'',from=scope?.from??'',to=scope?.to??'';
-  const query=new URLSearchParams({brand_id:brand,application_id:application,...(from?{from}:{}),...(to?{to}:{})}).toString();
-  const key=JSON.stringify([query,cursor,version]);
-  useEffect(()=>{setCursor('');setSelected(null);detailRequest.current?.abort();return()=>detailRequest.current?.abort();},[query]);
-  useEffect(()=>{
-    if(!brand)return;
-    const c=new AbortController();setError('');setSelected(null);
-    const path='/admin/review-collections';
-    const valid=(row:Item)=>row&&row.brand_id===brand&&row.application_id===application&&typeof row.task_id==='string'&&typeof row.employee_id==='string'&&['PASS','FAIL','UNKNOWN'].includes(row.outcome);
-    Promise.all([coreRequest<Page>(path+'?'+query+'&limit=20'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal:c.signal}),coreRequest<Summary>(path+'/summary?'+query,{signal:c.signal})]).then(([page,summary])=>{
-      if(!page||!Array.isArray(page.items)||!page.items.every(valid)||(page.next_cursor!==null&&typeof page.next_cursor!=='string')||!summary||!['AVAILABLE','NO_DATA','NOT_CONNECTED'].includes(summary.source_state)||!['AVAILABLE','NO_DATA','NOT_CONNECTED'].includes(page.source_state)||
-        (summary.source_state!=='NOT_CONNECTED'&&(!Number.isSafeInteger(summary.total)||summary.total!<0||!summary.outcomes||!['PASS','FAIL','UNKNOWN'].every(k=>Number.isSafeInteger(summary.outcomes[k as keyof Summary['outcomes']])&&summary.outcomes[k as keyof Summary['outcomes']]>=0)||summary.outcomes.PASS+summary.outcomes.FAIL+summary.outcomes.UNKNOWN!==summary.total)))throw Error('任务监控返回范围或统计不符。');
-      if(!c.signal.aborted)setResult({key,page,summary});
-    }).catch(()=>{if(!c.signal.aborted)setError('复查监控暂不可用，请刷新重试。');});
-    return()=>c.abort();
-  },[key,brand,application,query,cursor]);
-  const data=result?.key===key?result:undefined;
-  async function detail(row:Item){
-    detailRequest.current?.abort();const c=new AbortController();detailRequest.current=c;
-    setSelected(null);
-    try{const item=await coreRequest<Item>('/admin/review-collections/'+encodeURIComponent(row.task_id)+'?'+query,{signal:c.signal});
-      if(item.task_id!==row.task_id||item.brand_id!==brand||item.application_id!==application||item.employee_id!==row.employee_id)throw Error();
-      if(!c.signal.aborted)setSelected(item);
-    }catch{if(!c.signal.aborted)setError('任务详情暂不可用，请重新读取。');}
+type CheckExecution=(task:ReviewCollection)=>ReactNode;
+type Filter=Pick<Range,'employee'|'state'|'exception'>;
+const clear:Filter={employee:'',state:'',exception:''};
+type Read<T>={data:T;error?:never}|{data?:never;error:string}|undefined;
+
+export default function ReviewCollections({scope,checkExecution}:{scope?:OutcomeScope;checkExecution?:CheckExecution}){
+  if(!scope?.brand)return <p>请先选择一个品牌查看复查任务。</p>;
+  if(!scope.from||!scope.to||scope.from>scope.to)return <p>请选择完整的起止日期查看复查任务。</p>;
+  const target=reviewScope(scope.brand,scope.application);
+  if(!target)return <p>当前品牌和应用尚未接入复查监控。</p>;
+  return <Authorized key={JSON.stringify([scope.brand,target.application,scope.from,scope.to])}
+    scope={{...scope,...target}} checkExecution={checkExecution}/>;
+}
+
+function Authorized({scope,checkExecution}:{scope:OutcomeScope & {application:string;label:string};checkExecution?:CheckExecution}){
+  const {status,user}=useAuth();
+  if(status!=='authenticated'||user?.status!=='ACTIVE'||user.is_superadmin!==true){
+    return <p role="alert">仅已启用的超级管理员可核对复查任务。</p>;
   }
-  return <section aria-label="复查任务监控"><h3>复查任务监控</h3>
-    <label>复查应用<select value={application} onChange={e=>{setApplication(e.target.value);setCursor('');}}>{Object.entries(applications).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-    <button disabled={!brand} onClick={()=>{setCursor('');refresh(n=>n+1);}}>刷新复查任务</button>
-    {!brand?<p>请先选择一个品牌查看复查任务。</p>:error?<p role="alert">{error}</p>:!data?<p role="status">正在读取复查任务…</p>:data.summary.source_state==='NOT_CONNECTED'?<p>当前范围的复查监控尚未接入。</p>:<>
-      <dl><div><dt>任务总量</dt><dd>{data.summary.total??'—'}</dd></div><div><dt>一致</dt><dd>{data.summary.outcomes.PASS}</dd></div><div><dt>发现差异</dt><dd>{data.summary.outcomes.FAIL}</dd></div><div><dt>待核对</dt><dd>{data.summary.outcomes.UNKNOWN}</dd></div><div><dt>异常任务</dt><dd>{data.summary.exception_count??'—'}</dd></div></dl>
-      {data.page.items.length?<div className="station-table"><table aria-label="复查任务列表"><thead><tr>{['任务','员工','店铺','复查结论','采集','计算耗时','回传耗时','操作'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{data.page.items.map(row=><tr key={row.task_id}><th scope="row">{row.task_id}</th><td>{row.employee_id}</td><td>{row.shop_id}</td><td>{label(row.outcome)}</td><td>{label(row.collection?.state)}</td><td>{ms(row.timing?.executionMs)}</td><td>{ms(row.timing?.deliveryMs)}</td><td><button onClick={()=>void detail(row)}>查看任务 {row.task_id.slice(-8)}</button></td></tr>)}</tbody></table></div>:<p>当前范围没有复查任务。</p>}
-      {cursor&&<button onClick={()=>setCursor('')}>返回首页</button>}{data.page.next_cursor&&<button onClick={()=>setCursor(data.page.next_cursor!)}>下一页</button>}
-      {selected&&<section aria-label="复查任务详情"><h4>任务 {selected.task_id}</h4><p>店铺：{selected.shop_id} · 结论：{label(selected.outcome)} · {label(selected.binding_state)}</p><p>计算耗时：{ms(selected.timing?.executionMs)} · 回传耗时：{ms(selected.timing?.deliveryMs)}</p></section>}
+  return <Monitor key={JSON.stringify([user.employee_id,user.revision])} range={{...scope,actor:user.employee_id,...clear}}
+    title={scope.label} checkExecution={checkExecution}/>;
+}
+
+function Monitor({range,title,checkExecution}:{range:Range;title:string;checkExecution?:CheckExecution}){
+  const [filter,setFilter]=useState<Filter>(clear);
+  const [draft,setDraft]=useState<Filter>(clear);
+  const [version,refresh]=useState(0);
+  const [denied,deny]=useState('');
+  function apply(next:Filter){
+    setDraft(next);setFilter(next);refresh(n=>n+1);
+  }
+  if(denied)return <p role="alert">{denied}</p>;
+  return <section className="review-monitor" aria-label="复查任务监控">
+    <header className="business-operations-heading"><h3>{title}</h3>
+      <button type="button" className="dw-button" onClick={()=>apply(filter)}>刷新复查任务</button>
+    </header>
+    <p className="business-operations-note">按北京时间的任务创建日统计{range.from&&range.to?' · '+range.from+' 至 '+range.to:''}</p>
+    <form onSubmit={e=>{e.preventDefault();apply({...draft,employee:draft.employee.trim()});}}>
+      <label>员工编号<input value={draft.employee} placeholder="全部员工" maxLength={128}
+        pattern="[a-zA-Z0-9_\-]{1,128}" onChange={e=>setDraft({...draft,employee:e.target.value})}/></label>
+      <label>任务状态<select value={draft.state} onChange={e=>setDraft({...draft,state:e.target.value})}>
+        <option value="">全部状态</option>
+        {Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        {range.application!==reviewApplication&&<>
+          <option value="WAITING_FOR_CAPTURE">等待采集</option><option value="EXPIRED">已过期</option>
+        </>}
+      </select></label>
+      <label>异常类型<select value={draft.exception} onChange={e=>setDraft({...draft,exception:e.target.value as ReviewException|''})}>
+        <option value="">全部任务</option><option value="true">仅异常任务</option>
+        <option value="technical_failure">执行或采集异常</option><option value="business_difference">复查有差异</option>
+      </select></label>
+      <div className="review-buttons"><button type="submit" className="dw-button">筛选</button>
+        <button type="button" className="dw-button" onClick={()=>apply(clear)}>重置</button></div>
+    </form>
+    {JSON.stringify(draft)!==JSON.stringify(filter)&&<p role="status">筛选条件有变化，请点击“筛选”更新结果。</p>}
+    <Results key={version} scope={{...range,...filter}} deny={deny} checkExecution={checkExecution}
+      employee={id=>apply({...filter,employee:id})}/>
+  </section>;
+}
+
+// 列表、汇总和详情分别读取。权限失效则同时收起三个区域。
+function useRead<T>(load:(signal:AbortSignal)=>Promise<T>,deny:(message:string)=>void){
+  const [result,setResult]=useState<Read<T>>();
+  const [version,retry]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();
+    setResult(undefined);
+    const timer=window.setTimeout(()=>{
+      c.abort();setResult({error:'读取超时，请重新读取。'});
+    },10000);
+    load(c.signal).then(data=>{
+      if(!c.signal.aborted)setResult({data});
+    }).catch(error=>{
+      if(c.signal.aborted)return;
+      if(error instanceof ApiError && (error.status===401||error.status===403)){
+        deny(error.status===401?'登录已过期，请重新登录。':'当前账号无权查看此范围，已收起任务和统计。');
+        return;
+      }
+      const message=error instanceof ApiError && error.status===404?'记录已变化或不可见，请刷新复查任务。':
+        error instanceof ApiError && error.code==='INVALID_RESPONSE'?'返回的数据与查询范围不符，请刷新复查任务。':'读取失败，请稍后重试。';
+      setResult({error:message});
+    }).finally(()=>window.clearTimeout(timer));
+    return ()=>{c.abort();window.clearTimeout(timer);};
+    // 查询范围、页码和任务由上层 key 隔离，翻页不会再次读取全量汇总。
+  },[version]);
+  return [result,()=>retry(n=>n+1)] as const;
+}
+
+type Props={scope:Range;deny:(m:string)=>void;checkExecution?:CheckExecution;employee:(id:string)=>void};
+function Results(props:Props){
+  const [stats,retry]=useRead(signal=>summary(props.scope,signal),props.deny);
+  const [cursor,changePage]=useState('');
+  return <>
+    {!stats?<p role="status">正在读取复查统计…</p>:!stats.data||stats.data.source_state==='UNAVAILABLE'?
+      <p role="alert">复查统计暂不可用。{stats.error} <button type="button" className="dw-button" onClick={retry}>重读统计</button></p>:
+      stats.data.source_state==='NOT_CONNECTED'?<p>复查统计尚未接入。</p>:<Metrics data={stats.data}/>}
+    <Page {...props} key={cursor} cursor={cursor} changePage={changePage}/>
+  </>;
+}
+
+function Page({scope,deny,cursor,changePage,employee,checkExecution}:Props & {cursor:string;changePage:(c:string)=>void}){
+  const [page]=useRead(signal=>list(scope,cursor,signal),deny);
+  const [selected,select]=useState<Task>();
+  if(!page)return <p role="status">正在读取复查任务…</p>;
+  const data=page.data;
+  return <>
+    {!data||data.source_state==='UNAVAILABLE'?<p role="alert">复查监控暂不可用，请刷新重试。{page.error}</p>:
+      data.source_state==='NOT_CONNECTED'?<p>当前范围的复查监控尚未接入。</p>:<>
+        {data.source_state==='PARTIAL'&&<p role="status">部分任务缺少创建日期，列表仅含日期可核实的记录。</p>}
+        {data.items.length?<TaskList items={data.items} select={select} employee={employee} selected={selected}/>:
+          <p>{data.source_state==='PARTIAL'?'当前没有可核实创建日期的匹配任务。':'当前范围没有复查任务。'}</p>}
+      </>}
+    <div className="review-buttons">
+      {cursor&&<button type="button" className="dw-button" onClick={()=>changePage('')}>返回首页</button>}
+      {data?.next_cursor&&<button type="button" className="dw-button" onClick={()=>changePage(data.next_cursor!)}>下一页</button>}
+    </div>
+    {selected&&<Details key={selected.task_id} row={selected} scope={scope} deny={deny} checkExecution={checkExecution}/>}
+  </>;
+}
+
+function Details({row,scope,deny,checkExecution}:Pick<Props,'scope'|'deny'|'checkExecution'>&{row:Task}){
+  const ref=useRef<HTMLElement>(null);
+  const [result,retry]=useRead(signal=>detail(scope,row,signal),deny);
+  useEffect(()=>{ref.current?.focus();},[]);
+  const task=result?.data;
+  return <section ref={ref} tabIndex={-1} aria-label="复查任务详情">
+    {!result?<p role="status">正在核对任务详情…</p>:!task?<p role="alert">任务详情暂不可用。{result.error}
+      <button type="button" className="dw-button" onClick={retry}>重读详情</button></p>:<>
+      <Facts row={task}/>
+      {isActivity(task)&&task.execution_id&&checkExecution?.(task)}
     </>}
   </section>;
 }

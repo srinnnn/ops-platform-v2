@@ -436,33 +436,40 @@ function Grants({initialEmployee}:{initialEmployee:string}) {
         {emp && selectedBrand && application && <p>为 {emp.name} 开通 {selectedBrand.name} 的 {application.name}。
             {membershipReady ? '请选择角色或具体操作，填写生效时间和原因后保存。' : '请先核对上方的品牌和板块成员关系。'}</p>}<fieldset disabled={mutation.busy || mutation.unknown}><label>角色模板<select value={role} onChange={e => setRole(e.target.value)}><option value="">直接选择操作</option>{roles.filter(x => x.permissions.some((p: Row) => p.application_id === app)).map(x => <option key={x.role_id} value={x.role_id}>{x.name}</option>)}</select></label>{!role && application && <fieldset><legend>操作</legend>{application.actions.map((action: string) => <label key={action}><input type="checkbox" checked={selected.includes(action)} onChange={() => setSelected(selected.includes(action) ? selected.filter(x => x !== action) : [...selected, action])}/>{action}</label>)}</fieldset>}<label>生效时间<input required type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)}/></label><label>到期时间（留空为无到期时间）<input type="datetime-local" value={expires} onChange={e => setExpires(e.target.value)}/></label><ActionButton type="submit" busy={mutation.busy} disabled={!employee || !brand || !application || !membershipReady || (!role && !selected.length)}>保存个人授权</ActionButton></fieldset></form></>;
 }
-function UsageStatistics() {
-    const [rows, setRows] = useState<Row[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const request = useRef<AbortController | null>(null);
-    async function load() {
-        request.current?.abort();
-        const { signal } = request.current = new AbortController();
-        setRows([]);
-        setLoading(true);
-        setError('');
-        try {
-            const page = await coreRequest<{items: Row[]}>('/statistics/usage', { signal });
-            if (!signal.aborted) setRows(page.items);
-        } catch (error) {
-            if (!signal.aborted) setError(message(error as Failure));
-        } finally {
-            if (!signal.aborted) setLoading(false);
+export function UsageStatistics() {
+    type Daily = {date:string;items: Row[];login_employee_count:number;business_employee_count:number|null;business_execute_count:number};
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
+    const [date,setDate]=useState(today);
+    const [page,setPage]=useState<Daily>();
+    const [error,setError]=useState('');
+    const [refresh,reload]=useState(0);
+    useEffect(()=>{
+        const c=new AbortController();
+        async function load(){
+            try {
+                const value=await coreRequest<Daily>('/statistics/usage?date='+encodeURIComponent(date),{signal:AbortSignal.any([c.signal,AbortSignal.timeout(15000)])});
+                if(c.signal.aborted)return;
+                if(value.date!==date || !Array.isArray(value.items) || ![value.login_employee_count,...(value.business_employee_count===null?[]:[value.business_employee_count]),value.business_execute_count].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error();
+                setPage(value);
+            } catch(e) {
+                if(!c.signal.aborted){setPage(undefined);setError(message(e as Failure));}
+            }
         }
-    }
-    useEffect(() => { void load(); return () => request.current?.abort(); }, []);
+        setError('');setPage(undefined);
+        if(date)void load();
+        const timer=setInterval(()=>{if(!document.hidden && date)reload(x=>x+1);},300000);
+        return ()=>{clearInterval(timer);c.abort();};
+    },[date,refresh]);
+    const names:Record<string,string>={AUTHENTICATION:'身份认证',BUSINESS:'业务',MANAGEMENT:'管理',success:'成功',failed:'失败',partial:'未完整',cancelled:'已取消',execute:'执行业务','identity.login.success':'登录成功','automation.review_start.poll':'查询待领任务','automation.execution.claim':'领取任务'};
     return <>
-      <p>页面访问、管理操作与业务事件分类展示；事件数不等于任务成功数。当前接口不提供日期趋势或工时。</p>
-      {error && <p role="alert">{error}</p>}
-      {loading && <p role="status">正在查询…</p>}
-      <Table rows={rows} columns={[['category','事件分类'],['actor_id','员工'],['brand_id','品牌'],['application_id','应用'],['status','结果'],['count','数量']]}/>
-      <button disabled={loading} onClick={() => void load()}>刷新统计</button>
+      <label>统计日期（北京时间）<input type="date" min="2000-01-01" max={today} value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <button disabled={!date} onClick={()=>reload(x=>x+1)}>刷新统计</button>
+      {!date?<p>请选择统计日期。</p>:error?<p role="alert">{error}</p>:page?.date!==date?<p role="status">正在查询…</p>:<>
+        <p>已记录登录 {page.login_employee_count} 人，{page.business_employee_count===null?"业务使用人数未核实":"成功执行业务 "+page.business_employee_count+" 人"}，共 {page.business_execute_count} 次。</p>
+        <p>人数按员工跨品牌去重。下表展示已接入的审计事件，查询待领任务和心跳不计入业务执行次数。业务执行成功仍可能发现复查差异。</p>
+        <Table rows={page.items} columns={[[ 'category','事件分类'],['actor_id','操作人'],['brand_id','品牌'],['module_id','模块'],['application_id','应用'],['action','操作'],['status','结果'],['count','事件数']]}
+          renderCell={(k,row)=>['category','action','status'].includes(k)&&Object.hasOwn(names,row[k])?names[row[k]]:undefined}/>
+      </>}
     </>;
 }
 function FileUpload({ onUploaded }: {

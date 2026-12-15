@@ -26,14 +26,17 @@ func verifyReviewArchive(db *gorm.DB, s workspaceScope, item *reviewCollectionIt
 		return nil
 	}
 	trusted := item.BindingState == "BOUND" && item.SourceState == "AVAILABLE"
-	verified := trusted
+	// Rapido coupon revisions can still be pending with both previous phases verified.
+	verified := trusted && item.FileArchive.State == "VERIFIED"
+	seen := map[string]bool{}
 	for _, phase := range []*reviewCollectionArchivePhase{&item.FileArchive.Inputs, &item.FileArchive.Output} {
 		valid := trusted && phase.State == "VERIFIED" && len(phase.Files) > 0
 		for _, f := range phase.Files {
-			if !validID(f.FileID) || !validSHA256(f.SHA256) {
+			if seen[f.FileID] || !validID(f.FileID) || !validSHA256(f.SHA256) {
 				valid = false
 				continue
 			}
+			seen[f.FileID] = true
 			var count int64
 			if err := db.Model(&FileRecord{}).Where("id = ? AND task_id = ? AND created_by = ? AND brand_id = ? AND module_id = ? AND application_id = ? AND sha256 = ?", f.FileID, item.TaskID, item.EmployeeID, s.brand, s.module, s.app, f.SHA256).Count(&count).Error; err != nil {
 				return err
@@ -68,6 +71,23 @@ func reviewCollectionJSONField(db *gorm.DB, key string) string {
 		return "json_extract(details, '$." + key + "')"
 	}
 }
+
+// System audit rows have no employee actor. Only follow an execution already
+// verified against this binding. Scheduled actions also require the actual plan.
+func reviewSystemAuditLink(db *gorm.DB, s workspaceScope, item reviewCollectionItem, execution string) *gorm.DB {
+	task, eid := reviewCollectionJSONField(db, "task_id"), reviewCollectionJSONField(db, "execution_id")
+	owner, module := reviewCollectionJSONField(db, "employee_id"), reviewCollectionJSONField(db, "module_id")
+	actions := db.Where("action = ? AND status = ?", "automation.expiry", "partial")
+	if db.Migrator().HasTable(&reviewSchedule{}) {
+		plan := db.Model(&reviewSchedule{}).Select("id").Where("task_id = ? AND execution_id = ? AND employee_id = ? AND brand_id = ? AND application_id = ?", item.TaskID, execution, item.EmployeeID, s.brand, s.app)
+		sid := reviewCollectionJSONField(db, "schedule_id")
+		actions = actions.Or("action = ? AND status = ? AND "+sid+" IN (?)", "automation.schedule.dispatch", "success", plan.Session(&gorm.Session{}).Where("status = ?", "DISPATCHED")).
+			Or("action = ? AND status = ? AND "+sid+" IN (?)", "automation.schedule.block", "failed", plan.Session(&gorm.Session{}).Where("status = ?", "BLOCKED"))
+	}
+	return db.Where("actor_id = ? AND source = ? AND category = ?", "ops-core", "ops-core", "MANAGEMENT").
+		Where(task+" = ? AND "+eid+" = ? AND "+owner+" = ? AND "+module+" = ?", item.TaskID, execution, item.EmployeeID, s.module).Where(actions)
+}
+
 func reviewCollectionTrace(db *gorm.DB, s workspaceScope, item reviewCollectionItem, execution string) map[string]any {
 	out := map[string]any{"coverage": "CONFIRMED_ONLINE_LINKS_ONLY", "operation_receipts": reviewCollectionTracePart("NOT_CONNECTED"), "audit_events": reviewCollectionTracePart("NOT_CONNECTED")}
 	if item.BindingState != "BOUND" || item.SourceState != "AVAILABLE" {
@@ -112,7 +132,11 @@ func reviewCollectionTrace(db *gorm.DB, s workspaceScope, item reviewCollectionI
 		TaskID, ExecutionID *string
 	}
 	var events []event
-	err = db.Model(&AuditEvent{}).Select("id, action, status, occurred_at, "+task+" AS task_id, "+eid+" AS execution_id").Where("brand_id = ? AND application_id = ? AND actor_id = ? AND source IN ?", s.brand, s.app, item.EmployeeID, []string{"ops-core", "ops-p4-review"}).Where(linked).Order("occurred_at DESC, id DESC").Limit(21).Scan(&events).Error
+	visible := db.Where("actor_id = ? AND source IN ? AND action NOT IN ?", item.EmployeeID, []string{"ops-core", "ops-p4-review"}, []string{"automation.schedule.dispatch", "automation.schedule.block"}).Where(linked)
+	if execution != "" {
+		visible = visible.Or(reviewSystemAuditLink(db, s, item, execution))
+	}
+	err = db.Model(&AuditEvent{}).Select("id, action, status, occurred_at, "+task+" AS task_id, "+eid+" AS execution_id").Where("brand_id = ? AND application_id = ?", s.brand, s.app).Where(visible).Order("occurred_at DESC, id DESC").Limit(21).Scan(&events).Error
 	if err != nil {
 		out["audit_events"] = reviewCollectionTracePart("UNAVAILABLE")
 	} else if len(events) > 0 {

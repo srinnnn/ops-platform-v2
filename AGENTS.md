@@ -2,6 +2,8 @@
 
 **先读[中台发展方向与运行架构](docs/PLATFORM.md)。** 新任务和恢复任务都先从仓库确认用户目标、业务域、公共能力、执行位置和数据归属，结合已有任务记录、已批准决策、契约及实际代码自行核实。不要让负责人重复说明已有架构。仅在仍有影响结果的重大歧义时提问。
 
+涉及版本、分发、业务功能或统计覆盖时，核对[开发进度与接入清单](docs/ADMIN-COVERAGE.md)，交付时同步更新受影响的首页、清单、客户端说明与变更记录。源码、安装包、Portal 分发和现场实测分开登记，不覆盖历史验收快照。Keep version and coverage records current. Verify source, package, download and deployed versions separately.
+
 涉及业务功能或管理指标时，按[管理中心接入表](docs/PLATFORM.md#observability)核对适用的数据源、日志、统计口径及页面读回，在原任务卡留证。Verify applicable admin reporting from source to UI.
 
 若改变长期方向、组件职责、运行链路或部署边界，同一 PR 更新架构总览、受影响的首页说明及契约。单项问题、临时排期和进度放在任务记录或 PR，保持总览稳定。

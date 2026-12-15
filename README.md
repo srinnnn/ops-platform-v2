@@ -6,7 +6,7 @@
 
 **一个工作站服务多个品牌。** 员工按权限进入品牌和应用，完成操作、查看进度、取回结果。新增品牌优先复用现有能力，差异留在业务配置与规则中。
 
-[阅读完整架构](docs/PLATFORM.md) · [业务域分工](docs/PLATFORM.md#domains) · [部署与交付](docs/PLATFORM.md#delivery) · [新需求如何落位](docs/PLATFORM.md#decisions) · [English](docs/PLATFORM.md#english)
+[阅读完整架构](docs/PLATFORM.md) · [业务域分工](docs/PLATFORM.md#domains) · [管理中心数据、日志与功能接入](docs/PLATFORM.md#observability) · [部署与交付](docs/PLATFORM.md#delivery) · [新需求如何落位](docs/PLATFORM.md#decisions) · [English](docs/PLATFORM.md#english)
 
 ```mermaid
 flowchart TD

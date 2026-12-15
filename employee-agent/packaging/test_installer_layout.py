@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -36,6 +37,109 @@ def bundle(base,label):
 
 
 class LayoutInstallerTests(unittest.TestCase):
+    def test_prepare_budget_new_runtime_and_redacted_failure(self):
+        from subprocess import TimeoutExpired,CompletedProcess
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/subject.APP).write_bytes(b'agent')
+            (root/subject.MARKER).write_text(json.dumps({'name':subject.APP,'sha256':subject.digest(root/subject.APP)}))
+            for result, code in [(TimeoutExpired('sensitive',50),48),(OSError('sensitive'),41),
+                                 (CompletedProcess([],45),45),(CompletedProcess([],255),49),(CompletedProcess([],0),0)]:
+                with patch.object(subject.subprocess,'run',side_effect=[result]) as run:
+                    if code:
+                        with self.assertRaises(original.PreparationError) as caught:
+                            subject.prepare_installed_collectors(root)
+                        self.assertEqual(caught.exception.code,code)
+                        self.assertNotIn('sensitive',str(caught.exception))
+                    else:
+                        subject.prepare_installed_collectors(root)
+                    run.assert_called_once()
+                    self.assertEqual(run.call_args.args[0],[str(root/subject.APP),'--p4-prepare'])
+                    self.assertEqual(run.call_args.kwargs['env']['PYINSTALLER_RESET_ENVIRONMENT'],'1')
+                    self.assertGreater(run.call_args.kwargs['timeout'],2*6+8+2*10)
+
+    def test_cli_returns_redacted_stage_after_rollback(self):
+        import sys
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ,LOCALAPPDATA=directory), \
+                patch.object(sys,'argv',['setup','install']), patch.object(original,'install_product',side_effect=original.PreparationError(42)):
+            self.assertEqual(original.main(),42)
+
+    def test_verification_and_backup_use_at_most_four_workers(self):
+        with tempfile.TemporaryDirectory() as td:
+            base=Path(td)
+            source,record=bundle(base,'old')
+            root=base/'app'
+            subject.apply_layout(source,root)
+            for phase in ('verify','backup'):
+                with self.subTest(phase=phase):
+                    barrier=threading.Barrier(4,timeout=5)
+                    lock=threading.Lock()
+                    threads=set()
+                    seen=[]
+                    def observe(path):
+                        with lock:
+                            seen.append(path)
+                            threads.add(threading.get_ident())
+                            first=len(seen)<=4
+                        if first:barrier.wait()
+                    def checksum(path):
+                        observe(path)
+                        return original.digest(path)
+                    def copy(inp,out):
+                        observe(inp.name)
+                        return copy_bytes(inp,out)
+                    if phase=='verify':
+                        subject._verify_layout(root,record,checksum=checksum)
+                    else:
+                        other,_=bundle(base,'new')
+                        copy_bytes=subject.shutil.copyfileobj
+                        def backup_only(inp,out):
+                            if Path(inp.name).is_relative_to(root/'_internal') or Path(inp.name)==root/subject.APP:
+                                return copy(inp,out)
+                            return copy_bytes(inp,out)
+                        with patch('client_layout.shutil.copyfileobj',backup_only):
+                            subject.apply_layout(other,root,upgrade_existing=True)
+                        subject.verify_layout(root/('layout.previous.'+subject.record_id(record)),record,strict=True)
+                    self.assertEqual(len(threads),4)
+                    self.assertEqual(len(set(seen)),len(record['files']))
+
+    def test_failed_backup_joins_workers_before_retry_and_keeps_original(self):
+        with tempfile.TemporaryDirectory() as td:
+            base=Path(td)
+            source,old=bundle(base,'old')
+            other,new=bundle(base,'new')
+            root=base/'app'
+            subject.apply_layout(source,root)
+            started=threading.Event()
+            released=threading.Event()
+            finished=threading.Event()
+            copy_bytes=subject.shutil.copyfileobj
+            def fail_backup(inp,out):
+                if Path(inp.name)==root/subject.APP:
+                    self.assertTrue(started.wait(5))
+                    released.set()
+                    raise PermissionError('synthetic locked file')
+                if Path(inp.name)==root/'_internal/python312.dll':
+                    started.set()
+                    self.assertTrue(released.wait(5))
+                    copy_bytes(inp,out)
+                    finished.set()
+                    return
+                copy_bytes(inp,out)
+            with patch('client_layout.shutil.copyfileobj',fail_backup):
+                with self.assertRaisesRegex(PermissionError,'locked file'):
+                    subject.apply_layout(other,root,upgrade_existing=True)
+            self.assertTrue(finished.is_set())
+            subject.verify_layout(root,old)
+            self.assertEqual(subject.read_record(root/subject.MARKER),old)
+            self.assertFalse((root/subject.UPGRADE).exists())
+            backup=root/('layout.previous.'+subject.record_id(old))
+            subject.verify_layout(backup,old,partial=True,strict=True)
+            self.assertFalse((backup/subject.APP).exists())
+            subject.apply_layout(other,root,upgrade_existing=True)
+            subject.verify_layout(root,new)
+            subject.verify_layout(backup,old,strict=True)
+
     def setUp(self):
         self.notification=patch("installer.notify_protocol_associations");self.notification.start();self.addCleanup(self.notification.stop)
 

@@ -23,7 +23,7 @@ CLIENT_FILES = ('app.py', 'review_window.py', 'review_adapter.py', 'review_confi
     'browser_control.py', 'private_data.py', 'native_buttons.py', 'device_identity.py', 'pending_device_binding.py',
     'sit_connection.py', 'sit_device_client.py', 'sit_window.py', 'version.py', 'packaging/installer.py',
     'requirements.txt', 'requirements-lock.txt', 'requirements-build.txt', 'source-provenance.json', 'README.md',
-    'desktop_theme.py', 'assets/baozun-rsc.png', 'packaging_limits.py',
+    'desktop_theme.py', 'assets/baozun-rsc.png', 'assets/baozun-rsc.ico', 'packaging_limits.py',
     'packaging/build_compact_installer.py', 'packaging/native_setup_entry.py',
     'packaging/build_slim_installer.py', 'packaging/slim_setup_entry.py',
     'packaging/slim_transport.py', 'packaging/make_slim_transport.py')

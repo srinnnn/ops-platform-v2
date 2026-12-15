@@ -63,26 +63,28 @@ func TestSuperadminUACEnrollmentThroughLogin(t *testing.T) {
 		t.Fatal("expected employee", err)
 	}
 	path := employees + "/" + employee.ID
-	state := func(want string) {
+	state := func(want, uacID, workID string) {
 		t.Helper()
 		var got struct {
 			ID     string `json:"employee_id"`
 			Status string `json:"status"`
+			UACID  string `json:"uac_id"`
+			WorkID string `json:"work_id"`
 		}
 		text := call(admin, "GET", path+"/uac-registration", "", false, 200)
-		if err := json.Unmarshal([]byte(text), &got); err != nil || got.ID != employee.ID || got.Status != want || strings.Contains(text, "jm000123") {
+		if err := json.Unmarshal([]byte(text), &got); err != nil || got.ID != employee.ID || got.Status != want || got.UACID != uacID || got.WorkID != workID {
 			t.Fatalf("unexpected registration status %s", text)
 		}
 	}
-	state("UNREGISTERED")
+	state("UNREGISTERED", "", "")
 	const register = `{"uac_login":"jm000123","expected_revision":1,"reason":"Fixture registration"}`
 	call(admin, "PATCH", path, register, false, 403)
 	for _, invalid := range []string{`""`, "null", `"JM000123"`} {
 		call(admin, "PATCH", path, fmt.Sprintf(`{"uac_login":%s,"expected_revision":1,"reason":"Fixture validation"}`, invalid), true, 422)
 	}
-	state("UNREGISTERED")
+	state("UNREGISTERED", "", "")
 	call(admin, "PATCH", path, register, true, 200)
-	state("PENDING")
+	state("PENDING", "", "jm000123")
 	var current Employee
 	if err := f.app.DB.First(&current, "id = ?", employee.ID).Error; err != nil {
 		t.Fatal(err)
@@ -97,7 +99,14 @@ func TestSuperadminUACEnrollmentThroughLogin(t *testing.T) {
 		t.Fatalf("partial create: %d %v", count, err)
 	}
 	const other = `{"name":"Second","uac_login":"fixture.pinyin"}`
-	call(admin, "POST", employees, other, true, 201)
+	var second Employee
+	text := call(admin, "POST", employees, other, true, 201)
+	if err := json.Unmarshal([]byte(text), &second); err != nil || strings.Contains(text, "fixture.pinyin") {
+		t.Fatal("create response exposed a login")
+	}
+	if !strings.Contains(call(admin, "GET", employees+"/"+second.ID+"/uac-registration", "", false, 200), `"work_id":"fixture.pinyin"`) {
+		t.Fatal("missing manually entered work ID")
+	}
 	// Change only the fixture browser and issuer response. Keep the administrator's cookie jar separate.
 	user := *admin
 	user.Jar, err = cookiejar.New(nil)
@@ -114,7 +123,7 @@ func TestSuperadminUACEnrollmentThroughLogin(t *testing.T) {
 	if status := f.callback(t, f.start(t)); status != 302 {
 		t.Fatalf("registered account: %d", status)
 	}
-	state("BOUND")
+	state("BOUND", f.subject, "jm000123")
 	var login AuditEvent
 	if err := f.app.DB.Where("actor_id = ? AND action = ?", employee.ID, "identity.login.success").First(&login).Error; err != nil || login.Details["match_method"] != "preferred_username" {
 		t.Fatalf("first login audit %v %v", login.Details, err)
@@ -122,6 +131,11 @@ func TestSuperadminUACEnrollmentThroughLogin(t *testing.T) {
 	me := call(&user, "GET", "/api/core/v1/me", "", false, 200)
 	if !strings.Contains(me, employee.ID) {
 		t.Fatal("callback did not identify the enrolled employee")
+	}
+	for _, body := range []string{me, call(admin, "GET", employees, "", false, 200), fmt.Sprint(login.Details)} {
+		if strings.Contains(body, f.subject) || strings.Contains(body, "jm000123") || strings.Contains(body, "fixture.pinyin") {
+			t.Fatal("login IDs leaked outside the admin registration endpoint")
+		}
 	}
 	call(&user, "GET", path+"/uac-registration", "", false, 403)
 	call(&user, "POST", employees, other, true, 403)

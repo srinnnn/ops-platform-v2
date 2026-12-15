@@ -32,6 +32,26 @@ Never use a test branch, merge request, webhook delivery or intentional build ev
 
 GitLab pushes, remote branches and MRs, hook or job changes, BEE triggers, Harbor/ACR writes and tag changes, deployment, database and runtime changes each require verified effects and corresponding authorization. Establish effective BEE triggers before a GitLab push and registry writers, tag protections and consumers before publishing an image. A one-time GitHub review branch/Draft PR authorization applies only to its specified GitHub review.
 
+<a id="maintenance"></a>
+## Planned maintenance and recovery standard
+
+Prefer a compatible rolling release. Schedule downtime only when versions cannot safely overlap or registration renewal or migration requires exclusive access. These requirements do not claim that automated switching is deployed or grant terminal writes, data changes or release authority.
+
+### Service and Portal behavior
+
+- Serve maintenance requests with a dedicated Go HTTP service on the configured BEE port and health path. Run unprivileged with read-only executables and minimum permissions. Give it no database or business credentials or business data mounts. Do not start Core, schedulers or migrations. Never use networking utilities to invoke a shell or script to handle requests.
+- Return 200 on the configured health check (for example, `GET /customize_health`) when the responder works reliably. Readiness controls admission of maintenance traffic only. Provide separate read-only status indicating business unavailability without internal details. Probe success cannot establish business recovery.
+- Return HTTP 503 with an explicit maintenance marker and `Cache-Control: no-store` for affected business requests. Execute no writes. Include `Retry-After` only when a reliable interval is known. Keep the maintenance notice reachable throughout the switch.
+- Portal recognizes the marker and tells users that maintenance is in progress, to avoid resubmitting and that the page will return automatically. Offer a manual status check and poll with capped backoff. Retain the current view and safe unsaved input. Maintenance must not trigger logout. Recheck the session and permissions before restoring the page. Resolve uncertain submissions through receipts without automatic replay.
+
+### Switching, rollback and acceptance
+
+1. **Prepare.** Check authorization, window, builds and security scans. Pin full digests for current, candidate and maintenance images. Verify probes, shutdown hooks, configuration and data compatibility and the rollback path. Stop before switching if an exclusive step lacks a safe execution path.
+2. **Drain.** Suspend new writes, dispatch, timers and claims. Let active work finish and record receipts. Confirm execution, uploads, validation and writes have drained. Preserve queued work and reconcile unknown outcomes separately. Switch to maintenance and confirm old replicas and background writers have stopped before exclusive work.
+3. **Run separately.** Use an approved one-time job for renewal or migration, scoped to the environment, version, identity and permissions. Check preconditions and read back registration and migration results. Stop on uncertainty and reconcile before considering a retry. Routine releases must not depend on uploading programs or running commands in container terminals.
+4. **Restore or roll back.** Keep the maintenance route active while starting candidates in dependency order. Check every replica digest and readiness, registration, data connectivity and controlled business tests. Restore traffic and dispatch only after success. Reconcile queued work for loss or duplication. On failure, automate rollback only within verified compatibility and authorization, then verify the prior version. Keep maintenance active and escalate if registration or data cannot safely be restored.
+5. **Record evidence.** Retain release and job IDs, execution identity, timestamps, digests, switch and rollback results. Verify the user notice, write rejection, recovery and failure paths. Check that maintenance replicas and temporary artifacts are gone and review shutdown hooks and security alerts. Exclude credentials, personal data and request bodies.
+
 <a id="audit"></a>
 ## Sequence, audit and rollback
 

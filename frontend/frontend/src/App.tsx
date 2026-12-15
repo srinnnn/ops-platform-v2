@@ -39,7 +39,7 @@ function AuthenticatedApplication() {
   const auth=useAuth();
   const location=useLocation();
   const navigate=useNavigate();
-  const scope=JSON.stringify([auth.user?.employee_id,auth.user?.is_superadmin]);
+  const scope=JSON.stringify([auth.user?.employee_id,auth.user?.is_superadmin,auth.user?.revision]);
   useEffect(()=>{const old=legacyRoute(location.hash);if(old) navigate(old,{replace:true});},[location.hash,navigate]);
   useEffect(()=>{window.scrollTo?.(0,0);},[location.pathname]);
   useEffect(()=>{if(auth.status==='authenticated')clearResumedDeviceBinding(location.pathname,location.search,location.hash);},[auth.status,location.pathname,location.search,location.hash]);

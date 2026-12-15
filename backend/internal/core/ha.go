@@ -298,13 +298,17 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	if err := db.Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) < 8 || len(rows) > 23 {
+	if len(rows) < 8 || len(rows) > 24 {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 	}
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
 	dictionary, grantValidity, brandConfirmation := false, false, false
 	for _, row := range rows {
 		switch row.Version {
+		case feishuIdentitySchema:
+			if err := validateFeishuIdentitySchema(db); err != nil {
+				return err
+			}
 		case employeeDeviceBindingSchema:
 			if err := validateEmployeeDeviceBindingSchema(db); err != nil {
 				return err

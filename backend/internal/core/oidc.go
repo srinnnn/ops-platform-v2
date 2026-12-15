@@ -472,6 +472,9 @@ func (a *App) oidcCallback(r *http.Request) (any, error) {
 		if err := tx.Create(&s).Error; err != nil {
 			return err
 		}
+		if err := a.recordVerifiedLogin(tx, employee.ID, identity, profile); err != nil {
+			return err
+		}
 		if err := writeAudit(tx, "AUTHENTICATION", Principal{Kind: "employee", EmployeeID: employee.ID}, "identity.login.success", "", "", "success", map[string]any{"employee_id": employee.ID, "request_id": serverRequestID(r), "match_method": matchMethod}); err != nil {
 			diag.Reason = "audit_write_failed"
 			return err
@@ -486,6 +489,9 @@ func (a *App) oidcCallback(r *http.Request) (any, error) {
 		// No session cookie has been issued, even if the commit receipt was lost.
 		a.cleanupTransientCredential(r, ref)
 		return nil, e
+	}
+	if err := a.linkFeishuAfterLogin(r.Context(), employee.ID, a.lookupEmployeeNumber); err != nil {
+		a.reportMaintenanceFailure(MaintenanceFailure{Operation: "feishu_identity_login", Cause: err})
 	}
 	diag.Reason = "created"
 	return Result{Status: 302, Headers: map[string]string{"Location": a.Config.PublicOrigin + "/"}, Cookies: []*http.Cookie{secureCookie(sessionCookie, rawSession, ttl, true), secureCookie(csrfCookie, csrf, ttl, false), secureCookie(browserCookie, "", -1, true)}}, nil

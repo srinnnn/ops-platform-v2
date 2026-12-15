@@ -279,7 +279,7 @@ func (a *App) saveEmployeeLogin(tx *gorm.DB, p Principal, employeeID, account, o
 	err := tx.First(&registered, "employee_id = ?", employee.ID).Error
 	if err == nil {
 		if contains(lookup, registered.AccountKey) {
-			return registered.RegistrationID, nil
+			return registered.RegistrationID, a.saveLoginDisplay(tx, employee.ID, loginDisplay{WorkID: account}, true)
 		}
 		return "", fail("REVISION_CONFLICT", 409)
 	}
@@ -302,6 +302,9 @@ func (a *App) saveEmployeeLogin(tx *gorm.DB, p Principal, employeeID, account, o
 		}
 		return "", err
 	}
+	if err := a.saveLoginDisplay(tx, employee.ID, loginDisplay{WorkID: account}, false); err != nil {
+		return "", err
+	}
 
 	details := map[string]any{"employee_id": employee.ID, "registration_id": entry.RegistrationID}
 	if operator != "" {
@@ -316,14 +319,15 @@ func (a *App) saveEmployeeLogin(tx *gorm.DB, p Principal, employeeID, account, o
 	return entry.RegistrationID, nil
 }
 
-// employeeLoginStatus reads all three sources in one statement's snapshot.
-// Only status is returned; neither the hashed account nor subject is exposed.
-func employeeLoginStatus(tx *gorm.DB, employeeID string) (string, error) {
-	var result struct{ Status string }
-	err := tx.Model(&Employee{}).Select(`CASE
+const employeeLoginStatusSQL = `CASE
         WHEN EXISTS (SELECT 1 FROM identity_mappings WHERE employee_id = employees.id) THEN 'BOUND'
         WHEN EXISTS (SELECT 1 FROM uac_domain_accounts WHERE employee_id = employees.id) THEN 'PENDING'
-        ELSE 'UNREGISTERED' END AS status`).Where("employees.id = ?", employeeID).Take(&result).Error
+        ELSE 'UNREGISTERED' END AS status`
+
+// Device binding only needs the status, never the employee's login identifiers.
+func employeeLoginStatus(tx *gorm.DB, employeeID string) (string, error) {
+	var result struct{ Status string }
+	err := tx.Model(&Employee{}).Select(employeeLoginStatusSQL).Where("employees.id = ?", employeeID).Take(&result).Error
 	return result.Status, authorizationLookup(err, "RESOURCE_NOT_FOUND", 404)
 }
 
@@ -394,6 +398,9 @@ func (a *App) revokeUACDomainAccount(employeeID, version, reason, operator strin
 		}
 		if result.RowsAffected != 1 {
 			return fail("REVISION_CONFLICT", 409)
+		}
+		if err := tx.Delete(&HASecret{}, "ref = ?", loginDisplayRef(employee.ID)).Error; err != nil {
+			return err
 		}
 		return audit(tx, Principal{Kind: "employee", EmployeeID: actorID}, "identity.domain_account.revoke", "", "", "success",
 			map[string]any{"employee_id": employee.ID, "operator_identity": operator, "registration_id": version, "key_version": entry.KeyVersion, "reason": reason})

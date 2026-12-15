@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import hashlib
+import hmac
+from base64 import urlsafe_b64encode
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote, unquote
@@ -24,7 +26,7 @@ from .pilot_state import CorePilotState, LocalPilotState, public_task
 from .pilot_schedule import projected_schedule, register_pilot_schedules
 from .platform import TaskInput, digest
 from .review_result_schema import ReviewResult
-from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json
+from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json, utc_datetime
 
 PREFIX = "/api/p4/v1"
 APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review", "rituals": "rituals-price-audit"}
@@ -362,6 +364,41 @@ class Workspace:
         task, _ = self.leased_with_receipt(request, tid)
         return task
 
+    def allows_task_key(self, task):
+        return (self.strict_af_hco_scope(task["application_id"]) and af_hco_review_task(task)
+                and (task["brand_id"], task["shop_id"]) == AF_HCO_PROFILE_SCOPES[task["brand"]])
+
+    @staticmethod
+    def stop_scope(task, lease):
+        return {
+            "task_id": task["task_id"], "execution_id": task["execution_id"], "brand_id": task["brand_id"],
+            "application_id": task["application_id"], "store_id": task["shop_id"],
+            "input_sha256": task["standard_sha256"],
+            **{key: lease[key] for key in ("resource_id", "resource_generation", "lease_id", "fencing_token")},
+        }
+
+    def stop_credential(self, request, tid):
+        task, lease = self.leased_with_receipt(request, tid)
+        if task["task_id"] != tid or not self.allows_task_key(task):
+            raise HTTPException(404, "TASK_NOT_FOUND")
+        if self.service is None or not self.stop_proof_verifier.supports(task):
+            raise HTTPException(503, "STOP_PROOF_TRUST_UNAVAILABLE")
+        if (task.get("state") not in ("QUEUED", "SCHEDULED", "RUNNING", "WAITING_FOR_USER", "AUTH_EXPIRED")
+                or task.get("result_receipt") is not None or task.get("result") is not None
+                or task.get("preparation_state") not in (None, "FROZEN")
+                or not isinstance(task.get("standard_sha256"), str) or not SHA.fullmatch(task["standard_sha256"])
+                or self.state.snapshot(task)["inputs"]["state"] != "VERIFIED"):
+            raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
+        try:
+            utc_datetime(task.get("dispatch_issued_at"))
+        except ValueError:
+            raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY") from None
+        if (any(type(lease.get(k)) is not int or lease[k] < 1 for k in ("resource_generation", "fencing_token"))
+                or any(not isinstance(lease.get(k), str) or not ID.fullmatch(lease[k])
+                       for k in ("resource_id", "lease_id"))):
+            raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
+        return self.stop_proof_verifier.task_credential(self.stop_scope(task, lease))
+
     def certify_stop(self, request, tid, proof):
         task, lease = self.leased_with_receipt(request, tid)
         if self.service is None or not self.stop_proof_verifier.supports(task):
@@ -390,14 +427,13 @@ class Workspace:
             raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
         local_run_id = (collector_run_id(tid, receipt['result_sha256'], files[0])
                         if brand_collector else receipt['result_id'])
-        expected = {
-            "task_id": tid, "execution_id": task["execution_id"], "brand_id": task["brand_id"],
-            "application_id": task["application_id"], "store_id": task["shop_id"],
-            "local_run_id": local_run_id, "input_sha256": task["standard_sha256"],
-            **{key: lease[key] for key in ("resource_id", "resource_generation", "lease_id", "fencing_token")},
-        }
+        if task["task_id"] != tid:
+            raise HTTPException(404, "TASK_NOT_FOUND")
+        expected = {**self.stop_scope(task, lease), "local_run_id": local_run_id}
         try:
-            proof_hash = self.stop_proof_verifier.verify(proof, expected, dispatched_at=task["dispatch_issued_at"])
+            proof_hash = self.stop_proof_verifier.verify(
+                proof, expected, dispatched_at=task["dispatch_issued_at"], allow_task_key=self.allows_task_key(task)
+            )
         except ValueError as exc:
             raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
         ack = self.service.certify_review_stop(file_scope(task), {
@@ -542,6 +578,24 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         if workspace.stop_proof_verifier.supports(task):
             result["stop_proof_required"] = True
         return result
+
+    if af_hco_review_only or enrolled_review_profile:
+        @app.post(PREFIX + "/tasks/{tid}/stop-credential")
+        async def stop_credential(request: Request, tid: str):
+            # Bind the private tool exchange to Core's original redemption proof.
+            # The short-lived worker bearer alone must never authorize signing.
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 43:
+                    raise HTTPException(403, "REVIEW_TOOL_PROOF_REQUIRED")
+                raw.extend(chunk)
+            digest = hashlib.sha256(b"ops-core/p4-review/session\x00" + raw).digest()
+            expected = b"Bearer p4s." + urlsafe_b64encode(digest).rstrip(b"=")
+            if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", raw) or not hmac.compare_digest(
+                    expected, request.headers.get("authorization", "").encode()):
+                raise HTTPException(403, "REVIEW_TOOL_PROOF_REQUIRED")
+            issued = await run_in_threadpool(workspace.stop_credential, request, tid)
+            return JSONResponse(issued, headers={"Cache-Control": "no-store"})
 
     @app.post(PREFIX + "/tasks/{tid}/stop-proof")
     async def stop_proof(request: Request, tid: str):

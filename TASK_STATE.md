@@ -1,3 +1,33 @@
+# 飞书身份关联与任务通知 · 合并及 SIT 交付
+
+最新决定为更新 GitHub 草稿 [PR #49](https://github.com/srinnnn/ops-platform-v2/pull/49)，暂不合入 main。公司 GitLab、构建及 SIT 发布暂停，不触及真实身份、数据、消息、配置与生产权限。以下保留原交付计划及已验节点，进度 1/6（17%）。
+
+本轮适配已在 14f4e2cd387731df90585e25c50fb3d14cf9bd2b 整合 main 5f557d6ed6dbdac38e34854c58f6ce003074c9bf，保留双方日志，按整合后的源码重新生成清单。逐文件核对确认双方程序改动均保留，Functions 和工作流与主线一致。PR 状态和远端检查以 #49 最新提交的 GitHub 回执为准。
+
+本地门户类型检查与构建通过，1152 项通过、12 项原有跳过。Go 1.26.2 专项 103 个顶层测试通过，3 个顶层测试及 5 个子例因缺隔离 PostgreSQL 跳过。维护服务、飞书客户端、OpenAPI 包测试和接口文件再生成比对通过。扩大筛选时另命中 TestBioreMaintenanceSelectsOnlyActiveSITWorkspace，因主线未包含公司配置 bee-sit.json 失败，未补造配置。
+
+1. VERIFIED 整合 GitHub main b1ae4b80b4015c32f3c9f967cef2a723ac74312d，保留 UAC 登记、退出及飞书改动。Go 1.26.2 baseplatform 通知、身份及登录相关回归通过，OpenAPI 再生成一致，门户类型、构建通过，1135 通过、12 原有跳过。
+2. 待验 GitHub 固定来源、PR 检查和合并。
+3. 待验 公司 Core、Portal 逐文件合并、独立复审和 MR。
+4. 待验 两个 BEE 构建、镜像摘要和可回退版本。
+5. 待验 SIT 发布及全部副本，先确认 0027 迁移、兼容和回退条件。
+6. 待验 SIT 实际入口、权限及无真实写入的验证结果。真实人事源、飞书授权和实际收发单列。
+
+# 飞书身份关联与任务通知 · 本地验收归档
+
+分支 `codex/feishu-notifications-1215`，基线 `966dbd53be907ba8943900b83a1590c37eae7819`。本地进度 100%（8/8，仅本次约定范围，非全仓测试通过或上线）。范围限 Core 与 Portal 本地开发、合成测试、原生复审、文档及本地提交。保留以下其他任务原文。
+
+1. VERIFIED 独立工作树与 GitHub main 基线一致。UAC 登录名不足以证明工号。飞书 [工号筛选](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/directory-v1/employee/filter) 使用应用可见范围内的 work_info.job_number。
+2. VERIFIED 登录后独立关联，增量迁移 0027、唯一在职、冲突、离职、精确撤销和并发保护见 TestFeishuIdentity 系列。
+3. VERIFIED AF、HCO、BAPE、Rapido、Columbia 复查接收人按权限筛选。见 TestTaskNotificationSearchReuseAndOwnerOnly、TestTaskNotificationRegisteredBrands。
+4. VERIFIED 本人提前提醒、登录授权、任务结果及异常、待确认卡片。明确拒绝才允许重试，结果未知只核对原认领回执。见 TestTaskNotificationHistorySafeRetry、TestTaskNotificationReconcileExactClaim、TestWorkspaceServiceScheduleNameReminderAndExpiry。
+5. VERIFIED 门户类型检查和构建通过。Vitest 1132 通过，历史工作站 12 项原有跳过。Chrome 本地合成组件与 Core 内存库联调通过，覆盖本人默认选中、工号搜索、多选、复用、拒绝重试与撤销读回。1366 和 375 宽度、明暗主题无横向溢出。未使用公司登录或真实投递。
+6. VERIFIED Go 1.26.0、baseplatform 相关回归通过，5 条 PostgreSQL 测试或子例缺隔离库跳过。go vet、OpenAPI 再生成比对、治理与边界检查通过，脚本 85 项通过。go test ./... 有 18 项失败，逐项用未改基线复现，失败名单无新增。涉及缺失 bee-sit.json、BAPE catalog、冻结信封字节和旧 SIT 范围断言。未修改这些资产或门禁。
+7. VERIFIED 原生审查者检查实际差异及调用链。首轮发现服务端排期提前提醒、快速结束补登记与断线恢复、失去查看权限后仍可读记录。修复及回归后第二轮通过，复审代码树 `f99745e50af0720da530aa9c883e49728af6957c`。此后仅更新说明与本记录。
+8. VERIFIED 契约、开发说明、清单和变更记录已同步。已读回本地提交 `f612f6358f53751c5f74ee15f8fc689d184e9582`，父提交与基线一致，代码和复审树无差异，工作区干净。无推送、合并或发布。
+
+上线另需获准人事工号来源、通讯录范围与字段权限、机器人发送权限、迁移与真实验收。已有个人关联沿用，三名新增成员未写入。上述外部条件不属于本地交付。
+
 # P4 三品牌接入、管理中心监控及真实 SIT 验收
 
 ## 目标与当前状态

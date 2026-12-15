@@ -230,6 +230,9 @@ func (a *App) createWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 				if err := tx.Create(&plan).Error; err != nil {
 					return nil, err
 				}
+				if err := a.queueReviewAdvance(tx, plan); err != nil {
+					return nil, err
+				}
 				out["schedule_id"] = plan.ID
 			}
 			if err := audit(tx, p, "automation.execution.submit", s.brand, s.app, "success", map[string]any{"execution_id": ex.ID, "task_id": row.TaskID}); err != nil {

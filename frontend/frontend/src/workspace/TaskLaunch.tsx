@@ -163,6 +163,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const canOpenRituals=Boolean(employee&&directory&&module==='P4'&&isRituals(brand,appId)&&application?.actions.includes('file.upload'));
   const canOpenCollector=Boolean(employee&&directory&&module==='P4'&&registeredReviewTool(brand,appId)&&application?.actions.includes('file.upload'));
   const canOpenAnf=Boolean(employee&&directory&&module==='P4'&&appId===anfApplication&&anfBrands.has(brand));
+  const reviewNotifications=canOpenAnf || canOpenCollector;
   useEffect(()=>{
     validationRequest.current?.abort();validationRunning.current=false;setValidationBusy(false);setValidationPending(null);setPreparationError('');
     if(!canOpenValidation||!employee||!brand)return;
@@ -175,7 +176,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
     brand === bioreBrand && module === 'P4' && appId === bioreApp && application?.actions.includes('file.upload'));
   const revision = application?.revision;
-  const key = JSON.stringify([brand, module, appId, revision, canExecute]);
+  const key = JSON.stringify([employee, isSuperadmin, brand, module, appId, revision, canExecute]);
   const accessSnapshot = directory?.accessSnapshot;
   const selectRecipient=useCallback((choice:RecipientChoice|undefined)=>{
     setRecipient(choice?{choice,key,snapshot:accessSnapshot}:undefined);
@@ -237,7 +238,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const templateReady = !templateId || Boolean(selectedTemplate);
   const validPlannedTime = plannedTime===null || Date.parse(plannedTime)>Date.now();
   const chosenRecipient=recipient?.key===key && recipient.snapshot===accessSnapshot?recipient.choice:undefined;
-  const validReminder=!notify || Boolean(chosenRecipient && (canOpenAnf || plannedTime===null || reminderTime && Date.parse(reminderTime)>Date.now() && Date.parse(reminderTime)<=Date.parse(plannedTime)));
+  const validReminder=!notify || Boolean(chosenRecipient && (reviewNotifications || plannedTime===null || reminderTime && Date.parse(reminderTime)>Date.now() && Date.parse(reminderTime)<=Date.parse(plannedTime)));
   async function submitValidation(){
     if(!canLaunch||!canOpenValidation||!employee||validationRunning.current||sensitive)return;
     const controller=new AbortController();validationRequest.current=controller;validationRunning.current=true;setValidationBusy(true);setPreparationError('');
@@ -272,7 +273,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   function openCollectorPreparation(){
     if(!canLaunch||!canOpenCollector||sensitive||!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady)return;
     setCollectorPreparation({scope:approvalScope,application:application!,flow:{taskName:taskName.trim(),plannedTime,
-      ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient,...(plannedTime&&reminderTime?{remind_at:new Date(reminderTime).toISOString()}:{})}}:{})}});
+      ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient}}:{})}});
   }
     function openAnfPreparation() {
     if (!canLaunch || !canOpenAnf || !application?.actions.includes('file.upload') || sensitive ||
@@ -375,7 +376,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {appId && !canExecute && <p>{unavailable.NO_EXECUTE_PERMISSION}</p>}
     {appId && canExecute && !current && <p role="status">正在核对应用执行资格…</p>}
     {current?.error && <p role="alert">{current.error} <button className="dw-button" onClick={() => {setAccess(null); refresh(value => value + 1);}}>重新核对</button></p>}
-    {directory && <TaskTiming review={canOpenAnf} notify={notify} initialPlan={plannedTime}
+    {directory && <TaskTiming review={reviewNotifications} notify={notify} initialPlan={plannedTime}
       onSchedule={setPlannedTime} onReminder={setReminderTime}/>}
     {directory && !canReadTemplates && <div className="dw-task-scope"><label>使用模板（可选）
       <select disabled><option>不使用模板</option></select></label></div>}
@@ -384,8 +385,8 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {directory && <>
       <p className="task-create-note">模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。</p>
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>setNotify(event.target.checked)}/>
-        {canOpenAnf && plannedTime?'通过飞书发送复查结果':isSuperadmin || canOpenAnf?'通过飞书发送提醒':'通过飞书提醒我'}</label>
-      {notify && <TaskNotificationFields scheduledReview={Boolean(canOpenAnf && plannedTime)} key={key} employee={employee??''} isSuperadmin={isSuperadmin} brand={brand} app={appId} allowed={Boolean(current?.response && canExecute && scopeReady && current.response.reason!=='NO_EXECUTE_PERMISSION')} accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}
+        {reviewNotifications && plannedTime?'通过飞书发送复查结果':isSuperadmin || reviewNotifications?'通过飞书发送提醒':'通过飞书提醒我'}</label>
+      {notify && <TaskNotificationFields scheduledReview={Boolean(reviewNotifications && plannedTime)} key={key} employee={employee??''} isSuperadmin={isSuperadmin} brand={brand} app={appId} allowed={Boolean(current?.response && canExecute && scopeReady && (!reviewNotifications ? current.response.reason!=='NO_EXECUTE_PERMISSION' : canLaunch && application?.actions.includes('file.upload')))} accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}
       <label className="task-create-check"><input type="checkbox" checked={sensitive} onChange={event=>setSensitive(event.target.checked)}/>此任务包含敏感操作（如发布、正式配置变更）</label>
       <p className="task-create-note" role={sensitive?'alert':undefined}>{sensitive?'该应用尚未接入敏感操作审批，暂不能创建此类任务。':'敏感操作不会因选择立即执行而自动越过审批。系统会在执行前暂停并要求有权限的员工确认。'}</p>
     </>}

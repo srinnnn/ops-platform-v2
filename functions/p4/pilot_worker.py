@@ -335,7 +335,7 @@ def run_anf_assignment(remote, local, assignment, *, verify_lease, journal, port
     return receipt
 
 
-def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep):
+def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, journal, portable=False, wait=sleep, prepare_signer=None):
     from .anf_archive import AnfArchive
     from .tools.anf.anf.prepared_input import prepared_binding, validate_prepared_input
     from .collection_schema import Collection, EXECUTION_CONTRACT
@@ -371,6 +371,10 @@ def run_af_hco_review_assignment(remote, local, assignment, *, verify_lease, jou
     proof_context = None
     if portable:
         proof_context = portable_stop_context(remote, assignment, task)
+        if prepare_signer is not None:
+            verify_lease()
+            prepare_signer(dict(proof_context))
+            verify_lease()
         capability = local.get("/api/p4-stop-receipts/capabilities")
         if not capability.is_success:
             raise ExecutionReconciliationRequired("ANF_STOP_PROOF_CAPABILITY_UNAVAILABLE")
@@ -573,7 +577,7 @@ def anf_review_online(local):
             and payload.get('checks') == ['product_scope', 'activity_label_conflicts'])
 
 
-def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None):
+def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None, collector_launch=None, prepare_signer=None):
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
@@ -657,7 +661,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 report = run_brand_assignment(
                     remote, a, tool=tool, verify_lease=verify_lease,
                     channel=env['P4_COLLECTOR_CHANNEL'], launch_url=env['P4_COLLECTOR_LAUNCH_URL'],
-                    on_quiesced=collector_control.rpc_stopped if collector_control is not None else None,
+                    launch=collector_launch, on_quiesced=collector_control.rpc_stopped if collector_control is not None else None,
                     **({'on_rituals_shutdown': worker.save_rituals_shutdown} if tool == 'rituals' else {}))
                 verify_lease()
                 worker.read_back_result(a, report)
@@ -672,6 +676,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     verify_lease=verify_lease,
                     journal=root / ("review-" + _id(a["execution_id"]) + ".json"),
                     portable=task_id is not None,
+                    **({"prepare_signer": prepare_signer} if new_review else {}),
                 )
             from .bape_employee import run_bape_assignment
             from .bape_client_runtime import BapeClientRuntime, serve_bape_client

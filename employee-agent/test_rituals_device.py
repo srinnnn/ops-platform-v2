@@ -296,6 +296,17 @@ class RitualsTests(TestCase):
             self.bridge.capture(evidence)
         self.assertNotIn('device-captures', self.calls)
 
+    def test_dispatch_matches_native_and_worker_scope(self):
+        from review_link import validate_dispatch_link
+        for fields in (APP, dict(APP, task_id='short'), dict(APP, brand_id='other')):
+            link = 'ops-p4-review://start?' + urlencode(fields)
+            for validate in (validate_dispatch_link, parse_start_url):
+                if fields == APP:
+                    self.assertEqual(validate(link), APP)
+                else:
+                    with self.assertRaises(ValueError):
+                        validate(link)
+
     def test_collector_only_package(self):
         files = build.p4_assets()
         prefix = 'collectors/rituals/'

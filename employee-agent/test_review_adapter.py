@@ -52,7 +52,7 @@ class ReviewAdapterTests(unittest.TestCase):
             self.assertEqual(args, (link(),))
             self.assertEqual(kwargs['portal_origin'], SIT_ORIGIN)
             self.assertEqual(kwargs['root'], Path(directory) / 'OpsPlatformAgent/p4-review')
-            self.assertEqual(kwargs['local_token'], 'synthetic-local-tool-only')
+            self.assertRegex(kwargs['local_token'], r'^[A-Za-z0-9_-]{43}$')
             ensure.assert_called_once_with(kwargs['root'], review_profiles=True)
 
     def test_both_brands_preserve_original_task_and_use_same_fixed_portal(self):
@@ -80,11 +80,17 @@ class ReviewAdapterTests(unittest.TestCase):
                     launch_review_link(url, environ={'LOCALAPPDATA': 'D:/synthetic', 'P4_ANF_LOCAL_TOOL_BEARER': 'synthetic'}, ensure_data=ensure, runner=runner)
                 ensure.assert_not_called(); runner.assert_not_called()
 
-    def test_missing_local_token_cannot_adopt_core_device_bearer_or_create_secret(self):
-        ensure, runner = Mock(), Mock()
-        with self.assertRaisesRegex(ValueError, 'P4_LOCAL_TOOL_CONFIGURATION_REQUIRED'):
-            launch_review_link(link(), environ={'LOCALAPPDATA': 'D:/synthetic', 'P4_DEVICE_BEARER': 'synthetic-core-device'}, ensure_data=ensure, runner=runner)
-        ensure.assert_not_called(); runner.assert_not_called()
+    def test_clean_install_uses_fresh_loopback_secret_per_launch(self):
+        with tempfile.TemporaryDirectory() as root:
+            runner = Mock()
+            for _ in range(2):
+                launch_review_link(link(), environ={'LOCALAPPDATA': root, 'P4_DEVICE_BEARER': 'synthetic-core-device'},
+                                   ensure_data=lambda path, **kw: path, runner=runner, stop=Event())
+            tokens = {call.kwargs['local_token'] for call in runner.call_args_list}
+            self.assertEqual(len(tokens), 2)
+            for token in tokens:
+                self.assertRegex(token, r'^[A-Za-z0-9_-]{43}$')
+            self.assertFalse(list(Path(root).iterdir()))
 
     def test_original_gui_default_is_unchanged_and_review_failure_does_not_print_secret(self):
         with patch('sys.argv', ['app.py']), patch('sit_window.run_sit_window') as gui:

@@ -1,5 +1,7 @@
 # OPS PLATFORM V2.0 · 品牌运营中台
 
+飞书关联与五品牌任务提醒已在独立分支本地开发，尚未上线。接入条件见 [Core 开发说明](backend/docs/DEVELOPMENT.md#feishu-notifications)。
+
 为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。
 
 ## 开发进度 · 2026-12-15
@@ -75,6 +77,8 @@ flowchart TD
 
 ---
 
+[计划维护响应程序](backend/docs/API_CONTRACT.md#maintenance)与 Core 独立构建。Portal 收到明确的维护响应后提示用户并自动检查恢复状态。环境接入与切换需要单独验收。
+
 ## 本地开发与验证
 
 动手改代码前，请先阅读 [AGENTS.md](AGENTS.md) 和 [开发边界说明](governance/zh-CN/foundation-boundary.md)。
@@ -144,5 +148,6 @@ bash scripts/base-system.sh
 
 ### 常用文档
 - **规范与治理**：[规则索引](RULES-INDEX.md) · [远程交付规范](governance/zh-CN/remote-delivery-policy.md) · [分支状态登记](governance/branch-register.json)
+- [计划维护与恢复标准](governance/zh-CN/remote-delivery-policy.md#maintenance) · [Planned maintenance and recovery](governance/en-US/remote-delivery-policy.md#maintenance)
 - **接口与数据**：[Core OpenAPI](backend/docs/openapi.json) · [Portal API 契约](frontend/docs/API_CONTRACT.md) · [Core 数据库说明](backend/docs/DATABASE.md) · [统一数据库说明](docs/DATABASE.md)
 - **历史记录**：[版本变更记录 CHANGELOG](docs/CHANGELOG.md) · [历史迁移治理](governance/zh-CN/migration.md) · [历史稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md) · [早期六节点记录](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)

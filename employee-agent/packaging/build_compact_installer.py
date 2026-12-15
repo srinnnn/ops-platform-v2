@@ -13,12 +13,12 @@ HERE = Path(__file__).resolve().parent
 AGENT = HERE.parent
 sys.path.insert(0, str(AGENT))
 from build import verify_locked_versions, _PARENT_TCL_ZONES
-from version import VERSION
 from installer import review_release, reject_links
 from client_layout import source_record
 from slim_transport import restore_directory, restore_tar, digest, HEX, MAX_FILES, MAX_BYTES
 from review_payload import verify_payload, payload_slot, DIRECTORY
 from packaging_limits import MAX_WINDOWS_INSTALLER_BYTES, require_installer_size
+from version import VERSION
 
 MAX_INSTALLER_BYTES = MAX_WINDOWS_INSTALLER_BYTES
 NSIS_VERSION = 'v3.13'

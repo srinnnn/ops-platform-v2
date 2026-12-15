@@ -5,7 +5,8 @@ const receiptStates={PENDING:'处理中',UNKNOWN:'待核实',COMMITTED:'已生�
 const outcomes={success:'记录成功',failed:'失败',cancelled:'已取消',partial:'部分完成'};
 const actions:Record<string,string>={
   'execute':'记录复查操作','file.upload':'上传文件','file.download':'下载文件','execution.display-name.update':'修改任务名称',
-  'task-notification.create':'设置任务提醒','task-notification.cancel':'取消任务提醒','task-notification.delivery':'发送任务提醒',
+  'task-notification.ack':'核对飞书回执','task-notification.create':'设置任务提醒','task-notification.cancel':'取消任务提醒','task-notification.delivery':'发送任务提醒',
+  'task-notification.retry':'重试发送任务提醒',
   'automation.expiry':'记录任务到期','automation.execution.submit':'提交任务','automation.execution.cancel':'取消任务',
   'automation.execution.reconciled':'核对任务状态','automation.lease.renew':'延长任务领取有效期',
   'automation.execution.event':'更新任务执行状态','automation.execution.closure':'记录执行结束',

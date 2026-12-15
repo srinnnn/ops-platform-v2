@@ -3,7 +3,7 @@ import DetailDrawer from './DetailDrawer';
 import EmployeeAccessDetail from './EmployeeAccessDetail';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { coreRequest, coreList, coreAll } from '../api/core';
-import { readUacRegistration, uacRegistrationLabels, validUacLogin, verifyUacRegistration, type UacRegistrationStatus } from '../api/employeeUac';
+import { readUacRegistration, uacRegistrationLabels, validUacLogin, verifyUacRegistration, type UacRegistration } from '../api/employeeUac';
 import { message, MutationFeedback, useMutation, type Failure } from './OperationGuard';
 import { operationReceiptUploadsEnabled, operationUploadFilename } from '../api/operations';
 export { isUnknown } from './OperationGuard';
@@ -56,7 +56,7 @@ const entities: Record<string, {
         string
     ][];
 }> = {
-    employees: { label: '员工', path: '/employees', id: 'employee_id', columns: [['name', '姓名'], ['employee_id', '系统 ID'], ['status', '状态'], ['uac_registration', 'UAC 登录状态'], ['is_superadmin', '超级管理员'], ['revision', '版本']] },
+    employees: { label: '员工', path: '/employees', id: 'employee_id', columns: [['name', '姓名'], ['work_id', '工号 ID'], ['uac_id', 'UAC 回传 ID'], ['status', '状态'], ['uac_registration', 'UAC 登录状态'], ['is_superadmin', '超级管理员'], ['revision', '版本']] },
     brands: { label: '品牌', path: '/admin/brands', id: 'brand_id', columns: [['name', '品牌'], ['brand_id', '品牌编号'], ['status', '状态'], ['access_epoch', '授权代次'], ['revision', '版本']] },
     applications: { label: '应用', path: '/applications', id: 'application_id', columns: [['name', '应用'], ['application_id', '应用编号'], ['module_id', '板块'], ['active', '启用'], ['actions', '操作集合'], ['revision', '版本']] },
     roles: { label: '角色模板', path: '/roles', id: 'role_id', columns: [['name', '角色'], ['role_id', '角色编号'], ['permissions', '权限'], ['revision', '版本']] }
@@ -70,7 +70,7 @@ function PermissionPicker({ apps, value, onChange }: {
     onChange: (value: Row[]) => void;
 }) { return <fieldset><legend>应用操作权限</legend>{!apps.length && <p>请先登记应用及其操作。</p>}{apps.map(app => <div className="admin-permissions" key={app.application_id}><strong>{app.name} · {app.module_id}</strong>{app.actions.map((action: string) => { const selected = value.some(x => x.application_id === app.application_id && x.action === action); return <label key={action}><input type="checkbox" checked={selected} onChange={() => onChange(selected ? value.filter(x => !(x.application_id === app.application_id && x.action === action)) : [...value, { module_id: app.module_id, application_id: app.application_id, action }])}/>{action}</label>; })}</div>)}</fieldset>; }
 const employeeOverviewColumns: [string, string][] = [
-    ['name', '员工'], ['employee_id', '账号'], ['status', '账号状态'], ['is_superadmin', '角色'],
+    ['name', '员工'], ['work_id', '工号 ID'], ['uac_id', 'UAC 回传 ID'], ['status', '账号状态'], ['is_superadmin', '角色'],
     ['brand_access', '品牌授权'], ['module_access', '模块授权'], ['last_activity', '最后活动'],
 ];
 const unfilteredDirectory = {query: '', status: '', role: ''};
@@ -85,7 +85,7 @@ function EntityManager({ kind, areaPresentation }: {
     const [editorTrigger, setEditorTrigger] = useState<HTMLButtonElement | null>(null);
     const [uacLogin, setUacLogin] = useState('');
     const [uacError, setUacError] = useState('');
-    const [uacStatuses, setUacStatuses] = useState<Record<string, UacRegistrationStatus | null>>({});
+    const [registrations, setRegistrations] = useState<Record<string, UacRegistration | null>>({});
     const [managementRow, setManagementRow] = useState<Row | null>(null);
     const [detail,setDetail]=useState<{row:Row;button:HTMLButtonElement}>();
     const [directoryFilters, setDirectoryFilters] = useState(unfilteredDirectory);
@@ -113,14 +113,14 @@ function EntityManager({ kind, areaPresentation }: {
             if (kind === 'employees') {
                 setDirectoryRead(true);
                 if (!next) {
-                    setUacStatuses({});
+                    setRegistrations({});
                 }
                 const states = await Promise.allSettled(page.items.map(row => readUacRegistration(row.employee_id, signal)));
                 if (current !== generation.current) return;
                 const values = Object.fromEntries(states.map((state, index) => [
                     page.items[index].employee_id, state.status === 'fulfilled' ? state.value : null,
                 ]));
-                setUacStatuses(previous => next ? { ...previous, ...values } : values);
+                setRegistrations(previous => next ? { ...previous, ...values } : values);
             }
             return page.items;
         }
@@ -130,6 +130,7 @@ function EntityManager({ kind, areaPresentation }: {
                 const status = (e as Failure).status;
                 if (status === 401 || status === 403 || status === 404) {
                     setDirectoryRead(false);
+                    setRegistrations({});
                     setRows([]);
                     setCursor(null);
                     setManagementRow(null);
@@ -174,16 +175,24 @@ function EntityManager({ kind, areaPresentation }: {
         const saved = firstPage.find(matches) ?? (await coreAll<Row>(def.path)).find(matches);
         if (!saved) throw new Error('READBACK_MISMATCH');
         if (registration && !firstPage.some(matches)) {
-            setUacStatuses(previous => ({ ...previous, [saved.employee_id]: registration }));
+            setRegistrations(previous => ({ ...previous, [saved.employee_id]: registration }));
         }
         select(registration ? saved : null);
     }
-    const registration = editing ? uacStatuses[editing.employee_id] : undefined;
+    const registration = editing ? registrations[editing.employee_id]?.status : undefined;
+    function displayId(employeeId: string, key: 'uac_id' | 'work_id') {
+        const record = registrations[employeeId];
+        if (!record) return loading ? '读取中…' : '暂时无法读取';
+        if (record[key]) return record[key];
+        if (record.status === 'UNREGISTERED') return '未登记';
+        if (key === 'uac_id' && record.status === 'PENDING') return '待首次登录';
+        return '暂未获取';
+    }
     const canRegister = !loading && editing?.status === 'ACTIVE' && registration === 'UNREGISTERED'
         && rows.some(row => row.employee_id === editing.employee_id && row.revision === editing.revision);
     function registrationLabel(employeeId: string) {
-        const value = uacStatuses[employeeId];
-        return value ? uacRegistrationLabels[value] : loading ? '读取中…' : '状态暂不可用';
+        const value = registrations[employeeId];
+        return value ? uacRegistrationLabels[value.status] : loading ? '读取中…' : '状态暂不可用';
     }
     function checkUacLogin() {
         const valid = validUacLogin(uacLogin);
@@ -236,7 +245,7 @@ function EntityManager({ kind, areaPresentation }: {
     const directoryComplete = directoryRead && !cursor && !error && !loading;
     const keyword = directoryFilters.query.trim().toLowerCase();
     const listedRows = employeeDirectory ? rows.filter(row =>
-        (!keyword || [row.name, row.employee_id].some(value => typeof value === 'string' && value.toLowerCase().includes(keyword))) &&
+        (!keyword || [row.name, registrations[row.employee_id]?.work_id, registrations[row.employee_id]?.uac_id].some(value => typeof value === 'string' && value.toLowerCase().includes(keyword))) &&
         (!directoryFilters.status || row.status === directoryFilters.status) &&
         (!directoryFilters.role || (directoryFilters.role === 'admin' ? row.is_superadmin === true : row.is_superadmin === false))
     ) : rows;
@@ -266,7 +275,7 @@ function EntityManager({ kind, areaPresentation }: {
       ]}/>
       <div className="area-demo-directory"><h2>员工账号目录</h2></div>
       <div className="area-demo-filters" aria-label="筛选员工账号">
-        <label>姓名或系统 ID<input type="search" value={directoryFilters.query} onChange={event =>
+        <label>姓名、工号 ID 或 UAC 回传 ID<input type="search" value={directoryFilters.query} onChange={event =>
             setDirectoryFilters({...directoryFilters, query: event.target.value})}/></label>
         <label>账号状态<select value={directoryFilters.status} onChange={event => setDirectoryFilters({...directoryFilters, status: event.target.value})}>
           <option value="">全部账号状态</option><option value="ACTIVE">有效</option><option value="INACTIVE">停用</option>
@@ -281,7 +290,12 @@ function EntityManager({ kind, areaPresentation }: {
  {(!error && !loading || rows.length > 0) && <Table rows={listedRows} columns={employeeDirectory ? employeeOverviewColumns : def.columns} renderCell={(key,row)=>{
      if (kind === 'brands' && key === 'brand_id') return <details className="admin-record-id"><summary>查看编号</summary><code>{row.brand_id}</code></details>;
      if (key === 'uac_registration') return registrationLabel(row.employee_id);
-     if (employeeDirectory && key === 'employee_id') return <span className="area-demo-account"><code>{row.employee_id}</code><small>{registrationLabel(row.employee_id)}</small></span>;
+     if (kind === 'employees' && (key === 'work_id' || key === 'uac_id')) {
+         const value = displayId(row.employee_id, key);
+         const label = registrationLabel(row.employee_id);
+         return <span className="area-demo-account"><code>{value}</code>
+           {employeeDirectory && key === 'uac_id' && value !== label && <small>{label}</small>}</span>;
+     }
      if (employeeDirectory && key === 'status') return row.status === 'ACTIVE' ? '有效' : row.status === 'INACTIVE' ? '停用' : undefined;
      if (employeeDirectory && key === 'is_superadmin') return row.is_superadmin === true ? '超级管理员' : row.is_superadmin === false ? '员工' : '—';
      return undefined;
@@ -292,7 +306,8 @@ function EntityManager({ kind, areaPresentation }: {
          onClick={() => setManagementRow(previous => previous?.[def.id] === row[def.id] ? null : row)}>{managementAction} {row.name}</button>}
  </>}/>}{cursor && <button disabled={loading} onClick={() => void load(cursor)}>加载下一页</button>}
  {detail && !loading && !error && listedRows.includes(detail.row) && <DetailDrawer title={detail.row.name} closeLabel="关闭员工详情" trigger={detail.button} onClose={()=>setDetail(undefined)}>
-   <EmployeeAccessDetail key={detail.row.employee_id} employeeId={detail.row.employee_id} status={detail.row.status} role={detail.row.is_superadmin}/>
+   <EmployeeAccessDetail key={detail.row.employee_id} employeeId={detail.row.employee_id}
+      workId={displayId(detail.row.employee_id, 'work_id')} uacId={displayId(detail.row.employee_id, 'uac_id')} status={detail.row.status} role={detail.row.is_superadmin}/>
  </DetailDrawer>}
  {employeeDirectory && <AdminAreaNotes title="授权管理说明" source="按员工查看成员关系" notes={[
      ['品牌授权', '指定员工可访问的品牌。品牌有效不授予员工访问权限。'],
@@ -307,7 +322,8 @@ function EntityManager({ kind, areaPresentation }: {
  {kind === 'brands' && editing && <BrandProfile key={editing.brand_id} brand={editing}/>}
  {(!employeeDirectory || editorTrigger) && <form className="admin-form" onSubmit={save}><h3>{editing ? '编辑' : '新增'}{def.label}{editing && ` · 版本 ${editing.revision}`}</h3><fieldset disabled={mutation.busy || mutation.unknown}><label>名称<input ref={editorInput} required maxLength={200} value={name} onChange={e => setName(e.target.value)}/></label>
  {kind === 'employees' && editing && <>
-   <label>系统 ID<input readOnly value={editing.employee_id}/></label>
+   <label>工号 ID<input readOnly value={displayId(editing.employee_id, 'work_id')}/></label>
+   <label>UAC 回传 ID<input readOnly value={displayId(editing.employee_id, 'uac_id')}/></label>
    <p>UAC 登录状态 · {registrationLabel(editing.employee_id)}</p>
    {registration === 'PENDING' && <p>请由员工本人从 Portal 发起公司登录。</p>}
    {registration === 'UNREGISTERED' && editing.status !== 'ACTIVE' && <p>员工启用后可登记登录名。</p>}
@@ -317,7 +333,7 @@ function EntityManager({ kind, areaPresentation }: {
        aria-describedby="employee-uac-hint" aria-invalid={!!uacError}
        onKeyDown={e => { if (editing && e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void registerLogin(); } }}
        onChange={e => { setUacLogin(e.target.value); setUacError(''); }}/></label>
-   <small id="employee-uac-hint">{editing ? '填写员工实际在公司登录时使用的小写账号。' : '可选。填写实际的小写公司登录名，创建时一并登记。'}</small>
+   <small id="employee-uac-hint">{editing ? '填写员工登录 UAC 使用的小写工号或拼音账号，保存后显示为工号 ID。' : '可选。填写员工的小写工号或拼音账号，创建后显示为工号 ID。'}</small>
    {uacError && <p role="alert">{uacError}</p>}
  </>}
  {kind === 'applications' && <><label>应用编号<input required disabled={!!editing} value={appId} onChange={e => setAppId(e.target.value)} maxLength={128}/></label><label>板块<select disabled={!!editing} value={module} onChange={e => setModule(e.target.value)}>{['P1', 'P2', 'P3', 'P4'].map(x => <option key={x}>{x}</option>)}</select></label><label>操作编号（逗号分隔）<input required value={actions} onChange={e => setActions(e.target.value)}/></label></>}

@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from './AuthProvider.jsx';
+import { AuthProvider, useAuth, companyLogoutURL } from './AuthProvider.jsx';
 import { ApiError, coreRequest } from '../api/core';
 
 vi.mock('../api/core', async original => ({ ...await original(), coreRequest: vi.fn() }));
@@ -29,6 +29,35 @@ describe('Core session ownership', () => {
     await act(async () => finish({ employee_id: 'e1', name: '旧身份', status: 'ACTIVE', is_superadmin: true }));
     expect(screen.getByRole('status').textContent).toContain('anonymous|');
     expect(screen.getByRole('status').textContent).not.toContain('旧身份');
+  });
+  const origin = 'https://portal.example';
+  const endpoint = 'https://account-sit.baozun.com/oauth2/logout';
+  const query = '?client_id=portal&state=' + 'a'.repeat(32) + '&post_logout_redirect_uri=' + encodeURIComponent(origin + '/');
+  const result = { logged_out: true, upstream_revoked: true, upstream_logout: 'BROWSER_REDIRECT_REQUIRED', logout_url: endpoint + query };
+  it('continues browser logout even after successful token revocation', async () => {
+    const replace = vi.fn();
+    const realWindow = window;
+    const fakeWindow = Object.create(realWindow, {location: {value: {origin, replace}}});
+    vi.stubGlobal('window', fakeWindow);
+    try {
+      coreRequest.mockResolvedValueOnce({ employee_id: 'e1', name: '员工', status: 'ACTIVE', is_superadmin: false }).mockResolvedValueOnce(result);
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('authenticated|'));
+      fireEvent.click(screen.getByText('logout'));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('anonymous|'));
+      expect(replace).toHaveBeenCalledExactlyOnceWith(result.logout_url);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('rejects unexpected providers, parameters, callbacks and missing logout instructions', () => {
+    for (const logout_url of [
+      'invalid', endpoint + query + '&state=bad', endpoint + query + '#extra',
+      endpoint.replace('https:', 'http:') + query, endpoint.replace('com/', 'com.evil.example/') + query,
+      endpoint.replace('https://', 'https://user@') + query, endpoint + '/other' + query,
+      endpoint + query.replace('portal.example', 'other.example'), endpoint + query.replace('client_id', 'token'),
+    ]) expect(companyLogoutURL({...result, logout_url}, origin)).toBeNull();
+    expect(companyLogoutURL({...result, upstream_logout: 'NOT_EXECUTED'}, origin)).toBeNull();
   });
   it('records platform logout without following API-returned upstream URLs', async () => {
     coreRequest.mockResolvedValueOnce({ employee_id: 'e1', name: '员工', status: 'ACTIVE', is_superadmin: false }).mockResolvedValueOnce({ logged_out: true, upstream_revoked: false, upstream_logout: 'BROWSER_REDIRECT_REQUIRED', logout_url: 'https://unapproved.example' });

@@ -87,6 +87,8 @@ Linux基础构建使用 `bash scripts/ci-target.sh frontend --base-platform` 和
 
 本地完成后，逐文件合并公司组件仓，保留公司源码、配置和父链。固定 GitHub SHA → 公司GitLab SHA/分支 → BEE构建 → ACR完整Digest → 全部SIT副本；客户端同时固定安装包、协议及源码版本。执行前核对触发器、迁移、影响窗口和可行回退，禁止未知写入盲重试。
 
+需要停机时执行[计划维护与恢复标准](governance/zh-CN/remote-delivery-policy.md#maintenance)。发布前核实排空、续登记和回退条件，恢复后从业务入口验收。 / For downtime, apply the [planned maintenance and recovery standard](governance/en-US/remote-delivery-policy.md#maintenance).
+
 以获准真实身份和业务范围，从实际入口验证执行及结果回传、权限拒绝、失败/UNKNOWN/重试和审计。本地成功、HTTP 200、制品入库不能替代真实SIT验收。每次只上架一个明确模块，不自动开放其他历史业务；生产准备与生产发布单独验收和授权。
 
 ### 8. 核实结果，记录交付并收尾

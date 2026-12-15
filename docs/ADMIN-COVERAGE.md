@@ -46,7 +46,7 @@
 | 设备绑定、员工机 | [批准、兑换](../backend/internal/core/employee_device_bindings.go)有记录 | 在线状态与业务使用量分开。安装、升级与活跃版本分布待核 |
 | 工作流模板、任务改名 | [模板创建、归档](../backend/internal/core/workflow_templates.go)与[改名](../backend/internal/core/execution_display_names.go)有写入 | 模板被实际套用的频次待核 |
 | 文件、归档、工具包 | [上传](../backend/internal/core/file_upload.go)、[文件下载](../backend/internal/core/files.go)、[品牌工具包](../backend/internal/core/brand_toolkits.go)有记录 | 按文件事件统计，不能外推静态安装包、任务完成数或本机保存成功 |
-| 定时提醒、飞书结果通知 | [创建、取消、投递](../backend/internal/core/task_notifications.go)有记录 | 投递回执不证明已读。提前提醒链与结果通知分别验收 |
+| 定时提醒、飞书结果通知 | [创建、取消、投递](../backend/internal/core/task_notifications.go)有记录 | 本地候选已接入五品牌投递历史、重试及员工关联审计，任务详情逐条读回。飞书接收不证明已读，真实通讯录和送达待另行授权验证 |
 | 任务派发、执行、回执 | [派发统计](../backend/internal/core/platform_tasks.go)、[执行](../backend/internal/core/automation.go)和[回执页](../frontend/frontend/src/admin/OperationReceiptsPage.tsx)已有代码 | 同一任务重复派发可产生多条执行。按应用归属见上表，终态另查 |
 | 数仓 | [数据集、授权、查询、写入及回读](../backend/internal/core/warehouse.go)有记录 | 不能据此证明真实数仓已启用或有日常使用 |
 | P1 碧柔、AF/HCO 日报 | [报表完成及补发](../functions/p1_platform/core_work.py)、[试点网关](../functions/p1_platform/gateway.py)、[规则发布](../backend/internal/core/biore_report_rules.go)有代码 | 按应用核实调用和失败事件。[耗时](../backend/internal/core/execution_timing.go)由有效工作区样本决定，不能外推到所有报表 |

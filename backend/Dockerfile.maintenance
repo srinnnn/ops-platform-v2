@@ -1,0 +1,7 @@
+# Dedicated deployment only. No Core lifecycle hooks, config or volumes.
+FROM scratch
+COPY --chown=0:0 --chmod=0555 dist/maintenance/ops-maintenance /ops-maintenance
+USER 65532:65532
+EXPOSE 8000
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/ops-maintenance"]

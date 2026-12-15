@@ -1,6 +1,11 @@
 // Core is served by the same origin. Never send session/CSRF material to a configurable URL.
 export const API = '/api/core/v1';
 
+export function isMaintenanceResponse(response, payload) {
+  return response.status === 503 && response.headers.get('X-Ops-Maintenance') === '1'
+    && payload?.status === 'maintenance' && payload.business_available === false;
+}
+
 export function corePath(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\\') || path.includes('#') || path.startsWith('//')) throw new Error('无效的 Core API 路径');
   const full = path.startsWith(`${API}/`) ? path : `${API}${path}`;
@@ -25,6 +30,12 @@ export async function apiFetch(path, options = {}) {
     if (csrf) headers.set('X-CSRF-Token', csrf);
   }
   const response = await fetch(target, { ...options, method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+  if (response.status === 503 && response.headers.get('X-Ops-Maintenance') === '1') {
+    const payload = await response.clone().json().catch(() => null);
+    if (!options.signal?.aborted && isMaintenanceResponse(response, payload)) {
+      window.dispatchEvent(new CustomEvent('portal-maintenance'));
+    }
+  }
   if (response.status === 401 && !options.signal?.aborted) window.dispatchEvent(new CustomEvent('portal-auth-expired'));
   return response;
 }

@@ -74,6 +74,8 @@ flowchart TD
 
 ---
 
+[计划维护响应程序](backend/docs/API_CONTRACT.md#maintenance)与 Core 独立构建。Portal 收到明确的维护响应后提示用户并自动检查恢复状态。环境接入与切换需要单独验收。
+
 ## 本地开发与验证
 
 动手改代码前，请先阅读 [AGENTS.md](AGENTS.md) 和 [开发边界说明](governance/zh-CN/foundation-boundary.md)。

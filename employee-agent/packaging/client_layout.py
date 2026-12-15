@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import winreg
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from installer import (APP, MARKER, UPGRADE, UNINSTALL, checked, reject_links, digest, publish_new,
     WindowsUninstallRegistry, register_system_entry, _recover_single, _uninstall_single)
@@ -50,30 +51,47 @@ def registration_hash(root):
         raise RuntimeError('客户端安装尚未确认，未登记协议入口') from None
 
 
+def _same_owned_path(actual, expected):
+    if actual == str(expected):
+        return True
+    if not isinstance(actual, str) or not re.fullmatch(re.escape(str(expected)), actual, re.ASCII | re.I):
+        return False
+    try:
+        return os.path.samefile(actual, expected)
+    except OSError:
+        return False
+
+
 def remove_owned_collectors(root):
     # AF/HCO's protocol tree remains owned and checked by its original registry.
     try:
         value=registry_value(_HOST,'')
         data=Path(os.environ['LOCALAPPDATA'])/'OpsPlatformAgent/data/p4-native-host.json'
-        if value is not None and value==(str(data),winreg.REG_SZ):
+        if value is not None and value[1]==winreg.REG_SZ and _same_owned_path(value[0],data):
             reject_links(data)
-            if json.loads(data.read_text(encoding='utf-8')).get('path')==str(Path(root)/APP):
+            if _same_owned_path(json.loads(data.read_text(encoding='utf-8')).get('path'), Path(root)/APP):
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER,_HOST)
     except FileNotFoundError:pass
 
 def prepare_installed_collectors(root):
     """Use the same verified executable; no extra client or machine-wide installer."""
+    from installer import PreparationError
     root = checked(root)
     target = root / APP
     if not target.is_file() or target.stat().st_nlink != 1 or digest(target) != installed_hash(root):
         raise RuntimeError('客户端安装记录不匹配，采集组件未启用')
     try:
+        # New frozen executable, independent of the temporary installer runtime.
+        # Two ACL checks (6 s each), browser (8 s), two load+ready checks (10 s each).
         result = subprocess.run([str(target), '--p4-prepare'], cwd=str(root), close_fds=True,
-                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+                                env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1'),
+                                creationflags=subprocess.CREATE_NO_WINDOW, timeout=50)
     except subprocess.TimeoutExpired:
-        raise RuntimeError('客户端已安装；采集入口配置尚未确认，请先核实原操作') from None
+        raise PreparationError(48) from None
+    except OSError:
+        raise PreparationError(41) from None
     if result.returncode:
-        raise RuntimeError('客户端已安装；采集入口尚未配置，请联系管理员核对原入口')
+        raise PreparationError(result.returncode)
 
 def read_record(path):
     reject_links(path)
@@ -141,6 +159,17 @@ def ordinary_files(root):
                 raise RuntimeError('安装目录包含未知对象，已保留文件')
     return found
 
+def _process_files(items, action, *, parallel):
+    if not parallel or len(items) < 2:
+        for item in items:
+            action(item)
+        return
+    # All workers must finish before the caller can publish or recover a layout.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for _ in pool.map(action, items):
+            pass
+
+
 def verify_layout(root, record, *, partial=False, strict=False):
     return _verify_layout(root,record,partial=partial,strict=strict)
 
@@ -171,11 +200,13 @@ def _verify_layout(root, record, *, partial=False, strict=False, checksum=digest
     required=set(record['files']) if 'files' in record else set(files)
     if set(actual) - set(files) or not partial and not required <= set(actual):
         raise RuntimeError('安装运行文件不完整或包含未知文件，已保留文件')
-    for name,path in actual.items():
+    def verify_file(entry):
+        name,path=entry
         item=files[name]
         if (not path.is_file() or item['size'] is not None and path.stat().st_size != item['size']
                 or checksum(path) != item['sha256']):
             raise RuntimeError('安装运行文件已更改，已保留文件')
+    _process_files(actual.items(),verify_file,parallel=True)
     return record
 
 def record_id(record):
@@ -332,7 +363,7 @@ class PreparedLayout:
     def apply(self, root, **options):
         return _apply_layout(self.root,root,stage_source=self.stage,read_source=self.record,**options)
 
-def copy_layout(source, destination, record, *, bundle=False, strict=True):
+def copy_layout(source, destination, record, *, bundle=False, strict=True, backup=False):
     destination=checked(destination)
     existed=destination.exists()
     destination.mkdir(parents=True,exist_ok=True)
@@ -343,12 +374,13 @@ def copy_layout(source, destination, record, *, bundle=False, strict=True):
         if existed and strict:raise RuntimeError('已有未登记暂存目录，已保留')
         publish_new(marker,json.dumps(record,sort_keys=True).encode())
     verify_layout(destination,record,partial=True,strict=strict)
-    for name,item in layout_files(record).items():
+    def copy_file(entry):
+        name,item=entry
         target=destination/name
-        if target.exists():continue
+        if target.exists():return
         origin=source/name
         reject_links(origin)
-        if not origin.exists() and name in record.get('optional_files',{}):continue
+        if not origin.exists() and name in record.get('optional_files',{}):return
         target.parent.mkdir(parents=True,exist_ok=True)
         # An interrupted partial copy is never mistaken for an owned file.
         temporary=None
@@ -360,6 +392,7 @@ def copy_layout(source, destination, record, *, bundle=False, strict=True):
             os.rename(temporary,target)
         finally:
             if temporary is not None:temporary.unlink(missing_ok=True)
+    _process_files(layout_files(record).items(),copy_file,parallel=backup)
     verify_layout(destination,record,strict=strict)
 
 def remove_layout(root, record, *, partial=False):
@@ -456,7 +489,7 @@ def _apply_layout(source, root, *, upgrade_existing=False, finalize=None, regist
     stage_source(source,stage,new,bundle=True)
     if old is not None:
         backup=root/('layout.previous.'+record_id(old))
-        copy_layout(root,backup,old)
+        copy_layout(root,backup,old,backup=True)
     intent={'fileset':True,'old':old,'new':new,'registry':registry}
     publish_new(root/UPGRADE,json.dumps(intent,sort_keys=True).encode())
     try:

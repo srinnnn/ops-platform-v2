@@ -76,7 +76,8 @@ class SITDeviceClientTests(unittest.TestCase):
         self.assertEqual(first.get_header("Authorization"), "Bearer " + self.token)
         scope = dict(brand_id="e4df136a99874a164cf5910e8f8921c9", application_id="p4-anf-hco-review", task_id="synthetic")
         self.reply(dict(scope, available=True, execution_id="exec1"))
-        url, proof = self.device.take_review(self.identity)
+        url, proof, execution_id = self.device.take_review(self.identity)
+        self.assertEqual(execution_id, "exec1")
         self.assertEqual(url, "ops-p4-review://start?" + urllib.parse.urlencode(scope))
         second = self.opener.open.call_args.args[0]
         self.assertEqual(first.data, second.data)

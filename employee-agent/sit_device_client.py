@@ -235,7 +235,7 @@ class SITDeviceClient:
         if validate_native_review_link(url) != scope:
             raise DeviceClientError(_ERROR)
         self._pending_review = None
-        return url, proof
+        return url, proof, reply["execution_id"]
 
     def read_status(self, identity):
         try:

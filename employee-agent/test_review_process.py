@@ -76,6 +76,34 @@ class ReviewProcessTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'LOCAL_REVIEW_CHILD_REJECTED'):
                     launch_review_link(URL,installation=root,expected_manifest='b'*64,environ={'LOCALAPPDATA':str(root)},process_factory=Mock(return_value=child))
 
+    def test_missing_terminal_event_or_broken_stream_is_unknown(self):
+        for raw in ('', '{"event":"CHILD_READY"}\n', 'broken\n{"event":"CHILD_READY"}\n{"event":"CHILD_REJECTED"}\n', None):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                child = Mock(pid=13, returncode=1)
+                child.poll.return_value = 1
+                child.stdin = io.StringIO()
+                if raw is None:
+                    child.stdout.readline.side_effect=OSError("synthetic")
+                else:
+                    child.stdout=io.StringIO(raw)
+                with patch('review_adapter.verify_payload'), patch('private_data.ensure_private_data_dir',return_value=root):
+                    with self.assertRaisesRegex(ValueError,'LOCAL_REVIEW_STOP_UNKNOWN'):
+                        launch_review_link(URL, installation=root, expected_manifest='b'*64,
+                                           environ={'LOCALAPPDATA':str(root)}, process_factory=Mock(return_value=child))
+
+    def test_fast_child_exit_does_not_clear_unknown_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            child = Mock(pid=13, returncode=1)
+            child.poll.return_value = 1
+            child.stdin = io.StringIO()
+            child.stdout = io.StringIO('{"event":"CHILD_READY"}\n{"event":"CHILD_STOP_UNKNOWN"}\n')
+            with patch('review_adapter.verify_payload'), patch('private_data.ensure_private_data_dir',return_value=root):
+                with self.assertRaisesRegex(ValueError,'LOCAL_REVIEW_STOP_UNKNOWN'):
+                    launch_review_link(URL, installation=root, expected_manifest='b'*64,
+                                       environ={'LOCALAPPDATA':str(root)}, process_factory=Mock(return_value=child))
+
     def test_child_unknown_with_failed_quarantine_does_not_get_killed_or_record_false_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);data=root/'data';data.mkdir()

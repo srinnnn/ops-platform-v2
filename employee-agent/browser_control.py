@@ -59,7 +59,7 @@ class BrowserControl:
         self.playwright = None
         self.context = None
 
-    def start(self, timeout=15):
+    def start(self, timeout=15, *, extension_load_ms=None):
         if self.playwright is not None:
             raise RuntimeError("browser already started")
         if not self.chrome.is_file():
@@ -89,7 +89,8 @@ class BrowserControl:
                             raise RuntimeError('采集扩展身份不一致')
                         page = self.context.new_page()
                         try:
-                            page.goto('chrome-extension://' + extension_id + '/collector.html', wait_until='load')
+                            page.goto('chrome-extension://' + extension_id + '/collector.html', wait_until='load',
+                                      **({'timeout': extension_load_ms} if extension_load_ms is not None else {}))
                             page.locator('#status').filter(has_text='请从中台').wait_for(timeout=5000)
                         finally:
                             page.close()

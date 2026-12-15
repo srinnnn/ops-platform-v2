@@ -8,6 +8,7 @@ import unittest
 import sys
 from unittest.mock import patch
 import installer
+import review_startup
 
 
 class Key:
@@ -19,8 +20,9 @@ class Key:
 class Registry:
     HKEY_CURRENT_USER = 'HKCU'
     REG_SZ, REG_DWORD = 1, 4
+    KEY_QUERY_VALUE, KEY_SET_VALUE = 1, 2
     def __init__(self): self.keys = {}; self.writes = 0
-    def OpenKey(self, hive, path):
+    def OpenKey(self, hive, path, reserved=0, access=None):
         assert hive == self.HKEY_CURRENT_USER
         if path not in self.keys: raise FileNotFoundError(path)
         return Key(path)
@@ -28,6 +30,10 @@ class Registry:
         assert hive == self.HKEY_CURRENT_USER
         self.keys.setdefault(path, {})
         return Key(path)
+    def CreateKeyEx(self, hive, path, reserved, access):
+        return self.CreateKey(hive, path)
+    def DeleteValue(self, key, name):
+        del self.keys[key.path][name]
     def SetValueEx(self, key, name, unused, kind, value):
         self.writes += 1; self.keys[key.path][name] = (value, kind)
     def QueryValueEx(self, key, name):
@@ -54,6 +60,12 @@ class ProtocolTests(unittest.TestCase):
         installer.install(self.source, self.root)
         self.registry = Registry(); self.patch = patch.object(installer, 'winreg', self.registry)
         self.patch.start(); self.addCleanup(self.patch.stop)
+        # Uninstall delegates startup cleanup to a separately imported module.
+        startup_patch = patch.object(review_startup, 'winreg', self.registry)
+        startup_patch.start(); self.addCleanup(startup_patch.stop)
+        # The layout uninstaller also checks ownership of the browser host.
+        layout_patch = patch('client_layout.winreg', self.registry)
+        layout_patch.start(); self.addCleanup(layout_patch.stop)
         self.notify_patch = patch.object(installer, 'notify_protocol_associations')
         self.notify = self.notify_patch.start(); self.addCleanup(self.notify_patch.stop)
 
@@ -141,6 +153,68 @@ class ProtocolTests(unittest.TestCase):
         (self.root/installer.MARKER).write_text(json.dumps(record))
         (self.root/installer.UPGRADE).write_text(json.dumps({'fileset':True,'old':None,'new':record}))
         return record
+
+    def check_startup_uninstall(self, interrupted):
+        self.pending_layout()
+        (self.root/installer.UPGRADE).unlink()
+        registered = review_startup.Startup(Path(str(self.root).lower())/'agent.exe')
+        registered.enable('a'*64)
+        root = self.root.with_name(self.root.name.upper())
+        registry = installer.WindowsUninstallRegistry(root)
+        if interrupted:
+            with patch.object(self.registry, 'DeleteValue', side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    installer.uninstall(root, registry)
+            self.assertTrue((root/installer.UNINSTALL).exists())
+            self.assertFalse((root/installer.APP).exists())
+            self.assertEqual(registered.current(), 'a'*64)
+        installer.uninstall(root, registry)
+        self.assertIsNone(registered.current())
+        self.assertFalse((root/installer.UNINSTALL).exists())
+        self.assertFalse((root/installer.APP).exists())
+
+    def test_host_removal_requires_owned_config_and_executable(self):
+        import client_layout
+        host = self.base/'OpsPlatformAgent/data/p4-native-host.json'
+        host.parent.mkdir(parents=True)
+        exe = str(self.root/installer.APP)
+        self.pending_layout()
+        (self.root/installer.UPGRADE).unlink()
+        with patch.dict(os.environ, LOCALAPPDATA=str(self.base)):
+            for pointer, program, kind in [(str(host)+'.other',exe,1),(str(host),exe+' --other',1),
+                                           (str(host),exe,4),(str(host),exe.replace('agent.exe',r'.\agent.exe'),1)]:
+                self.registry.keys[client_layout._HOST]={'':(pointer,kind)}
+                host.write_text(json.dumps({'path':program}),encoding='utf8')
+                client_layout.remove_owned_collectors(self.root)
+                self.assertIn(client_layout._HOST, self.registry.keys)
+            self.registry.keys[client_layout._HOST]={'':(str(host).upper(),1)}
+            host.write_text(json.dumps({'path':exe.upper()}),encoding='utf8')
+            installer.uninstall(self.root,installer.WindowsUninstallRegistry(self.root))
+            self.assertNotIn(client_layout._HOST,self.registry.keys)
+            self.assertTrue(host.is_file())
+
+    def test_layout_uninstall_enabled_startup_case_only(self):
+        self.check_startup_uninstall(False)
+
+    def test_layout_retry_after_startup_removal_interrupted(self):
+        self.check_startup_uninstall(True)
+
+    def test_foreign_startup_preserved(self):
+        app = review_startup.Startup(self.root/'agent.exe')
+        binding = 'a'*64
+        app.enable(binding)
+        entry = self.registry.keys[review_startup._KEY]
+        value = app.prefix + binding
+        for foreign in (value.replace('agent.exe','other.exe'), value.replace('agent.exe','..\\other\\agent.exe'),
+                        value.replace('agent.exe','.\\agent.exe'), value.replace('agent.exe','AGENT~1.EXE'),
+                        value.replace('\\','/'), value.replace('"',''), value.replace('--background','--BACKGROUND'),
+                        value.replace(' --','  --'), value+' ', value+'\n', value+' --extra',
+                        app.prefix + 'A'*64, value[:-1], value.replace('installation','ınstallation')):
+            with self.subTest(foreign=foreign):
+                entry[review_startup._NAME] = (foreign, self.registry.REG_SZ)
+                with self.assertRaisesRegex(ValueError, 'STARTUP_ENTRY_NOT_OWNED'):
+                    app.disable()
+                self.assertEqual(entry[review_startup._NAME][0], foreign)
 
     def test_pending_layout_registration_checks_full_target_once(self):
         import client_layout

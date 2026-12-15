@@ -118,7 +118,7 @@ def main():
     try:
         launch_review_link(args.review_url, stop=stop, approved_verifier=approval)
     except Exception as error:
-        event = 'CHILD_STOP_UNKNOWN' if isinstance(error, ValueError) and str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN' else 'CHILD_REJECTED'
+        event = 'CHILD_STOP_UNKNOWN' if isinstance(error, ValueError) and str(error) in {'LOCAL_REVIEW_STOP_UNKNOWN', 'REVIEW_PROFILE_STOP_UNKNOWN'} else 'CHILD_REJECTED'
         print(json.dumps({'event':event}), flush=True)
         if event == 'CHILD_STOP_UNKNOWN':
             preserve_unknown_stop(args.review_url)

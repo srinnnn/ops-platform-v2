@@ -32,6 +32,8 @@ user32.EnableWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
 user32.EnableWindow.restype = wintypes.BOOL
 user32.SetFocus.argtypes = [wintypes.HWND]
 user32.SetFocus.restype = wintypes.HWND
+user32.SetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+user32.SetWindowTextW.restype = wintypes.BOOL
 user32.GetKeyState.argtypes = [ctypes.c_int]
 user32.GetKeyState.restype = ctypes.c_short
 user32.InvalidateRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT), wintypes.BOOL]
@@ -82,19 +84,21 @@ def _color(hex_value):
 
 
 class NativeButtons:
-    def __init__(self, parent, items, *, daylight=False, horizontal=False, primary_index=0):
+    def __init__(self, parent, items, *, daylight=False, horizontal=False, primary_index=0, button_width=156):
         items = list(items)
         self._daylight = daylight
         self._enabled = True
+        self._disabled_items = set()
         self._hovered = set()
         self._font = None
         self._timer = None
         self._child_original = {}
         self._tab_bindings = []
         self._primary_index = primary_index
+        self._tab_handles = None
         self._labels = [label for label, _ in items]
         if daylight:
-            width = max(0, len(items) * 168 - 12) if horizontal else 156
+            width = max(0, len(items) * (button_width + 12) - 12) if horizontal else button_width
             height = 40 if horizontal else max(0, len(items) * 52 - 12)
             background = parent.cget("background")
             self.frame = tk.Frame(parent, width=width, height=height, background=background, takefocus=1)
@@ -120,10 +124,10 @@ class NativeButtons:
                 if not self._font:
                     raise ctypes.WinError(ctypes.get_last_error())
             for i, (label, _) in enumerate(items):
-                x = i * 168 if daylight and horizontal else 0
+                x = i * (button_width + 12) if daylight and horizontal else 0
                 y = 0 if daylight and horizontal else i * (52 if daylight else 38)
                 handle = user32.CreateWindowExW(0, "BUTTON", label, 0x50010000 | (0xB if daylight else 0),
-                                               x, y, 156 if daylight else 150, 40 if daylight else 32, self.hwnd,
+                                               x, y, button_width if daylight else 150, 40 if daylight else 32, self.hwnd,
                                                wintypes.HMENU(100 + i), kernel32.GetModuleHandleW(None), None)
                 if not handle:
                     raise ctypes.WinError(ctypes.get_last_error())
@@ -154,7 +158,7 @@ class NativeButtons:
                 return 1
         if message == 0x0111 and (wparam >> 16) == 0:
             action = self.callbacks.get(wparam & 0xFFFF)
-            if action is not None and self._enabled:
+            if action is not None and self._enabled and (wparam & 0xFFFF) - 100 not in self._disabled_items:
                 self.pending.put(wparam & 0xFFFF)
                 return 0
         return self._forward(self._original, hwnd, message, wparam, lparam)
@@ -180,9 +184,10 @@ class NativeButtons:
                 user32.SendMessageW(hwnd, 0xF5, 0, 0)
             else:
                 step = -1 if wparam in (37, 38) or (wparam == 9 and user32.GetKeyState(16) < 0) else 1
-                index = self.handles.index(hwnd)
-                for offset in range(1, len(self.handles) + 1):
-                    candidate = self.handles[(index + step * offset) % len(self.handles)]
+                handles = self._tab_handles if wparam == 9 and self._tab_handles else self.handles
+                index = handles.index(hwnd)
+                for offset in range(1, len(handles) + 1):
+                    candidate = handles[(index + step * offset) % len(handles)]
                     if user32.IsWindowEnabled(candidate):
                         user32.SetFocus(candidate)
                         break
@@ -234,20 +239,49 @@ class NativeButtons:
                 if resource:
                     gdi32.DeleteObject(resource)
 
+    def tab_with(self, other):
+        self._tab_handles = other._tab_handles = self.handles + other.handles
+
+    def set_primary(self, index):
+        if self._primary_index != index:
+            self._primary_index = index
+            for handle in self.handles:
+                user32.InvalidateRect(handle, None, False)
+
+    def set_label(self, index, label):
+        if self._labels[index] != label:
+            handle = self.handles[index]
+            if not user32.SetWindowTextW(handle, label):
+                raise ctypes.WinError(ctypes.get_last_error())
+            self._labels[index] = label
+            user32.InvalidateRect(handle, None, False)
+
+    def set_item_enabled(self, index, enabled):
+        if enabled:
+            self._disabled_items.discard(index)
+        else:
+            self._disabled_items.add(index)
+        handle = self.handles[index]
+        user32.EnableWindow(handle, self._enabled and enabled)
+        user32.InvalidateRect(handle, None, False)
+
     def set_enabled(self, enabled):
         self._enabled = bool(enabled)
         if not self._enabled:
             while not self.pending.empty():
                 self.pending.get_nowait()
-        for handle in self.handles:
+        for index, handle in enumerate(self.handles):
             if user32.IsWindow(handle):
-                user32.EnableWindow(handle, self._enabled)
+                user32.EnableWindow(handle, self._enabled and index not in self._disabled_items)
                 user32.InvalidateRect(handle, None, True)
 
     def focus_first(self):
         """Focus a real native button on explicit entry, never from polling."""
         if self._enabled:
-            for handle in self.handles:
+            handles = self.handles
+            if self._primary_index is not None:
+                handles = handles[self._primary_index:] + handles[:self._primary_index]
+            for handle in handles:
                 if user32.IsWindow(handle) and user32.IsWindowEnabled(handle):
                     user32.SetFocus(handle)
                     return True
@@ -256,13 +290,16 @@ class NativeButtons:
     def _enter_group(self, event):
         if event.widget is self.frame.winfo_toplevel() and self.focus_first():
             if event.state & 1:
-                user32.SetFocus(self.handles[-1])
+                for handle in reversed(self._tab_handles or self.handles):
+                    if user32.IsWindowEnabled(handle):
+                        user32.SetFocus(handle)
+                        break
             return "break"
 
     def _poll(self):
         while not self.pending.empty():
             identifier = self.pending.get_nowait()
-            if self._enabled:
+            if self._enabled and identifier - 100 not in self._disabled_items:
                 self.callbacks[identifier]()
         if self._original:
             self._timer = self.frame.after(50, self._poll)

@@ -13,6 +13,24 @@ import re
 import ctypes
 
 APP = "agent.exe"
+
+
+class PreparationError(RuntimeError):
+    messages = {
+        41: '采集组件未能启动',
+        42: '无法确认本机资料目录的归属和权限',
+        43: '采集资源校验或准备失败',
+        44: '已有的采集入口与当前程序不一致或无法读取',
+        45: '专用浏览器或采集扩展未能就绪',
+        46: '采集配置不一致或无法保存',
+        47: '采集入口登记失败',
+        48: '采集准备超时',
+        49: '采集准备意外退出',
+    }
+
+    def __init__(self, code):
+        self.code = code if code in self.messages else 49
+        super().__init__(f'安装未完成，{self.messages[self.code]}。请联系管理员核对（{self.code}）。')
 MARKER = "installation.json"
 UPGRADE = "upgrade-pending.json"
 UNINSTALL = "uninstall-pending.json"
@@ -519,6 +537,8 @@ def main(bundle_root=None, prepare_source=None, installer_source=None,*,payload_
             source = prepare_source() if prepare_source is not None else bundle / APP
             result = install_product(source,root,upgrading=args.action=='upgrade',installer_source=installer_source)
         print(result)
+    except PreparationError as exc:
+        return exc.code
     except (OSError, ValueError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -580,6 +600,8 @@ def graphical_install(source, root, prepare_source=None, installer_source=None):
         def work():
             try:
                 return execute(action)
+            except PreparationError as exc:
+                return str(exc)
             except (OSError, ValueError, RuntimeError):
                 return "操作未完成，请联系管理员检查安装状态。"
 

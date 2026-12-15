@@ -213,10 +213,18 @@ def main():
         from installer import main as installer_main
         return installer_main(payload_source=Path(sys.executable))
     if len(sys.argv)==2 and sys.argv[1] in ('--p4-check','--p4-prepare'):
-        from p4_components import check_components, setup_integration
+        stage = 41
+        def progress(code):
+            nonlocal stage
+            stage = code
         try:
-            (check_components if sys.argv[1]=='--p4-check' else setup_integration)()
-        except Exception:return 1
+            from p4_components import check_components, setup_integration
+            if sys.argv[1]=='--p4-check':
+                check_components()
+            else:
+                setup_integration(progress)
+        except Exception:
+            return stage if sys.argv[1]=='--p4-prepare' else 1
         return 0
     if len(sys.argv)>2 and sys.argv[1]=='--p4-component':
         from p4_components import run_component

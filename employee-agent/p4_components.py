@@ -22,7 +22,7 @@ COLLECTOR_TOOL_FILES = ('__init__.py','catalog_export_browser.py','catalog_expor
                         'browser_session.py','price_browser.py','source-sha256.json')
 PARENT_FORBIDDEN = ('fastapi','starlette','uvicorn','pydantic','pydantic_core','openpyxl','pandas',
     'p4.platform','p4.agent','p4.adapters','p4.runtime','p4.collection_schema','p4.review_result_schema',
-    'p4.web_authority','p4.web_employee','p4.anf_archive','p4.external_archive','p4.rituals_archive')
+    'p4.web_authority','p4.web_employee','p4.anf_archive','p4.tools.anf','p4.external_archive','p4.rituals_archive')
 
 
 def collector_python_files():
@@ -45,14 +45,18 @@ def check_components():
     return True
 
 
-def prepare_collectors():
+def prepare_collectors(*, progress=None):
     """Materialize internal browser assets; never register permissions or a new product."""
     from private_data import ensure_private_data_dir
     from browser_control import _reject_reparse
     local = os.environ.get('LOCALAPPDATA')
     if not local:
         raise RuntimeError('找不到本机应用数据目录')
-    data = ensure_private_data_dir(Path(local) / 'OpsPlatformAgent' / 'data')
+    if progress:
+        progress(42)
+    data = ensure_private_data_dir(Path(local) / 'OpsPlatformAgent' / 'data', **({'acl_timeout':6} if progress else {}))
+    if progress:
+        progress(43)
     source = resource_root()
     manifest = json.loads((source / 'component-manifest.json').read_text(encoding='utf-8'))
     assets = {path: value for path, value in manifest['files'].items() if path.startswith('collectors/')}
@@ -82,14 +86,49 @@ def prepare_collectors():
     return destination
 
 
-def setup_integration():
+def _same_local_path(actual, expected):
+    if actual == expected:
+        return True
+    if not isinstance(actual, str) or not re.fullmatch(re.escape(expected), actual, re.ASCII | re.I):
+        return False
+    try:
+        return os.path.samefile(actual, expected)
+    except OSError:
+        return False
+
+
+def _matches_configuration(raw, expected):
+    # Apart from the local path, retain byte-for-byte checks including origins and channel names.
+    try:
+        saved = json.loads(raw)
+        if not isinstance(saved, dict):
+            return False
+        adjusted = expected.copy()
+        if 'path' in expected:
+            if not _same_local_path(saved.get('path'), expected['path']):
+                return False
+            adjusted['path'] = saved['path']
+        else:
+            adjusted['collector_channels'] = {}
+            for tool, path in expected['collector_channels'].items():
+                previous = saved['collector_channels'][tool]
+                if not isinstance(previous,str) or not previous.endswith(os.sep + Path(path).name):
+                    return False
+                if previous != os.path.join(os.path.dirname(previous), Path(path).name) or not _same_local_path(os.path.dirname(previous),os.path.dirname(path)):
+                    return False
+                adjusted['collector_channels'][tool] = previous
+        return raw == (json.dumps(adjusted, ensure_ascii=False, indent=2) + '\n').encode()
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return False
+
+
+def setup_integration(progress=lambda code: None):
     """Register only the existing client and two fixed collector origins for this user."""
     import winreg
-    from private_data import ensure_private_data_dir
     from browser_control import _reject_reparse
-    collectors = prepare_collectors()
-    local = Path(os.environ['LOCALAPPDATA'])
-    data = ensure_private_data_dir(local / 'OpsPlatformAgent/data', allow_create=False)
+    collectors = prepare_collectors(progress=progress)
+    data = _reject_reparse(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data')
+    progress(44)
     sessions = _reject_reparse(data / 'p4-sessions')
     sessions.mkdir(exist_ok=True)
     origins = {}
@@ -98,59 +137,80 @@ def setup_integration():
         origins['chrome-extension://' + manifest['extension_id'] + '/'] = tool
     config = {'mode': 'device_collector', 'origins': origins,
               'collector_channels': {tool: str(sessions / (tool + '-collector.json')) for tool in origins.values()}}
+    # Match the installer's rollback digest even when the bootloader changes path case.
+    executable = sys.executable
+    if getattr(sys, 'frozen', False):
+        installed = str(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/app/agent.exe')
+        if not _same_local_path(executable, installed):
+            raise RuntimeError('程序位置与安装记录不一致')
+        executable = installed
     native_manifest = {'name': 'com.ops.p4.agent', 'description': '员工机客户端受控采集桥',
-                       'path': sys.executable, 'type': 'stdio', 'allowed_origins': list(origins)}
-    protocol_command = '"' + sys.executable + '" "%1"'
+                       'path': executable, 'type': 'stdio', 'allowed_origins': list(origins)}
+    protocol_command = '"' + executable + '" "%1"'
     entries = {r'Software\Classes\ops-p4-review\shell\open\command': protocol_command,
                r'Software\Google\Chrome\NativeMessagingHosts\com.ops.p4.agent': str(data / 'p4-native-host.json')}
     # Existing handlers may serve another active worktree. Never replace them.
-    preserve_review_protocol = False
+    preserved = set()
     for key, expected in entries.items():
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
-                current = winreg.QueryValueEx(handle, '')[0]
+                current, kind = winreg.QueryValueEx(handle, '')
         except FileNotFoundError:
             continue
-        legacy = '"' + sys.executable + '" --review-url "%1"'
-        if key == r'Software\Classes\ops-p4-review\shell\open\command' and current == legacy:
-            entries[key] = current
-            preserve_review_protocol = True
-        elif current != expected:
+        owned = False
+        if kind == winreg.REG_SZ and isinstance(current, str):
+            if key == r'Software\Classes\ops-p4-review\shell\open\command':
+                match = re.fullmatch(r'"([^"]+)" (?:--review-url )?"%1"', current)
+                owned = match and _same_local_path(match[1], sys.executable)
+            else:
+                owned = _same_local_path(current, expected)
+        if not owned:
             raise RuntimeError('已有其他采集入口，已保留；请由管理员核对集成范围')
-    browser = collector_browser(collectors)
+        preserved.add(key)
+    progress(45)
+    browser = collector_browser(collectors, prepared_data=data, progress=progress)
     try:
-        browser.start()
+        browser.start(timeout=8, extension_load_ms=5000)
     finally:
         browser.close()
+    progress(46)
     for name, value in [('p4-native.json', config), ('p4-native-host.json', native_manifest)]:
         target = _reject_reparse(data / name)
         raw = (json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode()
         if target.exists():
-            if not target.is_file() or target.stat().st_nlink != 1 or target.read_bytes() != raw:
+            if not target.is_file() or target.stat().st_nlink != 1 or target.stat().st_size > 65536 or not _matches_configuration(target.read_bytes(), value):
                 raise RuntimeError('已有采集配置不同，已保留原文件')
         else:
             with target.open('xb') as stream:
                 stream.write(raw)
-    if not preserve_review_protocol:
+    progress(47)
+    if r'Software\Classes\ops-p4-review\shell\open\command' not in preserved:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Classes\ops-p4-review') as key:
             winreg.SetValueEx(key, '', 0, winreg.REG_SZ, 'URL:员工机复核任务')
             winreg.SetValueEx(key, 'URL Protocol', 0, winreg.REG_SZ, '')
     for key, value in entries.items():
-        if preserve_review_protocol and key == r'Software\Classes\ops-p4-review\shell\open\command':continue
+        if key in preserved:continue
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
             winreg.SetValueEx(handle, '', 0, winreg.REG_SZ, value)
     return collectors
 
 
-def collector_browser(collectors):
+def collector_browser(collectors, *, prepared_data=None, progress=None):
     from browser_control import BrowserControl
     from private_data import ensure_private_data_dir
-    data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    data = prepared_data if prepared_data is not None else ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
     loaded = {}
     for tool in ('rapido', 'columbia'):
         manifest = json.loads((collectors / tool / 'collector-manifest.json').read_text(encoding='utf-8'))
         loaded[manifest['extension_id']] = collectors / tool
-    return BrowserControl(data, collectors=loaded, verify_data=lambda: ensure_private_data_dir(data, allow_create=False))
+    def verify():
+        if progress:
+            progress(42)
+        verified = ensure_private_data_dir(data, allow_create=False, **({'acl_timeout':6} if prepared_data is not None else {}))
+        if progress:
+            progress(45)
+        return verified
+    return BrowserControl(data, collectors=loaded, verify_data=verify)
 
 
 def _bape_configuration(data):

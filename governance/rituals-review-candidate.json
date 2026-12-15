@@ -3,13 +3,13 @@
   "kind": "RITUALS_REVIEW_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "5cb196cd96a9154ee2040800da122d195afff167",
-  "source_commit": "5cb196cd96a9154ee2040800da122d195afff167",
-  "source_tree_id": "16eaeb5b0e801cbc09e0f255d14ae8d625e8ec41",
+  "source_ref": "20235f4635670e5fa56830a8fd17de973514285c",
+  "source_commit": "20235f4635670e5fa56830a8fd17de973514285c",
+  "source_tree_id": "7e6f7d2521c937508cb456e530779e211b385138",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "a22a0eefa6de8e18b06233a2df7fb44a2fe885ca",
+      "source_tree_id": "79723a4cc01b3a32bd18bcd50a7c98c2b498da3e",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -953,7 +953,7 @@
       "path": "backend/docs/CHANGELOG.md",
       "component_path": "docs/CHANGELOG.md",
       "mode": "100644",
-      "git_object_id": "cbd1c8f1ee7d0db76a1db22f8cc0447cf09488db",
+      "git_object_id": "1385b8d00cd3b56dbdaafb41de8da18c3f0594db",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -3329,7 +3329,7 @@
       "path": "backend/internal/core/rituals_review_base_test.go",
       "component_path": "internal/core/rituals_review_base_test.go",
       "mode": "100644",
-      "git_object_id": "423f64b203669686bd0cd7653b84a8b34399590e",
+      "git_object_id": "35e6d0a3f09d9cf86fd23595c50b2a79e2446532",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -3887,7 +3887,7 @@
       "path": "backend/internal/core/task_notification_review.go",
       "component_path": "internal/core/task_notification_review.go",
       "mode": "100644",
-      "git_object_id": "6b6fe180c14f3d372421df69c17be5263f999b45",
+      "git_object_id": "151fc663d1bf339fbaf1f4118a7f1f5c89bb2e63",
       "company_mode": null,
       "company_git_object_id": null
     },

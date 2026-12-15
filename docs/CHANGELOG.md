@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 独立维护响应与 Portal 恢复检查 / Maintenance responder and Portal recovery
+
+增加[独立维护程序](../backend/docs/API_CONTRACT.md#maintenance)和 Portal 维护提示。维护期间拒绝业务请求，恢复时重新检查身份和工作范围。GitHub 自动检查维护程序的依赖、编译结果和已知漏洞。本次交付不切换环境，也不变更迁移或版本登记。
+
+A standalone Go responder rejects business requests during maintenance. Portal checks session and scope before restoring the workspace. This change does not deploy the service or run migrations.
+
 ## 2026-12-15 · 计划维护与恢复 / Planned maintenance and recovery
 
 新增[交付标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)，规定维护响应、任务排空、独立续登记、恢复及回退验收。仅更新规范，未改变运行环境。

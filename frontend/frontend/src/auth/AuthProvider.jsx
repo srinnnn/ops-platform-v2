@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API } from '../api/http.js';
+import { operationReceiptsChanged } from '../api/operations';
 import { ApiError, coreRequest } from '../api/core';
+import { MaintenanceContext, MaintenanceDialog } from './Maintenance';
 
 /** @type {import('react').Context<import('../api/core').CoreAuthContext | null>} */
 const AuthContext = createContext(null);
@@ -26,40 +28,111 @@ export function AuthProvider({ children }) {
   const [logoutNotice, setLogoutNotice] = useState('');
   const generation = useRef(0);
   const identityRequest = useRef(null);
-  const refresh = useCallback(async () => {
+  const recovery = useRef({ active: false, checks: new Set() });
+  const [maintenance, setMaintenance] = useState(false);
+  const finishMaintenance = useCallback(() => {
+    recovery.current.active = false;
+    setMaintenance(false);
+  }, []);
+  const verify = useCallback(async (restoring, previous) => {
+    if (restoring !== recovery.current.active) return false;
     const request = ++generation.current;
     identityRequest.current?.abort();
     const controller = new AbortController();
     identityRequest.current = controller;
+    const timeout = restoring ? window.setTimeout(() => controller.abort(), 15000) : undefined;
     try {
       const employee = await coreRequest('/me', { signal: controller.signal });
+      if (request !== generation.current || controller.signal.aborted) return false;
+      if (restoring && employee?.status === 'INACTIVE') throw new ApiError(403, 'PERMISSION_DENIED');
       if (!employee || typeof employee.employee_id !== 'string' || typeof employee.name !== 'string' || employee.status !== 'ACTIVE' || typeof employee.is_superadmin !== 'boolean') throw new ApiError(200, 'INVALID_RESPONSE');
-      if (request !== generation.current) return false;
+      if (restoring) {
+        if (!employee.employee_id.trim() || !Number.isSafeInteger(employee.revision) || employee.revision < 1) return false;
+        if (previous && employee.employee_id !== previous.employee_id) {
+          setState({ status: 'anonymous', user: null, error: '登录账号已变更，请重新登录。' });
+          finishMaintenance();
+          return false;
+        }
+        // A changed role mounts a fresh route. Otherwise check every mounted scope before revealing it.
+        if (previous && employee.is_superadmin === previous.is_superadmin) {
+          const checks = [...recovery.current.checks];
+          const results = await Promise.all(checks.map(check => check(controller.signal)));
+          if (request !== generation.current || controller.signal.aborted || results.includes(false)) return false;
+          if (checks.length) {
+            const current = await coreRequest('/me', { signal: controller.signal });
+            if (request !== generation.current || controller.signal.aborted || document.hidden) return false;
+            if (current?.employee_id !== employee.employee_id || current.status !== 'ACTIVE' ||
+                current.is_superadmin !== employee.is_superadmin || current.revision !== employee.revision) {
+              throw new ApiError(403, 'PERMISSION_DENIED');
+            }
+            const active = recovery.current.checks;
+            if (checks.length !== active.size || !checks.every(check => active.has(check))) return false;
+            // Hiding the page can cancel a scope while the last identity request is in flight.
+            if (results.some(result => result.signal.aborted)) return false;
+            results.forEach(result => result.apply());
+          }
+          window.dispatchEvent(new CustomEvent(operationReceiptsChanged));
+        }
+        finishMaintenance();
+      }
       setState({ status: 'authenticated', user: { ...employee, username: employee.name }, error: '' });
       return true;
     } catch (error) {
       if (request !== generation.current) return false;
+      if (restoring) {
+        if (!(error instanceof ApiError && [401, 403].includes(error.status))) return false;
+        finishMaintenance();
+      }
       setState({ status: error instanceof ApiError && error.status === 401 ? 'anonymous' : 'error', user: null, error: error.message || '身份服务暂不可用。' });
       return false;
     } finally {
+      window.clearTimeout(timeout);
       if (identityRequest.current === controller) identityRequest.current = null;
     }
-  }, []);
+  }, [finishMaintenance]);
+  const refresh = useCallback(() => verify(false), [verify]);
+  const restore = useCallback(() => verify(true, state.user), [verify, state.user]);
   useEffect(() => {
+    const enterMaintenance = () => {
+      if (recovery.current.active) return;
+      recovery.current.active = true;
+      ++generation.current;
+      identityRequest.current?.abort();
+      setMaintenance(true);
+    };
     const expired = () => {
       ++generation.current;
       identityRequest.current?.abort();
+      finishMaintenance();
       setState({ status: 'anonymous', user: null, error: '登录已失效，请重新登录。' });
     };
+    window.addEventListener('portal-maintenance', enterMaintenance);
     window.addEventListener('portal-auth-expired', expired);
     refresh();
     return () => {
       ++generation.current;
       identityRequest.current?.abort();
+      window.removeEventListener('portal-maintenance', enterMaintenance);
       window.removeEventListener('portal-auth-expired', expired);
     };
-  }, [refresh]);
-  const login = useCallback(() => { window.location.assign(`${API}/auth/login`); }, []);
+  }, [refresh, finishMaintenance]);
+  const login = useCallback(async () => {
+    // A page opened before downtime can still have a live login button.
+    const response = await fetch(`${API}/maintenance-status`, {
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 200 && response.headers.get('X-Ops-Maintenance') === '1') {
+      const marker = await response.json();
+      if (marker?.status === 'maintenance' && marker.business_available === false) {
+        window.dispatchEvent(new CustomEvent('portal-maintenance'));
+        return false;
+      }
+    }
+    if (recovery.current.active) return false;
+    if (response.status >= 500) throw new Error('Login unavailable');
+    window.location.assign(`${API}/auth/login`);
+    return true;
+  }, []);
   const logout = useCallback(async () => {
     ++generation.current;
     identityRequest.current?.abort();
@@ -81,10 +154,14 @@ export function AuthProvider({ children }) {
       setLogoutNotice('中台登录已失效，UAC 退出尚未确认。共用电脑请关闭所有浏览器窗口。');
     }
     ++generation.current;
+    finishMaintenance();
     setState({ status: 'anonymous', user: null, error: '' });
-  }, []);
+  }, [finishMaintenance]);
   const value = useMemo(() => ({ ...state, logoutNotice, refresh, login, logout }), [state, logoutNotice, refresh, login, logout]);
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>
+    <MaintenanceContext.Provider value={recovery.current}>{children}</MaintenanceContext.Provider>
+    {maintenance && <MaintenanceDialog onCheck={restore}/>}
+  </AuthContext.Provider>;
 }
 
 export function useAuth() {

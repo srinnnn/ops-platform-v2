@@ -1,0 +1,6 @@
+**
+!dist/
+dist/**
+!dist/maintenance/
+dist/maintenance/**
+!dist/maintenance/ops-maintenance

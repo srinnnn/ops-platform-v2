@@ -2,6 +2,7 @@
 
 | 主题 / Topic | 入口 / Source |
 | --- | --- |
+| 发展方向与整体运行架构 / Platform direction and runtime | [中文](docs/PLATFORM.md) · [English](docs/PLATFORM.md#english) |
 | 全局开发 / Global development | [AGENTS](AGENTS.md) |
 | 基础边界与模块开发 / Foundation boundary and module delivery | [中文](governance/zh-CN/foundation-boundary.md) · [English](governance/en-US/foundation-boundary.md) |
 | 已验快照 / Accepted snapshot | [固定版本及证据](governance/foundation-baseline.json) |

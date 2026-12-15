@@ -10,7 +10,7 @@
 | 对象 | 当前可确认 | 仍需核对 |
 | --- | --- | --- |
 | 基础建设 | [A1–A24](../governance/foundation-baseline.json) 为 2026-12-07 第一阶段验收，含 0.2.0 基础连接 | 不能据此推算整体进度 |
-| 员工机 | 负责人确认安装包 0.3.1，[version.py](../employee-agent/version.py) 同为 0.3.1。[客户端说明](../employee-agent/README.md) 包含五品牌执行分工 | 制品摘要、安装后回读和 SIT 覆盖未在本次实测 |
+| 员工机 | 负责人确认安装包 0.3.1，[version.py](../employee-agent/version.py) 同为 0.3.1。[客户端说明](../employee-agent/README.md) 保留已登记的五品牌，增加 Rituals 源码候选 | 制品摘要、安装后回读和 SIT 覆盖未在本次实测 |
 | Portal 分发 | [下载解析](../frontend/frontend/src/downloads/employeeClientRelease.ts)、[构建校验](../frontend/tools/verify-employee-client.py)和[测试](../frontend/frontend/src/downloads/employeeClientRelease.test.tsx)仍以 0.3.0 为基线 | 同步可信清单、文件名、版本、源码提交、大小、SHA-256 与构建检查。保留校验，实测页面下载并安装回读 |
 | 业务开发 | [#37](https://github.com/srinnnn/ops-platform-v2/pull/37) 授权与监控交互、[#39](https://github.com/srinnnn/ops-platform-v2/pull/39) 指定电脑后台领取与定时提醒、[#40](https://github.com/srinnnn/ops-platform-v2/pull/40) 架构指引均已合入 | [AF/HCO 候选清单](../governance/af-hco-candidate.json) 发布状态 PENDING。无本次现场发布证据 |
 | 后续调度升级 | 主线可查排期、执行和设备领取 | 多任务并行与异常自动接续未取得独立验收记录，不能按计划计为已交付 |
@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 高 | [启动批准、轮询](../backend/internal/core/review_starts.go)及[会话批准、兑换](../backend/internal/core/review_sessions.go)四处将 g.TaskID 传给 [audit 的应用参数](../backend/internal/core/core.go) | 应用筛选漏数、同一应用按任务拆散。用两个不同任务验证 application_id 为真实应用，task_id 单独关联。历史记录单列评估 |
 | 高 | [通用自动化](../backend/internal/core/automation.go)的提交、取消、续租、事件和收尾等路径应用字段为空。[工作区执行](../backend/internal/core/workspace_service_execution.go)另有带应用的路径 | 分路径核对可归属的执行事件。全局资源操作保持全局，禁止猜测历史归属 |
-| 高 | [复查选择器](../frontend/frontend/src/admin/ReviewCollections.tsx)仅列 BAPE、Rapido、Columbia，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总范围只覆盖三品牌 | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
+| 高 | [复查选择器](../frontend/frontend/src/admin/ReviewCollections.tsx)列出 BAPE、Rapido、Columbia 和 Rituals，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总增加按授权登记的 Rituals | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
 | 高 | [实时任务概览](../backend/internal/core/task_dashboard.go)和[前端](../frontend/frontend/src/admin/TaskSummary.tsx)仅定义 P1、P4 试点来源 | P2、P3 无此概览来源，P1、P4 也仅限配置范围。按模块显示覆盖范围，未接入不填 0 |
 | 中 | [使用统计](../backend/internal/core/auditing.go)按分类、员工、品牌、应用、状态分组，未按动作、模块或日期细分 | 同一应用内不同功能无法从此接口分别计数。用同应用两个动作验证明细与聚合，避免把多次心跳或轮询当作多次使用 |
 | 中 | [定时复查](../backend/internal/core/review_schedules.go)创建复用派发，取消、阻断和到期状态转换未见逐次专属审计 | 逐次验证操作者或系统来源、计划编号、结果及失败原因，区别普通执行取消 |
@@ -53,9 +53,10 @@
 | P2 素材、图片命名及加工 | [图片工具](../functions/p2-image/backend/image_naming_ui/server.py)生成本地 audit.csv | 本地文件不能证明 Core 收到业务事件。未在该路径证实批次成功、失败及产物数量进入管理中心 |
 | P3 配置预览、排序采集 | [预览](../functions/p3/api.py)未见专属事件，[排序采集](../backend/internal/core/sort_collection.go)有分阶段写入 | 采集记录不覆盖预览、保存或发布。按实际开放操作核验 |
 | P4 AF、HCO | [独立读取](../backend/internal/core/af_review_collection_read.go)已有列表、详情和执行来源 | 两品牌分别验证应用归属和管理端汇总，不能套用三品牌返回结构 |
-| P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[三品牌管理端](../frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
+| P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[复查管理端](../frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
 | P4 Rapido | [登记范围和读取](../backend/internal/core/review_collection_read.go)有路径 | 核对停止、继续及不同操作的结果事件，确认范围授权 |
 | P4 Columbia | [工作区与试点读取](../backend/internal/core/review_collection_read.go)有路径 | 员工机、服务端分别核对，重试不得重复计入业务完成 |
+| P4 Rituals 新品核价（候选） | [员工与管理端共用核验](../backend/internal/core/rituals_review_receipt.go)。分开统计一致、差异、资料不完整和待核对。耗时读自任务记录 | 执行完成、原件和报告归档、停止证明对应同一任务后才显示结论。待核实双渠道店铺和公司环境回执 |
 | P4 其他历史工具 | [运行时](../functions/p4/runtime.py)存在 publish_result 调用 | 不能由公共函数推断每个品牌都已调用。按实际启用入口核对事件回执 |
 
 <a id="environment"></a>
@@ -75,4 +76,4 @@
 
 ### English summary
 
-Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector covers three applications, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. No runtime changes were made.
+Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector includes a fourth candidate for Rituals, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. The Rituals candidate has not been deployed.

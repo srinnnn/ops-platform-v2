@@ -194,7 +194,7 @@ def build(release, archive, compiler, output):
     with zipfile.ZipFile(zipped, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(setup, setup.name)
     enforce_size(zipped)
-    proof = {'mode':'LOSSLESS_NATIVE_OFFLINE_CANDIDATE', 'installer_bytes':exe_bytes,
+    proof = {'version':VERSION, 'mode':'LOSSLESS_NATIVE_OFFLINE_CANDIDATE', 'installer_bytes':exe_bytes,
         'installer_sha256':digest(setup), 'zip_bytes':zipped.stat().st_size, 'zip_sha256':digest(zipped),
         'shell_timezone_files_removed':trimmed_zones,
         'max_installer_bytes':MAX_INSTALLER_BYTES, 'all_original_bytes_match':True, 'restored_files':len(originals),

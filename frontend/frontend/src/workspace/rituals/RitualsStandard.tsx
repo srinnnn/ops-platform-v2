@@ -3,16 +3,17 @@ import {decimalFen, type Candidate, type PageCandidates, type Region, type Revie
 import {prepareReview, type ReviewDecision} from './review_scope';
 import {BulkReviewTable} from './bulk_review';
 import './standard.css';
+import {messageOf} from './task';
 
 type PageReview = {page:number; reasons:string[]};
 type DocumentInfo = {digest:string; pages:number; candidates:Candidate[]; reviews:PageReview[]; file:File};
 type Props = {
-  brand:string; shop:string;
+  brand:string; shop:string; initialBatch?:string;
   request:(path:string,signal:AbortSignal,body:BodyInit,key?:string,method?:string,media?:string)=>Promise<any>;
   onTask:(value:any)=>void;
   onDenied:(error:unknown)=>void;
 };
-export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Props) {
+export default function RitualsStandard({brand,shop,request,onTask,onDenied,initialBatch}:Props) {
   const [documents,setDocuments]=useState<DocumentInfo[]>([]);
   const [pageRanges,setPageRanges]=useState<Record<string,string>>({});
   const [appliedRanges,setAppliedRanges]=useState<Record<string,string>>({});
@@ -25,7 +26,7 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
   const [selected,setSelected]=useState<Candidate>(),[sourcePage,setSourcePage]=useState<PageCandidates>();
   const [preview,setPreview]=useState(''),[markdown,setMarkdown]=useState(''),[currentNote,setCurrentNote]=useState('');
   const [manualCode,setManualCode]=useState(''),[manualText,setManualText]=useState('');
-  const [batch,setBatch]=useState(''),[name,setName]=useState(''),[spec,setSpec]=useState(''),[amount,setAmount]=useState('');
+  const [batch,setBatch]=useState(()=>initialBatch?.replace(/\s+/g,'-')||'Rituals-'+new Date().toLocaleDateString('sv-SE')),[name,setName]=useState(''),[spec,setSpec]=useState(''),[amount,setAmount]=useState('');
   const [mini,setMini]=useState(true),[wechat,setWechat]=useState(true),[excludeReason,setExcludeReason]=useState('');
   const [busy,setBusy]=useState(''),[notice,setNotice]=useState(''),[pageMessage,setPageMessage]=useState(''),[decisionMessage,setDecisionMessage]=useState('');
   const [standard,setStandard]=useState<string>();
@@ -38,7 +39,7 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
     active.current=control;
     setBusy(label);setNotice('');
     try {await action();}
-    catch (e) {if(!control.signal.aborted){onDenied(e);setNotice(e instanceof TypeError?'连接中断，请重试或从最近任务核对操作结果。':e instanceof Error?e.message:'操作未完成，请重试。');}}
+    catch (e) {if(!control.signal.aborted){onDenied(e);setNotice(messageOf(e));}}
     finally {if(!control.signal.aborted){active.current=null;setBusy('');}}
   }
   async function send(path:string,body:BodyInit,query:Record<string,string>={},key?:string) {
@@ -48,15 +49,23 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
     control.signal.throwIfAborted();
     return result;
   }
-  async function importPdf(file:File) {
+  async function importPdf(files:File[]) {
     await activity('导入 PDF',async()=>{
-      if(documents.length>=8 || !file.size || documents.reduce((sum,doc)=>sum+doc.file.size,file.size)>50*1024**2)
+      if(documents.length+files.length>8 || files.some(file=>!file.size||!file.name.toLowerCase().endsWith('.pdf')) || documents.reduce((sum,doc)=>sum+doc.file.size,0)+files.reduce((sum,f)=>sum+f.size,0)>50*1024**2)
         throw new Error('每批最多 8 份 PDF，合计不超过 50 MiB。');
+      const digests=new Set(documents.map(doc=>doc.digest));
+      const duplicates:string[]=[];
+      for(const file of files){
+      setBusy('正在识别 '+file.name);
       const data=await send('inspection',file);
       if(data.approved!==false || !/^[a-f0-9]{64}$/.test(data.document_sha256) || !Array.isArray(data.page_reviews))
         throw new Error('文档解析回执不完整，请重新导入。');
-      if(documents.some(doc=>doc.digest===data.document_sha256))throw new Error('本期已导入这份 PDF。');
+      if(digests.has(data.document_sha256)){duplicates.push(file.name);continue;}
+      digests.add(data.document_sha256);
+      if(data.page_count===1)setPageRanges(old=>({...old,[data.document_sha256]:'1'}));
       setDocuments(old=>[...old,{digest:data.document_sha256,pages:data.page_count,candidates:[],reviews:data.page_reviews,file}]);setStandard(undefined);
+      }
+      if(duplicates.length)setNotice('已跳过重复文件 '+duplicates.join('、'));
     });
   }
   async function loadPage(doc:DocumentInfo,page:number) {
@@ -93,7 +102,7 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
       setReviewed(old=>({...old,[doc.digest]:[]}));setPageNotes(old=>({...old,[doc.digest]:{}}));
       setManualPageNotes(old=>({...old,[doc.digest]:{}}));setSelected(undefined);setSourcePage(undefined);
       setDecisions({});setStandard(undefined);setPageMessage('');setDecisionMessage('');
-      if(pages.length===1)await loadPage(next,pages[0]);
+      if(pages.length)await loadPage(next,pages[0]);
     });
   }
   const codes=useMemo(()=>{
@@ -110,7 +119,7 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
     const saved=prior?.kind==='include'?prior.row:null;
     setSelected(candidate);setName(saved?.name||candidate.suggested_name||'');setSpec(saved?.specification||candidate.suggested_specification||'');
     setMini(saved?saved.channels.includes('mini_program'):true);
-    setWechat(saved?saved.channels.includes('wechat_shop'):false);
+    setWechat(saved?saved.channels.includes('wechat_shop'):true);
     setDecisionMessage('');
     setAmount(saved?(saved.price_minor/100).toFixed(2):candidate.suggested_price_minor===null?'':(candidate.suggested_price_minor/100).toFixed(2));
     setExcludeReason('');
@@ -178,7 +187,7 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
   }
   async function submitStandard(){
     await activity('确认标准',async()=>{
-      if(!batch.trim())throw new Error('请填写本期批次编号');
+      if(!batch.trim()||/\s/.test(batch.trim())||batch.trim().length>160)throw new Error('请填写批次编号，不含空格且不超过 160 个字符。');
       if(documents.some(d=>pageRanges[d.digest]?.trim()!==appliedRanges[d.digest]))throw new Error('页码已修改，请先确定页码。');
       if(!documents.length||!totalPages||reviewedCount!==totalPages)
         throw new Error('必须先选定上新页并查看所有选中页');
@@ -193,36 +202,43 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
       const form=new FormData();
       documents.forEach(d=>form.append('files',d.file,'source.pdf'));
       form.append('review',review);
-      const reply=await send('confirmation',form,{},previous.current.key);
+      let reply;
+      try{reply=await send('confirmation',form,{},previous.current.key);}
+      catch(error){
+        if(error instanceof TypeError||error instanceof DOMException||error instanceof SyntaxError)
+          throw Error('标准提交结果待确认。请先核对最近任务，保留原内容可按原编号核实。');
+        throw error;
+      }
       if(reply.approved!==true || !/^[a-f0-9]{64}$/.test(reply.task?.confirmation_sha256))
         throw new Error('中台尚未确认本次标准。请重新提交同一份确认。');
       onTask(reply.task);setStandard(reply.task.task_id);
     });
   }
   return <div className="rituals-standard"><div className="rituals-panel">
-    <header><div className="brand">RITUALS <span>PRICE AUDIT</span></div><h1>上新价格核验</h1></header>
+
     {notice&&<p className="alert" role="alert">{notice}</p>}{busy&&<p className="busy" role="status">{busy}…</p>}
-    <fieldset disabled={!!busy} className="rituals-form">
-<section><h2>1 · 导入品牌 PDF 并选择上新页</h2>
-      <input type="file" accept="application/pdf,.pdf" aria-label="选择本期PDF" onChange={e=>{const f=e.target.files?.[0];if(f)void importPdf(f);e.target.value='';}}/>
-      {documents.map(doc=><div key={doc.digest} className="doc"><strong>{doc.digest.slice(0,12)}…</strong> 共 {doc.pages} 页 · 已选 {selectedPages[doc.digest]?.length||0} 页 · {doc.candidates.length} 处所选页编码候选
-        <div className="row"><input aria-label="上新页码" placeholder="PDF阅读器页码（从1起），例如14-16,25,27-28" value={pageRanges[doc.digest]||''}
+    <fieldset disabled={!!busy||!!standard} className="rituals-form">
+<section><h2>1 · 上传新品 PDF</h2>
+      <label className="ra-upload"><strong>选择品牌最终版 PDF</strong><span>可多选，最多 8 份，合计不超过 50 MB</span>
+        <input type="file" multiple accept="application/pdf,.pdf" aria-label="选择本期PDF" onChange={e=>{const files=Array.from(e.target.files??[]);if(files.length)void importPdf(files);e.target.value='';}}/></label>
+      {documents.map(doc=><div key={doc.digest} className="doc"><strong>{doc.file.name}</strong> 共 {doc.pages} 页 · 已选 {selectedPages[doc.digest]?.length||0} 页 · {doc.candidates.length} 处候选款号
+        <div className="row"><input aria-label="上新页码" placeholder="按 PDF 页序填写，例如 14-16,25" value={pageRanges[doc.digest]||''}
           onChange={e=>setPageRanges(old=>({...old,[doc.digest]:e.target.value}))}/><button onClick={()=>void selectDocumentPages(doc)}>确定页码</button></div>
-        <div className="pages">{(selectedPages[doc.digest]||[]).map(page=><button key={page} className={reviewed[doc.digest]?.includes(page)?'done':''}
-          onClick={()=>void openPage(doc.digest,page)}>{page}</button>)}</div>
+        <div className="pages">{(selectedPages[doc.digest]||[]).map(page=><button key={page} className={reviewed[doc.digest]?.includes(page)?'done':'quiet'}
+          onClick={()=>void openPage(doc.digest,page)}>{reviewed[doc.digest]?.includes(page)?'已核对 ':''}第 {page} 页</button>)}</div>
       </div>)}
       {sourcePage&&<div className="source"><h3>原文第 {sourcePage.page} 页 · {sourcePage.candidates.length} 处候选</h3>
-        {preview&&<img src={preview} alt={`品牌原文第${sourcePage.page}页`}/>}<p>请对照原页检查 Markdown 草稿、表格、旧价与备注。{sourcePage.review.reasons.join('、')}</p>
-        <details><summary>查看本页 Markdown 文本草稿</summary><pre className="markdown">{markdown}</pre></details>
-        <input placeholder={sourcePage.review.reasons.includes('TEXT_UNAVAILABLE_MANUAL_REVIEW_REQUIRED')?'本页文字无法提取，请写下核对结论':'补充说明（可选；发现漏识别价格请先补录）'} value={currentNote} onChange={e=>{setCurrentNote(e.target.value);setReviewed(old=>({...old,[sourcePage.document_sha256]:(old[sourcePage.document_sha256]||[]).filter(p=>p!==sourcePage.page)}));setStandard(undefined);}}/>
+        {preview&&<img src={preview} alt={`品牌原文第${sourcePage.page}页`}/>}<p>请核对商品、规格和新旧价格。{sourcePage.review.reasons.some(reason=>reason.startsWith('TEXT_UNAVAILABLE')||reason.startsWith('IMAGE_CONTENT'))?'此页有图片或无法识别的文字，请填写核对结论。':''}</p>
+        <details><summary>查看识别文字</summary><pre className="markdown">{markdown}</pre></details>
+        <input placeholder={sourcePage.review.reasons.includes('TEXT_UNAVAILABLE_MANUAL_REVIEW_REQUIRED')?'本页文字无法提取，请写下核对结论':'补充核对说明（可选）'} value={currentNote} onChange={e=>{setCurrentNote(e.target.value);setReviewed(old=>({...old,[sourcePage.document_sha256]:(old[sourcePage.document_sha256]||[]).filter(p=>p!==sourcePage.page)}));setStandard(undefined);}}/>
         <button onClick={markPage}>我已检查本页全部内容</button>
         {pageMessage&&<p className="inline-message" role="status">{pageMessage}</p>}
         <div className="row"><input placeholder="原文另有款号，手工填入" value={manualCode} onChange={e=>setManualCode(e.target.value)}/>
           <input placeholder="摘录原文内容或价格" value={manualText} onChange={e=>setManualText(e.target.value)}/>
           <button className="quiet" onClick={addManual}>补入漏识别款号</button></div></div>}
-      <p>已查看 {reviewedCount}/{totalPages} 个选中页。未选中的页不会进入本期标准；图片页和跨页价格必须人工补录并核对。</p></section>
-    <section><h2>2 · 确认价格与核验范围</h2>
-      <p>{Object.keys(decisions).length}/{codes.size} 款已作出决定；按所选 PDF 页整表确认，排除项需注明原因。</p>
+      {!!totalPages&&<p>已核对 {reviewedCount}/{totalPages} 页。请选全款号页、价格页和跨页说明，补录未识别的款号。</p>}</section>
+    {totalPages>0&&<section><h2>2 · 确认价格与核验范围</h2>
+      <p>{Object.keys(decisions).length}/{codes.size} 款已处理。请核对基础销售价，排除款号需填写原因。</p>
       <BulkReviewTable key={JSON.stringify(selectedPages)} candidates={codes} decisions={decisions} disabled={!!busy}
         onSource={c=>void choose(c)}
         onEdit={code=>{setDecisions(old=>{const next={...old};delete next[code];return next;});setStandard(undefined);}}
@@ -232,7 +248,7 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
           setStandard(undefined);setSelected(undefined);
         }}/>
       {selected&&<div className="editor"><h3>修正原文记录 {selected.code}</h3><p className="quote">原文：{selected.regions[0].text}</p>
-        <p>提取提示：{selected.reasons.join('、')}。价格口径请确认是基础销售价。</p>
+        <p>{selected.reasons.includes('CONFLICTING_PRICE_SUGGESTIONS')?'同款出现多个价格，请核对原文。':'请确认基础销售价。'}</p>
         <input placeholder="完整商品名称" value={name} onChange={e=>{invalidateSelected();setName(e.target.value);}}/>
         <input placeholder="规格／版本，例如2026小号" value={spec} onChange={e=>{invalidateSelected();setSpec(e.target.value);}}/>
         <input placeholder="确认价格（元），例如290.00" value={amount} onChange={e=>{invalidateSelected();setAmount(e.target.value);}}/>
@@ -245,9 +261,9 @@ export default function RitualsStandard({brand,shop,request,onTask,onDenied}:Pro
       {documents.map(doc=><label key={doc.digest} className="scope-confirm"><input type="checkbox" checked={!!scopeAttested[doc.digest]}
         onChange={e=>{setScopeAttested(old=>({...old,[doc.digest]:e.target.checked}));setStandard(undefined);}}/>
         我确认已选全本期上新商品涉及的款号页、价格页及跨页说明
-        {documents.length>1?`（文件 ${doc.digest.slice(0,12)}…）`:''}</label>)}
-      <div className="row"><input placeholder="本期批次编号（试用可用 TEST- 开头）" value={batch} onChange={e=>{setBatch(e.target.value);setStandard(undefined);}}/>
+        {documents.length>1?`（${doc.file.name}）`:''}</label>)}
+      <div className="row"><label>本期批次编号 <input placeholder="本期批次编号" value={batch} onChange={e=>{setBatch(e.target.value);setStandard(undefined);}}/></label>
         <button disabled={!!busy||!documents.length} onClick={submitStandard}>提交本人确认的标准版本</button></div>
-      {standard&&<p className="success" role="status">标准已确认，可下载本批次的双渠道采集任务单。</p>}
-    </section></fieldset></div></div>;
+      {standard&&<p className="success" role="status">标准已确认，可在原任务中继续核价。</p>}
+    </section>}</fieldset></div></div>;
 }

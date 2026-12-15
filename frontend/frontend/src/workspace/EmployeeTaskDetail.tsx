@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {isRituals} from './rituals/task';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
 import TaskNotificationHistory from './TaskNotificationHistory';
 import {reviewApplication} from '../api/reviewCollections';
@@ -29,7 +30,23 @@ const errors: Record<string,string> = {
 };
 
 type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[]};
+const RitualsWorkspace=React.lazy(()=>import('./RitualsWorkspace'));
+function RitualsDetail({row,apps}:DetailProps){
+  const {user}=useAuth();
+  const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
+  const [denied,setDenied]=useState(false);
+  const handleDenied=React.useCallback((error:unknown)=>{
+    if(error instanceof ApiError&&[401,403,404].includes(error.status))setDenied(true);
+  },[]);
+  if(!user?.employee_id||!app?.actions.includes('view')||denied||!row.execution_id)
+    return <p role="alert">当前账号无法查看此核价任务，请核对品牌及访问权限。</p>;
+  return <React.Suspense fallback={<p role="status">正在读取核价任务…</p>}>
+    <RitualsWorkspace brandId={row.brand_id} employee={user.employee_id} actions={app.actions}
+      openTask={row.task_id} expectedExecution={row.execution_id} onDenied={handleDenied}/>
+  </React.Suspense>;
+}
 export default function EmployeeTaskDetail(props:DetailProps){
+  if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
   if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
 }

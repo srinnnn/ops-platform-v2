@@ -113,7 +113,7 @@ func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (an
 	}
 	if c := a.Config.SharedWorkload; c != nil {
 		for _, scope := range c.ReviewPilots {
-			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+			if scope.ApplicationID != ritualsPriceAuditApp && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
 				scopes = append(scopes, scope)
 			}
 		}
@@ -179,7 +179,7 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 			}
 		}
 		for _, scope := range a.Config.SharedWorkload.ReviewPilots {
-			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+			if scope.ApplicationID != ritualsPriceAuditApp && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
 				allowed = allowed.Or("brand_id = ? AND application_id = ?", scope.BrandID, scope.ApplicationID)
 			}
 		}

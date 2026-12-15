@@ -22,7 +22,7 @@ STATES = frozenset({'QUEUED', 'SCHEDULED', 'CLAIMED', 'RUNNING', 'WAITING_FOR_US
 
 def brand_task(workspace, task):
     return (workspace.enrolled_review_profile and task.get('summary_version') == 'p4-review-v2'
-            and task.get('tool') in ('bape', 'rapido', 'columbia'))
+            and task.get('tool') in ('bape', 'rapido', 'columbia', 'rituals'))
 
 
 def offline(task):
@@ -78,6 +78,9 @@ class ReviewExecutions:
         return self.checked(task, value) if value is not None else None
 
     def project(self, request, task):
+        if task['tool'] == 'rituals':
+            from .rituals_enrollment import employee_view
+            return employee_view(self, request, task)
         result = self.ws.public(task)
         attempt = task.get('_execution_submission')
         if attempt is None and task.get('execution_id'):

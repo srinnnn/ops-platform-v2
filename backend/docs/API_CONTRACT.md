@@ -1107,11 +1107,25 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 真实执行复用Execution.Kind=SERVER_WORKER，SourceApplication=ops-p4-review，ResourceID为空，无浏览器关闭证明；租约使用现LeaseSeconds并受执行/绑定有效期约束。本轮不增加续租接口。原到期循环把尚未领取的过期执行置EXPIRED，已领取租约过期置OUTCOME_UNKNOWN，不重新排队；已知回报重放仍受当前所有者授权检查。未登记/未开放503，范围或当前授权拒绝401/403，任务不存在404，CAS/不同幂等内容/绑定冲突/租约或未核实结果409，无效输入422。这里只定义本地候选契约，不代表SIT真实业务已验收。
 
-## 三品牌复查真实监控（p4-review-v2）
+## 已登记复查监控（p4-review-v2）
 
-同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，不使用三品牌 `FUNCTIONS` producer，也不将三品牌输入混入 AF/HCO；三品牌统计接口不据此生成 AF/HCO 统计。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
+### Rituals 上新价格复查（开发候选）
 
-管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：三品牌 ReviewPilots、既有 RapidoCollection 或 Columbia 专属 P4 WorkspaceScope；不以品牌名或应用名猜品牌范围。
+基础版仅在 `workspace_scopes`、`review_pilots` 及 `portable_review_closure_scopes` 同时登记 P4 的 `6fda585d42e1e842fcdc26a34888c3be` / `rituals-price-audit`，且独立工作区凭据与便携会话有效时启用。仅有历史 PDF 工作区不能派发。当前员工同时具备 `view`、`execute` 和 `file.upload` 权限时，`GET /api/core/v1/me/workbench-task-entry` 返回 `RITUALS_REVIEW` / `AVAILABLE`。未修改默认登记、存量五品牌范围或数据库结构。
+
+上海 SIT 基础版沿用有时效的续登记入口。六范围目标须在原五范围之后追加 Rituals，使用 `bee-rituals-workspace` 对应的 `OPS_CORE_TASK_WORKSPACE_RITUALS_SECRET_SHA256`，且只接受原五范围的精确前驱或已登记的同一目标。既有两范围与五范围之间的变更保留，不允许由两范围直接切换到六范围。
+
+复用 `ops-p4-review` 的单次员工机执行、领取、租约及回执。任务号为 32 位小写十六进制，店铺范围标识为 `sit-rituals-review`，工具和操作为 `rituals` 和 `price`。派发前核对 Functions 确认摘要、派发时间和唯一原件 `confirmed-standard.json` 的归档回执。PDF 分片沿用专属私有归档，设备不提供核价结论。此范围不开放定时任务。
+
+员工读取 `GET /api/core/v1/automation/my-review-executions/{task_id}` 时，Rituals 仅在实际执行为 `EXECUTION_COMPLETED` 且停止证明、归档结果文件均已核实时返回 `closure_state=RECEIVED`、`result_ref`（任务号）、`result_sha256`、`output_file_id` 和 `output_sha256`。绑定过期后仅允许仍具有查看和执行权限的原员工读取同一范围、未撤销且已核实完成的回执，不续期，不授权写入。
+
+管理中心沿用下述接口。Rituals 额外要求同一执行的停止证明与结果摘要、归档文件一致，且原件和结果包均已核实。执行中、执行结果未知或归档待确认时保留处理记录，不展示最终核价结论。采集完整时，服务端结果 `complete=true` 才可给出 PASS。已有确证错价的任务保留 FAIL，即使其他款号仍待核实。没有确证错价且 `complete=false`、结果摘要齐全时可给出 INCOMPLETE。未绑定、采集不完整或缺少可信结果时保留 UNKNOWN。Rituals 的 `outcomes` 增加独立的 INCOMPLETE 计数，该类计入已出结果数和异常任务数，按任务去重。归档和实测耗时分别核对。
+
+### 公共读取规则
+
+同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，沿用原有结果来源，其他采集应用的输入与统计均与 AF/HCO 隔离。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
+
+管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：原三品牌 ReviewPilots、既有 RapidoCollection、Columbia 专属 P4 WorkspaceScope 或上述 Rituals 完整登记；不以品牌名或应用名猜品牌范围。
 
 三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。
 
@@ -1119,7 +1133,7 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 公开摘要版本为 `summary_version="p4-review-v2"`。`identity` 包含 `task_id,employee_id,brand_id,application_id,shop_id,tool,operation`；`collection={state,complete,recordCount,fileCount}`；`review_result={producer,complete,outcome,result_sha256,standard_sha256,capture_sha256}`。只有已鉴权专属工作区、有效匹配绑定、`producer=FUNCTIONS`、完整服务端结果、真实非空 SHA256 及顶层和结果中的标准/采集摘要一致才认可结果。producer 字符串本身不是鉴权。通常要求采集 COMPLETE；Columbia 的 fixed-price/legacy/fixed-price-custom/membership/direct 历史运算允许 NOT_REQUIRED（计数及complete为null）。业务结论、任务状态、归档状态分别展示。未测耗时返回 null，不推算节省工时。 Rapido 优惠券的 collection 可选保留 identity_source="COLLECTOR_OBSERVED"、context_kind="MERCHANT_GLOBAL"、coupon_shop_scope="UNKNOWN"、coupon_brand_scope="UNKNOWN"；仅接受这些精确枚举，缺失或其他值不输出为已核事实。商家全局券范围与原算法 PASS/FAIL 并列保留，不表示店铺或品牌已独立核验；不传商家主体、原始 URL、选择器、预期店铺或客户记录。
 
-统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常只按已发布完整结果的 FAIL/UNKNOWN、任务或采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次；尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
+统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常按已发布完整结果的 FAIL/UNKNOWN、Rituals 已核实的 INCOMPLETE 结论或任务、采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次。尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
 
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
 

@@ -20,7 +20,9 @@ P4_CANDIDATE_KIND = 'P4_THREE_BRAND_CANDIDATE'
 DICTIONARY_CANDIDATE_KIND = 'TENCENT_PLATFORM_DICTIONARY_CANDIDATE'
 AF_HCO_CANDIDATE_PATH = ROOT / 'governance/af-hco-candidate.json'
 AF_HCO_CANDIDATE_KIND = 'AF_HCO_CANDIDATE'
-CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND, AF_HCO_CANDIDATE_KIND)
+RITUALS_CANDIDATE_PATH = ROOT / 'governance/rituals-review-candidate.json'
+RITUALS_CANDIDATE_KIND = 'RITUALS_REVIEW_CANDIDATE'
+CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND, AF_HCO_CANDIDATE_KIND, RITUALS_CANDIDATE_KIND)
 COMPONENT_TARGETS = {'core': ('backend', 'ops-core', 'main'),
                      'portal': ('frontend', 'ops-portal', 'build/portal-bee-static-build'),
                      'functions': ('functions', 'ops-p1-data', 'master')}
@@ -422,6 +424,8 @@ def candidate_path(kind):
         return DICTIONARY_CANDIDATE_PATH
     if kind == AF_HCO_CANDIDATE_KIND:
         return AF_HCO_CANDIDATE_PATH
+    if kind == RITUALS_CANDIDATE_KIND:
+        return RITUALS_CANDIDATE_PATH
     raise ValueError('Unsupported fixed candidate kind')
 
 

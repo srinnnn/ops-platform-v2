@@ -3242,7 +3242,7 @@
     },
     "/api/core/v1/admin/review-collections": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the registered collector FUNCTIONS producer contract.",
         "parameters": [
           {
             "in": "query",
@@ -3736,7 +3736,7 @@
     },
     "/api/core/v1/admin/review-collections/summary": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result.",
         "parameters": [
           {
             "in": "query",
@@ -3960,7 +3960,7 @@
     },
     "/api/core/v1/admin/review-collections/{task_id}": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the registered collector FUNCTIONS producer contract.",
         "parameters": [
           {
             "in": "path",
@@ -6302,7 +6302,7 @@
     },
     "/api/core/v1/automation/my-review-executions/{task_id}": {
       "get": {
-        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task.",
+        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. Only verified Rituals completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256.",
         "parameters": [
           {
             "in": "path",
@@ -12533,6 +12533,7 @@
                         "",
                         "ANF_HCO_REVIEW",
                         "P4_COLLECTOR_REVIEW",
+                        "RITUALS_REVIEW",
                         "PLATFORM_VALIDATION"
                       ],
                       "type": "string"

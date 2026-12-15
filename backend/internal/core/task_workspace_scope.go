@@ -41,8 +41,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 	rapido := c.RapidoCollection
 	if rapido != nil && (!validID(rapido.BrandID) || !validID(rapido.ApplicationID) ||
 		rapido.BrandID == "UNVERIFIED" || rapido.ApplicationID == "UNVERIFIED" ||
-		rapido.ApplicationID == bioreToolkitApp || additionalReviewApplication(rapido.ApplicationID) ||
-		rapido.ApplicationID == "rituals-price-audit" || rapido.ApplicationID == "p4-columbia-review") {
+		rapido.ApplicationID == bioreToolkitApp || additionalReviewApplication(rapido.ApplicationID)) {
 		return errors.New("INVALID_RAPIDO_COLLECTION_SCOPE")
 	}
 	if len(c.WorkspaceScopes) == 0 {
@@ -71,7 +70,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 			devicePilot := reviewPilots[pair]
 			rapidoCollection := rapido != nil && *rapido == pair
 			rapidoMatched = rapidoMatched || rapidoCollection
-			collectionApp := scope.ApplicationID == "rituals-price-audit" || scope.ApplicationID == "p4-columbia-review"
+			collectionApp := scope.ApplicationID == ritualsPriceAuditApp || scope.ApplicationID == columbiaSITApplication
 			if scope.Report != "" || (!devicePilot && !collectionApp && !rapidoCollection) {
 				return invalid
 			}

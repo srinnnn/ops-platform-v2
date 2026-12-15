@@ -220,7 +220,8 @@ export function clearAnfWorkbookPreparation(scope: AnfScope, key: string) {
   const row = readPreparationRecord(scope);
   if (row?.key === key) localStorage.removeItem(preparationStorageKey(scope));
 }
-export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void): Promise<AnfInspection> {
+export type AnfWorkbookStage = 'checking' | 'lookup' | 'sending';
+export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void, onStage?: (stage:AnfWorkbookStage)=>void): Promise<AnfInspection> {
   assertAnfScope(scope);
   const source = await describeAnfFile(file), name = preparationStorageKey(scope);
   if (!navigator.locks) throw new Error('无法安全保存原表准备记录，请保留当前页面。');
@@ -233,6 +234,7 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
     }
     const key = row.key;
     const sendOriginal = () => {
+      onStage?.('sending');
       const body = new FormData(); body.set('file',file); body.set('selection','{}');
       return request('anf/workbook-preparations?' + query(scope),signal,{method:'POST',body,key,timeoutMs:180000});
     };
@@ -241,6 +243,7 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
     let draftSheets: AnfInspection['sheets'] | undefined;
     if (row.attempted) {
       const params = query(scope); params.set('idempotency_key',key);
+      onStage?.('lookup');
       const lookup = await request('anf/workbook-preparations?' + params,signal);
       if (!record(lookup) || lookup.status !== 'FOUND' || !record(lookup.inspection)) throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
       data = lookup.inspection;

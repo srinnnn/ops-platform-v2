@@ -46,6 +46,14 @@ it('临时重新核权不取消已发出的只读原表检查，恢复后可继�
   fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
   expect(screen.getByRole('progressbar',{name:'原表读取进度'}).hasAttribute('value')).toBe(false);
   expect(screen.getByText('已等待 0 秒')).toBeTruthy();
+  expect(screen.getByText(/正在核对所选文件/)).toBeTruthy();
+  const progress = vi.mocked(api.prepareAnfWorkbook).mock.calls.at(-1)![4]!;
+  act(()=>progress('lookup'));
+  expect(screen.getByText(/正在查找这份原表/)).toBeTruthy();
+  act(()=>progress('sending'));
+  expect(screen.getByText(/无需重复上传/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledTimes(1);
   view.rerender(<AnfReviewPreparation {...props} suspended/>);
   expect(requestSignal?.aborted).toBe(false);
   expect((screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement).disabled).toBe(true);
@@ -128,7 +136,7 @@ async function prepare() {
 }
 it('真实来源候选、原表范围及已有任务入口沿用创建框架，不因准备而派发',async ()=>{
   render(<AnfReviewPreparation {...props}/>);const source=await prepare();
-  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),expect.any(Function));
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),expect.any(Function),expect.any(Function));
   expect(screen.getByRole('checkbox',{name:'OTHER（1）'})).toBeTruthy();
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
@@ -342,11 +350,12 @@ it('多台电脑必须选择，外链参数不能代选或批准，回执不符�
   expect(submissions.startAnfSubmission).toHaveBeenCalledTimes(1);
   window.history.replaceState({},'','/');
 });
-it.each([{items:[]},{items:[{...computer,revoked:true}]},{items:[{...computer,redeemed:false}]},{items:[{...computer,employee_id:'someone-else'}]},{items:[{...computer,expires_at:'2000-01-02T02:00:00Z'}]}])('无本人有效电脑仅提供手动方式 %j',async ({items})=>{
+it.each([{items:[]},{items:[{...computer,revoked:true}]},{items:[{...computer,redeemed:false}]},{items:[{...computer,employee_id:'someone-else'}]},{items:[{...computer,expires_at:'2000-01-02T02:00:00Z'}]}])('无本人有效电脑保留原表且不创建无人领取的任务 %j',async ({items})=>{
   prepareComputer(items);
   const done=vi.fn();render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();
-  await screen.findByText(/直接创建需在执行时手动打开员工机/);
-  create();await screen.findByRole('link',{name:'打开员工机执行复查'});
+  await screen.findByText(/选定电脑后才能创建任务/);
+  expect((screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement).disabled).toBe(true);
+  create();expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
   expect(writes()).toHaveLength(0);expect(done).not.toHaveBeenCalled();
 });
 it('读取历史待恢复记录即使电脑可用也不自动批准',async()=>{

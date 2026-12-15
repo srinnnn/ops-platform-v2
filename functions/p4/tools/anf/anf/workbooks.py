@@ -7,7 +7,9 @@ import re
 from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
-from openpyxl import load_workbook
+from openpyxl.reader.excel import ExcelReader
+from openpyxl.reader.strings import Text, iterparse
+from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
@@ -97,9 +99,35 @@ def map_headers(headers: tuple) -> dict[str, int]:
     return mapping
 
 
+class _ReviewReader(ExcelReader):
+    def read_strings(self):
+        # ExcelReader otherwise builds a rich-text object for every shared
+        # string, even for plain product codes outside the selected sheets.
+        part = self.package.find(SHARED_STRINGS)
+        if part is None:
+            return
+        item, plain = (f'{{{SHEET_MAIN_NS}}}{tag}' for tag in ('si', 't'))
+        with self.archive.open(part.PartName[1:]) as source:
+            for _, node in iterparse(source):
+                if node.tag != item:
+                    continue
+                if not node.attrib and len(node) == 1 and node[0].tag == plain and not len(node[0]):
+                    value = node[0].text or ''
+                else:
+                    value = Text.from_tree(node).content
+                self.shared_strings.append(value.replace('x005F_', ''))
+                node.clear()
+
+
 def open_read_only(path: Path):
     try:
-        return load_workbook(path, read_only=True, data_only=True, keep_links=False)
+        reader = _ReviewReader(path, read_only=True, data_only=True, keep_links=False)
+        try:
+            reader.read()
+        except Exception:
+            reader.archive.close()
+            raise
+        return reader.wb
     except (BadZipFile, InvalidFileException, ParseError, OSError, KeyError, ValueError) as exc:
         raise ReviewError("无法读取 XLSX 工作簿，请确认文件格式及完整性") from exc
 
@@ -109,7 +137,6 @@ def _price_flag_options(sheet, fields, brand):
     from xml.parsers import expat
     from xml.etree.ElementTree import TreeBuilder
     from openpyxl.worksheet._reader import WorkSheetParser
-    from openpyxl.xml.constants import SHEET_MAIN_NS
 
     # Keep openpyxl's cell semantics (shared strings, rich text, cached formulas).
     # A normal iter_rows(max_col=...) still decodes every cell of every row.

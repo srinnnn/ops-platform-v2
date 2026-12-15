@@ -18,6 +18,26 @@ URL = ('ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9'
 
 
 class ReviewWindowTests(unittest.TestCase):
+    def test_dismiss_is_display_only_and_cannot_hide_running_or_uncertain_stop(self):
+        panel = review_window.TaskPanel.__new__(review_window.TaskPanel)
+        for name in ("root", "row", "buttons", "background", "links", "heading", "detail", "task"):
+            setattr(panel, name, Mock())
+        panel.root.winfo_width.return_value = 600
+        scope = dict(brand_id="e4df136a99874a164cf5910e8f8921c9", task_id="synthetic-task")
+        for stage in ("checking", "automatic", "unknown"):
+            panel.display(scope, stage)
+            panel.dismiss()
+            panel.row.pack_forget.assert_not_called()
+        panel.display(scope, "failed")
+        panel.heading.set.assert_called_with("AF 复查 · 本次启动未完成")
+        panel.dismiss()
+        panel.row.pack_forget.assert_called_once()
+        self.assertIs(panel.scope, scope)
+        panel.row.winfo_manager.return_value = ""
+        panel.display(scope, "duplicate")
+        panel.row.pack.assert_called_once()
+        self.assertIn("未重复启动", panel.detail.set.call_args.args[0])
+
     def test_missing_configuration_can_resume_with_new_authorization(self):
         for stage in ('configuration',):
             hint = review_window.STATES[stage][1]

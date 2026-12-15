@@ -405,5 +405,30 @@
         ]
       }
     ]
+  },
+  "code/employee-agent/private_data.py": {
+    "base_sha256": "ba0f3bc11d2c2871e13d1dcdf1d3ad27b473f07fe37d306157fcb28cc061e30b",
+    "changes": [
+      {
+        "line": 79,
+        "before": [],
+        "after": [
+          "    if ($env:OPS_AGENT_DATA_MODE -eq 'P4_REVIEW') {\n",
+          "        # Restored Chromium profiles keep the same restricted rules on the archived copy.\n",
+          "        $relative = $relative -creplace '^([a-f0-9]{32}\\\\profile)\\.before-restore-[0-9]{4}-[0-9]{6}(?=\\\\)', '$1'\n",
+          "    }\n"
+        ]
+      },
+      {
+        "line": 102,
+        "before": [
+          "    if ($networkRoot.Count -eq 1) {\n"
+        ],
+        "after": [
+          "    # A restored P4 cache can inherit only the three private rules until Chrome opens it.\n",
+          "    if ($networkRoot.Count -eq 1 -and ($env:OPS_AGENT_DATA_MODE -ne 'P4_REVIEW' -or $capabilityRules.Count -gt 0)) {\n"
+        ]
+      }
+    ]
   }
 }

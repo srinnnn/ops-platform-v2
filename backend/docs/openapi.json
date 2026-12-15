@@ -3324,10 +3324,10 @@
             "name": "date_basis",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "task_created"
-              ]
+              ],
+              "type": "string"
             }
           },
           {
@@ -3335,12 +3335,12 @@
             "name": "exception",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "true",
                 "technical_failure",
                 "business_difference"
-              ]
+              ],
+              "type": "string"
             }
           }
         ],
@@ -3825,10 +3825,10 @@
             "name": "date_basis",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "task_created"
-              ]
+              ],
+              "type": "string"
             }
           },
           {
@@ -3836,12 +3836,12 @@
             "name": "exception",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "true",
                 "technical_failure",
                 "business_difference"
-              ]
+              ],
+              "type": "string"
             }
           }
         ],
@@ -3874,6 +3874,17 @@
                       ]
                     },
                     "archive_verified": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "business_difference_count": {
                       "anyOf": [
                         {
                           "minimum": 0,
@@ -3964,6 +3975,17 @@
                             "type": "integer"
                           },
                           "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "technical_failure_count": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         {
                           "type": "null"
@@ -4081,10 +4103,10 @@
             "name": "date_basis",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "task_created"
-              ]
+              ],
+              "type": "string"
             }
           },
           {
@@ -4092,12 +4114,12 @@
             "name": "exception",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "true",
                 "technical_failure",
                 "business_difference"
-              ]
+              ],
+              "type": "string"
             }
           }
         ],
@@ -5671,7 +5693,14 @@
                     "type": "string"
                   },
                   "duration_ms": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "error_code": {
                     "anyOf": [
@@ -14484,7 +14513,7 @@
     },
     "/api/core/v1/service-file-uploads/{operation_id}": {
       "get": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-<64 lowercase hex>, filename evidence-<six digits>.json.part and a maximum of 1 MiB for each part.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
         "parameters": [
           {
             "in": "path",
@@ -14517,7 +14546,7 @@
         }
       },
       "put": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-<64 lowercase hex>, filename evidence-<six digits>.json.part and a maximum of 1 MiB for each part.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
         "parameters": [
           {
             "in": "path",
@@ -16736,26 +16765,6 @@
     },
     "/api/core/v1/statistics/usage": {
       "get": {
-        "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
-          "401": {
-            "description": "No trusted identity"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
-          },
-          "503": {
-            "description": "Dependency unavailable or outcome unknown"
-          }
-        },
         "parameters": [
           {
             "in": "query",
@@ -16805,7 +16814,27 @@
               "type": "string"
             }
           }
-        ]
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
       }
     },
     "/api/core/v1/warehouse/datasets": {

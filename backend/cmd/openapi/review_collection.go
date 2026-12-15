@@ -37,7 +37,7 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 		result = map[string]any{"type": "object", "properties": map[string]any{"source_state": map[string]any{"type": "string"}, "items": map[string]any{"type": "array", "items": item}, "next_cursor": map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}}}}}
 	case strings.HasSuffix(path, "/summary"):
 		props := map[string]any{"source_state": map[string]any{"type": "string"}}
-		for _, field := range []string{"total", "result_count", "collection_complete", "collection_incomplete", "collection_unknown", "archive_verified", "archive_pending", "archive_unknown", "exception_count"} {
+		for _, field := range []string{"total", "result_count", "collection_complete", "collection_incomplete", "collection_unknown", "archive_verified", "archive_pending", "archive_unknown", "exception_count", "technical_failure_count", "business_difference_count"} {
 			props[field] = map[string]any{"anyOf": []any{map[string]any{"type": "integer", "minimum": 0}, map[string]any{"type": "null"}}}
 		}
 		for _, field := range []string{"states", "outcomes"} {
@@ -59,7 +59,10 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 		result = map[string]any{"oneOf": []any{result, afReviewCollectionResponseSchema(path)}}
 		op["description"] = op["description"].(string) + " Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the three-brand FUNCTIONS producer contract."
 	}
-	op["parameters"] = params
+	op["parameters"] = append(params,
+		map[string]any{"name": "date_basis", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"task_created"}}},
+		map[string]any{"name": "exception", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"true", "technical_failure", "business_difference"}}},
+	)
 	op["responses"].(map[string]any)["200"] = reviewCollectionSchemaResponse(result)
 }
 

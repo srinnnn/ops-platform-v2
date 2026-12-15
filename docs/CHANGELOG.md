@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-12-15 · 计划维护与恢复 / Planned maintenance and recovery
+
+新增[交付标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)，规定维护响应、任务排空、独立续登记、恢复及回退验收。仅更新规范，未改变运行环境。
+
+The [delivery standard](../governance/en-US/remote-delivery-policy.md#maintenance) now covers maintenance responses, draining, isolated renewal, recovery and rollback checks. Documentation only.
+
 ## 2026-12-15 · 版本与管理中心覆盖核查 / Version and reporting review
 
 员工机源码与负责人确认的安装包为 0.3.1。Portal 下载解析及构建校验仍指向 0.3.0。新增[功能接入清单](ADMIN-COVERAGE.md)，区分操作审计、任务派发、业务统计与运行监控。未变更程序、分发清单或环境。

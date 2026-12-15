@@ -25,6 +25,10 @@ class DeviceClientError(RuntimeError):
     pass
 
 
+class PickupUnavailable(DeviceClientError):
+    pass
+
+
 class _LegacyReviewPoll(DeviceClientError):
     pass
 
@@ -163,6 +167,8 @@ class SITDeviceClient:
                 response = self._opener.open(request, timeout=self._timeout)
             except urllib.error.HTTPError as error:
                 try:
+                    if error.code in (502, 503, 504) and path.endswith('/review-starts'):
+                        raise PickupUnavailable(_ERROR) from None
                     raw = error.read(_LIMIT + 1)
                     if len(raw) > _LIMIT:
                         raise DeviceClientError(_ERROR)
@@ -189,7 +195,9 @@ class SITDeviceClient:
             if type(result) is not dict:
                 raise DeviceClientError(_ERROR)
             return result
-        except (DeviceBindingNotReady, _LegacyReviewPoll):
+        except (TimeoutError, ConnectionError, urllib.error.URLError):
+            raise PickupUnavailable(_ERROR) from None
+        except (DeviceBindingNotReady, _LegacyReviewPoll, PickupUnavailable):
             raise
         except Exception:
             # No response contents, URL, headers, verifier or credential enter errors.

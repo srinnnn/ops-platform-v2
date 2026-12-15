@@ -18,6 +18,57 @@ URL = ('ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9'
 
 
 class ReviewWindowTests(unittest.TestCase):
+    def test_launch_retries_share_budget_and_preserve_one_child(self):
+        busy = OSError()
+        busy.winerror = 32
+        for succeed in (True, False):
+            with self.subTest(succeed=succeed), tempfile.TemporaryDirectory() as folder:
+                stop = threading.Event()
+                stages = []
+                attempts = review_adapter.StartAttempts(stop, stages.append)
+                child = Mock(pid=1234, returncode=0, stdin=io.StringIO(),
+                             stdout=io.StringIO('{"event":"CHILD_READY"}\n{"event":"CHILD_FINISHED"}\n'))
+                child.poll.return_value = 0
+                with patch.object(stop, 'wait', return_value=False) as wait, \
+                        patch('review_adapter.verify_payload', side_effect=[busy, None]), \
+                        patch('private_data.ensure_private_data_dir', return_value=Path(folder)), \
+                        patch('review_adapter.subprocess.Popen', side_effect=[busy, busy, child if succeed else busy]) as spawn:
+                    def launch():
+                        return review_adapter.launch_review_link(URL, installation=folder, expected_manifest='a'*64,
+                            environ={'LOCALAPPDATA': folder}, attempts=attempts, stop=stop)
+                    if succeed:
+                        self.assertEqual(launch(), 0)
+                    else:
+                        with self.assertRaisesRegex(review_adapter.StartFailure, 'locked'):
+                            launch()
+                    self.assertEqual(spawn.call_count, 3)
+                    self.assertEqual(stages, ['retry1', 'retry2', 'retry3'])
+                    self.assertEqual([call.args[0] for call in wait.call_args_list], [1, 2, 4])
+
+    def test_all_approved_brands_show_start_retries_and_reason(self):
+        from review_link import BRANDS, COLLECTOR_BRANDS
+        panel = review_window.TaskPanel.__new__(review_window.TaskPanel)
+        for name in ("row", "links", "heading", "detail", "task"):
+            setattr(panel, name, Mock())
+        for brand in BRANDS.union(COLLECTOR_BRANDS.values()):
+            for stage in ("automatic", "retry1", "retry2", "retry3", "locked", "resources"):
+                panel.display({"brand_id":brand, "task_id":"synthetic"}, stage)
+                label = panel.heading.set.call_args.args[0]
+                self.assertFalse(label.startswith("员工机"))
+                if brand == COLLECTOR_BRANDS["rituals-price-audit"]:
+                    self.assertTrue(label.startswith("Rituals"))
+                self.assertIn(review_window.STATES[stage][0], label)
+
+    def test_stop_and_permanent_error_never_retry(self):
+        for code, expected in [(5, 'denied'), (2, 'missing'), (1450, 'cancelled')]:
+            error = OSError()
+            error.winerror = code
+            operation = Mock(side_effect=error)
+            stop = threading.Event()
+            with patch.object(stop, 'wait', return_value=True), self.assertRaisesRegex(review_adapter.StartFailure, expected):
+                review_adapter.StartAttempts(stop, None).attempt(operation)
+            operation.assert_called_once()
+
     def test_dismiss_is_display_only_and_cannot_hide_running_or_uncertain_stop(self):
         panel = review_window.TaskPanel.__new__(review_window.TaskPanel)
         for name in ("root", "row", "buttons", "background", "links", "heading", "detail", "task"):

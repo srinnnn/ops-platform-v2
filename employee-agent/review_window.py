@@ -21,17 +21,28 @@ STATES = {
     'failed': ('本次启动未完成', '请查看执行记录核对原任务，勿重复提交。收起提示不会取消任务或停止接收。'),
     'unknown': ('无法确认复查工具已停止', '请勿重新启动任务。请联系管理员确认本机浏览器和原任务的状态。'),
 }
-TERMINAL = {'finished', 'busy', 'configuration', 'failed', 'unknown'}
+START_FAILURES = {
+    'locked': ('复查文件被占用，启动失败', '已重试 3 次。请关闭占用文件的程序，再到工作站核对原任务。'),
+    'resources': ('电脑资源不足，启动失败', '已重试 3 次。请释放内存或关闭占用资源的程序，再核对原任务。'),
+    'missing': ('缺少复查组件', '请从工作站重新安装员工机，再核对原任务。'),
+    'denied': ('无法访问复查组件', '请联系管理员核对员工机文件权限，再查看原任务。'),
+    'cancelled': ('启动已停止', '复查尚未启动，请在工作站核对原任务。'),
+}
+STATES.update(START_FAILURES)
+for index in range(1, 4):
+    STATES[f'retry{index}'] = (f'准备重试启动（{index}/3）', '文件被占用或系统资源暂时不足，员工机会自动再试，请勿重复提交。')
+TERMINAL = {'finished', 'busy', 'configuration', 'failed', 'unknown', *START_FAILURES}
 
 
 def execute(url, publish, *, reservation=None, stop=None):
-    from review_adapter import launch_review_link
+    from review_adapter import launch_review_link, StartAttempts, StartFailure
+    attempts = StartAttempts(stop, publish)
 
     started = stop_unknown = False
 
     def start(*args, **kwargs):
         nonlocal started
-        process = subprocess.Popen(*args, **kwargs)
+        process = attempts.attempt(subprocess.Popen, *args, **kwargs)
         started = True
         publish('started')
         # Observe the same pipe the pinned adapter drains. Never consume an
@@ -58,11 +69,13 @@ def execute(url, publish, *, reservation=None, stop=None):
         return process
 
     try:
-        result = launch_review_link(url, process_factory=start, reservation=reservation, stop=stop)
+        result = launch_review_link(url, process_factory=start, reservation=reservation, stop=stop, attempts=attempts)
     except Exception as error:
         if (stop_unknown or str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN'
                 or (started and error.args != ('LOCAL_REVIEW_CHILD_REJECTED',))):
             publish('unknown')
+        elif isinstance(error, StartFailure):
+            publish(error.args[0])
         elif str(error) == 'P4_LOCAL_TOOL_CONFIGURATION_REQUIRED':
             publish('configuration')
         else:
@@ -264,7 +277,8 @@ class TaskPanel:
         self.brand = scope['brand_id']
         brand = {'e4df136a99874a164cf5910e8f8921c9': 'AF', 'ac21743329a6a4f80f7be4438c19c5ef': 'HCO',
                  'b3fcfcc319ba669fae2a92780cc62601': 'BAPE', '842552234f8c9496f6c55ba2359ae221': 'Rapido',
-                 '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia'}[self.brand]
+                 '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia',
+                 '6fda585d42e1e842fcdc26a34888c3be': 'Rituals'}.get(scope['brand_id'], '员工机')
         label, hint = STATES[stage]
         self.dismissible = stage in TERMINAL and stage != 'unknown'
         self.links.set_item_enabled(2, self.dismissible)

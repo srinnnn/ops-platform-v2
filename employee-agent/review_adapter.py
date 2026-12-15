@@ -15,6 +15,41 @@ from review_payload import DIRECTORY, payload_slot, reject_path, verify_payload
 from review_payload_metadata import MANIFEST_SHA256
 
 
+class StartFailure(Exception):
+    """A known failure before starting any child or sending its approval."""
+
+
+class StartAttempts:
+    def __init__(self, stop, publish):
+        self.stop = stop
+        self.publish = publish
+        self.retries = 0
+
+    def attempt(self, operation, *args, **kwargs):
+        # Only read-only checks and Windows CreateProcess, never a running review.
+        while True:
+            if self.stop is not None and self.stop.is_set():
+                raise StartFailure('cancelled')
+            try:
+                return operation(*args, **kwargs)
+            except OSError as error:
+                code = getattr(error, 'winerror', None)
+                if code in (2, 3, 5):
+                    raise StartFailure('missing' if code != 5 else 'denied') from None
+                if code not in (32, 33, 170, 1450, 1455):
+                    raise
+                if self.retries == 3:
+                    raise StartFailure('locked' if code in (32, 33) else 'resources') from None
+                delay = 2 ** self.retries
+                self.retries += 1
+                if self.publish:
+                    self.publish('retry' + str(self.retries))
+                if self.stop is None:
+                    sleep(delay)
+                elif self.stop.wait(delay):
+                    raise StartFailure('cancelled') from None
+
+
 def _lock_file(path):
     import msvcrt
     owner = reject_path(path).open('a+b')
@@ -68,7 +103,7 @@ def _dispatch_owner(logs, reservation=None):
         yield
 
 
-def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFEST_SHA256, environ=None, process_factory=subprocess.Popen, approved_verifier=None, stop=None, reservation=None):
+def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFEST_SHA256, environ=None, process_factory=None, approved_verifier=None, stop=None, reservation=None, attempts=None):
     launch_started = perf_counter()
     launch_started_at = datetime.now(timezone.utc).isoformat()
     validate_native_review_link(start_url)
@@ -83,7 +118,8 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
     installation = Path(installation) if installation is not None else Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent.parent
     payload = reject_path(installation / DIRECTORY / payload_slot(expected_manifest))
     verification_started = perf_counter()
-    verify_payload(payload, expected_manifest)
+    attempts = attempts or StartAttempts(stop, None)
+    attempts.attempt(verify_payload, payload, expected_manifest)
     verification_seconds = perf_counter() - verification_started
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(local) / 'OpsPlatformAgent/p4-review', review_profiles=True)
@@ -108,6 +144,9 @@ def launch_review_link(start_url, *, installation=None, expected_manifest=MANIFE
                payload_verification_seconds=round(verification_seconds, 6))
         if stop is not None and stop.is_set():
             raise ValueError('LOCAL_REVIEW_CANCELLED')
+        if process_factory is None:
+            def process_factory(*args, **kwargs):
+                return attempts.attempt(subprocess.Popen, *args, **kwargs)
         process = process_factory(argv, cwd=str(payload), env=child_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding='utf-8', errors='strict', close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
         record('STARTED', pid=process.pid)

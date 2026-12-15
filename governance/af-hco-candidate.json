@@ -3,13 +3,13 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "7af0a33df572fa366175d596e7897c91b87dc545",
-  "source_commit": "7af0a33df572fa366175d596e7897c91b87dc545",
-  "source_tree_id": "6b78bdead0f6317d100984b7874e2bfaba67ca8a",
+  "source_ref": "5481eed9ab9d680544c43b38fd027b4652b50ad4",
+  "source_commit": "5481eed9ab9d680544c43b38fd027b4652b50ad4",
+  "source_tree_id": "d8a5a9f6107381fccc15d5d2b053d59349a393ec",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "a537670382b2e857b71bb2874ff24524a8f95e92",
+      "source_tree_id": "fbfd0a0af928feb2e3893f9f747c801750963b1c",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "6e2eb5452b6263a336fd8098c4d2df8fdc5eb138",
+      "source_tree_id": "fbad5915d5ace7a877ddbc13a6eee1fad93c5f15",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -158,6 +158,24 @@
     },
     {
       "component": "core",
+      "path": "backend/Dockerfile.maintenance",
+      "component_path": "Dockerfile.maintenance",
+      "mode": "100644",
+      "git_object_id": "2afe4b894fe3f379337c052b0540722512a7ee67",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/Dockerfile.maintenance.dockerignore",
+      "component_path": "Dockerfile.maintenance.dockerignore",
+      "mode": "100644",
+      "git_object_id": "7859de3d114e21160ef540f814e0a182ee69c997",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
       "path": "backend/Jenkinsfile",
       "component_path": "Jenkinsfile",
       "mode": "100644",
@@ -170,7 +188,7 @@
       "path": "backend/README.md",
       "component_path": "README.md",
       "mode": "100644",
-      "git_object_id": "4b3764be87478287a7e8af239121b4c8b165b01d",
+      "git_object_id": "85b3b1779b9c488fc71a01be613a024638bb4e82",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -378,6 +396,24 @@
       "component_path": "cmd/core/task_notification_migration_test.go",
       "mode": "100644",
       "git_object_id": "a74dd169d7126e44777f6a50690610db1dcf6fff",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/cmd/maintenance/main.go",
+      "component_path": "cmd/maintenance/main.go",
+      "mode": "100644",
+      "git_object_id": "4bc7f1674bd310d2f0e3c908c28f8c40fd0c1fbc",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/cmd/maintenance/main_test.go",
+      "component_path": "cmd/maintenance/main_test.go",
+      "mode": "100644",
+      "git_object_id": "868794553339ed35fbf258fef29dbdc408a86634",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -881,7 +917,7 @@
       "path": "backend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "3c5556f38654ea47850cf394228c09949be3a6d3",
+      "git_object_id": "81edf01b05092c5c0b4b10c057a26b8cd99e1d4c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4441,6 +4477,15 @@
       "company_git_object_id": null
     },
     {
+      "component": "core",
+      "path": "backend/scripts/verify_maintenance.py",
+      "component_path": "scripts/verify_maintenance.py",
+      "mode": "100644",
+      "git_object_id": "3616f78dd29696ff9a0118bec98e0ad16ff70dbd",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
       "component": "portal",
       "path": "frontend/.dockerignore",
       "component_path": ".dockerignore",
@@ -4607,7 +4652,7 @@
       "path": "frontend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "9de7da68804a64dfafaffc87af4dbce9241b2b1d",
+      "git_object_id": "bf1ad2507b6f88dcc6df4b2b4d3412ab50c2578b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4832,7 +4877,7 @@
       "path": "frontend/frontend/src/App.tsx",
       "component_path": "frontend/src/App.tsx",
       "mode": "100644",
-      "git_object_id": "0551d4c62fae95e5524e2f7a239fe10747fde1d8",
+      "git_object_id": "b7ee9dc9b02607755645453cf248513878e798d7",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5507,7 +5552,7 @@
       "path": "frontend/frontend/src/api/core.ts",
       "component_path": "frontend/src/api/core.ts",
       "mode": "100644",
-      "git_object_id": "b5bc40e488af95937aee5b9d6efe4723cba2f281",
+      "git_object_id": "931274c0d59fdbc987736ed71fa06f72842a209f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5588,7 +5633,7 @@
       "path": "frontend/frontend/src/api/http.js",
       "component_path": "frontend/src/api/http.js",
       "mode": "100644",
-      "git_object_id": "08b0e041612ccf1c943c23f9d55a5bdae13e6013",
+      "git_object_id": "2a45d1b1488b75b4953f0b7b690100e634a5e1f6",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6254,7 +6299,7 @@
       "path": "frontend/frontend/src/auth/AuthProvider.jsx",
       "component_path": "frontend/src/auth/AuthProvider.jsx",
       "mode": "100644",
-      "git_object_id": "3f403ba8ce1932dbb8514a56f0b6b92b63acd3ae",
+      "git_object_id": "801178aa731e378558356a85592e10fb9ecb2b7b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6317,7 +6362,7 @@
       "path": "frontend/frontend/src/auth/LoginPage.jsx",
       "component_path": "frontend/src/auth/LoginPage.jsx",
       "mode": "100644",
-      "git_object_id": "daeb3ca7f3e7e7e20f4a63870ccea12d27246eac",
+      "git_object_id": "b7b812b1fae7c193cc9674e40fa6bcd9ec36383f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6327,6 +6372,24 @@
       "component_path": "frontend/src/auth/LoginPage.test.jsx",
       "mode": "100644",
       "git_object_id": "0a1cd28e2e777588d70e62d767ee48e75371d852",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/auth/Maintenance.test.jsx",
+      "component_path": "frontend/src/auth/Maintenance.test.jsx",
+      "mode": "100644",
+      "git_object_id": "82bbb2aab516f8447f1eb4aa8293143d47157514",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/auth/Maintenance.tsx",
+      "component_path": "frontend/src/auth/Maintenance.tsx",
+      "mode": "100644",
+      "git_object_id": "952588deeebd4c562422dd52af5ac8aabb59cdfa",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6857,7 +6920,7 @@
       "path": "frontend/frontend/src/portal.css",
       "component_path": "frontend/src/portal.css",
       "mode": "100644",
-      "git_object_id": "ecfcc52f8e535bd1ab2058b30a21ac0c996d8dde",
+      "git_object_id": "50bdf4b30986db6a3bbb47454fd54ef8396fabfa",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7415,7 +7478,7 @@
       "path": "frontend/frontend/src/workspace/EmployeeWorkspace.tsx",
       "component_path": "frontend/src/workspace/EmployeeWorkspace.tsx",
       "mode": "100644",
-      "git_object_id": "31e4268662cf376e26bf002eff70de4f35d0b5a3",
+      "git_object_id": "6ca078ae44d90e79526bc9c10d43a66f85c68466",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7874,7 +7937,7 @@
       "path": "frontend/frontend/src/workspace/brandAccess.ts",
       "component_path": "frontend/src/workspace/brandAccess.ts",
       "mode": "100644",
-      "git_object_id": "2a86d778622c3e376e2fbf5e39eee0e6bafca3c8",
+      "git_object_id": "9aa7849312d87a9bb30c2a42fa95321a855246ba",
       "company_mode": null,
       "company_git_object_id": null
     },

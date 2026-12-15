@@ -230,7 +230,7 @@ func main() {
 			if method == "get" && path == "/api/core/v1/employees/{employee_id}/uac-registration" {
 				responses := op["responses"].(map[string]any)
 				status := map[string]any{"type": "string", "enum": []string{"UNREGISTERED", "PENDING", "BOUND"}}
-				result := map[string]any{"type": "object", "required": []string{"employee_id", "status"}, "properties": map[string]any{"employee_id": map[string]any{"type": "string"}, "status": status}}
+				result := map[string]any{"type": "object", "required": []string{"employee_id", "status"}, "properties": map[string]any{"employee_id": map[string]any{"type": "string"}, "status": status, "uac_id": map[string]any{"type": "string"}, "work_id": map[string]any{"type": "string"}}}
 				responses["200"] = map[string]any{"description": "UAC registration status for the employee", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
 				responses["404"] = map[string]any{"description": "Employee not found"}
 			}

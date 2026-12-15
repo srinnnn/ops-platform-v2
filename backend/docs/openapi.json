@@ -9624,6 +9624,12 @@
                         "BOUND"
                       ],
                       "type": "string"
+                    },
+                    "uac_id": {
+                      "type": "string"
+                    },
+                    "work_id": {
+                      "type": "string"
                     }
                   },
                   "required": [

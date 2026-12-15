@@ -117,6 +117,9 @@ func EnrollFirstSITAdmin(c Config, db *gorm.DB, vault SecretStore, r FirstAdminE
 		if err := tx.Create(&registration).Error; err != nil {
 			return err
 		}
+		if err := app.saveLoginDisplay(tx, employee.ID, loginDisplay{WorkID: r.Account}, false); err != nil {
+			return err
+		}
 		if err := audit(tx, Principal{Kind: "service", Subject: "bee-sit-bootstrap"}, "identity.first_admin.enroll", "", "", "success",
 			map[string]any{"employee_id": employee.ID, "registration_id": registration.RegistrationID, "source_version": next.SourceVersion}); err != nil {
 			return err

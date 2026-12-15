@@ -53,7 +53,7 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 V1 收尾联调固定 Core `5b97e4b8833ab0283e5fc8e116851d48849206ac`，API 前缀 `/api/core/v1`。工具从固定提交归档。三个管理读取依据文末 V1.1 专项批准，其余能力按各自契约和准入范围处理。
 
-身份：GET /auth/login浏览器跳转，callback由Core处理；GET /me返回employee_id/name/status/is_superadmin/revision。401匿名，其他依赖失败不能假装未登录。POST logout遵守返回logged_out/upstream_revoked；不盲跳上游URL。过期需要重新登录，不自动重放写入。
+身份：GET /auth/login浏览器跳转，callback由Core处理；GET /me返回employee_id/name/status/is_superadmin/revision。401匿名，其他依赖失败不能假装未登录。POST logout 确认 logged_out 后清除本地身份。仅当 upstream_logout 为 BROWSER_REDIRECT_REQUIRED 且地址符合公司 SIT UAC 退出端点、参数与当前 HTTPS 根回调时，浏览器继续前往 UAC。令牌撤销不代表浏览器已退出。过期需要重新登录，不自动重放写入。
 
 Cookie由Core持有，JS只读__Host-ops-core-csrf并发X-CSRF-Token；请求same-origin且拒绝重定向。Token/设备身份不进入浏览器存储。HTTPS/Origin由Core正常校验，无假员工头。
 
@@ -83,7 +83,7 @@ ApiError保留HTTP status、code、requestId、outcome和服务端严格boolean�
 | POST /files | Multipart 顺序为 brand_id、module_id、application_id、可选 task_id、可选 previous_file_id、file。使用幂等键，由浏览器生成 boundary |
 | 文件元数据与下载 | GET /files/{id}/metadata?brand_id；POST /files/{id}/access-authorizations；GET /files/{id}/content?brand_id&authorization_id |
 
-员工登记使用 Core `6ec9a47` 的契约。新增从 `POST /employees` 一次提交姓名和可选的 `uac_login`。补登记使用 `PATCH /employees/{employee_id}`，请求仅包含 `uac_login`、当前 `expected_revision` 和 `reason`。登记写入沿用 CSRF、幂等键和受控写入门禁；配置启用时沿用 Operation-Id。单独登记不递增员工版本，Portal 除核对员工记录外还读取登记状态；无法读回时保持现有核验流程。Core 不返回登录名原文。登记与超级管理员授权分别处理。
+员工登记使用 Core `6ec9a47` 的契约。新增从 `POST /employees` 一次提交姓名和可选的 `uac_login`。补登记使用 `PATCH /employees/{employee_id}`，请求仅包含 `uac_login`、当前 `expected_revision` 和 `reason`。登记写入沿用 CSRF、幂等键和受控写入门禁；配置启用时沿用 Operation-Id。单独登记不递增员工版本，Portal 除核对员工记录外还读取登记状态；无法读回时保持现有核验流程。仅超管登记状态接口返回可选 work_id（登记的工号或拼音，登录后取已验证的 preferred_username）和 uac_id（已验证的 sub）。缺值时不回退到 employee_id。登记与超级管理员授权分别处理。
 
 上一整改批次在 Core `0254aeca3edcf2ea475f8f76afb2def7ee9f6ec7` 完成静态核对与 47 次合成 HTTPS 请求。本批验证记录见实施状态。
 

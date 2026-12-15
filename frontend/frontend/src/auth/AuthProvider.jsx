@@ -5,6 +5,22 @@ import { ApiError, coreRequest } from '../api/core';
 /** @type {import('react').Context<import('../api/core').CoreAuthContext | null>} */
 const AuthContext = createContext(null);
 
+// Match Core's OIDC logout contract and the published UAC SIT discovery endpoint.
+export function companyLogoutURL(result, origin) {
+  if (result.upstream_logout !== 'BROWSER_REDIRECT_REQUIRED' || typeof result.logout_url !== 'string') return null;
+  try {
+    const url = new URL(result.logout_url);
+    const params = url.searchParams;
+    if (url.origin !== 'https://account-sit.baozun.com' || url.pathname !== '/oauth2/logout' ||
+        url.username || url.password || url.hash || params.size !== 3 ||
+        !params.get('client_id')?.trim() || !/^[a-f0-9]{32}$/.test(params.get('state') || '') ||
+        params.get('post_logout_redirect_uri') !== origin + '/' || !origin.startsWith('https://')) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ status: 'booting', user: null, error: '' });
   const [logoutNotice, setLogoutNotice] = useState('');
@@ -50,11 +66,19 @@ export function AuthProvider({ children }) {
     try {
       const result = await coreRequest('/auth/logout', { method: 'POST' });
       if (!result || result.logged_out !== true) throw new ApiError(200, 'INVALID_RESPONSE', '', 'UNKNOWN');
-      // No company upstream URL allowlist is approved here: never blindly navigate to API-returned URLs.
-      setLogoutNotice(result.upstream_revoked ? '已退出本平台。' : '已退出本平台；公司登录会话退出尚未确认。');
+      const target = companyLogoutURL(result, window.location.origin);
+      setLogoutNotice('已退出中台，公司登录会话退出尚未确认。共用电脑请关闭所有浏览器窗口。');
+      if (target) {
+        try {
+          window.location.replace(target);
+          setLogoutNotice('已退出中台，正在前往 UAC 完成退出。');
+        } catch {
+          // Keep the local logout and the warning if the browser blocks navigation.
+        }
+      }
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) throw error;
-      setLogoutNotice('本平台登录已失效。');
+      setLogoutNotice('中台登录已失效，UAC 退出尚未确认。共用电脑请关闭所有浏览器窗口。');
     }
     ++generation.current;
     setState({ status: 'anonymous', user: null, error: '' });

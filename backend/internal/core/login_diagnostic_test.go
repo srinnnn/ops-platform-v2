@@ -89,11 +89,16 @@ func TestLoginCallbackDiagnostics(t *testing.T) {
 
 func TestLoginAuditFailureRollsBackSession(t *testing.T) {
 	f := oidcTestFixture(t)
+	enableDomainAccountFixture(t, f.app)
+	f.preferredUsername = "fixture.login"
 	if err := f.app.DB.Exec("CREATE TRIGGER block_login_audit BEFORE INSERT ON audit_events WHEN NEW.action='identity.login.success' BEGIN SELECT RAISE(ABORT,'fixture'); END").Error; err != nil {
 		t.Fatal(err)
 	}
 	if status := f.callback(t, f.start(t)); status != 503 || validationSessionCount(t, f) != 0 {
 		t.Fatalf("unexpected session after failed audit: %d", status)
+	}
+	if got, err := f.app.adminLoginRegistration(f.app.DB, "synthetic-employee"); err != nil || len(got) != 2 {
+		t.Fatal("login identifiers were not rolled back with the session", err)
 	}
 }
 

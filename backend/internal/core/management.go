@@ -266,11 +266,7 @@ func (a *App) registerManagement() {
 		if !validID(employeeID) {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
-		status, err := employeeLoginStatus(tx, employeeID)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]string{"employee_id": employeeID, "status": status}, nil
+		return a.adminLoginRegistration(tx, employeeID)
 	})
 	a.Auth("POST /api/core/v1/employees", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if e := requireAdmin(tx, p); e != nil {

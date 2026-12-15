@@ -1,4 +1,8 @@
-# PORTAL_EMPLOYEE_UAC_ENROLLMENT · V1
+# 员工 UAC 登记
+
+管理员在员工目录、详情和编辑页查看工号 ID 和 UAC 回传 ID。新增或补登记时输入小写工号或拼音，保存后即可查看工号 ID。员工登录后按 UAC 返回值更新。历史登记只有摘要时，需员工重新登录补齐。系统 ID 仅用于内部关联。
+
+## V1 历史验收
 
 开发阶段为 DEVELOPMENT。本轮由用户明确指定 Portal 负责员工管理界面；Core 和平台文档中心只读。基线为 ops-portal 的 `build/portal-bee-static-build`，提交 `f89dbbb`。
 

@@ -32,11 +32,10 @@ export default function UserMenu({ compact = false } = {}) {
   }, [open]);
 
   const signOut = async () => {
-    if (running.current || !window.confirm('确认退出当前登录吗？')) return;
+    if (running.current || !window.confirm('确认退出中台和公司统一登录（UAC）吗？')) return;
     running.current = true; setBusy(true); setError('');
     try {
       await logout();
-      window.location.hash = '#/login';
     } catch (failure) {
       setError(failure.message || '退出失败，请重试');
     } finally {

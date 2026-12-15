@@ -97,6 +97,16 @@ func platformQuery(r *http.Request, admin bool) (url.Values, error) {
 	return q, nil
 }
 
+// The claim query excludes expired rows before the periodic sweep persists EXPIRED.
+// Keep the stored state intact for authorization and recovery.
+func platformExecutionState(ex Execution, at time.Time) string {
+	if ex.SourceApplication == "ops-p4-review" && ex.Kind == "EMPLOYEE_AGENT" && ex.State == "QUEUED" &&
+		ex.ResourceID == "" && ex.LeaseID == "" && ex.Fence == 0 && !ex.ExpiresAt.IsZero() && !ex.ExpiresAt.After(at) {
+		return "EXPIRED"
+	}
+	return ex.State
+}
+
 // Keyset batches release the result set before additional authorization reads.
 func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit func(Execution, platformTask) (bool, error)) error {
 	if brand := q.Get("brand_id"); brand != "" {
@@ -111,8 +121,9 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 		}
 		db = db.Where("source_application IN ?", sources)
 	}
+	at := now()
 	for {
-		page := db.Session(&gorm.Session{}).Select("id, employee_id, source_application, brand_id, envelope, state, created_at")
+		page := db.Session(&gorm.Session{}).Select("id, employee_id, source_application, brand_id, envelope, state, created_at, kind, expires_at, resource_id, lease_id, fence")
 		if cursor.ID != "" {
 			page = page.Where("created_at < ? OR (created_at = ? AND id < ?)", cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
 		}
@@ -138,7 +149,7 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 			if !validID(task) {
 				task = ""
 			}
-			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: row.State, Created: row.CreatedAt, moduleID: moduleID})
+			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: platformExecutionState(row, at), Created: row.CreatedAt, moduleID: moduleID})
 			if stop || err != nil {
 				return err
 			}
@@ -199,7 +210,11 @@ func (a *App) platformTasks(db *gorm.DB, r *http.Request, p Principal) (any, err
 	states := platformStatusStates[q.Get("status")]
 	taskView := q.Get("view") == "tasks"
 	if !taskView && len(states) > 0 {
-		owned = owned.Where("state IN ?", states)
+		candidates := states
+		if q.Get("status") == "expired" {
+			candidates = []string{"EXPIRED", "QUEUED"}
+		}
+		owned = owned.Where("state IN ?", candidates)
 	}
 	counts := map[string]int{"all": 0, "pending": 0, "running": 0, "waiting": 0, "failed": 0}
 	items := []platformTask{}
@@ -245,7 +260,7 @@ func (a *App) platformTasks(db *gorm.DB, r *http.Request, p Principal) (any, err
 				}
 			}
 		}
-		if taskView && len(states) > 0 && !contains(states, t.State) {
+		if len(states) > 0 && !contains(states, t.State) {
 			return false, nil
 		}
 		if term != "" && !strings.Contains(strings.ToLower(t.Task), term) && !strings.Contains(strings.ToLower(t.ID), term) && !strings.Contains(strings.ToLower(t.DisplayName), term) {

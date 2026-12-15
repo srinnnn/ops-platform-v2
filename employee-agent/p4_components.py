@@ -277,7 +277,7 @@ def _bape_configuration(data):
             'P4_LOCAL_TOOL_BEARER':secrets.token_urlsafe(32)}
 
 
-def start_review(start_url, *, approved_verifier=None, stop=None, reservation=None):
+def start_review(start_url, *, approved_verifier=None, stop=None, reservation=None, attempts=None):
     if approved_verifier is None:
         return _start_review(start_url)
     from review_adapter import _dispatch_owner
@@ -289,12 +289,12 @@ def start_review(start_url, *, approved_verifier=None, stop=None, reservation=No
         raise ValueError('INVALID_DEVICE_REVIEW_PROOF')
     logs = Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/p4-review/launches'
     with _dispatch_owner(logs, reservation):
-        return _start_review(start_url, approved_verifier=approved_verifier, stop=stop)
+        return _start_review(start_url, approved_verifier=approved_verifier, stop=stop, attempts=attempts)
 
 
-def _start_review(start_url, *, approved_verifier=None, stop=None):
+def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None):
     # Validate the original task scope before any Chrome process is launched.
-    root = _checked_component_root()
+    root = attempts.attempt(_checked_component_root) if attempts else _checked_component_root()
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
     from p4.portable_review import parse_start_url

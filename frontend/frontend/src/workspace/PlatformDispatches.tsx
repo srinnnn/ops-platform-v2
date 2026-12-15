@@ -86,6 +86,13 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
       if(!c.signal.aborted){
         if(searchable && !cursor && homeTabs.every(([k])=>Number.isSafeInteger(result.counts?.[k]) && result.counts![k]>=0))
           setCounts(result.counts);
+        setDetail(previous=>{
+          if(!previous)return previous;
+          const latest=result.items.find(item=>item.execution_id===previous.row.execution_id &&
+            item.brand_id===previous.row.brand_id && item.application_id===previous.row.application_id && item.task_id===previous.row.task_id);
+          if(!latest)return undefined;
+          return latest.state===previous.row.state?previous:{...previous,row:latest};
+        });
         setPage(result);
       }
     }).catch(e=>{
@@ -149,7 +156,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
             {history && <details className="dw-history-metadata"><summary>执行信息</summary>{metadata}</details>}
           </div>
           <span className="dw-task-state" data-tone={row.state==='FAILED'?'red':row.state==='EXECUTION_COMPLETED'?'green':
-            ['WAITING_FOR_USER','AUTH_EXPIRED','OUTCOME_UNKNOWN'].includes(row.state)?'amber':'blue'}>{dispatchLabel(row.state)}</span>
+            ['WAITING_FOR_USER','AUTH_EXPIRED','OUTCOME_UNKNOWN','EXPIRED'].includes(row.state)?'amber':'blue'}>{dispatchLabel(row.state)}</span>
           <button type="button" className="dw-button" aria-haspopup="dialog" onClick={event=>setDetail({row,button:event.currentTarget})}>{taskAction(row.state)}</button>
         </li>;
         const scheduledAt = row.scheduled_for && Number.isFinite(Date.parse(row.scheduled_for))

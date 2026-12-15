@@ -1,4 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {Link} from 'react-router-dom';
+import {taskCreationPath} from './TaskLaunch';
 import {isRituals} from './rituals/task';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
 import TaskNotificationHistory from './TaskNotificationHistory';
@@ -45,7 +47,23 @@ function RitualsDetail({row,apps}:DetailProps){
       openTask={row.task_id} expectedExecution={row.execution_id} onDenied={handleDenied}/>
   </React.Suspense>;
 }
+function ExpiredReview({row,apps}:DetailProps){
+  const {user}=useAuth();
+  const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
+  if(!user?.employee_id||!app?.actions.includes('view'))return <p role="alert">当前账号无权查看此任务。</p>;
+  const canWrite=['execute','file.upload'].every(a=>app.actions.includes(a));
+  return <section aria-label="已过期的复查任务">
+    <p>{row.display_name??row.task_id}</p>
+    <p>已过期。员工机未在截止时间前领取，原任务不会再执行。</p>
+    {canWrite&&<><p>新任务仅沿用品牌和应用，请重新选择文件并确认执行时间。</p>
+      <Link className="dw-button" to={taskCreationPath(row.brand_id,'P4',row.application_id)}>沿用品牌和应用新建任务</Link></>}
+  </section>;
+}
 export default function EmployeeTaskDetail(props:DetailProps){
+  const {brand_id,application_id,state}=props.row;
+  if(state==='EXPIRED'&&(registeredReviewTool(brand_id,application_id)||
+    (application_id==='p4-anf-hco-review'&&['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id))))
+    return <ExpiredReview {...props}/>;
   if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
   if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;

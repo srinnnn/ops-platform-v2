@@ -128,6 +128,19 @@ class BackgroundTests(unittest.TestCase):
                     p4_components.start_review(url,approved_verifier=proof,stop=stop,reservation=owner)
                 worker.assert_called_once()
 
+    def test_pickup_outage_shows_reason_then_resumes_without_replaying(self):
+        from sit_device_client import PickupUnavailable
+        with tempfile.TemporaryDirectory() as folder, patch("review_adapter.launch_review_link", return_value=0) as launch:
+            review, connection = self.dispatch(folder, [PickupUnavailable()] * 4 + [self.offer(1), PickupUnavailable()])
+            for retry in (1, 2, 3):
+                self.assertIn(f"{retry}/3", review.update(connection, "tick"))
+            self.assertIn("已重试领取 3 次", review.update(connection, "tick"))
+            launch.assert_not_called()
+            review.update(connection, "tick")
+            review.thread.join(2)
+            launch.assert_called_once()
+            self.assertIn("1/3", review.update(connection, "tick"))
+
     def test_ten_approved_reviews_continue_serially(self):
         offers = [self.offer(i) for i in range(10)]
         with tempfile.TemporaryDirectory() as folder, patch("review_adapter.launch_review_link", return_value=0) as launch:
@@ -312,7 +325,8 @@ class BackgroundTests(unittest.TestCase):
         device.take_review.return_value = (URL, "A"*43)
         entered = Event()
 
-        def run(url, *, approved_verifier, stop, reservation):
+        def run(url, *, approved_verifier, stop, reservation, attempts):
+            self.assertIs(attempts.stop, stop)
             entered.set()
             stop.wait(3)
 
@@ -336,7 +350,8 @@ class BackgroundTests(unittest.TestCase):
             self.assertFalse(review.minimize_if_running(window))
             self.assertTrue(launch.call_args.kwargs["reservation"].closed)
             launch.assert_called_once_with(URL, approved_verifier="A"*43, stop=review.stop,
-                                           reservation=launch.call_args.kwargs["reservation"])
+                                           reservation=launch.call_args.kwargs["reservation"],
+                                           attempts=launch.call_args.kwargs["attempts"])
             startup.disable.assert_called_once()
 
     def test_installed_startup_requires_online_device_and_never_accepts_an_external_proof(self):

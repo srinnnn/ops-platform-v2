@@ -1,0 +1,78 @@
+# 管理中心接入清单与开发进度 / Admin coverage and delivery status
+
+**核查日期 2026-12-15** · [源码基线 a4ec6e4](https://github.com/srinnnn/ops-platform-v2/tree/a4ec6e4763e5f5082923a14f404b9569142d57c2) · [长期架构与接入要求](PLATFORM.md#observability) · [变更记录](CHANGELOG.md)
+
+本次对照 GitHub 主线中的业务入口、事件写入、Core 读取与 Portal 消费代码。范围为下列功能路径，未连接公司 SIT、实际数据库或员工机。**代码缺口**表示指出的路径未覆盖或字段不一致。**待核**表示需要配置、样本或真实页面证据。**有写入**只证明存在对应事件。未把单个接口、测试夹具或历史模块视为全链验收。
+
+<a id="progress"></a>
+## 当前进度
+
+| 对象 | 当前可确认 | 仍需核对 |
+| --- | --- | --- |
+| 基础建设 | [A1–A24](../governance/foundation-baseline.json) 为 2026-12-07 第一阶段验收，含 0.2.0 基础连接 | 不能据此推算整体进度 |
+| 员工机 | 负责人确认安装包 0.3.1，[version.py](../employee-agent/version.py) 同为 0.3.1。[客户端说明](../employee-agent/README.md) 包含五品牌执行分工 | 制品摘要、安装后回读和 SIT 覆盖未在本次实测 |
+| Portal 分发 | [下载解析](../frontend/frontend/src/downloads/employeeClientRelease.ts)、[构建校验](../frontend/tools/verify-employee-client.py)和[测试](../frontend/frontend/src/downloads/employeeClientRelease.test.tsx)仍以 0.3.0 为基线 | 同步可信清单、文件名、版本、源码提交、大小、SHA-256 与构建检查。保留校验，实测页面下载并安装回读 |
+| 业务开发 | [#37](https://github.com/srinnnn/ops-platform-v2/pull/37) 授权与监控交互、[#39](https://github.com/srinnnn/ops-platform-v2/pull/39) 指定电脑后台领取与定时提醒、[#40](https://github.com/srinnnn/ops-platform-v2/pull/40) 架构指引均已合入 | [AF/HCO 候选清单](../governance/af-hco-candidate.json) 发布状态 PENDING。无本次现场发布证据 |
+| 后续调度升级 | 主线可查排期、执行和设备领取 | 多任务并行与异常自动接续未取得独立验收记录，不能按计划计为已交付 |
+
+<a id="gaps"></a>
+## 优先整改清单
+
+以下优先级按可能影响统计正确性和用户使用的程度建议。每项均可独立复核。
+
+| 优先级 | 已定位问题 | 影响及验收办法 |
+| --- | --- | --- |
+| 高 | [启动批准、轮询](../backend/internal/core/review_starts.go)及[会话批准、兑换](../backend/internal/core/review_sessions.go)四处将 g.TaskID 传给 [audit 的应用参数](../backend/internal/core/core.go) | 应用筛选漏数、同一应用按任务拆散。用两个不同任务验证 application_id 为真实应用，task_id 单独关联。历史记录单列评估 |
+| 高 | [通用自动化](../backend/internal/core/automation.go)的提交、取消、续租、事件和收尾等路径应用字段为空。[工作区执行](../backend/internal/core/workspace_service_execution.go)另有带应用的路径 | 分路径核对可归属的执行事件。全局资源操作保持全局，禁止猜测历史归属 |
+| 高 | [复查选择器](../frontend/frontend/src/admin/ReviewCollections.tsx)仅列 BAPE、Rapido、Columbia，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总范围只覆盖三品牌 | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
+| 高 | [实时任务概览](../backend/internal/core/task_dashboard.go)和[前端](../frontend/frontend/src/admin/TaskSummary.tsx)仅定义 P1、P4 试点来源 | P2、P3 无此概览来源，P1、P4 也仅限配置范围。按模块显示覆盖范围，未接入不填 0 |
+| 中 | [使用统计](../backend/internal/core/auditing.go)按分类、员工、品牌、应用、状态分组，未按动作、模块或日期细分 | 同一应用内不同功能无法从此接口分别计数。用同应用两个动作验证明细与聚合，避免把多次心跳或轮询当作多次使用 |
+| 中 | [定时复查](../backend/internal/core/review_schedules.go)创建复用派发，取消、阻断和到期状态转换未见逐次专属审计 | 逐次验证操作者或系统来源、计划编号、结果及失败原因，区别普通执行取消 |
+| 中 | [字典浏览](../backend/internal/core/platform_dictionary.go)与[员工机静态下载](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)未见专属使用事件 | 若需统计，定义一次有效查询或下载的证据。浏览器点击不能证明安装成功 |
+| 中 | [P4 结果事件](../functions/p4/audit.py)把业务结论 FAIL 映射到 failed，duration_ms 固定为 0 | 复查发现差异与程序异常会混入同一失败统计。分别验证正常有差异、执行失败和未知；耗时另取实测回执 |
+
+<a id="features"></a>
+## 各功能日志与统计覆盖
+
+[审计写入](../backend/internal/core/core.go)的通用 audit 默认归 MANAGEMENT，受信服务经 [POST /audit-events](../backend/internal/core/auditing.go) 写 BUSINESS。[审计汇总](../backend/internal/core/audit_dashboard.go)只取这两类，活跃业务员工另有可信来源限制。[使用统计](../frontend/frontend/src/admin/AdminPage.tsx)读取事件分组。**有操作记录不等于有业务完成数。**
+
+| 功能 | 日志证据 | 管理中心统计与待补项 |
+| --- | --- | --- |
+| UAC 登录与账号绑定 | [成功登录](../backend/internal/core/oidc.go)记 AUTHENTICATION，[域账号](../backend/internal/core/uac_domain_account.go)有注册和撤销 | 登录不纳入业务与管理日汇总。失败登录、登出覆盖待核 |
+| 员工、超管、角色、成员、授权、应用开通 | [创建、修改、授权及撤销](../backend/internal/core/management.go)有写入 | 权限变更只统计明确列出的成功动作。批量操作按逐项记录核对 |
+| 品牌主数据、应用目录 | [品牌](../backend/internal/core/brand_master.go)和[应用](../backend/internal/core/management.go)有管理写入 | 可查变更。目录浏览、应用打开次数没有从这些写入获得 |
+| 员工反馈与管理回复 | [创建、更新](../backend/internal/core/employee_feedback.go)有写入 | 事件可分组，独立回复时长和解决率待核 |
+| 腾讯有数平台字典、品牌字典 | [平台页](../frontend/frontend/src/admin/PlatformDictionary.tsx)调用只读目录；[旧字典导入、发布](../backend/internal/core/field_dictionary_store.go)有全局事件 | 不能用旧发布记录证明平台字段查询或品牌独立映射使用量 |
+| 设备绑定、员工机 | [批准、兑换](../backend/internal/core/employee_device_bindings.go)有记录 | 在线状态与业务使用量分开。安装、升级与活跃版本分布待核 |
+| 工作流模板、任务改名 | [模板创建、归档](../backend/internal/core/workflow_templates.go)与[改名](../backend/internal/core/execution_display_names.go)有写入 | 模板被实际套用的频次待核 |
+| 文件、归档、工具包 | [上传](../backend/internal/core/file_upload.go)、[文件下载](../backend/internal/core/files.go)、[品牌工具包](../backend/internal/core/brand_toolkits.go)有记录 | 按文件事件统计，不能外推静态安装包、任务完成数或本机保存成功 |
+| 定时提醒、飞书结果通知 | [创建、取消、投递](../backend/internal/core/task_notifications.go)有记录 | 投递回执不证明已读。提前提醒链与结果通知分别验收 |
+| 任务派发、执行、回执 | [派发统计](../backend/internal/core/platform_tasks.go)、[执行](../backend/internal/core/automation.go)和[回执页](../frontend/frontend/src/admin/OperationReceiptsPage.tsx)已有代码 | 同一任务重复派发可产生多条执行。按应用归属见上表，终态另查 |
+| 数仓 | [数据集、授权、查询、写入及回读](../backend/internal/core/warehouse.go)有记录 | 不能据此证明真实数仓已启用或有日常使用 |
+| P1 碧柔、AF/HCO 日报 | [报表完成及补发](../functions/p1_platform/core_work.py)、[试点网关](../functions/p1_platform/gateway.py)、[规则发布](../backend/internal/core/biore_report_rules.go)有代码 | 按应用核实调用和失败事件。[耗时](../backend/internal/core/execution_timing.go)由有效工作区样本决定，不能外推到所有报表 |
+| P2 素材、图片命名及加工 | [图片工具](../functions/p2-image/backend/image_naming_ui/server.py)生成本地 audit.csv | 本地文件不能证明 Core 收到业务事件。未在该路径证实批次成功、失败及产物数量进入管理中心 |
+| P3 配置预览、排序采集 | [预览](../functions/p3/api.py)未见专属事件，[排序采集](../backend/internal/core/sort_collection.go)有分阶段写入 | 采集记录不覆盖预览、保存或发布。按实际开放操作核验 |
+| P4 AF、HCO | [独立读取](../backend/internal/core/af_review_collection_read.go)已有列表、详情和执行来源 | 两品牌分别验证应用归属和管理端汇总，不能套用三品牌返回结构 |
+| P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[三品牌管理端](../frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
+| P4 Rapido | [登记范围和读取](../backend/internal/core/review_collection_read.go)有路径 | 核对停止、继续及不同操作的结果事件，确认范围授权 |
+| P4 Columbia | [工作区与试点读取](../backend/internal/core/review_collection_read.go)有路径 | 员工机、服务端分别核对，重试不得重复计入业务完成 |
+| P4 其他历史工具 | [运行时](../functions/p4/runtime.py)存在 publish_result 调用 | 不能由公共函数推断每个品牌都已调用。按实际启用入口核对事件回执 |
+
+<a id="environment"></a>
+## 需要现场核实的数据源
+
+以下接口有读取实现。本次没有读取实际配置、数据库或页面数据，不能直接认定为空或已接通。
+
+| 管理指标 | 数据来源和核验重点 |
+| --- | --- |
+| 完成率、品牌结果、业务趋势 | [业务终态](../backend/internal/core/business_outcomes.go)依赖 ops_business_outcome_snapshots。按日、品牌、应用和 ALL 去重范围核对，缺失日期不补零 |
+| 活跃员工 | [员工活动](../backend/internal/core/employee_activity.go)读 ops_employee_activity_snapshots，分别验证品牌内与跨品牌去重 |
+| 业务异常、四域覆盖 | [异常](../backend/internal/core/business_exceptions.go)读 ops_business_exception_snapshots，[域观测](../backend/internal/core/domain_observations.go)读 ops_domain_observation_snapshots |
+| 工时与效率 | [人工基线](../backend/internal/core/human_effort.go)读 ops_human_effort_samples，另外检查机器执行与交付耗时，缺少基线不能推算节省工时 |
+| 系统监控 | [运行指标](../backend/internal/core/runtime_metrics.go)与[告警](../backend/internal/core/runtime_alerts.go)依赖 API、数据库查询、基础设施和告警快照。网关、NAS、日志、调度器分别核验 |
+
+每个已启用应用选一条已脱敏成功记录、一条失败或未知记录，核对事件标识、员工、品牌、应用、任务和时间，再对照管理 API 与页面。验证重复事件不增量、撤权后清空、未接入不显示为零。只记录脱敏证据与版本，不为核查重放真实业务。
+
+### English summary
+
+Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector covers three applications, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. No runtime changes were made.

@@ -1,6 +1,10 @@
 # 飞书身份关联与任务通知 · 合并及 SIT 交付
 
-最新决定仅将飞书分支推送到 GitHub 并创建草稿 PR，暂不合并。公司 GitLab、构建及 SIT 发布暂停，不触及真实身份、数据、消息、配置与生产权限。以下保留原交付计划及已验节点，进度 1/6（17%）。
+最新决定为更新 GitHub 草稿 [PR #49](https://github.com/srinnnn/ops-platform-v2/pull/49)，暂不合入 main。公司 GitLab、构建及 SIT 发布暂停，不触及真实身份、数据、消息、配置与生产权限。以下保留原交付计划及已验节点，进度 1/6（17%）。
+
+本轮适配已在 14f4e2cd387731df90585e25c50fb3d14cf9bd2b 整合 main 5f557d6ed6dbdac38e34854c58f6ce003074c9bf，保留双方日志，按整合后的源码重新生成清单。逐文件核对确认双方程序改动均保留，Functions 和工作流与主线一致。PR 状态和远端检查以 #49 最新提交的 GitHub 回执为准。
+
+本地门户类型检查与构建通过，1152 项通过、12 项原有跳过。Go 1.26.2 专项 103 个顶层测试通过，3 个顶层测试及 5 个子例因缺隔离 PostgreSQL 跳过。维护服务、飞书客户端、OpenAPI 包测试和接口文件再生成比对通过。扩大筛选时另命中 TestBioreMaintenanceSelectsOnlyActiveSITWorkspace，因主线未包含公司配置 bee-sit.json 失败，未补造配置。
 
 1. VERIFIED 整合 GitHub main b1ae4b80b4015c32f3c9f967cef2a723ac74312d，保留 UAC 登记、退出及飞书改动。Go 1.26.2 baseplatform 通知、身份及登录相关回归通过，OpenAPI 再生成一致，门户类型、构建通过，1135 通过、12 原有跳过。
 2. 待验 GitHub 固定来源、PR 检查和合并。

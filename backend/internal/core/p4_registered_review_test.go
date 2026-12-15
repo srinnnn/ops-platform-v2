@@ -22,6 +22,7 @@ type p4RegisteredFixture struct {
 func newP4RegisteredFixture(t *testing.T, tool string) p4RegisteredFixture {
 	t.Helper()
 	scopes := map[string][3]string{
+		"rituals":  {ritualsPriceAuditBrand, ritualsPriceAuditApp, "sit-rituals-review"},
 		"bape":     {bapeToolkitBrand, bapeToolkitApp, "22"},
 		"rapido":   {"842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"},
 		"columbia": {"44fb5b8cf9f4700a8ca57bd06605377e", "p4-columbia-review", "sit-columbia-review"},
@@ -92,7 +93,7 @@ func (f p4RegisteredFixture) send(t *testing.T, method, path, login, bearer stri
 }
 
 func (f p4RegisteredFixture) source(task string) createWorkspaceRequest {
-	op := map[string]string{"bape": "price_review", "rapido": "price", "columbia": "direct"}[f.tool]
+	op := map[string]string{"bape": "price_review", "rapido": "price", "columbia": "direct", "rituals": "price"}[f.tool]
 	identity := map[string]any{"task_id": task, "employee_id": "user", "brand_id": f.brand, "application_id": f.app, "shop_id": f.shop, "tool": f.tool, "operation": op}
 	raw := copyMap(identity)
 	raw["pilot"] = 1
@@ -156,7 +157,7 @@ func (f p4RegisteredFixture) prepareOriginal(t *testing.T, task string) {
 	f.send(t, "POST", "/service-task-intents", "", f.workload, intent, 200)
 	f.send(t, "PUT", "/service-task-bindings/"+task, f.login, "", map[string]any{"module_id": "P4", "brand_id": f.brand, "application_id": f.app}, 200)
 	credential := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
-	name := map[string]string{"bape": "synthetic.xlsx", "rapido": "rapido-standard.json", "columbia": "columbia-standard.json"}[f.tool]
+	name := map[string]string{"bape": "synthetic.xlsx", "rapido": "rapido-standard.json", "columbia": "columbia-standard.json", "rituals": "confirmed-standard.json"}[f.tool]
 	operation := "original-" + task
 	file := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/"+operation, credential, strings.NewReader(task), map[string]string{
 		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + name, "X-File-Role": "original", "X-File-SHA256": textHash(task), "X-File-Size": strconv.Itoa(len(task)),
@@ -176,6 +177,22 @@ func (f p4RegisteredFixture) prepareOriginal(t *testing.T, task string) {
 	f.send(t, "PUT", f.workspacePath()+"/"+task, "", f.workspace, replaceWorkspaceRequest{ExpectedRevision: 1, Payload: mustJSON(payload), Summary: mustJSON(summary)}, 200)
 }
 
+func (f p4RegisteredFixture) reserveRituals(t *testing.T, task string, envelope map[string]any) {
+	t.Helper()
+	var row serviceTaskWorkspace
+	if err := f.a.DB.Take(&row, "task_id = ?", task).Error; err != nil {
+		t.Fatal(err)
+	}
+	var payload, summary map[string]any
+	if json.Unmarshal([]byte(row.Payload), &payload) != nil || json.Unmarshal([]byte(row.Summary), &summary) != nil {
+		t.Fatal("fixture workspace missing")
+	}
+	raw := payload["task"].(map[string]any)
+	raw["pdf_confirmation_sha256"] = textHash("synthetic confirmation")
+	raw["dispatch_issued_at"], summary["dispatch_issued_at"] = envelope["issued_at"], envelope["issued_at"]
+	f.send(t, "PUT", f.workspacePath()+"/"+task, "", f.workspace, replaceWorkspaceRequest{ExpectedRevision: row.Revision, Payload: mustJSON(payload), Summary: mustJSON(summary)}, 200)
+}
+
 func (f p4RegisteredFixture) envelope(task string) map[string]any {
 	body := armBody(f.brand, task)
 	for key, value := range map[string]any{"source_application": "ops-p4-review", "task_id": task, "application_id": f.app, "task_type": "review", "execution_target": "EMPLOYEE_AGENT", "payload_ref": task, "idempotency_key": task, "target_account_ref": digest([]string{f.brand, f.shop}), "required_runtime_capabilities": []string{"review"}, "required_agent_version": "1.0.0"} {
@@ -186,28 +203,25 @@ func (f p4RegisteredFixture) envelope(task string) map[string]any {
 }
 
 func TestRegisteredP4OriginalBeforeCaptureCanClaimExactTask(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	tools := []string{"bape", "rapido", "columbia"}
+	if basePlatformDelivery {
+		tools = append(tools, "rituals")
+	}
+	for _, tool := range tools {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
-			const task = "synthetic-original-before-capture"
+			task := "synthetic-original-before-capture"
+			if tool == "rituals" {
+				task = newID()
+			}
 			f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 			f.prepareOriginal(t, task)
-			eid := f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 202)["execution_id"].(string)
-			proof := portableTestProof(t)
-			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": f.brand, "application_id": f.app, "task_id": task, "code_challenge": reviewProofDigest(proof)}, 200)
-			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
-			expires, err := time.Parse(time.RFC3339Nano, grant["expires_at"].(string))
-			if err != nil || expires.After(now().Add(2*time.Hour)) {
-				t.Fatal("task grant lost its original upper bound")
+			envelope := f.envelope(task)
+			if tool == "rituals" {
+				f.reserveRituals(t, task, envelope)
 			}
-			token, resource := grant["device_bearer"].(string), grant["resource_id"].(string)
-			path := "/automation/resources/" + resource
-			row := f.send(t, "GET", path, "", token, nil, 200)
-			hb := f.send(t, "POST", path+"/heartbeats", "", token, map[string]any{"resource_generation": 1, "expected_revision": row["revision"], "event_id": newID(), "runtime_version": "1.0.0", "observed_at": now().Format(time.RFC3339Nano)}, 200)
-			assignment := f.send(t, "POST", path+"/claims", "", token, map[string]any{"resource_generation": 1, "expected_revision": hb["revision"], "idempotency_key": newID()}, 200)["assignment"].(map[string]any)
-			if assignment["task_id"] != task || assignment["execution_id"] != eid {
-				t.Fatal("claim changed task")
-			}
+			eid := f.send(t, "POST", "/automation/my-review-executions", f.login, "", envelope, 202)["execution_id"].(string)
+			token, resource, assignment := f.claimReview(t, task, eid)
 			var ex Execution
 			if err := f.a.DB.Take(&ex, "id = ?", eid).Error; err != nil {
 				t.Fatal(err)
@@ -235,13 +249,35 @@ func TestRegisteredP4OriginalBeforeCaptureCanClaimExactTask(t *testing.T) {
 	}
 }
 
-func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, resource, token string, assignment map[string]any) {
+func (f p4RegisteredFixture) claimReview(t *testing.T, task, eid string) (string, string, map[string]any) {
+	t.Helper()
+	proof := portableTestProof(t)
+	f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": f.brand, "application_id": f.app, "task_id": task, "code_challenge": reviewProofDigest(proof)}, 200)
+	grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
+	expires, err := time.Parse(time.RFC3339Nano, grant["expires_at"].(string))
+	if err != nil || expires.After(now().Add(2*time.Hour)) {
+		t.Fatal("task grant lost its original upper bound")
+	}
+	token, resource := grant["device_bearer"].(string), grant["resource_id"].(string)
+	path := "/automation/resources/" + resource
+	row := f.send(t, "GET", path, "", token, nil, 200)
+	hb := f.send(t, "POST", path+"/heartbeats", "", token, map[string]any{"resource_generation": 1, "expected_revision": row["revision"], "event_id": newID(), "runtime_version": "1.0.0", "observed_at": now().Format(time.RFC3339Nano)}, 200)
+	assignment := f.send(t, "POST", path+"/claims", "", token, map[string]any{"resource_generation": 1, "expected_revision": hb["revision"], "idempotency_key": newID()}, 200)["assignment"].(map[string]any)
+	if assignment["task_id"] != task || assignment["execution_id"] != eid {
+		t.Fatal("claim changed task")
+	}
+	return token, resource, assignment
+}
+
+func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, resource, token string, assignment map[string]any) map[string]any {
 	t.Helper()
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: task}
 	serviceToken := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
 	name := "synthetic-result.zip"
 	if f.tool == "rapido" {
 		name = "rapido-review.json"
+	} else if f.tool == "rituals" {
+		name = "price-review.json"
 	}
 	output := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/result-"+task, serviceToken, strings.NewReader("out"), map[string]string{
 		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + name, "X-File-Role": "result", "X-File-SHA256": textHash("out"), "X-File-Size": "3",
@@ -274,6 +310,7 @@ func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, r
 	if closed["closure_state"] != "RECEIVED" || closed["lease_current"] != false {
 		t.Fatal("verified service receipt did not close original execution")
 	}
+	return output
 }
 
 func TestRegisteredP4AdmissionRejectsUntrustedOrMismatchedDraft(t *testing.T) {

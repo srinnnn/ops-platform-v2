@@ -49,6 +49,9 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 			}
 		}
 		result.Entry, result.Reason = "P4_COLLECTOR_REVIEW", "AVAILABLE"
+		if application == ritualsPriceAuditApp {
+			result.Entry = "RITUALS_REVIEW"
+		}
 		return result, nil
 	}
 	if scope := a.platformValidationScope(); scope != nil && brand == scope.BrandID && application == scope.ApplicationID {

@@ -34,7 +34,8 @@ func TestRitualsWorkspaceOptInWithoutDeviceEnrollment(t *testing.T) {
 	if err := cfg.validateWorkspaceScopes(nil); err != nil {
 		t.Fatal(err)
 	}
-	if additionalReviewApplication(scope.ApplicationID) {
+	app := &App{Config: Config{SharedWorkload: &cfg}}
+	if app.reviewScopeEnabled(scope.BrandID, scope.ApplicationID) {
 		t.Fatal("a collection workspace cannot enroll an execution device")
 	}
 	for _, change := range []func(*TaskWorkspaceScope){

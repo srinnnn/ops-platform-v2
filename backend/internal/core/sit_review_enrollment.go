@@ -7,12 +7,16 @@ import (
 	"slices"
 )
 
+const ritualsWorkspaceRef = "bee-rituals-workspace"
+const ritualsWorkspaceEnv = "OPS_CORE_TASK_WORKSPACE_RITUALS_SECRET_SHA256"
+
 var approvedReviewWorkspaces = []TaskWorkspaceScope{
 	{ModuleID: "P4", BrandID: "e4df136a99874a164cf5910e8f8921c9", ApplicationID: "p4-anf-hco-review", VerifierRef: "bee-pilot-anf"},
 	{ModuleID: "P4", BrandID: "ac21743329a6a4f80f7be4438c19c5ef", ApplicationID: "p4-anf-hco-review", VerifierRef: "bee-pilot-hco"},
 	{ModuleID: "P4", BrandID: bapeToolkitBrand, ApplicationID: bapeToolkitApp, VerifierRef: "bee-bape-workspace"},
 	{ModuleID: "P4", BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication, VerifierRef: "bee-rapido-workspace"},
 	{ModuleID: "P4", BrandID: columbiaSITBrand, ApplicationID: columbiaSITApplication, VerifierRef: "bee-columbia-workspace"},
+	{ModuleID: "P4", BrandID: ritualsPriceAuditBrand, ApplicationID: ritualsPriceAuditApp, VerifierRef: ritualsWorkspaceRef},
 }
 
 var approvedReviewVerifierBindings = map[string]string{
@@ -21,7 +25,8 @@ var approvedReviewVerifierBindings = map[string]string{
 	"bee-columbia-workspace": "OPS_CORE_TASK_WORKSPACE_COLUMBIA_SECRET_SHA256",
 }
 
-// ApprovedReviewEnrollmentPeer derives only the opposite, exact three-brand P4 enrollment.
+// ApprovedReviewEnrollmentPeer reconstructs the exact predecessor of a target.
+// Keep 2 <-> 5 unchanged. A six-scope target only accepts the five-scope predecessor.
 // All other configuration bytes participate unchanged in the predecessor digest.
 func ApprovedReviewEnrollmentPeer(c Config) (Config, error) {
 	invalid := errors.New("SOURCE_RENEW_REVIEW_SCOPE_INVALID")
@@ -32,7 +37,7 @@ func ApprovedReviewEnrollmentPeer(c Config) (Config, error) {
 	}
 	w := c.SharedWorkload
 	n := len(w.WorkspaceScopes)
-	if (n != 2 && n != 5) || !slices.Equal(w.WorkspaceScopes, approvedReviewWorkspaces[:n]) ||
+	if (n != 2 && n != 5 && !(basePlatformDelivery && n == 6)) || !slices.Equal(w.WorkspaceScopes, approvedReviewWorkspaces[:n]) ||
 		len(w.ReviewPilots) != n || len(c.PortableReviewClosureScopes) != n {
 		return Config{}, invalid
 	}
@@ -44,9 +49,13 @@ func ApprovedReviewEnrollmentPeer(c Config) (Config, error) {
 	}
 	for ref, env := range approvedReviewVerifierBindings {
 		value, exists := c.SecretProvider.Bindings[ref]
-		if n == 2 && exists || n == 5 && (!exists || value != env) {
+		if n == 2 && exists || n >= 5 && (!exists || value != env) {
 			return Config{}, invalid
 		}
+	}
+	ritualsEnv, hasRituals := c.SecretProvider.Bindings[ritualsWorkspaceRef]
+	if n == 6 && ritualsEnv != ritualsWorkspaceEnv || n != 6 && hasRituals {
+		return Config{}, invalid
 	}
 	next := c
 	provider, workload := *c.SecretProvider, *w
@@ -55,6 +64,9 @@ func ApprovedReviewEnrollmentPeer(c Config) (Config, error) {
 		provider.Bindings = map[string]string{}
 	}
 	next.SecretProvider, next.SharedWorkload = &provider, &workload
+	if n == 6 {
+		delete(provider.Bindings, ritualsWorkspaceRef)
+	}
 	count := 5
 	if n == 5 {
 		count = 2
@@ -90,6 +102,15 @@ func approvedReviewEnrollmentContract(c Config, next HAContract, previous string
 	if err != nil {
 		return HAContract{}, err
 	}
+	comparisonVault := peerVault
+	if len(c.SharedWorkload.WorkspaceScopes) == 6 {
+		// The old five-scope snapshot has no Rituals key. Verify all target
+		// values, including that new reference, against the startup snapshot.
+		comparisonVault, err = NewSecretStore(c)
+		if err != nil {
+			return HAContract{}, err
+		}
+	}
 	roles, err := c.beeSecretRoles()
 	if err != nil {
 		return HAContract{}, err
@@ -99,7 +120,11 @@ func approvedReviewEnrollmentContract(c Config, next HAContract, previous string
 			continue
 		}
 		a, e1 := vault.Get(ref)
-		b, e2 := peerVault.Get(ref)
+		source := peerVault
+		if ref == ritualsWorkspaceRef {
+			source = comparisonVault
+		}
+		b, e2 := source.Get(ref)
 		if e1 != nil || e2 != nil || !hmac.Equal([]byte(a), []byte(b)) {
 			return HAContract{}, errors.New("SOURCE_RENEW_CONFIG_INVALID")
 		}

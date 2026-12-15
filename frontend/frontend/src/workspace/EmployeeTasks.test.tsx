@@ -12,23 +12,25 @@ vi.mock('../api/http.js',async (original)=>({...await original<typeof import('..
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it.each([true,false])('recovers only the selected Rituals task and standard after an interrupted archive (matching=%s)',async(matching)=>{
   const id='a'.repeat(32), digest='b'.repeat(64);
-  const row={task_id:id,brand_id:'sample',application_id:ritualsApp,employee_id:'employee',shop_id:'shop',
-    standard_sha256:digest,file_archive:{inputs:{state:'VERIFIED'}},parameters:{rows:[{code:'123456'}]}};
+  const row={task_id:id,tool:'rituals',operation:'price',brand_id:'6fda585d42e1e842fcdc26a34888c3be',application_id:ritualsApp,employee_id:'employee',shop_id:'sit-rituals-review',
+    state:'AWAITING_ORIGINAL',standard_sha256:digest,file_archive:{inputs:{state:'VERIFIED'}},parameters:{rows:[{code:'123456'}]}};
   const fetcher=vi.fn(async(path:string)=>{
-    if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'合成店铺'}]});
+    if(path.includes('my-review-resources?'))return Response.json({portable_review_available:true});
+    if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'sit-rituals-review',label:'合成店铺'}]});
     if(path.includes('tasks?'))return Response.json({items:[row]});
     if(path.endsWith('/resume'))return Response.json({task_id:id,standard_sha256:matching?digest:'c'.repeat(64),codes:['123456']});
-    if(path.endsWith('/'+id))return Response.json(row);
+    if(path.endsWith('/'+id))return Response.json(matching&&fetcher.mock.calls.some(([p])=>p.endsWith('/resume'))?
+      {...row,state:'PREPARED',collection_issued_at:1,pdf_confirmation_sha256:digest}:row);
     throw new Error('意外发起新任务');
   });
   vi.stubGlobal('fetch',fetcher);
-  render(<RitualsWorkspace brandId="sample" employee="employee" actions={['view','execute','file.upload']} onDenied={()=>{}}/>);
+  render(<RitualsWorkspace brandId="6fda585d42e1e842fcdc26a34888c3be" employee="employee" actions={['view','execute','file.upload']} onDenied={()=>{}}/>);
   fireEvent.click(await screen.findByRole('button',{name:/查看任务/}));
   const resume=await screen.findByRole('button',{name:/恢复原任务/});
   expect(screen.queryByRole('button',{name:'下载采集任务单'})).toBeNull();
   fireEvent.click(resume);
   expect(fetcher).toHaveBeenCalledWith('/api/p4/v1/rituals/tasks/'+id+'/resume',expect.objectContaining({method:'POST'}));
-  if(matching) expect(await screen.findByRole('button',{name:'下载采集任务单'})).toBeTruthy();
+  if(matching) expect(await screen.findByRole('button',{name:'开始双渠道核价'})).toBeTruthy();
   else {
     expect((await screen.findByRole('alert')).textContent).toContain('与原任务不符');
     expect(screen.queryByRole('button',{name:'下载采集任务单'})).toBeNull();
@@ -36,7 +38,7 @@ it.each([true,false])('recovers only the selected Rituals task and standard afte
 });
 it('reopens only the confirmed PDF pages on the selected Rituals task as a reader',async()=>{
   const task='a'.repeat(32), pin='c'.repeat(64);
-  const row={task_id:task,brand_id:'sample',application_id:ritualsApp,employee_id:'employee',shop_id:'shop',
+  const row={task_id:task,tool:'rituals',operation:'price',brand_id:'6fda585d42e1e842fcdc26a34888c3be',application_id:ritualsApp,employee_id:'employee',shop_id:'sit-rituals-review',
     standard_sha256:'d'.repeat(64),file_archive:{inputs:{state:'VERIFIED'}},
     parameters:{pdf_confirmation:{manifest:{selected_pages:{[pin]:[2,4]}}}}};
   const pagePath='/api/p4/v1/rituals/tasks/'+task+'/pdf-sources/'+pin+'/pages/';
@@ -49,7 +51,7 @@ it('reopens only the confirmed PDF pages on the selected Rituals task as a reade
     throw new Error('请求了其他原件');
   });
   vi.stubGlobal('fetch',fetcher);
-  render(<RitualsWorkspace brandId="sample" employee="employee" actions={['view']} onDenied={()=>{}}/>);
+  render(<RitualsWorkspace brandId="6fda585d42e1e842fcdc26a34888c3be" employee="employee" actions={['view']} onDenied={()=>{}}/>);
   fireEvent.click(await screen.findByRole('button',{name:/查看任务/}));
   fireEvent.click(await screen.findByRole('button',{name:'查看原文 1 第 2 页'}));
   expect(await screen.findByRole('img',{name:'核价原文第 2 页'})).toBeTruthy();

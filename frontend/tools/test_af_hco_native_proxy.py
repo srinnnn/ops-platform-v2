@@ -77,8 +77,24 @@ class AfHcoProxy(unittest.TestCase):
                             self.assertEqual(body, dict(method=method, path=prefix + path + '?probe=fixture',
                                 host='portal.fixture.invalid', csrf='synthetic-csrf', key='synthetic-key'))
                     self.assertEqual(len(received), 19)
-                    # The joint profile keeps the three already enrolled read scopes.
+                    rid = 'a' * 32
+                    ritual = 'rituals/tasks/' + rid + '/'
+                    scope = 'brand_id=6fda585d42e1e842fcdc26a34888c3be&shop_id=sit-rituals-review'
+                    for op in ('inspection', 'confirmation'):
+                        url = prefix + 'rituals/pdf-' + op + '?' + scope
+                        self.assertEqual(request('POST',url)[0], 200)
+                        self.assertEqual(request('GET',url)[0], 405)
+                        self.assertEqual(request('POST',url.replace('sit-rituals-review','other'))[0], 503)
+                    for method, operations in [('GET',['input','collector-result','pdf-sources/'+'b'*64+'/pages/2']),
+                                               ('POST',['device-plan','device-captures','resume'])]:
+                        for op in operations:
+                            self.assertEqual(request(method,prefix+ritual+op)[0],200)
+                            self.assertEqual(request('PUT',prefix+ritual+op)[0],405)
+                    for op in ('captures','capture-plan','input/extra'):
+                        self.assertEqual(request('POST',prefix+ritual+op)[0],503)
+                    self.assertEqual(request('GET',prefix+'tasks?brand_id=6fda585d42e1e842fcdc26a34888c3be&application_id=rituals-price-audit&cursor=0')[0],200)
                     for brand, application in (
+                        ('6fda585d42e1e842fcdc26a34888c3be', 'rituals-price-audit'),
                         ('b3fcfcc319ba669fae2a92780cc62601', 'p4-bape-price-verification'),
                         ('842552234f8c9496f6c55ba2359ae221', 'p4-rapido-review'),
                         ('44fb5b8cf9f4700a8ca57bd06605377e', 'p4-columbia-review'),
@@ -87,7 +103,7 @@ class AfHcoProxy(unittest.TestCase):
                             query = '?brand_id=' + brand + '&application_id=' + application
                             with self.subTest(enrolled=application, path=path):
                                 self.assertEqual(request('GET', prefix + path + query)[0], 200)
-                    self.assertEqual(len(received), 25)
+                    self.assertEqual(len(received), 36)
                     for method, path in [('DELETE', 'anf/workbook-preparations'), ('GET', 'anf/workbook-preparations/task-fixture/freeze'),
                             ('POST', 'tasks/task-fixture/input/prepared'), ('POST', 'anf/workbook-preparations/task.fixture/freeze'),
                             ('POST', 'anf/workbook-preparations/task-fixture/freeze/extra'), ('POST', 'bape/execute'),
@@ -95,7 +111,7 @@ class AfHcoProxy(unittest.TestCase):
                             ('GET', 'pilot-shops?brand_id=unregistered&application_id=p4-bape-price-verification')]:
                         with self.subTest(method=method, path=path):
                             self.assertIn(request(method, prefix + path)[0], (400, 403, 404, 405, 503))
-                    self.assertEqual(len(received), 25)
+                    self.assertEqual(len(received), 36)
                 finally:
                     subprocess.run([*args, '-s', 'quit'], cwd=root, capture_output=True, timeout=5)
                     proc.wait(timeout=10)

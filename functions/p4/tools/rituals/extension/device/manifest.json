@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Rituals 双渠道商品采集",
+  "version": "1.0.0",
+  "key": "b3BzLXA0LXJldmlldy9yaXR1YWxzLXByaWNlLWF1ZGl0L2NvbGxlY3Rvci1vbmx5LXYx",
+  "permissions": ["nativeMessaging", "scripting"],
+  "host_permissions": ["https://weisas-admin.baozun.com/*", "https://store.weixin.qq.com/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  }
+}

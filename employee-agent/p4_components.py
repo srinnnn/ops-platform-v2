@@ -16,7 +16,7 @@ COLLECTOR_MODULES = (
     'pilot_worker', 'portable_review', 'native_host', 'core_files', 'file_archive',
     'web_device_worker', 'brand_capture_bridge', 'bape_employee', 'bape_client_runtime',
     'bape_collector', 'bape_stop_protocol', 'collector_transport', 'collector_stop_receipts',
-    'stop_proof', 'core_service_files',
+    'stop_proof', 'core_service_files', 'rituals_device',
 )
 COLLECTOR_TOOL_FILES = ('__init__.py','catalog_export_browser.py','catalog_exports.py','domain.py',
                         'browser_session.py','price_browser.py','source-sha256.json')
@@ -83,7 +83,7 @@ def prepare_collectors():
 
 
 def setup_integration():
-    """Register only the existing client and two fixed collector origins for this user."""
+    """Register only the existing client and fixed collector origins for this user."""
     import winreg
     from private_data import ensure_private_data_dir
     from browser_control import _reject_reparse
@@ -93,9 +93,11 @@ def setup_integration():
     sessions = _reject_reparse(data / 'p4-sessions')
     sessions.mkdir(exist_ok=True)
     origins = {}
-    for tool in ('rapido', 'columbia'):
+    for tool in ('rapido', 'columbia', 'rituals'):
         manifest = json.loads((collectors / tool / 'collector-manifest.json').read_text(encoding='utf-8'))
         origins['chrome-extension://' + manifest['extension_id'] + '/'] = tool
+    if len(origins) != 3:
+        raise RuntimeError('采集扩展身份重复')
     config = {'mode': 'device_collector', 'origins': origins,
               'collector_channels': {tool: str(sessions / (tool + '-collector.json')) for tool in origins.values()}}
     native_manifest = {'name': 'com.ops.p4.agent', 'description': '员工机客户端受控采集桥',
@@ -122,15 +124,41 @@ def setup_integration():
         browser.start()
     finally:
         browser.close()
-    for name, value in [('p4-native.json', config), ('p4-native-host.json', native_manifest)]:
+    # Upgrade only the exact two-collector configuration owned by this executable.
+    previous = {origin: tool for origin, tool in origins.items() if tool != 'rituals'}
+    old_config = {**config, 'origins': previous, 'collector_channels':
+                  {tool: config['collector_channels'][tool] for tool in previous.values()}}
+    old_host = {**native_manifest, 'allowed_origins': list(previous)}
+    changes = []
+    for name, value, legacy in [('p4-native.json', config, old_config), ('p4-native-host.json', native_manifest, old_host)]:
         target = _reject_reparse(data / name)
         raw = (json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode()
         if target.exists():
-            if not target.is_file() or target.stat().st_nlink != 1 or target.read_bytes() != raw:
+            if not target.is_file() or target.stat().st_nlink != 1 or target.stat().st_size > 65536:
                 raise RuntimeError('已有采集配置不同，已保留原文件')
+            before = target.read_bytes()
+            if before == raw:
+                continue
+            if before != (json.dumps(legacy, ensure_ascii=False, indent=2) + '\n').encode() or any(sessions.glob('*-collector.json')):
+                raise RuntimeError('已有采集配置不同或仍有任务，已保留原文件')
+            changes.append((target, before, raw))
         else:
+            changes.append((target, None, raw))
+    for target, before, raw in changes:
+        if before is None:
             with target.open('xb') as stream:
                 stream.write(raw)
+        else:
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=data, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(raw)
+            try:
+                if _reject_reparse(target).read_bytes() != before:
+                    raise RuntimeError('采集配置已变更，已保留原文件')
+                os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
     if not preserve_review_protocol:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Classes\ops-p4-review') as key:
             winreg.SetValueEx(key, '', 0, winreg.REG_SZ, 'URL:员工机复核任务')
@@ -147,7 +175,7 @@ def collector_browser(collectors):
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
     loaded = {}
-    for tool in ('rapido', 'columbia'):
+    for tool in ('rapido', 'columbia', 'rituals'):
         manifest = json.loads((collectors / tool / 'collector-manifest.json').read_text(encoding='utf-8'))
         loaded[manifest['extension_id']] = collectors / tool
     return BrowserControl(data, collectors=loaded, verify_data=lambda: ensure_private_data_dir(data, allow_create=False))
@@ -195,7 +223,7 @@ def start_review(start_url):
     sys.path.insert(0, str(root))
     from p4.portable_review import parse_start_url
     scope = parse_start_url(start_url)
-    if scope['application_id'] not in ('p4-bape-price-verification','p4-rapido-review','p4-columbia-review'):
+    if scope['application_id'] not in ('p4-bape-price-verification','p4-rapido-review','p4-columbia-review','rituals-price-audit'):
         raise ValueError('AF_HCO_REQUIRES_ISOLATED_REVIEW_CHILD')
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
@@ -203,7 +231,7 @@ def start_review(start_url):
     collectors = prepare_collectors()
     browser = collector_browser(collectors)
     control = None
-    if scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review'):
+    if scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', 'rituals-price-audit'):
         from p4.collector_stop_receipts import CollectorStopControl, configured_tool_signer, SCOPES
         from device_identity import _dpapi
         def verify_private():

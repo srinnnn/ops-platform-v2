@@ -1,5 +1,5 @@
 import React from 'react';
-import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, useLocation, useSearchParams} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ApiError, coreAll, coreRequest} from '../api/core';
@@ -184,4 +184,32 @@ describe('创建任务弹窗', () => {
     view.rerender(page(false));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+it('Rituals 重新核对同一账号授权时保留草稿，授权撤销后移除草稿',async()=>{
+  const brand='6fda585d42e1e842fcdc26a34888c3be';
+  const application_id='rituals-price-audit';
+  const app={...biore,application_id,name:'新品核价'};
+  const brands=[{brand_id:brand,name:'Rituals',status:'ACTIVE',access_epoch:1,revision:1}];
+  const route='/workspace/create?brand_id='+brand+'&module=P4&application_id='+application_id;
+  const response={brand_id:brand,module_id:'P4',application_id,entry:'RITUALS_REVIEW',reason:'AVAILABLE'};
+  vi.mocked(coreRequest).mockResolvedValue(response);
+  const page=(loading:boolean)=><MemoryRouter initialEntries={[route]}><TaskLaunch brand={brand} employee="operator"
+    apps={loading?[]:[app]} directory={{brands,loading,accessSnapshot:{}}}/></MemoryRouter>;
+  vi.stubGlobal('fetch',vi.fn(async(path:string)=>Response.json({items:path.includes('pilot-shops')?
+    [{shop_id:'sit-rituals-review',label:'合成店铺'}]:[]})));
+  try{
+    const view=render(page(false));
+    const upload=await screen.findByLabelText('选择本期PDF');
+    view.rerender(page(true));
+    expect(screen.getByText(/已填写的内容会保留/)).toBeTruthy();
+    expect(upload.closest('[inert]')).toBeTruthy();
+    view.rerender(page(false));
+    await waitFor(()=>expect(upload.closest('[inert]')).toBeNull());
+    expect(screen.getByLabelText('选择本期PDF')).toBe(upload);
+    vi.mocked(coreRequest).mockRejectedValue(new ApiError(403,'PERMISSION_DENIED'));
+    view.rerender(page(false));
+    await waitFor(()=>expect(upload.isConnected).toBe(false));
+    expect(screen.queryByLabelText('选择本期PDF')).toBeNull();
+  }finally{vi.unstubAllGlobals();}
 });

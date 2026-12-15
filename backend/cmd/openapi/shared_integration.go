@@ -143,7 +143,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 	case "/api/core/v1/automation/my-review-resources", "/api/core/v1/automation/my-review-executions/{task_id}":
 		op["description"] = "Employee session: online brand-scoped paired P4 agents and portable_review_available for the exact current brand and application."
 		if path == "/api/core/v1/automation/my-review-executions/{task_id}" {
-			op["description"] = "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task."
+			op["description"] = "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. Only verified Rituals completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256."
 		} else {
 			params = append(params, map[string]any{"in": "query", "name": "task_type", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"review", "anf_activity_list"}}})
 		}

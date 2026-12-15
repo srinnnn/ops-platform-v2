@@ -25,7 +25,7 @@ def bundle(base,label):
     content={'agent.exe':('thin-'+label).encode(), '_internal/python312.dll':('runtime-'+label).encode(),
         '_internal/playwright/driver/node.exe.xz':b'synthetic-compressed-node',
         **{'_internal/p4-components/collectors/'+tool+'/collector-manifest.json':json.dumps({'extension_id':char*32}).encode()
-           for tool,char in [('rapido','a'),('columbia','b')]}}
+           for tool,char in [('rapido','a'),('columbia','b'),('rituals','c')]}}
     record={'name':'agent.exe','sha256':metadata(content['agent.exe'])['sha256'],
             'files':{name:metadata(data) for name,data in content.items()},'optional_files':{}}
     for name,data in content.items():
@@ -75,7 +75,7 @@ class LayoutInstallerTests(unittest.TestCase):
                     if phase=='register':raise OSError('synthetic registration failure')
                 def prepare(*args):
                     for row in captured['values'][5:]:keys.add(row['key']);values[row['key'],row['name']]=tuple(row['new'])
-                    origins={'chrome-extension://'+char*32+'/':tool for tool,char in [('rapido','a'),('columbia','b')]}
+                    origins={'chrome-extension://'+char*32+'/':tool for tool,char in [('rapido','a'),('columbia','b'),('rituals','c')]}
                     manifests={'p4-native.json':{'mode':'device_collector','origins':origins,
                         'collector_channels':{tool:str(data/'p4-sessions'/(tool+'-collector.json')) for tool in origins.values()}},
                         'p4-native-host.json':{'name':'com.ops.p4.agent','description':'员工机客户端受控采集桥',

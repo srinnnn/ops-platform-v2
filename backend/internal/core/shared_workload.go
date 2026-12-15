@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,19 @@ func (c Config) validateSharedWorkload() error {
 			return errors.New("INVALID_REVIEW_CLOSURE_SCOPE")
 		}
 		closureScopes[scope] = true
+	}
+	for pilot := range seenPilots {
+		if pilot.ApplicationID != ritualsPriceAuditApp {
+			continue
+		}
+		if pilot.BrandID != ritualsPriceAuditBrand || !closureScopes[pilot] {
+			return errors.New("INVALID_SHARED_REVIEW_PILOT")
+		}
+		if !slices.ContainsFunc(workload.WorkspaceScopes, func(scope TaskWorkspaceScope) bool {
+			return scope.scopeKey() == (taskWorkspaceScopeKey{"P4", pilot.ApplicationID, pilot.BrandID})
+		}) {
+			return errors.New("INVALID_SHARED_REVIEW_PILOT")
+		}
 	}
 	if err := workload.validateWorkspaceScopes(seenPilots); err != nil {
 		return err
@@ -308,7 +322,13 @@ func (a *App) readSharedCredential(r *http.Request) (sharedCredential, error) {
 }
 
 func (a *App) authorizeSharedTask(db *gorm.DB, claim sharedCredential) error {
-	if claim.Scope.ModuleID == "P4" && additionalReviewApplication(claim.Scope.ApplicationID) && !a.reviewScopeEnabled(claim.Scope.BrandID, claim.Scope.ApplicationID) {
+	// Rituals supports an existing workspace-only PDF archive, independently
+	// of device enrollment. It still requires the exact workspace and binding.
+	if claim.Scope.ModuleID == "P4" && claim.Scope.ApplicationID == ritualsPriceAuditApp {
+		if _, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, claim.Scope.BrandID}]; !ok {
+			return fail("PERMISSION_DENIED", 403)
+		}
+	} else if claim.Scope.ModuleID == "P4" && additionalReviewApplication(claim.Scope.ApplicationID) && !a.reviewScopeEnabled(claim.Scope.BrandID, claim.Scope.ApplicationID) {
 		return fail("PERMISSION_DENIED", 403)
 	}
 

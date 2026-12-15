@@ -67,7 +67,7 @@ def create_af_hco_review_profile(raw, resources):
 
 
 def create_enrolled_review_profile(af_raw, collectors_raw, resources):
-    """Only the existing AF/HCO contract and the three explicitly enrolled collectors."""
+    """Only the existing AF/HCO contract and explicitly enrolled collectors."""
     from .pilot import create_pilot_app, validate_af_hco_profile_scopes
     from .pilot_authority import PilotAuthority
     from .sit_container import configured_pilot_workspaces
@@ -89,8 +89,7 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
         for row in af:
             if set(row) - allowed_fields or row.get("workspace_secret_env") != "OPS_P4_" + row["brand"] + "_WORKSPACE_SECRET":
                 raise ValueError()
-        # Read only these three rows; historical daily/Biore settings are not
-        # application inputs to this dedicated listener.
+        # Historical daily/Biore settings are not application inputs.
         expected = {
             ("bape", "BAPE", "b3fcfcc319ba669fae2a92780cc62601", "p4-bape-price-verification", "22"),
             ("rapido", "RAPIDO", "842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"),
@@ -103,6 +102,15 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
                   for row in collectors}
         if len(collectors) != 3 or actual != expected:
             raise ValueError()
+        # A historical Rituals entry without the new price operation never opts in.
+        rituals = [row for row in source["review_pilots"]
+                   if row.get("tool") == "rituals" and row.get("operation") == "price"]
+        if rituals:
+            from .rituals_enrollment import validate_scope
+            if len(rituals) != 1:
+                raise ValueError()
+            validate_scope(rituals[0])
+            collectors.extend(rituals)
         for row in collectors:
             if row.get("workspace_secret_env") != "OPS_P4_" + row["brand"].upper() + "_WORKSPACE_SECRET":
                 raise ValueError()

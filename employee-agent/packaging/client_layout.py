@@ -521,7 +521,7 @@ def snapshot_registry(root,setup,source):
                        'new':[expected[key,name],winreg.REG_DWORD if type(expected[key,name]) is int else winreg.REG_SZ]})
     data=checked(Path(os.environ['LOCALAPPDATA'])/'OpsPlatformAgent/data')
     origins={}
-    for tool in ('rapido','columbia'):
+    for tool in ('rapido','columbia','rituals'):
         identity=read_record(Path(source)/f'_internal/p4-components/collectors/{tool}/collector-manifest.json')['extension_id']
         if not re.fullmatch('[a-p]{32}',identity):raise RuntimeError('采集扩展身份无效')
         origins['chrome-extension://'+identity+'/']=tool

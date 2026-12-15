@@ -5,9 +5,13 @@ package core
 import "testing"
 
 func TestRegisteredP4TaskEntryRequiresCurrentEnrollmentAndActions(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"bape", "rapido", "columbia", "rituals"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
+			entry := "P4_COLLECTOR_REVIEW"
+			if tool == "rituals" {
+				entry = "RITUALS_REVIEW"
+			}
 			path := "/me/workbench-task-entry?brand_id=" + f.brand + "&application_id=" + f.app
 			check := func(entry, reason string) {
 				t.Helper()
@@ -16,7 +20,7 @@ func TestRegisteredP4TaskEntryRequiresCurrentEnrollmentAndActions(t *testing.T) 
 					t.Fatalf("unexpected task entry: %#v", out)
 				}
 			}
-			check("P4_COLLECTOR_REVIEW", "AVAILABLE")
+			check(entry, "AVAILABLE")
 			var grant Grant
 			if err := f.a.DB.Take(&grant, "employee_id = ? AND brand_id = ? AND application_id = ?", "user", f.brand, f.app).Error; err != nil {
 				t.Fatal(err)
@@ -27,7 +31,7 @@ func TestRegisteredP4TaskEntryRequiresCurrentEnrollmentAndActions(t *testing.T) 
 					t.Fatal(err)
 				}
 				if len(actions) == 3 {
-					check("P4_COLLECTOR_REVIEW", "AVAILABLE")
+					check(entry, "AVAILABLE")
 				} else {
 					check("", "NO_EXECUTE_PERMISSION")
 				}

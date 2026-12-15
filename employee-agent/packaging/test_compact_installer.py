@@ -37,6 +37,12 @@ def directory_at(root):
 
 
 class CompactInstallerTests(unittest.TestCase):
+    def test_setup_and_archive_follow_client_version(self):
+        with patch.object(compact, 'VERSION', '9.8.7'):
+            setup, archive = compact.distribution_paths(Path('dist'))
+        self.assertEqual(setup.name, 'OpsEmployeeAgentSetup-9.8.7-Compact.exe')
+        self.assertEqual(archive.name, '员工机客户端-9.8.7-完整离线60M版.zip')
+
     def shell_at(self,root):
         import tkinter,shutil
         library=Path(tkinter.Tcl().eval('info library'))

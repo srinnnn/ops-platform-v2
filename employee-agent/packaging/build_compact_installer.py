@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 AGENT = HERE.parent
 sys.path.insert(0, str(AGENT))
 from build import verify_locked_versions, _PARENT_TCL_ZONES
+from version import VERSION
 from installer import review_release, reject_links
 from client_layout import source_record
 from slim_transport import restore_directory, restore_tar, digest, HEX, MAX_FILES, MAX_BYTES
@@ -21,6 +22,11 @@ from packaging_limits import MAX_WINDOWS_INSTALLER_BYTES, require_installer_size
 
 MAX_INSTALLER_BYTES = MAX_WINDOWS_INSTALLER_BYTES
 NSIS_VERSION = 'v3.13'
+
+
+def distribution_paths(dist):
+    return (dist / f'OpsEmployeeAgentSetup-{VERSION}-Compact.exe',
+            dist / f'员工机客户端-{VERSION}-完整离线60M版.zip')
 
 
 def enforce_size(path):
@@ -178,18 +184,17 @@ def build(release, archive, compiler, output):
     trimmed_zones=trim_shell_timezones(output/'shell-dist/OpsEmployeeAgentSetup')
     dist = output / 'dist'
     dist.mkdir()
-    setup = dist / 'OpsEmployeeAgentSetup-0.3.0-Compact.exe'
+    setup, zipped = distribution_paths(dist)
     script = output / 'container.nsi'
     script.write_text(container_script(output / 'shell-dist/OpsEmployeeAgentSetup', transport, setup), encoding='utf8')
     subprocess.run([str(compiler), '/V2', str(script)], check=True)
     if any(digest(Path(path)) != value for path, value in sources.items()):
         raise ValueError('BUILD_SOURCE_CHANGED')
     exe_bytes = enforce_size(setup)
-    zipped = dist / '员工机客户端-0.3.0-完整离线60M版.zip'
     with zipfile.ZipFile(zipped, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(setup, setup.name)
     enforce_size(zipped)
-    proof = {'mode':'LOSSLESS_NATIVE_OFFLINE_CANDIDATE', 'installer_bytes':exe_bytes,
+    proof = {'version':VERSION, 'mode':'LOSSLESS_NATIVE_OFFLINE_CANDIDATE', 'installer_bytes':exe_bytes,
         'installer_sha256':digest(setup), 'zip_bytes':zipped.stat().st_size, 'zip_sha256':digest(zipped),
         'shell_timezone_files_removed':trimmed_zones,
         'max_installer_bytes':MAX_INSTALLER_BYTES, 'all_original_bytes_match':True, 'restored_files':len(originals),

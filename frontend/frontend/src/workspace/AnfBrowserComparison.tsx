@@ -1,205 +1,193 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {ApiError} from '../api/core';
-import type {AnfPreview, AnfScope} from '../api/anfReview';
-import {checkBrowserPreview, compareBrowserProducts, type BrowserComparison} from '../api/anfBrowserComparison';
+import {clearAnfWorkbookPreparation, type AnfPreview, type AnfScope} from '../api/anfReview';
+import {checkBrowserPreview} from '../api/anfBrowserComparison';
+import {createJob, jobRequest, type Job} from '../api/anfBrowserJobs';
+import {platformTasksChanged} from '../api/platformTasks';
 import './AnfBrowserComparison.css';
 
 type Props = {
-  scope: AnfScope; preview: AnfPreview; activityId: string; busy: boolean; suspended: boolean;
-  onRunning: (running: boolean) => void; onDenied: (cause: unknown) => void;
+  scope: AnfScope; preview: AnfPreview; activityId: string; taskName: string; busy: boolean; suspended: boolean;
+  onRunning: (running: boolean) => void; onDenied: (cause: unknown) => void; onSubmitted?: () => void; onFailed?: (message: string) => void;
 };
-type State = {progress: string} | {error: string} | {result: BrowserComparison};
 
+const pluginMissing = '请安装或更新“员工数字工作站 · 活动商品核对”插件，再刷新中台页面。';
 const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
-const pluginMissing = '未连接到最新版插件。请安装或更新插件，刷新中台和先锋页面后重试。';
-const timeout = '读取活动商品超时。请确认先锋仍已登录，重新打开活动详情后再核对。';
-const pluginText = (message: unknown) => typeof message === 'string' && message.trim() &&
-  message.length <= 128 && !/[\u0000-\u001f\u007f]/.test(message) ? message : '';
 
-function collectProducts(brand: 'ANF' | 'HCO', activityId: string, binding: ReturnType<typeof checkBrowserPreview>, signal: AbortSignal,
-  progress: (message: string) => void): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const origin = window.location.origin;
-    const ping = requestId();
-    let collection: string | undefined;
-    let deadline: number;
-    let timer = window.setTimeout(() => fail(pluginMissing), 4000);
-    function cleanup() {
+// A browser ACK confirms only the message delivery. The server must confirm the claim separately.
+async function exchange(signal: AbortSignal, job?: Job): Promise<boolean> {
+  signal.throwIfAborted();
+  const origin = window.location.origin;
+  const id = requestId();
+  return new Promise(resolve => {
+    const timer = window.setTimeout(() => finish(false), job ? 8000 : 4000);
+    function finish(ok: boolean) {
       window.clearTimeout(timer);
-      window.clearTimeout(deadline);
       window.removeEventListener('message', receive);
       signal.removeEventListener('abort', abort);
+      resolve(ok);
     }
-    function cancel() {
-      cleanup();
-      if (collection) window.postMessage({type: 'OPS_ANF_CANCEL_V1', requestId: collection}, origin);
-    }
-    function abort() { cancel(); reject(signal.reason); }
-    function timedOut() { cancel(); reject(new Error(timeout)); }
-    function fail(message: string) { cleanup(); reject(new Error(message)); }
-    function idleTimer() {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(timedOut, 90000);
-    }
+    function abort() { finish(false); }
     function receive(event: MessageEvent) {
-      if (event.source !== window || event.origin !== origin || signal.aborted) return;
-      const message = event.data;
-      if (!message || typeof message !== 'object') return;
-      if (!collection) {
-        if (message.type !== 'OPS_ANF_READY_V1' || message.requestId !== ping) return;
-        if (message.version !== '0.1.0') return fail(pluginMissing);
-        collection = requestId();
-        idleTimer();
-        deadline = window.setTimeout(timedOut, 15 * 60000);
-        progress('正在从先锋读取活动商品，请保持两个页面打开。');
-        window.postMessage({type: 'OPS_ANF_COLLECT_V1', requestId: collection, brand, activityId, ...binding}, origin);
-        return;
-      }
-      if (message.requestId !== collection) return;
-      if (message.type === 'OPS_ANF_PROGRESS_V1' && pluginText(message.message)) {
-        idleTimer();
-        progress(message.message);
-      } else if (message.type === 'OPS_ANF_RESULT_V1') {
-        if (message.ok !== true) return fail(pluginText(message.message) || '未能读取商品。请重新打开先锋活动详情后再试。');
-        cleanup();
-        resolve(message.capture);
-      }
+      const m = event.data;
+      if (event.source !== window || event.origin !== origin || m?.requestId !== id) return;
+      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.1.1');
+      if (job && m.type === 'OPS_ANF_JOB_ACK_V1' && typeof m.ok === 'boolean') finish(m.ok);
     }
     window.addEventListener('message', receive);
     signal.addEventListener('abort', abort, {once: true});
-    window.postMessage({type: 'OPS_ANF_PING_V1', requestId: ping}, origin);
+    window.postMessage(job ? {type:'OPS_ANF_JOB_V1', requestId:id, brand:job.brand, activityId:job.activity_id,
+      preparation_id:job.preparation_id, preview_sha256:job.preview_sha256} : {type:'OPS_ANF_PING_V1', requestId:id}, origin);
   });
 }
 
-function errorMessage(cause: unknown) {
-  if (cause instanceof ApiError) {
-    switch (cause.code) {
-      case 'BROWSER_CAPTURE_MISMATCH': return '店铺或活动编号不一致。请在先锋打开本次活动，再核对商品。';
-      case 'BROWSER_CAPTURE_INCOMPLETE':
-      case 'INVALID_BROWSER_CAPTURE': return '活动商品未读全或内容已变化。请重新打开活动详情后再核对。';
-      case 'PREPARATION_ALREADY_FROZEN': return '这份原表已用于正式任务。请查看原任务或重新读取原表。';
-      case 'PREVIEW_BINDING_MISMATCH':
-      case 'ORIGINAL_RECEIPT_REQUIRED': return '原表预览已失效，请重新读取原表并核对范围。';
-      case 'BROWSER_CAPTURE_TOO_LARGE': return '活动商品超出插件的核对上限，无法核对这次活动。';
-      case 'BROWSER_COMPARISON_TOO_LARGE': return '商品差异过多，请减少本次选中的工作表，分次核对。';
-      case 'INVALID_RESPONSE': return '未能核实商品差异，请重新核对。';
-    }
-    if (cause.status === 401 || cause.status === 403) return '当前登录或权限已失效，请重新登录并确认应用权限。';
-    if (cause.status === 404) return '未找到本次核对所需的原表或服务，请重新读取原表，仍有问题请联系管理员。';
-  } else if (cause instanceof Error && cause.name === 'Error') return cause.message;
-  return '商品核对未完成，原表预览已保留。请检查网络后重试。';
+export async function reconnect(job: Job, signal: AbortSignal) {
+  if (job.status !== 'QUEUED' || !await exchange(signal)) return false;
+  const current = await jobRequest(job.brand, 'get', job, signal);
+  return current.status !== 'QUEUED' || exchange(signal, current);
 }
 
 export default function AnfBrowserComparison(props: Props) {
-  const {scope, preview, activityId} = props;
-  const key = JSON.stringify([scope, preview.preparation?.task_id, preview.preview_sha256, activityId]);
+  const {scope, preview, activityId, taskName} = props;
+  const key = JSON.stringify([scope, preview.preparation?.task_id, preview.preview_sha256, activityId, taskName]);
   return <ComparisonSession key={key} {...props}/>;
 }
 
-function ComparisonSession({scope, preview, activityId, busy, suspended, onRunning, onDenied}: Props) {
-  const [state, setState] = useState<State>();
+function ComparisonSession({scope, preview, activityId, taskName, busy, suspended, onRunning, onDenied, onSubmitted, onFailed}: Props) {
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const rejected = useRef(false);
   const active = useRef<AbortController | null>(null);
+  const valid = /^P[0-9]{1,79}$/.test(activityId);
+  const brand = preview.scope.brand;
   const permission = useRef<Promise<void> | null>(null);
-  const validActivity = /^P[0-9]{1,79}$/.test(activityId);
-  const running = state && 'progress' in state;
-  useLayoutEffect(() => {
-    function stop() {
-      if (!active.current) return;
-      active.current.abort();
-      active.current = null;
-      onRunning(false);
-    }
-    function clear() { stop(); setState(undefined); }
-    function checkOtherTab() {
-      try { checkBrowserPreview(scope, preview, activityId); }
-      catch { clear(); }
-    }
-    window.addEventListener('portal-auth-expired', clear);
-    window.addEventListener('pagehide', clear);
-    window.addEventListener('storage', checkOtherTab);
-    return () => {
-      window.removeEventListener('portal-auth-expired', clear);
-      window.removeEventListener('pagehide', clear);
-      window.removeEventListener('storage', checkOtherTab);
-      stop();
-    };
-  }, [onRunning]);
   useLayoutEffect(() => {
     if (!suspended) return;
     let resume!: () => void;
     permission.current = new Promise(resolve => { resume = resolve; });
     return () => { permission.current = null; resume(); };
   }, [suspended]);
+  useLayoutEffect(() => {
+    function stop() {
+      active.current?.abort();
+      active.current = null;
+      onRunning(false);
+    }
+    function clear() { stop(); setMessage(''); setError('登录状态已变化，请重新进入工作台核对任务。'); }
+    window.addEventListener('portal-auth-expired', clear);
+    window.addEventListener('pagehide', clear);
+    return () => {
+      window.removeEventListener('portal-auth-expired', clear);
+      window.removeEventListener('pagehide', clear);
+      stop();
+    };
+  }, [onRunning]);
 
-  async function compare() {
-    if (busy || suspended || !validActivity || active.current) return;
+  async function submit() {
+    if (busy || suspended || !valid || active.current) return;
     const controller = new AbortController();
     const {signal} = controller;
     active.current = controller;
     onRunning(true);
-    const progress = (message: string) => setState({progress: message});
-    progress('正在连接浏览器插件…');
-    try {
-      const binding = checkBrowserPreview(scope, preview, activityId);
-      const capture = await collectProducts(preview.scope.brand, activityId, binding, signal, progress);
-      // Returning from the Pioneer tab may trigger the workspace's permission check.
+    setError('');
+    let attempted = submitted;
+    const binding = {activity_id:activityId, preparation_id:preview.preparation!.task_id, preview_sha256:preview.preview_sha256!};
+    async function checkAccess() {
       while (permission.current) await permission.current;
       signal.throwIfAborted();
-      progress('已读取活动商品，正在与本次原表核对…');
-      const result = await compareBrowserProducts(scope, preview, activityId, capture, signal);
-      if (!signal.aborted) setState({result});
-    } catch (cause) {
-      if (!signal.aborted) {
-        setState({error: errorMessage(cause)});
-        if (cause instanceof ApiError && [401, 403].includes(cause.status)) onDenied(cause);
+    }
+    async function lookup() {
+      const current = await jobRequest(brand,'get',binding,signal);
+      if (current.task_name !== taskName) throw new ApiError(409,'JOB_CONFLICT');
+      return current;
+    }
+    try {
+      setMessage('正在连接浏览器插件…');
+      if (!await exchange(signal)) throw new Error(pluginMissing);
+      await checkAccess();
+      let job: Job;
+      if (submitted) job = await lookup();
+      else {
+        checkBrowserPreview(scope, preview, activityId);
+        setMessage('正在创建活动商品核对任务…');
+        attempted = true;
+        setSubmitted(true);
+        try { job = await createJob(scope, preview, activityId, taskName, signal); }
+        catch (cause) {
+          if (signal.aborted || cause instanceof ApiError && [401,403].includes(cause.status)) throw cause;
+          rejected.current = cause instanceof ApiError && [400,404,409,413,422].includes(cause.status);
+          setMessage('正在核对建单结果，请勿重复提交。');
+          job = await lookup();
+        }
       }
+      rejected.current = false;
+      await checkAccess();
+      try { clearAnfWorkbookPreparation(scope, preview.preparation!.key); }
+      catch { /* The saved job is authoritative. Never retry its creation after a local storage error. */ }
+      window.dispatchEvent(new Event(platformTasksChanged));
+      if (job.status === 'QUEUED') {
+        setMessage('任务已创建，正在等待插件接单。');
+        const delivered = await exchange(signal, job);
+        await checkAccess();
+        job = await lookup();
+        for (let i = 0; delivered && job.status === 'QUEUED' && i < 8; i++) {
+          await new Promise(resolve => window.setTimeout(resolve, 1200));
+          await checkAccess();
+          job = await lookup();
+        }
+      }
+      await checkAccess();
+      if (job.status === 'QUEUED') throw new Error('任务已创建，尚未确认插件接单。请保持 Chrome 打开并重新连接原任务。');
+      if (job.status === 'FAILED') {
+        const failure = '商品核对已中断，原任务已保留。请核对登录、店铺与活动，重新读取原表后再建单。';
+        if (!onFailed) throw new Error(failure);
+        onFailed(failure);
+        return;
+      }
+      setAccepted(true);
+      setMessage(job.status === 'COMPLETED' ? '核对已完成，请在复查工作台查看结果。' :
+        '任务已接收，可关闭建单页。请保留插件打开的进度页和先锋页面。');
+      onSubmitted?.();
+    } catch (cause) {
+      if (signal.aborted) return;
+      setMessage('');
+      if (rejected.current && cause instanceof ApiError && cause.code === 'BROWSER_JOB_NOT_FOUND') {
+        attempted = false;
+        rejected.current = false;
+        setSubmitted(false);
+        setError('任务未创建。请检查活动编号和原表范围后再试，也可以改用员工机。');
+      } else if (cause instanceof ApiError && [401,403].includes(cause.status)) {
+        setError('当前登录或权限已失效，请重新登录并确认应用权限。');
+        onDenied(cause);
+      } else if (cause instanceof Error && cause.name === 'Error') setError(cause.message);
+      else setError(attempted ? '暂时无法确认接单状态。请查回原任务，不要重复建单。' : '原表预览已变化，请重新读取原表。');
     } finally {
       if (!signal.aborted) {
         active.current = null;
-        onRunning(false);
+        if (!attempted) onRunning(false);
       }
     }
   }
 
   return <section className="anf-browser-comparison" aria-label="浏览器商品核对">
-    <h4>浏览器商品核对</h4>
-    <p>立即核对商品编号，无需选择电脑。标签不核对，不生成正式结果，也不发送通知。</p>
-    <p>用同一个 Chrome 用户在新标签页登录
-      <a href="https://pioneer.baozun.com/marketing/promotion/list" target="_blank" rel="noopener noreferrer">先锋促销列表</a>，
-      选择{preview.scope.brand}微信小程序旗舰店，查询{validActivity ? <strong> {activityId} </strong> : '活动编号'}并点“查看”。
-      只保留一个对应的活动详情页，再回到这里核对。</p>
-    <p>插件会自动打开商品范围预览并翻页。请保持两个页面打开，期间不要切换店铺或手动翻页。</p>
-    <div className="anf-browser-actions">
-      <button type="button" className="dw-button" disabled={busy || suspended || !validActivity || running}
-        onClick={() => void compare()}>用浏览器插件核对商品</button>
-      <a href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>
+    <div className="anf-browser-heading">
+      <h4>活动商品核对</h4>
+      <span className="dw-task-state" data-tone={error ? 'amber' : 'blue'}>{error ? '待处理' : accepted ? '已接收' : message ? '处理中' : '待创建'}</span>
     </div>
-    {!validActivity && <p>请填写以 P 开头的活动编号，再核对原表范围。</p>}
-    {!state && <p>首次安装后，请刷新中台和先锋页面。</p>}
-    {state && 'progress' in state && <p role="status">{state.progress}</p>}
-    {state && 'error' in state && <p role="alert">{state.error}</p>}
-    {state && 'result' in state && <ComparisonResult result={state.result} activityId={activityId}/>}
+    <p><strong>{brand === 'ANF' ? 'AF' : 'HCO'}{valid && ' · ' + activityId}</strong>
+      {' · '}{preview.sheets.filter(sheet => !sheet.is_baseline).map(sheet =>
+        sheet.sheet_name + '（' + sheet.unique_count + ' 件）').join('、')}</p>
+    <p className="anf-browser-note">插件从先锋活动页面核对商品编号，无需员工机。不核对标签或活动冲突，不发送飞书提醒。</p>
+    {!valid && <p>请填写以 P 开头的活动编号，再核对原表范围。</p>}
+    {message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error}</p>}
+    {!message && <div className="anf-browser-actions">
+      <button type="button" className="dw-button" disabled={busy || suspended || !valid}
+        onClick={() => void submit()}>{submitted ? '查回并连接原任务' : '创建商品核对任务'}</button>
+      <a href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>
+    </div>}
   </section>;
-}
-
-function ComparisonResult({result, activityId}: {result: BrowserComparison; activityId: string}) {
-  const mismatches = result.sheets.filter(sheet => sheet.status === 'MISMATCH').length;
-  return <>
-    <p role="status"><strong>{activityId} · {mismatches ? mismatches + ' 张工作表存在商品差异' : '商品编号一致'}</strong>
-      {' '}活动共 {result.total} 条记录，去重后 {result.sheets[0].backend_unique_count} 件商品。标签未核对，不作为正式复查结果。</p>
-    {result.sheets.map(sheet => <div key={sheet.sheet_name}>
-      <p><strong>{sheet.sheet_name}</strong> · 原表去重后 {sheet.file_unique_count} 件，与活动相同 {sheet.matched_count} 件</p>
-      <Differences label="原表有，活动缺少" items={sheet.missing_in_activity}/>
-      <Differences label="活动有，原表没有" items={sheet.extra_in_activity}/>
-    </div>)}
-  </>;
-}
-
-function Differences({label, items}: {label: string; items: string[]}) {
-  const count = label + ' ' + items.length + ' 件';
-  if (!items.length) return <p>{count}</p>;
-  return <details><summary>{count}，查看全部编号</summary>
-    <div className="anf-browser-codes" tabIndex={0} role="region" aria-label={label}>{items.join('\n')}</div>
-  </details>;
 }

@@ -11,22 +11,68 @@
     ANF: ['e4df136a99874a164cf5910e8f8921c9', 'ANF0S01'],
     HCO: ['ac21743329a6a4f80f7be4438c19c5ef', 'HCO0S01']
   };
-  async function authorized({brand, preparation_id, preview_sha256}, signal) {
+  async function authorized({brand, preparation_id, preview_sha256, activityId}, signal, claim) {
     const [brandId, shopId] = scopes[brand];
     const url = origin + '/api/p4/v1/anf/browser-comparisons?brand_id=' + brandId +
       '&application_id=p4-anf-hco-review&shop_id=' + shopId;
     try {
       const response = await fetch(url, {
         method: 'GET', credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-        headers: {'X-Anf-Preparation': preparation_id, 'X-Anf-Preview': preview_sha256}
+        headers: {'X-Anf-Preparation': preparation_id, 'X-Anf-Preview': preview_sha256,
+          ...(claim ? {'X-Anf-Job':'get','X-Anf-Claim':claim} : {})}
       });
       if (signal.aborted || response.status !== 200) return false;
       const result = await response.json();
+      if (claim) return !signal.aborted && result?.status === 'RUNNING' && result.brand === brand &&
+        result.preparation_id === preparation_id && result.preview_sha256 === preview_sha256 && result.activity_id === activityId;
       return !signal.aborted && result?.authorized === true && result.brand === brand &&
         result.preparation_id === preparation_id && result.preview_sha256 === preview_sha256;
     } catch {
       return false;
     }
+  }
+
+  if (location.href === origin + '/downloads#anf-job') {
+    const port = chrome.runtime.connect({name:'anf-task'});
+    const control = new AbortController();
+    const {signal} = control;
+    let binding, claim;
+    const pulse = setInterval(() => { if (!signal.aborted) port.postMessage({kind:'pulse'}); }, 10000);
+    const send = data => post({type:'OPS_ANF_WORKER_REPLY', data});
+    function end(data) {
+      if (signal.aborted) return;
+      control.abort();
+      clearInterval(pulse);
+      port.disconnect();
+      if (data) send(data);
+    }
+    const reject = () => end({kind:'result',ok:false,message:denied});
+    port.onDisconnect.addListener(() => end({kind:'result',ok:false,message:lost}));
+    port.onMessage.addListener(async data => {
+      if (signal.aborted) return;
+      if (data.kind === 'binding' && !binding) binding = data;
+      if (data.kind === 'result') {
+        if (data.ok && (!binding || !claim || !await authorized(binding, signal, claim))) return reject();
+        return end(data);
+      }
+      send(data);
+    });
+    window.addEventListener('message', async e => {
+      if (e.source !== window || e.origin !== origin || e.data?.type !== 'OPS_ANF_WORKER') return;
+      const {kind} = e.data;
+      if (signal.aborted && kind === 'identify') return send({kind:'result',ok:false,message:'请从复查工作台重新打开任务。'});
+      if (signal.aborted) return;
+      if (kind === 'identify') port.postMessage({kind});
+      if (kind === 'start' && !claim && binding) {
+        if (!/^[a-f0-9]{32}$/.test(e.data.claim_id)) return reject();
+        claim = e.data.claim_id;
+        if (!await authorized(binding, signal, claim)) return reject();
+        if (!signal.aborted) port.postMessage({kind});
+      }
+      if (kind === 'stop') end();
+    });
+    window.addEventListener('pagehide', () => end(), {once:true});
+    return;
   }
 
   window.addEventListener('message', async event => {
@@ -42,7 +88,7 @@
       post({type: 'OPS_ANF_READY_V1', requestId, version: chrome.runtime.getManifest().version});
       return;
     }
-    if (type !== 'OPS_ANF_COLLECT_V1') return;
+    if (type !== 'OPS_ANF_COLLECT_V1' && type !== 'OPS_ANF_JOB_V1') return;
     if (!['ANF', 'HCO'].includes(brand) || typeof activityId !== 'string' || !/^P[0-9]{1,79}$/.test(activityId)) {
       fail(requestId, '请核对品牌和以 P 开头的活动编号。');
       return;
@@ -50,6 +96,16 @@
     if (typeof preparation_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(preparation_id) ||
         typeof preview_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(preview_sha256)) {
       fail(requestId, denied);
+      return;
+    }
+    if (type === 'OPS_ANF_JOB_V1') {
+      let ok = false;
+      try {
+        if (await authorized({brand, preparation_id, preview_sha256}, new AbortController().signal)) {
+          ok = await chrome.runtime.sendMessage({kind:'start-job', brand, activityId, preparation_id, preview_sha256}) === true;
+        }
+      } catch { /* no acknowledgment */ }
+      post({type:'OPS_ANF_JOB_ACK_V1', requestId, ok});
       return;
     }
     if (active) {

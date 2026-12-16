@@ -154,4 +154,4 @@ bash scripts/base-system.sh
 
 ## AF / HCO 浏览器商品核对试用
 
-AF 与 HCO 活动页面在原表预览后可用普通 Chrome 插件做只读商品核对。入口在员工机下载页，范围和验收边界见 [插件说明](frontend/anf-extension/README.md)。
+AF 与 HCO 活动页面在原表预览后可用普通 Chrome 插件创建只读商品核对任务，在品牌复查工作台查进度和差异。入口在员工机下载页，范围和验收边界见 [插件说明](frontend/anf-extension/README.md)。

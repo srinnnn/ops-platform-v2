@@ -232,7 +232,7 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
       const next: PreparationRecord = {scope:{...scope},file:source,key:crypto.randomUUID(),attempted:false};
       storePreparationRecord(next,row); row = next;
     }
-    const key = row.key;
+    let key = row.key;
     const sendOriginal = () => {
       onStage?.('sending');
       const body = new FormData(); body.set('file',file); body.set('selection','{}');
@@ -248,6 +248,12 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
       if (!record(lookup) || lookup.status !== 'FOUND' || !record(lookup.inspection)) throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
       data = lookup.inspection;
       const draft = lookup.inspection.preparation;
+      if (lookup.browser_job !== undefined || lookup.inspection.browser_job !== undefined) {
+        responseScope(lookup.scope,scope);
+        if (lookup.browser_job !== true || lookup.inspection.browser_job !== true || lookup.task !== null ||
+            !record(draft) || draft.original_state !== 'VERIFIED' ||
+            anfCanonical(lookup.preparation) !== anfCanonical(draft)) throw invalid();
+      }
       // Only a matching, unfrozen draft with no reserved upload may receive the file again.
       if (record(draft) && draft.original_state === 'NOT_STAGED') {
         metadata(data,scope,source);
@@ -270,8 +276,23 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
     const expectedTask = resumedTask ?? row.preparation?.task_id;
     if (expectedTask && data.preparation.task_id !== expectedTask) throw invalid();
     if (data.preparation.original_state !== 'VERIFIED') throw new Error('正在核对原表归档，请稍后再次点击“读取原表”。');
-    const result = validateInspection(data);
+    let result = validateInspection(data);
     if (draftSheets && anfCanonical(draftSheets) !== anfCanonical(result.sheets)) throw invalid();
+    if (data.browser_job !== undefined) {
+      // A lost create response can leave a consumed key behind. Only an explicit workbook read
+      // starts a new draft. Never create or reconnect a browser job here.
+      if (data.browser_job !== true) throw invalid();
+      signal.throwIfAborted();
+      const previousId = data.preparation.task_id;
+      key = crypto.randomUUID();
+      const next = {scope:{...scope},file:source,key,attempted:true};
+      storePreparationRecord(next,row); row = next;
+      data = await sendOriginal();
+      metadata(data,scope,source); preparationIdentity(data.preparation,scope,key);
+      if (data.browser_job !== undefined || data.preparation.task_id === previousId ||
+          data.preparation.original_state !== 'VERIFIED') throw invalid();
+      result = validateInspection(data);
+    }
     storePreparationRecord({...row,preparation:data.preparation},row);
     return result;
   });

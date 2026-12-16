@@ -12,6 +12,7 @@
   const text = node => node.innerText.trim();
   const same = (a, b) => a.length === b.length && a.every((code, i) => code === b[i]);
   class ReadError extends Error {}
+  class LoginError extends ReadError {}
   function requireFact(condition, message) {
     if (!condition) throw new ReadError(message);
   }
@@ -87,15 +88,13 @@
     function check() {
       signal.throwIfAborted();
       requireFact(Date.now() < deadline, '商品读取超时。请检查先锋登录状态和商品范围后重试。');
-      requireFact(!find(document, 'input[type="password"], .ant-message-error, .ant-alert-error, ' +
-        '.ant-notification-notice-error, .ant-modal-confirm-error, .ant-form-explain-error').length &&
-        !find(document, '[role="alert"], [role="dialog"], .ant-message, .ant-notification-notice')
-          .some(node => /重新登录|请登录|登录已?过期|登录已?失效|会话已?过期|登录超时|请求失败|加载失败|查询失败/.test(text(node))),
-        '先锋提示登录失效或读取出错。请确认登录有效，重新打开活动详情后再读取。');
+      const state = sessionState();
+      if (state === 'login') throw new LoginError('先锋登录失效，请完成登录后重新核对商品范围。');
+      requireFact(!state, '先锋提示权限不足或读取出错。请确认登录有效，重新打开活动详情后再读取。');
       requireFact(inspect(request) === 'matched', '先锋店铺或活动详情已变化，读取已停止。' + refresh);
     }
     // Observe before clicking so even a synchronous table refresh is accounted for.
-    function observe(control, read, timeoutMessage) {
+    function observe(control, read, timeoutMessage, openMenu = false) {
       return new Promise((resolve, reject) => {
         const observer = new MutationObserver(test);
         const timeout = setTimeout(() => finish(new ReadError(timeoutMessage())), 30000);
@@ -119,7 +118,13 @@
           signal.addEventListener('abort', cancel, {once: true});
           observer.observe(document.body, {childList: true, characterData: true, attributes: true,
             attributeFilter: ['class', 'style', 'disabled', 'aria-disabled'], subtree: true});
-          click(control);
+          if (openMenu) {
+            // The Ant selector opens on mousedown, older versions open on click.
+            requireFact(visible(control) && !control.closest('a[href],button,form,[disabled],[aria-disabled="true"]'),
+              '无法选择每页条数。' + refresh);
+            control.dispatchEvent(new window.MouseEvent('mousedown', {bubbles: true, button: 0}));
+            if (control.isConnected && control.getAttribute('aria-expanded') !== 'true') click(control);
+          } else click(control);
         } catch (error) { finish(error); }
       });
     }
@@ -164,8 +169,42 @@
       return load(control, 1, previous, true);
     }
 
+    async function hundred(first) {
+      if (first.last || first.size === 100 || first.codes.length >= 100) return first;
+      const root = dialog();
+      const changers = find(first.pager, '.ant-pagination-options-size-changer');
+      if (!changers.length) return first;
+      const message = '未能切换到每页 100 条。请在商品预览中选择每页 100 条，回到首页后重试。';
+      requireFact(changers.length === 1, message);
+      const changer = changers[0];
+      const trigger = find(changer, '.ant-select-selection, .ant-select-selector')[0] || changer;
+      if (!trigger.matches('.ant-select-selection, .ant-select-selector, [role="combobox"]') &&
+          !trigger.querySelector('[role="combobox"]')) return first;
+      const existing = new Set(find(document, '[role="option"], .ant-select-item-option'));
+      progress('正在切换到每页 100 条。');
+      const option = await observe(trigger, () => {
+        requireFact(dialog() === root && root.contains(changer), message);
+        const owner = changer.querySelector('[aria-controls],[aria-owns]') || changer;
+        const listId = owner.getAttribute('aria-controls') || owner.getAttribute('aria-owns');
+        const list = listId && document.getElementById(listId);
+        const menu = list?.closest('.ant-select-dropdown') || list;
+        const candidates = find(menu || document, '[role="option"], .ant-select-item-option')
+          .filter(node => !existing.has(node) && /^每页\s*100\s*条$/.test(text(node)));
+        requireFact(candidates.length <= 1, message);
+        return candidates[0];
+      }, () => message, true);
+      return observe(option, () => {
+        requireFact(dialog() === root, refresh);
+        const page = snapshot(root, 1);
+        if (!page || page.size !== 100 || page.codes.length !== Math.min(100, first.total)) return;
+        requireFact(page.total === first.total && same(first.codes, page.codes.slice(0, first.codes.length)),
+          '切换分页后商品范围发生变化。' + refresh);
+        return page;
+      }, () => message);
+    }
+
     progress('正在读取商品预览。');
-    let page = await preview();
+    let page = await hundred(await preview());
     const total = page.total;
     const size = page.size || page.codes.length;
     const lastNumber = Math.ceil(total / size);
@@ -185,14 +224,14 @@
       seen.add(key);
       pages.push({number: page.number, codes: page.codes});
       count += page.codes.length;
-      progress('已读取商品 ' + count + ' / ' + total + ' 条。');
+      progress('已读取商品 ' + count + ' / ' + total + ' 条。第 ' + page.number + ' / ' + lastNumber + ' 页。');
       if (page.last) break;
       page = await load(page.next, page.number + 1, page);
     }
     requireFact(count === total, '读取条数与预览总数不符。' + refresh);
 
     progress('正在重新读取商品首尾页。');
-    let verify = await preview(lastNumber > 1 ? page : undefined);
+    let verify = await hundred(await preview(lastNumber > 1 ? page : undefined));
     validate(verify);
     const first_codes = verify.codes;
     requireFact(same(first_codes, pages[0].codes), '商品首页已变化。' + refresh);
@@ -212,9 +251,123 @@
     return capture;
   }
 
+  // Navigation is reserved for the worker's own tab. A probe never changes a user tab.
+  let navigation;
+  function sessionState() {
+    if (/^\/(?:login|signin)(?:\/|$)/i.test(location.pathname) ||
+        find(document, 'input[type="password"], input[autocomplete="one-time-code"]').length) return 'login';
+    const notices = find(document, '[role="alert"],[role="dialog"],.ant-message,.ant-notification-notice,.ant-result,.ant-alert,.ant-form-explain-error');
+    if (notices.some(node => /重新登录|请登录|登录已?过期|登录已?失效|会话已?过期|登录超时|请先登录/.test(text(node)))) return 'login';
+    if (/^\/(?:403|forbidden)(?:\/|$)/i.test(location.pathname) ||
+        notices.some(node => /无权|没有权限|无权限|暂无权限|禁止访问|权限不足/.test(text(node)))) return 'denied';
+    if (find(document, '.ant-message-error,.ant-notification-notice-error,.ant-alert-error,.ant-modal-confirm-error,.ant-form-explain-error').length ||
+        notices.some(node => /请求失败|加载失败|查询失败/.test(text(node)))) return 'error';
+  }
+
+  function navigate(request) {
+    const {brand, activityId} = request;
+    if (typeof request.allowSwitch !== 'boolean' || location.origin !== origin || !['ANF', 'HCO'].includes(brand) ||
+        typeof activityId !== 'string' || !/^P[0-9]{1,79}$/.test(activityId)) return 'error';
+    if (busy) return 'loading';
+    const state = sessionState();
+    if (state) {
+      if (state === 'login') navigation = undefined;
+      return state;
+    }
+    if (!navigation) navigation = {brand, activityId};
+    const job = navigation;
+    if (job.brand !== brand || job.activityId !== activityId) return 'error';
+    if (!['/marketing/promotion/list', '/marketing/promotion/detail', '/dashboard', '/'].includes(location.pathname)) return 'error';
+    if (find(document, '.ant-spin-spinning,[role="dialog"]').length) return 'loading';
+    const selected = find(document, '.unex-org-select .ant-select-selection-selected-value');
+    if (selected.length !== 1 || !text(selected[0])) return 'loading';
+    const shop = shops[brand].name;
+    if (text(selected[0]) !== shop) {
+      if (job.filled || job.opened) return 'error';
+      if (!request.allowSwitch || job.switching) return 'shop';
+      const boxes = find(document, '.unex-org-select [role="combobox"]');
+      if (boxes.length !== 1) return 'shop';
+      const box = boxes[0];
+      if (!job.menu) {
+        if (find(document, '[role="option"]').length) return 'error';
+        job.menu = box;
+        click(box);
+        return 'shop';
+      }
+      if (box !== job.menu) return 'error';
+      const listId = box.getAttribute('aria-controls') || box.getAttribute('aria-owns');
+      const list = listId && document.getElementById(listId);
+      if (listId && !list) return 'shop';
+      const options = find(list || document, '[role="option"]');
+      if (!options.length) return 'shop';
+      const target = options.filter(node => {
+        const label = text(node).replace(/\s+/g, '');
+        return label === shop || label === shop + '店铺';
+      });
+      if (target.length !== 1 || target[0].matches('[aria-disabled="true"],[disabled],.ant-select-dropdown-menu-item-disabled')) return 'denied';
+      job.switching = true;
+      click(target[0]);
+      return 'shop';
+    }
+    // Never reuse rows rendered before the store change. Worker reloads the list.
+    if (job.menu || location.pathname === '/dashboard' || location.pathname === '/') return 'other';
+    const mains = find(document, 'main');
+    if (mains.length !== 1) return 'loading';
+    const main = mains[0];
+    if (location.pathname === '/marketing/promotion/detail' || job.opened) {
+      if (location.pathname === '/marketing/promotion/detail') {
+        const params = new window.URLSearchParams(location.search);
+        if (params.get('id') !== activityId || params.get('isView') !== 'true') return 'error';
+      }
+      const detail = inspect(request);
+      if (detail === 'shop') return 'denied';
+      return detail === 'matched' ? 'matched' : 'loading';
+    }
+
+    const items = find(main, 'form .ant-form-item').filter(item =>
+      /^促销ID[:：]$/.test(text(item).replace(/\s+/g, '')));
+    if (items.length !== 1) return 'loading';
+    const fields = find(items[0], 'input:not([type]),input[type="text"],input[type="search"]');
+    const pager = find(main, '.ant-pagination');
+    if (fields.length !== 1 || fields[0].disabled || fields[0].readOnly || pager.length !== 1) return 'loading';
+    const input = fields[0];
+    if (!job.filled) {
+      job.filled = input;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, activityId);
+      input.dispatchEvent(new window.Event('input', {bubbles: true}));
+      return 'loading';
+    }
+    if (input !== job.filled || input.value !== activityId) return 'error';
+    const rows = find(main, 'tr.ant-table-row');
+    const unique = /共\s*1\s*条/.test(text(pager[0])) && rows.length === 1 &&
+      rows[0].getAttribute('data-row-key') === activityId &&
+      find(rows[0], 'td').some(cell => text(cell) === activityId);
+    if (!job.queried || !unique && !job.retried && Date.now() - job.queried >= 15000) {
+      const buttons = find(main, 'button').filter(button => text(button).replace(/\s+/g, '') === '查询');
+      if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true') return 'loading';
+      const form = buttons[0].closest('form');
+      if (form && form !== input.form) return 'error';
+      job.retried = Boolean(job.queried);
+      job.queried = Date.now();
+      buttons[0].click();
+      return 'loading';
+    }
+    if (!unique) return job.retried && Date.now() - job.queried >= 15000 ? 'error' : 'loading';
+    const view = find(rows[0], 'a,button,[role="button"]').filter(node => text(node) === '查看');
+    if (view.length !== 1) return 'error';
+    job.opened = true;
+    click(view[0]);
+    return 'loading';
+  }
+
   let busy = false;
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (sender.id === chrome.runtime.id && !sender.tab && message?.kind === 'probe') reply(inspect(message));
+    if (sender.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.kind === 'probe') reply(sessionState() || inspect(message));
+    if (message?.kind === 'navigate') {
+      try { reply(navigate(message)); } catch { reply('error'); }
+    }
   });
   chrome.runtime.onConnect.addListener(port => {
     if (port.name !== 'anf-pioneer' || port.sender?.id !== chrome.runtime.id || port.sender.tab) {
@@ -234,7 +387,10 @@
         const capture = await collect(request, controller.signal, message => send({kind: 'progress', message}));
         send({kind: 'result', ok: true, capture});
       } catch (error) {
-        send({kind: 'result', ok: false, message: error instanceof ReadError ? error.message : '无法确认商品预览内容。' + refresh});
+        if (error instanceof LoginError) {
+          navigation = undefined;
+          send({kind: 'result', ok: false, reason: 'login', message: error.message});
+        } else send({kind: 'result', ok: false, message: error instanceof ReadError ? error.message : '无法确认商品预览内容。' + refresh});
       } finally {
         busy = false;
       }

@@ -16,6 +16,7 @@ import {getPendingValidation,startValidationSubmission,resumeValidationSubmissio
 import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
+import AnfJobHistory from './AnfJobHistory';
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -54,6 +55,9 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
       </li>)}</ul>}
+    {module==='P4' && applications.some(app=>app.application_id==='p4-anf-hco-review' && app.actions.includes('execute')) &&
+      (brand==='ac21743329a6a4f80f7be4438c19c5ef'||brand==='e4df136a99874a164cf5910e8f8921c9') &&
+      <AnfJobHistory key={brand} brand={brand==='ac21743329a6a4f80f7be4438c19c5ef'?'HCO':'ANF'}/>}
   </section>;
 }
 

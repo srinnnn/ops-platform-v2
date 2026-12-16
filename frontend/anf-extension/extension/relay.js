@@ -6,6 +6,7 @@ const openHint = '请在同一浏览器登录先锋，选择对应店铺，按�
 const refreshHint = '无法核实先锋页面。请关闭多余的先锋页，刷新保留的页面并重新打开活动详情。';
 
 chrome.runtime.onConnect.addListener(port => {
+  if (port.name === 'anf-task') return;
   const sender = port.sender;
   if (port.name !== 'anf-portal' || sender?.id !== chrome.runtime.id || sender.frameId !== 0 ||
       !sender.tab || sender.origin !== portalOrigin || !sender.url?.startsWith(portalOrigin + '/')) {
@@ -66,3 +67,5 @@ chrome.runtime.onConnect.addListener(port => {
     }
   });
 });
+
+if (typeof importScripts === 'function') importScripts('jobs.js');

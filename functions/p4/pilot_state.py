@@ -60,7 +60,7 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
@@ -129,6 +129,17 @@ def transfer_coupon_review(state, task, files, content):
     return state.mutate(task['task_id'], record)
 
 
+BROWSER_JOB_FIELDS = ("preparation_id", "preview_sha256", "activity_id", "task_name",
+                      "brand", "status", "stage", "read", "total", "expires_at")
+
+
+def browser_summary(task):
+    job = task.get("_browser_job")
+    if not job or task.get("preparation_state") != "DRAFT" or task.get("tool") != "anf":
+        return {}
+    return {"browser_job": {k: job[k] for k in BROWSER_JOB_FIELDS}}
+
+
 def projection(task):
     public = public_task(task, archive_snapshot(task))
     keys = (
@@ -145,7 +156,7 @@ def projection(task):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
                  "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
-    return {**{key: public[key] for key in keys if key in public}, 'review_input': review_input(task)}
+    return {**{key: public[key] for key in keys if key in public}, 'review_input': review_input(task), **browser_summary(task)}
 
 
 class LocalPilotState:
@@ -201,6 +212,21 @@ class LocalPilotState:
 
     def snapshot(self, task):
         return coupon_archive_snapshot(task, self.archive.snapshot(task["task_id"]))
+
+    def browser_jobs(self, owner, scope):
+        with self.store.lock:
+            rows = self.store.db.execute(
+                """SELECT id FROM tasks WHERE owner=? AND json_extract(body,'$.brand_id')=?
+                   AND json_extract(body,'$.application_id')=? AND json_extract(body,'$.shop_id')=?
+                   AND json_extract(body,'$.preparation_state')='DRAFT'
+                   AND json_extract(body,'$._browser_job') IS NOT NULL ORDER BY rowid DESC""",
+                (owner, scope['brand_id'], scope['application_id'], scope['shop_id']),
+            ).fetchall()
+            for (tid,) in rows:
+                task = self.get(tid)
+                if task['employee_id'] != owner or any(task.get(k) != v for k, v in scope.items()):
+                    raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+                yield browser_summary(task)['browser_job']
 
     def listing(self, owner, brand, app, shops, cursor):
         with self.store.lock:
@@ -373,6 +399,33 @@ class CorePilotState:
 
     def snapshot(self, task):
         return archive_snapshot(task)
+
+    def browser_jobs(self, owner, scope):
+        # Core lists newest first with a decreasing sequence cursor. Keep
+        # drafts out of the employee dispatch listing and never fetch payloads.
+        client = self.clients[scope["brand_id"], scope["application_id"]]
+        cursor = "0"
+        while True:
+            result = self._call(client.list, owner, cursor)
+            for row in result["items"]:
+                view = row["summary"]
+                if "browser_job" not in view:
+                    continue
+                job = view["browser_job"]
+                if (row["employee_id"] != owner or view.get("employee_id") != owner
+                        or view.get("task_id") != row["task_id"] or view.get("pilot") != 1
+                        or view.get("tool") != "anf" or view.get("preparation_state") != "DRAFT"
+                        or any(view.get(k) != v for k, v in scope.items())
+                        or not isinstance(job, dict) or set(job) != set(BROWSER_JOB_FIELDS)
+                        or job["brand"] != scope["brand"] or job["preparation_id"] != row["task_id"]):
+                    raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+                yield job
+            following = result["next_cursor"]
+            if following is None:
+                return
+            if int(following) <= 0 or (cursor != "0" and int(following) >= int(cursor)):
+                raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+            cursor = following
 
     def listing(self, owner, brand, app, shops, cursor):
         while True:

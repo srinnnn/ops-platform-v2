@@ -3,13 +3,13 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "8f9d337931fc43b9bc42f4487b2c3b53e16e1ae4",
-  "source_commit": "8f9d337931fc43b9bc42f4487b2c3b53e16e1ae4",
-  "source_tree_id": "e3d3d1ae7cd9cda5e0b227e184f4e33fed237b90",
+  "source_ref": "b55eb9c956fa0167db584b85afe1fe6c903a1942",
+  "source_commit": "b55eb9c956fa0167db584b85afe1fe6c903a1942",
+  "source_tree_id": "658bcc88fade3c12c906d4b784307fb5ae87b5b3",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "d17dcc9c7062f7d985d8fbb186c36a038ce4def6",
+      "source_tree_id": "340bb5fdfeb6ec9c7b6badbfd3ed924f8f187a60",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -1223,7 +1223,7 @@
       "path": "backend/docs/openapi.json",
       "component_path": "docs/openapi.json",
       "mode": "100644",
-      "git_object_id": "8585b105e8d08e7ae3e5e8a26e0f0e69fada321f",
+      "git_object_id": "ff9aa6f19f08be9167409587fc6e1d0d02dbec44",
       "company_mode": null,
       "company_git_object_id": null
     },

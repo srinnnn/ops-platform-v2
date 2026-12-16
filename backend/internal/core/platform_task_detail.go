@@ -55,6 +55,13 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	if err := verify(); err != nil {
 		return nil, err
 	}
+	expired, err := expiredCouponPickups(db, []Execution{ex}, now())
+	if err != nil {
+		return nil, err
+	}
+	if expired[ex.ID] {
+		task.State = "EXPIRED"
+	}
 	names, err := readExecutionDisplayNames(db, []string{ex.ID})
 	if err != nil {
 		return nil, err

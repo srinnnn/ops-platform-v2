@@ -406,6 +406,18 @@ const recorded={...task,...registeredShop,execution_id:'exec1',state:'QUEUED',pa
 const employeeDetail=<EnrolledReview shops={[registeredShop]} employee={task.employee_id} actions={actions} onDenied={()=>{}}
   openTask={task.task_id} expectedExecution={recorded.execution_id}/>;
 
+it.each([true,false])('服务端确认采集过期后不再轮询或引导启动，预约 %s',async scheduled=>{
+  vi.useFakeTimers();
+  const fetcher=vi.fn(async()=>Response.json({...recorded,state:'EXPIRED',execution_state:'EXPIRED',
+    schedule_id:scheduled?'schedule':undefined,scheduled_for:scheduled?'2099-01-01T01:00:00Z':undefined}));
+  vi.stubGlobal('fetch',fetcher);
+  await act(async()=>{render(employeeDetail);});
+  expect(screen.getByText(scheduled?/预约采集已过期/:/本次采集授权已过期/)).toBeTruthy();
+  expect(screen.queryByText('待核对')).toBeNull();
+  await act(async()=>vi.advanceTimersByTimeAsync(12000));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it('原任务轮询从已登记到逐券核对再到结束，不重置未提交意见、不重复启动',async()=>{
   vi.useFakeTimers();
   const result={outcome:'UNKNOWN',records:[{key:'C1',status:'pending'},{key:'C2',status:'pending'}]};

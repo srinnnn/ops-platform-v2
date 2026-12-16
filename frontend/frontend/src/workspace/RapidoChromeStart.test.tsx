@@ -132,6 +132,17 @@ it.each(['AUTO','STORE_BUSY','EXPIRED','UNAVAILABLE','AUTHORIZED','bad'])('已�
   expect(screen.queryByRole('link')).toBeNull();
   expect(request.mock.calls.map(([url])=>url)).toEqual([status]);
 });
+it('按服务端原单授权过期回执提示重新预约，不根据电脑时间推断',async()=>{
+  vi.useFakeTimers();
+  const config=setup();
+  config.state='EXPIRED';
+  await open(scheduled);
+  expect(screen.getByText(/预约采集已过期.*重新预约/)).toBeTruthy();
+  await act(async()=>vi.advanceTimersByTimeAsync(12000));
+  expect(request.mock.calls.map(([url])=>url)).toEqual([status]);
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
 it('服务未开通时不提示设备就绪，也不引导安装',async()=>{
   const config=setup();
   config.deny=true;

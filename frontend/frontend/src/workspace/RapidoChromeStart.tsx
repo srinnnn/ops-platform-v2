@@ -46,6 +46,8 @@ function keyOf(d:ReviewComputer) {
   return [d.binding_id, d.resource_id, d.resource_generation, d.device_name].join(':');
 }
 
+export const expiredPickup = '本单预约采集已过期，系统不会再自动领取。请核对原任务记录，仍需采集时重新预约。';
+
 export default function RapidoChromeStart({task, employee, disabled, manualUrl}:Props) {
   if (!isRapidoCoupon(task,employee) || task.result || task.capture_sha256 || !task.execution_id ||
       !id.test(task.execution_id) || !/^[a-f0-9]{32}$/.test(task.task_id) ||
@@ -165,6 +167,7 @@ function ApprovalForm({employee,task,execution,due,disabled,coupons,scheduled,ma
   }
 
   if (busy || view.status==='CHECKING') return <p role="status">正在核对本单授权…</p>;
+  if (view.status==='EXPIRED'&&due) return <p role="status">{expiredPickup}</p>;
   if (view.status!=='MANUAL') return <p role="status">{view.status==='AUTO'&&due&&scheduled
     ? '本单已登记预约采集，请在 '+new Date(due).toLocaleString('zh-CN')+' 保持指定浏览器运行。'
     : messages[view.status]}</p>;

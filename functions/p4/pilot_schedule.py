@@ -122,19 +122,28 @@ def projected_schedule(workspace,request,task):
                 return {**task, 'state': 'PREPARED', 'schedule_rejection': rejection}
         return {**task,'state':'UNKNOWN'}
     result={**task,'schedule_id':receipt['schedule_id'],'execution_id':receipt['execution_id'],'schedule_status':receipt['status']}
-    if task['state'] in ('AWAITING_ORIGINAL','PREPARED','SCHEDULED','BLOCKED','CANCELLED','UNKNOWN'):
+    coupon = (source.get('tool') == 'rapido' and source.get('operation') == 'coupon'
+              and source.get('application_id') == 'p4-rapido-review')
+    if (task['state'] in ('AWAITING_ORIGINAL','PREPARED','SCHEDULED','BLOCKED','CANCELLED','UNKNOWN')
+            or coupon and task['state'] == 'QUEUED' and receipt['status'] == 'DISPATCHED'):
         result['state']={'DISPATCHED':'QUEUED'}.get(receipt['status'],receipt['status'])
         if receipt['status']=='DISPATCHED':
             devices=workspace.authority.devices(task['brand_id'],task['application_id'])
             with devices.session(request) as client:
                 response=client.get('my-review-executions/'+task['task_id'],params={
                     'brand_id':task['brand_id'],'application_id':task['application_id']})
+                # Viewing a schedule does not imply permission to execute it.
+                if coupon and response.status_code in (403, 404):
+                    return {**result, 'state': 'UNKNOWN'}
                 response.raise_for_status()
                 execution=response.json()
             if (not isinstance(execution,dict) or execution.get('task_id')!=task['task_id']
                     or execution.get('execution_id')!=receipt['execution_id'] or execution.get('source_application')!='ops-p4-review'):
                 raise HTTPException(503,'SCHEDULE_RECEIPT_MISMATCH')
             status=execution.get('dispatch_state')
+            if status == 'EXPIRED' and coupon:
+                result['state'] = status
+                return result
             result['state']=status if status in ('QUEUED','CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED',
                 'UPLOAD_PENDING','VALIDATING','FAILED','CANCELLED') else 'UNKNOWN'
     return result

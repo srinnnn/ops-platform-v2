@@ -1,6 +1,6 @@
 import './three-brand-review.css';
 import {OriginalCollectionLink,OriginalReviewEntry} from './OriginalReviewEntry';
-import RapidoChromeStart,{isRapidoCoupon,isRapidoCouponShop} from './RapidoChromeStart';
+import RapidoChromeStart,{expiredPickup,isRapidoCoupon,isRapidoCouponShop} from './RapidoChromeStart';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow} from './reviewTaskSubmission';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -136,7 +136,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
     if(!rapidoCoupon||!task?.execution_id||busy||suspended||recovering||
-      ['COMPLETED','EXECUTION_COMPLETED','CANCELLED','FAILED'].includes(task.execution_state??task.state))return;
+      ['COMPLETED','EXECUTION_COMPLETED','CANCELLED','FAILED','EXPIRED'].includes(task.execution_state??task.state))return;
     const original=task;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -256,8 +256,8 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
       <button className="daily-primary">{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并读取原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理… 已等待 {waitingSeconds} 秒</p>}
     {!openTask&&<section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
-      {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>}
-    {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{statuses[task.result?.status??task.result?.outcome??task.state]??'待核对'}</p>
+      {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}{t.state==='EXPIRED'&&t.operation==='coupon'&&tool==='rapido'?' · 已过期':''}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>}
+    {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4>{rapidoCoupon&&task.state==='EXPIRED'&&!task.result?<p role="status">{task.scheduled_for?expiredPickup:'本次采集授权已过期，请核对原任务记录。'}</p>:<p>{statuses[task.result?.status??task.result?.outcome??task.state]??'待核对'}</p>}
       {rapidoCoupon&&pollFailed&&<p role="status">原任务进度暂未核实，正在重查。请勿重复提交。</p>}
       {rapidoCoupon&&!reviewLocked&&canWrite&&!suspended&&(!flow||settingsReady)&&!recovering&&
         <RapidoChromeStart task={task} employee={employee} disabled={busy||pollFailed}

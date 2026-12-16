@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -107,6 +108,62 @@ func platformExecutionState(ex Execution, at time.Time) string {
 	return ex.State
 }
 
+// Only confirmed Chrome coupon appointments have a pickup deadline. A manual
+// schedule, a different assignment or a claimed execution keeps its own state.
+// Read in batches before counts and filtering, leaving the stored execution intact.
+func expiredCouponPickups(db *gorm.DB, rows []Execution, at time.Time) (map[string]bool, error) {
+	candidates := map[string]Execution{}
+	ids := []string{}
+	for _, e := range rows {
+		if e.SourceApplication == "ops-p4-review" && e.Kind == "EMPLOYEE_AGENT" && e.State == "QUEUED" && e.ResourceID == "" && e.LeaseID == "" && e.Fence == 0 && rapidoScope(e.BrandID, mapString(e.Envelope, "application_id")) {
+			ids = append(ids, e.ID)
+			candidates[e.ID] = e
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	db = db.Session(&gorm.Session{NewDB: true})
+	var migration SchemaMigration
+	if err := db.Select("version").Take(&migration, "version = ?", scheduleSchema).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var plans []reviewSchedule
+	if err := db.Select("execution_id,employee_id,task_id,brand_id,application_id,due_at").Where("execution_id IN ? AND status = ? AND due_at <= ?", ids, "DISPATCHED", at.Add(-scheduledPickupWindow)).Find(&plans).Error; err != nil {
+		return nil, err
+	}
+	keys := []string{}
+	byKey := map[string]reviewSchedule{}
+	for _, s := range plans {
+		e, ok := candidates[s.ExecutionID]
+		if !ok || s.EmployeeID != e.EmployeeID || s.BrandID != e.BrandID || s.ApplicationID != mapString(e.Envelope, "application_id") || s.TaskID != mapString(e.Envelope, "task_id") || !scheduledPickupExpired(s, e, at) {
+			continue
+		}
+		key := reviewSourceKeyFor(reviewStartScope, s.ExecutionID)
+		keys = append(keys, key)
+		byKey[key] = s
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var records []IdempotencyRecord
+	if err := db.Select("key_hash,response,request_hash").Where("key_hash IN ?", keys).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	expired := map[string]bool{}
+	for _, record := range records {
+		s, ok := byKey[record.KeyHash]
+		var in reviewStart
+		if ok && json.Unmarshal([]byte(record.Response), &in) == nil && digest(in) == record.RequestHash && in.ExecutionID == s.ExecutionID && in.TaskID == s.TaskID && in.BrandID == s.BrandID && in.ApplicationID == s.ApplicationID && in.ChromeRapidoCoupon && in.ScheduledReviews && matchingChromeDue(in, s.DueAt) {
+			expired[s.ExecutionID] = true
+		}
+	}
+	return expired, nil
+}
+
 // Keyset batches release the result set before additional authorization reads.
 func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit func(Execution, platformTask) (bool, error)) error {
 	if brand := q.Get("brand_id"); brand != "" {
@@ -139,6 +196,10 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 		if err != nil {
 			return err
 		}
+		expired, err := expiredCouponPickups(db, rows, at)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			moduleID := serviceModules[row.SourceApplication]
 			app := mapString(row.Envelope, "application_id")
@@ -149,7 +210,11 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 			if !validID(task) {
 				task = ""
 			}
-			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: platformExecutionState(row, at), Created: row.CreatedAt, moduleID: moduleID})
+			state := platformExecutionState(row, at)
+			if expired[row.ID] {
+				state = "EXPIRED"
+			}
+			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: state, Created: row.CreatedAt, moduleID: moduleID})
 			if stop || err != nil {
 				return err
 			}

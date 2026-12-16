@@ -468,3 +468,67 @@ func TestChromeRapidoManualStatusIndependentOfChrome(t *testing.T) {
 		t.Fatal("already approved Chrome job became available for manual start", got)
 	}
 }
+
+func TestChromeRapidoPickupDeadlineProjection(t *testing.T) {
+	c := newCouponClient(t, true)
+	db := c.a.DB
+	c.poll(t, portableTestProof(t), "")
+	due := now().Add(10 * time.Minute)
+	in := c.create(t, "coupon", due)
+	c.send(t, "POST", startPath, c.login, "", in, 200)
+	var e Execution
+	if err := db.Take(&e, "id = ?", in.ExecutionID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&reviewSchedule{}).Where("execution_id = ?", in.ExecutionID).Update("status", "DISPATCHED").Error; err != nil {
+		t.Fatal(err)
+	}
+	e.State = "QUEUED"
+	check := func(at time.Time, want bool) {
+		t.Helper()
+		expired, err := expiredCouponPickups(db, []Execution{e}, at)
+		if err != nil || expired[e.ID] != want {
+			t.Fatalf("unexpected pickup projection %v: %v", expired, err)
+		}
+	}
+	end := due.Add(scheduledPickupWindow)
+	check(end.Add(-time.Microsecond), false)
+	check(end, true)
+	e.ResourceID = "claimed"
+	check(end, false)
+	e.ResourceID = ""
+	e.EmployeeID = "other"
+	check(end, false)
+	e.EmployeeID = c.binding.EmployeeID
+	if err := db.Model(&reviewSchedule{}).Where("execution_id = ?", in.ExecutionID).Update("due_at", due.Add(-time.Second)).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(end, false)
+	// Advance the synthetic assignment and schedule together past the pickup window.
+	past := now().Add(-scheduledPickupWindow - time.Second)
+	in.DueAt = past.Format(time.RFC3339Nano)
+	if err := db.Model(&reviewSchedule{}).Where("execution_id = ?", in.ExecutionID).Update("due_at", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&Execution{}).Where("id = ?", in.ExecutionID).Update("state", "QUEUED").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&IdempotencyRecord{}).Where("key_hash = ?", reviewSourceKeyFor(reviewStartScope, in.ExecutionID)).Updates(map[string]any{"response": string(mustJSON(in)), "request_hash": digest(in)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := "/automation/my-review-executions/" + in.TaskID + "?brand_id=" + c.brand + "&application_id=" + c.app
+	if c.send(t, "GET", path, c.login, "", nil, 200)["dispatch_state"] != "EXPIRED" {
+		t.Fatal("receipt still waiting")
+	}
+	if c.send(t, "GET", "/me/platform-tasks/"+in.ExecutionID, c.login, "", nil, 200)["state"] != "EXPIRED" {
+		t.Fatal("detail still waiting")
+	}
+	rows := c.send(t, "GET", "/me/platform-tasks?status=expired", c.login, "", nil, 200)["items"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["state"] != "EXPIRED" {
+		t.Fatal("expired list mismatch")
+	}
+	var stored Execution
+	if err := db.Take(&stored, "id = ?", in.ExecutionID).Error; err != nil || stored.State != "QUEUED" {
+		t.Fatal("read changed execution", err)
+	}
+}

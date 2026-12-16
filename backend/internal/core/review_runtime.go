@@ -225,5 +225,12 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if !row.matchesExecution(ex) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
+	expired, err := expiredCouponPickups(tx, []Execution{ex}, now())
+	if err != nil {
+		return nil, err
+	}
+	if expired[ex.ID] {
+		ex.State = "EXPIRED"
+	}
 	return armReceipt(ex), nil
 }

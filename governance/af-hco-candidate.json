@@ -3,13 +3,13 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "2cc70620bd8ddc01a44e2dc60b20708b451c6239",
-  "source_commit": "2cc70620bd8ddc01a44e2dc60b20708b451c6239",
-  "source_tree_id": "b0ce6a738ce8cd7afc67e16d6251183cec020c76",
+  "source_ref": "HEAD",
+  "source_commit": "ff5545282a63cb1846338eb046543f57ff98da34",
+  "source_tree_id": "2e37c1aebf38b76d9ab0a20d9f9b61efc95926d6",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "2a2560ec4308b7a0f43551b23587f6ac6b8c8f81",
+      "source_tree_id": "267a3e801ed5e89a8fa8a59390a3bc29e56fff48",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -189,6 +189,33 @@
       "component_path": "README.md",
       "mode": "100644",
       "git_object_id": "56a7aa1d497f6cf9175cfd56ccb3accdd8360578",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/cmd/af-stop-witness/host_windows.go",
+      "component_path": "cmd/af-stop-witness/host_windows.go",
+      "mode": "100644",
+      "git_object_id": "769cc316bd2d0dda8ef6c9c16b1e3b4a052e2364",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/cmd/af-stop-witness/main_windows.go",
+      "component_path": "cmd/af-stop-witness/main_windows.go",
+      "mode": "100644",
+      "git_object_id": "9eafa65f4726f30a1ae0aa856fd676b193679594",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/cmd/af-stop-witness/main_windows_test.go",
+      "component_path": "cmd/af-stop-witness/main_windows_test.go",
+      "mode": "100644",
+      "git_object_id": "9cdd9ea0f3fff3ed41a40df3a718ed7b5b4e5ef9",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -1269,6 +1296,24 @@
       "component_path": "go.sum",
       "mode": "100644",
       "git_object_id": "ec60c761c78d8b7fa67d422b04d748e0f0d62e3f",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/internal/afwitness/witness.go",
+      "component_path": "internal/afwitness/witness.go",
+      "mode": "100644",
+      "git_object_id": "a23b52b033b3c1f08fb31c3bea847f4cd0b075d5",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "core",
+      "path": "backend/internal/afwitness/witness_test.go",
+      "component_path": "internal/afwitness/witness_test.go",
+      "mode": "100644",
+      "git_object_id": "147ed1c9524027b89a21dea4770afaa36b40c4f0",
       "company_mode": null,
       "company_git_object_id": null
     },

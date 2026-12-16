@@ -297,3 +297,7 @@ BAPE 本人绑定电脑须在最近 30 秒内报告 `pilot_auto=true` 与 `bape_
 GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别核对执行结果、原店占用、清理回执、电脑接单状态与处理权限。POST 同路径，提交 `brand_id, task_id, expected_revision, idempotency_key, action` 和本人防伪请求头。CANCEL 只取消未领取任务。UNLOCK 仅管理员可用，需要已核实的原电脑、原租约与占用版本、已到期租约以及服务端登记的 BAPE 未导出停止凭据。操作后读回原任务。超时、失联、商家结果不明或缺少凭据时不释放。
 
 管理列表的可选 `recovery` 区分自动收尾、人工操作和无记录。耗时仅统计有凭据的停止登记至实际释放区间，缺失值不计零。电脑尾号来自原绑定，临时会话无法确认原机时留空。
+
+## AF / HCO 浏览器商品核对试用
+
+GET 和 POST /api/p4/v1/anf/browser-comparisons 沿用原表预览的 brand_id、application_id 和 shop_id。GET 通过 X-Anf-Preparation 与 X-Anf-Preview 检查本人草稿与预览，插件在采集前、回传前分别验证。POST 按现有 CSRF 规则传 preparation_id、preview_sha256、activity_id 和 capture。仅接收最多 4 MiB 的商品快照，核对店铺、页序、总量和首尾，按预览逐表计算商品差异。official 为 false，label_status 为 NOT_CHECKED。失败不写结果。

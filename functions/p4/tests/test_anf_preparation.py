@@ -656,3 +656,179 @@ def test_workspace_json_still_rejects_changed_response_payload(json_core_stored_
         workspace.state.mutate(tid, lambda task: task.update(synthetic_change='expected'))
     assert rejected.value.status_code == 503
     assert rejected.value.__cause__.code == 'TASK_WORKSPACE_RESPONSE_INVALID'
+
+
+BROWSER_SCOPES = [
+    dict(brand='ANF', tool='anf', brand_id='e4df136a99874a164cf5910e8f8921c9', shop_id='ANF0S01', application_id=APP),
+    dict(brand='HCO', tool='anf', brand_id='ac21743329a6a4f80f7be4438c19c5ef', shop_id='HCO0S01', application_id=APP),
+]
+COMPARISONS = PREFIX + 'browser-comparisons'
+
+
+def browser_request(client, brand='ANF', baseline=None):
+    params = {k: v for row in BROWSER_SCOPES if row['brand'] == brand
+              for k, v in row.items() if k in ('brand_id', 'application_id', 'shop_id')}
+    created = client.post(PREFIX + 'workbook-preparations', params=params, headers={**WRITE, 'Idempotency-Key': 'draft'},
+                          files={'file': ('source.xlsx', workbook())}, data={'selection': '{}'})
+    assert created.status_code == 200, created.text
+    tid = created.json()['preparation']['task_id']
+    selection = dict(sheets=['current'], baseline_sheet=baseline, filters=[])
+    preview = client.post(PREFIX + 'workbook-previews', params=params, headers=WRITE,
+                          json=dict(preparation_id=tid, selection=selection))
+    assert preview.status_code == 200, preview.text
+    first, last = ['SYNTHETIC01', 'SYNTHETIC01'], ['EXTRA']
+    capture = dict(brand=brand, shop_id=params['shop_id'], activity_id='P33659', total=3,
+                   pages=[dict(number=1, codes=first), dict(number=2, codes=last)],
+                   first_codes=first.copy(), last_codes=last.copy())
+    return params, dict(preparation_id=tid, preview_sha256=preview.json()['preview_sha256'],
+                        activity_id='P33659', capture=capture)
+
+
+@pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
+class TestBrowserComparisons:
+    @pytest.mark.parametrize('brand,baseline', [('ANF', 'baseline'), ('HCO', None)])
+    def test_current_draft_read_only(self, json_core_stored_api, brand, baseline):
+        client, _, files, rows, requests, _ = json_core_stored_api
+        params, body = browser_request(client, brand, baseline)
+        before = deepcopy(rows)
+        requests.clear()
+        headers = {'X-Anf-Preparation': body['preparation_id'], 'X-Anf-Preview': body['preview_sha256']}
+        check = client.get(COMPARISONS, params=params, headers=headers)
+        assert check.status_code == 200 and check.headers['Cache-Control'] == 'no-store'
+        assert check.json() == dict(authorized=True, brand=brand, preparation_id=body['preparation_id'],
+                                    preview_sha256=body['preview_sha256'])
+        response = client.post(COMPARISONS, params=params, headers=WRITE, json=body)
+        assert response.status_code == 200, response.text
+        assert response.headers['Cache-Control'] == 'no-store'
+        result = response.json()
+        sheet, = result.pop('sheets')
+        assert result == dict(activity_id='P33659', preview_sha256=body['preview_sha256'], total=3,
+                              label_status='NOT_CHECKED', official=False)
+        assert sheet['sheet_name'] == 'current' and sheet['status'] == 'MISMATCH'
+        assert sheet['missing_in_activity'] == ['SYNTHETIC02'] and sheet['extra_in_activity'] == ['EXTRA']
+        assert sheet['backend_duplicates'] == {'SYNTHETIC01': 2} and sheet['file_duplicates'] == {'SYNTHETIC02': 2}
+        if baseline:
+            assert sheet['stage']['missing_new'] == ['SYNTHETIC02'] and sheet['stage']['matched_baseline_count'] == 1
+        else:
+            assert 'stage' not in sheet
+        codes = ['SYNTHETIC01', 'SYNTHETIC02']
+        body['capture'].update(total=2, pages=[dict(number=1, codes=codes)], first_codes=codes, last_codes=codes)
+        matched = client.post(COMPARISONS, params=params, headers=WRITE, json=body).json()
+        assert matched['sheets'][0]['status'] == 'MATCH' and matched['official'] is False
+        assert requests and all(method == 'GET' for method, _ in requests)
+        assert rows == before and files.uploads == files.reads == 1
+
+    def test_preflight_headers_owner_scope_and_revocation(self, stored_api, monkeypatch):
+        client, policy, workspace, _ = stored_api
+        params, body = browser_request(client)
+        before = workspace.state.store.db.total_changes
+        headers = {'X-Anf-Preparation': body['preparation_id'], 'X-Anf-Preview': body['preview_sha256']}
+        def check(sent=headers, query=params):
+            return client.get(COMPARISONS, params=query, headers=sent).status_code
+        for name, value in headers.items():
+            assert check({name: value}) == 422
+            assert check({**headers, name: 'invalid!'}) == 422
+            assert check([*headers.items(), (name, value)]) == 422
+        assert check({**headers, 'X-Anf-Preview': 'f' * 64}) == 409
+        assert check(query={**params, 'shop_id': 'HCO0S01'}) == 404
+        assert check(query={**params, 'brand_id': BROWSER_SCOPES[1]['brand_id'], 'shop_id': 'HCO0S01'}) == 404
+        assert check(query={**params, 'preview_sha256': body['preview_sha256']}) == 422
+        client.cookies.set(SESSION, 'someone-else')
+        assert check() == 404
+        client.cookies.set(SESSION, 'employee-one')
+        assert check() == 200
+        for action in policy['actions'].copy():
+            policy['actions'].remove(action)
+            assert check() == 403
+            assert client.post(COMPARISONS, params=params, headers=WRITE, json=body).status_code == 403
+            policy['actions'].append(action)
+        monkeypatch.setattr(workspace.state, 'snapshot', lambda task: {'inputs': {'state': 'PENDING'}})
+        assert check() == 409
+        assert workspace.state.store.db.total_changes == before
+
+    def test_no_truncation(self, stored_api):
+        client, _, _, _ = stored_api
+        params, body = browser_request(client)
+        codes = [f'ITEM-{i:04}' for i in range(235)]
+        pages = [dict(number=i // 100 + 1, codes=codes[i:i+100]) for i in range(0, len(codes), 100)]
+        body['capture'].update(total=len(codes), pages=pages, first_codes=pages[0]['codes'], last_codes=pages[-1]['codes'])
+        result = client.post(COMPARISONS, params=params, headers=WRITE, json=body)
+        assert result.status_code == 200, result.text
+        assert result.json()['sheets'][0]['extra_in_activity'] == codes
+
+    def test_permissions_and_scope(self, stored_api):
+        client, policy, workspace, _ = stored_api
+        params, body = browser_request(client)
+        before = workspace.state.store.db.total_changes
+        def post_capture(payload, headers=WRITE, query=params):
+            return client.post(COMPARISONS, params=query, headers=headers, json=payload)
+        assert post_capture(body, headers={}).status_code == 403
+        for action in policy['actions'].copy():
+            policy['actions'].remove(action)
+            assert post_capture(body).status_code == 403
+            policy['actions'].append(action)
+        client.cookies.set(SESSION, 'another-employee')
+        assert post_capture(body).status_code == 404
+        client.cookies.set(SESSION, 'employee-one')
+        assert post_capture(body, query={**params, 'shop_id': 'HCO0S01'}).status_code == 404
+        for field, value in [('brand', 'HCO'), ('shop_id', 'HCO0S01'), ('activity_id', 'P999')]:
+            response = post_capture({**body, 'capture': {**body['capture'], field: value}})
+            assert response.status_code == 409 and response.json()['detail'] == 'BROWSER_CAPTURE_MISMATCH'
+        assert post_capture({**body, 'preview_sha256': '0' * 64}).status_code == 409
+        assert post_capture(body).status_code == 200
+        assert workspace.state.store.db.total_changes == before
+
+    def test_refuses_incomplete_or_replayed_pages(self, stored_api):
+        client, _, workspace, _ = stored_api
+        params, body = browser_request(client)
+        before = workspace.state.store.db.total_changes
+        first, last = body['capture']['pages']
+        for override in [
+            dict(first_codes=['CHANGED']), dict(last_codes=['CHANGED']), dict(total=4), dict(total=2),
+            dict(pages=[first]), dict(pages=[first, {**last, 'number': 3}]),
+            dict(pages=[first, {**last, 'number': 1}]),
+            dict(pages=[first, {**first, 'number': 2}], last_codes=first['codes'], total=4),
+            dict(pages=[first, last, dict(number=3, codes=['END'])], last_codes=['END'], total=4),
+        ]:
+            result = client.post(COMPARISONS, params=params, headers=WRITE,
+                                 json={**body, 'capture': {**body['capture'], **override}})
+            assert result.status_code == 409 and result.json()['detail'] == 'BROWSER_CAPTURE_INCOMPLETE'
+        assert workspace.state.store.db.total_changes == before
+
+    def test_limits_and_no_client_conclusion(self, stored_api):
+        client, _, _, _ = stored_api
+        params, body = browser_request(client)
+        def submit(payload):
+            return client.post(COMPARISONS, params=params, headers=WRITE, json=payload)
+        for code in ['', ' ', 'A B', 'A\x00B', '#REF!', 42, None, 'a' * 129]:
+            invalid = dict(total=1, pages=[dict(number=1, codes=[code])], first_codes=[code], last_codes=[code])
+            assert submit({**body, 'capture': {**body['capture'], **invalid}}).status_code == 422
+        for override in [dict(total=True), dict(total=0), dict(total=100001), dict(pages=[]),
+                         dict(first_codes=['X'] * 101), dict(outcome='PASS')]:
+            assert submit({**body, 'capture': {**body['capture'], **override}}).status_code == 422
+        assert submit({**body, 'official': True}).status_code == 422
+        assert submit({**body, 'activity_id': '123'}).status_code == 422
+        raw = b'{"activity_id":"P33659",' + json.dumps(body).encode()[1:]
+        assert client.post(COMPARISONS, params=params, headers=WRITE, content=raw).status_code == 422
+        assert client.post(COMPARISONS, params=params, headers=WRITE, content=b' ' * (4 * 1024**2 + 1)).status_code == 413
+
+    def test_refuses_frozen_or_damaged_preview(self, json_core_stored_api):
+        client, _, _, rows, requests, _ = json_core_stored_api
+        params, body = browser_request(client)
+        task = rows[params['brand_id'], body['preparation_id']]['payload']['task']
+        entry, = task['_preparation_results'].values()
+        requests.clear()
+        def rejected(reason):
+            headers = {'X-Anf-Preparation': body['preparation_id'], 'X-Anf-Preview': body['preview_sha256']}
+            check = client.get(COMPARISONS, params=params, headers=headers)
+            assert check.status_code == 409 and check.json()['detail'] == reason
+            response = client.post(COMPARISONS, params=params, headers=WRITE, json=body)
+            assert response.status_code == 409 and response.json()['detail'] == reason
+        task['preparation_state'] = 'FROZEN'
+        rejected('PREPARATION_ALREADY_FROZEN')
+        task['preparation_state'] = 'DRAFT'
+        entry['parsed'][0]['codes'][0] = 'CHANGED'
+        rejected('PREVIEW_BINDING_MISMATCH')
+        task['_preparation_results'].clear()
+        rejected('PREVIEW_BINDING_MISMATCH')
+        assert all(method == 'GET' for method, _ in requests)

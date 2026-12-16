@@ -99,6 +99,10 @@ location ~ "^/api/p4/v1/anf/(workbook-inspections|workbook-filter-values|workboo
     include /etc/nginx/af-hco-proxy.location;
     if ($request_method != POST) { return 405; }
 }
+location = /api/p4/v1/anf/browser-comparisons {
+    include /etc/nginx/af-hco-proxy.location;
+    if ($request_method !~ ^(GET|POST)$) { return 405; }
+}
 location = /api/p4/v1/anf/task-preparations {
     include /etc/nginx/af-hco-proxy.location;
     if ($request_method != GET) { return 405; }

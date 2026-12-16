@@ -9,6 +9,7 @@ import {ApiError} from '../api/core';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {readReviewCollection, type ReviewCollection} from '../api/reviewCollections';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
+import AnfBrowserComparison from './AnfBrowserComparison';
 import {canLaunchManually} from './reviewStartStatus';
 import {pilotLaunchUrl, pilotScope} from './pilotHandoff';
 import type {NotificationPreference} from '../api/taskNotifications';
@@ -35,6 +36,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   const [selection,setSelection] = useState<AnfSelection>(emptySelection);
   const [activity,setActivity] = useState('');
   const [preview,setPreview] = useState<AnfPreview>();
+  const [comparing,setComparing] = useState(false);
   const [filterSheet,setFilterSheet] = useState('');
   const [filterColumn,setFilterColumn] = useState('');
   const [filterValues,setFilterValues] = useState<AnfFilterValues>();
@@ -312,8 +314,9 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
             if (chosen) replaceFilter({...filter,columns:[...filter.columns,{column_index:chosen.index,values:pickedValues}]});
           }}>应用筛选</button></>}
       </details>}
-      <button type="button" className="dw-button" disabled={busy||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
+      <button type="button" className="dw-button" disabled={busy||comparing||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
         if (!file) return;
+        setPreview(undefined);
         const result = await previewAnfWorkbook(scope,file,selection,signal,inspection?.preparation);
         if (!signal.aborted) setPreview(result);
       },'preview')}>核对原表范围</button>
@@ -323,6 +326,9 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
       <tbody>{preview.sheets.map(sheet=><tr key={sheet.sheet_name}><th scope="row">{sheet.sheet_name}</th><td>{sheet.data_rows}</td><td>{sheet.matched_rows}</td>
         <td>{sheet.unique_count}</td><td>{sheet.is_baseline?'是':'—'}</td></tr>)}</tbody></table></div>
       <p>{preview.additive_checked?'累计新增口径已核对。':'本次不使用累计基准。'}</p></section>}
+    {preview?.preparation && preview.preview_sha256 && !pending && !task &&
+      <AnfBrowserComparison scope={scope} preview={preview} activityId={activity} busy={busy} suspended={suspended}
+        onRunning={setComparing} onDenied={onDenied}/>}
     {preview?.preparation&&!pending&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
       <legend>执行电脑</legend>
       {!computers?<p role="status">正在核对本人已绑定的电脑…</p>:<>
@@ -339,7 +345,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
     {error && <p role="alert">{error}</p>}
     {busy && !readingWorkbook.current && <p role="status">{intent.current&&!registered?'正在核对任务并登记自动执行，请勿关闭网页。':'正在核对原表或原任务…'}</p>}
     {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
-      <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
+      <button type="button" className="dw-button anf-review-submit" disabled={busy||comparing||suspended||!file||
       (!pending&&(needsComputer||!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button></footer>}
     {task && <section aria-label="本次复查任务">{!facts&&<h4>任务 {task.task_id}</h4>}
       {task.schedule_rejection&&<fieldset disabled={busy||suspended} className="anf-review-fields"><legend>修正计划时间</legend>

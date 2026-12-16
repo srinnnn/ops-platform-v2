@@ -79,3 +79,7 @@
 ### English summary
 
 Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector includes a fourth candidate for Rituals, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. The Rituals candidate has not been deployed.
+
+## AF / HCO 浏览器商品核对试用
+
+AF/HCO 浏览器商品核对仅供上海 SIT 个人验证。沿用本人已核验的原表草稿，页面即时展示商品差异，不写正式结果、不派发设备、不发送通知，不计入已复查任务统计。

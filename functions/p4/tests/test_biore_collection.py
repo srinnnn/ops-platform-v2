@@ -331,7 +331,11 @@ def test_employee_assignment_through_archive_and_stop(monkeypatch, tmp_path, dis
         findings = detail['findings']
         assert len([r for r in findings if r['module']=='price' and r['status']=='PASS']) == 3
         assert [r['status'] for r in findings if r.get('activity_code')=='PM90000001'] == ['UNKNOWN']
-        headers = {'Authorization':'Bearer ' + TOKEN, 'X-P4-Execution-Id':'execution-1', 'X-P4-Lease-Id':'lease'}
+        headers = {
+            'Authorization': 'Bearer ' + TOKEN,
+            'X-P4-Execution-Id': 'execution-1',
+            'X-P4-Lease-Id': 'lease',
+        }
         assert remote.get(path+'/collector-context', headers=headers).status_code == 409
         assert remote.post(path+'/collector-captures', headers=headers, json={'facts':{}}).status_code == 409
         authority.revoked = True

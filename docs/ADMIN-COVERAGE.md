@@ -57,6 +57,7 @@
 | P4 Rapido | [登记范围和读取](../backend/internal/core/review_collection_read.go)有路径 | 核对停止、继续及不同操作的结果事件，确认范围授权 |
 | P4 Columbia | [工作区与试点读取](../backend/internal/core/review_collection_read.go)有路径 | 员工机、服务端分别核对，重试不得重复计入业务完成 |
 | P4 Rituals 新品核价（候选） | [员工与管理端共用核验](../backend/internal/core/rituals_review_receipt.go)。分开统计一致、差异、资料不完整和待核对。耗时读自任务记录 | 执行完成、原件和报告归档、停止证明对应同一任务后才显示结论。待核实双渠道店铺和公司环境回执 |
+| P4 雀巢 Nespresso（开发中） | [报名价格复查](../functions/p4/nespresso_engine.py)仅供开发验证 | 逐规格区分一致、价格差异、待匹配及无效数据。待接入原件、任务回执与实际耗时，不计入已完成数。 |
 | P4 其他历史工具 | [运行时](../functions/p4/runtime.py)存在 publish_result 调用 | 不能由公共函数推断每个品牌都已调用。按实际启用入口核对事件回执 |
 
 <a id="environment"></a>

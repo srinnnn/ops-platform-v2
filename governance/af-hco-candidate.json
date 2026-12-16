@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "5df9e20658b3739ae785560186ab53286c9f5b87",
-  "source_commit": "5df9e20658b3739ae785560186ab53286c9f5b87",
-  "source_tree_id": "cef627611679c199aa204afbc0894b81734906f8",
+  "source_ref": "e87da164621096bf435c0fdaa32fc00dcfbeb6e6",
+  "source_commit": "e87da164621096bf435c0fdaa32fc00dcfbeb6e6",
+  "source_tree_id": "6c236f8180bd855dfd069599f640e607b5237128",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "887c631c6592dd0c5505b1e7415eb87657465a71",
+      "source_tree_id": "36fffe4cd2d88fdfefcdfeba513eda8e1961f86d",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -5174,7 +5174,7 @@
       "path": "frontend/frontend/src/AppNavigation.test.jsx",
       "component_path": "frontend/src/AppNavigation.test.jsx",
       "mode": "100644",
-      "git_object_id": "ee1ae7dc12e1250ce5428ce0f5fed78f12da1d5d",
+      "git_object_id": "38d97203ce39a7cb192a621fe25abef7503e847b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6911,7 +6911,7 @@
       "path": "frontend/frontend/src/downloads/DeviceBindingApproval.test.tsx",
       "component_path": "frontend/src/downloads/DeviceBindingApproval.test.tsx",
       "mode": "100644",
-      "git_object_id": "9fc361bfe36c4317d52bfd1b259bffbea8d912bf",
+      "git_object_id": "05fb47aceb72d95752e98a50ff805c607d1021c1",
       "company_mode": null,
       "company_git_object_id": null
     },

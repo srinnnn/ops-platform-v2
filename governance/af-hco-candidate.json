@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "2cc70620bd8ddc01a44e2dc60b20708b451c6239",
-  "source_commit": "2cc70620bd8ddc01a44e2dc60b20708b451c6239",
-  "source_tree_id": "b0ce6a738ce8cd7afc67e16d6251183cec020c76",
+  "source_ref": "68c197e8572804cff63d32465f27a947a542ef42",
+  "source_commit": "68c197e8572804cff63d32465f27a947a542ef42",
+  "source_tree_id": "80185fe516c636d4487e6b290d34c32719f455ea",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "e52ff9cb4546e3c2ff2a60aef2a71f2ddcaf77ef",
+      "source_tree_id": "332395d976a823e5d247598b72755ad30b14fa03",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -5849,7 +5849,7 @@
       "path": "frontend/frontend/src/api/p4.ts",
       "component_path": "frontend/src/api/p4.ts",
       "mode": "100644",
-      "git_object_id": "aef780cef16ea5c4b32b8daf59475c8fe38cce84",
+      "git_object_id": "73d22c6796f829d020655ede128a0d6a70ed7f70",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7478,7 +7478,7 @@
       "path": "frontend/frontend/src/workspace/BioreReview.test.tsx",
       "component_path": "frontend/src/workspace/BioreReview.test.tsx",
       "mode": "100644",
-      "git_object_id": "d6cc3298626b3a86c9df694b1a9bb7e9a981005a",
+      "git_object_id": "f48e09c0fb91bf5ad16ef540daedf565e29ab54c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7487,7 +7487,16 @@
       "path": "frontend/frontend/src/workspace/BioreReview.tsx",
       "component_path": "frontend/src/workspace/BioreReview.tsx",
       "mode": "100644",
-      "git_object_id": "da5760886bfcec4c7f8264499c3aa95461e271ca",
+      "git_object_id": "ada6edf9ee1558cd9f7dbd96538a5d0175e0f9a9",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/BioreSourceReview.test.tsx",
+      "component_path": "frontend/src/workspace/BioreSourceReview.test.tsx",
+      "mode": "100644",
+      "git_object_id": "2d50ef36ed3fb0a9d401e03be09aa7b397ea06be",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7496,7 +7505,7 @@
       "path": "frontend/frontend/src/workspace/BioreSourceReview.tsx",
       "component_path": "frontend/src/workspace/BioreSourceReview.tsx",
       "mode": "100644",
-      "git_object_id": "f3114682200cb8e639e15ba464604c21806cc4a7",
+      "git_object_id": "2453817405da25713a0f4ed6d714158559b8b245",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8091,6 +8100,15 @@
       "component_path": "frontend/src/workspace/biore-review.css",
       "mode": "100644",
       "git_object_id": "dde3ed10c461f1dca96375aea72783522ad52668",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/bioreSourceSubmission.ts",
+      "component_path": "frontend/src/workspace/bioreSourceSubmission.ts",
+      "mode": "100644",
+      "git_object_id": "a1c310f9842d0e3efe6546f907ddf4f5e3822c34",
       "company_mode": null,
       "company_git_object_id": null
     },

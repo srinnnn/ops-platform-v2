@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "7fada90a78edea7af356568aa021d9e602c01b11",
-  "source_commit": "7fada90a78edea7af356568aa021d9e602c01b11",
-  "source_tree_id": "adccc84a549c15194af186ab969edc81a3c0b70b",
+  "source_ref": "98316d0bf693269d0dc1173a3d68d29ff2dfcbcb",
+  "source_commit": "98316d0bf693269d0dc1173a3d68d29ff2dfcbcb",
+  "source_tree_id": "a2796771a3c3a2030665f8bba2d7ef6c5989707c",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "62c3165c1f2c73bd8ed7d1ed13739857a76fe1c7",
+      "source_tree_id": "8010c116d285abb2cfbc8ba07f446b58a1950059",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -5786,7 +5786,7 @@
       "path": "frontend/frontend/src/api/core.ts",
       "component_path": "frontend/src/api/core.ts",
       "mode": "100644",
-      "git_object_id": "931274c0d59fdbc987736ed71fa06f72842a209f",
+      "git_object_id": "e1e9f5c21fdb3ba3bba27fa54b14c0d448303d70",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7505,7 +7505,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.tsx",
       "mode": "100644",
-      "git_object_id": "f5041e7d28a530f2fee66b86d816f90264d10403",
+      "git_object_id": "206b7581f7983cd3872064178ea0b8472e8d67c6",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7595,7 +7595,7 @@
       "path": "frontend/frontend/src/workspace/BioreReview.tsx",
       "component_path": "frontend/src/workspace/BioreReview.tsx",
       "mode": "100644",
-      "git_object_id": "07f13fe3e3d934e09826459554ee4d0da49b24f9",
+      "git_object_id": "f80c54030ddf6eb5b8127365671f4d8f51b2e825",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7943,10 +7943,19 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/src/workspace/ReviewComputerStart.test.tsx",
+      "component_path": "frontend/src/workspace/ReviewComputerStart.test.tsx",
+      "mode": "100644",
+      "git_object_id": "555c4a3bed8f08af375097a9cf4058cc8544463f",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/src/workspace/ReviewComputerStart.tsx",
       "component_path": "frontend/src/workspace/ReviewComputerStart.tsx",
       "mode": "100644",
-      "git_object_id": "86619eb9f2fd0fad3474bf683428af182ddcd523",
+      "git_object_id": "d39dbf1ab44e112c2c2382fef28f3fd907fcd465",
       "company_mode": null,
       "company_git_object_id": null
     },

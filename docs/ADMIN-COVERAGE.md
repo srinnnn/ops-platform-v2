@@ -84,7 +84,7 @@ Source review only. The client source and owner-reported package are 0.3.1. Port
 
 ## 七品牌浏览器检查
 
-BAPE、AAPE、Rituals 小程序的销售价预览、Columbia 当页券数、碧柔和雀巢店铺检查均仅在本机显示，不计入正式完成量。Rapido 指定浏览器优惠券预约由服务端确认补跑时限，超时未领取时员工任务清单和详情显示过期。原计划保留派发记录，不写入采集成功事件。当前仅验证了模拟任务。
+BAPE、AAPE、Rituals 小程序的销售价预览、Columbia 当页券数、碧柔和雀巢店铺检查均仅在本机显示，不计入正式完成量。BAPE、AAPE 模拟导出使用隔离归档记录，不计入正式报表。Rapido 指定浏览器优惠券预约由服务端确认补跑时限，超时未领取时员工任务清单和详情显示过期。原计划保留派发记录，不写入采集成功事件。当前仅验证了模拟任务。
 
 ## AF / HCO 浏览器商品核对试用
 

@@ -216,20 +216,26 @@ export async function inspectWeisasPrices({browser, brand, signal, storeName, ch
   }
 }
 
-// A DOM snapshot has no export task, archive or stop proof. Never manufacture
-// those identifiers or treat a preview as an accepted task.
-export async function collectWeisasPrice({browser, context, checkpoint, signal}) {
+export function validatePriceContext(context) {
   const tool = context?.tool;
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (!['bape', 'aape'].includes(tool) || context.brand !== tool.toUpperCase() ||
       context.application_id !== 'p4-' + tool + '-price-verification' || context.operation !== 'price_review' ||
       !validId(context.task_id) || !validId(context.execution_id) || typeof context.standard_sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/.test(context.standard_sha256) ||
-      typeof context.store_name !== 'string' || !context.store_name.trim() || typeof checkpoint !== 'function' ||
+      typeof context.store_name !== 'string' || !context.store_name.trim() ||
       (tool === 'bape' ? context.brand_id !== BAPE || context.shop_id !== '22' :
         typeof context.brand_id !== 'string' || !/^[a-f0-9]{32}$/.test(context.brand_id) || OTHER_BRANDS.has(context.brand_id) ||
         typeof context.shop_id !== 'string' || !/^[1-9]\d{0,29}$/.test(context.shop_id) || context.shop_id === '22'))
     fail('SCOPE');
+}
+
+// A DOM snapshot has no export task, archive or stop proof. Never manufacture
+// those identifiers or treat a preview as an accepted task.
+export async function collectWeisasPrice({browser, context, checkpoint, signal}) {
+  if (typeof checkpoint !== 'function') fail('SCOPE');
+  validatePriceContext(context);
+  const tool = context.tool;
   const {task_id, standard_sha256, operation, store_name, shop_id} = context;
   const verify = guard(browser, checkpoint, signal);
   await verify();

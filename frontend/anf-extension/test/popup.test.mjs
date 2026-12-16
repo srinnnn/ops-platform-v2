@@ -15,6 +15,13 @@ const getURL = path => 'chrome-extension://fixture/' + path;
 const portal = 'https://rscsiyu-sit.baozun.com';
 let instance = 0;
 
+async function openMerchant(panel) {
+  const opened = new Promise(resolve => panel.addEventListener('toggle',resolve,{once:true}));
+  panel.querySelector('summary').click();
+  await opened;
+  await settled();
+}
+
 async function popup(t, tab={}, granted=true) {
   const {window} = new JSDOM(source(manifest.action.default_popup), {url: getURL(manifest.action.default_popup)});
   const {document, Option} = window;
@@ -93,7 +100,7 @@ test('在弹窗核对随包清单和工作台清单，同版不同内容时阻�
 
 test('切换品牌清除已核实的店铺与预览结果，重新检查后仅在本机展示销售价', async t => {
   const {window, get, state} = await popup(t);
-  get('merchant').querySelector('summary').click();
+  await openMerchant(get('merchant'));
   const select = get('channel');
   assert.deepEqual([...select.options].map(option => option.text), channels.map(c => c.label));
   async function choose(brand) {
@@ -176,9 +183,7 @@ for(const [brand,tab,granted] of [
 ])test('打开检查面板时只推荐已授权业务，不自动读页面 '+brand,async t=>{
   const {window,get,state}=await popup(t,tab,granted);
   const panel=get('merchant');
-  panel.open=true;
-  panel.dispatchEvent(new window.Event('toggle'));
-  await settled();
+  await openMerchant(panel);
   assert.equal(state.scripts.length,0);
   assert.equal(get('inspect').disabled,!granted);
   assert.equal(get('channel').selectedIndex,granted?channels.findIndex(c=>c.brand===brand):-1);

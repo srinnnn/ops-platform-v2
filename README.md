@@ -10,7 +10,7 @@
 
 | 范围 | 最新记录 |
 | --- | --- |
-| Chrome 扩展 | [统一插件说明与使用范围](frontend/anf-extension/README.md)。1.0.0 为未部署候选，AF、HCO 可独立接单核对商品，BAPE、AAPE 和 Rituals 小程序可预览销售价，Columbia 支持当前页券列表检查，Rapido 优惠券限模拟单，碧柔、雀巢限商家页面检查 |
+| Chrome 扩展 | [统一插件说明与使用范围](frontend/anf-extension/README.md)。1.0.0 为未部署候选，AF、HCO 可独立接单核对商品，BAPE、AAPE 和 Rituals 小程序可预览销售价，前两者另已模拟验证商品导出与核价，Columbia 支持当前页券列表检查，Rapido 优惠券限模拟单，碧柔、雀巢限商家页面检查 |
 | 历史 Windows 员工机 | [复查启动与收尾候选](docs/CHANGELOG.md)待上海 SIT 原机验收。 [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。历史下载清单及构建校验锁定 0.3.0，实际在用版本需独立核实 |
 | Rituals 新品核价 | 源码候选。运营确认 PDF 标准后，由员工机采集小程序与微信小店价格，中台核价并归档。未发版，待配置与实店核验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |

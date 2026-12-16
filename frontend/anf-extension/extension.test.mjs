@@ -56,7 +56,7 @@ function merchant(t, opts = {}) {
   window.HTMLElement.prototype.getClientRects = function () { return this.closest('[hidden]') ? [] : [1]; };
   const visits = [];
   const total = opts.total ?? 21;
-  const last = Math.ceil(total / 10);
+  let width = opts.width || 10, last = Math.ceil(total / width);
   let round = 0;
   function open() {
     document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><button id="preview">预览筛选结果</button>' +
@@ -65,8 +65,28 @@ function merchant(t, opts = {}) {
       '<span id="total"></span><span class="ant-pagination-item-active">1</span>' +
       (opts.noJump ? '' : '<button class="ant-pagination-item-' + last + '">' + last + '</button>') +
       '<button class="ant-pagination-next">下一页</button><span class="ant-pagination-options-size-changer">' +
-      '每页10条</span></div></div>');
+      '每页' + width + '条</span></div></div>');
     const next = document.querySelector('.ant-pagination-next');
+    const changer = document.querySelector('.ant-pagination-options-size-changer');
+    if (opts.width) {
+      changer.setAttribute('role','combobox');
+      changer.setAttribute('aria-controls','sizes');
+      changer.onclick = () => {
+        document.body.insertAdjacentHTML('beforeend','<ul id="sizes" role="listbox"><li role="option">每页20条</li><li role="option">每页50条</li><li role="option">每页100条</li></ul>');
+        document.querySelector('#sizes').lastChild.onclick = () => {
+          document.querySelector('#sizes').remove();
+          changer.textContent = '每页100条';
+          if (opts.noResize) return;
+          width = 100;
+          last = Math.ceil(total / width);
+          if (jump) {
+            jump.className = 'ant-pagination-item-' + last;
+            jump.textContent = last;
+          }
+          setTimeout(() => render(1), 5);
+        };
+      };
+    }
     function render(page) {
       visits.push(page);
       if (opts.unresponsive || opts.stale && round > 1) return;
@@ -90,8 +110,8 @@ function merchant(t, opts = {}) {
     }
     function commit(page) {
       const model = {document, round, page, total, active: page, disabled: page === last,
-        codes: Array.from({length: Math.min(10, total - (page - 1) * 10)}, (_, n) =>
-          'S' + String((page - 1) * 10 + n).padStart(4, '0'))};
+        codes: Array.from({length: Math.min(width, total - (page - 1) * width)}, (_, n) =>
+          'S' + String((page - 1) * width + n).padStart(4, '0'))};
       opts.change?.(model);
       document.querySelector('.ant-pagination-item-active').textContent = model.active;
       document.querySelector('#total').textContent = '共 ' + model.total + ' 条';
@@ -163,7 +183,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
 
 test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.1.0');
+  assert.equal(manifest.version, '0.1.1');
   assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
   assert.deepEqual(manifest.content_scripts, [
     {matches: [origin + '/*'], js: ['portal.js']}, {matches: [pioneer + '/*'], js: ['pioneer.js']}]);
@@ -185,7 +205,7 @@ test('同源和同一窗口握手，错误来源、错误请求号及子框架�
   assert.deepEqual(env.replies, []);
   const ping = {type: 'OPS_ANF_PING_V1', requestId: '1'.repeat(32)};
   env.send(ping);
-  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, version: '0.1.0'}]);
+  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, version: '0.1.1'}]);
   env.send(request);
   assert.equal((await env.result).ok, false);
   assert.deepEqual(page.visits, []);
@@ -360,3 +380,27 @@ for (const [name, specs, expected] of [
     assert.equal(env.replies.filter(reply => reply.type === 'OPS_ANF_RESULT_V1').length, 1);
   });
 }
+
+for (const [brand, width, total] of [['HCO',20,8137],['ANF',50,115],['HCO',100,201],['ANF',20,15]]) {
+  test(brand+' 从每页 '+width+' 条读取 '+total+' 条，首尾独立复核', async t => {
+    const page = merchant(t, {brand, total, width});
+    const env = environment(t, [page]);
+    env.send({...request, brand});
+    const result = await env.result;
+    assert.equal(result.ok,true,result.message);
+    const n = Math.ceil(total / 100);
+    assert.equal(result.capture.pages.length,n);
+    assert.deepEqual(result.capture.pages.flatMap(p => p.codes),Array.from({length:total},(_,i)=>'S'+String(i).padStart(4,'0')));
+    assert.deepEqual(page.visits,[...(width < 100 && total > width ? [1] : []),
+      ...Array.from({length:n},(_,i)=>i+1),1,...(n>1 ? [n] : [])]);
+    assert.ok(env.replies.some(r=>r.message?.includes('第 '+n+' / '+n+' 页')));
+  });
+}
+test('分页标签已变但表格未刷新时拒绝提交',async t=>{
+  const env=environment(t,[merchant(t,{total:201,width:20,noResize:true})]);
+  env.send(request);
+  const result=await env.result;
+  assert.equal(result.ok,false);
+  assert.match(result.message,/每页 100/);
+  assert.equal(result.capture,undefined);
+});

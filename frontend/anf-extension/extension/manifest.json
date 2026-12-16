@@ -1,21 +1,36 @@
 {
   "manifest_version": 3,
-  "name": "AF / HCO 活动商品复查（上海 SIT）",
-  "description": "从已打开的先锋活动详情读取商品编码，交给当前上海 SIT 工作站核对原表。",
-  "version": "0.1.0",
-  "host_permissions": ["https://pioneer.baozun.com/*"],
-  "background": { "service_worker": "relay.js" },
+  "name": "员工数字工作站 · 活动商品核对",
+  "description": "上海 SIT 的 AF 和 HCO 商品核对。接单后检查先锋登录和店铺，核对活动商品，进度及结果可在工作台查看。",
+  "version": "0.1.1",
+  "host_permissions": [
+    "https://pioneer.baozun.com/*"
+  ],
+  "background": {
+    "service_worker": "relay.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://rscsiyu-sit.baozun.com/*"],
-      "js": ["portal.js"]
+      "matches": [
+        "https://rscsiyu-sit.baozun.com/*"
+      ],
+      "js": [
+        "portal.js"
+      ]
     },
     {
-      "matches": ["https://pioneer.baozun.com/*"],
-      "js": ["pioneer.js"]
+      "matches": [
+        "https://pioneer.baozun.com/*"
+      ],
+      "js": [
+        "pioneer.js"
+      ]
     }
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
+  },
+  "action": {
+    "default_title": "查看活动商品核对任务"
   }
 }

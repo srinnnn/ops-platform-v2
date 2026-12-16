@@ -16,7 +16,7 @@ def _uploaded_content(client, path, headers=None):
         return read_bytes(response, MAX_FILE_BYTES)
 
 
-def run_bape_assignment(remote, local, assignment, *, verify_lease, portable=False, wait=sleep):
+def run_bape_assignment(remote, local, assignment, *, verify_lease, portable=False, wait=sleep, notify=None):
     """Client base URLs and device credentials come from the installed agent, never the task."""
     if (local.base_url.host not in {"127.0.0.1", "localhost", "::1"}
             or local.base_url.scheme not in {"http", "https"} or local.follow_redirects):
@@ -72,7 +72,11 @@ def run_bape_assignment(remote, local, assignment, *, verify_lease, portable=Fal
             raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
         if batch["phase"] == "COMPLETE":
             break
+        if notify:
+            notify("merchant_login" if batch["phase"] == "WAITING_FOR_USER" else "automatic")
         if batch["phase"] == "FAILED":
+            if portable and batch.get("submission_started") is False:
+                return {"failure": "BAPE_NO_EXPORT", "stop_context": {**stop_context, "local_run_id": tid}}
             progress("UNKNOWN")
             raise ValueError("BAPE_CAPTURE_FAILED")
         progress({"WAITING_FOR_USER": "WAITING_FOR_USER", "UNKNOWN": "UNKNOWN"}.get(batch["phase"], "RUNNING"))

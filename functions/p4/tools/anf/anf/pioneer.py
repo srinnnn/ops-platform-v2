@@ -269,9 +269,14 @@ SCOPED_DOM = """([root, expectedStore]) => {
 """
 
 DETAIL_JS = SCOPED_DOM + "return document.querySelector(root)?.innerText ?? null;}"
+# A hidden pager can retain the previous store's count while the visible table updates.
+PAGER_JS = """
+ const pagers=Array.from(e.querySelectorAll('.ant-pagination')).filter(p=>p.getClientRects().length && getComputedStyle(p).visibility==='visible');
+ const pagination=pagers.length===1 ? pagers[0] : null;
+"""
 SNAPSHOT_JS = SCOPED_DOM + """
  const e=document.querySelector(root); if(!e)return null;
- const pagination=e.querySelector('.ant-pagination');
+""" + PAGER_JS + """
  const total=pagination?.innerText.match(/共\\s*(\\d+)\\s*条/);
  const headers=Array.from(e.querySelectorAll('th')).map(x=>x.innerText.trim());
  const tableRows=Array.from(e.querySelectorAll('tr.ant-table-row'));
@@ -300,6 +305,7 @@ class PioneerBrowser:
         self.profile = profile
         self.page_timeout = page_timeout
         self.context = None
+        self._waiting_login_page = None
         self.playwright = None
         self.owner_file = None
         self.deadline = float("inf")
@@ -414,6 +420,12 @@ class PioneerBrowser:
 
     def connect(self) -> dict:
         self.deadline = monotonic()+60
+        if self._waiting_login_page is not None:
+            login_page, self._waiting_login_page = self._waiting_login_page, None
+            try:
+                return self._connect_once(login_page)
+            except PlaywrightError as exc:
+                raise CollectionError('登录后的商家页面未就绪；请检查专用 Chrome 后再次连接后台') from exc
         # Only an explicit connect action may reopen a confirmed closed browser.
         # Keep the profile lock and driver: one writer, no credential copies or task replay.
         if self._closed_context_confirmed():
@@ -429,31 +441,53 @@ class PioneerBrowser:
                     if attempt == 0:
                         continue
                     raise CollectionError('专用 Chrome 再次关闭；已停止重连，请再次点击连接后台') from exc
-                if self.context is not None and any(
-                        not page.is_closed() and urlsplit(page.url).hostname == 'account-dop.baozun.com'
-                        for page in self.context.pages):
-                    return {'status':'WAITING_FOR_OPERATOR',
-                            'message':'请在专用 Chrome 手动登录，然后再次点击连接后台'}
+                if self.context is not None:
+                    for page in self.context.pages:
+                        if not page.is_closed() and urlsplit(page.url).hostname == 'account-dop.baozun.com':
+                            return self._wait_for_login(page)
                 description = '超时' if isinstance(exc, PlaywrightTimeout) else '未完成'
                 raise CollectionError(f'连接后台{description}（{self.stage}），请检查专用 Chrome 中的实际页面') from exc
 
-    def _connect_once(self) -> dict:
-        page = self._page()
+    def _wait_for_login(self, page):
+        self._waiting_login_page = page
+        return {"status": "WAITING_FOR_OPERATOR", "message": "请在专用 Chrome 手动登录，然后再次点击连接后台"}
+
+    def _resume_login_page(self, login_page):
+        if self.context is not login_page.context or self._closed_context_confirmed():
+            raise CollectionError('专用 Chrome 已关闭；请再次点击连接后台')
+        self._check()
+        if not login_page.is_closed():
+            # A sync browser call dispatches pending navigation, tab and close events.
+            try:
+                login_page.title()
+            except PlaywrightError:
+                if not login_page.is_closed():
+                    raise
+        if self._closed_context_confirmed():
+            raise CollectionError('专用 Chrome 已关闭；请再次点击连接后台')
+        for tab in self.context.pages:
+            if not tab.is_closed() and urlsplit(tab.url).hostname == 'pioneer.baozun.com':
+                return tab
+        if not login_page.is_closed() and urlsplit(login_page.url).hostname == 'account-dop.baozun.com':
+            return login_page
+        raise CollectionError('未找到商家页面；请检查专用 Chrome 后再次连接后台')
+
+    def _connect_once(self, login_page=None) -> dict:
+        page = self._page() if login_page is None else self._resume_login_page(login_page)
         if urlsplit(page.url).hostname == "account-dop.baozun.com":
-            return {"status": "WAITING_FOR_OPERATOR", "message": "请在专用 Chrome 手动登录，然后再次点击连接后台"}
+            return self._wait_for_login(page)
         self.stage = '打开促销列表'
         page.goto(LIST_URL, wait_until="domcontentloaded")
         if urlsplit(page.url).hostname == 'account-dop.baozun.com':
-            return {"status": "WAITING_FOR_OPERATOR", "message": "请在专用 Chrome 手动登录，然后再次点击连接后台"}
+            return self._wait_for_login(page)
         try:
-            self.stage = '等待活动列表'
-            page.locator('main .ant-pagination').wait_for(state="visible")
-            self.stage = '核对品牌店铺'
             self._ensure_store(page)
+            self.stage = '等待活动列表'
+            page.locator('main .ant-pagination:visible').wait_for(state="visible")
             self._assert_store(page)
         except (PlaywrightTimeout, LoginRequired):
             if urlsplit(page.url).hostname == "account-dop.baozun.com":
-                return {"status": "WAITING_FOR_OPERATOR", "message": "请在专用 Chrome 手动登录，然后再次点击连接后台"}
+                return self._wait_for_login(page)
             raise CollectionError(f'后台列表未就绪（{self.stage}），请检查专用 Chrome 中的实际页面')
         return {"status": "CONNECTED", "brand": self.brand, "store": self.store, "message": f"PW 已连接 {self.brand} 后台"}
 
@@ -463,32 +497,39 @@ class PioneerBrowser:
         self.product_progress = {}
 
     def _assert_store(self, page):
+        self.stage = '核对当前后台店铺'
         self._allowed(page)
         selected = page.locator('.unex-org-select .ant-select-selection-selected-value').inner_text().strip()
         if selected != self.store:
             raise CollectionError(f"当前店铺不是 {self.store}，无法核对所选品牌")
 
     def _ensure_store(self, page):
+        self.stage = '读取当前后台店铺'
         self._allowed(page)
         selected = page.locator('.unex-org-select .ant-select-selection-selected-value').inner_text().strip()
         if selected != self.store:
+            self.stage = '选择任务指定店铺'
             page.locator('.unex-org-select [role="combobox"]').click()
             page.get_by_role('option').filter(has_text=self.store).click()
+            self.stage = '等待后台选中任务指定店铺'
             page.wait_for_function("store=>document.querySelector('.unex-org-select .ant-select-selection-selected-value')?.innerText.trim()===store", arg=self.store)
             # Reload after the read-only shop-context switch so cached rows cannot leak across shops.
+            self.stage = '重新加载切店后的促销列表'
             page.goto(LIST_URL, wait_until='domcontentloaded')
-            page.locator('main .ant-pagination').wait_for(state='visible')
         self._assert_store(page)
 
     def _navigate_list(self):
+        self.stage = '打开促销列表'
         page = self._page()
         page.goto(LIST_URL, wait_until="domcontentloaded")
         try:
-            page.locator('main .ant-pagination').wait_for(state="visible")
+            self._ensure_store(page)
+            self.stage = '等待活动列表'
+            page.locator('main .ant-pagination:visible').wait_for(state="visible")
         except PlaywrightTimeout:
             self._allowed(page)
-            raise CollectionError("活动列表加载超时，未重试")
-        self._ensure_store(page)
+            raise CollectionError(f"活动列表加载超时（{self.stage}），未重试")
+        self._assert_store(page)
         return page
 
     def _scoped_dom(self, page, script, root):
@@ -499,17 +540,22 @@ class PioneerBrowser:
             raise CollectionError("店铺或数据区域已变化，本次采集已停止")
         return value
 
-    def _snapshot(self, page, root: str, expected_page: int = 1, previous: list | None = None) -> dict:
+    def _snapshot(self, page, root: str, expected_page: int | None = 1, previous: list | None = None,
+                  *, expected_total: int | None = None) -> dict:
         self._check()
-        self.stage = f"等待 {root} 第 {expected_page} 页"
+        target = '当前页' if expected_page is None else f'第 {expected_page} 页'
+        self.stage = f"等待 {root} {target}"
+        self._allowed(page)
         try:
-            page.wait_for_function("""args => {const [root,n,prev]=args;const e=document.querySelector(root);if(!e)return false;
-         const p=e.querySelector('.ant-pagination');const total=p?.innerText.match(/共\\s*(\\d+)\\s*条/);
+            page.wait_for_function("""args => {const [root,n,prev,count]=args;const e=document.querySelector(root);if(!e)return false;
+         """ + PAGER_JS + """
+         const total=pagination?.innerText.match(/共\\s*(\\d+)\\s*条/);
          const rows=Array.from(e.querySelectorAll('tr.ant-table-row')).map(r=>Array.from(r.querySelectorAll('td')).map(c=>c.innerText.trim()));
-         const active=Number(p?.querySelector('.ant-pagination-item-active')?.innerText||1);
-         return !!total && active===n && !e.querySelector('.ant-spin-spinning') &&
+         const active=Number(pagination?.querySelector('.ant-pagination-item-active')?.innerText||1);
+         return !!total && (count===null||Number(total[1])===count) && Number.isSafeInteger(active) && active>0 && (n===null||active===n) &&
+          !e.querySelector('.ant-spin-spinning') && rows.length<=Number(total[1]) &&
           (rows.length>0||Number(total[1])===0) && (prev===null||JSON.stringify(rows)!==JSON.stringify(prev));
-        }""", arg=[root, expected_page, previous])
+        }""", arg=[root, expected_page, previous, expected_total])
         except PlaywrightTimeout as exc:
             self._allowed(page)
             observed = self._scoped_dom(page, SNAPSHOT_JS, root)
@@ -517,15 +563,21 @@ class PioneerBrowser:
                                   "observed_page": observed['page'] if observed else None,
                                   "source_total": observed['total'] if observed else None,
                                   "row_count": len(observed['rows']) if observed else 0})
-            raise CollectionError(f"分页等待超时：预期第 {expected_page} 页；未重试，已保留页级证据") from exc
+            if observed['total'] is not None and len(observed['rows']) > observed['total']:
+                raise CollectionError(f"{target}记录数与分页总数持续不符，核对未完成，请检查后台列表后重新采集") from exc
+            raise CollectionError(f"分页等待超时：预期{target}；未重试，已保留页级证据") from exc
         snapshot = self._scoped_dom(page, SNAPSHOT_JS, root)
-        if snapshot['loading'] or snapshot['page'] != expected_page or snapshot['total'] is None:
+        if (snapshot['loading'] or type(snapshot['page']) is not int or snapshot['page'] < 1
+                or (expected_page is not None and snapshot['page'] != expected_page)
+                or (expected_total is not None and snapshot['total'] != expected_total)
+                or type(snapshot['total']) is not int or len(snapshot['rows']) > snapshot['total']
+                or (not snapshot['rows'] and snapshot['total'] != 0) or snapshot['rows'] == previous):
             raise CollectionError("当前页已变化，本次采集已停止")
         return snapshot
 
     def _set_page_size(self, page, root: str):
         scope = page.locator(root)
-        changer = scope.locator('.ant-pagination-options-size-changer')
+        changer = scope.locator('.ant-pagination:visible .ant-pagination-options-size-changer')
         if changer.count() != 1:
             raise CollectionError("分页大小控件无法唯一定位")
         current=100 if re.search(r'(?<!\d)100(?!\d)',changer.inner_text()) else None
@@ -538,8 +590,8 @@ class PioneerBrowser:
             selected=100 if '每页100条' in labels else 50 if '每页50条' in labels else None
             if selected is None:raise CollectionError('后台未提供可识别的100条或50条分页选项')
             page.get_by_role('option', name=f'每页{selected}条', exact=True).click()
-            page.wait_for_function("""args=>{const [root,size]=args;const e=document.querySelector(root);const p=e?.querySelector('.ant-pagination');
-             const total=p?.innerText.match(/共\\s*(\\d+)\\s*条/);return !!total &&
+            page.wait_for_function("""args=>{const [root,size]=args;const e=document.querySelector(root);if(!e)return false;""" + PAGER_JS + """
+             const total=pagination?.innerText.match(/共\\s*(\\d+)\\s*条/);return !!total &&
              e.querySelectorAll('tr.ant-table-row').length===Math.min(size,Number(total[1])) && !e.querySelector('.ant-spin-spinning');}""", arg=[root,selected])
         self.evidence.append({'kind':'page_size','root':root,'requested':100,'selected':selected,'fallback':selected!=100})
 
@@ -554,7 +606,7 @@ class PioneerBrowser:
             pages.add(number, snap['total'], [r['activity_id'] for r in rows])
             output.extend(rows)
             progress(f"读取活动列表：{pages.count}/{pages.total}")
-            next_button = page.locator('main .ant-pagination-next')
+            next_button = page.locator('main .ant-pagination:visible .ant-pagination-next')
             if 'ant-pagination-disabled' in (next_button.get_attribute('class') or ''):
                 break
             if pages.count >= pages.total:
@@ -572,21 +624,30 @@ class PioneerBrowser:
         if not DETAIL_ID.fullmatch(activity_id):
             raise ReviewError("活动 ID 格式应为 P 后接数字")
         page = self._navigate_list()
+        # The pager can appear while the initial list request is still loading.
+        self._snapshot(page, 'main', expected_page=None)
+        self.stage = '填写促销ID查询条件'
         form_item = page.locator('main form .ant-form-item').filter(has=page.get_by_text('促销ID：', exact=True))
         form_item.locator('input').fill(activity_id)
+        self.stage = '提交促销ID查询'
         page.get_by_role('button', name='查 询', exact=True).click()
+        self.stage = '等待目标促销ID的唯一查询结果'
         page.wait_for_function("""key=>{const e=document.querySelector('main');const rows=e?.querySelectorAll('tr.ant-table-row');
          return rows?.length===1 && rows[0].getAttribute('data-row-key')===key && !e.querySelector('.ant-spin-spinning');}""", arg=activity_id)
-        snap = self._snapshot(page, 'main')
+        snap = self._snapshot(page, 'main', expected_total=1)
         rows = parse_list_snapshot(snap)
         if len(rows) != 1 or rows[0]['activity_id'] != activity_id or snap['total'] != 1:
             raise CollectionError("未找到唯一匹配的活动")
         record = rows[0]
         if expected and any(record.get(k) != expected.get(k) for k in ('status', 'start', 'end', 'original_end')):
             raise CollectionError("活动状态或时间在采集期间变化")
+        self.stage = '打开匹配的促销详情'
         page.locator('main tr.ant-table-row').get_by_text('查看', exact=True).click()
+        self.stage = '等待促销详情标题'
         page.get_by_text('促销详情', exact=True).last.wait_for(state='visible')
+        self.stage = '等待详情中的展示标签及促销ID'
         page.wait_for_function("key=>{const t=document.querySelector('main')?.innerText||'';return t.includes('展示标签：')&&t.includes(key);}", arg=activity_id)
+        self.stage = '读取促销详情字段'
         source_activity = parse_detail_text(self._scoped_dom(page, DETAIL_JS, 'main'), activity_id, record['status'])
         activity = apply_list_validity(source_activity, record)
         self.evidence.append({"kind": "activity_detail", **source_activity.public()})
@@ -634,11 +695,14 @@ class PioneerBrowser:
     def _prepare_product_query(self, activity_id: str):
         activity,page=self._open_product_scope(activity_id)
         payload,data=self._preview_product_query(page)
+        preview_scope = product_scope_sha256(payload)
         self._snapshot(page,'[role="dialog"]')
         if payload['size']!=100:
             with page.expect_response(lambda r:self._product_response_matches(r,100)) as pending:
                 self._set_page_size(page,'[role="dialog"]')
             payload,data=self._read_preview_query(pending.value)
+            if product_scope_sha256(payload) != preview_scope:
+                raise CollectionError('调整分页后商品查询范围变化，请重新采集')
         snap=self._snapshot(page,'[role="dialog"]')
         total,codes=parse_product_search_response(data,0,100,allow_full=True)
         dom=[]
@@ -659,7 +723,9 @@ class PioneerBrowser:
         for attempt in range(3):
             self._check();self.stage=f'数据查询第 {number} 页，第 {attempt+1} 次请求'
             self.product_progress.update(page=number,retry_count=attempt)
-            transient=False;reply=None
+            reply = None
+            started = monotonic()
+            status = None
             try:
                 self._assert_store(page)
                 if payload.get('storeCode') != [PRODUCT_STORE_CODES[self.brand]]:
@@ -670,7 +736,8 @@ class PioneerBrowser:
                 self._assert_store(page)
                 status=reply.status
                 if status==401 or 300<=status<400:raise LoginRequired('商品数据查询登录失效，请手动登录后新建任务')
-                if status in (502,503,504):transient=True
+                if status in (502,503,504):
+                    reason = '服务暂不可用'
                 elif status!=200:raise CollectionError(f'商品数据查询HTTP {status}；未重试')
                 else:
                     try:return reply.json(),attempt
@@ -680,9 +747,14 @@ class PioneerBrowser:
                 text=str(exc).lower()
                 transient=isinstance(exc,PlaywrightTimeout) or any(s in text for s in ('econnreset','econnrefused','etimedout','epipe','socket hang up'))
                 if not transient:raise CollectionError('商品查询传输失败，未自动重试') from exc
+                reason = '请求超时' if isinstance(exc, PlaywrightTimeout) or 'etimedout' in text else '网络连接中断'
             finally:
                 if reply is not None:reply.dispose()
-            if not transient or attempt==2:raise CollectionError(f'商品数据查询第{number}页失败，额外重试2次已耗尽')
+            self.evidence.append({'kind':'product_query_failure', 'page':number, 'attempt':attempt+1,
+                                  'reason':reason, 'status':status,
+                                  'elapsed_ms':round((monotonic()-started)*1000)})
+            if attempt==2:
+                raise CollectionError(f'商品数据查询第{number}页{reason}，已重试2次，商品未核实')
             delay=PRODUCT_RETRY_DELAYS[attempt]
             if self.deadline-monotonic()<=delay:raise CollectionError('任务剩余时间不足，未继续重试')
             self.evidence.append({'kind':'product_query_retry','page':number,'retry':attempt+1,'delay_seconds':delay})
@@ -690,7 +762,10 @@ class PioneerBrowser:
             if self.stopping.wait(delay):raise CollectionError('应用正在关闭，已停止重试')
 
     def _verify_product_query(self, page, payload: dict, total: int, codes: list[str]):
-        self._check();fresh,data=self._preview_product_query(page,100)
+        self._check()
+        self._assert_store(page)
+        fresh,data=self._preview_product_query(page,100)
+        self._assert_store(page)
         observed,first=parse_product_search_response(data,0,100,allow_full=True)
         if product_scope_sha256(fresh)!=product_scope_sha256(payload) or observed!=total or first[:100]!=codes[:100]:
             raise CollectionError('商品采集首尾查询范围、总数或首页内容变化')
@@ -714,11 +789,15 @@ class PioneerBrowser:
                   'pages':pages.evidence,'scope_sha256':scope,'return_fields':['spuCode'],'end_check':'NOT_RUN'}
         self.evidence.append(evidence)
         while True:
-            request=deepcopy(payload);request.update(offset=len(codes),size=100)
-            data,retries=self._request_product_data(page,request,number,progress)
-            total,items=parse_product_search_response(data,len(codes),100,allow_full=number==1)
-            if total!=initial_total or (number==1 and items[:100]!=initial_codes[:100]):
-                raise CollectionError('商品查询与采集开始时的预览发生变化')
+            if number == 1:
+                # The preview was already checked against the visible store, scope and first page.
+                total, items, retries = initial_total, initial_codes, 0
+            else:
+                request = dict(payload, offset=len(codes), size=100)
+                data,retries=self._request_product_data(page,request,number,progress)
+                total,items=parse_product_search_response(data,len(codes),100)
+                if total != initial_total:
+                    raise CollectionError('商品查询与采集开始时的预览发生变化')
             pages.add(number,total,items)
             record=ProductPage(number,total,tuple(items),'DATA_QUERY',scope,retries,datetime.now(SHANGHAI).isoformat(),activity_id,self.store)
             if on_page:on_page(record)
@@ -727,7 +806,13 @@ class PioneerBrowser:
             progress(f'数据查询活动商品：{len(codes)}/{total}')
             if len(codes)==total:break
             number+=1
-        pages.finish();self._verify_product_query(page,payload,pages.total,codes)
+        pages.finish()
+        progress('商品已全部读取，正在复核查询范围、总数和首尾页')
+        try:
+            self._verify_product_query(page,payload,pages.total,codes)
+        except (CollectionError, PlaywrightError):
+            evidence.update(status='UNKNOWN', end_check='UNKNOWN')
+            raise
         evidence.update(status='COMPLETE',total=pages.total,end_check='PASS')
         page.get_by_role('dialog').get_by_role('button',name='关 闭',exact=True).click()
         return activity,codes
@@ -739,12 +824,13 @@ class PioneerBrowser:
         self._snapshot(page, '[role="dialog"]')
         self._set_page_size(page, '[role="dialog"]')
         pages, codes, number = PageAccumulator(), [], 1
+        previous = None
         product_evidence = {"kind": "products", "source":"PAGE", "activity_id": activity_id, "status": "IN_PROGRESS",
                             "pages": pages.evidence, "end_check": "NOT_RUN"}
         self.evidence.append(product_evidence)
         while True:
             self.product_progress.update(page=number)
-            snap = self._snapshot(page, '[role="dialog"]', number)
+            snap = self._snapshot(page, '[role="dialog"]', number, previous)
             page_codes = _page_product_codes(snap)
             pages.add(number, snap['total'], page_codes)
             if on_page:on_page(ProductPage(number,snap['total'],tuple(page_codes),'PAGE','',0,
@@ -752,19 +838,19 @@ class PioneerBrowser:
             codes.extend(page_codes)
             self.product_progress.update(completed=len(codes),total=pages.total,retry_count=0)
             progress(f"读取活动商品：{pages.count}/{pages.total}")
-            next_button = dialog.locator('.ant-pagination-next')
+            next_button = dialog.locator('.ant-pagination:visible .ant-pagination-next')
             if 'ant-pagination-disabled' in (next_button.get_attribute('class') or ''):
                 break
             if pages.count >= pages.total:
                 raise CollectionError("商品分页末尾状态与总数不一致")
             next_button.click()
             number += 1
-            self.product_progress.update(page=number)
-            self._snapshot(page, '[role="dialog"]', number, snap['rows'])
+            previous = snap['rows']
         pages.finish()
         # Re-preview with the same page-size policy, then actually reread the
         # last captured page. Equal total/first-page rows cannot prove its data.
         last_page = number
+        progress('商品已全部读取，正在复核总数和首尾页')
         try:
             dialog.get_by_role('button', name='预览筛选结果', exact=True).click()
             self._snapshot(page, '[role="dialog"]')
@@ -773,17 +859,20 @@ class PioneerBrowser:
             first_codes = _page_product_codes(verify)
             if verify['total'] != pages.total or first_codes != codes[:pages.evidence[0]['row_count']]:
                 raise CollectionError('采集首尾校验发现商品范围变化')
-            for number in range(2, last_page + 1):
-                next_button = dialog.locator('.ant-pagination-next')
+            # Use only an unambiguous, visible numbered link. Some pagers expose only “next”.
+            tail = dialog.locator(f'.ant-pagination:visible .ant-pagination-item-{last_page}') if last_page > 2 else None
+            jump = tail is not None and tail.count() == 1 and tail.is_visible() and tail.inner_text().strip() == str(last_page)
+            for number in ([last_page] if jump else range(2, last_page + 1)):
+                next_button = dialog.locator('.ant-pagination:visible .ant-pagination-next')
                 if 'ant-pagination-disabled' in (next_button.get_attribute('class') or ''):
                     raise CollectionError('商品末页复查分页提前结束')
-                next_button.click()
+                (tail if jump else next_button).click()
                 verify = self._snapshot(page, '[role="dialog"]', number, verify['rows'])
                 if verify['total'] != pages.total:
                     raise CollectionError('商品末页复查发现总数变化')
             last_codes = _page_product_codes(verify)
             if (last_codes != codes[len(codes)-pages.evidence[-1]['row_count']:]
-                    or 'ant-pagination-disabled' not in (dialog.locator('.ant-pagination-next').get_attribute('class') or '')):
+                    or 'ant-pagination-disabled' not in (dialog.locator('.ant-pagination:visible .ant-pagination-next').get_attribute('class') or '')):
                 raise CollectionError('商品采集末页复查发现数据或分页状态变化')
         except (CollectionError, PlaywrightError):
             product_evidence.update(status='UNKNOWN', end_check='UNKNOWN')

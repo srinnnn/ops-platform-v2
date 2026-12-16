@@ -42,6 +42,7 @@ it('BAPE未知提交复用同一文件摘要，换店和换文件重新读取，
     if(path.includes('/pilot-shops?'))return Response.json({items:[{shop_id:'one',label:'第一店'},{shop_id:'two',label:'第二店'}]});
     if(path.includes('/tasks?'))return Response.json({items:[]});
     if(path.endsWith('/inspection'))return Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]});
+    if(path.endsWith('/me/device-bindings'))return Response.json({items:[]});
     keys.push(new Headers(options?.headers).get('Idempotency-Key')!);
     return Response.json({detail:'NOT_CONFIRMED'},{status:503});
   }));

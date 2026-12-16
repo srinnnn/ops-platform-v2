@@ -37,7 +37,7 @@
     "catalog_exports.py": "81363df38d617a90f3c79ac8493be9290a3d18e11b19e3c8b4d40473425decb4",
     "catalog_export_browser.py": "646cfd2a1fefa8cd610b4f76d1eaeff2e946c9eae286eccf6a1c1fe67dae2f88",
     "domain.py": "4055b885ee1a81a674daadebcabb7f53760e3e7bfa6a89771c9783f0bc94163b",
-    "price_browser.py": "d4c6e3b1929bcb388551c3841472b356cd43026be791427a59a7d57d2c9c5dd3",
+    "price_browser.py": "bba6d714bc84f1934a17af86a330175a7ee61be95d83fc8981f7854801d48002",
     "__init__.py": "9d5a80a505ac498905cd04a6ac38b61cf455c92fcdaa4b728602595c1a1d2c58"
   }
 }

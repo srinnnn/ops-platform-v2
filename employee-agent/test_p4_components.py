@@ -269,6 +269,51 @@ class TestBapeLocalWiring(unittest.TestCase):
         (owned/'catalog-export-contract.json').write_text(json.dumps(contract),encoding='utf-8')
         return data,owned,directory
 
+    def test_read_only_bape_preflight_checks_current_config_and_prior_task_without_minting_credentials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'OpsPlatformAgent'
+            root.mkdir()
+            data, owned, directory = self.prepare(root)
+            def verify(path, **options):
+                self.assertFalse(options['allow_create'])
+                self.assertIn(path, (owned, data))
+                return path
+            guard = SimpleNamespace(ensure_private_data_dir=verify)
+            p4_components._pickup_components.cache_clear()
+            self.addCleanup(p4_components._pickup_components.cache_clear)
+            with patch.dict(sys.modules, {'private_data': guard}), \
+                    patch.dict(p4_components.os.environ, {'LOCALAPPDATA': folder}), \
+                    patch.object(p4_components, '_checked_component_root', wraps=p4_components._checked_component_root) as check, \
+                    patch('secrets.token_urlsafe', side_effect=AssertionError('no bearer while polling')):
+                before = {p:p.read_bytes() for p in root.rglob('*') if p.is_file()}
+                self.assertIsNone(p4_components.bape_pickup_issue())
+                self.assertIsNone(p4_components.bape_pickup_issue())
+                check.assert_called_once()
+                self.assertFalse((owned/'stop-receipts').exists())
+                self.assertEqual(before, {p:p.read_bytes() for p in root.rglob('*') if p.is_file()})
+                receipts = owned/'stop-receipts'
+                receipts.mkdir()
+                pending = receipts/'old.json'
+                pending.write_text('{}')
+                self.assertEqual(p4_components.bape_pickup_issue(), 'bape_prior')
+                pending.unlink()
+                self.assertIsNone(p4_components.bape_pickup_issue())
+                (owned/'evidence.json').unlink()
+                self.assertEqual(p4_components.bape_pickup_issue(), 'bape_contract')
+                (directory/'signer.json').unlink()
+                self.assertEqual(p4_components.bape_pickup_issue(), 'bape_signer')
+
+    def test_bape_preflight_requires_installed_components_and_local_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            guard = SimpleNamespace(ensure_private_data_dir=lambda path, **kwargs: path)
+            with patch.dict(sys.modules, {'private_data': guard}), \
+                    patch.dict(p4_components.os.environ, {'LOCALAPPDATA':folder}), \
+                    patch.object(p4_components, 'resource_root', return_value=Path(folder)):
+                self.assertEqual(p4_components.bape_pickup_issue(), 'bape_folder')
+                self.assertEqual(list(Path(folder).iterdir()), [])
+                (Path(folder)/'OpsPlatformAgent'/'bape-collector').mkdir(parents=True)
+                self.assertEqual(p4_components.bape_pickup_issue(), 'bape_component')
+
     def test_existing_contract_and_signer_pass_explicitly_without_environment_or_nested_acl(self):
         with tempfile.TemporaryDirectory() as folder:
             data,owned,directory=self.prepare(Path(folder))
@@ -282,6 +327,18 @@ class TestBapeLocalWiring(unittest.TestCase):
             self.assertNotEqual(first['P4_LOCAL_TOOL_BEARER'],second['P4_LOCAL_TOOL_BEARER'])
             self.assertGreaterEqual(len(first['P4_LOCAL_TOOL_BEARER']),32)
             self.assertEqual(before,dict(p4_components.os.environ))
+
+    def test_prior_unconfirmed_stop_blocks_bape_before_approval(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data,owned,_=self.prepare(Path(folder))
+            receipts=owned/'stop-receipts'
+            receipts.mkdir()
+            pending=receipts/'old.json'
+            pending.write_text('{}')
+            guard=SimpleNamespace(ensure_private_data_dir=lambda path,**kw:path)
+            with patch.dict(sys.modules,{'private_data':guard}), self.assertRaisesRegex(ValueError,'BAPE_STOP_PRIOR_EXECUTION_UNKNOWN'):
+                p4_components._bape_configuration(data)
+            self.assertEqual(pending.read_text(),'{}')
 
     def test_missing_or_wrong_signer_and_evidence_reject_before_collectors_or_browser(self):
         link='ops-p4-review://start?brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification&task_id=synthetic'

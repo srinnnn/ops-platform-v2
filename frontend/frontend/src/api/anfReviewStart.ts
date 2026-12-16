@@ -4,17 +4,21 @@ import {assertAnfScope,type AnfScope,type AnfTask} from './anfReview';
 
 export type ReviewComputer = {
   employee_id:string; binding_id:string; resource_generation:number;
-  revoked:boolean; redeemed:boolean; resource_id:string; device_name:string; expires_at:string;
+  bape_ready?:boolean; revoked:boolean; redeemed:boolean; resource_id:string; device_name:string; expires_at:string;
 };
 const identifier=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);
 const invalid=()=>new ApiError(200,'INVALID_RESPONSE');
 export async function reviewComputers(scope:AnfScope,signal:AbortSignal){
   assertAnfScope(scope);
+  return onlineReviewComputers(scope.employee_id,signal);
+}
+export async function onlineReviewComputers(employee:string,signal:AbortSignal){
+  if(!employee)throw invalid();
   const result=await coreRequest<{items:ReviewComputer[]}>('/me/device-bindings',{signal});
   if(!Array.isArray(result?.items))throw invalid();
   const seen=new Set<string>();
   for(const item of result.items){
-    if(!item||item.revoked!==false||item.redeemed!==true||item.employee_id!==scope.employee_id||!identifier(item.binding_id)||seen.has(item.binding_id)||
+    if(!item||item.revoked!==false||item.redeemed!==true||item.employee_id!==employee||!identifier(item.binding_id)||seen.has(item.binding_id)||
       !identifier(item.resource_id)||!Number.isSafeInteger(item.resource_generation)||item.resource_generation<1||
       typeof item.device_name!=='string'||!validDeviceName(item.device_name)||
       typeof item.expires_at!=='string'||!Number.isFinite(Date.parse(item.expires_at)))throw invalid();
@@ -25,6 +29,18 @@ export async function reviewComputers(scope:AnfScope,signal:AbortSignal){
 
 export async function registerReviewStart(scope:AnfScope,computer:ReviewComputer,task:AnfTask,signal:AbortSignal){
   assertAnfScope(scope);
+  return registerSelectedComputer(scope,computer,task,signal);
+}
+
+type StartScope = {employee_id:string;brand_id:string;application_id:string;shop_id:string};
+type StartTask = StartScope & {task_id:string;execution_id?:string};
+export async function registerBapeStart(scope:StartScope,computer:ReviewComputer,task:StartTask,signal:AbortSignal){
+  if(scope.brand_id!=='b3fcfcc319ba669fae2a92780cc62601'||scope.application_id!=='p4-bape-price-verification'||!scope.shop_id||computer.bape_ready!==true||
+    !(Date.parse(computer.expires_at)>Date.now()))throw invalid();
+  return registerSelectedComputer(scope,computer,task,signal);
+}
+
+async function registerSelectedComputer(scope:StartScope,computer:ReviewComputer,task:StartTask,signal:AbortSignal){
   if(computer.employee_id!==scope.employee_id||task.employee_id!==scope.employee_id||task.brand_id!==scope.brand_id||
     task.application_id!==scope.application_id||task.shop_id!==scope.shop_id||!task.task_id||!task.execution_id)throw invalid();
   const body={binding_id:computer.binding_id,resource_generation:computer.resource_generation,

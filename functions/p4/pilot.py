@@ -198,6 +198,8 @@ class Workspace:
 
     def changes(self, tid, fields, *, immutable=()):
         def transition(task):
+            if task.get("no_export_proof") and "bape_capture_binding" in fields:
+                raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
             for key in immutable:
                 if task.get(key) is not None and task[key] != fields[key]:
                     raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
@@ -399,10 +401,48 @@ class Workspace:
             raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
         return self.stop_proof_verifier.task_credential(self.stop_scope(task, lease))
 
+    def certify_no_export(self, task, lease, proof):
+        tid = task["task_id"]
+        expected = {**self.stop_scope(task, lease), "local_run_id": tid}
+        try:
+            proof_hash = self.stop_proof_verifier.verify(
+                proof, expected, dispatched_at=task["dispatch_issued_at"], no_export=True)
+        except ValueError as exc:
+            raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+
+        def record(current):
+            attempt = current.get("_execution_submission")
+            if (current.get("tool") != "bape" or current.get("task_id") != tid
+                    or current.get("execution_id") not in (None, task["execution_id"])
+                    or current.get("execution_id") is None and (
+                        not isinstance(attempt, dict) or attempt.get("attempted") is not True or attempt.get("key") != tid)
+                    or any(current.get(k) != task.get(k) for k in (
+                        "brand_id", "application_id", "employee_id", "shop_id", "standard_sha256",
+                        "_execution_submission", "dispatch_issued_at"))
+                    or current.get("result_receipt") or current.get("result") or current.get("capture_sha256")
+                    or current.get("bape_capture_binding") or current.get("no_export_proof", proof_hash) != proof_hash):
+                raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
+            current.update(execution_id=task["execution_id"], no_export_proof=proof_hash,
+                           state="FAILED", failure_reason="BAPE_NO_EXPORT")
+
+        self.state.mutate(tid, record)
+        certified = {key: expected[key] for key in ("brand_id", "application_id", "execution_id", "resource_id",
+                                                   "resource_generation", "lease_id", "fencing_token")}
+        ack = self.service.certify_review_stop(file_scope(task), {
+            **certified, "failure": "BAPE_NO_EXPORT", "proof_sha256": proof_hash})
+        expected_ack = {"task_id": tid, "execution_id": task["execution_id"], "proof_sha256": proof_hash}
+        if ack != expected_ack:
+            raise HTTPException(503, "STOP_PROOF_RECEIPT_MISMATCH")
+        return {**expected_ack, "state": "RECORDED"}
+
     def certify_stop(self, request, tid, proof):
         task, lease = self.leased_with_receipt(request, tid)
         if self.service is None or not self.stop_proof_verifier.supports(task):
             raise HTTPException(503, "STOP_PROOF_TRUST_UNAVAILABLE")
+        if (task["tool"] == "bape" and task["task_id"] == tid and isinstance(proof, dict)
+                and isinstance(proof.get("payload"), dict)
+                and proof["payload"].get("version") == "P4_BAPE_NO_EXPORT_V1"):
+            return self.certify_no_export(task, lease, proof)
         snapshot = self.state.snapshot(task)
         files = snapshot["output"]["files"]
         receipt, result = task.get("result_receipt"), task.get("result")
@@ -630,7 +670,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             legacy_replay = 'progress_fingerprint' not in task and collection is None
             if form.revision == revision and task.get("progress_status") == form.status and (same or legacy_replay):
                 return
-            if task.get("result_receipt") or form.revision != revision + 1:
+            if task.get("no_export_proof") or task.get("result_receipt") or form.revision != revision + 1:
                 raise HTTPException(409, "PROGRESS_REVISION_CONFLICT")
             task.update(
                 state=form.status,

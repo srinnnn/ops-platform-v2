@@ -1,0 +1,19 @@
+import type {ReviewCollection} from '../api/reviewCollections';
+
+export function canLaunchManually(task:ReviewCollection) {
+  return task.state==='QUEUED' && task.start_status==='MANUAL' && Boolean(task.execution_id) && task.collection.state!=='WAITING_LOGIN';
+}
+
+export function startNotice(task:ReviewCollection) {
+  if (task.collection.state==='WAITING_LOGIN' && ['RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','CLAIMED','QUEUED'].includes(task.state))
+    return '请在员工机的商家页面完成登录，核实店铺后将继续原任务。';
+  if (task.state!=='QUEUED' && task.state!=='SCHEDULED') return;
+  switch(task.start_status) {
+    case 'EXPIRED': return '本次执行授权已过期，任务不会自动启动。请联系管理员核对原任务。';
+    case 'UNAVAILABLE': return '暂时无法确认执行授权，请核对原电脑的连接和登录状态后再查看。';
+    case 'STORE_BUSY': return '同店有任务占用，正在排队。请保持员工机运行，无需再次授权。';
+    case 'AUTHORIZED': return '已授权本机执行，等待员工机领取。';
+    case 'AUTO': return task.state==='SCHEDULED'?'已登记自动执行，请在计划时间保持指定电脑在线。':'已登记自动执行，等待指定电脑领取。';
+    case 'MANUAL': return task.state==='SCHEDULED'?'计划已登记，尚未授权自动执行。请到点后在原任务打开员工机。':'尚未授权执行，请从原任务打开员工机。';
+  }
+}

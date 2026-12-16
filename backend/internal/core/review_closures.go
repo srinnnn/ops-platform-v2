@@ -45,9 +45,15 @@ type reviewClosureProof struct {
 	OutputFileID  string `json:"output_file_id"`
 	OutputSHA256  string `json:"output_sha256"`
 	ProofSHA256   string `json:"proof_sha256"`
+	Failure       string `json:"failure,omitempty"`
 }
 
 func (p reviewClosureProof) valid() bool {
+	if p.Failure != "" {
+		return p.Failure == "BAPE_NO_EXPORT" && p.ApplicationID == bapeToolkitApp && p.BrandID == bapeToolkitBrand &&
+			p.ResultID == "" && p.ResultSHA256 == "" && p.OutputFileID == "" && p.OutputSHA256 == "" &&
+			validID(p.ExecutionID) && validID(p.ResourceID) && p.Generation > 0 && validID(p.LeaseID) && p.Fence > 0 && validSHA256(p.ProofSHA256)
+	}
 	return validID(p.BrandID) && validID(p.ApplicationID) && validID(p.ExecutionID) &&
 		validID(p.ResourceID) && p.Generation > 0 && validID(p.LeaseID) && p.Fence > 0 &&
 		validID(p.ResultID) && validSHA256(p.ResultSHA256) && validID(p.OutputFileID) &&
@@ -153,7 +159,11 @@ func (a *App) postReviewClosure(w http.ResponseWriter, r *http.Request) {
 		if account.ExecutionID != ex.ID || account.Fence != ex.Fence {
 			return fail("LEASE_CONFLICT", 409)
 		}
-		if err := a.verifyReviewResultArchive(tx, claim, proof); err != nil {
+		if proof.Failure != "" {
+			if ex.State != "RUNNING" || ex.ResultRef != "" {
+				return fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
+			}
+		} else if err := a.verifyReviewResultArchive(tx, claim, proof); err != nil {
 			return err
 		}
 		if !a.portableReviewAssignmentCurrent(ex, res) {
@@ -219,12 +229,11 @@ func reviewClosureAccount(tx *gorm.DB, ex Execution) (AccountLock, error) {
 	return account, err
 }
 
-func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res *Resource, resultID string) (bool, error) {
+func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res *Resource, resultID, failure string) (bool, error) {
 	if err := a.requirePortableReviewTrust(ex.BrandID, mapString(ex.Envelope, "application_id")); err != nil {
 		return false, err
 	}
-	service := a.Config.SharedWorkload.ServiceID
-	key := digest([]any{"service", service, reviewClosureScope, reviewClosureKey(*ex, *res)})
+	key := a.registeredClosureKey(*ex, *res)
 	var row IdempotencyRecord
 	if err := tx.Take(&row, "key_hash = ?", key).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -236,7 +245,7 @@ func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res
 	if json.Unmarshal([]byte(row.Response), &proof) != nil || !proof.valid() || row.RequestHash != digest(proof) {
 		return false, fail("DEPENDENCY_UNAVAILABLE", 503)
 	}
-	if !proof.matches(*ex, *res) || proof.ResultID != resultID {
+	if !proof.matches(*ex, *res) || proof.ResultID != resultID || proof.Failure != failure {
 		return false, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
 	}
 	if err := a.authorizePortableReviewClosure(tx, *ex, *res); err != nil {
@@ -259,6 +268,9 @@ func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res
 	if err := saveRevision(tx, res); err != nil {
 		return false, err
 	}
+	if err := recordReviewRelease(tx, *ex, row.CreatedAt); err != nil {
+		return false, err
+	}
 	return true, audit(tx, p, "automation.review_closure.release", ex.BrandID, proof.ApplicationID, "success",
-		map[string]any{"execution_id": ex.ID, "result_id": proof.ResultID, "proof_sha256": proof.ProofSHA256})
+		map[string]any{"execution_id": ex.ID, "result_id": proof.ResultID, "failure": proof.Failure, "proof_sha256": proof.ProofSHA256})
 }

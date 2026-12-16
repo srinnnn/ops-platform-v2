@@ -2,14 +2,22 @@ import {useEffect,useState} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
 import {ApiError} from '../api/core';
 import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
+import ReviewRecovery from './ReviewRecovery';
+import {startNotice} from './reviewStartStatus';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
 import './employee-review-progress.css';
 
 type Props={actorId:string;brandId:string;taskId:string;expires?:number};
 const terminal=new Set(['COMPLETED','CANCELLED','FAILED','INCOMPLETE','BLOCKED']);
+// expires on the manual confirmation is the deadline to redeem the challenge.
+// Once redeemed, Core's current approval takes precedence over that deadline.
+const unconfirmed=(task:ReviewCollection,expired:boolean)=>task.state==='QUEUED' && expired && (!task.start_status || task.start_status==='MANUAL');
+const loginStopped=(task:ReviewCollection)=>task.state==='AUTH_EXPIRED' && task.collection.state!=='WAITING_LOGIN';
 const count=(value:number|null,total:number|null)=>value===null?'':' · '+value+(total===null?'':' / '+total);
 export function reviewStep(task:ReviewCollection,expired:boolean) {
   const facts=task.collection;
+  const notice=startNotice(task);
+  if(notice)return notice;
   switch(task.state){
     case 'COMPLETED': return task.review_outcome==='PASS'?'复查通过':task.review_outcome==='FAIL'?'复查完成，发现差异或冲突':'执行完成，结论待核实';
     case 'CANCELLED':return '任务已取消';
@@ -58,8 +66,8 @@ export function EmployeeReviewProgress({actorId,brandId,taskId,expires}:Props){
         setTask(value);
         setChecked(Date.now());
         setError('');
-        done=terminal.has(value.state) || value.state==='AUTH_EXPIRED' ||
-          (value.state==='QUEUED' && Boolean(expires && expires<=Date.now()));
+        done=terminal.has(value.state) || loginStopped(value) || value.start_status==='EXPIRED' ||
+          unconfirmed(value,Boolean(expires && expires<=Date.now()));
       }catch(reason){
         if(controller.signal.aborted)return;
         done=true;
@@ -83,15 +91,15 @@ export function EmployeeReviewProgress({actorId,brandId,taskId,expires}:Props){
     return ()=>{document.title=previous;};
   },[label]);
   const finished=task && terminal.has(task.state);
-  const attention=task && (task.state==='AUTH_EXPIRED' || task.state==='QUEUED' && expired);
+  const attention=task && (loginStopped(task) || task.start_status==='EXPIRED' || unconfirmed(task,expired));
   return <>
     <div className="employee-review-progress">
       <strong role="status">{label}</strong>
       {error && <span role="alert">{error}</span>}
       {(error || attention) && <button type="button" onClick={()=>{setError('');setTask(undefined);retry(n=>n+1);}}>重新查看进度</button>}
-      {task && !finished && !attention && <span>进度自动更新，无需再次打开员工机。上次核对 {new Date(checked).toLocaleTimeString('zh-CN')}</span>}
+      {task && !finished && !attention && <span>进度自动更新。上次核对 {new Date(checked).toLocaleTimeString('zh-CN')}</span>}
     </div>
-    {task && (finished || attention) && <CollectionDetail task={task} actorId={actorId}/>}
+    {task && (finished || attention ? <CollectionDetail task={task} actorId={actorId}/> : <ReviewRecovery task={task}/>)}
   </>;
 }
 

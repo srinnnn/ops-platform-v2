@@ -222,6 +222,8 @@ Portal 核对品牌、应用、组件、文件版本、大小、SHA-256 和同�
 
 AF/HCO 使用原表创建时，先由 `GET /api/core/v1/me/device-bindings` 核对本人开启后台接收的在线电脑。确认创建后，仅在本页仍持有本次选择、任务和执行编号均回读一致时，向 `POST /api/core/v1/automation/my-review-starts` 提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。同一执行编号、同一选择可核对原回执。登记成功后无需再次打开员工机。模板、外链和恢复记录不能自动授权。
 
+员工打开 AF/HCO 原任务和本机授权确认页时先读 `GET /api/core/v1/me/review-collections/{task_id}`。仅 `QUEUED`、执行编号已核实、`start_status=MANUAL` 且未等待商家登录时显示手动入口。已登记、同店占用、过期或无法核实时不再授权。确认时状态变化则回看原任务。同一笔任务 `AUTH_EXPIRED` 且采集为 `WAITING_LOGIN` 时继续轮询，直到商家登录完成、任务终止或出现查询错误。
+
 Portal 从原 P4 接口读回当前员工和品牌应用的任务。对有 `execute` 权限且状态为 `QUEUED` 的任务，Portal 以当前品牌和应用调用 `GET /api/core/v1/automation/my-review-resources?brand_id=…&application_id=…`。只有返回布尔值 `portable_review_available: true` 才显示本机入口。旧 Core 未返回该字段、响应失败或品牌未开启短期授权时，任务查看和本品牌工具集继续可用。
 
 `ops-p4-review://start?brand_id=…&application_id=…&task_id=…` 只交给本机执行程序三个业务标识。已安装的程序在浏览器打开同源 `/p4/connect#brand_id=…&application_id=…&task_id=…&code_challenge=…`。通过 SHA-256 得出的公开挑战使用无填充 base64url。
@@ -287,3 +289,11 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 任务和确认均先保存原 Operation-Id/Idempotency-Key，首次查原回执明确404时才允许一次提交；已尝试提交或结果未知后只读核对。COMMITTED 先用服务端 `result_ref` 读同一任务，核对本人、品牌、应用、任务及通知偏好，再确认 OBJECT_VERIFIED。`POST .../{execution_id}/confirmation` 仅发送已读 `expected_revision`，同一等待事件的续租不应使合法确认失效。明确 NOT_APPLIED 时只核对原操作号及类型，以 OUTCOME_ACKNOWLEDGED 确认后保存本地历史再解除待核对状态，不自动创建新任务或再次确认；任何读取、确认或存储失败均保留原凭证。
 
 详情以 `synthetic_acceptance=true` 明示合成验收，展示确定性摘要凭据，不将其表示为真实品牌业务结果。通用历史仍按既有分页读取。最终部署、本人飞书送达及真实公司 UAC 验收不能由这些本机接口测试代替。
+
+### 原任务启动和占用核实（开发候选）
+
+BAPE 本人绑定电脑须在最近 30 秒内报告 `pilot_auto=true` 与 `bape_ready=true`，才能选择自动执行。领取前再次核对设备、店铺、原表及授权。GET `/api/core/v1/automation/my-review-starts/{execution_id}` 返回本人 BAPE 任务与启动状态，只有确认 `MANUAL` 才提供手动启动。兑换后未领取且没有占用、租约、事件、近期心跳的任务，可在原批准窗口结束后由同一绑定重新取得接单证明。原凭据随之失效，原登录与任务有效期不延长。
+
+GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别核对执行结果、原店占用、清理回执、电脑接单状态与处理权限。POST 同路径，提交 `brand_id, task_id, expected_revision, idempotency_key, action` 和本人防伪请求头。CANCEL 只取消未领取任务。UNLOCK 仅管理员可用，需要已核实的原电脑、原租约与占用版本、已到期租约以及服务端登记的 BAPE 未导出停止凭据。操作后读回原任务。超时、失联、商家结果不明或缺少凭据时不释放。
+
+管理列表的可选 `recovery` 区分自动收尾、人工操作和无记录。耗时仅统计有凭据的停止登记至实际释放区间，缺失值不计零。电脑尾号来自原绑定，临时会话无法确认原机时留空。

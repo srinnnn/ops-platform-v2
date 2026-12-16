@@ -76,6 +76,16 @@ func afReviewCollectionResponseSchema(path string) map[string]any {
 		"review_result": map[string]any{"type": "object", "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection."},
 		"review_input":  map[string]any{"type": "object", "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable."},
 	}}
+	item["properties"].(map[string]any)["execution_id"] = map[string]any{"type": "string"}
+	if path == "/api/core/v1/admin/review-collections" {
+		item["properties"].(map[string]any)["recovery"] = schema(types["reviewRecoverySummary"], 0)
+	}
+	if path == "/api/core/v1/me/review-collections/{task_id}" {
+		item["properties"].(map[string]any)["start_status"] = map[string]any{
+			"type": "string", "enum": []string{"MANUAL", "AUTO", "AUTHORIZED", "STORE_BUSY", "EXPIRED", "UNAVAILABLE"},
+			"description": "Employee detail only. Only QUEUED and MANUAL may offer manual launch. Authorization is checked again on approval.",
+		}
+	}
 	if strings.HasSuffix(path, "/{task_id}") {
 		return item
 	}

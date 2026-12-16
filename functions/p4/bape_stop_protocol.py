@@ -59,6 +59,7 @@ def configured_signer(raw, store, bearer):
         raise ValueError("BAPE_STOP_SIGNER_CONFIG_INVALID") from None
 
 class StopReceiptState:
+    proof_version = "P4_STOP_V1"
     error = ProtocolError
     validate_scope = staticmethod(execution_scope)
     def __init__(self, root, store, signer):
@@ -142,7 +143,7 @@ class StopReceiptState:
             self.close_future = None
             raise self.error(409, "P4_STOP_NOT_CONFIRMED")
         payload = {
-            **expected, "local_run_id": run_id, "key_id": self.key_id, "version": "P4_STOP_V1",
+            **expected, "local_run_id": run_id, "key_id": self.key_id, "version": self.proof_version,
             "stopped_at": datetime.now(timezone.utc).isoformat(), "active_operations": 0, "control_channel": "CLOSED",
         }
         receipt = {"payload": payload, "signature": hmac.digest(self.key, canonical(payload), "sha256").hex()}
@@ -168,10 +169,29 @@ class CollectionReceiptState(StopReceiptState):
     def close_run(self, service, run_id):
         if self.collector.status(run_id)["phase"] != "COMPLETE":
             return False
-        self.collector.content(run_id)  # 确认原始文件仍与采集回执一致。
+        self.collector.content(run_id)
         if service.store.has_active_price_work():
             return False
         service._disconnect()
         backend = service.backend
         return (service.connection["state"] == "NOT_CONNECTED"
                 and all(getattr(backend, name) is None for name in ("context", "page", "_pw", "_lock")))
+
+
+class RawCollectionReceipts(CollectionReceiptState):
+    """Only the embedded collector persists the no-submission marker."""
+
+    def close_run(self, service, run_id):
+        status = self.collector.status(run_id)
+        if status["phase"] == "COMPLETE":
+            return super().close_run(service, run_id)
+        if (status["phase"] != "FAILED" or status.get("submission_started") is not False
+                or status.get("id") != run_id or status.get("shop_id") != self.store
+                or service.store.has_active_price_work()):
+            return False
+        service._disconnect()
+        if (service.connection["state"] != "NOT_CONNECTED" or
+                any(getattr(service.backend, name) is not None for name in ("context", "page", "_pw", "_lock"))):
+            return False
+        self.proof_version = "P4_BAPE_NO_EXPORT_V1"
+        return True

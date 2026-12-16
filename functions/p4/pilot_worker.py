@@ -577,7 +577,7 @@ def anf_review_online(local):
             and payload.get('checks') == ['product_scope', 'activity_label_conflicts'])
 
 
-def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None, collector_launch=None, prepare_signer=None):
+def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, expires_at=None, collector_control=None, collector_launch=None, prepare_signer=None, notify=None):
     env = os.environ if config is None else config
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
@@ -710,7 +710,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 worker.local = bape_local
             elif bape_scope != scope:
                 raise ExecutionReconciliationRequired('BAPE_CLIENT_TASK_SCOPE_MISMATCH')
-            return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None)
+            return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None, notify=notify)
 
         worker_type = BrandCollectorWorker if collector else Worker
         options = {'collector_control': collector_control} if collector else {}

@@ -85,6 +85,8 @@ type reviewCollectionItem struct {
 	FileArchive         *reviewCollectionArchive `json:"file_archive"`
 	Trace               map[string]any           `json:"trace,omitempty"`
 	ritualsCandidate    *reviewCollectionResult  `json:"-"`
+	Recovery            *reviewRecoverySummary   `json:"recovery,omitempty"`
+	DetailExecutionID   string                   `json:"execution_id,omitempty"`
 	executionID         string
 	TraceState          string `json:"trace_state"`
 }

@@ -142,6 +142,7 @@ class SITDeviceClient:
                                                  urllib.request.HTTPSHandler(context=context))
         self._timeout = timeout
         self._pending_review = None
+        self.bape_issue = None
 
     def _request(self, method, path, body=None, identity=None):
         try:
@@ -241,13 +242,27 @@ class SITDeviceClient:
             self._pending_review = pending
         proof = pending[2]
         challenge = _proof_digest(proof)
-        validate = validate_dispatch_link
         try:
-            reply = self._request("POST", path, {"code_challenge": challenge, "pilot_auto": True}, identity)
-        except _LegacyReviewPoll:
-            # Older Core rejects unknown fields before recording presence or allocating a grant.
-            validate = validate_native_review_link
-            reply = self._request("POST", path, {"code_challenge": challenge}, identity)
+            from p4_components import bape_pickup_issue
+            self.bape_issue = bape_pickup_issue()
+        except Exception:
+            # A broken optional collector must not pause pickup for other brands.
+            self.bape_issue = "bape_component"
+        body = {"code_challenge": challenge, "pilot_auto": True}
+        if self.bape_issue is None:
+            body["bape_ready"] = True
+        validate = validate_dispatch_link
+        while True:
+            try:
+                reply = self._request("POST", path, body, identity)
+                break
+            except _LegacyReviewPoll:
+                # Core rejects unknown fields before recording presence or allocating a grant.
+                if body.pop("bape_ready", None):
+                    continue
+                if not body.pop("pilot_auto", None):
+                    raise
+                validate = validate_native_review_link
         if set(reply) == {"available"} and reply["available"] is False:
             self._pending_review = None
             return None

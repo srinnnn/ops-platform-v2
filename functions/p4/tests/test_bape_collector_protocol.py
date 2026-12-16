@@ -51,7 +51,14 @@ def test_shared_receipt_state_machine_matches_original_accepted_source():
     def methods(source,name):
         node=next(n for n in ast.parse(source).body if getattr(n,'name',None)==name)
         return {n.name:n for n in node.body if isinstance(n,ast.FunctionDef)}
+    # Only the embedded raw collector may select a distinct signed failure version.
+    assert StopReceiptState.proof_version == CollectionReceiptState.proof_version == "P4_STOP_V1"
     class Normalize(ast.NodeTransformer):
+        def visit_Attribute(self,node):
+            if node.attr == "proof_version" and isinstance(node.value,ast.Name) and node.value.id == "self":
+                return ast.Constant("P4_STOP_V1")
+            return self.generic_visit(node)
+
         def visit_Call(self,node):
             node=self.generic_visit(node)
             if isinstance(node.func,ast.Name) and node.func.id=='_scope':

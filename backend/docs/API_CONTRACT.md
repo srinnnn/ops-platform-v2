@@ -1125,6 +1125,8 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，沿用原有结果来源，其他采集应用的输入与统计均与 AF/HCO 隔离。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
 
+员工 AF/HCO 单笔详情在待领取、已排期时返回只读 `start_status`。Core 根据已绑定执行、本人权限、设备登记、会话有效期和店铺锁核实，忽略业务摘要中的同名字段。仅 `QUEUED` 且 `MANUAL` 可提示手动启动。`AUTO` 为已自动登记，`AUTHORIZED` 为已授权本机，`STORE_BUSY` 为已授权但同店占用，`EXPIRED` 为已过期，`UNAVAILABLE` 为无法核实。自动授权过期不恢复手动入口，状态读取不授权、不领取、不释放占用。领取已发生而业务摘要仍待领取时，详情优先显示 Core 已核实的领取与执行进度。列表和管理端不新增授权查询。
+
 管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：原三品牌 ReviewPilots、既有 RapidoCollection、Columbia 专属 P4 WorkspaceScope 或上述 Rituals 完整登记；不以品牌名或应用名猜品牌范围。
 
 三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。
@@ -1138,8 +1140,16 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
 
 
-### AF/HCO 单次任务后台启动（开发候选）
+### AF/HCO 和 BAPE 单次任务后台启动（开发候选）
 
 - GET `/api/core/v1/me/device-bindings` 需要本人登录，返回 `items`，沿用单台设备元数据。只列出本人绑定、心跳有效且最近 30 秒轮询过的电脑，过期时间取本人当前登录和原设备授权的较早者。
-- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
+- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查或已完成本机预检的 BAPE 本人核价任务，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
 - POST `/api/core/v1/automation/resources/{resource_id}/review-starts` 仅本人绑定设备凭据可用。发送 `{code_challenge}` 登记后台在线，仅返回 `{available:false}` 或 `{available:true,brand_id,application_id,task_id,execution_id}`。发送 `{enabled:false}` 停止显示在线，未兑换的授权暂停兑换。只有调度已入队的任务可领取。证明有效三分钟，丢失应答使用原证明重试，超时未兑换可由同一设备换新证明。后续沿用原兑换及领取接口，重新检查本人登录、绑定、设备世代和执行范围。兑换重试仅恢复同一短期凭据。
+
+### 原任务启动和占用核实（开发候选）
+
+BAPE 本人绑定电脑须在最近 30 秒内报告 `pilot_auto=true` 与 `bape_ready=true`，才能选择自动执行。领取前再次核对设备、店铺、原表及授权。GET `/api/core/v1/automation/my-review-starts/{execution_id}` 返回本人 BAPE 任务与启动状态，只有确认 `MANUAL` 才提供手动启动。兑换后未领取且没有占用、租约、事件、近期心跳的任务，可在原批准窗口结束后由同一绑定重新取得接单证明。原凭据随之失效，原登录与任务有效期不延长。
+
+GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别核对执行结果、原店占用、清理回执、电脑接单状态与处理权限。POST 同路径，提交 `brand_id, task_id, expected_revision, idempotency_key, action` 和本人防伪请求头。CANCEL 只取消未领取任务。UNLOCK 仅管理员可用，需要已核实的原电脑、原租约与占用版本、已到期租约以及服务端登记的 BAPE 未导出停止凭据。操作后读回原任务。超时、失联、商家结果不明或缺少凭据时不释放。
+
+管理列表的可选 `recovery` 区分自动收尾、人工操作和无记录。耗时仅统计有凭据的停止登记至实际释放区间，缺失值不计零。电脑尾号来自原绑定，临时会话无法确认原机时留空。

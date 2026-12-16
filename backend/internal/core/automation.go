@@ -947,6 +947,11 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 	} else if !errors.Is(er, gorm.ErrRecordNotFound) {
 		return nil, er
 	}
+	// A retried known event can read its receipt above. A new event must not
+	// change the event cursor or execution revision after a verified closure.
+	if p.ReviewExecutionID != "" && ex.ClosureState == "RECEIVED" {
+		return nil, fail("LEASE_CONFLICT", 409)
+	}
 	rev := mapInt(b, "event_revision")
 	if rev <= ex.EventRevision {
 		return nil, fail("REVISION_CONFLICT", 409)
@@ -965,10 +970,19 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 		if !contains(armTransitions[ex.State], mapString(b, "status")) {
 			return nil, fail("INVALID_STATE_TRANSITION", 409)
 		}
-		if p.ReviewExecutionID != "" && mapString(b, "status") == "EXECUTION_COMPLETED" {
-			closureReceived, e = a.releasePortableReview(tx, p, &ex, &res, mapString(b, "result_ref"))
+		status := mapString(b, "status")
+		noExport := status == "FAILED" && mapString(b, "error_code") == "BAPE_NO_EXPORT" && ex.State == "RUNNING" && b["result_ref"] == nil
+		if p.ReviewExecutionID != "" && (status == "EXECUTION_COMPLETED" || noExport) {
+			failure := ""
+			if noExport {
+				failure = "BAPE_NO_EXPORT"
+			}
+			closureReceived, e = a.releasePortableReview(tx, p, &ex, &res, mapString(b, "result_ref"), failure)
 			if e != nil {
 				return nil, e
+			}
+			if noExport && !closureReceived {
+				return nil, fail("REVIEW_CLOSURE_PROOF_REQUIRED", 409)
 			}
 		}
 		ex.State = mapString(b, "status")

@@ -1,9 +1,11 @@
 import React from 'react';
-import {cleanup, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
 import {coreRequest} from '../api/core';
 
+vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:{employee_id:'owner'}})}));
+vi.mock('./TaskNotificationHistory',()=>({default:()=>null}));
 vi.mock('../api/core', async importOriginal=>({
   ...await importOriginal<typeof import('../api/core')>(), coreRequest:vi.fn(),
 }));
@@ -17,6 +19,22 @@ function open(response: typeof detail | Record<string,unknown>) {
   vi.mocked(coreRequest).mockResolvedValue(response);
   render(<EmployeeTaskDetail row={row} brands={[]} apps={[]}/>);
 }
+it('员工从 AF 原派发详情查看已过期的自动授权，并按原执行核实店铺占用',async()=>{
+  const original={...detail,module_id:'P4',application_id:'p4-anf-hco-review',brand_id:'e4df136a99874a164cf5910e8f8921c9',state:'QUEUED'};
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path.startsWith('/me/review-collections/'))return {...original,employee_id:'owner',revision:1,review_outcome:'UNKNOWN',
+      collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'},start_status:'EXPIRED'};
+    if(path.startsWith('/automation/review-recovery/'))return {...original,shop_id:'af-shop',revision:5,
+      store_held:false,device_status:'OFFLINE',device_suffix:'013456',closure_received:false,last_heartbeat_at:null,can_unlock:false,can_cancel:true,recovery_mode:'NONE'};
+    return original;
+  });
+  render(<EmployeeTaskDetail row={original} brands={[]} apps={[]}/>);
+  await screen.findByText(/本次执行授权已过期/);
+  expect(screen.queryByText('排队中')).toBeNull();
+  fireEvent.click(screen.getByText('核实店铺和电脑状态'));
+  await screen.findByText(/af-shop/);
+  expect(screen.queryByText('强制解锁')).toBeNull();
+});
 it('keeps completed dispatch separate from unverified business outcome',async()=>{
   open(detail);
   expect(await screen.findByText('待核实')).toBeTruthy();

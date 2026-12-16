@@ -85,6 +85,7 @@ def test_original_browser_source_and_dependency_extraction():
     root=Path(__file__).parents[1]/'tools/bape/client_collector'
     manifest=json.loads((root/'source-sha256.json').read_text())
     assert hashlib.sha256((root/'catalog_export_browser.py').read_bytes()).hexdigest()==manifest['source_files']['catalog_export_browser.py']
+    assert hashlib.sha256((root/'price_browser.py').read_bytes()).hexdigest()==manifest['shipped_files']['price_browser.py']
     script='''
 import sys
 class Reject:
@@ -159,16 +160,9 @@ def test_missing_contract_and_task_authority_do_not_open_browser(tmp_path,local_
 
 
 def test_raw_collector_retains_existing_unknown_and_no_resubmit_rule(tmp_path):
-    import ast,inspect,textwrap
     from p4.bape_collector import BapeCollector
     from p4.bape_client_runtime import RawCollector
-    def normalized(method):
-        node=ast.parse(textwrap.dedent(inspect.getsource(method)))
-        for item in ast.walk(node):
-            if isinstance(item,ast.ImportFrom) and item.names[0].name=='CatalogExportIntent':
-                item.module='COLLECTOR_CONTRACTS';item.level=0
-        return ast.dump(node,include_attributes=False)
-    assert normalized(BapeCollector.step)==normalized(RawCollector.step)
+    assert BapeCollector.step is RawCollector.step
     backend=Backend(tmp_path)
     def unknown(intent):backend.record('submit');raise TimeoutError('synthetic unknown')
     backend.submit_catalog_export=unknown
@@ -191,7 +185,8 @@ def test_embedded_loopback_server_uses_same_runtime_and_closes(tmp_path):
     client_runtime.close()
 
 
-def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(tmp_path, monkeypatch):
+@pytest.mark.parametrize("before_export", [False, True])
+def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(tmp_path, monkeypatch, before_export):
     import httpx
     from datetime import datetime,timezone,timedelta
     from p4 import pilot_worker
@@ -209,6 +204,10 @@ def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(
     original_runtime=module.BapeClientRuntime
     def make_runtime(root,scope,name,signer,**options):
         value=original_runtime(root,scope,name,signer,backend=Backend(root),**options)
+        if before_export:
+            def close_before_export(*args):
+                raise ValueError("PRICE_BROWSER_CLOSED")
+            value.backend.prepare_catalog_export = close_before_export
         instances.append(value)
         return value
     monkeypatch.setattr(module,'BapeClientRuntime',make_runtime)
@@ -226,6 +225,10 @@ def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(
             value={'event_id':body['event_id'],'dispatch_state':body['status'],'execution_revision':10+body['event_revision'],
                    'business_validation_required':False,'lease_current':True}
             if body['status']=='EXECUTION_COMPLETED':value['closure_state']='RECEIVED'
+            if body['status']=='FAILED':
+                assert before_export and body['result_ref'] is None and body['error_code']=='BAPE_NO_EXPORT'
+                assert calls[-2].endswith('/stop-proof')
+                value.update(closure_state='RECEIVED', lease_current=False)
         elif path.endswith('/input'):
             if task.get('result_receipt'):
                 assert instances and not instances[0].closed
@@ -238,6 +241,7 @@ def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(
         elif path.endswith('/stop-proof'):
             assert not instances[0].closed
             assert body['payload']['control_channel']=='CLOSED'
+            assert body['payload']['version']==('P4_BAPE_NO_EXPORT_V1' if before_export else 'P4_STOP_V1')
             assert instances[0].backend.context is None
             from p4.platform import digest
             value={'task_id':TID,'execution_id':SCOPE['execution_id'],'proof_sha256':digest(body),'state':'RECORDED'}
@@ -258,7 +262,10 @@ def test_existing_worker_keeps_internal_runtime_through_readback_and_stop_proof(
                                    expires_at=datetime.now(timezone.utc)+timedelta(seconds=30))
     assert len(instances)==1 and instances[0].closed
     assert any(path.endswith('/stop-proof') for path in calls)
-    assert instances[0].backend.calls.count('submit')==1
+    assert instances[0].backend.calls.count('submit')==(0 if before_export else 1)
+    if before_export:
+        assert not any(p.endswith('/bape-capture') for p in calls)
+        assert len(list((tmp_path/'journal').rglob('closure-*.json'))) == 1
 
 
 def test_portable_bape_entry_uses_internal_runtime_config_without_external_origin(tmp_path, monkeypatch):
@@ -279,3 +286,173 @@ def test_portable_bape_entry_uses_internal_runtime_config_without_external_origi
     assert options['config']['P4_BAPE_COLLECTOR_ROOT']==str(tmp_path)
     assert options['config']['P4_BAPE_STOP_SIGNER_JSON']=='existing-config-reference'
     assert options['task_id']==TID
+
+
+def test_login_loading_and_resume_once_via_loopback(tmp_path, local_client):
+    from p4.tools.bape.client_collector.price_browser import CollectorBackend, HOST
+    contract(tmp_path)
+    client_runtime = runtime(tmp_path)
+    backend = client_runtime.backend
+    store = CollectorBackend(tmp_path, backend.store_name, lambda: None)
+    page = dict(url=HOST, login=False, count=0, title='', header='')
+    store.page = SimpleNamespace(is_closed=lambda: False, evaluate=lambda script: page)
+    prepare = backend.prepare_catalog_export
+
+    def checked_prepare(*args):
+        store.require_store()
+        return prepare(*args)
+
+    backend.prepare_catalog_export = checked_prepare
+    client = local_client(client_runtime)
+    headers = {'Authorization': 'Bearer '+TOKEN, 'Idempotency-Key': TID}
+    path = PREFIX+'/captures'
+    body = {'task_id': TID, 'p4_execution': SCOPE}
+    assert client.post(path, json=body, headers=headers).json()['phase'] == 'PREPARING'
+    page.update(login=True)
+    assert client.get(path+'/'+TID, headers=headers).json()['phase'] == 'WAITING_FOR_USER'
+    assert client.post(path, json=body, headers=headers).json()['phase'] == 'WAITING_FOR_USER'
+    assert backend.calls == ['connect']
+    page.update(login=False, count=1, title='合成店铺-智慧商城', header='合成店铺 智慧商城')
+    assert client.get(path+'/'+TID, headers=headers).json()['phase'] == 'WAITING_EXPORT'
+    assert client.get(path+'/'+TID, headers=headers).json()['phase'] == 'COMPLETE'
+    assert backend.calls == ['connect', 'prepare', 'submit', 'poll', 'download']
+
+
+@pytest.mark.parametrize('snapshot,expected', [
+    (None, 'BROWSER_CLOSED'),
+    (dict(url='https://other.invalid', login=True), 'TARGET_MISMATCH'),
+    (dict(title='其他店铺-智慧商城', header='其他店铺 智慧商城'), 'STORE_MISMATCH'),
+    (dict(title='合成店铺-智慧商城', header='其他店铺 智慧商城'), 'STORE_MISMATCH'),
+    (dict(count=2), 'STORE_MISMATCH'),
+])
+def test_pre_export_identity_failure_is_durable(tmp_path, snapshot, expected):
+    from p4.bape_client_runtime import RawCollector
+    from p4.tools.bape.client_collector.price_browser import CollectorBackend, HOST
+    contract(tmp_path)
+    backend = CollectorBackend(tmp_path, '合成店铺', lambda: None)
+    backend.page = SimpleNamespace(is_closed=lambda: snapshot is None,
+        evaluate=lambda script: dict({'url': HOST, 'login': False, 'count': 1}, **snapshot))
+    collector = RawCollector(backend, tmp_path/'captures', '22')
+    result = collector.step(TID)
+    assert result == {'id': TID, 'shop_id': '22', 'phase': 'FAILED',
+                      'submission_started': False, 'error': 'BAPE_CAPTURE_'+expected}
+    assert collector.status(TID) == result
+    assert not backend._catalog_export_attempts
+    backend.page = None
+    assert collector.step(TID) == result
+
+
+@pytest.mark.parametrize('reason,phase,timeout,error', [
+    ('WAITING_FOR_OPERATOR_LOGIN', 'WAITING_FOR_USER', 300, 'BAPE_CAPTURE_LOGIN_TIMEOUT'),
+    ('PRICE_STORE_LOADING', 'PREPARING', 30, 'BAPE_CAPTURE_PAGE_TIMEOUT'),
+])
+def test_wait_deadline_survives_restart(tmp_path, monkeypatch, reason, phase, timeout, error):
+    from p4.bape_client_runtime import RawCollector
+    from p4 import bape_collector
+    now = 0
+    monkeypatch.setattr(bape_collector, 'time', lambda: now)
+    backend = Backend(tmp_path)
+
+    def waiting(*args):
+        raise ValueError(reason)
+
+    backend.prepare_catalog_export = waiting
+    for now in (0, timeout-1):
+        assert RawCollector(backend, tmp_path, '22').step(TID)['phase'] == phase
+    now = timeout
+    result = RawCollector(backend, tmp_path, '22').step(TID)
+    assert result['phase'] == 'FAILED' and result['error'] == error
+    assert result['submission_started'] is False
+    assert 'submit' not in backend.calls
+
+
+def test_post_submit_window_close_never_proves_no_export(tmp_path):
+    from p4.bape_client_runtime import RawCollector
+    backend = Backend(tmp_path)
+    collector = RawCollector(backend, tmp_path, '22')
+    assert collector.step(TID)['phase'] == 'WAITING_EXPORT'
+
+    def closed(*args):
+        raise ValueError('PRICE_BROWSER_CLOSED')
+
+    backend.poll_catalog_export = closed
+    result = collector.step(TID)
+    assert result['phase'] == 'UNKNOWN'
+    assert 'submission_started' not in result
+    assert 'submission_started' not in collector.status(TID)
+    assert backend.calls.count('submit') == 1
+
+
+def test_connect_failure_is_persisted_once_before_export(tmp_path):
+    contract(tmp_path)
+    client_runtime = runtime(tmp_path)
+    backend = client_runtime.backend
+
+    def connect():
+        backend.record('connect')
+        raise ValueError('PRICE_BROWSER_CLOSED')
+
+    backend.connect = connect
+    try:
+        failure = client_runtime.call(client_runtime.advance, TID)
+        assert failure['phase'] == 'FAILED' and failure['submission_started'] is False
+        assert failure['error'] == 'BAPE_CAPTURE_BROWSER_CLOSED'
+        assert client_runtime.collector.status(TID) == failure
+        assert client_runtime.call(client_runtime.advance, TID) == failure
+        assert backend.calls == ['connect']
+    finally:
+        client_runtime.close()
+
+
+def test_window_close_before_export_signs_only_after_disconnect(tmp_path, local_client):
+    import hmac
+    from p4.platform import canonical
+    contract(tmp_path)
+    client_runtime = runtime(tmp_path)
+    backend = client_runtime.backend
+    interrupted = iter(['WAITING_FOR_OPERATOR_LOGIN', 'PRICE_BROWSER_CLOSED'])
+
+    def interrupted_prepare(*args):
+        raise ValueError(next(interrupted))
+
+    backend.prepare_catalog_export = interrupted_prepare
+    client = local_client(client_runtime)
+    headers = {'Authorization': 'Bearer '+TOKEN, 'Idempotency-Key': TID}
+    body = {'task_id': TID, 'p4_execution': SCOPE}
+    assert client.post(PREFIX+'/captures', json=body, headers=headers).json()['phase'] == 'WAITING_FOR_USER'
+    assert backend.calls == ['connect']
+    failed = client.get(PREFIX+'/captures/'+TID, headers=headers).json()
+    assert failed['phase'] == 'FAILED' and failed['submission_started'] is False
+    assert failed['error'] == 'BAPE_CAPTURE_BROWSER_CLOSED'
+
+    def proof():
+        return client.post(PREFIX+'/p4-stop-receipts', json={**SCOPE, 'local_run_id': TID}, headers=headers)
+
+    for _ in range(100):
+        stop = proof()
+        if stop.status_code == 200:
+            break
+        assert stop.status_code == 409, stop.text
+        time.sleep(.01)
+    else:
+        pytest.fail('no pre-export stop receipt')
+    assert backend.calls == ['connect', 'close'] and backend.context is None
+    receipt = stop.json()
+    assert receipt['payload']['version'] == 'P4_BAPE_NO_EXPORT_V1'
+    assert receipt['payload']['control_channel'] == 'CLOSED'
+    assert receipt['signature'] == hmac.digest(SIGNER[2], canonical(receipt['payload']), 'sha256').hex()
+    assert proof().json() == receipt
+    assert backend.calls == ['connect', 'close']
+
+
+def test_close_failure_cannot_be_retried_as_success(tmp_path):
+    from p4.tools.bape.client_collector.price_browser import CollectorBackend
+    from unittest.mock import Mock
+    backend = CollectorBackend(tmp_path, "合成店铺", lambda: None)
+    control = backend.control = Mock()
+    control.close.side_effect = [OSError("unknown"), None]
+    with pytest.raises(OSError):
+        backend.close()
+    with pytest.raises(Exception, match="PRICE_BROWSER_STOP_UNCONFIRMED"):
+        backend.close()
+    control.close.assert_called_once()

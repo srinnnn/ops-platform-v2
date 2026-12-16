@@ -44,7 +44,9 @@ export type ReviewResultFacts = {
       activities: {activity_id: string; name: string; start: string; end: string}[]}[]};
 };
 export type ReviewResultStatus = ReviewResultFacts | {source_state: 'NOT_CONNECTED' | 'UNAVAILABLE'; outcome: 'UNKNOWN'};
+const startStatuses = ['MANUAL','AUTO','AUTHORIZED','STORE_BUSY','EXPIRED','UNAVAILABLE'] as const;
 export type ReviewCollection = {
+  start_status?: typeof startStatuses[number];
   task_id: string; employee_id: string; brand_id: string; application_id: typeof reviewApplication;
   module_id: 'P4'; revision: number; state: string; review_outcome: 'PASS' | 'FAIL' | 'UNKNOWN';
   task_created_at?:string;
@@ -251,6 +253,11 @@ function readItem(value: unknown, scope: ReviewCollectionScope): ReviewCollectio
     collection: collection(value.collection),
     review_result: checkedResult,
   };
+  if (value.start_status!==undefined) {
+    const status=value.start_status as typeof startStatuses[number];
+    if (scope.view!=='employee' || !startStatuses.includes(status) || !['QUEUED','SCHEDULED'].includes(result.state)) throw invalid();
+    result.start_status=status;
+  }
   if (value.task_created_at!==undefined) {
     if (!timestamp(value.task_created_at)) throw invalid();
     result.task_created_at=value.task_created_at;

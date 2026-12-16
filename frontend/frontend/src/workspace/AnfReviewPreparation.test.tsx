@@ -33,7 +33,7 @@ beforeEach(()=>{
   vi.mocked(metadata.renewUnappliedAnfMetadata).mockResolvedValue(meta);
   vi.mocked(api.prepareAnfWorkbook).mockResolvedValue({sheets:[sheet('current'),sheet('baseline')]} as api.AnfInspection);
   vi.mocked(api.previewAnfWorkbook).mockResolvedValue({additive_checked:false,sheets:[{sheet_name:'current',data_rows:2,matched_rows:1,unique_count:1,is_baseline:false}]} as api.AnfPreview);
-  vi.mocked(readReviewCollection).mockResolvedValue({...task(),module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
+  vi.mocked(readReviewCollection).mockResolvedValue({...task(),start_status:'MANUAL',module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
 });
 afterEach(cleanup);
 it('临时重新核权不取消已发出的只读原表检查，恢复后可继续，不创建任务',async()=>{
@@ -368,6 +368,17 @@ it('读取历史待恢复记录即使电脑可用也不自动批准',async()=>{
   expect(writes()).toHaveLength(0);
 });
 
+it.each(['AUTO','STORE_BUSY','EXPIRED','UNAVAILABLE','AUTHORIZED',undefined])('恢复任务的授权状态为 %s 时不再提供手动执行',async start_status=>{
+  prepareComputer();
+  pending={...journal(),task_id:'fixture-task'};
+  vi.mocked(readReviewCollection).mockResolvedValueOnce({...task(),start_status,module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
+  await screen.findByRole('region',{name:'复查采集详情'});
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
 it('电脑离线后只核对同一任务同一台电脑，不发起新任务',async()=>{
   prepareComputer();
   const done=vi.fn();render(<AnfReviewPreparation {...props} onSubmitted={done}/>);await prepare();

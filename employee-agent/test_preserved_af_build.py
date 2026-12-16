@@ -94,7 +94,7 @@ class PreservedAFBuildTests(unittest.TestCase):
                 self.assertEqual((output/'code/employee-agent/review_child.py').read_bytes(),launcher.read_bytes())
                 with self.assertRaises(ValueError):source.assert_preserved_review_payload(output)
 
-    def test_single_approval_preserves_five_fixed_sources_including_e559_pagination(self):
+    def test_single_approval_preserves_fixed_sources_including_e559_pagination(self):
         replacements = dict(native.approval_sources())
         import private_data
         self.assertIn(private_data._ACL_SCRIPT.encode(), replacements["code/employee-agent/private_data.py"])
@@ -103,7 +103,8 @@ class PreservedAFBuildTests(unittest.TestCase):
                                            "code/functions/p4/review_employee.py",
                                            "code/functions/p4/portable_review.py",
                                            "code/functions/p4/pilot_worker.py",
-                                           "code/functions/p4/tools/anf/anf/records.py"})
+                                           "code/functions/p4/tools/anf/anf/records.py",
+                                           "code/functions/p4/tools/anf/anf/pioneer.py"})
         for name, digest in {
             "pilot_worker.py": "d06a4c7f315335e10879edd2ba0272c290221d9c7078a782d945f322a61f473f",
             "tools/anf/anf/records.py": "b67a70794342f93d0f4aba95dc868f64f3b9005b23cd6a93808dfc076a4a5925",
@@ -122,6 +123,24 @@ class PreservedAFBuildTests(unittest.TestCase):
         self.assertIn(b"validate_grant(payload, scope)", portable)
         self.assertIn(b"verifier = approved_verifier", portable)
         self.assertIn(b"if not browser_open(connect)", portable)
+
+    def test_pioneer_override_is_pinned_and_verified_in_assembled_child(self):
+        name = 'code/' + native.PIONEER_PATH
+        source_bytes = (native.ROOT.parent / native.PIONEER_PATH).read_bytes()
+        with patch.object(native, 'PIONEER_SHA256', '0'*64), self.assertRaisesRegex(ValueError, 'INVALID_PIONEER_SOURCE'):
+            dict(native.approval_sources())
+        with tempfile.TemporaryDirectory(prefix='af57-', dir='D:/AI_DEV/artifacts/ops-platform-v2') as temp:
+            output = Path(temp) / 'payload'
+            native.assemble_review_payload(output)
+            digest = native.apply_approval(output)
+            self.assertEqual(sha256((output / native.MANIFEST).read_bytes()).hexdigest(), digest)
+            verified = native.verify_approved_payload(output)
+            self.assertEqual((output / name).read_bytes(), source_bytes)
+            row = next(item for item in verified['files'] if item['path'] == name)
+            self.assertEqual(row['sha256'], native.PIONEER_SHA256)
+            (output / name).write_bytes((native.PRESERVED_AF_PAYLOAD / name).read_bytes())
+            with self.assertRaises(ValueError):
+                native.verify_approved_payload(output)
 
     def test_default_build_rejects_missing_pagination_patch(self):
         name = 'review_approval_patch.json'

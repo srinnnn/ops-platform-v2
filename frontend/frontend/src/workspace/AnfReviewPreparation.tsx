@@ -9,6 +9,7 @@ import {ApiError} from '../api/core';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {readReviewCollection, type ReviewCollection} from '../api/reviewCollections';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
+import {canLaunchManually} from './reviewStartStatus';
 import {pilotLaunchUrl, pilotScope} from './pilotHandoff';
 import type {NotificationPreference} from '../api/taskNotifications';
 import {isAnfReviewPreset,type AnfReviewPreset} from './workflowTemplate';
@@ -130,7 +131,8 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   const filter = sheetFilter(filterSheet);
   const chosen = selectedSheet?.headers.find(column=>String(column.index)===filterColumn);
   const frozen = (busy && !draftSheets) || suspended || pending;
-  const launchScope = !registered && !intent.current && task?.state==='QUEUED' && metadataReady && facts?.execution_id===task.execution_id
+  const launchScope = !busy && !suspended && !registered && !intent.current && task?.state==='QUEUED' && metadataReady &&
+    facts && facts.execution_id===task.execution_id && canLaunchManually(facts)
     ? pilotScope(scope.brand_id,scope.application_id,task.task_id) : null;
   const configuredSheets = [...selection.sheets,...(selection.baseline_sheet?[selection.baseline_sheet]:[])];
 
@@ -209,14 +211,22 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         signal.throwIfAborted();
         if(cause instanceof ApiError&&cause.code==='REVIEW_DEVICE_OFFLINE')
           throw new Error('任务已创建，执行电脑已离线。请在原电脑开启员工机后台运行，再核对自动执行登记。');
+        if(cause instanceof ApiError && ['REVIEW_START_CONFLICT','REVIEW_TASK_NOT_QUEUED'].includes(cause.code)){
+          setFacts(undefined);setMetadataReady(true);
+          await readFacts(current,signal);
+          throw new Error('这笔任务已有授权或执行状态已变化。请查看原任务进度，无需重复登记。');
+        }
         if(cause instanceof ApiError&&cause.outcome==='NOT_APPLIED'){
           intent.current=undefined;setMetadataReady(true);
-          throw new Error('任务已创建，指定电脑未能接收。请在任务可执行时手动打开员工机。');
+          setFacts(undefined);
+          await readFacts(current,signal);
+          throw new Error('任务已创建，指定电脑未能接收。请根据下方执行状态继续。');
         }
         throw new Error('任务已创建，自动执行登记结果待确认。请核对原电脑的登记结果，不要重新创建任务。');
       }
       signal.throwIfAborted();
       confirmed.registered=true;setRegistered(true);
+      setFacts(value=>value?.start_status==='MANUAL'?{...value,start_status:'AUTO'}:value);
     }
     setMetadataReady(true);
     if(onSubmitted&&(confirmed||preview&&!preview.preparation)){
@@ -348,10 +358,12 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
       </fieldset>}
       <div className="anf-review-task-actions">
       <button type="button" className="dw-button" disabled={busy||suspended} onClick={()=>void run(async signal=>{
+        setFacts(undefined);
         const current=await readAnfTask(scope,task.task_id,signal);if (!signal.aborted) setTask(current);await readFacts(current,signal);
       })}>刷新任务</button>
-      {registered&&<p role="status">已为 {intent.current?.computer.device_name} 登记本次自动执行，请在任务详情查看进度。</p>}
-      {!intent.current&&metadataReady&&task.state==='SCHEDULED'&&<p role="status">计划已登记。若尚未授权自动执行，请在到点后刷新任务并手动打开员工机。</p>}
+      {registered&&facts?.start_status==='AUTO'&&<p role="status">已为 {intent.current?.computer.device_name} 登记本次自动执行，请在任务详情查看进度。</p>}
+      {metadataReady && facts && !facts.start_status && ['QUEUED','SCHEDULED'].includes(facts.state) &&
+        <p role="status">尚未核实执行授权，请刷新任务后再查看。</p>}
       {launchScope && <a className="dw-button" href={pilotLaunchUrl(launchScope)}>打开员工机执行复查</a>}
       {!metadataReady && !failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(submit)}>{intent.current?.executionId?'核对自动执行登记':'核对任务设置'}</button>}
       {failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(async signal=>{
@@ -363,7 +375,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         await submit(signal);
       })}>{failedStep.step==='name'?'重新登记任务名称':'重新登记任务提醒'}</button>}
       </div>
-      {facts && <CollectionDetail task={facts} actorId={scope.employee_id}/>}
+      {facts && <CollectionDetail task={!metadataReady && facts.start_status==='MANUAL'?{...facts,start_status:undefined}:facts} actorId={scope.employee_id}/>}
       <button type="button" className="dw-button" disabled={busy||suspended||!metadataReady} onClick={()=>void run(async ()=>{
         if(!submissionKey.current||!task.execution_id)throw new Error('原提交记录尚未核实，请保留原任务。');
         await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});submissionKey.current=null;intent.current=undefined;setRegistered(false);setPending(false);setTask(undefined);setFacts(undefined);setPreview(undefined);setInspection(undefined);setSelection(emptySelection());setFile(null);setMetadata(undefined);setMetadataReady(false);setFailedStep(undefined);

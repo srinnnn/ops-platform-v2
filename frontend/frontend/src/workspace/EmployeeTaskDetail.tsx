@@ -4,7 +4,9 @@ import {taskCreationPath} from './TaskLaunch';
 import {isRituals} from './rituals/task';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
 import TaskNotificationHistory from './TaskNotificationHistory';
-import {reviewApplication} from '../api/reviewCollections';
+import ReviewRecovery from './ReviewRecovery';
+import {startNotice} from './reviewStartStatus';
+import {reviewApplication,readReviewCollection} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
@@ -106,7 +108,8 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
-    <dt>状态</dt><dd>{dispatchLabel(detail.state)}</dd>
+    <dt>状态</dt><dd>{detail.application_id===reviewApplication && detail.module_id==='P4' && ['QUEUED','SCHEDULED'].includes(detail.state)
+      ? <ReviewQueueState key={detail.execution_id} detail={detail}/> : dispatchLabel(detail.state)}</dd>
     <dt>品牌</dt><dd>{brand ? brandName(brand) : detail.brand_id}</dd>
     <dt>应用</dt><dd>{app?.name || detail.application_id}</dd>
     <dt>业务结果</dt><dd>{outcomes[detail.business_state]}</dd>
@@ -118,8 +121,31 @@ function CoreTaskDetail({row, brands, apps}: {
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
   </dl>
   {detail.application_id===reviewApplication && detail.module_id==='P4' &&
-    <ReviewNotifications execution={detail.execution_id}/>}
+    <><ReviewRecovery task={detail}/><ReviewNotifications execution={detail.execution_id}/></>}
   </>;
+}
+
+function ReviewQueueState({detail}:{detail:TaskDetail}){
+  const {user}=useAuth();
+  const actorId=user?.employee_id??'';
+  const [status,setStatus]=useState('正在核对执行授权…');
+  useEffect(()=>{
+    const controller=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    async function check(){
+      try{
+        const task=await readReviewCollection({actorId,brandId:detail.brand_id,view:'employee'},detail.task_id,
+          AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
+        if(controller.signal.aborted)return;
+        if(task.execution_id!==detail.execution_id)throw Error();
+        setStatus(startNotice(task)??(task.state!==detail.state?'执行状态已变化，请查看最新任务进度。':'尚未核实执行授权。'));
+        if(task.start_status!=='EXPIRED')timer=setTimeout(check,5000);
+      }catch{if(!controller.signal.aborted)setStatus('暂时无法核实自动执行授权，请核对原任务。');}
+    }
+    void check();
+    return ()=>{controller.abort();clearTimeout(timer);};
+  },[actorId,detail]);
+  return <>{status}</>;
 }
 
 function ReviewNotifications({execution}:{execution:string}) {

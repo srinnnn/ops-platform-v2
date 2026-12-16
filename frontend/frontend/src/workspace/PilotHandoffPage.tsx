@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import {readReviewCollection} from '../api/reviewCollections';
+import {canLaunchManually} from './reviewStartStatus';
 import {EmployeeReviewProgress} from './EmployeeReviewProgress';
 import { Link } from 'react-router-dom';
 import { ApiError, coreRequest } from '../api/core';
@@ -8,6 +10,7 @@ import { pilotAppName, pilotTaskPath, type PilotHandoff } from './pilotHandoff';
 
 function handoffError(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code === 'REVIEW_START_CONFLICT') return '本次任务已登记自动执行，无需再次授权。请查看原任务进度。';
     if (error.code === 'REVIEW_TASK_NOT_QUEUED') return '任务已被领取、正在执行或已结束。请返回查看当前进度。';
     if (error.code === 'REVIEW_CLOSURE_TRUST_UNAVAILABLE') return '本品牌的本机授权暂不可用。请返回任务查看进度。';
     if (error.status === 404) return '本机接续暂不可用。请返回任务查看进度。';
@@ -25,21 +28,28 @@ export default function PilotHandoffPage({ handoff, actorId }: { actorId?:string
   const review=actorId && handoff?.application_id==='p4-anf-hco-review';
   const [error, setError] = useState('');
   const approved = useRef(false);
+  const [viewProgress,setViewProgress]=useState(false);
+  const showProgress=review && (granted>0 || viewProgress);
 
   useEffect(() => {
     if (!brandId) return;
     const controller = new AbortController();
     coreRequest<Brand>('/brands/' + encodeURIComponent(brandId), { signal: controller.signal })
-      .then(value => {
+      .then(async value => {
         if (controller.signal.aborted) return;
         if (!value || value.brand_id !== brandId || value.status !== 'ACTIVE' || !brandName(value)) throw Error('品牌目录未能核对。');
+        if (review && actorId && handoff) {
+          const task=await readReviewCollection({actorId,brandId,view:'employee'},handoff.task_id,controller.signal);
+          if(controller.signal.aborted)return;
+          setViewProgress(!canLaunchManually(task));
+        }
         setBrand(value);
       })
       .catch(error => {
-        if (!controller.signal.aborted) setError(error instanceof ApiError ? handoffError(error) : '品牌目录未能核对。');
+        if (!controller.signal.aborted) setError(review?'暂时无法核实这笔任务的执行授权，请返回原任务核对进度。':error instanceof ApiError ? handoffError(error) : '品牌目录未能核对。');
       });
     return () => controller.abort();
-  }, [brandId]);
+  }, [brandId,review,actorId,handoff?.task_id]);
 
   async function authorize() {
     if (!handoff || !brand || approved.current) return;
@@ -61,7 +71,9 @@ export default function PilotHandoffPage({ handoff, actorId }: { actorId?:string
       }
       setGranted(Date.parse(result.expires_at));
     } catch (error) {
-      setError(handoffError(error));
+      if (review && error instanceof ApiError && ['REVIEW_START_CONFLICT','REVIEW_TASK_NOT_QUEUED'].includes(error.code))
+        setViewProgress(true);
+      else setError(handoffError(error));
     } finally {
       setBusy(false);
     }
@@ -74,11 +86,11 @@ export default function PilotHandoffPage({ handoff, actorId }: { actorId?:string
   </section>;
 
   return <section className="biore-review" aria-labelledby="pilot-handoff-heading">
-    <h2 id="pilot-handoff-heading">{review && granted?'本机复查进度':'授权本机执行复核'}</h2>
+    <h2 id="pilot-handoff-heading">{showProgress?'本机复查进度':'授权本机执行复核'}</h2>
     {brand ? <p>{brandName(brand)} · {pilotAppName(handoff)} · 任务 {handoff.task_id}</p>
       : !error && <p role="status">正在核对品牌…</p>}
-    {!granted && <p>仅在你刚从任务页打开本机工具时确认。此次授权只用于这笔任务。</p>}
-    {granted && review && actorId ? <EmployeeReviewProgress actorId={actorId} brandId={handoff.brand_id} taskId={handoff.task_id} expires={granted}/>
+    {!showProgress && !granted && brand && <p>仅在你刚从任务页打开本机工具时确认。此次授权只用于这笔任务。</p>}
+    {showProgress && actorId ? <EmployeeReviewProgress actorId={actorId} brandId={handoff.brand_id} taskId={handoff.task_id} expires={granted||undefined}/>
       : granted ? <p role="status">已授权。执行程序领取任务后，进度会更新在原任务。</p>
       : brand && !error && <button type="button" disabled={busy} onClick={() => void authorize()}>
         {busy ? '正在授权…' : '允许本机执行'}

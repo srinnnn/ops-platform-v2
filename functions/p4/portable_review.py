@@ -156,7 +156,7 @@ def supports_legacy_collection(origin, token):
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                           *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None, on_tool_grant=None,
                           collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None,
-                          collector_launch=None):
+                          collector_launch=None, notify=None):
     if approved_verifier is not None:
         if (not isinstance(scope, dict) or set(scope) != set(PARAMETERS)
                 or not isinstance(approved_verifier, str)
@@ -240,6 +240,8 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
     options = {'collector_control': collector_control} if collector_control is not None and collector else {}
     if collector and collector_launch is not None:
         options['collector_launch'] = collector_launch
+    if bape_settings and notify is not None:
+        options["notify"] = notify
     run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires, **options)
 
 

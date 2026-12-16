@@ -103,6 +103,43 @@ class P4StopProofTests(unittest.TestCase):
         self.endpoint = f"/api/p4/v1/tasks/{self.tid}/stop-proof"
         self.headers = {"Authorization": "Bearer isolated-resource"}
 
+    def test_no_export_requires_scoped_proof_and_rejects_conflicting_output(self):
+        app = "p4-bape-price-verification"
+        tool = {"tool": "bape", "brand": "BAPE", "brand_id": BRAND, "application_id": app, "shop_id": SHOP}
+        verifier = StopProofVerifier({"fixture-tool-key": TrustedSigner((BRAND, app, SHOP), KEY)})
+        with TemporaryDirectory() as folder:
+            api = create_pilot_app(Path(folder), FakeAuthority(), (tool,), service=self.core, stop_proof_verifier=verifier)
+            ws = api.state.pilot
+            tid = ws.state.create("employee-fixture", "new-key", {
+                **tool, "pilot": 1, "standard_sha256": "a"*64,
+            })["task_id"]
+            ws.changes(tid, {"execution_id": "fixture-execution",
+                            "dispatch_issued_at": (datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()})
+            ws.changes(tid, {"execution_id": None, "_execution_submission": {"key":tid,"attempted":True},
+                             "summary_version":"p4-review-v2"})
+            ws.enrolled_review_profile = True
+            from p4.brand_execution import ReviewExecutions
+            ws.executions = ReviewExecutions(api)
+            document = signed(tid, version="P4_BAPE_NO_EXPORT_V1", application_id=app, local_run_id=tid)
+            with TestClient(api) as client:
+                def post(body):
+                    return client.post(f"/api/p4/v1/tasks/{tid}/stop-proof", headers={**self.headers,"X-P4-Execution-Id":"fixture-execution"}, json=body)
+                self.assertEqual(post({**document, "signature": "0"*64}).status_code, 422)
+                self.assertFalse(self.core.requests)
+                for _ in range(2):
+                    res = post(document)
+                    self.assertEqual(res.status_code, 200, res.text)
+                self.assertEqual(self.core.requests[0], self.core.requests[1])
+                proof = self.core.requests[0][1]
+                self.assertEqual(proof["failure"], "BAPE_NO_EXPORT")
+                self.assertNotIn("result_id", proof)
+                self.assertEqual(ws.state.get(tid)["execution_id"], "fixture-execution")
+                self.assertEqual(ws.state.get(tid)["state"], "FAILED")
+                with self.assertRaises(HTTPException):
+                    ws.changes(tid, {"bape_capture_binding": "late-output"})
+                ws.changes(tid, {"result_receipt": {"result_id": "conflict"}})
+                self.assertEqual(post(document).status_code, 409)
+
     def test_signed_scope_and_verified_archive_transmit_exact_digest(self):
         document = signed(self.tid)
         expected = sha256(canonical(document)).hexdigest()

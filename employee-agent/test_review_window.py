@@ -393,7 +393,7 @@ class ReviewWindowTests(unittest.TestCase):
         root.after(300,check)
         root.after(8000,fail,'timeout')
         try:
-            with patch('tkinter.Tk',return_value=root) as create, patch('review_window.TaskPanel',side_effect=capture), \
+            with patch('client_update.check_release', return_value=('synthetic', False)), patch('tkinter.Tk',return_value=root) as create, patch('review_window.TaskPanel',side_effect=capture), \
                     patch('sit_connection.Connection') as connection, patch('review_adapter.reserve_dispatch'), \
                     patch('review_window.execute',side_effect=run) as launch, \
                     patch('sit_window.sys',installed), patch.dict(os.environ,LOCALAPPDATA=str(data)), \

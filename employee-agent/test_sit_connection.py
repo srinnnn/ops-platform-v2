@@ -270,6 +270,27 @@ class ConnectionTests(unittest.TestCase):
         self.assertNotIn("已连接",scoped.tick())
         self.assertEqual(self.client.calls,[])
 
+    def test_cold_expired_binding_allows_local_clear_but_never_reports_remote_revoke(self):
+        ensure_private_data_dir(self.data)
+        expired = replace(self.client.identity, expires_at=datetime.now(timezone.utc)-timedelta(hours=1))
+        identities.save_device_identity(self.data, expired, now=expired.expires_at-timedelta(hours=2))
+        connection = self.connection()
+        self.assertIn("到期", connection.tick())
+        self.assertIn("停收未确认", connection.disable_reviews())
+        self.assertFalse(self.client.calls)
+        connection.reset()
+        self.assertIn("未撤销服务端登记", connection.tick())
+        self.assertTrue(connection.connect())
+
+    def test_partial_local_clear_is_resumable(self):
+        connection = self.connection()
+        with mock.patch.object(pending_store, "remove_pending_binding", side_effect=OSError()):
+            with self.assertRaises(model.ConnectionError):
+                connection.reset()
+        self.assertIn("继续清除", connection.disable_reviews())
+        connection.reset()
+        self.assertTrue(connection.connect())
+
     def test_reset_only_explicitly_removes_two_owned_records_preserves_legacy_journals(self):
         connection = self.connection()
         legacy = {"journal.db":b"synthetic-old-journal", "journal.db.lock":b"legacy-lock", "network.db":b"synthetic-old-network"}

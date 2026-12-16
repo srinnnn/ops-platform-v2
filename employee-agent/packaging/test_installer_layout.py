@@ -363,6 +363,30 @@ class LayoutInstallerTests(unittest.TestCase):
                 self.assertFalse((root/subject.UPGRADE).exists())
                 self.assertTrue((root/('layout.previous.'+subject.record_id(old))).is_dir())
 
+    def test_interrupted_rollback_without_active_marker_resumes_on_next_upgrade(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            source, old = bundle(base, 'old')
+            update, new = bundle(base, 'new')
+            root = base/'app'
+            subject.install(source, root)
+            backup = root/('layout.previous.' + subject.record_id(old))
+            copy = subject.copy_layout
+            def stop_restore(origin, destination, record, **kwargs):
+                if origin == backup and destination == root:
+                    raise OSError('rollback interrupted')
+                return copy(origin, destination, record, **kwargs)
+            def fail_prepare():
+                raise OSError('prepare failed')
+            with patch.object(subject, 'copy_layout', stop_restore), self.assertRaisesRegex(OSError, 'rollback interrupted'):
+                subject.apply_layout(update, root, upgrade_existing=True, finalize=fail_prepare)
+            self.assertFalse((root/subject.MARKER).exists())
+            self.assertTrue((root/subject.UPGRADE).is_file())
+            subject.verify_layout(backup, old, strict=True)
+            self.assertEqual(subject.apply_layout(update, root, upgrade_existing=True), '升级完成')
+            subject.verify_layout(root, new)
+            self.assertFalse((root/subject.UPGRADE).exists())
+
     def test_initial_install_prepare_failure_removes_only_its_own_file_set(self):
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp);source,record=bundle(base,'one');root=base/'app';root.mkdir()

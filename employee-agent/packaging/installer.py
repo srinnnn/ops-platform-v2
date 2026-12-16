@@ -208,8 +208,20 @@ def register_system_entry(root, installer, registry):
         if not cache.is_file() or digest(cache) != digest(installer):
             raise RuntimeError("已有不同卸载程序，已保留")
     else:
-        with installer.open("rb") as src, cache.open("xb") as out:
-            shutil.copyfileobj(src, out)
+        # Never leave a truncated cache under its final hash after interruption.
+        temporary = None
+        try:
+            with installer.open("rb") as src, tempfile.NamedTemporaryFile(dir=cache.parent, delete=False) as out:
+                temporary = Path(out.name)
+                shutil.copyfileobj(src, out)
+                out.flush()
+                os.fsync(out.fileno())
+            if cache.name != "uninstaller-" + digest(temporary) + ".exe":
+                raise RuntimeError("卸载程序复制校验失败")
+            os.rename(temporary, cache)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
     registry.register(cache)
 
 
@@ -573,6 +585,12 @@ def install_product(source,root,*,upgrading=False,installer_source=None):
         with _exclusive_product_change(root):
             if (Path(root) / UNINSTALL).exists():
                 raise RuntimeError('上次卸载尚未完成')
+            recover_upgrade(root)
+            from client_layout import PAYLOAD, check_order, read_record
+            directory = checked(root)
+            old = read_record(directory / MARKER) if (directory / MARKER).exists() else None
+            manifest = Path(source).parent / PAYLOAD
+            check_order(directory, old, read_record(manifest) if manifest.is_file() else {})
             result = _install_product(source,root,upgrading=upgrading,installer_source=installer_source)
         return _desktop_result(root, result)
     finally:
@@ -586,8 +604,10 @@ def _remove_old_program(path):
         record = read_record(path / MARKER)
         if record_id(record) != path.name.split('.')[-1]:
             raise ValueError('旧程序目录与记录不一致')
-        verify_layout(path, record, strict=True)
-        remove_layout(path, record)
+        # Cleanup may previously have stopped after unlinking the executable.
+        # Require ownership and verify every remaining byte before resuming.
+        verify_layout(path, record, strict=True, partial=True)
+        remove_layout(path, record, partial=True)
         (path / MARKER).unlink()
         path.rmdir()
     else:
@@ -677,7 +697,8 @@ def _install_product(source,root,*,upgrading=False,installer_source=None):
             slot=payload_slot(review['payload_sha256'])
             prepared.stage_review(source.parent/DIRECTORY/slot,Path(root)/DIRECTORY/slot,review['payload_sha256'])
         result = install_with_integration(prepared if prepared is not None else source.parent,Path(root),upgrading=upgrading,installer_source=installer_source)
-        if upgrading and not _cleanup_after_upgrade(Path(root), review, installer_source):
+        # Reinstall after an interrupted cleanup can have no active marker.
+        if not _cleanup_after_upgrade(Path(root), review, installer_source):
             return result + '。部分旧程序未能清理，已保留未确认的文件。请关闭客户端后重新运行安装包。'
         return result
     result=upgrade(source,root) if upgrading else install(source,root)
@@ -748,6 +769,8 @@ def setup_failure(action, exc):
     if isinstance(exc, PermissionError) or code == 5:
         return prefix + '当前用户无法访问安装文件。请联系管理员检查文件权限。'
     message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else ''
+    if message in ("禁止覆盖较新版本", "无法确认安装包顺序"):
+        return prefix + "安装包较旧或版本无法确认。请保留现有程序，从工作站获取新版。"
     if message == '上次卸载尚未完成':
         return prefix + '上次卸载中断。请先选择「卸载」完成清理，再安装新版。'
     if message == '其他安装程序正在处理，请等它完成后重试。':
@@ -793,7 +816,8 @@ def graphical_install(source, root, prepare_source=None, installer_source=None):
         if getattr(sys, "frozen", False):
             WindowsUninstallRegistry(root).assert_owned()
         actual_source = prepare_source() if prepare_source is not None else source
-        result = install_product(actual_source,root,upgrading=(root/MARKER).exists(),installer_source=installer_source)
+        # Recovery can restore an old marker after the installer has opened.
+        result = install_product(actual_source,root,upgrading=(root/MARKER).exists() or (root/UPGRADE).exists(),installer_source=installer_source)
         return result
 
     def perform(action):

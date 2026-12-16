@@ -1,5 +1,8 @@
 """The existing Portal daylight palette, applied to the native Windows shell."""
+import ctypes
+from ctypes import wintypes
 from pathlib import Path
+import sys
 import tkinter as tk
 
 PAGE = "#F7F8FA"
@@ -19,17 +22,75 @@ FONT = "Microsoft YaHei UI"
 LOGO = Path(__file__).resolve().parent / "assets" / "baozun-rsc.png"
 
 
+def _work_area(root):
+    # Keep the same logical coordinates as Tk, including Windows DPI virtualization.
+    if sys.platform == "win32":
+        rect = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
+
+def _compact_host(root):
+    left, top, width, height = _work_area(root)
+    # Leave space for the caption, resize borders and shadow outside the client area.
+    w, h = min(540, max(1, width - 32)), min(420, max(1, height - 64))
+    root.geometry(f"{w}x{h}+{left + (width-w-32)//2}+{top + (height-h-64)//2}")
+    root.minsize(min(480, w), min(400, h))
+    if w >= 480 and h >= 400:
+        return root
+
+    canvas = tk.Canvas(root, bg=SURFACE, highlightthickness=0, bd=0)
+    host = tk.Frame(canvas, bg=SURFACE)
+    item = canvas.create_window(0, 0, anchor="nw", window=host)
+    vertical = tk.Scrollbar(root, command=canvas.yview)
+    horizontal = tk.Scrollbar(root, orient="horizontal", command=canvas.xview)
+    canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+    root.grid_rowconfigure(0, weight=1)
+    root.grid_columnconfigure(0, weight=1)
+    canvas.grid(row=0, column=0, sticky="nsew")
+
+    def scrollbars(event):
+        if event.widget is not root:
+            return
+        need_y = event.height < 400
+        need_x = event.width < 480 + (vertical.winfo_reqwidth() if need_y else 0)
+        if need_y or (need_x and event.height < 400 + horizontal.winfo_reqheight()):
+            vertical.grid(row=0, column=1, sticky="ns")
+        else:
+            vertical.grid_remove()
+        if need_x:
+            horizontal.grid(row=1, column=0, sticky="ew")
+        else:
+            horizontal.grid_remove()
+
+    root.bind("<Configure>", scrollbars, add="+")
+
+    def resize(event):
+        cw, ch = max(480, event.width), max(400, event.height)
+        canvas.itemconfigure(item, width=cw, height=ch)
+        canvas.configure(scrollregion=(0, 0, cw, ch))
+
+    canvas.bind("<Configure>", resize)
+    root.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"), add="+")
+    return host
+
+
 def window_body(root, title, subtitle, *, compact=False):
     root.configure(background=PAGE)
-    root.geometry("540x420" if compact else "640x460")
-    root.minsize(*(480, 400) if compact else (600, 460))
     root.option_add("*Font", (FONT, -14))
+    window = root
+    if compact:
+        root = _compact_host(window)
+    else:
+        root.geometry("640x460")
+        root.minsize(600, 460)
     header = tk.Frame(root, background=SURFACE, padx=22 if compact else 24, pady=12 if compact else 18)
     header.pack(fill="x")
     original = tk.PhotoImage(master=root, file=str(LOGO))
     logo = original.subsample(max(1, (max(original.width(), original.height()) + 39)//40))
-    root._ops_logo = logo
-    root.iconphoto(True, logo)
+    window._ops_logo = logo
+    window.iconphoto(True, logo)
     tk.Label(header, image=logo, background=SURFACE).pack(side="left", padx=(0, 12))
     titles = tk.Frame(header, background=SURFACE)
     titles.pack(side="left")

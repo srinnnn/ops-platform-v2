@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 import sys
 
 from review_payload import MANIFEST, DIRECTORY, payload_slot, verify_payload, reject_path
@@ -15,7 +16,7 @@ from packaging_limits import require_installer_size
 
 ROOT = Path(__file__).resolve().parent
 PARENT_FILES = ('app.py', 'review_window.py', 'review_adapter.py', 'review_configuration.py', 'review_link.py', 'review_payload.py', 'private_data.py', 'browser_control.py',
-    'device_identity.py', 'native_buttons.py', 'pending_device_binding.py', 'sit_connection.py', 'sit_device_client.py', 'sit_window.py', 'version.py',
+    'device_identity.py', 'native_buttons.py', 'pending_device_binding.py', 'sit_connection.py', 'sit_device_client.py', 'sit_window.py', 'client_update.py', 'version.py',
     'desktop_theme.py', 'assets/baozun-rsc.png','p4_components.py')
 
 # Fixed original build artifact, never a user installation or a caller override.
@@ -209,7 +210,10 @@ def build_native_review(output, *, fixture=None, installer=False):
         shutil.copytree(path,target) if path.is_dir() else shutil.copyfile(path,target)
     sys.path.insert(0,str(ROOT/'packaging'))
     from client_layout import validate_layout,verify_layout
-    record=build.installation_record(release);validate_layout(record);verify_layout(release,record)
+    record = build.installation_record(release)
+    record["release"] = {"version": VERSION, "built_ns": time.time_ns()}
+    validate_layout(record)
+    verify_layout(release, record)
     (release/'installation-files.json').write_text(json.dumps(record,sort_keys=True,indent=2)+'\n',encoding='utf-8')
     receipt={'format_version':1,'agent_sha256':_hash(release/'agent.exe'),'payload_sha256':payload_hash}
     (release/'review-release.json').write_text(json.dumps(receipt,sort_keys=True)+'\n',encoding='utf-8')

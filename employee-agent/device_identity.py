@@ -28,6 +28,10 @@ class DeviceIdentityError(RuntimeError):
     """A deliberately non-sensitive failure; never contains identity contents."""
 
 
+class ExpiredDeviceIdentity(DeviceIdentityError):
+    """Structurally valid, expired basic identity. Never return its credentials."""
+
+
 @dataclass(frozen=True)
 class DeviceIdentity:
     origin: str
@@ -59,9 +63,13 @@ def _validate(identity, now):
             raise DeviceIdentityError(_ERROR)
     if type(identity.resource_generation) is not int or identity.resource_generation <= 0:
         raise DeviceIdentityError(_ERROR)
-    if not _aware(identity.expires_at) or not _aware(now) or identity.expires_at <= now:
+    if not _aware(identity.expires_at) or not _aware(now):
         raise DeviceIdentityError(_ERROR)
     if type(identity.device_bearer) is not str or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{1,8192}", identity.device_bearer):
+        raise DeviceIdentityError(_ERROR)
+    if identity.expires_at <= now:
+        if all(value is None for value in scope):
+            raise ExpiredDeviceIdentity(_ERROR)
         raise DeviceIdentityError(_ERROR)
 
 
@@ -189,6 +197,8 @@ def load_device_identity(data_dir, *, now=None):
         identity = DeviceIdentity(**payload)
         _validate(identity, _clock(now))
         return identity
+    except ExpiredDeviceIdentity:
+        raise
     except Exception:
         raise DeviceIdentityError(_ERROR) from None
 

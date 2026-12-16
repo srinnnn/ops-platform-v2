@@ -121,6 +121,92 @@ class ReviewPayloadInstallerTests(unittest.TestCase):
             self.assertEqual(cache.read_bytes(), second.read_bytes())
             self.assertTrue((root/'review-payloads'/new.name/'runtime/python.exe').is_file())
 
+    def test_reinstall_with_incomplete_backup_and_retained_payload(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as folder:
+                base = Path(folder)
+                old, previous = release(base/'old', 'old')
+                new, current = release(base/'new', 'new')
+                record = fileset(old)
+                expected = fileset(new)
+                root = base/'app'
+                install(old, root)
+                backup = root/('layout.previous.' + client_layout.record_id(record))
+                client_layout.copy_layout(root, backup, record, backup=True)
+                (backup/installer.APP).unlink()
+                dll = backup/'_internal/python312.dll'
+                if changed:
+                    dll.write_bytes(b'foreign')
+                uninstall(root)
+                self.assertFalse((root/installer.MARKER).exists())
+                cache = base/('uninstaller-' + digest(new) + '.exe')
+                cache.write_bytes(new.read_bytes())
+                result = installer.install_product(new, root)
+                client_layout.verify_layout(root, expected)
+                self.assertEqual(cache.read_bytes(), new.read_bytes())
+                self.assertTrue((root/'review-payloads'/current.name).exists())
+                self.assertFalse((root/'review-payloads'/previous.name).exists())
+                if changed:
+                    self.assertIn('部分旧程序未能清理', result)
+                    self.assertEqual(dll.read_bytes(), b'foreign')
+                else:
+                    self.assertEqual(result, '安装完成')
+                    self.assertFalse(backup.exists())
+
+    def test_same_layout_registration_failure_then_retry_does_not_replace_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            source, _ = release(base/'same', 'same')
+            record = fileset(source)
+            root = base/'app'
+            install(source, root)
+            with patch.object(client_layout, 'remove_layout', side_effect=AssertionError), \
+                 patch.object(client_layout, 'copy_layout', side_effect=AssertionError):
+                with self.assertRaisesRegex(OSError, 'interrupted'):
+                    client_layout.apply_layout(source.parent, root, upgrade_existing=True,
+                        finalize=lambda: (_ for _ in ()).throw(OSError('interrupted')))
+                self.assertFalse((root/installer.UPGRADE).exists())
+                self.assertEqual(installer.install_product(source, root, upgrading=True), '已安装')
+                client_layout.verify_layout(root, record)
+
+    def test_post_commit_cleanup_interruption_is_retried(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            source, _ = release(base/'new', 'new')
+            record = fileset(source)
+            root = base/'app'
+            stage = root/('layout.stage.' + client_layout.record_id(record))
+            unlink = Path.unlink
+            def locked(path, *args, **kwargs):
+                if path == stage/installer.MARKER:
+                    raise PermissionError()
+                return unlink(path, *args, **kwargs)
+            with patch.object(Path, 'unlink', locked):
+                self.assertIn('部分旧程序未能清理', installer.install_product(source, root))
+            self.assertFalse((root/installer.UPGRADE).exists())
+            client_layout.verify_layout(root, record)
+            self.assertEqual(installer.install_product(source, root, upgrading=True), '已安装')
+            self.assertFalse(stage.exists())
+
+    def test_interrupted_cache_copy_can_be_retried(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            setup = base/'setup.exe'
+            setup.write_bytes(b'complete')
+            cache = base/('uninstaller-' + digest(setup) + '.exe')
+            def interrupted(src, out):
+                out.write(src.read(1))
+                raise OSError('interrupted')
+            from unittest.mock import Mock
+            registry = Mock()
+            with patch.object(installer.shutil, 'copyfileobj', interrupted), self.assertRaises(OSError):
+                installer.register_system_entry(base/'app', setup, registry)
+            self.assertFalse(cache.exists())
+            registry.register.assert_not_called()
+            installer.register_system_entry(base/'app', setup, registry)
+            registry.register.assert_called_once_with(cache)
+            self.assertEqual(cache.read_bytes(), setup.read_bytes())
+
     def test_changed_or_linked_files_survive_product_cleanup(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
-import { readFileSync, copyFileSync } from 'node:fs';
+import { existsSync, readFileSync, copyFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { employeeClientManifestPath } from './src/downloads/employeeClientRelease';
 
 function loopbackTarget(target: string, originOnly = false) {
   const parsed=new URL(target);
@@ -41,6 +42,17 @@ export default defineConfig(({command,mode})=>{
           response.writeHead(503, {'Content-Type':'application/json','Cache-Control':'no-store'});
           response.end('{"code":"API_ROUTING_NOT_CONFIGURED"}');
         });
+      },
+    },{
+      name:'employee-client-current-release',
+      apply:'build',
+      generateBundle() {
+        // Publish exactly the download page's selected manifest, never the newest directory.
+        const manifest = resolve(__dirname, 'public', employeeClientManifestPath.slice(1));
+        if (existsSync(manifest)) {
+          this.emitFile({type:'asset',fileName:'assets/employee-client/current/manifest.json',
+            source:readFileSync(manifest)});
+        }
       },
     },{
       name:'portal-third-party-notices',

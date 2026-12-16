@@ -109,10 +109,23 @@ def read_record(path):
     except (ValueError, UnicodeError) as exc:
         raise RuntimeError('安装文件清单无效，已保留文件') from exc
 
+def release_order(record):
+    if "release" not in record:
+        return None
+    data = record["release"]
+    if (type(data) is not dict or set(data) != {"version", "built_ns"}
+            or type(data["built_ns"]) is not int or not 0 < data["built_ns"] < 2**63
+            or not isinstance(data["version"], str)
+            or not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", data["version"])):
+        raise RuntimeError("无法确认安装包顺序")
+    return (*map(int, data["version"].split(".")), data["built_ns"])
+
+
 def validate_layout(record):
-    if (not isinstance(record, dict) or set(record) != {'name','sha256','files','optional_files'} or record['name'] != APP
+    if (not isinstance(record, dict) or set(record) - {"release"} != {'name','sha256','files','optional_files'} or record['name'] != APP
             or not isinstance(record['files'], dict) or not 2 <= len(record['files']) <= 5000):
         raise RuntimeError('安装文件清单无效，已保留文件')
+    release_order(record)
     optional=record['optional_files']
     if not isinstance(optional,dict) or set(optional)-{_NODE_PATH} or set(optional)&set(record['files']):
         raise RuntimeError('安装派生文件声明无效')
@@ -465,10 +478,29 @@ def apply_layout(source, root, *, upgrade_existing=False, finalize=None, registr
     return _apply_layout(source,root,upgrade_existing=upgrade_existing,finalize=finalize,registry=registry)
 
 
+def check_order(root, old, new):
+    incoming = release_order(new)
+    previous = [old] if old is not None else []
+    if old is None:
+        for folder in root.glob("layout.previous.*"):
+            reject_links(folder)
+            if not (folder/MARKER).is_file():
+                continue
+            reject_links(folder/MARKER)
+            backup_record = read_record(folder/MARKER)
+            if folder.name == "layout.previous." + record_id(backup_record):
+                previous.append(backup_record)
+    for installed in previous:
+        active = release_order(installed)
+        if active and (not incoming or incoming < active or (incoming == active and installed != new)):
+            raise RuntimeError("禁止覆盖较新版本")
+
+
 def _apply_layout(source, root, *, upgrade_existing=False, finalize=None, registry=None, stage_source=copy_layout, read_source=source_record):
     root=checked(root);recover_upgrade(root)
     new=read_source(source)
     old=read_record(root/MARKER) if (root/MARKER).exists() else None
+    check_order(root, old, new)
     if old is not None:
         verify_layout(root,old)
         if not upgrade_existing and old!=new:raise RuntimeError('安装位置已有不同文件，已保留原文件')
@@ -505,7 +537,12 @@ def _apply_layout(source, root, *, upgrade_existing=False, finalize=None, regist
     except BaseException:
         recover_upgrade(root)
         raise
-    (stage/MARKER).unlink();stage.rmdir()
+    # The journal is already committed. Let product cleanup retry a locked
+    # staging directory without reporting the installation itself as failed.
+    try:
+        (stage/MARKER).unlink();stage.rmdir()
+    except OSError:
+        pass
     return '升级完成' if old is not None and old!=new else '已安装' if old is not None else '安装完成'
 
 def uninstall(root, registry=None):

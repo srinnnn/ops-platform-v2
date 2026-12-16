@@ -39,6 +39,8 @@ class Connection:
         self._lock_file = None
         self._closed = False
         self._identity = None
+        self._expired = False
+        self._resume_clear = None
         self._pending = None
         self._pending_saved = False
         self._blocked = None
@@ -100,6 +102,9 @@ class Connection:
             if (self._directory / pending_store._FILENAME).exists():
                 self._pending = pending_store.load_pending_binding(self._directory)
                 self._pending_saved = True
+        except identities.ExpiredDeviceIdentity:
+            self._expired = True
+            self._blocked = "设备登录已到期，请重新绑定。"
         except Exception:
             self._blocked = _STORAGE_BLOCKED
 
@@ -251,8 +256,18 @@ class Connection:
         return url, proof
 
     def disable_reviews(self):
-        if self._identity and not self._blocked:
-            self._client.disable_reviews(self._identity)
+        if self._resume_clear:
+            return self._resume_clear
+        if self._expired:
+            return "身份已过期，服务端停收未确认"
+        if self._blocked:
+            raise ConnectionError("本机资料待核实")
+        if not self._identity:
+            return "无有效本机身份，未请求停收"
+        if self._identity.expires_at <= datetime.now(timezone.utc):
+            return "身份已过期，服务端停收未确认"
+        self._client.disable_reviews(self._identity)
+        return "服务端已确认停收"
 
     def reset(self):
         """Only an explicit user action may remove these two owned records."""
@@ -262,12 +277,15 @@ class Connection:
         try:
             identities.remove_device_identity(self._directory)
             self._identity = None
+            self._expired = False
             pending_store.remove_pending_binding(self._directory)
             self._pending = None
             self._pending_saved = False
             self._blocked = None
-            self._status = "已清除本机设备绑定，可重新连接上海 SIT；历史执行记录保持不变。"
+            self._resume_clear = None
+            self._status = "已清除本机身份，未撤销服务端登记。请连接上海 SIT。"
         except Exception:
+            self._resume_clear = "正在继续清除本机身份"
             self._blocked = "未能安全清除本机绑定；剩余记录已保留，请核实后重试。"
             raise ConnectionError(self._blocked) from None
 

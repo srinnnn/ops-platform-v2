@@ -61,6 +61,8 @@ class CompactWindow:
     """The installed client keeps one fixed body for binding, idle and current task."""
     def __init__(self, root, state, workspace):
         from desktop_theme import ACTION, SURFACE
+        self.update_queue = queue.SimpleQueue()
+        self.checking = self.user_check = False
         self.connection = tk.StringVar(root, "上海 SIT  ·  正在核对")
         self.identity = tk.StringVar(root, "正在核对本机绑定…")
         self.note = tk.StringVar(root, "正在检查接收状态…")
@@ -141,7 +143,41 @@ class CompactWindow:
         self.settings.tab_with(*groups, self.version)
 
     def version_info(self):
-        self.panel.help_client()
+        self.check_version(True)
+
+    def check_version(self, requested=False):
+        self.user_check |= requested
+        if self.checking:
+            return
+        self.checking = True
+        self.version.set_label(0, "正在检查…")
+        output = self.update_queue
+
+        def check():
+            try:
+                from client_update import check_release
+                output.put(check_release())
+            except Exception:
+                output.put(("暂时无法核实发布版本。请检查网络后重试。", False))
+
+        threading.Thread(target=check, name="release-check", daemon=True).start()
+
+    def poll_version(self):
+        try:
+            message, available = self.update_queue.get_nowait()
+        except queue.Empty:
+            return
+        self.checking = False
+        self.version.set_label(0, "查看更新" if available else "版本与更新")
+        if self.user_check:
+            self.user_check = False
+            if messagebox.askyesno("当前版本 " + VERSION,
+                    message + "\n请等任务结束后再升级。现在打开工作站下载页吗？", parent=self.frame):
+                try:
+                    if not webbrowser.open_new_tab(SIT_ORIGIN + "/downloads"):
+                        raise RuntimeError()
+                except (OSError, RuntimeError, webbrowser.Error):
+                    messagebox.showerror("未打开下载页", "请在工作站打开员工机下载页。", parent=self.frame)
 
 
 def _background_controls(frame, feedback, toggle):
@@ -172,6 +208,7 @@ class BackgroundReview:
         self.manual = False
         self.manual_stop = threading.Event()
         self.poll_failures = 0
+        self.reset_notice = ""
 
     def start_manual(self, url):
         """Called by the UI. Retry only a busy poll, never queue behind a task."""
@@ -295,17 +332,19 @@ class BackgroundReview:
         with self._dispatch:
             if self.running() or self._uncertain:
                 raise RuntimeError("REVIEW_IN_PROGRESS")
+            self.reset_notice = "尚未确认服务端停收，未清除本机身份。请检查网络后重试。"
             if self.startup.current():
                 self.disable()
-            try:
-                connection.disable_reviews()
-            except Exception:
-                pass  # Core also expires availability after 30 seconds.
+            stopped = connection.disable_reviews()
+            self.reset_notice = f"{stopped}。本机清除未确认，未撤销服务端登记。请重试。"
             connection.reset()
+            self.reset_notice = ""
+            result = f"{stopped}。已清除本机身份，未撤销服务端登记。请连接上海 SIT。"
             # Preserve the launch replay guard across employees, not the previous result.
             self.result = ""
             self.poll_failures = 0
             self.finished.clear()
+            return result
 
     def update(self, connection, action):
         if not self._dispatch.acquire(blocking=False):
@@ -316,6 +355,8 @@ class BackgroundReview:
             self._dispatch.release()
 
     def _update(self, connection, action):
+        if self.reset_notice:
+            return self.reset_notice
         binding = connection.current_binding()
         if action == "enable":
             if self._uncertain:
@@ -439,11 +480,12 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                         results.put(("url", connection.connect()))
                     elif action == "reset":
                         if review:
-                            review.reset_binding(connection)
+                            result = review.reset_binding(connection)
                             results.put(("review", ("连接后自动接收本人已确认的任务。", False, False)))
                         else:
                             connection.reset()
-                        results.put(("reset", "原本机连接已解除，请点击连接上海 SIT。"))
+                            result = "已清除本机身份，服务端停收未确认，未撤销服务端登记。"
+                        results.put(("reset", result))
                     elif action in ("tick", "enable", "disable"):
                         status = connection.tick()
                         if review:
@@ -466,7 +508,11 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                     # Do not display arbitrary exception text, URLs, or credentials.
                     if action in ("enable", "disable"):
                         results.put(("autostart", "暂时无法确认自启设置，请核对连接。"))
-                    results.put(("reset_error" if action == "reset" else "error", "连接暂时无法核实，请检查网络或重新登录中台。"))
+                    if action == "reset":
+                        reason = review.reset_notice if review else ""
+                        results.put(("reset_error", reason or "未完成本机清除，服务端登记未撤销。请核对原任务。"))
+                    else:
+                        results.put(("error", "连接暂时无法核实，请检查网络或重新登录中台。"))
         except Exception:
             results.put(("fatal", "无法安全恢复本机连接，或客户端已在运行；请保留数据并联系管理员。"))
         finally:
@@ -538,7 +584,7 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                 messagebox.showinfo("暂不能重新绑定", "请先核实原任务，确认本机执行已停止后再重新绑定。", parent=root)
                 return
             rebinding = True
-            confirmed = messagebox.askyesno("重新绑定", "关闭登录自启，解除这台电脑保存的连接并重新进行公司身份确认？历史任务和其他本机数据会保留。", parent=root)
+            confirmed = messagebox.askyesno("重新绑定", "关闭登录自启并请求停收，再清除本机身份？身份已过期时只能清除本机。此操作不撤销服务端设备登记。", parent=root)
             rebinding = False
             if confirmed:
                 submit("reset")
@@ -572,6 +618,7 @@ def _run_window(data, review, exiting, channel, initial_review, background):
             from review_window import TaskPanel
             panel = TaskPanel(surface.body, root, workspace, surface.task_changed)
             surface.attach(buttons, background_button, panel)
+            surface.check_version()
 
             def activate(url):
                 nonlocal pending
@@ -616,11 +663,13 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                 state.set("正在关闭客户端…")
                 jobs.put("close")
 
-        caption = ""
+        caption = reset_feedback = ""
+        reset_cleared = False
 
         def poll():
-            nonlocal caption, busy, ready, online, background_state, rebinding, pending
+            nonlocal reset_cleared, reset_feedback, caption, busy, ready, online, background_state, rebinding, pending
             if review and not closing:
+                surface.poll_version()
                 panel.update_elapsed()
                 if ready:
                     channel.poll(activate)
@@ -667,6 +716,12 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                     state.set(value)
                     messagebox.showerror("无法恢复连接", value, parent=root)
                 elif not closing:
+                    if kind in ("reset", "reset_error"):
+                        reset_cleared = kind == "reset"
+                        reset_feedback = value
+                    elif kind == "url":
+                        reset_cleared = False
+                        reset_feedback = ""
                     if review and kind == "reset":
                         caption = ""
                         surface.setting_note.set("登录自启只影响下次登录 Windows。")
@@ -686,11 +741,11 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                             submit("tick")
                     else:
                         primary, description = _connection_view(value)
-                        state.set(description)
+                        state.set(reset_feedback or description)
                         buttons.set_primary(primary)
                         label = "刷新连接状态" if primary in (1, 2) else "连接上海 SIT"
                         buttons.set_label(0, "重新打开登录页" if value == _WAITING_FOR_CONFIRMATION else label)
-                        buttons.set_item_enabled(2, _can_rebind(value))
+                        buttons.set_item_enabled(2, not reset_cleared and (_can_rebind(value) or bool(reset_feedback)))
                     if review:
                         surface.connected(online, caption)
                     else:

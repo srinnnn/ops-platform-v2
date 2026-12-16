@@ -57,19 +57,102 @@ def _background_view(message, enabled, running, online):
     return message, "关闭登录自启" if enabled else "开启登录自启", enabled or (online and message != "正在停止本机执行…")
 
 
-def _background_controls(frame, note, toggle):
-    tk.Frame(frame, bg=LINE, height=1).pack(fill="x", pady=(22, 18))
-    row = tk.Frame(frame, bg=PAGE)
-    row.pack(fill="x")
-    control = tk.Frame(row, bg=PAGE)
-    control.pack(side="right", anchor="n", padx=(14, 0))
-    button = NativeButtons(control, [("开启登录自启", toggle)], daylight=True, primary_index=None, button_width=176)
+class CompactWindow:
+    """The installed client keeps one fixed body for binding, idle and current task."""
+    def __init__(self, root, state, workspace):
+        from desktop_theme import ACTION, SURFACE
+        self.connection = tk.StringVar(root, "上海 SIT  ·  正在核对")
+        self.identity = tk.StringVar(root, "正在核对本机绑定…")
+        self.note = tk.StringVar(root, "正在检查接收状态…")
+        self.setting_note = tk.StringVar(root, "登录自启只影响下次登录 Windows。")
+        self.online = self.settings_open = False
+        self.frame = window_body(root, "员工机客户端", self.connection, compact=True)
+        bar = tk.Frame(self.frame, bg=SURFACE)
+        bar.pack(fill="x")
+        tk.Label(bar, textvariable=self.identity, bg=SURFACE, fg=INK,
+                 font=(FONT, -14, "bold")).pack(side="left")
+        self.settings = NativeButtons(bar, [("本机设置", self.toggle_settings)],
+                                      daylight=True, primary_index=None, button_width=106)
+        self.settings.frame.pack_configure(side="right")
+        footer = tk.Frame(self.frame, bg=SURFACE)
+        footer.pack(side="bottom", fill="x")
+        self.version = NativeButtons(footer, [("版本与更新", self.version_info)],
+                                     daylight=True, primary_index=None, button_width=112)
+        self.version.frame.pack_configure(side="right")
+        self.close_note = tk.StringVar(root, "空闲时关闭窗口会暂停接收")
+        tk.Label(footer, textvariable=self.close_note, bg=SURFACE, fg=MUTED,
+                 font=(FONT, -13)).pack(side="left")
+        tk.Frame(self.frame, bg=LINE, height=1).pack(side="bottom", fill="x", pady=(6, 8))
+        self.body = tk.Frame(self.frame, bg=SURFACE)
+        self.body.pack(fill="both", expand=True, pady=(10, 0))
+        self.options = tk.Frame(self.body, bg=SURFACE)
+        self.idle = tk.Frame(self.body, bg=SURFACE)
+        self.title = tk.StringVar(root, "正在核对设备")
+        self.headline = tk.StringVar(root, "任务接收")
+        for box, title, detail in [(self.options, self.title, state), (self.idle, self.headline, self.note)]:
+            tk.Label(box, textvariable=title, bg=SURFACE, fg=INK,
+                     font=(FONT, -21, "bold"), anchor="w").pack(fill="x")
+            label = tk.Label(box, textvariable=detail, bg=SURFACE, fg=MUTED, anchor="nw",
+                             font=(FONT, -14), justify="left", wraplength=426)
+            label.pack(fill="x", pady=(6, 12))
+            box.bind("<Configure>", lambda e, l=label: l.configure(wraplength=max(1, e.width-6)))
+        self.open = NativeButtons(self.idle, [("打开工作站", workspace)],
+                                  daylight=True, horizontal=True, button_width=144)
+        tk.Label(self.idle, text="仅接收本人确认并指定到本机的任务。", fg=ACTION,
+                 bg=SURFACE, font=(FONT, -13)).pack(anchor="w", pady=14)
+
+    def attach(self, buttons, background, panel):
+        self.buttons, self.background, self.panel = buttons, background, panel
+        self.render()
+
+    def connected(self, online, caption=""):
+        self.online = online
+        self.connection.set("上海 SIT  ·  已连接" if online else "上海 SIT  ·  未就绪")
+        self.identity.set((caption or "当前员工已绑定本机") if online else "本机连接")
+        self.title.set("连接与登录自启" if online else "核对本机连接")
+        self.render()
+
+    def receiving(self, message, running):
+        self.note.set("已开启自动接收，创建任务时请选择这台电脑。" if message == _WAITING_FOR_REVIEW else message)
+        self.headline.set("等待任务" if message == _WAITING_FOR_REVIEW else "任务接收")
+        self.close_note.set("执行中关闭窗口只会最小化" if running else "空闲时关闭窗口会暂停接收")
+
+    def toggle_settings(self):
+        self.settings_open = not self.settings_open
+        self.render()
+
+    def task_changed(self):
+        self.settings_open = False
+        self.render()
+
+    def render(self):
+        has_task = self.panel.visible
+        options = self.settings_open or (not self.online and not has_task)
+        self.settings.set_label(0, "返回主页" if self.settings_open else "本机设置")
+        self.settings.set_enabled(self.online or has_task or self.settings_open)
+        visible = self.options if options else self.panel.row if has_task else self.idle
+        for box in (self.options, self.idle, self.panel.row):
+            if box is visible:
+                if not box.winfo_manager():
+                    box.pack(fill="both", expand=True)
+            elif box.winfo_manager() == "pack":
+                box.pack_forget()
+        groups = [self.buttons, self.background] if options else [self.panel.links if has_task else self.open]
+        self.settings.tab_with(*groups, self.version)
+
+    def version_info(self):
+        self.panel.help_client()
+
+
+def _background_controls(frame, feedback, toggle):
+    from desktop_theme import SURFACE
+    row = tk.Frame(frame, bg=SURFACE)
+    row.pack(fill="x", pady=(14, 0))
+    button = NativeButtons(row, [("开启登录自启", toggle)], daylight=True, primary_index=None, button_width=136)
+    button.frame.pack_configure(side="right")
     button.set_enabled(False)
-    tk.Label(row, text="任务接收与 Windows 登录自启", bg=PAGE, fg=INK, font=(FONT, -15, "bold")).pack(anchor="w")
-    tk.Label(row, textvariable=note, bg=PAGE, fg=MUTED, font=(FONT, -14),
-             height=2, anchor="nw", justify="left", wraplength=352).pack(fill="x", pady=(5, 0))
-    tk.Label(frame, text="连接后自动接收本人已确认任务。登录自启只影响下次登录 Windows。空闲时关闭即退出，执行中关闭只会最小化。",
-             bg=PAGE, fg=MUTED, font=(FONT, -13), justify="left", wraplength=536).pack(anchor="w", pady=(10, 0))
+    tk.Label(row, textvariable=feedback, bg=SURFACE, fg=MUTED, justify="left",
+             wraplength=288, font=(FONT, -13)).pack(side="left")
     return button
 
 
@@ -219,6 +302,10 @@ class BackgroundReview:
             except Exception:
                 pass  # Core also expires availability after 30 seconds.
             connection.reset()
+            # Preserve the launch replay guard across employees, not the previous result.
+            self.result = ""
+            self.poll_failures = 0
+            self.finished.clear()
 
     def update(self, connection, action):
         if not self._dispatch.acquire(blocking=False):
@@ -364,11 +451,22 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                                 note = review.update(connection, action)
                             except Exception:
                                 note = "后台设置或任务状态待核实，请检查连接和登录启动设置。"
+                                if action in ("enable", "disable"):
+                                    results.put(("autostart", "自启设置未确认，请检查 Windows 启动项。"))
+                            else:
+                                if action in ("enable", "disable"):
+                                    changed = review.enabled == (action == "enable")
+                                    outcome = "已开启登录自启。" if review.enabled else "已关闭登录自启。"
+                                    results.put(("autostart", outcome if changed else "未更改自启设置，请核对连接和任务。"))
                             results.put(("review", (note, review.enabled, review.running())))
+                            caption = connection.binding_caption() if status == "已连接上海 SIT" else ""
+                            results.put(("caption", caption if isinstance(caption, str) else ""))
                         results.put(("status", status))
                 except Exception:
                     # Do not display arbitrary exception text, URLs, or credentials.
-                    results.put(("reset" if action == "reset" else "error", "连接暂时无法核实，已保留原记录；请检查网络或重新登录中台。"))
+                    if action in ("enable", "disable"):
+                        results.put(("autostart", "暂时无法确认自启设置，请核对连接。"))
+                    results.put(("reset_error" if action == "reset" else "error", "连接暂时无法核实，请检查网络或重新登录中台。"))
         except Exception:
             results.put(("fatal", "无法安全恢复本机连接，或客户端已在运行；请保留数据并联系管理员。"))
         finally:
@@ -389,10 +487,11 @@ def _run_window(data, review, exiting, channel, initial_review, background):
     try:
         root = tk.Tk()
         root.title("员工机客户端")
-        frame = window_body(root, "员工机客户端", "员工数字工作站")
         state = tk.StringVar(value="正在读取本机连接状态…")
-        surface = StatusSurface(frame, state, title="本机连接")
-        surface.configure(height=114)
+        if not review:
+            frame = window_body(root, "员工机客户端", "员工数字工作站")
+            surface = StatusSurface(frame, state, title="本机连接")
+            surface.configure(height=114)
         busy, closing, ready = False, False, False
         online = rebinding = False
         pending = initial_review
@@ -402,7 +501,7 @@ def _run_window(data, review, exiting, channel, initial_review, background):
             if not review or background_state is None or closing:
                 return
             message, label, available = _background_view(*background_state, online)
-            note.set(message)
+            surface.receiving(message, background_state[2])
             background_button.set_label(0, label)
             background_button.set_enabled(available and not busy)
 
@@ -452,24 +551,27 @@ def _run_window(data, review, exiting, channel, initial_review, background):
             except Exception:
                 messagebox.showerror("无法打开工作站", "请检查默认浏览器设置后重试。", parent=root)
 
+        if review:
+            surface = CompactWindow(root, state, workspace)
+            frame = surface.options
         buttons = NativeButtons(frame, [("连接上海 SIT", connect), ("打开工作站", workspace), ("重新绑定", reset)],
-                                daylight=True, horizontal=True, button_width=176)
+                                daylight=True, horizontal=True, button_width=136 if review else 176)
         buttons.set_enabled(False)
         buttons.set_item_enabled(2, False)
         if review:
-            note = tk.StringVar(value="正在检查后台设置…")
             def toggle():
                 if not ready or closing or rebinding or busy:
                     return
                 background_button.set_enabled(False)
-                note.set("正在更新 Windows 登录自启设置…")
+                surface.setting_note.set("正在更新登录自启设置…")
                 submit("disable" if review.enabled else "enable")
-            background_button = _background_controls(frame, note, toggle)
+            background_button = _background_controls(frame, surface.setting_note, toggle)
             buttons.tab_with(background_button)
             if background:
                 root.iconify()
             from review_window import TaskPanel
-            panel = TaskPanel(frame, root, buttons, background_button)
+            panel = TaskPanel(surface.body, root, workspace, surface.task_changed)
+            surface.attach(buttons, background_button, panel)
 
             def activate(url):
                 nonlocal pending
@@ -482,11 +584,12 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                         panel.blocked()
                     else:
                         pending = url
-        version_label(frame, VERSION)
-        root.update_idletasks()
-        height = root.winfo_reqheight()
-        root.minsize(600, height)
-        root.geometry(f"600x{height}")
+        else:
+            version_label(frame, VERSION)
+            root.update_idletasks()
+            height = root.winfo_reqheight()
+            root.minsize(600, height)
+            root.geometry(f"600x{height}")
 
         def close():
             nonlocal closing
@@ -513,9 +616,12 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                 state.set("正在关闭客户端…")
                 jobs.put("close")
 
+        caption = ""
+
         def poll():
-            nonlocal busy, ready, online, background_state, rebinding, pending
+            nonlocal caption, busy, ready, online, background_state, rebinding, pending
             if review and not closing:
+                panel.update_elapsed()
                 if ready:
                     channel.poll(activate)
                     if pending and review.start_manual(pending):
@@ -540,11 +646,17 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                             pending = None
                         submit("tick")
                     continue
+                if kind == "autostart":
+                    surface.setting_note.set(value)
+                    continue
+                if kind == "caption":
+                    caption = value
+                    continue
                 if kind == "review":
                     if not closing:
                         background_state = value
                     continue
-                if rebinding and kind not in ("reset", "fatal"):
+                if rebinding and kind not in ("reset", "reset_error", "fatal"):
                     continue
                 busy = rebinding = False
                 buttons.set_enabled(not closing and ready)
@@ -555,6 +667,10 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                     state.set(value)
                     messagebox.showerror("无法恢复连接", value, parent=root)
                 elif not closing:
+                    if review and kind == "reset":
+                        caption = ""
+                        surface.setting_note.set("登录自启只影响下次登录 Windows。")
+                        panel.clear_binding()
                     online = kind == "status" and value == "已连接上海 SIT"
                     if kind == "url":
                         buttons.set_item_enabled(2, True)
@@ -575,7 +691,10 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                         label = "刷新连接状态" if primary in (1, 2) else "连接上海 SIT"
                         buttons.set_label(0, "重新打开登录页" if value == _WAITING_FOR_CONFIRMATION else label)
                         buttons.set_item_enabled(2, _can_rebind(value))
-                    surface.connected(online)
+                    if review:
+                        surface.connected(online, caption)
+                    else:
+                        surface.connected(online)
                     show_background()
             if review and ready and not busy and not closing and review.finished.is_set() and not review.running():
                 review.finished.clear()

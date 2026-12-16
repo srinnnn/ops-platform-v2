@@ -19,12 +19,12 @@ FONT = "Microsoft YaHei UI"
 LOGO = Path(__file__).resolve().parent / "assets" / "baozun-rsc.png"
 
 
-def window_body(root, title, subtitle):
+def window_body(root, title, subtitle, *, compact=False):
     root.configure(background=PAGE)
-    root.geometry("640x460")
-    root.minsize(600, 460)
+    root.geometry("540x420" if compact else "640x460")
+    root.minsize(*(480, 400) if compact else (600, 460))
     root.option_add("*Font", (FONT, -14))
-    header = tk.Frame(root, background=SURFACE, padx=24, pady=18)
+    header = tk.Frame(root, background=SURFACE, padx=22 if compact else 24, pady=12 if compact else 18)
     header.pack(fill="x")
     original = tk.PhotoImage(master=root, file=str(LOGO))
     logo = original.subsample(max(1, (max(original.width(), original.height()) + 39)//40))
@@ -35,10 +35,15 @@ def window_body(root, title, subtitle):
     titles.pack(side="left")
     tk.Label(titles, text=title, background=SURFACE, foreground=INK,
              font=(FONT, -18, "bold")).pack(anchor="w")
-    tk.Label(titles, text=subtitle, background=SURFACE, foreground=MUTED,
-             font=(FONT, -12)).pack(anchor="w", pady=(4, 0))
+    if compact:
+        tk.Label(header, textvariable=subtitle, background=SURFACE, foreground=MUTED,
+                 font=(FONT, -14)).pack(side="right")
+    else:
+        tk.Label(titles, text=subtitle, background=SURFACE, foreground=MUTED,
+                 font=(FONT, -12)).pack(anchor="w", pady=(4, 0))
     tk.Frame(root, background=LINE, height=1).pack(fill="x")
-    body = tk.Frame(root, background=PAGE, padx=24, pady=24)
+    body = tk.Frame(root, background=SURFACE if compact else PAGE,
+                    padx=20 if compact else 24, pady=12 if compact else 24)
     body.pack(fill="both", expand=True)
     return body
 

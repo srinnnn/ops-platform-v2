@@ -18,6 +18,61 @@ URL = ('ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9'
 
 
 class ReviewWindowTests(unittest.TestCase):
+    def test_compact_body_stays_in_bounds_and_settings_do_not_reset_a_task(self):
+        import gc
+        import sit_window as ui
+        root = tk.Tk()
+        try:
+            state = tk.StringVar(root, "请连接上海 SIT，在浏览器中用公司账号确认这台电脑。")
+            view = ui.CompactWindow(root, state, Mock())
+            buttons = ui.NativeButtons(view.options, [(name, Mock()) for name in
+                                       ("连接上海 SIT", "打开工作站", "重新绑定")],
+                                       daylight=True, horizontal=True, button_width=136)
+            background = ui._background_controls(view.options, view.setting_note, Mock())
+            panel = review_window.TaskPanel(view.body, root, Mock(), view.task_changed)
+            view.attach(buttons, background, panel)
+            root.update()
+            self.assertEqual((root.winfo_width(), root.winfo_height()), (540, 420))
+            self.assertTrue(view.options.winfo_ismapped())
+            view.connected(True, "员工标识 ···1234")
+            view.receiving(ui._WAITING_FOR_REVIEW, False)
+            root.update()
+            self.assertTrue(view.idle.winfo_ismapped())
+            scope = dict(brand_id="44fb5b8cf9f4700a8ca57bd06605377e", task_id="a"*32)
+            for size in ("540x420", "480x400"):
+                root.geometry(size)
+                for stage in review_window.STATES:
+                    panel.display(scope, stage)
+                    root.update()
+                    self.assertTrue(panel.row.winfo_ismapped())
+                    self.assertLessEqual(panel.row.winfo_reqheight(), view.body.winfo_height(), stage)
+                    self.assertLessEqual(panel.links.frame.winfo_reqwidth(), view.body.winfo_width())
+            panel.display(scope, "automatic")
+            start = panel.started_at
+            view.toggle_settings()
+            root.update()
+            self.assertFalse(panel.row.winfo_ismapped())
+            panel.display(scope, "retry1")
+            with patch.object(review_window.time, "monotonic", return_value=start + 64):
+                panel.update_elapsed()
+            self.assertEqual(panel.elapsed.get(), "已用 01:04")
+            view.toggle_settings()
+            root.update()
+            self.assertTrue(panel.row.winfo_ismapped())
+            panel.display(scope, "finished")
+            panel.dismiss()
+            root.update()
+            self.assertTrue(view.idle.winfo_ismapped())
+            view.connected(False)
+            panel.clear_binding()
+            self.assertNotIn("1234", view.identity.get())
+            self.assertIsNone(panel.scope)
+            self.assertEqual(panel.task.get(), "")
+            self.assertEqual(panel.heading.get(), "")
+        finally:
+            root.destroy()
+            self.addCleanup(gc.collect)
+
     def test_launch_retries_share_budget_and_preserve_one_child(self):
         busy = OSError()
         busy.winerror = 32
@@ -48,6 +103,10 @@ class ReviewWindowTests(unittest.TestCase):
     def test_all_approved_brands_show_start_retries_and_reason(self):
         from review_link import BRANDS, COLLECTOR_BRANDS
         panel = review_window.TaskPanel.__new__(review_window.TaskPanel)
+        panel.visible = True
+        panel.elapsed = Mock()
+        panel.started_at = panel.scope = None
+        panel.on_change = Mock()
         for name in ("row", "links", "heading", "detail", "task"):
             setattr(panel, name, Mock())
         for brand in BRANDS.union(COLLECTOR_BRANDS.values()):
@@ -71,6 +130,10 @@ class ReviewWindowTests(unittest.TestCase):
 
     def test_dismiss_is_display_only_and_cannot_hide_running_or_uncertain_stop(self):
         panel = review_window.TaskPanel.__new__(review_window.TaskPanel)
+        panel.visible = True
+        panel.elapsed = Mock()
+        panel.started_at = panel.scope = None
+        panel.on_change = Mock()
         for name in ("root", "row", "buttons", "background", "links", "heading", "detail", "task"):
             setattr(panel, name, Mock())
         panel.root.winfo_width.return_value = 600
@@ -78,15 +141,16 @@ class ReviewWindowTests(unittest.TestCase):
         for stage in ("checking", "automatic", "unknown"):
             panel.display(scope, stage)
             panel.dismiss()
-            panel.row.pack_forget.assert_not_called()
+            self.assertTrue(panel.visible)
         panel.display(scope, "failed")
         panel.heading.set.assert_called_with("AF 复查 · 本次启动未完成")
         panel.dismiss()
-        panel.row.pack_forget.assert_called_once()
+        self.assertFalse(panel.visible)
+        panel.on_change.reset_mock()
         self.assertIs(panel.scope, scope)
-        panel.row.winfo_manager.return_value = ""
         panel.display(scope, "duplicate")
-        panel.row.pack.assert_called_once()
+        panel.on_change.assert_called_once()
+        self.assertTrue(panel.visible)
         self.assertIn("未重复启动", panel.detail.set.call_args.args[0])
 
     def test_missing_configuration_can_resume_with_new_authorization(self):
@@ -182,6 +246,26 @@ class ReviewWindowTests(unittest.TestCase):
                 review.reset_binding(connection)
             connection.reset.assert_not_called()
 
+    def test_employee_change_discards_old_feedback_only_after_reset_succeeds(self):
+        import sit_window
+        review = sit_window.BackgroundReview(Mock(current=lambda: None), threading.Event())
+        connection = Mock()
+        review.result = sit_window._REJECTED_WAITING
+        review.poll_failures = 3
+        review._shown.add(("brand", "task"))
+        connection.reset.side_effect = RuntimeError("unconfirmed")
+        with self.assertRaises(RuntimeError):
+            review.reset_binding(connection)
+        self.assertEqual(review.result, sit_window._REJECTED_WAITING)
+        self.assertEqual(review.poll_failures, 3)
+        connection.reset.side_effect = None
+        review.reset_binding(connection)
+        self.assertEqual(review.poll_failures, 0)
+        self.assertIn(("brand", "task"), review._shown)
+        connection.take_review.return_value = None
+        with patch('review_adapter.reserve_dispatch'):
+            self.assertEqual(review.update(connection, 'tick'), sit_window._WAITING_FOR_REVIEW)
+
     def test_reset_and_launch_are_mutually_exclusive(self):
         import sit_window
         review = sit_window.BackgroundReview(Mock(current=lambda:None), threading.Event())
@@ -243,9 +327,12 @@ class ReviewWindowTests(unittest.TestCase):
                 owner.close()
 
     def test_native_window_cold_open_background_and_repeated_protocol(self):
+        import gc
         for mode in ('cold','open','background'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
                 self._window(Path(folder), mode)
+            # Dispose the previous Tcl interpreter on the UI thread before starting another.
+            gc.collect()
 
     def _window(self,data,mode):
         import subprocess

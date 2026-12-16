@@ -80,6 +80,7 @@ class ConnectionTests(unittest.TestCase):
 
     def test_first_connect_persists_proof_before_url_and_only_heartbeat_connects(self):
         connection = self.connection()
+        self.assertEqual(connection.binding_caption(), "")
         self.assertNotIn("已连接",connection.tick())
         url = connection.connect()
         pending = pending_store.load_pending_binding(self.data)
@@ -87,6 +88,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertNotIn(pending.proof,url)
         self.assertEqual(connection.connect(),url)
         self.assertEqual(connection.tick(),"已连接上海 SIT")
+        self.assertEqual(connection.binding_caption(), "员工标识 ···oyee     设备 ···urce")
         self.assertEqual(identities.load_device_identity(self.data),self.client.identity)
         self.assertFalse((self.data/pending_store._FILENAME).exists())
         self.assertIsNone(connection.connect())

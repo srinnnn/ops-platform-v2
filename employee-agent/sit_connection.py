@@ -210,6 +210,15 @@ class Connection:
             self._status = _NETWORK_BLOCKED
             return self._status
 
+    def binding_caption(self):
+        """Display only previously validated identifier suffixes, never authorization material."""
+        if not self.current_binding():
+            return ""
+        employee, device = self._identity.employee_id, self._identity.resource_id
+        if min(len(employee), len(device)) < 5:
+            return "当前员工已绑定本机"
+        return f"员工标识 ···{employee[-4:]}     设备 ···{device[-4:]}"
+
     def current_binding(self):
         self._open()
         if self._online and self._identity and not self._blocked and self._pending is None:

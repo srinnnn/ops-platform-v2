@@ -229,50 +229,79 @@ class WindowChannel:
 
 
 class TaskPanel:
-    def __init__(self, parent, root, buttons, background):
+    def __init__(self, parent, root, workspace, on_change):
         import tkinter as tk
-        from desktop_theme import PAGE, LINE, INK, FONT, MUTED
+        from desktop_theme import SURFACE, INK, FONT, MUTED, ACTION
         from native_buttons import NativeButtons
 
         self.root = root
         self.scope = None
-        self.dismissible = False
-        self.buttons, self.background = buttons, background
-        self.row = tk.Frame(parent, bg=PAGE)
-        tk.Frame(self.row, bg=LINE, height=1).pack(fill='x', pady=(14, 12))
+        self.visible = self.dismissible = False
+        self.workspace, self.on_change = workspace, on_change
+        self.started_at = None
+        self.elapsed = tk.StringVar(root)
+        self.row = tk.Frame(parent, bg=SURFACE)
         self.heading = tk.StringVar(root)
         self.detail = tk.StringVar(root)
         self.task = tk.StringVar(root)
-        actions = tk.Frame(self.row, bg=PAGE)
-        actions.pack(side='right', anchor='n', padx=(14, 0))
-        self.links = NativeButtons(actions, [('查看执行记录', self.history), ('升级与卸载', self.help_client),
-                                            ('收起提示', self.dismiss)],
-                                   daylight=True, primary_index=None, button_width=176)
-        tk.Label(self.row, textvariable=self.heading, bg=PAGE, fg=INK, font=(FONT, -15, 'bold')).pack(anchor='w')
-        tk.Entry(self.row, textvariable=self.task, state='readonly', readonlybackground=PAGE, relief='flat',
-                 fg=MUTED, font=(FONT, -13)).pack(fill='x', pady=4)
-        tk.Label(self.row, textvariable=self.detail, bg=PAGE, fg=MUTED, justify='left',
-                 font=(FONT, -14), wraplength=350, height=3, anchor='nw').pack(fill='x')
+        bar = tk.Frame(self.row, bg=SURFACE)
+        bar.pack(fill="x")
+        tk.Label(bar, textvariable=self.elapsed, bg=SURFACE, fg=ACTION,
+                 font=(FONT, -13)).pack(side="right")
+        title = tk.Label(bar, textvariable=self.heading, bg=SURFACE, fg=INK, anchor="w",
+                         font=(FONT, -19, "bold"), justify="left", wraplength=430)
+        title.pack(side="left", fill="x", expand=True)
+        tk.Entry(self.row, textvariable=self.task, state="readonly", readonlybackground=SURFACE,
+                 relief="flat", fg=MUTED, font=(FONT, -13)).pack(fill="x", pady=(4, 8))
+        detail = tk.Label(self.row, textvariable=self.detail, bg=SURFACE, fg=MUTED,
+                          font=(FONT, -14), wraplength=430, anchor="nw", justify="left")
+        detail.pack(fill="x", pady=(0, 14))
+        def resize(event):
+            title.configure(wraplength=max(1, event.width-112))
+            detail.configure(wraplength=max(1, event.width-6))
+        self.row.bind("<Configure>", resize)
+        self.links = NativeButtons(self.row, [("查看执行记录", self.history),
+                                              ("打开工作站", self.workspace),
+                                              ("收起提示", self.dismiss)],
+                                   daylight=True, horizontal=True, button_width=136)
 
     def dismiss(self):
         if not self.dismissible:
             return
-        self.row.pack_forget()
-        self.buttons.tab_with(self.background)
-        self.buttons.focus_first()
-        self.root.update_idletasks()
-        height = self.root.winfo_reqheight()
-        self.root.minsize(600, height)
-        self.root.geometry(f'{max(600, self.root.winfo_width())}x{height}')
+        self.visible = False
+        self.on_change()
+
+    def clear_binding(self):
+        self.visible = self.dismissible = False
+        self.scope = self.started_at = None
+        self.brand = ""
+        for field in (self.task, self.heading, self.elapsed, self.detail):
+            field.set("")
+        self.links.set_enabled(False)
+        self.on_change()
+
+    def update_elapsed(self):
+        if self.started_at is not None:
+            seconds = int(time.monotonic() - self.started_at)
+            text = f"已用 {seconds // 60:02d}:{seconds % 60:02d}"
+            if self.elapsed.get() != text:
+                self.elapsed.set(text)
 
     def display(self, scope, stage):
         if stage == 'duplicate':
-            if not self.row.winfo_manager():
+            if not self.visible:
                 self.display(scope, 'failed')
                 self.detail.set('本机已处理过这笔启动请求，未重复启动。请查看原任务的执行记录。')
             elif scope != self.scope:
                 self.detail.set('刚才打开的任务已处理过，未重复启动。此处仍显示当前任务，请在工作站核对原任务。')
             return
+        if stage in TERMINAL:
+            self.started_at = None
+            self.elapsed.set("")
+        elif not self.visible or scope != self.scope or self.started_at is None:
+            self.started_at = time.monotonic()
+            self.elapsed.set("已用 00:00")
+        new_task = not self.visible or scope != self.scope
         self.scope = scope
         self.brand = scope['brand_id']
         brand = {'e4df136a99874a164cf5910e8f8921c9': 'AF', 'ac21743329a6a4f80f7be4438c19c5ef': 'HCO',
@@ -281,17 +310,14 @@ class TaskPanel:
                  '6fda585d42e1e842fcdc26a34888c3be': 'Rituals'}.get(scope['brand_id'], '员工机')
         label, hint = STATES[stage]
         self.dismissible = stage in TERMINAL and stage != 'unknown'
+        self.links.set_enabled(True)
         self.links.set_item_enabled(2, self.dismissible)
         self.heading.set(brand + ' 复查 · ' + label)
         self.detail.set(hint)
         self.task.set('任务编号  ' + scope['task_id'])
-        if not self.row.winfo_manager():
-            self.row.pack(fill='x', after=self.buttons.frame)
-            self.buttons.tab_with(self.links, self.background)
-            self.root.update_idletasks()
-            height = self.root.winfo_reqheight()
-            self.root.minsize(600, height)
-            self.root.geometry(f'{max(600, self.root.winfo_width())}x{height}')
+        if new_task:
+            self.visible = True
+            self.on_change()
 
     def blocked(self):
         self.detail.set('本机尚未确认空闲，未启动其他任务。请先查看执行记录。')

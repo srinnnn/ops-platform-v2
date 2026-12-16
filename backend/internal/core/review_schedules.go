@@ -114,7 +114,9 @@ func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (an
 	if c := a.Config.SharedWorkload; c != nil {
 		for _, scope := range c.ReviewPilots {
 			if scope.ApplicationID != ritualsPriceAuditApp && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
-				scopes = append(scopes, scope)
+				if scope.ApplicationID != bioreToolkitApp {
+					scopes = append(scopes, scope)
+				}
 			}
 		}
 	}

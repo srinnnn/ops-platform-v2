@@ -47,6 +47,7 @@ type reviewCollectionTiming struct {
 	DeliveryMs  *int64 `json:"deliveryMs"`
 }
 type reviewCollectionPublic struct {
+	Source              bioreOriginal            `json:"source"`
 	ExecutionID         string                   `json:"execution_id"`
 	FileArchive         *reviewCollectionArchive `json:"file_archive"`
 	Version             string                   `json:"summary_version"`
@@ -63,6 +64,7 @@ type reviewCollectionPublic struct {
 	DeliveryFinishedAt  *time.Time               `json:"deliveryFinishedAt"`
 }
 type reviewCollectionItem struct {
+	bioreSource         bioreOriginal
 	TaskID              string                   `json:"task_id"`
 	EmployeeID          string                   `json:"employee_id"`
 	BrandID             string                   `json:"brand_id"`
@@ -107,6 +109,13 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	}
 	id := data.Identity
 	expectedTool := "rapido"
+	if scope.app == bioreToolkitApp {
+		shop, tool := registeredPilotShop(scope.brand, scope.app)
+		if shop == "" || id.ShopID != shop || id.Operation != "review" || !ritualsTaskID.MatchString(id.TaskID) {
+			return out
+		}
+		expectedTool = tool
+	}
 	if scope.app == "p4-bape-price-verification" {
 		expectedTool = "bape"
 	}
@@ -128,7 +137,7 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	}
 	out.SourceState = "AVAILABLE"
 	out.FileArchive = data.FileArchive
-	if validID(data.State) && !(scope.app == ritualsPriceAuditApp && (data.State == "COMPLETED" || data.State == "INCOMPLETE")) {
+	if validID(data.State) && !((scope.app == ritualsPriceAuditApp || scope.app == bioreToolkitApp) && (data.State == "COMPLETED" || data.State == "INCOMPLETE")) {
 		out.State = data.State
 	}
 	out.Operation, out.ShopID, out.Tool = id.Operation, id.ShopID, id.Tool
@@ -168,12 +177,16 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	result := data.ReviewResult
 	captured := out.Collection != nil && (out.Collection.Complete != nil && *out.Collection.Complete && out.Collection.State == "COMPLETE" || out.Collection.State == "NOT_REQUIRED" && scope.app == "p4-columbia-review" && id.Tool == "columbia" && contains([]string{"fixed-price", "legacy", "fixed-price-custom", "membership", "direct"}, id.Operation))
 	validConclusion := result != nil && result.Complete && contains([]string{"PASS", "FAIL", "UNKNOWN"}, result.Outcome)
+	if scope.app == bioreToolkitApp {
+		out.bioreSource = data.Source
+		validConclusion = binding.ExecutionID != "" && binding.ExecutionID == data.ExecutionID && result != nil && !result.Complete && result.Outcome == "UNKNOWN" && data.State == "INCOMPLETE"
+	}
 	if scope.app == ritualsPriceAuditApp {
 		validConclusion = binding.ExecutionID != "" && binding.ExecutionID == data.ExecutionID && result.ritualsConclusion() &&
 			(data.State == "COMPLETED" && result.Complete || data.State == "INCOMPLETE" && !result.Complete)
 	}
 	if validConclusion && result.Producer == "FUNCTIONS" && captured && validSHA256(result.ResultSHA256) && validSHA256(data.StandardSHA256) && validSHA256(data.CaptureSHA256) && result.StandardSHA256 == data.StandardSHA256 && result.CaptureSHA256 == data.CaptureSHA256 {
-		if scope.app == ritualsPriceAuditApp {
+		if scope.app == ritualsPriceAuditApp || scope.app == bioreToolkitApp {
 			// A Functions result can precede both the archive and device stop.
 			// Keep it private until the bound execution and receipt are reconciled.
 			out.ritualsCandidate = result

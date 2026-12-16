@@ -75,6 +75,60 @@ class ConnectionTests(unittest.TestCase):
         self.connections.append(result)
         return result
 
+    @mock.patch.dict(os.environ, {})
+    def test_restart_resumes_only_original_bound_report_without_polling(self):
+        import json
+        from hashlib import sha256
+        from urllib.parse import urlencode
+        from review_startup import binding_id
+        with mock.patch.dict(sys.modules, {}):
+            sys.modules.pop("review_link", None)
+            scope = dict(brand_id='f394db42f21dc0b14546113c6bad3224', application_id='p4-biore-review', task_id='a'*32)
+            url = 'ops-p4-review://start?' + urlencode(scope)
+            proof = 'A'*43
+            binding = binding_id(self.client.identity)
+            self.client.take_review = mock.Mock(return_value=(url,proof,'original'))
+            def online():
+                connection = self.connection()
+                connection._identity = self.client.identity
+                connection._online = True
+                return connection
+            first = online()
+            self.assertEqual(first.take_review(binding), (url,proof))
+            grant = dict(scope, resource_id='resource',resource_generation=1,
+                         expires_at=(datetime.now(timezone.utc)+timedelta(minutes=15)).isoformat(),
+                         device_bearer='synthetic-bearer' * 3)
+            with mock.patch.object(model.os, "fsync", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                first.review_grant.save(scope,grant)
+            self.assertFalse(first.review_grant.path.exists())
+            first.review_grant.save(scope,grant)
+            protected = first.review_grant.path.read_bytes()
+            self.assertNotIn(b'synthetic-bearer', protected)
+            self.assertNotIn(proof.encode(), protected)
+            first.close()
+            session = sha256(json.dumps([scope['brand_id'],scope['application_id'],'resource',1],separators=(',',':')).encode()).hexdigest()
+            journal = self.data / 'p4-sessions' / session / 'assignment.json'
+            journal.parent.mkdir(parents=True)
+            assignment = dict(scope, execution_id='different')
+            journal.write_text(json.dumps(dict(assignment=assignment,report={'result_id':'result','rituals_closed':{'snapshot':{'encrypted':'synthetic'}}})))
+            second = online()
+            with self.assertRaises(model.ConnectionError):
+                second.take_review(binding)
+            assignment['execution_id']='original'
+            journal.write_text(json.dumps(dict(assignment=assignment)))
+            with self.assertRaises(model.ConnectionError):
+                second.take_review(binding)
+            journal.write_text(json.dumps(dict(assignment=assignment,report={'result_id':'result','rituals_closed':{'snapshot':{'encrypted':'synthetic'}}})))
+            self.assertEqual(second.take_review(binding), (url,proof))
+            self.assertEqual(second.review_grant.payload,grant)
+            self.client.take_review.assert_called_once()
+            second.review_grant.complete()
+            grant['expires_at']='2020-01-01T00:00:00Z'
+            second.review_grant.save(scope,grant)
+            with mock.patch("review_link.validate_dispatch_link",side_effect=AssertionError("expired record")):
+                self.assertIsNone(second.review_grant.restore())
+            self.assertFalse(second.review_grant.path.exists())
+
     def counts(self, kind):
         return sum(call[0] == kind for call in self.client.calls)
 

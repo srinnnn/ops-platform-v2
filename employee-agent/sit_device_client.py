@@ -16,6 +16,23 @@ import urllib.request
 
 from device_identity import DeviceIdentity, SIT_ORIGIN, _validate
 
+def _pilot_capability():
+    from review_link import validate_dispatch_link
+    app = 'p4-biore-review'
+    brand = 'f394db42f21dc0b14546113c6bad3224'
+    shop = 'biore-official'
+    if not re.fullmatch('[a-f0-9]{32}', brand) or not shop:
+        return {}
+    try:
+        validate_dispatch_link('ops-p4-review://start?' + urllib.parse.urlencode(
+            dict(brand_id=brand, application_id=app, task_id='a' * 32)))
+        from p4_components import verify_pickup_configuration
+        verify_pickup_configuration(app)
+    except (ValueError, RuntimeError, ImportError, OSError, KeyError, TypeError):
+        return {}
+    return {'pilot_scope': hashlib.sha256('\0'.join((brand, app, shop)).encode()).hexdigest()}
+
+
 _REDEEM = "/api/core/v1/device-bindings/redeem"
 _LIMIT = 65536
 _ERROR = "设备连接暂未完成，请核实绑定状态后使用原请求继续。"
@@ -243,7 +260,7 @@ class SITDeviceClient:
         challenge = _proof_digest(proof)
         validate = validate_dispatch_link
         try:
-            reply = self._request("POST", path, {"code_challenge": challenge, "pilot_auto": True}, identity)
+            reply = self._request("POST", path, {"code_challenge": challenge, "pilot_auto": True, **_pilot_capability()}, identity)
         except _LegacyReviewPoll:
             # Older Core rejects unknown fields before recording presence or allocating a grant.
             validate = validate_native_review_link

@@ -111,6 +111,12 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
                 raise ValueError()
             validate_scope(rituals[0])
             collectors.extend(rituals)
+        biore = [row for row in source["review_pilots"] if row.get("tool") == "biore"
+                 and row.get("calculation_owner") == "functions"]
+        if biore:
+            from .biore_collection import SCOPE
+            if biore != [SCOPE]:
+                raise ValueError()
         for row in collectors:
             if row.get("workspace_secret_env") != "OPS_P4_" + row["brand"].upper() + "_WORKSPACE_SECRET":
                 raise ValueError()
@@ -121,22 +127,36 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
     if transport is None:
         raise ValueError("CORE_SERVICE_TRANSPORT_REQUIRED")
     resources.callback(transport.close)
-    workspaces = configured_pilot_workspaces(pilots, transport, transport.workload_bearer())
+    biore_workspace = None
+    if biore:
+        from .web_workspace import configured_workspace
+        biore_workspace = configured_workspace(transport)
+    excluded = biore_workspace.workload_bearer() if biore_workspace else transport.workload_bearer()
+    workspaces = configured_pilot_workspaces(pilots, transport, excluded)
     # The union is validated once. No global environment switching or partial
     # verifier may accept another application's configured signer by accident.
-    verifier = configured_stop_proof_verifier(pilots, blocked_credentials={
-        transport.workload_bearer(), *(client.bearer() for client in workspaces.values()),
+    verifier = configured_stop_proof_verifier(pilots + biore, blocked_credentials={
+        transport.workload_bearer(), excluded, *(client.bearer() for client in workspaces.values()),
     })
-    if not all(verifier.supports(row) for row in pilots):
+    if not all(verifier.supports(row) for row in pilots + biore):
         raise ValueError("P4_PORTABLE_PROOF_NOT_READY")
     authority = PilotAuthority(cfg["public_origin"], cfg["biore_archive_core_origin"], transport)
     app = create_pilot_app(None, authority, pilots, service=transport,
                           workspace_clients=workspaces, stop_proof_verifier=verifier,
                           enrolled_review_profile=True)
+    if biore:
+        from .web_authority import WebAuthority
+        from .web_device_authority import CoreReviewDevices
+        from .web_review import create_web_app
+        devices = CoreReviewDevices(cfg["biore_archive_core_origin"])
+        auth = WebAuthority(cfg["public_origin"], cfg["biore_archive_core_origin"], transport, devices=devices)
+        web = create_web_app(None, auth, transport, workspace=biore_workspace, collector_verifier=verifier)
+        # Keep v1's handlers, docs and health endpoints untouched.
+        app.router.routes.extend(route for route in web.routes if route.path.startswith("/api/p4/v2/"))
     @app.get("/api/health")
     def health():
         return {"status": "ok", "service": "p4", "portable_stop_proof": {
-            row["brand"].lower(): verifier.supports(row) for row in pilots}}
+            row["brand"].lower(): verifier.supports(row) for row in pilots + biore}}
     return app
 
 

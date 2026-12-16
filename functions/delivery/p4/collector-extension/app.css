@@ -1,0 +1,70 @@
+/* The sandboxed collector cannot load Portal assets. Keep the shared workspace tokens in sync. */
+:root {
+  --dw-bg: #f7f8fa;
+  --dw-white: #fff;
+  --dw-ink: #17191d;
+  --dw-ink-2: #3c424d;
+  --dw-muted: #5b6472;
+  --dw-soft: #6b7482;
+  --dw-line: #e7eaf0;
+  --dw-border: #d8dde6;
+  --dw-blue: #3478f6;
+  --dw-link: #245fcc;
+  --dw-link-hover: #194fae;
+  --dw-blue-soft: #eaf2ff;
+  --dw-green: #126c47;
+  --dw-green-soft: #e6f6ed;
+  --dw-amber: #75510f;
+  --dw-amber-soft: #fff4d8;
+  --dw-red: #a82e2e;
+  --dw-red-soft: #fcebec;
+  --dw-shadow-xs: 0 1px 2px rgba(23, 25, 29, .03);
+  --dw-shadow-sm: 0 2px 8px rgba(23, 25, 29, .04), 0 1px 2px rgba(23, 25, 29, .02);
+  --dw-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --dw-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  color-scheme: light;
+  font: 14px/1.55 var(--dw-sans);
+  background: var(--dw-bg);
+  color: var(--dw-ink);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h1, h2, p, pre, figure { margin: 0; }
+.topbar { background: var(--dw-white); border-bottom: 1px solid var(--dw-line); }
+.bar, .shell { margin-inline: auto; width: min(100% - 48px, 900px); }
+.bar { min-height: 60px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-block:12px; }
+.bar strong { font-weight: 600; }
+.bar span { border-left:1px solid var(--dw-border); padding-left:12px; color:var(--dw-muted); }
+.bar svg { color:var(--dw-link); flex-shrink:0; }
+.shell { display:grid; gap:20px; margin-block:32px; }
+.card { min-width:0; padding:24px; background:var(--dw-white); border:1px solid var(--dw-line); border-radius:12px; box-shadow:var(--dw-shadow-xs); }
+h1 { font-size:22px; font-weight:650; line-height:1.4; }
+h2 { font-size:16px; font-weight:600; }
+#status { display:flex; gap:10px; align-items:flex-start; margin-top:16px; padding:12px 14px; background:var(--dw-blue-soft); border-radius:8px; color:var(--dw-ink-2); overflow-wrap:anywhere; }
+#status::before { content:'i'; display:inline-grid; place-items:center; border:1.5px solid currentColor; flex:0 0 16px; height:16px; margin-top:3px; border-radius:50%; font:600 12px/1 var(--dw-sans); color:var(--dw-link); }
+#controls, .run-line, #summary, #events, .card + .card { margin-top:18px; }
+.run-line { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+label { display:grid; gap:8px; font-weight:500; }
+button, input, select, textarea { border:1px solid var(--dw-border); border-radius:8px; padding:8px 12px; min-height:40px; background:var(--dw-white); color:inherit; font:inherit; max-width:100%; min-width:0; }
+button, input::file-selector-button { cursor:pointer; font-weight:500; }
+button:hover, input::file-selector-button { background:var(--dw-bg); }
+input::file-selector-button { border:1px solid var(--dw-line); border-radius:6px; color:inherit; font:inherit; padding:5px 10px; margin-right:10px; }
+button.primary { color:var(--dw-white); background:var(--dw-link); border-color:var(--dw-link); }
+button.primary:enabled:hover { background:var(--dw-link-hover); }
+button:disabled { opacity:.55; cursor:not-allowed; }
+:focus-visible { outline:2px solid var(--dw-blue); outline-offset:3px; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--dw-muted); font:inherit; }
+pre:empty::after { content:'暂无采集记录'; }
+#reviews { min-width:0; overflow-x:auto; }
+#reviews .card { overflow-x:auto; padding:16px; margin-top:16px; }
+table { width:100%; border-collapse:collapse; }
+th, td { text-align:left; border-bottom:1px solid var(--dw-line); padding:10px; overflow-wrap:anywhere; }
+th { background:var(--dw-bg); color:var(--dw-muted); }
+@media(max-width:600px) {
+  .bar,.shell { width:calc(100% - 28px); }
+  .bar { gap:8px; font-size:13px; }
+  .shell { margin-block:18px; gap:14px; }
+  h1 { font-size:19px; }
+  .card { padding:16px; }
+  .run-line button { flex:1 1 auto; }
+}

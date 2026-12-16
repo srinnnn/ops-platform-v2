@@ -9,9 +9,9 @@ import (
 
 // An expired execution binding is never renewed by this read. Only a previously
 // closed, still attributable result can be read after its active window ends.
-func (a *App) ritualsExecutionReceipt(tx *gorm.DB, p Principal, task string) (any, error) {
+func (a *App) scopedReviewReceipt(tx *gorm.DB, p Principal, brand, app, task string) (any, error) {
 	service := a.Config.SharedWorkload.ServiceID
-	scope := workspaceScope{service: service, module: "P4", brand: ritualsPriceAuditBrand, app: ritualsPriceAuditApp}
+	scope := workspaceScope{service: service, module: "P4", brand: brand, app: app}
 	denied := fail("PERMISSION_DENIED", 403)
 	if !ritualsTaskID.MatchString(task) {
 		return nil, denied
@@ -86,7 +86,16 @@ func (a *App) reconcileRitualsReview(db *gorm.DB, ex Execution, item *reviewColl
 		item.State = "ARCHIVE_PENDING"
 		return nil, nil
 	}
-	if result == nil || len(archive.Inputs.Files) != 1 || len(archive.Output.Files) != 1 || archive.Inputs.Files[0].SHA256 != result.StandardSHA256 {
+	if result == nil || len(archive.Inputs.Files) != 1 || len(archive.Output.Files) != 1 {
+		return nil, nil
+	}
+	original := archive.Inputs.Files[0]
+	if item.ApplicationID == bioreToolkitApp {
+		// The confirmed plan and uploaded workbook have different digests.
+		if item.bioreSource.FileID != original.FileID || item.bioreSource.SHA256 != original.SHA256 || !validSHA256(original.SHA256) {
+			return nil, nil
+		}
+	} else if original.SHA256 != result.StandardSHA256 {
 		return nil, nil
 	}
 	// One-use review session resources are always issued at generation 1.

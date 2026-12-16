@@ -13,8 +13,8 @@
 .three-brand-review label:has(>input:is([type=checkbox],[type=radio])) { display:flex; align-items:center; gap:8px; min-height:40px; }
 .three-brand-review button { box-sizing:border-box; width:fit-content; max-width:100%; min-height:40px; padding:8px 12px; border:1px solid var(--dw-border); border-radius:6px; background:var(--dw-white); color:var(--dw-ink); font:inherit; font-size:13px; cursor:pointer; overflow-wrap:anywhere; }
 .three-brand-review button:enabled:hover { background:var(--dw-bg); }
-.three-brand-review button:is(.daily-primary,.pilot-primary) { background:var(--dw-blue); border-color:var(--dw-blue); color:white; font-weight:600; }
-.three-brand-review button:is(.daily-primary,.pilot-primary):enabled:hover { background:var(--dw-link); border-color:var(--dw-link); }
+.three-brand-review button:is(.daily-primary,.pilot-primary) { background:var(--dw-link); border-color:var(--dw-link); color:var(--dw-white); font-weight:600; }
+.three-brand-review button:is(.daily-primary,.pilot-primary):enabled:hover { background:var(--dw-link-hover); border-color:var(--dw-link-hover); }
 .three-brand-review button:disabled { opacity:.55; cursor:not-allowed; }
 .three-brand-review :is(a,button,input,select,textarea,summary):focus-visible { outline:2px solid var(--dw-blue); outline-offset:3px; }
 .three-brand-review a { color:var(--dw-link); text-underline-offset:3px; }

@@ -4,6 +4,8 @@ import {taskCreationPath} from './TaskLaunch';
 import {isRituals} from './rituals/task';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
 import TaskNotificationHistory from './TaskNotificationHistory';
+import {bioreApp,bioreBrand} from '../api/p4';
+import {localReviewLocation} from './reviewNavigation';
 import {reviewApplication} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
@@ -117,6 +119,9 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.receipt && <><dt>回执编号</dt><dd>{detail.receipt.operation_id}</dd>
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
   </dl>
+  {detail.module_id==='P4' && detail.brand_id===bioreBrand && detail.application_id===bioreApp && detail.task_id &&
+    app?.active && app.actions.includes('view') &&
+    <a href={localReviewLocation({task_id:detail.task_id})}>查看碧柔采集进度和复查明细</a>}
   {detail.application_id===reviewApplication && detail.module_id==='P4' &&
     <ReviewNotifications execution={detail.execution_id}/>}
   </>;

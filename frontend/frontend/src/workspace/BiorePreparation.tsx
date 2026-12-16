@@ -158,6 +158,7 @@ export default function BiorePreparation({
   const [upload, setUpload] = useState<Upload | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
   const legacyDevice = Boolean(task && task.calculation_owner !== 'functions');
+  const canSchedule=legacyDevice||task?.employee_collection===true;
   const [mapping, setMapping] = useState<Mapping>(emptyMapping);
   const [absent, setAbsent] = useState<string[]>([]);
   const [shop, setShop] = useState('碧柔官方旗舰店');
@@ -467,7 +468,7 @@ export default function BiorePreparation({
               <legend>核对范围和规则</legend>
               <label>
                 店铺名称
-                <input value={shop} onChange={(e) => setShop(e.target.value)} />
+                <input readOnly={task?.employee_collection===true} value={shop} onChange={(e) => setShop(e.target.value)} />
               </label>
               <label>
                 商品工作表
@@ -647,15 +648,15 @@ export default function BiorePreparation({
             {preview.warnings.map((s, i) => (
               <p key={i}>{s}</p>
             ))}
-            {legacyDevice && <label>执行方式<select disabled={fixedTiming} value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>}
-            {legacyDevice && scheduled && <label>复查执行时间（本机时区）<input disabled={fixedTiming} type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
+            {canSchedule && <label>执行方式<select disabled={fixedTiming} value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>}
+            {canSchedule && scheduled && <label>复查执行时间（本机时区）<input disabled={fixedTiming} type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
             <button
               type="button"
               className="biore-primary"
-              disabled={(legacyDevice && scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || (legacyDevice && device?.state !== 'READY') || (!legacyDevice && shop.trim() !== '碧柔官方旗舰店')}
-              onClick={() => task && start(task.task_id, preview, legacyDevice && scheduled ? new Date(dueAt).toISOString() : undefined)}
+              disabled={(canSchedule && scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || (legacyDevice && device?.state !== 'READY') || (!legacyDevice && shop.trim() !== '碧柔官方旗舰店')}
+              onClick={() => task && start(task.task_id, preview, canSchedule && scheduled ? new Date(dueAt).toISOString() : undefined)}
             >
-              {legacyDevice ? (scheduled ? '确认并安排复查' : '确认并开始复查') : '确认标准并准备采集'}
+              {canSchedule ? (scheduled ? '确认并安排复查' : '确认并开始复查') : '确认标准并准备采集'}
             </button>
           </>
         )}

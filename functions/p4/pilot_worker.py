@@ -28,6 +28,8 @@ from .core_files import _id, _json
 LOG = logging.getLogger(__name__)
 AF_HCO_REVIEW_PROTOCOL = "AF_HCO_REVIEW_V1"
 ANF_COLLECTION_PROTOCOL = "ANF_COLLECTION_V1"
+from .core_files import APP as BIORE_APP, BRAND as BIORE_BRAND
+
 RITUALS_APP = "rituals-price-audit"
 RITUALS_BRAND = "6fda585d42e1e842fcdc26a34888c3be"
 
@@ -61,6 +63,7 @@ class BrandCollectorWorker(Worker):
 
     def resume_rituals(self, pending, saved):
         from .rituals_device import RitualsDevice
+        from .biore_device import BioreDevice
         assignment = pending['assignment']
         self.check_task(assignment)
         try:
@@ -72,7 +75,7 @@ class BrandCollectorWorker(Worker):
             return
 
         def check_lease():
-            # No claim, renewal, event or upload while reconciling a closed collector.
+            # Confirm the original lease without claiming a second assignment.
             lease = dict(resource_id=self.rid, resource_generation=self.gen, lease_id=assignment['lease_id'],
                          fencing_token=assignment['fencing_token'], task_id=self.task_id,
                          brand_id=self.scope[0], application_id=self.scope[1])
@@ -81,7 +84,16 @@ class BrandCollectorWorker(Worker):
             if any(value.get(k) != v for k, v in {**lease, 'execution_id': eid}.items()):
                 raise ExecutionReconciliationRequired('RITUALS_READBACK_LEASE_MISMATCH')
 
-        bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
+        if self.scope[1] == BIORE_APP:
+            if self.rituals_closed['snapshot'] == {'stage': 'BEFORE_CAPTURE'}:
+                check_lease()
+                del pending['brand_collector_started'], pending['rituals_closed']
+                self.rituals_closed = None
+                persist(self.journal, pending)
+                return
+            bridge = BioreDevice(self.remote, assignment, verify_lease=check_lease, crypt=self.collector_control.crypt)
+        else:
+            bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
         bridge.restore(self.rituals_closed['snapshot'])
         pending['report'] = {**bridge.report(), 'rituals_closed': self.rituals_closed}
         del pending['rituals_closed']
@@ -89,7 +101,7 @@ class BrandCollectorWorker(Worker):
 
     def step(self):
         pending = json.loads(self.journal.read_text('utf-8')) if self.journal.exists() else {}
-        if self.scope[1] == RITUALS_APP:
+        if self.scope[1] in (RITUALS_APP, BIORE_APP):
             saved = pending.get('report', pending).get('rituals_closed')
             if saved:
                 self.resume_rituals(pending, saved)
@@ -99,16 +111,22 @@ class BrandCollectorWorker(Worker):
 
     def read_back_result(self, assignment, report):
         from .brand_capture_bridge import APPS
-        tool = 'rituals' if self.scope[1] == RITUALS_APP else next(k for k, value in APPS.items() if value == self.scope[1])
+        tool = {RITUALS_APP:'rituals', BIORE_APP:'biore'}.get(self.scope[1])
+        if not tool:
+            tool = next(k for k, value in APPS.items() if value == self.scope[1])
+        base = '/api/p4/v2' if tool == 'biore' else '/api/p4/v1/' + tool
         response = self.remote.get(
-            f"/api/p4/v1/{tool}/tasks/{_id(assignment['task_id'])}/collector-result",
+            f"{base}/tasks/{_id(assignment['task_id'])}/collector-result",
             headers=self.lease_headers(assignment))
         if response.status_code == 409:
             raise ExecutionReconciliationRequired('RESULT_READBACK_LEASE_UNCONFIRMED')
         task = _json(response)
         try:
-            if tool == 'rituals':
-                from .rituals_device import check_scope
+            if tool in ('rituals','biore'):
+                if tool == 'biore':
+                    from .biore_device import check_scope
+                else:
+                    from .rituals_device import check_scope
                 check_scope(task, assignment)
                 if self.rituals_closed:
                     snapshot = self.rituals_closed['snapshot']
@@ -158,7 +176,8 @@ class BrandCollectorWorker(Worker):
             pending['stop_proof'] = proof
             persist(self.journal, pending)
         proof = pending['stop_proof']
-        response = self.remote.post('/api/p4/v1/tasks/' + assignment['task_id'] + '/stop-proof',
+        base = '/api/p4/v2' if self.scope[1] == BIORE_APP else '/api/p4/v1'
+        response = self.remote.post(base + '/tasks/' + assignment['task_id'] + '/stop-proof',
                                     json=proof, headers=self.lease_headers(assignment))
         if response.status_code in (409, 422):
             raise ExecutionReconciliationRequired('STOP_PROOF_BINDING_UNCONFIRMED')
@@ -582,7 +601,11 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
     tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
-            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals"}[app]
+            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals",
+            BIORE_APP: "biore"}[app]
+    if tool == "biore" and (brand != BIORE_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")
+                            or not callable(collector_launch)):
+        raise ValueError("BIORE_SCOPE_MISMATCH")
     if tool == "rituals" and (brand != RITUALS_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")):
         raise ValueError("RITUALS_SCOPE_MISMATCH")
     protocol = env.get("P4_ANF_PROTOCOL", ANF_COLLECTION_PROTOCOL)
@@ -592,7 +615,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     if new_review and task_id is None:
         raise ValueError("AF_HCO_PORTABLE_TASK_REQUIRED")
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
-    collector = tool in ('rapido', 'columbia', 'rituals')
+    collector = tool in ('rapido', 'columbia', 'rituals', 'biore')
     if collector and task_id is None:
         raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
     if collector and collector_control is None:
@@ -652,6 +675,17 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     raise RuntimeError("PILOT_DEVICE_STOPPING")
                 check_lease()
 
+            if tool == 'biore':
+                from .biore_device import BioreDevice, BioreReadInterrupted, BioreArchivePending
+                def shutdown(bridge):
+                    worker.save_rituals_shutdown(bridge)
+                bridge = BioreDevice(remote, a, verify_lease=verify_lease, crypt=collector_control.crypt)
+                try:
+                    return bridge.collect(collector_launch, shutdown)
+                except (BioreReadInterrupted, BioreArchivePending):
+                    raise
+                except Exception as error:
+                    raise ExecutionReconciliationRequired('BIORE_CAPTURE_INTERRUPTED') from error
             if collector:
                 if tool != 'rituals':
                     verify_lease()
@@ -730,6 +764,8 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             ).is_success,
             **options,
         )
+        read_retried = False
+        worker.resume_execution_id = env.get("P4_RESUME_EXECUTION_ID")
         while not stop.is_set() and seconds_left() > 0:
             try:
                 finished = worker.step()
@@ -738,6 +774,14 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                         collector_control.completed()
                     return
             except ExecutionReconciliationRequired as exc:
+                if tool == 'biore' and worker.rituals_closed and worker.journal.is_file():
+                    from .biore_device import BioreReadInterrupted, BioreArchivePending
+                    if isinstance(exc, BioreArchivePending):
+                        stop.wait(max(0, min(5, seconds_left())))
+                        continue
+                    if isinstance(exc, BioreReadInterrupted) and not read_retried:
+                        read_retried = True
+                        continue  # Recheck the signed shutdown and lease before reopening the browser.
                 if tool == 'rituals' and worker.rituals_closed and worker.journal.is_file():
                     from .rituals_device import RitualsArchivePending
                     if isinstance(exc, RitualsArchivePending):

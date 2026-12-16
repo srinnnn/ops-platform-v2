@@ -94,6 +94,21 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it('shows automatic pickup and incomplete results without manual capture uploads', async () => {
+  const task = {...row, execution_id:'eid', employee_collection:true, calculation_owner:'functions', standard_sha256:standard.sha256, execution_state:'QUEUED', review_outcome:'UNKNOWN'};
+  vi.stubGlobal('fetch',vi.fn(async (path:string) => new URL(path,location.origin).pathname.endsWith('/review-1')
+    ? resolveJson(task) : resolveJson({items:[],next_cursor:null})));
+  render(<MemoryRouter initialEntries={['/workspace/create?task_entry=biore&task_id=review-1']}>
+    <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
+  </MemoryRouter>);
+  expect(await screen.findByText(/请打开本人的员工客户端/)).toBeTruthy();
+  expect(document.querySelector('input[accept*="json"]')).toBeNull();
+  task.execution_state='INCOMPLETE';
+  fireEvent.click(screen.getByText('刷新任务详情'));
+  expect(await screen.findByText(/部分规则仍需人工核对/)).toBeTruthy();
+  expect(screen.queryByText(/请打开本人的员工客户端/)).toBeNull();
+});
+
 it('shows source upload only on the current employee’s server task and clears the file on a standard change', async () => {
   let detail = {...row, calculation_owner:'functions', standard_sha256:standard.sha256, execution_state:'PREPARED'};
   const transport = vi.fn((path:string, opts:RequestInit) => {
@@ -356,7 +371,7 @@ it('creates and binds at upload and dispatches only after confirmation of the sa
     if (url.pathname.endsWith('/confirmation')) {
       sequence.push('confirm');
       expect(url.pathname).toContain('/review-1/');
-      return resolveJson({ ...awaiting, execution_state: 'PREPARED', input_manifest_ref: 'input1' });
+      return resolveJson({ ...awaiting, calculation_owner:'functions', employee_collection:true, execution_state: 'PREPARED', input_manifest_ref: 'input1' });
     }
     if (url.pathname.endsWith('/dispatch')) {
       sequence.push('dispatch');

@@ -231,6 +231,9 @@ class Worker:
 
     def step(self):
         pending = json.loads(self.journal.read_text("utf8")) if self.journal.exists() else {}
+        resume = getattr(self, "resume_execution_id", None)
+        if resume and (pending.get("assignment", {}).get("execution_id") != resume):
+            raise ExecutionReconciliationRequired("ORIGINAL_REVIEW_REQUIRED")
         if not pending:
             if not self.online(self.local):
                 return

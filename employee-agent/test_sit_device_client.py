@@ -28,6 +28,7 @@ class Response(io.BytesIO):
 
 class SITDeviceClientTests(unittest.TestCase):
     def setUp(self):
+        mock.patch("p4_components.verify_pickup_configuration",return_value=None).start()
         self.opener = mock.Mock()
         self.build = mock.patch.object(client.urllib.request, "build_opener", return_value=self.opener).start()
         self.addCleanup(mock.patch.stopall)
@@ -68,11 +69,12 @@ class SITDeviceClientTests(unittest.TestCase):
             self.assertNotIn(secret, rendered)
         return caught.exception
 
-    def test_review_starts_six_scopes_bind_brand_to_application(self):
+    def test_review_starts_enrolled_scopes_bind_brand_to_application(self):
         from review_link import BRANDS, COLLECTOR_BRANDS
         scopes = [(brand, 'p4-anf-hco-review') for brand in BRANDS]
         scopes.extend((brand, app) for app, brand in COLLECTOR_BRANDS.items())
-        self.assertEqual(len(scopes), 6)
+        self.assertIn(('f394db42f21dc0b14546113c6bad3224', 'p4-biore-review'), scopes)
+        self.assertEqual(len(scopes), 7)
         for brand, app in scopes:
             for candidate in {application for _, application in scopes}:
                 result = dict(brand_id=brand, application_id=candidate, task_id='a'*32)
@@ -86,7 +88,7 @@ class SITDeviceClientTests(unittest.TestCase):
                 self.assertEqual(url, 'ops-p4-review://start?' + urllib.parse.urlencode(result))
                 self.assertNotIn(proof, url)
                 self.assertEqual(json.loads(self.opener.open.call_args.args[0].data),
-                                 {'code_challenge': client._proof_digest(proof), 'pilot_auto': True})
+                                 {'code_challenge': client._proof_digest(proof), 'pilot_auto': True, **client._pilot_capability()})
 
     def test_only_legacy_validation_reuses_challenge_for_af_hco(self):
         for brand, app in [('e4df136a99874a164cf5910e8f8921c9','p4-anf-hco-review'),
@@ -106,7 +108,7 @@ class SITDeviceClientTests(unittest.TestCase):
             else:
                 with self.assertRaises(ValueError):
                     self.device.take_review(self.identity)
-            self.assertEqual(calls,[{'code_challenge':calls[0]['code_challenge'],'pilot_auto':True},
+            self.assertEqual(calls,[{'code_challenge':calls[0]['code_challenge'],'pilot_auto':True, **client._pilot_capability()},
                                     {'code_challenge':calls[0]['code_challenge']}])
 
     def test_review_no_downgrade_on_other_errors_or_disable(self):
@@ -134,7 +136,7 @@ class SITDeviceClientTests(unittest.TestCase):
         self.assertEqual(url, "ops-p4-review://start?" + urllib.parse.urlencode(scope))
         second = self.opener.open.call_args.args[0]
         self.assertEqual(first.data, second.data)
-        self.assertEqual(json.loads(first.data), {"code_challenge": client._proof_digest(proof), "pilot_auto": True})
+        self.assertEqual(json.loads(first.data), {"code_challenge": client._proof_digest(proof), "pilot_auto": True, **client._pilot_capability()})
         self.reply({"available": False})
         self.assertIsNone(self.device.take_review(self.identity))
         self.assertNotEqual(first.data, self.opener.open.call_args.args[0].data)

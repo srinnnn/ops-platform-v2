@@ -25,6 +25,7 @@ export interface ReviewTask {
   employee_id: string;
   state?: string;
   calculation_owner?: 'functions';
+  employee_collection?: boolean;
   standard_sha256?: string;
   source?: SourceFile & Partial<Upload>;
   input_manifest_ref?: string | null;

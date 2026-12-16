@@ -21,6 +21,8 @@ var ritualsTaskID = regexp.MustCompile("^[0-9a-f]{32}$")
 // never the AF/HCO execution contract. Configuration alone grants no employee access.
 func registeredPilotShop(brand, app string) (string, string) {
 	switch {
+	case brand == bioreToolkitBrand && app == bioreToolkitApp:
+		return "biore-official", "biore"
 	case brand == bapeToolkitBrand && app == bapeToolkitApp:
 		return "22", "bape"
 	case brand == rapidoSITBrand && app == rapidoSITApplication:
@@ -95,15 +97,22 @@ func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope
 	}
 	outcome := view.Result.Outcome
 	validOutcome := contains([]string{"PASS", "FAIL", "UNKNOWN"}, outcome)
+	if scope.app == bioreToolkitApp && (t.Operation != "review" || !ritualsTaskID.MatchString(task)) {
+		return false
+	}
 	if scope.app == ritualsPriceAuditApp {
 		if !ritualsTaskID.MatchString(task) || t.Operation != "price" {
 			return false
 		}
 		validOutcome = view.Result.ritualsConclusion() || !view.Result.Complete && outcome == "UNKNOWN"
 	}
+	standardOK := validSHA256(t.StandardSHA256)
+	if scope.app == bioreToolkitApp {
+		_, standardOK = bioreInput(payload, t)
+	}
 	return shop != "" && t == view.registeredPilotTask && t.Pilot == 1 && t.Contract == "" && validID(task) && validID(owner) &&
 		t.TaskID == task && t.EmployeeID == owner && t.BrandID == scope.brand && t.ApplicationID == scope.app &&
-		t.ShopID == shop && t.Tool == tool && validID(t.Operation) && validID(t.State) && validSHA256(t.StandardSHA256) &&
+		t.ShopID == shop && t.Tool == tool && validID(t.Operation) && validID(t.State) && standardOK &&
 		view.Version == reviewCollectionVersion && view.Identity == (reviewCollectionIdentity{task, owner, scope.brand, scope.app, shop, tool, t.Operation}) &&
 		validOutcome && view.Result.Producer == "FUNCTIONS" && view.Result.StandardSHA256 == t.StandardSHA256 &&
 		(!view.Result.Complete && view.Result.ResultSHA256 == "" && view.Result.Outcome == "UNKNOWN" || validSHA256(view.Result.ResultSHA256))
@@ -148,7 +157,15 @@ func registeredPilotOriginal(db *gorm.DB, scope workspaceScope, row serviceTaskW
 	if scope.app == ritualsPriceAuditApp && f.Name != "confirmed-standard.json" {
 		return false
 	}
-	if !validID(f.FileID) || !validID(f.OperationID) || f.SHA256 != doc.Task.StandardSHA256 || f.Size <= 0 {
+	expected := doc.Task.StandardSHA256
+	if scope.app == bioreToolkitApp {
+		src, ok := bioreInput(row.Payload, doc.Task)
+		if !ok || !validSHA256(expected) || src.FileID != f.FileID || src.Name != f.Name || src.Size != f.Size {
+			return false
+		}
+		expected = src.SHA256
+	}
+	if !validID(f.FileID) || !validID(f.OperationID) || f.SHA256 != expected || f.Size <= 0 {
 		return false
 	}
 	access := serviceArchiveAccess{scope: SharedTaskScope{ModuleID: "P4", BrandID: scope.brand, ApplicationID: scope.app, TaskID: row.TaskID},
@@ -465,6 +482,14 @@ func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
 
 func (a *App) checkReleasedWorkspaceCreate(db *gorm.DB, scope workspaceScope, in createWorkspaceRequest) error {
 	if a.registeredPilotScope(scope.brand, scope.app) {
+		if scope.app == bioreToolkitApp {
+			var initial struct {
+				Task registeredPilotTask `json:"task"`
+			}
+			if json.Unmarshal(in.Payload, &initial) != nil || initial.Task.State != "AWAITING_UPLOAD" || initial.Task.StandardSHA256 != "" {
+				return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+			}
+		}
 		if releasedReviewOwner(db, scope, in.EmployeeID) != nil || !registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, in.TaskID, in.EmployeeID) {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
@@ -530,6 +555,12 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 		}
 		if json.Unmarshal([]byte(row.Payload), &before) != nil || json.Unmarshal(in.Payload, &after) != nil {
 			return fail("VALIDATION_ERROR", 422)
+		}
+		if scope.app == bioreToolkitApp {
+			if !bioreInputTransition(row.Payload, workspaceJSON(in.Payload), before.Task, after.Task) {
+				return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+			}
+			before.Task.StandardSHA256 = after.Task.StandardSHA256
 		}
 		before.Task.State = after.Task.State
 		if before.Task != after.Task {

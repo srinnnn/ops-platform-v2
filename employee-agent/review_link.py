@@ -5,6 +5,7 @@ from urllib.parse import parse_qsl, urlsplit
 BRANDS = frozenset(('e4df136a99874a164cf5910e8f8921c9', 'ac21743329a6a4f80f7be4438c19c5ef'))
 PORTAL = 'https://rscsiyu-sit.baozun.com'
 COLLECTOR_BRANDS = {
+    'p4-biore-review': 'f394db42f21dc0b14546113c6bad3224',
     'rituals-price-audit': '6fda585d42e1e842fcdc26a34888c3be',
     'p4-bape-price-verification': 'b3fcfcc319ba669fae2a92780cc62601',
     'p4-rapido-review': '842552234f8c9496f6c55ba2359ae221',
@@ -33,7 +34,7 @@ def validate_dispatch_link(value):
     if len(pairs) != 3 or set(scope) != {'brand_id', 'application_id', 'task_id'} or not re.fullmatch(
             '[A-Za-z0-9][A-Za-z0-9_-]{0,127}', scope['task_id']):
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
-    if scope['application_id'] == 'rituals-price-audit' and not re.fullmatch('[0-9a-f]{32}', scope['task_id']):
+    if scope['application_id'] in ('p4-biore-review','rituals-price-audit') and not re.fullmatch('[0-9a-f]{32}', scope['task_id']):
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
     if scope['application_id'] == 'p4-anf-hco-review':
         if scope['brand_id'] not in BRANDS:

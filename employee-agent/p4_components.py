@@ -16,7 +16,7 @@ COLLECTOR_MODULES = (
     'pilot_worker', 'portable_review', 'native_host', 'core_files', 'file_archive',
     'web_device_worker', 'brand_capture_bridge', 'bape_employee', 'bape_client_runtime',
     'bape_collector', 'bape_stop_protocol', 'collector_transport', 'collector_stop_receipts',
-    'stop_proof', 'core_service_files', 'rituals_device',
+    'stop_proof', 'core_service_files', 'rituals_device', 'biore_device',
 )
 COLLECTOR_TOOL_FILES = ('__init__.py','catalog_export_browser.py','catalog_exports.py','domain.py',
                         'browser_session.py','price_browser.py','source-sha256.json')
@@ -277,7 +277,18 @@ def _bape_configuration(data):
             'P4_LOCAL_TOOL_BEARER':secrets.token_urlsafe(32)}
 
 
-def start_review(start_url, *, approved_verifier=None, stop=None, reservation=None, attempts=None):
+def verify_pickup_configuration(app):
+    """Do not offer an execution to a machine missing its private enrollment."""
+    from private_data import ensure_private_data_dir
+    root = _checked_component_root()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    from p4.collector_stop_receipts import configured_tool_signer
+    configured_tool_signer(data, app, lambda: ensure_private_data_dir(data, allow_create=False))
+
+
+def start_review(start_url, *, approved_verifier=None, stop=None, reservation=None, attempts=None, bound_grant=None):
     if approved_verifier is None:
         return _start_review(start_url)
     from review_adapter import _dispatch_owner
@@ -289,25 +300,31 @@ def start_review(start_url, *, approved_verifier=None, stop=None, reservation=No
         raise ValueError('INVALID_DEVICE_REVIEW_PROOF')
     logs = Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/p4-review/launches'
     with _dispatch_owner(logs, reservation):
-        return _start_review(start_url, approved_verifier=approved_verifier, stop=stop, attempts=attempts)
+        return _start_review(start_url, approved_verifier=approved_verifier, stop=stop, attempts=attempts, bound_grant=bound_grant)
 
 
-def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None):
+def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None, bound_grant=None):
     # Validate the original task scope before any Chrome process is launched.
     root = attempts.attempt(_checked_component_root) if attempts else _checked_component_root()
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
     from p4.portable_review import parse_start_url
     scope = parse_start_url(start_url)
-    if scope['application_id'] not in ('p4-bape-price-verification','p4-rapido-review','p4-columbia-review','rituals-price-audit'):
+    if scope['application_id'] not in ('p4-bape-price-verification','p4-rapido-review','p4-columbia-review','rituals-price-audit','p4-biore-review'):
         raise ValueError('AF_HCO_REQUIRES_ISOLATED_REVIEW_CHILD')
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
     bape_config = _bape_configuration(data) if scope['application_id'] == 'p4-bape-price-verification' else None
-    collectors = prepare_collectors()
-    browser = collector_browser(collectors)
+    biore = scope['application_id'] == 'p4-biore-review'
+    if biore:
+        if approved_verifier is None:
+            raise ValueError('BIORE_MANAGED_DEVICE_REQUIRED')
+        from browser_control import BrowserControl
+        browser = BrowserControl(data, verify_data=lambda:ensure_private_data_dir(data, allow_create=False))
+    else:
+        browser = collector_browser(prepare_collectors())
     control = None
-    if scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', 'rituals-price-audit'):
+    if scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', 'rituals-price-audit','p4-biore-review'):
         from p4.collector_stop_receipts import CollectorStopControl, configured_tool_signer, SCOPES
         from device_identity import _dpapi
         def verify_private():
@@ -328,12 +345,22 @@ def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None
         context.new_page().goto(url, wait_until='domcontentloaded')
         return True
     if approved_verifier is not None:
+        from threading import Event
         from review_link import PORTAL
         from p4.portable_review import start_portable_review
         try:
             sessions = data / 'p4-sessions'
-            options = {}
-            if control is not None:
+            options = {'bound_grant':bound_grant} if bound_grant is not None else {}
+            if biore:
+                from p4.biore_device import browser_capture
+                if stop is None:
+                    stop = Event()
+                def capture(packet, verify):
+                    scripts = ((root / 'biore-reads.json').read_bytes() if getattr(sys, 'frozen', False) else
+                               runpy.run_path(str(Path(__file__).with_name('build.py')))['biore_reads'](root))
+                    return browser_capture(browser, scripts, packet, verify)
+                options.update(collector_launch=capture)
+            elif control is not None:
                 if tool == 'rituals':
                     from p4.rituals_device import EXTENSION_ID as extension
                 else:
@@ -349,7 +376,8 @@ def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None
             if stop.is_set():
                 raise ValueError('PILOT_DEVICE_STOPPING')
             start_portable_review(scope, PORTAL, sessions, 'http://127.0.0.1:18769', '', stop,
-                                  approved_verifier=approved_verifier, browser_open=lambda *_: False,
+                                  approved_verifier=approved_verifier,
+                                  browser_open=open_page if approved_verifier is None else lambda *_: False,
                                   collector_control=control, bape_config=bape_config, **options)
         finally:
             browser.close()

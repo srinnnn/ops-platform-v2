@@ -11,6 +11,7 @@ from pathlib import Path
 from browser_control import BrowserControl, _pin_driver
 
 
+@mock.patch.dict(os.environ)
 class BrowserTests(unittest.TestCase):
     def test_internal_compressed_driver_restores_exact_verified_bytes(self):
         with tempfile.TemporaryDirectory() as directory:

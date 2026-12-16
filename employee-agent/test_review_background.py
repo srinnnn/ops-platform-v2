@@ -43,6 +43,23 @@ class BackgroundTests(unittest.TestCase):
     def offer(index):
         return URL + str(index), "A"*43, "execution-" + str(index)
 
+    def test_missing_bape_settings_do_not_pause_other_offers(self):
+        from review_link import COLLECTOR_BRANDS
+        from review_adapter import StartFailure
+        app = "p4-bape-price-verification"
+        url = f"ops-p4-review://start?brand_id={COLLECTOR_BRANDS[app]}&application_id={app}&task_id={'a'*32}"
+        with tempfile.TemporaryDirectory() as folder, patch("review_adapter.launch_review_link", return_value=0) as af, \
+                patch("p4_components.start_review", side_effect=StartFailure("bape_signer")):
+            review, connection = self.dispatch(folder, [(url, "A"*43, "execution-bape"), self.offer(2)])
+            review.update(connection, "tick")
+            review.thread.join(2)
+            self.assertFalse(review._uncertain)
+            self.assertEqual(review.progress.get()[1], "automatic")
+            self.assertEqual(review.progress.get()[1], "bape_signer")
+            review.update(connection, "tick")
+            review.thread.join(2)
+            af.assert_called_once()
+
     def test_mixed_six_brand_dispatch_with_approved_links(self):
         from review_link import BRANDS, COLLECTOR_BRANDS
         scopes = list(COLLECTOR_BRANDS.items()) + [('p4-anf-hco-review', brand) for brand in sorted(BRANDS)]

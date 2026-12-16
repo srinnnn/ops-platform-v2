@@ -4,6 +4,11 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+from time import time
+
+
+LOGIN_WAIT_SECONDS = 300
+PAGE_WAIT_SECONDS = 30
 
 
 class BapeCollector:
@@ -28,21 +33,39 @@ class BapeCollector:
         pending.write_text(json.dumps(state, ensure_ascii=False), encoding="utf8")
         pending.replace(path)
 
-    def step(self, ident):
+    @staticmethod
+    def _contracts():
         from bape_launch.catalog_exports import CatalogExportIntent, catalog_export_task_count
+        return CatalogExportIntent, catalog_export_task_count
+
+    def step(self, ident, *, connect=None):
+        CatalogExportIntent, catalog_export_task_count = self._contracts()
         directory = self.directory(ident)
         path = directory / "state.json"
         state = json.loads(path.read_text("utf8")) if path.exists() else {"id": ident, "phase": "PREPARING", "shop_id": self.shop_id}
-        if state["shop_id"] != self.shop_id:
+        if state["shop_id"] != self.shop_id or state["id"] != ident:
             raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
         if state["phase"] in ("COMPLETE", "FAILED"):
             return self.public(state)
+        if "intent" not in state and (state["phase"] not in ("PREPARING", "WAITING_FOR_USER")
+                                      or "platform_ids" in state or "file" in state):
+            raise ValueError("BAPE_CAPTURE_INVALID_STATE")
         try:
+            if "intent" not in state:
+                if state.get("login_until", float("inf")) <= time():
+                    raise ValueError("LOGIN_TIMEOUT")
+                if state.get("page_until", float("inf")) <= time():
+                    raise ValueError("PAGE_TIMEOUT")
+            if connect is not None:
+                connect()
             if "intent" not in state:
                 intent = self.backend.prepare_catalog_export(ident, directory)
                 if (intent.run_id != ident or intent.brand_code != "BAPE" or intent.store_id != self.shop_id
                         or intent.container_format != "ZIP" or intent.exclusive_operator is not True):
                     raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
+                state.pop("login_until", None)
+                state.pop("page_until", None)
+                state.pop("error", None)
                 state.update(intent=asdict(intent), phase="SUBMITTING", platform_ids=[])
                 self.save(state)  # 未知提交只读回，不能重试提交。
                 receipt = self.backend.submit_catalog_export(intent)
@@ -68,15 +91,32 @@ class BapeCollector:
                     state.update(file={k: v for k, v in asdict(item).items() if k in {"task_id", "file_name", "sha256", "size", "created_at", "downloaded_at", "workbook_count"}}, file_path=str(item.path), phase="COMPLETE")
             state.pop("error", None)
         except Exception as exc:
-            # 登录等待可继续读回；任何可能已提交的异常都不能回到PREPARING。
-            reason = str(exc).split(":")[0]
+            reason = str(exc).partition(":")[0]
             if reason in {"WAITING_FOR_OPERATOR_LOGIN", "LOGIN_REQUIRED", "PRICE_BROWSER_NOT_CONNECTED", "PRICE_LOGIN_REQUIRED"}:
-                state["phase"] = "WAITING_FOR_USER"
-            elif reason == "CATALOG_EXPORT_LOGIN_CHANGED":
-                state["phase"] = "FAILED"
+                if "intent" not in state:
+                    state.pop("page_until", None)
+                    state.setdefault("login_until", time() + LOGIN_WAIT_SECONDS)
+                state.update(phase="WAITING_FOR_USER", error="BAPE_CAPTURE_WAITING_FOR_USER")
+            elif reason in {"PRICE_STORE_LOADING", "CATALOG_EXPORT_LOGIN_INFO_NOT_READY"}:
+                if "intent" not in state:
+                    state.setdefault("page_until", time() + PAGE_WAIT_SECONDS)
+                    state["phase"] = "PREPARING"
+                else:
+                    state["phase"] = "WAITING_EXPORT"
+                state["error"] = "BAPE_CAPTURE_PAGE_LOADING"
             else:
+                # 导出意图先于提交持久化。只有意图之前的失败可证明没有提交。
                 state["phase"] = "UNKNOWN" if "intent" in state else "FAILED"
-            state["error"] = "BAPE_CAPTURE_" + state["phase"]
+                state["error"] = {
+                    "PRICE_BROWSER_CLOSED": "BAPE_CAPTURE_BROWSER_CLOSED",
+                    "PRICE_STORE_IDENTITY_NOT_VERIFIED": "BAPE_CAPTURE_STORE_MISMATCH",
+                    "PRICE_BROWSER_TARGET_MISMATCH": "BAPE_CAPTURE_TARGET_MISMATCH",
+                    "CATALOG_EXPORT_LOGIN_CHANGED": "BAPE_CAPTURE_LOGIN_CHANGED",
+                    "LOGIN_TIMEOUT": "BAPE_CAPTURE_LOGIN_TIMEOUT",
+                    "PAGE_TIMEOUT": "BAPE_CAPTURE_PAGE_TIMEOUT",
+                }.get(reason, "BAPE_CAPTURE_" + state["phase"])
+                if "intent" not in state:
+                    state["submission_started"] = False
         self.save(state)
         return self.public(state)
 
@@ -100,11 +140,19 @@ class BapeCollector:
 
     def status(self, ident):
         path = self.directory(ident) / "state.json"
-        return self.public(json.loads(path.read_text("utf8"))) if path.exists() else {"phase": "PREPARING"}
+        if not path.exists():
+            return {"phase": "PREPARING"}
+        state = json.loads(path.read_text("utf8"))
+        if state["id"] != ident or state["shop_id"] != self.shop_id:
+            raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
+        return self.public(state)
 
     @staticmethod
     def public(state):
         result = {key: state[key] for key in ("id", "shop_id", "phase", "error") if key in state}
+        if (state["phase"] == "FAILED" and state.get("submission_started") is False
+                and "intent" not in state and "platform_ids" not in state and "file" not in state):
+            result["submission_started"] = False
         if state["phase"] == "COMPLETE":
             result["metadata"] = {"intent": state["intent"], "file": state["file"], "collection_complete": True}
         return result

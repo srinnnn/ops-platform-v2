@@ -1,3 +1,5 @@
+import ReviewRecovery from './ReviewRecovery';
+import {startNotice} from './reviewStartStatus';
 import React from 'react';
 import type {ReviewCollection} from '../api/reviewCollections';
 import ReviewResultDetail from './ReviewResultDetail';
@@ -29,7 +31,7 @@ export function CollectionDetail({task,actorId,admin=false}: {task: ReviewCollec
     <dl><dt>品牌</dt><dd>{task.brand_id==='e4df136a99874a164cf5910e8f8921c9'?'AF':'HCO'}</dd>
       <dt>应用</dt><dd>AF / HCO 活动复查</dd><dt>员工</dt><dd>{task.employee_name?`${task.employee_name} · ${task.employee_id}`:task.employee_id}</dd>
       <dt>店铺</dt><dd>{task.shop_id??'尚未核实'}</dd><dt>执行编号</dt><dd>{task.execution_id??'尚未取得执行记录'}</dd></dl>
-    <dl><dt>执行状态</dt><dd>{states[task.state] ?? '待核实'}</dd>
+    <dl><dt>执行状态</dt><dd>{startNotice(task) ?? states[task.state] ?? '待核实'}</dd>
       <dt>复查结论</dt><dd>{task.review_outcome === 'PASS' ? '通过' : task.review_outcome === 'FAIL' ? '存在差异或冲突' : '待核实'}</dd>
       <dt>结果归档</dt><dd>{task.file_archive?.state === 'VERIFIED' ? '已核验归档' : '尚未核验完成'}</dd></dl>
     {task.schedule_id&&task.scheduled_for&&<dl><dt>计划执行时间</dt><dd>{date(task.scheduled_for)}</dd></dl>}
@@ -50,6 +52,7 @@ export function CollectionDetail({task,actorId,admin=false}: {task: ReviewCollec
       <p className="business-operations-note">商品已读 {count(facts.products.pages)} 页。活动详情总量仅包含需要复查的活动。</p>
       {facts.error_code && <p role="status">采集中断原因：{errors[facts.error_code] ?? '原因待核实'}</p>}
     </>}
+    {(admin||actorId===task.employee_id)&&<ReviewRecovery task={task}/>}
     <ReviewInputDetail task={task}/>
     {admin&&<ReviewTaskTrace trace={task.trace}/>}
     <ReviewResultDetail result={task.review_result}/>

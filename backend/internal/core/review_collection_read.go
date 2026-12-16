@@ -207,6 +207,19 @@ func (a *App) reviewCollections(db *gorm.DB, r *http.Request, p Principal) (any,
 			return nil, err
 		}
 	}
+	tasks := map[string]string{}
+	for _, item := range items {
+		tasks[item.executionID] = item.TaskID
+	}
+	recovery, err := a.reviewRecoveryPage(db, q.brand, q.app, tasks)
+	if err != nil {
+		return nil, err
+	}
+	for i, item := range items {
+		if v, ok := recovery[item.executionID]; ok {
+			items[i].Recovery = &v
+		}
+	}
 	return reviewCollectionResponse(map[string]any{"source_state": state, "items": items, "next_cursor": next}), nil
 }
 func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -233,6 +246,7 @@ func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) 
 			if err != nil {
 				return nil, err
 			}
+			row.DetailExecutionID = row.executionID
 			row.Trace = reviewCollectionTrace(db.WithContext(ctx), scope, row, row.executionID)
 			for _, part := range []string{"operation_receipts", "audit_events"} {
 				state := row.Trace[part].(map[string]any)["source_state"]

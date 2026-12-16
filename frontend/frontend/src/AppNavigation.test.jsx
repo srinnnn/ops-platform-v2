@@ -386,10 +386,14 @@ it('历史设备授权链接不会启动采集或签发任务凭据',async()=>{
 
 const afHandoffBrand='e4df136a99874a164cf5910e8f8921c9';
 const hcoHandoffBrand='ac21743329a6a4f80f7be4438c19c5ef';
-function reviewHandoffBackend(){
+function reviewHandoffBackend(start_status='MANUAL'){
  const original=backend();
  const handler=original.getMockImplementation();
  original.mockImplementation(async(url,...args)=>{
+   if(url.startsWith('/api/core/v1/me/review-collections/original-task?'))
+     return Response.json({employee_id:'synthetic-employee',brand_id:new URL(url,location.origin).searchParams.get('brand_id'),application_id:'p4-anf-hco-review',
+       task_id:'original-task',execution_id:'original-execution',revision:1,module_id:'P4',state:'QUEUED',start_status,
+       review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}});
    if(url===`/api/core/v1/brands/${afHandoffBrand}`||url===`/api/core/v1/brands/${hcoHandoffBrand}`)
      return Response.json({brand_id:url.split('/').at(-1),name:'合成复查品牌',status:'ACTIVE'});
    return handler(url,...args);
@@ -403,6 +407,14 @@ it.each([afHandoffBrand,hcoHandoffBrand])('真实客户端的已发布品牌确�
  expect(location.pathname+location.hash).toBe('/p4/connect'+hash);
  expect(request.mock.calls.some(([url,options])=>url.includes('/my-review-session-grants')||options?.method==='POST')).toBe(false);
  expect(screen.getByText('合成复查品牌 · 活动复查 · 任务 original-task')).toBeTruthy();
+});
+it.each([['AUTO','已登记自动执行'],['STORE_BUSY','同店有任务占用'],['EXPIRED','本次执行授权已过期']])('已有授权的历史链接只读进度，不重复授权 %s',async(status,notice)=>{
+ const request=reviewHandoffBackend(status);
+ const hash='#'+new URLSearchParams({brand_id:afHandoffBrand,application_id:'p4-anf-hco-review',task_id:'original-task',code_challenge:'A'.repeat(43)});
+ window.history.replaceState({},'', '/p4/connect'+hash);render(<App/>);
+ expect((await screen.findAllByText(new RegExp(notice))).length).toBeGreaterThan(0);
+ expect(screen.queryByRole('button',{name:'允许本机执行'})).toBeNull();
+ expect(request.mock.calls.some(([url,options])=>url.includes('/my-review-session-grants')||options?.method==='POST')).toBe(false);
 });
 it('客户端确认链接经本人登录返回后保留同一公开请求，不自动授权',async()=>{
  const hash='#'+new URLSearchParams({brand_id:afHandoffBrand,application_id:'p4-anf-hco-review',task_id:'original-task',code_challenge:'A'.repeat(43)});

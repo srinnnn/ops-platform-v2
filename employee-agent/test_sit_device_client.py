@@ -31,6 +31,7 @@ class SITDeviceClientTests(unittest.TestCase):
         self.opener = mock.Mock()
         self.build = mock.patch.object(client.urllib.request, "build_opener", return_value=self.opener).start()
         self.addCleanup(mock.patch.stopall)
+        self.readiness = mock.patch("p4_components.bape_pickup_issue", return_value="bape_folder").start()
         self.device = client.SITDeviceClient()
         self.pending = client.begin_binding(runtime_version="1.0.0")
         self.expires = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -87,6 +88,37 @@ class SITDeviceClientTests(unittest.TestCase):
                 self.assertNotIn(proof, url)
                 self.assertEqual(json.loads(self.opener.open.call_args.args[0].data),
                                  {'code_challenge': client._proof_digest(proof), 'pilot_auto': True})
+
+    def test_bape_preflight_omits_unavailable_then_recovers_and_sends_only_readiness(self):
+        self.reply({"available": False})
+        self.readiness.side_effect = ["bape_prior", "bape_contract", ImportError(self.token), None]
+        for issue in ("bape_prior", "bape_contract", "bape_component", None):
+            self.assertIsNone(self.device.take_review(self.identity))
+            self.assertEqual(self.device.bape_issue, issue)
+            body = json.loads(self.opener.open.call_args.args[0].data)
+            self.assertEqual(len(body.pop("code_challenge")), 43)
+            self.assertEqual(body, {"pilot_auto": True} if issue else {"pilot_auto": True, "bape_ready": True})
+
+    def test_ready_falls_back_one_feature_at_a_time_on_exact_legacy_validation_only(self):
+        self.readiness.return_value = None
+        for rejects in (0, 1, 2):
+            calls = []
+            def respond(request, **kwargs):
+                calls.append(json.loads(request.data))
+                if len(calls) <= rejects:
+                    raise urllib.error.HTTPError(request.full_url, 422, 'invalid', {},
+                        io.BytesIO(b'{"error":{"code":"VALIDATION_ERROR"}}'))
+                return Response({"available":False}, request.full_url)
+            self.opener.open.side_effect = respond
+            self.assertIsNone(self.device.take_review(self.identity))
+            original = {"code_challenge": calls[0]["code_challenge"]}
+            self.assertEqual(calls, [dict(original, pilot_auto=True, bape_ready=True),
+                                     dict(original, pilot_auto=True), original][:rejects+1])
+        for status, code in ((422, 'OTHER'), (403, 'VALIDATION_ERROR'), (503, 'VALIDATION_ERROR')):
+            self.opener.open.reset_mock()
+            self.error(status, code)
+            self.assert_private_error(lambda: self.device.take_review(self.identity))
+            self.assertEqual(self.opener.open.call_count, 1)
 
     def test_only_legacy_validation_reuses_challenge_for_af_hco(self):
         for brand, app in [('e4df136a99874a164cf5910e8f8921c9','p4-anf-hco-review'),

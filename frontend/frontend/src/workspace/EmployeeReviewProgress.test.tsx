@@ -38,6 +38,31 @@ it('授权过期、登录失效和失败不误报运行中',()=>{
   expect(reviewStep(item('AUTH_EXPIRED'),false)).toContain('登录');
   expect(reviewStep(item('FAILED'),false)).toContain('失败');
 });
+it('等待本人登录时优先展示商家页面操作，即使原状态仍为已领取或等待员工确认',()=>{
+  for(const state of ['RUNNING','CLAIMED','WAITING_FOR_USER','QUEUED']){
+    const task=item(state);
+    task.collection.state='WAITING_LOGIN';
+    expect(reviewStep(task,false)).toContain('商家页面完成登录');
+  }
+});
+it('商家等待本人登录时继续读回，完成后恢复原任务的采集进度',async()=>{
+  vi.useFakeTimers();
+  const login=item('AUTH_EXPIRED');
+  login.collection.state='WAITING_LOGIN';
+  vi.mocked(readReviewCollection).mockResolvedValueOnce(login).mockResolvedValue(item('RUNNING'));
+  await act(async()=>{render(<EmployeeReviewProgress {...props}/>);});
+  expect(screen.getByRole('status').textContent).toContain('商家页面完成登录');
+  await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+  expect(screen.getByRole('status').textContent).toBe('正在采集商品 · 15 / 300');
+});
+it('手动确认码兑换期结束后仍按服务端有效授权轮询同店排队任务',async()=>{
+  vi.useFakeTimers();
+  vi.mocked(readReviewCollection).mockResolvedValueOnce({...item('QUEUED'),start_status:'STORE_BUSY'}).mockResolvedValue(item('CLAIMED'));
+  await act(async()=>{render(<EmployeeReviewProgress {...props} expires={Date.now()-1}/>);});
+  expect(screen.getByRole('status').textContent).toContain('同店有任务占用');
+  await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+  expect(screen.getByRole('status').textContent).toBe('员工机已领取');
+});
 it('登录只恢复站内结果地址，不保留其他参数',()=>{
   const search='?brand_id='+props.brandId+'&task_id='+props.taskId;
   rememberReviewResult(search+'&next=https://example.invalid');

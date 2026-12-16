@@ -173,6 +173,8 @@ class Worker:
                 or any(type(value) not in (str, int) for value in proof["payload"].values())
             ):
                 raise ExecutionReconciliationRequired("STOP_PROOF_RESPONSE_INVALID")
+            if pending["report"].get("failure") == "BAPE_NO_EXPORT" and proof["payload"]["version"] != "P4_BAPE_NO_EXPORT_V1":
+                raise ExecutionReconciliationRequired("STOP_PROOF_BINDING_MISMATCH")
             pending["stop_proof"] = proof
             persist(self.journal, pending)
 
@@ -187,6 +189,21 @@ class Worker:
         persist(self.journal, pending)
 
     def complete_portable(self, pending, assignment, lease, event):
+        if pending["report"].get("failure") == "BAPE_NO_EXPORT":
+            if self.scope[1] != "p4-bape-price-verification":
+                raise ExecutionReconciliationRequired("UNEXPECTED_ASSIGNMENT_SCOPE")
+            pending["verified_output"] = {"stop_context": pending["report"]["stop_context"]}
+            self.record_stop_proof(pending, assignment)
+            if not pending.get("stop_proof_receipt"):
+                raise ExecutionReconciliationRequired("STOP_PROOF_RECEIPT_UNCONFIRMED")
+            response = event("FAILED", 2)
+            if (response.get("event_id") != assignment["task_id"] + "-2"
+                    or response.get("dispatch_state") != "FAILED" or response.get("lease_current") is not False
+                    or response.get("closure_state") != "RECEIVED"):
+                raise ExecutionReconciliationRequired("CLOSURE_RECEIPT_UNCONFIRMED")
+            persist(self.journal.with_name("closure-" + assignment["execution_id"] + ".json"), response)
+            self.journal.unlink()
+            return True
         if "verified_output" not in pending:
             pending["verified_output"] = self.read_back_result(assignment, pending["report"])
             pending["next_event"] = 2
@@ -279,7 +296,7 @@ class Worker:
             return _json(self.core.post(url + "/events", json={
                 **a, "message_type": "EXECUTION_REPORT", "status": state, "event_revision": index,
                 "event_id": tid + "-" + str(index), "progress": 100 if index == 4 else 1,
-                "result_ref": result_ref, "error_code": None}))
+                "result_ref": result_ref, "error_code": "BAPE_NO_EXPORT" if state == "FAILED" else None}))
 
         if "report" not in pending:
             event("RUNNING", 1)

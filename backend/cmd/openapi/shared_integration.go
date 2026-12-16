@@ -120,6 +120,30 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		responses["404"] = map[string]any{"description": "Brand is unavailable to the employee or component is unpublished"}
 		delete(responses, "409")
 		delete(responses, "422")
+	case "/api/core/v1/automation/review-recovery/{execution_id}":
+		op["description"] = "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified BAPE stop before export."
+		if method == "get" {
+			op["parameters"] = append(params, map[string]any{"name": "brand_id", "in": "query", "required": true, "schema": map[string]any{"type": "string"}})
+			props := map[string]any{}
+			for _, k := range []string{"execution_id", "task_id", "brand_id", "application_id", "shop_id", "state", "device_suffix", "device_status", "recovery_mode"} {
+				props[k] = map[string]any{"type": "string"}
+			}
+			for _, k := range []string{"store_held", "closure_received", "can_cancel", "can_unlock"} {
+				props[k] = map[string]any{"type": "boolean"}
+			}
+			props["revision"] = map[string]any{"type": "integer"}
+			props["last_heartbeat_at"] = map[string]any{"type": []string{"string", "null"}, "format": "date-time"}
+			responses["200"] = reviewCollectionSchemaResponse(map[string]any{"type": "object", "properties": props})
+		} else {
+			body := schema(types["reviewRecoveryAction"], 0)
+			body["required"] = []string{"brand_id", "task_id", "expected_revision", "idempotency_key", "action"}
+			body["properties"].(map[string]any)["action"] = map[string]any{"enum": []string{"CANCEL", "UNLOCK"}}
+			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}
+			responses["200"] = map[string]any{"description": "Recorded action and new revision. Re-read before reporting recovery."}
+		}
+	case "/api/core/v1/automation/my-review-starts/{execution_id}":
+		op["description"] = "Read the current BAPE execution start authorization for its employee. Manual launch requires an explicit MANUAL status."
+		responses["200"] = reviewCollectionSchemaResponse(map[string]any{"type": "object", "required": []string{"execution_id", "task_id", "start_status"}, "properties": map[string]any{"execution_id": map[string]any{"type": "string"}, "task_id": map[string]any{"type": "string"}, "start_status": map[string]any{"enum": []string{"MANUAL", "AUTHORIZED", "AUTO", "EXPIRED", "STORE_BUSY", "UNAVAILABLE"}}}})
 	case "/api/core/v1/automation/my-review-session-grants":
 		op["description"] = "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee. Shanghai SIT AF/HCO freezes the approved source and original input per task/execution across challenges; approval alone is not evidence of synthetic collection."
 		responses["200"] = reviewSessionResponse(false)

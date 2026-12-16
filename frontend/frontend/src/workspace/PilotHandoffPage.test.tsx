@@ -62,6 +62,7 @@ test('does not send the grant when the employee CSRF cookie is missing', async (
 });
 
 test.each([
+  [409, 'REVIEW_START_CONFLICT', '本次任务已登记自动执行'],
   [409, 'REVIEW_TASK_NOT_QUEUED', '任务已被领取、正在执行或已结束'],
   [403, 'PERMISSION_DENIED', '当前账号无法授权这笔复核任务'],
   [404, 'HTTP_404', '本机接续暂不可用'],

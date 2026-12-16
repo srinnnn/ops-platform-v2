@@ -170,6 +170,9 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				}
 				return nil, err
 			}
+			if !admin && r.PathValue("task_id") != "" && (result["state"] == "QUEUED" || result["state"] == "SCHEDULED") {
+				a.projectReviewStart(db, p, binding, result)
+			}
 			if q.state != "" && result["state"] != q.state {
 				return nil, nil
 			}
@@ -268,6 +271,21 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 		}
 		if _, err := a.afReviewCollectionScope(db, p, q, admin); err != nil {
 			return nil, err
+		}
+		if admin {
+			tasks := map[string]string{}
+			for _, item := range items {
+				tasks[mapString(item, "execution_id")] = mapString(item, "task_id")
+			}
+			recovery, err := a.reviewRecoveryPage(db, scope.brand, scope.app, tasks)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range items {
+				if v, ok := recovery[mapString(item, "execution_id")]; ok {
+					item["recovery"] = v
+				}
+			}
 		}
 		return map[string]any{"source": "core_service_task_workspaces", "items": items, "next_cursor": next}, nil
 	}

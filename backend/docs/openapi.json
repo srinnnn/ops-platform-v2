@@ -3447,6 +3447,9 @@
                                   }
                                 ]
                               },
+                              "execution_id": {
+                                "type": "string"
+                              },
                               "file_archive": {
                                 "anyOf": [
                                   {
@@ -3516,6 +3519,41 @@
                               },
                               "outcome": {
                                 "type": "string"
+                              },
+                              "recovery": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "device_suffix": {
+                                        "type": "string"
+                                      },
+                                      "recovery_mode": {
+                                        "type": "string"
+                                      },
+                                      "recovery_seconds": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "state": {
+                                        "type": "string"
+                                      },
+                                      "store_held": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "review_result": {
                                 "anyOf": [
@@ -3661,6 +3699,37 @@
                               },
                               "employee_id": {
                                 "type": "string"
+                              },
+                              "execution_id": {
+                                "type": "string"
+                              },
+                              "recovery": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "device_suffix": {
+                                    "type": "string"
+                                  },
+                                  "recovery_mode": {
+                                    "type": "string"
+                                  },
+                                  "recovery_seconds": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "state": {
+                                    "type": "string"
+                                  },
+                                  "store_held": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "type": "object"
                               },
                               "review_input": {
                                 "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
@@ -4156,6 +4225,9 @@
                             }
                           ]
                         },
+                        "execution_id": {
+                          "type": "string"
+                        },
                         "file_archive": {
                           "anyOf": [
                             {
@@ -4225,6 +4297,41 @@
                         },
                         "outcome": {
                           "type": "string"
+                        },
+                        "recovery": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "device_suffix": {
+                                  "type": "string"
+                                },
+                                "recovery_mode": {
+                                  "type": "string"
+                                },
+                                "recovery_seconds": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "type": "string"
+                                },
+                                "store_held": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "review_result": {
                           "anyOf": [
@@ -4347,6 +4454,9 @@
                           "type": "string"
                         },
                         "employee_id": {
+                          "type": "string"
+                        },
+                        "execution_id": {
                           "type": "string"
                         },
                         "review_input": {
@@ -6634,6 +6744,71 @@
         }
       }
     },
+    "/api/core/v1/automation/my-review-starts/{execution_id}": {
+      "get": {
+        "description": "Read the current BAPE execution start authorization for its employee. Manual launch requires an explicit MANUAL status.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "start_status": {
+                      "enum": [
+                        "MANUAL",
+                        "AUTHORIZED",
+                        "AUTO",
+                        "EXPIRED",
+                        "STORE_BUSY",
+                        "UNAVAILABLE"
+                      ]
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "execution_id",
+                    "task_id",
+                    "start_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/automation/reconciliations": {
       "post": {
         "requestBody": {
@@ -6899,6 +7074,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "bape_ready": {
+                    "type": "boolean"
+                  },
                   "code_challenge": {
                     "type": "string"
                   },
@@ -6911,6 +7089,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "pilot_auto": {
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -6978,6 +7159,178 @@
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/automation/review-recovery/{execution_id}": {
+      "get": {
+        "description": "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified BAPE stop before export.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "can_cancel": {
+                      "type": "boolean"
+                    },
+                    "can_unlock": {
+                      "type": "boolean"
+                    },
+                    "closure_received": {
+                      "type": "boolean"
+                    },
+                    "device_status": {
+                      "type": "string"
+                    },
+                    "device_suffix": {
+                      "type": "string"
+                    },
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "last_heartbeat_at": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "recovery_mode": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "shop_id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "store_held": {
+                      "type": "boolean"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      },
+      "post": {
+        "description": "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified BAPE stop before export.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "CANCEL",
+                      "UNLOCK"
+                    ]
+                  },
+                  "brand_id": {
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  },
+                  "idempotency_key": {
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "brand_id",
+                  "task_id",
+                  "expected_revision",
+                  "idempotency_key",
+                  "action"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded action and new revision. Re-read before reporting recovery."
           },
           "401": {
             "description": "No trusted identity"
@@ -11885,6 +12238,9 @@
                           "employee_id": {
                             "type": "string"
                           },
+                          "execution_id": {
+                            "type": "string"
+                          },
                           "review_input": {
                             "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
                             "type": "object"
@@ -12025,6 +12381,9 @@
                     "employee_id": {
                       "type": "string"
                     },
+                    "execution_id": {
+                      "type": "string"
+                    },
                     "review_input": {
                       "description": "Original af-hco-review-rules-v1 input, bounded to 16 KiB; absent or oversized input stays disconnected or unavailable.",
                       "type": "object"
@@ -12032,6 +12391,18 @@
                     "review_result": {
                       "description": "Original bounded AF/HCO v1 product and label result; not the three-brand FUNCTIONS hash projection.",
                       "type": "object"
+                    },
+                    "start_status": {
+                      "description": "Employee detail only. Only QUEUED and MANUAL may offer manual launch. Authorization is checked again on approval.",
+                      "enum": [
+                        "MANUAL",
+                        "AUTO",
+                        "AUTHORIZED",
+                        "STORE_BUSY",
+                        "EXPIRED",
+                        "UNAVAILABLE"
+                      ],
+                      "type": "string"
                     },
                     "state": {
                       "type": "string"
@@ -15139,6 +15510,9 @@
                     "type": "string"
                   },
                   "execution_id": {
+                    "type": "string"
+                  },
+                  "failure": {
                     "type": "string"
                   },
                   "fencing_token": {

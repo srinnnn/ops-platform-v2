@@ -26,6 +26,10 @@ PRESERVED_AF_PROOF_SHA256 = 'e810c226902949250cd529634f277f9266b96c82086cf59f3a5
 PRESERVED_AF_SOURCE = '70066dce932fb2681bab5de6be462e587f9a2487'
 
 
+PIONEER_PATH = 'functions/p4/tools/anf/anf/pioneer.py'
+PIONEER_SHA256 = '79c2583a17a25d4b0945a2b3cfe9c8c9a786cbd67ef6e18fdc332c3ef37276ee'
+
+
 def preserved_af_provenance():
     raw=reject_path(PRESERVED_AF_PROOF).read_bytes()
     if sha256(raw).hexdigest()!=PRESERVED_AF_PROOF_SHA256:
@@ -102,6 +106,18 @@ def approval_sources():
         updated = ''.join(lines).encode()
         compile(updated, name, 'exec')
         yield name, updated
+
+    # Only this reviewed collector replaces its AF700 counterpart. Keep all other
+    # Python sources, runtime and browser dependencies under the original pins.
+    name = 'code/' + PIONEER_PATH
+    base = reject_path(PRESERVED_AF_PAYLOAD / name).read_bytes()
+    if sha256(base).hexdigest() != 'ef47f1e4b85b51343a7cf335a9c5503a9a4b2bf7289940959f51b9e57c036c26':
+        raise ValueError('INVALID_PIONEER_BASE')
+    updated = reject_path(ROOT.parent / PIONEER_PATH).read_bytes()
+    if sha256(updated).hexdigest() != PIONEER_SHA256:
+        raise ValueError('INVALID_PIONEER_SOURCE')
+    compile(updated, name, 'exec')
+    yield name, updated
 
 
 def approval_manifest(declaration, replacements):
@@ -239,6 +255,7 @@ def build_native_review(output, *, fixture=None, installer=False):
         'parent_dependencies':dependencies,'parent_source_files':snapshots,'source_files':snapshot,'schema_sha256':schema_hash,
         'parent_playwright':'1.65.3','child_playwright':'1.65.3','worker_runtime_version':'1.0.0',
         'af_payload_source':af_provenance,
+        'af_pioneer_sha256':None if fixture else PIONEER_SHA256,
         'af_approval_patch_sha256':None if fixture else _hash(ROOT / 'review_approval_patch.json'),
         'payload_sha256':payload_hash,'client_sha256':receipt['agent_sha256'],'installer_sha256':None,
         'installed_base_bytes':base_bytes,'installed_optional_bytes':optional_bytes,'installed_bytes':base_bytes+optional_bytes,

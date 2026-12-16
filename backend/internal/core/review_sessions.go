@@ -48,7 +48,10 @@ func reviewProofDigest(value string) string {
 }
 
 func (a *App) registerReviewSessions() {
+	a.Auth("GET /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
+	a.Auth("POST /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
+	a.Auth("GET /api/core/v1/automation/my-review-starts/{execution_id}", a.readReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-starts", a.approveReviewStart)
 	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/review-starts", a.pollReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-session-grants", a.approveReviewSession)
@@ -124,6 +127,9 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	row := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&g)
 	if row.Error != nil {
 		return nil, row.Error
+	}
+	if err := checkReviewChallenge(tx, b.Challenge); err != nil {
+		return nil, err
 	}
 	if row.RowsAffected != 1 {
 		var existing reviewSessionGrant
@@ -255,6 +261,9 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if device.ID != "" && g.CredentialHash == nil {
+			if g.ApplicationID == bapeToolkitApp && !bapeDeviceReady(tx, device.ResourceID, false) {
+				return fail("REVIEW_DEVICE_OFFLINE", 409)
+			}
 			if err := authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true").Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
 				return err
 			}
@@ -302,7 +311,23 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			Kind: "EMPLOYEE_AGENT", Generation: 1, RuntimeVersion: version,
 			Capabilities: capabilities,
 			State:        "REGISTERED", Revision: 1}
-		if err := tx.Create(&res).Error; err != nil {
+		if device.ID != "" {
+			var existing Resource
+			row := lock(tx).Where("id = ?", res.ID).Limit(1).Find(&existing)
+			if row.Error != nil {
+				return row.Error
+			}
+			if row.RowsAffected == 1 {
+				if _, err := a.frozenReviewSource(tx, g); err != nil {
+					return err
+				}
+				if err := resumeReviewResource(tx, existing, res, g); err != nil {
+					return err
+				}
+			} else if err := tx.Create(&res).Error; err != nil {
+				return err
+			}
+		} else if err := tx.Create(&res).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&g).Update("credential_hash", fingerprint).Error; err != nil {
@@ -346,7 +371,7 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		return Principal{}, failAuth
 	}
 	var grant reviewSessionGrant
-	err := tx.Take(&grant, "credential_hash = ?", textHash(bearer)).Error
+	err := lock(tx).Take(&grant, "credential_hash = ?", textHash(bearer)).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Principal{}, failAuth
 	}

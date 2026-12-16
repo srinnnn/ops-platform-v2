@@ -15,6 +15,7 @@ class CollectorBackend:
         self.runtime, self.store_name, self.brand_code = runtime, store_name, 'BAPE'
         self.verify_private_root, self.browser_factory = verify_private_root, browser_factory
         self.context = self.page = self._pw = self._lock = self.control = None
+        self.close_failed = False
         self._catalog_export_attempts = set()
         self._catalog_export_bindings = {}
 
@@ -34,17 +35,31 @@ class CollectorBackend:
             self.context = self.control.start()
             self._pw = self.control.playwright
             self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
-            self.page.goto(HOST, wait_until='domcontentloaded', timeout=30000)
+            try:
+                self.page.goto(HOST, wait_until='domcontentloaded', timeout=30000)
+            except Exception as exc:
+                if self.page.is_closed():
+                    raise GenerationError('PRICE_BROWSER_CLOSED') from exc
+                from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+                if isinstance(exc, PlaywrightTimeoutError):
+                    raise GenerationError('PAGE_TIMEOUT') from exc
+                raise
         except BaseException:
             self.close()
             raise
 
     def close(self):
         # A failed close leaves ownership fields set and cannot produce a receipt.
-        if self.control is not None:
-            self.control.close()
-        if self._lock is not None:
-            self._lock.__exit__(None, None, None)
+        if self.close_failed:
+            raise GenerationError("PRICE_BROWSER_STOP_UNCONFIRMED")
+        try:
+            if self.control is not None:
+                self.control.close()
+            if self._lock is not None:
+                self._lock.__exit__(None, None, None)
+        except BaseException:
+            self.close_failed = True
+            raise
         self.control = self.context = self.page = self._pw = self._lock = None
 
     def prepare_catalog_export(self, ident, directory):
@@ -65,27 +80,32 @@ class CollectorBackend:
 
     def require_store(self):
         if self.page is None or self.page.is_closed():
-            raise GenerationError('PRICE_BROWSER_NOT_CONNECTED')
-        # Sync Playwright navigation properties are cached until an RPC pumps
-        # dispatcher events. Manual login can finish while this worker is idle.
-        self.page.title()
-        url=urlsplit(self.page.url)
-        if url.scheme!='https' or url.hostname!='weisas-admin.baozun.com':
-            raise GenerationError('PRICE_BROWSER_TARGET_MISMATCH')
-        if '/user/login' in self.page.url or self.page.get_by_text('安全验证',exact=True).count():
-            raise GenerationError('WAITING_FOR_OPERATOR_LOGIN')
-        # domcontentloaded can precede the signed-in SPA's store header.
-        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+            raise GenerationError('PRICE_BROWSER_CLOSED')
+        # 在同一文档读取登录提示和店铺，避免跳转时混用前后两页的身份。
         try:
-            self.page.wait_for_function('''expected => document.title === expected.title
-                && document.querySelectorAll('header').length === 1
-                && document.querySelector('header').innerText.includes(expected.store)''',
-                arg={'title':f'{self.store_name}-智慧商城','store':self.store_name},timeout=10000)
-        except PlaywrightTimeoutError as exc:
-            raise GenerationError('PRICE_STORE_IDENTITY_NOT_VERIFIED') from exc
-        if self.page.locator('header').count()!=1:
+            snapshot = self.page.evaluate(r'''() => {
+                const headers = document.querySelectorAll('header');
+                const login = /(?:^|\s)(?:欢迎登录|安全验证)(?:\s|$)/.test(document.body?.innerText || '')
+                    || !!document.querySelector('input[type="password"]')?.getClientRects().length;
+                return {url: location.href, login, title: document.title,
+                        count: headers.length, header: headers[0]?.innerText || ''};
+            }''')
+        except Exception as exc:
+            if self.page.is_closed():
+                raise GenerationError('PRICE_BROWSER_CLOSED') from exc
+            if 'Execution context was destroyed' in str(exc):
+                raise GenerationError('PRICE_STORE_LOADING') from exc
+            raise
+        url = urlsplit(snapshot['url'])
+        if url.scheme != 'https' or url.hostname != 'weisas-admin.baozun.com':
+            raise GenerationError('PRICE_BROWSER_TARGET_MISMATCH')
+        if '/user/login' in snapshot['url'] or snapshot['login']:
+            raise GenerationError('WAITING_FOR_OPERATOR_LOGIN')
+        if snapshot['count'] > 1:
             raise GenerationError('PRICE_STORE_IDENTITY_NOT_VERIFIED')
-        validate_price_store_identity(self.page.title(),self.page.locator('header').inner_text(),self.store_name)
+        if not snapshot['title'].endswith('-智慧商城') or '智慧商城' not in snapshot['header']:
+            raise GenerationError('PRICE_STORE_LOADING')
+        validate_price_store_identity(snapshot['title'], snapshot['header'], self.store_name)
 
     def _settle(self):
         self.page.locator('.ant-spin-spinning').first.wait_for(state='hidden',timeout=30000)

@@ -1,4 +1,5 @@
 """Internal P4 entry points in the existing employee executable, without new identity."""
+from functools import lru_cache
 import hashlib
 import importlib
 import json
@@ -241,18 +242,64 @@ def collector_browser(collectors, *, prepared_data=None, progress=None):
     return BrowserControl(data, collectors=loaded, verify_data=verify)
 
 
-def _bape_configuration(data):
+_BAPE_ISSUES = {
+    'BAPE_CLIENT_CONFIGURATION_REQUIRED': 'bape_signer',
+    'BAPE_COLLECTOR_FOLDER_REQUIRED': 'bape_folder',
+    'BAPE_STOP_PRIOR_EXECUTION_UNKNOWN': 'bape_prior',
+    'BAPE_EXPORT_CONTRACT_REQUIRED': 'bape_contract',
+}
+
+
+@lru_cache(maxsize=1)
+def _pickup_components(root, manifest_stamp):
+    # Only reuse the packaged hash check for polling. Launch verifies every file again.
+    return _checked_component_root()
+
+
+def bape_pickup_issue():
+    """Report only a local issue code, never the signer or runtime credentials."""
+    from private_data import ensure_private_data_dir
+    try:
+        data = Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent' / 'data'
+        if not data.is_absolute() or not (data.parent / 'bape-collector').is_dir():
+            return 'bape_folder'
+        data = ensure_private_data_dir(data, allow_create=False, acl_timeout=6)
+    except (KeyError, OSError, RuntimeError, ValueError):
+        return 'bape_folder'
+    try:
+        root = resource_root()
+        stamp = None
+        if getattr(sys, 'frozen', False):
+            info = (root / 'component-manifest.json').stat()
+            stamp = info.st_ino, info.st_size, info.st_mtime_ns
+        root = _pickup_components(root, stamp)
+        if not all((root / path).is_file() for path in collector_python_files()):
+            return 'bape_component'
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        _bape_configuration(data, check_only=True)
+    except ValueError as exc:
+        return _BAPE_ISSUES.get(str(exc), 'bape_component')
+    except (AttributeError, ImportError, KeyError, OSError, RuntimeError, TypeError):
+        return 'bape_component'
+    return None
+
+
+def _bape_configuration(data, *, check_only=False):
     """Read existing scoped references and evidence; never provision private data."""
     from private_data import ensure_private_data_dir
     from browser_control import _reject_reparse
-    from p4.bape_stop_protocol import configured_signer
+    from p4.bape_stop_protocol import configured_signer, RawCollectionReceipts
     from p4.tools.bape.client_collector.catalog_export_browser import CatalogExportBrowser
     from types import SimpleNamespace
     import secrets
     try:
         # A protected root nested in BASE data would violate its original child ACL guard.
         owned = _reject_reparse(data.parent / 'bape-collector')
-        ensure_private_data_dir(owned, allow_create=False)
+        ensure_private_data_dir(owned, allow_create=False, **({'acl_timeout': 6} if check_only else {}))
+    except (ValueError, OSError, RuntimeError):
+        raise ValueError('BAPE_COLLECTOR_FOLDER_REQUIRED') from None
+    try:
         folder = data / 'collector-stop-signers' / 'bape'
         path = _reject_reparse(folder / 'signer.json')
         if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 4096:
@@ -263,16 +310,27 @@ def _bape_configuration(data):
                 (value['brand_id'], value['store_id']) != ('b3fcfcc319ba669fae2a92780cc62601','22')):
             raise ValueError()
         key = _reject_reparse(Path(value['key_file']))
-        if not key.is_absolute() or not key.is_relative_to(folder) or configured_signer(raw,'22','') is None:
+        if not key.is_absolute() or not key.is_relative_to(folder):
+            raise ValueError()
+        signer = configured_signer(raw, '22', '')
+        if signer is None:
             raise ValueError()
     except (ValueError, KeyError, TypeError, OSError, RuntimeError):
         raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED') from None
+    try:
+        previous = _reject_reparse(owned / 'stop-receipts')
+        if previous.exists():
+            RawCollectionReceipts(previous, '22', signer)
+    except (AttributeError, ValueError, TypeError, KeyError, OSError, RuntimeError):
+        raise ValueError('BAPE_STOP_PRIOR_EXECUTION_UNKNOWN') from None
     try:
         contract = CatalogExportBrowser(SimpleNamespace(runtime=owned,brand_code='BAPE',store_name='Bape商城'))._contract()
         if contract['store_id'] != '22' or contract.get('container_format') != 'ZIP' or contract.get('exclusive_operator') is not True:
             raise ValueError()
     except Exception:
         raise ValueError('BAPE_EXPORT_CONTRACT_REQUIRED') from None
+    if check_only:
+        return None
     return {'P4_BAPE_COLLECTOR_ROOT':str(owned), 'P4_BAPE_STOP_SIGNER_JSON':raw,
             'P4_LOCAL_TOOL_BEARER':secrets.token_urlsafe(32)}
 
@@ -303,7 +361,17 @@ def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None
         raise ValueError('AF_HCO_REQUIRES_ISOLATED_REVIEW_CHILD')
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
-    bape_config = _bape_configuration(data) if scope['application_id'] == 'p4-bape-price-verification' else None
+    bape_config = None
+    if scope['application_id'] == 'p4-bape-price-verification':
+        try:
+            bape_config = _bape_configuration(data)
+        except ValueError as exc:
+            if attempts is None:
+                raise
+            from review_adapter import StartFailure
+            if str(exc) not in _BAPE_ISSUES:
+                raise
+            raise StartFailure(_BAPE_ISSUES[str(exc)]) from None
     collectors = prepare_collectors()
     browser = collector_browser(collectors)
     control = None
@@ -333,6 +401,8 @@ def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None
         try:
             sessions = data / 'p4-sessions'
             options = {}
+            if bape_config and attempts:
+                options['notify'] = attempts.publish
             if control is not None:
                 if tool == 'rituals':
                     from p4.rituals_device import EXTENSION_ID as extension

@@ -119,6 +119,11 @@ class ReviewExecutions:
                 raise HTTPException(503, 'SCHEDULE_RECEIPT_MISMATCH')
             result.update(schedule_id=schedule_id, schedule_status=value['dispatch_state'])
         state = value['dispatch_state']
+        if task['tool'] == 'bape' and state == 'RUNNING':
+            if task.get('no_export_proof'):
+                state = 'UNKNOWN'
+            elif task.get('state') in ('WAITING_FOR_USER', 'AUTH_EXPIRED', 'UNKNOWN'):
+                state = task['state']
         result['state'] = {'EXECUTION_COMPLETED': 'COMPLETED', 'OUTCOME_UNKNOWN': 'UNKNOWN'}.get(state, state)
         return result
 

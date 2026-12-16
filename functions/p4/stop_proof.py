@@ -77,7 +77,7 @@ class StopProofVerifier:
         identifier, key, scope = self._task_key(expected)
         return {"key_id": identifier, "key": urlsafe_b64encode(key).rstrip(b"=").decode("ascii"), "scope": scope}
 
-    def verify(self, proof, expected, *, dispatched_at, now=None, allow_task_key=False):
+    def verify(self, proof, expected, *, dispatched_at, now=None, allow_task_key=False, no_export=False):
         if not isinstance(proof, dict) or proof.keys() != {"payload", "signature"}:
             raise ValueError("INVALID_STOP_PROOF")
         payload, signature = proof["payload"], proof["signature"]
@@ -85,7 +85,8 @@ class StopProofVerifier:
             not isinstance(payload, dict) or payload.keys() != set(BINDINGS) | TOOL_FIELDS
             or not isinstance(signature, str) or not HEX256.fullmatch(signature)
             or not isinstance(payload["key_id"], str) or not ID.fullmatch(payload["key_id"])
-            or payload["version"] != "P4_STOP_V1"
+            or payload["version"] != ("P4_BAPE_NO_EXPORT_V1" if no_export else "P4_STOP_V1")
+            or no_export and (expected["application_id"] != "p4-bape-price-verification" or allow_task_key)
             or type(payload["active_operations"]) is not int or payload["active_operations"] != 0
             or payload["control_channel"] != "CLOSED"
         ):

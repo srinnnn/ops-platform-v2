@@ -50,11 +50,12 @@ async function exclusive<T>(scope:ReviewScope,work:()=>Promise<T>){
   if(!navigator.locks)throw Error('无法安全保存本次提交，请保留当前页面。');
   return navigator.locks.request(storageKey(scope),{ifAvailable:true},lock=>{if(!lock)throw Error('原任务正在另一页面提交，请回原页面核对。');return work();});
 }
-export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,input:unknown,flow:ReviewFlow,create:(key:string)=>Promise<T>,signal:AbortSignal):Promise<T>{
+export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,input:unknown,flow:ReviewFlow,create:(key:string)=>Promise<T>,signal:AbortSignal,newOnly=false):Promise<T>{
   const bytes=new TextEncoder().encode(JSON.stringify(input));
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
   return exclusive(scope,async()=>{
     let value=readReviewSubmission(scope);
+    if(newOnly&&value)throw Error('已有原提交待核对，恢复记录不会新增电脑授权。请从原任务继续。');
     if(value&&(value.name.display_name!==flow.taskName||value.due!==(flow.plannedTime?new Date(flow.plannedTime).toISOString():null)||JSON.stringify(value.notification?.preference)!==JSON.stringify(flow.notification)))throw Error('原任务设置已保存，请从原任务继续核对，不能改写为另一任务。');
     if(value&&value.input!==hash)throw Error('已有原提交待核对，请保持同一原表和选择，勿另建任务。');
     if(value?.task_id)return assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(value.task_id),signal),value.task_id) as T;

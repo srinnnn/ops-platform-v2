@@ -1,7 +1,6 @@
 """现员工客户端内置的 BAPE 原始采集运行层，不依赖旧核价发行包。"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import asdict
 import json
 from pathlib import Path
 import re
@@ -11,63 +10,16 @@ from .bape_collector import BapeCollector
 
 
 class RawCollector(BapeCollector):
-    def step(self, ident):
+    @staticmethod
+    def _contracts():
         from .tools.bape.client_collector.catalog_exports import CatalogExportIntent, catalog_export_task_count
-        directory = self.directory(ident)
-        path = directory / "state.json"
-        state = json.loads(path.read_text("utf8")) if path.exists() else {"id": ident, "phase": "PREPARING", "shop_id": self.shop_id}
-        if state["shop_id"] != self.shop_id:
-            raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
-        if state["phase"] in ("COMPLETE", "FAILED"):
-            return self.public(state)
-        try:
-            if "intent" not in state:
-                intent = self.backend.prepare_catalog_export(ident, directory)
-                if (intent.run_id != ident or intent.brand_code != "BAPE" or intent.store_id != self.shop_id
-                        or intent.container_format != "ZIP" or intent.exclusive_operator is not True):
-                    raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
-                state.update(intent=asdict(intent), phase="SUBMITTING", platform_ids=[])
-                self.save(state)  # 未知提交只读回，不能重试提交。
-                receipt = self.backend.submit_catalog_export(intent)
-                if receipt.acknowledged is not True:
-                    raise ValueError("BAPE_CAPTURE_SUBMISSION_UNKNOWN")
-                state.update(platform_ids=list(receipt.platform_ids), phase="WAITING_EXPORT")
-            else:
-                intent = CatalogExportIntent(**{**state["intent"], "baseline_ids": tuple(state["intent"]["baseline_ids"])})
-                status = self.backend.poll_catalog_export(intent, tuple(state["platform_ids"]))
-                state["phase"] = {"WAITING_FOR_OPERATOR": "WAITING_FOR_USER", "AMBIGUOUS": "UNKNOWN", "PENDING": "WAITING_EXPORT", "FAILED": "FAILED", "COMPLETE": "DOWNLOADING"}[status.state]
-                if status.state == "COMPLETE":
-                    ids = [part.task_id for part in status.parts]
-                    if (len(ids) != catalog_export_task_count(intent) or len(set(ids)) != len(ids)
-                            or any(part.status != "COMPLETE" or part.task_id in intent.baseline_ids for part in status.parts)
-                            or (state["platform_ids"] and set(ids) != set(state["platform_ids"]))):
-                        raise ValueError("BAPE_CAPTURE_PARTS_INCOMPLETE")
-                    state["platform_ids"] = ids
-                    self.save(state)
-                    item = self.backend.download_catalog_export(intent, status.parts[0], directory / "downloads")
-                    if item.task_id != ids[0] or item.file_name != status.parts[0].file_name:
-                        raise ValueError("BAPE_CAPTURE_DOWNLOAD_IDENTITY_MISMATCH")
-                    self._read_file(item.path, item.sha256, item.size, directory)
-                    state.update(file={k: v for k, v in asdict(item).items() if k in {"task_id", "file_name", "sha256", "size", "created_at", "downloaded_at", "workbook_count"}}, file_path=str(item.path), phase="COMPLETE")
-            state.pop("error", None)
-        except Exception as exc:
-            # 登录等待可继续读回；任何可能已提交的异常都不能回到PREPARING。
-            reason = str(exc).split(":")[0]
-            if reason in {"WAITING_FOR_OPERATOR_LOGIN", "LOGIN_REQUIRED", "PRICE_BROWSER_NOT_CONNECTED", "PRICE_LOGIN_REQUIRED"}:
-                state["phase"] = "WAITING_FOR_USER"
-            elif reason == "CATALOG_EXPORT_LOGIN_CHANGED":
-                state["phase"] = "FAILED"
-            else:
-                state["phase"] = "UNKNOWN" if "intent" in state else "FAILED"
-            state["error"] = "BAPE_CAPTURE_" + state["phase"]
-        self.save(state)
-        return self.public(state)
+        return CatalogExportIntent, catalog_export_task_count
 
 
 class BapeClientRuntime:
     def __init__(self, root, scope, store_name, signer, *, verify_private_root,
                  browser_factory=None, backend=None):
-        from .bape_stop_protocol import CollectionReceiptState, execution_scope
+        from .bape_stop_protocol import RawCollectionReceipts, execution_scope
         from .tools.bape.client_collector.price_browser import CollectorBackend
         self.scope = execution_scope(scope)
         if (not re.fullmatch('[a-f0-9]{32}', self.scope['task_id']) or
@@ -85,7 +37,7 @@ class BapeClientRuntime:
         if (self.backend.brand_code, self.backend.store_name) != ('BAPE', store_name):
             raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
         self.collector = RawCollector(self.backend, self.root / 'captures', self.scope['store_id'])
-        self.stops = CollectionReceiptState(self.root / 'stop-receipts', self.scope['store_id'], signer)
+        self.stops = RawCollectionReceipts(self.root / 'stop-receipts', self.scope['store_id'], signer)
         self.stops.collector = self.collector
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='bape-raw-collector')
         self.active_operation = False
@@ -122,20 +74,22 @@ class BapeClientRuntime:
     def advance(self, ident):
         self.check_task(ident)
         status = self.collector.status(ident)
-        if status['phase'] == 'COMPLETE':
+        if status['phase'] in ('COMPLETE', 'FAILED'):
             return status
         if self.stops.close_future is not None:
             raise ValueError('P4_STOP_NOT_CONFIRMED')
         self.verify_private_root()
         self.contract()  # Original evidence/identity checks precede any browser/export action.
+        self.active_operation = True
+        try:
+            return self.collector.step(ident, connect=self.connect)
+        finally:
+            self.active_operation = False
+
+    def connect(self):
         if self.connection['state'] == 'NOT_CONNECTED':
             self.backend.connect()
             self.connection['state'] = 'CONNECTED'
-        self.active_operation = True
-        try:
-            return self.collector.step(ident)
-        finally:
-            self.active_operation = False
 
     def disconnect(self):
         self.backend.close()

@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "2cc70620bd8ddc01a44e2dc60b20708b451c6239",
-  "source_commit": "2cc70620bd8ddc01a44e2dc60b20708b451c6239",
-  "source_tree_id": "b0ce6a738ce8cd7afc67e16d6251183cec020c76",
+  "source_ref": "0088a4a4213da6ba05c8c829c0d98a82a46c730c",
+  "source_commit": "0088a4a4213da6ba05c8c829c0d98a82a46c730c",
+  "source_tree_id": "9e561e018a0557401013a7b24287ef0c83aa2503",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "c3bf8a0aa3eda1d4623545a3c3a3ec4056e907c2",
+      "source_tree_id": "9dc7ca09c5542afd70d9eb961915bb79870bb714",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -12308,6 +12308,15 @@
     },
     {
       "component": "functions",
+      "path": "functions/p4/nespresso_engine.py",
+      "component_path": "p4/nespresso_engine.py",
+      "mode": "100644",
+      "git_object_id": "3795906f0f0d1e0fdb5a5e8695bf202fbcf8d6b3",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
       "path": "functions/p4/pilot.py",
       "component_path": "p4/pilot.py",
       "mode": "100644",
@@ -13005,6 +13014,15 @@
       "component_path": "p4/tests/test_native_start_confirmation.py",
       "mode": "100644",
       "git_object_id": "5fc0919983d25d6635de256f9ac7b2268b251e61",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tests/test_nespresso_engine.py",
+      "component_path": "p4/tests/test_nespresso_engine.py",
+      "mode": "100644",
+      "git_object_id": "7517740ca7d51b0961a92cdfa8e9f1c6360a36d5",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -15318,6 +15336,33 @@
       "component_path": "p4/tools/columbia/安装使用说明.html",
       "mode": "100644",
       "git_object_id": "4006080259cdc7a174f53ce3e5f618d46b195fb1",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tools/nespresso/review.mjs",
+      "component_path": "p4/tools/nespresso/review.mjs",
+      "mode": "100644",
+      "git_object_id": "ef739aae97f42459657ce81839a559adbf42fbff",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tools/nespresso/run.mjs",
+      "component_path": "p4/tools/nespresso/run.mjs",
+      "mode": "100644",
+      "git_object_id": "f5e4a0547e7a658cd3ff05c5f1b3b9368f55b604",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "functions",
+      "path": "functions/p4/tools/nespresso/workbook.py",
+      "component_path": "p4/tools/nespresso/workbook.py",
+      "mode": "100644",
+      "git_object_id": "75e6f313359bad784b265e9ff63ad42500c21f37",
       "company_mode": null,
       "company_git_object_id": null
     },

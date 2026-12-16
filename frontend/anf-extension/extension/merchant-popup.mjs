@@ -1,16 +1,35 @@
 import {inspectWeisasPrices} from './weisas-price.mjs';
-import {channels, permission, inspectCurrent} from './merchant-access.mjs';
+import {channels, permission, inspectCurrent, suggestChannel} from './merchant-access.mjs';
 const get = id => document.getElementById(id);
 const select = get('channel'), inspect = get('inspect'), forget = get('forget'), feedback = get('feedback');
 for (const {label} of channels) select.add(new Option(label));
 const preview=get('preview'), stop=get('stop-preview');
 let storeName, controller;
+select.selectedIndex=-1;
+inspect.disabled=true;
+get('domain').textContent='请先选择当前页面对应的业务，再授权检查。';
+get('merchant').addEventListener('toggle',async()=>{
+  if (!get('merchant').open || select.selectedIndex!==-1) return;
+  try {
+    const channel=suggestChannel(await chrome.tabs.query({active:true,currentWindow:true}));
+    if (!channel || !await chrome.permissions.contains(permission(channel)) ||
+        !get('merchant').open || select.selectedIndex!==-1) return;
+    select.selectedIndex=channels.indexOf(channel);
+    await refresh();
+  } catch { /* Manual selection remains available without site access. */ }
+});
 const selection = () => channels[select.selectedIndex];
+
+const pricesEnabled = channel => channel.host === 'weisas-admin.baozun.com' &&
+  ['bape','aape','rituals'].includes(channel.brand);
 
 async function refresh() {
   const channel = selection();
-  get('domain').textContent = '只读取当前页的店铺标识，不提交任务。网站权限适用于 '+channel.host+'。';
-  preview.hidden=!storeName || !['bape','aape'].includes(channel.brand);
+  inspect.disabled=!channel;
+  if(!channel)return;
+  const scope = channel.brand==='columbia' ? '核对本页优惠券名称、编号和数量' : '检查当前页面和店铺标识';
+  get('domain').textContent = scope+'，不提交任务。网站权限适用于 '+channel.host+'。';
+  preview.hidden=!storeName || !pricesEnabled(channel);
   forget.hidden = true;
   const authorized = await chrome.permissions.contains(permission(channel));
   if (selection() !== channel) return;
@@ -19,10 +38,10 @@ async function refresh() {
   inspect.textContent = authorized ? '检查当前页' : '授权并检查当前页';
 }
 select.onchange = () => {storeName=undefined;feedback.textContent = ''; void refresh();};
-void refresh();
 
 async function perform(revoke) {
   const channel = selection();
+  if(!channel)return;
   inspect.disabled = forget.disabled = select.disabled = true;
   feedback.textContent = '';
   try {
@@ -36,13 +55,15 @@ async function perform(revoke) {
     } else {
       const result = await inspectCurrent(chrome, channel);
       const messages = {
+        preview:'本页已核对 '+result.count+' 张优惠券的名称与编号，列表共 '+result.total+' 张。尚未核实店铺，未上传。',
+        incomplete:'暂时无法核全本页优惠券，请关闭弹窗并等待列表加载后重新检查。',
         denied:'未授权，未读取页面。',
         changed:'页面或授权已变更，请在原页面重新检查。',
         wrong:'请在所选业务的商家页面登录并打开对应店铺，再检查当前页。',
         page:'已找到业务页面，尚不能确认当前店铺。',
         identified:'当前页显示的店铺为 '+result.identity+'。尚未与任务核对。'
       };
-      if(result.status==='identified'&&['bape','aape'].includes(channel.brand))storeName=result.identity;
+      if(result.status==='identified'&&pricesEnabled(channel))storeName=result.identity;
       feedback.textContent = messages[result.status]+(storeName?' 如需预览，请从销售价第一页开始，清空筛选。插件会翻到末页，不提交结果。':'');
     }
   } catch {
@@ -60,7 +81,7 @@ window.addEventListener('pagehide',()=>controller?.abort());
 preview.onclick=async()=>{
   if(!storeName||controller)return;
   const {brand}=selection();
-  if(!['bape','aape'].includes(brand))return;
+  if(!pricesEnabled(selection()))return;
   controller=new AbortController();
   preview.hidden=inspect.disabled=forget.disabled=select.disabled=true;
   stop.hidden=false;

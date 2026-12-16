@@ -82,6 +82,10 @@
 
 Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector includes a fourth candidate for Rituals, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. The Rituals candidate has not been deployed.
 
+## 七品牌浏览器检查
+
+BAPE、AAPE、Rituals 小程序的销售价预览、Columbia 当页券数、碧柔和雀巢店铺检查均仅在本机显示，不计入正式完成量。Rapido 指定浏览器优惠券预约由服务端确认补跑时限，超时未领取时员工任务清单和详情显示过期。原计划保留派发记录，不写入采集成功事件。当前仅验证了模拟任务。
+
 ## AF / HCO 浏览器商品核对试用
 
 AF/HCO 浏览器商品核对仅供上海 SIT 个人验证。沿用本人已核验的原表，统一版 1.0.0 与独立试用版 0.1.1 支持在品牌复查工作台查看商品核对任务、进度及差异。旧版即时预览不补录。不派发员工机，不发送通知，不计入正式复查统计。

@@ -15,7 +15,7 @@ const getURL = path => 'chrome-extension://fixture/' + path;
 const portal = 'https://rscsiyu-sit.baozun.com';
 let instance = 0;
 
-async function popup(t) {
+async function popup(t, tab={}, granted=true) {
   const {window} = new JSDOM(source(manifest.action.default_popup), {url: getURL(manifest.action.default_popup)});
   const {document, Option} = window;
   const get = id => document.getElementById(id);
@@ -33,9 +33,9 @@ async function popup(t) {
         return structuredClone(state.view);
       }
     },
-    permissions: {async request() { return true; }, async contains() { return true; }},
+    permissions: {async request() { return granted; }, async contains() { return granted; }},
     tabs: {async query() {
-      return [{id: 11, active: true, status: 'complete', url: 'https://weisas-admin.baozun.com/newframe/#/commodity/price'}];
+      return [{id: 11, active: true, status: 'complete', url: 'https://weisas-admin.baozun.com/newframe/#/commodity/price', ...tab}];
     }},
     scripting: {async executeScript({func, args, world, target}) {
       assert.equal(world, 'ISOLATED');
@@ -43,7 +43,9 @@ async function popup(t) {
       state.scripts.push(func);
       const records = ['99.05', '101'].map((sale_price, i) =>
         ({item_code: 'A', item_id: '1', sku_code: 'A0' + i, sku_id: String(i + 1), sale_price}));
-      const result = func === readMerchantContext ? {status: 'identified', identity: args[0].toUpperCase() + '旗舰店'}
+      const result = func.name==='readColumbiaList' ? {status:'preview',count:3,total:9}
+        : func === readMerchantContext && args[0]==='columbia' ? {status:'page'}
+        : func === readMerchantContext ? {status: 'identified', identity: args[0].toUpperCase() + '旗舰店'}
         : args.at(-1) ? {confirmed: true} : {total: 2, records, more: false, observed: null};
       return [{frameId: 0, documentId: 'merchant', result}];
     }}
@@ -165,4 +167,35 @@ test('仅在连接有效且 Rapido 等待本人登录时展示登录入口，离
   assert.equal(get('login').hidden, true);
   assert.match(get('detail').textContent, /已复核 2 \/ 3 张/);
   assert.deepEqual(state.messages.map(m => m.action), ['view', 'view', 'view', 'view']);
+});
+
+for(const [brand,tab,granted] of [
+  ['rituals',{title:'RITUALS旗舰店-智慧商城'},true],
+  ['columbia',{url:'https://master.weimob.com/'},true],
+  ['biore',{url:'https://qn.taobao.com/home.htm/coupon'},false]
+])test('打开检查面板时只推荐已授权业务，不自动读页面 '+brand,async t=>{
+  const {window,get,state}=await popup(t,tab,granted);
+  const panel=get('merchant');
+  panel.open=true;
+  panel.dispatchEvent(new window.Event('toggle'));
+  await settled();
+  assert.equal(state.scripts.length,0);
+  assert.equal(get('inspect').disabled,!granted);
+  assert.equal(get('channel').selectedIndex,granted?channels.findIndex(c=>c.brand===brand):-1);
+  if(!granted)return;
+  get('inspect').click();
+  await settled();
+  if(brand==='columbia') {
+    assert.match(get('feedback').textContent,/本页已核对 3 张.*共 9 张.*尚未核实店铺/);
+    assert.equal(get('preview').hidden,true);
+  } else {
+    assert.equal(get('preview').hidden,false);
+    get('channel').selectedIndex=channels.findIndex(c=>c.host==='store.weixin.qq.com');
+    get('channel').dispatchEvent(new window.Event('change'));
+    await settled();
+    get('inspect').click();
+    await settled();
+    assert.equal(get('preview').hidden,true);
+  }
+  assert.deepEqual(state.requests,[]);
 });

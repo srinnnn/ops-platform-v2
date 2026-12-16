@@ -101,7 +101,7 @@ function fixture({brand = 'bape', pages = [page({brand})], activeUrl = url, befo
   return state;
 }
 
-for (const brand of ['bape', 'aape']) {
+for (const brand of ['bape', 'aape', 'rituals']) {
   test(brand + ' 在已授权的当前页逐页核价，保留原编码和销售价精度', async () => {
     const f = fixture({brand, pages: [page({brand, rows: row() + row('02', '0.00'), total: 3, more: true}),
       page({brand, index: 2, rows: row('03', '¥9'), total: 3})]});
@@ -114,6 +114,16 @@ for (const brand of ['bape', 'aape']) {
     assert.equal(f.created + f.closed, 0);
   });
 
+  if (brand === 'rituals') {
+    test('Rituals 仅限小程序当前店销售价预览，拒绝微信小店、串店和任务接单', async () => {
+      const f=fixture({brand});
+      await assert.rejects(f.collect(), {code:'WEISAS_SCOPE'});
+      assert.equal(f.created,0);
+      await assert.rejects(f.preview(name('bape')), {code:'WEISAS_IDENTITY'});
+      await assert.rejects(fixture({brand,activeUrl:'https://store.weixin.qq.com/shop/goods/list'}).preview(), {code:'WEISAS_PAGE'});
+    });
+    continue;
+  }
   test(brand + ' 任务仅关自建页，缺原店、错品牌或错误绑定均拒绝', async () => {
     const f = fixture({brand});
     const {task_id, standard_sha256, operation} = task(brand);

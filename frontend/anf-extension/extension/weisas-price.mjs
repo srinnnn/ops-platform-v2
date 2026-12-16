@@ -207,7 +207,7 @@ async function scan(browser, brand, verify, storeName, tabId, shopId) {
 }
 
 export async function inspectWeisasPrices({browser, brand, signal, storeName, checkpoint}) {
-  if (!['bape', 'aape'].includes(brand)) fail('SCOPE');
+  if (!['bape', 'aape', 'rituals'].includes(brand)) fail('SCOPE');
   try {
     return await scan(browser, brand, guard(browser, checkpoint, signal), storeName);
   } catch (error) {

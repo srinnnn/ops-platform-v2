@@ -37,6 +37,52 @@ def bundle(base,label):
 
 
 class LayoutInstallerTests(unittest.TestCase):
+    def test_backup_only_reinstall_keeps_user_data_and_does_not_run_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = base / 'app'
+            old, record = bundle(base, 'previous')
+            new, expected = bundle(base, 'current')
+            backup = root / ('layout.previous.' + subject.record_id(record))
+            subject.copy_layout(old, backup, record, bundle=True)
+            data = base / 'data'
+            data.mkdir()
+            (data / 'profile').write_bytes(b'synthetic')
+            self.assertIn('无需先卸载', original.setup_guidance(root))
+            self.assertFalse((root / subject.APP).exists())
+            subject.apply_layout(new, root)
+            subject.verify_layout(root, expected)
+            self.assertEqual(subject.read_record(root / subject.MARKER), expected)
+            self.assertEqual((data / 'profile').read_bytes(), b'synthetic')
+            self.assertNotIn('无需先卸载', original.setup_guidance(root))
+
+    def test_pending_uninstall_blocks_overwrite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = root / original.UNINSTALL
+            journal.write_bytes(b'pending')
+            self.assertIn('卸载中断', original.setup_guidance(root))
+            with patch.object(original, '_install_product') as install:
+                with self.assertRaisesRegex(RuntimeError, '上次卸载') as failure:
+                    original.install_product(root / 'setup', root)
+                install.assert_not_called()
+                self.assertIn('卸载中断', original.setup_failure('install', failure.exception))
+                self.assertEqual(journal.read_bytes(), b'pending')
+
+    def test_setup_errors_are_actionable_and_private(self):
+        locked = PermissionError('private')
+        locked.winerror = 32
+        for error, expected in [(locked, '占用'), (PermissionError('private'), '权限'),
+                                (OSError(28, 'private'), '磁盘'), (ValueError('private'), '保留文件'),
+                                (ValueError('REVIEW_PAYLOAD_UNTRUSTED'), '重新下载'),
+                                (RuntimeError('安装位置已有未知文件，已保留原文件'), '勿删除'),
+                                (original.PreparationError(45), '45')]:
+            with self.subTest(expected=expected):
+                text = original.setup_failure('install', error)
+                self.assertIn(expected, text)
+                self.assertNotIn('private', text)
+        self.assertIn('卸载未完成', original.setup_failure('uninstall', locked))
+
     def test_prepare_budget_new_runtime_and_redacted_failure(self):
         from subprocess import TimeoutExpired,CompletedProcess
         with tempfile.TemporaryDirectory() as directory:

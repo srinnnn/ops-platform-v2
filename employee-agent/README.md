@@ -1,5 +1,7 @@
 # 员工机客户端 · 设备连接与品牌复查
 
+[员工机安装、绑定与任务展示设计](../docs/employee-client-lifecycle.md)含两版交互样稿和验收清单。草稿中的新版提示尚未发布。
+
 [版本来源](version.py) · [安装包与下载入口核查](../docs/ADMIN-COVERAGE.md#progress)。当前源码和负责人确认的安装包为 0.3.1。[上海 SIT 下载页](https://rscsiyu-sit.baozun.com/downloads) 提供当前版本。不同安装包可能同为 0.3.1，请按下载页摘要和文件名区分。
 本分支的 Rituals 采集仅为候选，已分发安装包不包含此次变更。
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>员工机客户端 · 两版交互样稿</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1f7;color:#172840;font:14px/1.55 "Microsoft YaHei UI",sans-serif}
+nav,main,footer,header,.row,.line{display:flex;align-items:center;gap:12px}
+nav{justify-content:center;padding:18px;flex-wrap:wrap}main{align-items:flex-start;justify-content:center;flex-wrap:wrap;gap:24px;padding:0 14px 24px}
+h2{font-size:15px;margin:0 0 12px}h1{font-size:22px;margin:0 0 5px}small,aside{font-size:13px;color:#54657c}
+button,select{font:inherit;background:white;color:#254269;border:1px solid #cfdae7;border-radius:7px;padding:8px 15px;cursor:pointer}button:hover{border-color:#225bc8}button:focus-visible{outline:3px solid #75a8f9}
+.primary{background:#245bcb;color:white;border-color:#245bcb}article{max-width:100%;background:#fff;border:1px solid #ced8e6;border-radius:12px;box-shadow:0 6px 20px #2344680d;display:flex;flex-direction:column;overflow:hidden}
+section{max-width:100%}#a{width:540px;min-height:420px}#b{width:680px;min-height:548px}header,footer,.line{justify-content:space-between}
+header,footer{padding:16px 22px;flex-wrap:wrap}header{border-bottom:1px solid #e5ebf4}header b{font-size:16px}img{height:32px;width:36px;object-fit:contain}
+i{display:inline-block;background:#15996c;width:8px;height:8px;border-radius:50%;margin-right:6px}em{font-style:normal;color:#107850;font-size:13px}
+footer{background:#f8fafd;border-top:1px solid #e1e8f2;margin-top:auto}footer button,.link{color:#205bbd;padding:2px;background:none;border:0}
+.body{padding:20px 24px}.line{flex-wrap:wrap;gap:8px}.task{padding:20px 0}.pill{color:#1d59bd;background:#ebf2ff;padding:4px 10px;font-size:13px;border-radius:5px}
+p{margin:10px 0 16px;color:#4e6078}.bar{height:6px;border-radius:6px;background:#e7edf7;margin:14px 0 8px;overflow:hidden}.bar div{height:100%;width:60%;background:#2863d6}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0}.history{border-top:1px solid #e1e8f2;padding:12px 0 0;margin-top:16px}.history .line{padding:7px 0}
+#b .task{background:#f5f8fe;padding:16px 18px;margin:14px 0 0;border-radius:8px;border:1px solid #d9e5f9}
+.warn{color:#945000;background:#fff2d9}.dim{background:#e9edf4;color:#506079}
+@media(max-width:650px){.body,header,footer{padding:14px}h1{font-size:19px}.row{gap:6px}}
+@media(prefers-color-scheme:dark){body{background:#121a29;color:#f1f5ff}article,button,select{background:#1b273e;color:#e2edff}#b .task,footer{background:#243653}small,aside,p{color:#c0d0ea}em{color:#5ae1b8}footer button,.link{color:#99c1ff}article,#b .task,header,footer,.history{border-color:#384b68}}
+</style>
+<nav><b>交互样稿</b><small>均为示例数据，不连接业务系统</small>
+<label>场景 <select id="scene"></select></label><button id="reset">返回执行中</button></nav>
+<main><section><h2>A　轻量主窗　<small>540 × 420 起</small></h2><article id="a"></article></section>
+<section><h2>B　任务总览　<small>680 × 548 起</small></h2><article id="b"></article></section></main>
+<script>
+const scenes={
+ queued:['排队中','AF · 活动复查','等待这台电脑接收','本机尚未领取。请保持客户端开启，截止时间为今天 16:00。','查看任务','detail'],
+ offline:['连接中断','暂时无法接收任务','正在恢复连接','设备绑定已保留。网络恢复后自动核对任务状态，请勿重复提交。','检查连接','detail'],
+ expired:['已过期','AF · 活动复查','已超过领取时间','本机没有启动这笔任务。若仍需复查，请回到工作站重新创建。','去工作站','desk'],
+ run:['执行中','HCO · 活动复查','正在采集商品信息','已采集 36 / 60 件，核验与报告将在采集后进行。','查看任务','detail'],
+ bind:['首次绑定','连接这台电脑','等待公司账号确认','请在公司登录页核对员工身份和电脑名称。绑定后，只接收本人确认并指定到本机的任务。','去公司页面确认','confirm'],
+ confirm:['确认身份','确认绑定这台电脑？','等待本人确认','林悦 · 工号尾号 0826 · 运营电脑 02。仅在确认身份和电脑都正确后继续。','确认绑定','idle'],
+ idle:['等待任务','已准备好接收任务','自动接收已开启','在工作站创建任务并选中这台电脑，确认后将自动执行。','打开工作站','desk'],
+ login:['等待登录','HCO · 活动复查','需要登录商家后台','已保存采集进度。请在专用浏览器登录，确认成功后自动继续。','打开登录窗口','run'],
+ retry:['自动重试','HCO · 活动复查','启动前连接中断','已确认任务尚未启动，正在第 2 次重试，最多重试 3 次。','查看任务','detail'],
+ unknown:['结果待确认','HCO · 活动复查','任务回执尚未收到','上次运行结果仍在核实。请勿重复启动或解除绑定。','查看核实进度','detail'],
+ failed:['执行失败','HCO · 活动复查','启动前网络连接失败','已重试 3 次。请检查网络。确认任务未启动且仍有效后，方可重试。','检查连接','detail'],
+ done:['已完成','HCO · 活动复查','报告已归档','已核验 60 件商品，其中 2 件存在差异。','查看报告','desk'],
+ detail:['任务详情','任务详情','本机执行记录','示例任务 · 本机仅负责采集和回传，最终结论以工作站为准。','返回上一页','back'],
+ desk:['工作站入口','转到员工工作站','外部入口示意','实际使用时将打开本人有权访问的工作站页面。','返回上一页','back'],
+ repair:['安装修复','本机缺少主程序','需要重新安装','旧版备份目录仍在。请用工作站最新版重新安装，无需先卸载。','查看下载入口','desk'],
+ update:['更新可用','发现新版员工机','等待当前任务结束','任务完成后再提醒安装。保留设备绑定、个人配置和浏览器登录资料。','查看版本说明','desk'],
+ settings:['本机设置','林悦 · 工号尾号 0826','运营电脑 02','上海 SIT · 登录 Windows 后自动启动已开启。更换员工前需核实原任务已停止。','返回上一页','back']
+};
+const menu=document.querySelector('select');
+for(const [key,s] of Object.entries(scenes))menu.add(new Option(s[0],key));
+menu.value='run';const stack=['run'];
+function go(key){
+ if(key==='back'){if(stack.length>1)stack.pop()}else stack.push(key);
+ const k=stack.at(-1),[label,title,state,desc,action,next]=scenes[k];
+ menu.value=k;
+ const disconnected=['bind','confirm','repair','offline'].includes(k);
+ for(const id of ['a','b']){
+ const wide=id==='b',history=wide&&!disconnected&&['idle','run','done','retry','login','unknown','failed'].includes(k);
+ document.getElementById(id).innerHTML=`
+ <header><div class="row"><img src="../employee-agent/assets/baozun-rsc.png" alt=""><b>员工机客户端</b></div><small>上海 SIT　 ${disconnected?'未连接':'<em><i></i>已连接</em>'}</small></header>
+ <div class="body"><div class="line"><b>${disconnected?'当前 Windows 用户':'林悦　·　运营电脑 02'}</b>${disconnected?'':'<button class="link" data-to="settings">本机设置</button>'}</div>
+ <div class="task"><div class="line"><h1>${title}</h1><span class="pill ${['login','failed','unknown','repair','offline'].includes(k)?'warn':''}">${label}</span></div>
+ <b>${state}</b>${k==='run'?'<div class="bar"><div></div></div>':''}<p>${desc}</p>
+ <div class="actions"><button class="primary" data-to="${next}">${action}</button>${!disconnected&&next!=='back'&&next!=='desk'?'<button data-to="desk">打开工作站</button>':''}</div></div>
+ ${history?'<div class="history"><div class="line"><b>最近任务</b><button class="link" data-to="desk">全部执行记录 ›</button></div><div class="line">AF · 活动复查 <em>已完成　10:18</em></div><div class="line">HCO · 活动复查 <small>已过期　昨天</small></div></div>':''}</div>
+ <footer><aside>${disconnected?'个人数据保留在本机':k==='run'?'执行中关闭窗口会最小化':'登录自启与本次接收分别生效'}</aside><button data-to="update">版本与更新</button></footer>`;
+ }}
+menu.onchange=()=>go(menu.value);
+document.onclick=e=>{if(e.target.dataset.to)go(e.target.dataset.to)};
+document.getElementById('reset').onclick=()=>{stack.length=1;go('back')};
+go('back');
+</script></html>

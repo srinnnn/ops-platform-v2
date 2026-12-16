@@ -571,6 +571,8 @@ def install_product(source,root,*,upgrading=False,installer_source=None):
     from client_layout import PreparedLayout
     try:
         with _exclusive_product_change(root):
+            if (Path(root) / UNINSTALL).exists():
+                raise RuntimeError('上次卸载尚未完成')
             result = _install_product(source,root,upgrading=upgrading,installer_source=installer_source)
         return _desktop_result(root, result)
     finally:
@@ -716,6 +718,49 @@ def main(bundle_root=None, prepare_source=None, installer_source=None,*,payload_
     return 0
 
 
+def setup_guidance(root):
+    """Only choose copy here. The installer rechecks the layout under its lock."""
+    try:
+        if (root / UNINSTALL).exists():
+            return '上次卸载中断。请先选择「卸载」完成清理，再安装新版。'
+        if (root / UPGRADE).exists():
+            return '上次升级中断。选择「安装或升级」检查并恢复，再继续安装。'
+        if not (root / MARKER).exists():
+            if (root / APP).exists() or (root / '_internal').exists():
+                return '安装记录缺失，无法确认现有程序。请保留文件，联系管理员核对。'
+            if any(root.glob('layout.previous.*')):
+                return '没有找到主程序，旧版备份目录仍在。选择「安装或升级」重新安装，无需先卸载。'
+    except OSError:
+        return '无法读取安装目录。请联系管理员检查当前用户的访问权限。'
+    return '卸载时保留个人数据和浏览器登录信息。'
+
+
+def setup_failure(action, exc):
+    # Never echo arbitrary exception text, paths or account details in the UI.
+    if isinstance(exc, PreparationError):
+        return str(exc)
+    prefix = '卸载未完成。' if action == 'uninstall' else '安装未完成。'
+    code = getattr(exc, 'winerror', None)
+    if code in (32, 33):
+        return prefix + '文件正被占用。请等任务结束，退出客户端后重试。'
+    if code == 112 or isinstance(exc, OSError) and exc.errno == 28:
+        return prefix + '磁盘空间不足。请释放系统盘空间后重试。'
+    if isinstance(exc, PermissionError) or code == 5:
+        return prefix + '当前用户无法访问安装文件。请联系管理员检查文件权限。'
+    message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else ''
+    if message == '上次卸载尚未完成':
+        return prefix + '上次卸载中断。请先选择「卸载」完成清理，再安装新版。'
+    if message == '其他安装程序正在处理，请等它完成后重试。':
+        return prefix + message
+    if message in ('安装位置已有未知文件，已保留原文件', '安装运行文件已更改，已保留文件',
+                   '安装运行文件不完整或包含未知文件，已保留文件', '已有未登记暂存目录，已保留'):
+        return prefix + '本机文件与安装记录不符。请勿删除文件，联系管理员核对。'
+    if message in ('安装文件复制校验失败', '本次解包文件已更改，已停止安装', '本次解包清单已更改',
+                   'REVIEW_PAYLOAD_UNTRUSTED', 'REVIEW_PAYLOAD_CONTENT_CHANGED'):
+        return prefix + '安装文件校验失败。请从工作站重新下载完整安装包。'
+    return prefix + '暂时无法确认本机状态。请保留文件，联系管理员核对。'
+
+
 def graphical_install(source, root, prepare_source=None, installer_source=None):
     root = Path(root)
     import tkinter as tk
@@ -730,7 +775,7 @@ def graphical_install(source, root, prepare_source=None, installer_source=None):
     window.title("员工机客户端安装程序")
     frame = window_body(window, "员工机客户端", "安装与更新")
     heading(frame, "安装员工机客户端", "安装到当前 Windows 用户，无需接管你的日常浏览器。")
-    text = tk.StringVar(value="卸载时保留个人数据和浏览器登录信息。")
+    text = tk.StringVar(value=setup_guidance(root))
     surface = StatusSurface(frame, text, title="安装状态")
     busy = False
 
@@ -771,10 +816,8 @@ def graphical_install(source, root, prepare_source=None, installer_source=None):
         def work():
             try:
                 return execute(action)
-            except PreparationError as exc:
-                return str(exc)
-            except (OSError, ValueError, RuntimeError):
-                return "操作未完成，请联系管理员检查安装状态。"
+            except Exception as exc:
+                return setup_failure(action, exc)
 
         if prepare_source is None:
             finished(work())
@@ -786,10 +829,7 @@ def graphical_install(source, root, prepare_source=None, installer_source=None):
             results = queue.SimpleQueue()
 
             def run():
-                try:
-                    results.put(work())
-                except Exception:
-                    results.put("操作未完成，请联系管理员检查安装状态。")
+                results.put(work())
 
             def poll():
                 try:

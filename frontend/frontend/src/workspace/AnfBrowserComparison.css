@@ -48,3 +48,9 @@
 .anf-browser-result { margin-block: 12px; }
 .anf-browser-result details { margin-block: 4px; }
 .anf-browser-result summary { padding-block: 6px; cursor: pointer; color: var(--dw-link); }
+.anf-job-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.anf-browser-progress .dw-task-state[data-tone="neutral"] { color: var(--dw-muted); background: var(--dw-bg); }
+.anf-review-summary { font-size: 13px; margin-block: 12px; font-variant-numeric: tabular-nums; }
+.anf-review-peers { list-style: none; padding: 0; margin: 0; }
+.anf-review-peers > li { border-left: 2px solid var(--dw-line); padding-left: 10px; margin-block: 8px; line-height: 1.6; }
+.anf-review-pending { color: var(--dw-amber); }

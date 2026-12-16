@@ -11,7 +11,7 @@ type Props = {
   onRunning: (running: boolean) => void; onDenied: (cause: unknown) => void; onSubmitted?: () => void; onFailed?: (message: string) => void;
 };
 
-const pluginMissing = '请安装或更新“员工数字工作站 · 活动商品核对”插件，再刷新中台页面。';
+const pluginMissing = '请安装或更新“员工数字工作站”插件，再刷新中台和先锋工作台。';
 const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
 
@@ -32,7 +32,7 @@ async function exchange(signal: AbortSignal, job?: Job): Promise<boolean> {
     function receive(event: MessageEvent) {
       const m = event.data;
       if (event.source !== window || event.origin !== origin || m?.requestId !== id) return;
-      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.1.1');
+      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.2.0');
       if (job && m.type === 'OPS_ANF_JOB_ACK_V1' && typeof m.ok === 'boolean') finish(m.ok);
     }
     window.addEventListener('message', receive);
@@ -138,18 +138,24 @@ function ComparisonSession({scope, preview, activityId, taskName, busy, suspende
           await checkAccess();
           job = await lookup();
         }
+        if (delivered && job.status === 'QUEUED') {
+          setMessage('任务已排队，插件会在前一项结束后自动接单。可在复查工作台查看进度。');
+          onSubmitted?.();
+          return;
+        }
       }
       await checkAccess();
       if (job.status === 'QUEUED') throw new Error('任务已创建，尚未确认插件接单。请保持 Chrome 打开并重新连接原任务。');
-      if (job.status === 'FAILED') {
-        const failure = '商品核对已中断，原任务已保留。请核对登录、店铺与活动，重新读取原表后再建单。';
+      if (job.status === 'FAILED' || job.status === 'CANCELLED') {
+        const failure = job.status === 'CANCELLED' ? '任务已取消，可在复查工作台查看记录。' :
+          '商品核对已中断，原任务已保留。请到复查工作台核实并恢复原任务。';
         if (!onFailed) throw new Error(failure);
         onFailed(failure);
         return;
       }
       setAccepted(true);
       setMessage(job.status === 'COMPLETED' ? '核对已完成，请在复查工作台查看结果。' :
-        '任务已接收，可关闭建单页。请保留插件打开的进度页和先锋页面。');
+        '插件已接单，可以关闭建单窗口。请保持中台和先锋工作台打开。');
       onSubmitted?.();
     } catch (cause) {
       if (signal.aborted) return;
@@ -180,7 +186,7 @@ function ComparisonSession({scope, preview, activityId, taskName, busy, suspende
     <p><strong>{brand === 'ANF' ? 'AF' : 'HCO'}{valid && ' · ' + activityId}</strong>
       {' · '}{preview.sheets.filter(sheet => !sheet.is_baseline).map(sheet =>
         sheet.sheet_name + '（' + sheet.unique_count + ' 件）').join('、')}</p>
-    <p className="anf-browser-note">插件从先锋活动页面核对商品编号，无需员工机。不核对标签或活动冲突，不发送飞书提醒。</p>
+    <p className="anf-browser-note">插件在后台核对活动商品、时间和展示标签，无需员工机。请保持中台和先锋工作台登录，优惠能否叠加需人工确认。</p>
     {!valid && <p>请填写以 P 开头的活动编号，再核对原表范围。</p>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error}</p>}

@@ -2,12 +2,55 @@ import React from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {ApiError,coreRequest} from '../api/core';
+import * as reviewJobs from '../api/anfBrowserJobs';
 import PlatformDispatches from './PlatformDispatches';
 import DispatchSummary from '../admin/DispatchSummary';
 import type {Application} from './catalog';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
+
+const af='e4df136a99874a164cf5910e8f8921c9', hco='ac21743329a6a4f80f7be4438c19c5ef';
+const brands=[af,hco,'other'].map(brand_id=>({brand_id,name:brand_id,status:'ACTIVE',access_epoch:1,revision:1}));
+const review:Application={application_id:'p4-anf-hco-review',module_id:'P4',name:'活动复查',
+  actions:['view','execute','file.upload'],active:true,revision:1};
+
+it('执行记录随品牌切换，取消上次读取并隔离其他应用和品牌',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({items:[],next_cursor:''});
+  const jobs=vi.spyOn(reviewJobs,'listJobs').mockImplementation(async brand=>[{
+    brand,task_name:brand+'任务',activity_id:'P1',status:'CANCELLED',stage:'CANCELLED',
+    read:0,total:0,preparation_id:'example',preview_sha256:'a'.repeat(64),
+  }]);
+  const apps=[review,{...review,application_id:'report',module_id:'P1',name:'日报'}];
+  const show=(brand:string)=><PlatformDispatches brand={brand} brands={brands} apps={apps}/>;
+  const view=render(show(af));
+  expect(await screen.findByText('ANF任务')).toBeTruthy();
+  view.rerender(show(hco));
+  expect(screen.queryByText('ANF任务')).toBeNull();
+  expect(jobs.mock.calls[0][1].aborted).toBe(true);
+  expect(await screen.findByText('HCO任务')).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox',{name:'应用'}),{target:{value:'report'}});
+  expect(screen.queryByRole('region',{name:'活动复查记录'})).toBeNull();
+  expect(jobs.mock.calls[1][1].aborted).toBe(true);
+  expect(jobs.mock.calls.map(([brand])=>brand)).toEqual(['ANF','HCO']);
+});
+
+it('未指定品牌、非目标品牌、授权不足及非执行记录入口不查询插件任务',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({items:[],next_cursor:''});
+  const jobs=vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([]);
+  const props={brand:af,brands,apps:[review]};
+  const view=render(<PlatformDispatches {...props} ready={false}/>);
+  for(const override of [
+    {brand:''},{brand:'other'},{brands:[]},{planned:true},{searchable:true},{moduleId:'P4'},
+    {apps:[{...review,active:false}]},{apps:[{...review,module_id:'P1'}]},
+    ...review.actions.map(missing=>({apps:[{...review,actions:review.actions.filter(a=>a!==missing)}]})),
+  ]) {
+    view.rerender(<PlatformDispatches {...props} {...override}/>);
+    expect(screen.queryByRole('region',{name:'活动复查记录'})).toBeNull();
+  }
+  expect(jobs).not.toHaveBeenCalled();
+});
+
 it('任务筛选保留demo页签与独立数量，应用筛选在搜索区内且空目录不显示无效下拉',async()=>{
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[],next_cursor:'',counts:{all:6,pending:2,running:1,waiting:2,failed:1}});
   const app:Application={application_id:'report',module_id:'P1',name:'日报',actions:['view'],active:true,revision:1};

@@ -16,7 +16,7 @@ it('客户端下载有明确入口，不跳回首页且不把本机测试包当�
  expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
  expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.0/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
  expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json')).toBe(false);
- expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual(['/assets/anf-review/AF-HCO-SIT-0.1.1-4ab6fd47f066.zip']);
+ expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual(['/assets/anf-review/AF-HCO-SIT-0.2.0-d9ccddea7798.zip']);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
  expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
  expect(document.querySelector('.dw-brand-picker > label')).toBeNull();

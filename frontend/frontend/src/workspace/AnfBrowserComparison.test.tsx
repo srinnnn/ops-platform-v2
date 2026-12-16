@@ -65,7 +65,7 @@ const signal = () => new AbortController().signal;
 const flush = () => act(async () => {});
 async function start() {
   fireEvent.click(button());
-  receive('READY', sent('PING'), {version:'0.1.1'});
+  receive('READY', sent('PING'), {version:'0.2.0'});
   await flush();
   return sent('JOB');
 }
@@ -135,15 +135,15 @@ it('缺失、旧版、异源或重复消息不会创建任务', async () => {
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
   const ping = sent('PING');
-  receive('READY',ping,{version:'0.1.1'},{origin:'https://other.invalid'});
-  receive('READY',ping,{version:'0.1.1'},{source:null});
-  receive('READY','other',{version:'0.1.1'});
+  receive('READY',ping,{version:'0.2.0'},{origin:'https://other.invalid'});
+  receive('READY',ping,{version:'0.2.0'},{source:null});
+  receive('READY','other',{version:'0.2.0'});
   await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
   expect(screen.getByRole('alert').textContent).toContain('安装或更新');
   fireEvent.click(button());
   receive('READY',sent('PING'),{version:'0.1.0'});
   await flush();
-  receive('READY',ping,{version:'0.1.1'});
+  receive('READY',ping,{version:'0.2.0'});
   expect(screen.getByRole('alert').textContent).toContain('安装或更新');
   expect(fetcher).not.toHaveBeenCalled();
 });
@@ -172,7 +172,7 @@ it('送达失败只能连接原任务，禁止重建', async () => {
   await flush();
   expect(props.onSubmitted).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'查回并连接原任务'}));
-  receive('READY',sent('PING'),{version:'0.1.1'});
+  receive('READY',sent('PING'),{version:'0.2.0'});
   await flush();
   expect(props.onSubmitted).toHaveBeenCalledOnce();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET','GET']);
@@ -182,7 +182,7 @@ it('创建响应丢失只查回同一任务，不再 POST', async () => {
   fetcher.mockRejectedValueOnce(new TypeError('connection')).mockResolvedValueOnce(response(running));
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
-  receive('READY',sent('PING'),{version:'0.1.1'});
+  receive('READY',sent('PING'),{version:'0.2.0'});
   await flush();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET']);
   expect(props.onSubmitted).toHaveBeenCalledOnce();
@@ -193,7 +193,7 @@ it('中台重新核权时等待，原表变化后不提交', async () => {
   fireEvent.click(button());
   const ping = sent('PING');
   view.rerender(<AnfBrowserComparison {...props} suspended/>);
-  receive('READY',ping,{version:'0.1.1'});
+  receive('READY',ping,{version:'0.2.0'});
   await flush();
   localStorage.clear();
   view.rerender(<AnfBrowserComparison {...props}/>);
@@ -210,7 +210,7 @@ it.each(['unmount','pagehide','portal-auth-expired','brand','preview'])(
     else if (reason==='brand') view.rerender(<AnfBrowserComparison {...props} scope={{...scope,brand_id:'other'}}/>);
     else if (reason==='preview') view.rerender(<AnfBrowserComparison {...props} preview={{...preview,preview_sha256:'c'.repeat(64)}}/>);
     else act(()=>{window.dispatchEvent(new Event(reason));});
-    receive('READY',ping,{version:'0.1.1'});
+    receive('READY',ping,{version:'0.2.0'});
     await flush();
     expect(fetcher).not.toHaveBeenCalled();
     expect(props.onRunning).toHaveBeenLastCalledWith(false);
@@ -268,7 +268,7 @@ it('明确拒绝建单且查无记录时恢复原表操作，也可改用员工�
     .mockResolvedValueOnce(response({detail:'BROWSER_JOB_NOT_FOUND'},404));
   await prepare();
   fireEvent.click(button());
-  receive('READY',sent('PING'),{version:'0.1.1'});
+  receive('READY',sent('PING'),{version:'0.2.0'});
   await flush();
   expect(screen.getByText(/任务未创建/)).toBeTruthy();
   expect(button().disabled).toBe(false);
@@ -289,10 +289,10 @@ it.each([0,503,409])('建单结果不确定或查询返回通用 404 时不允�
     .mockResolvedValueOnce(response({detail:'BROWSER_JOB_NOT_FOUND'},404));
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
-  receive('READY',sent('PING'),{version:'0.1.1'});
+  receive('READY',sent('PING'),{version:'0.2.0'});
   await flush();
   fireEvent.click(screen.getByRole('button',{name:'查回并连接原任务'}));
-  receive('READY',sent('PING'),{version:'0.1.1'});
+  receive('READY',sent('PING'),{version:'0.2.0'});
   await flush();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET','GET']);
   expect(props.onRunning).toHaveBeenLastCalledWith(status!==409);
@@ -327,3 +327,43 @@ it('插件已接单但随后核对中断，保留文件允许重新读表，不�
   expect(props.onSubmitted).not.toHaveBeenCalled();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET']);
 });
+
+const simpleSheet = {name:'原表',valid:true,fields:{},headers:[],estimated_rows:3,error:null,
+  price_flag_options:[{value:'RL',count:3}]};
+function quickUpload(sheets: typeof simpleSheet[]) {
+  vi.spyOn(anf,'prepareAnfWorkbook').mockResolvedValue({...preview,sheets});
+  vi.spyOn(anf,'previewAnfWorkbook').mockResolvedValue(preview);
+  vi.spyOn(starts,'reviewComputers').mockResolvedValue([]);
+  render(<AnfReviewPreparation quick scope={scope} taskName="活动复查" plannedTime={null}
+    onSubmitted={props.onSubmitted} onBack={vi.fn()} onDenied={props.onDenied}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'), {target:{files:[new File(['fixture'], 'fixture.xlsx')]}});
+}
+it('单表且只有 RL 时上传即预览，确认后才按照品牌和活动编号创建一次',async()=>{
+  quickUpload([simpleSheet]);
+  await screen.findByText(/已选 原表/);
+  expect(anf.previewAnfWorkbook).toHaveBeenCalledWith(scope,expect.any(File),
+    expect.objectContaining({sheets:['原表'],filters:[{sheet_name:'原表',price_flags:['RL'],columns:[]}]}),
+    expect.any(AbortSignal),preparation);
+  expect(button().disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('活动编号'),{target:{value:' p33659 '}});
+  expect(button().disabled).toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(starts.reviewComputers).not.toHaveBeenCalled();
+  const task_name='AF 活动复查 P33659';
+  fetcher.mockResolvedValueOnce(response({...queued,task_name})).mockResolvedValueOnce(response({...running,task_name}));
+  const id=await start();
+  receive('JOB_ACK',id,{ok:true});
+  await flush();
+  expect(props.onSubmitted).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({...binding,task_name});
+});
+for(const sheets of [[simpleSheet,{...simpleSheet,name:'另一表'}],
+  [{...simpleSheet,price_flag_options:[...simpleSheet.price_flag_options,{value:'OTHER',count:2}]}]]) {
+  it('多工作表或多价格标记时不默认代选 '+sheets.length,async()=>{
+    quickUpload(sheets);
+    expect((await screen.findByRole('checkbox',{name:'原表'}) as HTMLInputElement).checked).toBe(false);
+    expect(anf.previewAnfWorkbook).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+}

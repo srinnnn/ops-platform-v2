@@ -220,7 +220,7 @@ Portal 核对品牌、应用、组件、文件版本、大小、SHA-256 和同�
 
 ### ANF/HCO 与 BAPE 跨电脑复查
 
-AF/HCO 使用原表创建时，先由 `GET /api/core/v1/me/device-bindings` 核对本人开启后台接收的在线电脑。确认创建后，仅在本页仍持有本次选择、任务和执行编号均回读一致时，向 `POST /api/core/v1/automation/my-review-starts` 提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。同一执行编号、同一选择可核对原回执。登记成功后无需再次打开员工机。模板、外链和恢复记录不能自动授权。
+AF/HCO 使用原表创建员工机复查任务时，先由 `GET /api/core/v1/me/device-bindings` 核对本人开启后台接收的在线电脑。确认创建后，仅在本页仍持有本次选择、任务和执行编号均回读一致时，向 `POST /api/core/v1/automation/my-review-starts` 提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。同一执行编号、同一选择可核对原回执。登记成功后无需再次打开员工机。模板、外链和恢复记录不能自动授权。
 
 员工打开 AF/HCO 原任务和本机授权确认页时先读 `GET /api/core/v1/me/review-collections/{task_id}`。仅 `QUEUED`、执行编号已核实、`start_status=MANUAL` 且未等待商家登录时显示手动入口。已登记、同店占用、过期或无法核实时不再授权。确认时状态变化则回看原任务。同一笔任务 `AUTH_EXPIRED` 且采集为 `WAITING_LOGIN` 时继续轮询，直到商家登录完成、任务终止或出现查询错误。
 
@@ -253,7 +253,7 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，五品牌共用下述通知规则。
 
-原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。仅当用户再次点击读取且确认原草稿为 `NOT_STAGED`、未冻结、身份及文件一致，才允许原键补传。可先选择已核对的工作表、标记与列，读取列值、预览与提交须等原件核验通过。其余状态不补传。筛选与预览沿现有接口传 `{preparation_id,selection}`，确认时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
+原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。仅当用户再次点击读取且确认原草稿为 `NOT_STAGED`、未冻结、身份及文件一致，才允许原键补传。可先选择已核对的工作表、标记与列，读取列值、预览与提交须等原件核验通过。其余状态不补传。筛选与预览沿现有接口传 `{preparation_id,selection}`，选择员工机执行时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。
 
 准备页的 AF 模板保存包含 `kind=af-hco-review`、`schema_version=1`、原参数与筛选列表头；模板不保存文件、账号或授权。草稿按员工和品牌带到原模板页，保存、归档或断线恢复均核对原提交记录。使用时重新选择原表并核对表头及本次预览。AF 详情独立展示原任务的采集、结论和归档状态，管理中心原三品牌监控保持现有契约。
 
@@ -298,8 +298,28 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 
 管理列表的可选 `recovery` 区分自动收尾、人工操作和无记录。耗时仅统计有凭据的停止登记至实际释放区间，缺失值不计零。电脑尾号来自原绑定，临时会话无法确认原机时留空。
 
-## AF / HCO 浏览器商品核对试用
+## AF / HCO 插件活动复查
 
-GET 和 POST /api/p4/v1/anf/browser-comparisons 沿用原表预览的 brand_id、application_id 和 shop_id。GET 通过 X-Anf-Preparation 与 X-Anf-Preview 检查本人草稿与预览，插件在采集前、回传前分别验证。POST 按现有 CSRF 规则传 preparation_id、preview_sha256、activity_id 和 capture。仅接收最多 4 MiB 的商品快照，核对店铺、页序、总量和首尾，按预览逐表计算商品差异。official 为 false，label_status 为 NOT_CHECKED。失败不写结果。
+`GET` 和 `POST /api/p4/v1/anf/browser-comparisons` 沿用原表预览的 `brand_id`、`application_id`、`shop_id` 与本人授权范围。AF 在接口中使用 `ANF`。写请求遵守现有 CSRF 规则，整个请求体上限为 4 MiB。插件任务和员工机冻结互斥。
 
-0.1.1 通过同一路径的 X-Anf-Job 区分操作。GET list 和 get 仅返回本人当前品牌店铺的任务摘要与指定任务详情。POST create 绑定草稿、预览、活动和名称，claim 采用一次领取标识，progress、finish、fail 仅允许有效领取者操作。采集前和回传前通过带 X-Anf-Claim 的 get 复核。进度页每 20 秒检查心跳，90 秒无上报视为中断。完成时服务端独立重算差异，结果仅归入商品核对记录。员工机冻结与插件任务互斥。
+### 任务操作
+
+`X-Anf-Job` 指定操作。每次写入均绑定 `preparation_id`、`preview_sha256` 和 `activity_id`。
+
+| 方法与操作 | 参数与回执 |
+| --- | --- |
+| GET `list`、`get` | 返回本人当前范围内的任务摘要或详情。`get` 用 `X-Anf-Preparation` 指定原任务。仅此操作可附加 `X-Anf-Claim`，此时须为同一领取者的运行中任务 |
+| POST `create` | 另传 `task_name`，原任务与名称绑定一致时读回已有状态。初始状态 `QUEUED`，尚未接单 |
+| POST `claim` | 附加本次 `claim_id`，以服务端确认 `RUNNING` 和领取标识为准。丢失回执时只用同一领取标识查询 |
+| POST `progress`、`finish`、`fail` | 仅有效领取者操作，附加 `claim_id`。进度传 `stage` 和可选的 `read`、`total`。完成提交 `capture`，确认 `COMPLETED` 并核对总数。中断上报 `FAILED` |
+| POST `cancel`、`resume` | 中台仅发送原任务绑定。取消等待或执行中的任务后为 `CANCELLED`，原领取失效。恢复仅适用于失败任务，沿用原准备记录，计数清零并返回 `QUEUED`，重新领取后完整采集。已取消任务不可恢复 |
+
+0.2.0 通过已打开的新版 Portal 工作台与先锋页面完成执行，不新增执行页。关闭建单所在标签页前必须保留另一个已登录的新版中台工作台及先锋。插件经工作台只调用 `get`、`claim`、`progress`、`finish`、`fail`，建单、取消和恢复由中台处理。插件送达回执不能代替服务端接单。等待领取超过 20 分钟或运行中超过 90 秒无有效上报，服务端按失败展示。执行阶段每 10 秒尝试同步进度，写入结果未知时读回原任务，不自动重放写入。
+
+### 采集与结果
+
+商品快照按店铺、活动、页序、总量及首尾编码校验。任务提交还要求商品编码唯一。新版插件按每批 100 条查询，将活动、同期活动、列表总数和采集核验耗时放入 `capture.evidence`。P4 按预览逐表核对商品差异，独立计算时间重叠（含端点）、共同商品数与相同的非空展示标签。具体限制见[先锋查询约定](../anf-extension/PIONEER_API.md)。
+
+- `result.review` 含 `activity`、`list_total`、`elapsed_ms`、`overlaps` 与 `label_validity`。同期活动保留活动编号、起止时间、展示标签及类型等信息，另有 `shared_count`、`same_label`、`rule_status`。不向报告回传同期商品明细。
+- `label_validity=UNCONFIRMED` 和 `rule_status=REVIEW_REQUIRED` 分别表示展示标签独立有效期和叠加规则待确认。保留 `official=false` 与 `label_status=NOT_CHECKED`，完成不代表优惠结算通过。
+- P4 复查工作台与执行记录按品牌展示同一组任务。历史结果缺少 `review` 时仅展示原商品差异。0.1.1 的独立进度页不参与新版执行。更早的即时预览不带 `X-Anf-Job`，使用 `X-Anf-Preparation` 与 `X-Anf-Preview` 核实预览，原结果不补录为任务。

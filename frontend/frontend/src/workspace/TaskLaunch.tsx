@@ -148,7 +148,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const [preparationError,setPreparationError]=useState('');
   const [plannedTime,setPlannedTime]=useState<string|null>(null);
   const [validationBusy,setValidationBusy]=useState(false);
-  const [anfPreparation,setAnfPreparation]=useState<{scope:string;taskName:string;plannedTime:string|null;notification?:NotificationPreference;preset?:AnfReviewPreset}>();
+  const [anfPreparation,setAnfPreparation]=useState<{scope:string;quick?:boolean;taskName:string;plannedTime:string|null;notification?:NotificationPreference;preset?:AnfReviewPreset}>();
   const [collectorPreparation,setCollectorPreparation]=useState<{scope:string;flow:ReviewFlow;application:Application}>();
   const [validationPending,setValidationPending]=useState<Submission|null>(null);
   const validationRequest=useRef<AbortController|null>(null);
@@ -324,7 +324,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       <Suspense fallback={<p role="status">正在打开复查准备…</p>}>
         <AnfReviewPreparation key={approvalScope} scope={{employee_id:employee,brand_id:brand,application_id:anfApplication,
           shop_id:brand==='e4df136a99874a164cf5910e8f8921c9'?'ANF0S01':'HCO0S01'}}
-          taskName={anfPreparation.taskName} plannedTime={anfPreparation.plannedTime}
+          quick={anfPreparation.quick} taskName={anfPreparation.taskName} plannedTime={anfPreparation.plannedTime}
           notification={anfPreparation.notification}
           preset={anfPreparation.preset} onSaveTemplate={preset=>navigate('/workspace/templates?'+new URLSearchParams({brand_id:brand}),
             {state:{workflowDraft:{employee_id:employee,brand_id:brand,application_id:anfApplication,name:anfPreparation.taskName,preset}}})}
@@ -402,6 +402,11 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
+    {anfReviewEnabled && !plannedTime && !templateId && !taskName.trim() && !validationPending &&
+      <button className="dw-button" type="button" disabled={sensitive||validationBusy}
+        onClick={()=>setAnfPreparation({scope:approvalScope,quick:true,taskName:'活动复查',plannedTime:null})}>
+        上传原表用插件复查（不发提醒）
+      </button>}
     <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(canOpenAnf&&!application?.actions.includes('file.upload'))||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else if(canOpenAnf)openAnfPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
   </footer>}
   </>;

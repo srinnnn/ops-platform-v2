@@ -1,15 +1,12 @@
 import React,{useEffect,useState} from 'react';
 import {DeskPageHeading} from '../layout/DigitalWorkspaceShell';
 import {useLocation} from 'react-router-dom';
-import AnfTaskRunner from '../workspace/AnfTaskRunner';
 import DeviceBindingApproval from './DeviceBindingApproval';
 import {deviceBindingRequest} from './deviceBindingNavigation';
 import {readEmployeeClientRelease,type EmployeeClientRelease} from './employeeClientRelease';
 
 // Only the verified same-origin release manifest can enable an installer link.
 export default function EmployeeClientDownload() {
-  const location = useLocation();
-  if (!location.search && location.hash === '#anf-job') return <AnfTaskRunner/>;
   return <Downloads/>;
 }
 
@@ -21,12 +18,12 @@ function Downloads() {
   return <>
     <DeskPageHeading title="员工机客户端" eyebrow="EMPLOYEE CLIENT" subtitle="选择本次工作需要的工具，连接上海 SIT。"/>
     {!hasBinding&&<section aria-label="AF 和 HCO 插件下载" className="dw-client-download">
-      <h2>员工数字工作站 · 活动商品核对</h2>
-      <p>上海 SIT 私人电脑试用版 0.1.1。适用于 AF 和 HCO，无需安装 Windows 客户端。</p>
-      <a className="dw-button" href="/assets/anf-review/AF-HCO-SIT-0.1.1-4ab6fd47f066.zip" download>下载 Chrome 插件（ZIP）</a>
-      <p>解压后，在允许安装本地扩展的 Chrome 中加载含 manifest.json 的文件夹。请保留文件夹，并刷新中台和先锋页面。</p>
-      <p>在复查工作台选择品牌，读取原表并核对范围，点击“创建商品核对任务”。接单后请保留插件打开的进度页和先锋页面。</p>
-      <p>SHA-256 <code>4ab6fd47f0662e626ae250239b5d71ed5a952e783cac3e7f33f3cf8b022d4de8</code></p>
+      <h2>员工数字工作站</h2>
+      <p>上海 SIT · Chrome 插件 0.2.0。适用于 AF 和 HCO 活动复查，无需员工机。</p>
+      <a className="dw-button" href="/assets/anf-review/AF-HCO-SIT-0.2.0-d9ccddea7798.zip" download>下载 Chrome 插件（ZIP）</a>
+      <p>解压后，在 Chrome 扩展管理中加载解压目录。只启用一个版本，保留目录并刷新中台和先锋工作台。</p>
+      <p>在 P4 复查工作台选择品牌，上传原表并确认活动编号。接单后可关闭建单窗口，请保持中台和先锋工作台打开。</p>
+      <p>SHA-256 <code>d9ccddea779825055d2468659377ba35c5f4c95cbba85799a74ebcba22490b3b</code></p>
     </section>}
     <section aria-label="客户端下载" className="dw-client-download">
       <h2>Windows 客户端</h2>

@@ -57,6 +57,6 @@ AF/HCO 的本机通信凭据每次启动独立生成。工具凭本人批准证�
 
 常规安装布局使用 `build.py` 生成 `release`，再依次运行 `packaging/make_slim_transport.py` 和 `packaging/build_compact_installer.py`；沿原内容去重机制打包，不引入第二客户端。安装清单覆盖父程序及 `_internal` 全部文件，原摘要固定的浏览器 Node 作为必需文件安装；AF/HCO 配套槽位与个人数据单独保留。完整安装包必须小于 60,000,000 字节，正式启动和完整安装耗时以本轮实际回执为准。
 
-## AF / HCO 浏览器商品核对试用
+## AF / HCO 活动复查插件
 
-上海 SIT 的 AF/HCO 浏览器商品核对从 /downloads 单独下载插件，无需启动 Windows 客户端。试用范围见 [浏览器核对说明](../frontend/anf-extension/README.md)。
+上海 SIT 的 AF 和 HCO 活动复查插件从中台 `/downloads` 单独下载，无需启动 Windows 客户端。版本和适用范围见 [员工数字工作站说明](../frontend/anf-extension/README.md)。

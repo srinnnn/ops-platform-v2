@@ -1,5 +1,7 @@
 import {taskTitle} from '../api/platformTasks';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
+import AnfJobHistory from './AnfJobHistory';
+import {anfApplication} from '../api/anfReview';
 import React,{useEffect,useRef,useState} from 'react';
 import {ApiError,coreRequest} from '../api/core';
 import DetailDrawer from '../admin/DetailDrawer';
@@ -50,6 +52,12 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const cursor=invalidFilter?'':cursors.at(-1)||'';
   const grants=JSON.stringify(visibleApps.map(a=>[a.application_id,a.revision,a.actions]).sort());
   const history=!moduleId && !planned && !searchable;
+  const reviewBrand=brand==='ac21743329a6a4f80f7be4438c19c5ef'?'HCO':
+    brand==='e4df136a99874a164cf5910e8f8921c9'?'ANF':null;
+  const showReviewHistory=history && ready && (!application || application===anfApplication) &&
+    brands.some(item=>item.brand_id===brand && item.status==='ACTIVE') &&
+    visibleApps.some(app=>app.module_id==='P4' && app.application_id===anfApplication &&
+      app.actions.includes('execute') && app.actions.includes('file.upload'));
   const otherStatus=otherHistoryStatuses.find(([value])=>value===status);
   const heading=moduleId?'该工作台的任务':searchable?'我的任务':planned?'待执行的计划':'我的平台派发记录';
   useEffect(()=>{
@@ -104,7 +112,9 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   function reset(){setPage(null);setCursors([]);setRetry(n=>n+1);}
   const applicationFilter=brand && !moduleId && visibleApps.length>0 ? <label className="dw-task-app-filter"><span className="dw-visually-hidden">应用</span><select aria-label="应用" value={selectedApplication} onChange={e=>{setApplication(e.target.value);reset();}}>
     <option value="">全部应用</option>{visibleApps.map(a=><option key={a.application_id} value={a.application_id}>{a.name}</option>)}</select></label> : null;
-  return <section className={searchable?"dw-home-task-panel":"dw-workstation-list"} aria-label={heading}>
+  return <>
+  {reviewBrand && showReviewHistory && <AnfJobHistory key={reviewBrand} brand={reviewBrand}/>}
+  <section className={searchable?"dw-home-task-panel":"dw-workstation-list"} aria-label={heading}>
     {!history && <div className={searchable?"dw-queue-head":undefined}><div><h2>{planned ? '即将执行' : heading}</h2>
     {planned && <p>服务端调度 · 浏览器关闭后仍应有效</p>}
     {searchable && <p>系统自动执行；只把需要你关注的事项放在这里。</p>}
@@ -175,5 +185,6 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
     </DetailDrawer>}
     {ready && cursor && <button className="dw-button" onClick={()=>{setPage(null);setCursors(list=>list.slice(0,-1));}}>上一页</button>}
     {ready && !invalidFilter && page?.next_cursor && <button className="dw-button" onClick={()=>{setCursors([...cursors,page.next_cursor!]);setPage(null);}}>下一页</button>}
-  </section>;
+  </section>
+  </>;
 }

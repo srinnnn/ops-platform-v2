@@ -4,8 +4,9 @@ import re
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Annotated, Literal
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -13,7 +14,7 @@ from starlette.datastructures import UploadFile
 from .file_archive import AF_HCO_SOURCE_EXPANDED_BYTES, MAX_FILE_BYTES, original_file_limit
 from .platform import digest, canonical
 from .stop_proof import strict_json
-from .tools.anf.anf.domain import ReviewError, compare_stage_products
+from .tools.anf.anf.domain import ReviewError, compare_products, compare_stage_products
 from .tools.anf.anf.workbooks import (
     ColumnFilter, SheetFilter, SheetProducts, inspect_workbook, read_filter_values, read_selected_sheets,
 )
@@ -21,6 +22,80 @@ from .tools.anf.anf.workbooks import (
 
 class Inspection(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
+
+
+ActivityID = Annotated[str, Field(pattern=r'^P[0-9]+$', max_length=80)]
+ProductCode = Annotated[str, Field(pattern=r'^[^#\s\p{Cc}][^\s\p{Cc}]*$', max_length=128)]
+PageCodes = Annotated[list[ProductCode], Field(min_length=1, max_length=100)]
+
+
+class BrowserPage(BaseModel, extra='forbid', strict=True):
+    number: int = Field(ge=1, le=10000)
+    codes: PageCodes
+
+
+class BrowserCapture(BaseModel, extra='forbid', strict=True):
+    brand: Literal['ANF', 'HCO']
+    shop_id: Literal['ANF0S01', 'HCO0S01']
+    activity_id: ActivityID
+    total: int = Field(ge=1, le=100000)
+    pages: list[BrowserPage] = Field(min_length=1, max_length=10000)
+    first_codes: PageCodes
+    last_codes: PageCodes
+
+    def verified_codes(self):
+        width = len(self.pages[0].codes)
+        if self.first_codes != self.pages[0].codes or self.last_codes != self.pages[-1].codes:
+            raise HTTPException(409, 'BROWSER_CAPTURE_INCOMPLETE')
+        seen, codes = set(), []
+        for number, page in enumerate(self.pages, 1):
+            fingerprint = tuple(page.codes)
+            if (page.number != number or fingerprint in seen
+                    or len(page.codes) != min(width, self.total - len(codes))):
+                raise HTTPException(409, 'BROWSER_CAPTURE_INCOMPLETE')
+            seen.add(fingerprint)
+            codes.extend(page.codes)
+        if len(codes) != self.total:
+            raise HTTPException(409, 'BROWSER_CAPTURE_INCOMPLETE')
+        return codes
+
+
+class BrowserPreview(BaseModel, extra='forbid', strict=True):
+    preparation_id: str = Field(pattern=r'^[A-Za-z0-9_-]{1,128}$')
+    preview_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+class BrowserComparison(BrowserPreview):
+    activity_id: ActivityID
+    capture: BrowserCapture
+
+
+def preview_digest(task, scope, selection, parsed):
+    return digest(dict(task_id=task['task_id'], employee_id=task['employee_id'], scope=scope,
+                       standard_sha256=task['standard_sha256'], selection=selection, parsed=parsed,
+                       rule_version='af-hco-review-rules-v1'))
+
+
+def compare_preview(entry, codes):
+    selection, rows = entry['selection'], entry['parsed']
+    baseline = selection.get('baseline_sheet')
+    if [row['sheet_name'] for row in rows] != selection['sheets'] + ([baseline] if baseline else []):
+        raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
+    sheets = []
+    size = 0
+    for row in (rows[:-1] if baseline else rows):
+        if baseline:
+            result = compare_stage_products(row['sheet_name'], baseline, rows[-1]['codes'],
+                                            row['codes'], row['new_codes'], codes)
+        else:
+            result = compare_products(row['sheet_name'], row['codes'], codes)
+        # A large capture can repeat its entire difference list across many sheets.
+        # Reject an oversized response as a whole instead of dropping differences.
+        size += len(canonical(result))
+        if size > 16 * 1024**2:
+            raise HTTPException(413, 'BROWSER_COMPARISON_TOO_LARGE')
+        sheets.append(result)
+    return sheets
 
 
 def register_anf_preparation(app, workspace, Sheet):
@@ -257,9 +332,7 @@ def register_anf_preparation(app, workspace, Sheet):
         captured = []
         result = prepare(original_bytes(task), task['_original_name'], scope, selected, operation, captured)
         if operation == 'preview':
-            result['preview_sha256'] = digest(dict(task_id=tid, employee_id=owner, scope=scope,
-                standard_sha256=task['standard_sha256'], selection=selected.model_dump(), parsed=captured,
-                rule_version='af-hco-review-rules-v1'))
+            result['preview_sha256'] = preview_digest(task, scope, selected.model_dump(), captured)
         # Match Core's JSON wire form before its strict committed-payload readback.
         entry = strict_json(canonical(dict(result=result, selection=selected.model_dump(), parsed=captured)))
         def record(current):
@@ -275,6 +348,61 @@ def register_anf_preparation(app, workspace, Sheet):
             bounded(current)
         workspace.state.mutate(tid, record)
         return result
+
+    def authorized_preview(request, owner, scope, ref):
+        from .pilot import AF_HCO_PROFILE_SCOPES, af_hco_review_task
+        if (scope['brand_id'], scope['shop_id']) != AF_HCO_PROFILE_SCOPES.get(scope['brand']):
+            raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+        task = preparation_task(request, ref.preparation_id, owner, scope)
+        if not af_hco_review_task(task):
+            raise HTTPException(404, 'TASK_NOT_FOUND')
+        if task.get('preparation_state') != 'DRAFT':
+            raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
+        if workspace.state.snapshot(task)['inputs']['state'] != 'VERIFIED':
+            raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
+        entries = [v for v in task.get('_preparation_results', {}).values()
+                   if v['result'].get('preview_sha256') == ref.preview_sha256 and v.get('parsed')]
+        if len(entries) != 1 or preview_digest(task, scope, entries[0]['selection'], entries[0]['parsed']) != ref.preview_sha256:
+            raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
+        return entries[0]
+
+    @app.get('/api/p4/v1/anf/browser-comparisons')
+    def authorize_browser_comparison(request: Request, response: Response):
+        owner, scope = query_scope(request)
+        try:
+            tid, = request.headers.getlist('x-anf-preparation')
+            preview, = request.headers.getlist('x-anf-preview')
+            ref = BrowserPreview(preparation_id=tid, preview_sha256=preview)
+        except ValueError:
+            raise HTTPException(422, 'INVALID_BROWSER_PREVIEW') from None
+        authorized_preview(request, owner, scope, ref)
+        response.headers['Cache-Control'] = 'no-store'
+        return dict(authorized=True, brand=scope['brand'], **ref.model_dump())
+
+    def browser_comparison(request, owner, scope, raw):
+        try:
+            body = BrowserComparison.model_validate(strict_json(raw))
+        except (ValueError, TypeError, RecursionError):
+            raise HTTPException(422, 'INVALID_BROWSER_CAPTURE') from None
+        capture = body.capture
+        if (scope['brand'] != capture.brand or scope['shop_id'] != capture.shop_id
+                or body.activity_id != capture.activity_id):
+            raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+        entry = authorized_preview(request, owner, scope, body)
+        sheets = compare_preview(entry, capture.verified_codes())
+        return Response(canonical(dict(activity_id=body.activity_id, preview_sha256=body.preview_sha256,
+                                       total=capture.total, sheets=sheets, label_status='NOT_CHECKED', official=False)),
+                        media_type='application/json', headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/p4/v1/anf/browser-comparisons')
+    async def compare_browser_products(request: Request):
+        owner, scope = await run_in_threadpool(query_scope, request)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 4 * 1024**2:
+                raise HTTPException(413, 'BROWSER_CAPTURE_TOO_LARGE')
+            raw.extend(chunk)
+        return await run_in_threadpool(browser_comparison, request, owner, scope, raw)
 
     @app.post('/api/p4/v1/anf/workbook-preparations')
     async def create_preparation(request: Request):

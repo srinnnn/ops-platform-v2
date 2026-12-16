@@ -36,7 +36,7 @@ it('同一请求并发点击只发一次；失响应显示原结果恢复，不�
 it('默认下载页面不加入批准组件，也不提供旧模拟安装包',async()=>{
  render(<MemoryRouter initialEntries={['/downloads']}><EmployeeClientDownload/></MemoryRouter>);
  expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
- expect(screen.queryByRole('button',{name:'确认连接此电脑'})).toBeNull();expect(screen.queryByRole('link',{name:/下载/})).toBeNull();expect(approveDevice).not.toHaveBeenCalled();
+ expect(screen.queryByRole('button',{name:'确认连接此电脑'})).toBeNull();expect(screen.queryAllByRole('link',{name:/下载/}).map(link=>link.textContent)).toEqual(['下载 Chrome 插件（ZIP）']);expect(approveDevice).not.toHaveBeenCalled();
 });
 it('下载页只有严格唯一挑战参数才允许确认，重复或额外参数拒绝',()=>{
  render(<MemoryRouter initialEntries={['/downloads?device_challenge='+challenge+'&device_name=电脑&device_challenge='+challenge]}><EmployeeClientDownload/></MemoryRouter>);

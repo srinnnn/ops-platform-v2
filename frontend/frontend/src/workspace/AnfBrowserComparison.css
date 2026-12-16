@@ -1,0 +1,23 @@
+.anf-browser-comparison {
+  margin-block: 16px;
+  padding-block: 16px;
+  border-block: 1px solid var(--dw-line);
+  overflow-wrap: anywhere;
+}
+.anf-browser-comparison h4 { margin: 0 0 8px; }
+.anf-browser-comparison p { margin: 6px 0; line-height: 1.55; }
+.anf-browser-comparison a { color: var(--dw-blue); text-underline-offset: 3px; }
+.anf-browser-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block: 12px; }
+.anf-browser-actions .dw-button { white-space: normal; min-height: 36px; }
+.anf-browser-comparison .anf-browser-actions button:disabled { cursor: not-allowed; color: var(--dw-muted); }
+.anf-browser-comparison [role="status"], .anf-browser-comparison [role="alert"] { margin-top: 12px; font-weight: 500; }
+.anf-review-preparation .anf-browser-comparison details { margin-block: 4px; }
+.anf-browser-comparison summary { padding-block: 6px; cursor: pointer; color: var(--dw-blue); }
+.anf-browser-codes {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--dw-bg);
+  padding: 8px 12px;
+  user-select: text;
+}

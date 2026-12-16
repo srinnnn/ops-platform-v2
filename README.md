@@ -151,3 +151,7 @@ bash scripts/base-system.sh
 - [计划维护与恢复标准](governance/zh-CN/remote-delivery-policy.md#maintenance) · [Planned maintenance and recovery](governance/en-US/remote-delivery-policy.md#maintenance)
 - **接口与数据**：[Core OpenAPI](backend/docs/openapi.json) · [Portal API 契约](frontend/docs/API_CONTRACT.md) · [Core 数据库说明](backend/docs/DATABASE.md) · [统一数据库说明](docs/DATABASE.md)
 - **历史记录**：[版本变更记录 CHANGELOG](docs/CHANGELOG.md) · [历史迁移治理](governance/zh-CN/migration.md) · [历史稳定性报告](docs/POST_MERGE_STABILIZATION_REPORT.md) · [早期六节点记录](docs/DIGITAL_WORKSTATION_ACCEPTANCE.md)
+
+## AF / HCO 浏览器商品核对试用
+
+AF 与 HCO 活动页面在原表预览后可用普通 Chrome 插件做只读商品核对。入口在员工机下载页，范围和验收边界见 [插件说明](frontend/anf-extension/README.md)。

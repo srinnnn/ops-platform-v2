@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "e7904070d5356589eee77c05a396bf494f27e652",
-  "source_commit": "e7904070d5356589eee77c05a396bf494f27e652",
-  "source_tree_id": "008ed2eae99b72851b6830104d684bde7ffecbb9",
+  "source_ref": "e87da164621096bf435c0fdaa32fc00dcfbeb6e6",
+  "source_commit": "e87da164621096bf435c0fdaa32fc00dcfbeb6e6",
+  "source_tree_id": "6c236f8180bd855dfd069599f640e607b5237128",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "fb3289e26c1db1dd3e19b04b1ce776a3895dc6fd",
+      "source_tree_id": "36fffe4cd2d88fdfefcdfeba513eda8e1961f86d",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "37d565f7a3f6cdb5a399b93e5d9a83f459a41cf3",
+      "source_tree_id": "e02dc231f31bb9800b30110ce4c33c5c6936ae03",
       "target_repository": "ops-p1-data",
       "target_branch": "codex/af-hco-p4-n13-15e7683",
       "target_base_sha": null,
@@ -4802,6 +4802,60 @@
     },
     {
       "component": "portal",
+      "path": "frontend/anf-extension/README.md",
+      "component_path": "anf-extension/README.md",
+      "mode": "100644",
+      "git_object_id": "33bb67d0b5fd8329a70f60ba0f5a314cade080b8",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/anf-extension/extension.test.mjs",
+      "component_path": "anf-extension/extension.test.mjs",
+      "mode": "100644",
+      "git_object_id": "70720943645d4952e66fe1faae8fc024ff3c394a",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/anf-extension/extension/manifest.json",
+      "component_path": "anf-extension/extension/manifest.json",
+      "mode": "100644",
+      "git_object_id": "c356d209b3b1e25ccd811a040dd0f2c9e010c798",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/anf-extension/extension/pioneer.js",
+      "component_path": "anf-extension/extension/pioneer.js",
+      "mode": "100644",
+      "git_object_id": "71ccf2f4e88eb1c56856d02de2071784a7925b4c",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/anf-extension/extension/portal.js",
+      "component_path": "anf-extension/extension/portal.js",
+      "mode": "100644",
+      "git_object_id": "ddf2519c3756aac092437453626e4e6e53964568",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/anf-extension/extension/relay.js",
+      "component_path": "anf-extension/extension/relay.js",
+      "mode": "100644",
+      "git_object_id": "c9f1b0f42cd33e0d1ce2e4bf9d6b3497b219de2f",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/deploy/af-hco-proxy.location",
       "component_path": "deploy/af-hco-proxy.location",
       "mode": "100644",
@@ -4814,7 +4868,7 @@
       "path": "frontend/deploy/core-base.location",
       "component_path": "deploy/core-base.location",
       "mode": "100644",
-      "git_object_id": "75d8e076b94f649dd4e6daf53bc82b3333d4cd6c",
+      "git_object_id": "099bea3b6e509b5faf99cea54f00dca8a121d55e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4877,7 +4931,7 @@
       "path": "frontend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "1c7d5acb26916a623c042aa01c1fd13ee98bbc25",
+      "git_object_id": "6821b5ca4dcb4e2dea2f325908490e1f8710d8a2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5090,6 +5144,15 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/public/assets/anf-review/AF-HCO-SIT-0.1.0-7cf5c11adf18.zip",
+      "component_path": "frontend/public/assets/anf-review/AF-HCO-SIT-0.1.0-7cf5c11adf18.zip",
+      "mode": "100644",
+      "git_object_id": "0f02a5d360a4115d95e61cd63466e0996f0f7c63",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/src/App.test.jsx",
       "component_path": "frontend/src/App.test.jsx",
       "mode": "100644",
@@ -5111,7 +5174,7 @@
       "path": "frontend/frontend/src/AppNavigation.test.jsx",
       "component_path": "frontend/src/AppNavigation.test.jsx",
       "mode": "100644",
-      "git_object_id": "ee1ae7dc12e1250ce5428ce0f5fed78f12da1d5d",
+      "git_object_id": "38d97203ce39a7cb192a621fe25abef7503e847b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5684,6 +5747,15 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/src/api/anfBrowserComparison.ts",
+      "component_path": "frontend/src/api/anfBrowserComparison.ts",
+      "mode": "100644",
+      "git_object_id": "ed518afb8d134398515a43a0a9cb2ebf06f70476",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/src/api/anfPreparedSubmission.test.ts",
       "component_path": "frontend/src/api/anfPreparedSubmission.test.ts",
       "mode": "100644",
@@ -5705,7 +5777,7 @@
       "path": "frontend/frontend/src/api/anfReview.ts",
       "component_path": "frontend/src/api/anfReview.ts",
       "mode": "100644",
-      "git_object_id": "7b1ba1f33c6bd005ba84314fcd5be4c399e16e0d",
+      "git_object_id": "8a6d12a85698ed8da1d4742ffb192843de825a15",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6839,7 +6911,7 @@
       "path": "frontend/frontend/src/downloads/DeviceBindingApproval.test.tsx",
       "component_path": "frontend/src/downloads/DeviceBindingApproval.test.tsx",
       "mode": "100644",
-      "git_object_id": "9fc361bfe36c4317d52bfd1b259bffbea8d912bf",
+      "git_object_id": "05fb47aceb72d95752e98a50ff805c607d1021c1",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6857,7 +6929,7 @@
       "path": "frontend/frontend/src/downloads/EmployeeClientDownload.tsx",
       "component_path": "frontend/src/downloads/EmployeeClientDownload.tsx",
       "mode": "100644",
-      "git_object_id": "b441c3350f5380f0e8dce67f6686f9d43fdd9761",
+      "git_object_id": "e814cf4d5128031c0aaaaf0d87dfe3b0dad85005",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6893,7 +6965,7 @@
       "path": "frontend/frontend/src/downloads/employeeClientRelease.test.tsx",
       "component_path": "frontend/src/downloads/employeeClientRelease.test.tsx",
       "mode": "100644",
-      "git_object_id": "1f521e2e57f553036b1183a58d50629c2b2db4d8",
+      "git_object_id": "88ad38fd71c4aaad9936c9def15a7b60d26b3c21",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7493,6 +7565,33 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/src/workspace/AnfBrowserComparison.css",
+      "component_path": "frontend/src/workspace/AnfBrowserComparison.css",
+      "mode": "100644",
+      "git_object_id": "e3909b4713f1b0afcf1cd391cc9fd3e661b3497d",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/AnfBrowserComparison.test.tsx",
+      "component_path": "frontend/src/workspace/AnfBrowserComparison.test.tsx",
+      "mode": "100644",
+      "git_object_id": "205a096d175ab993e0c83d038d88b61dcc4a5d51",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/AnfBrowserComparison.tsx",
+      "component_path": "frontend/src/workspace/AnfBrowserComparison.tsx",
+      "mode": "100644",
+      "git_object_id": "80de3b29b11b44254f29c4c5962ab525a52951a4",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/src/workspace/AnfReviewCollectionDetail.tsx",
       "component_path": "frontend/src/workspace/AnfReviewCollectionDetail.tsx",
       "mode": "100644",
@@ -7514,7 +7613,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.tsx",
       "mode": "100644",
-      "git_object_id": "4b9ab2228c1ce66f92c795921de1a1fc81e9a256",
+      "git_object_id": "a4c799da1a46e4a1d9502afdcc413501cc2e9c53",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11951,7 +12050,7 @@
       "path": "functions/p4/anf_preparation.py",
       "component_path": "p4/anf_preparation.py",
       "mode": "100644",
-      "git_object_id": "89950f3e343a754f763133c2012101c5430a159d",
+      "git_object_id": "9b5911c3cc5ac4572d7e63467c4c1bb7d4284d3f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -12770,7 +12869,7 @@
       "path": "functions/p4/tests/test_anf_preparation.py",
       "component_path": "p4/tests/test_anf_preparation.py",
       "mode": "100644",
-      "git_object_id": "416dbfcc819427c1ee4ae034e6140a76c01bacff",
+      "git_object_id": "b70a428d0bc3f39ee6e717374d8657645ce51dc6",
       "company_mode": null,
       "company_git_object_id": null
     },

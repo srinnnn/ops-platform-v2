@@ -388,3 +388,4 @@ export async function recoverFrozenAnfWorkbook(scope: AnfScope, preparation: Anf
   if (!task) throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
   return task;
 }
+export {request as requestAnf, query as anfScopeQuery};

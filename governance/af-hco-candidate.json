@@ -3,13 +3,13 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "7b42d668b340d2a53e979921f83ed4fac4387a9f",
-  "source_commit": "7b42d668b340d2a53e979921f83ed4fac4387a9f",
-  "source_tree_id": "ded1a6f0d28c61525fb890a135c1eb8c62fbc160",
+  "source_ref": "5e683a50e9e89ebe09014d3a739de65f76799ad0",
+  "source_commit": "5e683a50e9e89ebe09014d3a739de65f76799ad0",
+  "source_tree_id": "a5b386e6ee7624cedfd060c2324af5574b91421e",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "a61c948284d9fd5a8fb643cafd6a3493cafd1ba3",
+      "source_tree_id": "1d2a801feb0cd5e5840ee6495967f94abeef73b5",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -1223,7 +1223,7 @@
       "path": "backend/docs/openapi.json",
       "component_path": "docs/openapi.json",
       "mode": "100644",
-      "git_object_id": "8585b105e8d08e7ae3e5e8a26e0f0e69fada321f",
+      "git_object_id": "ff9aa6f19f08be9167409587fc6e1d0d02dbec44",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -3185,7 +3185,7 @@
       "path": "backend/internal/core/review_collection_schema.go",
       "component_path": "internal/core/review_collection_schema.go",
       "mode": "100644",
-      "git_object_id": "54480741651baabc0fd3149340a65a8d76ea3726",
+      "git_object_id": "0e10671dd38be8641adbefe3ffe854c3faebe3cc",
       "company_mode": null,
       "company_git_object_id": null
     },

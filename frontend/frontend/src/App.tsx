@@ -52,7 +52,7 @@ function AuthenticatedApplication() {
       if(location.pathname==='/p4/connect'&&releasedHandoff(location.hash))rememberPilotLogin(location.hash);
     }}/>;
   }
-  const resume=import.meta.env.MODE==='local-biore'?pendingLocalPreparationLogin(auth.user?.employee_id):null;
+  const resume=pendingLocalPreparationLogin(auth.user?.employee_id);
   const pendingPilot=pendingPilotLoginPath();
   const pilotResume=pendingPilot&&releasedHandoff(pendingPilot.slice(pendingPilot.indexOf('#')))?pendingPilot:null;
   const landing=pendingDeviceBindingLogin() ?? pilotResume ?? pendingReviewResult() ?? resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');

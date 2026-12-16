@@ -60,10 +60,10 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_nespresso_binding", "_nespresso_pending_capture", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
-        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
+        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "aape", "rituals", "nespresso") else {}),
     }
     if task.get("tool") == "rituals":
         result["batch_id"] = task["parameters"]["pdf_confirmation"]["batch_id"]
@@ -137,11 +137,13 @@ def projection(task):
         "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
         "schedule_id", "scheduled_for", "schedule_status", "preparation_state", "prepared_input_sha256",
     )
-    if task.get("tool") == "rituals":
+    if task.get("tool") in ("rituals", "nespresso"):
         keys += ("operation", "batch_id", "capture_sha256", "dispatch_issued_at", "summary_version",
                  "identity", "created_at", "updated_at", "timing", "executionFinishedAt",
                  "deliveryFinishedAt", "result_receipt")
-    if task.get("tool") in ("rapido", "columbia", "bape"):
+    if task.get("tool") == "aape":
+        keys += ("dispatch_issued_at",)
+    if task.get("tool") in ("rapido", "columbia", "bape", "aape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
                  "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
@@ -160,7 +162,7 @@ class LocalPilotState:
         self.store.db.close()
 
     def create(self, owner, key, fields):
-        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape", "aape", "nespresso"):
             fields = {**fields, "summary_version": "p4-review-v2"}
         try:
             task = self.store.create(owner, key, fields, state="AWAITING_ORIGINAL")
@@ -276,7 +278,7 @@ class CorePilotState:
         pass
 
     def create(self, owner, key, fields):
-        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape", "aape", "nespresso"):
             fields = {**fields, "summary_version": "p4-review-v2"}
         if self.enrolled_review_profile and fields.get("tool") == "rituals":
             # The retained PDF handler calls create() only after the operator confirms.
@@ -409,7 +411,7 @@ class CorePilotState:
             raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID") from exc
         return {"items": items, "next_cursor": None if cursor is None else int(cursor)}
 
-    def stage(self, task, phase, ref, item, files):
+    def stage(self, task, phase, ref, item, files, *, reserve=None):
         role, name, mime, size, fingerprint = archive_metadata(item)
         wanted = {
             "object_id": item.object_id, "role": role, "name": name, "mime": mime,
@@ -418,6 +420,9 @@ class CorePilotState:
         operation = str(uuid4())
 
         def stage(current):
+            # A capture reservation and its immutable file operation share one Core revision.
+            if reserve is not None:
+                reserve(current)
             archive = current["_pilot_archive"]
             pending = archive.get(phase)
             if pending is None or pending["state"] == "NOT_STAGED":
@@ -448,6 +453,13 @@ class CorePilotState:
             file_id = files.recover(task, item) if content is None else files.archive(
                 task, {**item, "upload_key": item["operation_id"]}, content,
             )
+            if (file_id is None and content is None and phase == "output"
+                    and task.get("tool") == "nespresso" and "_nespresso_pending_capture" in task):
+                # recover() returns None only for Core's explicit ARCHIVE_RECEIPT_NOT_FOUND.
+                # archive() verifies the rebuilt hash and rechecks the same operation before PUT.
+                from .nespresso_routes import rebuild_package
+                content = rebuild_package(task, item, files.transport)
+                file_id = files.archive(task, {**item, "upload_key": item["operation_id"]}, content)
             if file_id is None:
                 failure = "FILE_RESUBMISSION_REQUIRED"
         except (FileArchiveError, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
@@ -465,6 +477,13 @@ class CorePilotState:
             if file_id is not None:
                 old["file_id"] = file_id
                 saved["state"] = "VERIFIED"
+                if phase == "output" and current.get("tool") == "nespresso":
+                    current.pop("_nespresso_pending_capture", None)
+                    current["deliveryFinishedAt"] = stamp()
+                    current["timing"]["deliveryMs"] = max(0, round(1000 * (
+                        datetime.fromisoformat(current["deliveryFinishedAt"].replace("Z", "+00:00"))
+                        - datetime.fromisoformat(current["executionFinishedAt"].replace("Z", "+00:00"))
+                    ).total_seconds()))
             saved["error"] = failure
 
         return self.snapshot(self.mutate(task["task_id"], record))

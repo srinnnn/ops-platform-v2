@@ -20,6 +20,18 @@ class ProtocolError(ValueError):
 
 
 def execution_scope(raw, receipt=False):
+    return _price_scope(raw, receipt, APP)
+
+
+def aape_execution_scope(raw, receipt=False):
+    from .aape_scope import APP as AAPE_APP, registration
+    scope = _price_scope(raw, receipt, AAPE_APP)
+    if (scope["brand_id"], scope["store_id"]) != registration():
+        raise ProtocolError(422, "AAPE_STOP_SCOPE_INVALID")
+    return scope
+
+
+def _price_scope(raw, receipt, application_id):
     ids = ('task_id','execution_id','brand_id','store_id','resource_id','lease_id')
     numbers = ('resource_generation','fencing_token')
     required = {*ids,*numbers,'application_id','input_sha256'} | ({'local_run_id'} if receipt else set())
@@ -29,7 +41,7 @@ def execution_scope(raw, receipt=False):
         raise ProtocolError(422, 'BAPE_STOP_SCOPE_INVALID')
     if any(not isinstance(raw[k], int) or isinstance(raw[k], bool) or raw[k] <= 0 for k in numbers):
         raise ProtocolError(422, 'BAPE_STOP_SCOPE_INVALID')
-    if (raw['application_id'] != APP or not isinstance(raw['input_sha256'], str)
+    if (raw['application_id'] != application_id or not isinstance(raw['input_sha256'], str)
             or not re.fullmatch(SHA256_PATTERN, raw['input_sha256'])
             or receipt and (not isinstance(raw['local_run_id'], str) or not re.fullmatch(RUN_ID, raw['local_run_id']))):
         raise ProtocolError(422, 'BAPE_STOP_SCOPE_INVALID')
@@ -175,3 +187,27 @@ class CollectionReceiptState(StopReceiptState):
         backend = service.backend
         return (service.connection["state"] == "NOT_CONNECTED"
                 and all(getattr(backend, name) is None for name in ("context", "page", "_pw", "_lock")))
+
+
+class AapeCollectionReceiptState(CollectionReceiptState):
+    validate_scope = staticmethod(aape_execution_scope)
+
+    @classmethod
+    def read_closed(cls, root, signer, context, dispatched_at):
+        """A restarted worker can only replay an already signed, task-bound receipt."""
+        from .stop_proof import StopProofVerifier, TrustedSigner
+        expected = cls.validate_scope(context, receipt=True)
+        brand, key_id, credential = signer
+        tid = expected["task_id"]
+        if (brand != expected["brand_id"] or expected["local_run_id"] != tid
+                or root.resolve() != root or not root.is_dir()):
+            raise ValueError("AAPE_STOP_SCOPE_INVALID")
+        row = cls._read(root / (sha256(tid.encode()).hexdigest() + ".json"))
+        scope = {k: v for k, v in expected.items() if k != "local_run_id"}
+        if (row["scope"] != scope or row["run_id"] != tid or row["batch_id"] != tid
+                or row["request_sha256"] != sha256(canonical({"task_id": tid})).hexdigest()):
+            raise ValueError("AAPE_STOP_SCOPE_INVALID")
+        signer_scope = (brand, expected["application_id"], expected["store_id"])
+        verifier = StopProofVerifier({key_id: TrustedSigner(signer_scope, credential)})
+        verifier.verify(row["receipt"], expected, dispatched_at=dispatched_at)
+        return row["receipt"]

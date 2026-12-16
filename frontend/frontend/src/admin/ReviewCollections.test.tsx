@@ -7,6 +7,15 @@ afterEach(()=>{cleanup();vi.resetAllMocks();});
 const scope={brand:'fixture-brand',from:'2026-12-09',to:'2026-12-10'};
 const row={task_id:'a'.repeat(32),brand_id:scope.brand,application_id:'p4-bape-price-verification',employee_id:'fixture-employee',state:'COMPLETED',operation:'price_review',shop_id:'fixture-shop',outcome:'FAIL',binding_state:'BOUND',collection:{state:'COMPLETE'},timing:{executionMs:12,deliveryMs:null}};
 const summary={source_state:'AVAILABLE',total:25,outcomes:{PASS:20,FAIL:1,UNKNOWN:4},exception_count:1};
+it.each(['p4-biore-review','p4-aape-price-verification','p4-nespresso-price-review'])('%s 核验不完整仍可读回监控',async application=>{
+  const item={...row,application_id:application,outcome:'INCOMPLETE'};
+  const stats={...summary,total:26,outcomes:{...summary.outcomes,INCOMPLETE:1}};
+  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?stats:{source_state:'AVAILABLE',items:[item],next_cursor:null});
+  render(<ReviewCollections scope={{...scope,application}}/>);
+  expect(await screen.findByText('26')).toBeTruthy();
+  expect(screen.getByText('核验不完整').nextElementSibling?.textContent).toBe('1');
+  expect(screen.getByText('不完整')).toBeTruthy();
+});
 it('分页读取不缩小总量，未知耗时留空，详情沿同一品牌范围读取',async()=>{
   vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:path.includes('/'+row.task_id+'?')?row:{source_state:'AVAILABLE',items:[row],next_cursor:path.includes('cursor=')?null:'page-two'});
   render(<ReviewCollections scope={scope}/>);

@@ -102,6 +102,18 @@ class Worker:
         ) != (task_id, execution_id, *self.scope):
             raise ExecutionReconciliationRequired("RESULT_READBACK_SCOPE_MISMATCH")
         try:
+            if self.scope[1] == "p4-aape-price-verification":
+                from .aape_scope import registration
+                from .core_files import digest as result_digest
+                fact = task["review_result"]
+                if (not task.get("stop_proof_required") or task["tool"] != "aape"
+                        or (task["brand_id"], task["shop_id"]) != registration()
+                        or fact["producer"] != "FUNCTIONS" or fact["result_sha256"] != report["result_sha256"]
+                        or fact["result_sha256"] != result_digest(task["result"])
+                        or fact["standard_sha256"] != task["standard_sha256"]
+                        or fact["capture_sha256"] != task["capture_sha256"]
+                        or fact["complete"] != task["result"]["complete"] or fact["outcome"] != task["result"]["outcome"]):
+                    raise ValueError("AAPE_RESULT_READBACK_MISMATCH")
             expected_receipt = {
                 "task_id": task_id,
                 "execution_id": execution_id,
@@ -126,6 +138,8 @@ class Worker:
             ):
                 raise ValueError("RESULT_READBACK_MISMATCH")
             verified_output = {"file_id": _id(files[0]["file_id"]), "sha256": digest, "size": size}
+            if self.scope[1] == "p4-aape-price-verification":
+                verified_output["dispatch_issued_at"] = task["dispatch_issued_at"]
             if task.get("stop_proof_required") is True:
                 if not SHA256.fullmatch(task["standard_sha256"]):
                     raise ValueError("STOP_PROOF_INPUT_HASH_MISSING")
@@ -139,12 +153,17 @@ class Worker:
 
     def record_stop_proof(self, pending, assignment):
         context = pending["verified_output"].get("stop_context")
+        if self.scope[1] == "p4-aape-price-verification" and (
+                not context or pending.get("stop_proof_missing")
+                or self.local is None and not (pending.get("stop_proof") or pending.get("stop_proof_receipt"))):
+            raise ExecutionReconciliationRequired("AAPE_STOP_PROOF_UNCONFIRMED")
         if context is None or pending.get("stop_proof_missing") or pending.get("stop_proof_receipt"):
             return
         if "stop_proof" not in pending:
             path = {
                 "p4-anf-hco-review": "/api/p4-stop-receipts",
                 "p4-bape-price-verification": "/api/v1/brands/BAPE/prices/p4-stop-receipts",
+                "p4-aape-price-verification": "/api/v1/brands/AAPE/prices/p4-stop-receipts",
             }[self.scope[1]]
             response = self.local.post(path, json=context)
             if response.status_code == 409:
@@ -158,6 +177,8 @@ class Worker:
                     # The next bounded worker poll uses the same durable result and does not rerun the tool.
                     raise RuntimeError("P4_STOP_NOT_CONFIRMED")
             if response.status_code in {404, 409, 503}:
+                if self.scope[1] == "p4-aape-price-verification":
+                    raise ExecutionReconciliationRequired("AAPE_STOP_PROOF_UNCONFIRMED")
                 pending["stop_proof_missing"] = True
                 persist(self.journal, pending)
                 return
@@ -229,8 +250,16 @@ class Worker:
         }
         persist(self.journal, pending)
 
+    def check_resume(self, pending):
+        resume = getattr(self, "resume_execution_id", None)
+        if resume and (pending.get("assignment", {}).get("execution_id") != resume
+                       or (self.scope[1] == "p4-aape-price-verification" and (
+                           not isinstance(pending.get("report"), dict) or not pending["report"].get("result_id")))):
+            raise ExecutionReconciliationRequired("ORIGINAL_REVIEW_REQUIRED")
+
     def step(self):
         pending = json.loads(self.journal.read_text("utf8")) if self.journal.exists() else {}
+        self.check_resume(pending)
         if not pending:
             if not self.online(self.local):
                 return

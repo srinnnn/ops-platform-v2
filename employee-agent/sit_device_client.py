@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 import re
 import secrets
 import ssl
@@ -15,6 +16,30 @@ import urllib.parse
 import urllib.request
 
 from device_identity import DeviceIdentity, SIT_ORIGIN, _validate
+
+def _pilot_capability():
+    from review_link import COLLECTOR_BRANDS
+    biore = 'p4-biore-review'
+    scopes = [(COLLECTOR_BRANDS[biore], biore, 'biore-official')]
+    for name, app in [('AAPE', 'p4-aape-price-verification'), ('NESPRESSO', 'p4-nespresso-price-review')]:
+        scopes.append((os.getenv(f'OPS_P4_{name}_BRAND_ID', ''), app, os.getenv(f'OPS_P4_{name}_SHOP_ID', '')))
+    active = [key for scope in scopes if (key := _verified_scope(*scope))]
+    return {'pilot_scopes': active} if active else {}
+
+
+def _verified_scope(brand, app, shop):
+    from review_link import validate_dispatch_link
+    if not re.fullmatch('[a-f0-9]{32}', brand) or not shop:
+        return None
+    try:
+        validate_dispatch_link('ops-p4-review://start?' + urllib.parse.urlencode(
+            dict(brand_id=brand, application_id=app, task_id='a' * 32)))
+        from p4_components import verify_pickup_configuration
+        verify_pickup_configuration(app)
+    except (ValueError, RuntimeError, ImportError, OSError, KeyError, TypeError):
+        return None
+    return hashlib.sha256('\0'.join((brand, app, shop)).encode()).hexdigest()
+
 
 _REDEEM = "/api/core/v1/device-bindings/redeem"
 _LIMIT = 65536
@@ -243,7 +268,7 @@ class SITDeviceClient:
         challenge = _proof_digest(proof)
         validate = validate_dispatch_link
         try:
-            reply = self._request("POST", path, {"code_challenge": challenge, "pilot_auto": True}, identity)
+            reply = self._request("POST", path, {"code_challenge": challenge, "pilot_auto": True, **_pilot_capability()}, identity)
         except _LegacyReviewPoll:
             # Older Core rejects unknown fields before recording presence or allocating a grant.
             validate = validate_native_review_link

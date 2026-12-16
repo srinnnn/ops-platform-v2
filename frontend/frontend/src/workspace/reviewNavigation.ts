@@ -9,7 +9,7 @@ type LocalPreparation = {
 };
 
 function readPreparation(employee?:string): LocalPreparation|null {
-  if (import.meta.env.MODE !== 'local-biore' || !employee) return null;
+  if (!employee) return null;
   try {
     const value = JSON.parse(sessionStorage.getItem(preparationKey) ?? 'null') as LocalPreparation|null;
     if (value?.owner === employee && referenceId(value.id) &&
@@ -59,7 +59,7 @@ export function saveReviewLogin(employee:string, taskId:string) {
   try { sessionStorage.setItem(key, JSON.stringify([employee,taskId])); } catch { /* Storage is optional. */ }
 }
 
-function localReviewLocation(search:Record<string,string>) {
+export function localReviewLocation(search:Record<string,string>) {
   return '/workspace/create?' + new URLSearchParams({
     brand_id:bioreBrand,application_id:bioreApp,module:'P4',task_entry:'biore',...search,
   });

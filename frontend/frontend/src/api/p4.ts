@@ -25,6 +25,7 @@ export interface ReviewTask {
   employee_id: string;
   state?: string;
   calculation_owner?: 'functions';
+  employee_collection?: boolean;
   standard_sha256?: string;
   source?: SourceFile & Partial<Upload>;
   input_manifest_ref?: string | null;
@@ -108,8 +109,14 @@ async function request(
     window.dispatchEvent(new CustomEvent('portal-auth-expired'));
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
-    if (response.status === 409 && path.endsWith('/source-review') && failure?.detail?.code === 'BIORE_SOURCE_RECEIPT_CONFLICT')
-      throw Error('重采数据与此前提交的原件不一致，已保留原件。请重新领取采集单查看待补项目。');
+    if (write && path.endsWith('/source-review')) {
+      if (failure?.outcome === 'UNKNOWN' || failure?.error?.outcome === 'UNKNOWN')
+        throw new ApiError(response.status, 'HTTP_' + response.status, '', 'UNKNOWN');
+      if (response.status === 409 && failure?.detail?.code === 'BIORE_SOURCE_RECEIPT_CONFLICT')
+        throw new BioreSourceRejected('重采数据与此前提交的原件不一致，已保留原件。请重新领取采集单查看待补项目。');
+      if (response.status === 413 && failure?.detail === 'FILE_SIZE_LIMIT')
+        throw new BioreSourceRejected('采集资料或核对报告过大，未保存。请缩小采集范围后重新提交。');
+    }
     if (response.status === 422 && /(?:^inputs|\/preview$|\/original$)/.test(path) && typeof failure?.detail === 'string')
       throw new Error(
         failure.detail === 'INVALID_WORKBOOK'
@@ -168,7 +175,7 @@ export async function taskDetail(id: string, employee: string, signal: AbortSign
   return task;
 }
 type SourceRow = {entry_id?: string; item_id?: string; sku_id?: string; module?: string; status: string; reason?: string};
-export type SourceReport = {sources:{merchant:string; oms:string}; report:{results:SourceRow[]; gift_rule_results?:SourceRow[]};
+export type SourceReport = {request_id?:string; sources:{merchant:string; oms:string}; report:{results:SourceRow[]; gift_rule_results?:SourceRow[]};
   retained_originals?: {source:'merchant'|'oms';item_id?:string}[]};
 export async function sourcePacket(task:ReviewTask, signal:AbortSignal) {
   const data = await request('tasks/'+encodeURIComponent(task.task_id)+'/source-review/requests',{},signal,{body:{}});
@@ -180,6 +187,7 @@ export async function sourcePacket(task:ReviewTask, signal:AbortSignal) {
       pending.includes('merchant')!==(data.entries.length>0)) throw invalid();
   return data;
 }
+export class BioreSourceRejected extends Error {}
 export async function sourceReport(task:ReviewTask, signal:AbortSignal, file?:File):Promise<SourceReport|null> {
   const path='tasks/'+encodeURIComponent(task.task_id)+'/source-review';
   if(file && (!file.size || file.size>3*1024*1024)) throw Error('请选择 3 MiB 以内的采集回执。');
@@ -189,6 +197,7 @@ export async function sourceReport(task:ReviewTask, signal:AbortSignal, file?:Fi
   const rowsValid=(rows:unknown)=>Array.isArray(rows) && rows.every(row=>row && typeof row.status==='string' &&
     [row.reason,row.item_id,row.sku_id,row.module,row.entry_id].every(v=>v===undefined||v===null||typeof v==='string'));
   if(data?.task_id!==task.task_id || data.standard_sha256!==task.standard_sha256 ||
+    (data.request_id!==undefined && (typeof data.request_id!=='string' || !/^[a-f0-9]{32}$/.test(data.request_id))) ||
     data.scope!=='seller_price_and_oms_order_gifts' || data.whole_task_complete!==false || data.archive_eligible!==false ||
     data.final_status!=='SOURCE_UNAUTHENTICATED' ||
     typeof data.sources?.merchant!=='string' || typeof data.sources?.oms!=='string' ||

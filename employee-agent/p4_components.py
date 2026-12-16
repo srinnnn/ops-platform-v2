@@ -15,8 +15,8 @@ COMPONENTS = {'worker': 'p4.pilot_worker', 'portable': 'p4.portable_review', 'na
 COLLECTOR_MODULES = (
     'pilot_worker', 'portable_review', 'native_host', 'core_files', 'file_archive',
     'web_device_worker', 'brand_capture_bridge', 'bape_employee', 'bape_client_runtime',
-    'bape_collector', 'bape_stop_protocol', 'collector_transport', 'collector_stop_receipts',
-    'stop_proof', 'core_service_files', 'rituals_device',
+    'bape_collector', 'bape_stop_protocol', 'aape_scope', 'collector_transport', 'collector_stop_receipts',
+    'stop_proof', 'core_service_files', 'rituals_device', 'biore_device', 'nespresso_device',
 )
 COLLECTOR_TOOL_FILES = ('__init__.py','catalog_export_browser.py','catalog_exports.py','domain.py',
                         'browser_session.py','price_browser.py','source-sha256.json')
@@ -241,7 +241,7 @@ def collector_browser(collectors, *, prepared_data=None, progress=None):
     return BrowserControl(data, collectors=loaded, verify_data=verify)
 
 
-def _bape_configuration(data):
+def _bape_configuration(data, *, aape=False, check_only=False):
     """Read existing scoped references and evidence; never provision private data."""
     from private_data import ensure_private_data_dir
     from browser_control import _reject_reparse
@@ -249,65 +249,108 @@ def _bape_configuration(data):
     from p4.tools.bape.client_collector.catalog_export_browser import CatalogExportBrowser
     from types import SimpleNamespace
     import secrets
+    if aape:
+        from p4.aape_scope import registration
+        brand_id, shop = registration()
+        brand = 'AAPE'
+    else:
+        brand_id, shop, brand = 'b3fcfcc319ba669fae2a92780cc62601', '22', 'BAPE'
     try:
         # A protected root nested in BASE data would violate its original child ACL guard.
-        owned = _reject_reparse(data.parent / 'bape-collector')
+        owned = _reject_reparse(data.parent / (brand.lower() + '-collector'))
         ensure_private_data_dir(owned, allow_create=False)
-        folder = data / 'collector-stop-signers' / 'bape'
+        folder = data / 'collector-stop-signers' / brand.lower()
         path = _reject_reparse(folder / 'signer.json')
         if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 4096:
             raise ValueError()
         raw = path.read_text(encoding='utf-8')
         value = json.loads(raw)
         if (set(value) != {'brand_id','store_id','key_id','key_file'} or
-                (value['brand_id'], value['store_id']) != ('b3fcfcc319ba669fae2a92780cc62601','22')):
+                (value['brand_id'], value['store_id']) != (brand_id,shop)):
             raise ValueError()
         key = _reject_reparse(Path(value['key_file']))
-        if not key.is_absolute() or not key.is_relative_to(folder) or configured_signer(raw,'22','') is None:
+        if not key.is_absolute() or not key.is_relative_to(folder) or configured_signer(raw,shop,'') is None:
             raise ValueError()
     except (ValueError, KeyError, TypeError, OSError, RuntimeError):
-        raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED') from None
+        raise ValueError(brand + '_CLIENT_CONFIGURATION_REQUIRED') from None
     try:
-        contract = CatalogExportBrowser(SimpleNamespace(runtime=owned,brand_code='BAPE',store_name='Bape商城'))._contract()
-        if contract['store_id'] != '22' or contract.get('container_format') != 'ZIP' or contract.get('exclusive_operator') is not True:
+        name = 'Bape商城'
+        if aape:
+            evidence = _reject_reparse(owned / 'catalog-export-contract.json')
+            if evidence.stat().st_nlink != 1 or evidence.stat().st_size > 65536:
+                raise ValueError()
+            name = json.loads(evidence.read_text(encoding='utf-8'))['store_name']
+        contract = CatalogExportBrowser(SimpleNamespace(runtime=owned,brand_code=brand,store_name=name))._contract()
+        if contract['store_id'] != shop or contract.get('container_format') != 'ZIP' or contract.get('exclusive_operator') is not True:
             raise ValueError()
     except Exception:
-        raise ValueError('BAPE_EXPORT_CONTRACT_REQUIRED') from None
-    return {'P4_BAPE_COLLECTOR_ROOT':str(owned), 'P4_BAPE_STOP_SIGNER_JSON':raw,
+        raise ValueError(brand + '_EXPORT_CONTRACT_REQUIRED') from None
+    if check_only:
+        return
+    return {f'P4_{brand}_COLLECTOR_ROOT':str(owned), f'P4_{brand}_STOP_SIGNER_JSON':raw,
             'P4_LOCAL_TOOL_BEARER':secrets.token_urlsafe(32)}
 
 
-def start_review(start_url, *, approved_verifier=None, stop=None, reservation=None, attempts=None):
+def verify_pickup_configuration(app):
+    """Do not offer an execution to a machine missing its private enrollment."""
+    from private_data import ensure_private_data_dir
+    root = _checked_component_root()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    if app == 'p4-aape-price-verification':
+        _bape_configuration(data, aape=True, check_only=True)
+    else:
+        from p4.collector_stop_receipts import configured_tool_signer
+        configured_tool_signer(data, app, lambda: ensure_private_data_dir(data, allow_create=False))
+
+
+def start_review(start_url, *, approved_verifier=None, stop=None, reservation=None, attempts=None, bound_grant=None):
     if approved_verifier is None:
         return _start_review(start_url)
     from review_adapter import _dispatch_owner
     from sit_device_client import _valid_proof
     from review_link import validate_dispatch_link, COLLECTOR_BRANDS
     scope = validate_dispatch_link(start_url)
-    if (scope['application_id'] not in COLLECTOR_BRANDS or not _valid_proof(approved_verifier)
+    if (scope['application_id'] not in (*COLLECTOR_BRANDS, 'p4-aape-price-verification') or not _valid_proof(approved_verifier)
             or stop is None or stop.is_set() or reservation is None):
         raise ValueError('INVALID_DEVICE_REVIEW_PROOF')
     logs = Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/p4-review/launches'
     with _dispatch_owner(logs, reservation):
-        return _start_review(start_url, approved_verifier=approved_verifier, stop=stop, attempts=attempts)
+        return _start_review(start_url, approved_verifier=approved_verifier, stop=stop, attempts=attempts, bound_grant=bound_grant)
 
 
-def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None):
+def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None, bound_grant=None):
     # Validate the original task scope before any Chrome process is launched.
     root = attempts.attempt(_checked_component_root) if attempts else _checked_component_root()
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
     from p4.portable_review import parse_start_url
     scope = parse_start_url(start_url)
-    if scope['application_id'] not in ('p4-bape-price-verification','p4-rapido-review','p4-columbia-review','rituals-price-audit'):
+    if scope['application_id'] not in ('p4-aape-price-verification', 'p4-bape-price-verification',
+            'p4-rapido-review', 'p4-columbia-review', 'rituals-price-audit', 'p4-nespresso-price-review', 'p4-biore-review'):
         raise ValueError('AF_HCO_REQUIRES_ISOLATED_REVIEW_CHILD')
     from private_data import ensure_private_data_dir
     data = ensure_private_data_dir(Path(os.environ['LOCALAPPDATA']) / 'OpsPlatformAgent/data', allow_create=False)
+    nespresso = scope["application_id"] == "p4-nespresso-price-review"
+    if nespresso and approved_verifier is None:
+        raise ValueError("NESPRESSO_MANAGED_DEVICE_REQUIRED")
     bape_config = _bape_configuration(data) if scope['application_id'] == 'p4-bape-price-verification' else None
-    collectors = prepare_collectors()
-    browser = collector_browser(collectors)
+    if scope['application_id'] == 'p4-aape-price-verification':
+        if approved_verifier is None:
+            raise ValueError('AAPE_MANAGED_DEVICE_REQUIRED')
+        bape_config = _bape_configuration(data, aape=True)
+    biore = scope['application_id'] == 'p4-biore-review'
+    if biore and approved_verifier is None:
+        raise ValueError('BIORE_MANAGED_DEVICE_REQUIRED')
+    if biore or nespresso or scope['application_id'] == 'p4-aape-price-verification':
+        from browser_control import BrowserControl
+        browser = BrowserControl(data, verify_data=lambda:ensure_private_data_dir(data, allow_create=False),
+                                 managed_extension=nespresso)
+    else:
+        browser = collector_browser(prepare_collectors())
     control = None
-    if scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', 'rituals-price-audit'):
+    if biore or nespresso or scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', 'rituals-price-audit'):
         from p4.collector_stop_receipts import CollectorStopControl, configured_tool_signer, SCOPES
         from device_identity import _dpapi
         def verify_private():
@@ -328,12 +371,28 @@ def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None
         context.new_page().goto(url, wait_until='domcontentloaded')
         return True
     if approved_verifier is not None:
+        from threading import Event
         from review_link import PORTAL
         from p4.portable_review import start_portable_review
         try:
             sessions = data / 'p4-sessions'
-            options = {}
-            if control is not None:
+            options = {'bound_grant':bound_grant} if bound_grant is not None else {}
+            if nespresso:
+                from p4.nespresso_device import browse
+                collectors = prepare_collectors()
+                options.update(collector_channel=sessions / "nespresso-collector.json",
+                               collector_launch_url="https://work.taobao.com/",
+                               collector_launch=lambda task, check: browse(browser, collectors, task, check))
+            elif biore:
+                from p4.biore_device import browser_capture
+                if stop is None:
+                    stop = Event()
+                def capture(packet, verify):
+                    scripts = ((root / 'biore-reads.json').read_bytes() if getattr(sys, 'frozen', False) else
+                               runpy.run_path(str(Path(__file__).with_name('build.py')))['biore_reads'](root))
+                    return browser_capture(browser, scripts, packet, verify)
+                options.update(collector_launch=capture)
+            elif control is not None:
                 if tool == 'rituals':
                     from p4.rituals_device import EXTENSION_ID as extension
                 else:
@@ -349,7 +408,8 @@ def _start_review(start_url, *, approved_verifier=None, stop=None, attempts=None
             if stop.is_set():
                 raise ValueError('PILOT_DEVICE_STOPPING')
             start_portable_review(scope, PORTAL, sessions, 'http://127.0.0.1:18769', '', stop,
-                                  approved_verifier=approved_verifier, browser_open=lambda *_: False,
+                                  approved_verifier=approved_verifier,
+                                  browser_open=open_page if approved_verifier is None else lambda *_: False,
                                   collector_control=control, bape_config=bape_config, **options)
         finally:
             browser.close()

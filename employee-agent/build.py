@@ -24,6 +24,24 @@ _NODE_BYTES = 99_791_176
 _PARENT_TCL_ZONES = ('Asia/Chongqing', 'Asia/Shanghai', 'UTC', 'GMT', 'Etc/UTC', 'Etc/GMT')
 
 
+def biore_reads(functions):
+    # Reuse the isolated read functions from the checked-in extension without shipping its local review engine.
+    source = functions / 'p4/tools/biore/app/extension/src'
+    seller = (source / 'worker.ts').read_text(encoding='utf-8')
+    reads = {'sellerAccessCheck': seller[seller.index('export async function sellerAccessCheck('):
+                                          seller.index('export async function couponAccessCheck(')],
+             'prices': (source / 'prices.ts').read_text(encoding='utf-8'),
+             'oms': (source / 'oms.ts').read_text(encoding='utf-8')}
+    compiler = """import {stripTypeScriptTypes} from 'node:module';
+import {readFileSync} from 'node:fs';
+const sources=JSON.parse(readFileSync(0,'utf8'));
+for(const k in sources) sources[k]=stripTypeScriptTypes(sources[k]).replaceAll('export async function','async function');
+process.stdout.write(JSON.stringify(sources));"""
+    return subprocess.run(
+        ['node', '--disable-warning=ExperimentalWarning', '--input-type=module', '-e', compiler],
+        input=json.dumps(reads).encode(), check=True, stdout=subprocess.PIPE).stdout
+
+
 def p4_assets(*,functions=None):
     functions = Path(functions) if functions is not None else ROOT.parent / 'functions'
     assembler = runpy.run_path(str(functions / 'delivery/p4/package-brand-collector.py'))
@@ -38,6 +56,14 @@ def p4_assets(*,functions=None):
         'files': [{'path': p, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
                   for p, raw in sorted(assets.items())]}, indent=2) + '\n').encode()
     files.update({'collectors/rituals/' + name: raw for name, raw in assets.items()})
+    # Loaded for an approved Nespresso assignment only. No native host grant.
+    directory = functions / 'p4/tools/nespresso/device'
+    for name in ('manifest.json', 'collector.mjs', 'automation.mjs',
+                 'browser-bridge.js', 'browser-ui.mjs', 'date-filter.mjs', 'date-range.mjs',
+                 'detail-metadata.mjs', 'dom-reader.mjs', 'fields.mjs', 'list-scope.mjs',
+                 'network-reader.mjs', 'read-guard.mjs', 'taobao-adapter.mjs'):
+        files['collectors/nespresso/' + name] = (directory / name).read_bytes()
+    files['biore-reads.json'] = biore_reads(functions)
     modules = set(COLLECTOR_MODULES)
     legacy = {
         'pilot_worker': {'run_af_hco_review_assignment': {'anf_archive','collection_schema','review_result_schema','tools.anf.anf.prepared_input'},

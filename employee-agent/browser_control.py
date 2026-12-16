@@ -45,7 +45,7 @@ def _reject_reparse(path):
 
 
 class BrowserControl:
-    def __init__(self, data_dir, chrome=None, headless=False, verify_data=None, collectors=None):
+    def __init__(self, data_dir, chrome=None, headless=False, verify_data=None, collectors=None, *, managed_extension=False):
         base = _reject_reparse(data_dir)
         default = (Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/User Data").resolve()
         resolved = base.resolve()
@@ -55,11 +55,15 @@ class BrowserControl:
         self.chrome = Path(chrome) if chrome else Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google/Chrome/Application/chrome.exe"
         self.headless = headless
         self.verify_data = verify_data
+        self._stop_unconfirmed = False
         self.collectors = collectors or {}
+        self.extension_support = managed_extension or bool(self.collectors)
         self.playwright = None
         self.context = None
 
     def start(self, timeout=15, *, extension_load_ms=None):
+        if self._stop_unconfirmed:
+            raise RuntimeError('COLLECTOR_BROWSER_STOP_UNCONFIRMED')
         if self.playwright is not None:
             raise RuntimeError("browser already started")
         if not self.chrome.is_file():
@@ -77,8 +81,8 @@ class BrowserControl:
             # Playwright's persistent launch uses the CDP pipe; no TCP debug port.
             self.context = self.playwright.chromium.launch_persistent_context(
                 str(self.profile), executable_path=str(self.chrome), headless=self.headless,
-                timeout=timeout * 1000, args=["--no-first-run"] + (["--enable-unsafe-extension-debugging"] if self.collectors else []),
-                **({'ignore_default_args':['--disable-extensions']} if self.collectors else {}))
+                timeout=timeout * 1000, args=["--no-first-run"] + (["--enable-unsafe-extension-debugging"] if self.extension_support else []),
+                **({'ignore_default_args':['--disable-extensions']} if self.extension_support else {}))
             if self.collectors:
                 session = self.context.browser.new_browser_cdp_session()
                 try:
@@ -102,6 +106,9 @@ class BrowserControl:
             raise
 
     def close(self):
+        if self._stop_unconfirmed:
+            raise RuntimeError('COLLECTOR_BROWSER_STOP_UNCONFIRMED')
+        self._stop_unconfirmed = True
         try:
             if self.context is not None:
                 self.context.close()
@@ -110,3 +117,4 @@ class BrowserControl:
             if self.playwright is not None:
                 self.playwright.stop()
                 self.playwright = None
+        self._stop_unconfirmed = False

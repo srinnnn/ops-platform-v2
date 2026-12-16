@@ -28,10 +28,61 @@ type reviewStart struct {
 // A separate, replaceable presence snapshot per device. A heartbeat alone
 // (including those from older clients) never opts a device into background work.
 func presenceKey(id string) string { return digest([]string{"core.review-start.presence.v1", id}) }
-func setReviewPresence(tx *gorm.DB, id string, enabled bool) error {
-	row := IdempotencyRecord{KeyHash: presenceKey(id), Owner: id, RequestHash: digest(enabled), Response: "false", CreatedAt: now()}
+func boundReviewCapability(brand, app string) string {
+	shop, _ := registeredPilotShop(brand, app)
+	if shop == "" {
+		return ""
+	}
+	return textHash(brand + "\x00" + app + "\x00" + shop)
+}
+
+// A heartbeat alone cannot establish support for the selected store.
+func supportsReviewPickup(tx *gorm.DB, id, brand, app string) error {
+	if app == anfHcoToolkitApp {
+		return nil
+	}
+	capability := boundReviewCapability(brand, app)
+	if capability == "" {
+		return fail("REVIEW_DEVICE_OFFLINE", 409)
+	}
+	return checkReviewPresence(tx, id, capability, true)
+}
+
+func checkReviewPresence(tx *gorm.DB, id, capability string, fresh bool) error {
+	var row IdempotencyRecord
+	query := tx.Where("key_hash = ? AND owner = ?", presenceKey(id), id)
+	if fresh {
+		query = query.Where("created_at > ?", now().Add(-reviewStartPresence))
+	}
+	if err := authorizationLookup(query.Take(&row).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+		return err
+	}
+	// Older single-store snapshots store only the capability digest.
+	if row.Response == "true" && (capability == "" || row.RequestHash == digest(capability)) {
+		return nil
+	}
+	var scopes []string
+	if json.Unmarshal([]byte(row.Response), &scopes) == nil && len(scopes) > 0 && row.RequestHash == digest(scopes) && (capability == "" || contains(scopes, capability)) {
+		return nil
+	}
+	return fail("REVIEW_DEVICE_OFFLINE", 409)
+}
+
+func setReviewPresence(tx *gorm.DB, id string, enabled bool, scopes []string) error {
+	row := IdempotencyRecord{KeyHash: presenceKey(id), Owner: id, RequestHash: digest(""), Response: "false", CreatedAt: now()}
 	if enabled {
 		row.Response = "true"
+		if len(scopes) == 1 {
+			row.RequestHash = digest(scopes[0])
+		}
+		if len(scopes) > 1 {
+			data, err := json.Marshal(scopes)
+			if err != nil {
+				return err
+			}
+			row.Response = string(data)
+			row.RequestHash = digest(scopes)
+		}
 	}
 	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key_hash"}}, DoUpdates: clause.AssignmentColumns([]string{"created_at", "response", "request_hash"})}).Create(&row).Error
 }
@@ -56,7 +107,7 @@ func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bo
 	if res.State != "READY" || res.LastHeartbeat == nil || now().Sub(*res.LastHeartbeat) > time.Duration(a.Config.HeartbeatSeconds)*time.Second {
 		return fail("REVIEW_DEVICE_OFFLINE", 409)
 	}
-	return authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ? AND created_at > ?", presenceKey(res.ID), res.ID, "true", now().Add(-reviewStartPresence)).Error, "REVIEW_DEVICE_OFFLINE", 409)
+	return checkReviewPresence(tx, res.ID, "", true)
 }
 
 func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -69,6 +120,15 @@ func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any,
 	}
 	if login.EmployeeID != p.EmployeeID {
 		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	brand, app := r.URL.Query().Get("brand_id"), r.URL.Query().Get("application_id")
+	if (brand != "" || app != "") && (!boundCollectorApplication(app) || !a.registeredPilotScope(brand, app)) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if app != "" {
+		if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
+			return nil, err
+		}
 	}
 	items := []employeeDeviceBindingView{}
 	if a.Config.EmployeeDeviceBindings {
@@ -83,6 +143,15 @@ func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any,
 					continue
 				}
 				return nil, err
+			}
+			if app != "" {
+				if err := supportsReviewPickup(tx, b.ResourceID, brand, app); err != nil {
+					var api *APIError
+					if errors.As(err, &api) && api.Status == 409 {
+						continue
+					}
+					return nil, err
+				}
 			}
 			view := deviceBindingView(b)
 			view.ExpiresAt = earliestReviewSessionTime(view.ExpiresAt, login.ExpiresAt)
@@ -117,6 +186,10 @@ func lockReviewStart(tx *gorm.DB, id string, automatic bool) error {
 	return nil
 }
 
+func (a *App) supportsBoundReview(brand, app string) bool {
+	return (app == anfHcoToolkitApp && a.releasedReviewScope(brand, app)) || (boundCollectorApplication(app) && a.registeredPilotScope(brand, app))
+}
+
 func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !a.Config.EmployeeDeviceBindings || p.Kind != "employee" {
 		return nil, fail("PERMISSION_DENIED", 403)
@@ -139,7 +212,7 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	if !validID(in.TaskID) || !validID(in.ExecutionID) || !validID(in.BindingID) || in.Generation < 1 {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if in.ApplicationID != anfHcoToolkitApp || !a.releasedReviewScope(in.BrandID, in.ApplicationID) {
+	if !a.supportsBoundReview(in.BrandID, in.ApplicationID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if err := a.requirePortableReviewTrust(in.BrandID, in.ApplicationID); err != nil {
@@ -164,6 +237,9 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	}
 	_, err = idem(tx, reviewSourceReceiptPrincipal, in.ExecutionID, reviewStartScope, in, func() (any, error) {
 		if err := a.activeReviewDevice(tx, device, true); err != nil {
+			return nil, err
+		}
+		if err := supportsReviewPickup(tx, device.ResourceID, in.BrandID, in.ApplicationID); err != nil {
 			return nil, err
 		}
 		if err := lockReviewStart(tx, ex.ID, true); err != nil {
@@ -219,14 +295,35 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	if err != nil {
 		return nil, err
 	}
+	if in.ApplicationID != anfHcoToolkitApp {
+		var grant reviewSessionGrant
+		if err := authorizationLookup(tx.Take(&grant, "execution_id = ? AND employee_id = ? AND resource_id LIKE ?", ex.ID, p.EmployeeID, reviewStartPrefix+"%").Error, "REVIEW_START_EXPIRED", 409); err != nil {
+			return nil, err
+		}
+		if err := checkReviewSessionLogin(tx, grant); err != nil {
+			var api *APIError
+			if errors.As(err, &api) && api.Status < 500 {
+				return nil, fail("REVIEW_START_EXPIRED", 409)
+			}
+			return nil, err
+		}
+		if grant.CredentialHash == nil {
+			if err := supportsReviewPickup(tx, device.ResourceID, in.BrandID, in.ApplicationID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return reviewStartResponse(in), nil
 }
 func (a *App) reviewStartDevice(tx *gorm.DB, g reviewSessionGrant) (employeeDeviceBinding, error) {
 	var b employeeDeviceBinding
 	if !strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+		if boundCollectorApplication(g.ApplicationID) {
+			return b, fail("PERMISSION_DENIED", 403)
+		}
 		return b, nil
 	}
-	if !a.Config.EmployeeDeviceBindings || g.ApplicationID != anfHcoToolkitApp || !a.releasedReviewScope(g.BrandID, g.ApplicationID) {
+	if !a.Config.EmployeeDeviceBindings || !a.supportsBoundReview(g.BrandID, g.ApplicationID) {
 		return b, fail("PERMISSION_DENIED", 403)
 	}
 	var record IdempotencyRecord
@@ -248,21 +345,44 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	var in struct {
-		Challenge string `json:"code_challenge"`
-		Enabled   *bool  `json:"enabled,omitempty"`
+		Challenge    string          `json:"code_challenge"`
+		Enabled      *bool           `json:"enabled,omitempty"`
+		PilotAuto    bool            `json:"pilot_auto,omitempty"`
+		Capability   json.RawMessage `json:"pilot_scope,omitempty"`
+		Capabilities json.RawMessage `json:"pilot_scopes,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(nil, r.Body, 4096)
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
+	var scopes []string
+	if in.Capability != nil || in.Capabilities != nil {
+		if !in.PilotAuto || in.Capability != nil && in.Capabilities != nil {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		if in.Capability != nil {
+			var single string
+			if json.Unmarshal(in.Capability, &single) != nil {
+				return nil, fail("VALIDATION_ERROR", 422)
+			}
+			scopes = []string{single}
+		} else if json.Unmarshal(in.Capabilities, &scopes) != nil || len(scopes) < 1 || len(scopes) > 3 {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		for i, scope := range scopes {
+			if !validSHA256(scope) || contains(scopes[:i], scope) {
+				return nil, fail("VALIDATION_ERROR", 422)
+			}
+		}
+	}
 	idle := reviewStartResponse(map[string]any{"available": false})
-	if in.Enabled != nil && !*in.Enabled && in.Challenge == "" {
-		return idle, setReviewPresence(tx, p.ResourceID, false)
+	if !in.PilotAuto && in.Enabled != nil && !*in.Enabled && in.Challenge == "" {
+		return idle, setReviewPresence(tx, p.ResourceID, false, nil)
 	}
 	if in.Enabled != nil || !validReviewSessionProof(in.Challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if err := setReviewPresence(tx, p.ResourceID, true); err != nil {
+	if err := setReviewPresence(tx, p.ResourceID, true, scopes); err != nil {
 		return nil, err
 	}
 	var grants []reviewSessionGrant
@@ -280,6 +400,9 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		}
 	}
 	for _, g := range grants {
+		if g.ApplicationID != anfHcoToolkitApp && !contains(scopes, boundReviewCapability(g.BrandID, g.ApplicationID)) {
+			continue
+		}
 		device, err := a.reviewStartDevice(tx, g)
 		if err == nil && device.ResourceID != p.ResourceID {
 			continue

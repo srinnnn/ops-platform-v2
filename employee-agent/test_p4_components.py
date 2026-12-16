@@ -248,18 +248,18 @@ class TestBapeLocalWiring(unittest.TestCase):
         sys.path.insert(0,str(Path(__file__).resolve().parent.parent / "functions"))
         self.addCleanup(lambda:sys.path.__setitem__(slice(None),before))
 
-    def prepare(self, root):
+    def prepare(self, root, *, brand='BAPE', brand_id='b3fcfcc319ba669fae2a92780cc62601', shop='22'):
         from base64 import urlsafe_b64encode
         from p4.tools.bape.client_collector.catalog_export_browser import CATALOG_EXPORT_CHECKS
         data=root/'data'; data.mkdir()
-        owned=root/'bape-collector'; owned.mkdir()
-        directory=data/'collector-stop-signers'/'bape'; directory.mkdir(parents=True)
+        owned=root/(brand.lower()+'-collector'); owned.mkdir()
+        directory=data/'collector-stop-signers'/brand.lower(); directory.mkdir(parents=True)
         key=directory/'proof.key'; key.write_bytes(urlsafe_b64encode(b's'*32).rstrip(b'='))
-        meta=dict(brand_id='b3fcfcc319ba669fae2a92780cc62601',store_id='22',key_id='synthetic',key_file=str(key))
+        meta=dict(brand_id=brand_id,store_id=shop,key_id='synthetic',key_file=str(key))
         (directory/'signer.json').write_text(json.dumps(meta),encoding='utf-8')
-        contract=dict(version='synthetic',brand_code='BAPE',store_name='Bape商城',store_id='22',operator_id='1',
+        contract=dict(version='synthetic',brand_code=brand,store_name=brand.title()+'商城',store_id=shop,operator_id='1',
             identity_encoding='SHA256_NAMES_V1',operator_name_sha256='a'*64,operator_display_name_sha256='b'*64,
-            event_type='1',evidence_file='evidence.json',all_goods_query={'type':2,'storeId':'22'},
+            event_type='1',evidence_file='evidence.json',all_goods_query={'type':2,'storeId':shop},
             record_status_values={'pending':['0','1','2'],'complete':['3'],'failed':[]},container_format='ZIP',
             exclusive_operator=True,binding_window_seconds=120,record_status_rule='GOODS_COUNTS_V1')
         proof={**contract,'kind':'CATALOG_EXPORT_CONTRACT_EVIDENCE','checks':{k:True for k in
@@ -268,6 +268,44 @@ class TestBapeLocalWiring(unittest.TestCase):
         contract['evidence_sha256']=hashlib.sha256(raw).hexdigest()
         (owned/'catalog-export-contract.json').write_text(json.dumps(contract),encoding='utf-8')
         return data,owned,directory
+
+    def test_aape_native_link_requires_separate_registration_and_private_collector(self):
+        from review_link import validate_dispatch_link
+        brand, shop = 'd'*32, '900001'
+        link = f"ops-p4-review://start?brand_id={brand}&application_id=p4-aape-price-verification&task_id={'a'*32}"
+        with tempfile.TemporaryDirectory() as folder, patch.dict(p4_components.os.environ,
+                OPS_P4_AAPE_BRAND_ID=brand, OPS_P4_AAPE_SHOP_ID=shop):
+            data, owned, directory = self.prepare(Path(folder), brand='AAPE', brand_id=brand, shop=shop)
+            guard = SimpleNamespace(ensure_private_data_dir=lambda path,**kw:data if Path(path).name=='data' else path)
+            self.assertEqual(validate_dispatch_link(link)['brand_id'], brand)
+            for invalid in (link.replace(brand, 'b'*32), link.replace('-aape-', '-bape-'),
+                            link.replace('ops-p4-review://start', 'ops-anf-employee://review')):
+                with self.assertRaises(ValueError):
+                    validate_dispatch_link(invalid)
+            with patch.dict(sys.modules, {'private_data':guard}), patch.object(p4_components,'prepare_collectors',
+                    return_value=Path(folder)), patch('browser_control.BrowserControl') as browser, patch.object(
+                    p4_components,'run_component') as run:
+                import sit_device_client
+                from threading import Event
+                with self.assertRaisesRegex(ValueError,'AAPE_MANAGED_DEVICE_REQUIRED'):
+                    p4_components.start_review(link)
+                run.assert_not_called()
+                self.assertEqual(sit_device_client._pilot_capability(), {'pilot_scopes':[hashlib.sha256(
+                    '\0'.join((brand,'p4-aape-price-verification',shop)).encode()).hexdigest()]})
+                with patch('p4.portable_review.start_portable_review') as managed:
+                    browser.return_value.context=None
+                    browser.return_value.playwright=None
+                    p4_components._start_review(link, approved_verifier='a'*43,stop=Event())
+                    config=managed.call_args.kwargs['bape_config']
+                self.assertEqual(set(config), {'P4_AAPE_COLLECTOR_ROOT','P4_AAPE_STOP_SIGNER_JSON','P4_LOCAL_TOOL_BEARER'})
+                self.assertEqual(config['P4_AAPE_COLLECTOR_ROOT'], str(owned))
+                self.assertTrue(Path(json.loads(config['P4_AAPE_STOP_SIGNER_JSON'])['key_file']).is_relative_to(directory))
+                browser.return_value.start.assert_not_called()
+                for store in ('', '22', '900002'):
+                    with patch.dict(p4_components.os.environ, OPS_P4_AAPE_SHOP_ID=store), self.assertRaises(ValueError):
+                        self.assertEqual(sit_device_client._pilot_capability(),{})
+                        p4_components._start_review(link,approved_verifier='a'*43,stop=Event())
+                run.assert_not_called()
 
     def test_existing_contract_and_signer_pass_explicitly_without_environment_or_nested_acl(self):
         with tempfile.TemporaryDirectory() as folder:

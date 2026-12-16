@@ -73,7 +73,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	if !validID(b.BrandID) || !validID(b.TaskID) || !validReviewSessionProof(b.Challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if !additionalReviewApplication(b.ApplicationID) || !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) {
+	if boundCollectorApplication(b.ApplicationID) || !additionalReviewApplication(b.ApplicationID) || !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if err := a.requirePortableReviewTrust(b.BrandID, b.ApplicationID); err != nil {
@@ -169,7 +169,7 @@ func earliestReviewSessionTime(first time.Time, others ...time.Time) time.Time {
 
 func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Execution, error) {
 	var ex Execution
-	if !additionalReviewApplication(grant.ApplicationID) || !a.reviewScopeEnabled(grant.BrandID, grant.ApplicationID) {
+	if (grant.ApplicationID == bioreToolkitApp && !a.registeredPilotScope(grant.BrandID, grant.ApplicationID)) || !additionalReviewApplication(grant.ApplicationID) || !a.reviewScopeEnabled(grant.BrandID, grant.ApplicationID) {
 		return ex, fail("PERMISSION_DENIED", 403)
 	}
 	actor := Principal{Kind: "employee", Subject: grant.EmployeeID, EmployeeID: grant.EmployeeID}
@@ -255,7 +255,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if device.ID != "" && g.CredentialHash == nil {
-			if err := authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true").Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+			if err := checkReviewPresence(tx, device.ResourceID, boundReviewCapability(g.BrandID, g.ApplicationID), false); err != nil {
 				return err
 			}
 		}

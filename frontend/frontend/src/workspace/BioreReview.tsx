@@ -1,3 +1,4 @@
+import ReviewComputerStart from './ReviewComputerStart';
 import {TaskTiming} from './TaskTiming';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
@@ -255,7 +256,7 @@ export default function BioreReview({ employee, canCreate, suspended = false, in
     await saveTaskNotification(employee,task.execution_id,notification,signal);
   }
   async function advance(task: ReviewTask, signal: AbortSignal, dueAt?:string,notification?:NotificationRequest,name?:ExecutionNameRequest) {
-    if (task.calculation_owner === 'functions' && reviewState(task) === 'PREPARED') {
+    if (task.calculation_owner === 'functions' && !task.employee_collection && reviewState(task) === 'PREPARED') {
       if(notification || name)throw new Error('此采集入口尚不支持任务名称和执行提醒。');
       if (!signal.aborted) {
         confirm(task);
@@ -577,11 +578,16 @@ export default function BioreReview({ employee, canCreate, suspended = false, in
             </button>
           </header>
           {detailMessage && <p className="biore-list-feedback" role="status">{detailMessage}</p>}
-          {detail && detail.task_id === selected && (
+          {detail && detail.task_id === selected && detail.employee_id === employee && (
             <>
-              {detail.calculation_owner === 'functions' && detail.standard_sha256 ?
-                <BioreSourceReview key={detail.task_id} task={detail} canWrite={canCreate && !suspended} onDenied={onDenied}/> :
+              {detail.calculation_owner === 'functions' && !detail.employee_collection && detail.standard_sha256 ?
+                <BioreSourceReview key={JSON.stringify([employee, detail.task_id, detail.standard_sha256])}
+                  task={detail} canWrite={canCreate && !suspended} onDenied={onDenied}/> :
                 <ExecutionProgress state={reviewState(detail)} />}
+              {detail.employee_collection && canCreate && !suspended && detail.execution_id && ['SCHEDULED','QUEUED'].includes(reviewState(detail)??'') &&
+                <ReviewComputerStart key={detail.execution_id} employee={employee} brand={bioreBrand} app={bioreApp}
+                  task={detail.task_id} execution={detail.execution_id} scheduled={reviewState(detail)==='SCHEDULED'}/>}
+              {reviewState(detail)==='INCOMPLETE' && <p role="status">采集已归档，部分规则仍需人工核对。请查看下方复查明细和原件。</p>}
               {reviewState(detail) === 'WAITING_LOGIN' && <p role="status">请在员工电脑完成对应渠道的登录。助手会继续当前任务，本页自动更新进度。</p>}
               {reviewState(detail) === 'UNKNOWN' && <p role="status">执行结果仍待核实。请查看本次任务的采集记录和证据。</p>}
               <dl>

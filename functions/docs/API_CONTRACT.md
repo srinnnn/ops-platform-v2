@@ -12,6 +12,10 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # API 契约状态
 
+## P4 碧柔、AAPE、雀巢统一复查候选
+
+三种复查共用员工机执行与回传契约。碧柔按原始材料核对千牛与 OMS，缺失证据保留不完整结果。AAPE 仅读取本店商品导出，按确认的列和粒度在服务端核价。雀巢按报名表、活动日期和报名状态核对单规格及多规格价格。浏览器登录态留在员工机。未确认店铺、租约或停止结果时不采信业务通过，不自动重放未知写入。
+
 ## 上海 SIT P4 停止回执就绪状态
 
 `GET /api/health` 兼容既有探针。上海 SIT 的 `first-pilots-shanghai-sit` 配置显式启用 `OPS_P4_REQUIRE_PORTABLE_PROOF=0` 或 `1` 时，HTTP 200 保留 `status` 和 `service`，增加 `portable_stop_proof`，其 `anf`、`hco`、`bape` 字段均为布尔值。品牌已配置试点，且该品牌的每个已登记应用与店铺范围均有可用的停止回执验签配置时，对应字段为 `true`。该接口只读出 P4 服务端配置状态。默认响应继续为 `{"status":"ok","service":"p4"}`。

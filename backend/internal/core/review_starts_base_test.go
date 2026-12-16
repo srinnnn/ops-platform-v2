@@ -101,6 +101,10 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 			}
 			proof := portableTestProof(t)
 			c.send(t, "POST", "/automation/my-review-session-grants", c.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "owned", "code_challenge": reviewProofDigest(proof)}, 409)
+			multi := map[string]any{"code_challenge": reviewProofDigest(proof), "pilot_auto": true, "pilot_scopes": []string{textHash("one"), textHash("two")}}
+			if out := c.send(t, "POST", c.path, "", c.token, multi, 200); out["available"] != true || out["execution_id"] != id || out["brand_id"] != brand {
+				t.Fatal(out)
+			}
 			for i := 0; i < 2; i++ {
 				if out := c.poll(t, proof, true); out["execution_id"] != id {
 					t.Fatal(out)

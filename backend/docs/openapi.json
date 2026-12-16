@@ -6911,7 +6911,12 @@
                         "type": "null"
                       }
                     ]
-                  }
+                  },
+                  "pilot_auto": {
+                    "type": "boolean"
+                  },
+                  "pilot_scope": {},
+                  "pilot_scopes": {}
                 },
                 "type": "object"
               }

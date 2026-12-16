@@ -1236,7 +1236,7 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		return nil, fail("EXECUTION_EXPIRED", 409)
 	}
 	appID := mapString(body, "application_id")
-	if !validActivityEnvelope(body) || (additionalReviewApplication(appID) &&
+	if !validActivityEnvelope(body) || (additionalReviewApplication(appID) && (appID != bioreToolkitApp || a.registeredPilotScope(mapString(body, "brand_id"), appID)) &&
 		(source != "ops-p4-review" || !reviewDispatchEnvelope(body))) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}

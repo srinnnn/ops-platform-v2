@@ -49,6 +49,9 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 			}
 		}
 		result.Entry, result.Reason = "P4_COLLECTOR_REVIEW", "AVAILABLE"
+		if application == bioreToolkitApp {
+			result.Entry = "BIORE_REVIEW"
+		}
 		if application == ritualsPriceAuditApp {
 			result.Entry = "RITUALS_REVIEW"
 		}

@@ -1138,8 +1138,10 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
 
 
-### AF/HCO 单次任务后台启动（开发候选）
+### 本人指定电脑后台执行（开发候选）
+
+工作站按 brand_id、application_id 过滤本人可用电脑。已登记的碧柔、AAPE、雀巢客户端以 pilot_auto=true 同时上报 pilot_scopes 数组（1 至 3 个不重复的小写 SHA-256，输入为品牌、应用、店铺，以零字节分隔）。兼容单个 pilot_scope 字符串，不能与数组混用。无新品牌能力时省略两项。范围只影响可领取集合，不能代替员工授权、原设备代次和原任务核验。AF/HCO 沿用原路径。
 
 - GET `/api/core/v1/me/device-bindings` 需要本人登录，返回 `items`，沿用单台设备元数据。只列出本人绑定、心跳有效且最近 30 秒轮询过的电脑，过期时间取本人当前登录和原设备授权的较早者。
-- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
+- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO、碧柔、AAPE 或雀巢本人复查，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
 - POST `/api/core/v1/automation/resources/{resource_id}/review-starts` 仅本人绑定设备凭据可用。发送 `{code_challenge}` 登记后台在线，仅返回 `{available:false}` 或 `{available:true,brand_id,application_id,task_id,execution_id}`。发送 `{enabled:false}` 停止显示在线，未兑换的授权暂停兑换。只有调度已入队的任务可领取。证明有效三分钟，丢失应答使用原证明重试，超时未兑换可由同一设备换新证明。后续沿用原兑换及领取接口，重新检查本人登录、绑定、设备世代和执行范围。兑换重试仅恢复同一短期凭据。

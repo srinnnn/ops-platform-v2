@@ -3,12 +3,14 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {ApiError,coreAll,coreRequest} from '../api/core';
+import {bioreApp,bioreBrand} from '../api/p4';
 import TaskLaunch from './TaskLaunch';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreAll:vi.fn(),coreRequest:vi.fn()}));
 const preparation=vi.hoisted(()=>vi.fn());
 vi.mock('./EnrolledReview',()=>({default:(props:{flow:{taskName:string;plannedTime:string|null}})=>{preparation(props);return <section aria-label="三品牌准备">{props.flow.taskName}<input aria-label="合成原表" type="file"/></section>;}}));
 vi.mock('./PilotReview',()=>({default:(props:{flow:{taskName:string;plannedTime:string|null}})=>{preparation(props);return <section aria-label="三品牌准备">{props.flow.taskName}<input aria-label="合成原表" type="file"/></section>;}}));
+vi.mock('./BioreReview',()=>({default:(props:unknown)=>{preparation(props);return <section aria-label="碧柔准备"/>;}}));
 const scopes=[
   ['b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification'],
   ['842552234f8c9496f6c55ba2359ae221','p4-rapido-review'],
@@ -27,6 +29,22 @@ function open(brand:string,application:string,entry='P4_COLLECTOR_REVIEW',reason
   fireEvent.change(screen.getByRole('textbox',{name:'任务名称'}),{target:{value:'保留本次任务设置'}});
   fireEvent.click(screen.getByRole('checkbox',{name:/通过飞书/}));
 }
+it.each([
+  ['a'.repeat(32),'p4-aape-price-verification','P4_COLLECTOR_REVIEW'],
+  ['b'.repeat(32),'p4-nespresso-price-review','P4_COLLECTOR_REVIEW'],
+  [bioreBrand,bioreApp,'BIORE_REVIEW'],
+])('从工作站创建任务进入原应用准备，沿用员工和任务名且不提前派发 %s %s',async(brand,application,entry)=>{
+  open(brand,application,entry);
+  await screen.findByText('当前应用暂无可用模板。');
+  fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
+  const biore=application===bioreApp;
+  await screen.findByRole('region',{name:biore?'碧柔准备':'三品牌准备'});
+  expect(preparation.mock.calls.at(-1)![0]).toMatchObject(biore
+    ?{employee:'fixture-owner',initialTaskName:'保留本次任务设置'}
+    :{employeeId:'fixture-owner',brandId:brand,applicationId:application,flow:{taskName:'保留本次任务设置'}});
+  expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);
+  sessionStorage.clear();
+});
 it.each(scopes)('原弹窗打开三品牌准备并保留名称和定时，不创建执行：%s',async(brand,application)=>{
   open(brand,application);
   await screen.findByText('当前应用暂无可用模板。');

@@ -14,12 +14,12 @@ type ReviewPilotScope struct {
 }
 
 func additionalReviewApplication(app string) bool {
-	return app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
+	return app == nespressoReviewApp || app == aapeReviewApp || (basePlatformDelivery && app == bioreToolkitApp) || app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
 		app == "p4-rapido-review" || app == "p4-columbia-review" || app == ritualsPriceAuditApp
 }
 
 func (a *App) reviewScopeEnabled(brand, app string) bool {
-	if app == ritualsPriceAuditApp {
+	if app == nespressoReviewApp || app == aapeReviewApp || app == ritualsPriceAuditApp || (app == bioreToolkitApp && basePlatformDelivery && a.Config.SharedWorkload != nil && a.Config.SharedWorkload.VerifierRef != "") {
 		return a.registeredPilotScope(brand, app)
 	}
 	if app == "p4-biore-review" {
@@ -74,7 +74,7 @@ func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 		return nil
 	}
 	if c == nil || c.VerifierRef == "" {
-		if additionalReviewApplication(app) {
+		if app != bioreToolkitApp && additionalReviewApplication(app) {
 			return fail("PERMISSION_DENIED", 403)
 		}
 		return nil
@@ -195,8 +195,8 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
 		return nil, err
 	}
-	if app == ritualsPriceAuditApp {
-		return a.ritualsExecutionReceipt(tx, p, task)
+	if app == nespressoReviewApp || app == aapeReviewApp || app == ritualsPriceAuditApp || (app == bioreToolkitApp && a.registeredPilotScope(brand, app)) {
+		return a.scopedReviewReceipt(tx, p, brand, app, task)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task})
 	if err != nil {

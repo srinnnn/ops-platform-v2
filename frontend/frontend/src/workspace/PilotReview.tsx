@@ -2,11 +2,13 @@ import './three-brand-review.css';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import {NespressoMapping,parameters,type Inspection,type NespressoPreview} from './NespressoMapping';
 import BapeMapping, { type BapeInspection } from './BapeMapping';
 import type { FormEvent } from 'react';
 import { coreRequest } from '../api/core';
 import { csrfValue } from '../api/http.js';
 import { referenceId } from '../api/p4';
+import ReviewComputerStart from './ReviewComputerStart';
 import { pilotLaunchUrl, pilotScope } from './pilotHandoff';
 
 const p4Prefix = '/api/p4/v1';
@@ -15,14 +17,14 @@ type Shop = {shop_id:string; label?:string};
 type PilotFile = {file_id:string; name:string};
 type PilotTask = ReviewTask & {
   task_id:string; brand_id:string; application_id:string; shop_id:string;
-  state:string; review_outcome?:string; result?:{matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string};
+  state:string; review_outcome?:string; result?:{counts?:Record<string,number>;matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string};
   file_archive?:{state?:string; inputs?:{state?:string;files?:PilotFile[]}; output?:{state?:string;files?:PilotFile[]}};
 };
-type Preview = BapeInspection;
+type Preview = BapeInspection & {sha256:string};
 type Intent = {key:string; task?:string};
-const pending = new Set(['QUEUED','CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','UPLOAD_PENDING','VALIDATING','ARCHIVE_PENDING','UNKNOWN']);
+const pending = new Set(['WAITING_LOGIN','SCHEDULED','QUEUED','CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','UPLOAD_PENDING','VALIDATING','ARCHIVE_PENDING','UNKNOWN']);
 const stateLabel: Record<string,string> = {
-  QUEUED:'等待员工端',CLAIMED:'员工端已领取',RUNNING:'正在执行',WAITING_FOR_USER:'等待员工操作',
+  PREPARED:'等待确认派发',SCHEDULED:'已定时',WAITING_LOGIN:'请在员工机登录',QUEUED:'等待员工端',CLAIMED:'员工端已领取',RUNNING:'正在执行',WAITING_FOR_USER:'等待员工操作',
   AUTH_EXPIRED:'等待重新登录',UPLOAD_PENDING:'正在交付文件',VALIDATING:'正在校验结果',ARCHIVE_PENDING:'结果已收到，待归档',
   COMPLETED:'已完成',INCOMPLETE:'核验不完整',SUCCEEDED:'已完成',FAILED:'失败',UNKNOWN:'待核对执行结果',CANCELLED:'已取消',
 };
@@ -52,9 +54,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const submission=useRef<AbortController|null>(null);
   useLayoutEffect(()=>{if(suspended){submission.current?.abort();submission.current=null;setBusy(false);}},[suspended]);
   useEffect(()=>()=>submission.current?.abort(),[]);
+  const nespresso=applicationId==='p4-nespresso-price-review';
+  const aape=applicationId==='p4-aape-price-verification';
+  const managed=nespresso||aape;
   const bape=applicationId==='p4-bape-price-verification';
   const archivePrefix=bape?'/api/core/v1/bape':p4Prefix;
-  const taskPath=p4Prefix+(bape?'/bape/price-verifications':'/tasks');
+  const taskPath=p4Prefix+(aape?'/aape/price-verifications':bape?'/bape/price-verifications':'/tasks');
   const scope={brand_id:brandId,application_id:applicationId};
   const query='?'+new URLSearchParams(scope);
   const storageKey='review-pilot:'+JSON.stringify([employeeId,brandId,applicationId]);
@@ -70,8 +75,13 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   }
   const [file,setFile]=useState<File|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
-  const [settingsReady,setSettingsReady]=useState(false),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
+  const [inspection,setInspection]=useState<Inspection|null>(null);
+  const [confirmedExecution,setConfirmedExecution]=useState<string>();
+  const [settingError,setSettingError]=useState<{execution:string;step:'name'|'notification'}>();
+  const executionKey=(item:PilotTask)=>JSON.stringify([employeeId,brandId,applicationId,item.task_id,item.execution_id]);
   const [task,setTask]=useState<PilotTask|null>(null);
+  const settingsReady=!!task&&confirmedExecution===executionKey(task);
+  const failedSetting=task&&settingError?.execution===executionKey(task)?settingError.step:undefined;
   const [message,setMessage]=useState('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
   const [shopError,setShopError]=useState('');
@@ -79,14 +89,14 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [shopRevision,refreshShops]=useState(0);
   const [busy,setBusy]=useState(false);
   const [waitingSeconds,setWaitingSeconds]=useState(0);
-  useEffect(()=>{if(!bape||!busy)return;const start=Date.now();setWaitingSeconds(0);const timer=setInterval(()=>setWaitingSeconds(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer);},[bape,busy]);
+  useEffect(()=>{if(!(bape||managed)||!busy)return;const start=Date.now();setWaitingSeconds(0);const timer=setInterval(()=>setWaitingSeconds(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer);},[bape,managed,busy]);
   const [lookup,setLookup]=useState('');
   const [readTask,setReadTask]=useState(referenceId(openTask) ? openTask : '');
   const [recent,setRecent]=useState<PilotTask[]>([]);
   const [listingRevision,setListingRevision]=useState(0);
   const [intent,setIntent]=useState<Intent|null>(()=>openTask?null:JSON.parse(sessionStorage.getItem(storageKey)||'null'));
   const [portableReady,setPortableReady]=useState<string|null>(null);
-  const queuedScope = (!flow||settingsReady) && (canExecute??canCreate) && task?.state === 'QUEUED'
+  const queuedScope = !managed && (!flow||settingsReady) && (canExecute??canCreate) && task?.state === 'QUEUED'
     && task.brand_id === brandId && task.application_id === applicationId
     ? pilotScope(brandId, applicationId, task.task_id)
     : null;
@@ -97,7 +107,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     else sessionStorage.removeItem(storageKey);
   };
   function verify(data:PilotTask,id?:string){
-    if((flow||expectedExecution)&&data?.employee_id!==employeeId||id&&expectedExecution&&data.execution_id!==expectedExecution||!referenceId(data?.task_id)||data.brand_id!==brandId||data.application_id!==applicationId||(openTask&&openTask!==data.task_id)||(id&&id!==data.task_id)) {
+    if((flow||expectedExecution||managed)&&data?.employee_id!==employeeId||id&&expectedExecution&&data.execution_id!==expectedExecution||!referenceId(data?.task_id)||data.brand_id!==brandId||data.application_id!==applicationId||(openTask&&openTask!==data.task_id)||(id&&id!==data.task_id)) {
       throw new Error('返回任务与当前品牌或应用不符。');
     }
     return data;
@@ -108,8 +118,9 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     setShopError('');
     request(p4Prefix+'/pilot-shops'+query,'GET',undefined,{},controller.signal).then(r=>r.json()).then(data=>{
       if(controller.signal.aborted)return;
-      if(!Array.isArray(data.items)) throw new Error('店铺响应无效。');
+      if(!Array.isArray(data.items)||(managed&&data.items.some((s:Shop&{brand_id?:string;application_id?:string;tool?:string})=>!s||!referenceId(s.shop_id)||(s.brand_id!==undefined&&s.brand_id!==brandId)||(s.application_id!==undefined&&s.application_id!==applicationId)||(s.tool!==undefined&&s.tool!==(nespresso?'nespresso':'aape'))))) throw new Error('店铺响应无效。');
       setShops(data.items.filter((item:Shop)=>referenceId(item.shop_id)));
+      if(managed&&!data.items.length)throw Error('该品牌还没有登记可用店铺。');
       if(data.items.length===1) setShop(data.items[0].shop_id);
     }).catch(error=>{if(!controller.signal.aborted)setShopError(error.message);});
     return ()=>controller.abort();
@@ -161,33 +172,51 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     Object.entries({...scope,shop_id:shop,file}).forEach(([key,value])=>data.set(key,value));
     return {file,data};
   }
-  async function inspect(){
+  async function inspect(sheet?:string,header?:number){
     if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;
     setBusy(true);setMessage('');
     try{
       const {data}=input();
+      if(nespresso){
+        if(sheet){data.set('sheet',sheet);data.set('header_row',String(header));}
+        const response=await request(p4Prefix+'/nespresso/inspection','POST',data,{},controller.signal);
+        const inspected=await response.json();
+        if(controller.signal.aborted)return;
+        const selected:NespressoPreview=sheet?inspected:inspected.selected;
+        if(!selected?.columns?.length||!selected.preview?.length||!file||inspected.sha256!==await bapeFileDigest(file)
+          ||(sheet&&(selected.name!==sheet||selected.headerRow!==header))||(!sheet&&!inspected.sheets?.some((s:{name:string})=>s.name===selected.name)))
+          throw Error('表头预览和原文件不一致，请重新选择原表。');
+        if(!controller.signal.aborted)setInspection(sheet?{...inspection!,selected}:inspected);
+        return;
+      }
       const value:Preview=await (await request(taskPath+'/inspection','POST',data,{},controller.signal)).json();
       if(!value.sheets?.length)throw new Error('没有可用工作表。');
       if(!controller.signal.aborted)setPreview(value);
     }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');
+    event.preventDefault();if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');setConfirmedExecution(undefined);setSettingError(undefined);
+    let submitted:PilotTask|undefined;
     try{
       const {file,data}=input();
       const fields=new FormData(event.currentTarget);
       const key=intent?.key||crypto.randomUUID();
       save({key,task:intent?.task});
       let created:PilotTask;
-      if(bape){
-        if(!preview)throw new Error('请先预览并确认表头映射。');
+      if(bape||managed){
+        if(nespresso){
+          if(!inspection||inspection.sha256!==await bapeFileDigest(file))throw Error('请先预览报名价表。');
+          data.set('parameters',JSON.stringify(parameters(fields,inspection)));
+        }else{
+        if(!preview||flow&&preview.sha256!==await bapeFileDigest(file))throw new Error('请重新预览当前原表并确认字段映射。');
         data.set('mapping',JSON.stringify({sheet:fields.get('sheet'),header_row:Number(fields.get('header')),
           code_column:Number(fields.get('code')),price_column:Number(fields.get('price')),grain:fields.get('grain'),
           ...(fields.get('product') ? {product_column:Number(fields.get('product'))} : {})}));
-        const create=async(originalKey:string)=>verify(await (await request(taskPath,'POST',data,{'Idempotency-Key':originalKey},controller.signal)).json());
-        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:await bapeFileDigest(file),mapping:data.get('mapping')},flow,create,controller.signal):await create(key);
-        setTask(created);
-        if(flow){created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal);if(!controller.signal.aborted){setSettingsReady(true);flow.onSubmitted?.();}}
+        }
+        const create=async(originalKey:string)=>verify(await (await request(nespresso?p4Prefix+'/nespresso/tasks':taskPath,'POST',data,{'Idempotency-Key':originalKey},controller.signal)).json());
+        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:await bapeFileDigest(file),mapping:data.get(nespresso?'parameters':'mapping')},flow,create,controller.signal):await create(key);
+        submitted=created;setTask(created);
+        if(flow){created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal);if(!controller.signal.aborted){setConfirmedExecution(executionKey(created));if(!managed)flow.onSubmitted?.();}}
       }else{
         const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
         const payload={...scope,shop_id:shop,tool:'anf',operation:'activity_review',standard_sha256:sha,
@@ -199,7 +228,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         created=verify(await (await request(taskPath+'/'+id+'/dispatch','POST')).json(),row.task_id);
       }
       setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
-    }catch(error){if(controller.signal.aborted)return;if(error instanceof TaskStepNotApplied)setFailedSetting(error.step);setMessage((error as Error).message+' 请先到任务记录核对。需要重试时，保留原表和映射，点击「继续本次提交」。');}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
+    }catch(error){if(controller.signal.aborted)return;if(submitted&&error instanceof TaskStepNotApplied)setSettingError({execution:executionKey(submitted),step:error.step});setMessage((error as Error).message+' 请先到任务记录核对。需要重试时，保留原表和映射，点击「继续本次提交」。');}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function download(value:PilotFile){
     if(!task||suspended||submission.current)return;
@@ -227,7 +256,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const launchScope = portableReady === launchCheck ? queuedScope : null;
   const archivePending=task?.file_archive?.inputs?.state==='PENDING'||task?.file_archive?.output?.state==='PENDING';
   const files=[...(task?.file_archive?.inputs?.files||[]),...(task?.file_archive?.output?.files||[])];
-  return <section className={"biore-review pilot-workspace"+(bape?" three-brand-review":"")} aria-label={bape?'BAPE 价格核验':'活动复查'}>
+  return <section className={"biore-review pilot-workspace"+(bape||managed?" three-brand-review":"")} aria-label={nespresso?'雀巢报名价格复查':aape?'AAPE 价格核验':bape?'BAPE 价格核验':'活动复查'}>
     {canCreate ? null : <p>你可以查看已有任务和结果。发起新任务需要此品牌的执行权限。</p>}
     <div className="pilot-navigation">
       {!openTask&&<div className="pilot-switch" role="group" aria-label="任务视图" onKeyDown={event=>{
@@ -240,24 +269,24 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         {canCreate&&<button type="button" aria-controls="pilot-create" aria-pressed={section==='create'} onClick={()=>setSection('create')}>新建任务</button>}
         <button type="button" aria-controls="pilot-history" aria-pressed={section==='history'} onClick={()=>setSection('history')}>任务记录</button>
       </div>}
-      <a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>
+      {!managed&&<a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape?'&application_id='+encodeURIComponent(applicationId):'')}>下载员工客户端 <span aria-hidden="true">↗</span></a>}
     </div>
-    {flow&&!openTask&&task&&<button className="dw-button" disabled={busy} onClick={async()=>{if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);try{const scope={employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,controller.signal);const current=await confirmReviewTask(scope,task,controller.signal);if(!controller.signal.aborted){setTask(current);setSettingsReady(true);setFailedSetting(undefined);flow.onSubmitted?.();}}catch(e){if(controller.signal.aborted)return;if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);setMessage((e as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}}}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
+    {flow&&!openTask&&task&&(!managed||!settingsReady)&&<button className="dw-button" disabled={busy} onClick={async()=>{if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);try{const scope={employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,controller.signal);const current=await confirmReviewTask(scope,task,controller.signal);if(!controller.signal.aborted){setTask(current);setConfirmedExecution(executionKey(current));setSettingError(undefined);if(!managed)flow.onSubmitted?.();}}catch(e){if(controller.signal.aborted)return;if(e instanceof TaskStepNotApplied)setSettingError({execution:executionKey(task),step:e.step});setMessage((e as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}}}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
     {canCreate&&!openTask&&<form id="pilot-create" className="pilot-form" hidden={section!=='create'} onSubmit={submit}>
-      <h3>{bape?'导入目标价表':'导入复查原表'}</h3>
-      <label>店铺<select value={shop} onChange={event=>{setShop(event.target.value);setPreview(null);}} required>
+      <h3>{nespresso?'导入报名价表':aape||bape?'导入目标价表':'导入复查原表'}</h3>
+      <label>店铺<select disabled={busy} value={shop} onChange={event=>{setShop(event.target.value);setPreview(null);setInspection(null);}} required>
         <option value="">选择已登记店铺</option>{shops.map(item=><option key={item.shop_id} value={item.shop_id}>{item.label||item.shop_id}</option>)}
       </select></label>
       {shopError&&<div className="pilot-feedback" role="status">店铺未能读取。{shopError}
         <button type="button" onClick={()=>refreshShops(n=>n+1)}>重新读取店铺</button></div>}
-      <label>{bape?'目标价表':'复查原表'}<input type="file" accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);digests.current.files=new WeakMap();}} required/></label>
-      {bape?<>{!preview&&<button className="pilot-primary" type="button" onClick={inspect} disabled={busy||!file||!shop}>{busy?'正在读取表头…':'预览表头'}</button>}
+      <label>{nespresso?'报名价表':aape||bape?'目标价表':'复查原表'}<input type="file" disabled={busy} accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);setInspection(null);digests.current.files=new WeakMap();}} required/></label>
+      {nespresso ? (inspection?<NespressoMapping inspection={inspection} busy={busy} refresh={inspect}/>:<button type="button" className="pilot-primary" disabled={busy||!file||!shop} onClick={()=>void inspect()}>预览报名价表</button>) : aape||bape?<>{!preview&&<button className="pilot-primary" type="button" onClick={()=>void inspect()} disabled={busy||!file||!shop}>{busy?'正在读取表头…':'预览表头'}</button>}
         {preview&&<><p>请对照原表，确认商品编码和目标价所在的列。</p><BapeMapping inspection={preview}/></>}</>:<>
         <label>活动编号<input name="activity_id" pattern="P[0-9]+" required/></label>
         <label>复查工作表（多表用逗号分隔）<input name="sheets" required/></label>
       </>}
-      {(!bape||preview)&&<button className="pilot-primary" type="submit" disabled={busy||!shop||!file||Boolean(task?.task_id===intent?.task&&task&&pending.has(task.state))}>
-        {intent?'继续本次提交':bape?'发起价格核验':'发起活动复查'}
+      {(nespresso?inspection:!(aape||bape)||preview)&&<button className="pilot-primary" type="submit" disabled={busy||!shop||!file||Boolean(task?.task_id===intent?.task&&task&&pending.has(task.state))}>
+        {intent?'继续本次提交':nespresso?'确认并发起报名价格复查':aape||bape?'发起价格核验':'发起活动复查'}
       </button>}
       {intent&&<button type="button" disabled={busy} onClick={()=>{save(null);setTask(null);setReadTask('');setMessage('已清空当前表单的任务关联。');}}>开始新任务</button>}
     </form>}
@@ -274,21 +303,26 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     </li>)}</ul>}</>}
     {task&&<div>
       <p>任务 {task.task_id} · {stateLabel[task.state]||task.state}</p>
+      {managed && !suspended && (!flow||settingsReady) && (canExecute??canCreate) && task.execution_id &&
+        ['QUEUED','SCHEDULED'].includes(task.state) && <ReviewComputerStart key={task.execution_id}
+          employee={employeeId} brand={brandId} app={applicationId} task={task.task_id} execution={task.execution_id}
+          scheduled={task.state==='SCHEDULED'} onApproved={flow?.onSubmitted}/>}
       {launchScope && <p>
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
         {' · '}如果未打开，请先下载并安装员工客户端。
       </p>}
-      {bape&&task.result&&<dl>
+      {nespresso&&task.result?.counts&&<dl>{Object.entries(task.result.counts).map(([label,n])=><div key={label}><dt>{label}</dt><dd>{n}</dd></div>)}</dl>}
+      {(aape||bape)&&task.result&&<dl>
         <dt>价格一致</dt><dd>{task.result.matched_skus??'待核对'}</dd>
         <dt>价格不一致</dt><dd>{task.result.different_skus??'待核对'}</dd>
         <dt>核验异常项</dt><dd>{task.result.issues??'待核对'}</dd>
       </dl>}
-      {task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||task.review_outcome}</p>}
+      {task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',INCOMPLETE:'部分规格待确认',UNKNOWN:'核验不完整'}[task.review_outcome]||task.review_outcome}</p>}
       {task.file_archive?.state&&<p>归档 {task.file_archive.state==='VERIFIED'?'已核验':'待回执'}</p>}
       {(canExecute??canCreate)&&archivePending&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>补交未确认的文件</button>}
       {files.filter(value=>referenceId(value.file_id)).map(value=><button key={value.file_id} onClick={()=>void download(value)}>下载 {value.name}</button>)}
     </div>}
     </div>
-    {(message||bape&&busy)&&<p role="status" className="pilot-feedback">{message||`正在读取或提交… 已等待 ${waitingSeconds} 秒`}</p>}
+    {(message||(bape||managed)&&busy)&&<p role="status" className="pilot-feedback">{message||`正在读取或提交… 已等待 ${waitingSeconds} 秒`}</p>}
   </section>;
 }

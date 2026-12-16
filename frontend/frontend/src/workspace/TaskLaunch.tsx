@@ -62,7 +62,7 @@ const unavailable = {
   NO_EXECUTE_PERMISSION: '当前账号缺少该应用的任务执行或文件上传权限。',
   DEPENDENCY_UNAVAILABLE: '该应用的执行服务暂不可用。',
 };
-const LocalBioreReview = import.meta.env.MODE === 'local-biore' ? lazy(() => import('./BioreReview')) : undefined;
+const BioreReview = lazy(() => import('./BioreReview'));
 const RitualsWorkspace=lazy(()=>import('./RitualsWorkspace'));
 const EnrolledReview=lazy(()=>import('./EnrolledReview'));
 const PilotReview=lazy(()=>import('./PilotReview'));
@@ -173,7 +173,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   },[employee,brand,canOpenValidation]);
   const templateId = params.get('template_id') ?? '';
   const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute'));
-  const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
+  const canOpenBiore = Boolean(employee && directory &&
     brand === bioreBrand && module === 'P4' && appId === bioreApp && application?.actions.includes('file.upload'));
   const revision = application?.revision;
   const key = JSON.stringify([employee, isSuperadmin, brand, module, appId, revision, canExecute]);
@@ -196,7 +196,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !((canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
+          (response.reason === 'AVAILABLE' ? !((canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
@@ -210,7 +210,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -231,7 +231,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     setParams(next, {replace:true,state:location.state});
   }
 
-  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&current.response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&current.response.entry==='ANF_HCO_REVIEW')));
+  const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&current.response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&current.response.entry==='ANF_HCO_REVIEW')));
   const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canLaunch;
   const {templates,refresh:refreshTemplates} = useTaskTemplates(brand,module,appId,accessSnapshot,canReadTemplates);
   const selectedTemplate = templates?.find(item=>item.template_id===templateId);
@@ -287,7 +287,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
 
   const preparation=findLocalPreparation(employee,location.state?.localPreparationId,params.get('task_id'));
   const rechecking = approvedReviewScope === approvalScope &&
-    !directory?.error && (directory?.loading || ((canOpenLocalBiore||canOpenAnf) && canExecute && !current));
+    !directory?.error && (directory?.loading || ((canOpenBiore||canOpenAnf) && canExecute && !current));
   const ritualsEnabled=canOpenRituals&&current?.response?.reason==='AVAILABLE'&&current.response.entry==='RITUALS_REVIEW';
   const ritualsRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenRituals&&canExecute&&(!current||current.error&&!current.denied)));
@@ -307,7 +307,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     const flow={...collectorPreparation.flow,onSubmitted:()=>{window.dispatchEvent(new Event(platformTasksChanged));onClose?.();}};
     const collectorApp=application??collectorPreparation.application;
     return <>{!collectorEnabled&&(current?.error?<p role="alert">{current.error} <button type="button" className="dw-button" onClick={()=>{setAccess(null);refresh(value=>value+1);}}>重新核对</button></p>:<p role="status">正在核对应用执行资格…</p>)}<div hidden={!collectorEnabled} inert={!collectorEnabled}><button type="button" className="dw-button" onClick={()=>setCollectorPreparation(undefined)}>返回任务设置</button><Suspense fallback={<p role="status">正在打开复查准备…</p>}>
-      {registeredReviewTool(brand,collectorAppId)==='bape'?<PilotReview key={approvalScope} brandId={brand} applicationId={collectorAppId} employeeId={employee} canCreate suspended={!collectorEnabled} flow={flow}/>:collectorShops.status==='ready'?<EnrolledReview key={approvalScope} shops={collectorShops.shops} employee={employee} actions={collectorApp.actions} suspended={!collectorEnabled} onDenied={collectorDenied} flow={flow}/>:collectorShops.status==='error'?<><p role="alert">店铺信息读取失败，请重试。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:collectorShops.status==='empty'?<><p role="status">此应用尚未登记可用店铺。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:<p role="status">正在读取已登记店铺…</p>}
+      {['bape','nespresso','aape'].includes(registeredReviewTool(brand,collectorAppId)??'')?<PilotReview key={approvalScope} brandId={brand} applicationId={collectorAppId} employeeId={employee} canCreate suspended={!collectorEnabled} flow={flow}/>:collectorShops.status==='ready'?<EnrolledReview key={approvalScope} shops={collectorShops.shops} employee={employee} actions={collectorApp.actions} suspended={!collectorEnabled} onDenied={collectorDenied} flow={flow}/>:collectorShops.status==='error'?<><p role="alert">店铺信息读取失败，请重试。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:collectorShops.status==='empty'?<><p role="status">此应用尚未登记可用店铺。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:<p role="status">正在读取已登记店铺…</p>}
     </Suspense></div></>;
   }
   const reviewEnabled = canLaunch && templateReady;
@@ -333,12 +333,12 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       </Suspense>
     </div>{!anfReviewEnabled&&<p role="status">正在核对应用执行资格…</p>}</>;
   }
-  if (LocalBioreReview && employee && (reviewEnabled || rechecking || checkingTemplate) && params.get('task_entry') === 'biore') {
+  if (brand===bioreBrand && appId===bioreApp && module==='P4' && employee && (reviewEnabled || rechecking || checkingTemplate) && params.get('task_entry') === 'biore') {
     return <>
       {!reviewEnabled && <p role="status">正在核对应用执行资格…</p>}
       <div hidden={!reviewEnabled} inert={!reviewEnabled}>
         <Suspense fallback={<p role="status">正在打开应用…</p>}>
-          <LocalBioreReview key={approvalScope} employee={employee} canCreate initialPlannedTime={preparation?.plannedTime} initialTaskName={preparation?.taskName} initialNotification={preparation?.notification} preparationId={preparation?.id} preferredSheet={selectedTemplate?.preset&&'sheet' in selectedTemplate.preset?selectedTemplate.preset.sheet:undefined} suspended={!reviewEnabled} onDenied={error=>{
+          <BioreReview key={approvalScope} employee={employee} canCreate initialPlannedTime={preparation?.plannedTime} initialTaskName={preparation?.taskName} initialNotification={preparation?.notification} preparationId={preparation?.id} preferredSheet={selectedTemplate?.preset&&'sheet' in selectedTemplate.preset?selectedTemplate.preset.sheet:undefined} suspended={!reviewEnabled} onDenied={error=>{
             if (error instanceof ApiError && [401,403,404].includes(error.status)) {
               setApprovedReviewScope(undefined);
               setAccess({key,snapshot:accessSnapshot,error:'当前账号无权使用该应用创建任务。'});
@@ -392,7 +392,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     </>}
     {current?.response && current.response.reason !== 'AVAILABLE' && <p>{unavailable[current.response.reason]}</p>}
     {canOpenAnf && !application?.actions.includes('file.upload') && <p>当前账号缺少复查原表上传权限。</p>}
-    {canLaunch&&canOpenLocalBiore && <p className="task-create-note">复查准备页沿用这里选择的执行方式。敏感操作需先完成该应用的服务端审批接入。</p>}
+    {canLaunch&&canOpenBiore && <p className="task-create-note">复查准备页沿用这里选择的执行方式。敏感操作需先完成该应用的服务端审批接入。</p>}
   </section>
   {validationPending&&<p role="status">请先核对原任务结果，避免重复创建。</p>}
   {preparationError && <p role="alert">{preparationError}</p>}

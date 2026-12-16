@@ -279,6 +279,8 @@ class TaskPanel:
                  'b3fcfcc319ba669fae2a92780cc62601': 'BAPE', '842552234f8c9496f6c55ba2359ae221': 'Rapido',
                  '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia',
                  '6fda585d42e1e842fcdc26a34888c3be': 'Rituals'}.get(scope['brand_id'], '员工机')
+        if scope.get('application_id') == 'p4-aape-price-verification':
+            brand = 'AAPE'
         label, hint = STATES[stage]
         self.dismissible = stage in TERMINAL and stage != 'unknown'
         self.links.set_item_enabled(2, self.dismissible)

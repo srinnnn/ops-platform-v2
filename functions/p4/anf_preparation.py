@@ -15,6 +15,7 @@ from starlette.datastructures import UploadFile
 from .file_archive import AF_HCO_SOURCE_EXPANDED_BYTES, MAX_FILE_BYTES, original_file_limit
 from .platform import digest, canonical
 from .stop_proof import strict_json
+from .anf_evidence import ReviewEvidence, evaluate_evidence
 from .tools.anf.anf.domain import ReviewError, compare_products, compare_stage_products
 from .tools.anf.anf.workbooks import (
     ColumnFilter, SheetFilter, SheetProducts, inspect_workbook, read_filter_values, read_selected_sheets,
@@ -36,6 +37,7 @@ class BrowserPage(BaseModel, extra='forbid', strict=True):
 
 
 class BrowserCapture(BaseModel, extra='forbid', strict=True):
+    evidence: ReviewEvidence | None = None
     brand: Literal['ANF', 'HCO']
     shop_id: Literal['ANF0S01', 'HCO0S01']
     activity_id: ActivityID
@@ -92,7 +94,8 @@ class FinishJob(ClaimedJob):
     capture: BrowserCapture
 
 
-JOB_MODELS = dict(create=CreateJob, claim=ClaimedJob, progress=ProgressJob, finish=FinishJob, fail=ProgressJob)
+JOB_MODELS = dict(create=CreateJob, claim=ClaimedJob, progress=ProgressJob, finish=FinishJob,
+                  fail=ProgressJob, cancel=JobBinding, resume=JobBinding)
 QUEUE_TIMEOUT = 20 * 60
 HEARTBEAT_TIMEOUT = 90
 
@@ -116,9 +119,22 @@ def compare_capture(scope, body, entry):
     if (scope['brand'] != capture.brand or scope['shop_id'] != capture.shop_id
             or body.activity_id != capture.activity_id):
         raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
-    sheets = compare_preview(entry, capture.verified_codes())
-    return dict(activity_id=body.activity_id, preview_sha256=body.preview_sha256,
-                total=capture.total, sheets=sheets, label_status='NOT_CHECKED', official=False)
+    codes = capture.verified_codes()
+    # Job pages enumerate SPUs. A repeated code can mask a skipped row even
+    # when the count and boundary pages agree. Legacy previews report repeats.
+    if isinstance(body, FinishJob) and len(set(codes)) != capture.total:
+        raise HTTPException(409, 'BROWSER_CAPTURE_INCOMPLETE')
+    sheets = compare_preview(entry, codes)
+    result = dict(activity_id=body.activity_id, preview_sha256=body.preview_sha256,
+                  total=capture.total, sheets=sheets, label_status='NOT_CHECKED', official=False)
+    if capture.evidence is not None:
+        if not isinstance(body, FinishJob):
+            raise HTTPException(422, 'INVALID_BROWSER_CAPTURE')
+        try:
+            result['review'] = evaluate_evidence(capture.evidence, body.activity_id, codes)
+        except ValueError:
+            raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH') from None
+    return result
 
 
 def transition_job(task, action, body, entry):
@@ -140,18 +156,40 @@ def transition_job(task, action, body, entry):
     if not job:
         raise HTTPException(404, 'BROWSER_JOB_NOT_FOUND')
     status = job_view(job)['status']
+    if action == 'cancel':
+        if status == 'CANCELLED':
+            return
+        if status not in ('QUEUED', 'RUNNING'):
+            raise HTTPException(409, 'BROWSER_JOB_NOT_CANCELLABLE')
+        job.pop('claim_digest', None)
+        job.update(status='CANCELLED', stage='CANCELLED', expires_at=0)
+        return
+    if action == 'resume':
+        if status == 'QUEUED' and job.get('failed_attempts'):
+            return
+        if status != 'FAILED':
+            raise HTTPException(409, 'BROWSER_JOB_NOT_RESUMABLE')
+        # Keep the failed attempt private. Its old claim must not be able to
+        # reclaim the same preparation after a delayed request arrives.
+        job.setdefault('failed_attempts', []).append(dict(
+            stage=job['stage'], read=job['read'], total=job['total'],
+            claim_digest=job.pop('claim_digest', None), resumed_at=int(time())))
+        job.update(status='QUEUED', stage='QUEUED', read=0, total=0,
+                   expires_at=int(time()) + QUEUE_TIMEOUT)
+        return
     if action == 'claim':
         claim_digest = digest(body.claim_id)
         if status == 'RUNNING' and job['claim_digest'] == claim_digest:
             return
-        if status != 'QUEUED':
+        if status != 'QUEUED' or any(attempt['claim_digest'] == claim_digest
+                                    for attempt in job.get('failed_attempts', ())):
             raise HTTPException(409, 'BROWSER_JOB_ALREADY_CLAIMED')
         job.update(status='RUNNING', stage='CHECK_LOGIN', claim_digest=claim_digest,
                    expires_at=int(time()) + HEARTBEAT_TIMEOUT)
         return
     if job.get('claim_digest') != digest(body.claim_id):
         raise HTTPException(409, 'BROWSER_JOB_CLAIM_MISMATCH')
-    if status == 'COMPLETED' and action == 'finish' and job['capture_digest'] == digest(body.capture.model_dump()):
+    if status == 'COMPLETED' and action == 'finish' and job['capture_digest'] == digest(body.capture.model_dump(exclude_none=True)):
         return
     if job['status'] == 'FAILED' and action == 'fail':
         return
@@ -162,7 +200,7 @@ def transition_job(task, action, body, entry):
             raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
         result = compare_capture(task, body, entry)
         job.update(status='COMPLETED', stage='COMPLETED', total=body.capture.total,
-                   read=body.capture.total, capture_digest=digest(body.capture.model_dump()),
+                   read=body.capture.total, capture_digest=digest(body.capture.model_dump(exclude_none=True)),
                    result=strict_json(canonical(result)))
         return
     if ((body.stage == 'FAILED') != (action == 'fail') or

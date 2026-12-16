@@ -5,8 +5,11 @@ import {brandName,type Brand} from '../workspace/catalog';
 
 export type DispatchSummaryView = {rows: Summary['items']; total: number | null; error: string; application?: string};
 
-export default function DispatchSummary({brand,brands,range,start,end,restrictToBrands=false,showDetails=true,overview}:{
+export type ApplicationFilter = {value:string; onChange:(id:string)=>void};
+
+export default function DispatchSummary({brand,brands,range,start,end,restrictToBrands=false,showDetails=true,overview,applicationFilter}:{
   brand:string; brands:Brand[]; range:string; start:string; end:string; restrictToBrands?:boolean;
+  applicationFilter?:ApplicationFilter;
   showDetails?:boolean;
   overview?: (summary: DispatchSummaryView) => React.ReactNode;
 }){
@@ -33,13 +36,15 @@ export default function DispatchSummary({brand,brands,range,start,end,restrictTo
   },[brand,from,to,retry]);
   const scoped=(data?.items||[]).filter(row=>!restrictToBrands||brands.some(item=>item.brand_id===row.brand_id));
   const applicationIds=Array.from(new Set(scoped.map(row=>row.application_id))).sort();
-  const selectedApplication=applicationIds.includes(application)?application:'';
+  // An application may have outcomes in a window without any new dispatches.
+  const selectedApplication=applicationFilter?.value ?? (applicationIds.includes(application)?application:'');
+  if(selectedApplication&&!applicationIds.includes(selectedApplication))applicationIds.push(selectedApplication);
   const rows=scoped.filter(row=>!selectedApplication||row.application_id===selectedApplication);
   const total=data && (selectedApplication || restrictToBrands ? rows.reduce((sum,row)=>sum+row.count,0) : data.total);
   const details=showDetails && <section className="dw-surface station-panel"><h2>平台派发统计</h2>
     <p>按北京时间的创建日期统计有应用归属的派发记录。每个执行编号计一次，状态取当前值。</p>
     {error?<p role="alert">{error}</p>:!data?<p role="status">正在读取平台派发统计…</p>:<>
-      <label>应用 <select value={selectedApplication} onChange={e=>setApplication(e.target.value)}><option value="">全部应用</option>
+      <label>应用 <select value={selectedApplication} onChange={e=>(applicationFilter?.onChange??setApplication)(e.target.value)}><option value="">全部应用</option>
         {applicationIds.map(id=><option key={id}>{id}</option>)}</select></label>
       <p>派发次数 <strong>{total}</strong></p>
       {rows.length>0?<table><thead><tr><th>品牌</th><th>应用</th><th>派发状态</th><th>次数</th></tr></thead>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import EnrolledReview from './EnrolledReview';
 import type { Shop } from './reviewEnrollment';
@@ -6,7 +6,7 @@ import { saveReviewFile } from './reviewEnrollment';
 
 vi.mock('../api/http.js',async original=>({...await original<typeof import('../api/http.js')>(),csrfValue:()=> 'fixture-csrf'}));
 vi.mock('./reviewEnrollment',async original=>({...await original<typeof import('./reviewEnrollment')>(),saveReviewFile:vi.fn()}));
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();vi.restoreAllMocks();});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();vi.restoreAllMocks();});
 const shop:Shop={tool:'rapido',brand_id:'fixture-brand',application_id:'fixture-app',shop_id:'fixture-shop',label:'测试店铺'};
 const task={...shop,employee_id:'fixture-employee',operation:'coupon',task_id:'a'.repeat(32),standard_sha256:'b'.repeat(64),state:'PREPARED'};
 const actions=['view','execute','file.upload'];
@@ -41,6 +41,9 @@ it.each([true,false,'true'])('只有服务端确认短期授权可用才显示�
   fireEvent.click(await screen.findByRole('button',{name:/优惠券核对 · aaaaaaaa/}));
   await waitFor(()=>expect(readinessRead).toBe(true));
   if(available===true){
+    const original=await screen.findByText('原环境 · 手动打开采集程序');
+    expect(original.closest('details')?.open).toBe(false);
+    fireEvent.click(original);
     const link=await screen.findByRole('link',{name:'打开员工客户端采集'});
     expect(link.getAttribute('href')).toBe('ops-p4-review://start?'+new URLSearchParams({brand_id:shop.brand_id,application_id:boundShop.application_id,task_id:task.task_id}));
   }else expect(screen.queryByRole('link',{name:'打开员工客户端采集'})).toBeNull();
@@ -58,6 +61,7 @@ it.each([true,false])('按原任务派发并核对归属（匹配 %s）',async m
   vi.stubGlobal('fetch',transport);
   render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={()=>{}}/>);
   fireEvent.click(await screen.findByRole('button',{name:/优惠券核对 · aaaaaaaa/}));
+  fireEvent.click(await screen.findByText('原环境 · 派发采集任务'));
   fireEvent.click(await screen.findByRole('button',{name:'交给员工客户端采集'}));
   if(!matching)expect((await screen.findByRole('alert')).textContent).toContain('返回的任务与当前选择不符');
   else await waitFor(()=>expect(transport.mock.calls.some(([path])=>path.endsWith('/dispatch'))).toBe(true));
@@ -396,3 +400,127 @@ it('临时核权取消在途提交但保留文件预览，恢复同提交键且�
   fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(2));expect(keys[1]).toBe(keys[0]);
   await screen.findByRole('alert');expect(deny).toHaveBeenCalledTimes(1);
 });
+
+const registeredShop={...shop,brand_id:'842552234f8c9496f6c55ba2359ae221',application_id:'p4-rapido-review',shop_id:'sit-rapido-review'};
+const recorded={...task,...registeredShop,execution_id:'exec1',state:'QUEUED',parameters:{coupon_ids:['C1','C2']}};
+const employeeDetail=<EnrolledReview shops={[registeredShop]} employee={task.employee_id} actions={actions} onDenied={()=>{}}
+  openTask={task.task_id} expectedExecution={recorded.execution_id}/>;
+
+it('原任务轮询从已登记到逐券核对再到结束，不重置未提交意见、不重复启动',async()=>{
+  vi.useFakeTimers();
+  const result={outcome:'UNKNOWN',records:[{key:'C1',status:'pending'},{key:'C2',status:'pending'}]};
+  let current:Record<string,unknown>=recorded;
+  const writes:Record<string,unknown>[]=[];
+  const detail='/api/p4/v1/tasks/'+task.task_id;
+  vi.stubGlobal('fetch',vi.fn(async(path:string,request:RequestInit)=>{
+    if(path.endsWith('/automation/my-review-starts/exec1'))
+      return Response.json({execution_id:'exec1',task_id:task.task_id,start_status:'AUTO'});
+    if(path.endsWith('/coupon-reviews')){
+      const body=JSON.parse(request.body as string);
+      writes.push(body);
+      const {coupon_id,status}=body.reviews[0];
+      current={...current,coupon_review_revision:writes.length,
+        coupon_checks:{...current.coupon_checks as Record<string,string>,[coupon_id]:status}};
+      return Response.json({...current,state:'COMPLETED',execution_state:undefined});
+    }
+    if(path!==detail||request.method!=='GET')throw Error('只允许轮询原任务');
+    return Response.json(current);
+  }));
+  await act(async()=>{render(employeeDetail);});
+  expect(screen.getByText(/已登记自动采集/)).toBeTruthy();
+  expect(screen.queryByText(/打开员工客户端/)).toBeNull();
+  current={...current,state:'RUNNING',execution_state:'RUNNING',coupon_review_revision:0,
+    coupon_checks:{C1:'pending',C2:'pending'},capture_sha256:'f'.repeat(64),result};
+  await act(async()=>vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByText(/已人工复核 0 \/ 2/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('优惠券'),{target:{value:'C1'}});
+  fireEvent.change(screen.getByLabelText('核对意见'),{target:{value:'passed'}});
+  fireEvent.change(screen.getByLabelText('备注'),{target:{value:'已核实'}});
+  await act(async()=>vi.advanceTimersByTimeAsync(5000));
+  expect((screen.getByLabelText('备注') as HTMLInputElement).value).toBe('已核实');
+  await act(async()=>{fireEvent.click(screen.getByText('保存意见'));});
+  expect(screen.getByText(/已人工复核 1 \/ 2/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('优惠券'),{target:{value:'C2'}});
+  expect((screen.getByLabelText('核对意见') as HTMLSelectElement).value).toBe('pending');
+  fireEvent.change(screen.getByLabelText('核对意见'),{target:{value:'problem'}});
+  await act(async()=>{fireEvent.click(screen.getByText('保存意见'));});
+  expect(writes).toEqual(['C1','C2'].map((coupon_id,i)=>({standard_sha256:task.standard_sha256,capture_sha256:'f'.repeat(64),
+    expected_revision:i,reviews:[{coupon_id,status:i?'problem':'passed',note:i?'':'已核实'}]})));
+  expect(screen.getByText(/正在核对任务结束状态/)).toBeTruthy();
+  current={...current,state:'COMPLETED',execution_state:'EXECUTION_COMPLETED'};
+  await act(async()=>vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByText(/本单已结束/)).toBeTruthy();
+  expect(screen.queryByText('保存意见')).toBeNull();
+});
+
+it('轮询其他执行的回执不覆盖原单，核实恢复前禁止保存',async()=>{
+  vi.useFakeTimers();
+  let execution='exec1';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({...recorded,state:'RUNNING',execution_id:execution,
+    coupon_checks:{C1:execution==='exec1'?'pending':'passed'},capture_sha256:'e'.repeat(64),coupon_review_revision:0})));
+  await act(async()=>{render(employeeDetail);});
+  execution='other';
+  await act(async()=>vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByText(/原任务进度暂未核实/)).toBeTruthy();
+  expect(screen.getByRole('option',{name:'C1 · 待人工核对'})).toBeTruthy();
+  expect(screen.getByText('保存意见').closest('fieldset')?.disabled).toBe(true);
+  execution='exec1';
+  await act(async()=>vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByText('保存意见').closest('fieldset')?.disabled).toBe(false);
+});
+
+it.each([['MANUAL',true,true],['MANUAL',false,false],['AUTHORIZED',true,false],['AUTO',true,false],
+  ['STORE_BUSY',true,false],['UNAVAILABLE',true,false]] as const)(
+  '原客户端只在确认尚无派单且入口可用时恢复，状态 %s，客户端可用 %s',async(state,available,enabled)=>{
+    vi.useFakeTimers();
+    const reads:string[]=[];
+    vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
+      reads.push(path);
+      if(path.includes('/automation/my-review-resources?'))return Response.json({portable_review_available:available});
+      if(path.endsWith('/automation/my-review-starts/exec1'))return Response.json({execution_id:'exec1',
+        task_id:task.task_id,start_status:state,chrome_rapido_coupon:false});
+      return Response.json(recorded);
+    }));
+    await act(async()=>{render(employeeDetail);});
+    const link=screen.queryByRole('link',{name:'打开员工客户端采集'});
+    expect(Boolean(link)).toBe(enabled);
+    if(enabled)expect(link?.getAttribute('href')).toBe('ops-p4-review://start?'+new URLSearchParams({
+      brand_id:registeredShop.brand_id,application_id:registeredShop.application_id,task_id:task.task_id}));
+    expect(reads.some(url=>url.includes('/me/device-bindings'))).toBe(false);
+    expect(screen.queryByLabelText('采集浏览器')).toBeNull();
+});
+it.each(['RUNNING','UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED'] as const)(
+  '原单冻结后停止人工编辑，保留逐券判断和收尾状态 %s',async state=>{
+    vi.useFakeTimers();
+    let locked=false;
+    vi.stubGlobal('fetch',vi.fn(async()=>Response.json({...recorded,
+      state:locked?state:'RUNNING',execution_state:locked?state:'RUNNING',
+      coupon_review_closed:locked&&state==='RUNNING'?true:undefined,coupon_checks:{C1:'passed',C2:'problem'},
+      capture_sha256:'e'.repeat(64),coupon_review_revision:2,result:{outcome:'FAIL',records:[{key:'C1',status:'passed'},{key:'C2',status:'problem'}]}})));
+    await act(async()=>{render(employeeDetail);});
+    expect(screen.getByText('保存意见')).toBeTruthy();
+    locked=true;
+    await act(async()=>vi.advanceTimersByTimeAsync(5000));
+    expect(screen.queryByText('保存意见')).toBeNull();
+    expect(screen.getByText('已人工通过')).toBeTruthy();
+    expect(screen.getByText('人工确认有问题')).toBeTruthy();
+    expect(screen.getByText(state==='EXECUTION_COMPLETED'?/本单已结束/:/已锁定，正在核实收尾状态/)).toBeTruthy();
+});
+
+it.each([registeredShop,{...registeredShop,shop_id:'other'},{...registeredShop,tool:'columbia' as const}])(
+  '按所选店铺及复核项目提示采集方式，准备时不授权 Chrome %#',async selected=>{
+    const transport=vi.fn(async()=>Response.json({items:[]}));
+    vi.stubGlobal('fetch',transport);
+    render(<EnrolledReview shops={[selected]} employee={task.employee_id} actions={actions} onDenied={()=>{}}/>);
+    await screen.findByText('暂无已读取的任务。');
+    if(selected.tool==='columbia')expect(screen.getByText(/上传表格即可在工作台复核/)).toBeTruthy();
+    else expect(screen.getByText(/后台采集仍需原环境/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('复核项目'),{target:{value:'coupon'}});
+    if(selected===registeredShop)expect(screen.getByText(/若本单已开通 Chrome 采集/)).toBeTruthy();
+    else {
+      expect(screen.queryByText(/若本单已开通 Chrome 采集/)).toBeNull();
+      expect(screen.getByText(/后台采集仍需原环境/)).toBeTruthy();
+    }
+    expect(screen.queryByLabelText('采集浏览器')).toBeNull();
+    expect(transport).toHaveBeenCalledTimes(1);
+  });

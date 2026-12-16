@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {installRelay} from './extension/relay.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -10,7 +11,7 @@ const manifest = JSON.parse(source('manifest.json'));
 const origin = 'https://rscsiyu-sit.baozun.com';
 const pioneer = 'https://pioneer.baozun.com';
 const id = 'test-anf';
-const request = {type: 'OPS_ANF_COLLECT_V1', requestId: 'a'.repeat(32), brand: 'ANF', activityId: 'P33659',
+const request = {type: 'OPS_ANF_COLLECT_V2', extensionId: id, requestId: 'a'.repeat(32), brand: 'ANF', activityId: 'P33659',
   preparation_id: 'prep-test', preview_sha256: 'b'.repeat(64)};
 const cancel = {type: 'OPS_ANF_CANCEL_V1', requestId: request.requestId};
 function event() {
@@ -129,7 +130,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
       return connect(name, {id}, merchants[tab].runtime.onConnect);
     }
   };
-  runInNewContext(source('relay.js'), {chrome: {runtime: relay, tabs}, clearTimeout, setTimeout});
+  installRelay({runtime: relay, tabs});
   const replies = [], checks = [], hide = new Set();
   const fetch = async (url, init) => {
     checks.push({url, init});
@@ -161,13 +162,16 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
 }
 
-test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
+test('仅中台与先锋默认启用，其他商家必须单独确认', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.1.0');
-  assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
+  assert.equal(manifest.version, '1.0.0');
+  assert.deepEqual(manifest.host_permissions, [origin + '/*', pioneer + '/*']);
+  assert.deepEqual(manifest.permissions, ['alarms']);
+  assert.deepEqual(manifest.background, {service_worker: 'worker.mjs', type: 'module'});
   assert.deepEqual(manifest.content_scripts, [
     {matches: [origin + '/*'], js: ['portal.js']}, {matches: [pioneer + '/*'], js: ['pioneer.js']}]);
-  for (const field of ['permissions', 'optional_permissions', 'optional_host_permissions', 'externally_connectable']) {
+  assert.deepEqual(manifest.optional_permissions, ['scripting']);
+  for (const field of ['externally_connectable']) {
     assert.equal(manifest[field], undefined);
   }
   for (const file of ['portal.js', 'pioneer.js', 'relay.js']) {
@@ -184,8 +188,10 @@ test('同源和同一窗口握手，错误来源、错误请求号及子框架�
   env.send({...request, requestId: 'x'});
   assert.deepEqual(env.replies, []);
   const ping = {type: 'OPS_ANF_PING_V1', requestId: '1'.repeat(32)};
+  env.send({...request, type: 'OPS_ANF_COLLECT_V1'});
+  env.send({...request, extensionId: 'different-extension'});
   env.send(ping);
-  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, version: '0.1.0'}]);
+  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, extensionId: id, version: '1.0.0'}]);
   env.send(request);
   assert.equal((await env.result).ok, false);
   assert.deepEqual(page.visits, []);
@@ -360,3 +366,23 @@ for (const [name, specs, expected] of [
     assert.equal(env.replies.filter(reply => reply.type === 'OPS_ANF_RESULT_V1').length, 1);
   });
 }
+
+test('合法预览端口只在活动期间阻止换人，切换中不接受新页面读取', () => {
+  const relay = { id, onConnect: event() };
+  const gate = { readers: new Set(), changing: false };
+  installRelay({ runtime: relay }, gate);
+  const sender = { id, frameId: 0, origin, tab: { id: 100 }, url: origin + '/workspace' };
+  const open = () => ({ sender, name: 'anf-portal', onMessage: event(), onDisconnect: event(),
+    postMessage(reply) { this.reply = reply; }, disconnect() { this.closed = true; } });
+  const port = open();
+  relay.onConnect.emit(port);
+  assert.equal(gate.readers.size, 1);
+  port.onDisconnect.emit();
+  assert.equal(gate.readers.size, 0);
+  gate.changing = true;
+  const other = open();
+  relay.onConnect.emit(other);
+  assert.equal(other.closed, true);
+  assert.equal(other.reply.ok, false);
+  assert.equal(gate.readers.size, 0);
+});

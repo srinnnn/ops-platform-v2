@@ -1,0 +1,100 @@
+const copy = {
+  pollUnconfirmed: ['接单状态待确认', '设备已连接，暂时无法确认新任务。请在工作站查看原申请。'],
+  taskUnconfirmed: ['任务状态待核对', '已保留原任务，请在工作站核对执行记录。切勿重复发起。'],
+  pauseUnconfirmed: ['已暂停本机连接', '工作站未确认停止接单，请核实原任务和登记状态。'],
+  empty: ['连接此浏览器', '登录工作站，核对设备名称并勾选同意后，就能在这里查看连接状态。'],
+  approving: ['等待本人确认', '请在工作站勾选同意并确认设备。确认后会自动连接。'],
+  active: ['正在核实设备', '已保存登记，等待下一次连接检查。'],
+  connected: ['设备已连接', '已收到工作站心跳回执。接单范围以工作站确认为准。'],
+  reading: ['正在核对活动商品', '请等本次核对结束，或在发起核对的页面停止后再更换登记。'],
+  uncertain: ['登记结果待确认', '正在核实原申请，请勿重复登记。'],
+  cleared: ['已清除本机记录', '未请求撤销服务端登记。更换使用人前，请先退出工作站、先锋和商家后台账号。'],
+  clearing: ['服务端已解除登记', '本机记录或商家网站权限尚未清除，请继续清除后再连接。'],
+  clearFailed: ['本机记录未清除', '请检查本机存储是否可用，再重试清除。'],
+  paused: ['已暂停本机连接', '本机已停止发送心跳，服务端登记仍保留。恢复后会重新核实连接。'],
+  restricted: ['设备已暂停使用', '请联系管理员核实设备状态。'],
+  offline: ['连接暂未确认', '原记录已保留，浏览器运行时会自动重试。请检查网络。'],
+  denied: ['登记已失效或授权被拒绝', '已停止连接，无法确认服务端是否已撤销。请核实权限，再清除本机记录。'],
+  revoked: ['已解除登记', '服务端已撤销登记，本机记录已清除。换人前请先退出工作站、先锋和商家后台账号。'],
+  revoking: ['解除结果待确认', '已暂停连接。请核实原登记，若无法确认，请在工作站检查设备列表。'],
+  unavailable: ['暂时无法核实', '请重新打开扩展检查本机记录，勿重复登记。']
+};
+const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '连接工作站', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
+const actions = {
+  empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
+  pauseUnconfirmed:['pause','revoke'], paused: ['resume', 'revoke'], denied: ['clear'], clearing: ['clear'], revoking: ['check'], unknown: ['view']
+};
+const byId = id => document.getElementById(id);
+const dialog = document.querySelector('dialog');
+const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未确认';
+let busy = false, mode, handle, pending, confirmation;
+function show(view) {
+  [byId('title').textContent, byId('detail').textContent] = copy[view.state];
+  const phase = {
+    redeem:'正在核对本人批准的 Rapido 任务。',claim:'等待工作站确认本单。',start:'正在核实原任务范围。',
+    login:'请登录原商家账号并保留优惠券列表页。核实后将自动继续本单。',
+    reading:'正在读取 Rapido 优惠券，请勿操作采集页。',uncertain:'采集已中断，当前结果待核对。请查看原任务，勿重复提交。',
+    upload:'正在核实原采集回执，未确认前请勿重新提交。',review:'请在工作站的原任务中逐张复核优惠券并保存意见。',
+    proof:'正在核实归档与采集停止回执。',finish:'正在确认本次任务已结束。',completed:'上一单已取得完成及释放回执。'
+  }[view.coupon];
+  byId('login').hidden = view.coupon!=='login' || view.state!=='connected';
+  const running = view.state==='connected' && Boolean(phase);
+  if(running){
+    byId('title').textContent=({
+      login:'Rapido · 等待本人登录',review:'Rapido · 待人工复核',completed:'Rapido · 已释放店铺',
+      uncertain:'Rapido · 采集待核实',proof:'Rapido · 正在核实归档',finish:'Rapido · 正在收尾'
+    })[view.coupon]??'Rapido · 优惠券采集';
+    const count=view.reviewed;
+    byId('detail').textContent=(view.coupon==='review' && count
+      ? '已复核 '+count.done+' / '+count.total+' 张。' : '')+phase;
+  }
+  else if(view.state==='connected') byId('detail').textContent='在工作台创建或查看复查任务。浏览器仅处理本人已确认且已开通的业务。';
+  document.querySelector('dl').hidden = !view.name;
+  byId('name').textContent = (view.name || '') + (view.deviceTail?' · 尾号 '+view.deviceTail:'');
+  byId('task').hidden=!view.taskTail;
+  byId('task').textContent=view.taskTail?'任务尾号 '+view.taskTail+(view.started?' · 本机领取于 '+time(view.started):''):'';
+  byId('scope').textContent = !view.expires ? '等待确认' : view.scheduled ? '已同意定时连接' : '本次登录';
+  byId('heartbeat').textContent = time(view.heartbeat);
+  byId('expires').textContent = time(view.expires);
+  if (mode === view.mode && handle === view.handle && pending === view.pending) return;
+  pending = view.pending;
+  handle = view.handle;
+  mode = view.mode;
+  byId('actions').replaceChildren(...(pending ? ['check'] : actions[mode]).map(action => {
+    const button = document.createElement('button');
+    button.textContent = action === 'connect' && mode === 'approving' ? '打开确认页' : labels[action] || '重新读取';
+    if(mode==='pauseUnconfirmed' && action==='pause')button.textContent='重新确认停收';
+    const destructive = action === 'revoke' || action === 'clear';
+    if (destructive) button.className = 'danger';
+    button.onclick = () => {
+      if (!destructive) return update(action);
+      confirmation = action;
+      dialog.querySelector('h2').textContent = labels[action] + '？';
+      dialog.querySelector('.danger').textContent = labels[action];
+      byId('confirm').textContent = action === 'revoke'
+        ? '将清除商家网站授权、停止此浏览器的连接并撤销「' + view.name + '」的登记。再次连接需要重新确认。'
+        : mode === 'clearing' ? '服务端已确认解除。本次仅清除剩余的本机记录。'
+          : '清除本机登记和商家网站授权，不会撤销服务端登记。';
+      dialog.returnValue = 'cancel';
+      dialog.showModal();
+    };
+    return button;
+  }));
+}
+async function update(action) {
+  if (busy || dialog.open) return;
+  busy = true;
+  const buttons = document.querySelectorAll('#actions button');
+  if (action !== 'view') buttons.forEach(button => { button.disabled = true; });
+  try {
+    show(await chrome.runtime.sendMessage({ action, handle }));
+  } catch {
+    show({ state: 'unavailable', mode: 'unknown' });
+  } finally {
+    busy = false;
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
+update('view');
+setInterval(() => { if (['approving', 'active'].includes(mode)) update('view'); }, 3000);

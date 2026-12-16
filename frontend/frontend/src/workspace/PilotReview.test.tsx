@@ -1,3 +1,9 @@
+import {webcrypto} from 'node:crypto';
+function workbook(content:string,name:string){
+  vi.stubGlobal('crypto',webcrypto);
+  return Object.assign(new File([content],name),{arrayBuffer:async()=>new TextEncoder().encode(content).buffer});
+}
+import {createHash} from 'node:crypto';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, expect, test, vi} from 'vitest';
 import PilotReview from './PilotReview';
@@ -50,13 +56,13 @@ test('BAPE selects a shop, confirms mapping and posts a scoped P4 task',async()=
     if(url===readiness+'?brand_id=test-bape&application_id='+app)return Response.json({resources:[],portable_review_available:true});
     if(url.startsWith('/api/p4/v1/pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'试点店铺'}]});
     if(url.startsWith('/api/p4/v1/tasks?'))return Response.json({items:[]});
-    if(url.endsWith('/inspection'))return Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格','商品']}]},{name:'备选表',rows:[{number:1,values:['备用编码']}]}]});
+    if(url.endsWith('/inspection'))return Response.json({sha256:createHash('sha256').update('sample').digest('hex'),sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格','商品']}]},{name:'备选表',rows:[{number:1,values:['备用编码']}]}]});
     return Response.json(row);
   });
   vi.stubGlobal('fetch',fetcher);
   render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate/>);
   await screen.findByText('试点店铺');
-  fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[new File(['sample'],'sample.xlsx')]}});
+  fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[workbook('sample','sample.xlsx')]}});
   fireEvent.click(screen.getByText('预览表头'));
   await screen.findByText('确认字段映射');
   expect(screen.queryByText('备用编码')).toBeNull();
@@ -72,6 +78,9 @@ test('BAPE selects a shop, confirms mapping and posts a scoped P4 task',async()=
   fireEvent.change(screen.getByLabelText('目标价列序号'),{target:{value:'2'}});
   fireEvent.submit(screen.getByRole('button',{name:'发起价格核验'}).closest('form')!);
   await screen.findByText('任务 sample-task · 等待员工端');
+  const original=await screen.findByText('原环境 · 手动采集价格');
+  expect(original.closest('details')?.open).toBe(false);
+  fireEvent.click(original);
   expect((await screen.findByRole('link', {name:'打开员工端采集价格'})).getAttribute('href')).toBe(
     'ops-p4-review://start?brand_id=test-bape&application_id=p4-bape-price-verification&task_id=sample-task',
   );
@@ -145,7 +154,7 @@ test.each([
   await screen.findByText('任务 resume-task · 等待员工端');
   await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.startsWith(readiness))).toBe(true));
   expect(screen.queryByRole('link',{name:'打开员工端执行任务'})).toBeNull();
-  expect(screen.getByRole('link',{name:'下载员工客户端'})).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'下载 Chrome 插件'})).toBeNull();
 });
 
 test('ignores delayed readiness from a previously selected brand',async()=>{
@@ -234,7 +243,7 @@ test('长表头请求只显示真实等待秒数，超过十秒不伪造完成�
   }));
   render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate/>);
   await screen.findByText('合成店铺');
-  fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[workbook('synthetic','source.xlsx')]}});
   vi.useFakeTimers();
   fireEvent.click(screen.getByRole('button',{name:'预览表头'}));
   act(()=>vi.advanceTimersByTime(11000));
@@ -243,7 +252,7 @@ test('长表头请求只显示真实等待秒数，超过十秒不伪造完成�
   expect(screen.queryByText('确认字段映射')).toBeNull();
   expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
   vi.useRealTimers();
-  await act(async()=>finish(Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]})));
+  await act(async()=>finish(Response.json({sha256:createHash('sha256').update('synthetic').digest('hex'),sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]})));
   await screen.findByText('确认字段映射');
   expect(screen.queryByText(/已等待/)).toBeNull();
 });
@@ -254,14 +263,14 @@ test('BAPE临时核权取消未知创建并保留映射文件，恢复沿原键�
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
     if(url.includes('/pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'合成店铺'}]});
     if(url.includes('/tasks?'))return Response.json({items:[]});
-    if(url.endsWith('/inspection'))return Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]});
+    if(url.endsWith('/inspection'))return Response.json({sha256:createHash('sha256').update('synthetic').digest('hex'),sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]});
     keys.push(new Headers(options?.headers).get('Idempotency-Key')!);signals.push(options!.signal!);
     if(keys.length===1)return new Promise<Response>((_resolve,reject)=>options!.signal!.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))));
     return Response.json({detail:'UNKNOWN'},{status:503});
   }));
   const ui=(suspended=false)=><PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate suspended={suspended}/>;
   const view=render(ui());await screen.findByText('合成店铺');
-  const input=screen.getByLabelText('目标价表') as HTMLInputElement,file=new File(['synthetic'],'same.xlsx');fireEvent.change(input,{target:{files:[file]}});
+  const input=screen.getByLabelText('目标价表') as HTMLInputElement,file=workbook('synthetic','same.xlsx');fireEvent.change(input,{target:{files:[file]}});
   fireEvent.click(screen.getByRole('button',{name:'预览表头'}));await screen.findByText('确认字段映射');
   fireEvent.change(screen.getByLabelText('编码列序号'),{target:{value:'1'}});fireEvent.change(screen.getByLabelText('目标价列序号'),{target:{value:'2'}});
   const form=screen.getByRole('button',{name:'发起价格核验'}).closest('form')!;
@@ -271,4 +280,45 @@ test('BAPE临时核权取消未知创建并保留映射文件，恢复沿原键�
   view.rerender(ui());expect(input.files?.[0]).toBe(file);expect((screen.getByLabelText('编码列序号') as HTMLInputElement).value).toBe('1');
   expect(keys).toHaveLength(1);fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(2));expect(keys[1]).toBe(keys[0]);
   expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
+});
+
+test.each(['同名换表','换店','摘要不符'])('旧预览不能用于建单 %s',async reason=>{
+  let finish!:(value:Response)=>void;
+  const pending=new Promise<Response>(resolve=>{finish=resolve;});
+  const create=vi.fn();
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+    if(url.includes('/pilot-shops?'))return Response.json({items:[{shop_id:'one',label:'第一店'},{shop_id:'two',label:'第二店'}]});
+    if(url.endsWith('/inspection'))return pending;
+    if(url.endsWith('/price-verifications'))create();
+    return Response.json({items:[]});
+  }));
+  render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate/>);
+  await screen.findByText('第一店');
+  const shop=screen.getByLabelText('店铺'),input=screen.getByLabelText('目标价表');
+  fireEvent.change(shop,{target:{value:'one'}});
+  fireEvent.change(input,{target:{files:[workbook('A','same.xlsx')]}});
+  fireEvent.click(screen.getByText('预览表头'));
+  if(reason==='同名换表')fireEvent.change(input,{target:{files:[workbook('B','same.xlsx')]}});
+  if(reason==='换店')fireEvent.change(shop,{target:{value:'two'}});
+  finish(Response.json({sha256:createHash('sha256').update(reason==='摘要不符'?'B':'A').digest('hex'),sheets:[{name:'价格',rows:[]}]}));
+  await screen.findByText('预览表头');
+  if(reason==='摘要不符')expect(screen.getByText(/预览与所选文件不符/)).toBeTruthy();
+  expect(screen.queryByText('确认字段映射')).toBeNull();
+  await act(async()=>{fireEvent.submit(input.closest('form')!);});
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('BAPE定时任务自动刷新到完成后停止',async()=>{
+  vi.useFakeTimers();
+  const states=['SCHEDULED','QUEUED','RUNNING','COMPLETED'];
+  let reads=0;
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/scheduled-task')
+    ?Response.json({task_id:'scheduled-task',brand_id:'test-bape',application_id:app,shop_id:'shop',state:states[reads++]})
+    :Response.json({items:[]})));
+  await act(async()=>{render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate openTask="scheduled-task"/>);});
+  for(const status of ['已排期','等待员工端','正在执行','已完成']){
+    expect(screen.getByText('任务 scheduled-task · '+status)).toBeTruthy();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
+  }
+  expect(reads).toBe(4);
 });

@@ -47,10 +47,10 @@ afterEach(() => {
   cleanup(); localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-function sent(type: string) {
+function sent(type: string, revision = 'V1') {
   const [message, target] = vi.mocked(window.postMessage).mock.calls.at(-1)!;
   expect(target).toBe(window.location.origin);
-  expect(message).toMatchObject({type: 'OPS_ANF_' + type + '_V1', requestId: expect.stringMatching(/^[a-f0-9]{32}$/)});
+  expect(message).toMatchObject({type: 'OPS_ANF_' + type + '_' + revision, requestId: expect.stringMatching(/^[a-f0-9]{32}$/)});
   return message.requestId as string;
 }
 function receive(type: string, requestId: string, fields = {}, options: MessageEventInit = {}) {
@@ -60,8 +60,12 @@ function receive(type: string, requestId: string, fields = {}, options: MessageE
 function start() {
   fireEvent.click(button());
   const ping = sent('PING');
-  receive('READY', ping, {version: '0.1.0'});
-  return sent('COLLECT');
+  receive('READY', ping, {version: '1.0.0', extensionId:'a'.repeat(32)});
+  const id = sent('COLLECT','V2');
+  expect(vi.mocked(window.postMessage).mock.calls.at(-1)![0].extensionId).toBe('a'.repeat(32));
+  receive('READY', ping, {version:'0.1.0'});
+  expect(sent('COLLECT','V2')).toBe(id);
+  return id;
 }
 
 it('原表预览后无在线电脑也能核对商品，只提交商品与原表引用，一次显示完整差异', async () => {

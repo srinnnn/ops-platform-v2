@@ -4,13 +4,17 @@ title: "ops-portal"
 version: V0.1
 status: REVIEW
 created_at: 2026-11-09
-updated_at: 2026-11-18
+updated_at: 2026-12-16
 maintainer: "项目负责人实名待核实"
 applications: ops-portal
 related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 ---
 
 # ops-portal
+
+## Chrome 扩展迁移候选 · 2026-12-16
+
+工作站下载页分发[统一 Chrome 扩展](anf-extension/README.md)。设备登记、网站权限和单次任务确认分开。历史 Windows 任务仅保留原入口。
 
 飞书通知本地候选。员工详情可核对和撤销飞书关联，五品牌创建时可搜索、多选和复核上次名单，任务详情可查询投递记录。详见[接口契约](docs/API_CONTRACT.md)。
 

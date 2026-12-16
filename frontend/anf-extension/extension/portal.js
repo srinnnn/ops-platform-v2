@@ -39,10 +39,10 @@
       return;
     }
     if (type === 'OPS_ANF_PING_V1') {
-      post({type: 'OPS_ANF_READY_V1', requestId, version: chrome.runtime.getManifest().version});
+      post({type: 'OPS_ANF_READY_V1', requestId, extensionId: chrome.runtime.id, version: chrome.runtime.getManifest().version});
       return;
     }
-    if (type !== 'OPS_ANF_COLLECT_V1') return;
+    if (type !== 'OPS_ANF_COLLECT_V2' || data.extensionId !== chrome.runtime.id) return;
     if (!['ANF', 'HCO'].includes(brand) || typeof activityId !== 'string' || !/^P[0-9]{1,79}$/.test(activityId)) {
       fail(requestId, '请核对品牌和以 P 开头的活动编号。');
       return;

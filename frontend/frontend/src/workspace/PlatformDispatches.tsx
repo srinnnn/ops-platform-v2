@@ -1,3 +1,4 @@
+import type {WorkbenchBrand} from './TaskLaunch';
 import {taskTitle} from '../api/platformTasks';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
 import React,{useEffect,useRef,useState} from 'react';
@@ -19,8 +20,8 @@ const otherHistoryStatuses = [
   ['cancelling','正在取消'],['cancelled','已取消'],['expired','已过期'],
 ] as const;
 
-export default function PlatformDispatches({brand,brands,apps,ready=true,planned=false,searchable=false,moduleId,focusRequest}:{
-  brand:string;brands:Brand[];apps:Application[];ready?:boolean;planned?:boolean;searchable?:boolean;moduleId?:string;focusRequest?:string;
+export default function PlatformDispatches({brand,brands,apps,ready=true,planned=false,searchable=false,moduleId,focusRequest,reviewBrands}:{
+  brand:string;brands:Brand[];apps:Application[];ready?:boolean;planned?:boolean;searchable?:boolean;moduleId?:string;focusRequest?:string;reviewBrands?:WorkbenchBrand[];
 }) {
   const searchField=useRef<HTMLInputElement>(null);
   const focusedRequest=useRef<string|undefined>(undefined);
@@ -44,6 +45,11 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const [counts,setCounts]=useState<TaskCounts>();
   const [detail,setDetail]=useState<{row:DispatchRow;button:HTMLButtonElement}>();
 
+  // The all-brands workbench has already checked each brand's grants independently.
+  function rowApps(row:DispatchRow) {
+    if(reviewBrands)return reviewBrands.find(group=>group.brand.brand_id===row.brand_id)?.apps??[];
+    return moduleId==='P4'&&brand&&row.brand_id!==brand?[]:apps;
+  }
   const visibleApps=apps.filter(app=>(!moduleId || app.module_id===moduleId) && app.active && app.actions.includes('view'));
   const selectedApplication=visibleApps.some(app=>app.application_id===application)?application:'';
   const invalidFilter=application!==selectedApplication;
@@ -146,7 +152,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
         const owner=brands.find(b=>b.brand_id===row.brand_id);
         const task = taskTitle(row);
         const brandLabel = owner ? brandName(owner) : row.brand_id;
-        const appLabel = apps.find(app=>app.application_id===row.application_id)?.name || row.application_id;
+        const appLabel = rowApps(row).find(app=>app.application_id===row.application_id)?.name || row.application_id;
         const createdAt = new Date(row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});
         const metadata = <dl className="dw-dispatch-detail"><dt>执行编号</dt><dd>{row.execution_id}</dd>
           <dt>品牌</dt><dd>{brandLabel}</dd><dt>应用</dt><dd>{appLabel}</dd>
@@ -171,7 +177,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
         </details></li>;
       })}</ul>}
     {ready && detail && <DetailDrawer title={taskAction(detail.row.state)} closeLabel="关闭任务详情" trigger={detail.button} onClose={()=>setDetail(undefined)}>
-      <EmployeeTaskDetail key={detail.row.execution_id} row={detail.row} brands={brands} apps={apps}/>
+      <EmployeeTaskDetail key={detail.row.execution_id} row={detail.row} brands={brands} apps={rowApps(detail.row)}/>
     </DetailDrawer>}
     {ready && cursor && <button className="dw-button" onClick={()=>{setPage(null);setCursors(list=>list.slice(0,-1));}}>上一页</button>}
     {ready && !invalidFilter && page?.next_cursor && <button className="dw-button" onClick={()=>{setCursors([...cursors,page.next_cursor!]);setPage(null);}}>下一页</button>}

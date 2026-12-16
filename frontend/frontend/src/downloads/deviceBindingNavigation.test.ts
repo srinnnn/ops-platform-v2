@@ -15,3 +15,16 @@ it.each([['/downloads',query+'&next=https://evil.invalid',''],['/downloads',quer
 it.each(['{"challenge":"bad","deviceName":"x"}','{"challenge":123,"deviceName":"x"}','{"challenge":"'+challenge+'","deviceName":"电脑","next":"https://evil.invalid"}','not-json'])('损坏的保存记录不得导航',raw=>{
  sessionStorage.setItem('ops-device-login-request',raw);expect(pendingDeviceBindingLogin()).toBeNull();
 });
+
+it('扩展连接登录跳转仅保留公开参数，不把支持定时当成用户授权',()=>{
+ const chrome=query+'&scheduled_reviews=1&client=chrome';
+ rememberDeviceBindingLogin('/downloads',chrome);
+ expect(pendingDeviceBindingLogin()).toBe('/downloads'+chrome);
+ clearResumedDeviceBinding('/downloads',query);
+ expect(pendingDeviceBindingLogin()).toBe('/downloads'+chrome);
+ clearResumedDeviceBinding('/downloads',chrome);
+ expect(pendingDeviceBindingLogin()).toBeNull();
+});
+it.each(['client=chrome','scheduled_reviews=0','scheduled_reviews=1&client=x','scheduled_reviews=1&client=chrome&client=chrome','scheduled_reviews=1&scheduled_reviews=1'])('拒绝不完整、重复或未知的扩展参数 %s',tail=>{
+ expect(deviceBindingRequest('/downloads',query+'&'+tail)).toBeNull();
+});

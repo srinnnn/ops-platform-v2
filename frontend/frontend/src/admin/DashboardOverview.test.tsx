@@ -122,3 +122,41 @@ it('零请求不产生比率，事件采集延迟独立保留实测零',async()=
   expect(metric('平台健康','API P95 延迟').getByText('—')).toBeTruthy();
   expect(metric('平台健康','事件采集延迟').getByText('0 ms')).toBeTruthy();
 });
+
+it('按窗口读取去重人数和业务终态，独立日趋势保留缺口和实测零',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('ok',{headers:{'content-type':'text/plain'}})));
+  const scope={from:start,to:end,application_id:''};
+  const totals={state:'AVAILABLE',total:3,completed:1,failed:1,pending:0,unknown:1,confirmed_terminal_count:2};
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    const url=new URL(path,'https://fixture.invalid');
+    const brands=url.searchParams.getAll('brand_id');
+    switch(url.pathname){
+      case '/admin/employee-activity':
+        return {...scope,items:brands.length?brands.map(brand_id=>({brand_id,state:'AVAILABLE',active_employee_count:brand_id==='c'?0:2})):
+          [{brand_id:'',state:'AVAILABLE',active_employee_count:3}]};
+      case '/admin/business-outcomes':
+        return {...scope,brand_id:'',totals,domains:['P1','P2','P3','P4'].map(module_id=>
+          ({module_id,...totals,total:2,unknown:0}))};
+      case '/admin/brand-business-outcomes':
+        return {...scope,items:brands.map(brand_id=>({brand_id,...totals}))};
+      case '/admin/business-outcome-trend':
+        return {...scope,brand_id:'',module_id:'',items:[
+          {date:start,state:'AVAILABLE',completed:1,failed:1,unknown:1},
+          {date:'2026-12-04',state:'NOT_CONNECTED',completed:null,failed:null,unknown:null},
+          {date:end,state:'AVAILABLE',completed:0,failed:0,unknown:0},
+        ]};
+      case '/admin/runtime-status':return runtime;
+      default:return {source:'core_executions',from:start,to:end,total:10,items:[dispatch('a','FAILED',10)]};
+    }
+  });
+  render(show());
+  expect(await metric('业务经营','活跃员工').findByText('3')).toBeTruthy();
+  expect(metric('业务经营','业务任务总量').getByText('3')).toBeTruthy();
+  expect(region('业务经营').getByText('50%')).toBeTruthy();
+  const table=within(screen.getByRole('table',{name:'品牌运行概览'}));
+  expect(within(table.getByRole('row',{name:/合成品牌 c/})).getByText('0')).toBeTruthy();
+  const plot=await screen.findByRole('img',{name:'业务运行趋势图'});
+  expect(plot.querySelector('desc')?.textContent).toContain('2026-12-04 未覆盖');
+  expect(plot.querySelector('desc')?.textContent).toContain('2026-12-05 已完成 0');
+  expect(plot.querySelector('path[data-series="completed"]')?.getAttribute('d')).toMatch(/^M[^L]+M[^L]+$/);
+});

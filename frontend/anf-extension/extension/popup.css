@@ -1,0 +1,44 @@
+* { box-sizing: border-box; }
+:root {
+  color-scheme: light dark;
+  --surface: #fff; --text: #17191d; --muted: #606977; --subtle: #f2f4f7;
+  --line: #e7eaf0; --blue: #2467df; --red: #b92b30;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --surface: #17191d; --text: #f7f8fa; --muted: #bcc4cf; --subtle: #292d33; --line: #373d47; --red: #ff9292; }
+}
+body { width: 352px; margin: 0; background: var(--surface); color: var(--text); font: 14px/1.6 "Microsoft YaHei", sans-serif; }
+header, footer, main { padding: 14px 20px; }
+header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); }
+span, footer { color: var(--muted); font-size: 12px; }
+footer { border-top: 1px solid var(--line); }
+h1, h2 { font-size: 18px; margin: 0; }
+p { margin: 6px 0 16px; color: var(--muted); }
+dl:not([hidden]) { display: grid; grid-template-columns: auto 1fr; gap: 6px; font-size: 13px; }
+dt { color: var(--muted); }
+dd { margin: 0; text-align: right; }
+button { border: 0; border-radius: 7px; min-height: 36px; padding: 5px 12px; background: var(--subtle); color: var(--text); font: inherit; cursor: pointer; }
+button:hover { filter: brightness(.94); }
+button:disabled { opacity: .6; cursor: wait; }
+#actions, form { display: flex; gap: 8px; }
+#actions button:first-child { flex: 1; color: #fff; background: var(--blue); }
+.danger { color: var(--red); }
+dialog { max-width: 90%; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
+dialog::backdrop { background: #0006; }
+form { justify-content: flex-end; }
+
+#task { font-size: 12px; margin-bottom: 2px; }
+#merchant, #version { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+summary { cursor: pointer; color: var(--blue); }
+#merchant label { display: block; margin: 10px 0 4px; }
+#merchant select { width: 100%; font: inherit; padding: 5px; }
+#merchant button { padding-inline: 8px; font-size: 13px; }
+#feedback { margin-bottom: 0; color: var(--text); overflow-wrap: anywhere; }
+
+nav { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; align-items: center; }
+a { color: var(--blue); text-underline-offset: 3px; }
+#workspace { flex: 1; background: var(--blue); color: #fff; border-radius: 7px; text-decoration: none; padding: 7px 8px; text-align: center; }
+#actions button:first-child:not(:only-child) { background: var(--subtle); color: var(--text); }
+@media (prefers-color-scheme: dark) {
+  a:not(#workspace), summary { color: #99bcff; }
+}

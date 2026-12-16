@@ -52,6 +52,7 @@ const messages: Record<string, string> = {
   NETWORK_UNAVAILABLE: '网络连接失败。',
   MAINTENANCE: '系统维护期间未受理这次请求，请核对后再操作。',
   HTTP_202: 'Core 已受理请求，正在等待可核验的最终结果。',
+  REVIEW_START_OUTSIDE_LOGIN: '当前登录授权将在计划执行前失效，请重新登录或调整执行时间。',
   INVALID_RESPONSE: '服务响应不符合当前契约。',
 };
 

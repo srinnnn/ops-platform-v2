@@ -4,13 +4,19 @@ title: "Core消费者契约"
 version: V0.1
 status: REVIEW
 created_at: 2026-11-09
-updated_at: 2026-11-12
+updated_at: 2026-12-16
 maintainer: "项目负责人实名待核实"
 applications: ops-portal
 related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 ---
 
 # Portal消费的Core契约
+
+## Chrome 扩展迁移候选 · 2026-12-16
+
+Chrome 登记以本人登录、设备挑战和当前员工编号为准。查询 `GET /api/core/v1/me/device-bindings?client=chrome` 查看有效登记，选择 Rapido 采券设备时按品牌与应用查询就绪清单。本人逐单确认后调用 `POST /api/core/v1/automation/my-review-starts`，携带 `chrome_rapido_coupon:true`，预约再传 `scheduled_reviews:true` 和原 `due_at`。超时按原执行和设备读回，禁止换单重发。旧设备入口与新授权分离。
+
+AAPE、碧柔与雀巢业务入口沿用应用权限及原任务核实。BAPE、AAPE 的预览与提交绑定原表和范围。同一员工、店铺和申请在不同标签页复用原提交标识。管理中心沿用服务端授权，以原任务创建日汇总。
 
 ## 计划维护期间的 Core 请求
 

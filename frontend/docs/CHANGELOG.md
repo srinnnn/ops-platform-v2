@@ -4,13 +4,17 @@ title: "变更记录"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-12-06
+updated_at: 2026-12-16
 maintainer: "待用户指定（角色：ops-portal 文档维护负责人）"
 applications: "ops-portal"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # 变更记录
+
+## Chrome 扩展迁移候选 · 2026-12-16
+
+下载页改为 Chrome 统一扩展，保留 AF 和 HCO 商品预览。Rapido 优惠券模拟单支持按单选择本人浏览器并逐券复核。AAPE、碧柔、雀巢表单与复查明细为未部署候选。
 
 ## 2026-12-15 · 飞书通知本地候选
 

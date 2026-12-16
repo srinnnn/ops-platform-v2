@@ -56,6 +56,7 @@ export function adminGroups(params?: URLSearchParams) {
 function cockpitSearch(section: CockpitSection, params?: URLSearchParams) {
   const search = new URLSearchParams(params);
   if (section === 'dictionary') return '';
+  if (!['overview','brands','business'].includes(section)) search.delete('application_id');
   if (section !== 'efficiency') {
     search.delete('module_id');
     if (['90d','all'].includes(search.get('window') ?? '')) search.delete('window');

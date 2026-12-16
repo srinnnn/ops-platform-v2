@@ -6,7 +6,7 @@ import {ApiError, coreRequest} from '../api/core';
 import {completionRate, useBusinessOutcomes} from '../api/businessOutcomes';
 import {dispatchDates} from '../api/platformTasks';
 import {brandName, type Brand} from '../workspace/catalog';
-import DispatchSummary, {type DispatchSummaryView} from './DispatchSummary';
+import DispatchSummary, {type ApplicationFilter, type DispatchSummaryView} from './DispatchSummary';
 import BusinessExceptions from './BusinessExceptions';
 import BusinessOutcomeTrend from './BusinessOutcomeTrend';
 import './dashboard-overview.css';
@@ -98,6 +98,7 @@ function PlatformHealth({runtime, portal, notice, systemsLink}: ReturnType<typeo
 }
 
 type OverviewProps = {
+  applicationFilter?:ApplicationFilter;
   ready: boolean; brand: string; brands: Brand[]; range: string; start: string; end: string;
   systemsLink: string; businessLink: string; brandsLink: string;
 };
@@ -106,7 +107,7 @@ export default function DashboardOverview(props:OverviewProps) {
   const {ready,brand,brands,range,start,end}=props;
   const sections=(summary:DispatchSummaryView)=><OverviewSections {...props} summary={summary}/>;
   return <div className="cockpit-overview">{ready
-    ? <DispatchSummary brand={brand} brands={brands} range={range} start={start} end={end} overview={sections}/>
+    ? <DispatchSummary brand={brand} brands={brands} range={range} start={start} end={end} applicationFilter={props.applicationFilter} overview={sections}/>
     : sections(emptyDispatches)}</div>;
 }
 

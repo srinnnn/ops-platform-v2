@@ -1,6 +1,6 @@
 import {webcrypto} from 'node:crypto';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
-import {prepareReviewTask,confirmReviewTask,readReviewSubmission,reviewSettingsConfirmed,renewReviewSetting,type ReviewTask} from './reviewTaskSubmission';
+import {BapeMappingRejected,prepareReviewTask,confirmReviewTask,readReviewSubmission,reviewSettingsConfirmed,renewReviewSetting,type ReviewTask} from './reviewTaskSubmission';
 import {reviewRequest} from './reviewEnrollment';
 import {saveExecutionName} from '../api/executionNames';
 import {ApiError,coreRequest} from '../api/core';
@@ -146,4 +146,35 @@ it('名称已保存且任务快速结束，原草稿的通知尚未登记时保�
   await confirmReviewTask(scope,current,signal());
   expect(saveTaskNotification).toHaveBeenCalledTimes(1);
   expect(reviewRequest).toHaveBeenCalledTimes(1);
+});
+
+const bapeScope={...scope,brand_id:'b3fcfcc319ba669fae2a92780cc62601',application_id:'p4-bape-price-verification'};
+const retryFlow={taskName:'原表核对',plannedTime:null};
+
+it('另一标签页完成同店原单后刷新并继续，不会创建新单或覆盖下一单',async()=>{
+  const saved=await prepareReviewTask(bapeScope,{},retryFlow,async()=>({...task,...bapeScope}),signal());
+  const intent=JSON.parse(JSON.stringify({key:readReviewSubmission(bapeScope)!.key,task:saved.task_id}));
+  vi.mocked(reviewRequest).mockResolvedValue({...saved,state:'QUEUED',execution_id:'saved-id'});
+  await confirmReviewTask(bapeScope,saved,signal());
+  expect(readReviewSubmission(bapeScope)).toBeNull();
+  const post=vi.fn(async()=>saved);
+  await expect(prepareReviewTask(bapeScope,{},retryFlow,post,signal(),false,intent)).rejects.toThrow('没有匹配');
+  await prepareReviewTask(bapeScope,{},retryFlow,async()=>({...saved,task_id:'next'}),signal());
+  await expect(prepareReviewTask(bapeScope,{},retryFlow,post,signal(),false,intent)).rejects.toThrow('没有匹配');
+  expect(readReviewSubmission(bapeScope)?.task_id).toBe('next');
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([scope,{...scope,brand_id:'842552234f8c9496f6c55ba2359ae221',application_id:'p4-rapido-review'}])('其他品牌遇到映射错误也保留原记录 $application_id',async other=>{
+  await expect(prepareReviewTask(other,{},retryFlow,async()=>{throw new BapeMappingRejected();},signal())).rejects.toThrow('尚未确认');
+  expect(readReviewSubmission(other)?.key).toBeTruthy();
+});
+
+it('同一店铺的记录已变更时不清除',async()=>{
+  await expect(prepareReviewTask(bapeScope,{},retryFlow,async()=>{
+    const key=Object.keys(localStorage).find(k=>k.startsWith('ops-three-brand-review:'))!;
+    localStorage.setItem(key,JSON.stringify({...readReviewSubmission(bapeScope),task_id:'other'}));
+    throw new BapeMappingRejected();
+  },signal())).rejects.toThrow('尚未确认');
+  expect(readReviewSubmission(bapeScope)?.task_id).toBe('other');
 });

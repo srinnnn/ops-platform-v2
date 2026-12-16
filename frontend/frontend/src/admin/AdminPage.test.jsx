@@ -48,6 +48,74 @@ beforeEach(() => {
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('确认版管理区域', () => {
+    it('审计按中文操作查询字典版本，区分状态记录和实际结果', async () => {
+        mocks.request.mockResolvedValue(summary);
+        const event = {occurred_at: summary.as_of, actor_id: 'admin', category: 'MANAGEMENT', source_application: 'ops-core', status: 'success'};
+        const review = {...event, action: 'execute', category: 'BUSINESS', source_application: 'ops-p4-review',
+            status: 'partial', details: {event_type: 'review.result', resource_id: 'review-2'}};
+        const items = [
+            {...event, action: 'platform_dictionary.read', receipt_id: 'r1', details: {platform_id: 'tencent-youshu', catalog_version: 'version-one', dataset_id: 'candidate-01', raw: 'private'}},
+            {...event, action: 'task-notification.delivery', receipt_id: 'r2', details: {execution_id: 'ex-1', delivery_status: 'UNKNOWN', message_id: 'private'}},
+            {...event, action: 'task-notification.delivery', receipt_id: 'r3', details: {delivery_status: 'ACCEPTED'}},
+            {...event, action: 'warehouse.write.result', status: 'partial', receipt_id: 'r4', details: {operation_id: 'op-1'}},
+            {...event, action: 'execute', category: 'BUSINESS', source_application: 'ops-p4-review', receipt_id: 'r5',
+                details: {event_type: 'review.result.difference', review_outcome: 'FAIL', resource_id: 'review-1'}},
+            {...event, action: 'warehouse.dataset.grant', receipt_id: 'r6', details: {dataset_id: 'daily', employee_id: 'target-employee'}},
+            {...event, action: 'file.download', receipt_id: 'r7', details: {file_id: 'evidence-7', task_id: 'task-7'}},
+            {...event, action: 'file.upload', receipt_id: 'r8', details: {file_id: 'evidence-8', task_id: 'task-8'}},
+            {...event, action: 'employee-device.redeem', receipt_id: 'binding-version', details: {resource_id:'device-one',runtime_version:'0.3.1'}},
+            {...review, receipt_id: 'r9'},
+            {...review, receipt_id: 'other-source', source_application: 'ops-p1-data'},
+            {...review, receipt_id: 'other-type', details: {event_type: 'other'}},
+            {...review, receipt_id: 'other-action', action: 'view'},
+            {...review, receipt_id: 'other-category', category: 'MANAGEMENT'},
+            {...review, receipt_id: 'confirmed', status: 'success'},
+        ];
+        mocks.list.mockImplementation(async path => ({items: auditQuery(path).get('limit') === '50' ? items : [], next_cursor: null}));
+        render(<AdminPage section="audit" areaPresentation/>);
+        const region = within(screen.getByRole('region', {name: '审计明细'}));
+        expect(await region.findByText('投递结果待确认')).toBeTruthy();
+        expect(region.getByRole('row',{name:/执行复查（发现业务差异）.*成功/})).toBeTruthy();
+        expect(region.getByText('复查结果待确认')).toBeTruthy();
+        expect(region.getAllByText('部分完成')).toHaveLength(4);
+        expect(region.queryByText('授权使用数仓数据集')).toBeNull();
+        for (const text of ['飞书已受理', '写入结果待确认', 'op-1', 'ex-1']) expect(region.getByText(text)).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('操作者、对象或关联 ID'), {target: {value: '平台数据字典'}});
+        expect(region.queryByText('ex-1')).toBeNull();
+        expect(region.getByText('candidate-01')).toBeTruthy();
+        const prototype = HTMLDialogElement.prototype;
+        const {showModal, close} = prototype;
+        prototype.showModal = function () { this.open = true; };
+        prototype.close = function () { this.open = false; };
+        try {
+            fireEvent.click(region.getByRole('button', {name: '详情'}));
+            expect(await screen.findByText('version-one')).toBeTruthy();
+            expect(screen.queryByText('private')).toBeNull();
+            fireEvent.click(screen.getByRole('button', {name: '关闭审计详情'}));
+            for (const [primary, secondary, label, result] of [
+                ['device-one','0.3.1','绑定时客户端版本','完成设备绑定'],
+                ['daily','target-employee','目标员工','变更数仓数据集权限'],
+                ['evidence-7','task-7','关联任务','请求下载文件'],
+                ['evidence-8','task-8','关联任务','上传文件'],
+                ['r9','r9','回执编号','复查结果待确认'],
+            ]) {
+                for (const value of new Set([primary,secondary])) {
+                    fireEvent.change(screen.getByLabelText('操作者、对象或关联 ID'), {target: {value}});
+                    expect(region.getByText(primary)).toBeTruthy();
+                    expect(region.getByText(result)).toBeTruthy();
+                    if (primary !== secondary) expect(region.getByText(label+' '+secondary)).toBeTruthy();
+                }
+                fireEvent.click(region.getByRole('button', {name: '详情'}));
+                const drawer = within(await screen.findByRole('dialog'));
+                for (const value of [primary,secondary,label,result]) expect(drawer.getByText(value)).toBeTruthy();
+                fireEvent.click(screen.getByRole('button', {name: '关闭审计详情'}));
+            }
+        } finally {
+            cleanup();
+            if (showModal) prototype.showModal = showModal; else delete prototype.showModal;
+            if (close) prototype.close = close; else delete prototype.close;
+        }
+    });
     it('员工目录按需显示新增表单，取消后还原入口焦点', async () => {
         render(<AdminPage section="employees" areaPresentation/>);
         await screen.findByRole('button', {name: '编辑 合成员工'});

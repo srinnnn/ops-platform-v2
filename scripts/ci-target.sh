@@ -18,6 +18,8 @@ case "${1:?expected frontend, backend or functions}" in
     cd frontend/frontend
     npm install --global --ignore-scripts --no-audit --no-fund pnpm@11.19.0
     pnpm install --frozen-lockfile
+    python3 ../tools/package-review-extension.py --check
+    node --test ../anf-extension/extension.test.mjs ../anf-extension/test/*.test.mjs
     pnpm typecheck
     pnpm test --maxWorkers=2
     pnpm build

@@ -1,21 +1,56 @@
 {
   "manifest_version": 3,
-  "name": "AF / HCO 活动商品复查（上海 SIT）",
-  "description": "从已打开的先锋活动详情读取商品编码，交给当前上海 SIT 工作站核对原表。",
-  "version": "0.1.0",
-  "host_permissions": ["https://pioneer.baozun.com/*"],
-  "background": { "service_worker": "relay.js" },
+  "name": "运营工作站 · 复查助手",
+  "description": "配合中台复查工作台，按本人授权读取商家页面、跟进任务和提醒待办。",
+  "version": "1.0.0",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://rscsiyu-sit.baozun.com/*",
+    "https://pioneer.baozun.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "查看复查任务与待办"
+  },
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://rscsiyu-sit.baozun.com; base-uri 'none'; frame-ancestors 'none'"
+  },
   "content_scripts": [
     {
-      "matches": ["https://rscsiyu-sit.baozun.com/*"],
-      "js": ["portal.js"]
+      "matches": [
+        "https://rscsiyu-sit.baozun.com/*"
+      ],
+      "js": [
+        "portal.js"
+      ]
     },
     {
-      "matches": ["https://pioneer.baozun.com/*"],
-      "js": ["pioneer.js"]
+      "matches": [
+        "https://pioneer.baozun.com/*"
+      ],
+      "js": [
+        "pioneer.js"
+      ]
     }
   ],
-  "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
-  }
+  "optional_permissions": [
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://weisas-admin.baozun.com/*",
+    "https://store.weixin.qq.com/*",
+    "https://innoadmin.innourl.cn/*",
+    "https://master.weimob.com/*",
+    "https://qn.taobao.com/*",
+    "https://oms4.baozun.com/*",
+    "https://work.taobao.com/*",
+    "https://myseller.taobao.com/*"
+  ]
 }

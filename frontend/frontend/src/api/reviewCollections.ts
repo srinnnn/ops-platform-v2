@@ -45,7 +45,16 @@ export type ReviewResultFacts = {
 };
 export type ReviewResultStatus = ReviewResultFacts | {source_state: 'NOT_CONNECTED' | 'UNAVAILABLE'; outcome: 'UNKNOWN'};
 const startStatuses = ['MANUAL','AUTO','AUTHORIZED','STORE_BUSY','EXPIRED','UNAVAILABLE'] as const;
+export type Recovery={device_suffix:string;store_held:boolean;recovery_mode:'AUTO'|'MANUAL'|'NONE';recovery_seconds?:number;state?:string};
+export function validRecovery(value:unknown):value is Recovery {
+  const r=value as Recovery;
+  return !!r && typeof r.device_suffix==='string' && /^(?:[a-zA-Z0-9_.:-]{6})?$/.test(r.device_suffix) &&
+  typeof r.store_held==='boolean' && ['AUTO','MANUAL','NONE'].includes(r.recovery_mode) &&
+  (r.state===undefined||typeof r.state==='string') && (r.recovery_seconds===undefined ||
+    typeof r.recovery_seconds==='number' && Number.isFinite(r.recovery_seconds) && r.recovery_seconds>=0);
+}
 export type ReviewCollection = {
+  recovery?:Recovery;
   start_status?: typeof startStatuses[number];
   task_id: string; employee_id: string; brand_id: string; application_id: typeof reviewApplication;
   module_id: 'P4'; revision: number; state: string; review_outcome: 'PASS' | 'FAIL' | 'UNKNOWN';
@@ -253,6 +262,10 @@ function readItem(value: unknown, scope: ReviewCollectionScope): ReviewCollectio
     collection: collection(value.collection),
     review_result: checkedResult,
   };
+  if (value.recovery!==undefined) {
+    if (scope.view!=='admin'||!validRecovery(value.recovery)) throw invalid();
+    result.recovery=value.recovery;
+  }
   if (value.start_status!==undefined) {
     const status=value.start_status as typeof startStatuses[number];
     if (scope.view!=='employee' || !startStatuses.includes(status) || !['QUEUED','SCHEDULED'].includes(result.state)) throw invalid();
@@ -296,8 +309,10 @@ function readItem(value: unknown, scope: ReviewCollectionScope): ReviewCollectio
   return result;
 }
 
-export type ReviewCollectionFilter = {date_basis?:DateBasis;limit?: number; cursor?: string; from?: string; to?: string; state?: string};
-export async function readReviewCollections(scope: ReviewCollectionScope, page: ReviewCollectionFilter = {}, signal?: AbortSignal): Promise<CorePage<ReviewCollection>> {
+export type ReviewException='true'|'technical_failure'|'business_difference';
+export type ReviewSource='AVAILABLE'|'PARTIAL'|'NO_DATA'|'NOT_CONNECTED'|'UNAVAILABLE';
+export type ReviewCollectionFilter = {date_basis?:DateBasis;limit?: number; cursor?: string; from?: string; to?: string; state?: string;exception?:ReviewException};
+export async function readReviewCollections(scope: ReviewCollectionScope, page: ReviewCollectionFilter = {}, signal?: AbortSignal): Promise<CorePage<ReviewCollection> & {source_state?:ReviewSource}> {
   const {path, params} = query(scope);
   const limit = page.limit ?? 50;
   if (!integer(limit, 1) || limit > 100 || page.cursor !== undefined && !page.cursor) throw new ApiError(422, 'VALIDATION_ERROR');
@@ -318,6 +333,10 @@ export async function readReviewCollections(scope: ReviewCollectionScope, page: 
       'VALIDATING', 'ARCHIVE_PENDING', 'COMPLETED', 'INCOMPLETE', 'FAILED', 'UNKNOWN', 'CANCELLED'].includes(page.state)) throw new ApiError(422, 'VALIDATION_ERROR');
     params.set('state', page.state);
   }
+  if (page.exception!==undefined) {
+    if (scope.view!=='admin' || !['true','technical_failure','business_difference'].includes(page.exception)) throw new ApiError(422,'VALIDATION_ERROR');
+    params.set('exception',page.exception);
+  }
   const value = await coreRequest<unknown>(path + '?' + params, {signal});
   if (!record(value) || (page.date_basis ? !validProjection(value,page.date_basis) : value.source !== 'core_service_task_workspaces') || !Array.isArray(value.items) ||
       !(value.next_cursor === null || typeof value.next_cursor === 'string' && value.next_cursor.length > 0) || value.items.length > limit) throw invalid();
@@ -334,6 +353,12 @@ export async function readReviewCollections(scope: ReviewCollectionScope, page: 
     const day = shanghai.format(new Date(stamp));
     return day < page.from || day > page.to;
   })) throw invalid();
+  if (scope.view==='admin' && page.date_basis && value.source_state!==undefined) {
+    const state=value.source_state as ReviewSource;
+    if (!['AVAILABLE','NO_DATA','NOT_CONNECTED','UNAVAILABLE','PARTIAL'].includes(state) ||
+        (!['AVAILABLE','PARTIAL'].includes(state) && (items.length || value.next_cursor!==null))) throw invalid();
+    return {items,next_cursor:value.next_cursor,source_state:state};
+  }
   return {items, next_cursor: value.next_cursor};
 }
 
@@ -341,7 +366,11 @@ export async function readReviewCollection(scope: ReviewCollectionScope, taskId:
   const {path, params} = query(scope);
   if (!id(taskId) || dateBasis!==undefined && !['task_created','business_completed'].includes(dateBasis)) throw new ApiError(422,'VALIDATION_ERROR');
   if (dateBasis) params.set('date_basis',dateBasis);
-  const result = readItem(await coreRequest<unknown>(path + '/' + encodeURIComponent(taskId) + '?' + params, {signal}), scope);
+  const raw=await coreRequest<unknown>(path + '/' + encodeURIComponent(taskId) + '?' + params, {signal});
+  if(scope.view==='admin' && dateBasis && record(raw) &&
+      (raw.source!==undefined||raw.date_basis!==undefined||raw.source_state!==undefined) &&
+      (raw.source_state!=='AVAILABLE'||!validProjection(raw,dateBasis))) throw invalid();
+  const result = readItem(raw,scope);
   if (result.task_id !== taskId || dateBasis && !result.task_created_at) throw invalid();
   return result;
 }

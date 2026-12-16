@@ -48,12 +48,15 @@ function collectProducts(brand: 'ANF' | 'HCO', activityId: string, binding: Retu
       if (!message || typeof message !== 'object') return;
       if (!collection) {
         if (message.type !== 'OPS_ANF_READY_V1' || message.requestId !== ping) return;
-        if (message.version !== '0.1.0') return fail(pluginMissing);
+        if (message.version !== '0.1.0' && message.version !== '1.0.0') return fail(pluginMissing);
+        const unified = message.version === '1.0.0';
+        if (unified && (typeof message.extensionId !== 'string' || !/^[a-p]{32}$/.test(message.extensionId))) return fail(pluginMissing);
+        const destination = unified ? {type:'OPS_ANF_COLLECT_V2', extensionId:message.extensionId} : {type:'OPS_ANF_COLLECT_V1'};
         collection = requestId();
         idleTimer();
         deadline = window.setTimeout(timedOut, 15 * 60000);
         progress('正在从先锋读取活动商品，请保持两个页面打开。');
-        window.postMessage({type: 'OPS_ANF_COLLECT_V1', requestId: collection, brand, activityId, ...binding}, origin);
+        window.postMessage({...destination, requestId: collection, brand, activityId, ...binding}, origin);
         return;
       }
       if (message.requestId !== collection) return;

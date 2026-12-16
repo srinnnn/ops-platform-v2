@@ -1,0 +1,25 @@
+.review-monitor { min-width: 0; overflow-wrap: anywhere; }
+.review-monitor h3, .review-monitor h4 { margin: 0; }
+.review-monitor form, .review-monitor .review-page-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end; gap: 8px; margin-block: 12px; }
+.review-monitor label { display: grid; gap: 4px; font-size: 12px; color: var(--dw-muted); }
+.review-monitor :is(input,select) {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 4px 8px;
+  font: inherit; color: var(--dw-ink); background: var(--dw-white); border: 1px solid var(--dw-line); border-radius: 8px;
+}
+.review-monitor .review-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+.review-monitor :is(input,select,button,summary):focus-visible { outline: 2px solid var(--dw-blue); outline-offset: 2px; }
+.review-monitor .review-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin-block: 12px; }
+.review-monitor :is(small,dt) { display: block; color: var(--dw-muted); font-size: 12px; }
+.review-monitor dd { margin: 0; }
+.review-monitor .review-metrics dd { font-weight: 600; font-size: 18px; font-variant-numeric: tabular-nums; }
+.review-monitor details > summary { cursor: pointer; color: var(--dw-link); }
+.review-monitor .station-table table { table-layout: fixed; white-space: normal; }
+.review-monitor .station-table :is(th,td) { box-sizing: border-box; padding: 8px 4px; overflow-wrap: anywhere; text-wrap: balance; }
+.review-monitor .station-table:has(.review-owner) { overflow-x: auto; }
+.review-monitor table[aria-label="复查任务列表"]:has(th:nth-child(7)) { min-width: 610px; }
+.review-monitor table[aria-label="复查任务列表"] :is(th,td):last-child { width: 64px; text-align: center; }
+.review-monitor .review-owner { background: none; border: 0; padding: 4px 0; color: var(--dw-link); font: inherit; cursor: pointer; overflow-wrap: anywhere; max-width: 100%; }
+.review-monitor > section { margin-block: 12px; padding-block: 12px; border-block: 1px solid var(--dw-line); }
+.review-monitor .review-facts { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 6px 10px; }
+.review-monitor .review-collection-detail > dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px 10px; }
+.review-monitor :is(p,li,dl,summary) { font-size: 13px; }

@@ -864,3 +864,181 @@ class TestBrowserComparisons:
         task['_preparation_results'].clear()
         rejected('PREVIEW_BINDING_MISMATCH')
         assert all(method == 'GET' for method, _ in requests)
+
+
+def job_post(client, params, action, body, **fields):
+    return client.post(COMPARISONS, params=params, headers={**WRITE, 'X-Anf-Job': action},
+                       json={**body, **fields})
+
+
+def job_get(client, params, tid=None):
+    headers = {'X-Anf-Job': 'list'} if tid is None else {'X-Anf-Job': 'get', 'X-Anf-Preparation': tid}
+    return client.get(COMPARISONS, params=params, headers=headers)
+
+
+@pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
+class TestBrowserJobs:
+    @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
+    def test_independent_job_core_roundtrip(self, json_core_stored_api, brand):
+        client, workspace, files, rows, requests, _ = json_core_stored_api
+        params, binding = browser_request(client, brand)
+        capture = binding.pop('capture')
+        tid = binding['preparation_id']
+        task = dict(**binding, task_name='商品核对')
+        submitted = job_post(client, params, 'create', task)
+        assert submitted.status_code == 200, submitted.text
+        assert submitted.json() == dict(**task, brand=brand, status='QUEUED', stage='QUEUED', read=0, total=0)
+        assert submitted.headers['Cache-Control'] == 'no-store'
+        assert job_post(client, params, 'create', task).json() == submitted.json()
+        assert job_post(client, params, 'create', task, activity_id='P9').status_code == 409
+        assert job_post(client, params, 'create', task, task_name='其他').status_code == 409
+        claim = job_post(client, params, 'claim', binding, claim_id='b'*32).json()
+        assert claim['status'] == 'RUNNING' and claim['stage'] == 'CHECK_LOGIN'
+        assert claim['claim_id'] == 'b'*32
+        assert job_post(client, params, 'claim', binding, claim_id='b'*32).json() == claim
+        assert job_post(client, params, 'claim', binding).status_code == 422
+        lookup = client.get(PREFIX+'workbook-preparations',params={**params, 'idempotency_key':'draft'}).json()
+        assert lookup['browser_job'] is lookup['inspection']['browser_job'] is True
+        assert lookup['task'] is None and lookup['preparation']['task_id'] == tid
+        assert job_post(client, params, 'claim', binding, claim_id='c'*32).status_code == 409
+        assert client.get(COMPARISONS, params=params, headers={'X-Anf-Preparation': tid,
+            'X-Anf-Preview': binding['preview_sha256']}).json()['authorized']
+        worker = dict(**binding, claim_id=claim['claim_id'])
+        assert job_post(client, params, 'progress', worker, stage='READ', read=2, total=3).json()['read'] == 2
+        assert job_post(client, params, 'progress', worker, stage='VERIFY', read=1, total=3).status_code == 409
+        assert job_post(client, params, 'finish', worker, capture={**capture, 'total': 2}).status_code == 409
+        assert job_post(client, params, 'finish', worker, capture={**capture, 'last_codes': ['WRONG']}).status_code == 409
+        assert job_post(client, params, 'finish', worker, capture=capture, official=True).status_code == 422
+        done = job_post(client, params, 'finish', worker, capture=capture)
+        assert done.status_code == 200, done.text
+        full = done.json()
+        assert full['stage'] == full['status'] == 'COMPLETED' and full['read'] == full['total'] == 3
+        assert full['result']['official'] is False and full['result']['label_status'] == 'NOT_CHECKED'
+        assert full['result']['sheets'][0]['missing_in_activity'] == ['SYNTHETIC02']
+        assert job_get(client, params, tid).json() == full
+        assert job_post(client, params, 'finish', worker, capture=capture).json() == full
+        assert job_post(client, params, 'fail', worker, stage='FAILED').status_code == 409
+        assert job_post(client, params, 'create', task).json() == full
+        assert 'claim_id' not in full and 'claim_digest' not in full
+        assert claim['claim_id'] not in json.dumps(rows[params['brand_id'], tid])
+        assert '_browser_job' not in workspace.public(workspace.state.get(tid))
+        assert workspace.state.listing('employee-one',params['brand_id'],APP,[params['shop_id']],0)['items'] == []
+        assert files.uploads == files.reads == 1
+        requests.clear()
+        summary = job_get(client, params)
+        assert summary.json() == {'jobs': [{k: v for k,v in full.items() if k != 'result'}]}
+        assert len(requests) == 1 and requests[0][0] == 'GET'
+        assert 'SYNTHETIC' not in summary.text
+
+    def test_owner_scope_origin_permissions_and_expiry(self, stored_api, monkeypatch):
+        client, policy, workspace, _ = stored_api
+        params, binding = browser_request(client)
+        capture = binding.pop('capture')
+        tid = binding['preparation_id']
+        task = dict(**binding, task_name='test')
+        assert client.post(COMPARISONS,params=params,headers={'X-Anf-Job':'create'},json=task).status_code == 403
+        assert job_post(client, params, 'create', task, task_name='   ').status_code == 422
+        assert job_post(client, params, 'create', task, preview_sha256='f'*64).status_code == 409
+        assert job_get(client, params).json() == {'jobs': []}
+        queued = job_post(client, params, 'create', task).json()
+        assert job_get(client, params).json() == {'jobs': [queued]}
+        other = {k:v for k,v in BROWSER_SCOPES[1].items() if k in params}
+        assert job_get(client, other, tid).status_code == 404
+        assert job_get(client, other).json() == {'jobs': []}
+        client.cookies.set(SESSION,'someone-else')
+        assert job_post(client, params, 'claim', binding, claim_id='c'*32).status_code == 404
+        assert job_get(client, params, tid).status_code == 404
+        assert job_get(client, params).json() == {'jobs': []}
+        client.cookies.set(SESSION,'employee-one')
+        claim_id = job_post(client, params, 'claim', binding, claim_id='b'*32).json()['claim_id']
+        def check_claim(*values, query=params):
+            return client.get(COMPARISONS, params=query, headers=[
+                ('X-Anf-Job','get'), ('X-Anf-Preparation',tid), *[('X-Anf-Claim', v) for v in values]])
+        checked = check_claim(claim_id)
+        assert checked.status_code == 200 and checked.json() == job_get(client, params, tid).json()
+        assert claim_id not in checked.text and 'claim_digest' not in checked.text
+        assert check_claim(claim_id, claim_id).status_code == 409
+        assert check_claim('').status_code == 409
+        assert check_claim('f'*32).status_code == 409
+        assert check_claim(claim_id, query=other).status_code == 404
+        client.cookies.set(SESSION,'someone-else')
+        assert check_claim(claim_id).status_code == 404
+        client.cookies.set(SESSION,'employee-one')
+        for action in policy['actions'].copy():
+            policy['actions'].remove(action)
+            assert job_get(client, params).status_code == job_get(client, params, tid).status_code == 403
+            assert check_claim(claim_id).status_code == 403
+            assert job_post(client, params, 'finish', binding, capture=capture, claim_id=claim_id).status_code == 403
+            policy['actions'].append(action)
+        start = workspace.state.get(tid)['_browser_job']['expires_at'] - 90
+        monkeypatch.setattr(anf_preparation, 'time', lambda: start + 80)
+        assert job_post(client, params, 'progress', binding, claim_id=claim_id, stage='SHOP').status_code == 200
+        monkeypatch.setattr(anf_preparation, 'time', lambda: start + 165)
+        assert check_claim(claim_id).status_code == 200
+        monkeypatch.setattr(anf_preparation, 'time', lambda: start + 170)
+        assert job_post(client, params, 'claim', binding, claim_id=claim_id).status_code == 409
+        assert job_post(client, params, 'progress', binding, claim_id=claim_id, stage='SHOP').status_code == 409
+        assert check_claim(claim_id).status_code == 409
+        assert job_get(client, params).json()['jobs'][0]['status'] == 'FAILED'
+        assert job_get(client, params, tid).json()['stage'] == 'FAILED'
+        assert job_post(client, params, 'finish', binding, capture=capture, claim_id=claim_id).status_code == 409
+        assert job_post(client, params, 'claim', binding, claim_id='c'*32).status_code == 409
+        assert workspace.state.get(tid)['preparation_state'] == 'DRAFT'
+
+    def test_browser_and_employee_cannot_share_preparation(self, stored_api):
+        client, _, workspace, _ = stored_api
+        params, binding = browser_request(client)
+        binding.pop('capture')
+        tid = binding['preparation_id']
+        assert job_post(client, params, 'create', binding, task_name='test').status_code == 200
+        freeze = client.post(PREFIX+'workbook-preparations/'+tid+'/freeze', params=params,
+            headers={**WRITE,'Idempotency-Key':'draft'}, json=dict(preview_sha256=binding['preview_sha256'],
+            parameters=dict(activity_id='P33659', sheets=['current'],filters=[],product_source='DATA_QUERY')))
+        assert freeze.status_code == 409 and freeze.json()['detail'] == 'BROWSER_JOB_CONFLICT'
+        assert client.post('/api/p4/v1/tasks/'+tid+'/dispatch',headers=WRITE).status_code == 409
+        assert job_post(client, params, 'progress', binding, stage='READ', claim_id='a'*32).status_code == 409
+        claim = job_post(client, params, 'claim', binding, claim_id='b'*32).json()
+        assert job_post(client, params, 'fail', binding, stage='FAILED', claim_id='a'*32).status_code == 409
+        worker = dict(**binding, claim_id=claim['claim_id'])
+        assert job_post(client, params, 'progress', worker, stage='LOGIN_REQUIRED').status_code == 200
+        assert job_post(client, params, 'progress', worker, stage='READ', read=5, total=4).status_code == 409
+        assert job_post(client, params, 'progress', worker, stage='COMPLETED').status_code == 422
+        assert job_post(client, params, 'fail', worker, stage='FAILED').json()['status'] == 'FAILED'
+        assert job_post(client, params, 'claim', binding, claim_id='c'*32).status_code == 409
+        assert job_post(client, params, 'progress', worker, stage='READ').status_code == 409
+        assert 'result' not in job_get(client, params, tid).json()
+        assert workspace.state.get(tid)['preparation_state'] == 'DRAFT'
+
+    def test_single_winner_and_replay_after_lost_response(self, stored_api):
+        from concurrent.futures import ThreadPoolExecutor
+        client, _, workspace, _ = stored_api
+        params, binding = browser_request(client)
+        binding.pop('capture')
+        tid = binding['preparation_id']
+        job_post(client, params, 'create', binding, task_name='concurrency').raise_for_status()
+        def claim(value):
+            return job_post(client, params, 'claim', binding, claim_id=value)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(claim,['a'*32, 'b'*32]))
+        assert sorted(r.status_code for r in results) == [200,409]
+        winner, = [r.json() for r in results if r.is_success]
+        revision = workspace.state.get(tid)['revision']
+        assert claim(winner['claim_id']).json() == winner
+        assert workspace.state.get(tid)['revision'] == revision
+
+    def test_list_skips_other_drafts_and_checks_core_cursor_and_owner(self, json_core_stored_api, monkeypatch):
+        client, workspace, _, rows, _, _ = json_core_stored_api
+        params, binding = browser_request(client)
+        binding.pop('capture')
+        assert job_get(client, params).json() == {'jobs': []}
+        submitted = job_post(client, params, 'create', binding, task_name='summary').json()
+        client_store = workspace.state.clients[params['brand_id'],APP]
+        task = rows[params['brand_id'],binding['preparation_id']]
+        pages = {'0': {'items':[], 'next_cursor':'42'}, '42': {'items':[task], 'next_cursor':None}}
+        monkeypatch.setattr(client_store,'list',lambda employee,cursor: pages[cursor])
+        assert job_get(client, params).json() == {'jobs':[submitted]}
+        pages['42']['next_cursor'] = '42'
+        assert job_get(client, params).status_code == 503
+        pages['42']['next_cursor'] = None
+        task['summary']['employee_id'] = 'different'
+        assert job_get(client, params).status_code == 503

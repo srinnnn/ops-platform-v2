@@ -3,7 +3,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {ApiError,coreAll,coreRequest} from '../api/core';
-import TaskLaunch from './TaskLaunch';
+import TaskLaunch,{ApplicationWorkbench} from './TaskLaunch';
 import type {AnfScope} from '../api/anfReview';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreAll:vi.fn(),coreRequest:vi.fn()}));
@@ -12,7 +12,7 @@ vi.mock('./AnfReviewPreparation',()=>({default:(props:{scope:AnfScope;taskName:s
 const af='e4df136a99874a164cf5910e8f8921c9',hco='ac21743329a6a4f80f7be4438c19c5ef';
 const app={application_id:'p4-anf-hco-review',module_id:'P4',name:'AF/HCO 活动复查',actions:['view','execute','file.upload'],active:true,revision:1};
 beforeEach(()=>{vi.mocked(coreAll).mockResolvedValue([]);});
-afterEach(()=>{cleanup();vi.resetAllMocks();});
+afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
 async function open(brandId:string,entry:string,actions=app.actions,reason='AVAILABLE') {
   const brand={brand_id:brandId,name:brandId===af?'AF':'HCO',status:'ACTIVE',access_epoch:1,revision:1};
   vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/workbench-task-entry')?
@@ -106,4 +106,18 @@ it('定时复查自动提醒任务本人，结果收件人单独选择',async()=
   expect(screen.queryByLabelText('提醒时间（自定义）')).toBeNull();
   expect(screen.getByText(/执行前 5 分钟/)).toBeTruthy();
   expect(screen.getByLabelText('通过飞书发送复查结果')).toBeTruthy();
+});
+
+it('复查工作台全部品牌按各自权限读取活动商品任务，不查询未开放的品牌',async()=>{
+  const transport=vi.fn(async(_url:string)=>Response.json({jobs:[]}));
+  vi.stubGlobal('fetch',transport);
+  const group=(id:string,actions:string[])=>({brand:{brand_id:id,name:id,status:'ACTIVE',revision:1,access_epoch:1},
+    apps:[{...app,actions}]});
+  const overview=[group(af,app.actions),group(hco,['view']),group('other',app.actions)];
+  render(<MemoryRouter><ApplicationWorkbench brand="" module="P4" apps={[]} overview={overview}/></MemoryRouter>);
+  await screen.findByText('本品牌暂无浏览器商品核对任务。');
+  expect(screen.getByRole('heading',{name:'AF · 活动商品核对'})).toBeTruthy();
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(transport.mock.calls[0][0]).toContain('brand_id='+af);
+  expect(transport.mock.calls[0][0]).toContain('shop_id=ANF0S01');
 });

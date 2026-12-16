@@ -7,6 +7,7 @@ const refreshHint = '无法核实先锋页面。请关闭多余的先锋页，�
 
 export function installRelay(chrome, gate = {readers: new Set(), changing: false}) {
   chrome.runtime.onConnect.addListener(port => {
+    if(port.name==='anf-task')return;
     const sender = port.sender;
     if (port.name !== 'anf-portal' || sender?.id !== chrome.runtime.id || sender.frameId !== 0 ||
         !sender.tab || sender.origin !== portalOrigin || !sender.url?.startsWith(portalOrigin + '/')) {

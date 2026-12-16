@@ -147,3 +147,35 @@ it('补传后拒绝指向其他草稿的归档回执',async()=>{
   await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it('浏览器建单后关页或丢回执，再读同一文件时确认旧稿已占用才另开草稿，不重复建单',async()=>{
+  const test=await fixture();
+  const first=await prepareAnfWorkbook(scope,test.f,signal());
+  const previous=first.preparation!;
+  const fetcher=vi.mocked(fetch);
+  fetcher.mockResolvedValueOnce(answer({status:'FOUND',scope:first.scope,task:null,preparation:previous,
+    browser_job:true,inspection:{...first,browser_job:true}}))
+    .mockImplementationOnce(async(_url,init)=>answer({...first,preparation:{...previous,
+      key:new Headers(init!.headers).get('Idempotency-Key'),task_id:'new-draft'}}));
+  const next=await prepareAnfWorkbook(scope,test.f,signal());
+  expect(next.preparation!.task_id).toBe('new-draft');
+  expect(next.preparation!.key).not.toBe(previous.key);
+  expect(fetcher.mock.calls[1][0]).toContain('idempotency_key='+previous.key);
+  expect(fetcher.mock.calls.map(([url,init])=>[String(url).split('?')[0].split('/').at(-1),init!.method]))
+    .toEqual([['workbook-preparations','POST'],['workbook-preparations','GET'],['workbook-preparations','POST']]);
+  expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!).preparation).toEqual(next.preparation);
+  expect(getPendingAnfSubmission(scope)).toBeNull();
+});
+
+it.each(['missing','scope','identity','frozen'])('草稿占用标记与原稿不一致时保留旧键，不换稿或重传 %s',async issue=>{
+  const test=await fixture();
+  const first=await prepareAnfWorkbook(scope,test.f,signal());
+  const stored=localStorage.getItem(localStorage.key(0)!);
+  const lookup={status:'FOUND',scope:issue==='scope'?{}:first.scope,task:issue==='frozen'?{}:null,
+    preparation:issue==='identity'?{}:first.preparation,browser_job:true,
+    inspection:issue==='missing'?first:{...first,browser_job:true}};
+  vi.mocked(fetch).mockResolvedValueOnce(answer(lookup));
+  await expect(prepareAnfWorkbook(scope,test.f,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(localStorage.getItem(localStorage.key(0)!)).toBe(stored);
+});

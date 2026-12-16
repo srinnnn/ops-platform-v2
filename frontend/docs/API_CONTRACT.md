@@ -307,3 +307,5 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 ## AF / HCO 浏览器商品核对试用
 
 GET 和 POST /api/p4/v1/anf/browser-comparisons 沿用原表预览的 brand_id、application_id 和 shop_id。GET 通过 X-Anf-Preparation 与 X-Anf-Preview 检查本人草稿与预览，插件在采集前、回传前分别验证。POST 按现有 CSRF 规则传 preparation_id、preview_sha256、activity_id 和 capture。仅接收最多 4 MiB 的商品快照，核对店铺、页序、总量和首尾，按预览逐表计算商品差异。official 为 false，label_status 为 NOT_CHECKED。失败不写结果。
+
+0.1.1 通过同一路径的 X-Anf-Job 区分操作。GET list 和 get 仅返回本人当前品牌店铺的任务摘要与指定任务详情。POST create 绑定草稿、预览、活动和名称，claim 采用一次领取标识，progress、finish、fail 仅允许有效领取者操作。采集前和回传前通过带 X-Anf-Claim 的 get 复核。进度页每 20 秒检查心跳，90 秒无上报视为中断。完成时服务端独立重算差异，结果仅归入商品核对记录。员工机冻结与插件任务互斥。

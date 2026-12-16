@@ -12,7 +12,7 @@ ASSETS = ROOT / "frontend" / "public"
 METADATA = ROOT / "frontend" / "src" / "downloads" / "chromeRelease.json"
 PUBLIC_RELEASE = ASSETS / "review-extension.json"
 FILES = {
-    "manifest.json", "connection.mjs", "worker.mjs", "vault.mjs", "popup.html",
+    "manifest.json", "jobs.js", "connection.mjs", "worker.mjs", "vault.mjs", "popup.html",
     "popup.js", "popup.css", "release.mjs", "weisas-price.mjs", "merchant-context.mjs", "merchant-popup.mjs", "merchant-access.mjs", "coupon-task.mjs", "rapido-coupon.mjs", "relay.js", "portal.js", "pioneer.js",
 }
 

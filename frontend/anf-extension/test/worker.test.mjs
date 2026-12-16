@@ -40,7 +40,7 @@ test('worker restores a missing 30-second alarm and only accepts trusted popup c
       id: 'fixture', getURL, getManifest: () => ({ version: '1.0.0' }),
       onConnect: listen('port'), onStartup: listen('startup'), onInstalled: listen('install'), onMessage: listen('message')
     },
-    tabs: { create: async ({ url }) => tabs.push(url) }
+    tabs: { onRemoved:listen('removed'), create: async ({ url }) => tabs.push(url) }
   };
   t.after(() => { delete globalThis.chrome; delete globalThis.indexedDB; });
   t.mock.method(globalThis, 'fetch', async (url, options) => {

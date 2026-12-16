@@ -1,4 +1,5 @@
-"""Stateless, authorized AF/HCO source workbook preparation."""
+"""AF/HCO workbook preparation and non-official browser comparisons."""
+from time import time
 from dataclasses import asdict
 import re
 from hashlib import sha256
@@ -65,9 +66,119 @@ class BrowserPreview(BaseModel, extra='forbid', strict=True):
     preview_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
 
 
-class BrowserComparison(BrowserPreview):
+class JobBinding(BrowserPreview):
     activity_id: ActivityID
+
+
+class BrowserComparison(JobBinding):
     capture: BrowserCapture
+
+
+class CreateJob(JobBinding):
+    task_name: str = Field(min_length=1, max_length=90, pattern=r'^[^\p{Cc}]+$')
+
+
+class ClaimedJob(JobBinding):
+    claim_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+class ProgressJob(ClaimedJob):
+    stage: Literal['CHECK_LOGIN', 'LOGIN_REQUIRED', 'SHOP', 'ACTIVITY', 'READ', 'VERIFY', 'FAILED']
+    read: int | None = Field(default=None, ge=0, le=100000)
+    total: int | None = Field(default=None, ge=0, le=100000)
+
+
+class FinishJob(ClaimedJob):
+    capture: BrowserCapture
+
+
+JOB_MODELS = dict(create=CreateJob, claim=ClaimedJob, progress=ProgressJob, finish=FinishJob, fail=ProgressJob)
+QUEUE_TIMEOUT = 20 * 60
+HEARTBEAT_TIMEOUT = 90
+
+
+def browser_response(data):
+    return Response(canonical(data), media_type='application/json', headers={'Cache-Control': 'no-store'})
+
+
+def job_view(job):
+    from .pilot_state import BROWSER_JOB_FIELDS
+    view = {k: job[k] for k in BROWSER_JOB_FIELDS if k != 'expires_at'}
+    if job['status'] in ('RUNNING', 'QUEUED') and job['expires_at'] <= time():
+        view.update(status='FAILED', stage='FAILED')
+    if 'result' in job:
+        view['result'] = job['result']
+    return view
+
+
+def compare_capture(scope, body, entry):
+    capture = body.capture
+    if (scope['brand'] != capture.brand or scope['shop_id'] != capture.shop_id
+            or body.activity_id != capture.activity_id):
+        raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+    sheets = compare_preview(entry, capture.verified_codes())
+    return dict(activity_id=body.activity_id, preview_sha256=body.preview_sha256,
+                total=capture.total, sheets=sheets, label_status='NOT_CHECKED', official=False)
+
+
+def transition_job(task, action, body, entry):
+    job = task.get('_browser_job')
+    binding = dict(preparation_id=body.preparation_id, preview_sha256=body.preview_sha256,
+                   activity_id=body.activity_id)
+    if job and any(job[k] != v for k, v in binding.items()):
+        raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    if action == 'create':
+        if body.task_name != body.task_name.strip():
+            raise HTTPException(422, 'INVALID_BROWSER_JOB')
+        if job and job['task_name'] != body.task_name:
+            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+        if not job:
+            task['_browser_job'] = dict(**binding, brand=task['brand'], task_name=body.task_name,
+                                        status='QUEUED', stage='QUEUED', read=0, total=0,
+                                        expires_at=int(time()) + QUEUE_TIMEOUT)
+        return
+    if not job:
+        raise HTTPException(404, 'BROWSER_JOB_NOT_FOUND')
+    status = job_view(job)['status']
+    if action == 'claim':
+        claim_digest = digest(body.claim_id)
+        if status == 'RUNNING' and job['claim_digest'] == claim_digest:
+            return
+        if status != 'QUEUED':
+            raise HTTPException(409, 'BROWSER_JOB_ALREADY_CLAIMED')
+        job.update(status='RUNNING', stage='CHECK_LOGIN', claim_digest=claim_digest,
+                   expires_at=int(time()) + HEARTBEAT_TIMEOUT)
+        return
+    if job.get('claim_digest') != digest(body.claim_id):
+        raise HTTPException(409, 'BROWSER_JOB_CLAIM_MISMATCH')
+    if status == 'COMPLETED' and action == 'finish' and job['capture_digest'] == digest(body.capture.model_dump()):
+        return
+    if job['status'] == 'FAILED' and action == 'fail':
+        return
+    if status != 'RUNNING':
+        raise HTTPException(409, 'BROWSER_JOB_NOT_RUNNING')
+    if action == 'finish':
+        if job['total'] and body.capture.total != job['total']:
+            raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+        result = compare_capture(task, body, entry)
+        job.update(status='COMPLETED', stage='COMPLETED', total=body.capture.total,
+                   read=body.capture.total, capture_digest=digest(body.capture.model_dump()),
+                   result=strict_json(canonical(result)))
+        return
+    if ((body.stage == 'FAILED') != (action == 'fail') or
+            (body.read is None) != (body.total is None)):
+        raise HTTPException(422, 'INVALID_BROWSER_PROGRESS')
+    if body.read is not None:
+        if (body.read > body.total or body.read < job['read']
+                or job['total'] and body.total != job['total']):
+            raise HTTPException(409, 'BROWSER_PROGRESS_CONFLICT')
+        job.update(read=body.read, total=body.total)
+    job['stage'] = body.stage
+    if action == 'fail':
+        job['status'] = 'FAILED'
+    else:
+        job['expires_at'] = int(time()) + HEARTBEAT_TIMEOUT
+
 
 
 def preview_digest(task, scope, selection, parsed):
@@ -281,7 +392,8 @@ def register_anf_preparation(app, workspace, Sheet):
                 existing = workspace.require_tool(existing['task_id'])
             if workspace.state.snapshot(existing)['inputs']['state'] != 'VERIFIED':
                 raise HTTPException(503, 'ORIGINAL_RECEIPT_PENDING')
-            return {**existing['_inspection'], 'preparation': preparation_ref(existing)}
+            return {**existing['_inspection'], 'preparation': preparation_ref(existing),
+                    **({'browser_job': True} if existing.get('_browser_job') else {})}
         inspection = prepare(data, name, scope, Inspection(), 'inspect')
         fields = dict(**scope, tool='anf', operation='activity_review', standard_sha256=fingerprint,
                       parameters={}, pilot=1, execution_contract='af-hco-review-v1',
@@ -338,6 +450,8 @@ def register_anf_preparation(app, workspace, Sheet):
         def record(current):
             if current.get('preparation_state') != 'DRAFT':
                 raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
+            if current.get('_browser_job'):
+                raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
             # Issued previews remain usable by other tabs until this task freezes.
             # A new result over the workspace limit rolls back without erasing old previews.
             results = dict(current.get('_preparation_results', {}))
@@ -349,12 +463,16 @@ def register_anf_preparation(app, workspace, Sheet):
         workspace.state.mutate(tid, record)
         return result
 
-    def authorized_preview(request, owner, scope, ref):
-        from .pilot import AF_HCO_PROFILE_SCOPES, af_hco_review_task
+    def browser_scope(scope):
+        from .pilot import AF_HCO_PROFILE_SCOPES
         if (scope['brand_id'], scope['shop_id']) != AF_HCO_PROFILE_SCOPES.get(scope['brand']):
             raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
-        task = preparation_task(request, ref.preparation_id, owner, scope)
-        if not af_hco_review_task(task):
+
+    def checked_entry(task, owner, scope, ref):
+        from .pilot import af_hco_review_task
+        if (not af_hco_review_task(task) or task['employee_id'] != owner
+                or task['task_id'] != ref.preparation_id or not task.get('_preparation_key')
+                or any(task.get(k) != v for k, v in scope.items())):
             raise HTTPException(404, 'TASK_NOT_FOUND')
         if task.get('preparation_state') != 'DRAFT':
             raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
@@ -366,9 +484,65 @@ def register_anf_preparation(app, workspace, Sheet):
             raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
         return entries[0]
 
+    def authorized_preview(request, owner, scope, ref):
+        browser_scope(scope)
+        task = preparation_task(request, ref.preparation_id, owner, scope)
+        return checked_entry(task, owner, scope, ref)
+
+    def job_action(request, allowed):
+        headers = request.headers.getlist('x-anf-job')
+        if 'x-anf-claim' in request.headers and (request.method != 'GET' or headers != ['get']):
+            raise HTTPException(422, 'INVALID_BROWSER_JOB')
+        if not headers:
+            return None
+        if len(headers) != 1 or headers[0] not in allowed:
+            raise HTTPException(422, 'INVALID_BROWSER_JOB')
+        return headers[0]
+
+    def write_job(request, owner, scope, raw, action):
+        browser_scope(scope)
+        try:
+            body = JOB_MODELS[action].model_validate(strict_json(raw))
+        except (ValueError, TypeError, RecursionError):
+            raise HTTPException(422, 'INVALID_BROWSER_JOB') from None
+        preparation_task(request, body.preparation_id, owner, scope)
+
+        def apply(current):
+            # Repeat the binding check on every Core revision retry, so a
+            # concurrent employee freeze and a browser claim cannot both win.
+            entry = checked_entry(current, owner, scope, body)
+            transition_job(current, action, body, entry)
+            bounded(current)
+
+        task = workspace.state.mutate(body.preparation_id, apply)
+        view = job_view(task['_browser_job'])
+        if action == 'claim':
+            view['claim_id'] = body.claim_id
+        return browser_response(view)
+
     @app.get('/api/p4/v1/anf/browser-comparisons')
     def authorize_browser_comparison(request: Request, response: Response):
         owner, scope = query_scope(request)
+        action = job_action(request, ('get', 'list'))
+        if action:
+            browser_scope(scope)
+            if action == 'list':
+                return browser_response({'jobs': [job_view(row) for row in workspace.state.browser_jobs(owner, scope)]})
+            ids = request.headers.getlist('x-anf-preparation')
+            if len(ids) != 1:
+                raise HTTPException(422, 'INVALID_PREPARATION_ID')
+            task = preparation_task(request, ids[0], owner, scope)
+            job = task.get('_browser_job')
+            if not job:
+                raise HTTPException(404, 'BROWSER_JOB_NOT_FOUND')
+            ref = BrowserPreview(preparation_id=ids[0], preview_sha256=job['preview_sha256'])
+            checked_entry(task, owner, scope, ref)
+            view = job_view(job)
+            claims = request.headers.getlist('x-anf-claim')
+            if claims and (len(claims) != 1 or not re.fullmatch(r'[a-f0-9]{32}', claims[0])
+                           or view['status'] != 'RUNNING' or job.get('claim_digest') != digest(claims[0])):
+                raise HTTPException(409, 'BROWSER_JOB_CLAIM_MISMATCH')
+            return browser_response(view)
         try:
             tid, = request.headers.getlist('x-anf-preparation')
             preview, = request.headers.getlist('x-anf-preview')
@@ -384,15 +558,8 @@ def register_anf_preparation(app, workspace, Sheet):
             body = BrowserComparison.model_validate(strict_json(raw))
         except (ValueError, TypeError, RecursionError):
             raise HTTPException(422, 'INVALID_BROWSER_CAPTURE') from None
-        capture = body.capture
-        if (scope['brand'] != capture.brand or scope['shop_id'] != capture.shop_id
-                or body.activity_id != capture.activity_id):
-            raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
         entry = authorized_preview(request, owner, scope, body)
-        sheets = compare_preview(entry, capture.verified_codes())
-        return Response(canonical(dict(activity_id=body.activity_id, preview_sha256=body.preview_sha256,
-                                       total=capture.total, sheets=sheets, label_status='NOT_CHECKED', official=False)),
-                        media_type='application/json', headers={'Cache-Control': 'no-store'})
+        return browser_response(compare_capture(scope, body, entry))
 
     @app.post('/api/p4/v1/anf/browser-comparisons')
     async def compare_browser_products(request: Request):
@@ -402,6 +569,9 @@ def register_anf_preparation(app, workspace, Sheet):
             if len(raw) + len(chunk) > 4 * 1024**2:
                 raise HTTPException(413, 'BROWSER_CAPTURE_TOO_LARGE')
             raw.extend(chunk)
+        action = job_action(request, JOB_MODELS)
+        if action:
+            return await run_in_threadpool(write_job, request, owner, scope, raw, action)
         return await run_in_threadpool(browser_comparison, request, owner, scope, raw)
 
     @app.post('/api/p4/v1/anf/workbook-preparations')
@@ -421,8 +591,10 @@ def register_anf_preparation(app, workspace, Sheet):
         if workspace.state.snapshot(task)['inputs']['state'] == 'PENDING':
             recover_archive(task)
             task = workspace.require_tool(task['task_id'])
-        return dict(status='FOUND', scope=scope, preparation=preparation_ref(task), inspection={**task['_inspection'], 'preparation': preparation_ref(task)},
-                    task=workspace.public(task) if task.get('preparation_state') == 'FROZEN' else None)
+        marker = {'browser_job': True} if task.get('_browser_job') else {}
+        return dict(status='FOUND', scope=scope, preparation=preparation_ref(task),
+                    inspection={**task['_inspection'], 'preparation': preparation_ref(task), **marker},
+                    task=workspace.public(task) if task.get('preparation_state') == 'FROZEN' else None, **marker)
 
     @app.post('/api/p4/v1/anf/workbook-preparations/{tid}/freeze')
     async def freeze_preparation(tid: str, request: Request):
@@ -448,6 +620,8 @@ def register_anf_preparation(app, workspace, Sheet):
             preparation_task(request, tid, owner, scope)
             frozen_hash = digest(dict(parameters=params, preview_sha256=body['preview_sha256']))
             def apply(current):
+                if current.get('_browser_job'):
+                    raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
                 if current['_preparation_key'] != key:
                     raise HTTPException(409, 'IDEMPOTENCY_CONFLICT')
                 if current.get('preparation_state') == 'FROZEN':

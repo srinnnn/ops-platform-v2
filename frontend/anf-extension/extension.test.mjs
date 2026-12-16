@@ -57,7 +57,7 @@ function merchant(t, opts = {}) {
   window.HTMLElement.prototype.getClientRects = function () { return this.closest('[hidden]') ? [] : [1]; };
   const visits = [];
   const total = opts.total ?? 21;
-  const last = Math.ceil(total / 10);
+  let width = opts.width || 10, last = Math.ceil(total / width);
   let round = 0;
   function open() {
     document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><button id="preview">预览筛选结果</button>' +
@@ -66,8 +66,28 @@ function merchant(t, opts = {}) {
       '<span id="total"></span><span class="ant-pagination-item-active">1</span>' +
       (opts.noJump ? '' : '<button class="ant-pagination-item-' + last + '">' + last + '</button>') +
       '<button class="ant-pagination-next">下一页</button><span class="ant-pagination-options-size-changer">' +
-      '每页10条</span></div></div>');
+      '每页' + width + '条</span></div></div>');
     const next = document.querySelector('.ant-pagination-next');
+    const changer = document.querySelector('.ant-pagination-options-size-changer');
+    if (opts.width) {
+      changer.setAttribute('role','combobox');
+      changer.setAttribute('aria-controls','sizes');
+      changer.onclick = () => {
+        document.body.insertAdjacentHTML('beforeend','<ul id="sizes" role="listbox"><li role="option">每页20条</li><li role="option">每页50条</li><li role="option">每页100条</li></ul>');
+        document.querySelector('#sizes').lastChild.onclick = () => {
+          document.querySelector('#sizes').remove();
+          changer.textContent = '每页100条';
+          if (opts.noResize) return;
+          width = 100;
+          last = Math.ceil(total / width);
+          if (jump) {
+            jump.className = 'ant-pagination-item-' + last;
+            jump.textContent = last;
+          }
+          setTimeout(() => render(1), 5);
+        };
+      };
+    }
     function render(page) {
       visits.push(page);
       if (opts.unresponsive || opts.stale && round > 1) return;
@@ -91,8 +111,8 @@ function merchant(t, opts = {}) {
     }
     function commit(page) {
       const model = {document, round, page, total, active: page, disabled: page === last,
-        codes: Array.from({length: Math.min(10, total - (page - 1) * 10)}, (_, n) =>
-          'S' + String((page - 1) * 10 + n).padStart(4, '0'))};
+        codes: Array.from({length: Math.min(width, total - (page - 1) * width)}, (_, n) =>
+          'S' + String((page - 1) * width + n).padStart(4, '0'))};
       opts.change?.(model);
       document.querySelector('.ant-pagination-item-active').textContent = model.active;
       document.querySelector('#total').textContent = '共 ' + model.total + ' 条';
@@ -131,7 +151,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
     }
   };
   installRelay({runtime: relay, tabs});
-  const replies = [], checks = [], hide = new Set();
+  const replies = [], checks = [], jobs = [], hide = new Set();
   const fetch = async (url, init) => {
     checks.push({url, init});
     const body = {authorized: true, brand: url.endsWith('HCO0S01') ? 'HCO' : 'ANF',
@@ -155,11 +175,12 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   };
   window.top = window;
   const sender = {id, frameId: 0, origin, tab: {id: 100}, url: origin + '/workspace', ...overrides};
-  const runtime = {id, getManifest: () => manifest, connect: ({name}) => connect(name, sender, relay.onConnect)};
+  const runtime = {id, getManifest: () => manifest, connect: ({name}) => connect(name, sender, relay.onConnect),
+    async sendMessage(message) { jobs.push(structuredClone(message)); return true; }};
   runInNewContext(source('portal.js'), {window, chrome: {runtime}, location: {origin},
     setInterval, clearInterval, setTimeout, clearTimeout, fetch, AbortController});
   const send = (data, event = {}) => incoming.emit({data, source: window, origin, ...event});
-  return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
+  return {send, replies, result, checks, jobs, leave: () => hide.forEach(fn => fn())};
 }
 
 test('仅中台与先锋默认启用，其他商家必须单独确认', () => {
@@ -174,7 +195,7 @@ test('仅中台与先锋默认启用，其他商家必须单独确认', () => {
   for (const field of ['externally_connectable']) {
     assert.equal(manifest[field], undefined);
   }
-  for (const file of ['portal.js', 'pioneer.js', 'relay.js']) {
+  for (const file of ['portal.js', 'pioneer.js', 'relay.js', 'jobs.js']) {
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);
     assert.equal((source(file).match(/fetch\(/g) || []).length, file === 'portal.js' ? 1 : 0);
   }
@@ -191,10 +212,61 @@ test('同源和同一窗口握手，错误来源、错误请求号及子框架�
   env.send({...request, type: 'OPS_ANF_COLLECT_V1'});
   env.send({...request, extensionId: 'different-extension'});
   env.send(ping);
-  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, extensionId: id, version: '1.0.0'}]);
+  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, extensionId: id, version: '1.0.0', jobs: true}]);
+  assert.equal(env.checks.length, 0);
   env.send(request);
   assert.equal((await env.result).ok, false);
   assert.deepEqual(page.visits, []);
+});
+
+const jobRequest = {...request, type: 'OPS_ANF_JOB_V2'};
+const jobAck = ok => ({type: 'OPS_ANF_JOB_ACK_V1', requestId: request.requestId, extensionId: id, ok});
+const queued = {status: 'QUEUED', activity_id: request.activityId};
+
+test('只向选中的统一扩展发送已核实的排队任务，回执标明扩展身份', async t => {
+  const env = environment(t, [], {}, (_, response, body) => ({...response, json: () => ({...body, ...queued})}));
+  env.send({...jobRequest, type: 'OPS_ANF_JOB_V1'});
+  env.send({...jobRequest, extensionId: undefined});
+  env.send({...jobRequest, extensionId: 'different-extension'});
+  env.send(jobRequest, {source: {}});
+  env.send(jobRequest, {origin: pioneer});
+  assert.equal(env.checks.length, 0);
+  env.send(jobRequest);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.checks.length, 1);
+  assert.deepEqual(structuredClone(env.checks[0].init.headers), {
+    'X-Anf-Preparation': request.preparation_id, 'X-Anf-Preview': request.preview_sha256, 'X-Anf-Job': 'get'
+  });
+  const {brand, activityId, preparation_id, preview_sha256} = request;
+  assert.deepEqual(env.jobs, [{kind: 'start-job', brand, activityId, preparation_id, preview_sha256}]);
+  assert.deepEqual(env.replies, [jobAck(true)]);
+});
+
+test('尚未建单、任务已领取或原表与活动有变化时拒绝启动任务', async t => {
+  for (const mismatch of [{status: undefined}, {status: 'RUNNING'}, {status: 'FAILED'}, {activity_id: 'P66'},
+      {brand: 'HCO'}, {preparation_id: 'other'}, {preview_sha256: 'd'.repeat(64)}]) {
+    const env = environment(t, [], {}, (_, response, body) =>
+      ({...response, json: () => ({...body, ...queued, ...mismatch})}));
+    env.send(jobRequest);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(env.jobs, []);
+    assert.deepEqual(env.replies, [jobAck(false)]);
+  }
+  const env = environment(t, []);
+  env.send({...jobRequest, activityId: 'bad'});
+  env.send({...jobRequest, preview_sha256: ''});
+  assert.equal(env.checks.length, 0);
+  assert.deepEqual(env.replies, [jobAck(false), jobAck(false)]);
+});
+
+test('离开建单页时仍在核实排队状态，不因迟到回执打开任务页', async t => {
+  const env = environment(t, [], {}, (_, response, body) => ({...response, json: () => ({...body, ...queued})}));
+  env.send(jobRequest);
+  env.leave();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.checks[0].init.signal.aborted, true);
+  assert.deepEqual(env.jobs, []);
+  assert.deepEqual(env.replies, []);
 });
 
 test('缺失预览凭据或授权响应不匹配时不连接先锋', async t => {
@@ -385,4 +457,28 @@ test('合法预览端口只在活动期间阻止换人，切换中不接受新�
   assert.equal(other.closed, true);
   assert.equal(other.reply.ok, false);
   assert.equal(gate.readers.size, 0);
+});
+
+for (const [brand, width, total] of [['HCO',20,8137],['ANF',50,115],['HCO',100,201],['ANF',20,15]]) {
+  test(brand+' 从每页 '+width+' 条读取 '+total+' 条，首尾独立复核', async t => {
+    const page = merchant(t, {brand, total, width});
+    const env = environment(t, [page]);
+    env.send({...request, brand});
+    const result = await env.result;
+    assert.equal(result.ok,true,result.message);
+    const n = Math.ceil(total / 100);
+    assert.equal(result.capture.pages.length,n);
+    assert.deepEqual(result.capture.pages.flatMap(p => p.codes),Array.from({length:total},(_,i)=>'S'+String(i).padStart(4,'0')));
+    assert.deepEqual(page.visits,[...(width < 100 && total > width ? [1] : []),
+      ...Array.from({length:n},(_,i)=>i+1),1,...(n>1 ? [n] : [])]);
+    assert.ok(env.replies.some(r=>r.message?.includes('第 '+n+' / '+n+' 页')));
+  });
+}
+test('分页标签已变但表格未刷新时拒绝提交',async t=>{
+  const env=environment(t,[merchant(t,{total:201,width:20,noResize:true})]);
+  env.send(request);
+  const result=await env.result;
+  assert.equal(result.ok,false);
+  assert.match(result.message,/每页 100/);
+  assert.equal(result.capture,undefined);
 });

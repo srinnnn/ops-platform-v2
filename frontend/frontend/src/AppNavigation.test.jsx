@@ -607,3 +607,22 @@ it('管理中心自定义日期紧邻时间范围，并在切回固定时段时�
   expect(query.has('from')).toBe(false);
   expect(query.has('to')).toBe(false);
 });
+
+it.each(['#anf-job','#anf-job-v2'])('插件专属进度页 %s 不提供下载或发起设备登记',async hash=>{
+ const request=backend();
+ window.history.replaceState({},'', '/downloads'+hash);
+ render(<App/>);
+ expect(await screen.findByRole('region',{name:'插件任务'})).toBeTruthy();
+ expect(screen.queryByText('安装 Chrome 扩展')).toBeNull();
+ expect(request.mock.calls.some(([url])=>url.includes('device-bindings'))).toBe(false);
+ expect(request.mock.calls.some(([,options])=>options?.method==='POST')).toBe(false);
+});
+it.each(['#anf-job-v20','?client=chrome#anf-job','?device_challenge=bad#anf-job-v2'])(
+ '近似链接或额外参数 %s 不进入插件任务',async suffix=>{
+   backend();
+   window.history.replaceState({},'', '/downloads'+suffix);
+   render(<App/>);
+   await screen.findByRole('heading',{name:'Chrome 扩展',level:1});
+   expect(screen.queryByRole('region',{name:'插件任务'})).toBeNull();
+   expect(screen.queryByRole('button',{name:'确认连接此电脑'})).toBeNull();
+ });

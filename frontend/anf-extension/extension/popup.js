@@ -38,6 +38,7 @@ function show(view) {
     proof:'正在核实归档与采集停止回执。',finish:'正在确认本次任务已结束。',completed:'上一单已取得完成及释放回执。'
   }[view.coupon];
   byId('login').hidden = view.coupon!=='login' || view.state!=='connected';
+  byId('activity').hidden=!view.activity;
   const running = view.state==='connected' && Boolean(phase);
   if(running){
     byId('title').textContent=({
@@ -96,5 +97,9 @@ async function update(action) {
   }
 }
 dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
+byId('activity').onclick=async()=>{
+  const result=await chrome.runtime.sendMessage({action:'activity'}).catch(()=>null);
+  if(!result?.focused)byId('detail').textContent='未找到原进度页，请在复查工作台查看商品核对记录。';
+};
 update('view');
 setInterval(() => { if (['approving', 'active'].includes(mode)) update('view'); }, 3000);

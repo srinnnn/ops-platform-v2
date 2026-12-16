@@ -1,3 +1,4 @@
+import { installJobs } from './jobs.js';
 import { installRelay } from './relay.js';
 import { connection } from './connection.mjs';
 import { couponStep } from './coupon-task.mjs';
@@ -14,6 +15,7 @@ async function schedule(enabled) {
 }
 
 const gate = { readers: new Set(), changing: false };
+const jobs=installJobs(chrome,gate);
 installRelay(chrome, gate);
 const run = connection({
   gate, coupon: params => couponStep({...params,browser:chrome}),
@@ -33,7 +35,7 @@ async function update(action,handle){
   const badge=view.state==='taskUnconfirmed'||view.state==='denied'||view.state==='offline' ? '!'
     :view.state==='connected' ? ({login:'登录',review:'复核',uncertain:'!'})[view.coupon]??'' : '';
   if(chrome.action?.setBadgeText)await chrome.action.setBadgeText({text:badge}).catch(()=>{});
-  return view;
+  return {...view,activity:jobs.active()};
 }
 const wake = () => { void update('tick'); };
 chrome.runtime.onStartup.addListener(wake);
@@ -42,7 +44,8 @@ chrome.alarms.onAlarm.addListener(event => { if (event.name === alarm) wake(); }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const { action, handle } = message ?? {};
   if (sender.tab || sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html') ||
-      !['view', 'cancel', 'connect', 'check', 'pause', 'resume', 'revoke', 'clear'].includes(action)) return false;
-  void update(action, handle).then(reply);
+      !['view', 'cancel', 'connect', 'check', 'pause', 'resume', 'revoke', 'clear', 'activity'].includes(action)) return false;
+  if(action==='activity')void jobs.focus().then(focused=>reply({focused}));
+  else void update(action, handle).then(reply);
   return true;
 });

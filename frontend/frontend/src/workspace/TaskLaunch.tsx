@@ -16,6 +16,7 @@ import {getPendingValidation,startValidationSubmission,resumeValidationSubmissio
 import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
+import AnfJobHistory from './AnfJobHistory';
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -37,6 +38,10 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
   brand:string; module:string; apps:Application[]; overview?:WorkbenchBrand[];
 }) {
   const applications = apps.filter(app => app.module_id === module);
+  const groups = brand ? [{id:brand,apps:applications}] : overview.map(item=>({id:item.brand.brand_id,apps:item.apps}));
+  const histories = module==='P4' ? groups.filter(group=>anfBrands.has(group.id) &&
+    group.apps.some(app=>app.active && app.module_id==='P4' && app.application_id===anfApplication &&
+      app.actions.includes('view') && app.actions.includes('execute'))) : [];
   return <section className="dw-workbench-applications" aria-label="工作台应用">
     <header className="dw-home-section-heading">
       <h2>可用应用</h2>
@@ -54,6 +59,7 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
       </li>)}</ul>}
+    {histories.map(group=><AnfJobHistory key={group.id} brand={group.id==='ac21743329a6a4f80f7be4438c19c5ef'?'HCO':'ANF'}/>)}
   </section>;
 }
 

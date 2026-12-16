@@ -183,16 +183,21 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
 
 test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.1.1');
+  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.background.service_worker, 'background.js');
   assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
   assert.deepEqual(manifest.content_scripts, [
-    {matches: [origin + '/*'], js: ['portal.js']}, {matches: [pioneer + '/*'], js: ['pioneer.js']}]);
+    {matches: [origin + '/*'], js: ['desk.js']}, {matches: [pioneer + '/*'], js: [
+      'pioneer-api.js','activity-scope.js','activity-list.js','product-query.js','async-verify.js','review.js','source.js'
+    ]}]);
   for (const field of ['permissions', 'optional_permissions', 'optional_host_permissions', 'externally_connectable']) {
     assert.equal(manifest[field], undefined);
   }
-  for (const file of ['portal.js', 'pioneer.js', 'relay.js']) {
+  for (const file of [manifest.background.service_worker,...manifest.content_scripts.flatMap(s=>s.js)]) {
+    assert.doesNotMatch(source(file), /tabs\.(create|remove|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
+    assert.doesNotMatch(source(file).replace('chrome.tabs.update(id,{active:true})',''), /tabs\.update/);
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);
-    assert.equal((source(file).match(/fetch\(/g) || []).length, file === 'portal.js' ? 1 : 0);
+    assert.equal((source(file).match(/fetch\(/g) || []).length, file === 'pioneer-api.js' ? 1 : 0);
   }
 });
 
@@ -205,7 +210,7 @@ test('同源和同一窗口握手，错误来源、错误请求号及子框架�
   assert.deepEqual(env.replies, []);
   const ping = {type: 'OPS_ANF_PING_V1', requestId: '1'.repeat(32)};
   env.send(ping);
-  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, version: '0.1.1'}]);
+  assert.deepEqual(env.replies, [{type: 'OPS_ANF_READY_V1', requestId: ping.requestId, version: manifest.version}]);
   env.send(request);
   assert.equal((await env.result).ok, false);
   assert.deepEqual(page.visits, []);

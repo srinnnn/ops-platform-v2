@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>员工数字工作站</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>员工数字工作站</h1>
+    <dl aria-label="连接状态">
+      <div><dt>中台</dt><dd id="desk">检测中</dd></div>
+      <div><dt>先锋</dt><dd id="pioneer">检测中</dd></div>
+    </dl>
+  </header>
+  <main>
+    <section aria-live="polite" aria-atomic="true">
+      <div class="row">
+        <h2 id="task">活动复查</h2>
+        <strong id="stage">正在读取状态</strong>
+      </div>
+      <div id="counts" hidden>
+        <label for="bar" class="row">已读取商品<span id="numbers"></span></label>
+        <progress id="bar"></progress>
+      </div>
+      <p id="note"></p>
+    </section>
+    <button type="button" id="history">回中台查看复查记录</button>
+    <p role="status" id="path"></p>
+  </main>
+</body>
+</html>

@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "员工数字工作站 · 活动商品核对",
-  "description": "上海 SIT 的 AF 和 HCO 商品核对。接单后检查先锋登录和店铺，核对活动商品，进度及结果可在工作台查看。",
-  "version": "0.1.1",
+  "name": "员工数字工作站",
+  "description": "在已登录的中台和先锋工作台后台执行 AF 和 HCO 活动复查。无需打开新页面。",
+  "version": "0.2.0",
   "host_permissions": [
     "https://pioneer.baozun.com/*"
   ],
   "background": {
-    "service_worker": "relay.js"
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -15,7 +15,7 @@
         "https://rscsiyu-sit.baozun.com/*"
       ],
       "js": [
-        "portal.js"
+        "desk.js"
       ]
     },
     {
@@ -23,7 +23,13 @@
         "https://pioneer.baozun.com/*"
       ],
       "js": [
-        "pioneer.js"
+        "pioneer-api.js",
+        "activity-scope.js",
+        "activity-list.js",
+        "product-query.js",
+        "async-verify.js",
+        "review.js",
+        "source.js"
       ]
     }
   ],
@@ -31,6 +37,7 @@
     "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
   },
   "action": {
-    "default_title": "查看活动商品核对任务"
+    "default_title": "员工数字工作站",
+    "default_popup": "popup.html"
   }
 }

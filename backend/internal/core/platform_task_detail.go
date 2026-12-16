@@ -31,10 +31,10 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	defer cancel()
 	db = db.WithContext(ctx)
 	var ex Execution
-	if err := db.Select("id,employee_id,brand_id,source_application,state,created_at,error_code,envelope").Take(&ex, "id=? AND employee_id=?", id, p.EmployeeID).Error; err != nil {
+	if err := db.Select("id,employee_id,brand_id,source_application,state,created_at,error_code,envelope,kind,expires_at,resource_id,lease_id,fence").Take(&ex, "id=? AND employee_id=?", id, p.EmployeeID).Error; err != nil {
 		return nil, authorizationLookup(err, "RESOURCE_NOT_FOUND", 404)
 	}
-	task := platformTask{ID: ex.ID, Brand: ex.BrandID, App: mapString(ex.Envelope, "application_id"), State: ex.State, Created: ex.CreatedAt, moduleID: serviceModules[ex.SourceApplication], Task: mapString(ex.Envelope, "task_id")}
+	task := platformTask{ID: ex.ID, Brand: ex.BrandID, App: mapString(ex.Envelope, "application_id"), State: platformExecutionState(ex, now()), Created: ex.CreatedAt, moduleID: serviceModules[ex.SourceApplication], Task: mapString(ex.Envelope, "task_id")}
 	if !validID(task.Brand) || !validID(task.App) || !checkModule(task.moduleID) {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}

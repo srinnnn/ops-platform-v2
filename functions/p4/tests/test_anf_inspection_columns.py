@@ -3,7 +3,7 @@ from io import BytesIO
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 import pytest
 
 from p4.tools.anf.anf import workbooks
@@ -44,8 +44,11 @@ def _mixed_storage(book, path):
                 raw = ET.tostring(xml)
             target.writestr(name, raw)
         strings = ET.Element(ns + 'sst')
-        for value in ('Brand', 'ANF', 'RL'):
+        for value in ('Brand', 'ANF', 'RL', '', '  空格  ', '_x005F_测试', 'A&B'):
             ET.SubElement(ET.SubElement(strings, ns + 'si'), ns + 't').text = value
+        rich = ET.SubElement(strings, ns + 'si')
+        for value in ('原', '表'):
+            ET.SubElement(ET.SubElement(rich, ns + 'r'), ns + 't').text = value
         target.writestr('xl/sharedStrings.xml', ET.tostring(strings))
 
 
@@ -82,8 +85,12 @@ def test_inspection_matches_full_column_filter(tmp_path, brand):
         [dict(value='0', count=1), dict(value='A&B', count=1), dict(value='RL', count=3)]
         if brand == 'ANF' else [dict(value='RL', count=2), dict(value='SALE', count=2)]
     )
-    original = workbooks.open_read_only(path)
+    original = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+    optimized = workbooks.open_read_only(path)
     try:
+        expected = original.worksheets[0]._shared_strings
+        assert expected[-5:] == ['', '  空格  ', '_测试', 'A&B', '原表']
+        assert optimized.worksheets[0]._shared_strings == expected
         for sheet, actual in zip(original, inspected, strict=True):
             headers = next(sheet.iter_rows(values_only=True), ())
             try:
@@ -98,6 +105,7 @@ def test_inspection_matches_full_column_filter(tmp_path, brand):
                 if item['key'].startswith('s:') and item['key'][2:]
             ]
     finally:
+        optimized.close()
         original.close()
 
 

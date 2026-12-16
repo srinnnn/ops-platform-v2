@@ -1,3 +1,4 @@
+import {MemoryRouter} from 'react-router-dom';
 import React from 'react';
 import {cleanup,render,screen} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
@@ -28,4 +29,24 @@ it('未确认任务设置可读结果但不给采集执行能力',async()=>{
   vi.mocked(reviewSettingsConfirmed).mockResolvedValue(false);render(<EmployeeTaskDetail row={row} brands={[]} apps={[app]}/>);
   await screen.findByRole('region',{name:'原三品牌结果'});
   expect(child.mock.calls.at(-1)![0].actions).not.toContain('execute');
+});
+
+it.each([true,false])('过期任务只提供有权限的新建入口，不继续旧任务，写权限 %s',canWrite=>{
+  render(<MemoryRouter><EmployeeTaskDetail row={{...row,state:'EXPIRED'}} brands={[]}
+    apps={[canWrite?app:{...app,actions:['view']}]}/></MemoryRouter>);
+  screen.getByText(/未在截止时间前领取/);
+  const link=screen.queryByRole('link',{name:'沿用品牌和应用新建任务'});
+  if(canWrite)expect(link?.getAttribute('href')).toBe('/workspace/create?brand_id='+row.brand_id+'&module=P4&application_id='+row.application_id);
+  else expect(link).toBeNull();
+  expect(reviewRequest).not.toHaveBeenCalled();
+  expect(child).not.toHaveBeenCalled();
+});
+
+it.each(['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'])('AF/HCO 过期任务不再启动原执行 %s',brand_id=>{
+  const application_id='p4-anf-hco-review';
+  render(<MemoryRouter><EmployeeTaskDetail row={{...row,brand_id,application_id,state:'EXPIRED'}} brands={[]}
+    apps={[{...app,application_id}]}/></MemoryRouter>);
+  expect(screen.getByRole('link',{name:'沿用品牌和应用新建任务'}).getAttribute('href'))
+    .toBe('/workspace/create?brand_id='+brand_id+'&module=P4&application_id='+application_id);
+  expect(reviewRequest).not.toHaveBeenCalled();
 });

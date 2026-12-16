@@ -1,6 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {describeAnfFile, prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
-  type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
+  type AnfWorkbookStage, type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
 import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule} from '../api/anfReviewSubmission';
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
@@ -13,6 +13,13 @@ import {pilotLaunchUrl, pilotScope} from './pilotHandoff';
 import type {NotificationPreference} from '../api/taskNotifications';
 import {isAnfReviewPreset,type AnfReviewPreset} from './workflowTemplate';
 
+const workbookSteps = {
+  checking:'正在核对所选文件，请保持页面打开。',
+  lookup:'正在查找这份原表的处理记录，请勿重复上传。',
+  sending:'正在上传和读取原表，工作表和价格标记核对完成后会自动显示。请保持页面打开，无需重复上传。',
+  values:'正在读取所选列的可选值，请保持页面打开。',
+  preview:'正在按筛选条件核对商品范围，请保持页面打开。',
+};
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '暂时无法核对，请保留原任务后重试。';
 type Props = {scope: AnfScope; taskName: string; plannedTime: string | null; notification?: NotificationPreference;
@@ -51,6 +58,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   const [correctedReminder,setCorrectedReminder]=useState('');
   const request = useRef<AbortController|null>(null);
   const readingWorkbook = useRef(false);
+  const [workbookStep,setWorkbookStep] = useState<keyof typeof workbookSteps>('checking');
   const uploadingOriginal = useRef(false);
   const permissionCheck = useRef<Promise<void>|null>(null);
   const scopeKey = JSON.stringify(scope);
@@ -68,7 +76,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
     return ()=>controller.abort();
   },[scopeKey,preview,plannedTime,pending,suspended,refresh]);
   const selectedComputer=computers?.find(item=>item.binding_id===selectedId);
-  const needsComputer=Boolean(preview?.preparation&&(!computers||computers.length&&!selectedComputer));
+  const needsComputer=Boolean(preview?.preparation&&!selectedComputer);
   useEffect(()=>{
     try {const journal=getPendingAnfSubmission(scope);setPending(Boolean(journal));
       submissionKey.current=journal?.key??null;
@@ -88,9 +96,9 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
     return ()=>{permissionCheck.current=null;resume();};
   },[suspended,scopeKey]);
 
-  async function run(operation:(signal:AbortSignal)=>Promise<void>, readOnlyWorkbook=false) {
+  async function run(operation:(signal:AbortSignal)=>Promise<void>, step?:keyof typeof workbookSteps) {
     if (request.current || suspended) return;
-    const controller = new AbortController(); request.current=controller;readingWorkbook.current=readOnlyWorkbook;setBusy(true);setError('');
+    const controller = new AbortController(); request.current=controller;readingWorkbook.current=Boolean(step);if(step)setWorkbookStep(step);setBusy(true);setError('');
     try {await operation(controller.signal);}
     catch(cause) {if (!controller.signal.aborted) {if(cause instanceof TaskStepNotApplied)setFailedStep(cause);setError(message(cause));onDenied(cause);}}
     finally {if (request.current===controller) {request.current=null;readingWorkbook.current=false;setBusy(false);}}
@@ -235,7 +243,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         try {
           const result = await prepareAnfWorkbook(scope,file,signal,sheets=>{
             if (!signal.aborted && !preset && !verified) setDraftSheets(sheets);
-          });
+          },(stage:AnfWorkbookStage)=>{if (!signal.aborted) setWorkbookStep(stage);});
           if (!signal.aborted) {setInspection(result);applyPreset(result);}
         } catch (cause) {
           if (!signal.aborted && !verified) {
@@ -245,9 +253,9 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         } finally {
           if (!signal.aborted) setDraftSheets(undefined);
         }
-      },true)}>读取原表</button>}
+      },'checking')}>读取原表</button>}
     </fieldset>
-    {busy && readingWorkbook.current && <WorkbookProgress canSelect={Boolean(draftSheets)}/>}
+    {busy && readingWorkbook.current && <WorkbookProgress step={workbookStep} canSelect={Boolean(draftSheets)}/>}
     {!pending && inspection && <fieldset disabled={frozen} className="anf-review-fields">
       <legend>复查范围</legend>
       <div className="dw-task-scope"><label>活动编号<input value={activity} onChange={event=>{setActivity(event.target.value.trim());setPreview(undefined);}} placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
@@ -286,7 +294,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
           if (!file || !chosen) return;
           const result = await filterAnfWorkbook(scope,file,{...filter,column_index:chosen.index},signal,inspection?.preparation);
           if (!signal.aborted) {setFilterValues(result);setPickedValues([]);}
-        },true)}>读取可选值</button>
+        },'values')}>读取可选值</button>
         {filterValues && <><div className="dw-task-scope"><label>筛选值<select multiple aria-label="原表筛选值" value={pickedValues}
           onChange={event=>setPickedValues([...event.target.selectedOptions].map(option=>option.value))}>
           {filterValues.values.map(value=><option key={value.key} value={value.key}>{value.label}（{value.count}）</option>)}</select></label></div>
@@ -298,7 +306,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
         if (!file) return;
         const result = await previewAnfWorkbook(scope,file,selection,signal,inspection?.preparation);
         if (!signal.aborted) setPreview(result);
-      },true)}>核对原表范围</button>
+      },'preview')}>核对原表范围</button>
     </fieldset>}
     {preview && <section aria-label="原表范围预览"><h4>本次原表范围</h4><div className="station-table"><table>
       <thead><tr><th>工作表</th><th>原表行数</th><th>选中行数</th><th>独立商品</th><th>累计基准</th></tr></thead>
@@ -313,13 +321,13 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
           {computers.map(item=><option key={item.binding_id} value={item.binding_id}>{item.device_name}（{item.binding_id.slice(-6)}）</option>)}
         </select></label>}
         {computers.length===1&&<strong>{computers[0].device_name}</strong>}
-        {computers.length?<p>确认创建后，仅本次任务将在指定电脑{plannedTime?'到点':'立即'}自动执行。可关闭网页，请保持员工机登录并在后台运行。</p>:
-          <p>{computerError?'暂时无法核对执行电脑。':'暂无可在执行时使用的在线电脑。'}请登录本人已绑定的员工机并开启后台运行后刷新列表。直接创建需在执行时手动打开员工机。</p>}
+        {computers.length?<p>确认创建后，仅本次任务将在指定电脑{plannedTime?'到点':'立即'}自动执行。请等到自动执行登记成功后再关闭网页，并保持员工机运行。</p>:
+          <p>{computerError?'暂时无法核对执行电脑。':'暂无可在执行时使用的在线电脑。'}请在已绑定的电脑打开员工机，确认已连接并刷新电脑列表。选定电脑后才能创建任务，原表已保留。</p>}
         <button type="button" className="dw-button" onClick={()=>{setComputers(undefined);setRefresh(value=>value+1);}}>刷新电脑列表</button>
       </>}
     </fieldset>}
     {error && <p role="alert">{error}</p>}
-    {busy && !readingWorkbook.current && <p role="status">正在核对原表或原任务…</p>}
+    {busy && !readingWorkbook.current && <p role="status">{intent.current&&!registered?'正在核对任务并登记自动执行，请勿关闭网页。':'正在核对原表或原任务…'}</p>}
     {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
       <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
       (!pending&&(needsComputer||!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button></footer>}
@@ -364,7 +372,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   </section>;
 }
 
-function WorkbookProgress({canSelect}: {canSelect: boolean}) {
+function WorkbookProgress({canSelect,step}: {canSelect: boolean;step:keyof typeof workbookSteps}) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const start = performance.now();
@@ -374,7 +382,7 @@ function WorkbookProgress({canSelect}: {canSelect: boolean}) {
   return <div>
     <div role="status">{canSelect
       ? '原表正在归档，可以先选工作表、价格标记和筛选列。归档后即可读取筛选值。'
-      : '正在上传或读取原表，请保持页面打开。'}</div>
+      : workbookSteps[step]}</div>
     <progress aria-label="原表读取进度" style={{width:'100%'}}/>
     <small>已等待 {seconds} 秒</small>
   </div>;

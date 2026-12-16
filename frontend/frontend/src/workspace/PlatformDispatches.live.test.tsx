@@ -5,7 +5,7 @@ import PlatformDispatches from './PlatformDispatches';
 import {ApiError,coreRequest} from '../api/core';
 import {platformTasksChanged} from '../api/platformTasks';
 vi.mock('../api/core',async load=>({...await load<typeof import('../api/core')>(),coreRequest:vi.fn()}));
-vi.mock('./EmployeeTaskDetail',()=>({default:()=> <p>原任务详情</p>}));
+vi.mock('./EmployeeTaskDetail',()=>({default:({row}:{row:{state:string}})=> <p data-state={row.state}>原任务详情</p>}));
 vi.mock('../admin/DetailDrawer',()=>({default:({children}:{children:React.ReactNode})=><section role="dialog">{children}</section>}));
 const row={execution_id:'exec-1',task_id:'task-1',brand_id:'brand-1',application_id:'app-1',state:'WAITING_FOR_USER',created_at:'2026-12-06T00:00:00Z'};
 const page=(state=row.state)=>({source:'core_executions',items:[{...row,state}],next_cursor:null});
@@ -36,4 +36,14 @@ it('removes the detail and old state when a refresh is denied',async()=>{
   await act(async()=>{render(<PlatformDispatches brand="brand-1" brands={[]} apps={[]}/>);});
   fireEvent.click(screen.getByRole('button',{name:'查看详情'}));await act(async()=>window.dispatchEvent(new Event(platformTasksChanged)));
   expect(screen.queryByRole('dialog')).toBeNull();expect(screen.queryByText('task-1')).toBeNull();expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+it('打开的详情随列表同步过期，避免继续展示旧的领取入口',async()=>{
+  vi.mocked(coreRequest).mockResolvedValueOnce(page('QUEUED') as never).mockResolvedValueOnce(page('EXPIRED') as never);
+  await act(async()=>{render(<PlatformDispatches brand="brand-1" brands={[]} apps={[]}/>);});
+  fireEvent.click(screen.getByRole('button',{name:'查看详情'}));
+  expect(screen.getByText('原任务详情').getAttribute('data-state')).toBe('QUEUED');
+  await act(async()=>window.dispatchEvent(new Event(platformTasksChanged)));
+  expect(screen.getByText('原任务详情').getAttribute('data-state')).toBe('EXPIRED');
+  expect(screen.queryByText('排队中')).toBeNull();
 });

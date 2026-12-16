@@ -78,6 +78,27 @@ class PrivateDataTests(unittest.TestCase):
                 self.assertIn(b"UNSAFE_DATA_DIRECTORY", result.stderr)
             self.assertEqual(ensure_private_data_dir(path), path)
 
+    def test_restored_review_cache_and_archived_profile_are_verified(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "p4-review"
+            ensure_private_data_dir(root, review_profiles=True)
+            brand = root / "ac21743329a6a4f80f7be4438c19c5ef"
+            cache = brand / "profile" / "Default" / "Cache"
+            cache.mkdir(parents=True)
+            (cache / "example").write_bytes(b"synthetic")
+            archived = brand / "profile.before-restore-1215-184337"
+            browser = BrowserControl(brand, headless=True)
+            # Generate real Chrome capability rules only inside an isolated fixture.
+            try:
+                browser.start().new_page().set_content("<title>synthetic</title>")
+            finally:
+                browser.close()
+            (brand / "browser-profile").rename(archived)
+            self.assertEqual(ensure_private_data_dir(root, review_profiles=True), root)
+            archived.rename(brand / "profile.before-restore-wrong")
+            with self.assertRaises(RuntimeError):
+                ensure_private_data_dir(root, review_profiles=True)
+
     def test_new_directory_is_created_and_verified(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "Agent" / "data"

@@ -18,20 +18,31 @@ STATES = {
     'automatic': ('正在执行已确认的任务', '请等待本机执行结束，进度和复查结论可在工作站查看。'),
     'busy': ('未启动本次复查', '本机已有任务在运行。请先核对执行记录，等待当前任务结束。'),
     'configuration': ('缺少本机配置', '本次未启动。请联系管理员修复，仍在排队的任务可能自动开始，请勿重复提交。'),
-    'failed': ('本机运行未确认完成', '请先查看原任务状态，不要重复启动。如仍无法确认，请联系管理员核对本机配置和运行记录。'),
+    'failed': ('本次启动未完成', '请查看执行记录核对原任务，勿重复提交。收起提示不会取消任务或停止接收。'),
     'unknown': ('无法确认复查工具已停止', '请勿重新启动任务。请联系管理员确认本机浏览器和原任务的状态。'),
 }
-TERMINAL = {'finished', 'busy', 'configuration', 'failed', 'unknown'}
+START_FAILURES = {
+    'locked': ('复查文件被占用，启动失败', '已重试 3 次。请关闭占用文件的程序，再到工作站核对原任务。'),
+    'resources': ('电脑资源不足，启动失败', '已重试 3 次。请释放内存或关闭占用资源的程序，再核对原任务。'),
+    'missing': ('缺少复查组件', '请从工作站重新安装员工机，再核对原任务。'),
+    'denied': ('无法访问复查组件', '请联系管理员核对员工机文件权限，再查看原任务。'),
+    'cancelled': ('启动已停止', '复查尚未启动，请在工作站核对原任务。'),
+}
+STATES.update(START_FAILURES)
+for index in range(1, 4):
+    STATES[f'retry{index}'] = (f'准备重试启动（{index}/3）', '文件被占用或系统资源暂时不足，员工机会自动再试，请勿重复提交。')
+TERMINAL = {'finished', 'busy', 'configuration', 'failed', 'unknown', *START_FAILURES}
 
 
 def execute(url, publish, *, reservation=None, stop=None):
-    from review_adapter import launch_review_link
+    from review_adapter import launch_review_link, StartAttempts, StartFailure
+    attempts = StartAttempts(stop, publish)
 
     started = stop_unknown = False
 
     def start(*args, **kwargs):
         nonlocal started
-        process = subprocess.Popen(*args, **kwargs)
+        process = attempts.attempt(subprocess.Popen, *args, **kwargs)
         started = True
         publish('started')
         # Observe the same pipe the pinned adapter drains. Never consume an
@@ -58,11 +69,13 @@ def execute(url, publish, *, reservation=None, stop=None):
         return process
 
     try:
-        result = launch_review_link(url, process_factory=start, reservation=reservation, stop=stop)
+        result = launch_review_link(url, process_factory=start, reservation=reservation, stop=stop, attempts=attempts)
     except Exception as error:
         if (stop_unknown or str(error) == 'LOCAL_REVIEW_STOP_UNKNOWN'
                 or (started and error.args != ('LOCAL_REVIEW_CHILD_REJECTED',))):
             publish('unknown')
+        elif isinstance(error, StartFailure):
+            publish(error.args[0])
         elif str(error) == 'P4_LOCAL_TOOL_CONFIGURATION_REQUIRED':
             publish('configuration')
         else:
@@ -223,6 +236,7 @@ class TaskPanel:
 
         self.root = root
         self.scope = None
+        self.dismissible = False
         self.buttons, self.background = buttons, background
         self.row = tk.Frame(parent, bg=PAGE)
         tk.Frame(self.row, bg=LINE, height=1).pack(fill='x', pady=(14, 12))
@@ -231,7 +245,8 @@ class TaskPanel:
         self.task = tk.StringVar(root)
         actions = tk.Frame(self.row, bg=PAGE)
         actions.pack(side='right', anchor='n', padx=(14, 0))
-        self.links = NativeButtons(actions, [('查看执行记录', self.history), ('升级与卸载', self.help_client)],
+        self.links = NativeButtons(actions, [('查看执行记录', self.history), ('升级与卸载', self.help_client),
+                                            ('收起提示', self.dismiss)],
                                    daylight=True, primary_index=None, button_width=176)
         tk.Label(self.row, textvariable=self.heading, bg=PAGE, fg=INK, font=(FONT, -15, 'bold')).pack(anchor='w')
         tk.Entry(self.row, textvariable=self.task, state='readonly', readonlybackground=PAGE, relief='flat',
@@ -239,19 +254,35 @@ class TaskPanel:
         tk.Label(self.row, textvariable=self.detail, bg=PAGE, fg=MUTED, justify='left',
                  font=(FONT, -14), wraplength=350, height=3, anchor='nw').pack(fill='x')
 
+    def dismiss(self):
+        if not self.dismissible:
+            return
+        self.row.pack_forget()
+        self.buttons.tab_with(self.background)
+        self.buttons.focus_first()
+        self.root.update_idletasks()
+        height = self.root.winfo_reqheight()
+        self.root.minsize(600, height)
+        self.root.geometry(f'{max(600, self.root.winfo_width())}x{height}')
+
     def display(self, scope, stage):
         if stage == 'duplicate':
-            if scope != self.scope:
+            if not self.row.winfo_manager():
+                self.display(scope, 'failed')
+                self.detail.set('本机已处理过这笔启动请求，未重复启动。请查看原任务的执行记录。')
+            elif scope != self.scope:
                 self.detail.set('刚才打开的任务已处理过，未重复启动。此处仍显示当前任务，请在工作站核对原任务。')
             return
         self.scope = scope
         self.brand = scope['brand_id']
         brand = {'e4df136a99874a164cf5910e8f8921c9': 'AF', 'ac21743329a6a4f80f7be4438c19c5ef': 'HCO',
                  'b3fcfcc319ba669fae2a92780cc62601': 'BAPE', '842552234f8c9496f6c55ba2359ae221': 'Rapido',
-                 '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia'}[self.brand]
+                 '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia',
+                 '6fda585d42e1e842fcdc26a34888c3be': 'Rituals'}.get(scope['brand_id'], '员工机')
         label, hint = STATES[stage]
-        prefix = '上次任务 · ' if stage in TERMINAL else ''
-        self.heading.set(prefix + brand + ' 复查 · ' + label)
+        self.dismissible = stage in TERMINAL and stage != 'unknown'
+        self.links.set_item_enabled(2, self.dismissible)
+        self.heading.set(brand + ' 复查 · ' + label)
         self.detail.set(hint)
         self.task.set('任务编号  ' + scope['task_id'])
         if not self.row.winfo_manager():

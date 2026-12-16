@@ -76,6 +76,10 @@ function Check-Child([string]$entry) {
     if ($childAcl.AreAccessRulesProtected) { throw 'UNSAFE_DATA_DIRECTORY' }
     $relative = $entry.Substring($path.Length).TrimStart('\')
     $isDirectory = ($attrs -band [System.IO.FileAttributes]::Directory) -ne 0
+    if ($env:OPS_AGENT_DATA_MODE -eq 'P4_REVIEW') {
+        # Restored Chromium profiles keep the same restricted rules on the archived copy.
+        $relative = $relative -creplace '^([a-f0-9]{32}\\profile)\.before-restore-[0-9]{4}-[0-9]{6}(?=\\)', '$1'
+    }
     $networkRoot = @($networkRoots | Where-Object { $relative -eq $_ -or $relative.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
     $capabilityRules = @($childRules | Where-Object { $_.IdentityReference.Value -eq $chromeNetworkSid })
     foreach ($rule in $childRules) {
@@ -99,7 +103,8 @@ function Check-Child([string]$entry) {
         } else { throw 'UNSAFE_DATA_DIRECTORY' }
     }
     foreach ($name in $allowed) { if (@($childRules | Where-Object { $_.IdentityReference.Value -eq $name }).Count -ne 1) { throw 'UNSAFE_DATA_DIRECTORY' } }
-    if ($networkRoot.Count -eq 1) {
+    # A restored P4 cache can inherit only the three private rules until Chrome opens it.
+    if ($networkRoot.Count -eq 1 -and ($env:OPS_AGENT_DATA_MODE -ne 'P4_REVIEW' -or $capabilityRules.Count -gt 0)) {
         $expectedCount = if ($isDirectory) { 2 } else { 1 }
         if ($capabilityRules.Count -ne $expectedCount -or @($capabilityRules | Where-Object { [int64]$_.FileSystemRights -eq 1245631 }).Count -ne 1 -or
             ($isDirectory -and @($capabilityRules | Where-Object { [int64]$_.FileSystemRights -eq -536805376 }).Count -ne 1)) { throw 'UNSAFE_DATA_DIRECTORY' }

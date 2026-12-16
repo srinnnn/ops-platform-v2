@@ -88,6 +88,7 @@ class BackgroundReview:
         self._shown = set()
         self.manual = False
         self.manual_stop = threading.Event()
+        self.poll_failures = 0
 
     def start_manual(self, url):
         """Called by the UI. Retry only a busy poll, never queue behind a task."""
@@ -147,6 +148,7 @@ class BackgroundReview:
             self.finished.set()
 
     def _run(self, url, proof, reservation):
+        from review_adapter import StartAttempts, StartFailure
         scope = None
         outcome = 'unknown'
         try:
@@ -162,10 +164,14 @@ class BackgroundReview:
             else:
                 from p4_components import start_review
                 run = start_review
-            if run(url, approved_verifier=proof, stop=self.stop, reservation=reservation) != 0:
+            attempts = StartAttempts(self.stop, lambda stage: self.progress.put((scope, stage)))
+            if run(url, approved_verifier=proof, stop=self.stop, reservation=reservation, attempts=attempts) != 0:
                 raise RuntimeError("REVIEW_NOT_CONFIRMED")
             outcome = 'finished'
             self.result = _FINISHED_WAITING
+        except StartFailure as exc:
+            outcome = exc.args[0]
+            self.result = '本次未启动，请查看任务提示。正在等待下一项。'
         except Exception as exc:
             # A child whose exit could not be established may still own the profile.
             self._uncertain = exc.args != ("LOCAL_REVIEW_CHILD_REJECTED",)
@@ -256,8 +262,16 @@ class BackgroundReview:
                         or binding != connection.current_binding() or startup_binding != self.startup.current()):
                     return "设备状态已变化，未领取任务。"
                 # The shared poll reveals the brand only after allocation.
+                from sit_device_client import PickupUnavailable
                 try:
                     task = connection.take_review(binding)
+                    self.poll_failures = 0
+                except PickupUnavailable:
+                    # Keep the regular polling interval and the pending device challenge.
+                    self.poll_failures += 1
+                    if self.poll_failures <= 3:
+                        return f"网络或服务暂时不可用，将重试领取（{self.poll_failures}/3）。请勿重复创建任务。"
+                    return "已重试领取 3 次，网络或服务仍不可用。请检查连接，恢复后会自动接收任务。"
                 except FileExistsError:
                     return "该授权已使用，本次未重复启动。请在工作站核实。"
                 except Exception:

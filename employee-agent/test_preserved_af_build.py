@@ -96,7 +96,10 @@ class PreservedAFBuildTests(unittest.TestCase):
 
     def test_single_approval_preserves_five_fixed_sources_including_e559_pagination(self):
         replacements = dict(native.approval_sources())
-        self.assertEqual(set(replacements), {"code/employee-agent/review_child.py",
+        import private_data
+        self.assertIn(private_data._ACL_SCRIPT.encode(), replacements["code/employee-agent/private_data.py"])
+        self.assertEqual(set(replacements), {"code/employee-agent/private_data.py",
+                                           "code/employee-agent/review_child.py",
                                            "code/functions/p4/review_employee.py",
                                            "code/functions/p4/portable_review.py",
                                            "code/functions/p4/pilot_worker.py",

@@ -379,3 +379,61 @@ func TestPlatformTaskTabCountsPG(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestP4ExpiredQueueProjection(t *testing.T) {
+	a := platformTaskFixture(t)
+	if err := a.DB.Model(&Application{}).Where("id = ?", "app").Update("module_id", "P4").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []any{
+		&ModuleMembership{Confirmed: true, EmployeeID: "user", BrandID: "b", ModuleID: "P4", Active: true, Epoch: 1},
+		&Grant{StartsAt: syntheticGrantStart(), ID: "g4", Status: "ACTIVE", EmployeeID: "user", BrandID: "b", ModuleID: "P4", ApplicationID: "app", Actions: []string{"view"}, Epoch: 1},
+	} {
+		if err := a.DB.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := now()
+	ex := Execution{ID: "expired-queue", EmployeeID: "user", BrandID: "b", SourceApplication: "ops-p4-review", Kind: "EMPLOYEE_AGENT", CreatedAt: at.Add(-time.Hour), ExpiresAt: at, State: "QUEUED", Envelope: map[string]any{"application_id": "app", "task_id": "task"}}
+	if err := a.DB.Create(&ex).Error; err != nil {
+		t.Fatal(err)
+	}
+	const base = "/me/platform-tasks"
+	read := func(path string) map[string]any {
+		_, v := requestIDCall(t, a, "GET", base+path, "user", "test", nil, 200)
+		return v
+	}
+	for _, path := range []string{"?status=expired", "?view=tasks&status=expired", "?module_id=P4"} {
+		rows := read(path)["items"].([]any)
+		if len(rows) != 1 || rows[0].(map[string]any)["state"] != "EXPIRED" {
+			t.Fatal(path, rows)
+		}
+	}
+	if detail := read("/expired-queue"); detail["state"] != "EXPIRED" {
+		t.Fatal(detail)
+	}
+	if len(read("?status=pending")["items"].([]any)) != 0 {
+		t.Fatal("expired queue still pending")
+	}
+	if counts := read("?view=tasks&include_counts=true")["counts"].(map[string]any); counts["pending"] != float64(0) || counts["all"] != float64(1) {
+		t.Fatal(counts)
+	}
+	var stored Execution
+	if err := a.DB.Take(&stored, "id = ?", ex.ID).Error; err != nil || stored.State != "QUEUED" {
+		t.Fatal(err, stored.State)
+	}
+	if platformExecutionState(ex, at) != "EXPIRED" || platformExecutionState(ex, at.Add(-time.Second)) != "QUEUED" {
+		t.Fatal("claim boundary")
+	}
+	ex.ResourceID = "claimed"
+	if platformExecutionState(ex, at) != "QUEUED" {
+		t.Fatal("claimed resource")
+	}
+	ex.ResourceID = ""
+	for _, state := range []string{"CLAIMED", "RUNNING", "OUTCOME_UNKNOWN", "SCHEDULED", "EXECUTION_COMPLETED"} {
+		ex.State = state
+		if platformExecutionState(ex, at) != state {
+			t.Fatal(state)
+		}
+	}
+}

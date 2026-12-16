@@ -13,7 +13,7 @@ export default function EmployeeThreeBrandTask({row,apps}:{row:DispatchRow;apps:
   const {user}=useAuth(),actor=user?.employee_id??'';
   const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
   const tool=registeredReviewTool(row.brand_id,row.application_id),canRead=!!app?.actions.includes('view');
-  const key=JSON.stringify([actor,user?.revision,row.brand_id,row.application_id,row.task_id,row.execution_id,app?.revision,app?.actions]);
+  const key=JSON.stringify([actor,user?.revision,row.brand_id,row.application_id,row.task_id,row.execution_id,row.state,app?.revision,app?.actions]);
   const [value,setValue]=useState<{key:string;task:ReviewTask;ready:boolean}>(),[error,setError]=useState(''),[version,refresh]=useState(0);
   const work=useRef<AbortController|null>(null);
   useEffect(()=>()=>work.current?.abort(),[key]);
@@ -33,10 +33,10 @@ export default function EmployeeThreeBrandTask({row,apps}:{row:DispatchRow;apps:
     return()=>{c.abort();clearTimeout(timer);};
   },[key,canRead,tool,actor,row.task_id,row.execution_id,row.brand_id,row.application_id,version,denied]);
   if(!actor||!canRead||!tool)return <p role="alert">当前账号无权查看此任务。</p>;
+  const canWrite=['view','execute','file.upload'].every(a=>app!.actions.includes(a));
   if(!current)return <p role={error?'alert':'status'}>{error||'正在读取任务详情…'}</p>;
   const scope={employee_id:actor,brand_id:row.brand_id,application_id:row.application_id,shop_id:current.task.shop_id};
   let pending=false;try{pending=!!readReviewSubmission(scope,row.task_id);}catch{/* Preserve the invalid journal; do not invent another task. */}
-  const canWrite=['view','execute','file.upload'].every(a=>app!.actions.includes(a));
   async function resume(){setBusy(true);setError('');const c=new AbortController();work.current=c;try{
     if(step)await renewReviewSetting(scope,row.task_id,step,c.signal);
     await confirmReviewTask(scope,current!.task,c.signal);setStep(undefined);refresh(n=>n+1);

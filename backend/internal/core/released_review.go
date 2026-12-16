@@ -21,6 +21,8 @@ var ritualsTaskID = regexp.MustCompile("^[0-9a-f]{32}$")
 // never the AF/HCO execution contract. Configuration alone grants no employee access.
 func registeredPilotShop(brand, app string) (string, string) {
 	switch {
+	case app == aapeReviewApp:
+		return aapeRegisteredShop(brand)
 	case brand == bapeToolkitBrand && app == bapeToolkitApp:
 		return "22", "bape"
 	case brand == rapidoSITBrand && app == rapidoSITApplication:
@@ -95,6 +97,9 @@ func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope
 	}
 	outcome := view.Result.Outcome
 	validOutcome := contains([]string{"PASS", "FAIL", "UNKNOWN"}, outcome)
+	if scope.app == aapeReviewApp && (t.Operation != "price_review" || !ritualsTaskID.MatchString(task)) {
+		return false
+	}
 	if scope.app == ritualsPriceAuditApp {
 		if !ritualsTaskID.MatchString(task) || t.Operation != "price" {
 			return false

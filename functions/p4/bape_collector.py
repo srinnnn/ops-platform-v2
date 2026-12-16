@@ -7,6 +7,8 @@ import re
 
 
 class BapeCollector:
+    brand_code = "BAPE"
+
     def __init__(self, backend, root, shop_id):
         self.backend, self.root, self.shop_id = backend, Path(root).absolute(), shop_id
         if self.root.resolve() != self.root:
@@ -33,14 +35,16 @@ class BapeCollector:
         directory = self.directory(ident)
         path = directory / "state.json"
         state = json.loads(path.read_text("utf8")) if path.exists() else {"id": ident, "phase": "PREPARING", "shop_id": self.shop_id}
-        if state["shop_id"] != self.shop_id:
+        if (state["shop_id"] != self.shop_id or state.get("id") != ident
+                or "intent" in state and (state["intent"]["brand_code"], state["intent"]["store_id"],
+                    state["intent"]["run_id"]) != (self.brand_code, self.shop_id, ident)):
             raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
         if state["phase"] in ("COMPLETE", "FAILED"):
             return self.public(state)
         try:
             if "intent" not in state:
                 intent = self.backend.prepare_catalog_export(ident, directory)
-                if (intent.run_id != ident or intent.brand_code != "BAPE" or intent.store_id != self.shop_id
+                if (intent.run_id != ident or intent.brand_code != self.brand_code or intent.store_id != self.shop_id
                         or intent.container_format != "ZIP" or intent.exclusive_operator is not True):
                     raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
                 state.update(intent=asdict(intent), phase="SUBMITTING", platform_ids=[])

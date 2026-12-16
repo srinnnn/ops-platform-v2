@@ -14,6 +14,8 @@ import (
 
 // Synthetic enrollment uses the same management, workspace and login boundaries
 // as the existing three-brand HTTP fixture. No merchant or real credential is used.
+const syntheticaapeBrand = "0123456789abcdef0123456789abcdef"
+
 type p4RegisteredFixture struct {
 	a                                                  *App
 	tool, brand, app, shop, workload, workspace, login string
@@ -22,6 +24,7 @@ type p4RegisteredFixture struct {
 func newP4RegisteredFixture(t *testing.T, tool string) p4RegisteredFixture {
 	t.Helper()
 	scopes := map[string][3]string{
+		"aape":     {syntheticaapeBrand, aapeReviewApp, "98123"},
 		"rituals":  {ritualsPriceAuditBrand, ritualsPriceAuditApp, "sit-rituals-review"},
 		"bape":     {bapeToolkitBrand, bapeToolkitApp, "22"},
 		"rapido":   {"842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"},
@@ -93,7 +96,7 @@ func (f p4RegisteredFixture) send(t *testing.T, method, path, login, bearer stri
 }
 
 func (f p4RegisteredFixture) source(task string) createWorkspaceRequest {
-	op := map[string]string{"bape": "price_review", "rapido": "price", "columbia": "direct", "rituals": "price"}[f.tool]
+	op := map[string]string{"aape": "price_review", "bape": "price_review", "rapido": "price", "columbia": "direct", "rituals": "price"}[f.tool]
 	identity := map[string]any{"task_id": task, "employee_id": "user", "brand_id": f.brand, "application_id": f.app, "shop_id": f.shop, "tool": f.tool, "operation": op}
 	raw := copyMap(identity)
 	raw["pilot"] = 1
@@ -157,7 +160,7 @@ func (f p4RegisteredFixture) prepareOriginal(t *testing.T, task string) {
 	f.send(t, "POST", "/service-task-intents", "", f.workload, intent, 200)
 	f.send(t, "PUT", "/service-task-bindings/"+task, f.login, "", map[string]any{"module_id": "P4", "brand_id": f.brand, "application_id": f.app}, 200)
 	credential := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
-	name := map[string]string{"bape": "synthetic.xlsx", "rapido": "rapido-standard.json", "columbia": "columbia-standard.json", "rituals": "confirmed-standard.json"}[f.tool]
+	name := map[string]string{"aape": "synthetic.xlsx", "bape": "synthetic.xlsx", "rapido": "rapido-standard.json", "columbia": "columbia-standard.json", "rituals": "confirmed-standard.json"}[f.tool]
 	operation := "original-" + task
 	file := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/"+operation, credential, strings.NewReader(task), map[string]string{
 		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + name, "X-File-Role": "original", "X-File-SHA256": textHash(task), "X-File-Size": strconv.Itoa(len(task)),
@@ -249,10 +252,70 @@ func TestRegisteredP4OriginalBeforeCaptureCanClaimExactTask(t *testing.T) {
 	}
 }
 
+// Start with a synthetic previously bound computer, then use the same HTTP
+// requests as the workstation, background poller and per-task worker.
+func (f p4RegisteredFixture) approveOnBoundComputer(t *testing.T, task, eid, proof string) {
+	t.Helper()
+	db := f.a.DB
+	if err := MigrateEmployeeDeviceBindings(db); err != nil {
+		t.Fatal(err)
+	}
+	f.a.Config.EmployeeDeviceBindings = true
+	at := now()
+	id, rid := newID(), newID()
+	bearer := employeeDeviceBearerPrefix + id + "." + portableTestProof(t)
+	pin := textHash(bearer)
+	binding := employeeDeviceBinding{ID: id, EmployeeID: "user", ResourceID: rid, LoginHash: textHash(f.login), Generation: 1, Challenge: reviewProofDigest(portableTestProof(t)), DeviceName: "合成员工机", RuntimeVersion: "1.0.0", CredentialHash: &pin, RedeemedAt: &at, ApprovedAt: at, ExpiresAt: at.Add(30 * time.Minute), Revision: 2}
+	for _, obj := range []any{&IdentityMapping{ID: newID(), EmployeeID: "user", SubjectKey: textHash("bound-device-user"), Revision: 1}, &binding, &Resource{ID: rid, EmployeeID: "user", OwnerSubject: "user", Kind: "EMPLOYEE_AGENT", RuntimeVersion: "1.0.0", Generation: 1, Revision: 1, State: "READY", Capabilities: []string{"device.heartbeat", "device.status"}, LastHeartbeat: &at}} {
+		if err := db.Create(obj).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := "/automation/resources/" + rid + "/review-starts"
+	poll := map[string]any{"code_challenge": reviewProofDigest(proof), "pilot_auto": true}
+	if f.send(t, "POST", path, "", bearer, poll, 200)["available"] != false {
+		t.Fatal("offered before employee approval")
+	}
+	listPath := "/me/device-bindings?brand_id=" + f.brand + "&application_id=" + f.app
+	if len(f.send(t, "GET", listPath, f.login, "", nil, 200)["items"].([]any)) != 0 {
+		t.Fatal("unsupported computer listed")
+	}
+	f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": f.brand, "application_id": f.app, "task_id": task, "code_challenge": reviewProofDigest(proof)}, 403)
+	f.send(t, "POST", "/automation/my-review-starts", f.login, "", reviewStart{BindingID: id, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: eid}, 409)
+	poll["pilot_scope"] = boundReviewCapability(f.brand, f.app)
+	f.send(t, "POST", path, "", bearer, poll, 200)
+	if len(f.send(t, "GET", listPath, f.login, "", nil, 200)["items"].([]any)) != 1 {
+		t.Fatal("computer not listed")
+	}
+	approval := reviewStart{BindingID: id, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: eid}
+	f.send(t, "POST", "/automation/my-review-starts", f.login, "", approval, 200)
+	f.send(t, "POST", "/automation/my-review-starts", f.login, "", approval, 200)
+	if err := db.Model(&reviewSessionGrant{}).Where("execution_id = ?", eid).Update("login_hash", textHash("expired")).Error; err != nil {
+		t.Fatal(err)
+	}
+	f.send(t, "POST", "/automation/my-review-starts", f.login, "", approval, 409)
+	if err := db.Model(&reviewSessionGrant{}).Where("execution_id = ?", eid).Update("login_hash", textHash(f.login)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if f.send(t, "POST", path, "", bearer, map[string]any{"code_challenge": reviewProofDigest(proof)}, 200)["available"] != false {
+		t.Fatal("offered to legacy client")
+	}
+	for range 2 {
+		got := f.send(t, "POST", path, "", bearer, poll, 200)
+		if got["available"] != true || got["task_id"] != task || got["execution_id"] != eid || got["application_id"] != f.app || got["brand_id"] != f.brand {
+			t.Fatal("missing or misrouted approval")
+		}
+	}
+}
+
 func (f p4RegisteredFixture) claimReview(t *testing.T, task, eid string) (string, string, map[string]any) {
 	t.Helper()
 	proof := portableTestProof(t)
-	f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": f.brand, "application_id": f.app, "task_id": task, "code_challenge": reviewProofDigest(proof)}, 200)
+	if f.app == aapeReviewApp {
+		f.approveOnBoundComputer(t, task, eid, proof)
+	} else {
+		f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": f.brand, "application_id": f.app, "task_id": task, "code_challenge": reviewProofDigest(proof)}, 200)
+	}
 	grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
 	expires, err := time.Parse(time.RFC3339Nano, grant["expires_at"].(string))
 	if err != nil || expires.After(now().Add(2*time.Hour)) {

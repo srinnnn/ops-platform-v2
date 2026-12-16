@@ -102,6 +102,13 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
                   for row in collectors}
         if len(collectors) != 3 or actual != expected:
             raise ValueError()
+        aape = [row for row in source["review_pilots"] if row.get("tool") == "aape"]
+        if aape:
+            from .aape_scope import validate_scope
+            if len(aape) != 1:
+                raise ValueError()
+            validate_scope(aape[0])
+            collectors.extend(aape)
         # A historical Rituals entry without the new price operation never opts in.
         rituals = [row for row in source["review_pilots"]
                    if row.get("tool") == "rituals" and row.get("operation") == "price"]

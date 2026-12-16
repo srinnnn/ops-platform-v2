@@ -49,7 +49,7 @@ AF_HCO_FILES = frozenset({
 # pilot_worker: tool == 'anf' returns before BAPE; platform: optional Biore
 # coordinator flags; app: include_daily=True only; pioneer: daily method only.
 EXCLUDED_LEGACY_FILES = frozenset({
-    'p4/bape_employee.py', 'p4/bape_pilot.py',
+    'p4/bape_employee.py', 'p4/bape_pilot.py', 'p4/aape_scope.py',
     # Exact branches unused by the unchanged AF/HCO child; packaged separately
     # in the parent's four-brand collector closure.
     'p4/brand_capture_bridge.py','p4/collector_stop_receipts.py','p4/rituals_device.py','p4/runtime.py',

@@ -63,7 +63,7 @@ def public_task(task, archive):
         **{k: v for k, v in task.items() if k not in ("_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
-        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
+        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "aape", "rituals") else {}),
     }
     if task.get("tool") == "rituals":
         result["batch_id"] = task["parameters"]["pdf_confirmation"]["batch_id"]
@@ -141,7 +141,9 @@ def projection(task):
         keys += ("operation", "batch_id", "capture_sha256", "dispatch_issued_at", "summary_version",
                  "identity", "created_at", "updated_at", "timing", "executionFinishedAt",
                  "deliveryFinishedAt", "result_receipt")
-    if task.get("tool") in ("rapido", "columbia", "bape"):
+    if task.get("tool") == "aape":
+        keys += ("dispatch_issued_at",)
+    if task.get("tool") in ("rapido", "columbia", "bape", "aape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
                  "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
@@ -160,7 +162,7 @@ class LocalPilotState:
         self.store.db.close()
 
     def create(self, owner, key, fields):
-        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape", "aape"):
             fields = {**fields, "summary_version": "p4-review-v2"}
         try:
             task = self.store.create(owner, key, fields, state="AWAITING_ORIGINAL")
@@ -276,7 +278,7 @@ class CorePilotState:
         pass
 
     def create(self, owner, key, fields):
-        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape", "aape"):
             fields = {**fields, "summary_version": "p4-review-v2"}
         if self.enrolled_review_profile and fields.get("tool") == "rituals":
             # The retained PDF handler calls create() only after the operator confirms.

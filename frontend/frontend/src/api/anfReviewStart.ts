@@ -10,11 +10,15 @@ const identifier=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{32}$/.test
 const invalid=()=>new ApiError(200,'INVALID_RESPONSE');
 export async function reviewComputers(scope:AnfScope,signal:AbortSignal){
   assertAnfScope(scope);
-  const result=await coreRequest<{items:ReviewComputer[]}>('/me/device-bindings',{signal});
+  return boundReviewComputers(scope.employee_id,signal);
+}
+
+export async function boundReviewComputers(employee:string,signal:AbortSignal,scope?:{brand_id:string;application_id:string}){
+  const result=await coreRequest<{items:ReviewComputer[]}>('/me/device-bindings'+(scope?'?'+new URLSearchParams(scope):''),{signal});
   if(!Array.isArray(result?.items))throw invalid();
   const seen=new Set<string>();
   for(const item of result.items){
-    if(!item||item.revoked!==false||item.redeemed!==true||item.employee_id!==scope.employee_id||!identifier(item.binding_id)||seen.has(item.binding_id)||
+    if(!item||item.revoked!==false||item.redeemed!==true||item.employee_id!==employee||!identifier(item.binding_id)||seen.has(item.binding_id)||
       !identifier(item.resource_id)||!Number.isSafeInteger(item.resource_generation)||item.resource_generation<1||
       typeof item.device_name!=='string'||!validDeviceName(item.device_name)||
       typeof item.expires_at!=='string'||!Number.isFinite(Date.parse(item.expires_at)))throw invalid();

@@ -1,4 +1,5 @@
 """Dependency-free native guard; the original P4 parser validates again in child."""
+import os
 import re
 from urllib.parse import parse_qsl, urlsplit
 
@@ -37,6 +38,15 @@ def validate_dispatch_link(value):
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
     if scope['application_id'] == 'p4-anf-hco-review':
         if scope['brand_id'] not in BRANDS:
+            raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
+    elif scope['application_id'] == 'p4-aape-price-verification':
+        brand = os.getenv('OPS_P4_AAPE_BRAND_ID', '')
+        store = os.getenv('OPS_P4_AAPE_SHOP_ID', '')
+        if (parts.scheme != 'ops-p4-review' or scope['brand_id'] != brand
+                or not re.fullmatch('[a-f0-9]{32}', brand) or brand in BRANDS or brand in COLLECTOR_BRANDS.values()
+                or brand == 'f394db42f21dc0b14546113c6bad3224'
+                or not re.fullmatch('[1-9][0-9]{0,29}', store) or store == '22'
+                or not re.fullmatch('[a-f0-9]{32}', scope['task_id'])):
             raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
     elif parts.scheme != 'ops-p4-review' or COLLECTOR_BRANDS.get(scope['application_id']) != scope['brand_id']:
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')

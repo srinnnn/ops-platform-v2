@@ -16,14 +16,16 @@ class RawCollector(BapeCollector):
         directory = self.directory(ident)
         path = directory / "state.json"
         state = json.loads(path.read_text("utf8")) if path.exists() else {"id": ident, "phase": "PREPARING", "shop_id": self.shop_id}
-        if state["shop_id"] != self.shop_id:
+        if (state["shop_id"] != self.shop_id or state.get("id") != ident
+                or "intent" in state and (state["intent"]["brand_code"], state["intent"]["store_id"],
+                    state["intent"]["run_id"]) != (self.brand_code, self.shop_id, ident)):
             raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
         if state["phase"] in ("COMPLETE", "FAILED"):
             return self.public(state)
         try:
             if "intent" not in state:
                 intent = self.backend.prepare_catalog_export(ident, directory)
-                if (intent.run_id != ident or intent.brand_code != "BAPE" or intent.store_id != self.shop_id
+                if (intent.run_id != ident or intent.brand_code != self.brand_code or intent.store_id != self.shop_id
                         or intent.container_format != "ZIP" or intent.exclusive_operator is not True):
                     raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
                 state.update(intent=asdict(intent), phase="SUBMITTING", platform_ids=[])
@@ -64,12 +66,24 @@ class RawCollector(BapeCollector):
         return self.public(state)
 
 
+class AapeRawCollector(RawCollector):
+    brand_code = "AAPE"
+
+
 class BapeClientRuntime:
+    brand_code = "BAPE"
+
     def __init__(self, root, scope, store_name, signer, *, verify_private_root,
                  browser_factory=None, backend=None):
         from .bape_stop_protocol import CollectionReceiptState, execution_scope
         from .tools.bape.client_collector.price_browser import CollectorBackend
-        self.scope = execution_scope(scope)
+        self.validate_scope = execution_scope
+        receipt_type = CollectionReceiptState
+        if self.brand_code == "AAPE":
+            from .bape_stop_protocol import AapeCollectionReceiptState, aape_execution_scope
+            self.validate_scope = aape_execution_scope
+            receipt_type = AapeCollectionReceiptState
+        self.scope = self.validate_scope(scope)
         if (not re.fullmatch('[a-f0-9]{32}', self.scope['task_id']) or
                 not callable(verify_private_root) or not store_name or signer is None or
                 signer[0] != self.scope['brand_id']):
@@ -82,12 +96,15 @@ class BapeClientRuntime:
             raise ValueError('BAPE_CLIENT_PRIVATE_PATH_REQUIRED')
         self.verify_private_root = verify_private_root
         self.backend = backend or CollectorBackend(self.root, store_name, verify_private_root, browser_factory)
-        if (self.backend.brand_code, self.backend.store_name) != ('BAPE', store_name):
+        if backend is None:
+            self.backend.brand_code = self.brand_code
+        if (self.backend.brand_code, self.backend.store_name) != (self.brand_code, store_name):
             raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
-        self.collector = RawCollector(self.backend, self.root / 'captures', self.scope['store_id'])
-        self.stops = CollectionReceiptState(self.root / 'stop-receipts', self.scope['store_id'], signer)
+        collector_type = AapeRawCollector if self.brand_code == "AAPE" else RawCollector
+        self.collector = collector_type(self.backend, self.root / 'captures', self.scope['store_id'])
+        self.stops = receipt_type(self.root / 'stop-receipts', self.scope['store_id'], signer)
         self.stops.collector = self.collector
-        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='bape-raw-collector')
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=self.brand_code.lower() + '-raw-collector')
         self.active_operation = False
         self.closed = False
         self.connection = {'state':'NOT_CONNECTED'}
@@ -151,14 +168,28 @@ class BapeClientRuntime:
             self.closed = True
 
 
+class AapeClientRuntime(BapeClientRuntime):
+    brand_code = "AAPE"
+
+    def __init__(self, *args, contract_version, **kwargs):
+        self.contract_version = contract_version
+        super().__init__(*args, **kwargs)
+
+    def contract(self):
+        contract = super().contract()
+        if contract["version"] != self.contract_version:
+            raise ValueError("AAPE_CLIENT_CONTRACT_MISMATCH")
+        return contract
+
+
 def create_bape_client_handler(runtime, bearer):
     """Original five local HTTP routes over the existing standard-library transport."""
     import secrets
     from http.server import BaseHTTPRequestHandler
-    from .bape_stop_protocol import ProtocolError, execution_scope
+    from .bape_stop_protocol import ProtocolError
     if not isinstance(bearer, str) or not bearer.isascii() or len(bearer) < 32:
         raise ValueError('P4_LOCAL_TOOL_BEARER_REQUIRED')
-    prefix = '/api/v1/brands/BAPE/prices'
+    prefix = '/api/v1/brands/' + runtime.brand_code + '/prices'
 
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
@@ -211,7 +242,7 @@ def create_bape_client_handler(runtime, bearer):
                     ready = True
                 except (OSError, ValueError):
                     ready = False
-                return {'brand_code':'BAPE','store_id':runtime.scope['store_id'],
+                return {'brand_code':runtime.brand_code,'store_id':runtime.scope['store_id'],
                     'capabilities':{'catalog_export_collection':ready,'catalog_export_verification':False,'p4_stop_proof':True},
                     'p4_stop_proof_brand_id':runtime.scope['brand_id']}, False
             if self.command == 'POST' and self.path == prefix + '/captures':
@@ -219,7 +250,7 @@ def create_bape_client_handler(runtime, bearer):
                     raise ProtocolError(422, 'BAPE_CAPTURE_REQUEST_INVALID')
                 self.require(body['task_id'])
                 try:
-                    scope = execution_scope(body['p4_execution'])
+                    scope = runtime.validate_scope(body['p4_execution'])
                 except ValueError:
                     raise ProtocolError(409, 'BAPE_CLIENT_TASK_SCOPE_MISMATCH') from None
                 if scope != runtime.scope or self.headers.get('Idempotency-Key') != body['task_id']:
@@ -241,7 +272,7 @@ def create_bape_client_handler(runtime, bearer):
                 return runtime.call(collect), bool(content)
             if self.command == 'POST' and self.path == prefix + '/p4-stop-receipts':
                 try:
-                    raw = execution_scope(body, receipt=True)
+                    raw = runtime.validate_scope(body, receipt=True)
                     if {k:v for k,v in raw.items() if k!='local_run_id'} != runtime.scope:
                         raise ValueError()
                 except ValueError:

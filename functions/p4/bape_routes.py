@@ -46,13 +46,23 @@ def inspect_source_bytes(content, *, max_bytes=MAX_FILE_BYTES, max_expanded_byte
 def install_bape_routes(app):
     from .bape_capture_routes import install_bape_capture_routes
     install_bape_capture_routes(app)
+    _install_price_routes(app, PREFIX, "bape")
+
+
+def install_aape_routes(app):
+    from .bape_capture_routes import install_aape_capture_routes
+    install_aape_capture_routes(app)
+    _install_price_routes(app, "/api/p4/v1/aape/price-verifications", "aape")
+
+
+def _install_price_routes(app, prefix, tool):
     workspace = app.state.pilot
 
-    @app.post(PREFIX + "/inspection")
+    @app.post(prefix + "/inspection")
     def inspect(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                 shop_id: str = Form()):
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "file.upload")
         content, book = _workbook(file)
         try:
             sheets = []
@@ -74,12 +84,12 @@ def install_bape_routes(app):
         finally:
             book.close()
 
-    @app.post(PREFIX, status_code=202)
+    @app.post(prefix, status_code=202)
     def create(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                shop_id: str = Form(), mapping: str = Form(),
                key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "file.upload")
         try:
             params = validate_parameters({"mapping": json.loads(mapping)})
         except ValueError:
@@ -90,14 +100,14 @@ def install_bape_routes(app):
                 raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
         finally:
             book.close()
-        task = workspace.create(request, {"tool": "bape", "operation": "price_review", "brand_id": brand_id,
+        task = workspace.create(request, {"tool": tool, "operation": "price_review", "brand_id": brand_id,
             "application_id": application_id, "shop_id": shop_id, "parameters": params,
             "standard_sha256": hashlib.sha256(content).hexdigest()}, key)
         if not task.get("execution_id"):
             workspace.original(request, task["task_id"], content, file.filename)
         return workspace.detail(request, task["task_id"])
 
-    @app.get(PREFIX + "/{task_id}")
+    @app.get(prefix + "/{task_id}")
     def detail(request: Request, task_id: str):
-        workspace.require_tool(task_id, "bape")
+        workspace.require_tool(task_id, tool)
         return workspace.detail(request, task_id)

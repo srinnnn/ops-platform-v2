@@ -7,9 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = Path(__file__).with_name('collector-extension')
 FILES = {
-    'rapido': ('brand-capture.js', 'app.css', 'coupon/collector.js',
+    'rapido': ('brand-capture.js', 'coupon/collector.js',
                'coupon/collector-worker.js', 'coupon/reader.js', 'coupon/storage.js', 'coupon/collector-view.js', 'coupon/fields.js'),
-    'columbia': ('brand-capture.js', 'app.css', 'collector.js', 'content.js', 'platform-checkpoint.js'),
+    'columbia': ('brand-capture.js', 'collector.js', 'content.js', 'platform-checkpoint.js'),
 }
 
 
@@ -31,7 +31,7 @@ def collect(tool, read):
                     background={'service_worker': 'background.js', 'type': 'module'},
                     content_security_policy={'extension_pages': "script-src 'self'; object-src 'none'; connect-src 'none'"})
     files = {name: read(prefix + name) for name in FILES[tool]}
-    for name in ('collector.html', 'collector-page.js'):
+    for name in ('collector.html', 'collector-page.js', 'app.css'):
         files[name] = read('delivery/p4/collector-extension/' + name)
     worker = "import './coupon/collector-worker.js';\n" if tool == 'rapido' else ''
     files['background.js'] = (worker + "chrome.action.onClicked.addListener(()=>chrome.tabs.create({url:chrome.runtime.getURL('collector.html')}));\n").encode()

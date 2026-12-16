@@ -31,6 +31,7 @@ def p4_assets(*,functions=None):
     rituals = functions / 'p4/tools/rituals/extension/device'
     assets = {name: (rituals / name).read_bytes() for name in
               ('manifest.json', 'collector.html', 'collector.mjs', 'merchant.mjs', 'transport.mjs')}
+    assets['app.css'] = (functions / 'delivery/p4/collector-extension/app.css').read_bytes()
     identity = assembler['extension_id'](json.loads(assets['manifest.json'])['key'])
     assets['collector-manifest.json'] = (json.dumps({
         'mode': 'COLLECTOR_ONLY_V1', 'tool': 'rituals', 'extension_id': identity,

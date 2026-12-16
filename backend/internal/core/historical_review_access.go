@@ -26,7 +26,7 @@ func (c Config) validateHistoricalReviewAccess() error {
 	}
 	seen := make(map[ReviewPilotScope]bool, len(history.Scopes))
 	for _, scope := range history.Scopes {
-		if !validID(scope.BrandID) || scope.ApplicationID == ritualsPriceAuditApp || !platformReviewScope("P4", scope.ApplicationID) || seen[scope] {
+		if !validID(scope.BrandID) || scope.ApplicationID == ritualsPriceAuditApp || scope.ApplicationID == aapeReviewApp || !platformReviewScope("P4", scope.ApplicationID) || seen[scope] {
 			return invalid
 		}
 		seen[scope] = true

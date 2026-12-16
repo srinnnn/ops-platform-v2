@@ -32,6 +32,36 @@ RITUALS_APP = "rituals-price-audit"
 RITUALS_BRAND = "6fda585d42e1e842fcdc26a34888c3be"
 
 
+class AapeWorker(Worker):
+    def __init__(self, *args, config, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.local = None  # Only a live, task-bound runtime may install a loopback client.
+        self.config = config
+
+    def record_stop_proof(self, pending, assignment):
+        if self.local is None and not pending.get("stop_proof") and not pending.get("stop_proof_receipt"):
+            from private_data import ensure_private_data_dir
+            from .bape_stop_protocol import AapeCollectionReceiptState, configured_signer
+            # The browser may already have closed and signed before the journal write.
+            # Confirm this exact lease and output without starting another collector.
+            current = self.read_back_result(assignment, pending["report"])
+            if current != pending["verified_output"] or pending.get("stop_proof_missing"):
+                raise ExecutionReconciliationRequired("AAPE_STOP_PROOF_UNCONFIRMED")
+            try:
+                context = current["stop_context"]
+                root = Path(self.config["P4_AAPE_COLLECTOR_ROOT"]).absolute()
+                ensure_private_data_dir(root, allow_create=False)
+                signer = configured_signer(self.config["P4_AAPE_STOP_SIGNER_JSON"], context["store_id"],
+                                           self.config["P4_LOCAL_TOOL_BEARER"])
+                proof = AapeCollectionReceiptState.read_closed(root / "stop-receipts", signer, context,
+                                                              current["dispatch_issued_at"])
+            except (KeyError, OSError, RuntimeError, TypeError, ValueError, RecursionError):
+                raise ExecutionReconciliationRequired("AAPE_STOP_PROOF_UNCONFIRMED") from None
+            pending["stop_proof"] = proof
+            persist(self.journal, pending)
+        return super().record_stop_proof(pending, assignment)
+
+
 class BrandCollectorWorker(Worker):
     """Read back Functions facts and immutable archive, never the old local verdict."""
     def __init__(self, *args, collector_control=None, **kwargs):
@@ -582,6 +612,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
     tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
+            "p4-aape-price-verification": "aape",
             "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals"}[app]
     if tool == "rituals" and (brand != RITUALS_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")):
         raise ValueError("RITUALS_SCOPE_MISMATCH")
@@ -597,7 +628,11 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
         raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
     if collector and collector_control is None:
         raise ValueError('COLLECTOR_STOP_CONTROL_REQUIRED')
-    internal_bape = tool == 'bape'
+    internal_bape = tool in ('bape', 'aape')
+    if tool == 'aape':
+        from .aape_scope import registration
+        if brand != registration()[0] or not re.fullmatch('[a-f0-9]{32}', task_id or ''):
+            raise ValueError('AAPE_SCOPE_MISMATCH')
     local_origin = 'http://127.0.0.1' if collector or internal_bape else loopback_tool_origin(local_origin)
     if task_id is not None:
         _id(task_id)
@@ -611,7 +646,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     token = '' if collector else env["P4_LOCAL_TOOL_BEARER"]
     if not bearer or (not collector and not token):
         raise ValueError("DEVICE_CONFIG_REQUIRED")
-    if internal_bape and (not env.get('P4_BAPE_COLLECTOR_ROOT') or not env.get('P4_BAPE_STOP_SIGNER_JSON')):
+    if internal_bape and (not env.get(f'P4_{tool.upper()}_COLLECTOR_ROOT') or not env.get(f'P4_{tool.upper()}_STOP_SIGNER_JSON')):
         raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
     if internal_bape and task_id is None:
         raise ValueError('BAPE_TASK_SCOPED_GRANT_REQUIRED')
@@ -678,8 +713,8 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     portable=task_id is not None,
                     **({"prepare_signer": prepare_signer} if new_review else {}),
                 )
-            from .bape_employee import run_bape_assignment
-            from .bape_client_runtime import BapeClientRuntime, serve_bape_client
+            from .bape_employee import run_aape_assignment, run_bape_assignment
+            from .bape_client_runtime import AapeClientRuntime, BapeClientRuntime, serve_bape_client
             from .bape_stop_protocol import configured_signer
             from .web_device_worker import stop_execution_context
             from private_data import ensure_private_data_dir
@@ -688,21 +723,27 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             task = _json(remote.get(f"/api/p4/v1/tasks/{_id(a['task_id'])}/input", headers=Worker.lease_headers(a)))
             if (task.get('task_id'), task.get('execution_id'), task.get('brand_id'),
                     task.get('application_id'), task.get('tool')) != (
-                    a['task_id'], a['execution_id'], brand, app, 'bape'):
+                    a['task_id'], a['execution_id'], brand, app, tool):
                 raise ValueError('BAPE_INPUT_SCOPE_MISMATCH')
             scope = (portable_stop_context(remote, a, task) if task_id is not None else
                      stop_execution_context(a, task, rid, gen))
             if bape_local is None:
-                private_root = Path(env['P4_BAPE_COLLECTOR_ROOT']).absolute()
+                private_root = Path(env[f'P4_{tool.upper()}_COLLECTOR_ROOT']).absolute()
                 def verify_private_root():
                     ensure_private_data_dir(private_root, allow_create=False)
                 verify_private_root()
                 contract = json.loads((private_root / 'catalog-export-contract.json').read_text(encoding='utf-8'))
-                if (contract.get('brand_code'), contract.get('store_id')) != ('BAPE', task['shop_id']):
+                if (contract.get('brand_code'), contract.get('store_id')) != (tool.upper(), task['shop_id']):
                     raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
-                signer = configured_signer(env['P4_BAPE_STOP_SIGNER_JSON'], task['shop_id'], token)
-                runtime = BapeClientRuntime(private_root, scope, contract['store_name'], signer,
-                                            verify_private_root=verify_private_root)
+                signer = configured_signer(env[f'P4_{tool.upper()}_STOP_SIGNER_JSON'], task['shop_id'], token)
+                if tool == 'aape' and ((task.get('brand'), task.get('operation'), task.get('shop_id'),
+                        task.get('store_name'), task.get('contract_version')) !=
+                        ('AAPE', 'price_review', registration()[1], contract['store_name'], contract['version'])):
+                    raise ExecutionReconciliationRequired('AAPE_CLIENT_STORE_MISMATCH')
+                runtime_type = AapeClientRuntime if tool == 'aape' else BapeClientRuntime
+                runtime = runtime_type(private_root, scope, contract['store_name'], signer,
+                                       verify_private_root=verify_private_root,
+                                       **({'contract_version': task['contract_version']} if tool == 'aape' else {}))
                 origin = local_runtime.enter_context(serve_bape_client(runtime, token))
                 bape_local = local_runtime.enter_context(httpx.Client(base_url=origin,
                     headers={'Authorization':'Bearer ' + token}, trust_env=False, timeout=60))
@@ -710,10 +751,14 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 worker.local = bape_local
             elif bape_scope != scope:
                 raise ExecutionReconciliationRequired('BAPE_CLIENT_TASK_SCOPE_MISMATCH')
+            if tool == 'aape':
+                return run_aape_assignment(remote, bape_local, a, verify_lease=verify_lease)
             return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None)
 
         worker_type = BrandCollectorWorker if collector else Worker
         options = {'collector_control': collector_control} if collector else {}
+        if tool == 'aape':
+            worker_type, options = AapeWorker, {'config': env}
         worker = worker_type(
             core,
             remote,
@@ -730,6 +775,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             ).is_success,
             **options,
         )
+        worker.resume_execution_id = env.get("P4_RESUME_EXECUTION_ID")
         while not stop.is_set() and seconds_left() > 0:
             try:
                 finished = worker.step()

@@ -103,6 +103,8 @@ func TestFilesImmutableVersionsAndIntegrity(t *testing.T) {
 		t.Fatal(e)
 	}
 	fileGet(t, a, path, "admin", 503)
+	checkManagementUsage(t, a, "admin", bid, "daily", "P1", "file.upload", "success", 2)
+	checkManagementUsage(t, a, "admin", bid, "daily", "P1", "file.download", "success", 1)
 }
 func TestFilesCrossBrandAndDownloadPermissionRevocation(t *testing.T) {
 	a, bid := fileTestApp(t)

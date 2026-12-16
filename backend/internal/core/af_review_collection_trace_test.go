@@ -448,3 +448,209 @@ func TestAFReviewCollectionTraceDownloadUsesExactFileScope(t *testing.T) {
 		}
 	}
 }
+
+func TestAFReviewCollectionTraceAssignmentAttribution(t *testing.T) {
+	for _, bad := range []string{"", "missing-task", "missing-execution", "module", "employee", "category", "source", "application", "execution", "task", "unbound"} {
+		t.Run("scope-"+bad, func(t *testing.T) {
+			a, scope, row, eid := reviewTraceFixture(t)
+			g := reviewSessionGrant{EmployeeID: row.EmployeeID, BrandID: scope.brand, ApplicationID: scope.app, TaskID: row.TaskID, ExecutionID: eid}
+			p := Principal{Kind: "employee", EmployeeID: g.EmployeeID}
+			for _, action := range []string{"automation.review_start.approve", "automation.review_start.poll", "automation.review_session.approve", "automation.review_session.redeem"} {
+				if err := auditReviewGrant(a.DB, p, action, g); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var ex Execution
+			if err := a.DB.Take(&ex, "id = ?", eid).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := auditExecution(a.DB, p, "automation.execution.claim", ex, "success", nil); err != nil {
+				t.Fatal(err)
+			}
+			var event AuditEvent
+			if err := a.DB.Take(&event, "action = ?", "automation.execution.claim").Error; err != nil {
+				t.Fatal(err)
+			}
+			switch bad {
+			case "":
+				items := reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "audit_events", "AVAILABLE", 5, false)
+				for _, item := range items {
+					if len(item) != 4 || item["task_id"] != nil || item["employee_id"] != nil {
+						t.Fatal("trace exposed internal fields")
+					}
+				}
+				return
+			case "missing-task":
+				delete(event.Details, "task_id")
+			case "missing-execution":
+				delete(event.Details, "execution_id")
+			case "module":
+				event.Details["module_id"] = "P1"
+			case "employee":
+				event.Details["employee_id"] = "admin"
+			case "category":
+				event.Category = "BUSINESS"
+			case "source":
+				event.Source = "ops-p4-review"
+			case "application":
+				event.ApplicationID = ""
+			case "execution":
+				event.Details["execution_id"] = "other"
+			case "task":
+				event.Details["task_id"] = "other"
+			case "unbound":
+				if err := a.DB.Model(&serviceTaskBinding{}).Where("execution_id = ?", eid).Update("execution_id", "").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			event.ContentHash = digest(event.Details)
+			if err := a.DB.Save(&event).Error; err != nil {
+				t.Fatal(err)
+			}
+			reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "audit_events", "UNAVAILABLE", 0, false)
+		})
+	}
+}
+
+func TestAFReviewCollectionTraceSystemEvents(t *testing.T) {
+	for _, state := range []string{"DISPATCHED", "BLOCKED"} {
+		t.Run(state, func(t *testing.T) {
+			a, scope, row, eid := reviewTraceFixture(t)
+			var ex Execution
+			if err := a.DB.Take(&ex, "id = ?", eid).Error; err != nil {
+				t.Fatal(err)
+			}
+			plan := reviewSchedule{ID: "trace-plan", EmployeeID: row.EmployeeID, BrandID: scope.brand, ApplicationID: scope.app, TaskID: row.TaskID, ExecutionID: eid, Status: state, DueAt: now()}
+			if err := a.DB.Create(&plan).Error; err != nil {
+				t.Fatal(err)
+			}
+			p := Principal{Kind: "system", Subject: "ops-core"}
+			if err := auditScheduleChange(a.DB, p, plan, ex, "blocked"); err != nil {
+				t.Fatal(err)
+			}
+			if err := auditExecution(a.DB, p, "automation.expiry", ex, "partial", nil); err != nil {
+				t.Fatal(err)
+			}
+			// Unrelated events cannot push the valid receipts off the first page.
+			for i := 0; i < reviewTraceLimit+1; i++ {
+				other := ex
+				other.EmployeeID = "other"
+				if err := auditExecution(a.DB, p, "automation.expiry", other, "partial", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, fields := range []map[string]any{{"execution_id": eid}, {"execution_id": eid, "task_id": "other", "module_id": "P4", "employee_id": row.EmployeeID}, {"execution_id": "other", "task_id": row.TaskID, "module_id": "P4", "employee_id": row.EmployeeID}} {
+				if err := audit(a.DB, p, "automation.expiry", scope.brand, scope.app, "partial", fields); err != nil {
+					t.Fatal(err)
+				}
+			}
+			items := reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "audit_events", "AVAILABLE", 2, false)
+			for _, item := range items {
+				if len(item) != 4 {
+					t.Fatal("private system fields exposed")
+				}
+			}
+			if err := a.DB.Model(&plan).Update("employee_id", "other").Error; err != nil {
+				t.Fatal(err)
+			}
+			reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "audit_events", "UNAVAILABLE", 0, false)
+		})
+	}
+}
+
+func TestAFReviewCollectionTraceRecovery(t *testing.T) {
+	for _, variant := range []string{"FAILED", "CANCELLED", "actor", "system-actor", "category", "kind", "proof", "revision", "state", "closure", "reason", "task", "execution", "source", "owner", "invalid-hash"} {
+		t.Run(variant, func(t *testing.T) {
+			a, scope, row, eid := reviewTraceFixture(t)
+			proof := strings.Repeat("a", 64)
+			p := Principal{Kind: "employee", EmployeeID: "admin"}
+			changes := map[string]any{"state": "FAILED", "closure_state": "RECEIVED", "error_code": "REVIEW_INCOMPLETE", "recovery_ref": proof, "revision": 7}
+			fields := map[string]any{"execution_id": eid, "proof_sha256": proof, "revision": 7, "suppressed": 1}
+			want, n := "UNAVAILABLE", 0
+			switch variant {
+			case "FAILED", "CANCELLED":
+				changes["state"] = variant
+				want, n = "AVAILABLE", 1
+			case "actor":
+				p.EmployeeID = ""
+			case "system-actor":
+				p.EmployeeID = "ops-core"
+			case "kind":
+				changes["kind"] = "SERVER_WORKER"
+			case "category":
+				want = "NOT_CONNECTED"
+			case "proof":
+				fields["proof_sha256"] = strings.Repeat("b", 64)
+			case "invalid-hash":
+				fields["proof_sha256"] = "bad"
+				changes["recovery_ref"] = "bad"
+			case "revision":
+				fields["revision"] = 6
+			case "state":
+				changes["state"] = "RUNNING"
+			case "closure":
+				changes["closure_state"] = "REVIEW_REQUIRED"
+			case "reason":
+				changes["error_code"] = "OTHER"
+			case "task":
+				fields["task_id"] = "other"
+			case "owner":
+				fields["employee_id"] = "other"
+			case "execution":
+				fields["execution_id"] = "other"
+				want = "NOT_CONNECTED"
+			case "source":
+				p.SourceApplication = "ops-p4-review"
+				want = "NOT_CONNECTED"
+			}
+			if err := a.DB.Model(&Execution{}).Where("id = ?", eid).Updates(changes).Error; err != nil {
+				t.Fatal(err)
+			}
+			category := "MANAGEMENT"
+			if variant == "category" {
+				category = "BUSINESS"
+			}
+			if err := writeAudit(a.DB, category, p, "automation.review_recovery.release", scope.brand, scope.app, "success", fields); err != nil {
+				t.Fatal(err)
+			}
+			items := reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "audit_events", want, n, false)
+			if n == 1 && (len(items[0]) != 4 || items[0]["action"] != "automation.review_recovery.release" || strings.Contains(string(mustJSON(items)), proof) || strings.Contains(string(mustJSON(items)), "admin")) {
+				t.Fatal("unexpected recovery projection")
+			}
+		})
+	}
+}
+
+func TestAFReviewCollectionTraceRecoveryAfterDemotion(t *testing.T) {
+	a, scope, row, eid := reviewTraceFixture(t)
+	proof := strings.Repeat("c", 64)
+	actor := Principal{Kind: "employee", EmployeeID: row.EmployeeID}
+	path := reviewCollectionPath(true, scope.brand, row.TaskID)
+	mrUpdate(t, a, &Employee{}, "id = ?", actor.EmployeeID, map[string]any{"superadmin": true})
+	if err := requireAdmin(a.DB, actor); err != nil {
+		t.Fatal(err)
+	}
+	mrUpdate(t, a, &Execution{}, "id = ?", eid, map[string]any{"state": "CANCELLED", "closure_state": "RECEIVED", "error_code": "REVIEW_INCOMPLETE", "recovery_ref": proof, "revision": 9})
+	if err := audit(a.DB, actor, "automation.review_recovery.release", scope.brand, scope.app, "success", map[string]any{"execution_id": eid, "proof_sha256": proof, "revision": 9, "suppressed": 0}); err != nil {
+		t.Fatal(err)
+	}
+	reviewTraceAudit(t, a, scope, row.TaskID, eid, actor.EmployeeID, "ops-core", 1)
+	read := func() string {
+		t.Helper()
+		result := mgRequest(t, a, "GET", path, "admin", "", nil, 200)
+		events := result["trace"].(map[string]any)["audit_events"].(map[string]any)
+		if events["source_state"] != "AVAILABLE" || len(events["items"].([]any)) != 2 {
+			t.Fatal(events)
+		}
+		return string(mustJSON(events))
+	}
+	before := read()
+	mrUpdate(t, a, &Employee{}, "id = ?", actor.EmployeeID, map[string]any{"superadmin": false})
+	if requireAdmin(a.DB, actor) == nil {
+		t.Fatal("revoked administrator still authorized")
+	}
+	mgRequest(t, a, "GET", path, actor.EmployeeID, "", nil, 403)
+	if read() != before {
+		t.Fatal("actor demotion changed the historical audit trace")
+	}
+}

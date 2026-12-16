@@ -236,10 +236,21 @@ func (a *App) readFieldDictionary(tx *gorm.DB, r *http.Request, p Principal) (an
 		return nil, err
 	}
 	params := r.URL.Query()
-	return a.fieldDictionaryResult(tx, brandID, params.Get("report"), params.Get("catalog_version"), false)
+	result, err := a.fieldDictionaryResult(tx, brandID, params.Get("report"), params.Get("catalog_version"), false)
+	if err != nil {
+		return nil, err
+	}
+	details := map[string]any{"catalog_sha256": result["catalog_sha256"]}
+	if version, ok := result["catalog_version"]; ok {
+		details["catalog_version"] = version
+	}
+	if err := audit(tx, p, "field_dictionary.read", brandID, query.Application, "success", details); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
-func (a *App) fieldDictionaryResult(tx *gorm.DB, brandID, report, version string, confirmedOnly bool) (any, error) {
+func (a *App) fieldDictionaryResult(tx *gorm.DB, brandID, report, version string, confirmedOnly bool) (map[string]any, error) {
 	if version != "" && !validID(version) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}

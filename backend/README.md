@@ -4,13 +4,17 @@ title: "Core Go公共后端"
 version: V0.3-GO
 status: REVIEW
 created_at: 2026-11-09
-updated_at: 2026-11-20
+updated_at: 2026-12-16
 maintainer: "项目负责人实名待核实"
 applications: ops-core
 related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见文档中心"
 ---
 
 # ops-core
+
+## Chrome 扩展迁移候选 · 2026-12-16
+
+Core 负责 Chrome 登记、定时授权到期、同店占用和停止回执。候选仅在隔离环境验证，范围见[统一扩展](../frontend/anf-extension/README.md)。
 
 飞书通知本地候选。按可信工号关联员工，支持核对、撤销、五品牌按权限通知、发送历史和安全重试。详见[接口契约](docs/API_CONTRACT.md)。
 

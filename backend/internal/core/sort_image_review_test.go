@@ -85,6 +85,7 @@ func TestSortImageReviewsRequireEmployeeOwnerAndWorkload(t *testing.T) {
 	call(privateOne, "POST", ledger, "admin", "", record, 401)
 	call(privateOne, "POST", ledger, "", token, record, 401)
 	call(privateOne, "POST", ledger, "admin", token, record, 200)
+	call(privateTwo, "POST", ledger, "admin", token, record, 200)
 	call(privateTwo, "GET", ledger+"/"+ticket, "user", token, nil, 404)
 	call(privateTwo, "GET", strings.Replace(ledger, anfToolkitBrand, hcoToolkitBrand, 1)+"/"+ticket, "admin", token, nil, 404)
 	call(privateTwo, "GET", ledger+"/"+ticket, "admin", token, nil, 200)
@@ -94,6 +95,36 @@ func TestSortImageReviewsRequireEmployeeOwnerAndWorkload(t *testing.T) {
 	call(privateTwo, "PUT", ledger+"/"+ticket, "user", token, change, 403)
 	call(privateTwo, "PUT", ledger+"/"+ticket, "admin", token, change, 200)
 	call(privateOne, "PUT", ledger+"/"+ticket, "admin", token, change, 409)
+	replay := call(privateTwo, "POST", ledger, "admin", token, record, 200)
+	if replay["revision"] != float64(2) {
+		t.Fatal("batch replay lost the updated revision")
+	}
+	// Individual images and original chunks are evidence, not additional batches.
+	for i, kind := range []string{"image", "source", "source-chunk"} {
+		key := strings.Repeat([]string{"b", "c", "d"}[i], 64)
+		evidence := map[string]any{"employee_id": "admin", "task_id": key, "idempotency_key": key, "request_sha256": key,
+			"payload": map[string]string{"kind": kind, "brand_id": anfToolkitBrand, "ticket": ticket},
+			"summary": map[string]string{"kind": kind}}
+		call(privateOne, "POST", ledger, "admin", token, evidence, 200)
+		call(privateTwo, "POST", ledger, "admin", token, evidence, 200)
+	}
+	var events []AuditEvent
+	if err := seed.DB.Where("action LIKE ?", "p3.sort.review.%").Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"p3.sort.review.create": 1, "p3.sort.review.update": 2}
+	for _, event := range events {
+		if event.ActorID != "admin" || event.BrandID != anfToolkitBrand || event.ApplicationID != sortCollectApp ||
+			event.Category != "MANAGEMENT" || event.Details["task_id"] != ticket || event.Details["revision"] != want[event.Action] {
+			t.Fatal(event)
+		}
+		delete(want, event.Action)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
+	}
+	checkManagementUsage(t, seed, "admin", anfToolkitBrand, sortCollectApp, "P3", "p3.sort.review.create", "success", 1)
+	checkManagementUsage(t, seed, "admin", anfToolkitBrand, sortCollectApp, "P3", "p3.sort.review.update", "success", 1)
 	t.Run("ANF plan has one claim across replicas and never grants a second save", func(t *testing.T) {
 		path := base + "/execution"
 		call(one, "GET", path, "admin", "", nil, 404)

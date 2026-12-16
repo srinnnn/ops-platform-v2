@@ -78,3 +78,36 @@ func TestBusinessOutcomeTrendPG(t *testing.T) {
 	}
 
 }
+
+func TestDailyTrendPreservesIndependentCoverage(t *testing.T) {
+	yes, no := true, false
+	zero, one, negative := int64(0), int64(1), int64(-1)
+	days := map[string]dailyOutcome{}
+	const today = "2025-01-07"
+	addDailyOutcome(days, "2025-01-01", today, &yes, &one, &zero, &one)
+	addDailyOutcome(days, "2025-01-02", today, &no, &one, &one, &one)
+	addDailyOutcome(days, "2025-01-04", today, &yes, &zero, &zero, &zero)
+	addDailyOutcome(days, "2025-01-05", today, &yes, nil, &zero, &zero)
+	addDailyOutcome(days, "2025-01-06", today, &yes, &one, &negative, &zero)
+	addDailyOutcome(days, "2025-01-07", today, &yes, &one, &zero, &zero)
+	addDailyOutcome(days, "2025-01-07", today, &yes, &one, &zero, &zero)
+	addDailyOutcome(days, "2025-01-08", today, &yes, &one, &zero, &zero)
+	if _, ok := days["2025-01-03"]; ok {
+		t.Fatal("unobserved date filled")
+	}
+	if row := days["2025-01-01"]; row.State != "AVAILABLE" || *row.Completed != 1 || *row.Unknown != 1 || *row.Failed != 0 {
+		t.Fatal(row)
+	}
+	if row := days["2025-01-04"]; row.State != "AVAILABLE" || *row.Completed != 0 || *row.Unknown != 0 || *row.Failed != 0 {
+		t.Fatal(row)
+	}
+	for _, date := range []string{"2025-01-02", "2025-01-05", "2025-01-06", "2025-01-07", "2025-01-08"} {
+		want := "UNAVAILABLE"
+		if date == "2025-01-02" {
+			want = "NOT_CONNECTED"
+		}
+		if row := days[date]; row.State != want || row.Completed != nil || row.Unknown != nil || row.Failed != nil {
+			t.Fatal(row)
+		}
+	}
+}

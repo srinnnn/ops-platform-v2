@@ -22,6 +22,31 @@ func warehouseBody(adapter *SyntheticWarehouse, bid string) map[string]any {
 func warehouseQueryBody(bid string) map[string]any {
 	return map[string]any{"brand_id": bid, "module_id": "P1", "application_id": "daily", "dataset_id": "daily", "schema_version": "1", "filters": []any{}, "cursor": nil, "limit": 100}
 }
+func TestWarehousePermissionChangesKeepDatasetAndEmployee(t *testing.T) {
+	a, _, _ := warehouseSeed(t)
+	for _, allowed := range []bool{true, false} {
+		mgWrite(t, a, "POST", "/warehouse/datasets/daily/grants", map[string]any{
+			"employee_id": "user", "can_read": allowed, "can_write": allowed,
+		}, 200)
+	}
+	checkManagementUsage(t, a, "admin", "", "", "", "warehouse.dataset.grant", "success", 2)
+	events := mrItems(t, mgRequest(t, a, "GET", "/audit-events?actor_id=admin", "admin", "", nil, 200))
+	changes := 0
+	for _, event := range events {
+		if event["action"] != "warehouse.dataset.grant" {
+			continue
+		}
+		details := event["details"].(map[string]any)
+		if details["dataset_id"] != "daily" || details["employee_id"] != "user" {
+			t.Fatal(event)
+		}
+		changes++
+	}
+	if changes != 2 {
+		t.Fatal(changes)
+	}
+}
+
 func TestWarehouseDecimalNullAndDedup(t *testing.T) {
 	a, bid, adapter := warehouseSeed(t)
 	body := warehouseBody(adapter, bid)
@@ -50,6 +75,25 @@ func TestWarehouseUnknownReadbackWithoutReplay(t *testing.T) {
 	result := mgRequest(t, a, "GET", "/warehouse/write-requests/"+one["operation_id"].(string)+"?brand_id="+bid, "admin", "", nil, 200)
 	if result["state"] != "COMMITTED" || len(adapter.writes) != 1 {
 		t.Fatal("readback failed or rewrote")
+	}
+	// Admission, uncertain completion and verified readback describe the same write.
+	var events []AuditEvent
+	if err := a.DB.Where("brand_id = ? AND application_id = ? AND action LIKE ?", bid, "daily", "warehouse.write.%").Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"warehouse.write.accepted": "success", "warehouse.write.result": "partial", "warehouse.write.readback": "success"}
+	for _, event := range events {
+		if event.Category != "MANAGEMENT" || event.Details["operation_id"] != one["operation_id"] || event.Status != want[event.Action] {
+			t.Fatal(event.Action, event.Status)
+		}
+		if event.Action == "warehouse.write.result" && event.Details["state"] != "UNKNOWN" {
+			t.Fatal("uncertainty lost")
+		}
+		checkManagementUsage(t, a, "admin", bid, "daily", "P1", event.Action, event.Status, 1)
+		delete(want, event.Action)
+	}
+	if len(want) != 0 {
+		t.Fatal(want)
 	}
 }
 

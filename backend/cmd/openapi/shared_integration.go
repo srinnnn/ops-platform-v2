@@ -141,9 +141,32 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}
 			responses["200"] = map[string]any{"description": "Recorded action and new revision. Re-read before reporting recovery."}
 		}
+	case "/api/core/v1/me/device-bindings":
+		op["description"] = "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome coupon readiness in ready_brand_ids."
+		for _, name := range []string{"client", "brand_id", "application_id"} {
+			params = append(params, map[string]any{"name": name, "in": "query", "schema": map[string]any{"type": "string"}})
+		}
+		op["parameters"] = params
+	case "/api/core/v1/automation/resources/{resource_id}/review-starts":
+		op["description"] = "Chrome accepts exactly chrome_rapido_coupon=true with code_challenge, or enabled=false to stop polling. Other clients continue to use their original capabilities."
+		body := op["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		body["properties"].(map[string]any)["chrome_rapido_coupon"] = map[string]any{"type": "boolean", "const": true}
+		responses["410"] = map[string]any{"description": "Challenge expired before redemption"}
+	case "/api/core/v1/automation/my-review-starts":
+		op["description"] = "Employee session and CSRF confirm one original task and device. Chrome requires chrome_rapido_coupon=true. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at."
+		responses["200"] = reviewCollectionSchemaResponse(schema(types["reviewStart"], 0))
 	case "/api/core/v1/automation/my-review-starts/{execution_id}":
-		op["description"] = "Read the current BAPE execution start authorization for its employee. Manual launch requires an explicit MANUAL status."
-		responses["200"] = reviewCollectionSchemaResponse(map[string]any{"type": "object", "required": []string{"execution_id", "task_id", "start_status"}, "properties": map[string]any{"execution_id": map[string]any{"type": "string"}, "task_id": map[string]any{"type": "string"}, "start_status": map[string]any{"enum": []string{"MANUAL", "AUTHORIZED", "AUTO", "EXPIRED", "STORE_BUSY", "UNAVAILABLE"}}}})
+		op["description"] = "Read an employee's BAPE or RAPIDO coupon start status. Manual launch requires MANUAL. For RAPIDO, supply both binding_id and resource_generation to read the exact original Chrome approval."
+		op["parameters"] = append(params,
+			map[string]any{"name": "binding_id", "in": "query", "schema": map[string]any{"type": "string"}},
+			map[string]any{"name": "resource_generation", "in": "query", "schema": map[string]any{"type": "integer", "minimum": 1}})
+		status := map[string]any{"type": "object", "required": []string{"execution_id", "task_id", "start_status"}, "properties": map[string]any{
+			"execution_id": map[string]any{"type": "string"}, "task_id": map[string]any{"type": "string"},
+			"start_status":         map[string]any{"enum": []string{"MANUAL", "AUTHORIZED", "AUTO", "EXPIRED", "STORE_BUSY", "UNAVAILABLE"}},
+			"chrome_rapido_coupon": map[string]any{"type": "boolean", "description": "Present only for MANUAL RAPIDO coupons. Selecting Chrome requires true."}}}
+		assignment := schema(types["reviewStart"], 0)
+		assignment["required"] = []string{"binding_id", "resource_generation", "brand_id", "application_id", "execution_id", "task_id", "chrome_rapido_coupon"}
+		responses["200"] = reviewCollectionSchemaResponse(map[string]any{"oneOf": []any{status, assignment}})
 	case "/api/core/v1/automation/my-review-session-grants":
 		op["description"] = "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee. Shanghai SIT AF/HCO freezes the approved source and original input per task/execution across challenges; approval alone is not evidence of synthetic collection."
 		responses["200"] = reviewSessionResponse(false)
@@ -176,7 +199,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		}
 		op["parameters"] = params
 	case "/api/core/v1/automation/executions/{execution_id}/lease-checks":
-		op["description"] = "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions."
+		op["description"] = "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome RAPIDO coupon assignment includes the original binding_id, positive integer binding_generation and chrome_rapido_coupon=true."
 	case "/api/core/v1/service-task-intents":
 		op["description"] = "Shared workload bearer only. Register a task owner derived by P4 from its authenticated task. Conflicting owner or scope returns 409."
 		op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{

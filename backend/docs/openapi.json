@@ -3106,7 +3106,7 @@
             "description": "版本或数据集不存在"
           },
           "503": {
-            "description": "身份验证或授权依赖不可用"
+            "description": "身份验证、授权或查询审计不可用"
           }
         }
       }
@@ -3316,6 +3316,30 @@
             "in": "query",
             "name": "cursor",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_basis",
+            "required": false,
+            "schema": {
+              "enum": [
+                "task_created"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exception",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "technical_failure",
+                "business_difference"
+              ],
               "type": "string"
             }
           }
@@ -3864,6 +3888,30 @@
               "format": "date",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "date_basis",
+            "required": false,
+            "schema": {
+              "enum": [
+                "task_created"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exception",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "technical_failure",
+                "business_difference"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3895,6 +3943,17 @@
                       ]
                     },
                     "archive_verified": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "business_difference_count": {
                       "anyOf": [
                         {
                           "minimum": 0,
@@ -3985,6 +4044,17 @@
                             "type": "integer"
                           },
                           "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "technical_failure_count": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "integer"
                         },
                         {
                           "type": "null"
@@ -4094,6 +4164,30 @@
             "required": false,
             "schema": {
               "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_basis",
+            "required": false,
+            "schema": {
+              "enum": [
+                "task_created"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exception",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "technical_failure",
+                "business_difference"
+              ],
               "type": "string"
             }
           }
@@ -5709,7 +5803,14 @@
                     "type": "string"
                   },
                   "duration_ms": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "error_code": {
                     "anyOf": [
@@ -6175,7 +6276,7 @@
     },
     "/api/core/v1/automation/executions/{execution_id}/lease-checks": {
       "post": {
-        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions.",
+        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome RAPIDO coupon assignment includes the original binding_id, positive integer binding_generation and chrome_rapido_coupon=true.",
         "parameters": [
           {
             "in": "path",
@@ -6691,6 +6792,7 @@
     },
     "/api/core/v1/automation/my-review-starts": {
       "post": {
+        "description": "Employee session and CSRF confirm one original task and device. Chrome requires chrome_rapido_coupon=true. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6706,11 +6808,20 @@
                   "brand_id": {
                     "type": "string"
                   },
+                  "chrome_rapido_coupon": {
+                    "type": "boolean"
+                  },
+                  "due_at": {
+                    "type": "string"
+                  },
                   "execution_id": {
                     "type": "string"
                   },
                   "resource_generation": {
                     "type": "integer"
+                  },
+                  "scheduled_reviews": {
+                    "type": "boolean"
                   },
                   "task_id": {
                     "type": "string"
@@ -6724,7 +6835,44 @@
         },
         "responses": {
           "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "binding_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "chrome_rapido_coupon": {
+                      "type": "boolean"
+                    },
+                    "due_at": {
+                      "type": "string"
+                    },
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "resource_generation": {
+                      "type": "integer"
+                    },
+                    "scheduled_reviews": {
+                      "type": "boolean"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed"
           },
           "401": {
             "description": "No trusted identity"
@@ -6746,7 +6894,7 @@
     },
     "/api/core/v1/automation/my-review-starts/{execution_id}": {
       "get": {
-        "description": "Read the current BAPE execution start authorization for its employee. Manual launch requires an explicit MANUAL status.",
+        "description": "Read an employee's BAPE or RAPIDO coupon start status. Manual launch requires MANUAL. For RAPIDO, supply both binding_id and resource_generation to read the exact original Chrome approval.",
         "parameters": [
           {
             "in": "path",
@@ -6755,6 +6903,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "binding_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resource_generation",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -6762,30 +6925,80 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "execution_id": {
-                      "type": "string"
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "chrome_rapido_coupon": {
+                          "description": "Present only for MANUAL RAPIDO coupons. Selecting Chrome requires true.",
+                          "type": "boolean"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "start_status": {
+                          "enum": [
+                            "MANUAL",
+                            "AUTHORIZED",
+                            "AUTO",
+                            "EXPIRED",
+                            "STORE_BUSY",
+                            "UNAVAILABLE"
+                          ]
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "execution_id",
+                        "task_id",
+                        "start_status"
+                      ],
+                      "type": "object"
                     },
-                    "start_status": {
-                      "enum": [
-                        "MANUAL",
-                        "AUTHORIZED",
-                        "AUTO",
-                        "EXPIRED",
-                        "STORE_BUSY",
-                        "UNAVAILABLE"
-                      ]
-                    },
-                    "task_id": {
-                      "type": "string"
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "application_id": {
+                          "type": "string"
+                        },
+                        "binding_id": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "chrome_rapido_coupon": {
+                          "type": "boolean"
+                        },
+                        "due_at": {
+                          "type": "string"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "resource_generation": {
+                          "type": "integer"
+                        },
+                        "scheduled_reviews": {
+                          "type": "boolean"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "binding_id",
+                        "resource_generation",
+                        "brand_id",
+                        "application_id",
+                        "execution_id",
+                        "task_id",
+                        "chrome_rapido_coupon"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "execution_id",
-                    "task_id",
-                    "start_status"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -6994,6 +7207,56 @@
         }
       }
     },
+    "/api/core/v1/automation/resources/{resource_id}/device-revocation": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "resource_generation": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/automation/resources/{resource_id}/heartbeats": {
       "post": {
         "parameters": [
@@ -7058,6 +7321,7 @@
     },
     "/api/core/v1/automation/resources/{resource_id}/review-starts": {
       "post": {
+        "description": "Chrome accepts exactly chrome_rapido_coupon=true with code_challenge, or enabled=false to stop polling. Other clients continue to use their original capabilities.",
         "parameters": [
           {
             "in": "path",
@@ -7077,6 +7341,10 @@
                   "bape_ready": {
                     "type": "boolean"
                   },
+                  "chrome_rapido_coupon": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "code_challenge": {
                     "type": "string"
                   },
@@ -7092,7 +7360,9 @@
                   },
                   "pilot_auto": {
                     "type": "boolean"
-                  }
+                  },
+                  "pilot_scope": {},
+                  "pilot_scopes": {}
                 },
                 "type": "object"
               }
@@ -7112,6 +7382,9 @@
           },
           "409": {
             "description": "Revision/idempotency/lease conflict"
+          },
+          "410": {
+            "description": "Challenge expired before redemption"
           },
           "422": {
             "description": "Invalid input"
@@ -8980,10 +9253,96 @@
                   "binding_id": {
                     "type": "string"
                   },
+                  "client": {
+                    "type": "string"
+                  },
                   "code_verifier": {
                     "type": "string"
                   },
                   "runtime_version": {
+                    "type": "string"
+                  },
+                  "scheduled_reviews": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/device-bindings/refresh": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "refresh_token": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/device-bindings/revocation-status": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "registration_token": {
                     "type": "string"
                   }
                 },
@@ -10663,6 +11022,30 @@
     },
     "/api/core/v1/me/device-bindings": {
       "get": {
+        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome coupon readiness in ready_brand_ids.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"
@@ -10714,11 +11097,20 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "client": {
+                    "type": "string"
+                  },
                   "code_challenge": {
                     "type": "string"
                   },
                   "device_name": {
                     "type": "string"
+                  },
+                  "expected_employee_id": {
+                    "type": "string"
+                  },
+                  "scheduled_reviews": {
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -17568,6 +17960,56 @@
     },
     "/api/core/v1/statistics/usage": {
       "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"

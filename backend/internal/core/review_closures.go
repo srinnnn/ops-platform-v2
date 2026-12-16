@@ -166,6 +166,9 @@ func (a *App) postReviewClosure(w http.ResponseWriter, r *http.Request) {
 		} else if err := a.verifyReviewResultArchive(tx, claim, proof); err != nil {
 			return err
 		}
+		if err := a.verifyChromeCouponStop(tx, ex, proof); err != nil {
+			return err
+		}
 		if !a.portableReviewAssignmentCurrent(ex, res) {
 			return fail("LEASE_CONFLICT", 409)
 		}
@@ -219,6 +222,11 @@ func (a *App) authorizePortableReviewClosure(tx *gorm.DB, ex Execution, res Reso
 		grant.ApplicationID != mapString(ex.Envelope, "application_id") || grant.TaskID != mapString(ex.Envelope, "task_id") {
 		return fail("PERMISSION_DENIED", 403)
 	}
+	if rapidoScope(grant.BrandID, grant.ApplicationID) {
+		if _, err := a.reviewStartDevice(tx, grant); err != nil {
+			return err
+		}
+	}
 	// Serialize release with a logout mutation of the same browser session.
 	return checkReviewSessionLogin(lock(tx).Session(&gorm.Session{}), grant)
 }
@@ -249,6 +257,9 @@ func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res
 		return false, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
 	}
 	if err := a.authorizePortableReviewClosure(tx, *ex, *res); err != nil {
+		return false, err
+	}
+	if err := a.verifyChromeCouponStop(tx, *ex, proof); err != nil {
 		return false, err
 	}
 	account, err := reviewClosureAccount(tx, *ex)

@@ -371,6 +371,16 @@ func (a *App) oidcCallback(r *http.Request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	// Only a consumed browser-bound attempt can produce a failure event.
+	// Unknown commits may already have a success event.
+	defer func() {
+		if diag.Reason == "created" || diag.Reason == "commit_unknown" {
+			return
+		}
+		if err := writeAudit(a.DB.WithContext(r.Context()), "AUTHENTICATION", Principal{}, "identity.login.failed", "", "", "failed", map[string]any{"request_id": serverRequestID(r), "stage": diag.Stage}); err != nil {
+			a.reportMaintenanceFailure(MaintenanceFailure{Operation: "login_failure_audit", Cause: err})
+		}
+	}()
 	diag.Reason = "transient_unavailable"
 	transientJSON, e := a.vaultWithContext(r.Context()).Get(attempt.SecretRef)
 	a.cleanupTransientCredential(r, attempt.SecretRef)
@@ -665,6 +675,9 @@ func (a *App) oidcLogout(r *http.Request) (any, error) {
 			return fail("UNAUTHENTICATED", 401)
 		}
 		if err := a.checkCSRF(r, s); err != nil {
+			return err
+		}
+		if err := revokeScheduledDevices(tx, s.EmployeeID); err != nil {
 			return err
 		}
 		return tx.Model(&LoginSession{}).Where("session_hash = ?", s.SessionHash).Updates(map[string]any{"active": false, "revoked": true}).Error

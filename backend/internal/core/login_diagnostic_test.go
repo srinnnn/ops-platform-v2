@@ -85,6 +85,42 @@ func TestLoginCallbackDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	callback(state, "x", "state_expired", 401)
+	var logins []AuditEvent
+	if err := f.app.DB.Where("category = ? AND action = ?", "AUTHENTICATION", "identity.login.success").Find(&logins).Error; err != nil || len(logins) != 1 {
+		t.Fatal("expected only the authenticated callback", err, len(logins))
+	}
+	date := logins[0].OccurredAt.In(auditShanghai).Format(time.DateOnly)
+	raw, err := dailyAuditUsage(f.app.DB, "date="+date, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := raw.(map[string]any)
+	if page["login_employee_count"] != 1 || page["business_employee_count"] != 0 || page["business_execute_count"] != int64(0) {
+		t.Fatal("login and business usage must remain separate")
+	}
+}
+
+func TestLoginFailureAuditOnlyCountsConsumedAttempt(t *testing.T) {
+	f := oidcTestFixture(t)
+	state := f.start(t)
+	for i := 0; i < 2; i++ {
+		res, err := f.browser.Get(f.server.URL + "/api/core/v1/auth/callback?state=" + state + "&error=access_denied")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode < 400 {
+			t.Fatal(res.StatusCode)
+		}
+	}
+	var events []AuditEvent
+	if err := f.app.DB.Where("action = ?", "identity.login.failed").Find(&events).Error; err != nil || len(events) != 1 {
+		t.Fatal(err, len(events))
+	}
+	ev := events[0]
+	if ev.Status != "failed" || ev.ActorID != "" || ev.Category != "AUTHENTICATION" || len(ev.Details) != 2 || ev.Details["stage"] != "callback" || ev.Details["request_id"] == nil {
+		t.Fatal("unexpected login failure details", ev.Details)
+	}
 }
 
 func TestLoginAuditFailureRollsBackSession(t *testing.T) {

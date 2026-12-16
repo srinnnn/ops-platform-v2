@@ -52,3 +52,51 @@ func TestEmployeeActivityPG(t *testing.T) {
 	exec("INSERT INTO synthetic_activity SELECT * FROM synthetic_activity WHERE brand_scope='c'")
 	check(read("&brand_id=c")[0], "c", "UNAVAILABLE", nil)
 }
+
+func TestActivityWindowEvidence(t *testing.T) {
+	a := platformTaskFixture(t)
+	path := "/admin/employee-activity?from=2025-01-01&to=2025-01-02"
+	mgRequest(t, a, "GET", path, "user", "", nil, 403)
+	mgRequest(t, a, "GET", path+"&brand_id=b&brand_id=b", "admin", "", nil, 422)
+	rows := mrItems(t, mgRequest(t, a, "GET", path+"&brand_id=b&brand_id=c", "admin", "", nil, 200))
+	if len(rows) != 2 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row["state"] != "NOT_CONNECTED" || row["active_employee_count"] != nil {
+			t.Fatal(row)
+		}
+	}
+	a.Config.EmployeeActivityView = true
+	mgRequest(t, a, "GET", path, "admin", "", nil, 503)
+	yes, no := true, false
+	zero, two, three, unsafe := int64(0), int64(2), int64(3), int64(1<<53)
+	values := map[string]activityCount{}
+	for _, brand := range []string{"a", "b"} {
+		addActivitySnapshot(values, brand, &yes, &two)
+	}
+	if _, ok := values[""]; ok {
+		t.Fatal("partial brand counts used as global activity")
+	}
+	addActivitySnapshot(values, "", &yes, &three)
+	addActivitySnapshot(values, "a", &yes, &two)
+	addActivitySnapshot(values, "c", &yes, &zero)
+	addActivitySnapshot(values, "d", &no, &three)
+	addActivitySnapshot(values, "e", &yes, &unsafe)
+	addActivitySnapshot(values, "f", nil, &two)
+	addActivitySnapshot(values, "g", &yes, nil)
+	for brand, n := range map[string]int64{"": 3, "b": 2, "c": 0} {
+		if row := values[brand]; row.State != "AVAILABLE" || row.Count == nil || *row.Count != n {
+			t.Fatal(brand, row)
+		}
+	}
+	for _, brand := range []string{"a", "d", "e", "f", "g"} {
+		want := "UNAVAILABLE"
+		if brand == "d" {
+			want = "NOT_CONNECTED"
+		}
+		if row := values[brand]; row.State != want || row.Count != nil {
+			t.Fatal(brand, row)
+		}
+	}
+}

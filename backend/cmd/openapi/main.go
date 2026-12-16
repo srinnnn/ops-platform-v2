@@ -204,6 +204,12 @@ func main() {
 				op["parameters"] = params
 			}
 			reviewCollectionOperation(op, method, path, params)
+			if method == "get" && path == "/api/core/v1/statistics/usage" {
+				for _, name := range []string{"date", "actor_id", "brand_id", "module_id", "application_id", "action"} {
+					params = append(params, map[string]any{"name": name, "in": "query", "required": false, "schema": map[string]any{"type": "string"}})
+				}
+				op["parameters"] = params
+			}
 			workspaceExecutionOperation(op, method, path)
 			if method == "get" && path == "/api/core/v1/brands/{brand_id}/field-dictionary" {
 				op["parameters"] = append(params,

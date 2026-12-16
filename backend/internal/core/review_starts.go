@@ -17,12 +17,15 @@ const reviewStartPrefix = "autostart-"
 const reviewStartPresence = 30 * time.Second
 
 type reviewStart struct {
-	BindingID     string `json:"binding_id"`
-	Generation    int64  `json:"resource_generation"`
-	BrandID       string `json:"brand_id"`
-	ApplicationID string `json:"application_id"`
-	TaskID        string `json:"task_id"`
-	ExecutionID   string `json:"execution_id"`
+	BindingID          string `json:"binding_id"`
+	Generation         int64  `json:"resource_generation"`
+	BrandID            string `json:"brand_id"`
+	ApplicationID      string `json:"application_id"`
+	TaskID             string `json:"task_id"`
+	ExecutionID        string `json:"execution_id"`
+	ScheduledReviews   bool   `json:"scheduled_reviews,omitempty"`
+	ChromeRapidoCoupon bool   `json:"chrome_rapido_coupon,omitempty"`
+	DueAt              string `json:"due_at,omitempty"`
 }
 
 // A separate, replaceable presence snapshot per device. A heartbeat alone
@@ -31,19 +34,91 @@ func presenceKey(id string) string { return digest([]string{"core.review-start.p
 func bapePresenceHash() string {
 	return digest(map[string]bool{"enabled": true, "pilot_auto": true, "bape_ready": true})
 }
+
+// The BAPE preflight uses a dedicated flag, not a client-supplied shop hash.
+const bapeReadyScope = "bape_ready"
+
 func bapeDeviceReady(tx *gorm.DB, id string, fresh bool) bool {
-	query := tx.Where("key_hash = ? AND owner = ? AND response = ? AND request_hash = ?", presenceKey(id), id, "true", bapePresenceHash())
-	if fresh {
-		query = query.Where("created_at > ?", now().Add(-reviewStartPresence))
-	}
-	return query.Take(&IdempotencyRecord{}).Error == nil
+	return checkReviewPresence(tx, id, bapeReadyScope, fresh) == nil
 }
-func setReviewPresence(tx *gorm.DB, id string, enabled, bape bool) error {
-	row := IdempotencyRecord{KeyHash: presenceKey(id), Owner: id, RequestHash: digest(enabled), Response: "false", CreatedAt: now()}
+
+func boundReviewCapability(brand, app string) string {
+	if rapidoScope(brand, app) {
+		return chromeRapidoScope
+	}
+	if app == bapeToolkitApp && brand == bapeToolkitBrand {
+		return bapeReadyScope
+	}
+	if !boundCollectorApplication(app) {
+		return ""
+	}
+	shop, _ := registeredPilotShop(brand, app)
+	if shop == "" {
+		return ""
+	}
+	return textHash(brand + "\x00" + app + "\x00" + shop)
+}
+
+// A heartbeat alone cannot establish support for the selected store.
+func supportsReviewPickup(tx *gorm.DB, id, brand, app string) error {
+	if app == anfHcoToolkitApp {
+		return nil
+	}
+	capability := boundReviewCapability(brand, app)
+	if capability == "" {
+		return fail("REVIEW_DEVICE_OFFLINE", 409)
+	}
+	return checkReviewPresence(tx, id, capability, true)
+}
+
+func checkReviewPresence(tx *gorm.DB, id, capability string, fresh bool) error {
+	var row IdempotencyRecord
+	query := tx.Where("key_hash = ? AND owner = ?", presenceKey(id), id)
+
+	if err := authorizationLookup(query.Take(&row).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+		return err
+	}
+	if fresh {
+		window := reviewStartPresence
+		// Chrome alarms run every 30 seconds. Allow one delayed alarm, while still
+		// requiring the resource heartbeat to satisfy the configured timeout.
+		if row.Response == "true" && row.RequestHash == digest(chromeRapidoScope) {
+			window = 2 * reviewStartPresence
+		}
+		if !row.CreatedAt.After(now().Add(-window)) {
+			return fail("REVIEW_DEVICE_OFFLINE", 409)
+		}
+	}
+	if row.Response == "true" && capability == bapeReadyScope && row.RequestHash == bapePresenceHash() {
+		return nil
+	}
+	// Older single-store snapshots store only the capability digest.
+	if row.Response == "true" && (capability == "" || row.RequestHash == digest(capability)) {
+		return nil
+	}
+	var scopes []string
+	if json.Unmarshal([]byte(row.Response), &scopes) == nil && len(scopes) > 0 && row.RequestHash == digest(scopes) && (capability == "" || contains(scopes, capability)) {
+		return nil
+	}
+	return fail("REVIEW_DEVICE_OFFLINE", 409)
+}
+
+func setReviewPresence(tx *gorm.DB, id string, enabled bool, scopes []string) error {
+	row := IdempotencyRecord{KeyHash: presenceKey(id), Owner: id, RequestHash: digest(""), Response: "false", CreatedAt: now()}
 	if enabled {
 		row.Response = "true"
-		if bape {
+		if len(scopes) == 1 && scopes[0] == bapeReadyScope {
 			row.RequestHash = bapePresenceHash()
+		} else if len(scopes) == 1 {
+			row.RequestHash = digest(scopes[0])
+		}
+		if len(scopes) > 1 {
+			data, err := json.Marshal(scopes)
+			if err != nil {
+				return err
+			}
+			row.Response = string(data)
+			row.RequestHash = digest(scopes)
 		}
 	}
 	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key_hash"}}, DoUpdates: clause.AssignmentColumns([]string{"created_at", "response", "request_hash"})}).Create(&row).Error
@@ -69,7 +144,7 @@ func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bo
 	if res.State != "READY" || res.LastHeartbeat == nil || now().Sub(*res.LastHeartbeat) > time.Duration(a.Config.HeartbeatSeconds)*time.Second {
 		return fail("REVIEW_DEVICE_OFFLINE", 409)
 	}
-	return authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ? AND created_at > ?", presenceKey(res.ID), res.ID, "true", now().Add(-reviewStartPresence)).Error, "REVIEW_DEVICE_OFFLINE", 409)
+	return checkReviewPresence(tx, res.ID, "", true)
 }
 
 func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -83,10 +158,26 @@ func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any,
 	if login.EmployeeID != p.EmployeeID {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
+	brand, app := r.URL.Query().Get("brand_id"), r.URL.Query().Get("application_id")
+	rapido := rapidoScope(brand, app)
+	if rapido {
+		if err := a.allowChromeRapido(tx, p.EmployeeID); err != nil {
+			return nil, err
+		}
+	} else if (brand != "" || app != "") && (!boundCollectorApplication(app) || !a.registeredPilotScope(brand, app)) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if app != "" && !rapido {
+		if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
+			return nil, err
+		}
+	}
 	type deviceView struct {
 		employeeDeviceBindingView
-		BapeReady bool `json:"bape_ready,omitempty"`
+		BapeReady     bool     `json:"bape_ready,omitempty"`
+		ReadyBrandIDs []string `json:"ready_brand_ids,omitempty"`
 	}
+	chromeOnly := r.URL.Query().Get("client") == "chrome"
 	items := []deviceView{}
 	if a.Config.EmployeeDeviceBindings {
 		var rows []employeeDeviceBinding
@@ -94,16 +185,47 @@ func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any,
 			return nil, err
 		}
 		for _, b := range rows {
-			if err := a.activeReviewDevice(tx, b, true); err != nil {
+			chrome, e := chromeDevice(tx, b)
+			if e != nil {
+				return nil, e
+			}
+			if chrome != (chromeOnly || rapido) {
+				continue
+			}
+			if err := a.activeReviewDevice(tx, b, !chromeOnly || rapido); err != nil {
 				var api *APIError
 				if errors.As(err, &api) && api.Status < 500 {
 					continue
 				}
 				return nil, err
 			}
+			if app != "" {
+				if err := supportsReviewPickup(tx, b.ResourceID, brand, app); err != nil {
+					var api *APIError
+					if errors.As(err, &api) && api.Status == 409 {
+						continue
+					}
+					return nil, err
+				}
+			}
 			view := deviceBindingView(b)
-			view.ExpiresAt = earliestReviewSessionTime(view.ExpiresAt, login.ExpiresAt)
-			items = append(items, deviceView{view, bapeDeviceReady(tx, b.ResourceID, true)})
+			if chrome {
+				view.Client = "chrome"
+			}
+			view.ScheduledReviews, err = scheduledDevice(tx, b)
+			if err != nil {
+				return nil, err
+			}
+			if !view.ScheduledReviews {
+				view.ExpiresAt = earliestReviewSessionTime(view.ExpiresAt, login.ExpiresAt)
+			}
+			item := deviceView{employeeDeviceBindingView: view}
+			if rapido {
+				item.ReadyBrandIDs = []string{brand}
+			} else if !chrome {
+				item.BapeReady = bapeDeviceReady(tx, b.ResourceID, true)
+			}
+			items = append(items, item)
 		}
 	}
 	return reviewStartResponse(map[string]any{"items": items}), nil
@@ -139,6 +261,10 @@ func (a *App) supportsReviewStart(brand, app string) bool {
 		app == bapeToolkitApp && brand == bapeToolkitBrand && a.registeredPilotScope(brand, app)
 }
 
+func (a *App) supportsBoundReview(brand, app string) bool {
+	return a.supportsReviewStart(brand, app) || (boundCollectorApplication(app) || rapidoScope(brand, app)) && a.registeredPilotScope(brand, app)
+}
+
 func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !a.Config.EmployeeDeviceBindings || p.Kind != "employee" {
 		return nil, fail("PERMISSION_DENIED", 403)
@@ -161,7 +287,7 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	if !validID(in.TaskID) || !validID(in.ExecutionID) || !validID(in.BindingID) || in.Generation < 1 {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if !a.supportsReviewStart(in.BrandID, in.ApplicationID) {
+	if !a.supportsBoundReview(in.BrandID, in.ApplicationID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if err := a.requirePortableReviewTrust(in.BrandID, in.ApplicationID); err != nil {
@@ -184,15 +310,28 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	if err := a.activeReviewDevice(tx, device, false); err != nil {
 		return nil, err
 	}
+	if err := a.checkChromeRapidoStart(tx, device, in); err != nil {
+		return nil, err
+	}
 	_, err = idem(tx, reviewSourceReceiptPrincipal, in.ExecutionID, reviewStartScope, in, func() (any, error) {
 		if err := a.activeReviewDevice(tx, device, true); err != nil {
 			return nil, err
 		}
-		if in.ApplicationID == bapeToolkitApp && !bapeDeviceReady(tx, device.ResourceID, true) {
-			return nil, fail("REVIEW_DEVICE_OFFLINE", 409)
+		if err := supportsReviewPickup(tx, device.ResourceID, in.BrandID, in.ApplicationID); err != nil {
+			return nil, err
 		}
 		if err := lockReviewStart(tx, ex.ID, true); err != nil {
 			return nil, err
+		}
+		if in.ChromeRapidoCoupon {
+			scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: ex.BrandID, app: in.ApplicationID}
+			row, err := findWorkspace(lock(tx), scope, in.TaskID)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateCouponDispatch(row.Payload, ex, &in); err != nil {
+				return nil, err
+			}
 		}
 		var n int64
 		if err := tx.Model(&reviewSessionGrant{}).Where("execution_id = ?", ex.ID).Count(&n).Error; err != nil {
@@ -209,10 +348,29 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 			}
 			due = s.DueAt
 		}
+		if in.ChromeRapidoCoupon && ((ex.State == "SCHEDULED") != in.ScheduledReviews || in.ScheduledReviews && !matchingChromeDue(in, due)) {
+			return nil, fail("REVIEW_SCHEDULE_CONFLICT", 409)
+		}
 		// Pending challenges are deliberately outside the base64url proof alphabet.
 		g.Challenge = "!" + newID()
 		g.ResourceID = reviewStartPrefix + newID()
-		g.ExpiresAt = earliestReviewSessionTime(due.Add(reviewSessionExecutionTTL), login.ExpiresAt, device.ExpiresAt, ex.ExpiresAt)
+		limit := login.ExpiresAt
+		if in.ChromeRapidoCoupon || in.ScheduledReviews {
+			if err := lockCurrentApproval(tx, login); err != nil {
+				return nil, err
+			}
+		}
+		if in.ScheduledReviews {
+			enabled, err := scheduledDevice(tx, device)
+			if err != nil {
+				return nil, err
+			}
+			if !enabled || ex.State != "SCHEDULED" || !due.After(now()) {
+				return nil, fail("REVIEW_START_OUTSIDE_LOGIN", 409)
+			}
+			limit = device.ExpiresAt
+		}
+		g.ExpiresAt = earliestReviewSessionTime(due.Add(reviewSessionExecutionTTL), limit, device.ExpiresAt, ex.ExpiresAt)
 		for _, item := range a.Config.ReviewAcceptanceTasks {
 			if item.TaskID == g.TaskID {
 				g.ExpiresAt = earliestReviewSessionTime(g.ExpiresAt, item.ExpiresAt)
@@ -236,7 +394,16 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 				}
 			}
 		}
-		if err := audit(tx, p, "automation.review_start.approve", g.BrandID, g.TaskID, "success", map[string]any{"binding_id": device.ID, "execution_id": ex.ID}); err != nil {
+		details := reviewGrantAuditFields(g)
+		if in.ChromeRapidoCoupon {
+			details[chromeRapidoScope] = true
+		}
+		if in.ScheduledReviews {
+			details["binding_id"] = device.ID
+			details["scheduled_reviews"] = true
+			details["due_at"] = due.UTC()
+		}
+		if err := audit(tx, p, "automation.review_start.approve", g.BrandID, g.ApplicationID, "success", details); err != nil {
 			return nil, err
 		}
 		return in, nil
@@ -244,18 +411,46 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	if err != nil {
 		return nil, err
 	}
+	if boundCollectorApplication(in.ApplicationID) || in.ChromeRapidoCoupon {
+		var grant reviewSessionGrant
+		if err := authorizationLookup(tx.Take(&grant, "execution_id = ? AND employee_id = ? AND resource_id LIKE ?", ex.ID, p.EmployeeID, reviewStartPrefix+"%").Error, "REVIEW_START_EXPIRED", 409); err != nil {
+			return nil, err
+		}
+		if err := checkReviewSessionLogin(tx, grant); err != nil {
+			var api *APIError
+			if errors.As(err, &api) && api.Status < 500 {
+				return nil, fail("REVIEW_START_EXPIRED", 409)
+			}
+			return nil, err
+		}
+		if grant.CredentialHash == nil {
+			if err := supportsReviewPickup(tx, device.ResourceID, in.BrandID, in.ApplicationID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return reviewStartResponse(in), nil
 }
 func (a *App) reviewStartDevice(tx *gorm.DB, g reviewSessionGrant) (employeeDeviceBinding, error) {
 	var b employeeDeviceBinding
 	if !strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+		if boundCollectorApplication(g.ApplicationID) {
+			return b, fail("PERMISSION_DENIED", 403)
+		}
 		return b, nil
 	}
-	if !a.Config.EmployeeDeviceBindings || !a.supportsReviewStart(g.BrandID, g.ApplicationID) {
+	if !a.Config.EmployeeDeviceBindings || !a.supportsBoundReview(g.BrandID, g.ApplicationID) {
 		return b, fail("PERMISSION_DENIED", 403)
 	}
-	b, err := assignedReviewDevice(tx, g)
+	in, err := reviewAssignment(tx, g)
 	if err != nil {
+		return b, err
+	}
+	b, err = readAssignedDevice(tx, g, in)
+	if err != nil {
+		return b, err
+	}
+	if err := a.checkChromeRapidoStart(tx, b, in); err != nil {
 		return b, err
 	}
 	return b, a.activeReviewDevice(tx, b, false)
@@ -263,52 +458,96 @@ func (a *App) reviewStartDevice(tx *gorm.DB, g reviewSessionGrant) (employeeDevi
 
 func assignedReviewDevice(tx *gorm.DB, g reviewSessionGrant) (employeeDeviceBinding, error) {
 	var b employeeDeviceBinding
-	var record IdempotencyRecord
-	if err := authorizationLookup(tx.Take(&record, "key_hash = ?", reviewSourceKeyFor(reviewStartScope, g.ExecutionID)).Error, "PERMISSION_DENIED", 403); err != nil {
+	in, err := reviewAssignment(tx, g)
+	if err != nil {
 		return b, err
 	}
-	var in reviewStart
-	if json.Unmarshal([]byte(record.Response), &in) != nil || digest(in) != record.RequestHash || in.BrandID != g.BrandID || in.ApplicationID != g.ApplicationID || in.TaskID != g.TaskID || in.ExecutionID != g.ExecutionID {
-		return b, fail("PERMISSION_DENIED", 403)
-	}
+	return readAssignedDevice(tx, g, in)
+}
+func readAssignedDevice(tx *gorm.DB, g reviewSessionGrant, in reviewStart) (employeeDeviceBinding, error) {
+	var b employeeDeviceBinding
 	if err := authorizationLookup(tx.Take(&b, "id = ? AND employee_id = ? AND generation = ?", in.BindingID, g.EmployeeID, in.Generation).Error, "PERMISSION_DENIED", 403); err != nil {
 		return b, err
 	}
 	return b, nil
+}
+func reviewAssignment(tx *gorm.DB, g reviewSessionGrant) (reviewStart, error) {
+	var in reviewStart
+	var record IdempotencyRecord
+	if err := authorizationLookup(tx.Take(&record, "key_hash = ?", reviewSourceKeyFor(reviewStartScope, g.ExecutionID)).Error, "PERMISSION_DENIED", 403); err != nil {
+		return in, err
+	}
+	if json.Unmarshal([]byte(record.Response), &in) != nil || digest(in) != record.RequestHash || in.BrandID != g.BrandID || in.ApplicationID != g.ApplicationID || in.TaskID != g.TaskID || in.ExecutionID != g.ExecutionID {
+		return in, fail("PERMISSION_DENIED", 403)
+	}
+	return in, nil
 }
 
 func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !a.Config.EmployeeDeviceBindings || !p.Scopes["device.heartbeat"] || p.Kind != "resource" {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
+	if p.Scopes["device.chrome"] {
+		return a.pollChromeRapido(tx, r, p)
+	}
 	var in struct {
-		Challenge string `json:"code_challenge"`
-		Enabled   *bool  `json:"enabled,omitempty"`
-		PilotAuto bool   `json:"pilot_auto,omitempty"`
-		BapeReady bool   `json:"bape_ready,omitempty"`
+		Challenge    string          `json:"code_challenge"`
+		Enabled      *bool           `json:"enabled,omitempty"`
+		PilotAuto    bool            `json:"pilot_auto,omitempty"`
+		BapeReady    bool            `json:"bape_ready,omitempty"`
+		Capability   json.RawMessage `json:"pilot_scope,omitempty"`
+		Capabilities json.RawMessage `json:"pilot_scopes,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(nil, r.Body, 4096)
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
+	var scopes []string
+	if in.Capability != nil || in.Capabilities != nil {
+		if !in.PilotAuto || in.Capability != nil && in.Capabilities != nil {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		if in.Capability != nil {
+			var single string
+			if json.Unmarshal(in.Capability, &single) != nil {
+				return nil, fail("VALIDATION_ERROR", 422)
+			}
+			scopes = []string{single}
+		} else if json.Unmarshal(in.Capabilities, &scopes) != nil || len(scopes) < 1 || len(scopes) > 3 {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		for i, scope := range scopes {
+			if !validSHA256(scope) || contains(scopes[:i], scope) {
+				return nil, fail("VALIDATION_ERROR", 422)
+			}
+		}
+	}
+	if in.BapeReady {
+		scopes = append(scopes, bapeReadyScope)
+	}
 	idle := reviewStartResponse(map[string]any{"available": false})
 	if !in.PilotAuto && !in.BapeReady && in.Enabled != nil && !*in.Enabled && in.Challenge == "" {
-		return idle, setReviewPresence(tx, p.ResourceID, false, false)
+		return idle, setReviewPresence(tx, p.ResourceID, false, nil)
 	}
 	if in.BapeReady && !in.PilotAuto || in.Enabled != nil || !validReviewSessionProof(in.Challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if err := setReviewPresence(tx, p.ResourceID, true, in.BapeReady); err != nil {
+	return a.offerReviewStart(tx, p, in.Challenge, scopes)
+}
+
+func (a *App) offerReviewStart(tx *gorm.DB, p Principal, challenge string, scopes []string) (any, error) {
+	idle := reviewStartResponse(map[string]any{"available": false})
+	if err := setReviewPresence(tx, p.ResourceID, true, scopes); err != nil {
 		return nil, err
 	}
-	grants, err := a.reviewQueue(tx, p, in.Challenge)
+	grants, err := a.reviewQueue(tx, p, challenge)
 	if err != nil {
 		return nil, err
 	}
 	// A retry of a lost poll response must recover its original grant even
 	// when another queued execution sorts before it.
 	for i, g := range grants {
-		if g.Challenge == in.Challenge {
+		if g.Challenge == challenge {
 			if g.CredentialHash != nil {
 				return idle, nil
 			}
@@ -317,10 +556,13 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		}
 	}
 	for _, g := range grants {
-		if g.ApplicationID == bapeToolkitApp && !in.BapeReady {
+		if p.Scopes["device.chrome"] != rapidoScope(g.BrandID, g.ApplicationID) {
 			continue
 		}
-		if g.Challenge != in.Challenge && g.RedeemBy.After(now()) {
+		if g.ApplicationID != anfHcoToolkitApp && !contains(scopes, boundReviewCapability(g.BrandID, g.ApplicationID)) {
+			continue
+		}
+		if g.Challenge != challenge && g.RedeemBy.After(now()) {
 			continue
 		}
 		device, err := a.reviewStartDevice(tx, g)
@@ -336,7 +578,7 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		if err == nil {
 			var ex Execution
 			ex, err = a.reviewSessionExecution(tx, g)
-			if err == nil && g.Challenge != in.Challenge {
+			if err == nil && g.Challenge != challenge {
 				var free bool
 				free, err = reviewQueueAccountFree(tx, ex)
 				if err == nil && !free {
@@ -361,9 +603,9 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 			}
 			return nil, err
 		}
-		if g.Challenge != in.Challenge {
+		if g.Challenge != challenge {
 			var count int64
-			if err := tx.Model(&reviewSessionGrant{}).Where("challenge = ?", in.Challenge).Count(&count).Error; err != nil {
+			if err := tx.Model(&reviewSessionGrant{}).Where("challenge = ?", challenge).Count(&count).Error; err != nil {
 				return nil, err
 			}
 			if count != 0 {
@@ -381,10 +623,10 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 					return nil, err
 				}
 			}
-			if err := rotateReviewChallenge(tx, g, in.Challenge); err != nil {
+			if err := rotateReviewChallenge(tx, g, challenge); err != nil {
 				return nil, err
 			}
-			if err := audit(tx, p, "automation.review_start.poll", g.BrandID, g.TaskID, "success", map[string]any{"execution_id": g.ExecutionID}); err != nil {
+			if err := auditReviewGrant(tx, p, "automation.review_start.poll", g); err != nil {
 				return nil, err
 			}
 		} else if !g.RedeemBy.After(now()) {

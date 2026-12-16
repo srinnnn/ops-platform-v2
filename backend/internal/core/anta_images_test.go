@@ -177,6 +177,32 @@ func TestAntaImageEmployeeLifecycle(t *testing.T) {
 	expect(req(a, "GET", "/content", first, "", nil, false), 200)
 	// Independent employees can reuse the same submission ID without sharing bytes.
 	expect(req(a, "PUT", "", admin, "other.jpg", jpg.Bytes(), true), 201)
+	checkSaved := func(imageID string, expected ...string) {
+		t.Helper()
+		var events []AuditEvent
+		if err := a.DB.Where("action = ?", "p2.workbench.image.save").Find(&events).Error; err != nil {
+			t.Fatal(err)
+		}
+		actors := map[string]int{}
+		for _, event := range events {
+			if event.Details["resource_id"] == imageID {
+				if event.BrandID != brand || event.ApplicationID != antaImageApp || event.Category != "MANAGEMENT" || event.Status != "success" || len(event.Details) != 1 {
+					t.Fatal("unexpected image audit scope")
+				}
+				actors[event.ActorID]++
+			}
+		}
+		if len(actors) != len(expected) {
+			t.Fatal(actors)
+		}
+		for _, actor := range expected {
+			if actors[actor] != 1 {
+				t.Fatal(actors)
+			}
+		}
+	}
+	checkSaved(id, "user", "admin")
+	checkManagementUsage(t, seed, "user", brand, antaImageApp, "P2", "p2.workbench.image.save", "success", 1)
 	clock = start.Add(48*time.Hour - time.Microsecond)
 	firstID, laterID := id, newID()
 	id = laterID
@@ -252,20 +278,37 @@ func TestAntaImageEmployeeLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(req(a, "GET", "/content", first, "", nil, false), 409)
-	expect(req(a, "PUT", "", first, name, picture.Bytes(), true), 200)
-	if _, err := os.Stat(part); !os.IsNotExist(err) {
-		t.Fatal("unfinished data retained")
+	checkSaved(id)
+	if a.DB.Dialector.Name() == "sqlite" {
+		if err := a.DB.Exec("CREATE TRIGGER reject_image_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'fixture'); END").Error; err != nil {
+			t.Fatal(err)
+		}
+		failed := req(a, "PUT", "", first, name, picture.Bytes(), true)
+		expect(failed, 503)
+		if !bytes.Contains(failed.Body.Bytes(), []byte(`"outcome":"UNKNOWN"`)) {
+			t.Fatal("persisted bytes must not be reported as not applied")
+		}
+		checkSaved(id)
+		if err := a.DB.Exec("DROP TRIGGER reject_image_audit").Error; err != nil {
+			t.Fatal(err)
+		}
 	}
-	expect(req(a, "GET", "/content", first, "", nil, false), 200)
-	// Real PostgreSQL row locks serialize simultaneous replays and competing content.
-	if a.DB.Dialector.Name() == "postgres" {
-		id = newID()
+	// SQLite serializes database access; the requests still race across both
+	// transaction boundaries. PostgreSQL additionally exercises row locking.
+	concurrentSave := func(wantCreated int) {
+		t.Helper()
 		var group sync.WaitGroup
 		codes := make(chan int, 6)
-		for i := 0; i < 6; i++ {
+		start := make(chan struct{})
+		for i := 0; i < cap(codes); i++ {
 			group.Add(1)
-			go func() { defer group.Done(); codes <- req(a, "PUT", "", first, name, picture.Bytes(), true).Code }()
+			go func() {
+				defer group.Done()
+				<-start
+				codes <- req(a, "PUT", "", first, name, picture.Bytes(), true).Code
+			}()
 		}
+		close(start)
 		group.Wait()
 		close(codes)
 		created := 0
@@ -276,10 +319,22 @@ func TestAntaImageEmployeeLifecycle(t *testing.T) {
 				t.Fatal("concurrent replay", code)
 			}
 		}
-		if created != 1 {
+		if created != wantCreated {
 			t.Fatal("incorrect creations", created)
 		}
+		checkSaved(id, "user")
+		read := req(a, "GET", "/content", first, "", nil, false)
+		expect(read, 200)
+		if !bytes.Equal(read.Body.Bytes(), picture.Bytes()) {
+			t.Fatal("concurrent save changed bytes")
+		}
 	}
+	concurrentSave(0)
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Fatal("unfinished data retained")
+	}
+	id = newID()
+	concurrentSave(1)
 	if err := seed.DB.Model(&LoginSession{}).Where("session_hash = ?", textHash(first)).Update("revoked", true).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -54,9 +54,9 @@ func TestBioreReportRulesPostgres(t *testing.T) {
 		&Brand{ID: bioreToolkitBrand, Name: "Fixture brand", Status: "ACTIVE", Epoch: 1, Revision: 1},
 		&Application{ID: bioreDailyApp, Name: "Fixture report", ModuleID: "P1", Actions: []string{"execute"}, Active: true, Revision: 1},
 		&BrandApplication{BrandID: bioreToolkitBrand, ApplicationID: bioreDailyApp, Active: true, Revision: 1},
-		&BrandMembership{EmployeeID: user, BrandID: bioreToolkitBrand, Active: true, Epoch: 1, Revision: 1},
-		&ModuleMembership{EmployeeID: user, BrandID: bioreToolkitBrand, ModuleID: "P1", Active: true, Epoch: 1, Revision: 1},
-		&Grant{ID: "fixture-grant", EmployeeID: user, BrandID: bioreToolkitBrand, ModuleID: "P1", ApplicationID: bioreDailyApp, Epoch: 1, Actions: []string{"execute"}, Status: "ACTIVE", Revision: 1},
+		&BrandMembership{Confirmed: true, EmployeeID: user, BrandID: bioreToolkitBrand, Active: true, Epoch: 1, Revision: 1},
+		&ModuleMembership{Confirmed: true, EmployeeID: user, BrandID: bioreToolkitBrand, ModuleID: "P1", Active: true, Epoch: 1, Revision: 1},
+		&Grant{StartsAt: syntheticGrantStart(), ID: "fixture-grant", EmployeeID: user, BrandID: bioreToolkitBrand, ModuleID: "P1", ApplicationID: bioreDailyApp, Epoch: 1, Actions: []string{"execute"}, Status: "ACTIVE", Revision: 1},
 	} {
 		if err := db.Create(model).Error; err != nil {
 			t.Fatal(err)

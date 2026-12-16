@@ -168,7 +168,7 @@ func (s *antaImageStore) handle(w http.ResponseWriter, r *http.Request) {
 		h := sha256.Sum256(raw)
 		fingerprint := hex.EncodeToString(h[:])
 		until := s.clock().UTC().Add(antaImageLifetime).Truncate(time.Microsecond)
-		saved, created, err := s.put(r.Context(), antaImage{Key: key, Name: name, SHA256: &fingerprint, ExpiresAt: &until}, raw, check)
+		saved, created, err := s.put(r.Context(), employee, antaImage{Key: key, Name: name, SHA256: &fingerprint, ExpiresAt: &until}, raw, check)
 		if err != nil {
 			s.app.error(w, err)
 			return

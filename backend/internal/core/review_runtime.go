@@ -14,12 +14,12 @@ type ReviewPilotScope struct {
 }
 
 func additionalReviewApplication(app string) bool {
-	return app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
+	return app == nespressoReviewApp || app == aapeReviewApp || (basePlatformDelivery && app == bioreToolkitApp) || app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
 		app == "p4-rapido-review" || app == "p4-columbia-review" || app == ritualsPriceAuditApp
 }
 
 func (a *App) reviewScopeEnabled(brand, app string) bool {
-	if app == ritualsPriceAuditApp {
+	if app == nespressoReviewApp || app == aapeReviewApp || app == ritualsPriceAuditApp || (app == bioreToolkitApp && basePlatformDelivery && a.Config.SharedWorkload != nil && a.Config.SharedWorkload.VerifierRef != "") {
 		return a.registeredPilotScope(brand, app)
 	}
 	if app == "p4-biore-review" {
@@ -74,7 +74,7 @@ func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 		return nil
 	}
 	if c == nil || c.VerifierRef == "" {
-		if additionalReviewApplication(app) {
+		if app != bioreToolkitApp && additionalReviewApplication(app) {
 			return fail("PERMISSION_DENIED", 403)
 		}
 		return nil
@@ -174,7 +174,17 @@ func (a *App) checkReviewLease(tx *gorm.DB, r *http.Request, p Principal) (any, 
 	if account.ExecutionID != ex.ID || account.Fence != b.Fence {
 		return nil, fail("LEASE_CONFLICT", 409)
 	}
-	return map[string]any{"employee_id": ex.EmployeeID, "task_id": b.TaskID, "execution_id": ex.ID, "execution_revision": ex.Revision, "resource_id": res.ID, "resource_generation": res.Generation, "lease_id": ex.LeaseID, "fencing_token": ex.Fence, "brand_id": ex.BrandID, "application_id": b.ApplicationID, "execution_target": res.Kind, "lease_expires_at": ex.LeaseExpiresAt}, nil
+	result := map[string]any{"employee_id": ex.EmployeeID, "task_id": b.TaskID, "execution_id": ex.ID, "execution_revision": ex.Revision, "resource_id": res.ID, "resource_generation": res.Generation, "lease_id": ex.LeaseID, "fencing_token": ex.Fence, "brand_id": ex.BrandID, "application_id": b.ApplicationID, "execution_target": res.Kind, "lease_expires_at": ex.LeaseExpiresAt}
+	if p.ReviewExecutionID == ex.ID && rapidoScope(ex.BrandID, b.ApplicationID) && strings.HasPrefix(res.ID, reviewStartPrefix) {
+		binding, err := a.chromeRapidoLease(tx, ex, res)
+		if err != nil {
+			return nil, err
+		}
+		result[chromeRapidoScope] = true
+		result["binding_id"] = binding.ID
+		result["binding_generation"] = binding.Generation
+	}
+	return result, nil
 }
 func dedicatedReviewResource(res Resource) bool {
 	for _, c := range res.Capabilities {
@@ -195,8 +205,8 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
 		return nil, err
 	}
-	if app == ritualsPriceAuditApp {
-		return a.ritualsExecutionReceipt(tx, p, task)
+	if app == nespressoReviewApp || app == aapeReviewApp || app == ritualsPriceAuditApp || (app == bioreToolkitApp && a.registeredPilotScope(brand, app)) {
+		return a.scopedReviewReceipt(tx, p, brand, app, task)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task})
 	if err != nil {

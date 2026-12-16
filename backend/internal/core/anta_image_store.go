@@ -277,7 +277,7 @@ func (s *antaImageStore) writeFile(row antaImage, raw []byte) error {
 	return dir.Rename(part, row.Key)
 }
 
-func (s *antaImageStore) put(ctx context.Context, row antaImage, raw []byte, check func(*gorm.DB) error) (antaImage, bool, error) {
+func (s *antaImageStore) put(ctx context.Context, employee Principal, row antaImage, raw []byte, check func(*gorm.DB) error) (antaImage, bool, error) {
 	db := s.app.DB.WithContext(ctx)
 	// Reserve durably before touching NAS so every partially written byte
 	// belongs to a recoverable database row even after an interrupted commit.
@@ -312,6 +312,13 @@ func (s *antaImageStore) put(ctx context.Context, row antaImage, raw []byte, che
 		}
 		if !s.live(saved) {
 			return fail("IMAGE_EXPIRED", 410)
+		}
+		// The reservation can outlive an interrupted upload. Only the first
+		// successful save or recovery of this owner-scoped image counts.
+		event := newAuditEvent("anta.image."+textHash(saved.Key), "MANAGEMENT", employee, "p2.workbench.image.save",
+			s.app.Config.AntaImageBrandID, antaImageApp, "success", map[string]any{"resource_id": saved.Key[:32]})
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "source"}, {Name: "event_id"}}, DoNothing: true}).Create(event).Error; err != nil {
+			return unknown("OUTCOME_UNKNOWN")
 		}
 		return nil
 	})

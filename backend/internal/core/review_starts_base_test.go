@@ -56,7 +56,7 @@ func (c startClient) poll(t *testing.T, proof string, want bool) map[string]any 
 	return out
 }
 func (c startClient) input(id, task string) reviewStart {
-	return reviewStart{c.device.ID, 1, c.brand, anfHcoToolkitApp, task, id}
+	return reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: c.brand, ApplicationID: anfHcoToolkitApp, TaskID: task, ExecutionID: id}
 }
 func TestReviewStartImmediateAndScheduled(t *testing.T) {
 	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
@@ -101,6 +101,10 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 			}
 			proof := portableTestProof(t)
 			c.send(t, "POST", "/automation/my-review-session-grants", c.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "owned", "code_challenge": reviewProofDigest(proof)}, 409)
+			multi := map[string]any{"code_challenge": reviewProofDigest(proof), "pilot_auto": true, "pilot_scopes": []string{textHash("one"), textHash("two")}}
+			if out := c.send(t, "POST", c.path, "", c.token, multi, 200); out["available"] != true || out["execution_id"] != id || out["brand_id"] != brand {
+				t.Fatal(out)
+			}
 			for i := 0; i < 2; i++ {
 				if out := c.poll(t, proof, true); out["execution_id"] != id {
 					t.Fatal(out)

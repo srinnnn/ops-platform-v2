@@ -409,6 +409,10 @@ func audit(tx *gorm.DB, p Principal, action, bid, aid, status string, details ma
 }
 
 func writeAudit(tx *gorm.DB, category string, p Principal, action, bid, aid, status string, details map[string]any) error {
+	return tx.Create(newAuditEvent(newID(), category, p, action, bid, aid, status, details)).Error
+}
+
+func newAuditEvent(eventID, category string, p Principal, action, bid, aid, status string, details map[string]any) *AuditEvent {
 	source := p.SourceApplication
 	if source == "" {
 		source = "ops-core"
@@ -417,7 +421,7 @@ func writeAudit(tx *gorm.DB, category string, p Principal, action, bid, aid, sta
 	if actor == "" {
 		actor = p.Subject
 	}
-	return tx.Create(&AuditEvent{ID: newID(), Source: source, EventID: newID(), ActorID: actor, BrandID: bid, ApplicationID: aid, Action: action, Status: status, Category: category, Details: details, ContentHash: digest(details), OccurredAt: now(), ReceivedAt: now()}).Error
+	return &AuditEvent{ID: newID(), Source: source, EventID: eventID, ActorID: actor, BrandID: bid, ApplicationID: aid, Action: action, Status: status, Category: category, Details: details, ContentHash: digest(details), OccurredAt: now(), ReceivedAt: now()}
 }
 func (a *App) error(w http.ResponseWriter, e error) {
 	scoped := responseRequestID(w)

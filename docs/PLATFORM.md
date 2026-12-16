@@ -44,7 +44,7 @@ flowchart TD
   U["公司 UAC"] -->|身份验证| C
   C -->|直接查询或管理| R["状态、结果与审计"]
   C -->|获准的服务端处理| F["Functions 业务模块"]
-  C -->|获准的本机处理| D["Windows 员工机"]
+  C -->|获准的本机处理| D["Chrome 扩展与历史员工机"]
   D -->|需要本机登录态| B["业务平台浏览器"]
   B -->|采集结果| D
   D -->|按契约交接| F
@@ -70,7 +70,8 @@ flowchart TD
 | Portal | 工作站和管理中心的交互与展示。页面可见性不能替代服务端授权 | [UI 规范](../UI.md) · [Portal 契约](../frontend/docs/API_CONTRACT.md) |
 | Core | 统一管理员工、品牌、权限、任务生命周期、排期与派发、文件授权、操作回执和审计。通用状态与品牌业务结论分开保存和核对 | [Core 契约](../backend/docs/API_CONTRACT.md) · [数据库](../backend/docs/DATABASE.md) |
 | Functions 与业务模块 | 各域持有自己的业务模型、校验、计算与结果语义。按契约使用公共能力，不能直接修改 Core 权限表 | [业务契约](../functions/docs/API_CONTRACT.md) · [数据边界](DATABASE.md) |
-| Windows 员工机 | 本人设备绑定、连接、获准的本机执行与回传。中台身份与业务网站登录态分开，业务登录态保留在本机 | [客户端说明](../employee-agent/README.md) |
+| Chrome 扩展 | 员工端统一迁入一个扩展。通过复查工作台创建任务和跟踪结果，在本人授权的网站读取页面。设备心跳、商家登录、任务执行和业务结果分别核实 | [统一插件说明](../frontend/anf-extension/README.md) |
+| 历史 Windows 员工机 | 本人设备绑定、连接、获准的本机执行与回传。中台身份与业务网站登录态分开，业务登录态保留在本机 | [客户端说明](../employee-agent/README.md) |
 
 追踪一项工作时，先确定员工、品牌、应用与操作，再关联任务、各次执行、输入和结果文件、回执与审计。数据库结构按[迁移规则](../governance/zh-CN/migration.md)逐步升级。仓库只保留脱敏说明和证据引用。
 
@@ -116,7 +117,7 @@ flowchart TD
 <a id="delivery"></a>
 ## 6. 源码如何变成运行系统
 
-GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions 按依赖分别构建和验证，Windows 客户端独立打包。业务域数量不决定部署实例数量。
+GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions 按依赖分别构建和验证，Portal 分发可从源码复现的扩展压缩包，历史 Windows 客户端独立打包。业务域数量不决定部署实例数量。
 
 | GitHub 来源 | 交付目标 | 如何确认运行版本 |
 | --- | --- | --- |
@@ -144,9 +145,9 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 
 One employee workspace serves authorized brands and applications. Superadmins manage access and trace operations. Deliver one complete workflow first, then reuse proven capabilities for the next brand. Keep infrastructure proportional to measured needs.
 
-P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Use a bound Windows device for authorized work requiring a local browser session. Server-side processing can run independently or complete a hybrid flow.
+P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Use the Chrome extension for supported browser tasks after device and site approval. Existing Windows workflows remain separate during migration. Server-side processing can run independently or complete a hybrid flow.
 
-The monorepo feeds separate Portal, Core and Functions builds and a Windows installer. Verify deployed versions independently of main. Update this guide with lasting changes to direction, ownership, runtime or deployment. Keep incident details and progress in task records. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
+The monorepo feeds separate Portal, Core and Functions builds, a Portal-distributed Chrome extension and a legacy Windows installer. Verify deployed versions independently of main. Update this guide with lasting changes to direction, ownership, runtime or deployment. Keep incident details and progress in task records. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
 
 The [maintenance standard](../governance/en-US/remote-delivery-policy.md#maintenance) assigns notices and recovery to Portal, maintenance responses to a dedicated Go service, and renewal or migration to an authorized one-time job. Verify implementation per environment.
 

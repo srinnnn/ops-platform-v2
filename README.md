@@ -4,13 +4,14 @@
 
 为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。
 
-## 开发进度 · 2026-12-15
+## 开发进度 · 2026-12-16
 
 [管理中心接入清单](docs/ADMIN-COVERAGE.md) · [按功能查看日志与统计](docs/ADMIN-COVERAGE.md#features) · [尚待核实的统计来源](docs/ADMIN-COVERAGE.md#environment)
 
 | 范围 | 最新记录 |
 | --- | --- |
-| Windows 员工机 | [复查启动与收尾候选](docs/CHANGELOG.md)待上海 SIT 原机验收。 [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。Portal 主线下载清单及构建校验仍锁定 0.3.0，实际在用版本需独立核实 |
+| Chrome 扩展 | [统一插件说明与使用范围](frontend/anf-extension/README.md)。1.0.0 为未部署候选，AF、HCO 可预览商品，BAPE、AAPE 可预览销售价，Rapido 优惠券限模拟单，其他四品牌限商家页面检查 |
+| 历史 Windows 员工机 | [复查启动与收尾候选](docs/CHANGELOG.md)待上海 SIT 原机验收。 [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。历史下载清单及构建校验锁定 0.3.0，实际在用版本需独立核实 |
 | Rituals 新品核价 | 源码候选。运营确认 PDF 标准后，由员工机采集小程序与微信小店价格，中台核价并归档。未发版，待配置与实店核验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |
 | 数据与日志 | [缺口及优先级](docs/ADMIN-COVERAGE.md#gaps)区分代码缺口与现场待核。基础阶段 24/24 仅为历史里程碑 |
@@ -26,7 +27,7 @@ flowchart TD
   A["Portal · 员工工作站与管理中心"] --> B["Core · 权限、任务、文件、回执与审计"]
   U["公司 UAC"] -->|验证身份| B
   B -->|授权执行| C["Functions · 服务端业务处理"]
-  B -->|指定设备| D["Windows 员工机 · 本地浏览器"]
+  B -->|指定设备| D["Chrome 扩展 · 未迁移流程沿用原员工机"]
   D -->|按需交接| C
   C --> E["结果与状态回传"]
   D --> E
@@ -154,4 +155,4 @@ bash scripts/base-system.sh
 
 ## AF / HCO 浏览器商品核对试用
 
-AF 与 HCO 活动页面在原表预览后可用普通 Chrome 插件做只读商品核对。入口在员工机下载页，范围和验收边界见 [插件说明](frontend/anf-extension/README.md)。
+AF 与 HCO 活动页面在原表预览后可用普通 Chrome 插件做只读商品核对。入口在工作站的 Chrome 扩展页，范围和验收边界见 [插件说明](frontend/anf-extension/README.md)。

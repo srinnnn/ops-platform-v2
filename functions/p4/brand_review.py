@@ -14,6 +14,7 @@ from uuid import uuid4
 from fastapi import Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from . import chrome_coupon
 from .file_archive import ArchiveFile, MAX_FILE_BYTES, archive_metadata
 from .core_files import ServiceFileArchive
 from .pilot_state import transfer_coupon_review
@@ -363,9 +364,14 @@ class BrandReviews:
         if set(files) & set(capture_files):
             reject("CAPTURE_ROLE_CONFLICT")
         files.update(capture_files)
-        return self.evaluate(task, frozen, files, body)
+        binding = task.get(chrome_coupon.BINDING) if device else None
+        if binding:
+            # The engine fingerprints object keys in insertion order. Use the
+            # same order on capture and after Core reloads the canonical JSON.
+            body = json.loads(canonical(body))
+        return self.evaluate(task, frozen, files, body, chrome_binding=binding)
 
-    def evaluate(self, task, frozen, files, capture):
+    def evaluate(self, task, frozen, files, capture, *, chrome_binding=None):
         tid = task["task_id"]
         if task['tool'] == 'rapido' and task['operation'] == 'coupon' and capture is not None:
             require_collector_identity_binding(task, frozen)
@@ -378,7 +384,17 @@ class BrandReviews:
             if current.get("capture_sha256") not in (None, fingerprint):
                 reject("CAPTURE_CONFLICT", 409)
             if current.get("review_started"):
+                if current.get(chrome_coupon.BINDING) != chrome_binding:
+                    reject("CAPTURE_BINDING_MISMATCH", 409)
                 return
+            if chrome_binding is not None:
+                if (current.get("execution_id") not in (None, task["execution_id"])
+                        or any(current.get(k) != task.get(k) for k in (
+                            "standard_sha256", "_execution_submission", "dispatch_issued_at", "operation",
+                            "employee_id", "brand_id", "application_id", "shop_id", "task_id"))):
+                    reject("CAPTURE_BINDING_MISMATCH", 409)
+                current["execution_id"] = task["execution_id"]
+                current[chrome_coupon.BINDING] = chrome_binding
             collection = {"state": "NOT_REQUIRED", "complete": None, "recordCount": None, "fileCount": None}
             if capture is not None:
                 collection = {"state": "COMPLETE", "complete": True,
@@ -529,6 +545,8 @@ def install_brand_routes(app):
         return reviews.capture(request, "columbia", tid, body)
 
     def save_coupon_reviews(task, tid, body):
+        if chrome_coupon.STOP in task:
+            reject("COUPON_REVIEW_CLOSED", 409)
         if task["operation"] != "coupon" or not task.get("capture_sha256") or not task.get("coupon_checks"):
             reject("COUPON_CAPTURE_REQUIRED", 409)
         if set(body) != {"standard_sha256", "capture_sha256", "expected_revision", "reviews"}:
@@ -581,7 +599,10 @@ def install_brand_routes(app):
                               'files': [{'object_id': 'result', 'role': role, 'name': name, 'mime': mime,
                                          'size': size, 'sha256': fingerprint, 'operation_id': str(uuid4()), 'file_id': None}]}}
         def record(current):
-            if current.get("coupon_review_revision", 0) != revision:
+            if chrome_coupon.STOP in current:
+                reject("COUPON_REVIEW_CLOSED", 409)
+            if (current.get(chrome_coupon.BINDING) != task.get(chrome_coupon.BINDING)
+                    or current.get("coupon_review_revision", 0) != revision):
                 reject("COUPON_REVIEW_REVISION_CONFLICT", 409)
             existing = current.get('coupon_review_pending')
             if existing is not None and existing['request_sha256'] != request_sha:
@@ -625,7 +646,16 @@ def install_brand_routes(app):
         if tool not in APPS:
             reject("TASK_NOT_FOUND", 404)
         reviews.ws.require_tool(tid, tool)
-        return reviews.response(reviews.ws.leased(request, tid))
+        task = reviews.ws.leased(request, tid)
+        result = reviews.response(task)
+        if chrome_coupon.BINDING not in task:
+            return result
+        context = chrome_coupon.stop_context(reviews.ws, task) if reviews.ws.stop_proof_verifier.supports(task) else None
+        result.update({k: task[chrome_coupon.BINDING][k] for k in chrome_coupon.DEVICE_FIELDS},
+                      coupon_review_pending="coupon_review_pending" in task, stop_ready=context is not None)
+        if context is not None:
+            result["local_run_id"] = context["local_run_id"]
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
     @app.post(PREFIX + "/rapido/tasks/{tid}/coupon-reviews")
     def coupon_reviews(request: Request, tid: str, body: dict):
@@ -634,4 +664,7 @@ def install_brand_routes(app):
     @app.post(PREFIX + "/rapido/tasks/{tid}/collector-coupon-reviews")
     def collector_coupon_reviews(request: Request, tid: str, body: dict):
         reviews.ws.require_tool(tid, "rapido")
-        return save_coupon_reviews(reviews.ws.leased(request, tid), tid, body)
+        task = reviews.ws.leased(request, tid)
+        if chrome_coupon.BINDING in task:
+            reject("COUPON_OWNER_REVIEW_REQUIRED", 403)
+        return save_coupon_reviews(task, tid, body)

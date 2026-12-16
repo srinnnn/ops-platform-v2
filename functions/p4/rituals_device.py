@@ -45,7 +45,79 @@ def check_scope(value, assignment):
         raise ValueError('RITUALS_SCOPE_MISMATCH')
 
 
-class RitualsDevice:
+class LeasedCapture:
+    """Single-upload transport shared by the two controlled collection channels."""
+    def _upload(self, packet):
+        self.capture_sha = digest(packet['captures'])
+        self.verify_lease()
+        try:
+            receipt = _json(self.remote.post(self.path + '/device-captures', headers=self.headers, json=packet))
+        except (httpx.HTTPError, ValueError) as error:
+            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500:
+                raise
+            # Release the native channel before waiting for a delayed archive.
+            # Only an authoritative negative receipt can allow a retry.
+            self.stage = 'AWAIT_RECEIPT'
+            return {'task_id': self.tid, 'pending': True}
+        else:
+            if (receipt.get('task_id') != self.tid or receipt.get('capture_sha256') != self.capture_sha
+                    or receipt.get('standard_sha256') != self.input['standard_sha256']
+                    or not HASH.fullmatch(receipt.get('result_sha256', '')) or type(receipt.get('complete')) is not bool):
+                raise ExecutionReconciliationRequired('RITUALS_RECEIPT_MISMATCH')
+            self.receipt = {k: receipt[k] for k in ('complete', 'result_sha256')}
+        self.stage = 'RECEIVED'
+        return {'task_id': self.tid, 'received': True}
+
+    def snapshot(self):
+        if self.stage not in ('RECEIVED', 'AWAIT_RECEIPT'):
+            raise ExecutionReconciliationRequired('RITUALS_CAPTURE_NOT_SUBMITTED')
+        return {'standard_sha256': self.input['standard_sha256'], 'capture_sha256': self.capture_sha,
+                'receipt': self.receipt}
+
+    def restore(self, snapshot):
+        # Only a locally authenticated record of both RPC and browser shutdown
+        # can enter this path. The merchant pages are never reopened here.
+        self.input = {'standard_sha256': snapshot['standard_sha256']}
+        self.capture_sha, self.receipt = snapshot['capture_sha256'], snapshot['receipt']
+        self.stage = 'AWAIT_RECEIPT'
+
+    def report(self, wait=None):
+        wait = wait or time.sleep
+        pending = False
+        for attempt in range(5):
+            if attempt:
+                wait(3)
+            self.verify_lease()
+            try:
+                task = self.result()
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code != 503:
+                    raise ExecutionReconciliationRequired('RITUALS_READBACK_REJECTED') from None
+                pending = True
+            except httpx.TransportError:
+                continue
+            else:
+                if (task.get('file_archive', {}).get('state') != 'VERIFIED'
+                        or task.get('state') not in ('COMPLETED', 'INCOMPLETE')):
+                    raise ExecutionReconciliationRequired('RITUALS_ARCHIVE_UNCONFIRMED')
+                return {'result_id': self.tid, 'result_sha256': digest(task['result'])}
+        if pending:
+            raise RitualsArchivePending('RITUALS_ARCHIVE_PENDING')
+        raise ExecutionReconciliationRequired('RITUALS_READBACK_UNAVAILABLE')
+
+    def result(self):
+        task = _json(self.remote.get(self.path + '/collector-result', headers=self.headers, timeout=10))
+        self.check_scope(task, self.assignment)
+        if (task.get('standard_sha256') != self.input['standard_sha256']
+                or task.get('capture_sha256') != self.capture_sha or not isinstance(task.get('result'), dict)
+                or self.receipt and (self.receipt['result_sha256'] != digest(task['result'])
+                                     or self.receipt['complete'] != task['result'].get('complete'))):
+            raise ExecutionReconciliationRequired('RITUALS_RESULT_MISMATCH')
+        return task
+
+
+class RitualsDevice(LeasedCapture):
+    check_scope = staticmethod(check_scope)
     tool = TOOL
 
     def __init__(self, remote, assignment, *, verify_lease):
@@ -131,69 +203,4 @@ class RitualsDevice:
         self.stage = 'UNKNOWN'
         if self._validate(packet, index=False) != self.times:
             raise ValueError('RITUALS_CAPTURE_MISMATCH')
-        self.capture_sha = digest(packet['captures'])
-        self.verify_lease()
-        try:
-            receipt = _json(self.remote.post(self.path + '/device-captures', headers=self.headers, json=packet))
-        except (httpx.HTTPError, ValueError) as error:
-            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500:
-                raise
-            # Release the native channel before waiting for a delayed archive.
-            # Nothing else may upload once this POST has left the device.
-            self.stage = 'AWAIT_RECEIPT'
-            return {'task_id': self.tid, 'pending': True}
-        else:
-            if (receipt.get('task_id') != self.tid or receipt.get('capture_sha256') != self.capture_sha
-                    or receipt.get('standard_sha256') != self.input['standard_sha256']
-                    or not HASH.fullmatch(receipt.get('result_sha256', '')) or type(receipt.get('complete')) is not bool):
-                raise ExecutionReconciliationRequired('RITUALS_RECEIPT_MISMATCH')
-            self.receipt = {k: receipt[k] for k in ('complete', 'result_sha256')}
-        self.stage = 'RECEIVED'
-        return {'task_id': self.tid, 'received': True}
-
-    def snapshot(self):
-        if self.stage not in ('RECEIVED', 'AWAIT_RECEIPT'):
-            raise ExecutionReconciliationRequired('RITUALS_CAPTURE_NOT_SUBMITTED')
-        return {'standard_sha256': self.input['standard_sha256'], 'capture_sha256': self.capture_sha,
-                'receipt': self.receipt}
-
-    def restore(self, snapshot):
-        # Only a locally authenticated record of both RPC and browser shutdown
-        # can enter this path. The merchant pages are never reopened here.
-        self.input = {'standard_sha256': snapshot['standard_sha256']}
-        self.capture_sha, self.receipt = snapshot['capture_sha256'], snapshot['receipt']
-        self.stage = 'AWAIT_RECEIPT'
-
-    def report(self, wait=None):
-        wait = wait or time.sleep
-        pending = False
-        for attempt in range(5):
-            if attempt:
-                wait(3)
-            self.verify_lease()
-            try:
-                task = self.result()
-            except httpx.HTTPStatusError as error:
-                if error.response.status_code != 503:
-                    raise ExecutionReconciliationRequired('RITUALS_READBACK_REJECTED') from None
-                pending = True
-            except httpx.TransportError:
-                continue
-            else:
-                if (task.get('file_archive', {}).get('state') != 'VERIFIED'
-                        or task.get('state') not in ('COMPLETED', 'INCOMPLETE')):
-                    raise ExecutionReconciliationRequired('RITUALS_ARCHIVE_UNCONFIRMED')
-                return {'result_id': self.tid, 'result_sha256': digest(task['result'])}
-        if pending:
-            raise RitualsArchivePending('RITUALS_ARCHIVE_PENDING')
-        raise ExecutionReconciliationRequired('RITUALS_READBACK_UNAVAILABLE')
-
-    def result(self):
-        task = _json(self.remote.get(self.path + '/collector-result', headers=self.headers, timeout=10))
-        check_scope(task, self.assignment)
-        if (task.get('standard_sha256') != self.input['standard_sha256']
-                or task.get('capture_sha256') != self.capture_sha or not isinstance(task.get('result'), dict)
-                or self.receipt and (self.receipt['result_sha256'] != digest(task['result'])
-                                     or self.receipt['complete'] != task['result'].get('complete'))):
-            raise ExecutionReconciliationRequired('RITUALS_RESULT_MISMATCH')
-        return task
+        return self._upload(packet)

@@ -4,13 +4,17 @@ title: "ops-p1-data"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-11-17
+updated_at: 2026-12-16
 maintainer: "待用户指定（角色：ops-p1-data 文档维护负责人）"
 applications: "ops-p1-data"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # 中台 V2.0 Functions / Ops Platform V2.0 Functions
+
+## Chrome 扩展迁移候选 · 2026-12-16
+
+P4 保留服务端核验、人工复核和归档。Rapido 优惠券模拟单的停止回执绑定最新复核版本。范围见[统一扩展](../frontend/anf-extension/README.md)。
 
 正式镜像启动需显式配置。离线预检命令、试点范围和四域制品缺口见[正式镜像就绪报告](../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md)。 / The formal image requires explicit configuration. See the [readiness report](../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md) for offline preflight, pilot coverage and pending four-domain inputs.
 

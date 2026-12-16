@@ -43,16 +43,44 @@ def inspect_source_bytes(content, *, max_bytes=MAX_FILE_BYTES, max_expanded_byte
     return book
 
 
+def validate_workbook_mapping(book, mapping):
+    if mapping["sheet"] not in book.sheetnames:
+        raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
+    sheet = book[mapping["sheet"]]
+    sheet.reset_dimensions()
+    header = next(
+        sheet.iter_rows(
+            min_row=mapping["header_row"], max_row=mapping["header_row"], values_only=True
+        ),
+        (),
+    )
+    columns = [mapping["code_column"], mapping["price_column"]]
+    if "product_column" in mapping:
+        columns.append(mapping["product_column"])
+    if any(col > len(header) or header[col - 1] is None for col in columns):
+        raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING")
+
+
 def install_bape_routes(app):
     from .bape_capture_routes import install_bape_capture_routes
     install_bape_capture_routes(app)
+    _install_price_routes(app, PREFIX, "bape")
+
+
+def install_aape_routes(app):
+    from .bape_capture_routes import install_aape_capture_routes
+    install_aape_capture_routes(app)
+    _install_price_routes(app, "/api/p4/v1/aape/price-verifications", "aape")
+
+
+def _install_price_routes(app, prefix, tool):
     workspace = app.state.pilot
 
-    @app.post(PREFIX + "/inspection")
+    @app.post(prefix + "/inspection")
     def inspect(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                 shop_id: str = Form()):
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "file.upload")
         content, book = _workbook(file)
         try:
             sheets = []
@@ -74,30 +102,33 @@ def install_bape_routes(app):
         finally:
             book.close()
 
-    @app.post(PREFIX, status_code=202)
+    @app.post(prefix, status_code=202)
     def create(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                shop_id: str = Form(), mapping: str = Form(),
                key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
-        workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "execute")
+        workspace.employee(request, brand_id, application_id, shop_id, tool, "file.upload")
         try:
             params = validate_parameters({"mapping": json.loads(mapping)})
         except ValueError:
-            raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING") from None
+            raise HTTPException(422, "BAPE_MAPPING_REJECTED_BEFORE_CREATE") from None
         content, book = _workbook(file)
         try:
-            if params["mapping"]["sheet"] not in book.sheetnames:
-                raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
+            validate_workbook_mapping(book, params["mapping"])
+        except HTTPException as exc:
+            if exc.detail not in ("BAPE_UNKNOWN_SHEET", "BAPE_INVALID_FIELD_MAPPING"):
+                raise
+            raise HTTPException(422, "BAPE_MAPPING_REJECTED_BEFORE_CREATE") from None
         finally:
             book.close()
-        task = workspace.create(request, {"tool": "bape", "operation": "price_review", "brand_id": brand_id,
+        task = workspace.create(request, {"tool": tool, "operation": "price_review", "brand_id": brand_id,
             "application_id": application_id, "shop_id": shop_id, "parameters": params,
             "standard_sha256": hashlib.sha256(content).hexdigest()}, key)
         if not task.get("execution_id"):
             workspace.original(request, task["task_id"], content, file.filename)
         return workspace.detail(request, task["task_id"])
 
-    @app.get(PREFIX + "/{task_id}")
+    @app.get(prefix + "/{task_id}")
     def detail(request: Request, task_id: str):
-        workspace.require_tool(task_id, "bape")
+        workspace.require_tool(task_id, tool)
         return workspace.detail(request, task_id)

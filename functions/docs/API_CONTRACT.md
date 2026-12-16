@@ -4,13 +4,17 @@ title: "API 契约状态"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-11-23
+updated_at: 2026-12-16
 maintainer: "待用户指定（角色：ops-p1-data 文档维护负责人）"
 applications: "ops-p1-data"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # API 契约状态
+
+## Chrome 扩展迁移候选 · 2026-12-16
+
+仅适用于已获本人确认的 Rapido 优惠券。服务端复核原登记、租约和派发来源，记录采集摘要。本人通过 `coupon-reviews` 逐券复核。仅当 `collector-result` 返回 `stop_ready:true`、最新复核结果和原归档均验证通过时，为当前执行处理 `stop-credential` 和 `stop-proof`。停止回执固定复核版本，原样重放可核查同一回执。未确认的采集、未审完、错版、失效或撤权均不能据此释放。历史任务不自动获得本能力。
 
 ## 上海 SIT P4 停止回执就绪状态
 
@@ -197,3 +201,9 @@ Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可�
 原values/preview接口保留multipart；新增JSON `{preparation_id,selection}`使用同任务已核验原件，无浏览器重复上传。检查及所有已签发预览保留在原工作区直到冻结，列值只保留最新结果；新增结果超过载荷上限时拒绝本次新增且保留先前预览，预览响应`preview_sha256`绑定原件、员工/范围、完整筛选、解析结果和规则。`POST /anf/workbook-preparations/{task_id}/freeze`携带原准备键及`{parameters,preview_sha256}`，核验同一预览后冻结同任务，无再次下载/解析。同键同冻结返回原任务，不同输入409；工作区载荷超过12MiB拒绝且不截断。
 
 新任务公开只含`prepared_input_sha256`，内部完整执行数据不出现在任务/列表。`GET /tasks/{task_id}/input/prepared`要求有效设备租约、FROZEN和原件VERIFIED，返回绑定原件SHA/员工/品牌/应用/店铺/完整参数及规则版本的执行数据，摘要错误拒绝；旧任务继续原件输入协议。文件权限、原件追溯、完整复查和结果归档不变。以上为本地候选，不表示公司已部署。
+
+## 复查与审计时间
+
+P4 的 AF/HCO 工作区摘要沿用任务 created_at、updated_at，不用采集时间代填。审计上报中复核发现 FAIL 差异与程序失败分开，保留 review_outcome。未测得的 duration_ms 为 null。P1 重传仅在原文和指纹一致时沿用旧事件，避免改变原有幂等键含义。
+
+P1 的 `flush_report_audit` 按当前员工、品牌、应用、任务与原发生时间核对待发日报。范围不符时停止发送。Core 回包必须包含原 `event_id` 和有效 `receipt_id`，否则结果待确认，不自动重发。未获得服务委托时只保留待办。此校验不启动补发服务。

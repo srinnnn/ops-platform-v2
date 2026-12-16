@@ -577,6 +577,38 @@ def json_core_stored_api(stored_api):
             workspace.state = original_state
 
 
+@pytest.mark.parametrize('pilot', SCOPES, ids=['AF', 'HCO'])
+def test_review_summary_uses_existing_task_timestamps(json_core_stored_api, monkeypatch, pilot):
+    _, workspace, _, rows, requests, _ = json_core_stored_api
+    state = workspace.state
+    created = '2026-12-14T15:59:59.123456Z'
+    updated = '2026-12-14T16:00:01.987654Z'
+    monkeypatch.setattr('p4.pilot_state.stamp', lambda: created)
+    task = state.create('employee', 'summary-time', dict(pilot, pilot=1, operation='activity_review'))
+    tid = task['task_id']
+    key = (pilot['brand_id'], tid)
+    assert rows[key]['summary']['created_at'] == rows[key]['payload']['task']['created_at'] == created
+    assert rows[key]['summary'].get('updated_at') is None
+
+    monkeypatch.setattr('p4.pilot_state.stamp', lambda: updated)
+    state.mutate(tid, lambda item: item.update(progress_revision=1))
+    assert rows[key]['summary']['created_at'] == rows[key]['payload']['task']['created_at'] == created
+    assert rows[key]['summary']['updated_at'] == rows[key]['payload']['task']['updated_at'] == updated
+    state.mutate(tid, lambda item: item.update(progress_revision=1))
+    assert sum(method == 'PUT' for method, _ in requests) == 1
+
+
+@pytest.mark.parametrize('pilot', SCOPES, ids=['AF', 'HCO'])
+def test_legacy_review_summary_never_infers_creation_time(pilot):
+    from p4.pilot_state import projection
+    task = dict(pilot, state='RUNNING', updated_at='2026-12-14T16:00:01Z', _pilot_archive={})
+    before = deepcopy(task)
+    summary = projection(task)
+    assert 'created_at' not in summary
+    assert summary['updated_at'] == task['updated_at']
+    assert task == before
+
+
 @pytest.mark.parametrize('baseline', [None, 'baseline'])
 def test_stored_preview_and_freeze_cross_real_workspace_json(json_core_stored_api, monkeypatch, baseline):
     client, workspace, files, rows, requests, _ = json_core_stored_api

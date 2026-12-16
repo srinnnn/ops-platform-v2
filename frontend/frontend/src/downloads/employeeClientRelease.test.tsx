@@ -27,5 +27,5 @@ it('只有真实404才显示未发布，网络失败不会伪装成未发布',as
  vi.stubGlobal('fetch',vi.fn(async()=>{throw new Error('synthetic-offline');}));render(<MemoryRouter><EmployeeClientDownload/></MemoryRouter>);
  expect(await screen.findByRole('alert')).toHaveProperty('textContent','暂时无法读取安装包信息，请刷新后重试。');
  expect(screen.queryByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeNull();expect(screen.queryByRole('link',{name:'下载 Windows 客户端'})).toBeNull();
- expect(screen.getByRole('link',{name:'下载 Chrome 插件（ZIP）'}).getAttribute('href')).toBe('/assets/anf-review/AF-HCO-SIT-0.1.1-4ab6fd47f066.zip');
+ expect(screen.getByRole('link',{name:'下载 Chrome 插件（ZIP）'}).getAttribute('href')).toBe('/assets/anf-review/AF-HCO-SIT-0.2.0-d9ccddea7798.zip');
 });

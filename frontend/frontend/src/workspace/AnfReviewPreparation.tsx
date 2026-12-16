@@ -1,6 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {describeAnfFile, prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
-  type AnfWorkbookStage, type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
+  type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
 import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule} from '../api/anfReviewSubmission';
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
@@ -24,11 +24,11 @@ const workbookSteps = {
 };
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '暂时无法核对，请保留原任务后重试。';
-type Props = {scope: AnfScope; taskName: string; plannedTime: string | null; notification?: NotificationPreference;
+type Props = {quick?:boolean; scope: AnfScope; taskName: string; plannedTime: string | null; notification?: NotificationPreference;
   suspended?: boolean; onBack:()=>void; onDenied:(cause: unknown)=>void; onSubmitted?:()=>void;
   preset?:AnfReviewPreset;onSaveTemplate?:(preset:AnfReviewPreset)=>void};
 
-export default function AnfReviewPreparation({scope,taskName,plannedTime,notification,suspended=false,onBack,onDenied,onSubmitted,preset,onSaveTemplate}: Props) {
+export default function AnfReviewPreparation({quick=false,scope,taskName,plannedTime,notification,suspended=false,onBack,onDenied,onSubmitted,preset,onSaveTemplate}: Props) {
   const [file,setFile] = useState<File|null>(null);
   const [verified,setInspection] = useState<AnfInspection>();
   const [draftSheets,setDraftSheets] = useState<AnfInspection['sheets']>();
@@ -67,7 +67,9 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   const permissionCheck = useRef<Promise<void>|null>(null);
   const scopeKey = JSON.stringify(scope);
   const canCompare = Boolean(preview?.preparation && preview.preview_sha256 && !pending && !task && !plannedTime);
-  const showOfficial = !canCompare || officialOpen;
+  const quickReview = quick && !plannedTime && !preset && !pending && !task;
+  const [simple, setSimple] = useState(false);
+  const showOfficial = !quickReview && (!canCompare || officialOpen);
   useEffect(()=>{
     if(!preview?.preparation||pending||suspended||!showOfficial)return;
     const controller=new AbortController();
@@ -108,6 +110,37 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
     try {await operation(controller.signal);}
     catch(cause) {if (!controller.signal.aborted) {if(cause instanceof TaskStepNotApplied)setFailedStep(cause);setError(message(cause));onDenied(cause);}}
     finally {if (request.current===controller) {request.current=null;readingWorkbook.current=false;setBusy(false);}}
+  }
+  async function readOriginal(source: File, signal: AbortSignal) {
+    setPreview(undefined);
+    setSimple(false);
+    try {
+      const result = await prepareAnfWorkbook(scope,source,signal,sheets=>{
+        if (!signal.aborted && !preset && !verified && !quickReview) setDraftSheets(sheets);
+      },stage=>{if (!signal.aborted) setWorkbookStep(stage);});
+      signal.throwIfAborted();
+      setInspection(result);
+      applyPreset(result);
+      const [sheet] = result.sheets;
+      if (!quickReview || result.sheets.length !== 1 || !sheet.valid ||
+          sheet.price_flag_options.length !== 1 || sheet.price_flag_options[0].value !== 'RL' ||
+          !sheet.price_flag_options[0].count || !result.preparation) return;
+      const defaults: AnfSelection = {...emptySelection(), sheets:[sheet.name],
+        filters:[{sheet_name:sheet.name,price_flags:['RL'],columns:[]}]};
+      setSelection(defaults);
+      setWorkbookStep('preview');
+      const checked = await previewAnfWorkbook(scope,source,defaults,signal,result.preparation);
+      signal.throwIfAborted();
+      setPreview(checked);
+      setSimple(true);
+    } catch (cause) {
+      if (!signal.aborted && !verified) {
+        changed(emptySelection());setFilterSheet('');setFilterColumn('');
+      }
+      throw cause;
+    } finally {
+      if (!signal.aborted) setDraftSheets(undefined);
+    }
   }
   function changed(next:AnfSelection) {setSelection(next);setPreview(undefined);setFilterValues(undefined);setPickedValues([]);}
   function sheetFilter(name:string):AnfSheetFilter {
@@ -242,36 +275,32 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
   return <section className="anf-review-preparation" aria-label="AF和HCO复查准备">
     <header className="dw-home-section-heading"><h3>{scope.brand_id==='e4df136a99874a164cf5910e8f8921c9'?'AF':'HCO'} 活动复查</h3>
       <button type="button" className="dw-button" disabled={busy||comparing} onClick={onBack}>返回任务设置</button></header>
-    <p>{metadata?.name.display_name??taskName}</p>
+    <p>{quickReview ? '上传原表后自动核对范围。确认创建后由插件立即执行，不发送提醒。' : metadata?.name.display_name??taskName}</p>
     {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。{!intent.current&&'恢复记录不会新增自动执行授权。'}</p>}
     <fieldset disabled={busy||comparing||suspended||Boolean(task)} className="anf-review-file">
       <legend>复查原表</legend>
       <div className="dw-task-scope"><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
         const selected = event.target.files?.[0]??null;
-        if (selected && !pending) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
+        if (selected && !pending && !quickReview) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
+        setSimple(false);
+        if (selected && quickReview) void run(signal=>readOriginal(selected,signal),'checking');
         setFile(selected);setInspection(undefined);setPreview(undefined);setFilterValues(undefined);
         if (!pending) {setSelection(emptySelection());setFilterSheet('');setFilterColumn('');}
       }}/></label></div>
-      {!pending && <button type="button" className="dw-button" disabled={!file} onClick={()=>void run(async signal=>{
-        if (!file) return;
-        setPreview(undefined);
-        try {
-          const result = await prepareAnfWorkbook(scope,file,signal,sheets=>{
-            if (!signal.aborted && !preset && !verified) setDraftSheets(sheets);
-          },(stage:AnfWorkbookStage)=>{if (!signal.aborted) setWorkbookStep(stage);});
-          if (!signal.aborted) {setInspection(result);applyPreset(result);}
-        } catch (cause) {
-          if (!signal.aborted && !verified) {
-            changed(emptySelection());setFilterSheet('');setFilterColumn('');
-          }
-          throw cause;
-        } finally {
-          if (!signal.aborted) setDraftSheets(undefined);
-        }
-      },'checking')}>读取原表</button>}
+      {!pending && (!quickReview || file && !inspection && !busy) &&
+        <button type="button" className="dw-button" disabled={!file}
+          onClick={()=>{if (file) void run(signal=>readOriginal(file,signal),'checking');}}>读取原表</button>}
     </fieldset>
     {busy && readingWorkbook.current && <WorkbookProgress step={workbookStep} canSelect={Boolean(draftSheets)}/>}
-    {!pending && inspection && <fieldset disabled={frozen} className="anf-review-fields">
+    {quickReview && simple && <div className="dw-task-scope">
+      <label>活动编号<input value={activity} disabled={busy||suspended||comparing}
+        onChange={event=>setActivity(event.target.value.trim().toUpperCase())}
+        placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
+      <span>已选 {selection.sheets[0]} · 价格标记 RL</span>
+      <button type="button" className="dw-button" disabled={busy||suspended||comparing}
+        onClick={()=>{setSimple(false);setPreview(undefined);}}>调整原表范围</button>
+    </div>}
+    {!pending && inspection && !simple && <fieldset disabled={frozen} className="anf-review-fields">
       <legend>复查范围</legend>
       <div className="dw-task-scope"><label>活动编号<input value={activity} onChange={event=>{setActivity(event.target.value.trim());setPreview(undefined);}} placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
         <label>商品来源<select value={selection.product_source} onChange={event=>changed({...selection,product_source:event.target.value as AnfSelection['product_source']})}>
@@ -332,9 +361,9 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
       <p>{preview.additive_checked?'累计新增口径已核对。':'本次不使用累计基准。'}</p></section>}
     {preview && canCompare &&
       <AnfBrowserComparison scope={scope} preview={preview} activityId={activity} busy={busy} suspended={suspended}
-        taskName={taskName} onRunning={setComparing} onDenied={onDenied} onSubmitted={onSubmitted}
-        onFailed={reason=>{setPreview(undefined);setInspection(undefined);setFilterValues(undefined);setError(reason);}}/>}
-    {canCompare&&!comparing&&<button type="button" className="dw-button" aria-expanded={officialOpen}
+        taskName={quickReview ? (scope.shop_id==='ANF0S01'?'AF':'HCO')+' 活动复查 '+activity : taskName} onRunning={setComparing} onDenied={onDenied} onSubmitted={onSubmitted}
+        onFailed={reason=>{setSimple(false);setPreview(undefined);setInspection(undefined);setFilterValues(undefined);setError(reason);}}/>}
+    {!quickReview&&canCompare&&!comparing&&<button type="button" className="dw-button" aria-expanded={officialOpen}
       disabled={busy||suspended} onClick={()=>setOfficialOpen(open=>!open)}>
       {officialOpen?'收起员工机选项':'使用员工机创建正式复查任务'}</button>}
     {showOfficial&&preview?.preparation&&!pending&&!comparing&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
@@ -352,7 +381,7 @@ export default function AnfReviewPreparation({scope,taskName,plannedTime,notific
     </fieldset>}
     {error && <p role="alert">{error}</p>}
     {busy && !readingWorkbook.current && <p role="status">{intent.current&&!registered?'正在核对任务并登记自动执行，请勿关闭网页。':'正在核对原表或原任务…'}</p>}
-    {!task && !comparing && (showOfficial||onSaveTemplate) && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
+    {!task && !comparing && (showOfficial||(!quickReview&&onSaveTemplate)) && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
       {showOfficial&&<button type="button" className="dw-button anf-review-submit" disabled={busy||comparing||suspended||!file||
       (!pending&&(needsComputer||!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button>}</footer>}
     {task && <section aria-label="本次复查任务">{!facts&&<h4>任务 {task.task_id}</h4>}

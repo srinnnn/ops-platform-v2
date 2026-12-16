@@ -9,13 +9,63 @@ type Sheet = {
   sheet_name: string; status: 'MATCH' | 'MISMATCH'; file_unique_count: number;
   backend_unique_count: number; matched_count: number; missing_in_activity: string[]; extra_in_activity: string[];
 };
-export type BrowserComparison = {total: number; sheets: Sheet[]};
+export type Promotion = {
+  id: string; start: string; end: string; label: string; kind: number;
+  sharable: boolean; shareType: string; all_products: boolean;
+};
+export type BrowserReview = {
+  activity: Promotion; list_total: number; elapsed_ms: number; label_validity: 'UNCONFIRMED';
+  overlaps: (Promotion & {same_label: boolean; shared_count: number; rule_status: 'REVIEW_REQUIRED'})[];
+};
+export type BrowserComparison = {total: number; sheets: Sheet[]; review?: BrowserReview};
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const codes = (v: unknown): v is string[] => Array.isArray(v) && v.every(code =>
   typeof code === 'string' && code.trim().length > 0 && !/[\u0000-\u001f\u007f]/.test(code));
 const incomplete = () => new ApiError(409, 'BROWSER_CAPTURE_INCOMPLETE');
 const invalid = () => new ApiError(200, 'INVALID_RESPONSE');
+
+function timestamp(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value) ||
+      value.startsWith('0000')) return false;
+  const iso = value.replace(' ', 'T') + '.000Z';
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) && date.toISOString() === iso;
+}
+
+function readPromotion(raw: unknown): Promotion {
+  if (!record(raw)) throw invalid();
+  const {id, start, end, label, kind, sharable, shareType, all_products} = raw;
+  if (typeof id !== 'string' || !/^P[0-9]{1,79}$/.test(id) || !timestamp(start) || !timestamp(end) ||
+      start > end || typeof label !== 'string' || typeof kind !== 'number' || !Number.isSafeInteger(kind) ||
+      typeof sharable !== 'boolean' || typeof shareType !== 'string' || !shareType.trim() ||
+      typeof all_products !== 'boolean') throw invalid();
+  return {id, start, end, label, kind, sharable, shareType, all_products};
+}
+
+export function readBrowserReview(raw: unknown, activityId: string, total: number): BrowserReview {
+  if (!record(raw)) throw invalid();
+  const {list_total, elapsed_ms, label_validity, overlaps} = raw;
+  const activity = readPromotion(raw.activity);
+  if (activity.id !== activityId || !Array.isArray(overlaps) || label_validity !== 'UNCONFIRMED' ||
+      typeof list_total !== 'number' || !Number.isSafeInteger(list_total) || list_total < overlaps.length + 1 ||
+      typeof elapsed_ms !== 'number' || !Number.isSafeInteger(elapsed_ms) || elapsed_ms < 0) throw invalid();
+  const seen = new Set([activity.id]);
+  const targetLabel = activity.label.trim();
+  const checked = overlaps.map((row: unknown): BrowserReview['overlaps'][number] => {
+    if (!record(row)) throw invalid();
+    const peer = readPromotion(row);
+    const {shared_count, same_label, rule_status} = row;
+    if (seen.has(peer.id) || peer.end < activity.start || peer.start > activity.end ||
+        typeof shared_count !== 'number' || !Number.isSafeInteger(shared_count) ||
+        shared_count < 0 || shared_count > total || (peer.all_products && shared_count !== total) ||
+        same_label !== (!!targetLabel && targetLabel === peer.label.trim()) ||
+        rule_status !== 'REVIEW_REQUIRED') throw invalid();
+    seen.add(peer.id);
+    return {...peer, shared_count, same_label, rule_status};
+  });
+  return {activity, list_total, elapsed_ms, label_validity, overlaps: checked};
+}
 
 export function checkBrowserPreview(scope: AnfScope, preview: AnfPreview, activityId: string) {
   const {preparation, preview_sha256, scope: source} = preview;
@@ -71,7 +121,9 @@ function verifyResult(data: unknown, preview: AnfPreview, capture: Capture): Bro
     return {sheet_name: original.sheet_name, status, file_unique_count: original.unique_count,
       backend_unique_count: products.size, matched_count, missing_in_activity: missing, extra_in_activity: extra};
   });
-  return {total: capture.total, sheets};
+  const result: BrowserComparison = {total: capture.total, sheets};
+  if (data.review !== undefined) result.review = readBrowserReview(data.review, capture.activity_id, products.size);
+  return result;
 }
 
 export async function compareBrowserProducts(scope: AnfScope, preview: AnfPreview, activityId: string,

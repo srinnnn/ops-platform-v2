@@ -1,5 +1,5 @@
 import {anfApplication, requestAnf, type AnfScope, type AnfPreview} from './anfReview';
-import {checkBrowserPreview, type BrowserComparison} from './anfBrowserComparison';
+import {checkBrowserPreview, readBrowserReview, type BrowserComparison} from './anfBrowserComparison';
 import {ApiError} from './core';
 
 const shops = {
@@ -7,11 +7,12 @@ const shops = {
   HCO: {brand_id: 'ac21743329a6a4f80f7be4438c19c5ef', shop_id: 'HCO0S01'},
 };
 type Brand = keyof typeof shops;
-const stages = ['QUEUED','CHECK_LOGIN','LOGIN_REQUIRED','SHOP','ACTIVITY','READ','VERIFY','COMPLETED','FAILED'] as const;
+const runningStages = ['CHECK_LOGIN','LOGIN_REQUIRED','SHOP','ACTIVITY','READ','VERIFY'] as const;
+type InactiveStatus = 'QUEUED'|'COMPLETED'|'FAILED'|'CANCELLED';
 type Binding = {preparation_id: string; preview_sha256: string; activity_id: string};
 export type Job = Binding & {
-  brand: Brand; task_name: string; status: 'QUEUED'|'RUNNING'|'COMPLETED'|'FAILED';
-  stage: typeof stages[number]; claim_id?: string; read: number; total: number; result?: BrowserComparison;
+  brand: Brand; task_name: string; status: 'RUNNING'|InactiveStatus;
+  stage: typeof runningStages[number]|InactiveStatus; claim_id?: string; read: number; total: number; result?: BrowserComparison;
 };
 
 function path(brand: Brand) {
@@ -50,7 +51,12 @@ function readResult(raw: unknown, job: Binding & {total: number}): BrowserCompar
   });
   requireValid(new Set(sheets.map(s => s.sheet_name)).size === sheets.length &&
     sheets.every(s => s.backend_unique_count === sheets[0].backend_unique_count));
-  return {sheets, total: job.total};
+  const result: BrowserComparison = {sheets, total: job.total};
+  if (raw.review !== undefined) {
+    requireValid(sheets[0].backend_unique_count === job.total);
+    result.review = readBrowserReview(raw.review, job.activity_id, job.total);
+  }
+  return result;
 }
 
 function readJob(value: unknown, brand: Brand, binding?: Binding, summary = false): Job {
@@ -59,10 +65,9 @@ function readJob(value: unknown, brand: Brand, binding?: Binding, summary = fals
   requireValid(text(activity_id) && /^P[0-9]{1,79}$/.test(activity_id) &&
     text(preparation_id) && /^[\w-]{1,128}$/.test(preparation_id) &&
     text(preview_sha256) && /^[a-f0-9]{64}$/.test(preview_sha256) && text(task_name) &&
-    count(read) && count(total) && read <= total && total <= 100000 &&
-    (status === 'QUEUED' || status === 'RUNNING' || status === 'COMPLETED' || status === 'FAILED') &&
-    stages.some(item => item === stage) &&
-    (status === 'RUNNING' ? !['QUEUED','COMPLETED','FAILED'].includes(String(stage)) : stage === status));
+    count(read) && count(total) && read <= total && total <= 100000 && (status !== 'QUEUED' || total === 0) &&
+    (status === 'QUEUED' || status === 'RUNNING' || status === 'COMPLETED' || status === 'FAILED' || status === 'CANCELLED') &&
+    (status === 'RUNNING' ? runningStages.some(item => item === stage) : stage === status));
   if (binding) requireValid(preparation_id === binding.preparation_id &&
     activity_id === binding.activity_id && preview_sha256 === binding.preview_sha256);
   const job: Job = {brand, preparation_id, activity_id, preview_sha256, task_name, status, read, total, stage: stage as Job['stage']};
@@ -100,13 +105,17 @@ export async function listJobs(brand: Brand, signal: AbortSignal): Promise<Job[]
   return data.jobs.map(item => readJob(item, brand, undefined, true));
 }
 
-export async function jobRequest(brand: Brand, op: 'get'|'claim'|'progress'|'finish'|'fail',
+export async function jobRequest(brand: Brand, op: 'get'|'claim'|'progress'|'finish'|'fail'|'cancel'|'resume',
   body: Binding & {[key: string]: unknown}, signal: AbortSignal): Promise<Job> {
+  const {preparation_id, preview_sha256, activity_id} = body;
+  const payload = op === 'cancel' || op === 'resume' ? {preparation_id, preview_sha256, activity_id} : body;
   const data = op === 'get' ? await read(brand, signal, body.preparation_id, body.claim_id) :
     await requestAnf(path(brand), signal, {method: 'POST', headers: {'X-Anf-Job': op, 'Content-Type': 'application/json'},
-      body: JSON.stringify(body)});
+      body: JSON.stringify(payload)});
   signal.throwIfAborted();
   const job = readJob(data, brand, body);
+  if (op === 'cancel') requireValid(job.status === 'CANCELLED');
+  if (op === 'resume') requireValid(job.status === 'QUEUED');
   if (op === 'claim') {
     requireValid(record(data) && data.claim_id === body.claim_id && text(data.claim_id) && /^[a-f0-9]{32}$/.test(data.claim_id) && job.status === 'RUNNING');
     job.claim_id = data.claim_id;

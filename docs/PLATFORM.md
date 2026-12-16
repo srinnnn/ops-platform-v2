@@ -48,6 +48,9 @@ flowchart TD
   D -->|需要本机登录态| B["业务平台浏览器"]
   B -->|采集结果| D
   D -->|按契约交接| F
+  W <-->|AF/HCO 接单与回传| X["员工数字工作站 Chrome 插件"]
+  X <-->|在已有先锋工作台只读查询| B
+  W <-->|按本人权限提交与读取复查结果| F
   D -->|执行回报| R
   F -->|业务结果| R
   R -->|按权限读回| W
@@ -58,7 +61,7 @@ flowchart TD
 | --- | --- |
 | 登录与选范围 | 公司 UAC 验证身份，Core 匹配预先开通的员工，按品牌、应用、模块、操作和有效期判断权限。Portal 据此显示入口 |
 | 发起操作 | 简单查询或管理操作可直接返回。需要后台执行的业务保留任务与输入引用，按契约立即执行或排期 |
-| 选择执行位置 | 服务端可完成的计算交给业务服务。依赖员工本机浏览器和业务登录态的部分交给获准设备。混合流程由员工机采集、服务端校验计算 |
+| 选择执行位置 | 服务端可完成的计算交给业务服务。需要本机登录态时，按模块契约由获准员工机采集，或由 AF/HCO 活动复查插件在本人已登录的先锋工作台查询。服务端负责校验和业务计算 |
 | 回传与查看 | 执行方回报进度与产出，Core 协调通用状态和文件访问。员工在工作站读回结果，管理员按权限追溯。通知只辅助提醒。飞书个人关联由 Core 按已核实的人事工号和应用通讯录核对，不能扩大品牌、任务或文件访问范围 |
 | 处理中断 | 保留原任务、执行与回执关联，先核实实际结果。结果未知的写入不能盲目重放。授权、设备在线与业务完成分别判断 |
 
@@ -71,6 +74,7 @@ flowchart TD
 | Core | 统一管理员工、品牌、权限、任务生命周期、排期与派发、文件授权、操作回执和审计。通用状态与品牌业务结论分开保存和核对 | [Core 契约](../backend/docs/API_CONTRACT.md) · [数据库](../backend/docs/DATABASE.md) |
 | Functions 与业务模块 | 各域持有自己的业务模型、校验、计算与结果语义。按契约使用公共能力，不能直接修改 Core 权限表 | [业务契约](../functions/docs/API_CONTRACT.md) · [数据边界](DATABASE.md) |
 | Windows 员工机 | 本人设备绑定、连接、获准的本机执行与回传。中台身份与业务网站登录态分开，业务登录态保留在本机 | [客户端说明](../employee-agent/README.md) |
+| AF/HCO 活动复查插件 | 复用现有中台和先锋页面，不新增执行页。插件经中台页面领取任务、上报进度与证据，先锋登录信息留在浏览器。P4 按原表预览重算差异和活动交集，沿用原准备任务保存记录 | [插件说明](../frontend/anf-extension/README.md) · [查询范围](../frontend/anf-extension/PIONEER_API.md) |
 
 追踪一项工作时，先确定员工、品牌、应用与操作，再关联任务、各次执行、输入和结果文件、回执与审计。数据库结构按[迁移规则](../governance/zh-CN/migration.md)逐步升级。仓库只保留脱敏说明和证据引用。
 
@@ -102,6 +106,7 @@ flowchart TD
 | P2 素材处理 | 明确批次任务与单个文件的关系，记录处理结果及文件授权 | 核对批次结论、可下载产物及下载审计。文件数不能替代任务数 |
 | P3 预览与配置 | 区分只读查看、保存和获准执行，按契约记录动作、配置版本与回执 | 预览不能增加发布成功数。写入以读回的版本为准 |
 | P4 复查 | 关联采集执行、业务核验与结果归档。员工机与服务端沿用同一业务任务标识 | 分开核对执行状态、复核结论和文件。发现差异与执行失败分开表达 |
+| AF/HCO 插件复查 | P4 按本人、品牌、应用及店铺读回原任务，关联活动和原表预览 | 复查工作台和执行记录展示同一任务，不能重复计数。执行完成只表示已保存核对结果，优惠叠加和标签独立有效期仍待确认。管理统计范围见[接入清单](ADMIN-COVERAGE.md#anf-extension) |
 | 员工机与后台服务 | 设备上报授权范围内的状态，经业务契约回传执行结果。运行日志用于诊断，敏感信息脱敏 | 从任务追溯执行与回执。设备在线、请求返回成功都不能替代业务完成 |
 
 ### 接线与验证顺序
@@ -121,6 +126,7 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 | GitHub 来源 | 交付目标 | 如何确认运行版本 |
 | --- | --- | --- |
 | frontend/ | 公司 ops-portal | 公司提交、BEE 构建、镜像与实际副本 |
+| frontend/anf-extension/ | 随 Portal 下载页分发的 Chrome 插件 | 分别核对源码生成的包、下载地址、实际下载摘要与 Chrome 加载版本 |
 | backend/ | 公司 ops-core | 同上，另核对数据库迁移兼容性 |
 | functions/ | 公司 ops-p1-data | 另核对实际启用的业务域、入口和依赖 |
 | employee-agent/ | Windows 安装包 | 源码、安装包摘要、协议和本机运行版本 |
@@ -144,7 +150,7 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 
 One employee workspace serves authorized brands and applications. Superadmins manage access and trace operations. Deliver one complete workflow first, then reuse proven capabilities for the next brand. Keep infrastructure proportional to measured needs.
 
-P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Use a bound Windows device for authorized work requiring a local browser session. Server-side processing can run independently or complete a hybrid flow.
+P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Authorized collection can use a bound Windows device or, for AF/HCO activity reviews, a Chrome extension that uses existing Portal and Pioneer tabs. P4 computes the review results. Server-side processing can run independently or complete a hybrid flow.
 
 The monorepo feeds separate Portal, Core and Functions builds and a Windows installer. Verify deployed versions independently of main. Update this guide with lasting changes to direction, ownership, runtime or deployment. Keep incident details and progress in task records. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
 

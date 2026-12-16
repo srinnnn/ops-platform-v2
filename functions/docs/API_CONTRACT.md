@@ -12,6 +12,10 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # API 契约状态
 
+## AF / HCO 活动复查（本地候选）
+
+本人在授权范围使用 GET 或 POST `/api/p4/v1/anf/browser-comparisons`。原任务、活动和预览摘要共同绑定一次核对。仅当前领取者能上报进度和完成结果。等待和执行中的任务可以取消，失败后可在原任务恢复，新领取会排除旧领取标识。完成时检查分页及商品唯一性，复核活动时间与共同商品，保存结果供本人查阅。仅凭时间重叠、商品交集或展示标签无法确认优惠叠加，结果不作为员工机正式结论。
+
 ## 上海 SIT P4 停止回执就绪状态
 
 `GET /api/health` 兼容既有探针。上海 SIT 的 `first-pilots-shanghai-sit` 配置显式启用 `OPS_P4_REQUIRE_PORTABLE_PROOF=0` 或 `1` 时，HTTP 200 保留 `status` 和 `service`，增加 `portable_stop_proof`，其 `anf`、`hco`、`bape` 字段均为布尔值。品牌已配置试点，且该品牌的每个已登记应用与店铺范围均有可用的停止回执验签配置时，对应字段为 `true`。该接口只读出 P4 服务端配置状态。默认响应继续为 `{"status":"ok","service":"p4"}`。

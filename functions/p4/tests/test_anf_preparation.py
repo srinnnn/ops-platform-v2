@@ -846,11 +846,169 @@ def job_get(client, params, tid=None):
 
 @pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
 class TestBrowserJobs:
+    @pytest.mark.parametrize('running', [False, True])
+    def test_cancel_owned_job_is_final_and_idempotent(self, json_core_stored_api, running):
+        client, workspace, _, _, _, _ = json_core_stored_api
+        params, binding = browser_request(client)
+        capture = binding.pop('capture')
+        capture['first_codes'][1] = capture['pages'][0]['codes'][1] = 'OTHER'
+        tid = binding['preparation_id']
+        job_post(client, params, 'create', binding, task_name='取消核对').raise_for_status()
+        worker = dict(**binding, claim_id='a'*32)
+        if running:
+            job_post(client, params, 'claim', worker).raise_for_status()
+            job_post(client, params, 'progress', worker, stage='READ', read=2, total=3).raise_for_status()
+        for action in ('cancel', 'resume'):
+            assert job_post(client, params, action, worker).status_code == 422
+            assert job_post(client, params, action, binding, activity_id='P2').status_code == 409
+            assert job_post(client, params, action, binding, preview_sha256='f'*64).status_code == 409
+            client.cookies.set(SESSION, 'different-employee')
+            assert job_post(client, params, action, binding).status_code == 404
+            client.cookies.set(SESSION, 'employee-one')
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        cancelled = job_post(client, params, 'cancel', binding).json()
+        assert cancelled['status'] == cancelled['stage'] == 'CANCELLED'
+        assert cancelled['read'] == (2 if running else 0) and 'result' not in cancelled
+        snapshot = workspace.state.get(tid)
+        assert 'claim_digest' not in snapshot['_browser_job']
+        assert job_post(client, params, 'cancel', binding).json() == cancelled
+        assert job_get(client, params, tid).json() == cancelled
+        assert job_get(client, params).json() == {'jobs': [cancelled]}
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        assert job_post(client, params, 'claim', worker).status_code == 409
+        assert job_post(client, params, 'progress', worker, stage='READ').status_code == 409
+        assert job_post(client, params, 'fail', worker, stage='FAILED').status_code == 409
+        assert job_post(client, params, 'finish', worker, capture=capture).status_code == 409
+        assert workspace.state.get(tid) == snapshot
+
+    def test_cancel_and_finish_cannot_both_win(self, stored_api):
+        from concurrent.futures import ThreadPoolExecutor
+        client, _, workspace, _ = stored_api
+        params, binding = browser_request(client)
+        capture = binding.pop('capture')
+        capture['first_codes'][1] = capture['pages'][0]['codes'][1] = 'OTHER'
+        tid = binding['preparation_id']
+        job_post(client, params, 'create', binding, task_name='取消与完成').raise_for_status()
+        worker = dict(**binding, claim_id='a'*32)
+        job_post(client, params, 'claim', worker).raise_for_status()
+        revision = workspace.state.get(tid)['revision']
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cancel = pool.submit(job_post, client, params, 'cancel', binding)
+            finish = pool.submit(job_post, client, params, 'finish', worker, capture=capture)
+        responses = [cancel.result(), finish.result()]
+        assert sorted(r.status_code for r in responses) == [200, 409]
+        winner, = [r.json() for r in responses if r.is_success]
+        assert job_get(client, params, tid).json() == winner
+        assert ('result' in winner) == (winner['status'] == 'COMPLETED')
+        assert workspace.state.get(tid)['revision'] == revision + 1
+
+    def test_resume_same_preparation_rejects_stale_claim_and_archives_evidence(self, json_core_stored_api):
+        client, workspace, files, rows, _, _ = json_core_stored_api
+        params, binding = browser_request(client, 'HCO')
+        capture = binding.pop('capture')
+        tid = binding['preparation_id']
+        queued = job_post(client, params, 'create', binding, task_name='恢复核对').json()
+        old = dict(**binding, claim_id='a'*32)
+        job_post(client, params, 'claim', old).raise_for_status()
+        job_post(client, params, 'progress', old, stage='READ', read=7600, total=8137).raise_for_status()
+        job_post(client, params, 'fail', old, stage='FAILED').raise_for_status()
+        assert job_post(client, params, 'cancel', binding).status_code == 409
+        task = rows[params['brand_id'], tid]['payload']['task']
+        entry, = task['_preparation_results'].values()
+        original = entry['parsed'][0]['codes'][0]
+        entry['parsed'][0]['codes'][0] = 'CHANGED'
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        entry['parsed'][0]['codes'][0] = original
+        assert job_post(client, params, 'resume', binding).json() == queued
+        saved = workspace.state.get(tid)
+        attempt, = saved['_browser_job']['failed_attempts']
+        assert attempt['read'] == 7600 and attempt['total'] == 8137
+        assert 'claim_digest' not in saved['_browser_job'] and 'failed_attempts' not in queued
+        assert job_post(client, params, 'resume', binding).json() == queued
+        assert job_post(client, params, 'claim', old).status_code == 409
+        assert workspace.state.get(tid) == saved
+        worker = dict(**binding, claim_id='b'*32)
+        job_post(client, params, 'claim', worker).raise_for_status()
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        assert job_post(client, params, 'fail', old, stage='FAILED').status_code == 409
+        assert job_post(client, params, 'progress', old, stage='READ').status_code == 409
+        capture['first_codes'][1] = capture['pages'][0]['codes'][1] = 'OTHER'
+        target = dict(id=binding['activity_id'], start='2026-12-01 00:00:00', end='2026-12-31 23:59:59',
+                      label='示例', sharable=True, shareType='PRICE', kind=2, all_products=False)
+        peer = dict(target, id='P2', codes=['OTHER', 'X'])
+        capture['evidence'] = dict(target=target, peers=[peer], list_total=2, elapsed_ms=1024)
+        assert job_post(client, params, 'finish', old, capture=capture).status_code == 409
+        done = job_post(client, params, 'finish', worker, capture=capture).json()
+        assert done['status'] == 'COMPLETED' and done['total'] == done['read'] == 3
+        review = done['result']['review']
+        assert review['activity'] == target and review['label_validity'] == 'UNCONFIRMED'
+        overlap, = review['overlaps']
+        assert overlap['same_label'] and overlap['shared_count'] == 1
+        assert overlap['rule_status'] == 'REVIEW_REQUIRED' and 'codes' not in overlap
+        assert job_post(client, params, 'finish', worker, capture=capture).json() == done
+        assert job_post(client, params, 'cancel', binding).status_code == 409
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        assert job_get(client, params, tid).json() == done
+        assert job_get(client, params).json() == {'jobs': [{k: v for k, v in done.items() if k != 'result'}]}
+        assert files.uploads == files.reads == len(rows) == 1
+
+    def test_unique_spus_and_complete_pages_before_comparison(self, stored_api, monkeypatch):
+        import asyncio
+
+        client, _, workspace, _ = stored_api
+        params, binding = browser_request(client, 'HCO')
+        capture = binding.pop('capture')
+        tid = binding['preparation_id']
+        job_post(client, params, 'create', binding, task_name='商品核对').raise_for_status()
+        worker = dict(**binding, claim_id='b'*32)
+        job_post(client, params, 'claim', worker).raise_for_status()
+        revision = workspace.state.get(tid)['revision']
+        codes = ['SYNTHETIC01', 'SYNTHETIC02'] + [f'SPU{i}' for i in range(8135)]
+        pages = [dict(number=i//100 + 1, codes=codes[i:i+100]) for i in range(0, len(codes), 100)]
+        capture.update(total=len(codes), pages=pages, first_codes=codes[:100], last_codes=codes[8100:])
+        compare = anf_preparation.compare_preview
+        calls = []
+
+        def verify_worker(entry, products):
+            with pytest.raises(RuntimeError):
+                asyncio.get_running_loop()
+            assert products == codes
+            calls.append(len(products))
+            return compare(entry, products)
+
+        monkeypatch.setattr(anf_preparation, 'compare_preview', verify_worker)
+        def middle_page(replacement):
+            changed = pages.copy()
+            changed[75] = dict(number=76, codes=replacement)
+            return changed
+
+        for override in (
+            dict(pages=middle_page([codes[7501], *codes[7501:7600]])),
+            dict(pages=middle_page([codes[7499], *codes[7501:7600]])),
+            dict(pages=middle_page(codes[7500:7599])),
+            dict(pages=pages[:76], last_codes=pages[75]['codes']),
+            dict(first_codes=capture['first_codes'][::-1]),
+            dict(last_codes=capture['last_codes'][::-1]),
+            dict(total=len(codes)-1),
+        ):
+            response = job_post(client, params, 'finish', worker, capture={**capture, **override})
+            assert response.status_code == 409 and response.json()['detail'] == 'BROWSER_CAPTURE_INCOMPLETE'
+        assert not calls and workspace.state.get(tid)['revision'] == revision
+        response = job_post(client, params, 'finish', worker, capture=capture)
+        assert response.status_code == 200, response.text
+        assert calls == [len(codes)]
+        result = job_get(client, params, tid).json()
+        assert result == response.json() and result['status'] == 'COMPLETED'
+        sheet, = result['result']['sheets']
+        assert sheet['backend_unique_count'] == len(codes) and sheet['matched_count'] == 2
+        assert sheet['file_duplicates'] == {'SYNTHETIC02': 2} and not sheet['backend_duplicates']
+
     @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
     def test_independent_job_core_roundtrip(self, json_core_stored_api, brand):
         client, workspace, files, rows, requests, _ = json_core_stored_api
         params, binding = browser_request(client, brand)
         capture = binding.pop('capture')
+        capture['first_codes'][1] = capture['pages'][0]['codes'][1] = 'OTHER'
         tid = binding['preparation_id']
         task = dict(**binding, task_name='商品核对')
         submitted = job_post(client, params, 'create', task)
@@ -952,6 +1110,9 @@ class TestBrowserJobs:
         assert job_post(client, params, 'finish', binding, capture=capture, claim_id=claim_id).status_code == 409
         assert job_post(client, params, 'claim', binding, claim_id='c'*32).status_code == 409
         assert workspace.state.get(tid)['preparation_state'] == 'DRAFT'
+        assert job_post(client, params, 'resume', binding).json() == queued
+        assert job_post(client, params, 'claim', binding, claim_id=claim_id).status_code == 409
+        assert job_post(client, params, 'claim', binding, claim_id='c'*32).json()['status'] == 'RUNNING'
 
     def test_browser_and_employee_cannot_share_preparation(self, stored_api):
         client, _, workspace, _ = stored_api

@@ -273,7 +273,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     </div>
     {flow&&!openTask&&task&&(!managed||!settingsReady)&&<button className="dw-button" disabled={busy} onClick={async()=>{if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);try{const scope={employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,controller.signal);const current=await confirmReviewTask(scope,task,controller.signal);if(!controller.signal.aborted){setTask(current);setConfirmedExecution(executionKey(current));setSettingError(undefined);if(!managed)flow.onSubmitted?.();}}catch(e){if(controller.signal.aborted)return;if(e instanceof TaskStepNotApplied)setSettingError({execution:executionKey(task),step:e.step});setMessage((e as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}}}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
     {canCreate&&!openTask&&<form id="pilot-create" className="pilot-form" hidden={section!=='create'} onSubmit={submit}>
-      <h3>{nespresso?'导入报名价表':aape||bape?'导入目标价表':'导入复查原表'}</h3>
+      <h3>{nespresso?'雀巢 Nespresso · 导入报名价表':aape?'AAPE · 导入目标价表':bape?'导入目标价表':'导入复查原表'}</h3>
       <label>店铺<select disabled={busy} value={shop} onChange={event=>{setShop(event.target.value);setPreview(null);setInspection(null);}} required>
         <option value="">选择已登记店铺</option>{shops.map(item=><option key={item.shop_id} value={item.shop_id}>{item.label||item.shop_id}</option>)}
       </select></label>

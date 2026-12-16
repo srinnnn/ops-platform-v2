@@ -18,6 +18,18 @@ URL = ('ops-p4-review://start?brand_id=e4df136a99874a164cf5910e8f8921c9'
 
 
 class ReviewWindowTests(unittest.TestCase):
+    def test_panel_names_cover_all_collectors_and_switch_between_tasks(self):
+        from review_link import BRANDS, COLLECTOR_BRANDS, MANAGED_APPS
+        self.assertEqual(set(review_window.APPLICATION_NAMES), set(COLLECTOR_BRANDS) | MANAGED_APPS)
+        self.assertEqual({review_window.BRAND_NAMES[key] for key in BRANDS}, {'AF', 'HCO'})
+        panel = Mock()
+        for application, expected in [('p4-biore-review', '碧柔'), ('p4-aape-price-verification', 'AAPE'),
+                                      ('p4-nespresso-price-review', '雀巢 Nespresso')]:
+            scope = dict(brand_id=COLLECTOR_BRANDS.get(application, 'a' * 32),
+                         application_id=application, task_id='b' * 32)
+            review_window.TaskPanel.display(panel, scope, 'automatic')
+            panel.heading.set.assert_called_with(expected + ' 复查 · 正在执行已确认的任务')
+
     def test_launch_retries_share_budget_and_preserve_one_child(self):
         busy = OSError()
         busy.winerror = 32

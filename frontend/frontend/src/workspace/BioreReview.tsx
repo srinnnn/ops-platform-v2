@@ -491,7 +491,7 @@ export default function BioreReview({ employee, canCreate, suspended = false, in
         !['AWAITING_UPLOAD','AWAITING_CONFIRMATION'].includes(reviewState(detail) ?? ''))}>
       <header className="biore-heading">
         <h3>碧柔 P4 复查</h3>
-        <p>核对促销机制、查看复查结果和归档文件。</p>
+        <p>系统仅自动核对价格和订单加赠。即使两项一致，整体仍为“待确认”，请人工核对优惠券、库存和固定赠品。</p>
       </header>
       {pending && (!linkedTask || linkedTask === pending || pending === 'storage-unavailable') && (
         <div className="biore-feedback" role="status">

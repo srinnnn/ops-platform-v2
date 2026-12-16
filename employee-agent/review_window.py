@@ -7,7 +7,22 @@ import time
 from urllib.parse import urlencode
 import subprocess
 
-from review_link import validate_native_review_link
+from review_link import COLLECTOR_BRANDS, validate_native_review_link
+
+APPLICATION_NAMES = {
+    'p4-biore-review': '碧柔',
+    'p4-aape-price-verification': 'AAPE',
+    'p4-nespresso-price-review': '雀巢 Nespresso',
+    'p4-bape-price-verification': 'BAPE',
+    'p4-rapido-review': 'Rapido',
+    'p4-columbia-review': 'Columbia',
+    'rituals-price-audit': 'Rituals',
+}
+BRAND_NAMES = {
+    'e4df136a99874a164cf5910e8f8921c9': 'AF',
+    'ac21743329a6a4f80f7be4438c19c5ef': 'HCO',
+    **{brand: APPLICATION_NAMES[app] for app, brand in COLLECTOR_BRANDS.items()},
+}
 
 STATES = {
     'checking': ('正在检查客户端', '正在核对本机配置和复查组件，请稍候。'),
@@ -275,12 +290,7 @@ class TaskPanel:
             return
         self.scope = scope
         self.brand = scope['brand_id']
-        brand = {'e4df136a99874a164cf5910e8f8921c9': 'AF', 'ac21743329a6a4f80f7be4438c19c5ef': 'HCO',
-                 'b3fcfcc319ba669fae2a92780cc62601': 'BAPE', '842552234f8c9496f6c55ba2359ae221': 'Rapido',
-                 '44fb5b8cf9f4700a8ca57bd06605377e': 'Columbia',
-                 '6fda585d42e1e842fcdc26a34888c3be': 'Rituals'}.get(scope['brand_id'], '员工机')
-        if scope.get('application_id') == 'p4-aape-price-verification':
-            brand = 'AAPE'
+        brand = APPLICATION_NAMES.get(scope.get('application_id')) or BRAND_NAMES.get(self.brand, '员工机')
         label, hint = STATES[stage]
         self.dismissible = stage in TERMINAL and stage != 'unknown'
         self.links.set_item_enabled(2, self.dismissible)

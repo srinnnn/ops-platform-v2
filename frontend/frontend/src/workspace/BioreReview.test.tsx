@@ -94,6 +94,31 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it('shows source upload only on the current employee’s server task and clears the file on a standard change', async () => {
+  let detail = {...row, calculation_owner:'functions', standard_sha256:standard.sha256, execution_state:'PREPARED'};
+  const transport = vi.fn((path:string, opts:RequestInit) => {
+    const url = new URL(path,'https://portal.invalid');
+    if (url.pathname.endsWith('/review-1')) return resolveJson(detail);
+    return preparation(url, opts.method) ?? resolveJson({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  const page = (person:string) => <MemoryRouter initialEntries={['/workspace/create?task_entry=biore&task_id=review-1']}>
+    <BioreReview employee={person} canCreate onDenied={vi.fn()} />
+  </MemoryRouter>;
+  const view = render(page(employee));
+  const input = await screen.findByLabelText(/选择千牛/);
+  fireEvent.change(input, {target:{files:[new File(['{}'],'receipt.json')]}});
+  const submit = () => screen.getByRole('button', {name:'提交回执并核对'}) as HTMLButtonElement;
+  expect(submit().disabled).toBe(false);
+  detail = {...detail, standard_sha256:'f'.repeat(64)};
+  fireEvent.click(screen.getByRole('button',{name:'刷新任务详情'}));
+  await waitFor(() => expect(submit().disabled).toBe(true));
+  view.rerender(page('other-employee'));
+  expect(screen.queryByLabelText(/选择千牛/)).toBeNull();
+  await screen.findByText('任务详情无法读取，请核对任务和访问权限。');
+  expect(transport.mock.calls.some(([url]) => url.includes('/source-review'))).toBe(false);
+});
+
 it.each(['disconnect', 'conflict'])(
   'recovers confirmation after %s and remount using only the original task',
   async (failure) => {

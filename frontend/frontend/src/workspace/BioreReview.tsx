@@ -577,10 +577,11 @@ export default function BioreReview({ employee, canCreate, suspended = false, in
             </button>
           </header>
           {detailMessage && <p className="biore-list-feedback" role="status">{detailMessage}</p>}
-          {detail && detail.task_id === selected && (
+          {detail && detail.task_id === selected && detail.employee_id === employee && (
             <>
               {detail.calculation_owner === 'functions' && detail.standard_sha256 ?
-                <BioreSourceReview key={detail.task_id} task={detail} canWrite={canCreate && !suspended} onDenied={onDenied}/> :
+                <BioreSourceReview key={JSON.stringify([employee, detail.task_id, detail.standard_sha256])}
+                  task={detail} canWrite={canCreate && !suspended} onDenied={onDenied}/> :
                 <ExecutionProgress state={reviewState(detail)} />}
               {reviewState(detail) === 'WAITING_LOGIN' && <p role="status">请在员工电脑完成对应渠道的登录。助手会继续当前任务，本页自动更新进度。</p>}
               {reviewState(detail) === 'UNKNOWN' && <p role="status">执行结果仍待核实。请查看本次任务的采集记录和证据。</p>}

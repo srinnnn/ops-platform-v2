@@ -64,7 +64,7 @@ type reviewCollectionPublic struct {
 	DeliveryFinishedAt  *time.Time               `json:"deliveryFinishedAt"`
 }
 type reviewCollectionItem struct {
-	bioreSource         bioreOriginal
+	bioreSource         bioreOriginal            `json:"-"`
 	TaskID              string                   `json:"task_id"`
 	EmployeeID          string                   `json:"employee_id"`
 	BrandID             string                   `json:"brand_id"`

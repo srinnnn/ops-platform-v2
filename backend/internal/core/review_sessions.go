@@ -73,7 +73,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	if !validID(b.BrandID) || !validID(b.TaskID) || !validReviewSessionProof(b.Challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if !additionalReviewApplication(b.ApplicationID) || !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) {
+	if b.ApplicationID == nespressoReviewApp || !additionalReviewApplication(b.ApplicationID) || !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if err := a.requirePortableReviewTrust(b.BrandID, b.ApplicationID); err != nil {

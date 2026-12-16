@@ -8,6 +8,10 @@ import (
 // These are the additional Functions consumers of the Shanghai private listener.
 // The existing Core handlers still check the employee or workload and task owner.
 func additionalCallbackWorkspace(s taskWorkspaceScopeKey) bool {
+	if s.module == "P4" && s.application == nespressoReviewApp {
+		shop, _ := registeredPilotShop(s.brand, s.application)
+		return shop != ""
+	}
 	switch s {
 	case bioreWorkspaceScope,
 		taskWorkspaceScopeKey{"P1", bioreDailyApp, bioreToolkitBrand},

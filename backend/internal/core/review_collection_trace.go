@@ -26,7 +26,7 @@ func verifyReviewArchive(db *gorm.DB, s workspaceScope, item *reviewCollectionIt
 		return nil
 	}
 	trusted := item.BindingState == "BOUND" && item.SourceState == "AVAILABLE"
-	verified := trusted && (s.app != ritualsPriceAuditApp || item.FileArchive.State == "VERIFIED")
+	verified := trusted && ((s.app != ritualsPriceAuditApp && s.app != nespressoReviewApp) || item.FileArchive.State == "VERIFIED")
 	for _, phase := range []*reviewCollectionArchivePhase{&item.FileArchive.Inputs, &item.FileArchive.Output} {
 		valid := trusted && phase.State == "VERIFIED" && len(phase.Files) > 0
 		for _, f := range phase.Files {

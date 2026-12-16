@@ -9,7 +9,7 @@ function log(message){$('events').textContent+=new Date().toLocaleString('zh-CN'
 function message(type,extra={}){return new Promise((resolve,reject)=>chrome.runtime.sendMessage({target:'p4-collector',type,task_id:taskId,...extra},reply=>{
   if(chrome.runtime.lastError||!reply?.ok)reject(Error(reply?.error||'采集状态未确认，请从原任务恢复'));else resolve(reply.value);
 }));}
-function show(task){$('result').hidden=false;$('summary').textContent='中台复核：'+(task.review_result?.outcome||'结果待确认');$('status').textContent='采集已回传，中台任务已保存。';}
+function show(task){$('result').hidden=false;$('summary').textContent='中台复核：'+({PASS:'通过',FAIL:'未通过',INCOMPLETE:'复核不完整'}[task.review_result?.outcome]||'结果待确认');$('status').textContent='采集已回传，中台任务已保存。';}
 function renderCoupon(state){
   $('status').textContent=state.phase||'采集状态待确认';$('events').textContent=(state.logs||[]).join('\n');
   if(state.receipt)show(state.receipt);
@@ -24,6 +24,7 @@ async function init(){
   context=await collectorContext(TOOL,taskId);if(!context||!Object.hasOwn(names,context.operation))throw Error('采集任务类型未确认');
   if(TOOL==='columbia'&&!['web','coupon'].includes(context.operation))throw Error('本任务由中台处理，无需员工机采集。');
   $('title').textContent=names[context.operation];$('brand').textContent=TOOL==='rapido'?'RAPIDO 任务采集':'哥伦比亚任务采集';
+  if(typeof document!=='undefined')document.title=$('brand').textContent+' · '+names[context.operation]+' · 员工工作站';
   $('controls').hidden=false;$('status').textContent='任务已确认，请选择本次采集来源。';
   if(TOOL==='rapido'&&context.operation==='coupon'){
     $('run').onclick=()=>run(async()=>{await message('START');renderCoupon(await message('STATE'));});

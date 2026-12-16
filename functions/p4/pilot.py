@@ -29,7 +29,7 @@ from .review_result_schema import ReviewResult
 from .stop_proof import MAX_PROOF_BYTES, StopProofVerifier, strict_json, utc_datetime
 
 PREFIX = "/api/p4/v1"
-APPS = {"anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review", "rituals": "rituals-price-audit"}
+APPS = {"nespresso": "p4-nespresso-price-review", "anf": "p4-anf-hco-review", "bape": "p4-bape-price-verification", "rapido": "p4-rapido-review", "columbia": "p4-columbia-review", "rituals": "rituals-price-audit"}
 OPERATIONS = {"anf": "activity_review", "bape": "price_review"}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SHA = re.compile(r"[a-f0-9]{64}")
@@ -135,9 +135,14 @@ class Workspace:
                 key in self.scopes
                 or not all(isinstance(v, str) and v.strip() for v in key)
                 or key[1] != APPS.get(tool)
-                or brand not in {"anf": ("ANF", "HCO"), "bape": ("BAPE",), "rapido": ("RAPIDO",), "columbia": ("Columbia",), "rituals": ("Rituals",)}.get(tool, ())
+                or brand not in {"nespresso": ("Nespresso",), "anf": ("ANF", "HCO"), "bape": ("BAPE",), "rapido": ("RAPIDO",), "columbia": ("Columbia",), "rituals": ("Rituals",)}.get(tool, ())
             ):
                 raise ValueError("INVALID_P4_PILOT_SCOPE")
+            if tool == "nespresso":
+                from .nespresso_routes import validate_scope
+                validate_scope(row)
+                if not enrolled_review_profile or workspace_clients is None or not self.stop_proof_verifier.supports(row):
+                    raise ValueError("NESPRESSO_ENROLLED_WORKSPACE_REQUIRED")
             if tool == "rituals":
                 from .rituals_enrollment import validate_scope
                 validate_scope(row)
@@ -180,6 +185,9 @@ class Workspace:
         return self.af_hco_review_only or self.enrolled_review_profile and application == APPS['anf']
 
     def require_profile_task(self, task):
+        if task.get("tool") == "nespresso":
+            from .nespresso_routes import validate_task
+            validate_task(task)
         if task.get("tool") == "rituals":
             from .rituals_enrollment import validate_task
             validate_task(self, task)
@@ -245,6 +253,8 @@ class Workspace:
 
     def original(self, request, tid, content, name):
         task = self.owned(request, tid, "execute")
+        if task["tool"] == "nespresso":
+            raise HTTPException(409, "NESPRESSO_FROZEN_INPUT")
         if task["tool"] == "rituals":
             raise HTTPException(409, "RITUALS_STANDARD_ALREADY_FROZEN")
         if task.get("preparation_state") is not None:
@@ -353,6 +363,10 @@ class Workspace:
             # can reach a read response; GET never persists this recovered ID.
             task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
+        if task["tool"] == "nespresso" and task.get("_nespresso_binding"):
+            from .rituals_enrollment import lease_binding
+            if task["_nespresso_binding"] != lease_binding(lease):
+                raise HTTPException(409, "NESPRESSO_LEASE_CHANGED")
         if task["tool"] == "rituals" and "_rituals_index" in task:
             from .rituals_enrollment import lease_binding
             plan = task["_rituals_index"]
@@ -406,7 +420,7 @@ class Workspace:
         snapshot = self.state.snapshot(task)
         files = snapshot["output"]["files"]
         receipt, result = task.get("result_receipt"), task.get("result")
-        brand_collector = task['tool'] in ('rapido', 'columbia', 'rituals')
+        brand_collector = task['tool'] in ('rapido', 'columbia', 'rituals', 'nespresso')
         if brand_collector:
             from .collector_stop_receipts import collector_run_id
             public = self.public(task)
@@ -528,6 +542,12 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         owner = authority.employee(request, brand_id, application_id, "view")
         shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
         result=workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+        if application_id == APPS["nespresso"]:
+            from .rituals_enrollment import employee_view
+            result["items"] = [employee_view(workspace.executions, request, row, summary=True)
+                               for row in result["items"] if row.get("summary_version") == "p4-review-v2"
+                               and row.get("tool") == "nespresso" and row.get("operation") == "price_review"]
+            return result
         if application_id == APPS["rituals"]:
             from .rituals_enrollment import employee_view
             result["items"] = [employee_view(workspace.executions, request, row, summary=True)
@@ -572,6 +592,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.get(PREFIX + "/tasks/{tid}/input")
     def task_input(request: Request, tid: str):
         task = workspace.leased(request, tid)
+        if task["tool"] == "nespresso":
+            raise HTTPException(409, "NESPRESSO_FROZEN_INPUT")
         if task["tool"] == "rituals":
             raise HTTPException(409, "RITUALS_DEVICE_INPUT_REQUIRED")
         result = workspace.public(task)
@@ -670,6 +692,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.get(PREFIX + "/tasks/{tid}/input/content")
     def source(request: Request, tid: str):
         task = workspace.leased(request, tid)
+        if task["tool"] == "nespresso":
+            raise HTTPException(409, "NESPRESSO_FROZEN_INPUT")
         if task["tool"] == "rituals":
             raise HTTPException(409, "RITUALS_DEVICE_INPUT_REQUIRED")
         if workspace.service is None:
@@ -689,7 +713,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.post(PREFIX + "/tasks/{tid}/results")
     def results(request: Request, tid: str, form: Result):
         task = workspace.leased(request, tid)
-        if task["tool"] in ("bape", "rapido", "columbia", "rituals"):
+        if task["tool"] in ("bape", "rapido", "columbia", "rituals", "nespresso"):
             raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         details = form.details
         if (
@@ -773,7 +797,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         request: Request, tid: str, x_p4_filename: str = Header(), x_p4_sha256: str = Header()
     ):
         task = await run_in_threadpool(workspace.leased, request, tid)
-        if task["tool"] in ("bape", "rapido", "columbia", "rituals"):
+        if task["tool"] in ("bape", "rapido", "columbia", "rituals", "nespresso"):
             raise HTTPException(403, task["tool"].upper() + "_SERVER_COMPUTATION_REQUIRED")
         result = task.get("result")
         if not result:
@@ -805,7 +829,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         snapshot = workspace.state.retry(task, ServiceFileArchive(workspace.service))
         if any(snapshot[phase]["state"] == "PENDING" for phase in ("inputs", "output")):
             raise HTTPException(503, "FILE_RECEIPT_PENDING")
-        if task["tool"] == "rituals":
+        if task["tool"] in ("rituals", "nespresso"):
             return workspace.detail(request, tid)
         return workspace.public(workspace.require_tool(tid))
 
@@ -837,7 +861,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         for archive in archives:
             for item in archive["files"]:
                 if item.get("file_id") == file_id:
-                    if (task["tool"] == "rituals" and archive is snapshot["output"]
+                    if (task["tool"] in ("rituals", "nespresso") and archive is snapshot["output"]
                             and not workspace.executions.project(request, task).get("result")):
                         raise HTTPException(409, "OUTPUT_RECEIPT_PENDING")
                     return task, item
@@ -868,6 +892,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         install_bape_routes(app)
         if any(row["tool"] == "rituals" for row in workspace.scopes.values()):
             from .rituals_enrollment import install
+            install(app, workspace, PREFIX, read_body)
+        if any(row["tool"] == "nespresso" for row in workspace.scopes.values()):
+            from .nespresso_routes import install
             install(app, workspace, PREFIX, read_body)
         from .brand_review import install_brand_routes
         install_brand_routes(app)

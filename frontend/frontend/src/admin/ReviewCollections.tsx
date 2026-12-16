@@ -3,7 +3,7 @@ import {coreRequest} from '../api/core';
 import type {OutcomeScope} from '../api/businessOutcomes';
 
 import {isRituals,ritualsApp as rituals,stages} from '../workspace/rituals/task';
-const applications={'p4-bape-price-verification':'BAPE 商品复查','p4-rapido-review':'Rapido 商品复查','p4-columbia-review':'Columbia 商品复查',[rituals]:'Rituals 上新价格复查'};
+const applications={'p4-nespresso-price-review':'雀巢报名价格复查','p4-bape-price-verification':'BAPE 商品复查','p4-rapido-review':'Rapido 商品复查','p4-columbia-review':'Columbia 商品复查',[rituals]:'Rituals 上新价格复查'};
 type Item={task_id:string;brand_id:string;application_id:string;employee_id:string;state:string;operation:string;shop_id:string;outcome:'PASS'|'FAIL'|'UNKNOWN'|'INCOMPLETE';file_archive?:{state:string};binding_state:string;collection?:{state?:string};timing?:{executionMs?:number|null;deliveryMs?:number|null}};
 type Page={source_state:string;items:Item[];next_cursor:string|null};
 type Summary={source_state:string;total:number|null;outcomes:{PASS:number;FAIL:number;UNKNOWN:number;INCOMPLETE?:number};exception_count:number|null;archive_verified?:number|null;collection_complete?:number|null;result_count?:number|null};

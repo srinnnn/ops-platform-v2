@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "125",
+  "version": "2.1.4.6",
+  "permissions": [
+    "storage",
+    "debugger",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://*.taobao.com/*",
+    "https://*.tmall.com/*",
+    "https://*.alibaba.com/*"
+  ],
+  "name": "雀巢 · 淘宝直播只读采集",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none';"
+  }
+}

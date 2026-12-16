@@ -9,9 +9,9 @@ import (
 
 // An expired execution binding is never renewed by this read. Only a previously
 // closed, still attributable result can be read after its active window ends.
-func (a *App) ritualsExecutionReceipt(tx *gorm.DB, p Principal, task string) (any, error) {
+func (a *App) scopedReviewReceipt(tx *gorm.DB, p Principal, brand, app, task string) (any, error) {
 	service := a.Config.SharedWorkload.ServiceID
-	scope := workspaceScope{service: service, module: "P4", brand: ritualsPriceAuditBrand, app: ritualsPriceAuditApp}
+	scope := workspaceScope{service: service, module: "P4", brand: brand, app: app}
 	denied := fail("PERMISSION_DENIED", 403)
 	if !ritualsTaskID.MatchString(task) {
 		return nil, denied

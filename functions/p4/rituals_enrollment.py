@@ -93,7 +93,7 @@ def employee_view(executions, request, task, *, summary=False):
     if summary and (not task.get("execution_id") or not task.get("dispatch_issued_at")
                     or archive["state"] != "VERIFIED"):
         return row
-    if not summary and not task.get("collection_issued_at"):
+    if not summary and task["tool"] == "rituals" and not task.get("collection_issued_at"):
         return row
     attempt = task.get("_execution_submission")
     try:

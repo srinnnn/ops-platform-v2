@@ -9,6 +9,7 @@ const registeredReviews = [
   ['44fb5b8cf9f4700a8ca57bd06605377e','p4-columbia-review','columbia'],
 ] as const;
 export function registeredReviewTool(brand:unknown,application:unknown) {
+  if(application==='p4-nespresso-price-review'&&typeof brand==='string'&&/^[0-9a-f]{32}$/.test(brand)&&!registeredReviews.some(([id])=>id===brand)) return 'nespresso' as const;
   return registeredReviews.find(row=>row[0]===brand&&row[1]===application)?.[2] ?? null;
 }
 export async function reviewRequest(path:string,signal:AbortSignal,body?:unknown,key?:string,method:'GET'|'POST'=body===undefined?'GET':'POST') {

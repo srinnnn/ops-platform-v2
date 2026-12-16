@@ -147,7 +147,7 @@ class BackgroundReview:
             self.progress.put((scope, outcome))
             self.finished.set()
 
-    def _run(self, url, proof, reservation):
+    def _run(self, url, proof, reservation, grant=None):
         from review_adapter import StartAttempts, StartFailure
         scope = None
         outcome = 'unknown'
@@ -165,7 +165,8 @@ class BackgroundReview:
                 from p4_components import start_review
                 run = start_review
             attempts = StartAttempts(self.stop, lambda stage: self.progress.put((scope, stage)))
-            if run(url, approved_verifier=proof, stop=self.stop, reservation=reservation, attempts=attempts) != 0:
+            options = {'bound_grant': grant} if grant is not None else {}
+            if run(url, approved_verifier=proof, stop=self.stop, reservation=reservation, attempts=attempts, **options) != 0:
                 raise RuntimeError("REVIEW_NOT_CONFIRMED")
             outcome = 'finished'
             self.result = _FINISHED_WAITING
@@ -286,7 +287,7 @@ class BackgroundReview:
                 previous = self.result
                 self.result = ""
                 self.manual = False
-                self.thread = threading.Thread(target=self._run, args=(*task, reservation), name="ops-approved-review")
+                self.thread = threading.Thread(target=self._run, args=(*task, reservation, getattr(connection,'review_grant',None)), name="ops-approved-review")
                 try:
                     self.thread.start()
                     started = True
@@ -364,6 +365,9 @@ def _run_window(data, review, exiting, channel, initial_review, background):
                                 note = review.update(connection, action)
                             except Exception:
                                 note = "后台设置或任务状态待核实，请检查连接和登录启动设置。"
+                            suffix = connection.review_computer_suffix()
+                            if suffix:
+                                note = "设备尾号 " + suffix + " · " + note
                             results.put(("review", (note, review.enabled, review.running())))
                         results.put(("status", status))
                 except Exception:

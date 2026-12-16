@@ -1,4 +1,5 @@
 """Dependency-free native guard; the original P4 parser validates again in child."""
+import os
 import re
 from urllib.parse import parse_qsl, urlsplit
 
@@ -10,6 +11,13 @@ COLLECTOR_BRANDS = {
     'p4-rapido-review': '842552234f8c9496f6c55ba2359ae221',
     'p4-columbia-review': '44fb5b8cf9f4700a8ca57bd06605377e',
 }
+
+
+_brand = os.environ.get("OPS_P4_NESPRESSO_BRAND_ID", "")
+_shop = os.environ.get("OPS_P4_NESPRESSO_SHOP_ID", "")
+if (re.fullmatch("[a-f0-9]{32}", _brand) and re.fullmatch("[1-9][0-9]{0,29}", _shop)
+        and _brand not in BRANDS and _brand not in COLLECTOR_BRANDS.values()):
+    COLLECTOR_BRANDS["p4-nespresso-price-review"] = _brand
 
 
 def validate_native_review_link(value):
@@ -33,7 +41,7 @@ def validate_dispatch_link(value):
     if len(pairs) != 3 or set(scope) != {'brand_id', 'application_id', 'task_id'} or not re.fullmatch(
             '[A-Za-z0-9][A-Za-z0-9_-]{0,127}', scope['task_id']):
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
-    if scope['application_id'] == 'rituals-price-audit' and not re.fullmatch('[0-9a-f]{32}', scope['task_id']):
+    if scope['application_id'] in ('rituals-price-audit', 'p4-nespresso-price-review') and not re.fullmatch('[0-9a-f]{32}', scope['task_id']):
         raise ValueError('INVALID_EMPLOYEE_REVIEW_LINK')
     if scope['application_id'] == 'p4-anf-hco-review':
         if scope['brand_id'] not in BRANDS:

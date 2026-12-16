@@ -111,6 +111,13 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
                 raise ValueError()
             validate_scope(rituals[0])
             collectors.extend(rituals)
+        nespresso = [row for row in source["review_pilots"] if row.get("tool") == "nespresso"]
+        if nespresso:
+            from .nespresso_routes import validate_scope
+            if len(nespresso) != 1:
+                raise ValueError()
+            validate_scope(nespresso[0])
+            collectors.extend(nespresso)
         for row in collectors:
             if row.get("workspace_secret_env") != "OPS_P4_" + row["brand"].upper() + "_WORKSPACE_SECRET":
                 raise ValueError()

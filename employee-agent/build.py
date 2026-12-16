@@ -31,6 +31,7 @@ def p4_assets(*,functions=None):
     rituals = functions / 'p4/tools/rituals/extension/device'
     assets = {name: (rituals / name).read_bytes() for name in
               ('manifest.json', 'collector.html', 'collector.mjs', 'merchant.mjs', 'transport.mjs')}
+    assets['app.css'] = (functions / 'delivery/p4/collector-extension/app.css').read_bytes()
     identity = assembler['extension_id'](json.loads(assets['manifest.json'])['key'])
     assets['collector-manifest.json'] = (json.dumps({
         'mode': 'COLLECTOR_ONLY_V1', 'tool': 'rituals', 'extension_id': identity,
@@ -38,6 +39,14 @@ def p4_assets(*,functions=None):
         'files': [{'path': p, 'bytes': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()}
                   for p, raw in sorted(assets.items())]}, indent=2) + '\n').encode()
     files.update({'collectors/rituals/' + name: raw for name, raw in assets.items()})
+    # Loaded for an approved Nespresso assignment only. No native host grant.
+    files['collectors/nespresso/app.css'] = assets['app.css']
+    directory = functions / 'p4/tools/nespresso/device'
+    for name in ('manifest.json', 'collector.html', 'collector.mjs', 'automation.mjs',
+                 'browser-bridge.js', 'browser-ui.mjs', 'date-filter.mjs', 'date-range.mjs',
+                 'detail-metadata.mjs', 'dom-reader.mjs', 'fields.mjs', 'list-scope.mjs',
+                 'network-reader.mjs', 'read-guard.mjs', 'taobao-adapter.mjs'):
+        files['collectors/nespresso/' + name] = (directory / name).read_bytes()
     modules = set(COLLECTOR_MODULES)
     legacy = {
         'pilot_worker': {'run_af_hco_review_assignment': {'anf_archive','collection_schema','review_result_schema','tools.anf.anf.prepared_input'},

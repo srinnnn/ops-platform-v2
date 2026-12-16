@@ -62,6 +62,14 @@ func (c Config) validateSharedWorkload() error {
 		closureScopes[scope] = true
 	}
 	for pilot := range seenPilots {
+		if pilot.ApplicationID == nespressoReviewApp {
+			shop, _ := registeredPilotShop(pilot.BrandID, pilot.ApplicationID)
+			if shop == "" || !closureScopes[pilot] || !slices.ContainsFunc(workload.WorkspaceScopes, func(s TaskWorkspaceScope) bool {
+				return s.scopeKey() == (taskWorkspaceScopeKey{"P4", pilot.ApplicationID, pilot.BrandID})
+			}) {
+				return errors.New("INVALID_SHARED_REVIEW_PILOT")
+			}
+		}
 		if pilot.ApplicationID != ritualsPriceAuditApp {
 			continue
 		}

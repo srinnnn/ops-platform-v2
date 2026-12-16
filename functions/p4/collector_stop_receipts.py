@@ -15,6 +15,23 @@ SCOPES = {
     'p4-rapido-review': ('842552234f8c9496f6c55ba2359ae221', 'sit-rapido-review', 'rapido'),
     'p4-columbia-review': ('44fb5b8cf9f4700a8ca57bd06605377e', 'sit-columbia-review', 'columbia'),
 }
+NESPRESSO_APP = "p4-nespresso-price-review"
+
+
+def nespresso_scope():
+    brand = os.environ.get("OPS_P4_NESPRESSO_BRAND_ID", "")
+    shop = os.environ.get("OPS_P4_NESPRESSO_SHOP_ID", "")
+    if not re.fullmatch("[a-f0-9]{32}", brand) or not re.fullmatch("[1-9][0-9]{0,29}", shop):
+        raise ValueError("NESPRESSO_SCOPE_REQUIRED")
+    return brand, shop, "nespresso"
+
+
+try:
+    SCOPES[NESPRESSO_APP] = nespresso_scope()
+except ValueError:
+    # A missing enrollment cannot disable unrelated employees' collectors.
+    pass
+
 GRANT_LIMIT = 64 * 1024
 PROOF_LIMIT = 8 * 1024
 
@@ -152,8 +169,11 @@ class CollectorStopControl:
         """Authenticate the local shutdown separately from the final result-bound proof."""
         self.verify_private_root()
         run = assignment['task_id'], assignment['execution_id']
-        scope = SCOPES['rituals-price-audit']
-        if (self.channel.exists() or self.signer[0] != (scope[0], 'rituals-price-audit', scope[1])
+        application = assignment["application_id"]
+        if application not in ('rituals-price-audit', NESPRESSO_APP):
+            raise ValueError('SHUTDOWN_SCOPE_MISMATCH')
+        scope = SCOPES[application]
+        if (self.channel.exists() or self.signer[0] != (scope[0], application, scope[1])
                 or (assignment['brand_id'], assignment['application_id']) != self.signer[0][:2]
                 or self.quiesced not in (None, run)):
             raise ValueError('RITUALS_SHUTDOWN_SCOPE_MISMATCH')
@@ -162,7 +182,8 @@ class CollectorStopControl:
                 raise ValueError('RITUALS_SHUTDOWN_UNCONFIRMED')
         else:
             snapshot = saved['snapshot']
-        binding = ['RITUALS_SHUTDOWN_V1', assignment, resource, generation, self.signer[1], snapshot]
+        version = 'NESPRESSO_SHUTDOWN_V1' if application == NESPRESSO_APP else 'RITUALS_SHUTDOWN_V1'
+        binding = [version, assignment, resource, generation, self.signer[1], snapshot]
         signature = hmac.digest(self.signer[2], canonical(binding), 'sha256').hex()
         if saved is not None:
             if not hmac.compare_digest(saved['signature'], signature):

@@ -45,7 +45,7 @@ export default function EmployeeThreeBrandTask({row,apps}:{row:DispatchRow;apps:
   return <section aria-label="员工复查任务"><p>{row.display_name??row.task_id}</p>
     {error&&<p role="alert">{error}</p>}
     {!current.ready&&pending&&canWrite&&<button className="dw-button" disabled={busy} onClick={()=>void resume()}>{step?'重新保存任务设置':'核对原任务设置'}</button>}
-    {tool==='bape'?<PilotReview key={key} brandId={row.brand_id} applicationId={row.application_id} employeeId={actor} canCreate={false} canExecute={canWrite&&current.ready} openTask={row.task_id} expectedExecution={row.execution_id}/>:
+    {tool==='bape'||tool==='nespresso'?<PilotReview key={key} brandId={row.brand_id} applicationId={row.application_id} employeeId={actor} canCreate={false} canExecute={canWrite&&current.ready} openTask={row.task_id} expectedExecution={row.execution_id}/>:
       <EnrolledReview key={key} shops={[{...scope,label:scope.shop_id,tool}]} employee={actor} actions={actions} openTask={row.task_id} expectedExecution={row.execution_id} onDenied={denied}/>}
     <TaskNotificationHistory actor={actor} execution={row.execution_id}/>
   </section>;

@@ -6,6 +6,7 @@ thread. Only an online matching binding may request a single AF/HCO start.
 from datetime import datetime, timezone
 from hashlib import sha256
 import msvcrt
+import json
 import os
 from pathlib import Path
 import stat
@@ -32,6 +33,82 @@ class ConnectionError(RuntimeError):
 def _safe_lock_file(info):
     return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
             not getattr(info, "st_file_attributes", 0) & 0x400)
+
+
+class BoundReview:
+    """Resume only the current Windows user's existing, device-bound assignment."""
+    def __init__(self, directory, binding):
+        self.directory = directory
+        self.binding = binding
+        self.path = _reject_reparse(directory / ('review-' + binding + '.dpapi'))
+        self.payload = None
+
+    def remember(self, url, proof, execution):
+        self.url, self.proof, self.execution = url, proof, execution
+
+    def save(self, scope, grant):
+        from review_link import validate_dispatch_link
+        if scope != validate_dispatch_link(self.url) or self.path.exists():
+            raise ConnectionError("已有原任务待核实。")
+        item = dict(binding=self.binding, url=self.url, execution=self.execution, proof=self.proof, grant=grant)
+        raw = identities._dpapi(json.dumps(item, separators=(',', ':')).encode())
+        if len(raw) > 16384:
+            raise ConnectionError("无法保存原任务回执。")
+        temporary = self.path.with_name(uuid.uuid4().hex + '.tmp')
+        try:
+            with temporary.open("xb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # On Windows rename refuses to replace an existing protected record.
+            temporary.rename(self.path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def restore(self):
+        from review_link import validate_dispatch_link
+        try:
+            info = self.path.lstat()
+        except FileNotFoundError:
+            return None
+        if not _safe_lock_file(info) or not 0 < info.st_size <= 16384:
+            raise ConnectionError("原任务记录待核实。")
+        saved = json.loads(identities._dpapi(self.path.read_bytes(), decrypt=True))
+        if saved["binding"] != self.binding:
+            raise ConnectionError("原任务与本机不符。")
+        grant = saved["grant"]
+        expires = datetime.fromisoformat(grant["expires_at"].replace("Z", "+00:00"))
+        if expires <= datetime.now(timezone.utc):
+            self.complete()
+            return None
+        scope = validate_dispatch_link(saved["url"])
+        if (scope["application_id"] != 'p4-nespresso-price-review' or not _valid_proof(saved["proof"])
+                or any(grant[k] != v for k, v in scope.items())):
+            raise ConnectionError("原任务与本机不符。")
+        resource = [scope['brand_id'], scope['application_id'], grant['resource_id'], grant['resource_generation']]
+        key = sha256(json.dumps(resource, separators=(',', ':')).encode()).hexdigest()
+        session = _reject_reparse(self.directory / 'p4-sessions' / key)
+        journal = _reject_reparse(session / 'assignment.json')
+        if not journal.exists():
+            # Never make a fresh claim using a prior grant.
+            self.complete()
+            return None
+        if not _safe_lock_file(journal.lstat()) or journal.stat().st_size > 32 * 1024 * 1024:
+            raise ConnectionError("原任务记录待核实。")
+        pending = json.loads(journal.read_bytes())
+        task = pending["assignment"]
+        if (task['execution_id'] != saved['execution'] or any(task[k] != v for k,v in scope.items())
+                or not pending.get("report",pending).get("rituals_closed")):
+            raise ConnectionError("原任务的停止状态待核实，请先核对原电脑。")
+        # The worker validates the signed shutdown and original lease before using the snapshot.
+        self.remember(saved["url"], saved["proof"], saved["execution"])
+        self.payload = grant
+        return self.url, self.proof
+
+    def complete(self):
+        if self.path.exists() and _safe_lock_file(self.path.lstat()):
+            self.path.unlink()
+        self.payload = None
 
 
 class Connection:
@@ -210,6 +287,9 @@ class Connection:
             self._status = _NETWORK_BLOCKED
             return self._status
 
+    def review_computer_suffix(self):
+        return self._identity.resource_id[-6:] if self.current_binding() else ""
+
     def current_binding(self):
         self._open()
         if self._online and self._identity and not self._blocked and self._pending is None:
@@ -221,6 +301,12 @@ class Connection:
     def take_review(self, binding):
         if not binding or self.current_binding() != binding:
             raise ConnectionError("请先核实本机绑定。")
+        self.review_grant = None
+        cache = BoundReview(self._directory, binding)
+        resume = cache.restore()
+        if resume:
+            self.review_grant = cache
+            return resume
         offer = self._client.take_review(self._identity)
         if offer is None:
             return None
@@ -239,6 +325,10 @@ class Connection:
             stream.write(b"1")
             stream.flush()
             os.fsync(stream.fileno())
+        from review_link import validate_dispatch_link
+        if validate_dispatch_link(url)['application_id'] == 'p4-nespresso-price-review':
+            cache.remember(url, proof, execution_id)
+            self.review_grant = cache
         return url, proof
 
     def disable_reviews(self):

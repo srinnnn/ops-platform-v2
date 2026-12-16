@@ -28,6 +28,7 @@ from .core_files import _id, _json
 LOG = logging.getLogger(__name__)
 AF_HCO_REVIEW_PROTOCOL = "AF_HCO_REVIEW_V1"
 ANF_COLLECTION_PROTOCOL = "ANF_COLLECTION_V1"
+NESPRESSO_APP = "p4-nespresso-price-review"
 RITUALS_APP = "rituals-price-audit"
 RITUALS_BRAND = "6fda585d42e1e842fcdc26a34888c3be"
 
@@ -72,7 +73,7 @@ class BrandCollectorWorker(Worker):
             return
 
         def check_lease():
-            # No claim, renewal, event or upload while reconciling a closed collector.
+            # Check the original lease without issuing a new claim.
             lease = dict(resource_id=self.rid, resource_generation=self.gen, lease_id=assignment['lease_id'],
                          fencing_token=assignment['fencing_token'], task_id=self.task_id,
                          brand_id=self.scope[0], application_id=self.scope[1])
@@ -81,15 +82,29 @@ class BrandCollectorWorker(Worker):
             if any(value.get(k) != v for k, v in {**lease, 'execution_id': eid}.items()):
                 raise ExecutionReconciliationRequired('RITUALS_READBACK_LEASE_MISMATCH')
 
-        bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
-        bridge.restore(self.rituals_closed['snapshot'])
+        snapshot = self.rituals_closed['snapshot']
+        if self.scope[1] == NESPRESSO_APP:
+            from .nespresso_device import NespressoDevice
+            bridge = NespressoDevice(self.remote, assignment, verify_lease=check_lease)
+            check_lease()
+            if snapshot == {"stage": "BEFORE_CAPTURE"}:
+                # Only a signed, closed pre-upload attempt may restart collection.
+                pending.pop('brand_collector_started')
+                del pending['rituals_closed']
+                self.rituals_closed = None
+                persist(self.journal, pending)
+                return
+            bridge.resume_packet(snapshot, self.collector_control.crypt)
+        else:
+            bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
+            bridge.restore(snapshot)
         pending['report'] = {**bridge.report(), 'rituals_closed': self.rituals_closed}
         del pending['rituals_closed']
         persist(self.journal, pending)
 
     def step(self):
         pending = json.loads(self.journal.read_text('utf-8')) if self.journal.exists() else {}
-        if self.scope[1] == RITUALS_APP:
+        if self.scope[1] in (RITUALS_APP, NESPRESSO_APP):
             saved = pending.get('report', pending).get('rituals_closed')
             if saved:
                 self.resume_rituals(pending, saved)
@@ -99,7 +114,7 @@ class BrandCollectorWorker(Worker):
 
     def read_back_result(self, assignment, report):
         from .brand_capture_bridge import APPS
-        tool = 'rituals' if self.scope[1] == RITUALS_APP else next(k for k, value in APPS.items() if value == self.scope[1])
+        tool = 'nespresso' if self.scope[1] == NESPRESSO_APP else 'rituals' if self.scope[1] == RITUALS_APP else next(k for k, value in APPS.items() if value == self.scope[1])
         response = self.remote.get(
             f"/api/p4/v1/{tool}/tasks/{_id(assignment['task_id'])}/collector-result",
             headers=self.lease_headers(assignment))
@@ -107,8 +122,11 @@ class BrandCollectorWorker(Worker):
             raise ExecutionReconciliationRequired('RESULT_READBACK_LEASE_UNCONFIRMED')
         task = _json(response)
         try:
-            if tool == 'rituals':
-                from .rituals_device import check_scope
+            if tool in ('rituals', 'nespresso'):
+                if tool == 'nespresso':
+                    from .nespresso_device import check_scope
+                else:
+                    from .rituals_device import check_scope
                 check_scope(task, assignment)
                 if self.rituals_closed:
                     snapshot = self.rituals_closed['snapshot']
@@ -582,7 +600,11 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
     tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
-            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals"}[app]
+            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals", NESPRESSO_APP: "nespresso"}[app]
+    if tool == "nespresso":
+        from .collector_stop_receipts import nespresso_scope
+        if brand != nespresso_scope()[0] or not re.fullmatch("[a-f0-9]{32}", task_id or "") or not callable(collector_launch):
+            raise ValueError("NESPRESSO_SCOPE_MISMATCH")
     if tool == "rituals" and (brand != RITUALS_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")):
         raise ValueError("RITUALS_SCOPE_MISMATCH")
     protocol = env.get("P4_ANF_PROTOCOL", ANF_COLLECTION_PROTOCOL)
@@ -592,7 +614,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     if new_review and task_id is None:
         raise ValueError("AF_HCO_PORTABLE_TASK_REQUIRED")
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
-    collector = tool in ('rapido', 'columbia', 'rituals')
+    collector = tool in ('rapido', 'columbia', 'rituals', 'nespresso')
     if collector and task_id is None:
         raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
     if collector and collector_control is None:
@@ -652,6 +674,13 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     raise RuntimeError("PILOT_DEVICE_STOPPING")
                 check_lease()
 
+            if tool == 'nespresso':
+                from .nespresso_device import collect
+                report = collect(remote, a, verify_lease, collector_launch, collector_control.rpc_stopped,
+                                 worker.save_rituals_shutdown, crypt=collector_control.crypt)
+                verify_lease()
+                worker.read_back_result(a, report)
+                return report
             if collector:
                 if tool != 'rituals':
                     verify_lease()
@@ -730,6 +759,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             ).is_success,
             **options,
         )
+        worker.resume_execution_id = env.get("P4_RESUME_EXECUTION_ID")
         while not stop.is_set() and seconds_left() > 0:
             try:
                 finished = worker.step()
@@ -738,7 +768,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                         collector_control.completed()
                     return
             except ExecutionReconciliationRequired as exc:
-                if tool == 'rituals' and worker.rituals_closed and worker.journal.is_file():
+                if tool in ('rituals', 'nespresso') and worker.rituals_closed and worker.journal.is_file():
                     from .rituals_device import RitualsArchivePending
                     if isinstance(exc, RitualsArchivePending):
                         # Re-enter through resume_rituals, which verifies the signed

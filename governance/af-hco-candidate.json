@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "d4bae13cf1730a2e359dfc662965c38cdc9c4041",
-  "source_commit": "d4bae13cf1730a2e359dfc662965c38cdc9c4041",
-  "source_tree_id": "d8f0a0e57be1c64584ee59b3f46cf5367fec651e",
+  "source_ref": "96309b3f5823c4b79bf710081290cbbde7592ad7",
+  "source_commit": "96309b3f5823c4b79bf710081290cbbde7592ad7",
+  "source_tree_id": "a5eacd3efba166ca24d399b5a075f9c63b9af7b1",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "0750654b4bf08066a6b849b132d6802a0185f785",
+      "source_tree_id": "b4cc58d2772ea4ae4c9513a7cf0f964d28c82bdb",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -8342,7 +8342,7 @@
       "path": "frontend/frontend/src/workspace/PlatformDispatches.test.tsx",
       "component_path": "frontend/src/workspace/PlatformDispatches.test.tsx",
       "mode": "100644",
-      "git_object_id": "074f1aaa78c990793c9dcc8d1399887c6d9f74c4",
+      "git_object_id": "fca9f8dd861581829dc9d2f32a6ea8cceee79ffe",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8351,7 +8351,7 @@
       "path": "frontend/frontend/src/workspace/PlatformDispatches.tsx",
       "component_path": "frontend/src/workspace/PlatformDispatches.tsx",
       "mode": "100644",
-      "git_object_id": "c822927c0d3b1b17b50df64329989902a75268db",
+      "git_object_id": "dd836ab4048de78130041b4cf2e696de6b01aacf",
       "company_mode": null,
       "company_git_object_id": null
     },

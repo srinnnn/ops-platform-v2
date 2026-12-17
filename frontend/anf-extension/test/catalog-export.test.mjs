@@ -46,6 +46,7 @@ function setup(){
     shop_id:'22',store_name:'BAPE',operation:'price_review',application_id:'p4-bape-price-verification'};
   const {contract,evidence}=syntheticContract(context,'123');
   const receipt={task_id:'task',execution_id:'run',result_id:'task',result_sha256:'b'.repeat(64),output_sha256:'a'.repeat(64),
+    capture_sha256:createHash('sha256').update(archive()).digest('hex'),
     file_archive:{state:'VERIFIED',inputs:{state:'VERIFIED',files:[{file_id:'original',sha256:context.standard_sha256}]},
       output:{state:'VERIFIED',files:[{file_id:'file',sha256:'a'.repeat(64)}]}}};
   const actor={operator_id:'123',store_id:'22',store_name:'BAPE'};
@@ -102,6 +103,29 @@ test('没有本人本单确认、合同不符、换店或授权中止时不发�
     assert.equal(f.clicks,0);
   }
 });
+for(const [phase,action] of [['submitting','提交'],['uploading','上传']]){
+  for(const [reason,change] of [['换人',f=>f.params.context.employee_id='other'],['撤权',f=>f.active=false]]){
+    test(action+'前等待店铺身份时'+reason+'，不再提交或上传，唤醒后也不重放',async()=>{
+      const f=setup();
+      let before;
+      f.merchant.identity=async()=>{
+        if(f.log.get('task')?.phase===phase){
+          await Promise.resolve();
+          before=[f.clicks,f.uploads];
+          change(f);
+        }
+        return f.actor;
+      };
+      await assert.rejects(f.run(),/INACTIVE/);
+      assert.deepEqual(before,[phase==='submitting'?0:1,0]);
+      assert.deepEqual([f.clicks,f.uploads],before);
+      f.params.context.employee_id='owner';
+      f.active=true;
+      assert.equal((await f.run()).state,phase==='submitting'?'verify-submission':'verify-upload');
+      assert.deepEqual([f.clicks,f.uploads],before);
+    });
+  }
+}
 test('未点击或回执丢失时不得认领时间相邻的其他导出',async()=>{
   for(const submit of [()=>false,()=>{throw Error('lost');},()=>({clicked:true})]){
     const f=setup();
@@ -152,6 +176,7 @@ test('失败件、错文件、分卷不齐、下载时撤权或换人都不能�
 test('上传丢回执或归档不符只允许核实，不重导、不重传',async()=>{
   for(const corrupt of [r=>r.file_archive.state='PENDING',r=>r.file_archive.inputs.state='PENDING',
     r=>r.file_archive.inputs.files[0].sha256='0'.repeat(64),r=>r.execution_id='other',r=>r.file_archive.output.state='PENDING',
+    r=>delete r.capture_sha256,r=>r.capture_sha256=r.output_sha256,r=>r.capture_sha256=r.file_archive.inputs.files[0].sha256,
     r=>r.file_archive.output.files[0].sha256='f'.repeat(64),r=>r.result_id='other']){
     const f=setup();
     corrupt(f.receipt);
@@ -159,6 +184,47 @@ test('上传丢回执或归档不符只允许核实，不重导、不重传',asy
     assert.equal((await f.run()).state,'verify-upload');
     assert.deepEqual([f.clicks,f.downloads,f.uploads],[1,1,1]);
   }
+});
+
+test('相同分卷数的另一份 ZIP 不可沿用归档回执，重启后也不重传',async()=>{
+  const f=setup(), get=f.merchant.download;
+  f.merchant.download=(id,name)=>({...get(id,name),bytes:archive(['another.xlsx','second.xlsx'])});
+  await assert.rejects(f.run(),/RECEIPT/);
+  assert.notEqual(f.log.get('task').sha256,f.receipt.capture_sha256);
+  assert.equal((await f.run()).state,'verify-upload');
+  assert.deepEqual([f.clicks,f.downloads,f.uploads],[1,1,1]);
+});
+
+test('重启时回执缺少或不再对应原始 ZIP 摘要，只能核实原上传',async()=>{
+  for(const damage of [state=>delete state.result.capture_sha256,state=>state.sha256='2'.repeat(64)]){
+    const f=setup();
+    const result=await f.run();
+    assert.equal(result.capture_sha256,f.receipt.capture_sha256);
+    damage(f.log.get('task'));
+    assert.equal((await f.run()).state,'verify-upload');
+    assert.deepEqual([f.clicks,f.downloads,f.uploads],[1,1,1]);
+  }
+});
+
+test('上传中换人或撤权后不展示原单回执，已归档后也需核实原任务',async()=>{
+  for(const change of [f=>f.active=false,f=>f.params.context.employee_id='another']){
+    const f=setup(),upload=f.params.upload;
+    f.params.upload=async(...args)=>{
+      const receipt=await upload(...args);
+      change(f);
+      return receipt;
+    };
+    await assert.rejects(f.run(),/INACTIVE/);
+    f.params.context.employee_id='owner';
+    f.active=true;
+    assert.equal((await f.run()).state,'verify-upload');
+    assert.deepEqual([f.clicks,f.downloads,f.uploads],[1,1,1]);
+  }
+  const f=setup();
+  assert.equal((await f.run()).state,'archived');
+  f.active=false;
+  await assert.rejects(f.run(),/INACTIVE/);
+  assert.deepEqual([f.clicks,f.downloads,f.uploads],[1,1,1]);
 });
 
 test('按商家原始回执和分页记录认单，排除提交前同店导出，上海时间与数字编号不依赖本机设置',async()=>{
@@ -176,6 +242,7 @@ test('按商家原始回执和分页记录认单，排除提交前同店导出�
     :[page(f.baseline)]});
   const get=f.merchant.download;
   f.merchant.download=(id,name)=>({...get(id,name),bytes:archive(undefined,true)});
+  f.receipt.capture_sha256=createHash('sha256').update(archive(undefined,true)).digest('hex');
   assert.equal((await f.run()).state,'archived');
   assert.deepEqual(f.facts.intent.baseline_ids,['1']);
   assert.equal(f.facts.intent.expected_products,10001);

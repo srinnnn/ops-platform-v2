@@ -9,18 +9,20 @@ const digest = x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const stamp = x => typeof x === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(x) ? Date.parse(x) : NaN;
 
-export function verifyCatalogReceipt(task, receipt) {
+export function verifyCatalogReceipt(task, receipt, captureSha256) {
   const archive=receipt?.file_archive, input=archive?.inputs, out=archive?.output;
   check(archive?.state==='VERIFIED' && input?.state==='VERIFIED' &&
     Array.isArray(input.files) && input.files.length===1 && digest(task.standard_sha256) &&
     input.files[0]?.sha256===task.standard_sha256 && typeof input.files[0].file_id==='string' &&
     input.files[0].file_id.trim(), 'RECEIPT');
   check(receipt?.task_id === task.task_id && receipt.execution_id === task.execution_id &&
+    digest(captureSha256) && receipt.capture_sha256 === captureSha256 &&
     receipt.result_id === task.task_id && digest(receipt.result_sha256) && digest(receipt.output_sha256) &&
     out?.state === 'VERIFIED' && Array.isArray(out.files) && out.files.length === 1 &&
     typeof out.files[0]?.file_id === 'string' && out.files[0].file_id.trim() &&
     out.files[0].sha256 === receipt.output_sha256, 'RECEIPT');
-  return {state:'archived', result_id:receipt.result_id, result_sha256:receipt.result_sha256};
+  return {state:'archived', result_id:receipt.result_id, result_sha256:receipt.result_sha256,
+    capture_sha256:receipt.capture_sha256};
 }
 
 // No live merchant or device transport is registered. The worker must supply
@@ -39,18 +41,22 @@ export async function catalogStep(params) {
 
 async function advanceCatalog({context, approval, contract: input, evidence, merchant, checkpoint, journal, upload, now=Date.now}) {
   const task=structuredClone(context);
-  validatePriceContext(task);
-  const {task_id,execution_id,brand,shop_id,employee_id,store_name,standard_sha256,brand_id,application_id,tool,operation}=task;
-  const scope={task_id,execution_id,brand,shop_id,employee_id,store_name,standard_sha256,brand_id,application_id,tool,operation};
-  check(task_id.length<=100 && store_name===store_name.trim() && !/[\p{Cc}\p{Cf}]/u.test(store_name),'SCOPE');
-  check(typeof employee_id==='string' && employee_id.trim() && approval?.confirmed===true &&
+  const scope=validatePriceContext(task);
+  const {task_id,execution_id,brand,shop_id,store_name}=scope;
+  check(approval?.confirmed===true &&
     Object.entries(scope).every(([k,v])=>approval[k]===v), 'CONFIRMATION');
   const contract=await verifyCatalogContract(task,input,evidence);
   const key=task_id;
   let state=await journal.get(key);
+  const requireCurrent=async()=>{
+    check(await checkpoint({...scope})===true &&
+      Object.entries(scope).every(([k,v])=>context[k]===v),'INACTIVE');
+  };
   const guard=async()=>{
-    check(await checkpoint({...scope})===true,'INACTIVE');
+    await requireCurrent();
     const identity=await merchant.identity();
+    // A shop lookup can outlive the employee session or task authorization.
+    await requireCurrent();
     check(identity?.store_id===shop_id && identity.store_name===store_name && numeric(identity.operator_id) &&
       identity.operator_id===contract.operator && (!state || state.intent.operator_id===identity.operator_id), 'IDENTITY');
     return identity.operator_id;
@@ -66,7 +72,13 @@ async function advanceCatalog({context, approval, contract: input, evidence, mer
       intent.run_id===task_id && intent.store_id===shop_id && intent.store_name===store_name &&
       intent.brand_code===brand && intent.container_format==='ZIP' && intent.exclusive_operator===true,'SCOPE');
     if (state.phase==='submitting') return {state:'verify-submission'};
-    if (state.phase==='archived') return state.result;
+    if (state.phase==='archived') {
+      await requireCurrent();
+      const {result,sha256}=state;
+      if (result?.state!=='archived' || result.result_id!==task_id || !digest(result.result_sha256) ||
+          !digest(sha256) || result.capture_sha256!==sha256) return {state:'verify-upload'};
+      return result;
+    }
     if (state.phase==='uploading') return {state:'verify-upload'};
     check(['submitted','bound','downloading'].includes(state.phase) &&
       (state.phase==='submitted' ? !state.bound :
@@ -144,7 +156,9 @@ async function advanceCatalog({context, approval, contract: input, evidence, mer
   await save({...state,phase:'uploading',sha256:hash});
   await guard();
   const receipt=await upload('/api/p4/v1/tasks/'+task_id+'/'+task.tool+'-capture',form);
-  const result=verifyCatalogReceipt(task,receipt);
+  await requireCurrent();
+  const result=verifyCatalogReceipt(task,receipt,hash);
   await save({...state,phase:'archived',result});
+  await requireCurrent();
   return result;
 }

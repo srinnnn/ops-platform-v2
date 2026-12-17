@@ -83,7 +83,7 @@ function fake({first = list(), last = form, pages = {}, change = {}, checkpoint,
     }}
   };
   const run = () => collectRapido({browser, context: {...context, ...change}, signal: controller.signal,
-    checkpoint: async () => { guards++; await checkpoint?.(guards); }});
+    checkpoint: async () => { guards++; return await checkpoint?.(guards); }});
   return {browser, run, controller, visits, closed, checks, tabs};
 }
 
@@ -137,6 +137,54 @@ test('普通分页不跟随额外参数，多张冻结券按任务顺序返回',
     }});
   const {packet} = await sample.run();
   assert.deepEqual(packet.records.map(r => r.url), [detail('A1'), detail('12')]);
+});
+
+test('列表分段读取保留同一排序与筛选，分页参数或数量变化时不打开券详情', async () => {
+  const page=(n,keyword='a',size=1)=>'<script>listTable.filter.page="'+n+'";listTable.filter.page_count="2";'+
+    'listTable.filter.page_size="'+size+'";listTable.filter.keyword="'+keyword+'";</script>共 2 条记录';
+  const first=list('99',page(1)+'<a href="javascript:pageLink(3)">下一页</a>');
+  const second=base+'?keyword=a&page_size=1&page=2';
+  await fake({first,pages:{[second]:list('12',page(2))}}).run();
+  for(const next of [page(2,'b'),page(2,'a',2),page(2,'a',0),page(2).replace('page_size="1"','page_size="1.1"')]){
+    const sample=fake({first,pages:{[second]:list('12',next)}});
+    await rejects(sample,'PAGINATION');
+    assert.deepEqual(sample.visits,[home,second]);
+  }
+  await rejects(fake({first:list('12',page(1,'a',2)+'<a href="javascript:pageLink(3)">下一页</a>')}),'PAGINATION');
+});
+
+test('明确改变券来源的下一页或落地页不能计入全量，普通链接仍可省略来源',async()=>{
+  const from=s=>'<script>listTable.filter.from="'+s+'"</script>';
+  await rejects(fake({first:list('99',from('pre')+'<a href="?from=other&page=2">下页</a>'),
+    pages:{[base+'?from=other&page=2']:list('12',from('other'))}}),'PAGINATION');
+  await rejects(fake({first:list('99','<a href="?page=2">下页</a>'),
+    pages:{[base+'?page=2']:list('12',from('other'))}}),'PAGINATION');
+});
+
+test('详情只显示券名不得上传，加载期间等到原详情可读才继续',async()=>{
+  const partial=form.split('<tr><td class="label">优惠券类型')[0]+'</table></form>';
+  await rejects(fake({last:partial}),'INCOMPLETE');
+  const sample=fake();
+  const execute=sample.browser.scripting.executeScript;
+  let details=0;
+  sample.browser.scripting.executeScript=async args=>{
+    if(args.args[3] && ++details===1){
+      const loading=fake({last:partial+'<div aria-busy="true">加载中</div>'});
+      await loading.browser.tabs.create({url:detail('12'),active:false});
+      return loading.browser.scripting.executeScript({...args,target:{...args.target,tabId:2}});
+    }
+    return execute(args);
+  };
+  const read=await sample.run();
+  assert.equal(details,2);
+  assert.equal(read.packet.records[0].fields.优惠券类型,'满减券');
+  assert.deepEqual(sample.visits,[home,detail('12')]);
+});
+
+test('任务授权检查明确停止时不继续翻页或提交',async()=>{
+  const sample=fake({checkpoint:n=>n!==3});
+  await rejects(sample,'CHECKPOINT');
+  assert.deepEqual(sample.visits,[home]);
 });
 
 test('未获指定域名授权、任务已回传、冻结信息和原商户映射不符时不建页', async () => {

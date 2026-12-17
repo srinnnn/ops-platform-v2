@@ -1,5 +1,5 @@
 /** Serialized by chrome.scripting. Keep names, identifiers and copy in the page. */
-export function readColumbiaList() {
+export function readColumbiaList(step) {
   const wrong = {status:'wrong'};
   const incomplete = {status:'incomplete'};
   if (window !== window.top || location.origin !== 'https://master.weimob.com' ||
@@ -10,8 +10,10 @@ export function readColumbiaList() {
   const list = (root, selector) => [...root.querySelectorAll(selector)].filter(visible);
   if (list(document, 'input[type="password"],input[autocomplete="one-time-code"]').length ||
       /请先登录|安全验证|扫码登录/.test(document.body.innerText)) return wrong;
-  if (list(document, '.klein-spin-spinning,[aria-busy="true"],[role="dialog"],[aria-modal="true"],dialog[open],.klein-modal-mask,.klein-drawer-mask').length)
+  if (list(document, '[role="dialog"],[aria-modal="true"],dialog[open],.klein-modal-mask,.klein-drawer-mask').length)
     return incomplete;
+  if (list(document,'.klein-spin-spinning,[aria-busy="true"]').length)
+    return step?.action==='read' ? {status:'waiting'} : incomplete;
 
   const titles = list(document,'#klein-form_title');
   if (titles.length) {
@@ -61,7 +63,7 @@ export function readColumbiaList() {
     const modes=list(field,'label.klein-radio-wrapper').filter(el=>el.querySelector('input[type=radio]')?.checked);
     if (modes.length!==1 || modes[0].innerText.trim()!=='指定商品') return incomplete;
   }
-  const seen = new Set();
+  const seen = new Set(), rowIds = new Set();
   for (const row of rows) {
     const cells = list(row, ':scope > td');
     if (cells.length !== headers.length || cells.some(spanned)) return incomplete;
@@ -71,6 +73,10 @@ export function readColumbiaList() {
     if (!name.replace(/[\s\p{Cf}]/gu, '')) return incomplete;
     if (kind==='web-tasks') {
       if (value('状态')!=='生效中' || seen.has(name)) return incomplete;
+      if (key!==null) {
+        if (!key.trim() || rowIds.has(key.trim())) return incomplete;
+        rowIds.add(key.trim());
+      }
       seen.add(name);
       continue;
     }
@@ -79,5 +85,38 @@ export function readColumbiaList() {
     seen.add(id);
   }
   const summary={status:'preview',count:seen.size,total};
-  return kind==='coupon' ? summary : {...summary,kind,complete:false};
+  if (kind!=='coupon') Object.assign(summary,{kind,complete:false});
+  if (!step) return summary;
+  const unsupported = step.action==='prepare' ? summary : incomplete;
+  if (kind==='web-tasks' && rowIds.size!==rows.length) return unsupported;
+  const [pager] = pagers;
+  const active = list(pager,'li[class*="item-active"]');
+  const pages = list(pager,'li[title]').map(item=>item.title).filter(title=>/^[1-9]\d*$/.test(title)).map(Number);
+  const current = Number(active[0]?.innerText.trim());
+  const controls = list(pager,'li[title="下一页"]');
+  if (active.length!==1 || !Number.isSafeInteger(current) || !pages.includes(current) ||
+      active[0].title!==String(current) || controls.length!==1 || pages.length!==new Set(pages).size)
+    return unsupported;
+  const [next] = controls;
+  const buttons = next.querySelectorAll('button');
+  const button = buttons[0];
+  if (next.closest('a,[onclick]') || next.querySelector('a,input,select,[formaction],[form],[onclick]') ||
+      buttons.length>1 || !['','下一页'].includes(next.innerText.trim()) ||
+      !['','下一页','next page'].includes((next.getAttribute('aria-label')||'').toLowerCase()) ||
+      (button && (!visible(button) || ((button.hasAttribute('type') || button.form) && button.type!=='button') ||
+        (button.title && button.title!=='下一页') ||
+        !['','下一页','next page'].includes((button.getAttribute('aria-label')||'').toLowerCase())))) return unsupported;
+  const disabled = next.getAttribute('aria-disabled')==='true' || button?.getAttribute('aria-disabled')==='true' ||
+    next.className.includes('pagination-disabled') || !!button?.disabled;
+  const filters = list(document,'input[placeholder="请输入"],input[placeholder="输入任务名称"],'+
+      'input[aria-label="输入任务名称"],input[type=search],input#Form_name')
+    .filter(el=>['text','search'].includes(el.type) && !el.closest('ul.klein-pagination,table'))
+    .map(el=>[el.name,el.value]);
+  const tabs = list(document,'[role="tab"][aria-selected="true"]').map(el=>el.innerText.trim());
+  if (kind==='web-tasks' && tabs.length && !tabs.includes('生效中')) return unsupported;
+  return document[Symbol.for('merchant.list.preview')]?.(step,{
+    summary, keys:[...seen], rowIds:[...rowIds], current, last:Math.max(...pages), more:!disabled, next,
+    context:JSON.stringify([kind,names,document.title,filters,tabs]),
+    signature:JSON.stringify(rows.map(row=>[row.getAttribute('data-row-key'),row.innerText]))
+  }) ?? incomplete;
 }

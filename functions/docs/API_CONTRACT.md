@@ -185,6 +185,8 @@ Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可�
 
 本体按已验证工具范围读取私有data/collector-stop-signers/<tool>/signer.json，精确字段为brand_id/application_id/store_id/key_id/key_file；只可引用同tool私有子目录中的合法既有32字节密钥，不生成或借用其他品牌密钥，无配置拒绝执行。仅这两品牌在现Windows DPAPI保护下按task+scope+portal保存原短期授权，恢复仍检查原有效期并逐次经Core鉴权，不重新领任务或采集。已持久停止证明可按原日志补提交，Core确认关闭后只清本任务临时授权；旧进程未知、残留通道或尚无持久证明则保持待协调，不自报已关闭。所有授权、密钥及真实信任配置另按批准范围执行，合成签名联验不代表真实店铺或安装后exe通过。
 
+对于 BAPE 和 AAPE，`PUT /api/p4/v1/tasks/{tid}/bape-capture` 和对应的 `aape-capture` 成功响应增加 `capture_sha256`。服务端从收到的原始 ZIP 计算此值，`output_sha256` 仍为输出文件摘要。浏览器联调须将前者与本次原件比对，缺失或不一致时核实原单，不能据此重复导出或上传。
+
 ## BAPE 本机停止回执
 
 受控侧车的 `/api/v1/brands/BAPE/prices/status` 增加 `capabilities.p4_stop_proof` 和 `p4_stop_proof_brand_id`。员工端在下载和上传原表前核对该能力、品牌和店铺。`POST /verifications` 使用原有本机 Bearer、任务 ID 作为 `Idempotency-Key`，并携带与 ANF/HCO 相同的 `p4_execution`。侧车按已登记文件摘要、专用店铺和发起范围保存绑定，再调用固定 V24 核价。完全相同的启动请求读回原批次。绑定不一致返回 409。

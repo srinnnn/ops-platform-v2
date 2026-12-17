@@ -1,5 +1,6 @@
 // Local fixture transport for scripts/check_chrome_catalog_integration.py.
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {syntheticContract,page} from './catalog-contract.mjs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
@@ -8,7 +9,8 @@ import {catalogStep, verifyCatalogReceipt} from '../extension/catalog-export.mjs
 
 const {task, metadata:{intent,file}, zip, receipt}=JSON.parse(readFileSync(0,'utf8'));
 if (receipt) {
-  assert.equal(verifyCatalogReceipt(task,receipt).state,'archived');
+  const hash=createHash('sha256').update(Buffer.from(zip,'base64')).digest('hex');
+  assert.equal(verifyCatalogReceipt(task,receipt,hash).state,'archived');
   console.log(JSON.stringify({verified:true}));
 } else {
   const {JSDOM}=createRequire(new URL('../../frontend/package.json',import.meta.url))('jsdom');

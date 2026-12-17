@@ -4,6 +4,20 @@ const GRANT = {permissions: ['scripting'], origins: [ORIGIN + '/*']};
 const SHOP = {internal_scope: 'sit-rapido-review', code: 'GG01', native_id: '19507', name: '微信小程序RD BP'};
 const SUBJECT = '三星法绅';
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const couponUrl = id => BASE + '?act=edit&type_id=' + id;
+const hasCouponDetail = row => Array.isArray(row?.pageSchema) &&
+  ['优惠券名称','优惠券类型'].every(key => typeof row.fields?.[key] === 'string' &&
+    row.fields[key].trim() && row.pageSchema.some(entry => entry?.label === key));
+
+// The collector emits one original detail URL per frozen ID, in task order.
+export function coversFrozenCoupons(packet, ids) {
+  const source = packet?.platform_identity?.coupon_ids;
+  return Array.isArray(ids) && ids.length > 0 && new Set(ids).size === ids.length &&
+    Array.isArray(source) && source.length === ids.length &&
+    Array.isArray(packet?.records) && packet.records.length === ids.length &&
+    ids.every((id, i) => validId(id) && source[i] === id && packet.records[i]?.url === couponUrl(id) &&
+      hasCouponDetail(packet.records[i]));
+}
 
 function fail(reason) {
   const code = 'RAPIDO_' + reason;
@@ -33,6 +47,7 @@ function readPage(expectedUrl, subject, ids, detail, page) {
   const subjects = elements('.login_brand');
   if(location.href!==expectedUrl)return {error:'IDENTITY'};
   if(elements('input[type="password"],input[autocomplete="one-time-code"]').length)return {error:'LOGIN'};
+  if(elements('[aria-busy="true"]').length)return {error:'LOADING'};
   if(subjects.length!==1 || clean(subjects[0].innerText)!==subject)return {error:'IDENTITY'};
   const source = new URL(expectedUrl);
   if (detail) {
@@ -92,14 +107,29 @@ function readPage(expectedUrl, subject, ids, detail, page) {
     }
   }
   // Reconstruct a GET using list filters only, not actions or arbitrary query parameters.
-  const nextParams = {};
-  if (params) {
-    if (params.get('act') === 'list') nextParams.act = 'list';
-    for (const key of ['sort_by', 'sort_order', 'from', 'send_type', 'lost', 'date', 'give_type', 'keyword', 'showtype', 'page_size']) {
-      if (params.has(key)) nextParams[key] = params.get(key);
+  const nextParams = {}, scope = {};
+  if (params?.get('act') === 'list') nextParams.act = 'list';
+  for (const key of ['sort_by', 'sort_order', 'from', 'send_type', 'lost', 'date', 'give_type', 'keyword', 'showtype', 'page_size']) {
+    const value = filters.get(key) ?? source.searchParams.get(key);
+    const forward = params?.get(key);
+    if (key === 'from') {
+      // Plain next-page links may omit the original list source but cannot replace it.
+      if ([value,forward].some(v=>v!=null && v!=='pre')) return {error:'PAGINATION'};
+    } else {
+      if (value !== null && ((source.searchParams.has(key) && source.searchParams.get(key) !== value) ||
+          (forward != null && forward !== value))) return {error: 'PAGINATION'};
+      if (value !== null) scope[key] = value;
     }
+    if (forward != null) nextParams[key] = forward;
   }
-  return {found, selected, total: [...totals][0] ?? null, count, next: params ? nextParams : null};
+  const total = [...totals][0] ?? null;
+  if (total !== null && (!Number.isSafeInteger(total) || total < found.length)) return {error:'PAGINATION'};
+  if (Object.hasOwn(scope,'page_size')) {
+    const size = Number(scope.page_size);
+    if (!Number.isSafeInteger(size) || size < 1 || found.length > size || (params && found.length !== size) ||
+        (total !== null && count !== null && Math.ceil(total/size) !== count)) return {error:'PAGINATION'};
+  }
+  return {found, selected, total, count, scope, next: params ? nextParams : null};
 
   function publication(row){
     if(!row)return '';
@@ -306,7 +336,7 @@ export async function collectRapido({browser, context, checkpoint, signal}) {
   await requireGrant();
   async function verify() {
     checkAbort();
-    try { await checkpoint(); } catch { checkAbort(); fail('CHECKPOINT'); }
+    try { if (await checkpoint() === false) fail('CHECKPOINT'); } catch { checkAbort(); fail('CHECKPOINT'); }
     await requireGrant();
   }
 
@@ -336,6 +366,11 @@ export async function collectRapido({browser, context, checkpoint, signal}) {
           const after = await browser.tabs.get(id);
           if (after.id !== id || after.active || after.status !== 'complete' || after.pendingUrl || after.url !== url)
             frames = null;
+          if (frames?.length===1 && frames[0]?.frameId===0 && frames[0].result?.error==='LOADING') {
+            frames=null;
+            await new Promise(resolve=>setTimeout(resolve,200));
+            continue;
+          }
           break;
         }
         await new Promise(resolve => setTimeout(resolve, 200));
@@ -360,10 +395,12 @@ export async function collectRapido({browser, context, checkpoint, signal}) {
 
   const seen = new Set();
   const selected = new Map();
-  let total = null, count = null, url = BASE + '?from=pre';
+  let total = null, count = null, scope, url = BASE + '?from=pre';
   for (let page = 1; url; page++) {
     const list = await visit(url, null, page);
-    if ((total !== null && list.total !== total) || (count !== null && list.count !== count)) fail('PAGINATION');
+    const current = JSON.stringify(list.scope);
+    if (page > 1 && (list.total !== total || list.count !== count || current !== scope)) fail('PAGINATION');
+    scope = current;
     total = list.total;
     count = list.count;
     for (const id of list.found) {
@@ -379,9 +416,9 @@ export async function collectRapido({browser, context, checkpoint, signal}) {
   const records = [];
   for (const id of ids) {
     const {number, publicationStatus} = selected.get(id);
-    const url = BASE + '?act=edit&type_id=' + id;
+    const url = couponUrl(id);
     const {fields, warnings, pageSchema} = await visit(url, id, null);
-    if (!fields?.['优惠券名称']?.trim() || !pageSchema?.length) fail('INCOMPLETE');
+    if (!hasCouponDetail({fields,pageSchema})) fail('INCOMPLETE');
     records.push({url, number, publicationStatus, fields, warnings, pageSchema});
   }
   await verify();

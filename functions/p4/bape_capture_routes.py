@@ -86,4 +86,5 @@ def _install_capture(app, tool):
         if not task.get('deliveryFinishedAt'):
             workspace.changes(tid, {'deliveryFinishedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
                 'timing': {**task.get('timing', {}), 'deliveryMs': round((perf_counter() - delivery_started) * 1000)}})
-        return {**receipt, "output_sha256": result["output_sha256"], "file_archive": archive}
+        return {**receipt, "capture_sha256": computed["capture_sha256"],
+                "output_sha256": result["output_sha256"], "file_archive": archive}

@@ -4,13 +4,13 @@ const get = id => document.getElementById(id);
 const select = get('channel'), inspect = get('inspect'), forget = get('forget'), feedback = get('feedback');
 for (const {label} of channels) select.add(new Option(label));
 const preview=get('preview'), stop=get('stop-preview');
-let storeName, controller;
+let storeName, controller, listPreview;
 let session=new AbortController();
 function clearMerchant() {
   session.abort();
   session=new AbortController();
   controller?.abort();
-  controller=storeName=undefined;
+  controller=storeName=listPreview=undefined;
   select.selectedIndex=-1;
   inspect.disabled=true;
   forget.disabled=select.disabled=false;
@@ -50,7 +50,8 @@ async function refresh() {
     'store.weixin.qq.com':'检查是否打开微信小店商品列表'
   })[channel.host] ?? (channel.brand==='nespresso'?'核对本页直播报名商品或规格闪降价':'检查当前页面和店铺标识');
   get('domain').textContent = scope+'，不提交任务。网站权限适用于 '+channel.host+'。';
-  preview.hidden=!storeName || !pricesEnabled(channel);
+  preview.hidden=!listPreview && (!storeName || !pricesEnabled(channel));
+  preview.textContent=listPreview?'逐页预览当前列表':'只读预览销售价';
   forget.hidden = true;
   const authorized = await chrome.permissions.contains(permission(channel));
   if (signal.aborted || selection() !== channel) return;
@@ -58,7 +59,7 @@ async function refresh() {
   if(!authorized)preview.hidden=true;
   inspect.textContent = authorized ? '检查当前页' : '授权并检查当前页';
 }
-select.onchange = () => {storeName=undefined;feedback.textContent = ''; void refresh();};
+select.onchange = () => {storeName=listPreview=undefined;feedback.textContent = ''; void refresh();};
 
 async function perform(revoke) {
   const {signal}=session;
@@ -67,7 +68,7 @@ async function perform(revoke) {
   inspect.disabled = forget.disabled = select.disabled = true;
   feedback.textContent = '';
   try {
-    storeName=undefined;
+    storeName=listPreview=undefined;
     preview.hidden=true;
     if (revoke) {
       const origins = permission(channel).origins;
@@ -77,8 +78,10 @@ async function perform(revoke) {
       feedback.textContent = remains
         ? '权限仍有效，请在 Chrome 中核对。' : '已撤销此网站权限，同网站其他品牌也需重新授权。';
     } else {
-      const result = await inspectCurrent(chrome, channel, signal);
-      if (signal.aborted) return;
+      let offered;
+      const result = await inspectCurrent(chrome, channel, signal, read=>{offered=read;});
+      if (signal.aborted || channel!==selection()) return;
+      if (result.status==='preview') listPreview=offered;
       const summaries = {
         'web-tasks':'本页有 '+result.count+' 项生效中的任务，列表共 '+result.total+' 项。店铺和任务详情尚未核实。',
         'web-detail':'本页有任务名称、起止时间和纯文字话术。尚未与店铺和品牌排期核对。',
@@ -105,7 +108,9 @@ async function perform(revoke) {
         identified:'当前页显示的店铺为 '+result.identity+'。尚未与任务核对。'
       };
       if(result.status==='identified'&&pricesEnabled(channel))storeName=result.identity;
-      feedback.textContent = messages[result.status]+(storeName?' 如需预览，请从销售价第一页开始，清空筛选。插件会翻到末页，不提交结果。':'');
+      const hint=listPreview?' 逐页预览会翻到末页，请保持弹窗打开。':
+        storeName?' 如需预览，请从销售价第一页开始，清空筛选。插件会翻到末页，不提交结果。':'';
+      feedback.textContent = messages[result.status]+hint;
     }
   } catch {
     if (!signal.aborted) feedback.textContent = '无法核实当前页，请检查网站权限、登录和页面加载状态。';
@@ -121,14 +126,25 @@ forget.onclick = () => perform(true);
 
 stop.onclick=()=>controller?.abort();
 preview.onclick=async()=>{
-  if(!storeName||controller)return;
-  const {brand}=selection();
-  if(!pricesEnabled(selection()))return;
+  if(controller || !selection() || (!listPreview && (!storeName || !pricesEnabled(selection()))))return;
+  const {brand}=selection(), readList=listPreview;
   const run=controller=new AbortController();
   preview.hidden=inspect.disabled=forget.disabled=select.disabled=true;
   stop.hidden=false;
-  feedback.textContent='正在逐页核对销售价，请保持当前店铺和窗口打开。';
+  feedback.textContent=readList?'正在逐页读取当前列表，请保持页面和弹窗打开。':'正在逐页核对销售价，请保持当前店铺和窗口打开。';
   try {
+    if (readList) {
+      const {kind,count,pages}=await readList(run.signal);
+      run.signal.throwIfAborted();
+      const info={
+        'seller-coupons':count+' 张商品券。尚未核对原任务，券和库存仍需人工确认。',
+        'coupon':count+' 张优惠券。尚未核实店铺和券规则。',
+        'coupon-products':count+' 件指定商品。尚未核实店铺和券规则。',
+        'web-tasks':count+' 项生效中的任务。尚未核实店铺和任务详情。'
+      };
+      feedback.textContent='已读取当前列表 '+pages+' 页，共 '+info[kind]+'仅供预览，未上传。';
+      return;
+    }
     const result=await inspectWeisasPrices({browser:chrome,brand,storeName,signal:run.signal});
     run.signal.throwIfAborted();
     const prices=result.records.map(({sale_price})=>{
@@ -141,14 +157,15 @@ preview.onclick=async()=>{
     feedback.textContent=storeName+' · 已读取 '+prices.length+' 条销售价，范围 '+yuan(low)+' 至 '+yuan(high)+' 元。仅供预览，未上传或核价。';
   } catch(e){
     if (controller!==run) return;
-    feedback.textContent=run.signal.aborted?'已停止预览，未上传数据。':({
+    feedback.textContent=run.signal.aborted?'已停止预览，未上传数据。':readList?
+      '未能核全当前列表，未上传。请确认原页面、店铺和网站权限，回到第一页重新检查。':({
       WEISAS_FILTERS:'请清空筛选，价格类型选全部，回到第一页后重试。',
       WEISAS_PERMISSION:'网站授权已撤销，已停止预览。',
       WEISAS_IDENTITY:'无法核实原店铺，请确认登录和店铺后再检查。'
     })[e.code]??'未能核全销售价。请确认当前是原店销售价第一页，未提交结果。';
   } finally {
     if (controller===run) {
-      storeName=controller=undefined;
+      storeName=controller=listPreview=undefined;
       stop.hidden=true;
       inspect.disabled=forget.disabled=select.disabled=false;
     }

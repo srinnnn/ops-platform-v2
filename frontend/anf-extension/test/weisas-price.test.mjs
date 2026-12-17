@@ -11,7 +11,7 @@ const name = brand => brand.toUpperCase() + '微信小程序旗舰店';
 function task(brand) {
   return {
     tool: brand, brand: brand.toUpperCase(), application_id: 'p4-' + brand + '-price-verification',
-    operation: 'price_review', task_id: 'synthetic', execution_id: 'run1', standard_sha256: 'a'.repeat(64),
+    operation: 'price_review', task_id: 'synthetic', execution_id: 'run1', employee_id: 'owner', standard_sha256: 'a'.repeat(64),
     store_name: name(brand), shop_id: brand === 'bape' ? '22' : '41',
     brand_id: brand === 'bape' ? 'b3fcfcc319ba669fae2a92780cc62601' : 'c'.repeat(32)
   };
@@ -95,9 +95,12 @@ function fixture({brand = 'bape', pages = [page({brand})], activeUrl = url, befo
       } finally { window.close(); }
     }}
   };
-  const opts = {browser, signal: state.controller.signal, checkpoint: async () => checkpoint?.(state)};
+  const opts = {browser, signal: state.controller.signal, checkpoint: async scope => checkpoint ? checkpoint(state, scope) : true};
   state.preview = storeName => inspectWeisasPrices({...opts, brand, storeName});
-  state.collect = change => collectWeisasPrice({...opts, context: {...task(brand), ...change}});
+  state.collect = change => {
+    state.context = {...task(brand), ...change};
+    return collectWeisasPrice({...opts, context: state.context});
+  };
   return state;
 }
 
@@ -126,9 +129,8 @@ for (const brand of ['bape', 'aape', 'rituals']) {
   }
   test(brand + ' 任务仅关自建页，缺原店、错品牌或错误绑定均拒绝', async () => {
     const f = fixture({brand});
-    const {task_id, standard_sha256, operation} = task(brand);
     assert.deepEqual(await f.collect(), {closed: true, packet: {
-      task_id, standard_sha256, operation, collection_complete: true, store_name: name(brand), total: 1,
+      ...task(brand), collection_complete: true, total: 1,
       records: [{item_code: '000ABCDEFGHIJ', item_id: '123', sku_code: '000ABCDEFGHIJ01', sku_id: '78901', sale_price: '19.90'}]
     }});
     assert.equal(f.closed, 1);
@@ -136,7 +138,7 @@ for (const brand of ['bape', 'aape', 'rituals']) {
     assert.ok(f.tabs.has(9));
     const other = task(brand === 'bape' ? 'aape' : 'bape');
     for (const change of [{store_name: undefined}, {brand_id: other.brand_id}, {shop_id: other.shop_id},
-      {operation: 'coupon'}, {application_id: other.application_id}, {execution_id: ''}])
+      {operation: 'coupon'}, {application_id: other.application_id}, {execution_id: ''}, {employee_id: ''}])
       await assert.rejects(f.collect(change), {code: 'WEISAS_SCOPE'});
     assert.equal(f.created, 1);
     const mismatched = fixture({brand});
@@ -146,7 +148,65 @@ for (const brand of ['bape', 'aape', 'rituals']) {
     await assert.rejects(wrong.collect(), {code: 'WEISAS_IDENTITY'});
     assert.equal(wrong.closed, 1);
   });
+  test(brand + ' 任务必须核实当前店号，不能凭同名页或菜单里的店号认店', async () => {
+    const base = page({brand}).replace(/ data-shop-id="\d+"/, '');
+    for (const html of [base, base.replace('</header>', '<nav data-shop-id="' + task(brand).shop_id + '"></nav></header>')]) {
+      const f = fixture({brand, pages: [html]});
+      await assert.rejects(f.collect(), {code: 'WEISAS_IDENTITY'});
+      assert.equal(f.closed, 1);
+      assert.equal(f.clicks, 0);
+    }
+  });
 }
+
+test('Rituals 允许独立的 6 至 12 位数字规格编码，保留前导零，其他品牌仍核对前缀', async () => {
+  const rows = row().replace('000ABCDEFGHIJ01', '00981234');
+  const price = await fixture({brand:'rituals',pages:[page({brand:'rituals',rows})]}).preview();
+  assert.equal(price.records[0].sku_code, '00981234');
+  for (const brand of ['bape','aape'])
+    await assert.rejects(fixture({brand,pages:[page({brand,rows})]}).preview(), {code:'WEISAS_INCOMPLETE'});
+  for (const bad of ['01234','1234567890123','1234a5'])
+    await assert.rejects(fixture({brand:'rituals',pages:[page({brand:'rituals',rows:rows.replace('00981234',bad)})]}).preview(),
+      {code:'WEISAS_INCOMPLETE'});
+});
+
+test('原单、执行、员工、原表每次核实，撤销、无法确认或关闭时换人均不交付', async () => {
+  const bound = fixture({checkpoint(_, scope) {
+    assert.deepEqual(scope,task('bape'));
+    return true;
+  }});
+  await bound.collect({extra:'not forwarded'});
+  for (const denied of [false, undefined, null]) {
+    const f = fixture({pages:[first,last], checkpoint:s => s.calls === 2 ? denied : true});
+    await assert.rejects(f.collect(), {code:'WEISAS_CHECKPOINT'});
+    assert.equal(f.clicks, 0);
+    assert.equal(f.closed, 1);
+  }
+  for (const key of ['employee_id','execution_id','task_id','shop_id','standard_sha256']) {
+    const f = fixture({checkpoint(s) {
+      if (s.closed) s.context[key]='different';
+      return true;
+    }});
+    await assert.rejects(f.collect(), {code:'WEISAS_CHECKPOINT'});
+    assert.equal(f.closed, 1);
+  }
+  const preview = fixture({pages:[first,last], checkpoint:s => s.calls < 2});
+  await assert.rejects(preview.preview(), {code:'WEISAS_CHECKPOINT'});
+  assert.equal(preview.clicks, 0);
+});
+
+test('页面在确认前或翻页后切换操作人应立即停止，不把操作人标识带出页面', async () => {
+  for (const changeAt of [3,4]) {
+    const f = fixture({pages:[first,last],before(s,document) {
+      document.querySelector('header').dataset.operatorId = s.calls < changeAt ? '218' : '219';
+    }});
+    await assert.rejects(f.collect(), {code:'WEISAS_IDENTITY'});
+    assert.equal(f.clicks, changeAt === 3 ? 0 : 1);
+    assert.equal(f.closed, 1);
+  }
+  const f = fixture({before(_,document) { document.querySelector('header').dataset.operatorId = '219'; }});
+  assert.equal(JSON.stringify(await f.collect()).includes('219'), false);
+});
 
 test('拒绝其他地址、登录中、店铺提示歧义及核验后切店', async () => {
   for (const activeUrl of [url + '?filter=all', url + 's', url.replace('price', 'commoditylibrary'),
@@ -211,7 +271,7 @@ test('拒绝跨页混店、重号、商品对应关系或总数变化，不能�
 test('翻页前校验身份、授权、登记和原页签，撤回后立即停读', async () => {
   const revoked = fixture({pages: [first, last], checkpoint(s) { if (s.calls === 2) s.allowed = false; }});
   await assert.rejects(revoked.preview(), {code: 'WEISAS_PERMISSION'});
-  const expired = fixture({pages: [first, last], checkpoint(s) { if (s.calls === 2) throw Error('expired'); }});
+  const expired = fixture({pages: [first, last], checkpoint(s) { if (s.calls === 2) throw Error('expired'); return true; }});
   await assert.rejects(expired.collect(), {code: 'WEISAS_CHECKPOINT'});
   assert.equal(expired.closed, 1);
   const stopped = fixture({pages: [first, last], checkpoint(s) { if (s.calls === 2) s.controller.abort(); }});

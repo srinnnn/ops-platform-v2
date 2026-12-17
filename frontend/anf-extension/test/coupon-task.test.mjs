@@ -21,7 +21,9 @@ function fixture(options={}) {
   const file={file_id:'archive1',sha256:'d'.repeat(64),size:157};
   const resultHash='e'.repeat(64);
   const packet={task_id:task.task_id,standard_sha256:context.standard_sha256,operation:'coupon',
-    collection_complete:true,records:[{name:'模拟商品',value:'12.0'}]};
+    collection_complete:true,platform_identity:{coupon_ids:['1','2']},
+    records:context.coupon_ids.map(id=>({url:'https://innoadmin.innourl.cn/inno/bonus.php?act=edit&type_id='+id,
+      fields:{优惠券名称:'模拟券'+id,优惠券类型:'满减券'},pageSchema:[{label:'优惠券名称'},{label:'优惠券类型'}]}))};
   const capture_sha256=digest(canonical(packet));
   const calls=[],events=[],reports=[],attempts=[];
   let allowed=true,record=null,challenge,secret,token,received=false,reviewed=false,reads=0,uploads=0,released=false,stop=false;
@@ -142,16 +144,47 @@ function fixture(options={}) {
     reads++;
     if(options.login && reads<=(options.interruptions??1))throw Object.assign(Error('login'),{code:'RAPIDO_LOGIN',closed:!options.open});
     await checkpoint();
-    return {closed:!options.open,packet};
+    const actual=structuredClone(packet);
+    options.changeRead?.(actual);
+    return {closed:!options.open,packet:actual};
   }
   const browser={permissions:{contains:async()=>allowed},
     tabs:{query:async()=>options.loginTabs??[]},
     scripting:{executeScript:async({target})=>[{frameId:0,documentId:'doc-'+target.tabId,result:{status:options.page}}]}};
   const step=()=>couponStep({browser,binding,bearer,now,deferRead:options.deferRead,
-    signal:new AbortController().signal,job:structuredClone(record),persist:async value=>{record=structuredClone(value);},collect,request});
+    signal:new AbortController().signal,job:structuredClone(record),persist:async value=>{
+      record=structuredClone(value);
+      if (options.revokeOnPersist && value?.phase==='upload') allowed=false;
+    },collect,request});
   return {step,calls,events,reports,attempts,review(){reviewed=true;},revoke(){allowed=false;},
     counts:()=>({reads,uploads,released}),phase:()=>record?.phase};
 }
+test('落盘期间撤权时禁止发送采集结果，后续轮询不补传',async()=>{
+  const f=fixture({revokeOnPersist:true});
+  await assert.rejects(f.step());
+  assert.equal(f.counts().uploads,0);
+  await assert.rejects(f.step());
+  assert.equal(f.counts().uploads,0);
+});
+
+test('实际回包逐券匹配冻结任务，缺券、错券、重复、来源或确认范围变化时不发上传请求',async()=>{
+  for(const changeRead of [
+    packet=>packet.records.pop(),
+    packet=>packet.records[1]=packet.records[0],
+    packet=>delete packet.records[1].fields.优惠券类型,
+    packet=>packet.records[0].pageSchema.pop(),
+    packet=>packet.records[0].url+='9',
+    packet=>packet.records[0].url+='&type_id=1',
+    packet=>packet.records[1].url=packet.records[1].url.replace('innoadmin.innourl.cn','example.invalid'),
+    packet=>packet.platform_identity.coupon_ids.pop(),
+    packet=>packet.platform_identity.coupon_ids.reverse()
+  ]){
+    const f=fixture({changeRead});
+    await assert.rejects(f.step());
+    assert.equal(f.counts().uploads,0);
+    assert.ok(!f.calls.some(p=>p.endsWith('/collector-captures')));
+  }
+});
 
 test('人工复核含差异时，原单四步回执和停止证明都核实才释放',async()=>{
   const f=fixture();

@@ -1,5 +1,5 @@
 import {readMerchantContext} from './merchant-context.mjs';
-import {collectRapido} from './rapido-coupon.mjs';
+import {collectRapido,coversFrozenCoupons} from './rapido-coupon.mjs';
 
 const host = 'https://rscsiyu-sit.baozun.com';
 const core = '/api/core/v1/automation/';
@@ -311,8 +311,12 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     }
     valid(captured.closed===true);
     match(captured.packet,{task_id:a.task_id,standard_sha256:job.standard,operation:'coupon',collection_complete:true});
+    valid(coversFrozenCoupons(captured.packet,job.coupons));
     await checkpoint();
     await save({phase:'upload',closed:true,capture:hex(await digest(canonical(captured.packet)))});
+    // Storage can yield long enough for the site grant or task to be revoked.
+    valid(await allowed() && job.expires>now());
+    signal.throwIfAborted();
     const ack=await p4(path+'collector-captures',captured.packet);
     match(ack,{...target,standard_sha256:job.standard});
     valid(ack.capture_sha256===job.capture);

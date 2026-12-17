@@ -16,7 +16,7 @@ function fail(reason) {
 
 // Serialized into the isolated world. A click is only allowed after the caller
 // has checked the very same page, including all SKU identities and amounts.
-function readPricePage(url, name, shopId, page, preview, approved) {
+function readPricePage(url, name, shopId, page, preview, brand, approved) {
   if (preview && document.visibilityState !== 'visible') return {error: 'PAGE'};
   const visible = node => !node.closest('[hidden],[aria-hidden="true"],[inert]') &&
     node.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
@@ -35,11 +35,18 @@ function readPricePage(url, name, shopId, page, preview, approved) {
       all(header, options).some(node => node.innerText.includes('智慧商城')) ||
       all(document, 'input[type="password"],input[autocomplete="one-time-code"]').length ||
       /(?:^|\s)(?:欢迎登录|安全验证)(?:\s|$)/.test(document.body.innerText)) return {error: 'IDENTITY'};
-  const shops = new Set(all(document, 'header[data-shop-id],header [data-shop-id],body[data-shop-id],[data-current-shop-id]')
-    .flatMap(node => [node.dataset.currentShopId, node.dataset.shopId].filter(value => value !== undefined)));
+  const markers = all(document, 'header[data-shop-id],header [data-shop-id],body[data-shop-id],[data-current-shop-id]');
+  if (markers.some(node => node.closest(options) || (node !== document.body && !header.contains(node))))
+    return {error: 'IDENTITY'};
+  const shops = new Set(markers.flatMap(node => [node.dataset.currentShopId, node.dataset.shopId]
+    .filter(value => value !== undefined)));
   const [observed] = shops;
-  if (shops.size && (shops.size !== 1 || !/^[1-9]\d{0,29}$/.test(observed) ||
+  if ((!preview || shops.size) && (shops.size !== 1 || !/^[1-9]\d{0,29}$/.test(observed) ||
       (shopId ? observed !== shopId : observed === '22')))
+    return {error: 'IDENTITY'};
+  const actors = all(document, 'header[data-operator-id],header [data-operator-id]');
+  const operator = actors[0]?.dataset.operatorId ?? null;
+  if (actors.length && (actors.length !== 1 || actors[0].closest(options) || !/^[1-9]\d{0,29}$/.test(operator)))
     return {error: 'IDENTITY'};
 
   const main = one(document, 'main');
@@ -82,15 +89,17 @@ function readPricePage(url, name, shopId, page, preview, approved) {
     if (cells.some(cell => cell.querySelector('input,textarea,select,[contenteditable]'))) return {error: 'INCOMPLETE'};
     const [item_code, item_id, sku_code, sku_id, amount] = cells.map(text);
     const sale_price = amount.replace(/^[￥¥]\s*/u, '');
-    if (![item_code, sku_code].every(code => /^[A-Za-z0-9_-]{1,128}$/.test(code)) || !sku_code.startsWith(item_code) ||
+    // Rituals also uses standalone numeric style codes in its mini-program catalogue.
+    if (![item_code, sku_code].every(code => /^[A-Za-z0-9_-]{1,128}$/.test(code)) ||
+        !(sku_code.startsWith(item_code) || (brand === 'rituals' && /^\d{6,12}$/.test(sku_code))) ||
         ![item_id, sku_id].every(id => /^[1-9]\d{0,63}$/.test(id)) ||
         !/^(?:0|[1-9]\d{0,12})(?:\.\d{1,2})?$/.test(sale_price)) return {error: 'INCOMPLETE'};
     records.push({item_code, item_id, sku_code, sku_id, sale_price});
   }
   if (!records.length) return {error: 'INCOMPLETE'};
-  const result = {total: Number(count[1]), records, more, observed: observed ?? null};
+  const result = {total: Number(count[1]), records, more, observed: observed ?? null, operator};
   if (!approved) return result;
-  if (result.observed !== approved.observed) return {error: 'IDENTITY'};
+  if (result.observed !== approved.observed || result.operator !== approved.operator) return {error: 'IDENTITY'};
   if (result.total !== approved.total || result.more !== approved.more || records.length !== approved.records.length ||
       records.some((row, index) => Object.keys(row).some(key => row[key] !== approved.records[index][key])))
     return {error: 'PAGINATION'};
@@ -106,14 +115,20 @@ function readPricePage(url, name, shopId, page, preview, approved) {
   return {confirmed: true};
 }
 
-function guard(browser, checkpoint, signal) {
+function guard(browser, checkpoint, signal, scope, context) {
+  const sameTask = () => !scope || Object.entries(scope).every(([key,value]) => context[key] === value);
   return async () => {
     if (signal?.aborted) fail('ABORTED');
-    try { await checkpoint?.(); } catch { fail(signal?.aborted ? 'ABORTED' : 'CHECKPOINT'); }
+    if (!sameTask()) fail('CHECKPOINT');
+    let active;
+    try { active = await checkpoint?.(scope); } catch { fail(signal?.aborted ? 'ABORTED' : 'CHECKPOINT'); }
+    if (signal?.aborted) fail('ABORTED');
+    if (scope ? active !== true : active === false) fail('CHECKPOINT');
     let allowed;
     try { allowed = await browser.permissions.contains(GRANT); } catch {}
     if (!allowed) fail('PERMISSION');
     if (signal?.aborted) fail('ABORTED');
+    if (!sameTask()) fail('CHECKPOINT');
   };
 }
 
@@ -165,9 +180,9 @@ async function scan(browser, brand, verify, storeName, tabId, shopId) {
   const store_name = identity.identity;
   const products = new Map(), owners = new Map(), skus = new Set(), ids = new Set();
   const records = [];
-  let total, observed, pageSize;
+  let total, observed, operator, pageSize;
   for (let page = 1; ; page++) {
-    const args = [PRICE, store_name, brand === 'bape' ? '22' : shopId ?? null, page, preview];
+    const args = [PRICE, store_name, brand === 'bape' ? '22' : shopId ?? null, page, preview, brand];
     const until = Date.now() + 15000;
     let current;
     do {
@@ -180,9 +195,10 @@ async function scan(browser, brand, verify, storeName, tabId, shopId) {
     if (page === 1) {
       total = current.total;
       observed = current.observed;
+      operator = current.operator;
       pageSize = current.records.length;
     }
-    if (current.observed !== observed) fail('IDENTITY');
+    if (current.observed !== observed || current.operator !== operator) fail('IDENTITY');
     if (total !== current.total || current.records.length !== Math.min(pageSize, total - records.length) ||
         current.more !== (records.length + current.records.length < total)) fail('PAGINATION');
     for (const record of current.records) {
@@ -221,23 +237,29 @@ export function validatePriceContext(context) {
   const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (!['bape', 'aape'].includes(tool) || context.brand !== tool.toUpperCase() ||
       context.application_id !== 'p4-' + tool + '-price-verification' || context.operation !== 'price_review' ||
-      !validId(context.task_id) || !validId(context.execution_id) || typeof context.standard_sha256 !== 'string' ||
+      !validId(context.task_id) || context.task_id.length > 100 || !validId(context.execution_id) ||
+      typeof context.employee_id !== 'string' || !context.employee_id.trim() ||
+      typeof context.standard_sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/.test(context.standard_sha256) ||
-      typeof context.store_name !== 'string' || !context.store_name.trim() ||
+      typeof context.store_name !== 'string' || !context.store_name || context.store_name !== context.store_name.trim() ||
+      /[\p{Cc}\p{Cf}]/u.test(context.store_name) ||
       (tool === 'bape' ? context.brand_id !== BAPE || context.shop_id !== '22' :
         typeof context.brand_id !== 'string' || !/^[a-f0-9]{32}$/.test(context.brand_id) || OTHER_BRANDS.has(context.brand_id) ||
         typeof context.shop_id !== 'string' || !/^[1-9]\d{0,29}$/.test(context.shop_id) || context.shop_id === '22'))
     fail('SCOPE');
+  const {task_id, execution_id, brand, shop_id, employee_id, store_name, standard_sha256, brand_id,
+    application_id, operation} = context;
+  return Object.freeze({task_id, execution_id, brand, shop_id, employee_id, store_name, standard_sha256,
+    brand_id, application_id, tool, operation});
 }
 
 // A DOM snapshot has no export task, archive or stop proof. Never manufacture
 // those identifiers or treat a preview as an accepted task.
 export async function collectWeisasPrice({browser, context, checkpoint, signal}) {
   if (typeof checkpoint !== 'function') fail('SCOPE');
-  validatePriceContext(context);
-  const tool = context.tool;
-  const {task_id, standard_sha256, operation, store_name, shop_id} = context;
-  const verify = guard(browser, checkpoint, signal);
+  const scope = validatePriceContext(context);
+  const {tool, store_name, shop_id} = scope;
+  const verify = guard(browser, checkpoint, signal, scope, context);
   await verify();
   let id;
   try { id = (await browser.tabs.create({url: PRICE, active: false})).id; } catch { fail('CLOSE'); }
@@ -255,5 +277,5 @@ export async function collectWeisasPrice({browser, context, checkpoint, signal})
     if (!Array.isArray(remaining) || remaining.some(tab => !Number.isInteger(tab?.id) || tab.id === id)) fail('CLOSE');
   }
   await verify();
-  return {packet: {task_id, standard_sha256, operation, collection_complete: true, ...prices}, closed: true};
+  return {packet: {...scope, collection_complete: true, ...prices}, closed: true};
 }

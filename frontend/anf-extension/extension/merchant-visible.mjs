@@ -1,6 +1,6 @@
 // Chrome serializes this function into the selected, already authorized document.
 // Business rows stay in the isolated world. A page summary is never a task receipt.
-export function readVisibleMerchant(brand, origin, identity) {
+export function readVisibleMerchant(brand, origin, identity, step) {
   const incomplete = {status:'incomplete'};
   const changed = {status:'changed'};
   if (window !== window.top || location.origin !== origin || location.username || location.password ||
@@ -13,8 +13,10 @@ export function readVisibleMerchant(brand, origin, identity) {
   const unique = items => items.length===1 ? items[0] : null;
   const current = selector => list(selector).filter(node => !node.closest(
     'nav,menu,ul,ol,table,input,select,textarea,[role="menu"],[role="menuitem"],[role="listbox"],[role="option"],[role="alert"],[role="status"]'));
-  if (list('input[type="password"],input[autocomplete="one-time-code"],[aria-busy=true],[role=dialog],dialog[open],[aria-modal=true]').length ||
+  if (list('input[type="password"],input[autocomplete="one-time-code"],[role=dialog],dialog[open],[aria-modal=true]').length ||
       /请先登录|安全验证|扫码登录/.test(document.body.innerText)) return incomplete;
+  if (list('[aria-busy=true]').length)
+    return step?.action==='read' && brand==='biore' ? {status:'waiting'} : incomplete;
   const preview = (kind, rows, info={}) => ({status:'preview',kind,count:rows.length,complete:false,...info});
 
   if (brand === 'biore') {
@@ -42,8 +44,13 @@ export function readVisibleMerchant(brand, origin, identity) {
         !Number.isSafeInteger(total) || total<page || !table) return incomplete;
     const rows = list(':scope > tbody > tr',table);
     if (!rows.length || rows.length>total || (page===1 && next.disabled!==(rows.length===total))) return incomplete;
-    const coupons = new Map();
+    const coupons = new Map(), rowIds = new Set();
     for (const row of rows) {
+      const key = row.getAttribute('data-row-key');
+      if (key!==null) {
+        if (!key.trim() || rowIds.has(key.trim())) return incomplete;
+        rowIds.add(key.trim());
+      }
       const cells = list(':scope > td',row);
       if (cells.length<7 || cells.some(td=>td.colSpan!==1 || td.rowSpan!==1)) return incomplete;
       const values = cells.map(text);
@@ -56,7 +63,19 @@ export function readVisibleMerchant(brand, origin, identity) {
           !values[5] || dates?.length!==4 || dates[0]>dates[1] || dates[2]>dates[3]) return incomplete;
       coupons.set(id,{threshold:discount[1],amount:discount[2],claimed:Number(stock[1]),total:Number(stock[2]),dates});
     }
-    return preview('seller-coupons',[...coupons.values()],{total});
+    const summary = preview('seller-coupons',[...coupons.values()],{total});
+    if (!step) return summary;
+    const label=next.getAttribute('aria-label').trim();
+    if (!/^(?:下一页\s*[,，]?\s*当前第\d+页|当前第\d+页\s*[,，]?\s*下一页)$/.test(label) ||
+        !['','下一页'].includes(text(next)) || (next.title && next.title!=='下一页') ||
+        next.closest('form,a,table,[formaction],[form],[onclick]') || (next.hasAttribute('type') && next.type!=='button') ||
+        (!next.disabled && next.closest('[aria-disabled=true]')))
+      return step.action==='prepare' ? summary : incomplete;
+    return document[Symbol.for('merchant.list.preview')]?.(step,{
+      summary, keys:[...coupons.keys()], rowIds:[...rowIds], current:page, more:!next.disabled, next,
+      context:JSON.stringify([identity,itemId,document.title]),
+      signature:JSON.stringify([...coupons])
+    }) ?? incomplete;
   }
 
   if (brand!=='nespresso' || !['https://work.taobao.com','https://myseller.taobao.com'].includes(origin)) return changed;
@@ -79,26 +98,43 @@ export function readVisibleMerchant(brand, origin, identity) {
     return {table,rows,headers,indices};
   }).filter(t=>t.indices.length);
   if (tables.length) {
-    const products = new Set(list('[aria-selected=true],.selected,.active,[class*=selected]').map(ids).filter(Boolean));
+    const products = new Set(list('[aria-selected=true],.selected,.active')
+      .filter(node=>node.getAttribute('aria-selected')!=='false' &&
+        (node.getAttribute('aria-selected')==='true'||node.classList.contains('active')||node.classList.contains('selected')))
+      .map(ids).filter(Boolean));
     if (products.size!==1 || tables.length!==1 || tables[0].indices.length!==1) return incomplete;
+    const [productId,marketingId]=[...products][0].split(':');
     const [{table,rows,headers,indices:[header]}]=tables;
     const names=headers[header];
     if (names.filter(v=>v==='规格').length!==1 || names.filter(v=>v==='闪降活动价').length!==1 ||
         (table.hasAttribute('aria-rowcount') && Number(table.getAttribute('aria-rowcount'))!==rows.length)) return incomplete;
-    const prices=new Map(), skuIds=new Set();
+    const codes=names.map(name=>name.toUpperCase());
+    if (['商品ID','营销ID','SKUID'].some(key=>codes.indexOf(key)!==codes.lastIndexOf(key))) return incomplete;
+    const skuIndex=codes.indexOf('SKUID');
+    const prices=new Map(), rowKeys=new Set();
     for (const row of rows.slice(header+1)) {
       const cells=list('td,[role=cell]',row);
       if (cells.length!==names.length || cells.some(c=>c.colSpan>1 || c.rowSpan>1)) return incomplete;
       const spec=text(cells[names.indexOf('规格')]);
       const priceCell=cells[names.indexOf('闪降活动价')];
       const inputs=list('input',priceCell);
-      const sku=row.getAttribute('data-row-key');
-      if (!spec || prices.has(spec) || (sku && skuIds.has(sku)) || inputs.length>1 ||
+      // A product switch can render the selection before the old price rows disappear.
+      const labels=cells.map(text).join(' ');
+      for (const [,key,id] of labels.matchAll(/(商品|营销)\s*ID\s*[:：]?\s*(\d+)/gi)) {
+        if (id!==(key==='商品'?productId:marketingId)) return incomplete;
+      }
+      for (const [key,id] of [['商品ID',productId],['营销ID',marketingId]]) {
+        const index=codes.indexOf(key);
+        if (index>=0 && text(cells[index])!==id) return incomplete;
+      }
+      const rowKey=row.getAttribute('data-row-key');
+      const sku=skuIndex<0 ? spec : text(cells[skuIndex]);
+      if (!spec || !sku || prices.has(sku) || (rowKey && rowKeys.has(rowKey)) || inputs.length>1 ||
           inputs.some(el=>!['text','number'].includes(el.type))) return incomplete;
       const value=(inputs[0]?.value ?? text(priceCell)).trim().replace(/^[¥￥]\s*/,'');
       if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(value)) return incomplete;
-      if (sku) skuIds.add(sku);
-      prices.set(spec,value);
+      if (rowKey) rowKeys.add(rowKey);
+      prices.set(sku,value);
     }
     if (!prices.size) return incomplete;
     const sorted=[...prices.values()].sort((a,b)=>Number(a)-Number(b));

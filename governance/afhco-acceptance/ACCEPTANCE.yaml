@@ -1,0 +1,228 @@
+{
+  "version": 1,
+  "scope": "afhco",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html"
+  ],
+  "technical_review": true,
+  "environment": "SHANGHAI_SIT",
+  "cases": [
+    {
+      "id": "ENTRY",
+      "title": "原入口选执行设备",
+      "check": "原「创建任务」窗口直接选插件或员工机，保留模板和敏感操作确认，不另设快捷提交。",
+      "expect": {
+        "original_entry": true,
+        "plugin_selectable": true,
+        "parallel_submit": false,
+        "template_kept": true,
+        "safety_kept": true
+      },
+      "proof": [
+        "screenshot"
+      ]
+    },
+    {
+      "id": "SCHEDULE",
+      "title": "定时由中台调度",
+      "check": "插件和员工机都能立即或定时执行。保存计划，到点前不得领取，到点后原任务自动执行且只执行一次。",
+      "expect": {
+        "plugin_scheduled": true,
+        "due_readback": true,
+        "no_early_claim": true,
+        "one_execution": true,
+        "employee_device_preserved": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "NOTICE",
+      "title": "提醒由中台管理",
+      "check": "飞书开关、收件人和提醒时间随原任务保存，换设备不丢失。核对开关两种情形及回执。",
+      "expect": {
+        "plugin_keeps_notice": true,
+        "recipient_preserved": true,
+        "preference_readback": true,
+        "dispatch_respected": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "HISTORY",
+      "title": "原任务列表和原执行记录",
+      "check": "同一个编号、一个列表、一份报告。历史任务可查，两个执行端均可筛选，不重复显示。",
+      "expect": {
+        "split_list": false,
+        "same_execution": true,
+        "old_history_visible": true,
+        "filters_work": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "POPUP",
+      "title": "插件样式与状态",
+      "check": "按 UI.md 的默认主题、层级和状态语义呈现，区分中台可达、页面打开、登录有效，核对分项进度、待办和历史入口。",
+      "expect": {
+        "aligned_with_design": true,
+        "login_distinct": true,
+        "stages_visible": true,
+        "actions_clear": true
+      },
+      "proof": [
+        "screenshot"
+      ]
+    },
+    {
+      "id": "VERDICT",
+      "title": "区分执行状态与业务结论",
+      "check": "分别用一致、缺商品、规则待确认的任务对照原列表和报告。存在差异或疑点时不得绿色显示整体通过。",
+      "expect": {
+        "green_with_issues": false,
+        "difference_visible": true,
+        "pending_visible": true,
+        "clean_control": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "RULES",
+      "title": "商品、时间、标签、规则分别核实",
+      "check": "核对同期活动、商品交集及标签有效期。互斥或叠加结论要有规则依据，缺证据显示待确认；不能把重叠直接判为冲突。",
+      "expect": {
+        "rule_evidence_complete": true,
+        "tag_validity_verified": true,
+        "overlap_not_conflict": true,
+        "uncertainty_explicit": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "EXEC",
+      "title": "关闭建单页仍执行",
+      "check": "从原建单入口确认，保留既有工作台、先锋和浏览器。接单后关闭建单页，观察同一任务继续、登录恢复、取消和最终回传，不能新开执行页或依赖员工机。",
+      "expect": {
+        "no_new_tabs": true,
+        "continued_after_close": true,
+        "resumed_once": true,
+        "no_employee_machine": true,
+        "cancel_released": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "HCO",
+      "title": "HCO 真实原表比对",
+      "check": "HCO 原表与活动去重数量逐项对照，核对真实总数、每页100条、无重复、报告差异可展开。",
+      "expect": {
+        "real_workbook": true,
+        "all_pages_unique": true,
+        "page_size_100": true,
+        "counts_reconciled": true,
+        "details_readable": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "AF",
+      "title": "AF 独立原表比对",
+      "check": "AF 独立原表与所属活动按同一口径核对，验证切换品牌不串单。",
+      "expect": {
+        "real_workbook": true,
+        "all_pages_unique": true,
+        "counts_reconciled": true,
+        "brand_isolated": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "LAYOUT",
+      "title": "真实入口到结果的操作体验",
+      "check": "核对工作台和执行记录实际地址、标题、主要按钮、键盘可达、窄屏和桌面、深浅配置；截图与批准稿逐项对照。",
+      "expect": {
+        "primary_flow": true,
+        "desktop": true,
+        "narrow": true,
+        "theme_checked": true,
+        "keyboard": true
+      },
+      "proof": [
+        "screenshot"
+      ]
+    }
+  ],
+  "reject": [
+    {
+      "id": "ENTRY",
+      "file": "frontend/frontend/src/workspace/TaskLaunch.tsx",
+      "contains": "上传原表用插件复查（不发提醒）",
+      "reason": "独立提交按钮"
+    },
+    {
+      "id": "NOTICE",
+      "file": "frontend/frontend/src/workspace/TaskLaunch.anf.test.tsx",
+      "contains": "quick:true,plannedTime:null,notification:undefined",
+      "reason": "测试要求插件忽略提醒和定时"
+    },
+    {
+      "id": "SCHEDULE",
+      "file": "frontend/frontend/src/workspace/AnfReviewPreparation.tsx",
+      "contains": "const quickReview = quick && !plannedTime",
+      "reason": "插件快捷方式排除定时"
+    },
+    {
+      "id": "HISTORY",
+      "file": "frontend/frontend/src/workspace/AnfJobHistory.tsx",
+      "contains": "aria-label=\"活动复查记录\"",
+      "reason": "独立复查列表"
+    },
+    {
+      "id": "VERDICT",
+      "file": "frontend/frontend/src/workspace/AnfJobHistory.tsx",
+      "contains": "const tone = job.status === 'COMPLETED' ? 'green'",
+      "reason": "只按结束状态显示绿色"
+    },
+    {
+      "id": "POPUP",
+      "file": "frontend/anf-extension/extension/background.js",
+      "contains": "deskOnline:desks.size>0",
+      "reason": "以缓存登记数判断在线"
+    },
+    {
+      "id": "RULES",
+      "file": "frontend/frontend/src/workspace/AnfJobHistory.tsx",
+      "contains": "展示标签的独立有效期待确认。{overlaps.length > 0",
+      "reason": "固定标签有效期待确认，缺完整核验依据"
+    }
+  ]
+}

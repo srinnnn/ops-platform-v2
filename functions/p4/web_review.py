@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
+from typing import Literal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 from zipfile import BadZipFile
 
@@ -40,6 +41,7 @@ class Creation(BaseModel, extra="forbid"):
 
 
 class DraftInput(BaseModel, extra="forbid"):
+    calculation_owner: Literal["functions"] | None = None
     filename: str
     size: int = Field(ge=1, le=MAX_FILE_BYTES, strict=True)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -152,7 +154,9 @@ def report_findings(run):
     return findings + report.get("gift_rule_results", [])
 
 
-def create_web_app(root, authority, service=None, toolkit_directory=None, *, workspace=None):
+def create_web_app(root, authority, service=None, toolkit_directory=None, *, workspace=None, collector_verifier=None):
+    if collector_verifier is not None and workspace is None:
+        raise ValueError("BIORE_COLLECTOR_WORKSPACE_REQUIRED")
     if workspace is not None and service is None:
         raise ValueError("CORE_FILE_SERVICE_REQUIRED")
     store = Store(root) if workspace is None else None
@@ -214,8 +218,10 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             raise HTTPException(404, "TASK_NOT_FOUND")
         return task
 
-    def leased(req, tid):
+    def leased(req, tid, *, collector=False):
         task = get_task(tid)
+        if (task.get("calculation_owner") == "functions") != collector:
+            raise HTTPException(409, "BIORE_EXECUTION_MODE_MISMATCH")
         if not task.get("execution_id"):
             execution = req.headers.get("X-P4-Execution-Id", "")
             if not task.get("dispatch_issued_at") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", execution):
@@ -308,11 +314,20 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         task.update(revision=task["revision"] + 1, **changes)
         db.execute("UPDATE tasks SET body=? WHERE id=?", (json.dumps(task), task["task_id"]))
 
-    def public(task, *, include_findings=True):
+    def employee_response(request, task, row):
+        if task.get("calculation_owner") == "functions":
+            from .biore_collection import employee_view
+            return employee_view(authority, request, task, row)
+        return row
+
+    def public(request, task, *, include_findings=True):
         findings = []
         if workspace is not None:
             payload = task["_workspace"]
             archive = archive_snapshot(payload)
+            if include_findings and payload.get("device_result"):
+                report = payload["device_result"]["report"]
+                findings = report["results"] + report.get("gift_rule_results", [])
             result = payload.get("result") if include_findings else None
             if result:
                 findings = report_findings(result["body"]["details"]["run"])
@@ -325,7 +340,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                     ).fetchone()
                 if result:
                     findings = report_findings(json.loads(result[0])["details"]["run"])
-        return review_response(task, archive, findings)
+        return employee_response(request, task, review_response(task, archive, findings))
 
     def saved_result(task):
         if workspace is not None:
@@ -407,7 +422,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         except ValueError as error:
             raise HTTPException(409, "IDEMPOTENCY_CONFLICT") from error
         authority.intent(task)
-        return public(task)
+        return public(request, task)
 
     @app.post(PREFIX + "/tasks/drafts", status_code=201)
     def draft(form: DraftInput, request: Request, idempotency_key: str = Header(min_length=1, max_length=160)):
@@ -420,6 +435,13 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             "workspace_storage": "core", "shop_id": "",
             "source": {"name": form.filename, "size": form.size, "sha256": form.sha256},
         }
+        if form.calculation_owner == "functions":
+            from .biore_collection import SCOPE
+            if collector_verifier is None or not collector_verifier.supports(SCOPE):
+                raise HTTPException(503, "BIORE_COLLECTOR_NOT_ENROLLED")
+            fields.update(calculation_owner="functions", pilot=1, shop_id=SCOPE["shop_id"])
+        elif collector_verifier is not None:
+            raise HTTPException(409, "BIORE_SERVER_REVIEW_REQUIRED")
         if workspace is not None:
             task = workspace.create(owner, idempotency_key, fields, workspace_summary, state="AWAITING_UPLOAD")
         else:
@@ -428,7 +450,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             except ValueError as error:
                 raise HTTPException(409, "IDEMPOTENCY_CONFLICT") from error
         authority.intent(task)
-        return public(task)
+        return public(request, task)
 
     @app.put(PREFIX + "/tasks/{tid}/original")
     async def original(tid: str, request: Request):
@@ -441,7 +463,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             raise HTTPException(409, "ORIGINAL_CONTENT_MISMATCH")
         task = await run_in_threadpool(employee_task, request, tid, "execute")
         if task["source"].get("file_id"):
-            return public(task)
+            return await run_in_threadpool(public, request, task)
         info = await run_in_threadpool(inspect_workbook, blob, source["name"])
         item = original_item(task)
         file_id = await run_in_threadpool(core_files.archive, task, item, blob)
@@ -453,7 +475,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 elif current["source"]["file_id"] != file_id:
                     raise HTTPException(409, "ORIGINAL_RECEIPT_MISMATCH")
 
-            return public(await run_in_threadpool(mutate, tid, attach_original))
+            return await run_in_threadpool(public, request, await run_in_threadpool(mutate, tid, attach_original))
         with store.lock, store.db as db:
             db.execute("BEGIN IMMEDIATE")
             task = get_task(tid)
@@ -462,13 +484,15 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 update_task(db, task, source={**info, "file_id": file_id}, state="AWAITING_CONFIRMATION")
             elif task["source"]["file_id"] != file_id:
                 raise HTTPException(409, "ORIGINAL_RECEIPT_MISMATCH")
-        return public(task)
+        return public(request, task)
 
     @app.post(PREFIX + "/tasks/{tid}/preview")
     def preview(tid: str, form: PreviewInput, request: Request):
         task = core_task(employee_task(request, tid, "execute"))
         if task["state"] != "AWAITING_CONFIRMATION":
             raise HTTPException(409, "TASK_NOT_AWAITING_CONFIRMATION")
+        if task.get("calculation_owner") == "functions" and form.shop_id != "碧柔官方旗舰店":
+            raise HTTPException(422, "BIORE_SHOP_MISMATCH")
         original_blob = core_original(task)
         if workspace is not None:
             record, warnings = preview_record(f"task:{tid}", task["source"], original_blob, form)
@@ -496,11 +520,16 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 record = payload.get("preview")
                 if not record or record["input_manifest_ref"] != form.input_manifest_ref:
                     raise HTTPException(409, "FROZEN_STANDARD_MISMATCH")
-                current.update(state="PREPARED", confirmed_at=dispatch_time(), shop_id=record["plan"]["shop_name"],
+                shop = record["plan"]["shop_name"]
+                if current.get("calculation_owner") == "functions":
+                    if shop != "碧柔官方旗舰店":
+                        raise HTTPException(409, "BIORE_SHOP_MISMATCH")
+                    shop = current["shop_id"]
+                current.update(state="PREPARED", confirmed_at=dispatch_time(), shop_id=shop,
                                standard=record["standard"], standard_sha256=record["standard"]["sha256"],
                                input_manifest_ref=form.input_manifest_ref)
 
-            return public(mutate(tid, freeze_preview))
+            return public(request, mutate(tid, freeze_preview))
         with store.lock, store.db as db:
             db.execute("BEGIN IMMEDIATE")
             task = get_task(tid)
@@ -516,7 +545,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 update_task(db, task, state="PREPARED", confirmed_at=dispatch_time(), shop_id=plan["shop_name"],
                             standard=standard, standard_sha256=standard["sha256"],
                             input_manifest_ref=form.input_manifest_ref)
-        return public(task)
+        return public(request, task)
 
     def project_schedules(request, items):
         scheduled = [row for row in items if row.get("state")=="SCHEDULED"]
@@ -537,6 +566,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         if workspace is not None:
             result=workspace.list(owner, idempotency_key, cursor)
             project_schedules(request,result["items"])
+            result["items"] = [employee_response(request, row, row) for row in result["items"]]
             return result
         offset = int(cursor)
         with store.lock:
@@ -549,7 +579,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 (owner, idempotency_key, idempotency_key, BRAND, APP, offset),
             ).fetchall()
         items = [
-            {**public(json.loads(raw), include_findings=False), "idempotency_key": key}
+            {**public(request, json.loads(raw), include_findings=False), "idempotency_key": key}
             for raw, key in rows[:50]
         ]
         project_schedules(request,items)
@@ -557,7 +587,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
 
     @app.get(PREFIX + "/tasks/{tid}")
     def detail(tid: str, request: Request):
-        row=public(employee_task(request, tid, "view"))
+        row=public(request, employee_task(request, tid, "view"))
         project_schedules(request,[row])
         return row
 
@@ -639,7 +669,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 elif current["execution_id"] != execution:
                     raise HTTPException(409,"DISPATCH_CONFLICT")
             task = update_dispatch_task(tid, assign)
-        return public(task)
+        return public(request, task)
 
     @app.get(PREFIX + "/tasks/{tid}/input")
     def input_info(tid: str, request: Request):
@@ -682,9 +712,10 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
 
     @app.post(PREFIX + "/tasks/{tid}/progress")
     def progress(tid: str, request: Request, form: dict):
-        task = leased(request, tid)
+        task = leased(request, tid, collector=collector_verifier is not None)
         if (
-            form.get("channel") not in ("oms", "merchant")
+            (collector_verifier is not None and form.get("status") not in ("RUNNING","WAITING_LOGIN","FAILED"))
+            or form.get("channel") not in ("oms", "merchant")
             or not isinstance(form.get("status"), str)
             or form["status"] not in PROGRESS
             or form.get("execution_id") != task["execution_id"]
@@ -789,7 +820,11 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
         )
         if len(output.content) > MAX_FILE_BYTES:
             raise HTTPException(413, "FILE_SIZE_LIMIT")
+        # ServiceFileArchive checks the immutable operation receipt first. Only
+        # ARCHIVE_RECEIPT_NOT_FOUND permits replay of the same ID and verified bytes.
         file_id = core_files.archive(task, item, output.content)
+        if not file_id:
+            raise HTTPException(503, "BIORE_ARCHIVE_PENDING")
         if file_id == task["source"]["file_id"]:
             raise HTTPException(409, "ARCHIVE_DISTINCT_FILES_REQUIRED")
         if workspace is not None:
@@ -798,6 +833,10 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
                 record_archive_file(payload, "output", run_id, item, file_id)
                 if first_output:
                     current["delivered_at"] = dispatch_time()
+                if current.get("calculation_owner") == "functions":
+                    if current["capture_sha256"] != task["capture_sha256"] or archive_snapshot(payload)["state"] != "VERIFIED":
+                        raise HTTPException(409, "BIORE_ARCHIVE_MISMATCH")
+                    current.update(state="INCOMPLETE", review_outcome="UNKNOWN")
 
             return archive_snapshot(mutate(tid, attach_result)["_workspace"])
         with store.lock, store.db as db:
@@ -834,4 +873,7 @@ def create_web_app(root, authority, service=None, toolkit_directory=None, *, wor
             ledger.stage_biore_handoff, task, run["plan_id"], run["id"], inputs, output
         )
 
+    if collector_verifier is not None:
+        from .biore_collection import install
+        install(app, authority, service, collector_verifier, leased, mutate, archive_core_result, body_bytes)
     return app

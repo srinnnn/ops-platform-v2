@@ -4,13 +4,17 @@ title: "变更记录"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-11-24
+updated_at: 2026-12-17
 maintainer: "待用户指定（角色：ops-core 文档维护负责人）"
 applications: "ops-core"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # 变更记录
+
+## 2026-12-17 · 复查助手接入候选
+
+AF 和 HCO 的浏览器复查与原通道共用店铺占用和执行记录。Rapido 优惠券任务需本人确认浏览器，逐券复核和归档完成后核对停止凭据。管理中心按原任务追踪排期、接单、回传和异常。各品牌仍须核验原授权和已登记范围，未切换线上通道。
 
 ## 2026-12-15 · 飞书通知本地候选
 

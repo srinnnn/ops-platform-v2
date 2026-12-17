@@ -27,7 +27,7 @@ func exerciseNoExport(t *testing.T, manual bool) {
 		return f.send(t, "POST", device.path, "", device.token, map[string]any{"code_challenge": reviewProofDigest(proof), "pilot_auto": true, "bape_ready": ready}, 200)
 	}
 	auto := func(task, id string) (string, string, map[string]any) {
-		in := reviewStart{c.device.ID, 1, f.brand, f.app, task, id}
+		in := reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: id}
 		read := func() any { return f.send(t, "GET", startPath+"/"+id, f.login, "", nil, 200)["start_status"] }
 		if read() != "MANUAL" {
 			t.Fatal("unexpected prior approval")

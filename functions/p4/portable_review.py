@@ -24,6 +24,7 @@ from .core_files import _id
 
 
 APPLICATIONS = {
+    "p4-biore-review": {"f394db42f21dc0b14546113c6bad3224"},
     RITUALS_APP: {RITUALS_BRAND},
     "p4-anf-hco-review": {
         "e4df136a99874a164cf5910e8f8921c9",
@@ -33,9 +34,24 @@ APPLICATIONS = {
     "p4-rapido-review": {"842552234f8c9496f6c55ba2359ae221"},
     "p4-columbia-review": {"44fb5b8cf9f4700a8ca57bd06605377e"},
 }
+NESPRESSO_APP = "p4-nespresso-price-review"
+_brand = os.environ.get("OPS_P4_NESPRESSO_BRAND_ID", "")
+_shop = os.environ.get("OPS_P4_NESPRESSO_SHOP_ID", "")
+if (re.fullmatch("[a-f0-9]{32}", _brand) and re.fullmatch("[1-9][0-9]{0,29}", _shop)
+        and not any(_brand in brands for brands in APPLICATIONS.values())):
+    APPLICATIONS[NESPRESSO_APP] = {_brand}
 PARAMETERS = ("brand_id", "application_id", "task_id")
 REDEEM = "/api/core/v1/automation/review-session-grants/redeem"
 WAIT_SECONDS = 180
+
+
+def _authorized_scope(scope):
+    if scope["application_id"] == "p4-aape-price-verification":
+        from .aape_scope import registration
+        brand, _ = registration()
+        return (scope["brand_id"] == brand and not any(brand in known for known in APPLICATIONS.values())
+                and re.fullmatch("[a-f0-9]{32}", scope["task_id"]))
+    return scope["brand_id"] in APPLICATIONS.get(scope["application_id"], ())
 
 
 def parse_start_url(value):
@@ -54,9 +70,9 @@ def parse_start_url(value):
         _id(scope[name])
     if anf_entry and scope["application_id"] != "p4-anf-hco-review":
         raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
-    if scope["brand_id"] not in APPLICATIONS.get(scope["application_id"], ()):
+    if not _authorized_scope(scope):
         raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
-    if scope["application_id"] == RITUALS_APP and not re.fullmatch("[0-9a-f]{32}", scope["task_id"]):
+    if scope["application_id"] in (RITUALS_APP, NESPRESSO_APP, "p4-biore-review") and not re.fullmatch("[0-9a-f]{32}", scope["task_id"]):
         raise ValueError("INVALID_P4_START_LINK")
     return scope
 
@@ -154,7 +170,7 @@ def supports_legacy_collection(origin, token):
 
 
 def start_portable_review(scope, portal, root, local_origin, local_token, stop,
-                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None, on_tool_grant=None,
+                          *, browser_open=webbrowser.open, transport=None, run=serve_pilot_device, approved_verifier=None, on_tool_grant=None, bound_grant=None,
                           collector_channel=None, collector_launch_url=None, collector_control=None, bape_config=None,
                           collector_launch=None, notify=None):
     if approved_verifier is not None:
@@ -163,20 +179,29 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
                 or not re.fullmatch(r"[A-Za-z0-9_-]{43}", approved_verifier)):
             raise ValueError("INVALID_DEVICE_REVIEW_PROOF")
         scope = {key: _id(scope[key]) for key in PARAMETERS}
-        if scope["brand_id"] not in APPLICATIONS.get(scope["application_id"], ()):
+        if not _authorized_scope(scope):
             raise ValueError("UNSUPPORTED_P4_REVIEW_SCOPE")
     portal = https_origin(portal)
-    collector = scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', RITUALS_APP)
+    biore = scope['application_id'] == 'p4-biore-review'
+    collector = biore or scope['application_id'] in ('p4-rapido-review', 'p4-columbia-review', RITUALS_APP, NESPRESSO_APP)
+    if scope["application_id"] == NESPRESSO_APP and (
+            approved_verifier is None or not re.fullmatch("[a-f0-9]{32}", scope["task_id"])
+            or not callable(collector_launch)):
+        raise ValueError("NESPRESSO_MANAGED_DEVICE_REQUIRED")
     bape_settings = {}
+    if scope['application_id'] == 'p4-aape-price-verification':
+        if approved_verifier is None or not _authorized_scope(scope) or not isinstance(bape_config, dict):
+            raise ValueError('AAPE_CLIENT_CONFIGURATION_REQUIRED')
+    price_brand = 'AAPE' if scope['application_id'] == 'p4-aape-price-verification' else 'BAPE'
     if bape_config is not None:
-        if (scope['application_id'] != 'p4-bape-price-verification' or not isinstance(bape_config,dict) or
-                set(bape_config) != {'P4_BAPE_COLLECTOR_ROOT','P4_BAPE_STOP_SIGNER_JSON','P4_LOCAL_TOOL_BEARER'} or
+        if (scope['application_id'] not in ('p4-aape-price-verification', 'p4-bape-price-verification') or not isinstance(bape_config,dict) or
+                set(bape_config) != {f'P4_{price_brand}_COLLECTOR_ROOT',f'P4_{price_brand}_STOP_SIGNER_JSON','P4_LOCAL_TOOL_BEARER'} or
                 any(not isinstance(v,str) or not v for v in bape_config.values()) or
                 not bape_config['P4_LOCAL_TOOL_BEARER'].isascii() or len(bape_config['P4_LOCAL_TOOL_BEARER']) < 32):
             raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
-        bape_settings = {k:bape_config[k] for k in ('P4_BAPE_COLLECTOR_ROOT','P4_BAPE_STOP_SIGNER_JSON')}
+        bape_settings = {k:bape_config[k] for k in (f'P4_{price_brand}_COLLECTOR_ROOT',f'P4_{price_brand}_STOP_SIGNER_JSON')}
         local_token = bape_config['P4_LOCAL_TOOL_BEARER']
-    if scope['application_id'] == 'p4-bape-price-verification':
+    if scope['application_id'] in ('p4-bape-price-verification', 'p4-aape-price-verification'):
         if bape_config is None:
             for name in ('P4_BAPE_COLLECTOR_ROOT', 'P4_BAPE_STOP_SIGNER_JSON'):
                 if not os.environ.get(name):
@@ -188,7 +213,9 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
             raise ValueError('COLLECTOR_STOP_CONTROL_REQUIRED')
         if collector_launch is not None and not callable(collector_launch):
             raise ValueError('COLLECTOR_LAUNCH_URL_REQUIRED')
-        if not collector_channel or not collector_launch_url:
+        if biore and (approved_verifier is None or collector_control is None or not callable(collector_launch)):
+            raise ValueError('BIORE_MANAGED_BROWSER_REQUIRED')
+        if not biore and (not collector_channel or not collector_launch_url):
             raise ValueError('P4_COLLECTOR_CONFIGURATION_REQUIRED')
     elif not bape_settings:
         local_origin = loopback_tool_origin(local_origin)
@@ -207,6 +234,11 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
     # A new approval must redeem its own proof, never restore or persist a manual grant.
     manual_cache = collector and collector_control is not None and approved_verifier is None
     payload = collector_control.load_grant(scope, portal) if manual_cache else None
+    if bound_grant is not None:
+        if approved_verifier is None or scope["application_id"] not in (
+                NESPRESSO_APP, "p4-biore-review", "p4-aape-price-verification"):
+            raise ValueError("INVALID_DEVICE_REVIEW_PROOF")
+        payload = bound_grant.payload
     if payload is None:
         verifier = approved_verifier
         if verifier is None:
@@ -220,6 +252,8 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
     resource, generation, bearer, expires = validate_grant(payload, scope)
     if full_review and on_tool_grant is not None:
         on_tool_grant(verifier, resource, generation, bearer)
+    if bound_grant is not None and bound_grant.payload is None:
+        bound_grant.save(scope, payload)
     if manual_cache:
         collector_control.save_grant(scope, portal, payload)
     config = {
@@ -233,16 +267,20 @@ def start_portable_review(scope, portal, root, local_origin, local_token, stop,
         "P4_LOCAL_TOOL_BEARER": local_token,
         **({"P4_ANF_PROTOCOL": "AF_HCO_REVIEW_V1" if full_review else "ANF_COLLECTION_V1"} if anf else {}),
     }
-    if collector:
+    if collector and not biore:
         config.update(P4_COLLECTOR_CHANNEL=str(collector_channel),
                       P4_COLLECTOR_LAUNCH_URL=collector_launch_url)
     config.update(bape_settings)
+    if bound_grant is not None and bound_grant.payload is not None:
+        config['P4_RESUME_EXECUTION_ID'] = _id(bound_grant.execution)
     options = {'collector_control': collector_control} if collector_control is not None and collector else {}
     if collector and collector_launch is not None:
         options['collector_launch'] = collector_launch
     if bape_settings and notify is not None:
         options["notify"] = notify
     run(root, local_origin, stop, config=config, task_id=scope["task_id"], expires_at=expires, **options)
+    if bound_grant is not None:
+        bound_grant.complete()
 
 
 def main(*, collector_control=None, bape_config=None):
@@ -259,7 +297,7 @@ def main(*, collector_control=None, bape_config=None):
     try:
         scope = parse_start_url(args.start_url)
         anf = scope["application_id"] == "p4-anf-hco-review"
-        if bape_config is not None and scope['application_id'] != 'p4-bape-price-verification':
+        if bape_config is not None and scope['application_id'] not in ('p4-aape-price-verification', 'p4-bape-price-verification'):
             raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
         local_origin = args.anf_local_origin if anf else args.bape_local_origin
         name = "P4_ANF_LOCAL_TOOL_BEARER" if anf else "P4_BAPE_LOCAL_TOOL_BEARER"

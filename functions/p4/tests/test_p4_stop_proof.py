@@ -198,7 +198,8 @@ class P4StopProofTests(unittest.TestCase):
         key_var = "OPS_P4_TEST_STOP_PROOF_SECRET"
         trust = {"key_id": "fixture-tool-key", "brand_id": BRAND, "application_id": APP,
                  "store_id": SHOP, "secret_env": key_var}
-        with patch.dict("os.environ", {"OPS_P4_STOP_PROOF_TRUST_JSON": json.dumps([trust]), key_var: key}):
+        # Clearing the process environment can drop empty Windows variables used by later subprocesses.
+        with patch("os.environ", {"OPS_P4_STOP_PROOF_TRUST_JSON": json.dumps([trust]), key_var: key}):
             self.assertTrue(configured_stop_proof_verifier(ASSEMBLY).supports(ASSEMBLY[0]))
             with self.assertRaisesRegex(ValueError, "STOP_PROOF_SECRET_REUSE"):
                 configured_stop_proof_verifier(ASSEMBLY, blocked_credentials={key})

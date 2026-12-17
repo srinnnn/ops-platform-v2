@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -54,7 +55,11 @@ func (a *App) reviewStartStatus(db *gorm.DB, binding serviceTaskBinding, ex Exec
 	if !grant.ExpiresAt.After(now()) {
 		return "EXPIRED"
 	}
-	if checkReviewSessionLogin(db, grant) != nil {
+	if err := checkReviewSessionLogin(db, grant); err != nil {
+		var api *APIError
+		if errors.As(err, &api) && api.Code == "REVIEW_START_WINDOW_EXPIRED" {
+			return "EXPIRED"
+		}
 		return "UNAVAILABLE"
 	}
 	status := "AUTHORIZED"
@@ -83,16 +88,44 @@ func (a *App) readReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	var ex Execution
-	if err := authorizationLookup(tx.Take(&ex, "id = ? AND employee_id = ? AND brand_id = ?", id, p.EmployeeID, bapeToolkitBrand).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+	if err := authorizationLookup(tx.Take(&ex, "id = ? AND employee_id = ? AND brand_id IN ?", id, p.EmployeeID, []string{bapeToolkitBrand, rapidoSITBrand}).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return nil, err
 	}
 	task := mapString(ex.Envelope, "task_id")
-	if mapString(ex.Envelope, "application_id") != bapeToolkitApp || !a.supportsReviewStart(ex.BrandID, bapeToolkitApp) {
+	app := mapString(ex.Envelope, "application_id")
+	chromeCoupon := rapidoScope(ex.BrandID, app)
+	if !chromeCoupon && (app != bapeToolkitApp || !a.supportsReviewStart(ex.BrandID, bapeToolkitApp)) {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	g := reviewSessionGrant{EmployeeID: p.EmployeeID, TaskID: task, ExecutionID: id, BrandID: ex.BrandID, ApplicationID: bapeToolkitApp}
+	g := reviewSessionGrant{EmployeeID: p.EmployeeID, TaskID: task, ExecutionID: id, BrandID: ex.BrandID, ApplicationID: app}
 	if _, err := a.reviewSessionExecution(tx, g); err != nil {
 		return nil, err
+	}
+	chromeEligible := false
+	if chromeCoupon {
+		if err := requireBoundDeviceEmployee(tx, p); err != nil {
+			return nil, err
+		}
+
+		if r.URL.RawQuery != "" {
+			if err := a.checkRapidoCoupon(tx, p.EmployeeID, task, id, nil); err != nil {
+				return nil, err
+			}
+			return a.readChromeRapidoAssignment(tx, r, g)
+		}
+		// A disabled extension cannot hide an existing manual workflow, and an
+		// existing automatic grant must still preclude a second manual approval.
+		if err := a.allowRapidoReview(tx, p.EmployeeID); err != nil {
+			return nil, err
+		}
+		row, ok := a.registeredPilotWorkspace(tx, ex.BrandID, app, task, p.EmployeeID)
+		var doc struct {
+			Task registeredPilotTask `json:"task"`
+		}
+		if !ok || json.Unmarshal([]byte(row.Payload), &doc) != nil || doc.Task.Operation != "coupon" {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		chromeEligible = a.Config.EmployeeDeviceBindings && validateCouponDispatch(row.Payload, ex, nil) == nil
 	}
 	var binding serviceTaskBinding
 	if err := authorizationLookup(tx.Take(&binding, "id = ? AND execution_id = ?", bindingID(a.Config.SharedWorkload.ServiceID, task), id).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
@@ -102,5 +135,9 @@ func (a *App) readReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if (ex.State == "QUEUED" || ex.State == "SCHEDULED") && ex.ResourceID == "" {
 		status = a.reviewStartStatus(tx, binding, ex)
 	}
-	return reviewStartResponse(map[string]any{"execution_id": id, "task_id": task, "start_status": status}), nil
+	out := map[string]any{"execution_id": id, "task_id": task, "start_status": status}
+	if chromeCoupon && status == "MANUAL" {
+		out[chromeRapidoScope] = chromeEligible
+	}
+	return reviewStartResponse(out), nil
 }

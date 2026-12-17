@@ -245,9 +245,7 @@ func (i *receiptRequest) validateDTO(dto any) error {
 	invalid := fail("VALIDATION_ERROR", 422)
 	switch b := dto.(type) {
 	case *employeeDeviceApproval:
-		if !validReviewSessionProof(b.Challenge) || !validEmployeeDeviceName(b.DeviceName) {
-			return invalid
-		}
+		return b.validate(i.EmployeeID)
 	case *platformValidationCreate:
 		if !validID(b.TaskID) || !checkName(b.DisplayName) || (b.RunAt != nil && b.RunAt.IsZero()) {
 			return invalid

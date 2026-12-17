@@ -28,6 +28,40 @@ PILOTS = [
 ]
 
 
+def test_core_listing_continues_past_multiple_filtered_pages():
+    calls = []
+    class Client:
+        def list(self, owner, cursor):
+            calls.append(cursor)
+            shop, state, following = {
+                "0": ("another", "FROZEN", "105"),
+                "105": ("visible", "DRAFT", "55"),
+                "55": ("visible", "FROZEN", "5"),
+                "5": ("another", "FROZEN", None),
+            }[cursor]
+            summary = dict(employee_id=owner, task_id=cursor, brand_id="brand", application_id="app",
+                           shop_id=shop, preparation_state=state, pilot=1)
+            return {"items": [dict(employee_id=owner, task_id=cursor, revision=2, summary=summary)],
+                    "next_cursor": following}
+    state = CorePilotState({("brand","app"): Client()})
+    page = state.listing("employee", "brand", "app", {"visible"}, 0)
+    assert [row["task_id"] for row in page["items"]] == ["55"] and page["next_cursor"] == 5
+    assert state.listing("employee", "brand", "app", {"visible"}, 5) == {"items": [], "next_cursor": None}
+    assert calls == ["0", "105", "55", "5"]
+
+
+@pytest.mark.parametrize("following", ["0", "05", "55", "56", "-1", "9223372036854775808", 12, ""])
+def test_core_listing_rejects_invalid_or_repeated_cursor(following):
+    class Client:
+        def list(self, owner, cursor):
+            assert cursor == "55"
+            return {"items": [], "next_cursor": following}
+    state = CorePilotState({("brand","app"): Client()})
+    with pytest.raises(HTTPException) as error:
+        state.listing("employee", "brand", "app", {"visible"}, 55)
+    assert error.value.status_code == 503
+
+
 class Core:
     def __init__(self, *, commit_before_failure):
         self.commit_before_failure = commit_before_failure

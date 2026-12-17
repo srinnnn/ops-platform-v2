@@ -99,12 +99,13 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	if !expiry.After(b.DueAt) {
 		return nil, fail("REVIEW_SCHEDULE_OUTSIDE_ENVELOPE", 422)
 	}
-	receipt, err := a.submitExecutionBody(tx, p, true, b.Envelope, "SCHEDULED", "automation.schedule")
+	row := reviewSchedule{ID: newID(), EmployeeID: p.EmployeeID, TaskID: task, BrandID: brand, ApplicationID: app, BindingRevision: bound.Revision, DueAt: b.DueAt.UTC(), Status: "SCHEDULED", RequestHash: hash}
+	receipt, err := a.submitExecutionWithSchedule(tx, p, true, b.Envelope, "SCHEDULED", "automation.schedule", &row)
 	if err != nil {
 		return nil, err
 	}
 	exID := mapString(receipt.(Result).Body.(map[string]any), "execution_id")
-	row := reviewSchedule{ID: newID(), EmployeeID: p.EmployeeID, TaskID: task, BrandID: brand, ApplicationID: app, BindingRevision: bound.Revision, DueAt: b.DueAt.UTC(), Status: "SCHEDULED", ExecutionID: exID, RequestHash: hash}
+	row.ExecutionID = exID
 	if err := tx.Create(&row).Error; err != nil {
 		return nil, err
 	}
@@ -125,7 +126,9 @@ func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (an
 	if c := a.Config.SharedWorkload; c != nil {
 		for _, scope := range c.ReviewPilots {
 			if scope.ApplicationID != ritualsPriceAuditApp && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
-				scopes = append(scopes, scope)
+				if scope.ApplicationID != bioreToolkitApp {
+					scopes = append(scopes, scope)
+				}
 			}
 		}
 	}
@@ -159,7 +162,11 @@ func (a *App) cancelReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	if row.Status != "SCHEDULED" {
 		return nil, fail("REVIEW_SCHEDULE_CONFLICT", 409)
 	}
-	err := transitionSchedule(tx, &row, "CANCELLED", "CANCELLED")
+	var ex Execution
+	if err := lock(tx).Take(&ex, "id = ?", row.ExecutionID).Error; err != nil {
+		return nil, err
+	}
+	err := transitionReviewSchedule(tx, &row, ex, p, "CANCELLED", "CANCELLED", "")
 	return row, err
 }
 func transitionSchedule(tx *gorm.DB, row *reviewSchedule, status, state string) error {
@@ -242,17 +249,29 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 					}
 				}
 				eligible = true
+				system := Principal{Kind: "system", Subject: "ops-core"}
 				if ex.State != "SCHEDULED" {
-					return tx.Model(&row).Update("status", "BLOCKED").Error
+					row.Status = "BLOCKED"
+					if err := tx.Model(&row).Update("status", row.Status).Error; err != nil {
+						return err
+					}
+					return auditScheduleChange(tx, system, row, ex, "EXECUTION_STATE_CONFLICT")
 				}
+				reason := "BINDING_UNAVAILABLE"
 				b, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: row.BrandID, ApplicationID: row.ApplicationID, TaskID: row.TaskID})
 				if err == nil && (b.EmployeeID != row.EmployeeID || b.Revision != row.BindingRevision || b.ExecutionID != ex.ID || !b.matchesExecution(ex) || !ex.ExpiresAt.After(now())) {
+					reason = "BINDING_MISMATCH"
+					if !ex.ExpiresAt.After(now()) {
+						reason = "EXECUTION_EXPIRED"
+					}
 					err = fail("PERMISSION_DENIED", 403)
 				}
 				if err == nil {
+					reason = "AUTHORIZATION_DENIED"
 					err = armReauthorize(tx, ex)
 				}
 				if err == nil && basePlatformDelivery {
+					reason = "SCOPE_NOT_ADMITTED"
 					if workspaceServerExecution(ex) {
 						s := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: row.BrandID, app: row.ApplicationID}
 						_, bound, e := a.serviceExecutionWorkspace(tx, s, row.TaskID)
@@ -271,11 +290,11 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 				if err != nil {
 					var ae *APIError
 					if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404) {
-						return transitionSchedule(tx, &row, "BLOCKED", "CANCELLED")
+						return transitionReviewSchedule(tx, &row, ex, system, "BLOCKED", "CANCELLED", reason)
 					}
 					return err
 				}
-				return transitionSchedule(tx, &row, "DISPATCHED", "QUEUED")
+				return transitionReviewSchedule(tx, &row, ex, system, "DISPATCHED", "QUEUED", "")
 			})
 			if err != nil {
 				return err
@@ -293,4 +312,38 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 		last := candidates[len(candidates)-1]
 		after, afterID = last.DueAt, last.ID
 	}
+}
+
+// A schedule is a phase of one execution, not a second submitted task.
+func scheduleAuditFields(row reviewSchedule) map[string]any {
+	return map[string]any{"schedule_id": row.ID, "scheduled_for": row.DueAt.UTC().Format(time.RFC3339Nano), "schedule_state": row.Status}
+}
+
+func auditScheduleChange(tx *gorm.DB, p Principal, row reviewSchedule, ex Execution, reason string) error {
+	if ex.ID != row.ExecutionID || ex.EmployeeID != row.EmployeeID || ex.BrandID != row.BrandID || mapString(ex.Envelope, "task_id") != row.TaskID || mapString(ex.Envelope, "application_id") != row.ApplicationID {
+		return fail("REVIEW_SCHEDULE_CONFLICT", 409)
+	}
+	fields := scheduleAuditFields(row)
+	fields["state"] = ex.State
+	action, outcome := "automation.schedule.dispatch", "success"
+	switch row.Status {
+	case "CANCELLED":
+		action = "automation.schedule.cancel"
+	case "BLOCKED":
+		action, outcome = "automation.schedule.block", "failed"
+		fields["reason_code"] = reason
+	case "DISPATCHED":
+	default:
+		return fail("REVIEW_SCHEDULE_CONFLICT", 409)
+	}
+	return auditExecution(tx, p, action, ex, outcome, fields)
+}
+
+func transitionReviewSchedule(tx *gorm.DB, row *reviewSchedule, ex Execution, p Principal, status, state, reason string) error {
+	if err := transitionSchedule(tx, row, status, state); err != nil {
+		return err
+	}
+	ex.State = state
+	ex.Revision++
+	return auditScheduleChange(tx, p, *row, ex, reason)
 }

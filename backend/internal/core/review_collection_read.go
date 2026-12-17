@@ -1,9 +1,9 @@
 package core
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 
@@ -13,13 +13,14 @@ import (
 type reviewCollectionQuery struct {
 	values                                         url.Values
 	limit                                          int
+	task                                           string
 	brand, app, employee, state, operation, cursor string
 	from, until                                    *time.Time
 }
 
 func parseReviewCollectionQuery(r *http.Request, paged bool) (reviewCollectionQuery, error) {
 	out := reviewCollectionQuery{}
-	allowed := []string{"brand_id", "application_id", "employee_id", "state", "operation", "from", "to"}
+	allowed := []string{"brand_id", "application_id", "employee_id", "state", "operation", "from", "to", "date_basis", "exception"}
 	if paged {
 		allowed = append(allowed, "limit", "cursor")
 	}
@@ -29,7 +30,7 @@ func parseReviewCollectionQuery(r *http.Request, paged bool) (reviewCollectionQu
 	}
 	v, _ := url.ParseQuery(r.URL.RawQuery)
 	out = reviewCollectionQuery{values: v, limit: q.Limit, brand: v.Get("brand_id"), app: v.Get("application_id"), employee: v.Get("employee_id"), state: v.Get("state"), operation: v.Get("operation"), cursor: q.Cursor}
-	if !validID(out.brand) || !validID(out.app) {
+	if !validID(out.brand) || !validID(out.app) || !validReviewFilters(v.Get("date_basis"), v.Get("exception")) {
 		return out, fail("VALIDATION_ERROR", 422)
 	}
 	for _, s := range []string{out.employee, out.state, out.operation} {
@@ -67,7 +68,7 @@ func (a *App) reviewCollectionScope(db *gorm.DB, p Principal, q reviewCollection
 	key := taskWorkspaceScopeKey{"P4", q.app, q.brand}
 	grant, ok := a.taskWorkspaceGrants[key]
 	c := a.Config.SharedWorkload
-	registered := q.app == ritualsPriceAuditApp && a.registeredPilotScope(q.brand, q.app)
+	registered := requiresArchivedReceipt(q.app) && a.registeredPilotScope(q.brand, q.app)
 	if c != nil {
 		if contains([]string{"p4-bape-price-verification", "p4-rapido-review", "p4-columbia-review"}, q.app) {
 			for _, s := range c.ReviewPilots {
@@ -88,40 +89,119 @@ func (a *App) reviewCollectionScope(db *gorm.DB, p Principal, q reviewCollection
 	}
 	return workspaceScope{service.ServiceID, "P4", q.app, q.brand, grant.report}, true, nil
 }
-func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQuery) ([]reviewCollectionItem, string, error) {
-	scope, connected, err := a.reviewCollectionScope(db, p, q)
-	if err != nil {
-		return nil, "", err
-	}
-	items := []reviewCollectionItem{}
-	if !connected {
-		return items, "NOT_CONNECTED", nil
-	}
+
+const reviewCollectionBatchSize = 256
+
+func reviewWorkspaces(db *gorm.DB, scope workspaceScope, q reviewCollectionQuery) ([]serviceTaskWorkspace, error) {
+	const columns = "task_id, employee_id, task_key, employee_scope, revision, summary"
 	var rows []serviceTaskWorkspace
-	// Never load private payload, requests, nonces or credentials for monitoring.
-	if err := db.Select("task_id, employee_id, task_key, employee_scope, revision, summary").Find(&rows).Error; err != nil {
-		return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+	if q.task != "" {
+		query := db.Select(columns).Where("task_key = ? AND task_id = ?", scope.key("task", q.task), q.task)
+		if q.employee != "" {
+			query = query.Where("employee_id = ?", q.employee)
+		}
+		if err := query.Find(&rows).Error; err != nil {
+			return nil, err
+		}
+	} else {
+		// Derive the indexed brand/application scopes from workspace owners.
+		// A join to current employees or bindings would drop historical rows.
+		owners := []string{q.employee}
+		if q.employee == "" {
+			column := "employee_id"
+			if db.Dialector.Name() == "mysql" {
+				// Distinct IDs must preserve case even under a case-insensitive collation.
+				column = "CAST(employee_id AS BINARY)"
+			}
+			if err := db.Model(&serviceTaskWorkspace{}).Distinct().Pluck(column, &owners).Error; err != nil {
+				return nil, err
+			}
+		}
+		for batch := range slices.Chunk(owners, reviewCollectionBatchSize) {
+			keys := make([]string, 0, len(batch))
+			for _, owner := range batch {
+				keys = append(keys, scope.key("employee", owner))
+			}
+			var part []serviceTaskWorkspace
+			if err := db.Select(columns).Where("employee_scope IN ?", keys).Find(&part).Error; err != nil {
+				return nil, err
+			}
+			rows = append(rows, part...)
+		}
 	}
-	for _, row := range rows {
-		if !validID(row.TaskID) || !validID(row.EmployeeID) || row.TaskKey != scope.key("task", row.TaskID) || row.EmployeeScope != scope.key("employee", row.EmployeeID) || q.employee != "" && q.employee != row.EmployeeID {
-			continue
+	return slices.DeleteFunc(rows, func(row serviceTaskWorkspace) bool {
+		return !validID(row.TaskID) || !validID(row.EmployeeID) || row.TaskKey != scope.key("task", row.TaskID) ||
+			row.EmployeeScope != scope.key("employee", row.EmployeeID) || q.employee != "" && q.employee != row.EmployeeID ||
+			q.task != "" && q.task != row.TaskID
+	}), nil
+}
+
+func (a *App) projectReviewBatch(db *gorm.DB, scope workspaceScope, rows []serviceTaskWorkspace) ([]reviewCollectionItem, error) {
+	keys := make([]string, len(rows))
+	for i, row := range rows {
+		keys[i] = bindingID(scope.service, row.TaskID)
+	}
+	var bindings []serviceTaskBinding
+	if err := db.Where("id IN ?", keys).Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*serviceTaskBinding, len(bindings))
+	for i := range bindings {
+		byID[bindings[i].ID] = &bindings[i]
+	}
+	items := make([]reviewCollectionItem, len(rows))
+	var ids []string
+	for i, row := range rows {
+		b := byID[keys[i]]
+		items[i] = projectReviewCollection(row, scope, b)
+		if items[i].BindingState == "BOUND" && b.ExecutionID != "" {
+			ids = append(ids, b.ExecutionID)
 		}
-		var binding serviceTaskBinding
-		err := db.Take(&binding, "id = ?", bindingID(scope.service, row.TaskID)).Error
-		var bound *serviceTaskBinding
-		if err == nil {
-			bound = &binding
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+	}
+	executions := make(map[string]Execution, len(ids))
+	var cancelled []string
+	if len(ids) > 0 {
+		var found []Execution
+		if err := db.Where("id IN ?", ids).Find(&found).Error; err != nil {
+			return nil, err
 		}
-		item := projectReviewCollection(row, scope, bound)
+		at := now()
+		expired, err := expiredCouponPickups(db, found, at)
+		if err != nil {
+			return nil, err
+		}
+		for _, ex := range found {
+			if expired[ex.ID] {
+				ex.State = "EXPIRED"
+			}
+			executions[ex.ID] = ex
+			if ex.State == "CANCELLED" {
+				cancelled = append(cancelled, ex.ID)
+			}
+		}
+	}
+	// The scheduler cancels an execution both when an employee cancels the
+	// plan and when dispatch is blocked. Only the latter is a technical failure.
+	if len(cancelled) > 0 && db.Migrator().HasTable(&reviewSchedule{}) {
+		var blocked []reviewSchedule
+		if err := db.Select("execution_id, employee_id, task_id, brand_id, application_id").Where("execution_id IN ? AND status = ?", cancelled, "BLOCKED").Find(&blocked).Error; err != nil {
+			return nil, err
+		}
+		for _, plan := range blocked {
+			ex, ok := executions[plan.ExecutionID]
+			if ok && ex.State == "CANCELLED" && plan.EmployeeID == ex.EmployeeID && plan.BrandID == ex.BrandID && plan.ApplicationID == mapString(ex.Envelope, "application_id") && plan.TaskID == mapString(ex.Envelope, "task_id") {
+				ex.State = "BLOCKED"
+				executions[ex.ID] = ex
+			}
+		}
+	}
+	for i := range items {
+		item, binding := &items[i], byID[keys[i]]
 		var ex Execution
 		if item.BindingState == "BOUND" && binding.ExecutionID != "" {
-			err := db.Take(&ex, "id = ?", binding.ExecutionID).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
-			}
-			if err != nil || !binding.matchesExecution(ex) {
+			var ok bool
+			ex, ok = executions[binding.ExecutionID]
+			if !ok || !binding.matchesExecution(ex) {
 				item.BindingState = "CONFLICT"
 				item.Outcome = "UNKNOWN"
 				item.ReviewResult = nil
@@ -132,23 +212,62 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 				item.executionID = binding.ExecutionID
 			}
 		}
-		if err := verifyReviewArchive(db, scope, &item); err != nil {
-			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+		if err := verifyReviewArchive(db, scope, item); err != nil {
+			return nil, err
 		}
-		if scope.app == ritualsPriceAuditApp && item.executionID != "" {
-			if _, err := a.reconcileRitualsReview(db, ex, &item); err != nil {
-				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
-			}
-		}
-		if q.state != "" && item.State != q.state || q.operation != "" && item.Operation != q.operation {
+		if item.executionID == "" {
 			continue
 		}
-		if q.from != nil || q.until != nil {
-			if item.CreatedAt == nil || q.from != nil && item.CreatedAt.Before(*q.from) || q.until != nil && !item.CreatedAt.Before(*q.until) {
+		if requiresArchivedReceipt(scope.app) {
+			if _, err := a.reconcileRitualsReview(db, ex, item); err != nil {
+				return nil, err
+			}
+		} else if item.SourceState == "AVAILABLE" {
+			item.State = reviewManagementState(item.State, ex.State)
+		}
+	}
+	return items, nil
+}
+
+func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQuery) ([]reviewCollectionItem, string, error) {
+	scope, connected, err := a.reviewCollectionScope(db, p, q)
+	if err != nil {
+		return nil, "", err
+	}
+	items := []reviewCollectionItem{}
+	if !connected {
+		return items, "NOT_CONNECTED", nil
+	}
+	rows, err := reviewWorkspaces(db, scope, q)
+	if err != nil {
+		return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+	}
+	partial := false
+	for batch := range slices.Chunk(rows, reviewCollectionBatchSize) {
+		projected, err := a.projectReviewBatch(db, scope, batch)
+		if err != nil {
+			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+		}
+		for _, item := range projected {
+			if q.state != "" && item.State != q.state || q.operation != "" && item.Operation != q.operation {
 				continue
 			}
+			if !registeredFacts(item).matches(q.values.Get("exception")) {
+				continue
+			}
+			if (q.values.Get("date_basis") != "" || q.from != nil || q.until != nil) && (item.CreatedAt == nil || item.CreatedAt.IsZero()) {
+				partial = true
+				if q.from != nil || q.until != nil {
+					continue
+				}
+			}
+			if q.from != nil || q.until != nil {
+				if item.CreatedAt == nil || q.from != nil && item.CreatedAt.Before(*q.from) || q.until != nil && !item.CreatedAt.Before(*q.until) {
+					continue
+				}
+			}
+			items = append(items, item)
 		}
-		items = append(items, item)
 	}
 	if err := requireAdmin(db, p); err != nil {
 		return nil, "", err
@@ -158,7 +277,9 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].TaskID > items[j].TaskID })
 	state := "AVAILABLE"
-	if len(items) == 0 {
+	if partial {
+		state = "PARTIAL"
+	} else if len(items) == 0 && q.values.Get("date_basis") == "" && q.from == nil && q.until == nil {
 		state = "NO_DATA"
 	}
 	return items, state, nil
@@ -220,7 +341,9 @@ func (a *App) reviewCollections(db *gorm.DB, r *http.Request, p Principal) (any,
 			items[i].Recovery = &v
 		}
 	}
-	return reviewCollectionResponse(map[string]any{"source_state": state, "items": items, "next_cursor": next}), nil
+	body := map[string]any{"source_state": state, "items": items, "next_cursor": next}
+	reviewProjectionBasis(body, q.values.Get("date_basis"))
+	return reviewCollectionResponse(body), nil
 }
 func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if r.URL.Query().Get("application_id") == anfHcoToolkitApp {
@@ -236,6 +359,7 @@ func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) 
 	if !validID(id) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
+	q.task = id
 	rows, _, err := a.reviewCollectionRows(db.WithContext(ctx), p, q)
 	if err != nil {
 		return nil, err
@@ -270,6 +394,9 @@ func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) 
 	return nil, fail("RESOURCE_NOT_FOUND", 404)
 }
 func (a *App) reviewCollectionSummary(db *gorm.DB, r *http.Request, p Principal) (any, error) {
+	if r.URL.Query().Get("application_id") == anfHcoToolkitApp {
+		return a.afCollectionView(true, true)(db, r, p)
+	}
 	ctx, cancel := auditQueryContext(r)
 	defer cancel()
 	q, err := parseReviewCollectionQuery(r, false)
@@ -280,42 +407,12 @@ func (a *App) reviewCollectionSummary(db *gorm.DB, r *http.Request, p Principal)
 	if err != nil {
 		return nil, err
 	}
-	states := map[string]int{}
-	outcomes := map[string]int{"PASS": 0, "FAIL": 0, "UNKNOWN": 0}
-	if q.app == ritualsPriceAuditApp {
-		outcomes["INCOMPLETE"] = 0
+	totals := newReviewTotals()
+	if requiresArchivedReceipt(q.app) {
+		totals.outcomes["INCOMPLETE"] = 0
 	}
-	complete, incomplete, unknown, results, exceptions := 0, 0, 0, 0, 0
-	archiveVerified, archivePending, archiveUnknown := 0, 0, 0
 	for _, row := range rows {
-		if row.FileArchive == nil {
-			archiveUnknown++
-		} else if row.FileArchive.State == "VERIFIED" {
-			archiveVerified++
-		} else {
-			archivePending++
-		}
-		states[row.State]++
-		outcomes[row.Outcome]++
-		if row.ReviewResult != nil {
-			results++
-		}
-		if row.Collection == nil || row.Collection.Complete == nil {
-			unknown++
-		} else if *row.Collection.Complete {
-			complete++
-		} else {
-			incomplete++
-		}
-		if row.Outcome == "FAIL" || row.Outcome == "INCOMPLETE" || row.ReviewResult != nil && row.Outcome == "UNKNOWN" || contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.State) || row.Collection != nil && contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.Collection.State) {
-			exceptions++
-		}
+		totals.add(registeredFacts(row))
 	}
-	body := map[string]any{"source_state": state, "total": len(rows), "states": states, "outcomes": outcomes, "result_count": results, "collection_complete": complete, "collection_incomplete": incomplete, "collection_unknown": unknown, "exception_count": exceptions, "archive_verified": archiveVerified, "archive_pending": archivePending, "archive_unknown": archiveUnknown}
-	if state == "NOT_CONNECTED" {
-		for _, k := range []string{"total", "states", "outcomes", "result_count", "collection_complete", "collection_incomplete", "collection_unknown", "exception_count", "archive_verified", "archive_pending", "archive_unknown"} {
-			body[k] = nil
-		}
-	}
-	return reviewCollectionResponse(body), nil
+	return reviewCollectionResponse(totals.body(state, q.values.Get("date_basis"))), nil
 }

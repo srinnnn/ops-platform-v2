@@ -27,7 +27,10 @@ def workbook():
     return stream.getvalue()
 
 
-def test_bape_confirmed_mapping_and_inspection():
+@pytest.mark.parametrize("tool", ["bape", "aape"])
+def test_price_confirmed_mapping_prepares_without_dispatch(tool):
+    from p4.bape_routes import install_aape_routes
+    prefix = PREFIX.replace("/bape/", f"/{tool}/")
     app = FastAPI()
     called = []
 
@@ -36,31 +39,42 @@ def test_bape_confirmed_mapping_and_inspection():
             called.append((shop, tool, action))
 
         def create(self, request, body, key):
+            assert body["tool"] == tool
             assert body["parameters"] == {"mapping": MAPPING}
             assert body["standard_sha256"] == sha256(content).hexdigest()
+            called.append(("create", key))
             return {"task_id":"t"}
 
         def original(self, req, tid, data, name):
             assert data == content
+            called.append(("original", tid, name))
 
         def dispatch(self, req, tid):
-            called.append(tid)
+            pytest.fail("建批只能准备原表，不能抢在用户确认立即执行或定时执行前派发")
 
         def detail(self, req, tid):
-            return {"task_id":tid}
+            called.append(("detail", tid))
+            return {"task_id":tid, "state":"PREPARED"}
 
     app.state.pilot = Scope()
-    install_bape_routes(app)
+    (install_bape_routes if tool == 'bape' else install_aape_routes)(app)
     client = TestClient(app)
     content = workbook()
     kwargs = {"files":{"file":("target.xlsx", content)}, "data":{"brand_id":"brand", "application_id":"app",
               "shop_id":"shop","mapping":json.dumps(MAPPING)}, "headers":{"Idempotency-Key":"create"}}
-    assert client.post(PREFIX+"/inspection", **kwargs).json()["sheets"][0]["rows"][0]["values"] == ["PLU","目标价"]
-    assert client.post(PREFIX, **kwargs).status_code == 202
-    assert called == [("shop","bape","execute"), ("shop","bape","file.upload"),
-                      ("shop","bape","execute"), ("shop","bape","file.upload"), "t"]
-    kwargs["data"]["mapping"] = json.dumps({**MAPPING, "price_column":1})
-    assert client.post(PREFIX, **kwargs).status_code == 422
+    assert client.post(prefix+"/inspection", **kwargs).json()["sheets"][0]["rows"][0]["values"] == ["PLU","目标价"]
+    response = client.post(prefix, **kwargs)
+    assert response.status_code == 202
+    assert response.json() == {"task_id": "t", "state": "PREPARED"}
+    assert called == [("shop",tool,"execute"), ("shop",tool,"file.upload"),
+                      ("shop",tool,"execute"), ("shop",tool,"file.upload"),
+                      ("create", "create"), ("original", "t", "target.xlsx"), ("detail", "t")]
+    for invalid in [{"price_column":1}, {"price_column":3}, {"sheet":"missing"}, {"header_row":3}]:
+        kwargs["data"]["mapping"] = json.dumps({**MAPPING, **invalid})
+        response = client.post(prefix, **kwargs)
+        assert response.status_code == 422
+        assert response.json()["detail"] == "BAPE_MAPPING_REJECTED_BEFORE_CREATE"
+    assert called.count(("create", "create")) == 1
 
 
 @pytest.mark.parametrize("extra", [{"mode":"DIRECT"},{"source_path":"untrusted"}])

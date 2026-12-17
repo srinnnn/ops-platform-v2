@@ -34,7 +34,7 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	if err := db.Select("id,employee_id,brand_id,source_application,state,created_at,error_code,envelope,kind,expires_at,resource_id,lease_id,fence").Take(&ex, "id=? AND employee_id=?", id, p.EmployeeID).Error; err != nil {
 		return nil, authorizationLookup(err, "RESOURCE_NOT_FOUND", 404)
 	}
-	task := platformTask{ID: ex.ID, Brand: ex.BrandID, App: mapString(ex.Envelope, "application_id"), State: platformExecutionState(ex, now()), Created: ex.CreatedAt, moduleID: serviceModules[ex.SourceApplication], Task: mapString(ex.Envelope, "task_id")}
+	task := platformTask{ID: ex.ID, ExecutionDevice: platformReviewDevice(ex), Brand: ex.BrandID, App: mapString(ex.Envelope, "application_id"), State: platformExecutionState(ex, now()), Created: ex.CreatedAt, moduleID: serviceModules[ex.SourceApplication], Task: mapString(ex.Envelope, "task_id")}
 	if !validID(task.Brand) || !validID(task.App) || !checkModule(task.moduleID) {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}
@@ -55,9 +55,23 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	if err := verify(); err != nil {
 		return nil, err
 	}
+	expired, err := expiredCouponPickups(db, []Execution{ex}, now())
+	if err != nil {
+		return nil, err
+	}
+	if expired[ex.ID] {
+		task.State = "EXPIRED"
+	}
 	names, err := readExecutionDisplayNames(db, []string{ex.ID})
 	if err != nil {
 		return nil, err
+	}
+	if task.State == "CANCELLED" && task.moduleID == "P4" {
+		items := []platformTask{task}
+		if err := readPlatformScheduleTimes(db, p.EmployeeID, items); err != nil {
+			return nil, err
+		}
+		task = items[0]
 	}
 	task.DisplayName = names[ex.ID].DisplayName
 	var code *string

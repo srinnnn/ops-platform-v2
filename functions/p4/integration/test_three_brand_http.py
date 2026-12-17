@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import time
 from urllib.parse import urlsplit
@@ -12,7 +13,7 @@ import pytest
 
 from p4.integration.three_brand_http import functions_server, run_batch
 
-GO = Path('D:/AI_DEV/artifacts/ops-core/toolchains/go1.27.3/go/bin/go.exe')
+GO = Path(shutil.which('go') or 'D:/AI_DEV/artifacts/ops-core/toolchains/go1.27.3/go/bin/go.exe')
 ROOT = Path(__file__).resolve().parents[3]
 
 

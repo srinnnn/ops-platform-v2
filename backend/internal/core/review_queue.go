@@ -92,12 +92,19 @@ func reviewQueueAccountFree(tx *gorm.DB, ex Execution) (bool, error) {
 		return false, err
 	}
 	others := tx.Model(&Execution{}).Select("id").Where("account_ref = ? AND state = ? AND id <> ? AND expires_at > ?", ex.AccountRef, "QUEUED", ex.ID, now())
-	live := tx.Model(&LoginSession{}).Select("session_hash").Where("active = ? AND revoked = ? AND expires_at > ?", true, false, now())
+
 	var competing []reviewSessionGrant
-	if err := tx.Select("execution_id,employee_id,brand_id,application_id,task_id").Where("resource_id LIKE ? AND execution_id IN (?) AND expires_at > ? AND (redeem_by > ? OR credential_hash IS NOT NULL) AND login_hash IN (?)", reviewStartPrefix+"%", others, now(), now(), live).Find(&competing).Error; err != nil {
+	if err := tx.Where("resource_id LIKE ? AND execution_id IN (?) AND expires_at > ? AND (redeem_by > ? OR credential_hash IS NOT NULL)", reviewStartPrefix+"%", others, now(), now()).Find(&competing).Error; err != nil {
 		return false, err
 	}
 	for _, g := range competing {
+		if err := checkReviewSessionLogin(tx, g); err != nil {
+			var api *APIError
+			if errors.As(err, &api) && api.Status == 401 {
+				continue
+			}
+			return false, err
+		}
 		b, err := assignedReviewDevice(tx, g)
 		if err != nil {
 			return false, err

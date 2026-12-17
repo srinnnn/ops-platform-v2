@@ -13,14 +13,14 @@ from openpyxl import Workbook
 from p4.core_files import ServiceFileReceipt
 from p4.pilot import create_pilot_app
 from p4.pilot_authority import PilotAuthority
-from p4.pilot_worker import run_anf_assignment
+from p4.pilot_worker import run_af_hco_review_assignment
 from p4.web_authority import CSRF, SESSION
 
 APP = "p4-anf-hco-review"
 ORIGIN = "https://pilot.test"
 WRITE = {"Origin": ORIGIN, "X-CSRF-Token": "test-csrf", "Idempotency-Key": "one"}
 SCOPES = [
-    dict(brand=b, tool="anf", brand_id=b.lower(), shop_id=b + "-shop", application_id=APP)
+    dict(brand=b, tool="anf", brand_id=b.lower(), shop_id=b + "0S01", application_id=APP)
     for b in ("ANF", "HCO")
 ]
 
@@ -58,7 +58,7 @@ class Files:
 @pytest.mark.parametrize("brand", ["ANF", "HCO"])
 def test_scoped_review_from_original_engine(tmp_path, brand, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/anf"))
-    from anf.app import create_app as anf_app
+    from anf.app import create_review_app as anf_app
     from anf.domain import Activity, SHANGHAI, store_for_brand
     from anf.pioneer import ProductPage
     from anf.service import Settings
@@ -215,6 +215,7 @@ def test_scoped_review_from_original_engine(tmp_path, brand, monkeypatch):
             lease_id="lease",
             fencing_token=7,
             payload_ref=tid,
+            task_type="review",
         )
         with closing(
             TestClient(
@@ -243,7 +244,7 @@ def test_scoped_review_from_original_engine(tmp_path, brand, monkeypatch):
             assert progress(3, "RUNNING").status_code == 409
             assert progress(2, "AUTH_EXPIRED").status_code == 200
             assert api.get(path).json()["state"] == "AUTH_EXPIRED"
-            receipt = run_anf_assignment(
+            receipt = run_af_hco_review_assignment(
                 device,
                 local,
                 assignment,

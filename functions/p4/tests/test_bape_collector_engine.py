@@ -258,3 +258,37 @@ def test_capture_endpoint_computes_fail_and_rejects_replacement():
     replaced["intent"]["operator_id"] = "other"
     assert upload(replaced).status_code == 409
     assert task["review_result"]["outcome"] == "FAIL"
+
+@pytest.mark.parametrize("changed", ["revoked", "execution_id", "employee_id", "shop_id", "standard_sha256"])
+def test_bape_capture_rechecks_lease_after_calculation(changed):
+    from fastapi import HTTPException
+    from p4.bape_capture_routes import install_bape_capture_routes
+
+    task, standard, content, metadata = fixture()
+    task.update(execution_id="e", employee_id="user", brand_id="b", application_id="a")
+    calls = []
+
+    def lease(request, tid):
+        calls.append(tid)
+        if len(calls) == 1:
+            return deepcopy(task)
+        if changed == "revoked":
+            raise HTTPException(403, "PERMISSION_DENIED")
+        return {**task, changed: "different"}
+
+    app = FastAPI()
+    app.state.pilot = SimpleNamespace(
+        service=SimpleNamespace(read_original=lambda *a, **kw: standard),
+        state=SimpleNamespace(snapshot=lambda task: {"inputs": {"state": "VERIFIED",
+            "files": [{"operation_id": "op", "size": len(standard)}]}}),
+        leased=lease,
+        changes=lambda *a, **kw: pytest.fail("stale result persisted"),
+        stage=lambda *a, **kw: pytest.fail("stale archive started"),
+    )
+    install_bape_capture_routes(app)
+    with TestClient(app) as client:
+        result = client.put("/api/p4/v1/tasks/" + TID + "/bape-capture",
+            data={"metadata": json.dumps(metadata)}, files={"file": ("capture.zip", content)})
+    assert calls == [TID, TID]
+    assert result.status_code == (403 if changed == "revoked" else 409)
+    assert result.json()["detail"] == ("PERMISSION_DENIED" if changed == "revoked" else "BAPE_TASK_CHANGED")

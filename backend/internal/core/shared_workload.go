@@ -62,6 +62,18 @@ func (c Config) validateSharedWorkload() error {
 		closureScopes[scope] = true
 	}
 	for pilot := range seenPilots {
+		if boundCollectorApplication(pilot.ApplicationID) {
+			shop, _ := registeredPilotShop(pilot.BrandID, pilot.ApplicationID)
+			hasWorkspace := slices.ContainsFunc(workload.WorkspaceScopes, func(s TaskWorkspaceScope) bool {
+				return s.scopeKey() == (taskWorkspaceScopeKey{"P4", pilot.ApplicationID, pilot.BrandID})
+			})
+			if pilot.ApplicationID == bioreToolkitApp {
+				hasWorkspace = workload.WorkspaceVerifierRef != ""
+			}
+			if shop == "" || !closureScopes[pilot] || !hasWorkspace {
+				return errors.New("INVALID_SHARED_REVIEW_PILOT")
+			}
+		}
 		if pilot.ApplicationID != ritualsPriceAuditApp {
 			continue
 		}

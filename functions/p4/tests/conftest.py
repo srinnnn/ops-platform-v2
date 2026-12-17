@@ -27,7 +27,7 @@ def core(tmp_path):
             req('PUT',f'/brands/{b}/applications/p4-review',json={'module_id':'P4','enabled':True,'expected_revision':0,'reason':'synthetic setup'})
             for suffix in ('','/modules/P4'):
                 req('PUT',f'/employees/user/brands/{b}{suffix}',json={'active':True,'expected_revision':0,'expected_brand_epoch':1,'reason':'synthetic setup'})
-            g=req('POST','/employees/user/grants',expect=201,json={'brand_id':b,'module_id':'P4','application_id':'p4-review','actions':actions,'role_id':None,'expires_at':None,'expected_revision':1,'reason':'synthetic setup'})
+            g=req('POST','/employees/user/grants',expect=201,json={'brand_id':b,'module_id':'P4','application_id':'p4-review','actions':actions,'role_id':None,'starts_at':'2020-01-01T00:00:00Z','expires_at':None,'expected_revision':1,'reason':'synthetic setup'})
             yield {'url':url,'req':req,'control':control,'brand':b,'grant':g}
     finally:
         p.terminate()

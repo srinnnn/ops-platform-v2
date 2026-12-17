@@ -4,13 +4,17 @@ title: "变更记录"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-11-26
+updated_at: 2026-12-17
 maintainer: "待用户指定（角色：ops-p1-data 文档维护负责人）"
 applications: "ops-p1-data"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # 变更记录
+
+## 2026-12-17 · 复查助手本地候选
+
+AF 和 HCO 任务可在原排期派发后取消。同店有其他任务时保持排队。Rapido 优惠券按本人确认、原执行和最新复核结果核对归档及停止回执。其他采集工作区仍需独立登记和品牌授权。
 
 ## 2026-12-15 · Rituals 新品核价（源码候选，未发布）
 

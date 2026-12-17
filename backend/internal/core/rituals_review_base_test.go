@@ -99,7 +99,7 @@ func TestRitualsMonitoringVerifiedArchiveAndDistinctOutcomes(t *testing.T) {
 	s := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", app: f.app, brand: f.brand}
 	stats := func() map[string]any { return f.send(t, "GET", reviewPath(s, "/summary"), admin, "", nil, 200) }
 	f.send(t, "GET", reviewPath(s, "/summary"), f.login, "", nil, 403)
-	if stats()["source_state"] != "NO_DATA" {
+	if empty := stats(); empty["source_state"] != "NO_DATA" || empty["outcomes"].(map[string]any)["INCOMPLETE"] != float64(0) {
 		t.Fatal("expected connected empty scope")
 	}
 	for _, outcome := range []string{"PASS", "FAIL", "INCOMPLETE", "UNKNOWN"} {
@@ -222,7 +222,7 @@ func TestRitualsMonitoringVerifiedArchiveAndDistinctOutcomes(t *testing.T) {
 		t.Fatal(list)
 	}
 	counts := stats()
-	for key, want := range map[string]int{"total": 4, "result_count": 3, "collection_complete": 3, "archive_verified": 3, "exception_count": 2} {
+	for key, want := range map[string]int{"total": 4, "result_count": 3, "collection_complete": 3, "archive_verified": 3, "exception_count": 2, "technical_failure_count": 2, "business_difference_count": 1} {
 		if counts[key] != float64(want) {
 			t.Fatal(counts)
 		}
@@ -231,6 +231,13 @@ func TestRitualsMonitoringVerifiedArchiveAndDistinctOutcomes(t *testing.T) {
 		if counts["outcomes"].(map[string]any)[outcome] != float64(1) {
 			t.Fatal(counts)
 		}
+	}
+	technical := f.send(t, "GET", reviewPath(s, "/summary")+"&exception=technical_failure&date_basis=task_created", admin, "", nil, 200)
+	// The verified mismatch also has incomplete rows. Both filters must match,
+	// while the exception total still counts that task once.
+	outcomes := technical["outcomes"].(map[string]any)
+	if technical["date_basis"] != "task_created" || technical["total"] != float64(2) || outcomes["INCOMPLETE"] != float64(1) || outcomes["FAIL"] != float64(1) || technical["business_difference_count"] != float64(1) {
+		t.Fatal(technical)
 	}
 	f.a.Config.SharedWorkload.ReviewPilots = nil
 	if result := stats(); result["source_state"] != "NOT_CONNECTED" || result["total"] != nil {

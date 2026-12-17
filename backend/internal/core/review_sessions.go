@@ -76,7 +76,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	if !validID(b.BrandID) || !validID(b.TaskID) || !validReviewSessionProof(b.Challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if !additionalReviewApplication(b.ApplicationID) || !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) {
+	if boundCollectorApplication(b.ApplicationID) || !additionalReviewApplication(b.ApplicationID) || !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if err := a.requirePortableReviewTrust(b.BrandID, b.ApplicationID); err != nil {
@@ -153,7 +153,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 			return nil, err
 		}
 	}
-	if err := audit(tx, p, "automation.review_session.approve", g.BrandID, g.TaskID, "success", nil); err != nil {
+	if err := auditReviewGrant(tx, p, "automation.review_session.approve", g); err != nil {
 		return nil, err
 	}
 	return reviewApprovalResult(g), nil
@@ -175,7 +175,7 @@ func earliestReviewSessionTime(first time.Time, others ...time.Time) time.Time {
 
 func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Execution, error) {
 	var ex Execution
-	if !additionalReviewApplication(grant.ApplicationID) || !a.reviewScopeEnabled(grant.BrandID, grant.ApplicationID) {
+	if (grant.ApplicationID == bioreToolkitApp && !a.registeredPilotScope(grant.BrandID, grant.ApplicationID)) || !additionalReviewApplication(grant.ApplicationID) || !a.reviewScopeEnabled(grant.BrandID, grant.ApplicationID) {
 		return ex, fail("PERMISSION_DENIED", 403)
 	}
 	actor := Principal{Kind: "employee", Subject: grant.EmployeeID, EmployeeID: grant.EmployeeID}
@@ -207,6 +207,15 @@ func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Exe
 func checkReviewSessionLogin(tx *gorm.DB, g reviewSessionGrant) error {
 	if !g.ExpiresAt.After(now()) {
 		return fail("UNAUTHENTICATED", 401)
+	}
+	if strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+		in, err := reviewAssignment(tx, g)
+		if err != nil {
+			return err
+		}
+		if in.ScheduledReviews {
+			return checkScheduledStart(tx, g, in)
+		}
 	}
 	var session LoginSession
 	err := tx.Take(&session, "session_hash = ? AND employee_id = ?", g.LoginHash, g.EmployeeID).Error
@@ -261,10 +270,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if device.ID != "" && g.CredentialHash == nil {
-			if g.ApplicationID == bapeToolkitApp && !bapeDeviceReady(tx, device.ResourceID, false) {
-				return fail("REVIEW_DEVICE_OFFLINE", 409)
-			}
-			if err := authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true").Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+			if err := checkReviewPresence(tx, device.ResourceID, boundReviewCapability(g.BrandID, g.ApplicationID), rapidoScope(g.BrandID, g.ApplicationID)); err != nil {
 				return err
 			}
 		}
@@ -339,7 +345,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p := Principal{Kind: "resource", Subject: g.ResourceID, EmployeeID: g.EmployeeID}
-		return audit(tx, p, "automation.review_session.redeem", g.BrandID, g.TaskID, "success", nil)
+		return auditReviewGrant(tx, p, "automation.review_session.redeem", g)
 	})
 	if err != nil {
 		a.error(w, err)
@@ -388,11 +394,24 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 	if err := checkReviewSessionLogin(tx, grant); err != nil {
 		return Principal{}, err
 	}
-	if _, err := a.reviewStartDevice(tx, grant); err != nil {
+	device, err := a.reviewStartDevice(tx, grant)
+	if err != nil {
 		return Principal{}, err
 	}
-	if _, err := a.reviewSessionExecution(tx, grant); err != nil {
+	ex, err := a.reviewSessionExecution(tx, grant)
+	if err != nil {
 		return Principal{}, err
+	}
+	var scopes map[string]bool
+	if device.ID != "" && ex.ResourceID == "" && ex.State == "QUEUED" && rapidoScope(grant.BrandID, grant.ApplicationID) &&
+		(pattern == "POST /api/core/v1/automation/resources/{resource_id}/claims" || pattern == "POST /api/core/v1/automation/resources/{resource_id}/heartbeats") {
+		if err := a.activeReviewDevice(tx, device, true); err != nil {
+			return Principal{}, err
+		}
+		if err := checkReviewPresence(tx, device.ResourceID, chromeRapidoScope, true); err != nil {
+			return Principal{}, err
+		}
+		scopes = map[string]bool{"review.resume": true}
 	}
 	if _, err := a.reviewAcceptanceSource(tx, grant); err != nil {
 		return Principal{}, err
@@ -403,5 +422,5 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		return Principal{}, err
 	}
 	return Principal{Kind: "resource", Subject: grant.ResourceID, EmployeeID: grant.EmployeeID,
-		ResourceID: grant.ResourceID, ResourceGeneration: 1, ReviewExecutionID: grant.ExecutionID}, nil
+		ResourceID: grant.ResourceID, ResourceGeneration: 1, ReviewExecutionID: grant.ExecutionID, Scopes: scopes}, nil
 }

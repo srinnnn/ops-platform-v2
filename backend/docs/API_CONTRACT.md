@@ -950,6 +950,8 @@ Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application
 
 AF/HCO可在原创建请求中携带`preset`，限定为两项已批准品牌、P4及`p4-anf-hco-review`。预设最多64 KiB UTF-8 JSON，保存活动编号、工作表、可选累计基准、筛选条件及逐筛选列表头；拒绝未知或重复JSON字段。`baseline_sheet`省略、显式null和字符串分别保留。预设不保存文件、凭据、授权、排期或接收人，不能替代本次原表预检。当前员工使用带预设的模板，还须具备该范围的`file.upload`权限；公司模板发布仍只允许有效超级管理员。预设经校验后的原始意图参与原创建幂等检查，重复或改参请求沿用既有规则。
 
+新任务为每张选中的工作表（含基准表）填写 `parameters.filters`。每条筛选条件必须包含数组 `price_flags`。显式 `[]` 表示该表不按价格标记筛选，可使用仅有品牌与商品编号的原表。非空数组沿用已选标记，其他列筛选仍有效。模板保存、读回及历史复查参数展示均保留原数组，缺少字段、传入 `null` 或其他类型均无效。旧任务和模板中没有对应筛选条目的工作表继续按原规则处理。
+
 `GET /api/core/v1/me/workflow-template-submissions/{idempotency_key}`只读当前调用者原`workflow-template:create`幂等记录及当前模板，返回`status=FOUND|NOT_FOUND`和`template`；`NOT_FOUND`时模板为null，不代表可以安全换键重发。`GET /api/core/v1/me/workflow-templates/{template_id}`读回当前模板，包括`archived/can_use/preset`，私有模板须为所有者，公司模板须有当前查看权限。已归档模板不能使用；归档后的读回还应确认编号、范围及版本。两项GET不写入、不自动重试，返回前继续使用现有身份与权限校验。
 
 `0018_workflow_templates`旧模型保持原列，普通模板在没有预设迁移时继续可读写。已有`0026_workflow_template_presets`仅给同一模板表增加可空TEXT列`preset`及其迁移记录，无新表或历史行回填。非空预设必须先具备已验证的0026；缺少0026、孤立列没有账本或列类型不符时拒绝保存预设，不自动修复。显式`migrate`命令在0018之后调用原0026迁移，已安装时幂等校验；服务启动及普通读写请求均不执行DDL。恢复这份既有实现不表示已在任何公司或SIT数据库执行迁移，实际0026应用状态须单独只读核实。

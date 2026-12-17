@@ -13638,13 +13638,14 @@
                                             "uniqueItems": true
                                           },
                                           "price_flags": {
+                                            "description": "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags.",
                                             "items": {
                                               "maxLength": 2048,
                                               "minLength": 1,
                                               "type": "string"
                                             },
                                             "maxItems": 100,
-                                            "minItems": 1,
+                                            "minItems": 0,
                                             "type": "array",
                                             "uniqueItems": true
                                           },
@@ -13948,13 +13949,14 @@
                                           "uniqueItems": true
                                         },
                                         "price_flags": {
+                                          "description": "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags.",
                                           "items": {
                                             "maxLength": 2048,
                                             "minLength": 1,
                                             "type": "string"
                                           },
                                           "maxItems": 100,
-                                          "minItems": 1,
+                                          "minItems": 0,
                                           "type": "array",
                                           "uniqueItems": true
                                         },
@@ -14211,13 +14213,14 @@
                                       "uniqueItems": true
                                     },
                                     "price_flags": {
+                                      "description": "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags.",
                                       "items": {
                                         "maxLength": 2048,
                                         "minLength": 1,
                                         "type": "string"
                                       },
                                       "maxItems": 100,
-                                      "minItems": 1,
+                                      "minItems": 0,
                                       "type": "array",
                                       "uniqueItems": true
                                     },
@@ -14427,13 +14430,14 @@
                                     "uniqueItems": true
                                   },
                                   "price_flags": {
+                                    "description": "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags.",
                                     "items": {
                                       "maxLength": 2048,
                                       "minLength": 1,
                                       "type": "string"
                                     },
                                     "maxItems": 100,
-                                    "minItems": 1,
+                                    "minItems": 0,
                                     "type": "array",
                                     "uniqueItems": true
                                   },
@@ -14689,13 +14693,14 @@
                                     "uniqueItems": true
                                   },
                                   "price_flags": {
+                                    "description": "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags.",
                                     "items": {
                                       "maxLength": 2048,
                                       "minLength": 1,
                                       "type": "string"
                                     },
                                     "maxItems": 100,
-                                    "minItems": 1,
+                                    "minItems": 0,
                                     "type": "array",
                                     "uniqueItems": true
                                   },

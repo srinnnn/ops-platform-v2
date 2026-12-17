@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -41,6 +42,17 @@ func TestDelegatedAutomationHandlersRetainActualRequestFields(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWorkflowPresetPriceFlagsContract(t *testing.T) {
+	parameters := workflowPresetSchema()["properties"].(map[string]any)["parameters"].(map[string]any)
+	filters := parameters["properties"].(map[string]any)["filters"].(map[string]any)
+	filter := filters["items"].(map[string]any)
+	flags := filter["properties"].(map[string]any)["price_flags"].(map[string]any)
+	if !slices.Contains(filter["required"].([]string), "price_flags") || flags["type"] != "array" ||
+		flags["minItems"] != 0 || flags["maxItems"] != 100 || flags["uniqueItems"] != true {
+		t.Fatal("price_flags must be required and allow zero to 100 unique flags", filter)
 	}
 }
 

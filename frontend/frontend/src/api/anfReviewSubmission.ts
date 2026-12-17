@@ -134,15 +134,43 @@ function observe(journal: AnfSubmission, task: AnfTask): AnfSubmission {
   delete value.freeze_rejected;
   save(value, journal); return value;
 }
+function waitForFreezeRead(delay: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve,reject)=>{
+    const timer = setTimeout(()=>{signal.removeEventListener('abort',cancel);resolve();},delay);
+    function cancel() {clearTimeout(timer);reject(signal.reason);}
+    signal.addEventListener('abort',cancel,{once:true});
+  });
+}
+
+// A freeze interrupted by an access refresh can still be committing when the first GET returns the draft.
+async function readInterruptedFreeze(journal: AnfSubmission, signal: AbortSignal): Promise<AnfTask> {
+  if (journal.execution_device !== 'browser' || !journal.preparation || journal.phase !== 'FREEZE_PENDING' ||
+      !journal.attempted.create || journal.freeze_rejected) throw storageError();
+  for (const delay of [0,500,1000,2000]) {
+    if (delay) await waitForFreezeRead(delay,signal);
+    signal.throwIfAborted();
+    if (anfCanonical(getPendingAnfSubmission(journal.scope)) !== anfCanonical(journal)) throw storageError();
+    const task = await readAnfWorkbookFreeze(journal.scope,journal.preparation,signal);
+    signal.throwIfAborted();
+    if (task) return task;
+  }
+  throw unknown();
+}
+
 export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: AbortSignal, expectedKey:string,
-  waitForOriginal: (receipt:Promise<AnfTask>)=>Promise<AnfTask> = receipt=>receipt): Promise<AnfTask> {
+  waitForOriginal: (receipt:Promise<AnfTask>)=>Promise<AnfTask> = receipt=>receipt, recoveringFreeze?: AnfSubmission): Promise<AnfTask> {
   return exclusive(scope, async () => {
     let journal = getPendingAnfSubmission(scope); if (!journal||journal.key!==expectedKey) throw storageError();
+    if (recoveringFreeze && anfCanonical(journal) !== anfCanonical(recoveringFreeze)) throw storageError();
     const source = await describeAnfFile(file);
     if (anfCanonical(source) !== anfCanonical(journal.file)) throw new Error('所选文件与原任务不一致，请选择同一份原表。');
     signal.throwIfAborted();
     let task: AnfTask;
-    if (journal.preparation && journal.phase === 'FREEZE_PENDING') {
+    if (recoveringFreeze) {
+      task = await readInterruptedFreeze(journal,signal);
+      journal = observe(journal,task);
+    } else if (journal.preparation && journal.phase === 'FREEZE_PENDING') {
       let observed: AnfTask | null = null;
       if (journal.attempted.create) {
         observed = journal.freeze_rejected

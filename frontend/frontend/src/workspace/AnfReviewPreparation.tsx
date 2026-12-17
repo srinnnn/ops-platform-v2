@@ -141,14 +141,16 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   }
 
   async function finishSubmission(source:File, journal:AnfSubmission, signal:AbortSignal):Promise<AnfTask> {
-    const resume=(current:AbortSignal)=>resumeAnfSubmission(scope,source,current,journal.key,receipt=>waitForReceipt(receipt,current));
+    const resume=(current:AbortSignal,recoveringFreeze?:AnfSubmission)=>resumeAnfSubmission(
+      scope,source,current,journal.key,receipt=>waitForReceipt(receipt,current),recoveringFreeze);
     if (journal.execution_device!=='browser'||!journal.task_id||!journal.preparation) return resume(signal);
     let previous=journal;
     for (;;) {
       const attempt=new AbortController();
       browserSubmission.current=attempt;
       try {
-        const result=await resume(AbortSignal.any([signal,attempt.signal]));
+        const recoveringFreeze=previous!==journal && previous.phase==='FREEZE_PENDING' ? previous : undefined;
+        const result=await resume(AbortSignal.any([signal,attempt.signal]),recoveringFreeze);
         while (permissionCheck.current) await permissionCheck.current;
         signal.throwIfAborted();
         return result;

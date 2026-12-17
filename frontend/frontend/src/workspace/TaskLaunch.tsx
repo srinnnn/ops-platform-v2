@@ -405,7 +405,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
-    <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(canOpenAnf&&!application?.actions.includes('file.upload'))||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else if(canOpenAnf)openAnfPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
+    <button className={canOpenAnf?'dw-button anf-review-submit':'dw-button'} type="button" disabled={!canLaunch||validationBusy||sensitive||(canOpenAnf&&!application?.actions.includes('file.upload'))||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else if(canOpenAnf)openAnfPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
   </footer>}
   </>;
 }

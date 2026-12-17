@@ -353,9 +353,10 @@ it.each([null,'2035-01-02T02:00:00Z'])('插件沿用正式建单、原名称和�
   expect(vi.mocked(readReviewCollection).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(registerBrowserStart).mock.invocationCallOrder[0]);
   expect(vi.mocked(coreRequest).mock.calls.some(([path,options])=>path==='/me/device-bindings'||options?.method==='POST')).toBe(false);
 });
-it.each(['定时','立即','失权','冻结待确认','排期待确认','原单变化'])('插件写入遇到重新核权，原单只查回已发送的步骤：%s',async outcome=>{
+it.each(['定时','立即','失权','冻结待确认','排期待确认','原单变化','冻结回执延迟','原单一直是草稿','等待中失权'])('插件写入遇到重新核权，原单只查回已发送的步骤：%s',async outcome=>{
   const actual=await vi.importActual<typeof submissions>('../api/anfReviewSubmission');
-  const due=outcome==='立即'?null:'2035-01-02T02:00:00.000Z';
+  const immediate=outcome==='立即'||outcome==='冻结回执延迟';
+  const due=immediate?null:'2035-01-02T02:00:00.000Z';
   const done=vi.fn(), setup={...props,device:'browser' as const,plannedTime:due,onSubmitted:done};
   const view=render(<AnfReviewPreparation {...setup}/>);
   await uploadBrowserFile();
@@ -379,10 +380,12 @@ it.each(['定时','立即','失权','冻结待确认','排期待确认','原单�
     return new Promise<api.AnfTask>((_,reject)=>signal.addEventListener('abort',()=>reject(new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN'))));
   }
   const freeze=vi.spyOn(api,'freezeAnfWorkbook').mockImplementation((_s,_p,_ref,signal)=>inFlight(signal));
-  const recover=vi.spyOn(api,'recoverFrozenAnfWorkbook').mockImplementation(async()=>{
+  const recover=vi.spyOn(api,'readAnfWorkbookFreeze').mockImplementation(async()=>{
     if(outcome==='冻结待确认')throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
+    if(outcome==='原单一直是草稿'||outcome==='等待中失权')return null;
     return prepared();
   });
+  if(outcome==='冻结回执延迟')recover.mockResolvedValueOnce(null);
   const schedule=vi.spyOn(api,'scheduleAnfTask').mockImplementation((_s,_task,_due,signal)=>inFlight(signal));
   const dispatch=vi.spyOn(api,'dispatchAnfTask').mockImplementation((_s,_task,signal)=>inFlight(signal));
   const lookup=vi.spyOn(api,'lookupAnfPreparation').mockImplementation(async()=>outcome==='排期待确认'?prepared():completed());
@@ -398,11 +401,23 @@ it.each(['定时','立即','失权','冻结待确认','排期待确认','原单�
   } else {
     if(outcome==='原单变化') localStorage.setItem(store,JSON.stringify({...actual.getPendingAnfSubmission(scope),scheduled_for:'2035-01-03T02:00:00.000Z'}));
     view.rerender(<AnfReviewPreparation {...setup}/>);
-    if(outcome==='原单变化'||outcome==='冻结待确认'){
+    if(outcome==='等待中失权'){
+      await waitFor(()=>expect(recover).toHaveBeenCalledOnce());
+      await act(async()=>view.unmount());
+      await new Promise(resolve=>setTimeout(resolve,650));
+      expect(recover).toHaveBeenCalledOnce();
+    } else if(outcome==='原单一直是草稿'){
+      await screen.findByText(/结果待确认.*核对并继续原任务/,{},{timeout:6000});
+      expect(recover).toHaveBeenCalledTimes(4);
+    } else if(outcome==='原单变化'||outcome==='冻结待确认'){
       await screen.findByText(/结果待确认.*核对并继续原任务/);
       expect(recover).toHaveBeenCalledTimes(outcome==='原单变化'?0:1);
     } else {
-      await waitFor(()=>expect(attempts).toHaveLength(2));
+      await waitFor(()=>expect(attempts).toHaveLength(2),{timeout:2500});
+      if(outcome==='冻结回执延迟'){
+        expect(recover).toHaveBeenCalledTimes(2);
+        expect(recover.mock.calls[1].slice(0,2)).toEqual(recover.mock.calls[0].slice(0,2));
+      }
       await act(async()=>view.rerender(<AnfReviewPreparation {...setup} suspended/>));
       expect(attempts[1].aborted).toBe(true);
       expect(lookup).not.toHaveBeenCalled();
@@ -413,15 +428,15 @@ it.each(['定时','立即','失权','冻结待确认','排期待确认','原单�
       expect(api.readAnfTask).toHaveBeenCalledWith(scope,'fixture-task',expect.any(AbortSignal));
     }
   }
-  const confirmed=outcome==='定时'||outcome==='立即';
+  const confirmed=outcome==='定时'||immediate;
   expect(freeze).toHaveBeenCalledOnce();
   expect(submissions.startAnfSubmission).toHaveBeenCalledOnce();
   expect(schedule).toHaveBeenCalledTimes(outcome==='定时'||outcome==='排期待确认'?1:0);
-  expect(dispatch).toHaveBeenCalledTimes(outcome==='立即'?1:0);
+  expect(dispatch).toHaveBeenCalledTimes(immediate?1:0);
   expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledTimes(confirmed?1:0);
   expect(registerBrowserStart).toHaveBeenCalledTimes(confirmed?1:0);
   expect(done).toHaveBeenCalledTimes(confirmed?1:0);
-});
+},10000);
 it.each(['恢复授权','失权卸载'])('插件建单后读回执行记录遇到重新核权，等待核权再决定是否登记：%s',async outcome=>{
   let finish!:(value:never)=>void;
   vi.mocked(readReviewCollection).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));

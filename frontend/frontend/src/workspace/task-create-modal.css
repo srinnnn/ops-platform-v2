@@ -100,5 +100,5 @@
 .anf-review-preparation select[multiple] { min-height: 120px; }
 .anf-review-task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
 .anf-review-preparation .task-create-actions > .dw-button { min-height:36px; }
-.anf-review-preparation .anf-review-submit:not(:disabled) { background: var(--dw-blue); border-color: var(--dw-blue); color: var(--dw-white); }
-.anf-review-preparation .anf-review-submit:hover:not(:disabled) { background: color-mix(in srgb, var(--dw-blue) 90%, var(--dw-ink)); }
+.task-create-actions .anf-review-submit:not(:disabled) { background: var(--dw-blue); border-color: var(--dw-blue); color: var(--dw-white); }
+.task-create-actions .anf-review-submit:hover:not(:disabled) { background: color-mix(in srgb, var(--dw-blue) 90%, var(--dw-ink)); }

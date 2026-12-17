@@ -1,5 +1,5 @@
 import React from 'react';
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,expect,it,onTestFinished,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {ApiError,coreRequest} from '../api/core';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
@@ -352,6 +352,75 @@ it.each([null,'2035-01-02T02:00:00Z'])('插件沿用正式建单、原名称和�
   expect(vi.mocked(metadata.confirmAnfTaskMetadata).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(registerBrowserStart).mock.invocationCallOrder[0]);
   expect(vi.mocked(readReviewCollection).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(registerBrowserStart).mock.invocationCallOrder[0]);
   expect(vi.mocked(coreRequest).mock.calls.some(([path,options])=>path==='/me/device-bindings'||options?.method==='POST')).toBe(false);
+});
+it.each(['定时','立即','失权','冻结待确认','排期待确认','原单变化'])('插件写入遇到重新核权，原单只查回已发送的步骤：%s',async outcome=>{
+  const actual=await vi.importActual<typeof submissions>('../api/anfReviewSubmission');
+  const due=outcome==='立即'?null:'2035-01-02T02:00:00.000Z';
+  const done=vi.fn(), setup={...props,device:'browser' as const,plannedTime:due,onSubmitted:done};
+  const view=render(<AnfReviewPreparation {...setup}/>);
+  await uploadBrowserFile();
+  const store='ops-anf-review:'+JSON.stringify([scope.employee_id,scope.brand_id,scope.application_id,scope.shop_id]);
+  onTestFinished(()=>{localStorage.removeItem(store);vi.unstubAllGlobals();});
+  vi.stubGlobal('navigator',{locks:{request:(_name:string,_options:unknown,action:(lock:object)=>unknown)=>action({})}});
+  const source={name:'source.xlsx',size:5,sha256:'b'.repeat(64)};
+  vi.spyOn(api,'describeAnfFile').mockResolvedValue(source);
+  vi.spyOn(api,'assertCurrentAnfPreparation').mockImplementation(()=>{});
+  vi.mocked(submissions.startAnfSubmission).mockReset().mockImplementation(actual.startAnfSubmission);
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementation(actual.resumeAnfSubmission);
+  vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(actual.getPendingAnfSubmission);
+  const prepared=()=>({...task(),revision:1,state:'PREPARED',execution_id:undefined,execution_device:'browser',
+    parameters:actual.getPendingAnfSubmission(scope)!.body.parameters,standard_sha256:source.sha256,
+    file_archive:{inputs:{state:'VERIFIED',files:[{...source,object_id:'original',role:'frozen_plan_source'}]}}} as unknown as api.AnfTask);
+  const completed=()=>({...prepared(),revision:2,state:due?'SCHEDULED':'QUEUED',execution_id:'fixture-execution',
+    ...(due?{schedule_id:'schedule-1',scheduled_for:due}:{})} as api.AnfTask);
+  const attempts:AbortSignal[]=[];
+  function inFlight(signal:AbortSignal) {
+    attempts.push(signal);
+    return new Promise<api.AnfTask>((_,reject)=>signal.addEventListener('abort',()=>reject(new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN'))));
+  }
+  const freeze=vi.spyOn(api,'freezeAnfWorkbook').mockImplementation((_s,_p,_ref,signal)=>inFlight(signal));
+  const recover=vi.spyOn(api,'recoverFrozenAnfWorkbook').mockImplementation(async()=>{
+    if(outcome==='冻结待确认')throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
+    return prepared();
+  });
+  const schedule=vi.spyOn(api,'scheduleAnfTask').mockImplementation((_s,_task,_due,signal)=>inFlight(signal));
+  const dispatch=vi.spyOn(api,'dispatchAnfTask').mockImplementation((_s,_task,signal)=>inFlight(signal));
+  const lookup=vi.spyOn(api,'lookupAnfPreparation').mockImplementation(async()=>outcome==='排期待确认'?prepared():completed());
+  vi.mocked(api.readAnfTask).mockImplementation(async()=>outcome==='排期待确认'?prepared():completed());
+  create();
+  await waitFor(()=>expect(freeze).toHaveBeenCalledOnce());
+  await act(async()=>view.rerender(<AnfReviewPreparation {...setup} suspended/>));
+  expect(attempts[0].aborted).toBe(true);
+  expect(recover).not.toHaveBeenCalled();
+  if(outcome==='失权'){
+    await act(async()=>view.unmount());
+    expect(recover).not.toHaveBeenCalled();
+  } else {
+    if(outcome==='原单变化') localStorage.setItem(store,JSON.stringify({...actual.getPendingAnfSubmission(scope),scheduled_for:'2035-01-03T02:00:00.000Z'}));
+    view.rerender(<AnfReviewPreparation {...setup}/>);
+    if(outcome==='原单变化'||outcome==='冻结待确认'){
+      await screen.findByText(/结果待确认.*核对并继续原任务/);
+      expect(recover).toHaveBeenCalledTimes(outcome==='原单变化'?0:1);
+    } else {
+      await waitFor(()=>expect(attempts).toHaveLength(2));
+      await act(async()=>view.rerender(<AnfReviewPreparation {...setup} suspended/>));
+      expect(attempts[1].aborted).toBe(true);
+      expect(lookup).not.toHaveBeenCalled();
+      view.rerender(<AnfReviewPreparation {...setup}/>);
+      if(outcome==='排期待确认')await screen.findByText(/结果待确认.*核对并继续原任务/);
+      else await waitFor(()=>expect(done).toHaveBeenCalledOnce());
+      expect(lookup).toHaveBeenCalledWith(scope,'key',expect.any(AbortSignal));
+      expect(api.readAnfTask).toHaveBeenCalledWith(scope,'fixture-task',expect.any(AbortSignal));
+    }
+  }
+  const confirmed=outcome==='定时'||outcome==='立即';
+  expect(freeze).toHaveBeenCalledOnce();
+  expect(submissions.startAnfSubmission).toHaveBeenCalledOnce();
+  expect(schedule).toHaveBeenCalledTimes(outcome==='定时'||outcome==='排期待确认'?1:0);
+  expect(dispatch).toHaveBeenCalledTimes(outcome==='立即'?1:0);
+  expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledTimes(confirmed?1:0);
+  expect(registerBrowserStart).toHaveBeenCalledTimes(confirmed?1:0);
+  expect(done).toHaveBeenCalledTimes(confirmed?1:0);
 });
 it.each(['恢复授权','失权卸载'])('插件建单后读回执行记录遇到重新核权，等待核权再决定是否登记：%s',async outcome=>{
   let finish!:(value:never)=>void;

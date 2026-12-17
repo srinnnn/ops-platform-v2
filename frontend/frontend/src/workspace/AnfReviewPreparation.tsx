@@ -1,8 +1,8 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {describeAnfFile, prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
+import {anfCanonical, describeAnfFile, prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
   type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
-import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule} from '../api/anfReviewSubmission';
+import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule, type AnfSubmission} from '../api/anfReviewSubmission';
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
 import {registerReviewStart,reviewComputers,type ReviewComputer} from '../api/anfReviewStart';
 import {ApiError} from '../api/core';
@@ -25,6 +25,17 @@ const workbookSteps = {
 };
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '暂时无法核对，请保留原任务后重试。';
+const interrupted = '授权核对期间提交中断，结果待确认。请保留同一份原表，点击“核对并继续原任务”，不要重复创建。';
+function canRecoverSubmission(before:AnfSubmission, after:AnfSubmission) {
+  if (after.execution_device!=='browser'||after.key!==before.key||after.task_id!==before.task_id||
+      after.scheduled_for!==before.scheduled_for||after.freeze_rejected||
+      anfCanonical(after.file)!==anfCanonical(before.file)||anfCanonical(after.preparation)!==anfCanonical(before.preparation)||
+      anfCanonical(after.body)!==anfCanonical(before.body)) return false;
+  // Only a newly recorded write can trigger recovery. Its attempted flag forces a readback, never a replay.
+  return after.phase==='FREEZE_PENDING' && !before.attempted.create && after.attempted.create ||
+    after.phase==='SCHEDULE_PENDING' && !before.attempted.schedule && after.attempted.schedule ||
+    after.phase==='DISPATCH_PENDING' && !before.attempted.dispatch && after.attempted.dispatch;
+}
 type Props = {device?:'browser'|'computer'; scope: AnfScope; taskName: string; plannedTime: string | null; notification?: NotificationPreference;
   suspended?: boolean; onBack:()=>void; onDenied:(cause: unknown)=>void; onSubmitted?:()=>void;
   preset?:AnfReviewPreset;onSaveTemplate?:(preset:AnfReviewPreset)=>void};
@@ -64,6 +75,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const readingWorkbook = useRef(false);
   const [workbookStep,setWorkbookStep] = useState<keyof typeof workbookSteps>('checking');
   const waitingForReceipt = useRef(false);
+  const browserSubmission = useRef<AbortController|null>(null);
   const permissionCheck = useRef<Promise<void>|null>(null);
   const scopeKey = JSON.stringify(scope);
   const autoRead = browser && !pending && !task;
@@ -104,11 +116,15 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   useLayoutEffect(()=>()=>request.current?.abort(),[scopeKey]);
   useLayoutEffect(()=>{
     if (!suspended || request.current?.signal.aborted) return;
-    if (!waitingForReceipt.current) {
-      if (!readingWorkbook.current) request.current?.abort();
+    if (!waitingForReceipt.current && !browserSubmission.current) {
+      if (!readingWorkbook.current && request.current) {
+        request.current.abort();
+        if (browser && submissionKey.current) setError(task
+          ? '授权核对期间操作中断。请核对原任务的自动执行登记，不要重复创建。' : interrupted);
+      }
       return;
     }
-    // Keep the in-flight upload or execution readback, but hold the next write until access is confirmed.
+    if (!waitingForReceipt.current) browserSubmission.current?.abort();
     let resume!:()=>void;
     permissionCheck.current=new Promise<void>(resolve=>{resume=resolve;});
     return ()=>{permissionCheck.current=null;resume();};
@@ -122,6 +138,36 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       signal.throwIfAborted();
       return value;
     } finally {waitingForReceipt.current=false;}
+  }
+
+  async function finishSubmission(source:File, journal:AnfSubmission, signal:AbortSignal):Promise<AnfTask> {
+    const resume=(current:AbortSignal)=>resumeAnfSubmission(scope,source,current,journal.key,receipt=>waitForReceipt(receipt,current));
+    if (journal.execution_device!=='browser'||!journal.task_id||!journal.preparation) return resume(signal);
+    let previous=journal;
+    for (;;) {
+      const attempt=new AbortController();
+      browserSubmission.current=attempt;
+      try {
+        const result=await resume(AbortSignal.any([signal,attempt.signal]));
+        while (permissionCheck.current) await permissionCheck.current;
+        signal.throwIfAborted();
+        return result;
+      } catch (cause) {
+        signal.throwIfAborted();
+        if (!attempt.signal.aborted) {
+          if (previous!==journal && cause instanceof ApiError && cause.outcome==='UNKNOWN' && cause.status===0)
+            throw new Error(interrupted);
+          throw cause;
+        }
+        if (!(cause instanceof DOMException && cause.name==='AbortError' ||
+              cause instanceof ApiError && cause.outcome==='UNKNOWN' && (cause.status===0||cause.status===200))) throw cause;
+        while (permissionCheck.current) await permissionCheck.current;
+        signal.throwIfAborted();
+        const latest=getPendingAnfSubmission(scope);
+        if (!latest || !canRecoverSubmission(previous,latest)) throw new Error(interrupted);
+        previous=latest;
+      } finally {browserSubmission.current=null;}
+    }
   }
 
   async function run(operation:(signal:AbortSignal)=>Promise<void>, step?:keyof typeof workbookSteps) {
@@ -244,7 +290,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     }
     if (!signal.aborted) setMetadata(settings);
     const submittedDevice=journal.execution_device;
-    const current = await resumeAnfSubmission(scope,file,signal,journal.key,receipt=>waitForReceipt(receipt,signal)).catch(cause=>{
+    const current = await finishSubmission(file,journal,signal).catch(cause=>{
       if(submittedDevice==='browser' && cause instanceof ApiError &&
         (cause.code==='INVALID_RESPONSE' || cause.status===400 || cause.status===422)){
         throw new Error('中台未确认浏览器插件执行。请核对原任务和中台版本，不要重复创建。');

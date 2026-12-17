@@ -260,6 +260,22 @@ it.each([{}, {searchable:true}, {moduleId:'P4'}])('工作台、首页和执行�
   }
 });
 
+it.each([af,hco])('任务先于插件关联记录返回时不猜测执行设备，关联后按原编号只显示一行 %s',async brand=>{
+  const item={...deviceRow,brand_id:brand,state:'QUEUED',display_name:'新提交的复查'};
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[item]});
+  const linked:reviewJobs.Job={...legacy,brand:brand===af?'ANF':'HCO',execution_id:item.execution_id,
+    task_name:item.display_name,status:'QUEUED',stage:'QUEUED',read:0,total:0};
+  const jobs=vi.spyOn(reviewJobs,'listJobs').mockResolvedValueOnce([]).mockResolvedValue([linked]);
+  render(<PlatformDispatches brand={brand} brands={brands} apps={[review]}/>);
+  const initial=(await screen.findByText('新提交的复查')).closest('li')!;
+  await waitFor(()=>expect(jobs).toHaveBeenCalled());
+  expect(initial.textContent).not.toMatch(/员工机|浏览器插件/);
+  fireEvent.click(screen.getByRole('button',{name:'刷新派发记录'}));
+  expect(await screen.findByText('等待插件接单')).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.getByRole('listitem').textContent).toContain('浏览器插件');
+});
+
 it('已关联的平台任务只呈现一次，等待公共组件接单，不提供提前启动入口',async()=>{
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[{...deviceRow,state:'QUEUED'}]});
   const linked={...legacy,execution_id:deviceRow.execution_id,status:'QUEUED' as const,stage:'QUEUED' as const,read:0,total:0};

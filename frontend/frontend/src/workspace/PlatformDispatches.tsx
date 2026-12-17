@@ -194,7 +194,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
           <dt>品牌</dt><dd>{brandLabel}</dd><dt>应用</dt><dd>{appLabel}</dd>
           <dt>创建时间（北京时间）</dt><dd>{createdAt ?? '未提供'}</dd></dl>;
         if(!planned)return <li key={row.execution_id} className="dw-home-task-row">
-          <div><strong>{task}</strong><small>{brandLabel} · {appLabel}{row.application_id===anfApplication && review.rows && (linked ? ' · 浏览器插件' : ' · 员工机')}{createdAt && (row.application_id===anfApplication ? <> · 创建于 {createdAt}</> : history && <> · {createdAt}</>)}
+          <div><strong>{task}</strong><small>{brandLabel} · {appLabel}{linked && ' · 浏览器插件'}{createdAt && (row.application_id===anfApplication ? <> · 创建于 {createdAt}</> : history && <> · {createdAt}</>)}
             {row.application_id===anfApplication && row.state==='EXECUTION_COMPLETED' && <> · <span>执行结束</span></>}</small>
             {history && <details className="dw-history-metadata"><summary>执行信息</summary>{metadata}</details>}
           </div>

@@ -470,6 +470,40 @@ func TestChromeRapidoManualStatusIndependentOfChrome(t *testing.T) {
 	}
 }
 
+func TestChromeRapidoImmediateExpiryAcrossViews(t *testing.T) {
+	c := newCouponClient(t, true)
+	db := c.a.DB
+	c.poll(t, portableTestProof(t), "")
+	in := c.create(t, "coupon", time.Time{})
+	c.send(t, "POST", startPath, c.login, "", in, 200)
+	admin := portableTestProof(t)
+	if err := db.Create(&LoginSession{SessionHash: textHash(admin), EmployeeID: "admin", Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	query := func(suffix string) map[string]any {
+		return c.send(t, "GET", reviewPath(workspaceScope{app: c.app, brand: c.brand}, suffix), admin, "", nil, 200)
+	}
+	path := "/automation/my-review-executions/" + in.TaskID + "?brand_id=" + c.brand + "&application_id=" + c.app
+	if c.send(t, "GET", path, c.login, "", nil, 200)["dispatch_state"] != "QUEUED" {
+		t.Fatal("immediate task must be waiting before expiry")
+	}
+	mrUpdate(t, c.a, &Execution{}, "id = ?", in.ExecutionID, map[string]any{"expires_at": now().Add(-time.Second)})
+	if items := mrItems(t, query("")); len(items) != 1 || items[0]["state"] != "EXPIRED" || query("/" + in.TaskID)["state"] != "EXPIRED" {
+		t.Error("immediate expiry missing in management list or detail")
+	}
+	if stats := query("/summary"); stats["technical_failure_count"] != float64(1) || stats["states"].(map[string]any)["EXPIRED"] != float64(1) {
+		t.Error("immediate expiry missing in management totals")
+	}
+	if c.send(t, "GET", path, c.login, "", nil, 200)["dispatch_state"] != "EXPIRED" ||
+		c.send(t, "GET", "/me/platform-tasks/"+in.ExecutionID, c.login, "", nil, 200)["state"] != "EXPIRED" {
+		t.Error("employee and original receipt must show expiry")
+	}
+	var stored Execution
+	if err := db.Take(&stored, "id = ?", in.ExecutionID).Error; err != nil || stored.State != "QUEUED" {
+		t.Fatal("read changed original execution", err)
+	}
+}
+
 func TestChromeRapidoPickupDeadlineProjection(t *testing.T) {
 	c := newCouponClient(t, true)
 	db := c.a.DB

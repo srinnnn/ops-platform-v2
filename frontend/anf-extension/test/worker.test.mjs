@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import manifest from '../extension/manifest.json' with {type:'json'};
 
 // A structured-clone store and asynchronous transaction completion exercise
 // the actual extension code without loading a real Chrome profile.
@@ -37,7 +38,7 @@ test('worker restores a missing 30-second alarm and only accepts trusted popup c
       create: async (name, options) => alarms.set(name, options)
     },
     runtime: {
-      id: 'fixture', getURL, getManifest: () => ({ version: '1.0.1' }),
+      id: 'fixture', getURL, getManifest: () => ({ version: manifest.version }),
       onConnect: listen('port'), onStartup: listen('startup'), onInstalled: listen('install'), onMessage: listen('message')
     },
     tabs: { onRemoved:listen('removed'), create: async ({ url }) => tabs.push(url) }

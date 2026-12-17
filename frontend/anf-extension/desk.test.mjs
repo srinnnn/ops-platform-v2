@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {webcrypto} from 'node:crypto';
+import manifest from './extension/manifest.json' with {type:'json'};
 
 const source = readFileSync(new URL('./extension/desk.js',import.meta.url),'utf8');
 const origin = 'https://rscsiyu-sit.baozun.com';
@@ -18,7 +19,7 @@ function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
   };
   window.top = child ? {} : window;
   const runtime = {
-    id:'extension-id', getManifest:()=>({version:'1.0.1'}), onMessage:{addListener:fn=>{listener=fn;}},
+    id:'extension-id', getManifest:()=>({version:manifest.version}), onMessage:{addListener:fn=>{listener=fn;}},
     sendMessage:async m=>{
       sent.push(structuredClone(m));
       if (m.kind==='start') return accept();
@@ -62,7 +63,7 @@ test('版本和任务回执绑定请求编号，只向扩展提交四个字段',
   await x.deliver({type:'OPS_ANF_PING_V1',requestId});
   await x.deliver({...job, extra:123});
   assert.deepEqual(x.posted,[
-    {data:{type:'OPS_ANF_READY_V1',requestId, version:'1.0.1'},target:origin},
+    {data:{type:'OPS_ANF_READY_V1',requestId, version:manifest.version},target:origin},
     {data:{type:'OPS_ANF_JOB_ACK_V1',requestId:job.requestId,ok:true},target:origin}
   ]);
   assert.deepEqual(x.sent[1],{kind:'start',binding:{brand:'ANF',activity_id:'P1',

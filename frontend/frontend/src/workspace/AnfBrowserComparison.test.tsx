@@ -131,11 +131,13 @@ it('计划任务保留原有员工机入口，不创建即时核对', async () =
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-it('接受下载页的统一插件和原活动插件，拒绝不兼容的独立设备包', async () => {
-  for (const version of [release.version,'0.2.1','0.2.0','1.0.0']) {
+it('接受下载页的统一插件和原活动插件，拒绝独立设备包和未发布的开发包', async () => {
+  const supported = ['0.2.2','0.2.1','0.2.0'];
+  expect(release.version).toBe(supported[0]);
+  for (const version of [...supported,'1.0.0','1.0.1','1.0.2']) {
     const ready=checkBrowserPlugin(new AbortController().signal);
     receive('READY',sent('PING'),{version});
-    expect(await ready).toBe(version !== '1.0.0');
+    expect(await ready).toBe(supported.includes(version));
   }
   expect(fetcher).not.toHaveBeenCalled();
 });

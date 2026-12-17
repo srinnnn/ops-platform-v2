@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { connection } from '../extension/connection.mjs';
 import { couponStep } from '../extension/coupon-task.mjs';
 import { seal, unseal } from '../extension/vault.mjs';
+import manifest from '../extension/manifest.json' with {type:'json'};
 
 const origin = 'https://rscsiyu-sit.baozun.com';
 const root = origin + '/api/core/v1/';
@@ -14,7 +15,7 @@ const heart = resource + '/heartbeats', revoke = resource + '/device-revocation'
 const binding = 'a'.repeat(32);
 const secret = 'opsr.' + binding + '.' + 'A'.repeat(43);
 const legacy = 'opsd.' + binding + '.' + 'B'.repeat(43);
-const version = '1.0.1';
+const version = manifest.version;
 const fixture = { resource_id: 'synthetic-resource', resource_generation: 1 };
 const error = { error: { code: 'DEVICE_BINDING_NOT_READY' } };
 

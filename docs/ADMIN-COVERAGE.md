@@ -85,7 +85,7 @@ Source review only. The client source and owner-reported package are 0.3.1. Port
 
 | 交付项 | 本次状态和证据 |
 | --- | --- |
-| 源码与打包 | [员工数字工作站 1.0.2](../frontend/anf-extension/README.md) 统一候选包。核对[下载路径和 SHA-256](../frontend/frontend/src/downloads/chromeRelease.json) |
+| 源码与打包 | [员工数字工作站 0.2.2](../frontend/anf-extension/README.md) 统一候选包。核对[下载路径和 SHA-256](../frontend/frontend/src/downloads/chromeRelease.json) |
 | 分发与实机 | 旧版 0.2.0 的上海 SIT 记录仅适用于原版。统一候选待实店验证，未启用的应用仍关闭 |
 | 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](../frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |
 | 管理统计 | 有执行编号的任务按本人和品牌关联中台记录。统计以当前授权范围内的服务端汇总为准，分开查看技术异常、业务差异、采集和归档。历史插件草稿不重复计入派发。提醒以已登记范围和回执为准 |

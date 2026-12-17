@@ -1,7 +1,7 @@
 import type {WorkbenchBrand} from './TaskLaunch';
 import {dispatchBlocked,taskTitle} from '../api/platformTasks';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
-import ReviewScheduleCancellation from './ReviewSchedules';
+import ReviewScheduleCancellation,{ScheduledReviewDetails} from './ReviewSchedules';
 import {HistoryItem, useReviewJobs} from './AnfJobHistory';
 import type {Job} from '../api/anfBrowserJobs';
 import {anfApplication} from '../api/anfReview';
@@ -222,6 +222,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
             <span className="dw-task-state">{dispatchLabel(row.state)}</span>
           </summary>
           {metadata}
+          {isReview&&<ScheduledReviewDetails row={row}/>}
           {scheduledAt&&row.task_id&&isReview&&<ReviewScheduleCancellation key={row.execution_id} row={row}/>}
         </details></li>;
       })}</ul>}

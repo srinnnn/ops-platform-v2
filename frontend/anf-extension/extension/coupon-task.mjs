@@ -370,7 +370,8 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   valid(job.phase==='finish'&&[2,3,4].includes(job.index));
   for(let i=job.index;i<=4;i++){
     if(i<4)await checkpoint();
-    await event(['UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED'][i-2],runningRevision+i-1);
+    // A login can resume and reach the final receipt during this same poll.
+    await event(['UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED'][i-2],(job.runningRevision??1)+i-1);
     if(i<4)await save({index:i+1});
   }
   await persist(null);

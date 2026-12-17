@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
-import ReviewScheduleCancellation from './ReviewSchedules';
+import ReviewScheduleCancellation,{ScheduledReviewDetails} from './ReviewSchedules';
 import {bioreBrand} from '../api/p4';
 import {coreRequest} from '../api/core';
 
@@ -12,6 +12,25 @@ const row={task_id:'t1',execution_id:'e1',brand_id:bioreBrand,application_id:'p4
   state:'SCHEDULED',created_at:'2034-01-01T00:00:00Z',scheduled_for};
 const plan={...row,due_at:'2035-01-01T08:00:00+08:00',schedule_id:'s1',status:'SCHEDULED'};
 const posts=()=>request.mock.calls.filter(([,options])=>options?.method==='POST');
+it('只在展开原计划时读本人提醒，区分结果通知、已停止和接收人未知',async()=>{
+  const notification={trigger:'REMINDER:00',status:'ADVANCE_PENDING',recipient_name:'合成接收人',revision:1,updated_at:row.created_at};
+  request.mockResolvedValue({items:[notification,{...notification,trigger:'RESULT:01',recipient_name:'仅结果'},
+    {...notification,trigger:'REMINDER:02',status:'SUPPRESSED',recipient_name:'已停止'},
+    {...notification,trigger:'REMINDER:03',recipient_name:''}].map((item,i)=>({...item,notification_id:String(i).repeat(32)}))});
+  render(<details><summary>原计划</summary><ScheduledReviewDetails row={{...row,execution_device:'browser'}}/></details>);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('原计划'));
+  expect(await screen.findByText('合成接收人、接收人待核实')).toBeTruthy();
+  expect(screen.getByText('浏览器插件')).toBeTruthy();
+  expect(request).toHaveBeenCalledWith('/me/executions/e1/notifications/history',expect.anything());
+  expect(posts()).toHaveLength(0);
+});
+it('无法读取提醒记录时不显示未订阅，也不猜设备',async()=>{
+  request.mockRejectedValueOnce(Error('offline'));
+  render(<details open><summary>原计划</summary><ScheduledReviewDetails row={row}/></details>);
+  await screen.findByText(/暂时无法核对，请重新展开计划/);
+  expect(screen.getByText('待核实')).toBeTruthy();
+});
 function confirm(){
   fireEvent.click(screen.getByText('取消复查计划'));
   expect(request).not.toHaveBeenCalled();

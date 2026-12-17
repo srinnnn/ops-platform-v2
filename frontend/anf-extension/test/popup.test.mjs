@@ -222,7 +222,7 @@ test('同一弹窗分开显示 AF 复查与 Rapido 接单，换人后不沿用�
   assert.deepEqual(state.activityCalls,['status']);
   assert.deepEqual(state.messages.map(m=>m.action),['view']);
   assert.equal(window.document.title,'员工数字工作站');
-  assert.equal(get('desk').textContent,'已连接');
+  assert.equal(get('desk').textContent,'可访问');
   assert.equal(get('pioneer').textContent,'未打开');
   state.activity={stage:'READ',brand:'ANF',activityId:'P110',read:100,total:117,deskOnline:true,pioneerOpen:true};
   state.view={...state.view,coupon:'review',reviewed:{done:2,total:4},taskTail:'Q1',deviceTail:'b374c2',expires:'2027-01-01T00:00:00Z'};

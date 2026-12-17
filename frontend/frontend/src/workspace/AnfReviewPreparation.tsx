@@ -320,7 +320,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       {connected===undefined?'正在检查浏览器插件…':connected?'浏览器插件已连接。':<>
         暂未连接浏览器插件，任务创建后会等待接单。请启用或<a href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和先锋工作台。
       </>}
-      {plannedTime?'请在计划时间前登录中台和先锋，并保持工作台打开。':'请保持中台和先锋工作台打开并登录。'}
+      {plannedTime?<span>计划执行时间（北京时间）{new Date(plannedTime).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}。请在计划时间前登录中台和先锋，并保持工作台打开。</span>:'请保持中台和先锋工作台打开并登录。'}
     </p>}
     {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。恢复时沿用原任务的执行设备。</p>}
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">

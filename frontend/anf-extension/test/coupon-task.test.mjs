@@ -387,6 +387,19 @@ test('普通 410 只更新挑战，原挑战明确未领取前不能接新单或
   assert.deepEqual(f.polls,[old,current,old,current,old,current]);
 });
 
+test('登录恢复的同一轮查到已复核结果时，收尾接续恢复后的事件序号',async()=>{
+  const options={login:true};
+  const f=fixture(options);
+  await f.step();
+  assert.equal(f.phase(),'login');
+  options.loginTabs=[{id:2,url:'https://innoadmin.innourl.cn/inno/bonus.php',status:'complete'}];
+  options.page='page';
+  f.review();
+  assert.equal(await f.step(),'completed');
+  assert.deepEqual(f.events,['RUNNING','WAITING_FOR_USER','RUNNING','UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED']);
+  assert.deepEqual(f.attempts.map(row=>row.event_revision),[1,2,3,4,5,6]);
+});
+
 test('登录等待、恢复、上传、校验和结束回执中断时，只核对同一事件且不重复采集',async()=>{
   for(const revision of [2,3,4,5,6]){
     const options={login:true,lostEvent:revision};

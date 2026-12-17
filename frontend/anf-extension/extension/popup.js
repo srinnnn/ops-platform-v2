@@ -25,7 +25,7 @@
     const {stage, brand, activityId, read, total, peers, deskOnline, pioneerOpen} = state ?? {};
     const [label, tone, note = ''] = Object.hasOwn(stages,stage) ? stages[stage] :
       ['状态待确认','warn','暂时无法读取任务状态，请到中台核实。'];
-    show('desk', deskOnline === true ? '已连接' : deskOnline === false ? '未连接' : '待确认',
+    show('desk', deskOnline === true ? '可访问' : deskOnline === false ? '未连接' : '待确认',
       deskOnline === true ? 'ok' : 'warn');
     const identified = ['ACTIVITY','READ','VERIFY','UPLOAD'].includes(stage);
     const login = stage === 'LOGIN_REQUIRED' ? '等待登录' : stage === 'CHECK_LOGIN' ? '正在检查登录' :

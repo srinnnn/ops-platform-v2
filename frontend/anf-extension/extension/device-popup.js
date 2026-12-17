@@ -1,9 +1,9 @@
 const copy = {
-  switched:['中台使用人已变更','已暂停原设备接单。请由原使用人登录中台，核实原任务后再解除登记。'],
+  switched:['中台使用人已变更','已暂停原使用人的接单和采集。请由原使用人登录中台，核实原任务后再解除登记。'],
   pollUnconfirmed: ['接单状态待确认', '设备已连接，暂时无法确认新任务。请在工作站查看原申请。'],
   taskUnconfirmed: ['任务状态待核对', '已保留原任务，请在工作站核对执行记录。切勿重复发起。'],
   pauseUnconfirmed: ['已暂停本机连接', '工作站未确认停止接单，请核实原任务和登记状态。'],
-  empty: ['Rapido 优惠券接单', '连接后可接收本人确认的优惠券任务。AF 和 HCO 复查无需登记设备。'],
+  empty: ['Rapido 优惠券接单', '登记本机后，还需在中台逐单确认接收。AF 和 HCO 复查无需登记设备。'],
   approving: ['等待本人确认', '请在工作站勾选同意并确认设备。确认后会自动连接。'],
   active: ['正在核实设备', '已保存登记，等待下一次连接检查。'],
   connected: ['设备已连接', '暂停连接只停收 Rapido 优惠券任务。AF 和 HCO 任务请在中台取消。'],
@@ -21,7 +21,7 @@ const copy = {
   revoking: ['解除结果待确认', '已暂停连接。请核实原登记，若无法确认，请在工作站检查设备列表。'],
   unavailable: ['暂时无法核实', '请重新打开扩展检查本机记录，勿重复登记。']
 };
-const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '连接工作站', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
+const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '登记本机接收优惠券任务', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
 const actions = {
   switched: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
   pauseUnconfirmed:['pause','revoke'], paused: ['resume', 'revoke'], denied: ['clear'], clearing: ['clear'], revoking: ['check'], unknown: ['view']

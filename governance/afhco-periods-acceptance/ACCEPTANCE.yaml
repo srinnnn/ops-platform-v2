@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "scope": "afhco-periods",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/afhco-acceptance/REQUIREMENTS.md",
+    "governance/afhco-acceptance/ACCEPTANCE.yaml",
+    "governance/afhco-source-acceptance/REQUIREMENTS.md",
+    "governance/afhco-cross-acceptance/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "environment": "SHANGHAI_SIT",
+  "cases": [
+    {
+      "id": "SOURCE",
+      "title": "品牌与商品编码",
+      "check": "仅品牌、商品编号为必填。按当前品牌默认全量，支持只有两列、手工表头和任意业务列筛选，不依赖价格，不改已冻结任务和旧模板。",
+      "expect": {
+        "two_columns": true,
+        "original_workbook": true,
+        "both_brands": true,
+        "no_default_price": true,
+        "legacy": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "TIME",
+      "title": "促销生效时间",
+      "check": "生效时间可选，代表促销要求，与指定活动实际起止逐项比对。无时间仍核商品和重叠。相同商品多时段要保留，错误或无依据时不能判一致，未参商品单列。",
+      "expect": {
+        "multiple_periods": true,
+        "exact_window": true,
+        "unavailable_clear": false,
+        "price_checked": false,
+        "missing_separate": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "PROMO",
+      "title": "同期其他商品活动",
+      "check": "同店不同活动、有效时间相交、商品相交时覆盖满减、满折、满赠及其他商品促销。排除运费、过期、未进入审核和终止活动。范围未知留待核实。不得推断实际叠加。",
+      "expect": {
+        "multiple_types": true,
+        "inactive_included": false,
+        "missing_coverage_clear": false,
+        "stacking_assumed": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "KEEP",
+      "title": "沿用原任务",
+      "check": "原建单、工作流模板、定时、提醒、授权、历史、后台执行与两品牌真实核对不回退。标准表下载后可直接填写，简明结论保留明细。",
+      "expect": {
+        "no_new_entry": true,
+        "archive": true,
+        "original_controls": true,
+        "download_roundtrip": true,
+        "real_verification": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ],
+  "reject": []
+}

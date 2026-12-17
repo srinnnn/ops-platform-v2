@@ -26,7 +26,9 @@ flowchart TD
   A["Portal · 员工工作站与管理中心"] --> B["Core · 权限、任务、文件、回执与审计"]
   U["公司 UAC"] -->|验证身份| B
   B -->|授权执行| C["Functions · 服务端业务处理"]
-  B -->|指定设备| D["Windows 员工机 · 本地浏览器"]
+  B -->|按原任务授权| F["Chrome 插件 · 本人浏览器"]
+  F -->|采集证据| C
+  B -->|既有业务过渡| D["Windows 员工机 · 本地浏览器"]
   D -->|按需交接| C
   C --> E["结果与状态回传"]
   D --> E
@@ -154,6 +156,6 @@ bash scripts/base-system.sh
 
 ## AF / HCO 活动复查插件
 
-「员工数字工作站」Chrome 插件 0.2.1 候选版使用中台原有任务入口。AF 和 HCO 活动复查可选择浏览器插件或员工机，定时和提醒由中台登记。见[插件说明](frontend/anf-extension/README.md)。
+「员工数字工作站」Chrome 插件 1.0.1 候选版沿用中台原有任务入口。AF 和 HCO 活动复查可选择浏览器插件或员工机，定时和提醒由中台登记。Rapido 优惠券按本人、设备、店铺和单次任务核实授权。其他品牌的预览与本地联调范围见[插件说明](frontend/anf-extension/README.md)。
 
-在对应品牌的「活动复查记录」查看商品差异、同期活动、共同商品和展示标签。标签独立有效期与优惠叠加仍需人工确认。详见[插件使用说明](frontend/anf-extension/README.md)和[分发与验收状态](docs/ADMIN-COVERAGE.md#anf-extension)。
+Windows 客户端停止新增功能。各业务通过实店验证与稳定观察后分批切换，期间保留既有任务、原设备连接和回退能力。失败时先查原任务，不跨端重发。活动复查在原工作台或执行记录查看商品差异、同期活动、共同商品和展示标签。标签独立有效期与优惠叠加仍需确认。详见[分发与验收状态](docs/ADMIN-COVERAGE.md#anf-extension)。

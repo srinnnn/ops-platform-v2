@@ -1,5 +1,9 @@
 # 接口契约 / API contracts
 
+员工执行记录中，若绑定的原计划阻止派发，`schedule_status=BLOCKED` 与 `state=CANCELLED` 一起表示计划未派发。没有原计划证据时沿用执行状态，不能根据插件超时猜测取消原因。
+
+统一插件沿用 [Portal 任务及浏览器操作](../frontend/docs/API_CONTRACT.md) 和 [Core 授权与回执](../backend/docs/API_CONTRACT.md)。浏览器登记不改变品牌授权。员工原执行记录可附活动复查的执行设备，缺字段时不推定来源。页面预览不进入正式任务统计。
+
 | 接口与责任方 / Interface and owner | 版本化入口 / Versioned reference |
 | --- | --- |
 | Core HTTP、权限、审计与回执 / Core HTTP, permissions, audit and receipts | [生成的 OpenAPI / Generated OpenAPI](../backend/docs/openapi.json) · [执行信封 / Execution envelope](../backend/docs/execution-envelope.schema.json) |

@@ -353,6 +353,37 @@ it.each([null,'2035-01-02T02:00:00Z'])('插件沿用正式建单、原名称和�
   expect(vi.mocked(readReviewCollection).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(registerBrowserStart).mock.invocationCallOrder[0]);
   expect(vi.mocked(coreRequest).mock.calls.some(([path,options])=>path==='/me/device-bindings'||options?.method==='POST')).toBe(false);
 });
+it.each(['恢复授权','失权卸载'])('插件建单后读回执行记录遇到重新核权，等待核权再决定是否登记：%s',async outcome=>{
+  let finish!:(value:never)=>void;
+  vi.mocked(readReviewCollection).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  const done=vi.fn(), setup={...props,device:'browser' as const,onSubmitted:done};
+  const view=render(<AnfReviewPreparation {...setup}/>);
+  await uploadBrowserFile();
+  create();
+  await waitFor(()=>expect(readReviewCollection).toHaveBeenCalledOnce());
+  const signal=vi.mocked(readReviewCollection).mock.calls[0][2]!;
+  view.rerender(<AnfReviewPreparation {...setup} suspended/>);
+  expect(signal.aborted).toBe(false);
+  await act(async()=>finish({...task(),collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never));
+  expect(registerBrowserStart).not.toHaveBeenCalled();
+  expect(submissions.archiveCompletedAnfSubmission).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+  if(outcome==='失权卸载'){
+    await act(async()=>view.unmount());
+    expect(signal.aborted).toBe(true);
+    expect(registerBrowserStart).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
+    return;
+  }
+  view.rerender(<AnfReviewPreparation {...setup}/>);
+  await waitFor(()=>expect(done).toHaveBeenCalledOnce());
+  expect(submissions.startAnfSubmission).toHaveBeenCalledOnce();
+  expect(submissions.resumeAnfSubmission).toHaveBeenCalledOnce();
+  expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledOnce();
+  expect(readReviewCollection).toHaveBeenCalledOnce();
+  expect(registerBrowserStart).toHaveBeenCalledOnce();
+  expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({task_id:'fixture-task',execution_id:'fixture-execution'}),props.taskName,signal);
+});
 it('尚未连上插件说明等待和恢复办法，不误报已接单或跳过任务设置',async()=>{
   vi.mocked(checkBrowserPlugin).mockResolvedValueOnce(false);
   render(<AnfReviewPreparation {...props} device="browser"/>);

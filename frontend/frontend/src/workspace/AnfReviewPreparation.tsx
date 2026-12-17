@@ -63,7 +63,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const request = useRef<AbortController|null>(null);
   const readingWorkbook = useRef(false);
   const [workbookStep,setWorkbookStep] = useState<keyof typeof workbookSteps>('checking');
-  const uploadingOriginal = useRef(false);
+  const waitingForReceipt = useRef(false);
   const permissionCheck = useRef<Promise<void>|null>(null);
   const scopeKey = JSON.stringify(scope);
   const autoRead = browser && !pending && !task;
@@ -104,15 +104,25 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   useLayoutEffect(()=>()=>request.current?.abort(),[scopeKey]);
   useLayoutEffect(()=>{
     if (!suspended || request.current?.signal.aborted) return;
-    if (!uploadingOriginal.current) {
+    if (!waitingForReceipt.current) {
       if (!readingWorkbook.current) request.current?.abort();
       return;
     }
-    // The original PUT has already been sent. Hold its next write until TaskLaunch rechecks access.
+    // Keep the in-flight upload or execution readback, but hold the next write until access is confirmed.
     let resume!:()=>void;
     permissionCheck.current=new Promise<void>(resolve=>{resume=resolve;});
     return ()=>{permissionCheck.current=null;resume();};
   },[suspended,scopeKey]);
+
+  async function waitForReceipt<T>(receipt:Promise<T>,signal:AbortSignal) {
+    waitingForReceipt.current=true;
+    try {
+      const value=await receipt;
+      while (permissionCheck.current) await permissionCheck.current;
+      signal.throwIfAborted();
+      return value;
+    } finally {waitingForReceipt.current=false;}
+  }
 
   async function run(operation:(signal:AbortSignal)=>Promise<void>, step?:keyof typeof workbookSteps) {
     if (request.current || suspended) return;
@@ -234,15 +244,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     }
     if (!signal.aborted) setMetadata(settings);
     const submittedDevice=journal.execution_device;
-    const current = await resumeAnfSubmission(scope,file,signal,journal.key,async receipt=>{
-      uploadingOriginal.current=true;
-      try {
-        const uploaded=await receipt;
-        while (permissionCheck.current) await permissionCheck.current;
-        signal.throwIfAborted();
-        return uploaded;
-      } finally {uploadingOriginal.current=false;}
-    }).catch(cause=>{
+    const current = await resumeAnfSubmission(scope,file,signal,journal.key,receipt=>waitForReceipt(receipt,signal)).catch(cause=>{
       if(submittedDevice==='browser' && cause instanceof ApiError &&
         (cause.code==='INVALID_RESPONSE' || cause.status===400 || cause.status===422)){
         throw new Error('中台未确认浏览器插件执行。请核对原任务和中台版本，不要重复创建。');
@@ -254,7 +256,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     if (!signal.aborted) setTask(current);
     if (!current.execution_id) throw new Error(current.schedule_rejection?'原排期未生效，请修正原任务的计划时间。':'尚未查到原任务的执行记录，请保留原任务。');
     await confirmAnfTaskMetadata(scope,journal.key,current.execution_id,signal);
-    await readFacts(current,signal);
+    await waitForReceipt(readFacts(current,signal),signal);
     signal.throwIfAborted();
     const confirmed=intent.current;
     const browserTask=current.execution_device==='browser';

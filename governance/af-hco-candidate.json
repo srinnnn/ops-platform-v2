@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "0f4eca9fca4762312e83dff2aa06ad05261fa0b9",
-  "source_commit": "0f4eca9fca4762312e83dff2aa06ad05261fa0b9",
-  "source_tree_id": "2c7635338b594a98a03045e3c26a8551f22d9b3b",
+  "source_ref": "ac116d5fc4f7ac4a5f0af52105bcb8cc56e16eb3",
+  "source_commit": "ac116d5fc4f7ac4a5f0af52105bcb8cc56e16eb3",
+  "source_tree_id": "6161e8b2aa9eab7710c657bbdaf5343c79323fed",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "389a0d608cb78dc073b2424967433f04222e42dc",
+      "source_tree_id": "b39ca7e39998cc2ebcc8a779c6ef3bf522d63879",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "712304b383e48688a38dc39e902c88d91107d67c",
+      "source_tree_id": "755f3d5bf6719243705ae1f04a24bd049a0a4be5",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -5012,7 +5012,7 @@
       "path": "frontend/anf-extension/README.md",
       "component_path": "anf-extension/README.md",
       "mode": "100644",
-      "git_object_id": "a0b151441f0e544cb5c1d7839612367aea98f5db",
+      "git_object_id": "f62ae2a60c4560f94dcb7f5bab750e56277676e1",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5066,7 +5066,7 @@
       "path": "frontend/anf-extension/extension.test.mjs",
       "component_path": "anf-extension/extension.test.mjs",
       "mode": "100644",
-      "git_object_id": "217481bcc059dbd68cd9631d10da945d80f88c5f",
+      "git_object_id": "cbed4fd9950c51e7c0f510c3585b4437743c0cb7",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5120,7 +5120,7 @@
       "path": "frontend/anf-extension/extension/catalog-export.mjs",
       "component_path": "anf-extension/extension/catalog-export.mjs",
       "mode": "100644",
-      "git_object_id": "6b38dc1dc928863f32b61465be551d660a3b2680",
+      "git_object_id": "1ed223bf3b72690285eeb2b5a35d1df396d10ea2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5147,7 +5147,7 @@
       "path": "frontend/anf-extension/extension/columbia-list.mjs",
       "component_path": "anf-extension/extension/columbia-list.mjs",
       "mode": "100644",
-      "git_object_id": "0bfb32926ece09e2ea9eb7cbb36c6e6c57b42297",
+      "git_object_id": "4d733758b75b2277c5871165da36e7c4144400a2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5165,7 +5165,7 @@
       "path": "frontend/anf-extension/extension/coupon-task.mjs",
       "component_path": "anf-extension/extension/coupon-task.mjs",
       "mode": "100644",
-      "git_object_id": "0c132c968f621e2fa18d6cf0cc644487d5aecc35",
+      "git_object_id": "d9dd9c1947d3226589717793efb09244f4c37666",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5201,7 +5201,7 @@
       "path": "frontend/anf-extension/extension/manifest.json",
       "component_path": "anf-extension/extension/manifest.json",
       "mode": "100644",
-      "git_object_id": "c083d37fddb021da40bc5e7b6acdb9b13fed8a38",
+      "git_object_id": "639f2e89d457f5d953fc91cdafedfe4e28d831a2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5210,7 +5210,7 @@
       "path": "frontend/anf-extension/extension/merchant-access.mjs",
       "component_path": "anf-extension/extension/merchant-access.mjs",
       "mode": "100644",
-      "git_object_id": "882d40d8e286f2fc5488d7f565612cda0cf39517",
+      "git_object_id": "728c8a038658336fa42f60ae8bb697d7af60203e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5228,7 +5228,7 @@
       "path": "frontend/anf-extension/extension/merchant-popup.mjs",
       "component_path": "anf-extension/extension/merchant-popup.mjs",
       "mode": "100644",
-      "git_object_id": "3e1fded9daa8dc0165c79e07d2b5495549cc2704",
+      "git_object_id": "732d12db8612dd9440de8e5df196ca295b7ec019",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5237,7 +5237,7 @@
       "path": "frontend/anf-extension/extension/merchant-visible.mjs",
       "component_path": "anf-extension/extension/merchant-visible.mjs",
       "mode": "100644",
-      "git_object_id": "53c5d3887fb66c417536cfd0b1352339a31d29a4",
+      "git_object_id": "fd1479eddae11a6469898e7eedd7a26e8ac7a467",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5309,7 +5309,7 @@
       "path": "frontend/anf-extension/extension/rapido-coupon.mjs",
       "component_path": "anf-extension/extension/rapido-coupon.mjs",
       "mode": "100644",
-      "git_object_id": "63e152ccc0a82aa14e2d28c790ba775ea7574698",
+      "git_object_id": "dd822d10e08850caa1dc4800f54f3580f232a63e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5363,7 +5363,7 @@
       "path": "frontend/anf-extension/extension/weisas-price.mjs",
       "component_path": "anf-extension/extension/weisas-price.mjs",
       "mode": "100644",
-      "git_object_id": "51ee785cf66456e6b7e267f410448c693ba1320f",
+      "git_object_id": "410b243dcf6a9d7d59b5fb5bfde10a11ba22a97e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5381,7 +5381,7 @@
       "path": "frontend/anf-extension/fixtures/catalog-bridge.mjs",
       "component_path": "anf-extension/fixtures/catalog-bridge.mjs",
       "mode": "100644",
-      "git_object_id": "0792f1602ae371d0ebc8acde80a7dccbd6dbcc1d",
+      "git_object_id": "5e6a4f740aac13e8d8842ab9b89baa9b2f2777ee",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5453,7 +5453,7 @@
       "path": "frontend/anf-extension/test/catalog-export.test.mjs",
       "component_path": "anf-extension/test/catalog-export.test.mjs",
       "mode": "100644",
-      "git_object_id": "86718aa4b6c1546e510b69b7b67c1c74f14223ab",
+      "git_object_id": "6ef6cb32f0d996d59865dbedd79659b7f9dd9a33",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5489,7 +5489,7 @@
       "path": "frontend/anf-extension/test/coupon-task.test.mjs",
       "component_path": "anf-extension/test/coupon-task.test.mjs",
       "mode": "100644",
-      "git_object_id": "5e8f65c73654f1b814ddd216442cf42e6171f99f",
+      "git_object_id": "626e7ddc9daf1cabdb280d80875c7de386ea47c8",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5516,7 +5516,16 @@
       "path": "frontend/anf-extension/test/merchant-visible.test.mjs",
       "component_path": "anf-extension/test/merchant-visible.test.mjs",
       "mode": "100644",
-      "git_object_id": "3e07c8d3c9e7dea6b5275846687619f65454241f",
+      "git_object_id": "d8f08d141b195efa6ed25f65238d7975035192dd",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/anf-extension/test/nespresso-page.test.mjs",
+      "component_path": "anf-extension/test/nespresso-page.test.mjs",
+      "mode": "100644",
+      "git_object_id": "4dc4aa7b00ed4fa8a00868d7e443d26dc027c63a",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5534,7 +5543,7 @@
       "path": "frontend/anf-extension/test/rapido-coupon.test.mjs",
       "component_path": "anf-extension/test/rapido-coupon.test.mjs",
       "mode": "100644",
-      "git_object_id": "f7df869c26bd30365370ed7019639dfac3a57f21",
+      "git_object_id": "984a72b70da3e5416d3da6249ac946cf952438a9",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5561,7 +5570,7 @@
       "path": "frontend/anf-extension/test/weisas-price.test.mjs",
       "component_path": "anf-extension/test/weisas-price.test.mjs",
       "mode": "100644",
-      "git_object_id": "acc009ce6c70c39b679ee5b588160a70c0a7dc40",
+      "git_object_id": "d0dae4173be8cf1e563901c43b596452026a957f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5909,10 +5918,19 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/public/assets/review-extension/Review-SIT-1.0.2-c37c0adc389b.zip",
+      "component_path": "frontend/public/assets/review-extension/Review-SIT-1.0.2-c37c0adc389b.zip",
+      "mode": "100644",
+      "git_object_id": "be4a92c7cede950afbf8d2e13bc0f465f3aabf31",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/public/review-extension.json",
       "component_path": "frontend/public/review-extension.json",
       "mode": "100644",
-      "git_object_id": "92582f56064e65e0513bfb6aaa969454e6368b2d",
+      "git_object_id": "da02a906d46242160680119ff17948b53e09a8b1",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7793,7 +7811,7 @@
       "path": "frontend/frontend/src/downloads/EmployeeClientDownload.tsx",
       "component_path": "frontend/src/downloads/EmployeeClientDownload.tsx",
       "mode": "100644",
-      "git_object_id": "a8471c1183fd34ca4ee7715dad6005fbbdd061e6",
+      "git_object_id": "37a3f19d5fbcf5a5a8061aac5cf3830a3df9ef30",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7811,7 +7829,7 @@
       "path": "frontend/frontend/src/downloads/chromeRelease.json",
       "component_path": "frontend/src/downloads/chromeRelease.json",
       "mode": "100644",
-      "git_object_id": "1da2aa0c8b338e2d983cd567ae96ddc7ff77eee6",
+      "git_object_id": "50e69c0a16a5ee89eacaf017331e569f4ba1fac1",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11834,7 +11852,7 @@
       "path": "functions/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "e76160f6c20fc8ab1a367f3f461da65e39d72e65",
+      "git_object_id": "688edc78d4af49eb0c6069256f38ce187b460987",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -13112,7 +13130,7 @@
       "path": "functions/p4/bape_capture_routes.py",
       "component_path": "p4/bape_capture_routes.py",
       "mode": "100644",
-      "git_object_id": "a0f99501401e94a29fe779083381fbab0bd6ba59",
+      "git_object_id": "86eb89754e0bb84e007dd540950dddebcd994570",
       "company_mode": null,
       "company_git_object_id": null
     },

@@ -181,19 +181,33 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
 }
 
-test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
+test('仅中台与先锋常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.1');
-  assert.equal(manifest.background.service_worker, 'background.js');
-  assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
+  assert.equal(manifest.version, '1.0.1');
+  assert.equal(manifest.name, '员工数字工作站');
+  assert.deepEqual(manifest.action, {default_title:manifest.name,default_popup:'popup.html'});
+  assert.deepEqual(manifest.background, {service_worker:'worker.mjs',type:'module'});
+  assert.deepEqual(manifest.host_permissions, [origin + '/*', pioneer + '/*']);
+  assert.deepEqual(manifest.permissions,['alarms']);
+  assert.deepEqual(manifest.optional_permissions,['scripting']);
+  assert.deepEqual(manifest.optional_host_permissions,[
+    'weisas-admin.baozun.com','store.weixin.qq.com','innoadmin.innourl.cn','master.weimob.com',
+    'qn.taobao.com','oms4.baozun.com','work.taobao.com','myseller.taobao.com'
+  ].map(host=>'https://'+host+'/*'));
   assert.deepEqual(manifest.content_scripts, [
     {matches: [origin + '/*'], js: ['desk.js']}, {matches: [pioneer + '/*'], js: [
       'pioneer-api.js','activity-scope.js','activity-list.js','product-query.js','async-verify.js','review.js','source.js'
     ]}]);
-  for (const field of ['permissions', 'optional_permissions', 'optional_host_permissions', 'externally_connectable']) {
+  for (const field of ['externally_connectable', 'web_accessible_resources', 'devtools_page']) {
     assert.equal(manifest[field], undefined);
   }
-  for (const file of [manifest.background.service_worker,...manifest.content_scripts.flatMap(s=>s.js)]) {
+  const worker = source(manifest.background.service_worker);
+  assert.match(worker,/from '\.\/background\.js'/);
+  assert.doesNotMatch(worker,/jobs\.js|pioneer\.js|portal\.js|relay\.js|anf-job|tabs\.(remove|update|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
+  assert.equal(worker.match(/tabs\.create/g)?.length,1);
+  assert.match(worker,/openTab: url => chrome\.tabs\.create\(\{ url \}\)/);
+  assert.doesNotMatch(worker,/debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(|fetch\(/);
+  for (const file of ['background.js',...manifest.content_scripts.flatMap(s=>s.js)]) {
     assert.doesNotMatch(source(file), /tabs\.(create|remove|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
     assert.doesNotMatch(source(file).replace('chrome.tabs.update(id,{active:true})',''), /tabs\.update/);
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);

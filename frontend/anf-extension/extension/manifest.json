@@ -1,13 +1,26 @@
 {
   "manifest_version": 3,
   "name": "员工数字工作站",
-  "description": "在已登录的中台和先锋工作台后台执行 AF 和 HCO 活动复查。无需打开新页面。",
-  "version": "0.2.1",
+  "description": "配合复查工作台，在已登录的先锋后台复查 AF 和 HCO 活动，按本人授权检查商家页面并接收指定任务。",
+  "version": "1.0.1",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "alarms"
+  ],
   "host_permissions": [
+    "https://rscsiyu-sit.baozun.com/*",
     "https://pioneer.baozun.com/*"
   ],
+  "action": {
+    "default_title": "员工数字工作站",
+    "default_popup": "popup.html"
+  },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://rscsiyu-sit.baozun.com; base-uri 'none'; frame-ancestors 'none'"
   },
   "content_scripts": [
     {
@@ -33,11 +46,17 @@
       ]
     }
   ],
-  "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"
-  },
-  "action": {
-    "default_title": "员工数字工作站",
-    "default_popup": "popup.html"
-  }
+  "optional_permissions": [
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://weisas-admin.baozun.com/*",
+    "https://store.weixin.qq.com/*",
+    "https://innoadmin.innourl.cn/*",
+    "https://master.weimob.com/*",
+    "https://qn.taobao.com/*",
+    "https://oms4.baozun.com/*",
+    "https://work.taobao.com/*",
+    "https://myseller.taobao.com/*"
+  ]
 }

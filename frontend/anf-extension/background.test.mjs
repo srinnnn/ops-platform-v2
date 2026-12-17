@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {webcrypto} from 'node:crypto';
-const src=readFileSync(new URL('./extension/background.js',import.meta.url),'utf8');
+const src=readFileSync(new URL('./extension/background.js',import.meta.url),'utf8').replace('export const activityGate','const activityGate');
 const binding={brand:'ANF',preparation_id:'demo',preview_sha256:'b'.repeat(64),activity_id:'P1'};
 const origin='https://rscsiyu-sit.baozun.com';
 const sender={id:'ext',origin,url:origin+'/workspace',frameId:0,tab:{id:2}};
 function setup(mode='normal') {
   let listen,claimed;
   const ops=[];
-  const runtime={id:'ext',onMessage:{addListener(fn){listen=fn;}}};
+  const runtime={id:'ext',getURL:file=>'chrome-extension://ext/'+file,onMessage:{addListener(fn){listen=fn;}}};
   const tabs={onRemoved:{addListener(){}},query:async()=>[{id:3}],async sendMessage(id,m){
     if(m.kind==='available')return {ok:true};
     if(m.kind==='check')return {ready:true};
@@ -71,7 +71,7 @@ test('工作台尚未登记时从现有页面探测，只有本人扩展顶层�
   const t=setup();
   const {chrome}=t.ctx;
   const calls=[];
-  const request=kind=>new Promise(resolve=>t.listen({kind},{id:'ext'},resolve));
+  const request=kind=>new Promise(resolve=>t.listen({kind},{id:'ext',url:'chrome-extension://ext/popup.html'},resolve));
   chrome.tabs.query=async ({url})=>url===origin+'/*' ? [{id:4,discarded:true},{id:5}] : [{id:3}];
   chrome.tabs.sendMessage=async (id,m,options)=>{
     calls.push([id,m.kind,options.frameId]);
@@ -105,7 +105,7 @@ test('无法按域名筛选中台时只尝试现有活动页，不打开新页�
     assert.deepEqual(structuredClone(m),{kind:'available'});
     return {ok:true};
   };
-  const status=await new Promise(resolve=>t.listen({kind:'status'},{id:'ext'},resolve));
+  const status=await new Promise(resolve=>t.listen({kind:'status'},{id:'ext',url:'chrome-extension://ext/popup.html'},resolve));
   assert.equal(status.deskOnline,true);
   assert.equal(status.pioneerOpen,false);
 });

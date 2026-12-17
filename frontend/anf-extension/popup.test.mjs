@@ -26,7 +26,12 @@ async function popup(t,initial) {
     window.dispatchEvent(new window.Event('pagehide'));
     assert.equal(tick,undefined);
     assert.ok(calls.every(m=>Object.keys(m).length===1 && ['status','show-desk'].includes(m.kind)));
-    assert.equal(window.document.querySelector('a,form,iframe'),null);
+    assert.equal(window.document.querySelector('#activity :is(a,form),iframe'),null);
+    assert.equal(window.document.querySelectorAll('form').length,1);
+    assert.equal(window.document.querySelector('form').method,'dialog');
+    assert.ok([...window.document.querySelectorAll('a')].every(link=>
+      ['https://rscsiyu-sit.baozun.com','https://innoadmin.innourl.cn'].includes(link.origin) &&
+      link.target==='_blank' && link.rel==='noopener noreferrer'));
     window.close();
   });
   const get=id=>window.document.getElementById(id);
@@ -115,12 +120,12 @@ test('仅在核实后显示阶段结果，完成时不虚报无差异，空闲�
   assert.equal(p.text('pioneer'),'未打开');
 });
 
-test('弹窗沿用工作站浅色主题和现有颜色，只有返回中台一个按钮',async t=>{
+test('弹窗沿用工作站浅色主题和现有颜色，活动区只有返回中台一个按钮',async t=>{
   const p=await popup(t,running);
   const css=source('popup.css');
   const desktop=readFileSync(new URL('../frontend/src/layout/digital-workspace.css',import.meta.url),'utf8');
   assert.match(css,/color-scheme: light;/);
   assert.doesNotMatch(css,/prefers-color-scheme/);
   for (const token of css.match(/--dw-[\w-]+: #[\da-f]+;/g)) assert.ok(desktop.includes(token),token);
-  assert.equal(p.get('history').ownerDocument.querySelectorAll('button').length,1);
+  assert.equal(p.get('activity').querySelectorAll('button').length,1);
 });

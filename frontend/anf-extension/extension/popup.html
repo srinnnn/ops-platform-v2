@@ -6,10 +6,13 @@
   <title>员工数字工作站</title>
   <link rel="stylesheet" href="popup.css">
   <script src="popup.js" defer></script>
+  <script src="device-popup.js" defer></script>
+  <script src="merchant-popup.mjs" type="module"></script>
+  <script src="release.mjs" type="module"></script>
 </head>
 <body>
   <header>
-    <h1>员工数字工作站</h1>
+    <div class="row"><h1>员工数字工作站</h1><span>上海测试环境</span></div>
     <dl aria-label="连接状态">
       <div class="row"><dt>中台工作台</dt><dd id="desk">检测中</dd></div>
       <div class="row"><dt>先锋</dt><dd id="pioneer">检测中</dd></div>
@@ -17,7 +20,7 @@
     <p id="connection" role="status"></p>
   </header>
   <main>
-    <section aria-live="polite">
+    <section id="activity" aria-label="AF 和 HCO 活动复查" aria-live="polite">
       <div class="row">
         <h2 id="task">活动复查</h2>
         <strong id="stage">正在读取状态</strong>
@@ -32,9 +35,51 @@
         <div class="row"><dt>原表核对</dt><dd id="comparison"></dd></div>
       </dl>
       <p id="note"></p>
+      <button type="button" id="history">回中台查看执行记录</button>
+      <p role="status" id="path"></p>
     </section>
-    <button type="button" id="history">回中台查看执行记录</button>
-    <p role="status" id="path"></p>
+    <section id="device" aria-label="浏览器接单">
+      <div aria-live="polite">
+        <h2 id="title">正在核实设备连接</h2>
+        <p id="device-task" hidden></p>
+        <p id="detail"></p>
+        <a id="login" hidden href="https://innoadmin.innourl.cn/inno/bonus.php?from=pre" rel="noopener noreferrer" target="_blank">打开 Rapido 后台登录</a>
+      </div>
+      <dl id="device-info" hidden>
+        <div class="row"><dt>设备名称</dt><dd id="name"></dd></div>
+        <div class="row"><dt>登记范围</dt><dd id="device-scope"></dd></div>
+        <div class="row"><dt>最近连接</dt><dd id="heartbeat"></dd></div>
+        <div class="row"><dt>登记到期</dt><dd id="expires"></dd></div>
+      </dl>
+      <div id="actions"></div>
+    </section>
+    <details id="merchant">
+      <summary>商家网站授权与检查</summary>
+      <label for="channel">选择当前页面对应的业务</label>
+      <select id="channel"></select>
+      <p id="domain"></p>
+      <button id="inspect">授权并检查当前页</button>
+      <button id="forget" hidden>撤销此网站权限</button>
+      <button id="preview" hidden>只读预览销售价</button>
+      <button id="stop-preview" hidden>停止预览</button>
+      <p id="feedback" role="status"></p>
+    </details>
+    <details id="version">
+      <summary>版本与更新</summary>
+      <p id="installed"></p>
+      <button id="check-version">检查更新</button>
+      <p id="release-state" role="status"></p>
+      <a href="https://rscsiyu-sit.baozun.com/downloads" target="_blank" rel="noopener noreferrer">查看工作台安装包</a>
+    </details>
+    <nav class="row" aria-label="中台复查">
+      <a id="workspace" href="https://rscsiyu-sit.baozun.com/workspace/workbench-p4" target="_blank" rel="noopener noreferrer">打开复查工作台</a>
+      <a href="https://rscsiyu-sit.baozun.com/workspace/execution-plans" target="_blank" rel="noopener noreferrer">执行计划</a>
+    </nav>
   </main>
+  <dialog aria-labelledby="confirm-title" aria-describedby="confirm">
+    <h2 id="confirm-title">解除登记？</h2>
+    <p id="confirm"></p>
+    <form method="dialog"><button value="cancel">取消</button><button class="danger" value="confirm">解除登记</button></form>
+  </dialog>
 </body>
 </html>

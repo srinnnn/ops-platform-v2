@@ -18,7 +18,7 @@ function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
   };
   window.top = child ? {} : window;
   const runtime = {
-    id:'extension-id', onMessage:{addListener:fn=>{listener=fn;}},
+    id:'extension-id', getManifest:()=>({version:'1.0.1'}), onMessage:{addListener:fn=>{listener=fn;}},
     sendMessage:async m=>{
       sent.push(structuredClone(m));
       if (m.kind==='start') return accept();
@@ -62,7 +62,7 @@ test('版本和任务回执绑定请求编号，只向扩展提交四个字段',
   await x.deliver({type:'OPS_ANF_PING_V1',requestId});
   await x.deliver({...job, extra:123});
   assert.deepEqual(x.posted,[
-    {data:{type:'OPS_ANF_READY_V1',requestId, version:'0.2.1'},target:origin},
+    {data:{type:'OPS_ANF_READY_V1',requestId, version:'1.0.1'},target:origin},
     {data:{type:'OPS_ANF_JOB_ACK_V1',requestId:job.requestId,ok:true},target:origin}
   ]);
   assert.deepEqual(x.sent[1],{kind:'start',binding:{brand:'ANF',activity_id:'P1',
@@ -188,4 +188,15 @@ test('只允许扩展本身请求在中台查看历史，不打开新窗口',()=
   assert.equal(x.posted.length,0);
   x.receive({kind:'history',brand:'ANF'});
   assert.deepEqual(x.posted,[{data:{type:'OPS_ANF_HISTORY',brand:'ANF'},target:origin}]);
+});
+
+test('登录过期通知不附带身份信息，原页面的迟到回执失效',async()=>{
+  const x=create();
+  assert.equal(x.receive(rpc),true);
+  const {id}=x.posted[0].data;
+  await x.handlers['portal-auth-expired']();
+  assert.deepEqual(x.sent.at(-1),{kind:'desk-expired'});
+  await x.deliver({type:'OPS_ANF_RPC_RESULT_V2',id,ok:true,job:{stage:'VERIFY'}});
+  assert.deepEqual(x.replies,[{ok:false,status:401}]);
+  assert.equal(x.timers.size,0);
 });

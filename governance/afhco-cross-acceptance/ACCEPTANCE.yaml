@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "scope": "afhco-cross",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/afhco-acceptance/REQUIREMENTS.md",
+    "governance/afhco-acceptance/ACCEPTANCE.yaml",
+    "governance/afhco-source-acceptance/REQUIREMENTS.md",
+    "governance/afhco-overlap-acceptance/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "environment": "SHANGHAI_SIT",
+  "cases": [
+    {
+      "id": "PAIR",
+      "title": "同期商品活动",
+      "check": "按同一品牌、店铺、不同编号、时段相交且存在共同商品，核对折扣和满减双向、两场满减及两场折扣。显示各自条件、时间、状态、共同商品数与编码，要求确认是否同时参加。",
+      "expect": {
+        "both_brands": true,
+        "mixed_bidirectional": true,
+        "two_reductions": true,
+        "two_discounts": true,
+        "shared_codes": true,
+        "terms_visible": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "STATUS",
+      "title": "有效范围",
+      "check": "只看审核中、生效中、未来生效。过期、终止、拒绝、待审核、跨店、无交集、前后接档均不报。未核实范围保留待核实。",
+      "expect": {
+        "expired": false,
+        "ineligible": false,
+        "unrelated": false,
+        "disjoint": false,
+        "in_review": true,
+        "effective": true,
+        "future": true,
+        "unknown_clear": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "VERDICT",
+      "title": "复查结论",
+      "check": "原列表和报告简明展示结论，差异双方清楚可查。保留券叠加或标签依据不足的提示，旧报告不扩大核验范围。恢复平台专名 Pioneer。",
+      "expect": {
+        "stacking_assumed": false,
+        "legacy_expanded": false,
+        "differences_clear": true,
+        "platform_preserved": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "KEEP",
+      "title": "保护原流程",
+      "check": "原任务保留定时、提醒、权限、历史、模板与后台执行。以原表、12.17 表及标准模板验证两品牌和表头选择。保留统一工作站其他品牌。",
+      "expect": {
+        "both_brands": true,
+        "original_flow": true,
+        "template": true,
+        "header_selection": true,
+        "other_brands": true,
+        "added_execution_tabs": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ],
+  "reject": []
+}

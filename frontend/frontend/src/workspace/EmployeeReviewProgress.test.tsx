@@ -10,6 +10,12 @@ const item=(state:string)=>({state,review_outcome:'FAIL',collection:{state:'RUNN
   phase:'PRODUCTS',products:{records:15,total:300}}} as ReviewCollection);
 afterEach(()=>{cleanup();sessionStorage.clear();vi.useRealTimers();vi.resetAllMocks();});
 
+it.each([['QUEUED','等待浏览器插件接单'],['WAITING_FOR_USER','先锋工作台完成登录'],['INCOMPLETE','复查结论待核实'],['FAILED','执行失败']])('插件复查按实际状态展示 %s',async(state,label)=>{
+  vi.mocked(readReviewCollection).mockResolvedValue({...item(state),execution_device:'browser',execution_id:'exec'});
+  await act(async()=>{render(<EmployeeReviewProgress {...props} expires={Date.now()-1}/>);});
+  expect(screen.getByRole('status').textContent).toContain(label);
+  expect(screen.queryByText(/员工机|核实店铺和电脑状态|重新查看进度/)).toBeNull();
+});
 it('领取前不显示正在执行，归档完成后显示真实差异并停止读取',async()=>{
   vi.useFakeTimers();
   const read=vi.mocked(readReviewCollection).mockResolvedValueOnce(item('QUEUED')).mockResolvedValueOnce(item('RUNNING'))

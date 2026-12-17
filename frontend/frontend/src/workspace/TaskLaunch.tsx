@@ -16,7 +16,6 @@ import {getPendingValidation,startValidationSubmission,resumeValidationSubmissio
 import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
-import AnfJobHistory from './AnfJobHistory';
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -55,9 +54,6 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
       </li>)}</ul>}
-    {module==='P4' && applications.some(app=>app.application_id==='p4-anf-hco-review' && app.actions.includes('execute')) &&
-      (brand==='ac21743329a6a4f80f7be4438c19c5ef'||brand==='e4df136a99874a164cf5910e8f8921c9') &&
-      <AnfJobHistory key={brand} brand={brand==='ac21743329a6a4f80f7be4438c19c5ef'?'HCO':'ANF'}/>}
   </section>;
 }
 
@@ -148,7 +144,8 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const [preparationError,setPreparationError]=useState('');
   const [plannedTime,setPlannedTime]=useState<string|null>(null);
   const [validationBusy,setValidationBusy]=useState(false);
-  const [anfPreparation,setAnfPreparation]=useState<{scope:string;quick?:boolean;taskName:string;plannedTime:string|null;notification?:NotificationPreference;preset?:AnfReviewPreset}>();
+  const [device,setDevice]=useState<'browser'|'computer'>('browser');
+  const [anfPreparation,setAnfPreparation]=useState<{scope:string;device:'browser'|'computer';taskName:string;plannedTime:string|null;notification?:NotificationPreference;preset?:AnfReviewPreset}>();
   const [collectorPreparation,setCollectorPreparation]=useState<{scope:string;flow:ReviewFlow;application:Application}>();
   const [validationPending,setValidationPending]=useState<Submission|null>(null);
   const validationRequest=useRef<AbortController|null>(null);
@@ -227,6 +224,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   useEffect(()=>{if(collectorShops.status==='forbidden')collectorDenied(collectorShops.error);},[collectorShops.status,collectorShops.error,collectorDenied]);
 
   function choose(nextModule: string, nextApp?: string, templateId?: string, nextBrand = brand) {
+    if(nextBrand!==brand || nextModule!==module || nextApp!==appId) setDevice('browser');
     const next = new URLSearchParams();
     if (nextBrand) next.set('brand_id', nextBrand);
     if (nextModule) next.set('module', nextModule);
@@ -279,12 +277,12 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     setCollectorPreparation({scope:approvalScope,application:application!,flow:{taskName:taskName.trim(),plannedTime,
       ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient}}:{})}});
   }
-    function openAnfPreparation() {
+  function openAnfPreparation() {
     if (!canLaunch || !canOpenAnf || !application?.actions.includes('file.upload') || sensitive ||
       !validExecutionName(taskName.trim()) || !validPlannedTime || !validReminder || !templateReady) return;
     // Keep the intent confirmed on the original form while refreshed permissions
     // are checked. A directory refresh must never silently remove a reminder.
-    setAnfPreparation({scope:approvalScope,taskName:taskName.trim(),plannedTime,
+    setAnfPreparation({scope:approvalScope,device,taskName:taskName.trim(),plannedTime,
       ...(isAnfReviewPreset(selectedTemplate?.preset)?{preset:structuredClone(selectedTemplate.preset)}:{}),
       ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient}}:{})});
   }
@@ -324,7 +322,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       <Suspense fallback={<p role="status">正在打开复查准备…</p>}>
         <AnfReviewPreparation key={approvalScope} scope={{employee_id:employee,brand_id:brand,application_id:anfApplication,
           shop_id:brand==='e4df136a99874a164cf5910e8f8921c9'?'ANF0S01':'HCO0S01'}}
-          quick={anfPreparation.quick} taskName={anfPreparation.taskName} plannedTime={anfPreparation.plannedTime}
+          device={anfPreparation.device} taskName={anfPreparation.taskName} plannedTime={anfPreparation.plannedTime}
           notification={anfPreparation.notification}
           preset={anfPreparation.preset} onSaveTemplate={preset=>navigate('/workspace/templates?'+new URLSearchParams({brand_id:brand}),
             {state:{workflowDraft:{employee_id:employee,brand_id:brand,application_id:anfApplication,name:anfPreparation.taskName,preset}}})}
@@ -382,6 +380,11 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {current?.error && <p role="alert">{current.error} <button className="dw-button" onClick={() => {setAccess(null); refresh(value => value + 1);}}>重新核对</button></p>}
     {directory && <TaskTiming review={reviewNotifications} notify={notify} initialPlan={plannedTime}
       onSchedule={setPlannedTime} onReminder={setReminderTime}/>}
+    {canOpenAnf && <fieldset className="task-create-modes">
+      <legend>执行设备</legend>
+      <label><input type="radio" name="anfDevice" checked={device==='browser'} onChange={()=>setDevice('browser')}/>浏览器插件</label>
+      <label><input type="radio" name="anfDevice" checked={device==='computer'} onChange={()=>setDevice('computer')}/>员工机</label>
+    </fieldset>}
     {directory && !canReadTemplates && <div className="dw-task-scope"><label>使用模板（可选）
       <select disabled><option>不使用模板</option></select></label></div>}
     {canReadTemplates && <TaskTemplatePicker templates={templates} refresh={refreshTemplates}
@@ -402,11 +405,6 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
-    {anfReviewEnabled && !plannedTime && !templateId && !taskName.trim() && !validationPending &&
-      <button className="dw-button" type="button" disabled={sensitive||validationBusy}
-        onClick={()=>setAnfPreparation({scope:approvalScope,quick:true,taskName:'活动复查',plannedTime:null})}>
-        上传原表用插件复查（不发提醒）
-      </button>}
     <button className="dw-button" type="button" disabled={!canLaunch||validationBusy||sensitive||(canOpenAnf&&!application?.actions.includes('file.upload'))||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))} onClick={()=>{if(canOpenValidation)void submitValidation();else if(canOpenCollector)openCollectorPreparation();else if(canOpenAnf)openAnfPreparation();else openLocalReview();}}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
   </footer>}
   </>;

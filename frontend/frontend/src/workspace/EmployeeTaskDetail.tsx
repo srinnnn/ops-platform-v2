@@ -56,7 +56,7 @@ function ExpiredReview({row,apps}:DetailProps){
   const canWrite=['execute','file.upload'].every(a=>app.actions.includes(a));
   return <section aria-label="已过期的复查任务">
     <p>{row.display_name??row.task_id}</p>
-    <p>已过期。员工机未在截止时间前领取，原任务不会再执行。</p>
+    <p>已过期。执行设备未在截止时间前领取，原任务不会再执行。</p>
     {canWrite&&<><p>新任务仅沿用品牌和应用，请重新选择文件并确认执行时间。</p>
       <Link className="dw-button" to={taskCreationPath(row.brand_id,'P4',row.application_id)}>沿用品牌和应用新建任务</Link></>}
   </section>;
@@ -74,6 +74,7 @@ function CoreTaskDetail({row, brands, apps}: {
   row: DispatchRow; brands: Brand[]; apps: Application[];
 }) {
   const [detail,setDetail] = useState<TaskDetail>();
+  const [employeeExecution,setEmployeeExecution]=useState('');
   const [failure,setFailure] = useState('');
   const brand = brands.find(item=>item.brand_id===row.brand_id);
   const app = apps.find(item=>item.application_id===row.application_id);
@@ -108,8 +109,8 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
-    <dt>状态</dt><dd>{detail.application_id===reviewApplication && detail.module_id==='P4' && ['QUEUED','SCHEDULED'].includes(detail.state)
-      ? <ReviewQueueState key={detail.execution_id} detail={detail}/> : dispatchLabel(detail.state)}</dd>
+    <dt>状态</dt><dd>{detail.application_id===reviewApplication && detail.module_id==='P4'
+      ? <ReviewDeviceState key={detail.execution_id} detail={detail} setEmployeeExecution={setEmployeeExecution}/> : dispatchLabel(detail.state)}</dd>
     <dt>品牌</dt><dd>{brand ? brandName(brand) : detail.brand_id}</dd>
     <dt>应用</dt><dd>{app?.name || detail.application_id}</dd>
     <dt>业务结果</dt><dd>{outcomes[detail.business_state]}</dd>
@@ -121,14 +122,15 @@ function CoreTaskDetail({row, brands, apps}: {
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
   </dl>
   {detail.application_id===reviewApplication && detail.module_id==='P4' &&
-    <><ReviewRecovery task={detail}/><ReviewNotifications execution={detail.execution_id}/></>}
+    <>{employeeExecution===detail.execution_id&&<ReviewRecovery task={detail}/>}<ReviewNotifications execution={detail.execution_id}/></>}
   </>;
 }
 
-function ReviewQueueState({detail}:{detail:TaskDetail}){
+function ReviewDeviceState({detail,setEmployeeExecution}:{detail:TaskDetail;setEmployeeExecution:(execution:string)=>void}){
   const {user}=useAuth();
   const actorId=user?.employee_id??'';
-  const [status,setStatus]=useState('正在核对执行授权…');
+  const queued=['QUEUED','SCHEDULED'].includes(detail.state);
+  const [status,setStatus]=useState(queued?'正在核对执行设备…':dispatchLabel(detail.state));
   useEffect(()=>{
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -138,13 +140,20 @@ function ReviewQueueState({detail}:{detail:TaskDetail}){
           AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
         if(controller.signal.aborted)return;
         if(task.execution_id!==detail.execution_id)throw Error();
-        setStatus(startNotice(task)??(task.state!==detail.state?'执行状态已变化，请查看最新任务进度。':'尚未核实执行授权。'));
-        if(task.start_status!=='EXPIRED')timer=setTimeout(check,5000);
-      }catch{if(!controller.signal.aborted)setStatus('暂时无法核实自动执行授权，请核对原任务。');}
+        const browser=task.execution_device==='browser';
+        setEmployeeExecution(browser?'':detail.execution_id);
+        setStatus(startNotice(task)??(browser ? dispatchLabel(task.state) : !queued ? dispatchLabel(detail.state) :
+          task.state!==detail.state?'执行状态已变化，请查看最新任务进度。':'尚未核实执行授权。'));
+        if((queued||browser)&&['QUEUED','SCHEDULED','WAITING_FOR_USER','RUNNING'].includes(task.state)&&task.start_status!=='EXPIRED')
+          timer=setTimeout(check,5000);
+      }catch{if(!controller.signal.aborted){
+        setEmployeeExecution('');
+        setStatus(queued?'暂时无法核实执行设备，请核对原任务。':dispatchLabel(detail.state));
+      }}
     }
     void check();
     return ()=>{controller.abort();clearTimeout(timer);};
-  },[actorId,detail]);
+  },[actorId,detail,queued,setEmployeeExecution]);
   return <>{status}</>;
 }
 

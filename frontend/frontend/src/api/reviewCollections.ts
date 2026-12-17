@@ -46,6 +46,7 @@ export type ReviewResultFacts = {
 export type ReviewResultStatus = ReviewResultFacts | {source_state: 'NOT_CONNECTED' | 'UNAVAILABLE'; outcome: 'UNKNOWN'};
 const startStatuses = ['MANUAL','AUTO','AUTHORIZED','STORE_BUSY','EXPIRED','UNAVAILABLE'] as const;
 export type ReviewCollection = {
+  execution_device?: 'browser';
   start_status?: typeof startStatuses[number];
   task_id: string; employee_id: string; brand_id: string; application_id: typeof reviewApplication;
   module_id: 'P4'; revision: number; state: string; review_outcome: 'PASS' | 'FAIL' | 'UNKNOWN';
@@ -253,6 +254,10 @@ function readItem(value: unknown, scope: ReviewCollectionScope): ReviewCollectio
     collection: collection(value.collection),
     review_result: checkedResult,
   };
+  if (value.execution_device!==undefined) {
+    if(value.execution_device!=='browser'||!id(value.execution_id)||value.start_status!==undefined)throw invalid();
+    result.execution_device='browser';
+  }
   if (value.start_status!==undefined) {
     const status=value.start_status as typeof startStatuses[number];
     if (scope.view!=='employee' || !startStatuses.includes(status) || !['QUEUED','SCHEDULED'].includes(result.state)) throw invalid();

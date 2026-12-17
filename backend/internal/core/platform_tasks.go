@@ -100,7 +100,7 @@ func platformQuery(r *http.Request, admin bool) (url.Values, error) {
 // The claim query excludes expired rows before the periodic sweep persists EXPIRED.
 // Keep the stored state intact for authorization and recovery.
 func platformExecutionState(ex Execution, at time.Time) string {
-	if ex.SourceApplication == "ops-p4-review" && ex.Kind == "EMPLOYEE_AGENT" && ex.State == "QUEUED" &&
+	if ex.SourceApplication == "ops-p4-review" && (ex.Kind == "EMPLOYEE_AGENT" || ex.Kind == browserReviewKind) && ex.State == "QUEUED" &&
 		ex.ResourceID == "" && ex.LeaseID == "" && ex.Fence == 0 && !ex.ExpiresAt.IsZero() && !ex.ExpiresAt.After(at) {
 		return "EXPIRED"
 	}

@@ -19,6 +19,15 @@ function open(response: typeof detail | Record<string,unknown>) {
   vi.mocked(coreRequest).mockResolvedValue(response);
   render(<EmployeeTaskDetail row={row} brands={[]} apps={[]}/>);
 }
+it('正式浏览器复查保留等待登录状态且不提供员工机授权或解锁',async()=>{
+  const original={...detail,module_id:'P4',application_id:'p4-anf-hco-review',brand_id:'e4df136a99874a164cf5910e8f8921c9',state:'QUEUED'};
+  vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/review-collections/')?
+    {...original,employee_id:'owner',revision:1,review_outcome:'UNKNOWN',state:'WAITING_FOR_USER',execution_device:'browser',
+      collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}}:original);
+  render(<EmployeeTaskDetail row={original} brands={[]} apps={[]}/>);
+  await screen.findByText(/先锋工作台完成登录/);
+  expect(screen.queryByText(/员工机|核实店铺和电脑状态|核实执行授权/)).toBeNull();
+});
 it('员工从 AF 原派发详情查看已过期的自动授权，并按原执行核实店铺占用',async()=>{
   const original={...detail,module_id:'P4',application_id:'p4-anf-hco-review',brand_id:'e4df136a99874a164cf5910e8f8921c9',state:'QUEUED'};
   vi.mocked(coreRequest).mockImplementation(async path=>{

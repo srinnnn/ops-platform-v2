@@ -11,23 +11,29 @@
   <header>
     <h1>员工数字工作站</h1>
     <dl aria-label="连接状态">
-      <div><dt>中台</dt><dd id="desk">检测中</dd></div>
-      <div><dt>先锋</dt><dd id="pioneer">检测中</dd></div>
+      <div class="row"><dt>中台工作台</dt><dd id="desk">检测中</dd></div>
+      <div class="row"><dt>先锋</dt><dd id="pioneer">检测中</dd></div>
     </dl>
+    <p id="connection" role="status"></p>
   </header>
   <main>
-    <section aria-live="polite" aria-atomic="true">
+    <section aria-live="polite">
       <div class="row">
         <h2 id="task">活动复查</h2>
         <strong id="stage">正在读取状态</strong>
       </div>
       <div id="counts" hidden>
-        <label for="bar" class="row">已读取商品<span id="numbers"></span></label>
+        <label for="bar" class="row">商品读取<span id="numbers"></span></label>
         <progress id="bar"></progress>
       </div>
+      <dl id="checks" aria-label="核验进度" hidden>
+        <div class="row"><dt>店铺与活动</dt><dd id="scope"></dd></div>
+        <div class="row"><dt>同期活动与标签</dt><dd id="overlaps"></dd></div>
+        <div class="row"><dt>原表核对</dt><dd id="comparison"></dd></div>
+      </dl>
       <p id="note"></p>
     </section>
-    <button type="button" id="history">回中台查看复查记录</button>
+    <button type="button" id="history">回中台查看执行记录</button>
     <p role="status" id="path"></p>
   </main>
 </body>

@@ -7,10 +7,14 @@ import * as api from '../api/anfReview';
 import * as submissions from '../api/anfReviewSubmission';
 import * as metadata from '../api/anfReviewMetadata';
 import {readReviewCollection} from '../api/reviewCollections';
+import {registerBrowserStart} from '../api/anfBrowserJobs';
+import {checkBrowserPlugin} from './AnfBrowserComparison';
 import AnfReviewPreparation from './AnfReviewPreparation';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
 vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
+vi.mock('./AnfBrowserComparison',()=>({checkBrowserPlugin:vi.fn()}));
+vi.mock('../api/anfBrowserJobs',()=>({registerBrowserStart:vi.fn()}));
 vi.mock('../api/anfReviewSubmission',()=>({startAnfSubmission:vi.fn(),getPendingAnfSubmission:vi.fn(),resumeAnfSubmission:vi.fn(),archiveCompletedAnfSubmission:vi.fn(),correctRejectedAnfSchedule:vi.fn()}));
 vi.mock('../api/anfReviewMetadata',()=>({readAnfTaskMetadata:vi.fn(),prepareAnfTaskMetadata:vi.fn(),confirmAnfTaskMetadata:vi.fn(),renewUnappliedAnfMetadata:vi.fn()}));
 vi.mock('../api/reviewCollections',async original=>({...await original<typeof import('../api/reviewCollections')>(),readReviewCollection:vi.fn()}));
@@ -24,6 +28,7 @@ const journal=()=>({version:1,scope,key:'key',phase:'CREATE_PENDING',attempted:{
 const task=()=>({...scope,task_id:'fixture-task',execution_id:'fixture-execution',state:'QUEUED'} as api.AnfTask);
 beforeEach(()=>{
   vi.clearAllMocks();pending=null;
+  vi.mocked(checkBrowserPlugin).mockResolvedValue(true);
   vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(()=>pending);
   vi.mocked(submissions.startAnfSubmission).mockImplementation(async()=>{pending=journal();return pending;});
   vi.mocked(submissions.resumeAnfSubmission).mockImplementation(async()=>{pending={...pending!,phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution'};return task();});
@@ -314,6 +319,89 @@ const prepareComputer=(items=[computer])=>{
     throw new Error('unexpected request');
   });
 };
+const uploadBrowserFile=async()=>{
+  const preparation={task_id:'fixture-task',key:'key',employee_id:scope.employee_id,original_state:'VERIFIED' as const};
+  const source={scope:{...scope,brand:'ANF' as const},standard_sha256:'b'.repeat(64),file_name:'source.xlsx',file_size:5,preparation};
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({...source,sheets:[{...sheet('current'),price_flag_options:[{value:'RL',count:1}]}]});
+  vi.mocked(api.previewAnfWorkbook).mockResolvedValueOnce({...source,preview_sha256:'a'.repeat(64),additive_checked:false,sheets:[]});
+  vi.mocked(submissions.startAnfSubmission).mockImplementationOnce(async()=>{
+    pending={...journal(),task_id:preparation.task_id,execution_device:'browser'};return pending;
+  });
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementation(async()=>{
+    pending={...pending!,phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution'};
+    return {...task(),execution_device:'browser' as const};
+  });
+  const file=new File(['sheet'],'source.xlsx');
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[file]}});
+  await screen.findByText(/已选 current/);
+  fireEvent.change(screen.getByLabelText('活动编号'),{target:{value:'P33660'}});
+  return file;
+};
+it.each([null,'2035-01-02T02:00:00Z'])('插件沿用正式建单、原名称和提醒，登记前核实执行记录 %s',async plannedTime=>{
+  const done=vi.fn(),notification={enabled:true as const,kind:'person' as const,recipient_id:crypto.randomUUID(),include_result:true as const};
+  render(<AnfReviewPreparation {...props} device="browser" plannedTime={plannedTime} notification={notification} onSubmitted={done}/>);
+  const file=await uploadBrowserFile();
+  expect(coreRequest).not.toHaveBeenCalled();
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  create();
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,file,expect.objectContaining({activity_id:'P33660'}),plannedTime?new Date(plannedTime).toISOString():undefined,expect.any(Object),'browser');
+  expect(metadata.prepareAnfTaskMetadata).toHaveBeenCalledWith(scope,'key',props.taskName,notification);
+  expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal));
+  expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({task_id:'fixture-task',execution_id:'fixture-execution'}),props.taskName,expect.any(AbortSignal));
+  expect(vi.mocked(metadata.confirmAnfTaskMetadata).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(registerBrowserStart).mock.invocationCallOrder[0]);
+  expect(vi.mocked(readReviewCollection).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(registerBrowserStart).mock.invocationCallOrder[0]);
+  expect(vi.mocked(coreRequest).mock.calls.some(([path,options])=>path==='/me/device-bindings'||options?.method==='POST')).toBe(false);
+});
+it('尚未连上插件说明等待和恢复办法，不误报已接单或跳过任务设置',async()=>{
+  vi.mocked(checkBrowserPlugin).mockResolvedValueOnce(false);
+  render(<AnfReviewPreparation {...props} device="browser"/>);
+  expect(await screen.findByText(/暂未连接浏览器插件，任务创建后会等待接单/)).toBeTruthy();
+  expect(screen.getByRole('link',{name:'下载浏览器插件'}).getAttribute('href')).toBe('/downloads');
+  expect(screen.queryByText(/已接单/)).toBeNull();
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+it('旧版回执缺少执行设备时不得改派员工机或登记插件',async()=>{
+  const done=vi.fn();
+  render(<AnfReviewPreparation {...props} device="browser" onSubmitted={done}/>);
+  await uploadBrowserFile();
+  vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce(task());
+  create();
+  await screen.findByText(/原任务的执行设备不一致/);
+  expect(done).not.toHaveBeenCalled();
+  expect(registerBrowserStart).not.toHaveBeenCalled();
+  expect(coreRequest).not.toHaveBeenCalled();
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+});
+it('选择员工机进入时也只按服务器确认的原插件任务恢复，使用原任务名称',async()=>{
+  const done=vi.fn();
+  pending={...journal(),phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution',execution_device:'browser'};
+  vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
+  vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_device:'browser'});
+  render(<AnfReviewPreparation {...props} device="computer" taskName="另一任务" onSubmitted={done}/>);
+  await screen.findByText(/已有本次提交记录/);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['sheet'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
+  await waitFor(()=>expect(done).toHaveBeenCalledOnce());
+  expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({task_id:'fixture-task'}),props.taskName,expect.any(AbortSignal));
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  expect(metadata.prepareAnfTaskMetadata).not.toHaveBeenCalled();
+  expect(writes()).toHaveLength(0);
+});
+it('插件登记回执未确认，只核对原任务，不重复建单或切换员工机',async()=>{
+  const done=vi.fn();
+  vi.mocked(registerBrowserStart).mockRejectedValueOnce(new Error('登记结果待确认'));
+  render(<AnfReviewPreparation {...props} device="browser" onSubmitted={done}/>);
+  await uploadBrowserFile();
+  create();
+  await screen.findByText('登记结果待确认');
+  expect(done).not.toHaveBeenCalled();
+  expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'核对自动执行登记'}));
+  await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
+  expect(submissions.startAnfSubmission).toHaveBeenCalledTimes(1);
+  expect(registerBrowserStart).toHaveBeenCalledTimes(2);
+});
 const writes=()=>vi.mocked(coreRequest).mock.calls.filter(([,options])=>options?.method==='POST');
 const create=()=>fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
 it.each([null,'2035-01-02T02:00:00Z'])('唯一电脑仅在本次创建核实后授权一次，关闭前核实登记 %s',async plannedTime=>{

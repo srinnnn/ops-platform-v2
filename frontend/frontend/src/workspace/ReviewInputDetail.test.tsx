@@ -5,6 +5,11 @@ import type {ReviewCollection} from '../api/reviewCollections';
 import ReviewInputDetail from './ReviewInputDetail';
 
 afterEach(cleanup);
+it.each(['NOT_CONNECTED','AVAILABLE','UNAVAILABLE'])('插件任务不展示员工机登记 %s',source_state=>{
+  render(<ReviewInputDetail task={{execution_device:'browser',execution_source:{source_state}} as ReviewCollection}/>);
+  expect(screen.getByText('浏览器插件')).toBeTruthy();
+  expect(screen.queryByText(/员工机|设备登记/)).toBeNull();
+});
 describe('原任务抽屉中的复查追溯',()=>{
   it('原参数显示在折叠区，不将Core协议说成客户端安装版',()=>{
     const task={review_input:{source_state:'AVAILABLE',schema_version:1,rule_version:'af-hco-review-rules-v1',standard_sha256:'a'.repeat(64),parameters:{activity_id:'P123',sheets:['活动'],baseline_sheet:null,filters:[{sheet_name:'活动',price_flags:['RL'],columns:[{column_index:0,values:['s:0001','n:0','null:','s:']}]}],product_source:'DATA_QUERY'}},

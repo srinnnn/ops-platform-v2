@@ -32,7 +32,7 @@ async function exchange(signal: AbortSignal, job?: Job): Promise<boolean> {
     function receive(event: MessageEvent) {
       const m = event.data;
       if (event.source !== window || event.origin !== origin || m?.requestId !== id) return;
-      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.2.0');
+      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.2.0' || m.version === '0.2.1');
       if (job && m.type === 'OPS_ANF_JOB_ACK_V1' && typeof m.ok === 'boolean') finish(m.ok);
     }
     window.addEventListener('message', receive);
@@ -42,9 +42,12 @@ async function exchange(signal: AbortSignal, job?: Job): Promise<boolean> {
   });
 }
 
+export const checkBrowserPlugin = (signal: AbortSignal) => exchange(signal);
+
 export async function reconnect(job: Job, signal: AbortSignal) {
-  if (job.status !== 'QUEUED' || !await exchange(signal)) return false;
+  if (job.status !== 'QUEUED' || job.scheduled_for || !await exchange(signal)) return false;
   const current = await jobRequest(job.brand, 'get', job, signal);
+  if (job.execution_id !== current.execution_id || current.scheduled_for) return false;
   return current.status !== 'QUEUED' || exchange(signal, current);
 }
 

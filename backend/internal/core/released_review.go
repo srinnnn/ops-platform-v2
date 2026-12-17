@@ -323,12 +323,19 @@ func reviewPreparationDraft(raw workspaceJSON) bool {
 
 func (a *App) releasedReviewRequest(db *gorm.DB, body map[string]any, owner string) bool {
 	brand, app, task := mapString(body, "brand_id"), mapString(body, "application_id"), mapString(body, "task_id")
-	if mapString(body, "source_application") != "ops-p4-review" || mapString(body, "task_type") != "review" ||
+	if mapString(body, "source_application") != "ops-p4-review" || !contains([]string{"review", browserReviewType}, mapString(body, "task_type")) ||
 		!reviewDispatchEnvelope(body) || mapString(body, "target_account_ref") != digest([]string{brand, releasedReviewShop(brand)}) {
 		return false
 	}
 	row, ok := a.releasedReviewWorkspace(db, brand, app, task, owner)
-	return ok && releasedPreparationReady(row)
+	if !ok || !releasedPreparationReady(row) {
+		return false
+	}
+	frozen, err := browserSnapshot(row.Payload, row.Summary)
+	if err != nil || (frozen.Device == "browser") != (mapString(body, "task_type") == browserReviewType) {
+		return false
+	}
+	return frozen.Device == "" || frozen.Issued != "" && frozen.Issued == mapString(body, "issued_at")
 }
 
 func (a *App) releasedReviewWorkspace(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {
@@ -498,6 +505,9 @@ func (a *App) checkReleasedWorkspaceCreate(db *gorm.DB, scope workspaceScope, in
 		!releasedPayloadMatches(workspaceJSON(in.Payload), scope, in.TaskID, in.EmployeeID) {
 		return blocked
 	}
+	if snap, err := browserSnapshot(workspaceJSON(in.Payload), workspaceJSON(in.Summary)); err != nil || snap.Device != "" {
+		return blocked
+	}
 	var existing serviceTaskWorkspace
 	err := db.Take(&existing, "task_key = ?", scope.key("task", in.TaskID)).Error
 	if err == nil {
@@ -547,5 +557,8 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 		!releasedPayloadMatches(row.Payload, scope, row.TaskID, row.EmployeeID) || !releasedPayloadMatches(workspaceJSON(in.Payload), scope, row.TaskID, row.EmployeeID) {
 		return fail("BUSINESS_FUNCTION_NOT_RELEASED", http.StatusServiceUnavailable)
 	}
-	return a.checkReleasedScheduleReplace(db, scope, row, in)
+	if err := a.checkReleasedScheduleReplace(db, scope, row, in); err != nil {
+		return err
+	}
+	return a.syncBrowserExecution(db, scope, row, in)
 }

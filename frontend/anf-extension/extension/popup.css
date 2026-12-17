@@ -1,71 +1,74 @@
+/* Match the workspace tokens in layout/digital-workspace.css. */
 :root {
-  color-scheme: light dark;
-  --ops-surface: #fff;
-  --ops-ink: #17191d;
-  --ops-muted: #5b6472;
-  --ops-line: #e7eaf0;
-  --ops-primary: #3478f6;
-  --ops-action: #245fcc;
-  --ops-action-hover: #194fae;
-  --ops-on-action: #fff;
-  --ops-success-text: #126c47;
-  --ops-warning-text: #75510f;
-  --ops-danger-text: #a82e2e;
+  color-scheme: light;
+  --dw-bg: #f7f8fa;
+  --dw-white: #fff;
+  --dw-ink: #17191d;
+  --dw-ink-2: #3c424d;
+  --dw-muted: #5b6472;
+  --dw-line: #e7eaf0;
+  --dw-border: #d8dde6;
+  --dw-blue: #3478f6;
+  --dw-link: #245fcc;
+  --dw-link-hover: #194fae;
+  --dw-blue-soft: #eaf2ff;
+  --dw-green: #126c47;
+  --dw-amber: #75510f;
+  --dw-amber-soft: #fff4d8;
+  --dw-red: #a82e2e;
+  --dw-red-soft: #fcebec;
+  --dw-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ops-surface: #1c2027;
-    --ops-ink: #f2f4f7;
-    --ops-muted: #b2bdcd;
-    --ops-line: #393f4a;
-    --ops-primary: #80afff;
-    --ops-action: #95bcff;
-    --ops-action-hover: #b2ceff;
-    --ops-on-action: #101d32;
-    --ops-success-text: #7ddca9;
-    --ops-warning-text: #ffd076;
-    --ops-danger-text: #ff9c9c;
-  }
-}
+* { box-sizing: border-box; }
 body {
   width: 360px;
   margin: 0;
-  color: var(--ops-ink);
-  background: var(--ops-surface);
-  font: 14px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--dw-ink);
+  background: var(--dw-white);
+  font: 14px/1.55 var(--dw-sans);
   font-variant-numeric: tabular-nums;
 }
-header, main { padding: 20px; }
-header { border-bottom: 1px solid var(--ops-line); padding-bottom: 16px; }
+header, main { padding: 16px 20px; }
+header { border-bottom: 1px solid var(--dw-line); }
 h1, h2, dd, dl, p { margin: 0; }
 h1 { font-size: 18px; }
 h2 { font-size: 16px; overflow-wrap: anywhere; }
-dl, dl div, .row { display: flex; align-items: center; gap: 8px; }
-dl { margin-top: 12px; gap: 24px; }
-dt, p, label, [data-tone="muted"] { color: var(--ops-muted); }
-[data-tone="ok"] { color: var(--ops-success-text); }
-[data-tone="warn"] { color: var(--ops-warning-text); }
-[data-tone="error"] { color: var(--ops-danger-text); }
-.row { justify-content: space-between; }
-strong { flex: none; color: var(--ops-action); font-weight: 600; }
-#counts { margin-top: 16px; }
-#numbers { color: var(--ops-ink); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+dl, #counts { margin-top: 12px; }
+dl .row + .row { margin-top: 8px; }
+dl, label, p { font-size: 13px; color: var(--dw-muted); }
+dd, #numbers { color: var(--dw-ink-2); }
+strong {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 12px;
+  color: var(--dw-link);
+  background: var(--dw-blue-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-tone="ok"] { color: var(--dw-green); }
+[data-tone="warn"], #connection { color: var(--dw-amber); }
+strong[data-tone="warn"] { background: var(--dw-amber-soft); }
+strong[data-tone="muted"] { background: var(--dw-bg); color: var(--dw-muted); }
+strong[data-tone="error"] { background: var(--dw-red-soft); color: var(--dw-red); }
 progress { display: block; width: 100%; height: 6px; margin-top: 8px; appearance: none; }
-progress::-webkit-progress-bar { background: var(--ops-line); border-radius: 4px; }
-progress::-webkit-progress-value { background: var(--ops-primary); border-radius: 4px; }
+progress::-webkit-progress-bar { background: var(--dw-line); border-radius: 4px; }
+progress::-webkit-progress-value { background: var(--dw-blue); border-radius: 4px; }
 p:not(:empty) { margin-top: 12px; }
 button {
   width: 100%;
-  min-height: 38px;
-  margin-top: 20px;
+  min-height: 36px;
+  margin-top: 16px;
   border: 0;
   border-radius: 8px;
-  background: var(--ops-action);
-  color: var(--ops-on-action);
+  background: var(--dw-link);
+  color: var(--dw-white);
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
-button:hover { background: var(--ops-action-hover); }
-button:focus-visible { outline: 2px solid var(--ops-primary); outline-offset: 2px; }
-button:disabled { cursor: wait; }
+button:hover:not(:disabled) { background: var(--dw-link-hover); }
+button:active:not(:disabled) { box-shadow: inset 0 0 0 2px var(--dw-ink-2); }
+button:focus-visible { outline: 2px solid var(--dw-link); outline-offset: 3px; }
+button:disabled { background: var(--dw-muted); cursor: wait; }

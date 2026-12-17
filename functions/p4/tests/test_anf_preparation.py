@@ -1171,3 +1171,129 @@ class TestBrowserJobs:
         pages['42']['next_cursor'] = None
         task['summary']['employee_id'] = 'different'
         assert job_get(client, params).status_code == 503
+
+
+@pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
+class TestFormalBrowserJobs:
+    def freeze(self, client, brand='ANF'):
+        params, binding = browser_request(client, brand)
+        capture = binding.pop('capture')
+        capture['first_codes'][1] = capture['pages'][0]['codes'][1] = 'OTHER'
+        tid = binding['preparation_id']
+        body = dict(parameters=dict(activity_id=binding['activity_id'], sheets=['current'], filters=[]),
+                    preview_sha256=binding['preview_sha256'])
+
+        def freeze(**extra):
+            return client.post(PREFIX+'workbook-preparations/'+tid+'/freeze', params=params,
+                               headers={**WRITE, 'Idempotency-Key': 'draft'}, json={**body, **extra})
+
+        assert freeze(execution_device='invalid').status_code == 422
+        result = freeze(execution_device='browser')
+        assert result.status_code == 200, result.text
+        assert result.json()['execution_device'] == 'browser'
+        assert freeze().status_code == 409
+        assert freeze(execution_device='browser').json() == result.json()
+        return params, binding, capture
+
+    @pytest.mark.parametrize('brand', ['ANF','HCO'])
+    def test_register_after_dispatch(self, json_core_stored_api, brand, monkeypatch):
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)
+        client, workspace, _, rows, _, _ = json_core_stored_api
+        params, binding, capture = self.freeze(client, brand)
+        tid = binding['preparation_id']
+        recorded = rows[params['brand_id'], tid]
+        assert recorded['summary']['execution_device'] == 'browser'
+        assert list(recorded['payload']['task']['_preparation_results']) == [binding['preview_sha256']]
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='正式复查')
+        assert job_post(client, params, 'register', registration).status_code == 409
+        assert job_post(client, params, 'create', binding, task_name='草稿').status_code == 409
+        task = workspace.state.mutate(tid, lambda c:c.update(execution_id='exec',state='QUEUED',
+                                                              dispatch_issued_at='2026-12-17T00:00:00Z'))
+        devices = workspace.authority.devices(params['brand_id'], APP)
+        from unittest.mock import MagicMock, patch
+        gateway = MagicMock()
+        gateway.get.return_value.status_code = 404
+        gateway.post.return_value.json.return_value = dict(
+            task_id=tid, execution_id='exec', source_application='ops-p4-review', dispatch_state='QUEUED')
+        with patch.object(devices, 'session') as session:
+            session.return_value.__enter__.return_value = gateway
+            assert devices.dispatch(None, task) == 'exec'
+        gateway.post.assert_called_once_with('my-review-executions', json=devices.envelope(task))
+        assert gateway.post.call_args.kwargs['json']['task_type'] == 'review_browser'
+        assert job_post(client, params, 'register', registration, execution_id='other').status_code == 409
+        created = job_post(client, params, 'register', registration)
+        assert created.status_code == 200, created.text
+        assert created.json()['execution_id'] == 'exec'
+        assert job_post(client, params, 'register', registration).json() == created.json()
+        assert job_post(client, params, 'register', registration, task_name='改名').status_code == 409
+        assert job_get(client, params).json()['jobs'] == [created.json()]
+        def assert_state(expected):
+            row = rows[params['brand_id'], tid]
+            assert row['summary']['state'] == row['payload']['task']['state'] == expected
+            assert client.get('/api/p4/v1/tasks/'+tid).json()['state'] == expected
+
+        worker = {**binding, 'claim_id':'e'*32}
+        assert_state('QUEUED')
+        assert job_post(client, params, 'claim', worker).json()['status'] == 'RUNNING'
+        assert_state('RUNNING')
+        assert job_post(client, params, 'progress', worker, stage='LOGIN_REQUIRED').status_code == 200
+        assert_state('WAITING_FOR_USER')
+        assert job_post(client, params, 'progress', worker, stage='READ').status_code == 200
+        assert_state('RUNNING')
+        result = job_post(client, params, 'finish', worker, capture=capture)
+        assert_state('INCOMPLETE')
+        assert result.status_code == 200, result.text
+        assert result.json()['status'] == 'COMPLETED'
+        assert job_get(client, params, tid).json() == result.json()
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        assert job_post(client, params, 'register', registration).json() == result.json()
+        assert len(rows) == 1
+
+    @pytest.mark.parametrize('action,expected', [('fail','FAILED'), ('finish','INCOMPLETE'), ('cancel','CANCELLED')])
+    def test_schedule_requires_live_dispatch(self, json_core_stored_api, monkeypatch, action, expected):
+        client, workspace, _, rows, *_ = json_core_stored_api
+        params, binding, capture = self.freeze(client)
+        tid = binding['preparation_id']
+        due = '2035-01-01T00:00:00Z'
+        monkeypatch.setattr(anf_preparation,'time',lambda: 2051222400 - 3600)
+        receipt = dict(task_id=tid, execution_id='exec', brand_id=params['brand_id'], application_id=APP,
+                       schedule_id='sched', due_at=due, status='SCHEDULED')
+        workspace.state.mutate(tid,lambda c:c.update(state='SCHEDULED', execution_id='exec',
+            scheduled_for=due, schedule_id='sched', schedule_status='SCHEDULED',dispatch_issued_at='2026-12-17T00:00:00Z'))
+        def core(request):
+            if request.url.path.endswith('/my-review-schedules'):
+                return httpx.Response(200,json={'items':[receipt]})
+            assert request.url.path.endswith('/my-review-executions/'+tid)
+            return httpx.Response(200,json=dict(task_id=tid,execution_id='exec',source_application='ops-p4-review',
+                                                dispatch_state='QUEUED'))
+        devices = workspace.authority.devices(params['brand_id'], APP)
+        devices.transport = httpx.MockTransport(core)
+        monkeypatch.setattr(workspace.authority, 'devices', lambda *_: devices)
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='定时复查')
+        created = job_post(client, params, 'register', registration)
+        assert created.status_code == 200, created.text
+        assert created.json()['scheduled_for'] == due
+        worker = {**binding,'claim_id':'e'*32}
+        for state,status in [('SCHEDULED','QUEUED'),('BLOCKED','FAILED'),('CANCELLED','CANCELLED'),('DISPATCHED','QUEUED')]:
+            receipt['status'] = state
+            assert job_get(client,params).json()['jobs'][0]['status'] == status
+            assert job_get(client,params,tid).json()['status'] == status
+            assert job_post(client,params,'claim',worker).status_code == 409
+        monkeypatch.setattr(anf_preparation,'time',lambda:2051222401)
+        receipt['status']='SCHEDULED'
+        assert job_post(client,params,'claim',worker).status_code == 409
+        receipt['status']='DISPATCHED'
+        assert 'scheduled_for' not in job_get(client,params).json()['jobs'][0]
+        assert job_post(client,params,'claim',worker).json()['status'] == 'RUNNING'
+        def assert_projection(state):
+            summary = rows[params['brand_id'], tid]['summary']
+            assert summary['state'] == state and summary['schedule_status'] == 'DISPATCHED'
+            assert client.get('/api/p4/v1/tasks/'+tid).json()['state'] == state
+            query = {'brand_id':params['brand_id'], 'application_id':APP}
+            assert client.get('/api/p4/v1/tasks',params=query).json()['items'][0]['state'] == state
+
+        assert_projection('RUNNING')
+        payload = {'cancel':binding, 'finish':{**worker,'capture':capture}, 'fail':{**worker,'stage':'FAILED'}}
+        assert job_post(client,params,action,payload[action]).status_code == 200
+        assert_projection(expected)
+        assert job_post(client,params,'resume',binding).status_code == 409

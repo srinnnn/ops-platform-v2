@@ -59,5 +59,9 @@ func reviewAdvanceText(tx *gorm.DB, ex Execution, b TaskNotificationRecipientBin
 	if !s.DueAt.After(at) || s.DueAt.After(at.Add(5*time.Minute)) {
 		return "", nil
 	}
-	return "【" + brand + " 定时复查即将开始】\n任务：" + name + "\n计划时间：" + s.DueAt.In(time.FixedZone("北京时间", 8*3600)).Format("01月02日 15:04:05") + "（北京时间）\n请保持指定电脑在线、商家账号已登录。", nil
+	instruction := "请保持指定电脑在线、商家账号已登录。"
+	if ex.Kind == browserReviewKind {
+		instruction = "请在同一浏览器保持中台和先锋工作台打开并已登录。"
+	}
+	return "【" + brand + " 定时复查即将开始】\n任务：" + name + "\n计划时间：" + s.DueAt.In(time.FixedZone("北京时间", 8*3600)).Format("01月02日 15:04:05") + "（北京时间）\n" + instruction, nil
 }

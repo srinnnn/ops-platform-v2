@@ -11,8 +11,8 @@ type Props={actorId:string;brandId:string;taskId:string;expires?:number};
 const terminal=new Set(['COMPLETED','CANCELLED','FAILED','INCOMPLETE','BLOCKED']);
 // expires on the manual confirmation is the deadline to redeem the challenge.
 // Once redeemed, Core's current approval takes precedence over that deadline.
-const unconfirmed=(task:ReviewCollection,expired:boolean)=>task.state==='QUEUED' && expired && (!task.start_status || task.start_status==='MANUAL');
-const loginStopped=(task:ReviewCollection)=>task.state==='AUTH_EXPIRED' && task.collection.state!=='WAITING_LOGIN';
+const unconfirmed=(task:ReviewCollection,expired:boolean)=>task.execution_device!=='browser' && task.state==='QUEUED' && expired && (!task.start_status || task.start_status==='MANUAL');
+const loginStopped=(task:ReviewCollection)=>task.execution_device!=='browser' && task.state==='AUTH_EXPIRED' && task.collection.state!=='WAITING_LOGIN';
 const count=(value:number|null,total:number|null)=>value===null?'':' · '+value+(total===null?'':' / '+total);
 export function reviewStep(task:ReviewCollection,expired:boolean) {
   const facts=task.collection;

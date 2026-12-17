@@ -2,23 +2,34 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ApiError} from '../api/core';
 import {jobRequest, listJobs, type Job} from '../api/anfBrowserJobs';
 import type {BrowserReview} from '../api/anfBrowserComparison';
-import {platformTasksChanged} from '../api/platformTasks';
+import './AnfJobHistory.css';
 import {reconnect} from './AnfBrowserComparison';
 import './AnfBrowserComparison.css';
 
 const stages: Record<Job['stage'], string> = {
   QUEUED:'等待插件接单', CHECK_LOGIN:'正在核对先锋登录状态', LOGIN_REQUIRED:'等待登录先锋',
   SHOP:'正在核对店铺', ACTIVITY:'正在查找活动', READ:'正在读取活动商品',
-  VERIFY:'正在核验活动与商品', COMPLETED:'核对完成', FAILED:'核对未完成', CANCELLED:'已取消',
+  VERIFY:'正在核验活动与商品', COMPLETED:'待查看结论', FAILED:'核对未完成', CANCELLED:'已取消',
 };
 
-export function JobProgress({job}: {job: Job}) {
-  const tone = job.status === 'COMPLETED' ? 'green' : job.status === 'FAILED' ? 'red' :
+function conclusion(job: Job) {
+  if(job.status==='QUEUED' && job.scheduled_for) return '已排期';
+  if(job.status !== 'COMPLETED' || !job.result) return stages[job.stage];
+  if(job.result.sheets.some(s=>s.status==='MISMATCH'))return '商品有差异';
+  return job.result.review ? '规则待确认' : '仅商品一致';
+}
+
+function JobBadge({job}: {job: Job}) {
+  const tone = job.status === 'COMPLETED' ? 'amber' : job.status === 'FAILED' ? 'red' :
     job.status === 'CANCELLED' ? 'neutral' :
     job.stage === 'LOGIN_REQUIRED' || job.status === 'QUEUED' ? 'amber' : 'blue';
+  return <span className="dw-task-state" data-tone={tone}>{conclusion(job)}</span>;
+}
+
+export function JobProgress({job, compact=false}: {job: Job; compact?: boolean}) {
   return <div className="anf-browser-progress">
     <div className="anf-browser-heading">
-      <span className="dw-task-state" data-tone={tone}>{stages[job.stage]}</span>
+      {!compact && <JobBadge job={job}/>}
       {job.total > 0 && <span>已读取 {job.read} / {job.total} 条</span>}
     </div>
     {job.status === 'RUNNING' && job.total > 0 &&
@@ -26,8 +37,10 @@ export function JobProgress({job}: {job: Job}) {
     {job.status === 'RUNNING' && <p className="anf-browser-note">
       {job.stage === 'LOGIN_REQUIRED' ? '请在先锋完成登录，登录后会自动继续。' :
         '请保持先锋和中台工作台打开，可以关闭建单窗口。'}</p>}
-    {job.status === 'QUEUED' && <p className="anf-browser-note">请保持先锋和中台工作台打开。如果插件尚未接单，可连接原任务。</p>}
-    {job.status === 'FAILED' && <p className="anf-browser-note">未取得完整结果。请确认先锋已登录、店铺与活动正确。恢复原任务会重新核对全部商品，无需重新建单。</p>}
+    {job.status === 'QUEUED' && <p className="anf-browser-note">{job.scheduled_for
+      ? '计划时间（北京时间）'+new Date(job.scheduled_for).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})+'。中台确认派发后，插件会自动接单。'
+      : '请保持先锋和中台工作台打开，等待插件接单。'}</p>}
+    {job.status === 'FAILED' && <p className="anf-browser-note">未取得完整结果。请确认先锋已登录、店铺与活动正确。{!job.execution_id && '恢复原任务会重新核对全部商品，无需重新建单。'}</p>}
   </div>;
 }
 
@@ -78,20 +91,21 @@ function Differences({label, items}: {label: string; items: string[]}) {
 
 type Action = 'inspect' | 'connect' | 'resume' | 'cancel' | 'check';
 
-function HistoryItem({job, refresh}: {job: Job; refresh: (receipt?: Job) => void}) {
+export function HistoryItem({job, refresh, brandLabel, createdAt, linked=false}: {job: Job; linked?: boolean; brandLabel?: string; createdAt?: string; refresh: (receipt?: Job) => void}) {
   const [detail, setDetail] = useState<Job>();
+  const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [unknown, setUnknown] = useState<'cancel'|'resume'>();
   const [notice, setNotice] = useState<{status: Job['status']; text: string}>();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const canCancel = job.status === 'QUEUED' || job.status === 'RUNNING';
+  const canCancel = (!linked && job.status === 'QUEUED') || job.status === 'RUNNING';
   const uncertain = unknown && job.status !== 'CANCELLED' && job.status !== 'COMPLETED';
 
   async function run(action: Action) {
     if (active.current) return;
-    if (action === 'inspect' && detail) { setDetail(undefined); return; }
+    if (action === 'inspect' && expanded) { setExpanded(false); return; }
     const controller = new AbortController();
     const {signal} = controller;
     active.current = controller;
@@ -117,6 +131,7 @@ function HistoryItem({job, refresh}: {job: Job; refresh: (receipt?: Job) => void
       if (action === 'inspect') {
         if (current.status !== 'COMPLETED' || current.total !== job.total) throw new ApiError(200, 'INVALID_RESPONSE');
         setDetail(current);
+        setExpanded(true);
         return;
       }
       const intent = action === 'check' ? unknown : action;
@@ -150,34 +165,46 @@ function HistoryItem({job, refresh}: {job: Job; refresh: (receipt?: Job) => void
     return <button type="button" className="dw-button" disabled={pending} onClick={() => void run(action)}>{label}</button>;
   }
 
-  return <li>
-    <div className="anf-browser-heading">
-      <div><strong>{job.task_name}</strong> · {job.brand === 'ANF' ? 'AF' : 'HCO'} · {job.activity_id}</div>
+  const reviewed = detail ?? job;
+  const sheet = reviewed.result?.sheets.length===1 ? reviewed.result.sheets[0] : null;
+  return <li className="dw-home-task-row anf-review-row">
+    <div>
+      <strong>{job.task_name}</strong>
+      <small>{brandLabel ?? (job.brand === 'ANF' ? 'AF' : 'HCO')} · 活动复查 · 浏览器插件
+        {!job.task_name.split(/\s+/).includes(job.activity_id) && ' · ' + job.activity_id}{createdAt && ' · 创建于 ' + createdAt}
+        {job.status==='COMPLETED' && <> · <span>执行结束</span></>}</small>
+      {sheet && sheet.status==='MISMATCH' && <small>活动缺少 {sheet.missing_in_activity.length} 件，原表未列 {sheet.extra_in_activity.length} 件</small>}
+      {reviewed.result?.review && <small>展示标签有效期{reviewed.result.review.overlaps.length ? '和优惠叠加规则' : ''}待确认</small>}
+    </div>
+    {uncertain ? <span className="dw-task-state" data-tone="amber">待核实</span> : <JobBadge job={reviewed}/>}
       <div className="anf-job-actions">
         {uncertain ? button('核实原任务', 'check') : confirmCancel && canCancel ? <>
           <span>取消后将停止本次核对。</span>
           <button type="button" className="dw-button" onClick={() => setConfirmCancel(false)}>保留任务</button>
           {button('确认取消', 'cancel')}
         </> : <>
-          {job.status === 'COMPLETED' && button(detail ? '收起结果' : '查看结果', 'inspect')}
-          {job.status === 'QUEUED' && button('连接原任务', 'connect')}
-          {job.status === 'FAILED' && button('恢复原任务', 'resume')}
+          {job.status === 'COMPLETED' && button(expanded ? '收起结果' : '查看结果', 'inspect')}
+          {!linked && job.status === 'QUEUED' && button('连接原任务', 'connect')}
+          {!linked && job.status === 'FAILED' && button('恢复原任务', 'resume')}
           {canCancel && <button type="button" className="dw-button" disabled={pending} onClick={() => setConfirmCancel(true)}>取消任务</button>}
         </>}
       </div>
-    </div>
-    {uncertain ? <p role="alert">操作结果待确认，请核实原任务，暂勿重复提交。</p> : <JobProgress job={job}/>}
+    {uncertain ? <p role="alert">操作结果待确认，请核实原任务，暂勿重复提交。</p> : job.status !== 'COMPLETED' && <JobProgress job={job} compact/>}
     {pending && <p role="status">正在核实原任务…</p>}
     {notice?.status === job.status && <p role="status">{notice.text}</p>}
-    {detail && job.status === 'COMPLETED' && <JobResult job={detail}/>}
+    {expanded && detail && job.status === 'COMPLETED' && <JobResult job={detail}/>}
   </li>;
 }
 
 export default function AnfJobHistory({brand}: {brand: Job['brand']}) {
-  return <History key={brand} brand={brand}/>;
+  const {rows, refresh, error} = useReviewJobs(brand);
+  if(error) return <p role="alert">{error}</p>;
+  return <ul className="dw-task-list">{rows?.map(job=>
+    <HistoryItem key={job.preparation_id} linked={!!job.execution_id} job={job} refresh={refresh}/>)}</ul>;
 }
 
-function History({brand}: {brand: Job['brand']}) {
+export function useReviewJobs(brand: Job['brand'] | null, retry=0) {
+  const loaded = useRef<Job['brand'] | null>(null);
   const [rows, setRows] = useState<Job[]>();
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -185,21 +212,24 @@ function History({brand}: {brand: Job['brand']}) {
   function applyReceipt(receipt?: Job) {
     if (receipt) setRows(previous => previous?.map(row =>
       row.preparation_id === receipt.preparation_id && row.preview_sha256 === receipt.preview_sha256 &&
-      row.activity_id === receipt.activity_id ? receipt : row));
+      row.brand===receipt.brand && row.activity_id === receipt.activity_id ? {...row, ...receipt} : row));
     refresh();
   }
 
   useEffect(() => {
+    if(loaded.current!==brand) {setRows(undefined); setError(''); loaded.current=brand;}
+    if(!brand)return;
+    const requested = brand;
     let timer: number;
     const controller = new AbortController();
     const {signal} = controller;
     async function load() {
       try {
-        const jobs = await listJobs(brand, signal);
+        const jobs = await listJobs(requested, signal);
         if (signal.aborted) return;
         setError('');
         setRows(jobs);
-        if (jobs.some(job => job.status === 'QUEUED' || job.status === 'RUNNING'))
+        if (jobs.some(job => !job.scheduled_for && (job.status === 'QUEUED' || job.status === 'RUNNING')))
           timer = window.setTimeout(load, 5000);
       } catch (cause) {
         if (signal.aborted) return;
@@ -211,24 +241,12 @@ function History({brand}: {brand: Job['brand']}) {
     function stop() { controller.abort(); window.clearTimeout(timer); }
     function expired() { stop(); setRows(undefined); setError('登录已失效，请重新登录。'); }
     void load();
-    window.addEventListener(platformTasksChanged, refresh);
     window.addEventListener('portal-auth-expired', expired);
     return () => {
       stop();
-      window.removeEventListener(platformTasksChanged, refresh);
       window.removeEventListener('portal-auth-expired', expired);
     };
-  }, [brand, revision]);
-
-  return <section aria-label="活动复查记录" className="anf-browser-comparison">
-    <div className="anf-browser-heading">
-      <h3>活动复查记录</h3>
-      <button type="button" className="dw-button" onClick={refresh}>刷新核对记录</button>
-    </div>
-    {error ? <p role="alert">{error}</p> : !rows ? <p role="status">正在读取核对任务…</p> :
-      !rows.length ? <p className="anf-browser-note">本品牌暂无插件复查任务。</p> :
-      <ul className="anf-browser-jobs">{rows.map(job =>
-        <HistoryItem key={job.preparation_id + job.preview_sha256 + job.activity_id} job={job} refresh={applyReceipt}/>
-      )}</ul>}
-  </section>;
+  }, [brand, revision, retry]);
+  const visible = brand && loaded.current === brand;
+  return {rows: visible ? rows : undefined, error: visible ? error : '', refresh: applyReceipt};
 }

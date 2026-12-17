@@ -314,7 +314,7 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 | POST `progress`、`finish`、`fail` | 仅有效领取者操作，附加 `claim_id`。进度传 `stage` 和可选的 `read`、`total`。完成提交 `capture`，确认 `COMPLETED` 并核对总数。中断上报 `FAILED` |
 | POST `cancel`、`resume` | 中台仅发送原任务绑定。取消等待或执行中的任务后为 `CANCELLED`，原领取失效。恢复仅适用于失败任务，沿用原准备记录，计数清零并返回 `QUEUED`，重新领取后完整采集。已取消任务不可恢复 |
 
-0.2.0 通过已打开的新版 Portal 工作台与先锋页面完成执行，不新增执行页。关闭建单所在标签页前必须保留另一个已登录的新版中台工作台及先锋。插件经工作台只调用 `get`、`claim`、`progress`、`finish`、`fail`，建单、取消和恢复由中台处理。插件送达回执不能代替服务端接单。等待领取超过 20 分钟或运行中超过 90 秒无有效上报，服务端按失败展示。执行阶段每 10 秒尝试同步进度，写入结果未知时读回原任务，不自动重放写入。
+0.2.0 通过已打开的新版 Portal 工作台与先锋页面完成执行，不新增执行页。关闭建单所在标签页前必须保留另一个已登录的新版中台工作台及先锋。插件经工作台只调用 `get`、`claim`、`progress`、`finish`、`fail`，建单、取消和恢复由中台处理。插件送达回执不能代替服务端接单。旧版草稿等待领取超过 20 分钟或运行中超过 90 秒无有效上报，服务端按失败展示。执行阶段每 10 秒尝试同步进度，写入结果未知时读回原任务，不自动重放写入。
 
 ### 采集与结果
 
@@ -323,3 +323,6 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 - `result.review` 含 `activity`、`list_total`、`elapsed_ms`、`overlaps` 与 `label_validity`。同期活动保留活动编号、起止时间、展示标签及类型等信息，另有 `shared_count`、`same_label`、`rule_status`。不向报告回传同期商品明细。
 - `label_validity=UNCONFIRMED` 和 `rule_status=REVIEW_REQUIRED` 分别表示展示标签独立有效期和叠加规则待确认。保留 `official=false` 与 `label_status=NOT_CHECKED`，完成不代表优惠结算通过。
 - P4 复查工作台与执行记录按品牌展示同一组任务。历史结果缺少 `review` 时仅展示原商品差异。0.1.1 的独立进度页不参与新版执行。更早的即时预览不带 `X-Anf-Job`，使用 `X-Anf-Preparation` 与 `X-Anf-Preview` 核实预览，原结果不补录为任务。
+
+### AF / HCO 插件与正式任务
+0.2.1 起在冻结原表时可传 execution_device=browser。省略时沿用员工机流程。原执行或排期和元信息确认后，原 browser-comparisons 路径使用 X-Anf-Job=register 绑定 preparation_id、execution_id 和 task_name。列表中带 scheduled_for 的任务尚未派发，禁止领取。只有存在 execution_id 且已派发的排队任务可自动接单。历史草稿仅供原记录查询和恢复。

@@ -27,6 +27,7 @@ export type AnfPreview = Metadata & {preparation?: AnfPreparation; preview_sha25
 export type AnfArchiveFile = {object_id: string; role: string; name: string; mime: string; size: number; sha256: string; operation_id: string; file_id: string | null};
 type ArchivePhase = {state: 'NOT_STAGED' | 'PENDING' | 'VERIFIED'; files: AnfArchiveFile[]};
 export type AnfTask = {
+  execution_device?: 'browser';
   task_id: string; employee_id: string; brand_id: string; application_id: typeof anfApplication; shop_id: string;
   brand: 'ANF' | 'HCO'; tool: 'anf'; operation: 'activity_review'; execution_contract: typeof anfContract; pilot: 1;
   standard_sha256: string; parameters: AnfParameters; state: string; revision: number;
@@ -310,12 +311,12 @@ async function prepareReference(path: string, scope: AnfScope, file: File, selec
   if (path === 'workbook-previews' && !sha(data.preview_sha256)) throw invalid();
   return {...data,preparation};
 }
-export async function freezeAnfWorkbook(scope: AnfScope, parameters: AnfParameters, preparation: AnfPreparedPreview, signal: AbortSignal): Promise<AnfTask> {
+export async function freezeAnfWorkbook(scope: AnfScope, parameters: AnfParameters, preparation: AnfPreparedPreview, signal: AbortSignal, device?: 'browser'): Promise<AnfTask> {
   preparationIdentity({task_id:preparation.task_id,key:preparation.key,employee_id:preparation.employee_id,original_state:preparation.original_state},scope);
   if (!sha(preparation.preview_sha256)) throw inputError();
   try {
     return writeTask(await request('anf/workbook-preparations/' + encodeURIComponent(preparation.task_id) + '/freeze?' + query(scope),signal,
-    {method:'POST',key:preparation.key,headers:{'Content-Type':'application/json'},body:JSON.stringify({parameters:normalizeAnfParameters(parameters),preview_sha256:preparation.preview_sha256})}),scope,preparation.task_id);
+    {method:'POST',key:preparation.key,headers:{'Content-Type':'application/json'},body:JSON.stringify({parameters:normalizeAnfParameters(parameters),preview_sha256:preparation.preview_sha256,execution_device:device})}),scope,preparation.task_id);
   } catch (error) {
     if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 409 && error.code === 'PREVIEW_BINDING_MISMATCH'))
       throw new ApiError(error.status,error.code,error.requestId,'NOT_APPLIED');
@@ -335,6 +336,7 @@ export function validateAnfTask(value: unknown, scope: AnfScope, taskId?: string
     value.brand !== brands[scope.brand_id] || value.tool !== 'anf' || value.operation !== 'activity_review' || value.pilot !== 1 || value.execution_contract !== anfContract ||
     !sha(value.standard_sha256) || !count(value.revision) || value.revision < 1 ||
     !['AWAITING_ORIGINAL', 'PREPARED', 'SCHEDULED', 'BLOCKED', 'QUEUED', 'CLAIMED', 'RUNNING', 'WAITING_FOR_USER', 'AUTH_EXPIRED', 'UPLOAD_PENDING', 'VALIDATING', 'ARCHIVE_PENDING', 'UNKNOWN', 'COMPLETED', 'INCOMPLETE', 'SUCCEEDED', 'FAILED', 'CANCELLED'].includes(value.state as string) ||
+    value.execution_device !== undefined && value.execution_device !== 'browser' ||
     value.execution_id !== undefined && !id(value.execution_id) || value.dispatch_issued_at !== undefined && (typeof value.dispatch_issued_at !== 'string' || !Number.isFinite(Date.parse(value.dispatch_issued_at))) ||
     !record(value.file_archive) || !['PENDING', 'VERIFIED'].includes(value.file_archive.state as string) || !archivePhase(value.file_archive.inputs) || !archivePhase(value.file_archive.output)) throw invalid();
   try {

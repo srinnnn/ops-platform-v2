@@ -122,6 +122,13 @@ def projected_schedule(workspace,request,task):
                 return {**task, 'state': 'PREPARED', 'schedule_rejection': rejection}
         return {**task,'state':'UNKNOWN'}
     result={**task,'schedule_id':receipt['schedule_id'],'execution_id':receipt['execution_id'],'schedule_status':receipt['status']}
+    if (task.get('execution_device') == 'browser' and task.get('schedule_status') == 'DISPATCHED'
+            and task['state'] in ('CANCELLED', 'INCOMPLETE', 'FAILED')):
+        # Once claimed, the browser task and its execution close in one Core transaction.
+        # The earlier scheduling receipt cannot reopen the completed execution.
+        if receipt['status'] != 'DISPATCHED':
+            raise HTTPException(503, 'SCHEDULE_RECEIPT_MISMATCH')
+        return result
     if task['state'] in ('AWAITING_ORIGINAL','PREPARED','SCHEDULED','BLOCKED','CANCELLED','UNKNOWN'):
         result['state']={'DISPATCHED':'QUEUED'}.get(receipt['status'],receipt['status'])
         if receipt['status']=='DISPATCHED':

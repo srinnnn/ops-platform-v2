@@ -56,7 +56,7 @@
     const requestId = message?.requestId;
     if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) return;
     if (message.type === 'OPS_ANF_PING_V1') {
-      post({type:'OPS_ANF_READY_V1', requestId, version:'0.2.0'});
+      post({type:'OPS_ANF_READY_V1', requestId, version:'0.2.1'});
     } else if (message.type === 'OPS_ANF_JOB_V1') {
       const ok = await accept(message);
       if (heartbeat !== undefined) post({type:'OPS_ANF_JOB_ACK_V1', requestId, ok});
@@ -65,6 +65,11 @@
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (heartbeat === undefined || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.kind === 'history') {
+      post({type:'OPS_ANF_HISTORY', brand:brands.includes(message.brand) ? message.brand : null});
+      respond({ok:true});
+      return;
+    }
     const probe = message?.kind === 'available';
     if (!probe && (message?.kind !== 'rpc' || !operations.includes(message.op) || !brands.includes(message.brand) ||
         !message.body || typeof message.body !== 'object' || Array.isArray(message.body))) return;

@@ -1,5 +1,6 @@
 """Synthetic multi-sheet XLSX coverage for automatic and explicit header rows."""
 from io import BytesIO
+from datetime import datetime
 from zipfile import ZipFile
 
 from openpyxl import Workbook
@@ -56,22 +57,26 @@ def test_each_sheet_resolves_its_own_header_without_using_rp_rl_as_the_price_fla
     book = Workbook()
     book.active.title = '汇总'
     book.active.append(['Brand', 'RP/RL', '商品编号'])
+    book.active.append(['ANF', 'RP', 'A1'])
     book.create_sheet('空白')
     fill_sheet(book.create_sheet('一'), 1)
     fill_sheet(book.create_sheet('三'), 3)
     path = tmp_path / 'mixed.xlsx'
     book.save(path)
     inspected = inspect_workbook(path, brand='ANF')
-    assert [s['valid'] for s in inspected] == [False, False, True, True]
-    assert [s.get('header_row') for s in inspected] == [None, None, 1, 3]
+    assert [s['valid'] for s in inspected] == [True, False, True, True]
+    assert [s.get('header_row') for s in inspected] == [1, None, 1, 3]
+    assert inspected[0]['has_price_flag'] is False and inspected[0]['price_flag_options'] == []
+    assert inspected[2]['has_price_flag'] is True
     selected = read_selected_sheets(path, ['三', '一'])
     assert [s.codes for s in selected] == [('A1', 'A3'), ('A1', 'A3')]
-    with pytest.raises(ReviewError, match='flag'):
-        read_selected_sheets(path, ['汇总'])
+    assert read_selected_sheets(path, ['汇总'])[0].codes == ('A1',)
+    with pytest.raises(ReviewError, match='Price Flag'):
+        read_selected_sheets(path, ['汇总'], sheet_filters=(SheetFilter('汇总', ('RP',)),))
     assert [s['valid'] for s in inspect_workbook(path, header_row=3)] == [False, False, False, True]
 
 
-@pytest.mark.parametrize('duplicate', ['Brand', 'Price Flag', 'Price Flag-2026-12-18', '商品编号'])
+@pytest.mark.parametrize('duplicate', ['Brand', 'Price Flag', 'Price Flag-2026-12-18', '商品编号', '商品编码', 'KIC'])
 def test_ambiguous_header_cannot_be_skipped_automatically(tmp_path, duplicate):
     book = Workbook()
     book.active.append([*HEADERS, duplicate])
@@ -184,3 +189,104 @@ def test_implicit_coordinates_fallback_uses_the_chosen_header(tmp_path, monkeypa
         sheet, = inspect_workbook(path, brand='ANF', header_row=chosen)
         assert sheet['price_flag_options'] == [dict(value='RL', count=2), dict(value='RP', count=1)]
     assert calls == [5, 5]
+
+
+@pytest.mark.parametrize('code_header', ['商品编号', '商品编码', ' KIC '])
+@pytest.mark.parametrize('brand', ['ANF', 'HCO'])
+def test_brand_and_complete_product_code_are_sufficient(tmp_path, code_header, brand):
+    book = Workbook()
+    sheet = book.active
+    sheet.append(['说明'])
+    sheet.append([code_header, ' Brand '])
+    sheet.append([' 0001-ABC / 1 ', 'ANF'])
+    sheet.append([' H-0002 ', 'HCO'])
+    path = tmp_path / 'two.xlsx'
+    book.save(path)
+    inspected, = inspect_workbook(path, brand=brand)
+    assert inspected['valid'] and inspected['header_row'] == 2
+    assert inspected['fields'] == dict(code=0, brand=1)
+    assert inspected['has_price_flag'] is False and inspected['price_flag_options'] == []
+    for filters in [(), (SheetFilter(sheet.title, ()),)]:
+        result, = read_selected_sheets(path, [sheet.title], brand, sheet_filters=filters)
+        assert result.codes == (('0001-ABC / 1',) if brand == 'ANF' else ('H-0002',))
+        assert result.brand_rows == 1 and result.data_rows == 2
+        assert result.periods is None and result.price_flags == ()
+    explicit = SheetFilter(sheet.title, ('RL',))
+    with pytest.raises(ReviewError, match='缺少 Price Flag'):
+        read_filter_values(path, sheet.title, 0, brand, explicit)
+    with pytest.raises(ReviewError, match='缺少 Price Flag'):
+        read_selected_sheets(path, [sheet.title], brand, sheet_filters=(explicit,))
+    with pytest.raises(ReviewError, match='品牌'):
+        inspect_workbook(path, brand='OTHER')
+
+
+@pytest.mark.parametrize('period_header,column', [('生效时间', 37), (' 促销生效时间 ', 5)])
+def test_periods_follow_filtered_rows_and_price_filter_is_optional(tmp_path, period_header, column):
+    book = Workbook()
+    sheet = book.active
+    sheet.append(['Brand', 'KIC', 'Price Flag-2026-12-17', '分组'])
+    sheet.cell(1, column, period_header)
+    for number, (brand, code, flag, group, period) in enumerate([
+        ('ANF', 'A-01', 'RL', 'X', ' 12.15-12.20 '),
+        ('ANF', 'A-01', 'RP', 'Y', datetime(2026, 12, 17, 13, 30)),
+        ('ANF', 'A-02', None, 'X', None),
+        ('ANF', 'A-03', 'OTHER', 'Y', '按原文保留'),
+        ('ANF', 'A-04', 'RL', 'Z', '排除'),
+        ('HCO', 'H-01', 'RL', 'X', '其他品牌'),
+    ], 2):
+        sheet.append([brand, code, flag, group])
+        sheet.cell(number, column, period)
+    path = tmp_path / 'periods.xlsx'
+    book.save(path)
+    inspected, = inspect_workbook(path, brand='ANF')
+    assert inspected['fields']['period'] == column - 1
+    groups = ColumnFilter(3, ('s:X', 's:Y'))
+    selected = SheetFilter(sheet.title, (), (groups,))
+    options = read_filter_values(path, sheet.title, column-1, 'ANF', selected)
+    assert {item['key'] for item in options['values']} == {
+        's:12.15-12.20', 'd:2026-12-17T13:30:00', 'null:', 's:按原文保留'}
+    result, = read_selected_sheets(path, [sheet.title], sheet_filters=(selected,))
+    assert result.data_rows == 6 and result.brand_rows == 5
+    assert result.price_flags == () and result.codes == ('A-01', 'A-01', 'A-02', 'A-03')
+    assert result.periods == ('12.15-12.20', '2026-12-17 13:30:00', '', '按原文保留')
+    dates = ColumnFilter(column-1, ('d:2026-12-17T13:30:00', 'null:'))
+    filtered = SheetFilter(sheet.title, (), (groups, dates))
+    narrowed, = read_selected_sheets(path, [sheet.title], sheet_filters=(filtered,))
+    assert narrowed.brand_rows == 5 and narrowed.codes == ('A-01', 'A-02')
+    assert narrowed.periods == ('2026-12-17 13:30:00', '')
+    assert narrowed.applied_filters[1]['header'] == period_header.strip()
+
+
+def test_no_price_selection_preserves_all_rows_and_existing_defaults_still_filter(tmp_path):
+    book = Workbook()
+    sheet = book.active
+    sheet.append(['Brand', 'KIC', 'Price Flag', '生效时间'])
+    for row in [('ANF', '001', 'RP', 'A'), ('ANF', '002', 'RL', 'B'), ('HCO', '003', 'RL', 'C')]:
+        sheet.append(row)
+    path = tmp_path / 'flags.xlsx'
+    book.save(path)
+    default, = read_selected_sheets(path, [sheet.title])
+    assert (default.price_flags, default.codes, default.periods, default.brand_rows) == (('RL',), ('002',), ('B',), 2)
+    configured, = read_selected_sheets(path, [sheet.title], sheet_filters=(SheetFilter(sheet.title, ('RP',)),))
+    assert (configured.codes, configured.periods, configured.brand_rows) == (('001',), ('A',), 2)
+    all_rows, = read_selected_sheets(path, [sheet.title], sheet_filters=(SheetFilter(sheet.title, ()),))
+    assert all_rows.codes == ('001', '002') and all_rows.periods == ('A', 'B')
+    with pytest.raises(ReviewError, match='Brand=ANF') as caught:
+        read_selected_sheets(path, [sheet.title], sheet_filters=(
+            SheetFilter(sheet.title, (), (ColumnFilter(3, ('s:missing',)),)),))
+    assert 'Price Flag' not in str(caught.value)
+
+
+@pytest.mark.parametrize('headers', [
+    ['Brand', 'KIC', '生效时间', '促销生效时间'], ['Brand', 'KIC', '生效时间', '生效时间'],
+    ['Brand', 'KIC', 'KIC'], ['商品编码', '商品编号', 'Brand'], ['KIC'], ['Brand'],
+])
+def test_only_one_unambiguous_code_and_at_most_one_period(tmp_path, headers):
+    book = Workbook()
+    book.active.append(headers)
+    path = tmp_path / 'ambiguous.xlsx'
+    book.save(path)
+    result, = inspect_workbook(path, brand='ANF')
+    assert not result['valid']
+    with pytest.raises(ReviewError, match='表头'):
+        read_selected_sheets(path, ['Sheet'])

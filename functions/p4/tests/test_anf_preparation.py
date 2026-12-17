@@ -101,7 +101,7 @@ def test_inspection_filters_and_additive_preview_use_original_rules(api, brand, 
     assert inspected['sheets'][1]['price_flag_options'] == [
         {'value': 'OTHER', 'count': 1}, {'value': 'RL', 'count': 3}]
     assert inspected['sheets'][2] == dict(name='invalid', valid=False, fields={},
-        error='表头 brand 必须且只能出现一次（Brand / Price Flag / 商品编号）', headers=[],
+        error='表头 Brand 必须且只能出现一次', headers=[],
         estimated_rows=None, price_flag_options=[])
     values = post(client, 'workbook-filter-values', dict(sheet_name='current', column_index=3), brand)
     assert values.status_code == 200, values.text
@@ -403,8 +403,8 @@ def test_unusable_price_cells_do_not_prevent_header_correction(stored_api):
     book.save(content)
     initial = create_stored(client, content.getvalue()).json()
     tid = initial['preparation']['task_id']
-    assert [s['valid'] for s in initial['sheets']] == [False, True]
-    assert 'Price Flag' in initial['sheets'][0]['error']
+    assert [s['valid'] for s in initial['sheets']] == [True, True]
+    assert initial['sheets'][0]['price_flag_options'] == [dict(value='RL', count=1)]
     result = client.post(PREFIX+'workbook-inspections', params=scope(), headers=WRITE,
                          json=dict(preparation_id=tid, selection={}, header_row=3)).json()
     assert result['sheets'][0]['price_flag_options'] == [dict(value='RL', count=1)]
@@ -805,6 +805,34 @@ BROWSER_SCOPES = [
     dict(brand='HCO', tool='anf', brand_id='ac21743329a6a4f80f7be4438c19c5ef', shop_id='HCO0S01', application_id=APP),
 ]
 COMPARISONS = PREFIX + 'browser-comparisons'
+
+
+@pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
+@pytest.mark.parametrize('flags,period', [([], ''), (['RL'], '12.18-12.20')])
+def test_browser_only_scope_is_not_silently_sent_to_an_old_worker(stored_api, flags, period):
+    client, _, workspace, files = stored_api
+    book = Workbook()
+    book.active.append(['Brand', '商品编号', 'Price Flag', '生效时间'])
+    book.active.append(['ANF', 'KIC_A', 'RL', period])
+    content = BytesIO()
+    book.save(content)
+    params = {k: BROWSER_SCOPES[0][k] for k in ('brand_id','application_id','shop_id')}
+    initial = client.post(PREFIX+'workbook-preparations', params=params, headers={**WRITE,'Idempotency-Key':'prepare-one'},
+                          files={'file':('input.xlsx',content.getvalue())},data={'selection':'{}'}).json()
+    tid = initial['preparation']['task_id']
+    sheet = initial['sheets'][0]['name']
+    selected = dict(sheets=[sheet], filters=[dict(sheet_name=sheet, price_flags=flags, columns=[])])
+    preview = client.post(PREFIX+'workbook-previews', params=params, headers=WRITE,
+        json=dict(preparation_id=tid, selection=selected)).json()
+    body = dict(parameters=dict(**selected, activity_id='P1', product_source='DATA_QUERY'),
+                preview_sha256=preview['preview_sha256'])
+    url = PREFIX+'workbook-preparations/'+tid+'/freeze'
+    headers = {**WRITE, 'Idempotency-Key':'prepare-one'}
+    denied = client.post(url, params=params, headers=headers, json=body)
+    assert denied.status_code == 422 and '浏览器插件' in denied.json()['detail']['message']
+    assert workspace.state.get(tid)['preparation_state'] == 'DRAFT'
+    frozen = client.post(url, params=params, headers=headers, json=dict(body,execution_device='browser'))
+    assert frozen.status_code == 200 and files.uploads == 1
 
 
 def browser_request(client, brand='ANF', baseline=None):
@@ -1364,6 +1392,8 @@ class TestFormalBrowserJobs:
 
         before = deepcopy(rows)
         other = 'ANF0S01' if brand == 'HCO' else 'HCO0S01'
+        assert finish(checked_at='2028-10-15 13:45:00').status_code == 409
+        assert finish(checked_at='2025-10-15 13:45:00').status_code == 409
         assert finish(scan=[dict(r, shop=other) for r in scan]).status_code == 409
         assert finish(scan=[row, scan[1], dict(scan[2], shop=other)]).status_code == 422
         assert finish(duplicate_check={'matches': [], 'pending_ids': []}).status_code == 422

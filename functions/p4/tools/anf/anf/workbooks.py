@@ -36,14 +36,10 @@ class SheetFilter:
     columns: tuple[ColumnFilter, ...] = ()
 
     def __post_init__(self):
-        if (not self.sheet_name or not self.price_flags or len(set(self.price_flags))!=len(self.price_flags)
+        if (not self.sheet_name or len(set(self.price_flags))!=len(self.price_flags)
                 or any(not isinstance(v,str) or not v.strip() or v!=v.strip() for v in self.price_flags)
                 or len({c.column_index for c in self.columns})!=len(self.columns)):
-            raise ReviewError('每张表需要不重复的Price Flag及列筛选条件')
-
-
-class UnsupportedFilterValue(ReviewError):
-    pass
+            raise ReviewError('每张表的 Price Flag 和列筛选条件不能重复或包含无效值')
 
 
 def filter_value_key(value: object) -> str:
@@ -57,7 +53,7 @@ def filter_value_key(value: object) -> str:
         text=format(number,'f')
         if '.' in text:text=text.rstrip('0').rstrip('.')
         return 'n:'+('0' if number==0 else text)
-    raise UnsupportedFilterValue('筛选列包含不支持的单元格类型')
+    raise ReviewError('筛选列包含不支持的单元格类型')
 
 
 def filter_value_label(key: str) -> str:
@@ -70,11 +66,13 @@ def filter_value_label(key: str) -> str:
 
 
 def validate_filter_columns(headers: tuple, fields: dict, config: SheetFilter, brand: str = 'ANF'):
+    if config.price_flags and 'flag' not in fields:
+        raise ReviewError(f'{config.sheet_name} 缺少 Price Flag 列，请取消该筛选或核对表头。')
     for rule in config.columns:
         if (rule.column_index>=len(headers) or not isinstance(headers[rule.column_index],str)
                 or not headers[rule.column_index].strip()):
             raise ReviewError(f'{config.sheet_name} 筛选表头不存在或为空')
-        if rule.column_index == fields['flag']:
+        if rule.column_index == fields.get('flag'):
             raise ReviewError('Price Flag请使用独立选项')
         if rule.column_index == fields['brand'] and rule.values != ('s:'+brand,):
             raise ReviewError(f'Brand列只能选择当前店铺品牌 {brand}')
@@ -88,6 +86,8 @@ class SheetProducts:
     new_codes: tuple[str, ...] | None = None
     price_flags: tuple[str, ...] = ('RL',)
     applied_filters: tuple[dict, ...] = ()
+    periods: tuple[str, ...] | None = None
+    brand_rows: int = 0
 
 
 def _header_candidates(headers: tuple) -> dict[str, list[int]]:
@@ -95,15 +95,20 @@ def _header_candidates(headers: tuple) -> dict[str, list[int]]:
     return {
         "brand": [i for i, v in enumerate(names) if v == "Brand"],
         "flag": [i for i, v in enumerate(names) if re.match(r"^Price Flag(?:-|$)", v)],
-        "code": [i for i, v in enumerate(names) if v == "商品编号"],
+        "code": [i for i, v in enumerate(names) if v in ("商品编号", "商品编码", "KIC")],
+        "period": [i for i, v in enumerate(names) if v in ("生效时间", "促销生效时间")],
     }
 
 
 def map_headers(headers: tuple) -> dict[str, int]:
     mapping = {}
+    labels = {'brand': 'Brand', 'code': '商品编号、商品编码或 KIC', 'flag': 'Price Flag',
+              'period': '生效时间或促销生效时间'}
     for field, candidates in _header_candidates(headers).items():
+        if not candidates and field in ('flag', 'period'):
+            continue
         if len(candidates) != 1:
-            raise ReviewError(f"表头 {field} 必须且只能出现一次（Brand / Price Flag / 商品编号）")
+            raise ReviewError(f"表头 {labels[field]} 必须且只能出现一次")
         mapping[field] = candidates[0]
     return mapping
 
@@ -124,7 +129,7 @@ def _sheet_rows(sheet, header_row: int | None):
         for number, row in enumerate(islice(chain((headers,), rows), 20), 1):
             columns = _header_candidates(row)
             # Never skip ambiguous required columns in favour of a later row.
-            if all(columns.values()) or any(len(indices) > 1 for indices in columns.values()):
+            if (columns['brand'] and columns['code']) or any(len(indices) > 1 for indices in columns.values()):
                 header_row, headers = number, row
                 break
     return header_row or 1, headers, map_headers(headers), rows
@@ -219,10 +224,8 @@ def _price_flag_options(sheet, fields, brand, header_row):
         elif tag == row_tag:
             in_row = False
             owner, flag = row.get('brand'), row.get('flag')
-            if isinstance(owner, str) and owner.strip() == brand:
-                key = filter_value_key(flag)
-                if key.startswith('s:') and key[2:]:
-                    counts[key[2:]] += 1
+            if isinstance(owner, str) and owner.strip() == brand and isinstance(flag, str) and flag.strip():
+                counts[flag.strip()] += 1
 
     parser.StartDoctypeDeclHandler = reject_doctype
     parser.StartElementHandler = start
@@ -248,16 +251,17 @@ class _FullRowRequired(Exception):
     """Use the original reader for implicit coordinates or inconsistent dimensions."""
 
 
-def inspect_workbook(path: Path, *, brand: str | None = None, header_row: int | None = None,
-                     allow_header_correction: bool = False) -> list[dict]:
+def inspect_workbook(path: Path, *, brand: str | None = None, header_row: int | None = None) -> list[dict]:
     _validate_header_row(header_row)
+    if brand is not None:
+        store_for_brand(brand)
     book = open_read_only(path)
     try:
         result = []
         for sheet in book:
             try:
                 number, headers, fields, _ = _sheet_rows(sheet, header_row)
-                result.append({"name": sheet.title, "valid": True, "fields": fields,
+                result.append({"name": sheet.title, "valid": True, "fields": fields, "has_price_flag": 'flag' in fields,
                                "header_row": number,
                                "headers":[{'index':i,'label':v.strip(),'letter':get_column_letter(i+1)}
                                           for i,v in enumerate(headers) if isinstance(v,str) and v.strip()],
@@ -269,17 +273,9 @@ def inspect_workbook(path: Path, *, brand: str | None = None, header_row: int | 
                 sheet.setdefault('headers', [])
                 sheet.setdefault('estimated_rows', None)
                 sheet['price_flag_options'] = []
-                if sheet['valid']:
-                    store_for_brand(brand)
-                    try:
-                        sheet['price_flag_options'] = _price_flag_options(
-                            book[sheet['name']], sheet['fields'], brand, sheet['header_row'])
-                    except UnsupportedFilterValue:
-                        if not allow_header_correction:
-                            raise
-                        sheet.pop('header_row')
-                        sheet.update(valid=False, fields={}, headers=[], estimated_rows=None,
-                                     error='Price Flag 含不支持的值，请核对表头行和该列内容。')
+                if sheet.get('has_price_flag'):
+                    sheet['price_flag_options'] = _price_flag_options(
+                        book[sheet['name']], sheet['fields'], brand, sheet['header_row'])
         return result
     finally:
         book.close()
@@ -311,10 +307,11 @@ def _workbook_filter_values(book, sheet_name: str, column_index: int, brand: str
     for row in rows:
         value=row[fields['brand']]
         if not isinstance(value,str) or value.strip()!=brand:continue
-        if config:
+        if config and config.price_flags:
             flag=row[fields['flag']]
             if not isinstance(flag,str) or flag.strip() not in config.price_flags:continue
-            if not all(filter_value_key(row[index]) in values for index,values in accepted):continue
+        if not all(filter_value_key(row[index]) in values for index,values in accepted):continue
+        if column_index == fields.get('flag') and not isinstance(row[column_index], str):continue
         counts[filter_value_key(row[column_index])]+=1
     return {'sheet_name':sheet_name,'column_index':column_index,'header':headers[column_index].strip(),
             'values':[{'key':key,'label':filter_value_label(key),'count':count}
@@ -340,7 +337,7 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
             if name not in book.sheetnames:
                 raise ReviewError(f"工作表不存在：{name}")
             header_number, headers, fields, rows = _sheet_rows(book[name], header_row)
-            config=configs.get(name,SheetFilter(name))
+            config = configs.get(name) or SheetFilter(name, ('RL',) if 'flag' in fields else ())
             validate_filter_columns(headers,fields,config,brand)
             accepted=[(rule.column_index,set(rule.values)) for rule in config.columns]
             stage_mode = bool(stage_sheets and name in stage_sheets)
@@ -348,17 +345,22 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
             if stage_mode and len(marker_columns) != 1:
                 raise ReviewError(f'{name} 累计核对需要唯一的 sale专区 表头（新增标记）')
             codes, new_codes, count = [], [], 0
+            periods = [] if 'period' in fields else None
             step_counts=[0]*(2+len(accepted))
             for number, row in enumerate(rows, header_number + 1):
                 if not any(v is not None for v in row):
                     continue
                 count += 1
-                row_brand, flag = row[fields["brand"]], row[fields["flag"]]
-                if not isinstance(row_brand, str) or not row_brand.strip() or not isinstance(flag, str) or not flag.strip():
-                    raise ReviewError(f"{name} 第 {number} 行 Brand 或 Price Flag 缺失/异常")
+                row_brand = row[fields["brand"]]
+                if not isinstance(row_brand, str) or not row_brand.strip():
+                    raise ReviewError(f"{name} 第 {number} 行 Brand 缺失或无效")
                 if row_brand.strip()!=brand:continue
                 step_counts[0]+=1
-                if flag.strip() not in config.price_flags:continue
+                if config.price_flags:
+                    flag = row[fields["flag"]]
+                    if not isinstance(flag, str) or not flag.strip():
+                        raise ReviewError(f"{name} 第 {number} 行 Price Flag 缺失或无效")
+                    if flag.strip() not in config.price_flags:continue
                 step_counts[1]+=1
                 matched=True
                 for step,(index,values) in enumerate(accepted,2):
@@ -369,6 +371,9 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
                     try:
                         code = normalize_product_code(row[fields["code"]])
                         codes.append(code)
+                        if periods is not None:
+                            period = row[fields['period']]
+                            periods.append('' if period is None else str(period).strip())
                         if stage_mode:
                             marker = row[marker_columns[0]]
                             if marker is not None and (not isinstance(marker,str) or marker.strip() not in ('','Y-新增')):
@@ -378,8 +383,9 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
                     except ReviewError as exc:
                         raise ReviewError(f"{name} 第 {number} 行：{exc}") from exc
             if not codes:
-                steps=[f'Brand={brand}：{step_counts[0]}行',
-                       f'Price Flag={",".join(config.price_flags)}：{step_counts[1]}行']
+                steps=[f'Brand={brand}：{step_counts[0]}行']
+                if config.price_flags:
+                    steps.append(f'Price Flag={",".join(config.price_flags)}：{step_counts[1]}行')
                 for i,rule in enumerate(config.columns,2):
                     labels='/'.join(filter_value_label(v) for v in rule.values[:3])+('等' if len(rule.values)>3 else '')
                     steps.append(f'{get_column_letter(rule.column_index+1)}·{headers[rule.column_index].strip()}={labels}：{step_counts[i]}行')
@@ -388,7 +394,9 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
                                 'values':[{'key':key,'label':filter_value_label(key)} for key in rule.values]}
                                for rule in config.columns)
             output.append(SheetProducts(name, count, tuple(codes), tuple(new_codes) if stage_mode else None,
-                                        config.price_flags,descriptions))
+                                        config.price_flags, descriptions,
+                                        periods=tuple(periods) if periods is not None else None,
+                                        brand_rows=step_counts[0]))
         return output
     finally:
         book.close()

@@ -90,7 +90,7 @@ class Column(BaseModel, extra="forbid", strict=True):
 
 class Sheet(BaseModel, extra="forbid", strict=True):
     sheet_name: str = Field(min_length=1)
-    price_flags: list[str] = Field(default_factory=lambda: ["RL"], min_length=1)
+    price_flags: list[str] = Field(default_factory=lambda: ["RL"])
     columns: list[Column] = Field(default_factory=list, max_length=30)
 
 

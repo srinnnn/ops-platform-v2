@@ -1,6 +1,6 @@
 """AF/HCO workbook preparation and non-official browser comparisons."""
 from time import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from dataclasses import asdict
 import re
 from hashlib import sha256
@@ -20,6 +20,7 @@ from .file_archive import AF_HCO_SOURCE_EXPANDED_BYTES, MAX_FILE_BYTES, original
 from .platform import digest, canonical
 from .stop_proof import strict_json
 from .anf_evidence import ReviewEvidence, evaluate_evidence
+from .anf_periods import check_periods, preview_periods
 from .tools.anf.anf.domain import ReviewError, compare_products, compare_stage_products
 from .tools.anf.anf.workbooks import (
     ColumnFilter, SheetFilter, SheetProducts, inspect_workbook, read_filter_values, read_selected_sheets,
@@ -153,6 +154,11 @@ def compare_capture(scope, body, entry):
                 raise HTTPException(413, 'WORKBOOK_PREPARATION_TOO_LARGE')
         try:
             result['review'] = evaluate_evidence(capture.evidence, body.activity_id, codes)
+            rows = entry['parsed']
+            if entry['selection'].get('baseline_sheet'):
+                rows = rows[:-1]
+            if any(any(row.get('periods') or ()) for row in rows):
+                result['review']['period_check'] = check_periods(rows, codes, capture.evidence.target)
         except ValueError:
             raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH') from None
     return result
@@ -205,7 +211,7 @@ def transition_job(task, action, body, entry):
         if status != 'QUEUED' or any(attempt['claim_digest'] == claim_digest
                                     for attempt in job.get('failed_attempts', ())):
             raise HTTPException(409, 'BROWSER_JOB_ALREADY_CLAIMED')
-        job.update(status='RUNNING', stage='CHECK_LOGIN', claim_digest=claim_digest,
+        job.update(status='RUNNING', stage='CHECK_LOGIN', claim_digest=claim_digest, claimed_at=int(time()),
                    expires_at=int(time()) + HEARTBEAT_TIMEOUT)
         return
     if job.get('claim_digest') != digest(body.claim_id):
@@ -219,6 +225,14 @@ def transition_job(task, action, body, entry):
     if action == 'finish':
         if job['total'] and body.capture.total != job['total']:
             raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+        evidence = body.capture.evidence
+        if evidence and evidence.checked_at:
+            local = datetime.fromisoformat(evidence.checked_at).replace(tzinfo=timezone(timedelta(hours=8)))
+            started = local.timestamp()
+            now = time()
+            if (started < job.get('claimed_at', now) - HEARTBEAT_TIMEOUT
+                    or started + evidence.elapsed_ms / 1000 > now + HEARTBEAT_TIMEOUT):
+                raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
         result = compare_capture(task, body, entry)
         job.update(status='COMPLETED', stage='COMPLETED', total=body.capture.total,
                    read=body.capture.total, capture_digest=digest(body.capture.model_dump(exclude_none=True)),
@@ -395,8 +409,7 @@ def register_anf_preparation(app, workspace, Sheet):
         if header_row is not None:
             result['header_row'] = header_row
         if operation == 'inspect':
-            result['sheets'] = inspect_workbook(path, brand=scope['brand'], header_row=header_row,
-                                                allow_header_correction=True)
+            result['sheets'] = inspect_workbook(path, brand=scope['brand'], header_row=header_row)
         elif operation == 'values':
             result.update(read_filter_values(path, selection.sheet_name, selection.column_index,
                                              scope['brand'], filter_config(selection), header_row=header_row))
@@ -413,6 +426,7 @@ def register_anf_preparation(app, workspace, Sheet):
                     compare_stage_products(row.sheet_name, parsed[-1].sheet_name, parsed[-1].codes,
                                            row.codes, row.new_codes, [])
             result['sheets'] = [dict(sheet_name=row.sheet_name, data_rows=row.data_rows,
+                brand_rows=row.brand_rows, periods=preview_periods(row),
                 matched_rows=len(row.codes), unique_count=len(set(row.codes)), price_flags=row.price_flags,
                 applied_filters=row.applied_filters, is_baseline=row.sheet_name == baseline) for row in parsed]
             result['additive_checked'] = bool(baseline)
@@ -828,6 +842,10 @@ def register_anf_preparation(app, workspace, Sheet):
                            if v['result'].get('preview_sha256') == body['preview_sha256'] and v['selection'] == selection]
                 if not valid_preview(current, scope, entries, body['preview_sha256']):
                     raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
+                if not browser and any(not row['price_flags'] or any(row.get('periods') or ())
+                                       for row in entries[0]['parsed']):
+                    raise HTTPException(422, dict(code='INVALID_WORKBOOK_SELECTION',
+                        message='不限价格标记或核对促销生效时间时，请选择浏览器插件执行。'))
                 parsed = [SheetProducts(row['sheet_name'], row['data_rows'], tuple(row['codes']),
                     tuple(row['new_codes']) if row['new_codes'] is not None else None,
                     tuple(row['price_flags']), tuple(row['applied_filters'])) for row in entries[0]['parsed']]

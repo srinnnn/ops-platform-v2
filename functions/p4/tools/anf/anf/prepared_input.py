@@ -1,7 +1,6 @@
 """Versioned, task-bound execution input; original workbooks remain in Core."""
 from collections import Counter
 from copy import deepcopy
-from dataclasses import asdict
 from hashlib import sha256
 import json
 import re
@@ -10,6 +9,7 @@ from .domain import ReviewError, normalize_product_code
 from .workbooks import ColumnFilter, SheetFilter, SheetProducts, filter_value_label
 
 RULE_VERSION = 'af-hco-review-rules-v1'
+SHEET_FIELDS = ('sheet_name', 'data_rows', 'codes', 'new_codes', 'price_flags', 'applied_filters')
 BINDING_FIELDS = ('task_id', 'employee_id', 'brand_id', 'application_id', 'shop_id',
                   'brand', 'standard_sha256', 'parameters')
 
@@ -72,8 +72,10 @@ def prepared_binding(task):
 
 
 def build_prepared_input(task, parsed):
+    # Row periods and brand counts belong to the server preview, not the v1 execution contract.
     payload = {'schema_version': 1, 'rule_version': RULE_VERSION,
-               'binding': prepared_binding(task), 'sheets': [asdict(row) for row in parsed]}
+               'binding': prepared_binding(task),
+               'sheets': [{key: getattr(row, key) for key in SHEET_FIELDS} for row in parsed]}
     # Convert tuples to their JSON wire representation before validating.
     payload = json.loads(_canonical(payload))
     payload['sha256'] = sha256(_canonical(payload)).hexdigest()
@@ -97,7 +99,7 @@ def validate_prepared_input(data, task):
         configs = {f['sheet_name']: f for f in params.get('filters', [])}
         output = []
         for name, row in zip(names, data['sheets']):
-            if (not isinstance(row, dict) or set(row) != {'sheet_name', 'data_rows', 'codes', 'new_codes', 'price_flags', 'applied_filters'}
+            if (not isinstance(row, dict) or set(row) != set(SHEET_FIELDS)
                     or row['sheet_name'] != name or type(row['data_rows']) is not int or row['data_rows'] < 1):
                 raise ValueError
             codes, new = row['codes'], row['new_codes']
@@ -113,7 +115,8 @@ def validate_prepared_input(data, task):
             elif new is not None:
                 raise ValueError
             config = configs.get(name, {})
-            if row['price_flags'] != config.get('price_flags', ['RL']) or not isinstance(row['applied_filters'], list):
+            allowed_flags = (config.get('price_flags', ['RL']),) if config else (['RL'], [])
+            if row['price_flags'] not in allowed_flags or not isinstance(row['applied_filters'], list):
                 raise ValueError
             rules = config.get('columns', [])
             if len(row['applied_filters']) != len(rules):

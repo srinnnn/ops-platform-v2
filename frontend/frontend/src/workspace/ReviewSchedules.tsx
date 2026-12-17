@@ -98,7 +98,7 @@ export default function ReviewScheduleCancellation({row}:{row:DispatchRow}) {
   return <>
     {message&&<p role="status">{message}</p>}
     {phase==='confirm'&&<p>取消后，这次复查将不再按计划执行。</p>}
-    {phase==='confirm'&&!busy&&<button type="button" className="quiet" onClick={()=>setPhase('idle')}>保留计划</button>}
+    {phase==='confirm'&&!busy&&<button type="button" className="dw-button" onClick={()=>setPhase('idle')}>保留计划</button>}
     {phase!=='finished'&&<button type="button" className="dw-button" disabled={busy} onClick={()=>void change()}>
       {busy?'正在核对…':phase==='confirm'?'确认取消':phase==='check'?'核对原计划':'取消复查计划'}
     </button>}

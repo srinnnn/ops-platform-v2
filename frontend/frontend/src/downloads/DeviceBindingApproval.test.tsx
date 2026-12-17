@@ -48,6 +48,7 @@ it('扩展登记默认关闭，只有明确勾选才提交定时能力',async()=
  render(<MemoryRouter initialEntries={['/downloads?device_challenge='+challenge+'&device_name=我的电脑&scheduled_reviews=1&client=chrome']}><EmployeeClientDownload/></MemoryRouter>);
  const choice=screen.getByRole('checkbox',{name:/登记这台电脑 30 天/}) as HTMLInputElement;
  expect(choice.checked).toBe(false);expect(screen.getByText(/15 分钟/)).toBeTruthy();
+ expect(screen.getByText(/逐单确认过的 Rapido 优惠券定时任务.*中台登录自然过期.*商家网站登录失效.*重新登录/)).toBeTruthy();
  fireEvent.click(choice);expect(approveDevice).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'确认连接此电脑'}));
  await screen.findByText(/已确认定时复查登记/);

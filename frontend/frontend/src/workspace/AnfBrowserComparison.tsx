@@ -197,7 +197,7 @@ function ComparisonSession({scope, preview, activityId, taskName, busy, suspende
     {!message && <div className="anf-browser-actions">
       <button type="button" className="dw-button" disabled={busy || suspended || !valid}
         onClick={() => void submit()}>{submitted ? '查回并连接原任务' : '创建商品核对任务'}</button>
-      <a href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>
+      <a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>
     </div>}
   </section>;
 }

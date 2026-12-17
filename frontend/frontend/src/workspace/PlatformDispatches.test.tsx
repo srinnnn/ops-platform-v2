@@ -87,7 +87,7 @@ it('按真实任务状态查询，切换状态后从第一页展示待核实结�
   render(<PlatformDispatches brand="brand" brands={[]} apps={[]}/>);
   fireEvent.click(await screen.findByText('下一页'));
   await assertTaskStatus('task-A','执行失败');
-  fireEvent.click(screen.getByRole('button',{name:'UNKNOWN'}));
+  fireEvent.click(screen.getByRole('button',{name:'未知结果'}));
   const unknownRow=await assertTaskStatus('task-A','结果待核实');
   expect(within(unknownRow).queryByText('执行失败')).toBeNull();
   expect(screen.queryByText('上一页')).toBeNull();
@@ -212,7 +212,7 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
   query.mockResolvedValue({source:'core_executions',items:[],next_cursor:''});
   render(<PlatformDispatches brand="brand" brands={[]} apps={[]}/>);
   const filters=within(screen.getByRole('group',{name:'执行记录状态'})).getAllByRole('button');
-  expect(filters.map(button=>button.textContent)).toEqual(['全部','已完成','失败','UNKNOWN']);
+  expect(filters.map(button=>button.textContent)).toEqual(['全部','已完成','失败','未知结果']);
   expect(filters[0].getAttribute('aria-pressed')).toBe('true');
   for(const [index,status] of [[1,'completed'],[2,'failed'],[3,'unknown']] as const){
     fireEvent.click(filters[index]);

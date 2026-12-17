@@ -52,7 +52,7 @@ export default function EmployeeClientDownload() {
         <p>BAPE、AAPE 和 Rituals 小程序可预览销售价。其他网站的页面检查不会生成正式复查结果。</p>
         <details><summary>核对安装包</summary><p>SHA-256 <code>{release.sha256}</code></p></details>
         <h2>连接扩展</h2>
-        <p>AF 和 HCO 无需登记电脑。Rapido 优惠券试用任务需先在插件中连接工作站，再到<a href="/workspace/workbench-p4">复查工作台</a>核对品牌、店铺及接单范围。电脑休眠或关闭 Chrome 时无法保证准点执行。</p>
+        <p>AF 和 HCO 无需登记电脑。试用 Rapido 优惠券任务时，先在插件中点击“登记本机接收优惠券任务”，再到<a className="dw-text-link" href="/workspace/workbench-p4">复查工作台</a>核对品牌、店铺及接单范围。电脑休眠或关闭 Chrome 时无法保证准点执行。</p>
       </section>
       {user?.employee_id&&<ChromeRegistrations key={user.employee_id} employee={user.employee_id}/>}
     </>}

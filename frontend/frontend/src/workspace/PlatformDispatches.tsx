@@ -18,7 +18,7 @@ function taskAction(state:string){
   if(state==='EXECUTION_COMPLETED')return '查看结果';
   return '查看详情';
 }
-const historyTabs = [['','全部'],['completed','已完成'],['failed','失败'],['unknown','UNKNOWN']] as const;
+const historyTabs = [['','全部'],['completed','已完成'],['failed','失败'],['unknown','未知结果']] as const;
 const otherHistoryStatuses = [
   ['pending','待执行'],['running','执行中'],['waiting','等待确认'],
   ['cancelling','正在取消'],['cancelled','已取消'],['expired','已过期'],

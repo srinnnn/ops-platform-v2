@@ -46,7 +46,8 @@ export default function DeviceBindingApproval({challenge,deviceName,validQuery,c
       {chrome&&!binding&&(!intent||intent.scheduled_reviews)&&<>
         <label><input type="checkbox" checked={intent?.attempted?true:scheduled} disabled={busy||intent?.attempted}
           onChange={event=>setScheduled(event.target.checked)}/>登记这台电脑 30 天，仅用于 P4 定时复查</label>
-        <p>仅在原电脑上使用，短期凭据有效 15 分钟，按需续期。登记不会自动接单。已适配品牌的定时任务需逐单确认，网页登录自然过期后仍可执行，主动退出、解绑或撤销权限即停止。</p>
+        <p>登记不会自动接单。勾选并登记后，仅逐单确认过的 Rapido 优惠券定时任务可在中台登录自然过期后继续。商家网站登录失效时，需在原浏览器重新登录。</p>
+        <p>仅限这台电脑使用，短期凭据有效 15 分钟，按需续期。主动退出中台、解绑或撤销权限即停止。</p>
       </>}
       {error&&<p role="alert">{error}</p>}
       {binding?<p role="status">{binding.revoked||expired?'原连接确认已失效，请从原设备重新发起。':binding.scheduled_reviews?'已确认定时复查登记，请返回扩展核对连接状态。':chrome?'设备连接已确认，请返回扩展核对连接状态。':'设备连接已确认，请返回客户端查看连接状态。'}</p>:<button type="button" className="dw-button" disabled={busy||Boolean(intent?.scheduled_reviews&&!intent.attempted&&!scheduled)} onClick={()=>void confirm()}>{busy?'正在核对…':intent?.attempted?'核对原连接结果':'确认连接此电脑'}</button>}

@@ -7,7 +7,7 @@ import manifest from './extension/manifest.json' with {type:'json'};
 
 const source = readFileSync(new URL('./extension/desk.js',import.meta.url),'utf8');
 const origin = 'https://rscsiyu-sit.baozun.com';
-const job = {type:'OPS_ANF_JOB_V1', requestId:'b'.repeat(32), brand:'ANF', activityId:'P1',
+const job = {type:'OPS_ANF_JOB_V2', requestId:'b'.repeat(32), brand:'ANF', activityId:'P1',
   preparation_id:'draft-1', preview_sha256:'a'.repeat(64)};
 const rpc = {kind:'rpc', op:'claim', brand:'HCO', body:{activity_id:'P2'}};
 function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
@@ -61,10 +61,13 @@ test('版本和任务回执绑定请求编号，只向扩展提交四个字段',
   const x=create();
   const requestId='1'.repeat(32);
   await x.deliver({type:'OPS_ANF_PING_V1',requestId});
+  await x.deliver({...job,type:'OPS_ANF_JOB_V1'});
+  assert.equal(x.posted.length,0);
+  await x.deliver({type:'OPS_ANF_PING_V2',requestId});
   await x.deliver({...job, extra:123});
   assert.deepEqual(x.posted,[
-    {data:{type:'OPS_ANF_READY_V1',requestId, version:manifest.version},target:origin},
-    {data:{type:'OPS_ANF_JOB_ACK_V1',requestId:job.requestId,ok:true},target:origin}
+    {data:{type:'OPS_ANF_READY_V2',requestId, version:manifest.version},target:origin},
+    {data:{type:'OPS_ANF_JOB_ACK_V2',requestId:job.requestId,ok:true},target:origin}
   ]);
   assert.deepEqual(x.sent[1],{kind:'start',binding:{brand:'ANF',activity_id:'P1',
     preparation_id:job.preparation_id,preview_sha256:job.preview_sha256}});

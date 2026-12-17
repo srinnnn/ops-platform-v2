@@ -58,12 +58,12 @@ chrome.runtime.onConnect.addListener(port => {
     if (m.kind === 'identify') send({kind:'binding',...job.binding});
     if (m.kind === 'start' && !started) {
       started = true;
-      locate(0).catch(() => stop('无法打开先锋，请检查浏览器登录和店铺权限。'));
+      locate(0).catch(() => stop('无法打开 Pioneer，请检查浏览器登录和店铺权限。'));
     }
   });
   async function locate(attempt, original) {
     const {brand, activityId} = job.binding;
-    send({kind:'progress', stage:'CHECK_LOGIN',message:'正在确认先锋登录和店铺。'});
+    send({kind:'progress', stage:'CHECK_LOGIN',message:'正在确认 Pioneer 登录和店铺。'});
     const tab = original || await chrome.tabs.create({url:listUrl,active:false});
     let jumps = 0, waiting = false, blocked = false;
     const deadline = Date.now() + 15 * 60000;
@@ -80,7 +80,7 @@ chrome.runtime.onConnect.addListener(port => {
       else if (current.url.startsWith(pioneerOrigin + '/')) {
         state = await chrome.tabs.sendMessage(tab.id,{kind:'navigate',brand,activityId,allowSwitch},
           {frameId:0}).catch(()=>'loading');
-      } else return stop('先锋地址发生变化，请核实登录入口。');
+      } else return stop('Pioneer 地址发生变化，请核实登录入口。');
       if (!live()) return;
       if (state === 'matched') {
         send({kind:'progress',stage:'ACTIVITY',message:'活动已确认，准备读取商品。'});
@@ -98,7 +98,7 @@ chrome.runtime.onConnect.addListener(port => {
                 if (latest.status === 'loading') continue;
                 if (!latest.url) {
                   if (i === 0) await chrome.tabs.update(tab.id,{active:true});
-                  send({kind:'progress',stage:'LOGIN_REQUIRED',message:'等待先锋重新登录。'});
+                  send({kind:'progress',stage:'LOGIN_REQUIRED',message:'等待 Pioneer 重新登录。'});
                   continue;
                 }
                 if (!latest.url.startsWith(pioneerOrigin + '/')) break;
@@ -109,7 +109,7 @@ chrome.runtime.onConnect.addListener(port => {
               }
             } catch { /* The tab was closed or the page is no longer accessible. */ }
           }
-          if (live()) stop('先锋页面已断开，请重新核对活动。');
+          if (live()) stop('Pioneer 页面已断开，请重新核对活动。');
         });
         reader.onMessage.addListener(reply => {
           if (job.reader !== reader || !live()) return;
@@ -125,10 +125,10 @@ chrome.runtime.onConnect.addListener(port => {
         reader.postMessage({brand,activityId});
         return;
       }
-      if (state === 'denied' || state === 'error') return stop('无法核实先锋店铺或活动权限，请检查账号和活动编号。');
+      if (state === 'denied' || state === 'error') return stop('无法核实 Pioneer 店铺或活动权限，请检查账号和活动编号。');
       if (state === 'login') {
         if (!waiting) {
-          send({kind:'progress',stage:'LOGIN_REQUIRED',message:'请在先锋完成登录，随后自动继续。'});
+          send({kind:'progress',stage:'LOGIN_REQUIRED',message:'请在 Pioneer 完成登录，随后自动继续。'});
           await chrome.tabs.update(tab.id,{active:true});
         }
         waiting = true;
@@ -136,11 +136,11 @@ chrome.runtime.onConnect.addListener(port => {
       }
       waiting = false;
       if (state === 'other') {
-        if (++jumps > 2) return stop('未能进入促销管理，请检查先锋访问权限。');
+        if (++jumps > 2) return stop('未能进入促销管理，请检查 Pioneer 访问权限。');
         await chrome.tabs.update(tab.id,{url:listUrl});
       }
       if (state === 'shop' && !allowSwitch) {
-        if (!blocked) send({kind:'progress',stage:'SHOP',message:'其他先锋页面正在使用不同店铺，请先在先锋确认目标店铺。'});
+        if (!blocked) send({kind:'progress',stage:'SHOP',message:'其他 Pioneer 页面正在使用不同店铺，请先在 Pioneer 确认目标店铺。'});
         blocked = true;
       } else {
         blocked = false;

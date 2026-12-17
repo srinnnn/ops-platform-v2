@@ -63,6 +63,12 @@ test('拒绝租户、活动、品牌或店铺不一致，多店铺和全店铺',
   }
 });
 
+test('店铺活动编号不匹配时使用 Pioneer 的原名提示', () => {
+  const input = sample();
+  input.detail.baseInfo.bizId = 'P702';
+  assert.throws(() => activityScope(input), /Pioneer .*活动编号/);
+});
+
 test('拒绝空、异常、重复或夹带分隔符的分类', () => {
   for (const categories of [null, [], [null], [{}], [ids[0], ids[0].toUpperCase()], ['X'.repeat(24)],
     ['1'.repeat(23)], [ids.join('|')], [123], [ids[0], '']]) {

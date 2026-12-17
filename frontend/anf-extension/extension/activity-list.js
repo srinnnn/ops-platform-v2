@@ -32,14 +32,14 @@ globalThis.listPromotions = async ({shop, request, signal, activityId}) => {
     const data = result?.data;
     if (result?.success !== true || !Number.isSafeInteger(data?.total) || data.total < 0 ||
         !Array.isArray(data.content)) {
-      throw new Error('先锋未返回有效的活动列表，请确认登录和店铺权限。');
+      throw new Error('Pioneer 未返回有效的活动列表，请确认登录和店铺权限。');
     }
     total ??= data.total;
     if (data.total !== total || data.content.length !== Math.min(size, total - offset)) {
       throw new Error('活动总数变化或活动列表不完整，请重新核对。');
     }
     for (const row of data.content) {
-      const {bizId, beginTime, endTime, status, runningState, finalStatus, limitStoreCodes, subType} = row ?? {};
+      const {bizId, beginTime, endTime, status, finalStatus, limitStoreCodes, subType} = row ?? {};
       if (!Array.isArray(limitStoreCodes) || limitStoreCodes.length !== 1 || limitStoreCodes[0] !== shop) {
         throw new Error('活动所属店铺与本次复查不一致，请核对活动范围。');
       }
@@ -49,16 +49,14 @@ globalThis.listPromotions = async ({shop, request, signal, activityId}) => {
       const other = !!activityId && bizId !== activityId;
       const validStatus = value => Number.isSafeInteger(value) || (other && value == null);
       if (!validTime(beginTime) || !validTime(endTime) || beginTime > endTime ||
-          !validStatus(status) || !validStatus(finalStatus) ||
-          (typeof runningState !== 'boolean' && !(other && runningState == null)) || !types.includes(subType)) {
-        throw new Error('无法确认活动有效期、状态或类型，请核对先锋中的活动详情。');
+          !validStatus(status) || !validStatus(finalStatus) || !types.includes(subType)) {
+        throw new Error('无法确认活动有效期、状态或类型，请核对 Pioneer 中的活动详情。');
       }
       ids.add(bizId);
       // Missing type is evidence of an incomplete check, not a different promotion.
       const promotionType = Number.isSafeInteger(row.promotionType) && row.promotionType >= 0
         ? row.promotionType : null;
-      promotions.push({bizId, beginTime, endTime, status:status ?? null, runningState,
-        finalStatus:runningState == null ? null : finalStatus ?? null,
+      promotions.push({bizId, beginTime, endTime, status:status ?? null, finalStatus:finalStatus ?? null,
         limitStoreCodes: [shop], subType, promotionType});
     }
   }

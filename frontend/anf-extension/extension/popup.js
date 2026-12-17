@@ -3,7 +3,7 @@
   const stages = {
     IDLE:['暂无任务','muted','在中台 P4 复查工作台创建任务，执行设备选择浏览器插件。'],
     CHECK_LOGIN:['正在检查登录'],
-    LOGIN_REQUIRED:['等待登录','warn','请在先锋完成登录，系统会自动继续复查。'],
+    LOGIN_REQUIRED:['等待登录','warn','请在 Pioneer 完成登录，系统会自动继续复查。'],
     ACTIVITY:['正在核对活动'],
     READ:['正在读取商品'],
     VERIFY:['正在核验'],
@@ -33,7 +33,7 @@
     show('pioneer', pioneerOpen === true ? '已打开 · '+login : pioneerOpen === false ? '未打开' : '待确认',
       pioneerOpen === false || stage === 'LOGIN_REQUIRED' ? 'warn' : '');
     show('connection',deskOnline === false ? '请打开已登录的中台工作台。若页面已打开，请刷新后再查看。' :
-      pioneerOpen === false ? '复查 AF 或 HCO 时，请在当前浏览器打开并登录先锋。' : '');
+      pioneerOpen === false ? '复查 AF 或 HCO 时，请在当前浏览器打开并登录 Pioneer。' : '');
     const bound = stage !== 'IDLE' && ['ANF','HCO'].includes(brand) && /^P\d{1,79}$/.test(activityId);
     show('task',bound ? (brand === 'ANF' ? 'AF' : 'HCO') + ' · ' + activityId : 'AF 和 HCO 活动复查');
     show('stage',label,tone);

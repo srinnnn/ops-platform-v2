@@ -25,7 +25,7 @@ it('正式浏览器复查保留等待登录状态且不提供员工机授权或�
     {...original,employee_id:'owner',revision:1,review_outcome:'UNKNOWN',state:'WAITING_FOR_USER',execution_device:'browser',
       collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}}:original);
   render(<EmployeeTaskDetail row={original} brands={[]} apps={[]}/>);
-  await screen.findByText(/先锋工作台完成登录/);
+  await screen.findByText(/Pioneer 工作台完成登录/);
   expect(screen.queryByText(/员工机|核实店铺和电脑状态|核实执行授权/)).toBeNull();
 });
 it('员工从 AF 原派发详情查看已过期的自动授权，并按原执行核实店铺占用',async()=>{

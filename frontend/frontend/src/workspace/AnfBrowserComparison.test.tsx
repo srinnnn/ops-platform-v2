@@ -50,12 +50,12 @@ afterEach(() => {
 function sent(type: string) {
   const [message, target] = vi.mocked(window.postMessage).mock.calls.at(-1)!;
   expect(target).toBe(window.location.origin);
-  expect(message).toMatchObject({type: 'OPS_ANF_' + type + '_V1', requestId: expect.stringMatching(/^[a-f0-9]{32}$/)});
+  expect(message).toMatchObject({type: 'OPS_ANF_' + type + '_V2', requestId: expect.stringMatching(/^[a-f0-9]{32}$/)});
   return message.requestId as string;
 }
 function receive(type: string, requestId: string, fields = {}, options: MessageEventInit = {}) {
   act(() => { window.dispatchEvent(new MessageEvent('message', {origin: window.location.origin, source: window,
-    data: {type: 'OPS_ANF_' + type + '_V1', requestId, ...fields}, ...options})); });
+    data: {type: 'OPS_ANF_' + type + '_V2', requestId, ...fields}, ...options})); });
 }
 
 const binding = {activity_id:activityId, preparation_id:preparation.task_id, preview_sha256:preview.preview_sha256!};
@@ -66,7 +66,7 @@ const signal = () => new AbortController().signal;
 const flush = () => act(async () => {});
 async function start() {
   fireEvent.click(button());
-  receive('READY', sent('PING'), {version:'0.2.0'});
+  receive('READY', sent('PING'), {version:'0.2.2'});
   await flush();
   return sent('JOB');
 }
@@ -109,7 +109,7 @@ it('无需在线电脑，真实建单只提交原表引用和任务名，接单�
   expect(init.headers.get('X-CSRF-Token')).toBe('fixture');
   expect(init.headers.get('X-Anf-Job')).toBe('create');
   expect(JSON.parse(init.body)).toEqual({...binding, task_name:'复查'});
-  expect(window.postMessage).toHaveBeenLastCalledWith({type:'OPS_ANF_JOB_V1', requestId:id,
+  expect(window.postMessage).toHaveBeenLastCalledWith({type:'OPS_ANF_JOB_V2', requestId:id,
     brand:'ANF', activityId, preparation_id:preparation.task_id, preview_sha256:preview.preview_sha256},window.location.origin);
   expect(props.onSubmitted).not.toHaveBeenCalled();
   receive('JOB_ACK', id, {ok:true});
@@ -131,10 +131,10 @@ it('计划任务保留原有员工机入口，不创建即时核对', async () =
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-it('接受下载页的统一插件和原活动插件，拒绝独立设备包和未发布的开发包', async () => {
-  const supported = ['0.2.2','0.2.1','0.2.0'];
+it('只接入支持促销时段核验的统一插件，拒绝旧活动插件及独立设备包', async () => {
+  const supported = ['0.2.2'];
   expect(release.version).toBe(supported[0]);
-  for (const version of [...supported,'1.0.0','1.0.1','1.0.2']) {
+  for (const version of [...supported,'0.2.0','0.2.1','1.0.0','1.0.1','1.0.2']) {
     const ready=checkBrowserPlugin(new AbortController().signal);
     receive('READY',sent('PING'),{version});
     expect(await ready).toBe(supported.includes(version));
@@ -147,15 +147,15 @@ it('缺失、旧版、异源或重复消息不会创建任务', async () => {
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
   const ping = sent('PING');
-  receive('READY',ping,{version:'0.2.0'},{origin:'https://other.invalid'});
-  receive('READY',ping,{version:'0.2.0'},{source:null});
-  receive('READY','other',{version:'0.2.0'});
+  receive('READY',ping,{version:'0.2.2'},{origin:'https://other.invalid'});
+  receive('READY',ping,{version:'0.2.2'},{source:null});
+  receive('READY','other',{version:'0.2.2'});
   await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
   expect(screen.getByRole('alert').textContent).toContain('安装或更新');
   fireEvent.click(button());
   receive('READY',sent('PING'),{version:'0.1.0'});
   await flush();
-  receive('READY',ping,{version:'0.2.0'});
+  receive('READY',ping,{version:'0.2.2'});
   expect(screen.getByRole('alert').textContent).toContain('安装或更新');
   expect(fetcher).not.toHaveBeenCalled();
 });
@@ -184,7 +184,7 @@ it('送达失败只能连接原任务，禁止重建', async () => {
   await flush();
   expect(props.onSubmitted).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'查回并连接原任务'}));
-  receive('READY',sent('PING'),{version:'0.2.0'});
+  receive('READY',sent('PING'),{version:'0.2.2'});
   await flush();
   expect(props.onSubmitted).toHaveBeenCalledOnce();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET','GET']);
@@ -194,7 +194,7 @@ it('创建响应丢失只查回同一任务，不再 POST', async () => {
   fetcher.mockRejectedValueOnce(new TypeError('connection')).mockResolvedValueOnce(response(running));
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
-  receive('READY',sent('PING'),{version:'0.2.0'});
+  receive('READY',sent('PING'),{version:'0.2.2'});
   await flush();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET']);
   expect(props.onSubmitted).toHaveBeenCalledOnce();
@@ -205,7 +205,7 @@ it('中台重新核权时等待，原表变化后不提交', async () => {
   fireEvent.click(button());
   const ping = sent('PING');
   view.rerender(<AnfBrowserComparison {...props} suspended/>);
-  receive('READY',ping,{version:'0.2.0'});
+  receive('READY',ping,{version:'0.2.2'});
   await flush();
   localStorage.clear();
   view.rerender(<AnfBrowserComparison {...props}/>);
@@ -222,7 +222,7 @@ it.each(['unmount','pagehide','portal-auth-expired','brand','preview'])(
     else if (reason==='brand') view.rerender(<AnfBrowserComparison {...props} scope={{...scope,brand_id:'other'}}/>);
     else if (reason==='preview') view.rerender(<AnfBrowserComparison {...props} preview={{...preview,preview_sha256:'c'.repeat(64)}}/>);
     else act(()=>{window.dispatchEvent(new Event(reason));});
-    receive('READY',ping,{version:'0.2.0'});
+    receive('READY',ping,{version:'0.2.2'});
     await flush();
     expect(fetcher).not.toHaveBeenCalled();
     expect(props.onRunning).toHaveBeenLastCalledWith(false);
@@ -245,21 +245,21 @@ it('HCO 工作台真实条数、等待登录、完成和失败分开显示，点
     result:{...result,sheets:[{...sheet,status:'MISMATCH',matched_count:1,missing_in_activity:['0004','0005'],
       extra_in_activity:['0001','0003']}]}}));
   render(<AnfJobHistory brand="HCO"/>);
-  const bar = await screen.findByRole('progressbar',{name:'先锋商品读取进度'}) as HTMLProgressElement;
+  const bar = await screen.findByRole('progressbar',{name:'Pioneer 商品读取进度'}) as HTMLProgressElement;
   expect(bar.value).toBe(100);
   expect(bar.max).toBe(8137);
   expect(screen.getByText('核对未完成')).toBeTruthy();
-  expect(screen.getByText('等待登录先锋')).toBeTruthy();
+  expect(screen.getByText('等待登录 Pioneer')).toBeTruthy();
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher.mock.calls[0][0]).toContain('shop_id=HCO0S01');
   expect(fetcher.mock.calls[0][1].headers.get('X-Anf-Job')).toBe('list');
   fireEvent.click(screen.getByRole('button',{name:'查看结果'}));
-  fireEvent.click(await screen.findByText('先锋缺少 2 件'));
-  fireEvent.click(screen.getByText('原表缺少 2 件'));
-  expect(screen.getByRole('region',{name:'先锋缺少'}).textContent).toBe('0004\n0005');
-  expect(screen.getByRole('region',{name:'原表缺少'}).textContent).toBe('0001\n0003');
+  fireEvent.click(await screen.findByText('活动缺少 2 件'));
+  fireEvent.click(screen.getByText('本次范围未列 2 件'));
+  expect(screen.getByRole('region',{name:'活动缺少'}).textContent).toBe('0004\n0005');
+  expect(screen.getByRole('region',{name:'本次范围未列'}).textContent).toBe('0001\n0003');
   act(()=>{ window.dispatchEvent(new Event('portal-auth-expired')); });
-  expect(screen.queryByText('先锋缺少 2 件')).toBeNull();
+  expect(screen.queryByText('活动缺少 2 件')).toBeNull();
 });
 
 it.each([{brand:'HCO'},{activity_id:'P7'},{total:0},{stage:'READ'},{preparation_id:'other'},
@@ -280,7 +280,7 @@ it('明确拒绝建单且查无记录时解除提交占用',async()=>{
     .mockResolvedValueOnce(response({detail:'BROWSER_JOB_NOT_FOUND'},404));
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
-  receive('READY',sent('PING'),{version:'0.2.0'});
+  receive('READY',sent('PING'),{version:'0.2.2'});
   await flush();
   expect(screen.getByText(/任务未创建/)).toBeTruthy();
   expect(button().disabled).toBe(false);
@@ -296,10 +296,10 @@ it.each([0,503,409])('建单结果不确定或查询返回通用 404 时不允�
     .mockResolvedValueOnce(response({detail:'BROWSER_JOB_NOT_FOUND'},404));
   render(<AnfBrowserComparison {...props}/>);
   fireEvent.click(button());
-  receive('READY',sent('PING'),{version:'0.2.0'});
+  receive('READY',sent('PING'),{version:'0.2.2'});
   await flush();
   fireEvent.click(screen.getByRole('button',{name:'查回并连接原任务'}));
-  receive('READY',sent('PING'),{version:'0.2.0'});
+  receive('READY',sent('PING'),{version:'0.2.2'});
   await flush();
   expect(fetcher.mock.calls.map(([,init])=>init.method)).toEqual(['POST','GET','GET']);
   expect(props.onRunning).toHaveBeenLastCalledWith(status!==409);
@@ -340,11 +340,11 @@ function browserUpload(sheets: typeof simpleSheet[]) {
     onSubmitted={props.onSubmitted} onBack={vi.fn()} onDenied={props.onDenied}/>);
   fireEvent.change(screen.getByLabelText('Excel 原表'), {target:{files:[new File(['fixture'], 'fixture.xlsx')]}});
 }
-it('单表且只有 RL 时上传即预览，活动编号有效后仅开放统一建单',async()=>{
-  browserUpload([simpleSheet]);
+it.each([true,false])('单表上传即预览本品牌全量，不自动套用 RL（有价格标记 %s）',async hasPriceFlag=>{
+  browserUpload([hasPriceFlag ? simpleSheet : {...simpleSheet,price_flag_options:[]}]);
   await screen.findByText(/已选 原表/);
   expect(anf.previewAnfWorkbook).toHaveBeenCalledWith(scope,expect.any(File),
-    expect.objectContaining({sheets:['原表'],filters:[{sheet_name:'原表',price_flags:['RL'],columns:[]}]}),
+    expect.objectContaining({sheets:['原表'],filters:[{sheet_name:'原表',price_flags:[],columns:[]}]}),
     expect.any(AbortSignal),preparation,undefined);
   expect(screen.queryByRole('button',{name:'创建商品核对任务'})).toBeNull();
   const submit=screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement;

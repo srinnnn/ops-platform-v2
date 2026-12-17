@@ -105,7 +105,7 @@ function setup(t,{lose,deny=false}={}) {
           queueMicrotask(()=>receive({type:'OPS_ANF_RPC_RESULT_V2',id:data.id,ok:true}));
           return;
         }
-        if (data.type==='OPS_ANF_JOB_ACK_V1') acknowledgments.push(structuredClone(data));
+        if (data.type==='OPS_ANF_JOB_ACK_V2') acknowledgments.push(structuredClone(data));
         if (data.type!=='OPS_ANF_RPC_V2') return;
         const {op,body}=structuredClone(data);
         operations.push({tab:id,op,body});
@@ -134,7 +134,7 @@ function setup(t,{lose,deny=false}={}) {
   desk(2);
   const start=async(id=1,activityId=binding.activity_id)=>{
     const requestId=webcrypto.randomUUID().replaceAll('-','');
-    await tabs.get(id).receive({...binding,activityId,requestId,type:'OPS_ANF_JOB_V1'});
+    await tabs.get(id).receive({...binding,activityId,requestId,type:'OPS_ANF_JOB_V2'});
     await settle();
     return acknowledgments.find(m=>m.requestId===requestId)?.ok;
   };
@@ -210,7 +210,7 @@ for(const terminal of ['CANCELLED','FAILED']) test('心跳遭拒后读回终态�
   assert.ok(!('claim_id' in x.operations.at(-1).body));
 });
 
-test('等待先锋登录后自动继续，连接中断一次后仍在原任务完成',async t=>{
+test('等待 Pioneer 登录后自动继续，连接中断一次后仍在原任务完成',async t=>{
   const x=setup(t);
   x.setLogin(false);
   await x.start();

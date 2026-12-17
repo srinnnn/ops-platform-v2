@@ -19,11 +19,13 @@ import {isAnfReviewPreset,type AnfReviewPreset} from './workflowTemplate';
 const workbookSteps = {
   checking:'正在核对所选文件，请保持页面打开。',
   lookup:'正在查找这份原表的处理记录，请勿重复上传。',
-  sending:'正在上传和读取原表，工作表和价格标记核对完成后会自动显示。请保持页面打开，无需重复上传。',
+  sending:'正在读取原表，稍后会自动显示可用工作表。请保持页面打开，无需重复上传。',
   inspecting:'正在按所选表头行重新读取已归档的原表。',
   values:'正在读取所选列的可选值，请保持页面打开。',
   preview:'正在按筛选条件核对商品范围，请保持页面打开。',
 };
+const unrestricted = (sheet_name: string): AnfSheetFilter => ({sheet_name, price_flags: [], columns: []});
+const columnLabel = (header: {letter: string; label: string}) => header.letter + ' · ' + header.label;
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '暂时无法核对，请保留原任务后重试。';
 const interrupted = '授权核对期间提交中断，结果待确认。请保留同一份原表，点击“核对并继续原任务”，不要重复创建。';
@@ -54,7 +56,16 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const [selection,setSelection] = useState<AnfSelection>(emptySelection);
   const [activity,setActivity] = useState('');
   const [preview,setPreview] = useState<AnfPreview>();
-  const browser=device==='browser';
+  const [usePlugin,setUsePlugin] = useState(false);
+  const browser=device==='browser'||usePlugin;
+  const unsupportedRange = device==='computer' && preview && (
+    selection.filters.some(filter=>!filter.price_flags.length) || preview.sheets.some(sheet=>sheet.price_flags?.length===0));
+  const unsupportedPeriod = device==='computer' && preview?.sheets.some(sheet=>sheet.periods?.some(group=>group.value.trim()));
+  const pluginRequired = unsupportedRange || unsupportedPeriod;
+  const computerWarning = !browser && pluginRequired
+    ? '请在执行设备选择浏览器插件，员工机不支持' +
+      [unsupportedPeriod && '核对促销生效时间', unsupportedRange && '在未选 Price Flag 时复查'].filter(Boolean).join('，也不支持') +
+      '。切换后会保留原表和筛选条件。' : undefined;
   const [filterSheet,setFilterSheet] = useState('');
   const [filterColumn,setFilterColumn] = useState('');
   const [filterValues,setFilterValues] = useState<AnfFilterValues>();
@@ -97,7 +108,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   },[autoRead,suspended,scopeKey]);
   const [simple, setSimple] = useState(false);
   useEffect(()=>{
-    if(!preview?.preparation||pending||suspended||browser)return;
+    if(!preview?.preparation||pending||suspended||browser||pluginRequired)return;
     const controller=new AbortController();
     setComputers(undefined);setComputerError(false);setSelectedId('');
     reviewComputers(scope,controller.signal).then(items=>{
@@ -108,10 +119,10 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       if(available.length===1)setSelectedId(available[0].binding_id);
     }).catch(()=>{if(!controller.signal.aborted){setComputerError(true);setComputers([]);}});
     return ()=>controller.abort();
-  },[scopeKey,preview,plannedTime,pending,suspended,refresh,browser]);
-  const selectedComputer=computers?.find(item=>item.binding_id===selectedId);
+  },[scopeKey,preview,plannedTime,pending,suspended,refresh,browser,pluginRequired]);
+  const selectedComputer=browser||pluginRequired ? undefined : computers?.find(item=>item.binding_id===selectedId);
   const unsupportedPreview=browser && preview && (preview.preparation?.original_state!=='VERIFIED' || !preview.preview_sha256)
-    ? '中台未确认原表范围，无法交给插件执行。请重新读取原表并核实中台版本。' : undefined;
+    ? '中台未确认原表范围，无法交给插件执行。请重新读取原表并核实中台版本。' : computerWarning;
   const needsComputer=Boolean(!browser&&preview?.preparation&&!selectedComputer);
   useEffect(()=>{
     try {const journal=getPendingAnfSubmission(scope);setPending(Boolean(journal));
@@ -210,10 +221,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       }
       const [sheet] = result.sheets;
       if (!autoRead || preset || result.sheets.length !== 1 || !sheet.valid ||
-          sheet.price_flag_options.length !== 1 || sheet.price_flag_options[0].value !== 'RL' ||
-          !sheet.price_flag_options[0].count || !result.preparation) return;
-      const defaults: AnfSelection = {...emptySelection(), sheets:[sheet.name],
-        filters:[{sheet_name:sheet.name,price_flags:['RL'],columns:[]}]};
+          sheet.price_flag_options.length > 1 || !result.preparation) return;
+      const defaults: AnfSelection = {...emptySelection(), sheets:[sheet.name], filters:[unrestricted(sheet.name)]};
       setSelection(defaults);
       setWorkbookStep('preview');
       const checked = await previewAnfWorkbook(scope,source,defaults,signal,result.preparation,headerRow);
@@ -235,15 +244,14 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     changed(emptySelection());setFilterSheet('');setFilterColumn('');
   }
   function sheetFilter(name:string):AnfSheetFilter {
-    return selection.filters.find(item=>item.sheet_name===name) ?? {sheet_name:name,price_flags:['RL'],columns:[]};
+    return selection.filters.find(item=>item.sheet_name===name) ?? unrestricted(name);
   }
   function replaceFilter(value:AnfSheetFilter) {
     changed({...selection,filters:[...selection.filters.filter(item=>item.sheet_name!==value.sheet_name),value]});
   }
   function chooseSheet(name:string,checked:boolean) {
-    const defaults = inspection?.sheets.find(sheet=>sheet.name===name)?.price_flag_options.some(option=>option.value==='RL') ? ['RL'] : [];
     changed({...selection,sheets:checked?[...selection.sheets,name]:selection.sheets.filter(item=>item!==name),
-      filters:[...selection.filters.filter(item=>item.sheet_name!==name),...(checked?[{sheet_name:name,price_flags:defaults,columns:[]}]:[])],
+      filters:[...selection.filters.filter(item=>item.sheet_name!==name),...(checked?[unrestricted(name)]:[])],
       baseline_sheet:selection.baseline_sheet===name?null:selection.baseline_sheet});
     setFilterSheet('');setFilterColumn('');
   }
@@ -270,11 +278,18 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     if(!preset)return;
     if(!isAnfReviewPreset(preset))throw new Error('模板参数不完整，请回到我的工作流核对。');
     const parameters=preset.parameters,names=[...parameters.sheets,...(parameters.baseline_sheet?[parameters.baseline_sheet]:[])];
+    // Legacy presets omitted the filter when relying on the former RL default.
+    const filters = [...parameters.filters];
+    for (const name of names) {
+      if (filters.some(filter => filter.sheet_name === name)) continue;
+      const sheet = result.sheets.find(sheet => sheet.name === name);
+      filters.push(sheet?.has_price_flag === false ? unrestricted(name) : {sheet_name:name,price_flags:['RL'],columns:[]});
+    }
     if(names.some(name=>!result.sheets.some(sheet=>sheet.name===name&&sheet.valid))||
-      parameters.filters.some(filter=>filter.price_flags.some(flag=>!result.sheets.find(sheet=>sheet.name===filter.sheet_name)?.price_flag_options.some(option=>option.value===flag)))||
+      filters.some(filter=>filter.price_flags.some(flag=>!result.sheets.find(sheet=>sheet.name===filter.sheet_name)?.price_flag_options.some(option=>option.value===flag)))||
       preset.column_headers.some(header=>!result.sheets.find(sheet=>sheet.name===header.sheet_name)?.headers.some(column=>column.index===header.column_index&&column.label===header.label)))
       throw new Error('模板的工作表、标记或筛选列与本次原表不一致，请重新核对配置。');
-    const {activity_id,...originalSelection}=structuredClone(parameters);
+    const {activity_id,...originalSelection}=structuredClone({...parameters,filters});
     setActivity(activity_id);setSelection(originalSelection);setFilterSheet('');setFilterColumn('');
   }
 
@@ -393,9 +408,9 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     <p>{metadata?.name.display_name??taskName}</p>
     {autoRead && <p className="task-create-note" role="status">
       {connected===undefined?'正在检查浏览器插件…':connected?'浏览器插件已连接。':<>
-        暂未连接浏览器插件，任务创建后会等待接单。请启用或<a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和先锋工作台。
+        暂未连接浏览器插件，任务创建后会等待接单。请启用或<a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和 Pioneer 工作台。
       </>}
-      {plannedTime?<span>计划执行时间（北京时间）{new Date(plannedTime).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}。请在计划时间前登录中台和先锋，并保持工作台打开。</span>:'请保持中台和先锋工作台打开并登录。'}
+      {plannedTime?<span>计划执行时间（北京时间）{new Date(plannedTime).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}。请在计划时间前登录中台和 Pioneer，并保持工作台打开。</span>:'请保持中台和 Pioneer 工作台打开并登录。'}
     </p>}
     {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。恢复时沿用原任务的执行设备。</p>}
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
@@ -423,12 +438,12 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       <label>活动编号<input value={activity} disabled={busy||suspended}
         onChange={event=>setActivity(event.target.value.trim().toUpperCase())}
         placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
-      <span>已选 {selection.sheets[0]} · 价格标记 RL</span>
+      <span>已选 {selection.sheets[0]} · 本品牌全部商品</span>
       <button type="button" className="dw-button" disabled={busy||suspended}
         onClick={()=>{setSimple(false);setPreview(undefined);}}>调整原表范围</button>
     </div>}
     {!pending && inspection && !validSheets.length && <p role="alert">
-      未找到可复查的工作表。请核对表头行，确保同一行包含 Brand、商品编号和 Price Flag，再读取原表。
+      未找到可复查的工作表。请核对表头行，同一行需有 Brand 和商品编号（也可写商品编码或 KIC）。
     </p>}
     {!pending && !simple && skippedSheets.length > 0 && <details>
       <summary>已跳过 {skippedSheets.length} 张工作表</summary>
@@ -440,25 +455,28 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         <label>商品来源<select value={selection.product_source} onChange={event=>changed({...selection,product_source:event.target.value as AnfSelection['product_source']})}>
           <option value="DATA_QUERY">数据查询</option><option value="PAGE">活动商品页面</option></select></label></div>
       <fieldset><legend>复查工作表</legend>{validSheets.map(sheet=><label key={sheet.name} className="task-create-check">
-        <input type="checkbox" disabled={!sheet.price_flag_options.length} checked={selection.sheets.includes(sheet.name)} onChange={event=>chooseSheet(sheet.name,event.target.checked)}/>{sheet.name}
+        <input type="checkbox" checked={selection.sheets.includes(sheet.name)} onChange={event=>chooseSheet(sheet.name,event.target.checked)}/>{sheet.name}
       </label>)}</fieldset>
       <div className="dw-task-scope"><label>累计基准<select value={selection.baseline_sheet??''} onChange={event=>{
         const name=event.target.value, basis=validSheets.find(sheet=>sheet.name===name);
         changed({...selection,baseline_sheet:name||null,filters:[...selection.filters.filter(item=>selection.sheets.includes(item.sheet_name)),
-          ...(basis?[{sheet_name:name,price_flags:basis.price_flag_options.some(option=>option.value==='RL')?['RL']:[],columns:[]}]:[])]});
+          ...(basis?[unrestricted(name)]:[])]});
         setFilterSheet('');setFilterColumn('');
       }}>
-        <option value="">不使用累计基准</option>{validSheets.filter(sheet=>!selection.sheets.includes(sheet.name)&&sheet.price_flag_options.length>0).map(sheet=><option key={sheet.name} value={sheet.name}>{sheet.name}</option>)}</select></label></div>
+        <option value="">不使用累计基准</option>{validSheets.filter(sheet=>!selection.sheets.includes(sheet.name)).map(sheet=><option key={sheet.name} value={sheet.name}>{sheet.name}</option>)}</select></label></div>
       {configuredSheets.map(name=>{
         const sheet = validSheets.find(item=>item.name===name)!;
         const configured = sheetFilter(name);
-        return <div key={name}><fieldset><legend>{name} · Price Flag</legend>
+        return <div key={name}>{sheet.price_flag_options.length > 0 && <fieldset><legend>{name} · Price Flag（可多选，留空不限）</legend>
           {sheet.price_flag_options.map(option=><label key={option.value} className="task-create-check"><input type="checkbox" checked={configured.price_flags.includes(option.value)}
-            onChange={event=>replaceFilter({...configured,price_flags:event.target.checked?[...configured.price_flags,option.value]:configured.price_flags.filter(value=>value!==option.value)})}/>{option.value}（{option.count}）</label>)}</fieldset>
-          {configured.columns.length>0 && <ul>{configured.columns.map(column=><li key={column.column_index}>
-            {sheet.headers.find(header=>header.index===column.column_index)?.label}：{column.values.length} 个筛选值
-            <button type="button" className="dw-button" onClick={()=>replaceFilter({...configured,columns:configured.columns.filter(value=>value.column_index!==column.column_index)})}>移除筛选</button>
-          </li>)}</ul>}
+            onChange={event=>replaceFilter({...configured,price_flags:event.target.checked?[...configured.price_flags,option.value]:configured.price_flags.filter(value=>value!==option.value)})}/>{option.value}（{option.count}）</label>)}</fieldset>}
+          {configured.columns.length>0 && <ul>{configured.columns.map(column=>{
+            const header = sheet.headers.find(header=>header.index===column.column_index);
+            return <li key={column.column_index}>
+              {name} · {header && columnLabel(header)} · {column.values.length} 个筛选值
+              <button type="button" className="dw-button" onClick={()=>replaceFilter({...configured,columns:configured.columns.filter(value=>value.column_index!==column.column_index)})}>移除筛选</button>
+            </li>;
+          })}</ul>}
         </div>;
       })}
       {selection.sheets.length>0 && <details><summary>添加列筛选</summary>
@@ -466,7 +484,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
           <option value="">请选择工作表</option>{configuredSheets.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
           <label>筛选列<select value={filterColumn} onChange={event=>{setFilterColumn(event.target.value);setFilterValues(undefined);setPickedValues([]);}}>
             <option value="">请选择列</option>{selectedSheet?.headers.filter(column=>column.index!==selectedSheet.fields.brand&&column.index!==selectedSheet.fields.flag&&
-              !filter.columns.some(value=>value.column_index===column.index)).map(column=><option key={column.index} value={column.index}>{column.label}</option>)}</select></label></div>
+              !filter.columns.some(value=>value.column_index===column.index)).map(column=><option key={column.index} value={column.index}>{columnLabel(column)}</option>)}</select></label></div>
         <button type="button" className="dw-button" disabled={busy||!chosen||!file} onClick={()=>void run(async signal=>{
           if (!file || !chosen) return;
           const result = await filterAnfWorkbook(scope,file,{...filter,column_index:chosen.index},signal,inspection.preparation,headerRow);
@@ -476,10 +494,13 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
           onChange={event=>setPickedValues([...event.target.selectedOptions].map(option=>option.value))}>
           {filterValues.values.map(value=><option key={value.key} value={value.key}>{value.label}（{value.count}）</option>)}</select></label></div>
           <button type="button" className="dw-button" disabled={!pickedValues.length||!chosen} onClick={()=>{
-            if (chosen) replaceFilter({...filter,columns:[...filter.columns,{column_index:chosen.index,values:pickedValues}]});
+            if (chosen) {
+              replaceFilter({...filter,columns:[...filter.columns,{column_index:chosen.index,values:pickedValues}]});
+              setFilterColumn('');
+            }
           }}>应用筛选</button></>}
       </details>}
-      <button type="button" className="dw-button" disabled={busy||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
+      <button type="button" className="dw-button" disabled={busy||!file||!selection.sheets.length} onClick={()=>void run(async signal=>{
         if (!file) return;
         setPreview(undefined);
         const result = await previewAnfWorkbook(scope,file,selection,signal,inspection.preparation,headerRow);
@@ -487,13 +508,25 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       },'preview')}>核对原表范围</button>
     </fieldset>}
     {preview && <section aria-label="原表范围预览">
-      {preview.sheets.map(sheet=><p key={sheet.sheet_name}>
-        <strong>{sheet.sheet_name}{sheet.is_baseline && '（累计基准）'} · 去重后 {sheet.unique_count.toLocaleString('zh-CN')} 件商品</strong>
-        <br/>共 {sheet.data_rows.toLocaleString('zh-CN')} 行，已选 {sheet.matched_rows.toLocaleString('zh-CN')} 行
-      </p>)}
+      {preview.sheets.map(sheet=><div key={sheet.sheet_name} className="anf-scope-preview">
+        <strong>{sheet.sheet_name}{sheet.is_baseline && '（累计基准）'} · 本次范围去重后 {sheet.unique_count.toLocaleString('zh-CN')} 款商品</strong>
+        <div>全表 {sheet.data_rows.toLocaleString('zh-CN')} 行
+          {sheet.brand_rows !== undefined && <> · 本品牌 {sheet.brand_rows.toLocaleString('zh-CN')} 行</>}
+          {' · '}本次范围 {sheet.matched_rows.toLocaleString('zh-CN')} 行</div>
+        {!!sheet.periods?.length && <>
+          <div>促销生效时间{sheet.periods.reduce((sum,row)=>sum+row.count,0) > sheet.unique_count && '（同款跨时段分别计数）'}</div>
+          <ul aria-label={sheet.sheet_name + ' 促销生效时间'}>{sheet.periods.map(period=>
+            <li key={period.value}>{period.value || '未填写'} · {period.count.toLocaleString('zh-CN')} 款</li>)}</ul>
+        </>}
+      </div>)}
       {preview.additive_checked && <p>累计新增口径已核对。</p>}
     </section>}
-    {!browser&&preview?.preparation&&!pending&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
+    {device==='computer' && preview && !pending && (pluginRequired||usePlugin) && <fieldset className="task-create-modes" disabled={busy||suspended}>
+      <legend>执行设备</legend>
+      <label><input type="radio" name="anfDevice" checked={browser} onChange={()=>setUsePlugin(true)}/>浏览器插件</label>
+      <label><input type="radio" name="anfDevice" checked={!browser} onChange={()=>{setUsePlugin(false);setSimple(false);}}/>员工机</label>
+    </fieldset>}
+    {!browser&&!pluginRequired&&preview?.preparation&&!pending&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
       <legend>员工机执行</legend>
       {!computers?<p role="status">正在核对本人已绑定的电脑…</p>:<>
         {computers.length>1&&<label>选择执行电脑<select value={selectedId} onChange={event=>setSelectedId(event.target.value)}>
@@ -532,7 +565,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         setFacts(undefined);
         const current=await readAnfTask(scope,task.task_id,signal);if (!signal.aborted) setTask(current);await readFacts(current,signal);
       })}>刷新任务</button>
-      {registered&&task.execution_device==='browser'&&<p role="status">已登记浏览器插件执行，请在任务列表查看接单进度，并保持中台和先锋工作台打开。</p>}
+      {registered&&task.execution_device==='browser'&&<p role="status">已登记浏览器插件执行，请在任务列表查看接单进度，并保持中台和 Pioneer 工作台打开。</p>}
       {registered&&task.execution_device!=='browser'&&facts?.start_status==='AUTO'&&<p role="status">已为 {intent.current?.computer.device_name} 登记本次自动执行，请在任务详情查看进度。</p>}
       {metadataReady && !registered && facts && !facts.start_status && ['QUEUED','SCHEDULED'].includes(facts.state) &&
         <p role="status">尚未核实执行授权，请刷新任务后再查看。</p>}
@@ -552,7 +585,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         if(!submissionKey.current||!task.execution_id)throw new Error('原提交记录尚未核实，请保留原任务。');
         await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});
         submissionKey.current=null;intent.current=undefined;setRegistered(false);setPending(false);setTask(undefined);setFacts(undefined);
-        resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');presetApplied.current=false;
+        resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');setUsePlugin(false);presetApplied.current=false;
         setMetadata(undefined);setMetadataReady(false);setFailedStep(undefined);
       })}>准备另一项复查</button>
     </section>}
@@ -568,7 +601,7 @@ function WorkbookProgress({canSelect,step}: {canSelect: boolean;step:keyof typeo
   }, []);
   return <div>
     <div role="status">{canSelect
-      ? '原表正在归档，可以先选工作表、价格标记和筛选列。归档后即可读取筛选值。'
+      ? '原表正在归档，可以先选工作表和筛选条件。归档后即可读取筛选值。'
       : workbookSteps[step]}</div>
     <progress aria-label="原表读取进度" style={{width:'100%'}}/>
     <small>已等待 {seconds} 秒</small>

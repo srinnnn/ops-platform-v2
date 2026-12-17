@@ -201,7 +201,7 @@ function collect(task,id) {
     signal.addEventListener('abort',stop,{once:true});
     port.onDisconnect.addListener(()=>{
       signal.removeEventListener('abort',stop);
-      reject(Object.assign(Error('先锋连接中断。'),{reconnect:true}));
+      reject(Object.assign(Error('Pioneer 连接中断。'),{reconnect:true}));
     });
     port.onMessage.addListener(m=>{
       if (signal.aborted) return;

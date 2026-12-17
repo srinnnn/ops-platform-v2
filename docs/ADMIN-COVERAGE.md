@@ -86,6 +86,7 @@ Source review only. The client source and owner-reported package are 0.3.1. Port
 | 交付项 | 本次状态和证据 |
 | --- | --- |
 | 源码与打包 | [员工数字工作站 0.2.2](../frontend/anf-extension/README.md) 统一候选包。核对[下载路径和 SHA-256](../frontend/frontend/src/downloads/chromeRelease.json) |
+| 促销复查候选 | AF 和 HCO 活动复查的本地候选支持仅含 Brand、商品编号的原表，默认核对当前品牌全部商品。选填的生效时间用于比对指定促销的起止时间。商品价格不在复查范围。 本地包使用新版接单协议，须和中台同步更新，尚无同版上海 SIT 实测回执。 |
 | 分发与实机 | 2026-12-17 上海 SIT 门户第 116 版曾核对下载包 AF-HCO-SIT-0.2.1-e11fddada277.zip，SHA-256 e11fddada277814b878bc252eefc0376b35704a75ecf2f65b75d7d3127196333。实际接单为 0.2.0，HCO 定时和 AF 立即执行的报告分别与执行记录一致。0.2.1 下载验证与 0.2.0 执行记录均不证明 0.2.2 通过。统一候选须配套工作站，未启用的应用仍关闭 |
 | 调度和提醒 | 排期和飞书提醒由中台管理。本人提前提醒与结果订阅分开核对。原上海 SIT 曾读回本人提前提醒的受理记录，未验证结果订阅送达 |
 | 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](../frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |

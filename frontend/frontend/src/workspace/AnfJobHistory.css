@@ -26,6 +26,8 @@
 .anf-browser-result .anf-review-summary > summary { width: fit-content; }
 .anf-browser-result .anf-review-summary p { margin-block: 6px; line-height: 1.55; }
 .anf-review-risk { justify-self: start; color: var(--dw-amber); background: var(--dw-amber-soft); padding: 2px 4px; }
+.anf-review-promotion { line-height: 1.6; }
+.anf-review-promotion > div:last-child { color: var(--dw-muted); }
 .anf-review-peers > li.anf-review-match { border-left-color: var(--dw-amber); }
 @media (max-width: 760px) {
   .dw-task-list .anf-review-row.dw-home-task-row { grid-template-columns: minmax(0, 1fr) auto; }

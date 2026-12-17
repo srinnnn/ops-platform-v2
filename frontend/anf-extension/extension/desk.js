@@ -69,11 +69,11 @@
     }
     const requestId = message?.requestId;
     if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) return;
-    if (message.type === 'OPS_ANF_PING_V1') {
-      post({type:'OPS_ANF_READY_V1', requestId, version:chrome.runtime.getManifest().version});
-    } else if (message.type === 'OPS_ANF_JOB_V1') {
+    if (message.type === 'OPS_ANF_PING_V2') {
+      post({type:'OPS_ANF_READY_V2', requestId, version:chrome.runtime.getManifest().version});
+    } else if (message.type === 'OPS_ANF_JOB_V2') {
       const ok = await accept(message);
-      if (heartbeat !== undefined) post({type:'OPS_ANF_JOB_ACK_V1', requestId, ok});
+      if (heartbeat !== undefined) post({type:'OPS_ANF_JOB_ACK_V2', requestId, ok});
     }
   });
 

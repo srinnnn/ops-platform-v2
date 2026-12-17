@@ -325,7 +325,7 @@ test('授权失效只允许显式清除本机，不能把本机清除说成服�
   assert.equal(await x.store.load(), null);
 });
 
-test('先锋核对过程中禁止换人，待原页面结束后才允许解除登记', async () => {
+test('Pioneer 核对过程中禁止换人，待原页面结束后才允许解除登记', async () => {
   const gate = { readers: new Set(), changing: false };
   const x = setup(0, gate);
   await x.start();

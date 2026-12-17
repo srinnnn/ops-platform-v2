@@ -6,11 +6,30 @@ globalThis.activityScope = ({brand, activityId, detail, allowAll = false} = {}) 
   const limit = detail?.baseLimit;
   if (!shop || detail?.tenantCode !== 'ANF' || typeof activityId !== 'string' ||
       !/^P[0-9]{1,79}$/.test(activityId) || info?.bizId !== activityId) {
-    throw new Error('先锋返回的品牌或活动编号不一致，请核对原任务。');
+    throw new Error('Pioneer 返回的品牌或活动编号不一致，请核对原任务。');
   }
   if (info.storeCode !== shop || !Array.isArray(limit?.stores) || limit.stores.length !== 1 ||
       limit.stores[0]?.storeCode !== shop || limit.storeCode !== shop || limit.limitStoreCode !== true) {
     throw new Error('无法确认活动仅适用当前店铺，请核对活动的店铺范围。');
+  }
+
+  const {beginTime: start, endTime: end, displayTag: label, sharable, shareType, lastModifyTime} = info;
+  function validDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value)) return false;
+    const iso = value.replace(' ', 'T') + '.000Z';
+    const date = new Date(iso);
+    return Number.isFinite(date.getTime()) && date.toISOString() === iso;
+  }
+  if (!validDate(start) || !validDate(end) || start > end ||
+      typeof lastModifyTime !== 'string' || !lastModifyTime.endsWith(' +0800') ||
+      !validDate(lastModifyTime.slice(0, -6))) {
+    throw Object.assign(new Error('无法确认活动有效期或修改时间，请检查 Pioneer 中的活动详情。'),
+      {code:'UNKNOWN_PROMOTION_DETAILS'});
+  }
+  if (typeof label !== 'string' || typeof sharable !== 'boolean' ||
+      typeof shareType !== 'string' || !shareType.trim()) {
+    throw Object.assign(new Error('无法确认活动展示标签或叠加规则，请检查 Pioneer 中的活动详情。'),
+      {code:'UNKNOWN_PROMOTION_DETAILS'});
   }
 
   const inactive = [
@@ -57,7 +76,7 @@ globalThis.activityScope = ({brand, activityId, detail, allowAll = false} = {}) 
       selector.showExcludeFilter !== false || selector.filterExcludeSpu !== false ||
       !empty(selector.selectedExcludeSpuCode) || exclusions.some(key => !empty(selector[key])) ||
       Object.keys(selector).length !== exclusions.length + 4) {
-    throw Object.assign(new Error('无法确认活动仅按分类选择且未排除商品，请核对先锋的活动商品范围及已排除商品。'), {code:'UNKNOWN_PRODUCT_SCOPE'});
+    throw Object.assign(new Error('无法确认活动仅按分类选择且未排除商品，请核对 Pioneer 的活动商品范围及已排除商品。'), {code:'UNKNOWN_PRODUCT_SCOPE'});
   }
   if (limit.limitCategory !== true || inactive.some(key => limit[key] !== false) ||
       lists.some(key => !empty(limit[key])) || limit.uploadOssKey !== '' || limit.catalogValue !== '' ||
@@ -80,22 +99,6 @@ globalThis.activityScope = ({brand, activityId, detail, allowAll = false} = {}) 
     ]}
   ]};
 
-  const {beginTime: start, endTime: end, displayTag: label, sharable, shareType, lastModifyTime} = info;
-  function validDate(value) {
-    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value)) return false;
-    const iso = value.replace(' ', 'T') + '.000Z';
-    const date = new Date(iso);
-    return Number.isFinite(date.getTime()) && date.toISOString() === iso;
-  }
-  if (!validDate(start) || !validDate(end) || start > end ||
-      typeof lastModifyTime !== 'string' || !lastModifyTime.endsWith(' +0800') ||
-      !validDate(lastModifyTime.slice(0, -6))) {
-    throw new Error('无法确认活动有效期或修改时间，请检查先锋中的活动详情。');
-  }
-  if (typeof label !== 'string' || typeof sharable !== 'boolean' ||
-      typeof shareType !== 'string' || !shareType.trim()) {
-    throw new Error('无法确认活动展示标签或叠加规则，请检查先锋中的活动详情。');
-  }
   const activity = {id: activityId, start, end, label, sharable, shareType};
   const stamp = JSON.stringify({shop, lastModifyTime, activity, conditionRoot});
   return {shop, conditionRoot, stamp, activity};

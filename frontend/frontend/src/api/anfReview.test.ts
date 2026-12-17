@@ -336,6 +336,52 @@ it('retains invalid sheets for correction and accepts exact cascading typed filt
   expect((await filterAnfWorkbook(scope, f, {sheet_name: 'current', column_index: 3, price_flags: ['RL'], columns: []}, signal())).values[0].key).toBe('s:test');
   expect(JSON.parse(fetcher.mock.calls[1][1].body.get('selection'))).toEqual({sheet_name: 'current', column_index: 3, price_flags: ['RL'], columns: []});
 });
+it('接受新版两列表和旧版有标记表，拒绝标记与列号或可选值不符的回执',async()=>{
+  const f=file(),m=await meta(f);
+  const lean={name:'current',valid:true,fields:{brand:0,code:1},headers:[{index:0,label:'Brand',letter:'A'},{index:1,label:'KIC',letter:'B'}],
+    has_price_flag:false,estimated_rows:3,error:null,price_flag_options:[]};
+  const flagged={...lean,fields:{...lean.fields,flag:2},has_price_flag:true,price_flag_options:[{value:'RL',count:2}]};
+  const fetcher=vi.fn();
+  vi.stubGlobal('fetch',fetcher);
+  for (const sheet of [lean,flagged,{...flagged,has_price_flag:undefined}]) {
+    fetcher.mockResolvedValueOnce(answer({...m,sheets:[sheet]}));
+    expect((await inspectAnfWorkbook(scope,f,signal())).sheets[0]).toEqual(sheet);
+  }
+  for (const delta of [{has_price_flag:1},{has_price_flag:true},{has_price_flag:undefined},{fields:{brand:0}},
+    {fields:flagged.fields},{price_flag_options:flagged.price_flag_options}]) {
+    fetcher.mockResolvedValueOnce(answer({...m,sheets:[{...lean,...delta}]}));
+    await expect(inspectAnfWorkbook(scope,f,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+});
+
+it('只允许 Price Flag 显式空数组代表不限，不能放宽其他必选值或把不限改为 RL',async()=>{
+  const f=file(),m=await meta(f);
+  const filter={sheet_name:'current',price_flags:[],columns:[]};
+  const selection={...parameters,filters:[filter]};
+  expect(normalizeAnfParameters(selection)).toEqual(selection);
+  expect(isAnfReviewPreset({kind:'af-hco-review',schema_version:1,parameters:selection,column_headers:[]})).toBe(true);
+  for (const delta of [{price_flags:undefined},{price_flags:null},{price_flags:['RL','RL']},{columns:[{column_index:36,values:[]}]}]) {
+    expect(()=>normalizeAnfParameters({...parameters,filters:[{...filter,...delta}]} as never)).toThrow();
+  }
+  const data={...m,additive_checked:false,sheets:[{sheet_name:'current',is_baseline:false,
+    data_rows:10,brand_rows:7,matched_rows:7,unique_count:5,price_flags:[],applied_filters:[],
+    periods:[{value:'12/1–12/8',count:4},{value:'',count:2}]}]};
+  const fetcher=vi.fn().mockResolvedValueOnce(answer({...m,sheet_name:'current',column_index:36,header:'生效时间',values:[]}))
+    .mockResolvedValueOnce(answer(data));
+  vi.stubGlobal('fetch',fetcher);
+  await filterAnfWorkbook(scope,f,{...filter,column_index:36},signal());
+  expect(JSON.parse(fetcher.mock.calls[0][1].body.get('selection')).price_flags).toEqual([]);
+  expect(await previewAnfWorkbook(scope,f,selection,signal())).toEqual(data);
+  expect(JSON.parse(fetcher.mock.calls[1][1].body.get('selection')).filters).toEqual([filter]);
+  for (const delta of [{price_flags:['RL']},...[0,6,11,7.5,'7',null].map(brand_rows=>({brand_rows})),
+    ...[null,{},[null],[{value:'A',count:6}],[{value:1,count:5}],[{value:'A',count:0}],
+      [{value:'A',count:3},{value:'A',count:2}],[{value:'A',count:4},{value:'B',count:4}],
+      [{value:'A',count:1}]].map(periods=>({periods}))]) {
+    fetcher.mockResolvedValueOnce(answer({...data,sheets:[{...data.sheets[0],...delta}]}));
+    await expect(previewAnfWorkbook(scope,f,selection,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+});
+
 it('verifies baseline, real flags and every returned filter in preview without sending a task or product-source field', async () => {
   const f = file(), m = await meta(f); const selection = {...parameters, baseline_sheet: 'before', filters: [{sheet_name: 'current', price_flags: ['FP'], columns: [{column_index: 3, values: ['s:test']}]}]};
   const data = {...m, additive_checked: true, sheets: [

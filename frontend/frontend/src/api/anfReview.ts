@@ -19,10 +19,11 @@ type ResponseScope = Omit<AnfScope, 'employee_id'> & {brand: 'ANF' | 'HCO'};
 type Metadata = {scope: ResponseScope; standard_sha256: string; file_name: string; file_size: number; header_row?: number};
 export type AnfPreparation = {task_id: string; key: string; employee_id: string; original_state: 'VERIFIED' | 'PENDING'};
 export type AnfPreparedPreview = AnfPreparation & {preview_sha256: string};
-export type AnfInspection = Metadata & {preparation?: AnfPreparation} & {sheets: {name: string; valid: boolean; header_row?: number; fields: Partial<Record<'brand' | 'flag' | 'code', number>>;
+export type AnfInspection = Metadata & {preparation?: AnfPreparation} & {sheets: {name: string; valid: boolean; header_row?: number; has_price_flag?: boolean; fields: Partial<Record<'brand' | 'flag' | 'code', number>>;
   headers: {index: number; label: string; letter: string}[]; estimated_rows: number | null; error: string | null; price_flag_options: {value: string; count: number}[]}[]};
 export type AnfFilterValues = Metadata & {sheet_name: string; column_index: number; header: string; values: {key: string; label: string; count: number}[]};
-export type AnfPreview = Metadata & {preparation?: AnfPreparation; preview_sha256?: string} & {sheets: {sheet_name: string; data_rows: number; matched_rows: number; unique_count: number;
+export type AnfPreview = Metadata & {preparation?: AnfPreparation; preview_sha256?: string} & {sheets: {sheet_name: string; data_rows: number; brand_rows?: number; matched_rows: number; unique_count: number;
+  periods?: {value: string; count: number}[];
   price_flags: string[]; applied_filters: {column_index: number; header: string; values: {key: string; label: string}[]}[]; is_baseline: boolean}[];
   additive_checked: boolean};
 export type AnfArchiveFile = {object_id: string; role: string; name: string; mime: string; size: number; sha256: string; operation_id: string; file_id: string | null};
@@ -68,8 +69,11 @@ function columns(v: unknown): v is AnfColumnFilter[] {
   return Array.isArray(v) && v.length <= 30 && v.every(c => record(c) && only(c, ['column_index', 'values']) && count(c.column_index) && strings(c.values, 20000) && c.values.every(raw=>/^(s:|n:|d:|b:|null:)/.test(raw))) &&
     new Set(v.map(c => c.column_index)).size === v.length;
 }
+function priceFlags(v: unknown): v is string[] {
+  return Array.isArray(v) && (v.length === 0 || strings(v, 100));
+}
 function sheetFilter(v: unknown): v is AnfSheetFilter {
-  return record(v) && only(v, ['sheet_name', 'price_flags', 'columns']) && text(v.sheet_name, 31) && strings(v.price_flags, 100) && columns(v.columns);
+  return record(v) && only(v, ['sheet_name', 'price_flags', 'columns']) && text(v.sheet_name, 31) && priceFlags(v.price_flags) && columns(v.columns);
 }
 export function normalizeAnfParameters(value: AnfParameters): AnfParameters {
   if (!record(value) || !only(value, ['activity_id', 'sheets', 'baseline_sheet', 'filters', 'product_source']) ||
@@ -173,7 +177,10 @@ function validateInspection(data: Metadata & Record<string, unknown>): AnfInspec
         s.headers.every(h => record(h) && count(h.index) && workbookHeader(h.label) && typeof h.letter === 'string' && /^[A-Z]{1,3}$/.test(h.letter)) &&
         Array.isArray(s.price_flag_options) && s.price_flag_options.every(o => record(o) && text(o.value) && count(o.count) && o.count > 0) &&
         new Set(s.price_flag_options.map(o => o.value)).size === s.price_flag_options.length &&
-        (s.valid ? ['brand', 'flag', 'code'].every(k => count((s.fields as Record<string, unknown>)[k])) && s.error === null : Object.keys(s.fields).length === 0))) throw invalid();
+        (s.has_price_flag === undefined || typeof s.has_price_flag === 'boolean') &&
+        (s.valid ? count(s.fields.brand) && count(s.fields.code) && s.error === null &&
+          (s.has_price_flag === false ? s.fields.flag === undefined && !s.price_flag_options.length : count(s.fields.flag))
+          : Object.keys(s.fields).length === 0))) throw invalid();
   return data as AnfInspection;
 }
 export async function filterAnfWorkbook(scope: AnfScope, file: File, selection: AnfFilterSelection, signal: AbortSignal, preparation?: AnfPreparation, headerRow?: number): Promise<AnfFilterValues> {
@@ -185,6 +192,20 @@ export async function filterAnfWorkbook(scope: AnfScope, file: File, selection: 
     new Set(data.values.map(v => v.key)).size !== data.values.length) throw invalid();
   return data as AnfFilterValues;
 }
+function validPeriods(periods: unknown, unique: number, matched: number) {
+  if (periods === undefined) return true;
+  if (!Array.isArray(periods)) return false;
+  const seen = new Set<string>();
+  let total = 0;
+  for (const period of periods) {
+    if (!record(period) || (period.value !== '' && !workbookHeader(period.value)) || seen.has(period.value) ||
+        !count(period.count) || !period.count || period.count > unique) return false;
+    seen.add(period.value);
+    total += period.count;
+  }
+  // A product in several periods counts once in each period, but at most once per source row.
+  return !periods.length || total >= unique && total <= matched;
+}
 export async function previewAnfWorkbook(scope: AnfScope, file: File, selection: AnfSelection, signal: AbortSignal, preparation?: AnfPreparation, headerRow?: number): Promise<AnfPreview> {
   const normalized = normalizeAnfParameters({...selection, activity_id: 'P0'});
   const selected = [...normalized.sheets, ...(normalized.baseline_sheet ? [normalized.baseline_sheet] : [])];
@@ -192,7 +213,9 @@ export async function previewAnfWorkbook(scope: AnfScope, file: File, selection:
   if (typeof data.additive_checked !== 'boolean' || data.additive_checked !== Boolean(normalized.baseline_sheet) || !Array.isArray(data.sheets) || data.sheets.length !== selected.length ||
     !data.sheets.every((s, i) => record(s) && s.sheet_name === selected[i] && s.is_baseline === (s.sheet_name === normalized.baseline_sheet) &&
       count(s.data_rows) && count(s.matched_rows) && count(s.unique_count) && s.unique_count <= s.matched_rows && s.matched_rows <= s.data_rows &&
-      strings(s.price_flags, 100) && Array.isArray(s.applied_filters) && s.applied_filters.every(f => record(f) && count(f.column_index) && workbookHeader(f.header) &&
+      (s.brand_rows === undefined || count(s.brand_rows) && s.brand_rows > 0 && s.brand_rows <= s.data_rows && s.matched_rows <= s.brand_rows) &&
+      validPeriods(s.periods, s.unique_count, s.matched_rows) &&
+      priceFlags(s.price_flags) && Array.isArray(s.applied_filters) && s.applied_filters.every(f => record(f) && count(f.column_index) && workbookHeader(f.header) &&
         Array.isArray(f.values) && f.values.every(v => record(v) && typeof v.key === 'string' && text(v.label))) &&
       anfCanonical(s.price_flags) === anfCanonical(normalized.filters.find(f => f.sheet_name === s.sheet_name)?.price_flags ?? ['RL']) &&
       anfCanonical(s.applied_filters.map(f => ({column_index: f.column_index, values: f.values.map((v: {key: string}) => v.key)}))) ===

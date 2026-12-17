@@ -48,7 +48,7 @@ export default function EmployeeClientDownload() {
           <li>在允许加载本地扩展的 Chrome 中打开扩展程序管理页，选择“加载已解压的扩展程序”，选中包含 manifest.json 的文件夹。</li>
           <li>刷新中台和已登录的商家页面。打开插件核对连接状态。</li>
         </ol>
-        <p>AF 和 HCO 在复查工作台创建任务时选择“浏览器插件”。接单后可关建单窗口，执行期间请保持中台和先锋工作台登录并打开。</p>
+        <p>AF 和 HCO 在复查工作台创建任务时选择“浏览器插件”。接单后可关建单窗口，执行期间请保持中台和 Pioneer 工作台登录并打开。</p>
         <p>BAPE、AAPE 和 Rituals 小程序可预览销售价。碧柔千牛商品券和 Columbia 微盟支持从第一页逐页预览指定列表。雀巢可检查本页报名或选中商品的规格价格。预览不会上传或生成正式复查结果。</p>
         <details><summary>核对安装包</summary><p>SHA-256 <code>{release.sha256}</code></p></details>
         <h2>连接扩展</h2>

@@ -181,7 +181,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
 }
 
-test('仅中台与先锋常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
+test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.version, '0.2.2');
   assert.equal(manifest.name, '员工数字工作站');
@@ -230,7 +230,7 @@ test('同源和同一窗口握手，错误来源、错误请求号及子框架�
   assert.deepEqual(page.visits, []);
 });
 
-test('缺失预览凭据或授权响应不匹配时不连接先锋', async t => {
+test('缺失预览凭据或授权响应不匹配时不连接 Pioneer', async t => {
   const page = merchant(t);
   for (const invalid of [{preparation_id: undefined}, {preparation_id: 'bad\nid'}, {preview_sha256: '123'}]) {
     const env = environment(t, [page]);
@@ -365,7 +365,7 @@ test('其他来源伪造同源工作站 URL 不能连接中继', async t => {
 });
 
 for (const [name, specs, expected] of [
-  ['未登录', [], /登录先锋/],
+  ['未登录', [], /登录 Pioneer/],
   ['活动编号不一致', [{activity: 'P17'}], /活动编号/],
   ['重复活动详情', [{}, {}], /多个匹配/],
   ['店铺不匹配', [{shop: '其他店铺'}], /店铺/],

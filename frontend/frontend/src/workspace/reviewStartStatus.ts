@@ -7,13 +7,13 @@ export function canLaunchManually(task:ReviewCollection) {
 export function startNotice(task:ReviewCollection) {
   if(task.execution_device==='browser'){
     switch(task.state){
-      case 'SCHEDULED': return '已排期，请在计划时间保持中台和先锋工作台打开并登录。';
-      case 'QUEUED': return '等待浏览器插件接单，请保持中台和先锋工作台打开并登录。';
+      case 'SCHEDULED': return '已排期，请在计划时间保持中台和 Pioneer 工作台打开并登录。';
+      case 'QUEUED': return '等待浏览器插件接单，请保持中台和 Pioneer 工作台打开并登录。';
       case 'WAITING_FOR_USER':
-      case 'AUTH_EXPIRED': return '请在先锋工作台完成登录，浏览器插件会继续原任务。';
+      case 'AUTH_EXPIRED': return '请在 Pioneer 工作台完成登录，浏览器插件会继续原任务。';
       case 'CLAIMED': return '浏览器插件已接单。';
       case 'RUNNING':
-        if(task.collection.state==='WAITING_LOGIN')return '请在先锋工作台完成登录，浏览器插件会继续原任务。';
+        if(task.collection.state==='WAITING_LOGIN')return '请在 Pioneer 工作台完成登录，浏览器插件会继续原任务。';
         if(task.collection.source_state!=='AVAILABLE')return '浏览器插件正在执行。';
         return;
       case 'INCOMPLETE': return '执行结束，复查结论待核实。请在原任务查看结果。';

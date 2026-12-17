@@ -322,12 +322,13 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 
 ### 原表行号与筛选
 
-AF/HCO 的原表首次上传仍使用 `workbook-preparations`。归档确认后，`workbook-inspections`、`workbook-filter-values` 和 `workbook-previews` 接收 JSON 的 `preparation_id`、`selection` 以及可选的 `header_row`（整数 1 至 1048576）。重新检查表头时 `selection` 为空对象。显式行号在响应顶层回显，并参与预览摘要。省略时各表自动检查前 20 行，摘要兼容原有预览。有效表返回实际表头行号。更改行号后须重新选择筛选条件并核对范围。Price Flag 为主列，RP/RL 可另行筛选。
+AF/HCO 的原表首次上传仍使用 `workbook-preparations`。归档确认后，`workbook-inspections`、`workbook-filter-values` 和 `workbook-previews` 接收 JSON 的 `preparation_id`、`selection` 以及可选的 `header_row`（整数 1 至 1048576）。重新检查表头时 `selection` 为空对象。显式行号在响应顶层回显，并参与预览摘要。省略时各表自动检查前 20 行，摘要兼容原有预览。有效表返回实际表头行号。更改行号后须重新选择筛选条件并核对范围。仅 Brand 和商品编号必填，兼容商品编码与 KIC。新建单逐表发送 price_flags 空数组表示不限价格标记。旧表含 Price Flag 时省略条件沿用历史 RL。生效时间按列名识别，预览的 brand_rows 为本品牌行数，periods 分组展示去重款数。
 
 ### 采集与结果
 
-商品快照按店铺、活动、页序、总量及首尾编码校验。任务提交还要求商品编码唯一。新版插件按每批 100 条查询，将活动、同期活动、列表总数和采集核验耗时放入 `capture.evidence`。P4 按预览逐表核对商品差异，独立计算时间重叠（含端点）、共同商品数与相同的非空展示标签。具体限制见[先锋查询约定](../anf-extension/PIONEER_API.md)。
+商品快照按店铺、活动、页序、总量及首尾编码校验。任务提交还要求商品编码唯一。新版插件按每批 100 条查询，将活动、同期活动、列表总数和采集核验耗时放入 `capture.evidence`。P4 按预览逐表核对商品差异，独立计算时间重叠（含端点）、共同商品数与相同的非空展示标签。具体限制见[Pioneer 查询约定](../anf-extension/PIONEER_API.md)。
 
+- 新采集使用 checked_at 记录上海时间，scan 交由服务端核实候选覆盖，sub_type 区分促销类型。可选 period_check 按预期促销时段返回已参加商品的 MATCH、MISMATCH、NOT_PROVIDED 或 UNCONFIRMED。时间缺失不代表核验通过。
 - `result.review` 含 `activity`、`list_total`、`elapsed_ms`、`overlaps` 与 `label_validity`。同期活动保留活动编号、起止时间、展示标签及类型等信息，另有 `shared_count`、`same_label`、`rule_status`。有完整清单证据时另有 `duplicate_check`。其中 `matches` 按活动返回编号、重叠起止时刻与共同商品编号，`pending_ids` 列出待核实活动。缺少该字段时不推断无重复。
 - `label_validity=UNCONFIRMED` 和 `rule_status=REVIEW_REQUIRED` 分别表示展示标签独立有效期和叠加规则待确认。保留 `official=false` 与 `label_status=NOT_CHECKED`，完成不代表优惠结算通过。
 - P4 复查工作台与执行记录按品牌展示同一组任务。历史结果缺少 `review` 时仅展示原商品差异。0.1.1 的独立进度页不参与新版执行。更早的即时预览不带 `X-Anf-Job`，使用 `X-Anf-Preparation` 与 `X-Anf-Preview` 核实预览，原结果不补录为任务。

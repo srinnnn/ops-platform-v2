@@ -392,10 +392,10 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {canReadTemplates && <TaskTemplatePicker anf={canOpenAnf} templates={templates} refresh={refreshTemplates}
       selectedId={templateId} select={id => choose(module, appId, id)}/>}
     {canOpenAnf && canLaunch && canUploadOriginal &&
-      <a className="dw-button" href="/assets/anf-review/AF-HCO-Review-12b7d1b4a221.xlsx"
+      <a className="dw-button" href="/assets/anf-review/AF-HCO-Review-89db0cf1f3c3.xlsx"
         download="AF-HCO-标准核验模板.xlsx">下载标准核验模板（Excel）</a>}
     {directory && <>
-      <p className="task-create-note">{canOpenAnf ? '工作流模板只复用任务设置。点击“创建任务”后上传标准模板或自有原表，确认范围后才会提交。' :
+      <p className="task-create-note">{canOpenAnf ? '工作流模板只复用任务设置。点击“创建任务”后上传原表，必填 Brand 和商品编号（也可写商品编码或 KIC）。Price Flag 和促销生效时间可选。' :
         '模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。'}</p>
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>setNotify(event.target.checked)}/>
         {reviewNotifications && plannedTime?'通过飞书发送复查结果':isSuperadmin || reviewNotifications?'通过飞书发送提醒':'通过飞书提醒我'}</label>

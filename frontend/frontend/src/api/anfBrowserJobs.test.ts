@@ -53,7 +53,86 @@ it('读回同类活动的首尾同秒、完整交集和待核实编号，零共�
   expect(readBrowserReview(legacy, 'P1', 2)).toEqual(legacy);
 });
 
-it('拒绝新版回执中遗漏、错配、重复或跨类型的活动和共同商品', async () => {
+it.each(['ANF', 'HCO'] as const)('%s 支持新版折扣和满减交叉、同类优惠及待核实，保留条件和阶段', async brand => {
+  for (const [kind, other] of [[0,2], [2,0], [0,0], [2,2], [1,1]]) {
+    const offer = (n: number) => n === 0 ? '满 600 元减 120 元' : n === 2 ? '满 2 件打 7.5 折' : undefined;
+    const checked = {...review, checked_at: '2028-02-29 11:00:00', item_activity: true,
+      activity: {...activity, kind, offer: offer(kind), phase: '生效中'},
+      overlaps: [{...peer, kind: other, offer: offer(other), phase: '待生效'},
+        {...peer, id: 'P4', kind, phase: '审核中', shared_count: 0}], duplicate_check};
+    reply({...job, brand, result: {...result, review: checked}});
+    expect((await jobRequest(brand, 'get', binding, signal)).result?.review).toEqual(checked);
+  }
+});
+
+it('缺少核对时间沿用同类校验，不能把新版跨类型回执误作旧版，也不接收未知组合', () => {
+  const checked = {...review, checked_at: '2028-02-29 11:00:00', item_activity: true, duplicate_check,
+    activity: {...activity, kind: 0}, overlaps: [{...peer, kind: 2}]};
+  expect(readBrowserReview(checked, 'P1', 2)).toEqual(checked);
+  const other = {...checked, item_activity: false, overlaps: [{...peer, kind: 0}]};
+  expect(readBrowserReview(other, 'P1', 2)).toEqual(other);
+  for (const invalid of [
+    ...[false, null, 'true', 1, undefined].map(item_activity => ({item_activity})),
+    {duplicate_check: undefined}, {duplicate_check: null}, {duplicate_check: {...duplicate_check, matches: []}},
+    ...[undefined, null, 123, '', '2028-02-29T11:00:00Z', '2028-02-30 11:00:00'].map(checked_at => ({checked_at})),
+    ...[1, 3, 6].flatMap(kind => [{activity: {...activity, kind}}, {overlaps: [{...peer, kind}]}]),
+    ...[...[1, null, '', '已终止'].map(phase => ({phase})),
+      ...[null, 0, '', ' ', '满减\n', 'a\u0080', '价'.repeat(161)].map(offer => ({offer}))]
+      .flatMap(fields => [{activity: {...checked.activity, ...fields}}, {overlaps: [{...checked.overlaps[0], ...fields}]}]),
+  ]) expect(() => readBrowserReview({...checked, ...invalid}, 'P1', 2)).toThrow();
+  for (const item_activity of [null, 'true', 1, undefined]) {
+    expect(() => readBrowserReview({...other, item_activity}, 'P1', 2)).toThrow();
+  }
+  const max = {...checked.activity, offer: '价'.repeat(160)};
+  expect(readBrowserReview({...checked, activity: max}, 'P1', 2).activity).toEqual(max);
+});
+
+it('新版可跨同店商品促销子类，排除两种运费、未知类别和不完整的范围证据', () => {
+  const current = {...review, activity:{...activity,sub_type:'ITEM_ACTIVITY',kind:3}, item_activity:true,
+    checked_at:activity.start, duplicate_check, overlaps:[{...peer,sub_type:'BINDING_ACTIVITY',kind:2}]};
+  for (const sub_type of ['ITEM_ACTIVITY','BINDING_ACTIVITY','FULL_FREE_ACTIVITY','OPTIONALLY_ACTIVITY',
+      'EXCHANGE_ACTIVITY','SINGLE_PRODUCT_ACTIVITY','LINEATION_ACTIVITY']) {
+    const other = {...current,overlaps:[{...peer,kind:sub_type==='ITEM_ACTIVITY'?5:7,sub_type}]};
+    expect(readBrowserReview(other,'P1',2)).toEqual(other);
+    const reverse = {...current,activity:{...activity,sub_type},item_activity:sub_type==='ITEM_ACTIVITY'};
+    expect(readBrowserReview(reverse,'P1',2)).toEqual(reverse);
+  }
+  for (const invalid of [
+    {item_activity:false},{item_activity:undefined},{checked_at:undefined},{activity:{...activity,kind:2}},
+    {overlaps:[peer]}, {activity:{...activity,sub_type:'BINDING_ACTIVITY'}},
+    ...[{sub_type:'CARRIAGE_ACTIVITY'},{sub_type:'UNKNOWN'},{sub_type:null},{sub_type:'ITEM_ACTIVITY',kind:6},
+      {sub_type:'ITEM_ACTIVITY',kind:7},{sub_type:'ITEM_ACTIVITY',kind:-1}].flatMap(delta=>
+        [{overlaps:[{...peer,...delta}]},{activity:{...activity,...delta},item_activity:delta.sub_type==='ITEM_ACTIVITY'}]),
+  ]) expect(()=>readBrowserReview({...current,...invalid},'P1',2)).toThrow();
+});
+
+it('促销时段只核已参加商品，允许同款跨时段，拒绝错配、漏报和重复编码', async () => {
+  const first={value:'2/29-2/29',status:'MATCH',codes:['A']};
+  const missing={value:'',status:'NOT_PROVIDED',codes:['B']};
+  const period_check=[first,missing,{value:'稍后确认',status:'UNCONFIRMED',codes:['B']},
+    {value:'2/28-2/29',status:'MISMATCH',codes:['A','B']}];
+  reply({...job,result:{...result,review:{...review,period_check}}});
+  expect((await jobRequest('HCO','get',binding,signal)).result?.review?.period_check).toEqual(period_check);
+  for (const bad of [null,'',[],[null],[first],[first,missing,first],
+    ...[{value:null},{value:''},{status:'NOT_PROVIDED'},{status:'PASS'},{codes:null},{codes:[]},
+      {codes:['A','A']},{codes:['A B']},{codes:['#A']},{codes:['A','C']}].map(delta=>[{...first,...delta},missing])]) {
+    reply({...job,result:{...result,review:{...review,period_check:bad}}});
+    await expect(jobRequest('HCO','get',binding,signal)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+  const row={...result.sheets[0],status:'MISMATCH',matched_count:1,missing_in_activity:['X'],extra_in_activity:['B']};
+  for (const code of ['X','B']) {
+    reply({...job,result:{...result,sheets:[row],review:{...review,period_check:[{...first,codes:[code]}]}}});
+    await expect(jobRequest('HCO','get',binding,signal)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+  const other={...row,sheet_name:'另一表',extra_in_activity:['A']};
+  reply({...job,result:{...result,sheets:[row,other],review:{...review,period_check:[first,missing]}}});
+  expect((await jobRequest('HCO','get',binding,signal)).result?.review?.period_check).toEqual([first,missing]);
+  const empty={...row,matched_count:0,missing_in_activity:['X','Y'],extra_in_activity:['A','B']};
+  reply({...job,result:{...result,sheets:[empty],review:{...review,period_check:[]}}});
+  expect((await jobRequest('HCO','get',binding,signal)).result?.review?.period_check).toEqual([]);
+});
+
+it('拒绝同类核验回执中遗漏、错配、重复或跨类型的活动和共同商品', async () => {
   for (const invalid of [
     {duplicate_check: null}, {duplicate_check: {}}, {list_total: 2},
     {overlaps: [{...peer, kind: 2}]}, {overlaps: [{...peer, shared_count: 0}]},

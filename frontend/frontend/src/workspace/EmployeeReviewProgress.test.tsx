@@ -10,7 +10,7 @@ const item=(state:string)=>({state,review_outcome:'FAIL',collection:{state:'RUNN
   phase:'PRODUCTS',products:{records:15,total:300}}} as ReviewCollection);
 afterEach(()=>{cleanup();sessionStorage.clear();vi.useRealTimers();vi.resetAllMocks();});
 
-it.each([['QUEUED','等待浏览器插件接单'],['WAITING_FOR_USER','先锋工作台完成登录'],['INCOMPLETE','复查结论待核实'],['FAILED','执行失败']])('插件复查按实际状态展示 %s',async(state,label)=>{
+it.each([['QUEUED','等待浏览器插件接单'],['WAITING_FOR_USER','Pioneer 工作台完成登录'],['INCOMPLETE','复查结论待核实'],['FAILED','执行失败']])('插件复查按实际状态展示 %s',async(state,label)=>{
   vi.mocked(readReviewCollection).mockResolvedValue({...item(state),execution_device:'browser',execution_id:'exec'});
   await act(async()=>{render(<EmployeeReviewProgress {...props} expires={Date.now()-1}/>);});
   expect(screen.getByRole('status').textContent).toContain(label);

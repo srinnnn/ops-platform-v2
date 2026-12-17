@@ -55,7 +55,7 @@ function readResult(raw: unknown, job: Binding & {total: number}): BrowserCompar
   const result: BrowserComparison = {sheets, total: job.total};
   if (raw.review !== undefined) {
     requireValid(sheets[0].backend_unique_count === job.total);
-    result.review = readBrowserReview(raw.review, job.activity_id, job.total);
+    result.review = readBrowserReview(raw.review, job.activity_id, job.total, sheets);
   }
   return result;
 }

@@ -39,7 +39,7 @@ async function popup(t,initial) {
     click:async ok=>{desk=ok;get('history').click();await settle();}};
 }
 
-test('初始展示连接状态，先锋已打开不等于已登录',async t=>{
+test('初始展示连接状态，Pioneer 已打开不等于已登录',async t=>{
   const p=await popup(t,{stage:'IDLE',pioneerOpen:true,deskOnline:false});
   assert.equal(p.text('pioneer'),'已打开 · 登录待核实');
   assert.equal(p.text('desk'),'未连接');
@@ -116,7 +116,7 @@ test('仅在核实后显示阶段结果，完成时不虚报无差异，空闲�
   assert.match(p.text('connection'),/中台工作台/);
   assert.match(p.text('pioneer'),/登录待核实/);
   await p.show({stage:'IDLE',deskOnline:true,pioneerOpen:false});
-  assert.match(p.text('connection'),/登录先锋/);
+  assert.match(p.text('connection'),/登录 Pioneer/);
   assert.equal(p.text('pioneer'),'未打开');
 });
 

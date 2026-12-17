@@ -19,7 +19,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   identify(message.brand,message.activityId,AbortSignal.timeout(15000)).then(
     ()=>reply({ready:true}),
     error=>reply(error.code==='LOGIN_REQUIRED' ? {ready:false} :
-      {denied:true,message:'未能核实活动编号、店铺权限或商品范围，请检查先锋中的活动。'}));
+      {denied:true,message:'未能核实活动编号、店铺权限或商品范围，请检查 Pioneer 中的活动。'}));
   return true;
 });
 

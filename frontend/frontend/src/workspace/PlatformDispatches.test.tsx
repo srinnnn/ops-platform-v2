@@ -223,7 +223,7 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
   fireEvent.click(screen.getByText('其他状态'));
   fireEvent.change(screen.getByRole('combobox',{name:'其他任务状态'}),{target:{value:'cancelled'}});
   await waitFor(()=>expect(query).toHaveBeenLastCalledWith('/me/platform-tasks?brand_id=brand&status=cancelled',expect.any(Object)));
-  expect(screen.getByText('其他状态 · 已取消')).toBeTruthy();
+  expect(screen.getByText('其他状态 · 已取消或计划未派发')).toBeTruthy();
   expect(filters.every(button=>button.getAttribute('aria-pressed')==='false')).toBe(true);
   fireEvent.click(filters[0]);
   await waitFor(()=>expect(query).toHaveBeenLastCalledWith('/me/platform-tasks?brand_id=brand',expect.any(Object)));

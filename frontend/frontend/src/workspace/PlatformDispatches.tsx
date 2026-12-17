@@ -21,7 +21,7 @@ function taskAction(state:string){
 const historyTabs = [['','全部'],['completed','已完成'],['failed','失败'],['unknown','未知结果']] as const;
 const otherHistoryStatuses = [
   ['pending','待执行'],['running','执行中'],['waiting','等待确认'],
-  ['cancelling','正在取消'],['cancelled','已取消'],['expired','已过期'],
+  ['cancelling','正在取消'],['cancelled','已取消或计划未派发'],['expired','已过期'],
 ] as const;
 
 export default function PlatformDispatches({brand,brands,apps,ready=true,planned=false,searchable=false,moduleId,focusRequest,reviewBrands}:{

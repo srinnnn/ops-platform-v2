@@ -16,6 +16,31 @@ const app={application_id:row.application_id,module_id:'P4',active:true,revision
 const task={...row,employee_id:'owner',shop_id:'synthetic-shop',standard_sha256:'b'.repeat(64),state:'COMPLETED'};
 beforeEach(()=>{localStorage.clear();vi.mocked(reviewRequest).mockResolvedValue(task);vi.mocked(reviewSettingsConfirmed).mockResolvedValue(true);});
 afterEach(()=>{cleanup();vi.resetAllMocks();});
+it.each([
+  ['842552234f8c9496f6c55ba2359ae221','p4-rapido-review'],
+  ['b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification'],
+  [row.brand_id,row.application_id],
+])('原计划被系统阻止，品牌详情保留执行编号且不误报本人取消 %s', (brand_id,application_id)=>{
+  const blocked={...row,brand_id,application_id,state:'CANCELLED',schedule_status:'BLOCKED' as const};
+  render(<EmployeeTaskDetail row={blocked} brands={[]} apps={[{...app,application_id}]}/>);
+  expect(screen.getByText(/计划未派发/)).toBeTruthy();
+  expect(screen.getByText(row.execution_id)).toBeTruthy();
+  expect(screen.queryByText(/已取消/)).toBeNull();
+  expect(reviewRequest).not.toHaveBeenCalled();
+  expect(child).not.toHaveBeenCalled();
+});
+it('无查看权限不展示未派发计划内容',()=>{
+  render(<EmployeeTaskDetail row={{...row,state:'CANCELLED',schedule_status:'BLOCKED'}} brands={[]} apps={[]}/>);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(screen.queryByText(row.execution_id)).toBeNull();
+  expect(reviewRequest).not.toHaveBeenCalled();
+});
+it('员工本人取消仍读取原品牌任务',async()=>{
+  vi.mocked(reviewRequest).mockResolvedValue({...task,state:'CANCELLED'});
+  render(<EmployeeTaskDetail row={{...row,state:'CANCELLED'}} brands={[]} apps={[app]}/>);
+  await screen.findByRole('region',{name:'原三品牌结果'});
+  expect(screen.queryByText(/计划未派发/)).toBeNull();
+});
 it('原任务抽屉按真实execution打开既有三品牌结果组件',async()=>{
   render(<EmployeeTaskDetail row={row} brands={[]} apps={[app]}/>);
   await screen.findByRole('region',{name:'原三品牌结果'});

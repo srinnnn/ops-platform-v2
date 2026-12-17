@@ -51,10 +51,17 @@ function RitualsDetail({row,apps}:DetailProps){
       openTask={row.task_id} expectedExecution={row.execution_id} onDenied={handleDenied}/>
   </React.Suspense>;
 }
-function ExpiredReview({row,apps}:DetailProps){
+const blockedPlanMessage='计划未派发，请核对原计划的账号授权、设备和有效期。';
+function UnstartedReview({row,apps}:DetailProps){
   const {user}=useAuth();
   const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
   if(!user?.employee_id||!app?.actions.includes('view'))return <p role="alert">当前账号无权查看此任务。</p>;
+  if(dispatchBlocked(row))return <section aria-label="未派发的复查任务">
+    <p>{row.display_name??row.task_id}</p>
+    <p>{blockedPlanMessage}</p>
+    <dl className="dw-dispatch-detail"><dt>执行编号</dt><dd>{row.execution_id}</dd></dl>
+    <ReviewNotifications execution={row.execution_id}/>
+  </section>;
   const canWrite=['execute','file.upload'].every(a=>app.actions.includes(a));
   return <section aria-label="已过期的复查任务">
     <p>{row.display_name??row.task_id}</p>
@@ -65,9 +72,11 @@ function ExpiredReview({row,apps}:DetailProps){
 }
 export default function EmployeeTaskDetail(props:DetailProps){
   const {brand_id,application_id,state}=props.row;
+  if(dispatchBlocked(props.row)&&(registeredReviewTool(brand_id,application_id)||isRituals(brand_id,application_id)))
+    return <UnstartedReview {...props}/>;
   if(state==='EXPIRED'&&(registeredReviewTool(brand_id,application_id)||
     (application_id==='p4-anf-hco-review'&&['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id))))
-    return <ExpiredReview {...props}/>;
+    return <UnstartedReview {...props}/>;
   if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
   if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
@@ -112,7 +121,7 @@ function CoreTaskDetail({row, brands, apps}: {
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
     <dt>状态</dt><dd>{dispatchBlocked(detail)||(detail.state==='CANCELLED'&&dispatchBlocked(row))
-      ? '计划未派发，请核对原计划的账号授权、设备和有效期。'
+      ? blockedPlanMessage
       : detail.application_id===reviewApplication && detail.module_id==='P4'
       ? <ReviewDeviceState key={detail.execution_id} detail={detail} setEmployeeExecution={setEmployeeExecution}/> : dispatchLabel(detail.state)}</dd>
     <dt>品牌</dt><dd>{brand ? brandName(brand) : detail.brand_id}</dd>

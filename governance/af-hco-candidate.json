@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "09004f0fbd0cc4a7776557c6163861ab40cc81b3",
-  "source_commit": "09004f0fbd0cc4a7776557c6163861ab40cc81b3",
-  "source_tree_id": "8005db9934b61facbd6fc57ef7093cfb375f88d1",
+  "source_ref": "d4bae13cf1730a2e359dfc662965c38cdc9c4041",
+  "source_commit": "d4bae13cf1730a2e359dfc662965c38cdc9c4041",
+  "source_tree_id": "d8f0a0e57be1c64584ee59b3f46cf5367fec651e",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "187a60d936af7057fbeb40bb5f195b70b3d38e14",
+      "source_tree_id": "0750654b4bf08066a6b849b132d6802a0185f785",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -7955,7 +7955,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.test.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.test.tsx",
       "mode": "100644",
-      "git_object_id": "87efa23fdc29b1e47b18342ea30389d1298aacf8",
+      "git_object_id": "b30da11dd8216ff1685add838b059b73a94046c8",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7964,7 +7964,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.tsx",
       "mode": "100644",
-      "git_object_id": "738d2a426c79e7ca7af07731314cb8eb2576e531",
+      "git_object_id": "8ad2e81205aacec1de8d34379edb1b294250a4ec",
       "company_mode": null,
       "company_git_object_id": null
     },

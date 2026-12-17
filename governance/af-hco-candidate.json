@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "96309b3f5823c4b79bf710081290cbbde7592ad7",
-  "source_commit": "96309b3f5823c4b79bf710081290cbbde7592ad7",
-  "source_tree_id": "a5eacd3efba166ca24d399b5a075f9c63b9af7b1",
+  "source_ref": "b344f626d6fa680d3f7cbda18298f84f004d9edd",
+  "source_commit": "b344f626d6fa680d3f7cbda18298f84f004d9edd",
+  "source_tree_id": "1fb392d5ae70aab3d6cd6229d74dac2be95c14d2",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "b4cc58d2772ea4ae4c9513a7cf0f964d28c82bdb",
+      "source_tree_id": "844c6000734c2f4eb0f69c688360226a8fcc4f5f",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -6128,7 +6128,7 @@
       "path": "frontend/frontend/src/api/anfReviewSubmission.ts",
       "component_path": "frontend/src/api/anfReviewSubmission.ts",
       "mode": "100644",
-      "git_object_id": "d057877abcbe5cd3db9e0958511b5760f6bff732",
+      "git_object_id": "449960b493a9b0aae1125910505afd327a677450",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7955,7 +7955,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.test.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.test.tsx",
       "mode": "100644",
-      "git_object_id": "b30da11dd8216ff1685add838b059b73a94046c8",
+      "git_object_id": "6a888ff1fe23d5c93230b5191551aed84166308f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7964,7 +7964,7 @@
       "path": "frontend/frontend/src/workspace/AnfReviewPreparation.tsx",
       "component_path": "frontend/src/workspace/AnfReviewPreparation.tsx",
       "mode": "100644",
-      "git_object_id": "8ad2e81205aacec1de8d34379edb1b294250a4ec",
+      "git_object_id": "eab410f91424107b19ccfb6fd5e358fb13f3b259",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8594,7 +8594,7 @@
       "path": "frontend/frontend/src/workspace/TaskLaunch.tsx",
       "component_path": "frontend/src/workspace/TaskLaunch.tsx",
       "mode": "100644",
-      "git_object_id": "6cde9606677bf3cd917fc44820c5639744ab7c12",
+      "git_object_id": "da77e725ee02e5874de3475664ad3c0cfcbbe02b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8990,7 +8990,7 @@
       "path": "frontend/frontend/src/workspace/task-create-modal.css",
       "component_path": "frontend/src/workspace/task-create-modal.css",
       "mode": "100644",
-      "git_object_id": "0244215ddfd24ef5c22d4628c465aad6ca0c1b47",
+      "git_object_id": "1fd597e53d75d5abf185cb082c1ffc4df2cf768b",
       "company_mode": null,
       "company_git_object_id": null
     },

@@ -9,7 +9,8 @@ import {ApiError} from '../api/core';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {readReviewCollection, type ReviewCollection} from '../api/reviewCollections';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
-import AnfBrowserComparison from './AnfBrowserComparison';
+import {registerBrowserStart} from '../api/anfBrowserJobs';
+import {checkBrowserPlugin} from './AnfBrowserComparison';
 import {canLaunchManually} from './reviewStartStatus';
 import {pilotLaunchUrl, pilotScope} from './pilotHandoff';
 import type {NotificationPreference} from '../api/taskNotifications';
@@ -24,11 +25,11 @@ const workbookSteps = {
 };
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '暂时无法核对，请保留原任务后重试。';
-type Props = {quick?:boolean; scope: AnfScope; taskName: string; plannedTime: string | null; notification?: NotificationPreference;
+type Props = {device?:'browser'|'computer'; scope: AnfScope; taskName: string; plannedTime: string | null; notification?: NotificationPreference;
   suspended?: boolean; onBack:()=>void; onDenied:(cause: unknown)=>void; onSubmitted?:()=>void;
   preset?:AnfReviewPreset;onSaveTemplate?:(preset:AnfReviewPreset)=>void};
 
-export default function AnfReviewPreparation({quick=false,scope,taskName,plannedTime,notification,suspended=false,onBack,onDenied,onSubmitted,preset,onSaveTemplate}: Props) {
+export default function AnfReviewPreparation({device='computer',scope,taskName,plannedTime,notification,suspended=false,onBack,onDenied,onSubmitted,preset,onSaveTemplate}: Props) {
   const [file,setFile] = useState<File|null>(null);
   const [verified,setInspection] = useState<AnfInspection>();
   const [draftSheets,setDraftSheets] = useState<AnfInspection['sheets']>();
@@ -36,8 +37,7 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
   const [selection,setSelection] = useState<AnfSelection>(emptySelection);
   const [activity,setActivity] = useState('');
   const [preview,setPreview] = useState<AnfPreview>();
-  const [comparing,setComparing] = useState(false);
-  const [officialOpen,setOfficialOpen] = useState(false);
+  const browser=device==='browser';
   const [filterSheet,setFilterSheet] = useState('');
   const [filterColumn,setFilterColumn] = useState('');
   const [filterValues,setFilterValues] = useState<AnfFilterValues>();
@@ -66,12 +66,20 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
   const uploadingOriginal = useRef(false);
   const permissionCheck = useRef<Promise<void>|null>(null);
   const scopeKey = JSON.stringify(scope);
-  const canCompare = Boolean(preview?.preparation && preview.preview_sha256 && !pending && !task && !plannedTime);
-  const quickReview = quick && !plannedTime && !preset && !pending && !task;
-  const [simple, setSimple] = useState(false);
-  const showOfficial = !quickReview && (!canCompare || officialOpen);
+  const autoRead = browser && !pending && !task;
+  const [connected,setConnected]=useState<boolean>();
   useEffect(()=>{
-    if(!preview?.preparation||pending||suspended||!showOfficial)return;
+    if(!autoRead || suspended)return;
+    const controller=new AbortController();
+    setConnected(undefined);
+    checkBrowserPlugin(controller.signal).then(value=>{
+      if(!controller.signal.aborted)setConnected(value);
+    }).catch(()=>{if(!controller.signal.aborted)setConnected(false);});
+    return ()=>controller.abort();
+  },[autoRead,suspended,scopeKey]);
+  const [simple, setSimple] = useState(false);
+  useEffect(()=>{
+    if(!preview?.preparation||pending||suspended||browser)return;
     const controller=new AbortController();
     setComputers(undefined);setComputerError(false);setSelectedId('');
     reviewComputers(scope,controller.signal).then(items=>{
@@ -82,9 +90,11 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
       if(available.length===1)setSelectedId(available[0].binding_id);
     }).catch(()=>{if(!controller.signal.aborted){setComputerError(true);setComputers([]);}});
     return ()=>controller.abort();
-  },[scopeKey,preview,plannedTime,pending,suspended,refresh,showOfficial]);
+  },[scopeKey,preview,plannedTime,pending,suspended,refresh,browser]);
   const selectedComputer=computers?.find(item=>item.binding_id===selectedId);
-  const needsComputer=Boolean(preview?.preparation&&!selectedComputer);
+  const unsupportedPreview=browser && preview && (preview.preparation?.original_state!=='VERIFIED' || !preview.preview_sha256)
+    ? '中台未确认原表范围，无法交给插件执行。请重新读取原表并核实中台版本。' : undefined;
+  const needsComputer=Boolean(!browser&&preview?.preparation&&!selectedComputer);
   useEffect(()=>{
     try {const journal=getPendingAnfSubmission(scope);setPending(Boolean(journal));
       submissionKey.current=journal?.key??null;
@@ -116,13 +126,13 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
     setSimple(false);
     try {
       const result = await prepareAnfWorkbook(scope,source,signal,sheets=>{
-        if (!signal.aborted && !preset && !verified && !quickReview) setDraftSheets(sheets);
+        if (!signal.aborted && !preset && !verified && !autoRead) setDraftSheets(sheets);
       },stage=>{if (!signal.aborted) setWorkbookStep(stage);});
       signal.throwIfAborted();
       setInspection(result);
       applyPreset(result);
       const [sheet] = result.sheets;
-      if (!quickReview || result.sheets.length !== 1 || !sheet.valid ||
+      if (!autoRead || preset || result.sheets.length !== 1 || !sheet.valid ||
           sheet.price_flag_options.length !== 1 || sheet.price_flag_options[0].value !== 'RL' ||
           !sheet.price_flag_options[0].count || !result.preparation) return;
       const defaults: AnfSelection = {...emptySelection(), sheets:[sheet.name],
@@ -168,8 +178,8 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
   const selectedSheet = validSheets.find(sheet=>sheet.name===filterSheet);
   const filter = sheetFilter(filterSheet);
   const chosen = selectedSheet?.headers.find(column=>String(column.index)===filterColumn);
-  const frozen = (busy && !draftSheets) || comparing || suspended || pending;
-  const launchScope = !busy && !suspended && !registered && !intent.current && task?.state==='QUEUED' && metadataReady &&
+  const frozen = (busy && !draftSheets) || suspended || pending;
+  const launchScope = task?.execution_device!=='browser' && !busy && !suspended && !registered && !intent.current && task?.state==='QUEUED' && metadataReady &&
     facts && facts.execution_id===task.execution_id && canLaunchManually(facts)
     ? pilotScope(scope.brand_id,scope.application_id,task.task_id) : null;
   const configuredSheets = [...selection.sheets,...(selection.baseline_sheet?[selection.baseline_sheet]:[])];
@@ -201,14 +211,16 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
     if((journal?.key??null)!==submissionKey.current)throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
     if (!journal) {
       if (!preview || !/^P[0-9]+$/.test(activity)) throw new Error('请先核对活动编号和原表范围。');
+      if(unsupportedPreview) throw new Error(unsupportedPreview);
       if(needsComputer||selectedComputer&&Date.parse(selectedComputer.expires_at)<=Date.now())
         throw new Error('请刷新执行电脑列表并核对本次执行电脑。');
       const parameters={...selection,activity_id:activity};
-      journal=plannedTime
-        ?await startAnfSubmission(scope,file,parameters,new Date(plannedTime).toISOString(),preview)
-        :await startAnfSubmission(scope,file,parameters,undefined,preview);
+      const due=plannedTime ? new Date(plannedTime).toISOString() : undefined;
+      journal=browser
+        ?await startAnfSubmission(scope,file,parameters,due,preview,'browser')
+        :await startAnfSubmission(scope,file,parameters,due,preview);
       submissionKey.current=journal.key;
-      if(preview.preparation&&selectedComputer){
+      if(!browser&&preview.preparation&&selectedComputer){
         if(preview.preparation.task_id!==journal.task_id||preview.preparation.key!==journal.key)
           throw new Error('原表与任务记录不符，请返回原任务核对。');
         intent.current={scopeKey,key:journal.key,taskId:journal.task_id,computer:selectedComputer};
@@ -221,6 +233,7 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
       settings=await prepareAnfTaskMetadata(scope,journal.key,taskName,notification);
     }
     if (!signal.aborted) setMetadata(settings);
+    const submittedDevice=journal.execution_device;
     const current = await resumeAnfSubmission(scope,file,signal,journal.key,async receipt=>{
       uploadingOriginal.current=true;
       try {
@@ -229,14 +242,37 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
         signal.throwIfAborted();
         return uploaded;
       } finally {uploadingOriginal.current=false;}
+    }).catch(cause=>{
+      if(submittedDevice==='browser' && cause instanceof ApiError &&
+        (cause.code==='INVALID_RESPONSE' || cause.status===400 || cause.status===422)){
+        throw new Error('中台未确认浏览器插件执行。请核对原任务和中台版本，不要重复创建。');
+      }
+      throw cause;
     });
+    if (current.execution_device!==submittedDevice)
+      throw new Error('原任务的执行设备不一致，请核对原任务，不要重复创建。');
     if (!signal.aborted) setTask(current);
     if (!current.execution_id) throw new Error(current.schedule_rejection?'原排期未生效，请修正原任务的计划时间。':'尚未查到原任务的执行记录，请保留原任务。');
     await confirmAnfTaskMetadata(scope,journal.key,current.execution_id,signal);
     await readFacts(current,signal);
     signal.throwIfAborted();
     const confirmed=intent.current;
-    if(confirmed&&!confirmed.registered){
+    const browserTask=current.execution_device==='browser';
+    if(browserTask){
+      const latest=getPendingAnfSubmission(scope);
+      if(confirmed||!latest||latest.key!==journal.key||latest.execution_device!=='browser'||latest.task_id!==current.task_id||latest.execution_id!==current.execution_id)
+        throw new Error('原任务记录已变化，请回到原任务核对。');
+      try {
+        await registerBrowserStart(scope,current,settings.name.display_name,signal);
+      } catch(cause) {
+        signal.throwIfAborted();
+        if(cause instanceof ApiError && ![401,403].includes(cause.status))
+          throw new Error('任务已创建，插件执行登记待确认。请核对原任务的自动执行登记，不要重复创建。');
+        throw cause;
+      }
+      signal.throwIfAborted();
+      setRegistered(true);
+    } else if(confirmed&&!confirmed.registered){
       const latest=getPendingAnfSubmission(scope);
       if(confirmed.scopeKey!==scopeKey||confirmed.key!==journal.key||confirmed.taskId!==current.task_id||
         latest?.key!==journal.key||latest.task_id!==current.task_id||latest.execution_id!==current.execution_id||
@@ -267,37 +303,43 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
       setFacts(value=>value?.start_status==='MANUAL'?{...value,start_status:'AUTO'}:value);
     }
     setMetadataReady(true);
-    if(onSubmitted&&(confirmed||preview&&!preview.preparation)){
+    if(onSubmitted&&(browserTask||confirmed||preview&&!preview.preparation)){
       await archiveCompletedAnfSubmission(scope,{key:journal.key,task_id:current.task_id,execution_id:current.execution_id});
       if(!signal.aborted)onSubmitted();
     }
   }
   return <section className="anf-review-preparation" aria-label="AF和HCO复查准备">
     <header className="dw-home-section-heading"><h3>{scope.brand_id==='e4df136a99874a164cf5910e8f8921c9'?'AF':'HCO'} 活动复查</h3>
-      <button type="button" className="dw-button" disabled={busy||comparing} onClick={onBack}>返回任务设置</button></header>
-    <p>{quickReview ? '上传原表后自动核对范围。确认创建后由插件立即执行，不发送提醒。' : metadata?.name.display_name??taskName}</p>
-    {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。{!intent.current&&'恢复记录不会新增自动执行授权。'}</p>}
-    <fieldset disabled={busy||comparing||suspended||Boolean(task)} className="anf-review-file">
+      <button type="button" className="dw-button" disabled={busy} onClick={onBack}>返回任务设置</button></header>
+    <p>{metadata?.name.display_name??taskName}</p>
+    {autoRead && <p className="task-create-note" role="status">
+      {connected===undefined?'正在检查浏览器插件…':connected?'浏览器插件已连接。':<>
+        暂未连接浏览器插件，任务创建后会等待接单。请启用或<a href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和先锋工作台。
+      </>}
+      {plannedTime?'请在计划时间前登录中台和先锋，并保持工作台打开。':'请保持中台和先锋工作台打开并登录。'}
+    </p>}
+    {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。恢复时沿用原任务的执行设备。</p>}
+    <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
       <legend>复查原表</legend>
       <div className="dw-task-scope"><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
         const selected = event.target.files?.[0]??null;
-        if (selected && !pending && !quickReview) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
+        if (selected && !pending && !autoRead) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
         setSimple(false);
-        if (selected && quickReview) void run(signal=>readOriginal(selected,signal),'checking');
+        if (selected && autoRead) void run(signal=>readOriginal(selected,signal),'checking');
         setFile(selected);setInspection(undefined);setPreview(undefined);setFilterValues(undefined);
         if (!pending) {setSelection(emptySelection());setFilterSheet('');setFilterColumn('');}
       }}/></label></div>
-      {!pending && (!quickReview || file && !inspection && !busy) &&
+      {!pending && (!autoRead || file && !inspection && !busy) &&
         <button type="button" className="dw-button" disabled={!file}
           onClick={()=>{if (file) void run(signal=>readOriginal(file,signal),'checking');}}>读取原表</button>}
     </fieldset>
     {busy && readingWorkbook.current && <WorkbookProgress step={workbookStep} canSelect={Boolean(draftSheets)}/>}
-    {quickReview && simple && <div className="dw-task-scope">
-      <label>活动编号<input value={activity} disabled={busy||suspended||comparing}
+    {autoRead && simple && <div className="dw-task-scope">
+      <label>活动编号<input value={activity} disabled={busy||suspended}
         onChange={event=>setActivity(event.target.value.trim().toUpperCase())}
         placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
       <span>已选 {selection.sheets[0]} · 价格标记 RL</span>
-      <button type="button" className="dw-button" disabled={busy||suspended||comparing}
+      <button type="button" className="dw-button" disabled={busy||suspended}
         onClick={()=>{setSimple(false);setPreview(undefined);}}>调整原表范围</button>
     </div>}
     {!pending && inspection && !simple && <fieldset disabled={frozen} className="anf-review-fields">
@@ -346,10 +388,9 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
             if (chosen) replaceFilter({...filter,columns:[...filter.columns,{column_index:chosen.index,values:pickedValues}]});
           }}>应用筛选</button></>}
       </details>}
-      <button type="button" className="dw-button" disabled={busy||comparing||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
+      <button type="button" className="dw-button" disabled={busy||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
         if (!file) return;
         setPreview(undefined);
-        setOfficialOpen(false);
         const result = await previewAnfWorkbook(scope,file,selection,signal,inspection?.preparation);
         if (!signal.aborted) setPreview(result);
       },'preview')}>核对原表范围</button>
@@ -359,15 +400,8 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
       <tbody>{preview.sheets.map(sheet=><tr key={sheet.sheet_name}><th scope="row">{sheet.sheet_name}</th><td>{sheet.data_rows}</td><td>{sheet.matched_rows}</td>
         <td>{sheet.unique_count}</td><td>{sheet.is_baseline?'是':'—'}</td></tr>)}</tbody></table></div>
       <p>{preview.additive_checked?'累计新增口径已核对。':'本次不使用累计基准。'}</p></section>}
-    {preview && canCompare &&
-      <AnfBrowserComparison scope={scope} preview={preview} activityId={activity} busy={busy} suspended={suspended}
-        taskName={quickReview ? (scope.shop_id==='ANF0S01'?'AF':'HCO')+' 活动复查 '+activity : taskName} onRunning={setComparing} onDenied={onDenied} onSubmitted={onSubmitted}
-        onFailed={reason=>{setSimple(false);setPreview(undefined);setInspection(undefined);setFilterValues(undefined);setError(reason);}}/>}
-    {!quickReview&&canCompare&&!comparing&&<button type="button" className="dw-button" aria-expanded={officialOpen}
-      disabled={busy||suspended} onClick={()=>setOfficialOpen(open=>!open)}>
-      {officialOpen?'收起员工机选项':'使用员工机创建正式复查任务'}</button>}
-    {showOfficial&&preview?.preparation&&!pending&&!comparing&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
-      <legend>正式复查 · 员工机执行</legend>
+    {!browser&&preview?.preparation&&!pending&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
+      <legend>员工机执行</legend>
       {!computers?<p role="status">正在核对本人已绑定的电脑…</p>:<>
         {computers.length>1&&<label>选择执行电脑<select value={selectedId} onChange={event=>setSelectedId(event.target.value)}>
           <option value="">请选择本次执行电脑</option>
@@ -379,12 +413,13 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
         <button type="button" className="dw-button" onClick={()=>{setComputers(undefined);setRefresh(value=>value+1);}}>刷新电脑列表</button>
       </>}
     </fieldset>}
+    {unsupportedPreview && <p role="alert">{unsupportedPreview}</p>}
     {error && <p role="alert">{error}</p>}
-    {busy && !readingWorkbook.current && <p role="status">{intent.current&&!registered?'正在核对任务并登记自动执行，请勿关闭网页。':'正在核对原表或原任务…'}</p>}
-    {!task && !comparing && (showOfficial||(!quickReview&&onSaveTemplate)) && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
-      {showOfficial&&<button type="button" className="dw-button anf-review-submit" disabled={busy||comparing||suspended||!file||
-      (!pending&&(needsComputer||!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button>}</footer>}
-    {task && <section aria-label="本次复查任务">{!facts&&<h4>任务 {task.task_id}</h4>}
+    {busy && !readingWorkbook.current && <p role="status">{(browser||intent.current)&&!registered?'正在核对任务并登记自动执行，请勿关闭网页。':'正在核对原表或原任务…'}</p>}
+    {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
+      <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
+      (!pending&&(Boolean(unsupportedPreview)||needsComputer||!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button></footer>}
+    {task && <section aria-label="本次复查任务">{!facts&&<h4>{metadata?.name.display_name??taskName}</h4>}
       {task.schedule_rejection&&<fieldset disabled={busy||suspended} className="anf-review-fields"><legend>修正计划时间</legend>
         <p>原计划未生效，修改时间后仍使用本任务，不会改为立即执行。</p>
         <label>新的计划时间<input type="datetime-local" value={correctedTime} onChange={event=>setCorrectedTime(event.target.value)}/></label>
@@ -404,11 +439,12 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
         setFacts(undefined);
         const current=await readAnfTask(scope,task.task_id,signal);if (!signal.aborted) setTask(current);await readFacts(current,signal);
       })}>刷新任务</button>
-      {registered&&facts?.start_status==='AUTO'&&<p role="status">已为 {intent.current?.computer.device_name} 登记本次自动执行，请在任务详情查看进度。</p>}
-      {metadataReady && facts && !facts.start_status && ['QUEUED','SCHEDULED'].includes(facts.state) &&
+      {registered&&task.execution_device==='browser'&&<p role="status">已登记浏览器插件执行，请在任务列表查看接单进度，并保持中台和先锋工作台打开。</p>}
+      {registered&&task.execution_device!=='browser'&&facts?.start_status==='AUTO'&&<p role="status">已为 {intent.current?.computer.device_name} 登记本次自动执行，请在任务详情查看进度。</p>}
+      {metadataReady && !registered && facts && !facts.start_status && ['QUEUED','SCHEDULED'].includes(facts.state) &&
         <p role="status">尚未核实执行授权，请刷新任务后再查看。</p>}
       {launchScope && <a className="dw-button" href={pilotLaunchUrl(launchScope)}>打开员工机执行复查</a>}
-      {!metadataReady && !failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(submit)}>{intent.current?.executionId?'核对自动执行登记':'核对任务设置'}</button>}
+      {!metadataReady && !failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(submit)}>{intent.current?.executionId||task.execution_device==='browser'?'核对自动执行登记':'核对任务设置'}</button>}
       {failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(async signal=>{
         const journal=getPendingAnfSubmission(scope);
         if (!journal || journal.task_id!==task.task_id || journal.execution_id!==task.execution_id)
@@ -418,10 +454,10 @@ export default function AnfReviewPreparation({quick=false,scope,taskName,planned
         await submit(signal);
       })}>{failedStep.step==='name'?'重新登记任务名称':'重新登记任务提醒'}</button>}
       </div>
-      {facts && <CollectionDetail task={!metadataReady && facts.start_status==='MANUAL'?{...facts,start_status:undefined}:facts} actorId={scope.employee_id}/>}
+      {facts && <CollectionDetail task={(!metadataReady || task.execution_device==='browser') && facts.start_status==='MANUAL'?{...facts,start_status:undefined}:facts} actorId={scope.employee_id}/>}
       <button type="button" className="dw-button" disabled={busy||suspended||!metadataReady} onClick={()=>void run(async ()=>{
         if(!submissionKey.current||!task.execution_id)throw new Error('原提交记录尚未核实，请保留原任务。');
-        await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});submissionKey.current=null;intent.current=undefined;setRegistered(false);setPending(false);setTask(undefined);setFacts(undefined);setPreview(undefined);setInspection(undefined);setSelection(emptySelection());setFile(null);setMetadata(undefined);setMetadataReady(false);setFailedStep(undefined);
+        await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});submissionKey.current=null;intent.current=undefined;setRegistered(false);setSimple(false);setPending(false);setTask(undefined);setFacts(undefined);setPreview(undefined);setInspection(undefined);setSelection(emptySelection());setFile(null);setMetadata(undefined);setMetadataReady(false);setFailedStep(undefined);
       })}>准备另一项复查</button>
     </section>}
   </section>;

@@ -40,7 +40,10 @@ class CoreReviewDevices:
                 "payload_schema_version": "1.0.0", "payload_ref": tid, "issued_at": task["dispatch_issued_at"],
                 "expires_at": ((due or issued) + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
                 "required_runtime_capabilities": ["review"], "required_agent_version": "1.0.0"}
-        if task.get("operation") == "anf_activity_list":
+        if task.get("execution_device") == "browser":
+            # Older Core installations must reject rather than queue an employee-agent lease.
+            body["task_type"] = "review_browser"
+        elif task.get("operation") == "anf_activity_list":
             body.update(task_type="anf_activity_list", required_runtime_capabilities=["anf_activity_list"],
                         required_agent_version="1.1.0")
         return body

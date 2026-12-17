@@ -1261,6 +1261,14 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		return nil, fail("B2_SECURITY_APPROVAL_REQUIRED", 403)
 	}
 	ex := Execution{ID: newID(), SourceApplication: source, EmployeeID: p.EmployeeID, BrandID: mapString(body, "brand_id"), AccountRef: mapString(body, "target_account_ref"), Kind: mapString(body, "execution_target"), Envelope: body, State: state, Revision: 1, ExpiresAt: expires, CreatedAt: now()}
+	if mapString(body, "task_type") == browserReviewType {
+		if !myReview || !a.releasedReviewScope(ex.BrandID, appID) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		// The browser uses the employee submission contract but cannot be leased
+		// by an employee resource, even if that resource advertises review support.
+		ex.Kind = browserReviewKind
+	}
 	if e := armReauthorize(tx, ex); e != nil {
 		return nil, e
 	}

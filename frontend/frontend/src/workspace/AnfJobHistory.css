@@ -1,0 +1,10 @@
+.anf-review-row { overflow-wrap: anywhere; }
+.anf-review-row > .anf-browser-progress,
+.anf-review-row > .anf-browser-result,
+.anf-review-row > p { grid-column: 1 / -1; margin: 0; min-width: 0; }
+.anf-review-row .anf-browser-note { margin: 4px 0; }
+.anf-review-row .anf-job-actions { justify-content: flex-end; }
+@media (max-width: 760px) {
+  .dw-task-list .anf-review-row.dw-home-task-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .anf-review-row .anf-job-actions { grid-column: 1 / -1; }
+}

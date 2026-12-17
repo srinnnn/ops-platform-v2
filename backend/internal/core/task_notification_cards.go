@@ -52,7 +52,11 @@ func (a *App) sendNotificationCard(ctx context.Context, sender TaskNotificationS
 		if ex.State == "FAILED" || strings.Contains(body, "核对失败") {
 			title = "复查失败"
 		}
-		if link != "" && anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+		if ex.Kind == browserReviewKind {
+			if ex.State == "EXECUTION_COMPLETED" {
+				title = "复查结果待核实"
+			}
+		} else if link != "" && anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 			link = a.Config.PublicOrigin + "/workspace/review-result?brand_id=" + url.QueryEscape(ex.BrandID) + "&task_id=" + url.QueryEscape(task)
 			body = strings.TrimSuffix(body, "\n登录查看："+link)
 		}

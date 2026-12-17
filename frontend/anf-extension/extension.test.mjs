@@ -183,7 +183,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
 
 test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.version, '0.2.1');
   assert.equal(manifest.background.service_worker, 'background.js');
   assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
   assert.deepEqual(manifest.content_scripts, [

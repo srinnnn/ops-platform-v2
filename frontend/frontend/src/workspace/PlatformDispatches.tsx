@@ -1,6 +1,7 @@
 import {taskTitle} from '../api/platformTasks';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
-import AnfJobHistory from './AnfJobHistory';
+import {HistoryItem, useReviewJobs} from './AnfJobHistory';
+import type {Job} from '../api/anfBrowserJobs';
 import {anfApplication} from '../api/anfReview';
 import React,{useEffect,useRef,useState} from 'react';
 import {ApiError,coreRequest} from '../api/core';
@@ -38,7 +39,15 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const [search,setSearch]=useState('');
   const [cursors,setCursors]=useState<string[]>([]);
   const [retry,setRetry]=useState(0);
-  useEffect(()=>{const changed=()=>setRetry(value=>value+1);window.addEventListener(platformTasksChanged,changed);return()=>window.removeEventListener(platformTasksChanged,changed);},[]);
+  useEffect(()=>{
+    const changed=()=>setRetry(value=>value+1);
+    window.addEventListener(platformTasksChanged,changed);
+    window.addEventListener('portal-anf-registered',changed);
+    return ()=>{
+      window.removeEventListener(platformTasksChanged,changed);
+      window.removeEventListener('portal-anf-registered',changed);
+    };
+  },[]);
   useEffect(()=>{const visible=()=>{if(!document.hidden)setRetry(value=>value+1);};document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible);},[]);
   const loadedScope=useRef('');
   const [page,setPage]=useState<DispatchPage|null>(null);
@@ -54,10 +63,25 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const history=!moduleId && !planned && !searchable;
   const reviewBrand=brand==='ac21743329a6a4f80f7be4438c19c5ef'?'HCO':
     brand==='e4df136a99874a164cf5910e8f8921c9'?'ANF':null;
-  const showReviewHistory=history && ready && (!application || application===anfApplication) &&
+  const showReviewHistory=!planned && (!moduleId || moduleId==='P4') && ready && (!application || application===anfApplication) &&
     brands.some(item=>item.brand_id===brand && item.status==='ACTIVE') &&
     visibleApps.some(app=>app.module_id==='P4' && app.application_id===anfApplication &&
       app.actions.includes('execute') && app.actions.includes('file.upload'));
+  const review=useReviewJobs(showReviewHistory ? reviewBrand : null,retry);
+  const reviewOwner=brands.find(b=>b.brand_id===brand);
+  const brandLabel=reviewOwner ? brandName(reviewOwner) : '';
+  const jobs=(review.rows ?? []).filter(job=>!search || [
+    job.task_name, job.activity_id, brandLabel, job.brand==='ANF'?'AF':'HCO', job.brand, '活动复查','浏览器插件',
+  ].some(value=>value.toLowerCase().includes(search.toLowerCase())));
+  const stateOf=(job:Job)=>job.status==='QUEUED'?'pending':job.stage==='LOGIN_REQUIRED'?'waiting':job.status.toLowerCase();
+  // Earlier browser jobs have neither a Core cursor nor a creation timestamp.
+  // Retain their server order on page one, without counting linked executions twice.
+  const standalone=jobs.filter(job=>!job.execution_id);
+  const orphaned=page && !page.next_cursor && !status && !search && !cursor
+    ? jobs.filter(job=>job.execution_id && !page.items.some(row=>row.execution_id===job.execution_id))
+    : [];
+  const reviewItems=cursor?[]:[...standalone.filter(job=>!status || stateOf(job)===status), ...orphaned];
+  const loadingReview=reviewBrand && showReviewHistory && !review.rows && !review.error;
   const otherStatus=otherHistoryStatuses.find(([value])=>value===status);
   const heading=moduleId?'该工作台的任务':searchable?'我的任务':planned?'待执行的计划':'我的平台派发记录';
   useEffect(()=>{
@@ -113,7 +137,6 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
   const applicationFilter=brand && !moduleId && visibleApps.length>0 ? <label className="dw-task-app-filter"><span className="dw-visually-hidden">应用</span><select aria-label="应用" value={selectedApplication} onChange={e=>{setApplication(e.target.value);reset();}}>
     <option value="">全部应用</option>{visibleApps.map(a=><option key={a.application_id} value={a.application_id}>{a.name}</option>)}</select></label> : null;
   return <>
-  {reviewBrand && showReviewHistory && <AnfJobHistory key={reviewBrand} brand={reviewBrand}/>}
   <section className={searchable?"dw-home-task-panel":"dw-workstation-list"} aria-label={heading}>
     {!history && <div className={searchable?"dw-queue-head":undefined}><div><h2>{planned ? '即将执行' : heading}</h2>
     {planned && <p>服务端调度 · 浏览器关闭后仍应有效</p>}
@@ -134,7 +157,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
     {!searchable && applicationFilter}
     {searchable && <div className="dw-home-task-tabs" role="group" aria-label="任务状态">
       {homeTabs.map(([key,label])=><button type="button" key={key} aria-pressed={(status || 'all')===key}
-        onClick={()=>{setStatus(key==='all'?'':key);reset();}}>{label} <span className="dw-tab-count">{counts?.[key]??'—'}</span></button>)}
+        onClick={()=>{setStatus(key==='all'?'':key);reset();}}>{label} <span className="dw-tab-count">{counts && !loadingReview && !review.error ? counts[key]+standalone.filter(job=>key==='all'||stateOf(job)===key).length : '—'}</span></button>)}
     </div>}
     {history && <>
       <div className="dw-home-task-tabs" role="group" aria-label="执行记录状态">
@@ -150,23 +173,33 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
       </details>
     </>}
     {!moduleId && !searchable && <button className="dw-button" onClick={reset}>{planned?'刷新执行计划':'刷新派发记录'}</button>}
+    {loadingReview && <p role="status">正在读取插件任务…</p>}
+    {review.error && <p role="alert">{review.error}</p>}
     {!ready?<p role="status">正在核对品牌授权…</p>:!invalidFilter&&error?<p role="alert">{error}</p>:invalidFilter||!page?<p role="status">{planned?'正在读取执行计划…':'正在读取派发记录…'}</p>
-    :page.items.length===0?<p>{planned?'当前可见范围没有待执行计划。':search?'没有符合搜索条件的派发记录。':status?'没有符合当前状态的派发记录。':'当前可见范围没有平台派发记录。'}</p>:
-      <ul className="dw-task-list">{page.items.map(row=>{
+    :!loadingReview && !review.error && page.items.length===0 && !reviewItems.length?<p>{planned?'当前可见范围没有待执行计划。':search?'没有符合搜索条件的派发记录。':status?'没有符合当前状态的派发记录。':'当前可见范围没有平台派发记录。'}</p>:null}
+    {ready && !invalidFilter && (reviewItems.length>0 || !!page?.items.length) &&
+      <ul className="dw-task-list">
+        {reviewItems.map(job=><HistoryItem key={job.brand+':'+job.preparation_id} linked={!!job.execution_id} job={job} refresh={review.refresh} brandLabel={brandLabel}/>)}
+        {page?.items.map(row=>{
         const owner=brands.find(b=>b.brand_id===row.brand_id);
         const task = taskTitle(row);
         const brandLabel = owner ? brandName(owner) : row.brand_id;
         const appLabel = apps.find(app=>app.application_id===row.application_id)?.name || row.application_id;
-        const createdAt = new Date(row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});
+        const createdAt = Number.isFinite(Date.parse(row.created_at))
+          ? new Date(row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) : undefined;
+        const linked=row.brand_id===brand && row.application_id===anfApplication &&
+          review.rows?.find(job=>job.execution_id===row.execution_id);
+        if(linked && row.state!=='SCHEDULED' && !['EXPIRED','OUTCOME_UNKNOWN','CANCEL_REQUESTED','CLEANUP_PENDING'].includes(row.state)) return <HistoryItem key={row.execution_id+':'+linked.preparation_id} linked job={linked} refresh={review.refresh} brandLabel={brandLabel} createdAt={createdAt}/>;
         const metadata = <dl className="dw-dispatch-detail"><dt>执行编号</dt><dd>{row.execution_id}</dd>
           <dt>品牌</dt><dd>{brandLabel}</dd><dt>应用</dt><dd>{appLabel}</dd>
-          <dt>创建时间（北京时间）</dt><dd>{createdAt}</dd></dl>;
+          <dt>创建时间（北京时间）</dt><dd>{createdAt ?? '未提供'}</dd></dl>;
         if(!planned)return <li key={row.execution_id} className="dw-home-task-row">
-          <div><strong>{task}</strong><small>{brandLabel} · {appLabel}{history && <> · {createdAt}</>}</small>
+          <div><strong>{task}</strong><small>{brandLabel} · {appLabel}{row.application_id===anfApplication && review.rows && (linked ? ' · 浏览器插件' : ' · 员工机')}{createdAt && (row.application_id===anfApplication ? <> · 创建于 {createdAt}</> : history && <> · {createdAt}</>)}
+            {row.application_id===anfApplication && row.state==='EXECUTION_COMPLETED' && <> · <span>执行结束</span></>}</small>
             {history && <details className="dw-history-metadata"><summary>执行信息</summary>{metadata}</details>}
           </div>
-          <span className="dw-task-state" data-tone={row.state==='FAILED'?'red':row.state==='EXECUTION_COMPLETED'?'green':
-            ['WAITING_FOR_USER','AUTH_EXPIRED','OUTCOME_UNKNOWN','EXPIRED'].includes(row.state)?'amber':'blue'}>{dispatchLabel(row.state)}</span>
+          <span className="dw-task-state" data-tone={row.state==='FAILED'?'red':row.state==='EXECUTION_COMPLETED'?(row.application_id===anfApplication?'amber':'green'):
+            ['WAITING_FOR_USER','AUTH_EXPIRED','OUTCOME_UNKNOWN','EXPIRED'].includes(row.state)?'amber':'blue'}>{row.application_id===anfApplication && row.state==='EXECUTION_COMPLETED'?'待查看结论':dispatchLabel(row.state)}</span>
           <button type="button" className="dw-button" aria-haspopup="dialog" onClick={event=>setDetail({row,button:event.currentTarget})}>{taskAction(row.state)}</button>
         </li>;
         const scheduledAt = row.scheduled_for && Number.isFinite(Date.parse(row.scheduled_for))

@@ -154,6 +154,6 @@ bash scripts/base-system.sh
 
 ## AF / HCO 活动复查插件
 
-「员工数字工作站」Chrome 插件 0.2.0 已生成上海 SIT 候选包，尚未通过本机和 SIT 端到端验收。在 P4 复查工作台核对原表范围后，可由插件在已有的中台和先锋工作台后台查询，无需 Windows 员工机，不新增执行页面。接单后如需关闭整个建单页，须保留另一个已登录的新版中台工作台及先锋。
+「员工数字工作站」Chrome 插件 0.2.1 候选版使用中台原有任务入口。AF 和 HCO 活动复查可选择浏览器插件或员工机，定时和提醒由中台登记。见[插件说明](frontend/anf-extension/README.md)。
 
 在对应品牌的「活动复查记录」查看商品差异、同期活动、共同商品和展示标签。标签独立有效期与优惠叠加仍需人工确认。详见[插件使用说明](frontend/anf-extension/README.md)和[分发与验收状态](docs/ADMIN-COVERAGE.md#anf-extension)。

@@ -16,7 +16,7 @@ const review:Application={application_id:'p4-anf-hco-review',module_id:'P4',name
   actions:['view','execute','file.upload'],active:true,revision:1};
 
 it('执行记录随品牌切换，取消上次读取并隔离其他应用和品牌',async()=>{
-  vi.mocked(coreRequest).mockResolvedValue({items:[],next_cursor:''});
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[],next_cursor:''});
   const jobs=vi.spyOn(reviewJobs,'listJobs').mockImplementation(async brand=>[{
     brand,task_name:brand+'任务',activity_id:'P1',status:'CANCELLED',stage:'CANCELLED',
     read:0,total:0,preparation_id:'example',preview_sha256:'a'.repeat(64),
@@ -35,13 +35,13 @@ it('执行记录随品牌切换，取消上次读取并隔离其他应用和品�
   expect(jobs.mock.calls.map(([brand])=>brand)).toEqual(['ANF','HCO']);
 });
 
-it('未指定品牌、非目标品牌、授权不足及非执行记录入口不查询插件任务',async()=>{
-  vi.mocked(coreRequest).mockResolvedValue({items:[],next_cursor:''});
+it('未指定品牌、非目标品牌、授权不足及无关工作台不查询插件任务',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[],next_cursor:''});
   const jobs=vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([]);
   const props={brand:af,brands,apps:[review]};
   const view=render(<PlatformDispatches {...props} ready={false}/>);
   for(const override of [
-    {brand:''},{brand:'other'},{brands:[]},{planned:true},{searchable:true},{moduleId:'P4'},
+    {brand:''},{brand:'other'},{brands:[]},{planned:true},{moduleId:'P1'},
     {apps:[{...review,active:false}]},{apps:[{...review,module_id:'P1'}]},
     ...review.actions.map(missing=>({apps:[{...review,actions:review.actions.filter(a=>a!==missing)}]})),
   ]) {
@@ -228,4 +228,76 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
   fireEvent.click(filters[0]);
   await waitFor(()=>expect(query).toHaveBeenLastCalledWith('/me/platform-tasks?brand_id=brand',expect.any(Object)));
   expect(filters[0].getAttribute('aria-pressed')).toBe('true');
+});
+
+
+const legacy:reviewJobs.Job={brand:'ANF',task_name:'旧复查',activity_id:'P9',status:'COMPLETED',stage:'COMPLETED',
+  read:1,total:1,preparation_id:'old',preview_sha256:'b'.repeat(64)};
+const deviceRow={...row,brand_id:af,application_id:review.application_id,state:'EXECUTION_COMPLETED',display_name:'员工机任务'};
+it.each([{}, {searchable:true}, {moduleId:'P4'}])('工作台、首页和执行记录共用同一列表，保留旧任务且结论未知时不展示绿色完成 %o',async mode=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[deviceRow],counts:{all:1,pending:0,running:0,waiting:0,failed:0}});
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([legacy]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]} {...mode}/>);
+  const plugin=(await screen.findByText('旧复查')).closest('ul')!;
+  expect((await screen.findByText('员工机任务')).closest('ul')).toBe(plugin);
+  expect(screen.queryByText('活动复查记录')).toBeNull();
+  expect(screen.queryByText('刷新核对记录')).toBeNull();
+  expect(within(plugin).getByText(/浏览器插件/)).toBeTruthy();
+  expect(within(plugin).getAllByText('待查看结论')).toHaveLength(2);
+  expect(within(plugin).getAllByText('执行结束')).toHaveLength(2);
+  expect(screen.getByText('旧复查').closest('li')?.textContent).not.toContain('创建于');
+  expect(screen.getByText('员工机任务').closest('li')?.textContent).toContain('创建于 '+new Date(deviceRow.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}));
+  expect(plugin.querySelector('[data-tone=green]')).toBeNull();
+  if('searchable' in mode){
+    expect(screen.getByRole('button',{name:'全部 2'})).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'),{target:{value:'P8'}});
+    expect(screen.queryByText('旧复查')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'),{target:{value:'p9'}});
+    expect(await screen.findByText('旧复查')).toBeTruthy();
+  } else if(!('moduleId' in mode)){
+    fireEvent.click(screen.getByRole('button',{name:'失败'}));
+    expect(screen.queryByText('旧复查')).toBeNull();
+  }
+});
+
+it('已关联的平台任务只呈现一次，等待公共组件接单，不提供提前启动入口',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[{...deviceRow,state:'QUEUED'}]});
+  const linked={...legacy,execution_id:deviceRow.execution_id,status:'QUEUED' as const,stage:'QUEUED' as const,read:0,total:0};
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([linked]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]} moduleId="P4"/>);
+  expect(await screen.findByText('等待插件接单')).toBeTruthy();
+  expect(screen.getByText('旧复查').closest('li')?.textContent).toContain('创建于 '+new Date(deviceRow.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.queryByText('连接原任务')).toBeNull();
+  expect(screen.queryByText('员工机任务')).toBeNull();
+});
+
+it('关联任务排期未到不启动，结束失败不再走独立复查的恢复',async()=>{
+  const core=vi.mocked(coreRequest);
+  core.mockResolvedValueOnce({source:'core_executions',items:[{...deviceRow,state:'SCHEDULED'}]})
+    .mockResolvedValue({source:'core_executions',items:[{...deviceRow,state:'FAILED'}]});
+  const linked={...legacy,execution_id:deviceRow.execution_id,read:0,total:0};
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValueOnce([{...linked,status:'QUEUED',stage:'QUEUED'}])
+    .mockResolvedValue([{...linked,status:'FAILED',stage:'FAILED'}]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
+  expect(await screen.findByText('已排期')).toBeTruthy();
+  expect(screen.queryByText('连接原任务')).toBeNull();
+  expect(screen.queryByText('取消任务')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'刷新派发记录'}));
+  expect(await screen.findByText('核对未完成')).toBeTruthy();
+  expect(screen.queryByText('恢复原任务')).toBeNull();
+  expect(screen.queryByText(/恢复原任务会/)).toBeNull();
+});
+
+it('已登记的插件任务遇到平台列表短暂未同步仍保留排期，不能提前连接',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[],next_cursor:''});
+  const linked={...legacy,execution_id:'exec',scheduled_for:'2030-01-01T10:00:00Z',status:'QUEUED' as const,
+    stage:'QUEUED' as const,read:0,total:0};
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([linked]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]} moduleId="P4"/>);
+  expect(await screen.findByText('已排期')).toBeTruthy();
+  expect(screen.getByText(/中台确认派发后/)).toBeTruthy();
+  expect(screen.queryByText('等待插件接单')).toBeNull();
+  expect(screen.queryByText('连接原任务')).toBeNull();
+  expect(screen.queryByText('取消任务')).toBeNull();
 });

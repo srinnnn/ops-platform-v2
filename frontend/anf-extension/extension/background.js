@@ -76,8 +76,12 @@ async function locate(task) {
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if (sender.id!==chrome.runtime.id) return;
   if (!sender.tab && m?.kind==='status') {
-    chrome.tabs.query({url:pioneer+'/*'}).then(pages=>reply({...last,
-      deskOnline:desks.size>0,pioneerOpen:pages.some(page=>!page.discarded)}));
+    Promise.all([
+      liveDesk().catch(()=>null),
+      chrome.tabs.query({url:pioneer+'/*'}).catch(()=>null)
+    ]).then(([id,pages])=>reply({...last,
+      deskOnline:id===null ? undefined : id!==undefined,
+      pioneerOpen:pages?.some(page=>!page.discarded)}));
     return true;
   }
   if (!sender.tab && m?.kind==='show-desk') {
@@ -122,17 +126,30 @@ chrome.tabs.onUpdated?.addListener((id,change)=>{
   if (change.status==='loading') desks.delete(id);
 });
 
-async function showDesk() {
-  for (const id of desks.keys()) {
-    if (!(await tabMessage(id,{kind:'available'}).catch(()=>null))?.ok) {
-      desks.delete(id);
-      continue;
-    }
-    const tab=await chrome.tabs.update(id,{active:true});
-    await chrome.windows.update(tab.windowId,{focused:true});
-    return true;
+async function liveDesk() {
+  // A restarted worker may not have received its first workspace heartbeat yet.
+  // Ask our own top-frame scripts only for a live bridge acknowledgement.
+  const pages=await chrome.tabs.query({url:desk+'/*'}).catch(()=>[]);
+  const candidates=new Set(desks.keys());
+  for (const tab of pages) if (!tab.discarded) candidates.add(tab.id);
+  if (!pages.length) {
+    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+    if (tab && !tab.discarded) candidates.add(tab.id);
   }
-  return false;
+  return Promise.any([...candidates].map(async id=>{
+    const ack=await tabMessage(id,{kind:'available'});
+    if (ack?.ok!==true) throw Error('中台暂未回应');
+    return id;
+  })).catch(()=>undefined);
+}
+
+async function showDesk() {
+  const id=await liveDesk();
+  if (id===undefined) return false;
+  await tabMessage(id,{kind:'history',brand:last.brand}).catch(()=>null);
+  const tab=await chrome.tabs.update(id,{active:true});
+  await chrome.windows.update(tab.windowId,{focused:true});
+  return true;
 }
 
 function collect(task,id) {
@@ -199,18 +216,19 @@ async function run(task) {
         capture.activity_id!==task.binding.activity_id || task.total && capture.total!==task.total) {
       throw Error('采集与任务不匹配。');
     }
-    status(task,'VERIFY',{read:capture.total,total:capture.total});
+    const checked={read:capture.total,total:capture.total,peers:capture.evidence.peers?.length};
+    status(task,'VERIFY',checked);
     const current=await reportProgress({stage:'VERIFY',read:capture.total,total:capture.total});
     if (current.status!=='RUNNING') throw Error('核对已停止。');
     task.control.signal.throwIfAborted();
     finishing=true;
-    status(task,'UPLOAD',{read:capture.total,total:capture.total});
+    status(task,'UPLOAD',checked);
     let receipt;
     try {receipt=await rpc(task,'finish',{capture});}
     catch {receipt=await rpc(task,'get',{},false);}
     if (receipt.status==='CANCELLED') {status(task,'CANCELLED');return;}
     if (receipt.status!=='COMPLETED' || receipt.total!==capture.total) throw Error('未确认回传。');
-    status(task,'COMPLETED',{read:receipt.read,total:receipt.total});
+    status(task,'COMPLETED',{...checked,read:receipt.read});
   } catch {
     clearInterval(interval);
     await pending;

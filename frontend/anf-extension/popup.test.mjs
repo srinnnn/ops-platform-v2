@@ -36,7 +36,7 @@ async function popup(t,initial) {
 
 test('初始展示连接状态，先锋已打开不等于已登录',async t=>{
   const p=await popup(t,{stage:'IDLE',pioneerOpen:true,deskOnline:false});
-  assert.equal(p.text('pioneer'),'已打开');
+  assert.equal(p.text('pioneer'),'已打开 · 登录待核实');
   assert.equal(p.text('desk'),'未连接');
   assert.ok(p.get('counts').hidden);
   assert.match(p.text('note'),/P4 复查工作台/);
@@ -54,13 +54,15 @@ test('按真实条数更新，读取结束不提前显示任务完成',async t=>
   assert.equal(p.get('bar').max,8137);
   assert.equal(p.get('bar').value,7600);
   for(const [stage,label] of Object.entries({CHECK_LOGIN:'正在检查登录',ACTIVITY:'正在核对活动',
-    READ:'正在读取商品',VERIFY:'正在核验',UPLOAD:'正在回传结果',COMPLETED:'复查已完成'})) {
+    READ:'正在读取商品',VERIFY:'正在核验',UPLOAD:'正在回传结果',COMPLETED:'结果已回传'})) {
     await p.show({...running,brand:'HCO',read:8137,stage});
     assert.equal(p.text('task'),'HCO · P123');
     assert.equal(p.text('stage'),label);
     assert.equal(p.get('bar').value,8137);
   }
-  assert.match(p.text('history'),/报告/);
+  assert.equal(p.text('history'),'回中台查看执行记录');
+  assert.notEqual(p.get('stage').dataset.tone,'ok');
+  assert.match(p.text('note'),/商品差异/);
   await p.show({...running,read:9000});
   assert.ok(p.get('counts').hidden);
 });
@@ -82,9 +84,43 @@ test('失败、取消、结果待确认和连接中断分别提示，不沿用�
 test('查看记录只请求激活已有中台，无法激活时显示路径',async t=>{
   const p=await popup(t,running);
   await p.click(false);
-  assert.match(p.text('path'),/中台 → P4 复查工作台/);
+  assert.match(p.text('path'),/中台 → 执行记录/);
   assert.equal(p.get('history').disabled,false);
   await p.click(true);
   assert.equal(p.text('path'),'');
   assert.deepEqual(p.calls,[{kind:'status'},{kind:'show-desk'},{kind:'show-desk'}]);
+});
+
+test('仅在核实后显示阶段结果，完成时不虚报无差异，空闲时不沿用上次登录',async t=>{
+  const p=await popup(t,{...running,stage:'CHECK_LOGIN'});
+  assert.equal(p.text('scope'),'待核实');
+  assert.match(p.text('pioneer'),/正在检查登录/);
+  await p.show(running);
+  assert.equal(p.text('scope'),'已核实');
+  assert.match(p.text('pioneer'),/本次登录已核实/);
+  assert.equal(p.text('overlaps'),'核对中');
+  await p.show({...running,stage:'UPLOAD',read:8137,peers:1});
+  assert.equal(p.text('overlaps'),'已读取 1 项');
+  assert.equal(p.text('comparison'),'等待中台确认');
+  assert.equal(p.get('checks').hidden,false);
+  await p.show({...running,stage:'COMPLETED',read:8137,peers:0});
+  assert.equal(p.text('overlaps'),'已读取 0 项');
+  assert.equal(p.text('comparison'),'请查看中台结论');
+  await p.show({stage:'IDLE',deskOnline:false,pioneerOpen:true});
+  assert.equal(p.get('checks').hidden,true);
+  assert.match(p.text('connection'),/中台工作台/);
+  assert.match(p.text('pioneer'),/登录待核实/);
+  await p.show({stage:'IDLE',deskOnline:true,pioneerOpen:false});
+  assert.match(p.text('connection'),/登录先锋/);
+  assert.equal(p.text('pioneer'),'未打开');
+});
+
+test('弹窗沿用工作站浅色主题和现有颜色，只有返回中台一个按钮',async t=>{
+  const p=await popup(t,running);
+  const css=source('popup.css');
+  const desktop=readFileSync(new URL('../frontend/src/layout/digital-workspace.css',import.meta.url),'utf8');
+  assert.match(css,/color-scheme: light;/);
+  assert.doesNotMatch(css,/prefers-color-scheme/);
+  for (const token of css.match(/--dw-[\w-]+: #[\da-f]+;/g)) assert.ok(desktop.includes(token),token);
+  assert.equal(p.get('history').ownerDocument.querySelectorAll('button').length,1);
 });

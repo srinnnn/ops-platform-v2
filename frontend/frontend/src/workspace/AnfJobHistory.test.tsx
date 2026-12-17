@@ -100,7 +100,9 @@ it('只展示真实时间、标签和共同商品，叠加及标签有效期待�
   expect(screen.getByText(/有效期待确认.*叠加待确认/)).toBeTruthy();
   expect(screen.getByText(/原表有，活动缺少 1 件/)).toBeTruthy();
   expect(screen.queryByText(/确认冲突|核对通过|未核对标签/)).toBeNull();
+  expect(screen.getByText('商品有差异').getAttribute('data-tone')).toBe('amber');
   await click('收起结果');
+  expect(screen.getByText('商品有差异')).toBeTruthy();
   await waitFor(() => expect(screen.queryByText('P2')).toBeNull());
 });
 

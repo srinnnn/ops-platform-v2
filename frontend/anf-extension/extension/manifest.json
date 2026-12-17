@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "员工数字工作站",
   "description": "在已登录的中台和先锋工作台后台执行 AF 和 HCO 活动复查。无需打开新页面。",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "host_permissions": [
     "https://pioneer.baozun.com/*"
   ],

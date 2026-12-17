@@ -82,7 +82,7 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	if !reviewNotificationScope(ex) || !armTerminal(ex.State) || to.Kind != "person" || to.BrandID != "" || to.ApplicationID != "" {
 		return "", nil
 	}
-	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" && !workspaceServerExecution(ex) {
+	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" && ex.Kind != browserReviewKind && !workspaceServerExecution(ex) {
 		return "", nil
 	}
 	if !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
@@ -129,6 +129,33 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	}
 	conclusion := map[string]string{"FAILED": "执行失败", "CANCELLED": "已取消", "EXPIRED": "已过期"}[ex.State]
 	file := "暂无可用文件"
+	if ex.Kind == browserReviewKind {
+		if identity.ExecutionID != ex.ID || mapString(ex.Envelope, "task_type") != browserReviewType {
+			return "", nil
+		}
+		if ex.State == "EXECUTION_COMPLETED" {
+			var view struct {
+				Job    browserJob `json:"browser_job"`
+				Device string     `json:"execution_device"`
+			}
+			if json.Unmarshal([]byte(row.Summary), &view) != nil || view.Device != "browser" || view.Job.Status != "COMPLETED" || view.Job.Execution != ex.ID || view.Job.Preparation != task {
+				return "", nil
+			}
+			conclusion = "复查结果已回传，请核实商品差异和优惠规则"
+		}
+		if conclusion == "" {
+			return "", nil
+		}
+		brand := "AF"
+		if ex.BrandID == hcoToolkitBrand {
+			brand = "HCO"
+		}
+		text := fmt.Sprintf("【%s 活动复查】\n任务编号：%s\n%s", brand, task, conclusion)
+		if to.EmployeeID != ex.EmployeeID {
+			return text + "\n如需查看详情，请联系任务创建人。", nil
+		}
+		return text + "\n请在员工数字工作站的执行记录中查看。", nil
+	}
 	if ex.State == "EXECUTION_COMPLETED" {
 		if identity.ExecutionID != ex.ID {
 			return "", nil

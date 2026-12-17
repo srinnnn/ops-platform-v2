@@ -90,6 +90,36 @@ func reviewCollectionProjection(row serviceTaskWorkspace, scope workspaceScope) 
 	return out, true
 }
 
+// Browser execution has no employee-machine lease. Its Core state is authoritative
+// for dispatch and expiry; a returned comparison is not a business approval.
+func projectBrowserReviewState(out, stored map[string]any, binding serviceTaskBinding, ex Execution) bool {
+	if ex.Kind != browserReviewKind || !binding.matchesExecution(ex) || ex.ID != binding.ExecutionID ||
+		mapString(ex.Envelope, "task_type") != browserReviewType || stored["execution_device"] != "browser" {
+		return false
+	}
+	out["execution_device"] = "browser"
+	out["execution_id"] = ex.ID
+	out["review_outcome"] = "UNKNOWN"
+	state := platformExecutionState(ex, now())
+	switch state {
+	case "QUEUED", "SCHEDULED", "FAILED", "CANCELLED":
+	case "RUNNING":
+		if ex.LeaseExpiresAt == nil || !ex.LeaseExpiresAt.After(now()) {
+			state = "FAILED"
+		} else if stored["state"] == "WAITING_FOR_USER" {
+			state = "WAITING_FOR_USER"
+		}
+	case "EXPIRED":
+		state = "FAILED"
+	case "EXECUTION_COMPLETED":
+		state = "INCOMPLETE"
+	default:
+		state = "UNKNOWN"
+	}
+	out["state"] = state
+	return true
+}
+
 func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Principal) (any, error) {
 	return func(db *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if p.Kind != "employee" || p.EmployeeID == "" {
@@ -157,6 +187,15 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			}
 			if valid, err := projectReviewSchedule(db, result, stored, row, binding, scope); err != nil || !valid {
 				return nil, err
+			}
+			if stored["execution_device"] == "browser" && binding.ExecutionID != "" && result["schedule_id"] == nil {
+				var ex Execution
+				if err := db.Take(&ex, "id = ?", binding.ExecutionID).Error; err != nil {
+					return nil, err
+				}
+				if !projectBrowserReviewState(result, stored, binding, ex) {
+					return nil, nil
+				}
 			}
 			source, err := reviewExecutionSource(db, binding, row, scope)
 			if err != nil {

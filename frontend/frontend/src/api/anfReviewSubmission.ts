@@ -5,7 +5,7 @@ import {assertCurrentAnfPreparation, clearAnfWorkbookPreparation, freezeAnfWorkb
 
 export type AnfSubmission = {
   version: 1; scope: AnfScope; key: string; file: AnfFile; body: AnfCreateBody;
-  preparation?: AnfPreparedPreview; freeze_rejected?: boolean;
+  execution_device?: 'browser'; preparation?: AnfPreparedPreview; freeze_rejected?: boolean;
   phase: 'FREEZE_PENDING' | 'CREATE_PENDING' | 'UPLOAD_PENDING' | 'DISPATCH_PENDING' | 'SCHEDULE_PENDING' | 'COMPLETE';
   attempted: {create: boolean; upload: boolean; dispatch: boolean; schedule?:boolean};
   task_id?: string; task_revision?: number; execution_id?: string; scheduled_for?:string; schedule_id?:string;
@@ -20,7 +20,8 @@ const keys = (value: object, allowed: string[]) => Object.keys(value).every(k =>
 function valid(value: unknown, scope: AnfScope): value is AnfSubmission {
   try {
     const v = value as AnfSubmission;
-    if (!v || v.version !== 1 || !keys(v, ['version', 'scope', 'key', 'file', 'body', 'phase', 'attempted', 'task_id', 'task_revision', 'execution_id', 'scheduled_for', 'schedule_id', 'preparation', 'freeze_rejected']) ||
+    if (!v || v.version !== 1 || !keys(v, ['version', 'scope', 'key', 'file', 'body', 'phase', 'attempted', 'task_id', 'task_revision', 'execution_id', 'scheduled_for', 'schedule_id', 'preparation', 'freeze_rejected', 'execution_device']) ||
+        v.execution_device !== undefined && (v.execution_device !== 'browser' || !v.preparation) ||
         anfCanonical(v.scope) !== anfCanonical(scope) || !/^[A-Za-z0-9_-]{1,160}$/.test(v.key) ||
         !v.file || !keys(v.file, ['name', 'size', 'sha256']) || !Number.isSafeInteger(v.file.size) || v.file.size < 1 || v.file.size > anfMaxOriginalBytes ||
         typeof v.file.name !== 'string' || !/\.xlsx$/i.test(v.file.name) || v.file.name.length > 180 || /[/\\\u0000-\u001f\u007f]/.test(v.file.name) || !/^[a-f0-9]{64}$/.test(v.file.sha256) ||
@@ -84,7 +85,7 @@ async function exclusive<T>(scope: AnfScope, fn: () => Promise<T>): Promise<T> {
     return fn();
   });
 }
-export async function startAnfSubmission(scope: AnfScope, file: File, parameters: AnfParameters, scheduledFor?:string, preview?:AnfPreview): Promise<AnfSubmission> {
+export async function startAnfSubmission(scope: AnfScope, file: File, parameters: AnfParameters, scheduledFor?:string, preview?:AnfPreview, device?:'browser'): Promise<AnfSubmission> {
   assertAnfScope(scope);
   const bodyParameters = normalizeAnfParameters(parameters);
   const due=scheduledFor===undefined?undefined:normalizeAnfSchedule(scheduledFor);
@@ -93,6 +94,7 @@ export async function startAnfSubmission(scope: AnfScope, file: File, parameters
   return exclusive(scope, async () => {
     if (getPendingAnfSubmission(scope)) throw new Error('已有原任务待核对，请先完成或保存原任务。');
     const prepared = preview?.preparation;
+    if (device && (!prepared || device !== 'browser')) throw storageError();
     if (prepared && (!preview?.preview_sha256 || prepared.employee_id !== scope.employee_id || prepared.original_state !== 'VERIFIED' || preview.standard_sha256 !== source.sha256 || preview.file_name !== source.name || preview.file_size !== source.size)) throw storageError();
     if (prepared) {
       const reference = {...prepared,preview_sha256:preview!.preview_sha256!};
@@ -100,7 +102,7 @@ export async function startAnfSubmission(scope: AnfScope, file: File, parameters
       if (localStorage.getItem(storageKey(scope)+':completed:'+prepared.key) !== null)
         throw new Error('这份原表准备记录已经提交完成，请重新读取原表。');
     }
-    const value: AnfSubmission = {version: 1, scope: {...scope}, key: prepared?.key ?? crypto.randomUUID(), file: source,
+    const value: AnfSubmission = {version: 1, scope: {...scope}, ...(device ? {execution_device:device} : {}), key: prepared?.key ?? crypto.randomUUID(), file: source,
       ...(prepared ? {preparation:{...prepared,preview_sha256:preview!.preview_sha256!},task_id:prepared.task_id} : {}),
       body: {brand_id: scope.brand_id, application_id: scope.application_id, shop_id: scope.shop_id, tool: 'anf',
         operation: 'activity_review', standard_sha256: source.sha256, parameters: bodyParameters},
@@ -109,7 +111,7 @@ export async function startAnfSubmission(scope: AnfScope, file: File, parameters
   });
 }
 function assertMatched(task: AnfTask, journal: AnfSubmission) {
-  if (journal.task_id !== undefined && task.task_id !== journal.task_id || task.standard_sha256 !== journal.file.sha256 ||
+  if (task.execution_device !== journal.execution_device || journal.task_id !== undefined && task.task_id !== journal.task_id || task.standard_sha256 !== journal.file.sha256 ||
       anfCanonical(normalizeAnfParameters(task.parameters)) !== anfCanonical(journal.body.parameters) ||
       journal.task_revision !== undefined && task.revision < journal.task_revision || journal.execution_id !== undefined && task.execution_id !== journal.execution_id) throw new ApiError(200, 'INVALID_RESPONSE');
   for (const file of task.file_archive.inputs.files) {
@@ -152,7 +154,7 @@ export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: A
         const next = {...journal,attempted:{...journal.attempted,create:true}};
         delete next.freeze_rejected;
         save(next,journal); journal = next;
-        try {task = await freezeAnfWorkbook(scope,journal.body.parameters,journal.preparation!,signal);}
+        try {task = await freezeAnfWorkbook(scope,journal.body.parameters,journal.preparation!,signal,...(journal.execution_device ? [journal.execution_device] as const : [] as const));}
         catch(error) {
           if (error instanceof ApiError && error.outcome === 'NOT_APPLIED' &&
               (error.status === 401 || error.status === 403 || error.status === 409 && error.code === 'PREVIEW_BINDING_MISMATCH')) {

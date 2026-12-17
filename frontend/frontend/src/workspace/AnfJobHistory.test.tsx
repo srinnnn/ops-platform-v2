@@ -30,6 +30,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('正式任务已经派发但尚未接单时可取消，必须再次确认，不能另建或重连',async()=>{
+  const linked={...queued,execution_id:'only-execution'};
+  vi.mocked(listJobs).mockResolvedValueOnce([linked]).mockResolvedValue([{...cancelled,execution_id:linked.execution_id}]);
+  vi.mocked(jobRequest).mockResolvedValue({...cancelled,execution_id:linked.execution_id});
+  render(<AnfJobHistory brand="HCO"/>);
+  await click('取消任务');
+  expect(screen.queryByText('连接原任务')).toBeNull();
+  expect(jobRequest).not.toHaveBeenCalled();
+  await click('确认取消');
+  await waitFor(()=>expect(operations()).toEqual(['cancel']));
+  expect(jobRequest).toHaveBeenCalledWith('HCO','cancel',linked,expect.any(AbortSignal));
+});
+
 it('取消需确认，回执丢失仅查询原任务并保留最后进度', async () => {
   vi.mocked(listJobs).mockResolvedValueOnce([running]).mockResolvedValue([cancelled]);
   vi.mocked(jobRequest).mockRejectedValueOnce(Error()).mockResolvedValueOnce(cancelled);

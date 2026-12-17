@@ -144,7 +144,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   const selected=access?.brand;
   const receipts=operationReceiptsEnabled();
   return <DigitalWorkspaceShell kind="employee" user={user} current={current} groups={groups} toolsLabel="帮助"
-    extraLinks={[{path:'/downloads',label:'员工机客户端'},{path:scoped('/workspace/feedback'),label:'使用反馈'},...(receipts?[{path:'/operations',label:'我的操作'}]:[])]}
+    extraLinks={[{path:'/downloads',label:'Chrome 扩展'},{path:scoped('/workspace/feedback'),label:'使用反馈'},...(receipts?[{path:'/operations',label:'我的操作'}]:[])]}
     sidebar={<div className="dw-brand-picker"><div className="dw-brand-choice"><span>当前品牌</span>
       <BrandSelect id="dw-employee-brand" aria-label="品牌范围" value={brandId} onChange={value=>setParams(value?{brand_id:value}:{})}
         options={[{value:'',label:'全部品牌'},...(brandId&&!brands.some(b=>b.brand_id===brandId)?[{value:brandId,label:'当前品牌',disabled:true}]:[]),...brands.map(b=>({value:b.brand_id,label:brandName(b)}))]}/></div></div>}
@@ -178,7 +178,8 @@ function Station({user,section,brandId,children,title,taskDialog}:{
       {section==='execution-plans' && <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)} planned/>}
       {workbench && (access && !access.message
         ? <><ApplicationWorkbench brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands}/>
-          <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}/></>
+          <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}
+            reviewBrands={workbench.module==='P4'?access.workbenchBrands:undefined}/></>
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='templates' && (access && !access.message
         ? <WorkflowTemplates key={user.employee_id+':'+brandId} readApps={readTemplateApps} brand={brandId} brands={brands} apps={access.apps} admin={user.is_superadmin}

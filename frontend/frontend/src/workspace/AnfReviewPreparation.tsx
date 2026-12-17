@@ -283,6 +283,10 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         await registerReviewStart(scope,confirmed.computer,current,signal);
       }catch(cause){
         signal.throwIfAborted();
+        if(cause instanceof ApiError&&cause.code==='REVIEW_START_OUTSIDE_LOGIN'){
+          intent.current=undefined;setMetadataReady(true);
+          throw new Error('任务已创建，自动执行未登记。'+cause.message);
+        }
         if(cause instanceof ApiError&&cause.code==='REVIEW_DEVICE_OFFLINE')
           throw new Error('任务已创建，执行电脑已离线。请在原电脑开启员工机后台运行，再核对自动执行登记。');
         if(cause instanceof ApiError && ['REVIEW_START_CONFLICT','REVIEW_TASK_NOT_QUEUED'].includes(cause.code)){

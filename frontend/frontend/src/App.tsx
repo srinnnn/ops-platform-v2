@@ -56,7 +56,7 @@ function AuthenticatedApplication() {
       if(location.pathname==='/p4/connect'&&releasedHandoff(location.hash))rememberPilotLogin(location.hash);
     }}/>;
   }
-  const resume=import.meta.env.MODE==='local-biore'?pendingLocalPreparationLogin(auth.user?.employee_id):null;
+  const resume=pendingLocalPreparationLogin(auth.user?.employee_id);
   const pendingPilot=pendingPilotLoginPath();
   const pilotResume=pendingPilot&&releasedHandoff(pendingPilot.slice(pendingPilot.indexOf('#')))?pendingPilot:null;
   const landing=pendingDeviceBindingLogin() ?? pilotResume ?? pendingReviewResult() ?? resume?.to ?? (auth.user?.is_superadmin ? '/admin/cockpit' : '/workspace');
@@ -73,7 +73,7 @@ function AuthenticatedApplication() {
     <Route path="/brands/:brandId/applications/:applicationId" element={<LegacyBrandEntry/>}/>
     <Route path="/brands" element={<Navigate replace to="/workspace"/>}/>
     <Route path="/brands/:brandId" element={<LegacyBrandEntry/>}/>
-    <Route path="/downloads" element={employee('员工机客户端',<EmployeeClientDownload/>)}/>
+    <Route path="/downloads" element={employee('Chrome 扩展',<EmployeeClientDownload/>)}/>
     <Route path="/welcome" element={<Navigate replace to={landing}/>}/>
     <Route path="/p4/connect" element={releasedHandoff(location.hash)
       ?employee('本机复查',<PilotHandoffPage actorId={user.employee_id} key={scope+location.hash} handoff={releasedHandoff(location.hash)}/> )

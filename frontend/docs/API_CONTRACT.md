@@ -300,6 +300,10 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 
 ## AF / HCO 插件活动复查
 
+统一版本从原建单确认发布到中台，原任务冻结指定 `execution_device=browser` 并登记同一执行编号。正式任务不可走独立草稿的 `create` 或 `resume`。列表及详情的 `scheduled_for` 表示尚未派发，插件收到实际派发前不得领取。派发前由原执行计划按任务和执行编号核对 `GET /automation/my-review-schedules` 后提交同一计划的 `POST /automation/my-review-schedules/{schedule_id}/cancellations`。派发后未领取或执行中从原任务取消。未知结果先读回，不能重新建单。
+
+工作站仅在确认当前有效员工时通知插件该员工编号，用于识别换人并停止旧设备操作。身份通知不授予权限。连接请求来自同源下载页，原客户端只带设备名和公开挑战，Chrome 还须声明来源及是否支持预约。支持预约不代表本人批准，登记及逐单授权仍须本人核对。按单领取仅已适配 Rapido 优惠券，其他商家页面的预览不替代任务证据。
+
 `GET` 和 `POST /api/p4/v1/anf/browser-comparisons` 沿用原表预览的 `brand_id`、`application_id`、`shop_id` 与本人授权范围。AF 在接口中使用 `ANF`。写请求遵守现有 CSRF 规则，整个请求体上限为 4 MiB。插件任务和员工机冻结互斥。
 
 ### 任务操作
@@ -309,7 +313,7 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 | 方法与操作 | 参数与回执 |
 | --- | --- |
 | GET `list`、`get` | 返回本人当前范围内的任务摘要或详情。`get` 用 `X-Anf-Preparation` 指定原任务。仅此操作可附加 `X-Anf-Claim`，此时须为同一领取者的运行中任务 |
-| POST `create` | 另传 `task_name`，原任务与名称绑定一致时读回已有状态。初始状态 `QUEUED`，尚未接单 |
+| POST `create` | 仅兼容旧草稿。另传 `task_name`，原任务与名称绑定一致时读回已有状态。初始状态 `QUEUED`，尚未接单 |
 | POST `claim` | 附加本次 `claim_id`，以服务端确认 `RUNNING` 和领取标识为准。丢失回执时只用同一领取标识查询 |
 | POST `progress`、`finish`、`fail` | 仅有效领取者操作，附加 `claim_id`。进度传 `stage` 和可选的 `read`、`total`。完成提交 `capture`，确认 `COMPLETED` 并核对总数。中断上报 `FAILED` |
 | POST `cancel`、`resume` | 中台仅发送原任务绑定。取消等待或执行中的任务后为 `CANCELLED`，原领取失效。恢复仅适用于失败任务，沿用原准备记录，计数清零并返回 `QUEUED`，重新领取后完整采集。已取消任务不可恢复 |

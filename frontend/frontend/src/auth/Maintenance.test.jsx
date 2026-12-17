@@ -167,8 +167,16 @@ it.each([
   await screen.findByText('authenticated|test-actor|');
   await act(async () => {await expect(coreRequest('/brands')).rejects.toMatchObject({status:503});});
   expect(screen.getByText('authenticated|test-actor|')).toBeTruthy();
-  check();
-  await screen.findByText(message);
+  const identities=[];
+  const confirm=event=>identities.push(event.detail.employee_id);
+  window.addEventListener('portal-auth-confirmed',confirm);
+  try{
+    window.dispatchEvent(new Event('portal-auth-check'));
+    expect(identities).toEqual([]);
+    check();
+    await screen.findByText(message);
+    expect(identities).toEqual(body?.employee_id==='other-actor'?['other-actor']:[]);
+  }finally{window.removeEventListener('portal-auth-confirmed',confirm);}
   expect(dialog()).toBeNull();
   expect(screen.queryByText(/authenticated/)).toBeNull();
 });

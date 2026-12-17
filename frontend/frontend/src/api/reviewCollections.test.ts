@@ -262,3 +262,41 @@ describe('bounded P4 business result',()=>{
     await expect(readReviewCollection(scope,'review-fixture')).rejects.toMatchObject({code:'INVALID_RESPONSE'});
   });
 });
+
+describe('管理端任务创建日与异常筛选',()=>{
+  const admin={...scope,actorId:'admin-fixture',view:'admin' as const};
+  const filter={date_basis:'task_created' as const,from:'2026-12-02',to:'2026-12-02',exception:'technical_failure' as const};
+  const record={...row(),state:'FAILED',task_created_at:'2026-12-01T16:00:00Z'};
+  const data={...page([record]),source:'CORE_REVIEW_TASK_PROJECTION',date_basis:'task_created',source_state:'PARTIAL'};
+  it('保留部分覆盖和创建日期，不按缺失的采集日期过滤',async()=>{
+    request.mockResolvedValue(data);
+    expect(await readReviewCollections(admin,filter)).toMatchObject({source_state:'PARTIAL',items:[{task_created_at:record.task_created_at}]});
+    expect(request.mock.calls.at(-1)?.[0]).toContain('exception=technical_failure');
+  });
+  it.each(['NOT_CONNECTED','UNAVAILABLE','NO_DATA','INVALID'])('来源 %s 不得夹带任务明细',async source_state=>{
+    request.mockResolvedValue({...data,source_state});
+    await expect(readReviewCollections(admin,filter)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  });
+  it('员工端不新增异常查询，管理端不接受未知筛选值',async()=>{
+    request.mockClear();
+    await expect(readReviewCollections(scope,filter)).rejects.toMatchObject({status:422});
+    await expect(readReviewCollections(admin,{...filter,exception:'bad' as never})).rejects.toMatchObject({status:422});
+    expect(request).not.toHaveBeenCalled();
+  });
+  it('任务详情返回错误时间口径时不展示',async()=>{
+    request.mockResolvedValue({...record,source:data.source,date_basis:'business_completed',source_state:'AVAILABLE'});
+    await expect(readReviewCollection(admin,record.task_id,undefined,'task_created')).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  });
+});
+
+it('仅管理员读取本页脱敏占用信息，原设备长编号和异常耗时不能展示',async()=>{
+  const recovery={device_suffix:'a12345',store_held:false,recovery_mode:'AUTO',recovery_seconds:0};
+  const admin={...scope,view:'admin' as const};
+  request.mockResolvedValue(page([{...row(),recovery}]));
+  expect((await readReviewCollections(admin)).items[0].recovery).toEqual(recovery);
+  await expect(readReviewCollections(scope)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  for(const invalid of [{device_suffix:'full-device-id'},{recovery_seconds:-1},{store_held:'false'}]){
+    request.mockResolvedValue(page([{...row(),recovery:{...recovery,...invalid}}]));
+    await expect(readReviewCollections(admin)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+});

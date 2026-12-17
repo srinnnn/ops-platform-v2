@@ -2,6 +2,7 @@
 import React from 'react';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
+import release from './downloads/chromeRelease.json';
 import App from './App.tsx';
 if (!HTMLDialogElement.prototype.showModal) {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -11,26 +12,25 @@ beforeEach(()=>vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValu
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();vi.unstubAllEnvs();window.history.replaceState({},'', '/');});
 it('客户端下载有明确入口，不跳回首页且不把本机测试包当成SIT发行版',async()=>{
  const request=backend();window.history.replaceState({},'', '/downloads');render(<App/>);
- expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
+ expect(await screen.findByRole('heading',{name:'Chrome 扩展',level:1})).toBeTruthy();
  expect(location.pathname).toBe('/downloads');
- expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
- expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.0/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
- expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json')).toBe(false);
- expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual(['/assets/anf-review/AF-HCO-SIT-0.2.1-e11fddada277.zip']);
+ expect(await screen.findByText('安装 Chrome 扩展')).toBeTruthy();
+ expect(request.mock.calls.some(([url])=>url.startsWith('/assets/employee-client/'))).toBe(false);
+ expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual([release.path]);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
- expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
+ expect(screen.getByRole('link',{name:'Chrome 扩展'}).getAttribute('href')).toBe('/downloads');
  expect(document.querySelector('.dw-brand-picker > label')).toBeNull();
  expect(screen.getByRole('combobox',{name:'品牌范围'})).toBeTruthy();
 });
 it('未登录电脑首次确认连接：公司登录后恢复原公开请求，仍需本人点击批准',async()=>{
  const challenge='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
- const search='?'+new URLSearchParams({device_challenge:challenge,device_name:'首次连接电脑'});
+ const search='?'+new URLSearchParams({device_challenge:challenge,device_name:'首次连接电脑',scheduled_reviews:'1',client:'chrome'});
  const anonymous=vi.fn(async()=>({ok:false,status:401,headers:new Headers(),json:async()=>({error:{code:'UNAUTHENTICATED',outcome:'NOT_APPLIED'}})}));
  vi.stubGlobal('fetch',anonymous);window.history.replaceState({},'', '/downloads'+search);render(<App/>);
  const login=await screen.findByRole('button',{name:'公司统一登录'});fireEvent.click(login);
- expect(sessionStorage.getItem('ops-device-login-request')).toBe(JSON.stringify({challenge,deviceName:'首次连接电脑'}));
+ expect(sessionStorage.getItem('ops-device-login-request')).toBe(JSON.stringify({challenge,deviceName:'首次连接电脑',scheduled_reviews:true,client:'chrome'}));
  cleanup();backend();window.history.replaceState({},'', '/');render(<App/>);
- expect(await screen.findByRole('heading',{name:'连接这台员工机'})).toBeTruthy();
+ expect(await screen.findByRole('heading',{name:'连接 Chrome 扩展'})).toBeTruthy();
  expect(location.pathname+location.search).toBe('/downloads'+search);
  expect(screen.getByRole('button',{name:'确认连接此电脑'})).toBeTruthy();
  await waitFor(()=>expect(sessionStorage.getItem('ops-device-login-request')).toBeNull());

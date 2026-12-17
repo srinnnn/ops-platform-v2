@@ -10,6 +10,23 @@ const report={task_id:'task-1',brand:'ANF',report_date:'2025-10-15',state:'PARTI
   prior_error:'同期流量缺失',report_text:'本期日报原稿'};
 vi.mock('../api/http.js',async (original)=>({...await original<typeof import('../api/http.js')>(),csrfValue:()=> 'fixture-csrf'}));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it('Rituals 接受服务端递减游标，拒绝循环并能回到最新任务',async()=>{
+  const pages:number[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
+    if(!path.includes('/tasks?')) return Response.json({items:[]});
+    const offset=Number(new URL(path,location.href).searchParams.get('cursor'));
+    pages.push(offset);
+    return Response.json({items:[],next_cursor:new Map([[0,151],[151,101],[101,51],[51,151]]).get(offset)});
+  }));
+  render(<RitualsWorkspace brandId="6fda585d42e1e842fcdc26a34888c3be" employee="employee" actions={['view']} onDenied={()=>{}}/>);
+  for(let index=0;index<3;index++)fireEvent.click(await screen.findByRole('button',{name:'查看更早记录'}));
+  await screen.findByText(/暂时无法核对更早的记录/);
+  expect(pages).toEqual([0,151,101,51]);
+  expect(screen.queryByRole('button',{name:'查看更早记录'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'回到最新任务'}));
+  await screen.findByRole('button',{name:'查看更早记录'});
+  expect(pages.at(-1)).toBe(0);
+});
 it.each([true,false])('recovers only the selected Rituals task and standard after an interrupted archive (matching=%s)',async(matching)=>{
   const id='a'.repeat(32), digest='b'.repeat(64);
   const row={task_id:id,tool:'rituals',operation:'price',brand_id:'6fda585d42e1e842fcdc26a34888c3be',application_id:ritualsApp,employee_id:'employee',shop_id:'sit-rituals-review',

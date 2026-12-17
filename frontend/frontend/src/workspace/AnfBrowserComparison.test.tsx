@@ -4,7 +4,8 @@ import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import * as anf from '../api/anfReview';
 import * as starts from '../api/anfReviewStart';
 import AnfReviewPreparation from './AnfReviewPreparation';
-import AnfBrowserComparison from './AnfBrowserComparison';
+import AnfBrowserComparison, {checkBrowserPlugin} from './AnfBrowserComparison';
+import release from '../downloads/chromeRelease.json';
 import AnfJobHistory from './AnfJobHistory';
 import {jobRequest, listJobs} from '../api/anfBrowserJobs';
 
@@ -127,6 +128,15 @@ it('计划任务保留原有员工机入口，不创建即时核对', async () =
   await prepare('2035-02-01T15:00:00Z');
   expect(screen.queryByRole('button',{name:'创建商品核对任务'})).toBeNull();
   expect(screen.getByRole('button',{name:'确认原表并创建任务'})).toBeTruthy();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('接受下载页的统一插件和原活动插件，拒绝不兼容的独立设备包', async () => {
+  for (const version of [release.version,'0.2.1','0.2.0','1.0.0']) {
+    const ready=checkBrowserPlugin(new AbortController().signal);
+    receive('READY',sent('PING'),{version});
+    expect(await ready).toBe(version !== '1.0.0');
+  }
   expect(fetcher).not.toHaveBeenCalled();
 });
 

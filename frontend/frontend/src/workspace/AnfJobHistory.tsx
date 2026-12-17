@@ -100,7 +100,7 @@ export function HistoryItem({job, refresh, brandLabel, createdAt, linked=false}:
   const [notice, setNotice] = useState<{status: Job['status']; text: string}>();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const canCancel = (!linked && job.status === 'QUEUED') || job.status === 'RUNNING';
+  const canCancel = (job.status === 'QUEUED' && !job.scheduled_for) || job.status === 'RUNNING';
   const uncertain = unknown && job.status !== 'CANCELLED' && job.status !== 'COMPLETED';
 
   async function run(action: Action) {

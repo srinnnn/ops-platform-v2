@@ -22,6 +22,9 @@ it('员工端只接受对应品牌及有效任务，返回后继续原任务',as
   const fetcher=vi.fn(async(path:string)=>Response.json(path.includes('my-review-resources')?{portable_review_available:true}:queued));
   vi.stubGlobal('fetch',fetcher);
   render(<RitualsWorkspace {...scope} openTask={id} expectedExecution="first" actions={actions} onDenied={()=>{}}/>);
+  const original=await screen.findByText('原环境 · 继续双渠道核价');
+  expect(original.closest('details')?.open).toBe(false);
+  fireEvent.click(original);
   const launch=await screen.findByRole('link',{name:'打开员工端继续核价'});
   expect(launch.getAttribute('href')).toBe(pilotLaunchUrl(link));
   expect(fetcher.mock.calls.every(([p])=>!p.includes('/dispatch'))).toBe(true);

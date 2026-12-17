@@ -6,11 +6,13 @@ import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
 import TaskNotificationHistory from './TaskNotificationHistory';
 import ReviewRecovery from './ReviewRecovery';
 import {startNotice} from './reviewStartStatus';
+import {bioreApp,bioreBrand} from '../api/p4';
+import {localReviewLocation} from './reviewNavigation';
 import {reviewApplication,readReviewCollection} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
-import {dispatchLabel, isDispatchModule, type DispatchRow} from '../api/platformTasks';
+import {dispatchBlocked, dispatchLabel, isDispatchModule, type DispatchRow} from '../api/platformTasks';
 import {brandName, type Application, type Brand} from './catalog';
 import {useAuth} from '../auth/AuthProvider.jsx';
 import {PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
@@ -109,7 +111,9 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
-    <dt>状态</dt><dd>{detail.application_id===reviewApplication && detail.module_id==='P4'
+    <dt>状态</dt><dd>{dispatchBlocked(detail)||(detail.state==='CANCELLED'&&dispatchBlocked(row))
+      ? '计划未派发，请核对原计划的账号授权、设备和有效期。'
+      : detail.application_id===reviewApplication && detail.module_id==='P4'
       ? <ReviewDeviceState key={detail.execution_id} detail={detail} setEmployeeExecution={setEmployeeExecution}/> : dispatchLabel(detail.state)}</dd>
     <dt>品牌</dt><dd>{brand ? brandName(brand) : detail.brand_id}</dd>
     <dt>应用</dt><dd>{app?.name || detail.application_id}</dd>
@@ -121,6 +125,9 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.receipt && <><dt>回执编号</dt><dd>{detail.receipt.operation_id}</dd>
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
   </dl>
+  {detail.module_id==='P4' && detail.brand_id===bioreBrand && detail.application_id===bioreApp && detail.task_id &&
+    app?.active && ['view','execute','file.upload'].every(action=>app.actions.includes(action)) &&
+    <a href={localReviewLocation({task_id:detail.task_id})}>查看碧柔采集进度和复查明细</a>}
   {detail.application_id===reviewApplication && detail.module_id==='P4' &&
     <>{employeeExecution===detail.execution_id&&<ReviewRecovery task={detail}/>}<ReviewNotifications execution={detail.execution_id}/></>}
   </>;

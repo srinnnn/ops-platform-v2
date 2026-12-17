@@ -69,6 +69,7 @@ export function installAnfTaskBridge() {
       const result = await jobRequest(brand, op, body, controller.signal);
       const {preparation_id, preview_sha256, activity_id, status, stage, read, total} = result;
       reply({ok: true, job: {brand, preparation_id, preview_sha256, activity_id, status, stage, read, total,
+        ...(op === 'get' && result.scheduled_for ? {scheduled_for:result.scheduled_for} : {}),
         ...(op === 'claim' ? {claim_id: result.claim_id} : {})}});
     } catch (error) {
       reply({ok: false, status: error instanceof ApiError ? error.status : 0});

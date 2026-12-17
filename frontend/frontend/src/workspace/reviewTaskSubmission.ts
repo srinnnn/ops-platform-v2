@@ -50,15 +50,20 @@ async function exclusive<T>(scope:ReviewScope,work:()=>Promise<T>){
   if(!navigator.locks)throw Error('无法安全保存本次提交，请保留当前页面。');
   return navigator.locks.request(storageKey(scope),{ifAvailable:true},lock=>{if(!lock)throw Error('原任务正在另一页面提交，请回原页面核对。');return work();});
 }
-export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,input:unknown,flow:ReviewFlow,create:(key:string)=>Promise<T>,signal:AbortSignal,newOnly=false):Promise<T>{
+export class BapeMappingRejected extends Error {}
+
+export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,input:unknown,flow:ReviewFlow,create:(key:string)=>Promise<T>,signal:AbortSignal,newOnly=false,resume?:{key:string;task?:string}):Promise<T>{
   const bytes=new TextEncoder().encode(JSON.stringify(input));
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
   return exclusive(scope,async()=>{
     let value=readReviewSubmission(scope);
+    if(resume&&(!value||value.key!==resume.key||resume.task&&value.task_id!==resume.task))
+      throw Error('当前店铺没有匹配的原提交，请到任务记录核对。');
     if(newOnly&&value)throw Error('已有原提交待核对，恢复记录不会新增电脑授权。请从原任务继续。');
     if(value&&(value.name.display_name!==flow.taskName||value.due!==(flow.plannedTime?new Date(flow.plannedTime).toISOString():null)||JSON.stringify(value.notification?.preference)!==JSON.stringify(flow.notification)))throw Error('原任务设置已保存，请从原任务继续核对，不能改写为另一任务。');
     if(value&&value.input!==hash)throw Error('已有原提交待核对，请保持同一原表和选择，勿另建任务。');
     if(value?.task_id)return assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(value.task_id),signal),value.task_id) as T;
+    const fresh=!value;
     if(!value){
       if(!validExecutionName(flow.taskName)||flow.notification&&!isNotificationPreference(flow.notification)||flow.plannedTime&&Date.parse(flow.plannedTime)<=Date.now())throw Error('请核对任务名称、时间和提醒。');
       value={scope:{...scope},input:hash,key:crypto.randomUUID(),due:flow.plannedTime?new Date(flow.plannedTime).toISOString():null,
@@ -66,7 +71,21 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
         ...(flow.notification?{notification:{preference:structuredClone(flow.notification),operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}}:{})};
       save(value);
     }
-    signal.throwIfAborted();const task=assertReviewTask(scope,await create(value.key));
+    signal.throwIfAborted();
+    let task:T;
+    try{
+      task=await create(value.key);
+    }catch(error){
+      if(!(error instanceof BapeMappingRejected))throw error;
+      // A rejection on replay says nothing about the outcome of the first request.
+      const key=storageKey(scope);
+      if(!fresh||!['bape','aape'].includes(registeredReviewTool(scope.brand_id,scope.application_id)??'')||
+        localStorage.getItem(key)!==JSON.stringify(value))
+        throw Error('原提交结果尚未确认。');
+      localStorage.removeItem(key);
+      throw error;
+    }
+    assertReviewTask(scope,task);
     value.task_id=task.task_id;save(value);return task as T;
   });
 }

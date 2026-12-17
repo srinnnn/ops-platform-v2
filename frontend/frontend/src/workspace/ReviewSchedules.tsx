@@ -1,46 +1,75 @@
-import React,{useEffect,useState} from 'react';
-import {apiFetch} from '../api/http.js';
-import {bioreBrand} from '../api/p4';
+import {useEffect,useRef,useState} from 'react';
+import {ApiError,coreRequest} from '../api/core';
+import {platformTasksChanged,type DispatchRow} from '../api/platformTasks';
 
 const path='/automation/my-review-schedules';
-const statusLabels={SCHEDULED:'待执行',DISPATCHED:'已派发',BLOCKED:'需要处理',CANCELLED:'已取消'};
-type Schedule={schedule_id:string;task_id:string;brand_id:string;application_id:string;due_at:string;status:keyof typeof statusLabels};
-function readable(row:Schedule) {
-  return row && typeof row.schedule_id==='string' && typeof row.task_id==='string' && row.brand_id===bioreBrand &&
-    row.application_id==='p4-biore-review' && Object.hasOwn(statusLabels,row.status) && Number.isFinite(Date.parse(row.due_at));
+type Schedule=Pick<DispatchRow,'execution_id'|'task_id'|'brand_id'|'application_id'> & {
+  schedule_id:string; due_at:string; status:string;
+};
+
+async function readPlan(row:DispatchRow,signal:AbortSignal) {
+  const data=await coreRequest<{items:Schedule[]}>(path,{signal});
+  const same=data.items.filter(item=>item.execution_id===row.execution_id);
+  const item=same[0];
+  if(same.length!==1 || !item || typeof item.schedule_id!=='string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(item.schedule_id) ||
+    item.task_id!==row.task_id || item.brand_id!==row.brand_id || item.application_id!==row.application_id ||
+    !row.scheduled_for || Date.parse(item.due_at)!==Date.parse(row.scheduled_for))return;
+  return item;
 }
-export default function ReviewSchedules({brand}:{brand?:string}) {
-  const [items,setItems]=useState<Schedule[]|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
-  const [cancelling,setCancelling]=useState('');
-  useEffect(()=>{
-    const ctrl=new AbortController();let timer:ReturnType<typeof setTimeout>;
-    async function read(){
-      try{
-        const r=await apiFetch(path,{signal:ctrl.signal});
-        if(!r.ok)throw Error(r.status===403?'当前账号无权查看复查计划。':'暂时无法读取复查计划。');
-        const data=await r.json();
-        if(!Array.isArray(data.items) || !data.items.every(readable))throw Error('复查计划响应无效。');
-        if(!ctrl.signal.aborted){setItems(data.items);setError('');}
-      }catch(e){if(!ctrl.signal.aborted){setItems(null);setError(e instanceof Error?e.message:'读取失败。');}}
-      if(!ctrl.signal.aborted)timer=setTimeout(read,5000);
+
+// Use the existing plan row. The employee-scoped schedule owns cancellation until dispatch.
+export default function ReviewScheduleCancellation({row}:{row:DispatchRow}) {
+  const [phase,setPhase]=useState<'idle'|'confirm'|'check'|'finished'>('idle');
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const pending=useRef<AbortController|null>(null);
+  const sent=useRef<string|undefined>(undefined);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  async function change() {
+    if(pending.current)return;
+    if(phase==='idle'){setPhase('confirm');return;}
+    const controller=new AbortController(),{signal}=controller;
+    pending.current=controller;setBusy(true);setMessage('');
+    try {
+      let plan=await readPlan(row,signal);
+      if(!plan || (sent.current&&sent.current!==plan.schedule_id))throw Error();
+      if(phase==='check'&&!sent.current&&plan.status==='SCHEDULED'){
+        setPhase('confirm');
+        return;
+      }
+      if(phase==='confirm'&&!sent.current&&plan.status==='SCHEDULED') {
+        const id=plan.schedule_id;
+        signal.throwIfAborted();
+        sent.current=id;
+        try {
+          await coreRequest(path+'/'+encodeURIComponent(id)+'/cancellations',{method:'POST',body:{},signal});
+        } catch(error) {
+          if(signal.aborted || error instanceof ApiError && [401,403].includes(error.status))throw error;
+        }
+        plan=await readPlan(row,signal);
+        if(plan?.schedule_id!==id)throw Error();
+      }
+      if(signal.aborted)return;
+      if(plan.status==='CANCELLED'||plan.status==='DISPATCHED'||plan.status==='BLOCKED'){
+        setMessage(plan.status==='CANCELLED'?'复查计划已取消。':'计划状态已改变，请在原任务中核对进度。');
+        setPhase('finished');
+        window.dispatchEvent(new Event(platformTasksChanged));
+      } else throw Error();
+    } catch(error) {
+      if(signal.aborted)return;
+      setPhase('check');
+      setMessage(error instanceof ApiError&&[401,403].includes(error.status)
+        ?'当前账号无法核对原计划，请确认登录账号和权限。':sent.current?
+          '取消结果待核实，请核对原计划状态。':'暂时无法核对原计划，尚未提交取消。请重新核对。');
+    } finally {
+      if(!signal.aborted){pending.current=null;setBusy(false);}
     }
-    void read();return ()=>{ctrl.abort();clearTimeout(timer);};
-  },[revision]);
-  async function cancel(id:string){
-    if(cancelling)return;setCancelling(id);
-    try{
-      const r=await apiFetch(path+'/'+encodeURIComponent(id)+'/cancellations',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-      if(r.status===403 || r.status===401)setItems(null);
-      if(!r.ok)throw Error('取消未确认，请核对原计划状态。');
-      setRevision(n=>n+1);
-    }catch(e){setError(e instanceof Error?e.message:'取消失败。');}finally{setCancelling('');}
   }
-  const visible=items?.filter(row=>!brand||brand==='all'||row.brand_id===brand);
-  return <section className="dw-surface dw-config-preview" aria-label="复查执行计划"><h2>复查执行计划</h2>
-    {error && <p role="alert">{error}</p>}{visible?.map(row=><div key={row.schedule_id}>
-      <strong>碧柔复查 · {row.task_id}</strong>
-      <p>{new Date(row.due_at).toLocaleString('zh-CN')} · {statusLabels[row.status]}</p>
-      {row.status==='SCHEDULED' && <button className="dw-button" disabled={!!cancelling} onClick={()=>void cancel(row.schedule_id)}>取消复查计划</button>}
-    </div>)}{visible?.length===0 && <p>当前没有复查计划。</p>}
-  </section>;
+  return <>
+    {message&&<p role="status">{message}</p>}
+    {phase==='confirm'&&<p>取消后，这次复查将不再按计划执行。</p>}
+    {phase!=='finished'&&<button type="button" className="dw-button" disabled={busy} onClick={()=>void change()}>
+      {busy?'正在核对…':phase==='confirm'?'确认取消':phase==='check'?'核对原计划':'取消复查计划'}
+    </button>}
+    {phase==='confirm'&&!busy&&<button type="button" className="quiet" onClick={()=>setPhase('idle')}>保留计划</button>}
+  </>;
 }

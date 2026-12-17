@@ -30,7 +30,7 @@ function allowed(row:Recovery,action:Action){
     row.can_cancel && row.state==='QUEUED' && !row.store_held;
 }
 
-export default function ReviewRecovery({task,storeHeld}:{task:Task & {execution_device?:'browser'};storeHeld?:boolean}){
+export default function ReviewRecovery({task,storeHeld}:{task:Task & {execution_device?:'browser'|'employee'};storeHeld?:boolean}){
   if(task.execution_device==='browser')return null;
   const completed=['COMPLETED','EXECUTION_COMPLETED'].includes(task.state);
   if(!(applicable.has(task.state)||completed&&storeHeld===true)||!referenceId(task.execution_id)||!referenceId(task.task_id)||!referenceId(task.brand_id))return null;

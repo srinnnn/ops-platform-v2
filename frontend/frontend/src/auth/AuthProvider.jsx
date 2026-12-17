@@ -7,6 +7,13 @@ import { MaintenanceContext, MaintenanceDialog } from './Maintenance';
 /** @type {import('react').Context<import('../api/core').CoreAuthContext | null>} */
 const AuthContext = createContext(null);
 
+// Only signal a confirmed owner change. Device approval still requires the original Core flow.
+function announceOwner(employee_id) {
+  if (window === window.top && typeof employee_id === 'string' && employee_id.trim()) {
+    window.dispatchEvent(new CustomEvent('portal-auth-confirmed', {detail:{employee_id}}));
+  }
+}
+
 // Match Core's OIDC logout contract and the published UAC SIT discovery endpoint.
 export function companyLogoutURL(result, origin) {
   if (result.upstream_logout !== 'BROWSER_REDIRECT_REQUIRED' || typeof result.logout_url !== 'string') return null;
@@ -28,6 +35,7 @@ export function AuthProvider({ children }) {
   const [logoutNotice, setLogoutNotice] = useState('');
   const generation = useRef(0);
   const identityRequest = useRef(null);
+  const confirmedOwner = useRef(null);
   const recovery = useRef({ active: false, checks: new Set() });
   const [maintenance, setMaintenance] = useState(false);
   const finishMaintenance = useCallback(() => {
@@ -37,6 +45,7 @@ export function AuthProvider({ children }) {
   const verify = useCallback(async (restoring, previous) => {
     if (restoring !== recovery.current.active) return false;
     const request = ++generation.current;
+    confirmedOwner.current = null;
     identityRequest.current?.abort();
     const controller = new AbortController();
     identityRequest.current = controller;
@@ -49,6 +58,7 @@ export function AuthProvider({ children }) {
       if (restoring) {
         if (!employee.employee_id.trim() || !Number.isSafeInteger(employee.revision) || employee.revision < 1) return false;
         if (previous && employee.employee_id !== previous.employee_id) {
+          announceOwner(employee.employee_id);
           setState({ status: 'anonymous', user: null, error: '登录账号已变更，请重新登录。' });
           finishMaintenance();
           return false;
@@ -61,6 +71,9 @@ export function AuthProvider({ children }) {
           if (checks.length) {
             const current = await coreRequest('/me', { signal: controller.signal });
             if (request !== generation.current || controller.signal.aborted || document.hidden) return false;
+            if (current?.status === 'ACTIVE' && current.employee_id !== employee.employee_id &&
+                typeof current.name === 'string' && typeof current.is_superadmin === 'boolean' &&
+                Number.isSafeInteger(current.revision) && current.revision > 0) announceOwner(current.employee_id);
             if (current?.employee_id !== employee.employee_id || current.status !== 'ACTIVE' ||
                 current.is_superadmin !== employee.is_superadmin || current.revision !== employee.revision) {
               throw new ApiError(403, 'PERMISSION_DENIED');
@@ -75,6 +88,8 @@ export function AuthProvider({ children }) {
         }
         finishMaintenance();
       }
+      confirmedOwner.current = employee.employee_id;
+      announceOwner(confirmedOwner.current);
       setState({ status: 'authenticated', user: { ...employee, username: employee.name }, error: '' });
       return true;
     } catch (error) {
@@ -93,26 +108,31 @@ export function AuthProvider({ children }) {
   const refresh = useCallback(() => verify(false), [verify]);
   const restore = useCallback(() => verify(true, state.user), [verify, state.user]);
   useEffect(() => {
+    const checkOwner = () => announceOwner(confirmedOwner.current);
     const enterMaintenance = () => {
       if (recovery.current.active) return;
+      confirmedOwner.current = null;
       recovery.current.active = true;
       ++generation.current;
       identityRequest.current?.abort();
       setMaintenance(true);
     };
     const expired = () => {
+      confirmedOwner.current = null;
       ++generation.current;
       identityRequest.current?.abort();
       finishMaintenance();
       setState({ status: 'anonymous', user: null, error: '登录已失效，请重新登录。' });
     };
     window.addEventListener('portal-maintenance', enterMaintenance);
+    window.addEventListener('portal-auth-check', checkOwner);
     window.addEventListener('portal-auth-expired', expired);
     refresh();
     return () => {
       ++generation.current;
       identityRequest.current?.abort();
       window.removeEventListener('portal-maintenance', enterMaintenance);
+      window.removeEventListener('portal-auth-check', checkOwner);
       window.removeEventListener('portal-auth-expired', expired);
     };
   }, [refresh, finishMaintenance]);
@@ -134,6 +154,7 @@ export function AuthProvider({ children }) {
     return true;
   }, []);
   const logout = useCallback(async () => {
+    confirmedOwner.current = null;
     ++generation.current;
     identityRequest.current?.abort();
     try {
@@ -153,10 +174,9 @@ export function AuthProvider({ children }) {
       if (!(error instanceof ApiError && error.status === 401)) throw error;
       setLogoutNotice('中台登录已失效，UAC 退出尚未确认。共用电脑请关闭所有浏览器窗口。');
     }
-    ++generation.current;
-    finishMaintenance();
+    window.dispatchEvent(new Event('portal-auth-expired'));
     setState({ status: 'anonymous', user: null, error: '' });
-  }, [finishMaintenance]);
+  }, []);
   const value = useMemo(() => ({ ...state, logoutNotice, refresh, login, logout }), [state, logoutNotice, refresh, login, logout]);
   return <AuthContext.Provider value={value}>
     <MaintenanceContext.Provider value={recovery.current}>{children}</MaintenanceContext.Provider>

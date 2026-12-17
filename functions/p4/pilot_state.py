@@ -60,10 +60,10 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_nespresso_binding", "_nespresso_pending_capture", "_rituals_index", "_chrome_coupon_binding", "_chrome_coupon_stop", "coupon_review_closed", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
-        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
+        **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "aape", "rituals", "nespresso") else {}),
     }
     if task.get("tool") == "rituals":
         result["batch_id"] = task["parameters"]["pdf_confirmation"]["batch_id"]
@@ -157,15 +157,27 @@ def projection(task):
         "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
         "schedule_id", "scheduled_for", "schedule_status", "execution_device", "preparation_state", "prepared_input_sha256",
     )
-    if task.get("tool") == "rituals":
+    if (task.get("tool") == "anf" and task.get("application_id") == "p4-anf-hco-review"
+            and task.get("brand") in ("ANF", "HCO")):
+        keys += ("created_at", "updated_at")
+    if task.get("tool") in ("rituals", "nespresso"):
         keys += ("operation", "batch_id", "capture_sha256", "dispatch_issued_at", "summary_version",
                  "identity", "created_at", "updated_at", "timing", "executionFinishedAt",
                  "deliveryFinishedAt", "result_receipt")
-    if task.get("tool") in ("rapido", "columbia", "bape"):
+    if task.get("tool") == "aape":
+        keys += ("dispatch_issued_at",)
+    if task.get("tool") in ("rapido", "columbia", "bape", "aape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
                  "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
-    return {**{key: public[key] for key in keys if key in public}, 'review_input': review_input(task), **browser_summary(task)}
+    summary = {**{key: public[key] for key in keys if key in public}, "review_input": review_input(task), **browser_summary(task)}
+    if task.get("tool") == "rapido" and task.get("operation") == "coupon" and "_chrome_coupon_binding" in task:
+        # Core limits summaries to 128 KiB. Keep per-coupon status and the latest
+        # receipt here. The full detail still owns all notes, fingerprints and versions.
+        summary.pop("parameters", None)
+        summary.pop("coupon_reviews", None)
+        summary["file_archive"] = {k: v for k, v in summary["file_archive"].items() if k != "coupon_history"}
+    return summary
 
 
 class LocalPilotState:
@@ -180,7 +192,7 @@ class LocalPilotState:
         self.store.db.close()
 
     def create(self, owner, key, fields):
-        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape", "aape", "nespresso"):
             fields = {**fields, "summary_version": "p4-review-v2"}
         try:
             task = self.store.create(owner, key, fields, state="AWAITING_ORIGINAL")
@@ -314,7 +326,7 @@ class CorePilotState:
         pass
 
     def create(self, owner, key, fields):
-        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape"):
+        if self.enrolled_review_profile and fields.get("tool") in ("rapido", "columbia", "bape", "aape", "nespresso"):
             fields = {**fields, "summary_version": "p4-review-v2"}
         if self.enrolled_review_profile and fields.get("tool") == "rituals":
             # The retained PDF handler calls create() only after the operator confirms.
@@ -412,6 +424,15 @@ class CorePilotState:
     def snapshot(self, task):
         return archive_snapshot(task)
 
+    @staticmethod
+    def _next_workspace_cursor(current, following):
+        if following is None:
+            return None
+        if (not isinstance(following, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", following)
+                or int(following) >= 2**63 or current and int(following) >= current):
+            raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+        return int(following)
+
     def browser_jobs(self, owner, scope):
         # Core lists newest first with a decreasing sequence cursor. Keep
         # drafts out of the employee dispatch listing and never fetch payloads.
@@ -438,20 +459,16 @@ class CorePilotState:
                 if frozen and view.get("scheduled_for"):
                     job = {**job, "scheduled_for": view["scheduled_for"]}
                 yield job
-            following = result["next_cursor"]
+            following = self._next_workspace_cursor(int(cursor), result["next_cursor"])
             if following is None:
                 return
-            if int(following) <= 0 or (cursor != "0" and int(following) >= int(cursor)):
-                raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
-            cursor = following
+            cursor = str(following)
 
     def listing(self, owner, brand, app, shops, cursor):
         while True:
             result = self._listing_page(owner, brand, app, shops, cursor)
             if result["items"] or result["next_cursor"] is None:
                 return result
-            if result["next_cursor"] <= cursor:
-                raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
             cursor = result["next_cursor"]
 
     def _listing_page(self, owner, brand, app, shops, cursor):
@@ -473,14 +490,12 @@ class CorePilotState:
                     raise ValueError("Invalid summary scope")
                 if view["shop_id"] in shops and view.get("preparation_state") != "DRAFT":
                     items.append({**view, "revision": document["revision"]})
-            cursor = result["next_cursor"]
-            if cursor is not None and (not isinstance(cursor, str) or not re.fullmatch(r"[0-9]+", cursor)):
-                raise ValueError("Invalid cursor")
+            following = self._next_workspace_cursor(cursor, result["next_cursor"])
         except (KeyError, TypeError, ValueError) as exc:
             raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID") from exc
-        return {"items": items, "next_cursor": None if cursor is None else int(cursor)}
+        return {"items": items, "next_cursor": following}
 
-    def stage(self, task, phase, ref, item, files):
+    def stage(self, task, phase, ref, item, files, *, reserve=None):
         role, name, mime, size, fingerprint = archive_metadata(item)
         wanted = {
             "object_id": item.object_id, "role": role, "name": name, "mime": mime,
@@ -489,6 +504,9 @@ class CorePilotState:
         operation = str(uuid4())
 
         def stage(current):
+            # A capture reservation and its immutable file operation share one Core revision.
+            if reserve is not None:
+                reserve(current)
             archive = current["_pilot_archive"]
             pending = archive.get(phase)
             if pending is None or pending["state"] == "NOT_STAGED":
@@ -519,6 +537,13 @@ class CorePilotState:
             file_id = files.recover(task, item) if content is None else files.archive(
                 task, {**item, "upload_key": item["operation_id"]}, content,
             )
+            if (file_id is None and content is None and phase == "output"
+                    and task.get("tool") == "nespresso" and "_nespresso_pending_capture" in task):
+                # recover() returns None only for Core's explicit ARCHIVE_RECEIPT_NOT_FOUND.
+                # archive() verifies the rebuilt hash and rechecks the same operation before PUT.
+                from .nespresso_routes import rebuild_package
+                content = rebuild_package(task, item, files.transport)
+                file_id = files.archive(task, {**item, "upload_key": item["operation_id"]}, content)
             if file_id is None:
                 failure = "FILE_RESUBMISSION_REQUIRED"
         except (FileArchiveError, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
@@ -536,6 +561,13 @@ class CorePilotState:
             if file_id is not None:
                 old["file_id"] = file_id
                 saved["state"] = "VERIFIED"
+                if phase == "output" and current.get("tool") == "nespresso":
+                    current.pop("_nespresso_pending_capture", None)
+                    current["deliveryFinishedAt"] = stamp()
+                    current["timing"]["deliveryMs"] = max(0, round(1000 * (
+                        datetime.fromisoformat(current["deliveryFinishedAt"].replace("Z", "+00:00"))
+                        - datetime.fromisoformat(current["executionFinishedAt"].replace("Z", "+00:00"))
+                    ).total_seconds()))
             saved["error"] = failure
 
         return self.snapshot(self.mutate(task["task_id"], record))

@@ -577,6 +577,38 @@ def json_core_stored_api(stored_api):
             workspace.state = original_state
 
 
+@pytest.mark.parametrize('pilot', SCOPES, ids=['AF', 'HCO'])
+def test_review_summary_uses_existing_task_timestamps(json_core_stored_api, monkeypatch, pilot):
+    _, workspace, _, rows, requests, _ = json_core_stored_api
+    state = workspace.state
+    created = '2026-12-14T15:59:59.123456Z'
+    updated = '2026-12-14T16:00:01.987654Z'
+    monkeypatch.setattr('p4.pilot_state.stamp', lambda: created)
+    task = state.create('employee', 'summary-time', dict(pilot, pilot=1, operation='activity_review'))
+    tid = task['task_id']
+    key = (pilot['brand_id'], tid)
+    assert rows[key]['summary']['created_at'] == rows[key]['payload']['task']['created_at'] == created
+    assert rows[key]['summary'].get('updated_at') is None
+
+    monkeypatch.setattr('p4.pilot_state.stamp', lambda: updated)
+    state.mutate(tid, lambda item: item.update(progress_revision=1))
+    assert rows[key]['summary']['created_at'] == rows[key]['payload']['task']['created_at'] == created
+    assert rows[key]['summary']['updated_at'] == rows[key]['payload']['task']['updated_at'] == updated
+    state.mutate(tid, lambda item: item.update(progress_revision=1))
+    assert sum(method == 'PUT' for method, _ in requests) == 1
+
+
+@pytest.mark.parametrize('pilot', SCOPES, ids=['AF', 'HCO'])
+def test_legacy_review_summary_never_infers_creation_time(pilot):
+    from p4.pilot_state import projection
+    task = dict(pilot, state='RUNNING', updated_at='2026-12-14T16:00:01Z', _pilot_archive={})
+    before = deepcopy(task)
+    summary = projection(task)
+    assert 'created_at' not in summary
+    assert summary['updated_at'] == task['updated_at']
+    assert task == before
+
+
 @pytest.mark.parametrize('baseline', [None, 'baseline'])
 def test_stored_preview_and_freeze_cross_real_workspace_json(json_core_stored_api, monkeypatch, baseline):
     client, workspace, files, rows, requests, _ = json_core_stored_api
@@ -1249,6 +1281,21 @@ class TestFormalBrowserJobs:
         assert job_post(client, params, 'register', registration).json() == result.json()
         assert len(rows) == 1
 
+    def test_cancel_dispatched_before_claim(self, json_core_stored_api, monkeypatch):
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)
+        client, workspace, _, rows, *_ = json_core_stored_api
+        params, binding, _ = self.freeze(client)
+        tid = binding['preparation_id']
+        workspace.state.mutate(tid, lambda c: c.update(execution_id='exec', state='QUEUED',
+            dispatch_issued_at='2026-12-17T00:00:00Z'))
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='正式复查')
+        assert job_post(client, params, 'register', registration).status_code == 200
+        for _ in range(2):
+            result = job_post(client, params, 'cancel', binding)
+            assert result.status_code == 200 and result.json()['status'] == 'CANCELLED'
+        assert rows[params['brand_id'], tid]['summary']['state'] == 'CANCELLED'
+        assert job_post(client, params, 'claim', binding, claim_id='e'*32).status_code == 409
+
     @pytest.mark.parametrize('action,expected', [('fail','FAILED'), ('finish','INCOMPLETE'), ('cancel','CANCELLED')])
     def test_schedule_requires_live_dispatch(self, json_core_stored_api, monkeypatch, action, expected):
         client, workspace, _, rows, *_ = json_core_stored_api
@@ -1273,12 +1320,19 @@ class TestFormalBrowserJobs:
         created = job_post(client, params, 'register', registration)
         assert created.status_code == 200, created.text
         assert created.json()['scheduled_for'] == due
+        assert job_post(client, params, 'cancel', binding).status_code == 409
         worker = {**binding,'claim_id':'e'*32}
         for state,status in [('SCHEDULED','QUEUED'),('BLOCKED','FAILED'),('CANCELLED','CANCELLED'),('DISPATCHED','QUEUED')]:
             receipt['status'] = state
             assert job_get(client,params).json()['jobs'][0]['status'] == status
             assert job_get(client,params,tid).json()['status'] == status
             assert job_post(client,params,'claim',worker).status_code == 409
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 2051222400 + 7201)
+        for state, status in [('CANCELLED', 'CANCELLED'), ('DISPATCHED', 'FAILED')]:
+            receipt['status'] = state
+            for view in (job_get(client, params).json()['jobs'][0], job_get(client, params, tid).json()):
+                assert view['status'] == view['stage'] == status
+            assert job_post(client, params, 'claim', worker).status_code == 409
         monkeypatch.setattr(anf_preparation,'time',lambda:2051222401)
         receipt['status']='SCHEDULED'
         assert job_post(client,params,'claim',worker).status_code == 409

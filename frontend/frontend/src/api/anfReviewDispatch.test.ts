@@ -1,5 +1,5 @@
 import {it,expect,vi} from 'vitest';
-import {collectDueReviews} from './anfReviewDispatch';
+import {collectDueReviews,listenForBrowserReviews} from './anfReviewDispatch';
 import {checkBrowserPlugin,reconnect} from '../workspace/AnfBrowserComparison';
 import {listJobs,type Job} from './anfBrowserJobs';
 vi.mock('./anfBrowserJobs',()=>({listJobs:vi.fn()}));
@@ -22,4 +22,44 @@ it('插件未连接不查询任务，避免占用其他工作台',async()=>{
   vi.mocked(checkBrowserPlugin).mockResolvedValue(false);
   await collectDueReviews(new AbortController().signal);
   expect(listJobs).not.toHaveBeenCalled();
+});
+
+it('多个工作站同时连接或恢复联网仅由持锁窗口核对，退出后停止监听',async()=>{
+  vi.clearAllMocks();
+  const due={status:'QUEUED',execution_id:'one'} as Job;
+  vi.mocked(checkBrowserPlugin).mockResolvedValue(true);
+  vi.mocked(listJobs).mockResolvedValueOnce([due]).mockResolvedValue([]);
+  vi.mocked(reconnect).mockResolvedValue(true);
+  let active = false;
+  const requests:Promise<void>[] = [];
+  const request = vi.fn((name:string, options:LockOptions, callback:LockGrantedCallback<void>) => {
+    expect([name,options]).toEqual(['portal-anf-dispatch',{ifAvailable:true}]);
+    const granted = !active;
+    if (granted) active=true;
+    const pending = Promise.resolve(callback(granted ? {name,mode:'exclusive'} : null))
+      .then(()=>{ if(granted) active=false; });
+    requests.push(pending);
+    return pending;
+  });
+  const original = Object.getOwnPropertyDescriptor(navigator,'locks');
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request}});
+  const first=listenForBrowserReviews(), second=listenForBrowserReviews();
+  try {
+    window.dispatchEvent(new Event('online'));
+    await Promise.all(requests);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(listJobs).toHaveBeenCalledTimes(2);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+    first?.();
+    window.dispatchEvent(new Event('online'));
+    await Promise.all(requests);
+    expect(request).toHaveBeenCalledTimes(3);
+    second?.();
+    window.dispatchEvent(new Event('online'));
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    first?.(); second?.();
+    if(original) Object.defineProperty(navigator,'locks',original);
+    else Reflect.deleteProperty(navigator,'locks');
+  }
 });

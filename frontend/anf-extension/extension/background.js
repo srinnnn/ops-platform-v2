@@ -5,6 +5,26 @@ const pioneer = 'https://pioneer.baozun.com';
 const desks = new Map();
 let active;
 const waiting = new Map();
+// Both paths use the same service worker. A pending claim is protected until
+// its final receipt, including the hand-off to the next queued activity.
+export const activityGate = {
+  readers: new Set(),
+  changing: false,
+  detach() {
+    desks.clear();
+    waiting.clear();
+    last={stage:'IDLE'};
+    if(active){
+      active.detached=true;
+      active.control.abort();
+    }
+  },
+  clear() {
+    if (active) return;
+    waiting.clear();
+    last={stage:'IDLE'};
+  }
+};
 let last = {stage:'IDLE'};
 const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
 
@@ -21,6 +41,7 @@ function tabMessage(id,message) {
   return chrome.tabs.sendMessage(id,message,{frameId:0});
 }
 async function rpc(task,op,extra={},verifyClaim=true) {
+  if (task.detached) throw Error('中台登录已失效。');
   const {brand,activity_id,preparation_id,preview_sha256}=task.binding;
   const body={activity_id,preparation_id,preview_sha256,...extra};
   if (task.claim && verifyClaim) body.claim_id=task.claim;
@@ -29,8 +50,10 @@ async function rpc(task,op,extra={},verifyClaim=true) {
     // Read-only availability probe. Never repeat an uncertain write on another tab.
     const live=await tabMessage(id,{kind:'available'}).catch(()=>null);
     if (!live?.ok) {desks.delete(id);continue;}
+    if (task.detached) throw Error('中台登录已失效。');
     task.deskId=id;
     const reply=await tabMessage(id,{kind:'rpc',brand,op,body});
+    if (task.detached) throw Error('中台登录已失效。');
     if (reply?.ok && same(task.binding,reply.job)) return reply.job;
     throw Object.assign(Error('中台未确认本次操作，请在原任务查看状态。'), {status:reply?.status});
   }
@@ -38,7 +61,7 @@ async function rpc(task,op,extra={},verifyClaim=true) {
 }
 async function claim(task) {
   const queued=await rpc(task,'get');
-  if (queued.status!=='QUEUED') throw Error('任务已处理，请查看原任务。');
+  if (queued.status!=='QUEUED' || queued.scheduled_for) throw Error('任务已处理，请查看原任务。');
   task.claim=crypto.randomUUID().replaceAll('-','');
   try {
     const receipt=await rpc(task,'claim');
@@ -57,7 +80,7 @@ async function findPioneer(task) {
   }
 }
 function status(task,stage,detail={}) {
-  if (active!==task) return;
+  if (active!==task || task.detached) return;
   last={brand:task.binding.brand,activityId:task.binding.activity_id,stage,...detail};
 }
 async function locate(task) {
@@ -75,6 +98,7 @@ async function locate(task) {
 }
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if (sender.id!==chrome.runtime.id) return;
+  if (!sender.tab && sender.url!==chrome.runtime.getURL('popup.html')) return;
   if (!sender.tab && m?.kind==='status') {
     Promise.all([
       liveDesk().catch(()=>null),
@@ -90,8 +114,20 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   if (!sender.tab || sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/')) return;
   const deskId=sender.tab.id;
+  if (m?.kind==='desk-expired') {
+    activityGate.detach();
+    reply({ok:true});
+    return;
+  }
+  if(m?.kind==='desk-owner'){
+    if(typeof m.employee_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(m.employee_id) ||
+        typeof activityGate.confirmOwner!=='function')return;
+    activityGate.confirmOwner(m.employee_id).then(()=>reply({ok:true}),()=>reply({ok:false}));
+    return true;
+  }
   if (m?.kind==='desk-online') {desks.set(deskId,true);reply({ok:true});return;}
   if (m?.kind!=='start' || !valid(m.binding)) return;
+  if (activityGate.changing || active?.detached) {reply({ok:false});return;}
   if (active) {
     const key=m.binding.preparation_id;
     if (active.binding.preparation_id===key) {
@@ -107,11 +143,13 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
 });
 function receive(next,reply=()=>{}) {
   const task=active={...next,control:new AbortController()};
+  activityGate.readers.add(task);
   claim(task).then(()=>{
     task.confirmed=true;
     reply({ok:true});
     return run(task);
   },()=>{reply({ok:false});status(task,'UNCONFIRMED');}).finally(()=>{
+    activityGate.readers.delete(task);
     if (active!==task) return;
     active=undefined;
     const first=waiting.values().next().value;
@@ -121,9 +159,12 @@ function receive(next,reply=()=>{}) {
     }
   });
 }
-chrome.tabs.onRemoved.addListener(id=>desks.delete(id));
+function forgetDesk(id) {
+  if (desks.delete(id) && !desks.size) activityGate.clear();
+}
+chrome.tabs.onRemoved.addListener(forgetDesk);
 chrome.tabs.onUpdated?.addListener((id,change)=>{
-  if (change.status==='loading') desks.delete(id);
+  if (change.status==='loading') forgetDesk(id);
 });
 
 async function liveDesk() {
@@ -232,6 +273,7 @@ async function run(task) {
   } catch {
     clearInterval(interval);
     await pending;
+    if (task.detached) return;
     if (!finishing) {
       const state=await rpc(task,'get',{},false).catch(()=>null);
       if (state?.status==='CANCELLED') {status(task,'CANCELLED');return;}

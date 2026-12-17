@@ -239,7 +239,8 @@ def record_archive_file(payload, phase, local_ref, item, file_id):
 
 def review_timing(task, archived):
     delivery = None
-    if archived and task.get("state") == "COMPLETED":
+    if archived and (task.get("state") == "COMPLETED" or
+                     task.get("calculation_owner") == "functions" and task.get("state") == "INCOMPLETE"):
         try:
             start = datetime.fromisoformat(task["delivery_origin_at"].replace("Z", "+00:00"))
             end = datetime.fromisoformat(task["delivered_at"].replace("Z", "+00:00"))
@@ -248,7 +249,7 @@ def review_timing(task, archived):
         except (AttributeError, KeyError, TypeError, ValueError):
             pass
     # Device progress does not identify each active attempt or its human-wait intervals.
-    return {"executionMs": None, "deliveryMs": delivery}
+    return {"executionMs": task.get("calculation_ms"), "deliveryMs": delivery}
 
 
 def review_response(task, archive, findings):
@@ -279,7 +280,8 @@ def review_response(task, archive, findings):
         "file_archive": archive,
         "original_file_id": original,
         "result_file_id": result,
-    } | ({"source": task["source"]} if task.get("workspace_storage") == "core" else {})
+    } | ({"source": task["source"]} if task.get("workspace_storage") == "core" else {}) | (
+        {"calculation_owner": "functions", "employee_collection": task.get("pilot") == 1} if task.get("calculation_owner") == "functions" else {})
 
 
 def workspace_summary(payload):
@@ -290,4 +292,17 @@ def workspace_summary(payload):
         for field in ("name", "size", "sha256", "file_id")
         if field in summary["source"]
     }
+    task = payload["task"]
+    if task.get("calculation_owner") == "functions":
+        identity = {k: task[k] for k in ("task_id", "employee_id", "brand_id", "application_id",
+                                         "shop_id", "tool", "operation")}
+        summary.update(identity, identity=identity, pilot=1, summary_version="p4-review-v2",
+                       capture_sha256=task.get("capture_sha256"),
+                       executionFinishedAt=task.get("executionFinishedAt"),
+                       deliveryFinishedAt=task.get("delivered_at"),
+                       collection=task.get("collection", {"state": "NOT_COLLECTED", "complete": None,
+                                                          "recordCount": None, "fileCount": None}),
+                       review_result=task.get("review_result", {
+                           "producer": "FUNCTIONS", "outcome": "UNKNOWN", "complete": False,
+                           "standard_sha256": task.get("standard_sha256", ""), "result_sha256": ""}))
     return summary

@@ -552,7 +552,9 @@ def register_anf_preparation(app, workspace, Sheet):
 
     def scheduled_view(request, owner, scope, job, task=None):
         view = job_view(job)
-        if view['status'] != 'QUEUED' or not (task or job).get('scheduled_for'):
+        # A cancelled schedule never dispatched. Its stored job can still be
+        # QUEUED after the local execution deadline, so read the receipt first.
+        if job['status'] != 'QUEUED' or not (task or job).get('scheduled_for'):
             return view
         from .pilot_schedule import projected_schedule
         if task is None:
@@ -613,8 +615,8 @@ def register_anf_preparation(app, workspace, Sheet):
                     if job['execution_id'] != current.get('execution_id') or action in ('create','resume'):
                         raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
                     if job['status'] == 'QUEUED':
-                        if action == 'cancel':
-                            raise HTTPException(409, 'BROWSER_JOB_NOT_CANCELLABLE')
+                        # Before dispatch, the schedule cancellation endpoint owns the plan.
+                        # Once queued, Core cancels this exact execution with the workspace.
                         gate = scheduled_view(request, owner, scope, job, current)
                         if gate['status'] != 'QUEUED' or 'scheduled_for' in gate:
                             raise HTTPException(409, 'BROWSER_JOB_NOT_DISPATCHED')

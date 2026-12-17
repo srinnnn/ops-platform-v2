@@ -19,31 +19,38 @@ from .tools.bape.original.verification_runs import CatalogVerificationRuns
 
 def review_bape(task, standard, capture, metadata):
     """metadata 仅描述采集事实；结论、计数、金额均从原文件重新计算。"""
-    if task.get("tool") != "bape" or sha256(standard).hexdigest() != task["standard_sha256"]:
-        raise ValueError("BAPE_INPUT_SCOPE_MISMATCH")
+    return _review_catalog(task, standard, capture, metadata, brand_code="BAPE")
+
+
+def _review_catalog(task, standard, capture, metadata, *, brand_code):
+    """品牌取自各自的服务端入口，禁止根据采集材料选择品牌。"""
+    if (brand_code not in ("AAPE", "BAPE") or task.get("tool") != brand_code.lower()
+            or task.get("brand", brand_code) != brand_code
+            or sha256(standard).hexdigest() != task["standard_sha256"]):
+        raise ValueError(f"{brand_code}_INPUT_SCOPE_MISMATCH")
     if not 0 < len(standard) <= MAX_FILE_BYTES or not 0 < len(capture) <= MAX_FILE_BYTES:
-        raise ValueError("BAPE_CAPTURE_FILE_SIZE_LIMIT")
+        raise ValueError(f"{brand_code}_CAPTURE_FILE_SIZE_LIMIT")
     if not isinstance(metadata, dict) or set(metadata) != {"intent", "file", "collection_complete"}:
-        raise ValueError("BAPE_CAPTURE_METADATA_INVALID")
+        raise ValueError(f"{brand_code}_CAPTURE_METADATA_INVALID")
     if metadata["collection_complete"] is not True:
-        raise ValueError("BAPE_CAPTURE_INCOMPLETE")
+        raise ValueError(f"{brand_code}_CAPTURE_INCOMPLETE")
     raw_intent = dict(metadata["intent"])
     raw_intent["baseline_ids"] = tuple(raw_intent["baseline_ids"])
     intent = CatalogExportIntent(**raw_intent)
-    if (intent.brand_code != "BAPE" or intent.store_id != task["shop_id"]
+    if (intent.brand_code != brand_code or intent.store_id != task["shop_id"]
             or intent.run_id != task["task_id"] or intent.container_format != "ZIP"
             or intent.exclusive_operator is not True or not intent.operator_id or not intent.contract_version):
-        raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
+        raise ValueError(f"{brand_code}_CAPTURE_SCOPE_MISMATCH")
     file = metadata["file"]
     if not isinstance(file, dict) or set(file) != {"task_id", "file_name", "sha256", "size", "created_at", "downloaded_at", "workbook_count"}:
-        raise ValueError("BAPE_CAPTURE_FILE_INVALID")
+        raise ValueError(f"{brand_code}_CAPTURE_FILE_INVALID")
     capture_hash = sha256(capture).hexdigest()
     if file["sha256"] != capture_hash or type(file["size"]) is not int or file["size"] != len(capture):
-        raise ValueError("BAPE_CAPTURE_HASH_MISMATCH")
+        raise ValueError(f"{brand_code}_CAPTURE_HASH_MISMATCH")
     if type(file["workbook_count"]) is not int or file["workbook_count"] != intent.expected_parts:
-        raise ValueError("BAPE_CAPTURE_PARTS_INCOMPLETE")
+        raise ValueError(f"{brand_code}_CAPTURE_PARTS_INCOMPLETE")
     mapping = PriceMapping.model_validate(validate_parameters(task["parameters"])["mapping"])
-    with TemporaryDirectory(prefix="p4-bape-functions-") as temporary:
+    with TemporaryDirectory(prefix=f"p4-{brand_code.lower()}-functions-") as temporary:
         root = Path(temporary).resolve()
         source = root / "standard.xlsx"
         source.write_bytes(standard)
@@ -55,7 +62,7 @@ def review_bape(task, standard, capture, metadata):
         targets, issues = match_price_targets(rows, snapshot.prices, "VERIFY")
         # 原版报告器同时计算完整性、商品/SKU计数及差异，避免另写一份业务判定。
         reporter = object.__new__(CatalogVerificationRuns)
-        reporter.service = SimpleNamespace(brand_code="BAPE")
+        reporter.service = SimpleNamespace(brand_code=brand_code)
         reporter._directory = lambda _: root
         reporter.public = lambda _: {}
         run = {"id": intent.run_id, "files_json": json.dumps([{k: v for k, v in asdict(item).items() if k not in ("path", "archive_path")} for item in exports]), "timings_json": "[]"}
@@ -79,7 +86,7 @@ def review_bape(task, standard, capture, metadata):
                 write(path.name, path.read_bytes())
         content = package.getvalue()
         if len(content) > MAX_FILE_BYTES:
-            raise ValueError("BAPE_RESULT_PACKAGE_SIZE_LIMIT")
+            raise ValueError(f"{brand_code}_RESULT_PACKAGE_SIZE_LIMIT")
         return {"summary": summary, "details": details, "result": {**normalized,
             "output_sha256": sha256(content).hexdigest(), "output_size": len(content)},
             "capture_sha256": capture_hash, "content": content}

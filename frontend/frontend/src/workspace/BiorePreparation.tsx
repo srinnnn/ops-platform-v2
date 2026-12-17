@@ -1,7 +1,7 @@
 import UiIcon from '../ui/UiIcon.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  bindTask, bioreBrand, draftTask, previewMechanism, referenceId, reviewDevice, reviewState,
+  bindTask, draftTask, previewMechanism, referenceId, reviewDevice, reviewState,
   taskDetail, taskOriginal, taskPage, uploadOriginal, type ReviewTask,
 } from '../api/p4';
 import type { Device, Mapping, Option, Preview, SourceFile, Upload } from '../api/biore-types';
@@ -158,6 +158,7 @@ export default function BiorePreparation({
   const [upload, setUpload] = useState<Upload | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
   const legacyDevice = Boolean(task && task.calculation_owner !== 'functions');
+  const canSchedule=legacyDevice||task?.employee_collection===true;
   const [mapping, setMapping] = useState<Mapping>(emptyMapping);
   const [absent, setAbsent] = useState<string[]>([]);
   const [shop, setShop] = useState('碧柔官方旗舰店');
@@ -432,12 +433,8 @@ export default function BiorePreparation({
         </p>
         {device?.state !== 'READY' && (
           <details>
-            <summary>首次连接或恢复助手</summary>
-            <a href={'/downloads?brand_id=' + bioreBrand}>打开碧柔品牌工具集</a>
-            <p>
-              在本机打开公司分发的碧柔复查程序，在已登录千牛与 OMS 的 Chrome
-              中启用配套的碧柔助手。首次使用时，从本机程序复制连接码，在扩展中完成配对，保留本机程序运行。连接后回到本页继续。
-            </p>
+            <summary>原环境 · 连接碧柔助手</summary>
+            <p>请在原电脑打开碧柔复查程序，在已登录千牛与 OMS 的 Chrome 中启用配套的碧柔助手。首次使用时，从本机程序复制连接码，在助手中完成配对。保持程序运行，连接后回到本页继续。</p>
           </details>
         )}
       </div>}
@@ -467,7 +464,7 @@ export default function BiorePreparation({
               <legend>核对范围和规则</legend>
               <label>
                 店铺名称
-                <input value={shop} onChange={(e) => setShop(e.target.value)} />
+                <input readOnly={task?.employee_collection===true} value={shop} onChange={(e) => setShop(e.target.value)} />
               </label>
               <label>
                 商品工作表
@@ -647,15 +644,15 @@ export default function BiorePreparation({
             {preview.warnings.map((s, i) => (
               <p key={i}>{s}</p>
             ))}
-            {legacyDevice && <label>执行方式<select disabled={fixedTiming} value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>}
-            {legacyDevice && scheduled && <label>复查执行时间（本机时区）<input disabled={fixedTiming} type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
+            {canSchedule && <label>执行方式<select disabled={fixedTiming} value={scheduled?'scheduled':'now'} onChange={e=>setScheduled(e.target.value==='scheduled')}><option value="now">立即执行</option><option value="scheduled">定时执行</option></select></label>}
+            {canSchedule && scheduled && <label>复查执行时间（本机时区）<input disabled={fixedTiming} type="datetime-local" value={dueAt} onChange={e=>setDueAt(e.target.value)}/></label>}
             <button
               type="button"
               className="biore-primary"
-              disabled={(legacyDevice && scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || (legacyDevice && device?.state !== 'READY') || (!legacyDevice && shop.trim() !== '碧柔官方旗舰店')}
-              onClick={() => task && start(task.task_id, preview, legacyDevice && scheduled ? new Date(dueAt).toISOString() : undefined)}
+              disabled={(canSchedule && scheduled && !(Date.parse(dueAt)>Date.now())) || !task || !preview.entries.length || (legacyDevice && device?.state !== 'READY') || (!legacyDevice && shop.trim() !== '碧柔官方旗舰店')}
+              onClick={() => task && start(task.task_id, preview, canSchedule && scheduled ? new Date(dueAt).toISOString() : undefined)}
             >
-              {legacyDevice ? (scheduled ? '确认并安排复查' : '确认并开始复查') : '确认标准并准备采集'}
+              {canSchedule ? (scheduled ? '确认并安排复查' : '确认并开始复查') : '确认标准并准备采集'}
             </button>
           </>
         )}

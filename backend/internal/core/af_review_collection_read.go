@@ -120,7 +120,40 @@ func projectBrowserReviewState(out, stored map[string]any, binding serviceTaskBi
 	return true
 }
 
+// An AF/HCO archive has one original and one distinct output. The stored
+// workspace status alone is insufficient evidence of verified Core files.
+func verifyAFReviewArchive(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, result map[string]any) error {
+	archive, ok := result["file_archive"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	var data struct {
+		Archive reviewCollectionArchive `json:"file_archive"`
+	}
+	if json.Unmarshal([]byte(row.Summary), &data) != nil {
+		delete(result, "file_archive")
+		return nil
+	}
+	item := reviewCollectionItem{TaskID: row.TaskID, EmployeeID: row.EmployeeID, BindingState: "BOUND", SourceState: "AVAILABLE", FileArchive: &data.Archive}
+	if err := verifyReviewArchive(db, scope, &item); err != nil {
+		return err
+	}
+	for name, phase := range map[string]reviewCollectionArchivePhase{"inputs": data.Archive.Inputs, "output": data.Archive.Output} {
+		if value, _ := archive[name].(map[string]any); value["state"] == "VERIFIED" && (phase.State != "VERIFIED" || len(phase.Files) != 1) {
+			value["state"] = "PENDING"
+			value["files"] = []map[string]string{}
+		}
+	}
+	if archive["state"] == "VERIFIED" && (data.Archive.State != "VERIFIED" || len(data.Archive.Inputs.Files) != 1 || len(data.Archive.Output.Files) != 1 || data.Archive.Inputs.Files[0].FileID == data.Archive.Output.Files[0].FileID) {
+		archive["state"] = "PENDING"
+	}
+	return nil
+}
 func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Principal) (any, error) {
+	return a.afCollectionView(admin, false)
+}
+
+func (a *App) afCollectionView(admin, summary bool) func(*gorm.DB, *http.Request, Principal) (any, error) {
 	return func(db *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if p.Kind != "employee" || p.EmployeeID == "" {
 			return nil, fail("PERMISSION_DENIED", 403)
@@ -134,8 +167,22 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 		if err != nil {
 			return nil, err
 		}
+		if summary && (q.cursor != "" || r.URL.Query().Has("limit")) {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
 		scope, err := a.afReviewCollectionScope(db, p, q, admin)
 		if err != nil {
+			var api *APIError
+			if admin && r.PathValue("task_id") == "" && (summary || q.basis != "") && errors.As(err, &api) && api.Code == "REVIEW_COLLECTION_UNAVAILABLE" {
+				if _, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", q.application, q.brand}]; !ok || a.Config.SharedWorkload == nil {
+					if summary {
+						return reviewCollectionResponse(newReviewTotals().body("NOT_CONNECTED", q.basis)), nil
+					}
+					body := map[string]any{"source_state": "NOT_CONNECTED", "items": []any{}, "next_cursor": nil}
+					reviewProjectionBasis(body, q.basis)
+					return body, nil
+				}
+			}
 			return nil, err
 		}
 		ctx, cancel := auditQueryContext(r)
@@ -143,6 +190,7 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 		db = db.WithContext(ctx)
 		// Never select payload: only the existing P4 public summary may leave storage.
 		columns := "sequence_id,task_key,employee_scope,task_id,employee_id,revision,summary"
+		sourceState := "AVAILABLE"
 		project := func(row serviceTaskWorkspace) (map[string]any, error) {
 			if reviewPreparationDraft(row.Summary) {
 				return nil, nil
@@ -150,7 +198,7 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			if q.employee != "" && row.EmployeeID != q.employee {
 				return nil, nil
 			}
-			trusted, err := trustedReviewCollectionRow(db, scope, row)
+			binding, executionState, trusted, err := trustedReviewBinding(db, scope, row)
 			if err != nil || !trusted {
 				return nil, err
 			}
@@ -158,7 +206,7 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			if !valid {
 				return nil, nil
 			}
-			if q.from != "" {
+			if q.from != "" && q.basis == "" {
 				collection := result["collection"].(map[string]any)
 				stamp, _ := collection["updated_at"].(string)
 				updated, err := time.Parse(time.RFC3339Nano, stamp)
@@ -171,10 +219,6 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				}
 			}
 			// An execution reference is read from the trusted binding, not arbitrary JSON.
-			var binding serviceTaskBinding
-			if err := db.Take(&binding, "id = ?", bindingID(scope.service, row.TaskID)).Error; err != nil {
-				return nil, err
-			}
 			var stored map[string]any
 			if json.Unmarshal([]byte(row.Summary), &stored) != nil {
 				return nil, nil
@@ -212,8 +256,47 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			if !admin && r.PathValue("task_id") != "" && (result["state"] == "QUEUED" || result["state"] == "SCHEDULED") {
 				a.projectReviewStart(db, p, binding, result)
 			}
+			if admin && q.basis == "task_created" && result["execution_device"] != "browser" {
+				state := reviewManagementState(mapString(result, "state"), executionState)
+				// Activity states use the existing AF/HCO vocabulary. Only a verified
+				// schedule distinguishes a blocked dispatch from a cancellation.
+				switch {
+				case result["schedule_status"] == "BLOCKED":
+					state = "BLOCKED"
+				case state == "EXPIRED":
+					state = "FAILED"
+				case state == "CANCEL_REQUESTED" || state == "CLEANUP_PENDING":
+					state = "UNKNOWN"
+				case (state == "SCHEDULED" || state == "BLOCKED") && result["schedule_status"] != state:
+					state = "UNKNOWN"
+				}
+				result["state"] = state
+			}
 			if q.state != "" && result["state"] != q.state {
 				return nil, nil
+			}
+			if q.exception != "" && !afFacts(result).matches(q.exception) {
+				return nil, nil
+			}
+			if q.basis != "" {
+				stamp, err := time.Parse(time.RFC3339Nano, mapString(stored, "created_at"))
+				if err != nil || stamp.IsZero() {
+					sourceState = "PARTIAL"
+					if r.PathValue("task_id") == "" {
+						return nil, nil
+					}
+				} else {
+					day := stamp.In(auditShanghai).Format(time.DateOnly)
+					if q.from != "" && (day < q.from || day > q.to) {
+						return nil, nil
+					}
+					result["task_created_at"] = stamp.UTC()
+				}
+			}
+			if admin {
+				if err := verifyAFReviewArchive(db, scope, row, result); err != nil {
+					return nil, err
+				}
 			}
 			return result, nil
 		}
@@ -232,6 +315,10 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			}
 			if admin {
 				result["trace"] = afReviewCollectionTrace(db, scope, row)
+				if q.basis != "" {
+					reviewProjectionBasis(result, q.basis)
+					result["source_state"] = sourceState
+				}
 				name, err := reviewCollectionEmployeeName(db, row.EmployeeID)
 				if err != nil {
 					return nil, err
@@ -256,7 +343,11 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			scopes = append(scopes, scope.key("employee", owner))
 		}
 		pages := &managementReadPages{a}
-		context := digest([]any{"review-collections-v1", p.EmployeeID, admin, scope.service, q.brand, q.application, q.employee, q.limit, q.from, q.to, q.state})
+		filters := []any{"review-collections-v1", p.EmployeeID, admin, scope.service, q.brand, q.application, q.employee, q.limit, q.from, q.to, q.state}
+		if q.basis != "" || q.exception != "" {
+			filters = append(filters, q.basis, q.exception)
+		}
+		context := digest(filters)
 		anchor, err := pages.after(ctx, q.cursor, context)
 		if err != nil {
 			return nil, err
@@ -268,6 +359,13 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				return nil, fail("CURSOR_INVALID", 422)
 			}
 		}
+		// A missing date anywhere in the authorized selection makes the whole
+		// date range partial, even when that row is outside this page.
+		boundary := after
+		if q.basis != "" {
+			after = 0
+		}
+		totals := newReviewTotals()
 		items := []map[string]any{}
 		last := int64(0)
 		more := false
@@ -286,17 +384,24 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				if err != nil {
 					return nil, err
 				}
-				if item == nil {
+				if item == nil || boundary > 0 && row.SequenceID >= boundary {
+					continue
+				}
+				if summary {
+					totals.add(afSummaryFacts(item, row.Summary))
 					continue
 				}
 				if len(items) == q.limit {
 					more = true
+					if q.basis != "" && sourceState == "AVAILABLE" {
+						continue
+					}
 					break
 				}
 				items = append(items, item)
 				last = row.SequenceID
 			}
-			if more || len(rows) < 128 {
+			if more && (q.basis == "" || sourceState == "PARTIAL") || len(rows) < 128 {
 				break
 			}
 		}
@@ -310,6 +415,9 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 		}
 		if _, err := a.afReviewCollectionScope(db, p, q, admin); err != nil {
 			return nil, err
+		}
+		if summary {
+			return reviewCollectionResponse(totals.body(sourceState, q.basis)), nil
 		}
 		if admin {
 			tasks := map[string]string{}
@@ -326,7 +434,12 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				}
 			}
 		}
-		return map[string]any{"source": "core_service_task_workspaces", "items": items, "next_cursor": next}, nil
+		body := map[string]any{"source": "core_service_task_workspaces", "items": items, "next_cursor": next}
+		if q.basis != "" {
+			reviewProjectionBasis(body, q.basis)
+			body["source_state"] = sourceState
+		}
+		return body, nil
 	}
 }
 
@@ -334,7 +447,7 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 // execution or interprets business results in the stored payload.
 type afReviewCollectionQuery struct {
 	brand, application, employee, cursor string
-	from, to, state                      string
+	from, to, state, basis, exception    string
 	limit                                int
 }
 
@@ -344,8 +457,12 @@ func parseAFReviewCollectionQuery(r *http.Request, p Principal, admin bool) (afR
 	if err != nil {
 		return q, fail("VALIDATION_ERROR", 422)
 	}
+	q.basis, q.exception = values.Get("date_basis"), values.Get("exception")
+	if !validReviewFilters(q.basis, q.exception) || !admin && (q.basis != "" || q.exception != "") {
+		return q, fail("VALIDATION_ERROR", 422)
+	}
 	for key, items := range values {
-		if len(items) != 1 || items[0] == "" || !contains([]string{"brand_id", "application_id", "employee_id", "limit", "cursor", "from", "to", "state"}, key) {
+		if len(items) != 1 || items[0] == "" || !contains([]string{"brand_id", "application_id", "employee_id", "limit", "cursor", "from", "to", "state", "date_basis", "exception"}, key) {
 			return q, fail("VALIDATION_ERROR", 422)
 		}
 	}
@@ -380,7 +497,7 @@ func parseAFReviewCollectionQuery(r *http.Request, p Principal, admin bool) (afR
 		}
 		q.employee = p.EmployeeID
 	}
-	if r.PathValue("task_id") != "" && (values.Has("cursor") || values.Has("limit") || values.Has("from") || values.Has("to") || values.Has("state") || !validID(r.PathValue("task_id"))) {
+	if r.PathValue("task_id") != "" && (values.Has("cursor") || values.Has("limit") || values.Has("from") || values.Has("to") || values.Has("state") || values.Has("exception") || !validID(r.PathValue("task_id"))) {
 		return q, fail("VALIDATION_ERROR", 422)
 	}
 	return q, nil
@@ -418,36 +535,45 @@ func (a *App) afReviewCollectionScope(db *gorm.DB, p Principal, q afReviewCollec
 }
 
 func trustedReviewCollectionRow(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace) (bool, error) {
+	_, _, trusted, err := trustedReviewBinding(db, scope, row)
+	return trusted, err
+}
+
+func trustedReviewBinding(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace) (serviceTaskBinding, string, bool, error) {
+	var binding serviceTaskBinding
+	var state string
+
 	if !validID(row.TaskID) || !validID(row.EmployeeID) || row.Revision < 1 ||
 		row.TaskKey != scope.key("task", row.TaskID) || row.EmployeeScope != scope.key("employee", row.EmployeeID) {
-		return false, nil
+		return binding, "", false, nil
 	}
-	var binding serviceTaskBinding
+
 	err := db.Take(&binding, "id = ?", bindingID(scope.service, row.TaskID)).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
+		return binding, "", false, nil
 	}
 	if err != nil {
-		return false, err
+		return binding, "", false, err
 	}
 	if binding.ServiceID != scope.service || binding.ModuleID != scope.module || binding.BrandID != scope.brand ||
 		binding.ApplicationID != scope.app || binding.Report != "" || binding.TaskID != row.TaskID ||
 		binding.EmployeeID != row.EmployeeID || binding.Revision < 1 || binding.Revoked {
-		return false, nil
+		return binding, "", false, nil
 	}
 	// Expiry prevents new execution. It does not erase authorized historical reads.
 	if binding.ExecutionID != "" {
 		var ex Execution
 		err := db.Take(&ex, "id = ?", binding.ExecutionID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, nil
+			return binding, "", false, nil
 		}
 		if err != nil {
-			return false, err
+			return binding, "", false, err
 		}
+		state = ex.State
 		if !binding.matchesExecution(ex) {
-			return false, nil
+			return binding, "", false, nil
 		}
 	}
-	return true, nil
+	return binding, state, true, nil
 }

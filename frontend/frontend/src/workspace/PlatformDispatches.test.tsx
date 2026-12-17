@@ -87,7 +87,7 @@ it('按真实任务状态查询，切换状态后从第一页展示待核实结�
   render(<PlatformDispatches brand="brand" brands={[]} apps={[]}/>);
   fireEvent.click(await screen.findByText('下一页'));
   await assertTaskStatus('task-A','执行失败');
-  fireEvent.click(screen.getByRole('button',{name:'UNKNOWN'}));
+  fireEvent.click(screen.getByRole('button',{name:'未知结果'}));
   const unknownRow=await assertTaskStatus('task-A','结果待核实');
   expect(within(unknownRow).queryByText('执行失败')).toBeNull();
   expect(screen.queryByText('上一页')).toBeNull();
@@ -212,7 +212,7 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
   query.mockResolvedValue({source:'core_executions',items:[],next_cursor:''});
   render(<PlatformDispatches brand="brand" brands={[]} apps={[]}/>);
   const filters=within(screen.getByRole('group',{name:'执行记录状态'})).getAllByRole('button');
-  expect(filters.map(button=>button.textContent)).toEqual(['全部','已完成','失败','UNKNOWN']);
+  expect(filters.map(button=>button.textContent)).toEqual(['全部','已完成','失败','未知结果']);
   expect(filters[0].getAttribute('aria-pressed')).toBe('true');
   for(const [index,status] of [[1,'completed'],[2,'failed'],[3,'unknown']] as const){
     fireEvent.click(filters[index]);
@@ -223,7 +223,7 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
   fireEvent.click(screen.getByText('其他状态'));
   fireEvent.change(screen.getByRole('combobox',{name:'其他任务状态'}),{target:{value:'cancelled'}});
   await waitFor(()=>expect(query).toHaveBeenLastCalledWith('/me/platform-tasks?brand_id=brand&status=cancelled',expect.any(Object)));
-  expect(screen.getByText('其他状态 · 已取消')).toBeTruthy();
+  expect(screen.getByText('其他状态 · 已取消或计划未派发')).toBeTruthy();
   expect(filters.every(button=>button.getAttribute('aria-pressed')==='false')).toBe(true);
   fireEvent.click(filters[0]);
   await waitFor(()=>expect(query).toHaveBeenLastCalledWith('/me/platform-tasks?brand_id=brand',expect.any(Object)));
@@ -234,6 +234,17 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
 const legacy:reviewJobs.Job={brand:'ANF',task_name:'旧复查',activity_id:'P9',status:'COMPLETED',stage:'COMPLETED',
   read:1,total:1,preparation_id:'old',preview_sha256:'b'.repeat(64)};
 const deviceRow={...row,brand_id:af,application_id:review.application_id,state:'EXECUTION_COMPLETED',display_name:'员工机任务'};
+it('活动详情暂缺时按中台记录标注设备，不从缺少插件明细推测员工机',async()=>{
+  const items=['browser','employee',undefined].map((execution_device,index)=>({
+    ...deviceRow,execution_device,execution_id:'history'+index,display_name:'历史复查'+index,
+  }));
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items});
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
+  expect((await screen.findByText('历史复查0')).closest('li')?.textContent).toContain('浏览器插件');
+  expect(screen.getByText('历史复查1').closest('li')?.textContent).toContain('员工机');
+  expect(screen.getByText('历史复查2').closest('li')?.textContent).not.toMatch(/员工机|浏览器插件/);
+});
 it.each([{}, {searchable:true}, {moduleId:'P4'}])('工作台、首页和执行记录共用同一列表，保留旧任务且结论未知时不展示绿色完成 %o',async mode=>{
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[deviceRow],counts:{all:1,pending:0,running:0,waiting:0,failed:0}});
   vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([legacy]);
@@ -288,6 +299,22 @@ it('已关联的平台任务只呈现一次，等待公共组件接单，不提�
   expect(screen.queryByText('员工机任务')).toBeNull();
 });
 
+it('只有原计划明确阻止派发时才区分系统阻止和本人取消，过期插件状态不能覆盖',async()=>{
+  const blocked={...deviceRow,display_name:'未派发的计划',state:'CANCELLED',execution_device:'browser',schedule_status:'BLOCKED'};
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[blocked]});
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:blocked.execution_id,status:'FAILED',stage:'FAILED'}]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
+  const item=(await screen.findByText('未派发的计划')).closest('li')!;
+  expect(item.textContent).toContain('计划未派发');
+  expect(item.textContent).not.toMatch(/已取消|核对未完成/);
+});
+it('中台已取消的计划不受旧插件超时状态影响',async()=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[{...deviceRow,display_name:'取消的计划',state:'CANCELLED',execution_device:'browser'}]});
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:deviceRow.execution_id,status:'FAILED',stage:'FAILED'}]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
+  expect((await screen.findByText('取消的计划')).closest('li')?.textContent).toContain('已取消');
+  expect(screen.queryByText('核对未完成')).toBeNull();
+});
 it('关联任务排期未到不启动，结束失败不再走独立复查的恢复',async()=>{
   const core=vi.mocked(coreRequest);
   core.mockResolvedValueOnce({source:'core_executions',items:[{...deviceRow,state:'SCHEDULED'}]})

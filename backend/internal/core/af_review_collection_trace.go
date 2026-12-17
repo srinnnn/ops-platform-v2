@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"strconv"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -30,7 +31,7 @@ func afReviewCollectionTrace(db *gorm.DB, scope workspaceScope, row serviceTaskW
 		return out
 	}
 	out["operation_receipts"] = reviewCollectionReceiptTrace(db, scope, row, binding.ExecutionID)
-	out["audit_events"] = reviewCollectionAuditTrace(db, scope, row, binding.ExecutionID)
+	out["audit_events"] = reviewCollectionAuditTrace(db, scope, row, binding)
 	return out
 }
 
@@ -105,7 +106,8 @@ func reviewTraceJSON(db *gorm.DB, key string) string {
 	return "json_extract(details, '$." + key + "')"
 }
 
-func reviewCollectionAuditTrace(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, executionID string) map[string]any {
+func reviewCollectionAuditTrace(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, binding serviceTaskBinding) map[string]any {
+	executionID := binding.ExecutionID
 	missing, invalid := reviewTracePart("NOT_CONNECTED"), reviewTracePart("UNAVAILABLE")
 	if db.Dialector.Name() != "sqlite" && db.Dialector.Name() != "postgres" {
 		return invalid
@@ -119,20 +121,78 @@ func reviewCollectionAuditTrace(db *gorm.DB, scope workspaceScope, row serviceTa
 	// or execution IDs. Follow that exact FileRecord relationship while keeping
 	// the audit owner/brand/source gate and the file's complete task scope.
 	linked = linked.Or("action IN ? AND application_id = ? AND EXISTS (SELECT 1 FROM file_records f WHERE f.id = "+file+" AND f.task_id = ? AND f.created_by = ? AND f.brand_id = ? AND f.module_id = ? AND f.application_id = ?)", []string{"file.upload", "file.download"}, scope.app, row.TaskID, row.EmployeeID, scope.brand, scope.module, scope.app)
+	// A system principal is not the employee. Bind its actions before pagination.
+	systemActions := []string{"automation.schedule.dispatch", "automation.schedule.block"}
+	const releaseAction = "automation.review_recovery.release"
+	const browserAction = "automation.execution.browser"
+	actors := db.Where("actor_id = ? AND action <> ?", row.EmployeeID, releaseAction)
+	if executionID != "" {
+		actors = actors.Or("actor_id = ? AND source = ? AND category = ? AND application_id = ? AND action IN ? AND "+eid+" = ? AND "+task+" = ? AND "+reviewTraceJSON(db, "employee_id")+" = ? AND "+reviewTraceJSON(db, "module_id")+" = ?",
+			"ops-core", "ops-core", "MANAGEMENT", scope.app, append(systemActions, "automation.expiry"), executionID, row.TaskID, row.EmployeeID, scope.module)
+		if anfActivityScope(scope.brand, scope.app) {
+			actors = actors.Or("actor_id = ? AND source = ? AND category = ? AND application_id = ? AND action = ? AND "+eid+" = ? AND "+task+" = ? AND "+reviewTraceJSON(db, "employee_id")+" = ? AND "+reviewTraceJSON(db, "module_id")+" = ?",
+				scope.service, "ops-p4-review", "MANAGEMENT", scope.app, browserAction, executionID, row.TaskID, row.EmployeeID, scope.module)
+		}
+		actors = actors.Or("action = ? AND source = ? AND category = ? AND application_id = ? AND "+eid+" = ?", releaseAction, "ops-core", "MANAGEMENT", scope.app, executionID)
+	}
 	type linkedAudit struct {
-		ID, Action, Status          string
-		OccurredAt                  time.Time
-		ExecutionID, TaskID, FileID *string
+		Proof, ReleaseRevision                              *string
+		ActorID                                             string
+		ScheduleID                                          *string
+		ID, Action, Status, ApplicationID, Source, Category string
+		ModuleID, EmployeeID                                *string
+		OccurredAt                                          time.Time
+		ExecutionID, TaskID, FileID                         *string
 	}
 	var rows []linkedAudit
-	query := db.Model(&AuditEvent{}).Select("id, action, status, occurred_at, "+eid+" AS execution_id, "+task+" AS task_id, "+file+" AS file_id").Where("brand_id = ? AND actor_id = ? AND source IN ?", scope.brand, row.EmployeeID, []string{"ops-core", "ops-p4-review"}).Where(linked)
+	query := db.Model(&AuditEvent{}).Select("id, action, status, application_id, source, category, actor_id, occurred_at, "+reviewTraceJSON(db, "proof_sha256")+" AS proof, "+reviewTraceJSON(db, "revision")+" AS release_revision, "+reviewTraceJSON(db, "schedule_id")+" AS schedule_id, "+reviewTraceJSON(db, "module_id")+" AS module_id, "+reviewTraceJSON(db, "employee_id")+" AS employee_id, "+eid+" AS execution_id, "+task+" AS task_id, "+file+" AS file_id").Where("brand_id = ? AND source IN ?", scope.brand, []string{"ops-core", "ops-p4-review"}).Where(actors).Where(linked)
 	if err := query.Order("occurred_at DESC, id DESC").Limit(reviewTraceLimit + 1).Scan(&rows).Error; err != nil {
 		return invalid
 	}
 	items := []map[string]any{}
 	for _, event := range rows {
-		if !reviewTraceAuditID(event.ID) || !contains([]string{"execute", "file.upload", "file.download", "execution.display-name.update", "task-notification.create", "task-notification.cancel", "task-notification.delivery", "task-notification.retry", "task-notification.ack", "automation.expiry", "automation.execution.submit", "automation.execution.cancel", "automation.execution.reconciled", "automation.lease.renew", "automation.execution.event", "automation.execution.closure", "automation.review_closure.register", "automation.review_closure.release"}, event.Action) || event.OccurredAt.IsZero() || !contains([]string{"success", "failed", "cancelled", "partial"}, event.Status) || event.ExecutionID != nil && *event.ExecutionID != executionID || event.TaskID != nil && *event.TaskID != row.TaskID {
+		// The assignment writers always have both IDs. Never use the legacy
+		// execution-only fallback or an external business event for these links.
+		system := contains(systemActions, event.Action)
+		schedule := system || event.Action == "automation.schedule.cancel"
+		systemExpiry := event.Action == "automation.expiry" && event.ActorID == "ops-core"
+		if systemExpiry && event.Status != "partial" {
 			return invalid
+		}
+		assignment := systemExpiry || schedule || contains([]string{"automation.review_start.approve", "automation.review_start.poll", "automation.review_session.approve", "automation.review_session.redeem", "automation.execution.claim"}, event.Action)
+		if assignment && (event.Category != "MANAGEMENT" || event.Source != "ops-core" || event.ApplicationID != scope.app ||
+			executionID == "" || event.ExecutionID == nil || event.TaskID == nil ||
+			event.ModuleID == nil || *event.ModuleID != scope.module || event.EmployeeID == nil || *event.EmployeeID != row.EmployeeID) {
+			return invalid
+		}
+		// Core authorized the administrator when it recorded the release.
+		// Verify the original transition independently of subsequent role changes.
+		release := event.Action == releaseAction
+		if release {
+			var ex Execution
+			if event.Status != "success" || event.Proof == nil || !validSHA256(*event.Proof) || event.ReleaseRevision == nil ||
+				event.EmployeeID != nil && *event.EmployeeID != row.EmployeeID || event.ModuleID != nil && *event.ModuleID != scope.module ||
+				!validID(event.ActorID) || event.ActorID == "ops-core" ||
+				db.Take(&ex, "id = ?", executionID).Error != nil || ex.Kind != "EMPLOYEE_AGENT" || !binding.matchesExecution(ex) ||
+				!contains([]string{"FAILED", "CANCELLED"}, ex.State) || ex.ErrorCode != "REVIEW_INCOMPLETE" || ex.ClosureState != "RECEIVED" ||
+				ex.RecoveryRef != *event.Proof || ex.Revision < 1 || strconv.FormatInt(ex.Revision, 10) != *event.ReleaseRevision {
+				return invalid
+			}
+		}
+		browser := event.Action == browserAction && event.Source == "ops-p4-review" && event.ActorID == scope.service &&
+			event.Category == "MANAGEMENT" && event.ApplicationID == scope.app && anfActivityScope(scope.brand, scope.app) &&
+			executionID != "" && event.ExecutionID != nil && event.TaskID != nil && event.ModuleID != nil && *event.ModuleID == scope.module &&
+			event.EmployeeID != nil && *event.EmployeeID == row.EmployeeID
+		if !reviewTraceAuditID(event.ID) || !browser && !release && !assignment && !contains([]string{"execute", "file.upload", "file.download", "execution.display-name.update", "task-notification.create", "task-notification.cancel", "task-notification.delivery", "task-notification.retry", "task-notification.ack", "automation.expiry", "automation.execution.submit", "automation.execution.cancel", "automation.execution.reconciled", "automation.lease.renew", "automation.execution.event", "automation.execution.closure", "automation.review_closure.register", "automation.review_closure.release"}, event.Action) || event.OccurredAt.IsZero() || !contains([]string{"success", "failed", "cancelled", "partial"}, event.Status) || event.ExecutionID != nil && *event.ExecutionID != executionID || event.TaskID != nil && *event.TaskID != row.TaskID {
+			return invalid
+		}
+		if schedule || event.Action == "automation.execution.submit" && event.ScheduleID != nil {
+			var count int64
+			if system && event.ActorID != "ops-core" || !system && event.ActorID != row.EmployeeID ||
+				event.ScheduleID == nil || !validID(*event.ScheduleID) || event.TaskID == nil || event.ExecutionID == nil ||
+				db.Model(&reviewSchedule{}).Where("id = ? AND execution_id = ? AND task_id = ? AND employee_id = ? AND brand_id = ? AND application_id = ?", *event.ScheduleID, executionID, row.TaskID, row.EmployeeID, scope.brand, scope.app).Count(&count).Error != nil || count != 1 {
+				return invalid
+			}
 		}
 		if event.Action == "file.upload" || event.Action == "file.download" {
 			var count int64

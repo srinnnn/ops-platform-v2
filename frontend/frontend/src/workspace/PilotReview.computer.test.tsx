@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {webcrypto} from 'node:crypto';
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
@@ -23,7 +24,7 @@ function backend(status:string,devices=()=>[computer],lose=false){
   const fetcher=vi.fn(async(path:string,opts?:RequestInit)=>{
     if(path.includes('/pilot-shops?'))return Response.json({items:[{shop_id:'shop',label:'指定店铺'}]});
     if(path.includes('/tasks?'))return Response.json({items:[]});
-    if(path.endsWith('/inspection'))return Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]});
+    if(path.endsWith('/inspection'))return Response.json({sha256:createHash('sha256').update('synthetic').digest('hex'),sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]});
     if(path.endsWith('/me/device-bindings'))return Response.json({items:devices()});
     if(path.endsWith('/bape/price-verifications'))created=true;
     if(path.endsWith('/dispatch'))created=false;

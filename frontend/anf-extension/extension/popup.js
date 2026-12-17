@@ -25,7 +25,7 @@
     const {stage, brand, activityId, read, total, peers, deskOnline, pioneerOpen} = state ?? {};
     const [label, tone, note = ''] = Object.hasOwn(stages,stage) ? stages[stage] :
       ['状态待确认','warn','暂时无法读取任务状态，请到中台核实。'];
-    show('desk', deskOnline === true ? '已连接' : deskOnline === false ? '未连接' : '待确认',
+    show('desk', deskOnline === true ? '可访问' : deskOnline === false ? '未连接' : '待确认',
       deskOnline === true ? 'ok' : 'warn');
     const identified = ['ACTIVITY','READ','VERIFY','UPLOAD'].includes(stage);
     const login = stage === 'LOGIN_REQUIRED' ? '等待登录' : stage === 'CHECK_LOGIN' ? '正在检查登录' :
@@ -33,9 +33,9 @@
     show('pioneer', pioneerOpen === true ? '已打开 · '+login : pioneerOpen === false ? '未打开' : '待确认',
       pioneerOpen === false || stage === 'LOGIN_REQUIRED' ? 'warn' : '');
     show('connection',deskOnline === false ? '请打开已登录的中台工作台。若页面已打开，请刷新后再查看。' :
-      pioneerOpen === false ? '执行复查时，请在当前浏览器打开并登录先锋。' : '');
+      pioneerOpen === false ? '复查 AF 或 HCO 时，请在当前浏览器打开并登录先锋。' : '');
     const bound = stage !== 'IDLE' && ['ANF','HCO'].includes(brand) && /^P\d{1,79}$/.test(activityId);
-    show('task',bound ? (brand === 'ANF' ? 'AF' : 'HCO') + ' · ' + activityId : '活动复查');
+    show('task',bound ? (brand === 'ANF' ? 'AF' : 'HCO') + ' · ' + activityId : 'AF 和 HCO 活动复查');
     show('stage',label,tone);
     show('note',note);
     const valid = bound && Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(read) &&
@@ -45,6 +45,10 @@
       show('numbers',read.toLocaleString('zh-CN') + ' / ' + total.toLocaleString('zh-CN') + ' 条');
       byId('bar').max = total;
       byId('bar').value = read;
+    } else {
+      show('numbers','');
+      byId('bar').removeAttribute('value');
+      byId('bar').removeAttribute('max');
     }
     const returned = stage === 'COMPLETED';
     const captured = ['VERIFY','UPLOAD'].includes(stage) || returned;
@@ -65,14 +69,23 @@
       button.disabled = false;
     }
   });
-  let pending = false;
+  let pending;
   async function refresh() {
     if (pending) return;
-    pending = true;
-    try { render(await chrome.runtime.sendMessage({kind:'status'})); }
-    catch { render(); }
-    finally { pending = false; }
+    const request = pending = {};
+    let response;
+    try { response = await chrome.runtime.sendMessage({kind:'status'}); }
+    catch { /* Render the unconfirmed state. */ }
+    if (pending !== request) return;
+    pending = undefined;
+    render(response);
   }
+  window.addEventListener('workstation-device-changed',()=>{
+    pending = undefined;
+    render({stage:'IDLE'});
+    show('path','');
+    refresh();
+  });
   refresh();
   const timer = setInterval(refresh,1000);
   window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});

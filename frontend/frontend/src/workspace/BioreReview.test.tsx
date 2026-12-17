@@ -94,6 +94,46 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it('shows automatic pickup and incomplete results without manual capture uploads', async () => {
+  const task = {...row, execution_id:'eid', employee_collection:true, calculation_owner:'functions', standard_sha256:standard.sha256, execution_state:'QUEUED', review_outcome:'UNKNOWN'};
+  vi.stubGlobal('fetch',vi.fn(async (path:string) => new URL(path,location.origin).pathname.endsWith('/review-1')
+    ? resolveJson(task) : resolveJson({items:[],next_cursor:null})));
+  render(<MemoryRouter initialEntries={['/workspace/create?task_entry=biore&task_id=review-1']}>
+    <BioreReview employee={employee} canCreate onDenied={vi.fn()} />
+  </MemoryRouter>);
+  expect(await screen.findByText(/请在原电脑登录复查程序/)).toBeTruthy();
+  expect(document.querySelector('input[accept*="json"]')).toBeNull();
+  task.execution_state='INCOMPLETE';
+  fireEvent.click(screen.getByText('刷新任务详情'));
+  expect(await screen.findByText(/部分规则仍需人工核对/)).toBeTruthy();
+  expect(screen.queryByText(/请在原电脑登录复查程序/)).toBeNull();
+});
+
+it('shows source upload only on the current employee’s server task and clears the file on a standard change', async () => {
+  let detail = {...row, calculation_owner:'functions', standard_sha256:standard.sha256, execution_state:'PREPARED'};
+  const transport = vi.fn((path:string, opts:RequestInit) => {
+    const url = new URL(path,'https://portal.invalid');
+    if (url.pathname.endsWith('/review-1')) return resolveJson(detail);
+    return preparation(url, opts.method) ?? resolveJson({items:[],next_cursor:null});
+  });
+  vi.stubGlobal('fetch',transport);
+  const page = (person:string) => <MemoryRouter initialEntries={['/workspace/create?task_entry=biore&task_id=review-1']}>
+    <BioreReview employee={person} canCreate onDenied={vi.fn()} />
+  </MemoryRouter>;
+  const view = render(page(employee));
+  const input = await screen.findByLabelText(/选择千牛/);
+  fireEvent.change(input, {target:{files:[new File(['{}'],'receipt.json')]}});
+  const submit = () => screen.getByRole('button', {name:'提交回执并核对'}) as HTMLButtonElement;
+  expect(submit().disabled).toBe(false);
+  detail = {...detail, standard_sha256:'f'.repeat(64)};
+  fireEvent.click(screen.getByRole('button',{name:'刷新任务详情'}));
+  await waitFor(() => expect(submit().disabled).toBe(true));
+  view.rerender(page('other-employee'));
+  expect(screen.queryByLabelText(/选择千牛/)).toBeNull();
+  await screen.findByText('任务详情无法读取，请核对任务和访问权限。');
+  expect(transport.mock.calls.some(([url]) => url.includes('/source-review'))).toBe(false);
+});
+
 it.each(['disconnect', 'conflict'])(
   'recovers confirmation after %s and remount using only the original task',
   async (failure) => {
@@ -331,7 +371,7 @@ it('creates and binds at upload and dispatches only after confirmation of the sa
     if (url.pathname.endsWith('/confirmation')) {
       sequence.push('confirm');
       expect(url.pathname).toContain('/review-1/');
-      return resolveJson({ ...awaiting, execution_state: 'PREPARED', input_manifest_ref: 'input1' });
+      return resolveJson({ ...awaiting, calculation_owner:'functions', employee_collection:true, execution_state: 'PREPARED', input_manifest_ref: 'input1' });
     }
     if (url.pathname.endsWith('/dispatch')) {
       sequence.push('dispatch');

@@ -59,12 +59,17 @@ def confirmed_result(row, execution, *, summary):
     files = output.get("files") or []
     fact = row.get("review_result") or {}
     receipt = row.get("result_receipt") or {}
+    outcomes = ("PASS", "FAIL", "INCOMPLETE")
+    if row.get("tool") == "aape":
+        outcomes = ("PASS", "FAIL") if fact.get("complete") else ("UNKNOWN",)
+        if receipt.get("task_id") != row["task_id"] or receipt.get("execution_id") != row.get("execution_id"):
+            return False
     if (execution.get("closure_state") != "RECEIVED" or execution["execution_id"] != row.get("execution_id")
             or execution.get("result_ref") != row["task_id"] or receipt.get("result_id") != row["task_id"]
             or archive.get("state") != "VERIFIED" or output.get("state") != "VERIFIED" or len(files) != 1
             or not files[0].get("file_id") or files[0]["file_id"] != execution.get("output_file_id")
             or not files[0].get("sha256") or files[0]["sha256"] != execution.get("output_sha256")
-            or fact.get("producer") != "FUNCTIONS" or fact.get("outcome") not in ("PASS", "FAIL", "INCOMPLETE")
+            or fact.get("producer") != "FUNCTIONS" or fact.get("outcome") not in outcomes
             or fact["outcome"] != row.get("review_outcome") or type(fact.get("complete")) is not bool
             or fact.get("standard_sha256") != row["standard_sha256"] or fact.get("capture_sha256") != row.get("capture_sha256")
             or not fact.get("result_sha256") or fact["result_sha256"] != execution.get("result_sha256")
@@ -93,7 +98,7 @@ def employee_view(executions, request, task, *, summary=False):
     if summary and (not task.get("execution_id") or not task.get("dispatch_issued_at")
                     or archive["state"] != "VERIFIED"):
         return row
-    if not summary and not task.get("collection_issued_at"):
+    if not summary and task["tool"] == "rituals" and not task.get("collection_issued_at"):
         return row
     attempt = task.get("_execution_submission")
     try:

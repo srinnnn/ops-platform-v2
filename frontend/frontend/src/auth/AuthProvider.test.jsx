@@ -15,6 +15,23 @@ describe('Core session ownership', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('authenticated|员工'));
     expect(coreRequest).toHaveBeenCalledWith('/me', { signal: expect.any(AbortSignal) });
   });
+  it('插件晚加载只得到经中台核实的当前员工编号，登录过期后不再通知',async()=>{
+    const owners=[];
+    const collect=event=>owners.push(event.detail);
+    window.addEventListener('portal-auth-confirmed',collect);
+    try{
+      coreRequest.mockResolvedValueOnce({employee_id:'owner',name:'合成',is_superadmin:false,status:'ACTIVE'});
+      render(<AuthProvider><Probe/></AuthProvider>);
+      window.dispatchEvent(new Event('portal-auth-check'));
+      expect(owners).toEqual([]);
+      await waitFor(()=>expect(owners).toEqual([{employee_id:'owner'}]));
+      window.dispatchEvent(new Event('portal-auth-check'));
+      act(()=>window.dispatchEvent(new Event('portal-auth-expired')));
+      window.dispatchEvent(new Event('portal-auth-check'));
+      expect(owners).toEqual([{employee_id:'owner'},{employee_id:'owner'}]);
+      expect(coreRequest).toHaveBeenCalledTimes(1);
+    }finally{window.removeEventListener('portal-auth-confirmed',collect);}
+  });
   it('separates service failure from anonymous status', async () => {
     coreRequest.mockRejectedValue(new ApiError(503, 'DEPENDENCY_UNAVAILABLE'));
     render(<AuthProvider><Probe /></AuthProvider>);

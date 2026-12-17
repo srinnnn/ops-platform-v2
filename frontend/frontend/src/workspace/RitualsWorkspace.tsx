@@ -1,3 +1,4 @@
+import {OriginalReviewEntry} from './OriginalReviewEntry';
 import {useEffect,useRef,useState} from 'react';
 import {coreRequest} from '../api/core';
 import {pilotLaunchUrl,pilotScope} from './pilotHandoff';
@@ -12,7 +13,7 @@ type Shop={shop_id:string;label:string};
 type Props=Scope & {suspended?:boolean;actions:string[];onDenied:(e:unknown)=>void;openTask?:string;expectedExecution?:string;initialBatch?:string;onBack?:()=>void};
 const hint:Record<string,string>={
   PREPARED:'请在员工电脑登录小程序和微信小店，核对店铺后开始核价。',
-  QUEUED:'若浏览器提示，请允许打开员工端，并在授权页确认本次任务。员工端领取后会自动采集。',
+  QUEUED:'请在原电脑打开核价程序，确认本次任务。程序领取后会自动采集。',
   AUTH_EXPIRED:'请在执行电脑重新登录商家后台，保留当前任务。',
   WAITING_FOR_USER:'请在员工端查看需要确认的操作。',
   FAILED:'请在员工端查看失败原因。此任务没有产生已核实的核价报告。',
@@ -40,6 +41,7 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
   const [shops,setShops]=useState<Shop[]>([]),[shop,setShop]=useState('');
   const [history,setHistory]=useState<Task[]>(),[revision,refresh]=useState(0);
   const [cursor,setCursor]=useState(0),[next,setNext]=useState<number>();
+  const seenCursors=useRef(new Set<number>());
   const [binding,select]=useState<Binding|undefined>(()=>openTask?{id:openTask,execution:expectedExecution}:undefined);
   const [task,setTask]=useState<Task>(),[error,setError]=useState(''),[readError,setReadError]=useState('');
   const [busy,setBusy]=useState(false),[paused,pause]=useState(false),[unknown,uncertain]=useState(false);
@@ -66,6 +68,9 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
   useEffect(()=>{
     if(openTask)return;
     const c=new AbortController(); setReadError('');
+    if(cursor===0)seenCursors.current.clear();
+    seenCursors.current.add(cursor);
+    setNext(undefined);
     Promise.all([request('pilot-shops'+query,c.signal),request('tasks'+query+'&cursor='+cursor,c.signal)]).then(([directory,rows])=>{
       if(!Array.isArray(directory.items)||!directory.items.every((s:Shop)=>s&&s.shop_id&&typeof s.label==='string')||
         !Array.isArray(rows.items)||!rows.items.every((row:Task)=>scoped(row,{employee,brandId})))
@@ -73,7 +78,13 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
       if(c.signal.aborted)return;
       setShops(directory.items);
       setShop(previous=>directory.items.some((s:Shop)=>s.shop_id===previous)?previous:directory.items.length===1?directory.items[0].shop_id:'');
-      setHistory(rows.items);setNext(Number.isSafeInteger(rows.next_cursor)&&rows.next_cursor>cursor?rows.next_cursor:undefined);
+      setHistory(rows.items);
+      const more=rows.next_cursor;
+      if(more!=null&&(!Number.isSafeInteger(more)||more<=0||seenCursors.current.has(more))){
+        setReadError('暂时无法核对更早的记录，请从最新任务重新查看。');
+        return;
+      }
+      setNext(more??undefined);
     }).catch(e=>{if(!c.signal.aborted){denied.current(e);setReadError(messageOf(e));}});
     return ()=>c.abort();
   },[employee,brandId,query,revision,openTask,cursor]);
@@ -167,7 +178,7 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
       {write&&history&&!shops.length&&<p role="status">还没有可用的双渠道店铺，请联系管理员核对品牌配置。</p>}
       {write&&shops.length>1&&<label>核价店铺 <select value={shop} onChange={e=>setShop(e.target.value)}>
         <option value="">请选择店铺</option>{shops.map(s=><option key={s.shop_id} value={s.shop_id}>{s.label}</option>)}</select></label>}
-      {write&&selectedShop&&<p className="ra-shop">{selectedShop.label} · 小程序与微信小店 · 核对在售商品的基础销售价</p>}
+      {write&&selectedShop&&<p className="ra-shop">{selectedShop.label} · 小程序与微信小店 · 核对在售商品的基础销售价。双渠道采集仍需原环境的核价程序，Chrome 插件只能核对页面。</p>}
     </>}
     {write&&selectedShop&&<div hidden={!!binding}><RitualsStandard key={shop+generation} brand={brandId} shop={shop} initialBatch={generation===0?initialBatch:undefined}
       request={request} onDenied={onDenied} onTask={value=>{
@@ -191,8 +202,10 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
           <strong role="status">{busy?'正在核实提交结果…':unknown?'结果待确认':statusText(task)}</strong>
           <p>{hint[current]??(terminal(task)?'请查看任务记录。':'请保留原任务，系统会自动核对进度。')}</p>
           {checkDevice&&launch==='checking'&&<p role="status">正在核对员工端授权…</p>}
-          {checkDevice&&launch==='unavailable'&&<p role="alert">暂时无法启动员工端。请核对员工端连接和品牌授权，已确认的标准会保留。 <button className="quiet" onClick={()=>verify(n=>n+1)}>重新核对</button></p>}
-          {link&&<a className="ra-launch" href={pilotLaunchUrl(link)}>打开员工端继续核价</a>}
+          {checkDevice&&launch==='unavailable'&&<p role="alert">暂时无法启动员工端。请核对原电脑连接和品牌授权，已确认的标准会保留。 <button className="quiet" onClick={()=>verify(n=>n+1)}>重新核对</button></p>}
+          {link&&<OriginalReviewEntry action="继续双渠道核价">
+            <a className="ra-launch" href={pilotLaunchUrl(link)}>打开员工端继续核价</a>
+          </OriginalReviewEntry>}
           {write&&!unknown&&canStart(task)&&launch==='available'&&<button disabled={busy||viewing} onClick={()=>submit(task)}>开始双渠道核价</button>}
           {write&&needsResume&&<button disabled={busy||viewing} onClick={()=>submit(task,true)}>恢复原任务并核对标准</button>}
         </div>}

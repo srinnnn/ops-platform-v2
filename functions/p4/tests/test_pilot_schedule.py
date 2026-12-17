@@ -378,3 +378,36 @@ def test_read_projection_fails_closed_on_mismatched_authority_without_writes(set
     facts['rows'][0][key]=value
     assert api.get(path).status_code==503
     assert workspace.state.store.db.total_changes==changes and workspace.state.get(path.split('/')[-1])==original
+
+
+@pytest.mark.parametrize("operation,state,code,expected", [
+    ("coupon", "SCHEDULED", 200, "EXPIRED"),
+    ("coupon", "QUEUED", 200, "EXPIRED"),
+    ("coupon", "QUEUED", 403, "UNKNOWN"),
+    ("coupon", "QUEUED", 404, "UNKNOWN"),
+    ("coupon", "SCHEDULED", 403, "UNKNOWN"),
+    ("price", "SCHEDULED", 200, "UNKNOWN"),
+    ("price", "QUEUED", 200, "QUEUED"),
+])
+def test_expired_coupon_schedule_keeps_dispatch_receipt(operation, state, code, expected):
+    from unittest.mock import MagicMock
+    from p4.pilot_schedule import projected_schedule
+
+    due = "2026-12-15T12:00:00Z"
+    task = dict(tool="rapido", operation=operation, brand_id="rapido", application_id="p4-rapido-review",
+                task_id="task", shop_id="shop", employee_id="employee", state=state,
+                scheduled_for=due, schedule_id="schedule", execution_id="execution")
+    workspace = MagicMock()
+    workspace.require_tool.return_value = task
+    devices = workspace.authority.devices.return_value
+    devices.schedules.return_value = {"schedule": dict(task, due_at=due, status="DISPATCHED")}
+    response = devices.session.return_value.__enter__.return_value.get.return_value
+    response.status_code = code
+    response.json.return_value = {
+        "source_application": "ops-p4-review", "execution_id": "execution", "task_id": "task",
+        "dispatch_state": "EXPIRED"}
+    result = projected_schedule(workspace, object(), task)
+    assert result["state"] == expected and result["schedule_status"] == "DISPATCHED"
+    assert task["state"] == state
+    if code != 200:
+        response.json.assert_not_called()

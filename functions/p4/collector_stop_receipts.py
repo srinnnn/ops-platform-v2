@@ -11,10 +11,31 @@ from uuid import uuid4
 from .stop_proof import BINDINGS, ID, canonical, strict_json
 
 SCOPES = {
+    'p4-biore-review': ('f394db42f21dc0b14546113c6bad3224', 'biore-official', 'biore'),
     'rituals-price-audit': ('6fda585d42e1e842fcdc26a34888c3be', 'sit-rituals-review', 'rituals'),
     'p4-rapido-review': ('842552234f8c9496f6c55ba2359ae221', 'sit-rapido-review', 'rapido'),
     'p4-columbia-review': ('44fb5b8cf9f4700a8ca57bd06605377e', 'sit-columbia-review', 'columbia'),
 }
+NESPRESSO_APP = "p4-nespresso-price-review"
+
+
+def nespresso_scope():
+    brand = os.environ.get("OPS_P4_NESPRESSO_BRAND_ID", "")
+    shop = os.environ.get("OPS_P4_NESPRESSO_SHOP_ID", "")
+    from .aape_scope import OTHER_BRANDS
+    if (not re.fullmatch("[a-f0-9]{32}", brand) or brand in OTHER_BRANDS
+            or brand == os.environ.get("OPS_P4_AAPE_BRAND_ID")
+            or not re.fullmatch("[1-9][0-9]{0,29}", shop)):
+        raise ValueError("NESPRESSO_SCOPE_REQUIRED")
+    return brand, shop, "nespresso"
+
+
+try:
+    SCOPES[NESPRESSO_APP] = nespresso_scope()
+except ValueError:
+    # A missing enrollment cannot disable unrelated employees' collectors.
+    pass
+
 GRANT_LIMIT = 64 * 1024
 PROOF_LIMIT = 8 * 1024
 
@@ -152,17 +173,23 @@ class CollectorStopControl:
         """Authenticate the local shutdown separately from the final result-bound proof."""
         self.verify_private_root()
         run = assignment['task_id'], assignment['execution_id']
-        scope = SCOPES['rituals-price-audit']
-        if (self.channel.exists() or self.signer[0] != (scope[0], 'rituals-price-audit', scope[1])
+        app = assignment['application_id']
+        if app not in ('rituals-price-audit', 'p4-biore-review', NESPRESSO_APP):
+            raise ValueError('COLLECTOR_SHUTDOWN_SCOPE_MISMATCH')
+        scope = SCOPES[app]
+        if (self.channel.exists() or self.signer[0] != (scope[0], app, scope[1])
                 or (assignment['brand_id'], assignment['application_id']) != self.signer[0][:2]
                 or self.quiesced not in (None, run)):
             raise ValueError('RITUALS_SHUTDOWN_SCOPE_MISMATCH')
         if saved is None:
-            if self.quiesced != run or self.close_browser() is not True or self.channel.exists():
-                raise ValueError('RITUALS_SHUTDOWN_UNCONFIRMED')
+            # Biore uses direct, synchronous browser reads. There is no native messaging RPC for that scope.
+            if ((app != 'p4-biore-review' and self.quiesced != run)
+                    or self.close_browser() is not True or self.channel.exists()):
+                raise ValueError('COLLECTOR_SHUTDOWN_UNCONFIRMED')
+            self.quiesced = run
         else:
             snapshot = saved['snapshot']
-        binding = ['RITUALS_SHUTDOWN_V1', assignment, resource, generation, self.signer[1], snapshot]
+        binding = [scope[2].upper() + '_SHUTDOWN_V1', assignment, resource, generation, self.signer[1], snapshot]
         signature = hmac.digest(self.signer[2], canonical(binding), 'sha256').hex()
         if saved is not None:
             if not hmac.compare_digest(saved['signature'], signature):

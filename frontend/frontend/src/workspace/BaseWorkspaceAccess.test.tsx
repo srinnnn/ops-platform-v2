@@ -6,7 +6,7 @@ import EmployeeWorkspace from './EmployeeWorkspace';
 import {ApiError,coreAll,coreRequest,type CoreEmployee} from '../api/core';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreAll:vi.fn(),coreRequest:vi.fn()}));
-vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({logout:vi.fn()})}));
+vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:employee,logout:vi.fn()})}));
 const employee:CoreEmployee={employee_id:'one',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:false};
 const brands=['a','b'].map(id=>({brand_id:id,name:'品牌'+id,status:'ACTIVE',access_epoch:1,revision:1}));
 const app={application_id:'app',module_id:'P1',name:'旧业务应用',active:true,revision:1,actions:['view']};
@@ -134,4 +134,41 @@ it('切换员工后丢弃旧员工迟到的品牌授权',async()=>{
   await act(async()=>old.resolve(permission('one','a')));
   await screen.findByText('当前可见范围没有平台派发记录。');
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('全部品牌复查任务从同一个工作台进入详情，应用名称与新建权限仅用该行品牌的授权',async()=>{
+  if(!HTMLDialogElement.prototype.showModal){
+    HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+    HTMLDialogElement.prototype.close=function(){this.open=false;};
+  }
+  const reviewBrands=brands.map(item=>({...item,brand_id:item.brand_id.repeat(32)}));
+  const module_id='P4',application_id='p4-aape-price-verification';
+  const rows=reviewBrands.map(({brand_id},i)=>({task_id:'task-'+i,execution_id:'exec-'+i,
+    brand_id,application_id,state:'EXPIRED',created_at:'2026-12-02T16:00:00Z'}));
+  const brandOf=(path:string)=>new URL(path,'http://localhost').searchParams.get('brand_id')!;
+  vi.mocked(coreAll).mockImplementation(async path=>path==='/brands'?reviewBrands:[{
+    ...app,name:'核价'+brandOf(path)[0],application_id,module_id,actions:['view','execute','file.upload'],
+  }]);
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path==='/me/platform-tasks?module_id=P4&view=tasks')return {source:'core_executions',items:rows};
+    const id=brandOf(path);
+    return {...permission('one',id),permissions:(id===rows[0].brand_id?['view','execute','file.upload']:['view'])
+      .map(action=>({module_id,application_id,action}))};
+  });
+  render(<MemoryRouter initialEntries={['/workspace/workbench-p4']}>
+    <Routes><Route path="/workspace/:section?" element={<EmployeeWorkspace user={employee}/>}/></Routes>
+  </MemoryRouter>);
+  const details=await screen.findAllByRole('button',{name:'查看详情'});
+  expect(screen.getByRole('link',{name:/创建复查任务/}).getAttribute('href')).toContain('module=P4');
+  expect(details).toHaveLength(2);
+  for(const [i,button] of details.entries()){
+    expect(button.closest('li')?.textContent).toContain('核价'+rows[i].brand_id[0]);
+    fireEvent.click(button);
+    expect((await screen.findByRole('region',{name:'已过期的复查任务'})).textContent).toContain(rows[i].task_id);
+    const create=screen.queryByRole('link',{name:'沿用品牌和应用新建任务'});
+    if(i===0)expect(create?.getAttribute('href')).toContain(rows[0].brand_id);
+    else expect(create).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'关闭任务详情'}));
+  }
+  expect(vi.mocked(coreRequest).mock.calls.filter(([path])=>path.startsWith('/me/permissions'))).toHaveLength(2);
 });

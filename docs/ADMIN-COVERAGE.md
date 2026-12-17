@@ -81,15 +81,19 @@
 Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector includes a fourth candidate for Rituals, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. The Rituals candidate has not been deployed.
 
 <a id="anf-extension"></a>
-## AF / HCO 活动复查插件
+## 统一复查插件
 
 | 交付项 | 本次状态和证据 |
 | --- | --- |
-| 源码与打包 | [员工数字工作站 0.2.1](../frontend/anf-extension/README.md) 候选包 AF-HCO-SIT-0.2.1-e11fddada277.zip，SHA-256 e11fddada277814b878bc252eefc0376b35704a75ecf2f65b75d7d3127196333 |
-| 分发与实机 | 2026-12-17 上海 SIT 门户第 116 版已核对 0.2.1 下载包摘要。本机接单版本为 0.2.0，已从原建单窗口跑通 HCO 定时和 AF 立即执行，工作台与执行记录的两份报告分别一致。0.2.1 的实机执行和弹窗仍待验证。 |
+| 源码与打包 | [员工数字工作站 0.2.2](../frontend/anf-extension/README.md) 统一候选包。核对[下载路径和 SHA-256](../frontend/frontend/src/downloads/chromeRelease.json) |
+| 分发与实机 | 2026-12-17 上海 SIT 门户第 116 版曾核对下载包 AF-HCO-SIT-0.2.1-e11fddada277.zip，SHA-256 e11fddada277814b878bc252eefc0376b35704a75ecf2f65b75d7d3127196333。实际接单为 0.2.0，HCO 定时和 AF 立即执行的报告分别与执行记录一致。0.2.1 下载验证与 0.2.0 执行记录均不证明 0.2.2 通过。统一候选须配套工作站，未启用的应用仍关闭 |
+| 调度和提醒 | 排期和飞书提醒由中台管理。本人提前提醒与结果订阅分开核对。原上海 SIT 曾读回本人提前提醒的受理记录，未验证结果订阅送达 |
 | 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](../frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |
-| 调度和提醒 | 选择插件后无需员工机。中台管理排期和飞书提醒。定时复查的本人提前提醒与结果订阅分别处理。上海 SIT 已读回本人提前提醒的受理记录，未验证结果订阅送达。 |
-| 管理统计 | 插件核验记录来自 P4 的 `anf/browser-comparisons`。管理中心正式统计口径待核实。报告展示的采集与核验耗时不含排队、上传和服务端处理时间。 |
+| 管理统计 | 有执行编号的任务按本人和品牌关联中台记录。统计以当前授权范围内的服务端汇总为准，分开查看技术异常、业务差异、采集和归档。历史插件草稿不重复计入派发。报告中的采集核验耗时不含排队、上传及服务端处理。管理中心实际统计仍须同版核实 |
+| Rapido | 优惠券由已登记浏览器逐单确认，仍需逐券复核。调价和上架前后核对沿用原通道 |
+| BAPE、AAPE | 销售价可预览。双表、导出记录和归档仅在隔离样例联调，安装包未启用正式导出 |
+| Columbia、碧柔、雀巢 | 微盟券、指定商品、任务和千牛商品券可逐页预览。雀巢在当前页区分所选商品的规格及闪降活动价。仍需验证完整渠道、回传及人工确认。碧柔、AAPE 和雀巢的历史入口未在基础版网关开放 |
+| Rituals | 小程序价格预览不能替代原 PDF 标准和微信小店证据。当前源码缺少 PDF 接入模块，保留待核实 |
 
 ### 历史范围
 

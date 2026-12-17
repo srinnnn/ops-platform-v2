@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const browserReviewType = "review_browser"
@@ -138,7 +139,11 @@ func (a *App) syncBrowserExecution(tx *gorm.DB, s workspaceScope, row serviceTas
 		return denied
 	}
 	if before.Job != nil && armTerminal(ex.State) {
-		if before.Job.browserJob == job.browserJob && before.Job.Capture == job.Capture && digest(before.Job.Result) == digest(job.Result) {
+		// Only a matching terminal receipt is replayable. An expired execution
+		// cannot acknowledge a late heartbeat, even with an identical payload.
+		terminal := job.Status == ex.State || job.Status == "COMPLETED" && ex.State == "EXECUTION_COMPLETED"
+		if terminal && before.Job.browserJob == job.browserJob && before.Job.Claim == job.Claim &&
+			before.Job.Capture == job.Capture && digest(before.Job.Result) == digest(job.Result) {
 			return nil
 		}
 		return denied
@@ -164,7 +169,7 @@ func (a *App) syncBrowserExecution(tx *gorm.DB, s workspaceScope, row serviceTas
 		}
 		expires = &until
 	case "COMPLETED":
-		if ex.State != "RUNNING" || !validSHA256(job.Capture) || job.Result == nil || job.Result.Activity != job.Activity || job.Result.Preview != job.Preview || job.Result.Total != job.Total || job.Read != job.Total {
+		if ex.State != "RUNNING" || !validSHA256(job.Capture) || job.Result == nil || job.Result.Activity != job.Activity || job.Result.Preview != job.Preview || job.Result.Total != job.Total || job.Total < 1 || job.Total > 100000 || job.Read != job.Total {
 			return denied
 		}
 		target = "EXECUTION_COMPLETED"
@@ -178,6 +183,9 @@ func (a *App) syncBrowserExecution(tx *gorm.DB, s workspaceScope, row serviceTas
 	if ex.State == "RUNNING" && (ex.LeaseExpiresAt == nil || !ex.LeaseExpiresAt.After(now()) || job.Status != "CANCELLED" && before.Job.Claim != job.Claim) {
 		return denied
 	}
+	if err := syncBrowserStore(tx, &ex, target); err != nil {
+		return err
+	}
 	ex.State, ex.LeaseExpiresAt = target, expires
 	ex.Revision++
 	if err = saveRevision(tx, &ex); err != nil {
@@ -186,5 +194,58 @@ func (a *App) syncBrowserExecution(tx *gorm.DB, s workspaceScope, row serviceTas
 	if before.Job.Status == job.Status {
 		return nil
 	}
-	return audit(tx, workspaceExecutionPrincipal(s), "automation.execution.browser", s.brand, s.app, "success", map[string]any{"task_id": row.TaskID, "execution_id": ex.ID, "state": target})
+	return auditExecution(tx, workspaceExecutionPrincipal(s), "automation.execution.browser", ex, "success", map[string]any{"state": target})
+}
+
+// A browser reads the shop without an employee resource, but the account is
+// shared. Claim, workspace update and release must commit in one transaction.
+func syncBrowserStore(tx *gorm.DB, ex *Execution, target string) error {
+	if ex.Kind != browserReviewKind || ex.SourceApplication != "ops-p4-review" ||
+		!anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) ||
+		mapString(ex.Envelope, "task_type") != browserReviewType ||
+		ex.AccountRef != digest([]string{ex.BrandID, releasedReviewShop(ex.BrandID)}) || ex.ResourceID != "" {
+		return fail("TASK_BINDING_CONFLICT", 409)
+	}
+	if ex.State == "QUEUED" && target != "RUNNING" {
+		return nil
+	}
+	if ex.State != "RUNNING" && ex.State != "QUEUED" || target != "RUNNING" && !armTerminal(target) {
+		return fail("LEASE_CONFLICT", 409)
+	}
+	if ex.Fence == 0 {
+		// Earlier browser jobs did not reserve an account. A terminal report
+		// from such a job must never release a later job's account.
+		if target != "RUNNING" {
+			return nil
+		}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&AccountLock{AccountRef: ex.AccountRef}).Error; err != nil {
+			return err
+		}
+		account, err := reviewClosureAccount(tx, *ex)
+		if err != nil {
+			return err
+		}
+		if account.ExecutionID != "" {
+			return fail("REVIEW_STORE_BUSY", 409)
+		}
+		if account.Fence >= 9007199254740991 {
+			return fail("FENCE_EXHAUSTED", 409)
+		}
+		account.ExecutionID = ex.ID
+		account.Fence++
+		ex.Fence = account.Fence
+		return tx.Save(&account).Error
+	}
+	account, err := reviewClosureAccount(tx, *ex)
+	if err != nil {
+		return err
+	}
+	if ex.State != "RUNNING" || account.ExecutionID != ex.ID || account.Fence != ex.Fence {
+		return fail("LEASE_CONFLICT", 409)
+	}
+	if target == "RUNNING" {
+		return nil
+	}
+	account.ExecutionID = ""
+	return tx.Save(&account).Error
 }

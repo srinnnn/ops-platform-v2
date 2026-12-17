@@ -9,6 +9,8 @@ export interface DispatchRow {
   state: string;
   created_at: string;
   scheduled_for?: string;
+  execution_device?: 'browser'|'employee';
+  schedule_status?: 'BLOCKED';
 }
 export type TaskCounts = Record<'all'|'pending'|'running'|'waiting'|'failed',number>;
 export interface DispatchPage {
@@ -37,6 +39,7 @@ const labels: Record<string,string> = {
   CANCEL_REQUESTED:'正在取消', CLEANUP_PENDING:'等待清理', EXPIRED:'已过期', OUTCOME_UNKNOWN:'结果待核实'
 };
 export const dispatchLabel = (state:string) => labels[state] ?? state;
+export const dispatchBlocked = (row: DispatchRow) => row.state==='CANCELLED' && row.schedule_status==='BLOCKED';
 export function dispatchDates(range:string,start:string,end:string) {
   if(range==='custom') return {from:start,to:end};
   const to=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short'}).format(new Date());

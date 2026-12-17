@@ -18,7 +18,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import httpx
 
-from .core_files import read_bytes
+from .core_files import APP as BIORE_APP, BRAND as BIORE_BRAND, read_bytes
 from .file_archive import MAX_FILE_BYTES, original_file_limit
 from .core_files import digest
 from .core_files import https_origin
@@ -28,8 +28,39 @@ from .core_files import _id, _json
 LOG = logging.getLogger(__name__)
 AF_HCO_REVIEW_PROTOCOL = "AF_HCO_REVIEW_V1"
 ANF_COLLECTION_PROTOCOL = "ANF_COLLECTION_V1"
+NESPRESSO_APP = "p4-nespresso-price-review"
 RITUALS_APP = "rituals-price-audit"
 RITUALS_BRAND = "6fda585d42e1e842fcdc26a34888c3be"
+
+
+class AapeWorker(Worker):
+    def __init__(self, *args, config, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.local = None  # Only a live, task-bound runtime may install a loopback client.
+        self.config = config
+
+    def record_stop_proof(self, pending, assignment):
+        if self.local is None and not pending.get("stop_proof") and not pending.get("stop_proof_receipt"):
+            from private_data import ensure_private_data_dir
+            from .bape_stop_protocol import AapeCollectionReceiptState, configured_signer
+            # The browser may already have closed and signed before the journal write.
+            # Confirm this exact lease and output without starting another collector.
+            current = self.read_back_result(assignment, pending["report"])
+            if current != pending["verified_output"] or pending.get("stop_proof_missing"):
+                raise ExecutionReconciliationRequired("AAPE_STOP_PROOF_UNCONFIRMED")
+            try:
+                context = current["stop_context"]
+                root = Path(self.config["P4_AAPE_COLLECTOR_ROOT"]).absolute()
+                ensure_private_data_dir(root, allow_create=False)
+                signer = configured_signer(self.config["P4_AAPE_STOP_SIGNER_JSON"], context["store_id"],
+                                           self.config["P4_LOCAL_TOOL_BEARER"])
+                proof = AapeCollectionReceiptState.read_closed(root / "stop-receipts", signer, context,
+                                                              current["dispatch_issued_at"])
+            except (KeyError, OSError, RuntimeError, TypeError, ValueError, RecursionError):
+                raise ExecutionReconciliationRequired("AAPE_STOP_PROOF_UNCONFIRMED") from None
+            pending["stop_proof"] = proof
+            persist(self.journal, pending)
+        return super().record_stop_proof(pending, assignment)
 
 
 class BrandCollectorWorker(Worker):
@@ -72,7 +103,7 @@ class BrandCollectorWorker(Worker):
             return
 
         def check_lease():
-            # No claim, renewal, event or upload while reconciling a closed collector.
+            # Check the original lease without issuing a new claim.
             lease = dict(resource_id=self.rid, resource_generation=self.gen, lease_id=assignment['lease_id'],
                          fencing_token=assignment['fencing_token'], task_id=self.task_id,
                          brand_id=self.scope[0], application_id=self.scope[1])
@@ -81,15 +112,40 @@ class BrandCollectorWorker(Worker):
             if any(value.get(k) != v for k, v in {**lease, 'execution_id': eid}.items()):
                 raise ExecutionReconciliationRequired('RITUALS_READBACK_LEASE_MISMATCH')
 
-        bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
-        bridge.restore(self.rituals_closed['snapshot'])
+        snapshot = self.rituals_closed['snapshot']
+        if self.scope[1] == NESPRESSO_APP:
+            from .nespresso_device import NespressoDevice
+            bridge = NespressoDevice(self.remote, assignment, verify_lease=check_lease)
+            check_lease()
+            if snapshot == {"stage": "BEFORE_CAPTURE"}:
+                # Only a signed, closed pre-upload attempt may restart collection.
+                pending.pop('brand_collector_started')
+                del pending['rituals_closed']
+                self.rituals_closed = None
+                persist(self.journal, pending)
+                return
+            bridge.resume_packet(snapshot, self.collector_control.crypt)
+        elif self.scope[1] == BIORE_APP:
+            from .biore_device import BioreDevice
+            if snapshot == {'stage': 'BEFORE_CAPTURE'}:
+                check_lease()
+                del pending['brand_collector_started'], pending['rituals_closed']
+                self.rituals_closed = None
+                persist(self.journal, pending)
+                return
+            bridge = BioreDevice(self.remote, assignment, verify_lease=check_lease, crypt=self.collector_control.crypt)
+            bridge.restore(snapshot)
+        else:
+            bridge = RitualsDevice(self.remote, assignment, verify_lease=check_lease)
+            bridge.restore(snapshot)
         pending['report'] = {**bridge.report(), 'rituals_closed': self.rituals_closed}
         del pending['rituals_closed']
         persist(self.journal, pending)
 
     def step(self):
         pending = json.loads(self.journal.read_text('utf-8')) if self.journal.exists() else {}
-        if self.scope[1] == RITUALS_APP:
+        self.check_resume(pending)
+        if self.scope[1] in (RITUALS_APP, BIORE_APP, NESPRESSO_APP):
             saved = pending.get('report', pending).get('rituals_closed')
             if saved:
                 self.resume_rituals(pending, saved)
@@ -99,16 +155,24 @@ class BrandCollectorWorker(Worker):
 
     def read_back_result(self, assignment, report):
         from .brand_capture_bridge import APPS
-        tool = 'rituals' if self.scope[1] == RITUALS_APP else next(k for k, value in APPS.items() if value == self.scope[1])
+        tool = {RITUALS_APP: 'rituals', BIORE_APP: 'biore', NESPRESSO_APP: 'nespresso'}.get(self.scope[1])
+        if not tool:
+            tool = next(k for k, value in APPS.items() if value == self.scope[1])
+        base = '/api/p4/v2' if tool == 'biore' else '/api/p4/v1/' + tool
         response = self.remote.get(
-            f"/api/p4/v1/{tool}/tasks/{_id(assignment['task_id'])}/collector-result",
+            f"{base}/tasks/{_id(assignment['task_id'])}/collector-result",
             headers=self.lease_headers(assignment))
         if response.status_code == 409:
             raise ExecutionReconciliationRequired('RESULT_READBACK_LEASE_UNCONFIRMED')
         task = _json(response)
         try:
-            if tool == 'rituals':
-                from .rituals_device import check_scope
+            if tool in ('rituals', 'nespresso', 'biore'):
+                if tool == 'nespresso':
+                    from .nespresso_device import check_scope
+                elif tool == 'biore':
+                    from .biore_device import check_scope
+                else:
+                    from .rituals_device import check_scope
                 check_scope(task, assignment)
                 if self.rituals_closed:
                     snapshot = self.rituals_closed['snapshot']
@@ -158,7 +222,8 @@ class BrandCollectorWorker(Worker):
             pending['stop_proof'] = proof
             persist(self.journal, pending)
         proof = pending['stop_proof']
-        response = self.remote.post('/api/p4/v1/tasks/' + assignment['task_id'] + '/stop-proof',
+        base = '/api/p4/v2' if self.scope[1] == BIORE_APP else '/api/p4/v1'
+        response = self.remote.post(base + '/tasks/' + assignment['task_id'] + '/stop-proof',
                                     json=proof, headers=self.lease_headers(assignment))
         if response.status_code in (409, 422):
             raise ExecutionReconciliationRequired('STOP_PROOF_BINDING_UNCONFIRMED')
@@ -582,7 +647,16 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     origin = https_origin(env["P4_DEVICE_ORIGIN"])
     brand, app = env["P4_DEVICE_BRAND_ID"], env["P4_DEVICE_APPLICATION_ID"]
     tool = {"p4-anf-hco-review": "anf", "p4-bape-price-verification": "bape",
-            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals"}[app]
+            "p4-aape-price-verification": "aape",
+            "p4-rapido-review": "rapido", "p4-columbia-review": "columbia", RITUALS_APP: "rituals",
+            BIORE_APP: "biore", NESPRESSO_APP: "nespresso"}[app]
+    if tool == "nespresso":
+        from .collector_stop_receipts import nespresso_scope
+        if brand != nespresso_scope()[0] or not re.fullmatch("[a-f0-9]{32}", task_id or "") or not callable(collector_launch):
+            raise ValueError("NESPRESSO_SCOPE_MISMATCH")
+    if tool == "biore" and (brand != BIORE_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")
+                            or not callable(collector_launch)):
+        raise ValueError("BIORE_SCOPE_MISMATCH")
     if tool == "rituals" and (brand != RITUALS_BRAND or not re.fullmatch("[0-9a-f]{32}", task_id or "")):
         raise ValueError("RITUALS_SCOPE_MISMATCH")
     protocol = env.get("P4_ANF_PROTOCOL", ANF_COLLECTION_PROTOCOL)
@@ -592,12 +666,16 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     if new_review and task_id is None:
         raise ValueError("AF_HCO_PORTABLE_TASK_REQUIRED")
     rid, gen = _id(env["P4_RESOURCE_ID"]), int(env["P4_RESOURCE_GENERATION"])
-    collector = tool in ('rapido', 'columbia', 'rituals')
+    collector = tool in ('rapido', 'columbia', 'rituals', 'biore', 'nespresso')
     if collector and task_id is None:
         raise ValueError('COLLECTOR_TASK_SCOPED_GRANT_REQUIRED')
     if collector and collector_control is None:
         raise ValueError('COLLECTOR_STOP_CONTROL_REQUIRED')
-    internal_bape = tool == 'bape'
+    internal_bape = tool in ('bape', 'aape')
+    if tool == 'aape':
+        from .aape_scope import registration
+        if brand != registration()[0] or not re.fullmatch('[a-f0-9]{32}', task_id or ''):
+            raise ValueError('AAPE_SCOPE_MISMATCH')
     local_origin = 'http://127.0.0.1' if collector or internal_bape else loopback_tool_origin(local_origin)
     if task_id is not None:
         _id(task_id)
@@ -611,7 +689,7 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
     token = '' if collector else env["P4_LOCAL_TOOL_BEARER"]
     if not bearer or (not collector and not token):
         raise ValueError("DEVICE_CONFIG_REQUIRED")
-    if internal_bape and (not env.get('P4_BAPE_COLLECTOR_ROOT') or not env.get('P4_BAPE_STOP_SIGNER_JSON')):
+    if internal_bape and (not env.get(f'P4_{tool.upper()}_COLLECTOR_ROOT') or not env.get(f'P4_{tool.upper()}_STOP_SIGNER_JSON')):
         raise ValueError('BAPE_CLIENT_CONFIGURATION_REQUIRED')
     if internal_bape and task_id is None:
         raise ValueError('BAPE_TASK_SCOPED_GRANT_REQUIRED')
@@ -652,6 +730,24 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     raise RuntimeError("PILOT_DEVICE_STOPPING")
                 check_lease()
 
+            if tool == 'nespresso':
+                from .nespresso_device import collect
+                report = collect(remote, a, verify_lease, collector_launch, collector_control.rpc_stopped,
+                                 worker.save_rituals_shutdown, crypt=collector_control.crypt)
+                verify_lease()
+                worker.read_back_result(a, report)
+                return report
+            if tool == 'biore':
+                from .biore_device import BioreDevice, BioreReadInterrupted, BioreArchivePending
+                def shutdown(bridge):
+                    worker.save_rituals_shutdown(bridge)
+                bridge = BioreDevice(remote, a, verify_lease=verify_lease, crypt=collector_control.crypt)
+                try:
+                    return bridge.collect(collector_launch, shutdown)
+                except (BioreReadInterrupted, BioreArchivePending):
+                    raise
+                except Exception as error:
+                    raise ExecutionReconciliationRequired('BIORE_CAPTURE_INTERRUPTED') from error
             if collector:
                 if tool != 'rituals':
                     verify_lease()
@@ -678,8 +774,8 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                     portable=task_id is not None,
                     **({"prepare_signer": prepare_signer} if new_review else {}),
                 )
-            from .bape_employee import run_bape_assignment
-            from .bape_client_runtime import BapeClientRuntime, serve_bape_client
+            from .bape_employee import run_aape_assignment, run_bape_assignment
+            from .bape_client_runtime import AapeClientRuntime, BapeClientRuntime, serve_bape_client
             from .bape_stop_protocol import configured_signer
             from .web_device_worker import stop_execution_context
             from private_data import ensure_private_data_dir
@@ -688,21 +784,27 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             task = _json(remote.get(f"/api/p4/v1/tasks/{_id(a['task_id'])}/input", headers=Worker.lease_headers(a)))
             if (task.get('task_id'), task.get('execution_id'), task.get('brand_id'),
                     task.get('application_id'), task.get('tool')) != (
-                    a['task_id'], a['execution_id'], brand, app, 'bape'):
+                    a['task_id'], a['execution_id'], brand, app, tool):
                 raise ValueError('BAPE_INPUT_SCOPE_MISMATCH')
             scope = (portable_stop_context(remote, a, task) if task_id is not None else
                      stop_execution_context(a, task, rid, gen))
             if bape_local is None:
-                private_root = Path(env['P4_BAPE_COLLECTOR_ROOT']).absolute()
+                private_root = Path(env[f'P4_{tool.upper()}_COLLECTOR_ROOT']).absolute()
                 def verify_private_root():
                     ensure_private_data_dir(private_root, allow_create=False)
                 verify_private_root()
                 contract = json.loads((private_root / 'catalog-export-contract.json').read_text(encoding='utf-8'))
-                if (contract.get('brand_code'), contract.get('store_id')) != ('BAPE', task['shop_id']):
+                if (contract.get('brand_code'), contract.get('store_id')) != (tool.upper(), task['shop_id']):
                     raise ValueError('BAPE_CLIENT_STORE_MISMATCH')
-                signer = configured_signer(env['P4_BAPE_STOP_SIGNER_JSON'], task['shop_id'], token)
-                runtime = BapeClientRuntime(private_root, scope, contract['store_name'], signer,
-                                            verify_private_root=verify_private_root)
+                signer = configured_signer(env[f'P4_{tool.upper()}_STOP_SIGNER_JSON'], task['shop_id'], token)
+                if tool == 'aape' and ((task.get('brand'), task.get('operation'), task.get('shop_id'),
+                        task.get('store_name'), task.get('contract_version')) !=
+                        ('AAPE', 'price_review', registration()[1], contract['store_name'], contract['version'])):
+                    raise ExecutionReconciliationRequired('AAPE_CLIENT_STORE_MISMATCH')
+                runtime_type = AapeClientRuntime if tool == 'aape' else BapeClientRuntime
+                runtime = runtime_type(private_root, scope, contract['store_name'], signer,
+                                       verify_private_root=verify_private_root,
+                                       **({'contract_version': task['contract_version']} if tool == 'aape' else {}))
                 origin = local_runtime.enter_context(serve_bape_client(runtime, token))
                 bape_local = local_runtime.enter_context(httpx.Client(base_url=origin,
                     headers={'Authorization':'Bearer ' + token}, trust_env=False, timeout=60))
@@ -710,10 +812,14 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                 worker.local = bape_local
             elif bape_scope != scope:
                 raise ExecutionReconciliationRequired('BAPE_CLIENT_TASK_SCOPE_MISMATCH')
+            if tool == 'aape':
+                return run_aape_assignment(remote, bape_local, a, verify_lease=verify_lease, notify=notify)
             return run_bape_assignment(remote, bape_local, a, verify_lease=verify_lease, portable=task_id is not None, notify=notify)
 
         worker_type = BrandCollectorWorker if collector else Worker
         options = {'collector_control': collector_control} if collector else {}
+        if tool == 'aape':
+            worker_type, options = AapeWorker, {'config': env}
         worker = worker_type(
             core,
             remote,
@@ -730,6 +836,8 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
             ).is_success,
             **options,
         )
+        read_retried = False
+        worker.resume_execution_id = env.get("P4_RESUME_EXECUTION_ID")
         while not stop.is_set() and seconds_left() > 0:
             try:
                 finished = worker.step()
@@ -738,7 +846,15 @@ def serve_pilot_device(root, local_origin, stop, *, config=None, task_id=None, e
                         collector_control.completed()
                     return
             except ExecutionReconciliationRequired as exc:
-                if tool == 'rituals' and worker.rituals_closed and worker.journal.is_file():
+                if tool == 'biore' and worker.rituals_closed and worker.journal.is_file():
+                    from .biore_device import BioreReadInterrupted, BioreArchivePending
+                    if isinstance(exc, BioreArchivePending):
+                        stop.wait(max(0, min(5, seconds_left())))
+                        continue
+                    if isinstance(exc, BioreReadInterrupted) and not read_retried:
+                        read_retried = True
+                        continue  # Recheck the signed shutdown and lease before reopening the browser.
+                if tool in ('rituals', 'nespresso') and worker.rituals_closed and worker.journal.is_file():
                     from .rituals_device import RitualsArchivePending
                     if isinstance(exc, RitualsArchivePending):
                         # Re-enter through resume_rituals, which verifies the signed

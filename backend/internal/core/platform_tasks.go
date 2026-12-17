@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -15,15 +16,17 @@ import (
 const platformExecutionSource = "core_executions"
 
 type platformTask struct {
-	ID           string     `json:"execution_id"`
-	Task         string     `json:"task_id"`
-	DisplayName  string     `json:"display_name,omitempty"`
-	Brand        string     `json:"brand_id"`
-	App          string     `json:"application_id"`
-	State        string     `json:"state"`
-	Created      time.Time  `json:"created_at"`
-	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
-	moduleID     string
+	ID              string     `json:"execution_id"`
+	Task            string     `json:"task_id"`
+	DisplayName     string     `json:"display_name,omitempty"`
+	ExecutionDevice string     `json:"execution_device,omitempty"`
+	Brand           string     `json:"brand_id"`
+	App             string     `json:"application_id"`
+	State           string     `json:"state"`
+	Created         time.Time  `json:"created_at"`
+	ScheduledFor    *time.Time `json:"scheduled_for,omitempty"`
+	ScheduleStatus  string     `json:"schedule_status,omitempty"`
+	moduleID        string
 }
 type platformGroup struct {
 	Brand    string `json:"brand_id"`
@@ -97,6 +100,25 @@ func platformQuery(r *http.Request, admin bool) (url.Values, error) {
 	return q, nil
 }
 
+// Browser reviews retain the historical EMPLOYEE_AGENT envelope target. Only
+// the matching Core execution kind and activity review identify the device.
+func platformReviewDevice(ex Execution) string {
+	body := ex.Envelope
+	if ex.SourceApplication != "ops-p4-review" || mapString(body, "source_application") != ex.SourceApplication ||
+		!anfActivityScope(ex.BrandID, mapString(body, "application_id")) || mapString(body, "brand_id") != ex.BrandID ||
+		!validID(mapString(body, "task_id")) || !reviewDispatchEnvelope(body) ||
+		mapString(body, "target_account_ref") != digest([]string{ex.BrandID, releasedReviewShop(ex.BrandID)}) {
+		return ""
+	}
+	switch {
+	case ex.Kind == browserReviewKind && mapString(body, "task_type") == browserReviewType:
+		return "browser"
+	case ex.Kind == "EMPLOYEE_AGENT" && mapString(body, "task_type") == "review":
+		return "employee"
+	}
+	return ""
+}
+
 // The claim query excludes expired rows before the periodic sweep persists EXPIRED.
 // Keep the stored state intact for authorization and recovery.
 func platformExecutionState(ex Execution, at time.Time) string {
@@ -105,6 +127,66 @@ func platformExecutionState(ex Execution, at time.Time) string {
 		return "EXPIRED"
 	}
 	return ex.State
+}
+
+// Both immediate and scheduled Rapido tasks have an execution expiry. Only
+// confirmed Chrome coupon appointments have the additional pickup deadline.
+// Read in batches before counts and filtering, leaving the stored execution intact.
+func expiredCouponPickups(db *gorm.DB, rows []Execution, at time.Time) (map[string]bool, error) {
+	expired := map[string]bool{}
+	candidates := map[string]Execution{}
+	ids := []string{}
+	for _, e := range rows {
+		if e.SourceApplication == "ops-p4-review" && e.Kind == "EMPLOYEE_AGENT" && e.State == "QUEUED" && e.ResourceID == "" && e.LeaseID == "" && e.Fence == 0 && rapidoScope(e.BrandID, mapString(e.Envelope, "application_id")) {
+			if platformExecutionState(e, at) == "EXPIRED" {
+				expired[e.ID] = true
+				continue
+			}
+			ids = append(ids, e.ID)
+			candidates[e.ID] = e
+		}
+	}
+	if len(ids) == 0 {
+		return expired, nil
+	}
+	db = db.Session(&gorm.Session{NewDB: true})
+	var migration SchemaMigration
+	if err := db.Select("version").Take(&migration, "version = ?", scheduleSchema).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return expired, nil
+		}
+		return nil, err
+	}
+	var plans []reviewSchedule
+	if err := db.Select("execution_id,employee_id,task_id,brand_id,application_id,due_at").Where("execution_id IN ? AND status = ? AND due_at <= ?", ids, "DISPATCHED", at.Add(-scheduledPickupWindow)).Find(&plans).Error; err != nil {
+		return nil, err
+	}
+	keys := []string{}
+	byKey := map[string]reviewSchedule{}
+	for _, s := range plans {
+		e, ok := candidates[s.ExecutionID]
+		if !ok || s.EmployeeID != e.EmployeeID || s.BrandID != e.BrandID || s.ApplicationID != mapString(e.Envelope, "application_id") || s.TaskID != mapString(e.Envelope, "task_id") || !scheduledPickupExpired(s, e, at) {
+			continue
+		}
+		key := reviewSourceKeyFor(reviewStartScope, s.ExecutionID)
+		keys = append(keys, key)
+		byKey[key] = s
+	}
+	if len(keys) == 0 {
+		return expired, nil
+	}
+	var records []IdempotencyRecord
+	if err := db.Select("key_hash,response,request_hash").Where("key_hash IN ?", keys).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		s, ok := byKey[record.KeyHash]
+		var in reviewStart
+		if ok && json.Unmarshal([]byte(record.Response), &in) == nil && digest(in) == record.RequestHash && in.ExecutionID == s.ExecutionID && in.TaskID == s.TaskID && in.BrandID == s.BrandID && in.ApplicationID == s.ApplicationID && in.ChromeRapidoCoupon && in.ScheduledReviews && matchingChromeDue(in, s.DueAt) {
+			expired[s.ExecutionID] = true
+		}
+	}
+	return expired, nil
 }
 
 // Keyset batches release the result set before additional authorization reads.
@@ -139,6 +221,10 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 		if err != nil {
 			return err
 		}
+		expired, err := expiredCouponPickups(db, rows, at)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			moduleID := serviceModules[row.SourceApplication]
 			app := mapString(row.Envelope, "application_id")
@@ -149,7 +235,11 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 			if !validID(task) {
 				task = ""
 			}
-			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: platformExecutionState(row, at), Created: row.CreatedAt, moduleID: moduleID})
+			state := platformExecutionState(row, at)
+			if expired[row.ID] {
+				state = "EXPIRED"
+			}
+			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, ExecutionDevice: platformReviewDevice(row), Brand: row.BrandID, App: app, State: state, Created: row.CreatedAt, moduleID: moduleID})
 			if stop || err != nil {
 				return err
 			}
@@ -303,7 +393,7 @@ func (a *App) platformTasks(db *gorm.DB, r *http.Request, p Principal) (any, err
 func readPlatformScheduleTimes(db *gorm.DB, employee string, items []platformTask) error {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
-		if item.State == "SCHEDULED" {
+		if item.State == "SCHEDULED" || item.moduleID == "P4" && item.State == "CANCELLED" && item.Task != "" {
 			ids = append(ids, item.ID)
 		}
 	}
@@ -319,8 +409,8 @@ func readPlatformScheduleTimes(db *gorm.DB, employee string, items []platformTas
 		return err
 	}
 	var rows []reviewSchedule
-	if err := db.Select("execution_id,task_id,brand_id,application_id,due_at").Where("employee_id = ? AND status = ? AND execution_id IN ?",
-		employee, "SCHEDULED", ids).Find(&rows).Error; err != nil {
+	if err := db.Select("execution_id,task_id,brand_id,application_id,due_at,status").Where("employee_id = ? AND status IN ? AND execution_id IN ?",
+		employee, []string{"SCHEDULED", "BLOCKED"}, ids).Find(&rows).Error; err != nil {
 		return err
 	}
 	byID := make(map[string]reviewSchedule, len(rows))
@@ -328,10 +418,17 @@ func readPlatformScheduleTimes(db *gorm.DB, employee string, items []platformTas
 		byID[row.ExecutionID] = row
 	}
 	for i := range items {
-		if row, ok := byID[items[i].ID]; ok && items[i].State == "SCHEDULED" && row.TaskID == items[i].Task &&
-			row.BrandID == items[i].Brand && row.ApplicationID == items[i].App && !row.DueAt.IsZero() {
+		item := &items[i]
+		row, ok := byID[item.ID]
+		if !ok || row.TaskID != item.Task || row.BrandID != item.Brand || row.ApplicationID != item.App || row.DueAt.IsZero() {
+			continue
+		}
+		switch {
+		case item.State == "SCHEDULED" && row.Status == "SCHEDULED":
 			due := row.DueAt.UTC()
-			items[i].ScheduledFor = &due
+			item.ScheduledFor = &due
+		case item.moduleID == "P4" && item.State == "CANCELLED" && row.Status == "BLOCKED":
+			item.ScheduleStatus = "BLOCKED"
 		}
 	}
 	return nil

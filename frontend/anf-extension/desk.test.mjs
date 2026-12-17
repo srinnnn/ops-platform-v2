@@ -10,10 +10,10 @@ const job = {type:'OPS_ANF_JOB_V1', requestId:'b'.repeat(32), brand:'ANF', activ
   preparation_id:'draft-1', preview_sha256:'a'.repeat(64)};
 const rpc = {kind:'rpc', op:'claim', brand:'HCO', body:{activity_id:'P2'}};
 function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
-  const sent=[], posted=[], replies=[], handlers={}, intervals=new Map(), timers=new Map();
+  const sent=[], posted=[], replies=[], handlers={}, intervals=new Map(), timers=new Map(), checks=[];
   let listener, counter=0;
   const window = {
-    addEventListener:(type,fn)=>{handlers[type]=fn;},
+    addEventListener:(type,fn)=>{handlers[type]=fn;},dispatchEvent:event=>checks.push(event.type),
     postMessage:(data,target)=>posted.push({data:structuredClone(data),target})
   };
   window.top = child ? {} : window;
@@ -28,10 +28,10 @@ function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
     entries.set(++counter,{fn,delay});
     return counter;
   };
-  runInNewContext(source,{window, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,
+  runInNewContext(source,{window, Event, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,
     setInterval:schedule(intervals), clearInterval:id=>intervals.delete(id),
     setTimeout:schedule(timers), clearTimeout:id=>timers.delete(id)});
-  return {sent,posted,replies,handlers,intervals,timers,
+  return {sent,posted,replies,handlers,intervals,timers,checks,
     deliver:(data,extra)=>handlers.message({origin,source:window,data,...extra}),
     receive:(message,extra)=>listener(message,{id:runtime.id,...extra},reply=>replies.push(structuredClone(reply)))};
 }
@@ -199,4 +199,18 @@ test('登录过期通知不附带身份信息，原页面的迟到回执失效',
   await x.deliver({type:'OPS_ANF_RPC_RESULT_V2',id,ok:true,job:{stage:'VERIFY'}});
   assert.deepEqual(x.replies,[{ok:false,status:401}]);
   assert.equal(x.timers.size,0);
+});
+
+test('工作台已核实员工时仅转交必要编号，不透传操作、资料或登记信息',async()=>{
+  const x=create(),confirm=x.handlers['portal-auth-confirmed'];
+  assert.deepEqual(x.checks,['portal-auth-check']);
+  for(const employee_id of [null,'',' ','a/b','a'.repeat(129),7])await confirm({detail:{employee_id}});
+  assert.deepEqual(x.sent,[{kind:'desk-online'}]);
+  await confirm({detail:{employee_id:'owner',action:'resume',name:'unneeded'}});
+  assert.deepEqual(x.sent.at(-1),{kind:'desk-owner',employee_id:'owner'});
+  x.handlers.pagehide();
+  await confirm({detail:{employee_id:'other'}});
+  assert.equal(x.sent.length,2);
+  x.handlers.pageshow();
+  assert.deepEqual(x.checks,['portal-auth-check','portal-auth-check']);
 });

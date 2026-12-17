@@ -30,7 +30,8 @@ test('统一后台守住两条接单路径，旧端口、重复任务和换人�
     if(!count&&!answered.includes(true))reject(Error('message rejected'));
     assert.ok(answered.filter(Boolean).length<=1);
   });
-  const approvals=[],operations=[],reads=[];
+  const approvals=[],operations=[],reads=[],notifications=[];
+  runtime.sendMessage=async message=>notifications.push(message);
   const open=Promise.withResolvers();
   let scheduled=true,port;
   const tabs={
@@ -101,5 +102,29 @@ test('统一后台守住两条接单路径，旧端口、重复任务和换人�
   assert.equal(approval.mode,'approving');
   assert.equal((await send({action:'cancel',handle:approval.handle})).state,'empty');
   assert.equal(disk,undefined);
+  assert.equal(globalThis.fetch.mock.callCount(),0);
+
+  const owner=employee_id=>({kind:'desk-owner',employee_id});
+  await assert.rejects(send(owner('wrong'),user));
+  await assert.rejects(send(owner('wrong'),{...desk,frameId:1}));
+  await assert.rejects(send(owner('wrong'),{...desk,origin:'https://other.invalid'}));
+  await assert.rejects(send(owner('invalid id'),desk));
+  assert.deepEqual(await send(owner('original'),desk),{ok:true});
+  assert.deepEqual(await send(activity,desk),{ok:true});
+  await settle();
+  assert.equal((await send({kind:'status'})).stage,'ACTIVITY');
+  assert.deepEqual(await send({kind:'start',binding:{...binding,preparation_id:'pending'}},desk),{ok:true});
+  await send(owner('original'),desk);
+  assert.equal((await send({kind:'status'})).stage,'ACTIVITY');
+  assert.deepEqual(notifications,[]);
+  const before=operations.length;
+  await send(owner('replacement'),desk);
+  port.onMessage.fire({kind:'result',capture:{brand:'HCO',activity_id:'P55',total:1,evidence:{peers:[]}}});
+  await settle();
+  const status=await send({kind:'status'});
+  assert.equal(status.stage,'IDLE');
+  assert.equal(status.activityId,undefined);
+  assert.equal(operations.length,before);
+  assert.deepEqual(notifications,[{kind:'workstation-device-changed'}]);
   assert.equal(globalThis.fetch.mock.callCount(),0);
 });

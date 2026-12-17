@@ -1,4 +1,5 @@
 const copy = {
+  switched:['中台使用人已变更','已暂停原设备接单。请由原使用人登录中台，核实原任务后再解除登记。'],
   pollUnconfirmed: ['接单状态待确认', '设备已连接，暂时无法确认新任务。请在工作站查看原申请。'],
   taskUnconfirmed: ['任务状态待核对', '已保留原任务，请在工作站核对执行记录。切勿重复发起。'],
   pauseUnconfirmed: ['已暂停本机连接', '工作站未确认停止接单，请核实原任务和登记状态。'],
@@ -22,20 +23,21 @@ const copy = {
 };
 const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '连接工作站', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
 const actions = {
-  upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
+  switched: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
   pauseUnconfirmed:['pause','revoke'], paused: ['resume', 'revoke'], denied: ['clear'], clearing: ['clear'], revoking: ['check'], unknown: ['view']
 };
 const byId = id => document.getElementById(id);
 const dialog = document.querySelector('dialog');
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未确认';
-let busy = false, mode, handle, pending, confirmation;
-function show(view) {
-  if (mode!==undefined && (handle!==view.handle ||
+let busy = false, mode, handle, pending, confirmation, generation=0;
+function show(view,changed=false) {
+  if (changed || mode!==undefined && (handle!==view.handle ||
       (mode!==view.mode && ['clearing','revoking','denied','upgrade'].includes(view.mode)))) {
     window.dispatchEvent(new window.Event('workstation-device-changed'));
   }
   [byId('title').textContent, byId('detail').textContent] = copy[view.state];
   const phase = {
+    unclaimed:'上一单已超时或已取消，中台确认本机未领取。可接收后续任务。',
     rapidoDenied:'设备仍已连接，已停收 Rapido 优惠券任务。中台开通后请点“核实状态”。',
     redeem:'正在核对本人批准的 Rapido 任务。',claim:'等待工作站确认本单。',start:'正在核实原任务范围。',
     login:'请登录原商家账号并保留优惠券列表页。核实后将自动继续本单。',
@@ -47,7 +49,7 @@ function show(view) {
   const running = view.state==='connected' && Boolean(phase);
   if(running){
     byId('title').textContent=({
-      rapidoDenied:'Rapido · 接单未获授权',login:'Rapido · 等待本人登录',review:'Rapido · 待人工复核',completed:'Rapido · 已释放店铺',
+      unclaimed:'Rapido · 上一单未领取',rapidoDenied:'Rapido · 接单未获授权',login:'Rapido · 等待本人登录',review:'Rapido · 待人工复核',completed:'Rapido · 已释放店铺',
       uncertain:'Rapido · 采集待核实',proof:'Rapido · 正在核实归档',finish:'Rapido · 正在收尾'
     })[view.coupon]??'Rapido · 优惠券采集';
     const count=view.reviewed;
@@ -91,16 +93,26 @@ async function update(action) {
   busy = true;
   const buttons = document.querySelectorAll('#actions button');
   if (action !== 'view') buttons.forEach(button => { button.disabled = true; });
+  const current=generation;
   try {
-    show(await chrome.runtime.sendMessage({ action, handle }));
+    const response=await chrome.runtime.sendMessage({ action, handle });
+    if(current===generation)show(response);
   } catch {
-    show({ state: 'unavailable', mode: 'unknown' });
+    if(current===generation)show({ state: 'unavailable', mode: 'unknown' });
   } finally {
     busy = false;
     buttons.forEach(button => { button.disabled = false; });
   }
 }
 dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
+chrome.runtime.onMessage?.addListener((message,sender)=>{
+  if(sender.id!==chrome.runtime.id || sender.tab || message?.kind!=='workstation-device-changed')return;
+  generation++;
+  if(dialog.open)dialog.close('cancel');
+  confirmation=undefined;
+  show({state:'switched',mode:'switched'},true);
+  update('view');
+});
 update('view');
-const timer = setInterval(() => { if (['approving', 'active'].includes(mode)) update('view'); }, 3000);
+const timer = setInterval(() => { if (['approving', 'active','switched'].includes(mode)) update('view'); }, 3000);
 window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});

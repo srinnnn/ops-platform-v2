@@ -17,8 +17,16 @@
     if (heartbeat !== undefined) return;
     heartbeat = setInterval(online, 20000);
     online();
+    window.dispatchEvent?.(new Event('portal-auth-check'));
   }
   window.addEventListener('pageshow', start);
+  window.addEventListener('portal-auth-confirmed', async event=>{
+    const employee_id=event.detail?.employee_id;
+    if(heartbeat===undefined || typeof employee_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(employee_id))return;
+    // This signal can stop a displaced registration, never approve or resume it.
+    try {await chrome.runtime.sendMessage({kind:'desk-owner',employee_id});}
+    catch { /* A closed tab cannot confirm another employee. */ }
+  });
   window.addEventListener('portal-auth-expired', async () => {
     if (heartbeat===undefined) return;
     try { await chrome.runtime.sendMessage({kind:'desk-expired'}); }

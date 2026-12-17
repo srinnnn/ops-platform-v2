@@ -35,6 +35,7 @@ async function popup(t, tab={}, granted=true) {
   };
   const chrome = {
     runtime: {
+      id:'fixture',onMessage:{addListener:fn=>{state.deviceSignal=fn;}},
       getManifest: () => manifest, getURL,
       async sendMessage({action, handle, kind}) {
         if(kind) {
@@ -42,6 +43,7 @@ async function popup(t, tab={}, granted=true) {
           return structuredClone(kind==='status'?state.activity:{ok:true});
         }
         state.messages.push({action, handle});
+        if(state.delay)return state.delay.promise;
         return structuredClone(state.view);
       }
     },
@@ -264,4 +266,38 @@ test('Rapido 接单权限被拒时说明保留连接与恢复入口，不自动�
   actions().find(button=>button.textContent==='核实状态').click();
   await settled();
   assert.equal(state.messages.at(-1).action,'check');
+});
+
+test('换人通知马上清掉活动、设备和商家预览，迟到的弹窗回执无法恢复旧记录',async t=>{
+  const {window,get,state,actions}=await popup(t);
+  await openMerchant(get('merchant'));
+  const channel=get('channel');
+  channel.selectedIndex=channels.findIndex(c=>c.brand==='bape');
+  channel.dispatchEvent(new window.Event('change'));
+  await settled();
+  get('inspect').click();
+  await settled();
+  assert.match(get('feedback').textContent,/BAPE旗舰店/);
+  state.activity={stage:'READ',brand:'ANF',activityId:'P110',read:100,total:117};
+  state.view={...state.view,coupon:'review',reviewed:{done:2,total:4},taskTail:'Q1',deviceTail:'b374c2'};
+  state.activityTick();state.tick();
+  await settled();
+  const previous=state.view;
+  const signal={kind:'workstation-device-changed'};
+  for(const sender of [{id:'other'},{id:'fixture',tab:{id:1}}])state.deviceSignal(signal,sender);
+  assert.match(get('device-task').textContent,/Q1/);
+  assert.equal(get('task').textContent,'AF · P110');
+  const late=state.delay=Promise.withResolvers();
+  state.tick();
+  state.view={mode:'switched',state:'switched'};
+  state.activity={stage:'IDLE'};
+  state.deviceSignal(signal,{id:'fixture'});
+  assert.match(get('title').textContent,/使用人已变更/);
+  assert.equal(actions().length,0);
+  assert.equal(get('feedback').textContent,'');
+  assert.equal(get('device-info').hidden,true);
+  late.resolve(previous);
+  await settled();
+  assert.doesNotMatch(window.document.body.textContent,/P110|Q1|b374c2|100 \/ 117|BAPE旗舰店/);
+  assert.match(get('title').textContent,/使用人已变更/);
 });

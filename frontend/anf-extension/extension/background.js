@@ -10,6 +10,15 @@ const waiting = new Map();
 export const activityGate = {
   readers: new Set(),
   changing: false,
+  detach() {
+    desks.clear();
+    waiting.clear();
+    last={stage:'IDLE'};
+    if(active){
+      active.detached=true;
+      active.control.abort();
+    }
+  },
   clear() {
     if (active) return;
     waiting.clear();
@@ -106,15 +115,15 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if (!sender.tab || sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/')) return;
   const deskId=sender.tab.id;
   if (m?.kind==='desk-expired') {
-    desks.clear();
-    waiting.clear();
-    last={stage:'IDLE'};
-    if (active) {
-      active.detached=true;
-      active.control.abort();
-    }
+    activityGate.detach();
     reply({ok:true});
     return;
+  }
+  if(m?.kind==='desk-owner'){
+    if(typeof m.employee_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(m.employee_id) ||
+        typeof activityGate.confirmOwner!=='function')return;
+    activityGate.confirmOwner(m.employee_id).then(()=>reply({ok:true}),()=>reply({ok:false}));
+    return true;
   }
   if (m?.kind==='desk-online') {desks.set(deskId,true);reply({ok:true});return;}
   if (m?.kind!=='start' || !valid(m.binding)) return;

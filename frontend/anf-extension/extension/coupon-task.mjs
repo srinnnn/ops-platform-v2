@@ -34,11 +34,14 @@ async function send(path, body, token, signal, extra={}) {
   });
   valid(response.url===url && !response.redirected);
   if(!response.ok){
-    const code=(await response.json().catch(()=>null))?.error?.code;
+    const result=await response.json().catch(()=>null);
+    const code=result?.error?.code;
     const expired=response.status===410 && code==='REVIEW_SESSION_APPROVAL_EXPIRED';
     const stale=response.status===409 && code==='REVISION_CONFLICT';
     const denied=response.status===403 && ['PERMISSION_DENIED','BRAND_DISABLED','BRAND_NOT_ENABLED'].includes(code);
-    throw Object.assign(Error('UNCONFIRMED'),{status:response.status,expired,stale,denied});
+    const terminal=expired && ['unclaimed','available','binding_id','execution_id','task_id'].some(k=>Object.hasOwn(result,k))
+      ? result : undefined;
+    throw Object.assign(Error('UNCONFIRMED'),{status:response.status,expired,stale,denied,terminal});
   }
   const raw=await response.text();
   valid(raw.length<=16*1024*1024);
@@ -81,7 +84,7 @@ async function stopProof(issued,expected,localRun,now) {
 
 // The encrypted registration journal contains only the current task and its
 // original idempotency inputs. A suspended worker never reruns a merchant read.
-export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, collect=collectRapido, request=send}) {
+export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, deferRead=false, collect=collectRapido, request=send}) {
   const allowed=()=>browser.permissions.contains(merchant);
   const device=core+'resources/'+binding.resource_id+'/review-starts';
   const owner={employee_id:binding.employee_id,binding_id:binding.device_bearer.split('.')[1],
@@ -97,17 +100,45 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   }
   match(job,owner);
   valid(/^[A-Za-z0-9_-]{43}$/.test(job.verifier));
+  const preClaim=()=>['poll','redeem'].includes(job.phase) &&
+    !['resource_id','claim','assignment','started','expires'].some(k=>Object.hasOwn(job,k));
   const renewOffer=error=>{
-    if(error.expired!==true || !['poll','redeem'].includes(job.phase))throw error;
-    return save({verifier:b64(crypto.getRandomValues(new Uint8Array(32))),renewOffer:true});
+    if(error.expired!==true || error.terminal || !preClaim())throw error;
+    return save({verifier:b64(crypto.getRandomValues(new Uint8Array(32))),renewOffer:true,
+      previousVerifier:job.task_id ? job.previousVerifier??job.verifier : undefined});
+  };
+  const unclaimed=async (proof,retryPoll=false)=>{
+    signal.throwIfAborted();
+    // Redemption alone allocates a temporary resource. Never abandon a
+    // durable claim request, even if the first claim response was lost.
+    const allocated=job.phase==='claim' && autoResource(job.resource_id) && Number.isSafeInteger(job.expires) && job.expires>0 &&
+      !['claim','assignment','started'].some(key=>Object.hasOwn(job,key));
+    valid((preClaim() || allocated) && id(proof?.task_id) && id(proof?.execution_id));
+    match(proof?.error,{code:'REVIEW_SESSION_APPROVAL_EXPIRED',outcome:'NOT_APPLIED'});
+    match(proof,{...scope,available:false,unclaimed:true,binding_id:owner.binding_id,
+      resource_generation:owner.binding_generation});
+    if(allocated)match(proof,{review_resource_id:job.resource_id,review_resource_generation:1});
+    else valid(!Object.hasOwn(proof,'review_resource_id') && !Object.hasOwn(proof,'review_resource_generation'));
+    if(job.phase==='redeem' || allocated)match(proof,{task_id:job.task_id,execution_id:job.execution_id});
+    else valid(!job.task_id && !job.execution_id);
+    // If another offer arrived on the new challenge, retrace that poll on
+    // the next alarm. Never redeem it in the old order's recovery step.
+    await persist(retryPoll ? {phase:'poll',...owner,verifier:job.verifier} : null);
+    return 'unclaimed';
   };
   if(['poll','redeem','claim'].includes(job.phase)){
     if(!await allowed()) return;
-    const code_challenge=b64(new Uint8Array(await digest(job.verifier)));
+    const poll=async verifier=>{
+      valid(typeof verifier==='string' && /^[A-Za-z0-9_-]{43}$/.test(verifier));
+      const code_challenge=b64(new Uint8Array(await digest(verifier)));
+      signal.throwIfAborted();
+      return request(device,{chrome_rapido_coupon:true,code_challenge},bearer,signal);
+    };
     let offer;
     try {
-      offer=await request(device,{chrome_rapido_coupon:true,code_challenge},bearer,signal);
+      offer=await poll(job.verifier);
     } catch(error) {
+      if(error.status===410 && error.expired && error.terminal)return unclaimed(error.terminal);
       // A previous challenge may have an outstanding offer. Keep it even
       // when a subsequent poll is denied. Never discard a redeem or claim.
       if(fresh && job.phase==='poll' && !signal.aborted && error.denied===true)return 'rapidoDenied';
@@ -115,8 +146,19 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
       return renewOffer(error);
     }
     if(job.renewOffer && job.task_id){
+      // A new challenge may encounter another queued task if the old offer
+      // reached its final deadline while Chrome slept. Only the old challenge
+      // can prove the original task never acquired a resource.
+      if(job.previousVerifier && (offer?.available!==true || offer.task_id!==job.task_id ||
+          offer.execution_id!==job.execution_id)){
+        try {await poll(job.previousVerifier);}
+        catch(error){
+          if(error.status===410 && error.expired && error.terminal)return unclaimed(error.terminal,offer?.available===true);
+          throw error;
+        }
+      }
       match(offer,{...scope,available:true,task_id:job.task_id,execution_id:job.execution_id});
-      await save({renewOffer:false});
+      await save({renewOffer:false,previousVerifier:undefined});
     }
     if(job.phase==='poll'){
       if(offer.available===false) return persist(null);
@@ -202,40 +244,70 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
       renewal=now()+10000;
     }
   }
-  async function event(index){
-    const status=['','RUNNING','UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED'][index];
-    const event_id=a.task_id+'-'+index;
+  // Before login interruptions were reported every job started with revision 1.
+  // Each verified wait/resume pair adds two revisions to the same execution.
+  const runningRevision=job.runningRevision??1;
+  valid(Number.isSafeInteger(runningRevision) && runningRevision>0 && runningRevision%2===1);
+  async function event(status,revision){
+    signal.throwIfAborted();
+    valid(Number.isSafeInteger(revision) && revision>0);
+    const event_id=a.task_id+'-'+revision;
+    const final=status==='EXECUTION_COMPLETED';
     const reply=await run(executionPath+'/events',{...a,message_type:'EXECUTION_REPORT',status,event_id,
-      event_revision:index,progress:index===4?100:1,result_ref:index>=3?a.task_id:null,error_code:null});
+      event_revision:revision,progress:final?100:1,result_ref:final||status==='VALIDATING'?a.task_id:null,error_code:null});
     match(reply,{event_id,dispatch_state:status,business_validation_required:false});
-    valid(Number.isSafeInteger(reply.execution_revision)&&reply.execution_revision>0);
-    if(index===4)valid(reply.closure_state==='RECEIVED'&&reply.lease_current===false);
-    else valid(reply.lease_current===true&&reply.business_validation_required===false);
+    valid(id(reply.receipt_id)&&Number.isSafeInteger(reply.execution_revision)&&reply.execution_revision>0);
+    if(final)valid(reply.closure_state==='RECEIVED'&&reply.lease_current===false);
+    else valid(reply.lease_current===true);
+  }
+  async function reportLoginWait(){
+    // The closed page is already recorded. Replaying the identical event
+    // after suspension reads its original receipt instead of issuing a new alert.
+    const waitingRevision=(job.runningRevision??1)+1;
+    await checkpoint();
+    await event('WAITING_FOR_USER',waitingRevision);
+    await save({waitingRevision});
   }
   if(job.phase==='reading')return save({phase:'uncertain'});
   if(job.phase==='uncertain')return;
   const target={...execution,tool:'rapido',operation:'coupon',shop_id:'sit-rapido-review',employee_id:binding.employee_id};
   if(job.phase==='start'||job.phase==='login'){
+    const login=job.phase==='login';
+    if(login && !job.waitingRevision)return reportLoginWait();
     await checkpoint();
-    if(job.phase==='login'){
-      // After a closed login prompt, wait for an operator-owned list page.
-      // Do not repeatedly open merchant tabs or send a second RUNNING event.
-      const verified=await merchantLists(browser,signal);
-      if(!verified.some(doc=>!job.oldLists?.includes(doc)))return;
-      await checkpoint();
-    }else await event(1);
+    if(login){
+      valid(job.waitingRevision===runningRevision+1);
+      // Keep the lease while an independent activity is reading the browser.
+      if(deferRead)return;
+      if(!job.resuming){
+        const verified=await merchantLists(browser,signal);
+        if(!Array.isArray(job.oldLists))return save({oldLists:verified});
+        if(!verified.some(doc=>!job.oldLists.includes(doc)))return;
+        await checkpoint();
+      }
+    }else await event('RUNNING',runningRevision);
     const context=await p4(path+'collector-context');
     match(context,target);
     valid(hash(context.standard_sha256)&&Array.isArray(context.coupon_ids)&&context.coupon_ids.length>0);
-    if(job.phase==='login')valid(job.standard===context.standard_sha256 && canonical(job.coupons)===canonical(context.coupon_ids));
-    await save({phase:'reading',standard:context.standard_sha256,coupons:context.coupon_ids});
+    const revision=login?job.waitingRevision+1:runningRevision;
+    if(login){
+      valid(job.standard===context.standard_sha256 && canonical(job.coupons)===canonical(context.coupon_ids));
+      if(!job.resuming)await save({resuming:true});
+      await event('RUNNING',revision);
+    }
+    await save({phase:'reading',standard:context.standard_sha256,coupons:context.coupon_ids,
+      runningRevision:revision,waitingRevision:null,resuming:false,oldLists:null});
     let captured;
     try {
       captured=await collect({browser,context,checkpoint,signal});
     }catch(error){
       if(error.code!=='RAPIDO_LOGIN'||error.closed!==true||signal.aborted)throw error;
-      const oldLists=await merchantLists(browser,signal);
-      return save({phase:'login',oldLists});
+      await save({phase:'login'});
+      let oldLists;
+      try { oldLists=await merchantLists(browser,signal); }
+      catch { signal.throwIfAborted(); }
+      if(oldLists)await save({oldLists});
+      return reportLoginWait();
     }
     valid(captured.closed===true);
     match(captured.packet,{task_id:a.task_id,standard_sha256:job.standard,operation:'coupon',collection_complete:true});
@@ -298,7 +370,7 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   valid(job.phase==='finish'&&[2,3,4].includes(job.index));
   for(let i=job.index;i<=4;i++){
     if(i<4)await checkpoint();
-    await event(i);
+    await event(['UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED'][i-2],runningRevision+i-1);
     if(i<4)await save({index:i+1});
   }
   await persist(null);

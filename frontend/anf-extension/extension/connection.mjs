@@ -37,7 +37,11 @@ class Waiting extends Error {}
 // never URLs, request bodies, arbitrary headers or returned device identities.
 export function connection({ coupon, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
   gate = { readers: new Set(), changing: false } }) {
-  let activeJob, access, last, queue = Promise.resolve(), offset = 0;
+  let activeJob, access, last, employee, queue = Promise.resolve(), offset = 0;
+  const ownerOf=record=>record?.binding?.employee_id ?? record?.approver;
+  const mismatch=(record,person=employee)=>Boolean(person && ownerOf(record) && ownerOf(record)!==person);
+  const hidden=record=>mismatch(record) || (record?.switched && !employee);
+  const switched=()=>({state:'switched',mode:'switched'});
   const stopping=new Set();
   const serverNow = () => now() + offset;
 
@@ -96,7 +100,19 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
       await store.save(next);
       record = next;
     };
-    const view = state => ({ state,
+    const freeze=async()=>{
+      access=last=undefined;
+      const mode=record.mode==='active'
+        ? (record.job || record.polling ? 'pauseUnconfirmed' : 'paused') : record.mode;
+      if(!record.switched || record.mode!==mode){
+        gate.detach?.();
+        gate.notify?.();
+        await save({...record,mode,switched:true,handle:crypto.randomUUID()});
+      }
+      await schedule(false);
+      return switched();
+    };
+    const view = state => hidden(record) ? switched() : ({ state,
       // Portal identifies a registration by binding_id. Resource IDs are distinct.
       deviceTail:(registration.exec(record?.binding?.device_bearer) ??
         legacy.exec(record?.binding?.device_bearer))?.[1].slice(-6),
@@ -116,6 +132,13 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
       await schedule(false);
       return {...view('upgrade'),mode:'upgrade',coupon:undefined,reviewed:undefined};
     };
+    if(action==='owner'){
+      if(mismatch(record,handle))return freeze();
+      // Identity observations can never activate a registration or grant work.
+      return view(record?.mode??'empty');
+    }
+    if(hidden(record))return action==='snapshot'?switched():freeze();
+    if(record?.switched && ['tick','view'].includes(action))return view(record.mode);
     if(action==='snapshot'){
       if(record?.mode!=='active'||handle!==record.handle)return view(record?.mode??'empty');
       const t=now();
@@ -169,7 +192,7 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
         const proof = base64(crypto.getRandomValues(new Uint8Array(32)));
         const handle = crypto.randomUUID();
         const name = 'Chrome 浏览器 ' + handle.slice(0, 6);
-        await save({ mode: 'approving', proof, name, version, handle });
+        await save({ mode: 'approving', proof, name, version, handle, approver:employee });
       }
       await schedule(true);
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(record.proof));
@@ -201,9 +224,9 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
       }
       return view('paused');
     }
-    if (action === 'resume' && record.mode === 'paused') await save({ ...record, mode: 'active' });
+    if (action === 'resume' && record.mode === 'paused') await save({ ...record, mode: 'active', switched:false });
     if(action==='tick' && record.mode==='active'){
-      activeJob={handle:record.handle,controller:new AbortController(),snapshot:()=>view(last?.state??'active')};
+      activeJob={handle:record.handle,employee:ownerOf(record),controller:new AbortController(),snapshot:()=>view(last?.state??'active')};
       if(stopping.has(record.handle))return view(record.mode);
     }
     const checking = record.mode === 'revoking' && action === 'check';
@@ -231,6 +254,7 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
         gate.changing = false;
         if (outdated()) return upgrade();
       }
+      if(hidden(record))return freeze();
       const { binding } = record;
       if (checking) {
         const result = await send('device-bindings/revocation-status', { registration_token: binding.device_bearer });
@@ -240,6 +264,7 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
         return clear('revoked');
       }
       const bearer = await credential(binding);
+      if(hidden(record))return freeze();
       const path = 'automation/resources/' + binding.resource_id;
       if (revoking) {
         const result = await send(path + '/device-revocation', { resource_generation: binding.resource_generation }, bearer);
@@ -248,6 +273,7 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
         return clear('revoked');
       }
       const status = await send(path, undefined, bearer);
+      if(hidden(record))return freeze();
       verifyResource(status, binding);
       valid(status.resource_kind === 'EMPLOYEE_AGENT' && status.runtime_version === record.version &&
         Array.isArray(status.capabilities) && status.capabilities.length === 2 &&
@@ -261,6 +287,7 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
       const heart = await send(path + '/heartbeats', { resource_generation: binding.resource_generation,
         expected_revision: status.revision, runtime_version: record.version, event_id: crypto.randomUUID(),
         observed_at: new Date(serverNow()).toISOString() }, bearer);
+      if(hidden(record))return freeze();
       verifyResource(heart, binding);
       valid(heart.revision === status.revision + 1 && ['READY', 'BUSY', 'OFFLINE'].includes(heart.state));
       timestamp(heart.received_at);
@@ -271,11 +298,12 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
         !stopping.has(record.handle) &&
         last.state==='connected' && !gate.changing && (!gate.readers.size || record.job?.closed || record.job?.phase==='login')){
         const controller=activeJob?.controller??new AbortController();
-        activeJob={handle:record.handle,controller, snapshot:()=>view(last.state)};
+        activeJob={handle:record.handle,employee:ownerOf(record),controller, snapshot:()=>view(last.state)};
         gate.changing=!record.job?.closed;
         try{
           const prior=record;
           const result=await coupon({binding,bearer,job:record.job,now:serverNow,signal:controller.signal,checkOnly,
+            deferRead:gate.readers.size>0 && record.job?.phase==='login',
             persist:job=>save({...record,job,polling:true,rapidoDenied:false,done:job?.task_id?undefined:record.done})});
           if(result==='rapidoDenied'){
             valid(heart.state==='READY' && !prior.job && record.job?.phase==='poll' &&
@@ -284,7 +312,7 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
             // previously advertised capability. The device heartbeat stays on.
             await save({...prior,rapidoDenied:true});
           }
-          if(result==='completed')await save({...record,done:'completed'});
+          if(result==='completed' || result==='unclaimed')await save({...record,done:result});
         }catch{
           if(record.job?.phase==='reading')await save({...record,job:{...record.job,phase:'uncertain'}});
           last = { ...last, state: record.job?.task_id ? 'taskUnconfirmed' : 'pollUnconfirmed' };
@@ -310,6 +338,17 @@ export function connection({ coupon, forgetSites, store, openTab, schedule, vers
   }
 
   return (action, handle) => {
+    if(action==='owner'){
+      valid(typeof handle==='string' && id.test(handle));
+      const changed=employee && employee!==handle;
+      employee=handle;
+      if(changed || activeJob?.employee && activeJob.employee!==employee){
+        // Abort now, before waiting for the current network operation to settle.
+        gate.detach?.();
+        gate.notify?.();
+        if(activeJob?.employee!==employee)activeJob?.controller.abort();
+      }
+    }
     if(activeJob && (action==='view'||action==='check'||action==='tick'))return Promise.resolve(activeJob.snapshot());
     if(action==='view' && coupon){
       return store.load().then(record=>{

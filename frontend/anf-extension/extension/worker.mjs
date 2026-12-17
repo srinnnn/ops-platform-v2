@@ -29,6 +29,10 @@ const run = connection({
   store: vault, schedule, version: chrome.runtime.getManifest().version,
   openTab: url => chrome.tabs.create({ url })
 });
+// A portal identity signal is only a stop condition. No page can invoke
+// connection controls or receive device details through this channel.
+gate.confirmOwner=employee=>run('owner',employee);
+gate.notify=()=>chrome.runtime.sendMessage?.({kind:'workstation-device-changed'}).catch(()=>{});
 async function update(action,handle){
   const view=await run(action,handle);
   const badge=view.state==='taskUnconfirmed'||view.state==='denied'||view.state==='offline' ? '!'

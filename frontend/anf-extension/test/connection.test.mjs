@@ -562,3 +562,107 @@ test('核实 Rapido 权限时如遇新任务，只保存原申请，不在状态
   assert.equal(job.task_id,'original');
   assert.equal(count,2);
 });
+
+test('中台使用人变更立刻停收，保留未知领取记录且原使用人回到工作台也不自动恢复',async()=>{
+  let steps=0;
+  const job={phase:'claim',task_id:'old-task-12345678',claim:{idempotency_key:'original'}};
+  const f=setup(0,undefined,async({persist})=>{steps++;await persist(job);});
+  await f.run('owner','synthetic-owner');
+  await f.start();
+  const previous=await f.store.load();
+  const calls=f.calls.length;
+  await f.run('owner','synthetic-owner');
+  assert.equal((await f.run('view')).taskTail,'12345678');
+  assert.deepEqual(await f.run('owner','second'),{state:'switched',mode:'switched'});
+  assert.equal(f.alarms.at(-1),false);
+  const frozen=await f.store.load();
+  assert.notEqual(frozen.handle,previous.handle);
+  assert.equal(frozen.mode,'pauseUnconfirmed');
+  assert.equal(frozen.switched,true);
+  assert.deepEqual(frozen.job,job);
+  for(const action of ['view','tick','pause','resume','clear','check','connect','revoke']){
+    assert.deepEqual(await f.run(action,frozen.handle),{state:'switched',mode:'switched'});
+  }
+  f.restart();
+  assert.deepEqual(await f.run('tick'),{state:'switched',mode:'switched'});
+  assert.deepEqual(await f.run('view'),{state:'switched',mode:'switched'});
+  await f.run('owner','synthetic-owner');
+  for(const action of ['tick','view','resume'])assert.equal((await f.run(action)).state,'pauseUnconfirmed');
+  assert.deepEqual((await f.store.load()).job,job);
+  assert.equal(f.calls.length,calls);
+  assert.equal(steps,1);
+  assert.equal(f.alarms.at(-1),false);
+  f.replies.push(f.grant(),{available:false});
+  assert.equal((await f.run('pause')).state,'paused');
+  assert.deepEqual((await f.store.load()).job,job);
+  assert.equal((await f.run('resume',previous.handle)).state,'paused');
+});
+
+test('更换员工时中止已开始的采集，迟到的状态和结果不会显示给后来的员工',{timeout:2500},async()=>{
+  const started=Promise.withResolvers();
+  const f=setup(0,undefined,async({persist,signal})=>{
+    await persist({phase:'reading',task_id:'customer-order'});
+    started.resolve();
+    await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('interrupted'))));
+  });
+  await f.run('connect');
+  f.replies.push(f.enrolled,f.grant(),f.status,f.pulse);
+  const tick=f.run('tick');
+  await started.promise;
+  const owner=f.run('owner','second');
+  assert.deepEqual(await tick,{state:'switched',mode:'switched'});
+  assert.deepEqual(await owner,{state:'switched',mode:'switched'});
+  assert.deepEqual((await f.store.load()).job,{phase:'uncertain',task_id:'customer-order'});
+  assert.equal(f.alarms.at(-1),false);
+});
+
+test('换人发生在设备心跳或登记确认期间，不得进入原接单流程',async()=>{
+  for(const pending of ['registration','pulse']){
+    let calls=0;
+    const f=setup(0,undefined,async()=>{calls++;});
+    const hold=Promise.withResolvers();
+    await f.run('connect');
+    if(pending==='registration')f.replies.push(hold.promise);
+    else f.replies.push(f.enrolled,f.grant(),f.status,hold.promise);
+    const tick=f.run('tick');
+    while(f.replies.length)await new Promise(resolve=>setTimeout(resolve,1));
+    const owner=f.run('owner','second');
+    hold.resolve(pending==='registration'?f.enrolled:f.pulse);
+    assert.deepEqual(await tick,{state:'switched',mode:'switched'});
+    await owner;
+    const frozen=await f.store.load();
+    assert.equal(frozen.binding.employee_id,'synthetic-owner');
+    assert.equal(frozen.mode,'paused');
+    assert.equal(f.alarms.at(-1),false);
+    assert.equal(calls,0);
+  }
+});
+
+test('没有确认到新的员工时，网页自然过期不替用户撤销已获准的定时连接',async()=>{
+  let calls=0;
+  const f=setup(0,undefined,async()=>{calls++;});
+  await f.run('owner','synthetic-owner');
+  await f.start();
+  f.restart();
+  f.replies.push(f.grant(),f.status,f.pulse);
+  assert.equal((await f.run('tick')).state,'connected');
+  assert.equal(calls,2);
+  assert.equal(f.alarms.at(-1),true);
+});
+
+test('已有 AF 活动占用浏览器时，Rapido 登录等待只获准核实回执和续租',async()=>{
+  const gate={readers:new Set(),changing:false};
+  const decisions=[];
+  const f=setup(0,gate,async({persist,job,deferRead})=>{
+    if(!job)return persist({phase:'login',task_id:'original'});
+    decisions.push(deferRead);
+  });
+  await f.start();
+  gate.readers.add('AF');
+  f.replies.push(f.status,f.pulse,f.status,f.pulse);
+  await f.run('tick');
+  assert.deepEqual(decisions,[true]);
+  gate.readers.delete('AF');
+  await f.run('tick');
+  assert.deepEqual(decisions,[true,false]);
+});

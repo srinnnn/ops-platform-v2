@@ -1,6 +1,6 @@
 'use strict';
 
-globalThis.listPromotions = async ({shop, request, signal}) => {
+globalThis.listPromotions = async ({shop, request, signal, activityId}) => {
   const endpoint = 'https://unexapi.baozun.com/promotion-engine-operation/promotion/list';
   const size = 50;
   const types = [
@@ -46,13 +46,20 @@ globalThis.listPromotions = async ({shop, request, signal}) => {
       if (typeof bizId !== 'string' || !/^P[0-9]{1,79}$/.test(bizId) || ids.has(bizId)) {
         throw new Error('活动编号缺失或重复，请重新核对活动列表。');
       }
+      const other = !!activityId && bizId !== activityId;
+      const validStatus = value => Number.isSafeInteger(value) || (other && value == null);
       if (!validTime(beginTime) || !validTime(endTime) || beginTime > endTime ||
-          !Number.isSafeInteger(status) || !Number.isSafeInteger(finalStatus) ||
-          typeof runningState !== 'boolean' || !types.includes(subType)) {
+          !validStatus(status) || !validStatus(finalStatus) ||
+          (typeof runningState !== 'boolean' && !(other && runningState == null)) || !types.includes(subType)) {
         throw new Error('无法确认活动有效期、状态或类型，请核对先锋中的活动详情。');
       }
       ids.add(bizId);
-      promotions.push({bizId, beginTime, endTime, status, runningState, finalStatus, limitStoreCodes: [shop], subType});
+      // Missing type is evidence of an incomplete check, not a different promotion.
+      const promotionType = Number.isSafeInteger(row.promotionType) && row.promotionType >= 0
+        ? row.promotionType : null;
+      promotions.push({bizId, beginTime, endTime, status:status ?? null, runningState,
+        finalStatus:runningState == null ? null : finalStatus ?? null,
+        limitStoreCodes: [shop], subType, promotionType});
     }
   }
   return promotions;

@@ -12,7 +12,7 @@ import {checkBrowserPlugin} from './AnfBrowserComparison';
 import AnfReviewPreparation from './AnfReviewPreparation';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
-vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
+vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),inspectAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
 vi.mock('./AnfBrowserComparison',()=>({checkBrowserPlugin:vi.fn()}));
 vi.mock('../api/anfBrowserJobs',()=>({registerBrowserStart:vi.fn()}));
 vi.mock('../api/anfReviewSubmission',()=>({startAnfSubmission:vi.fn(),getPendingAnfSubmission:vi.fn(),resumeAnfSubmission:vi.fn(),archiveCompletedAnfSubmission:vi.fn(),correctRejectedAnfSchedule:vi.fn()}));
@@ -41,6 +41,16 @@ beforeEach(()=>{
   vi.mocked(readReviewCollection).mockResolvedValue({...task(),start_status:'MANUAL',module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
 });
 afterEach(cleanup);
+it.each([true,false])('无效表折叠显示，只有没有可用表时才提示更正表头 %s',async usable=>{
+  const bad = {...sheet('价格汇总'),valid:false,headers:[],price_flag_options:[],error:'缺少商品编号'};
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({sheets:usable ? [bad,sheet('资料表')] : [bad]} as api.AnfInspection);
+  render(<AnfReviewPreparation {...props}/>);
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  expect((await screen.findByText('已跳过 1 张工作表')).closest('details')?.open).toBe(false);
+  expect(Boolean(screen.queryByText(/未找到可复查的工作表/))).toBe(!usable);
+  expect(Boolean(screen.queryByLabelText('资料表'))).toBe(usable);
+});
 it('临时重新核权不取消已发出的只读原表检查，恢复后可继续，不创建任务',async()=>{
   let requestSignal:AbortSignal|undefined, finish!:(result:api.AnfInspection)=>void;
   vi.mocked(api.prepareAnfWorkbook).mockImplementation((_scope,_file,signal)=>{
@@ -141,6 +151,9 @@ async function prepare() {
 }
 it('真实来源候选、原表范围及已有任务入口沿用创建框架，不因准备而派发',async ()=>{
   render(<AnfReviewPreparation {...props}/>);const source=await prepare();
+  const summary = screen.getByRole('region',{name:'原表范围预览'});
+  expect(summary.textContent).toContain('去重后 1 件商品');
+  expect(summary.textContent).toContain('共 2 行，已选 1 行');
   expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),expect.any(Function),expect.any(Function));
   expect(screen.getByRole('checkbox',{name:'OTHER（1）'})).toBeTruthy();
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
@@ -158,6 +171,74 @@ it('原表、筛选或活动变化后原预览失效，不能沿用旧确认',as
   expect(screen.queryByRole('region',{name:'原表范围预览'})).toBeNull();
   expect(screen.getByRole('button',{name:'确认原表并创建任务'}).hasAttribute('disabled')).toBe(true);
 });
+it('改表头立即清空旧范围，保留原件和活动，Price Flag 主筛与 RP/RL 辅助列始终使用新行号',async()=>{
+  const preparation={task_id:'stored',key:'key',employee_id:scope.employee_id,original_state:'VERIFIED' as const};
+  const current={...sheet('current'),headers:[...headers.slice(0,3),{index:3,label:'RP/RL',letter:'D'}]};
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({sheets:[current],preparation} as api.AnfInspection);
+  vi.mocked(api.inspectAnfWorkbook).mockResolvedValueOnce({sheets:[{...current,header_row:5}],preparation,header_row:5} as api.AnfInspection)
+    .mockResolvedValueOnce({sheets:[current],preparation} as api.AnfInspection);
+  vi.mocked(api.filterAnfWorkbook).mockResolvedValueOnce({values:[{key:'s:RP',label:'RP',count:1}]} as api.AnfFilterValues);
+  render(<AnfReviewPreparation {...props}/>);
+  const source=await prepare();
+  const row=screen.getByLabelText('表头行');
+  fireEvent.change(row,{target:{value:'5'}});
+  expect(screen.queryByRole('region',{name:'原表范围预览'})).toBeNull();
+  expect(screen.queryByRole('checkbox',{name:'current'})).toBeNull();
+  expect(screen.getByRole('button',{name:'确认原表并创建任务'}).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  const currentBox=await screen.findByRole('checkbox',{name:'current'});
+  expect(api.inspectAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),preparation,5);
+  expect((currentBox as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByLabelText('活动编号') as HTMLInputElement).value).toBe('P123');
+  fireEvent.click(currentBox);
+  expect(screen.getByText('current · Price Flag')).toBeTruthy();
+  fireEvent.click(screen.getByText('添加列筛选'));
+  fireEvent.change(screen.getByLabelText('工作表'),{target:{value:'current'}});
+  const column=screen.getByLabelText('筛选列');
+  expect(within(column).queryByRole('option',{name:'Price Flag'})).toBeNull();
+  expect(within(column).getByRole('option',{name:'RP/RL'})).toBeTruthy();
+  fireEvent.change(column,{target:{value:'3'}});
+  fireEvent.click(screen.getByRole('button',{name:'读取可选值'}));
+  await screen.findByRole('option',{name:'RP（1）'});
+  expect(api.filterAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.objectContaining({column_index:3,price_flags:['RL']}),
+    expect.any(AbortSignal),preparation,5);
+  fireEvent.click(screen.getByRole('button',{name:'核对原表范围'}));
+  await screen.findByRole('region',{name:'原表范围预览'});
+  expect(api.previewAnfWorkbook).toHaveBeenLastCalledWith(scope,source,expect.any(Object),expect.any(AbortSignal),preparation,5);
+  fireEvent.change(row,{target:{value:''}});
+  expect(screen.queryByRole('region',{name:'原表范围预览'})).toBeNull();
+  expect(screen.queryByLabelText('原表筛选值')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  await screen.findByRole('checkbox',{name:'current'});
+  expect(api.inspectAnfWorkbook).toHaveBeenLastCalledWith(scope,source,expect.any(AbortSignal),preparation,undefined);
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledTimes(1);
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
+
+it('插件选表前可填行号，错误行号不上传，修改后只读取指定行，单表自动预览不多加一步',async()=>{
+  const preparation={task_id:'stored',key:'key',employee_id:scope.employee_id,original_state:'VERIFIED' as const};
+  const only={...sheet('chosen'),header_row:2,price_flag_options:[{value:'RL',count:1}]};
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({sheets:[sheet('old')],preparation} as api.AnfInspection);
+  vi.mocked(api.inspectAnfWorkbook).mockResolvedValueOnce({sheets:[only],preparation,header_row:2} as api.AnfInspection);
+  vi.mocked(api.previewAnfWorkbook).mockResolvedValueOnce({header_row:2,preparation,preview_sha256:'a'.repeat(64),
+    additive_checked:false,sheets:[]} as unknown as api.AnfPreview);
+  render(<AnfReviewPreparation {...props} device="browser"/>);
+  const row=screen.getByLabelText('表头行');
+  for (const value of ['0','-1','1.5','1e2','1048577','abc']) {
+    fireEvent.change(row,{target:{value}});
+    expect(screen.getByRole('alert').textContent).toContain('1 到 1048576');
+  }
+  expect(api.prepareAnfWorkbook).not.toHaveBeenCalled();
+  fireEvent.change(row,{target:{value:'2'}});
+  const source=new File(['synthetic'],'original.xlsx');
+  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[source]}});
+  expect(await screen.findByText(/已选 chosen/)).toBeTruthy();
+  expect(api.inspectAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),preparation,2);
+  expect(api.previewAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.objectContaining({sheets:['chosen']}),
+    expect.any(AbortSignal),preparation,2);
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledTimes(1);
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+});
 it('累计基准只能选独立工作表，基准和列筛选保留表名内连续空格',async ()=>{
   const baseline='累计  基准';
   vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({sheets:[sheet('current'),sheet(baseline)]} as api.AnfInspection);
@@ -174,7 +255,7 @@ it('累计基准只能选独立工作表，基准和列筛选保留表名内连�
   fireEvent.change(screen.getByLabelText('筛选列'),{target:{value:'3'}});
   fireEvent.click(screen.getByRole('button',{name:'读取可选值'}));
   await screen.findByRole('option',{name:'选中分组（1）'});
-  expect(api.filterAnfWorkbook).toHaveBeenCalledWith(scope,expect.any(File),expect.objectContaining({sheet_name:baseline,column_index:3,price_flags:['RL']}),expect.any(AbortSignal),undefined);
+  expect(api.filterAnfWorkbook).toHaveBeenCalledWith(scope,expect.any(File),expect.objectContaining({sheet_name:baseline,column_index:3,price_flags:['RL']}),expect.any(AbortSignal),undefined,undefined);
 });
 it('原定时选择进入同一提交记录，排期未到点不提供员工机执行入口',async ()=>{
   vi.mocked(submissions.resumeAnfSubmission).mockImplementation(async()=>{
@@ -190,6 +271,9 @@ it('原定时选择进入同一提交记录，排期未到点不提供员工机�
   expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal));
 });
 it('模板必须重新读取原表并核对表头，带入规则后仍需本次范围预检',async()=>{
+  const preparation={task_id:'stored',key:'key',employee_id:scope.employee_id,original_state:'VERIFIED' as const};
+  vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({preparation,sheets:[sheet('current')]} as api.AnfInspection);
+  vi.mocked(api.inspectAnfWorkbook).mockResolvedValueOnce({preparation,sheets:[sheet('current')],header_row:3} as api.AnfInspection);
   const preset={kind:'af-hco-review' as const,schema_version:1 as const,parameters:{activity_id:'P456',sheets:['current'],filters:[{sheet_name:'current',price_flags:['OTHER'],columns:[{column_index:3,values:['s:A']}]}],product_source:'DATA_QUERY' as const},column_headers:[{sheet_name:'current',column_index:3,label:'分组'}]};
   const save=vi.fn();render(<AnfReviewPreparation {...props} preset={preset} onSaveTemplate={save}/>);
   expect(api.prepareAnfWorkbook).not.toHaveBeenCalled();await inspect();
@@ -200,6 +284,12 @@ it('模板必须重新读取原表并核对表头，带入规则后仍需本次�
   fireEvent.click(screen.getByRole('button',{name:'核对原表范围'}));await screen.findByRole('region',{name:'原表范围预览'});
   fireEvent.click(screen.getByRole('button',{name:'保存为模板'}));
   expect(save).toHaveBeenCalledWith(preset);expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('表头行'),{target:{value:'3'}});
+  fireEvent.click(screen.getByRole('button',{name:'读取原表'}));
+  expect((await screen.findByRole('checkbox',{name:'current'}) as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole('button',{name:'保存为模板'})).toBeNull();
+  expect(screen.queryByText('添加列筛选')).toBeNull();
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledTimes(1);
 });
 it('新文件同一列已换表头，拒绝静默套用旧筛选',async()=>{
   const preset={kind:'af-hco-review' as const,schema_version:1 as const,parameters:{activity_id:'P456',sheets:['current'],filters:[{sheet_name:'current',price_flags:['RL'],columns:[{column_index:3,values:['s:A']}]}],product_source:'DATA_QUERY' as const},column_headers:[{sheet_name:'current',column_index:3,label:'旧表头'}]};

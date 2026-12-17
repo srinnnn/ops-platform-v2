@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "scope": "afhco-source",
+  "trees": [
+    "frontend",
+    "functions",
+    "backend"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/afhco-acceptance/REQUIREMENTS.md",
+    "governance/afhco-acceptance/ACCEPTANCE.yaml"
+  ],
+  "technical_review": true,
+  "environment": "SHANGHAI_SIT",
+  "cases": [
+    {
+      "id": "HEADER",
+      "title": "自动识别与手动指定表头",
+      "check": "按运营指定行读取表头及之后数据，不选时自动识别，修改后重新筛选。",
+      "expect": {"rows_1_2_3_5": true, "manual": true, "old_preview_reused": false, "wrong_row_accepted": false},
+      "proof": ["record", "screenshot"]
+    },
+    {
+      "id": "SOURCE",
+      "title": "原表自动识别",
+      "check": "沿用原建单和工作流模板。第一行及第三行的表头均能识别，汇总、空白和无效表不污染有效工作表。原件保持字节一致，禁止加载外部链接。",
+      "expect": {
+        "first_row": true,
+        "third_row": true,
+        "unchanged_original": true,
+        "external_fetch": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "FILTER",
+      "title": "两品牌独立筛选",
+      "check": "以 Price Flag 或带日期的同名列为主筛选，RP/RL 作为独立可选列。源表校验、递进选值、预览、冻结及复查用同一口径。",
+      "expect": {
+        "brand_isolated": true,
+        "flag_primary": true,
+        "independent_filter": true,
+        "selection_kept": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "RETRY",
+      "title": "上传结果与恢复",
+      "check": "确认拒收时提示具体原因，不误导反复查询。结果不确定、无授权或在途不得重复上传或建单，保留归档核实。原 20 MiB、实际解析 128 MiB、条目及其他品牌限制保留。",
+      "expect": {
+        "denial_explained": true,
+        "unsafe_replay": false,
+        "known_draft_retained": true,
+        "limits_kept": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "TEMPLATE",
+      "title": "标注核验模板",
+      "check": "在原使用模板区域提供带填写提示的空白 Excel 下载，无需选择预设。保留工作流配置复用与授权，沿用同一原表选择入口，不加建单步骤。",
+      "expect": {
+        "download": true,
+        "no_sample_products": true,
+        "workflow_preserved": true,
+        "extra_step": false,
+        "can_import": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ],
+  "reject": []
+}

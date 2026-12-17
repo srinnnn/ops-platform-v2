@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {anfCanonical, describeAnfFile, prepareAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
+import {anfCanonical, anfMaxHeaderRow, describeAnfFile, prepareAnfWorkbook, inspectAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
   type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
 import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule, type AnfSubmission} from '../api/anfReviewSubmission';
@@ -20,6 +20,7 @@ const workbookSteps = {
   checking:'正在核对所选文件，请保持页面打开。',
   lookup:'正在查找这份原表的处理记录，请勿重复上传。',
   sending:'正在上传和读取原表，工作表和价格标记核对完成后会自动显示。请保持页面打开，无需重复上传。',
+  inspecting:'正在按所选表头行重新读取已归档的原表。',
   values:'正在读取所选列的可选值，请保持页面打开。',
   preview:'正在按筛选条件核对商品范围，请保持页面打开。',
 };
@@ -42,6 +43,11 @@ type Props = {device?:'browser'|'computer'; scope: AnfScope; taskName: string; p
 
 export default function AnfReviewPreparation({device='computer',scope,taskName,plannedTime,notification,suspended=false,onBack,onDenied,onSubmitted,preset,onSaveTemplate}: Props) {
   const [file,setFile] = useState<File|null>(null);
+  const [headerInput,setHeaderInput] = useState('');
+  const headerRow = headerInput === '' ? undefined : Number(headerInput);
+  const invalidRow = headerRow !== undefined && (!/^\d+$/.test(headerInput) || headerRow < 1 || headerRow > anfMaxHeaderRow);
+  const [original,setOriginal] = useState<AnfInspection['preparation']>();
+  const presetApplied = useRef(false);
   const [verified,setInspection] = useState<AnfInspection>();
   const [draftSheets,setDraftSheets] = useState<AnfInspection['sheets']>();
   const inspection = draftSheets ? {sheets:draftSheets, preparation:undefined} : verified;
@@ -179,16 +185,29 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     catch(cause) {if (!controller.signal.aborted) {if(cause instanceof TaskStepNotApplied)setFailedStep(cause);setError(message(cause));onDenied(cause);}}
     finally {if (request.current===controller) {request.current=null;readingWorkbook.current=false;setBusy(false);}}
   }
-  async function readOriginal(source: File, signal: AbortSignal) {
+  async function readOriginal(source: File, signal: AbortSignal, saved?: AnfInspection['preparation']) {
+    if (invalidRow) return;
     setPreview(undefined);
     setSimple(false);
     try {
-      const result = await prepareAnfWorkbook(scope,source,signal,sheets=>{
-        if (!signal.aborted && !preset && !verified && !autoRead) setDraftSheets(sheets);
+      const initial = saved ? undefined : await prepareAnfWorkbook(scope,source,signal,sheets=>{
+        if (!signal.aborted && !preset && !verified && !autoRead && headerRow === undefined) setDraftSheets(sheets);
       },stage=>{if (!signal.aborted) setWorkbookStep(stage);});
       signal.throwIfAborted();
+      if (initial) setOriginal(initial.preparation);
+      let result = initial;
+      if (!result || headerRow !== undefined) {
+        const ref = saved ?? initial?.preparation;
+        if (!ref) throw new Error('尚未确认原表归档，无法按指定表头行读取。请先核对原表记录。');
+        setWorkbookStep('inspecting');
+        result = await inspectAnfWorkbook(scope,source,signal,ref,headerRow);
+      }
+      signal.throwIfAborted();
       setInspection(result);
-      applyPreset(result);
+      if (preset && !presetApplied.current) {
+        applyPreset(result);
+        presetApplied.current=true;
+      }
       const [sheet] = result.sheets;
       if (!autoRead || preset || result.sheets.length !== 1 || !sheet.valid ||
           sheet.price_flag_options.length !== 1 || sheet.price_flag_options[0].value !== 'RL' ||
@@ -197,7 +216,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         filters:[{sheet_name:sheet.name,price_flags:['RL'],columns:[]}]};
       setSelection(defaults);
       setWorkbookStep('preview');
-      const checked = await previewAnfWorkbook(scope,source,defaults,signal,result.preparation);
+      const checked = await previewAnfWorkbook(scope,source,defaults,signal,result.preparation,headerRow);
       signal.throwIfAborted();
       setPreview(checked);
       setSimple(true);
@@ -211,6 +230,10 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     }
   }
   function changed(next:AnfSelection) {setSelection(next);setPreview(undefined);setFilterValues(undefined);setPickedValues([]);}
+  function resetRange() {
+    setInspection(undefined);setDraftSheets(undefined);setSimple(false);setError('');
+    changed(emptySelection());setFilterSheet('');setFilterColumn('');
+  }
   function sheetFilter(name:string):AnfSheetFilter {
     return selection.filters.find(item=>item.sheet_name===name) ?? {sheet_name:name,price_flags:['RL'],columns:[]};
   }
@@ -233,6 +256,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     setFacts(projected);
   }
   const validSheets = inspection?.sheets.filter(sheet=>sheet.valid) ?? [];
+  const skippedSheets = inspection?.sheets.filter(sheet=>!sheet.valid) ?? [];
   const selectedSheet = validSheets.find(sheet=>sheet.name===filterSheet);
   const filter = sheetFilter(filterSheet);
   const chosen = selectedSheet?.headers.find(column=>String(column.index)===filterColumn);
@@ -268,7 +292,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     let journal = getPendingAnfSubmission(scope);
     if((journal?.key??null)!==submissionKey.current)throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
     if (!journal) {
-      if (!preview || !/^P[0-9]+$/.test(activity)) throw new Error('请先核对活动编号和原表范围。');
+      if (!preview || invalidRow || preview.header_row !== headerRow || !/^P[0-9]+$/.test(activity))
+        throw new Error('请先核对活动编号和原表范围。');
       if(unsupportedPreview) throw new Error(unsupportedPreview);
       if(needsComputer||selectedComputer&&Date.parse(selectedComputer.expires_at)<=Date.now())
         throw new Error('请刷新执行电脑列表并核对本次执行电脑。');
@@ -375,17 +400,23 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。恢复时沿用原任务的执行设备。</p>}
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
       <legend>复查原表</legend>
-      <div className="dw-task-scope"><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
+      <div className={pending ? 'dw-task-scope' : 'dw-task-scope task-create-scope'}><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
         const selected = event.target.files?.[0]??null;
         if (selected && !pending && !autoRead) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
-        setSimple(false);
-        if (selected && autoRead) void run(signal=>readOriginal(selected,signal),'checking');
-        setFile(selected);setInspection(undefined);setPreview(undefined);setFilterValues(undefined);
-        if (!pending) {setSelection(emptySelection());setFilterSheet('');setFilterColumn('');}
-      }}/></label></div>
+        setFile(selected);setOriginal(undefined);presetApplied.current=false;
+        if (pending) {setInspection(undefined);setPreview(undefined);setFilterValues(undefined);}
+        else resetRange();
+        if (selected && autoRead && !invalidRow) void run(signal=>readOriginal(selected,signal),'checking');
+      }}/></label>
+        {!pending && <label>表头行（选填）<input aria-label="表头行" inputMode="numeric" placeholder="自动识别"
+          value={headerInput} aria-invalid={invalidRow} onChange={event=>{
+            setHeaderInput(event.target.value);resetRange();
+          }}/></label>}
+      </div>
+      {!pending && invalidRow && <p role="alert">表头行请输入 1 到 1048576 的整数，留空可自动识别。</p>}
       {!pending && (!autoRead || file && !inspection && !busy) &&
-        <button type="button" className="dw-button" disabled={!file}
-          onClick={()=>{if (file) void run(signal=>readOriginal(file,signal),'checking');}}>读取原表</button>}
+        <button type="button" className="dw-button" disabled={!file||invalidRow}
+          onClick={()=>{if (file) void run(signal=>readOriginal(file,signal,original),'checking');}}>读取原表</button>}
     </fieldset>
     {busy && readingWorkbook.current && <WorkbookProgress step={workbookStep} canSelect={Boolean(draftSheets)}/>}
     {autoRead && simple && <div className="dw-task-scope">
@@ -396,7 +427,14 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       <button type="button" className="dw-button" disabled={busy||suspended}
         onClick={()=>{setSimple(false);setPreview(undefined);}}>调整原表范围</button>
     </div>}
-    {!pending && inspection && !simple && <fieldset disabled={frozen} className="anf-review-fields">
+    {!pending && inspection && !validSheets.length && <p role="alert">
+      未找到可复查的工作表。请核对表头行，确保同一行包含 Brand、商品编号和 Price Flag，再读取原表。
+    </p>}
+    {!pending && !simple && skippedSheets.length > 0 && <details>
+      <summary>已跳过 {skippedSheets.length} 张工作表</summary>
+      {skippedSheets.map(sheet=><p key={sheet.name}>{sheet.name}：{sheet.error??'表头不符合复查要求'}</p>)}
+    </details>}
+    {!pending && inspection && !simple && validSheets.length > 0 && <fieldset disabled={frozen} className="anf-review-fields">
       <legend>复查范围</legend>
       <div className="dw-task-scope"><label>活动编号<input value={activity} onChange={event=>{setActivity(event.target.value.trim());setPreview(undefined);}} placeholder="P 开头的活动编号" required pattern="P[0-9]+" maxLength={80}/></label>
         <label>商品来源<select value={selection.product_source} onChange={event=>changed({...selection,product_source:event.target.value as AnfSelection['product_source']})}>
@@ -404,7 +442,6 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       <fieldset><legend>复查工作表</legend>{validSheets.map(sheet=><label key={sheet.name} className="task-create-check">
         <input type="checkbox" disabled={!sheet.price_flag_options.length} checked={selection.sheets.includes(sheet.name)} onChange={event=>chooseSheet(sheet.name,event.target.checked)}/>{sheet.name}
       </label>)}</fieldset>
-      {inspection.sheets.filter(sheet=>!sheet.valid).map(sheet=><p key={sheet.name} role="status">{sheet.name}：{sheet.error??'表头不符合复查要求'}</p>)}
       <div className="dw-task-scope"><label>累计基准<select value={selection.baseline_sheet??''} onChange={event=>{
         const name=event.target.value, basis=validSheets.find(sheet=>sheet.name===name);
         changed({...selection,baseline_sheet:name||null,filters:[...selection.filters.filter(item=>selection.sheets.includes(item.sheet_name)),
@@ -432,7 +469,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
               !filter.columns.some(value=>value.column_index===column.index)).map(column=><option key={column.index} value={column.index}>{column.label}</option>)}</select></label></div>
         <button type="button" className="dw-button" disabled={busy||!chosen||!file} onClick={()=>void run(async signal=>{
           if (!file || !chosen) return;
-          const result = await filterAnfWorkbook(scope,file,{...filter,column_index:chosen.index},signal,inspection?.preparation);
+          const result = await filterAnfWorkbook(scope,file,{...filter,column_index:chosen.index},signal,inspection.preparation,headerRow);
           if (!signal.aborted) {setFilterValues(result);setPickedValues([]);}
         },'values')}>读取可选值</button>
         {filterValues && <><div className="dw-task-scope"><label>筛选值<select multiple aria-label="原表筛选值" value={pickedValues}
@@ -445,15 +482,17 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       <button type="button" className="dw-button" disabled={busy||!file||!selection.sheets.length||configuredSheets.some(name=>!sheetFilter(name).price_flags.length)} onClick={()=>void run(async signal=>{
         if (!file) return;
         setPreview(undefined);
-        const result = await previewAnfWorkbook(scope,file,selection,signal,inspection?.preparation);
+        const result = await previewAnfWorkbook(scope,file,selection,signal,inspection.preparation,headerRow);
         if (!signal.aborted) setPreview(result);
       },'preview')}>核对原表范围</button>
     </fieldset>}
-    {preview && <section aria-label="原表范围预览"><h4>本次原表范围</h4><div className="station-table"><table>
-      <thead><tr><th>工作表</th><th>原表行数</th><th>选中行数</th><th>独立商品</th><th>累计基准</th></tr></thead>
-      <tbody>{preview.sheets.map(sheet=><tr key={sheet.sheet_name}><th scope="row">{sheet.sheet_name}</th><td>{sheet.data_rows}</td><td>{sheet.matched_rows}</td>
-        <td>{sheet.unique_count}</td><td>{sheet.is_baseline?'是':'—'}</td></tr>)}</tbody></table></div>
-      <p>{preview.additive_checked?'累计新增口径已核对。':'本次不使用累计基准。'}</p></section>}
+    {preview && <section aria-label="原表范围预览">
+      {preview.sheets.map(sheet=><p key={sheet.sheet_name}>
+        <strong>{sheet.sheet_name}{sheet.is_baseline && '（累计基准）'} · 去重后 {sheet.unique_count.toLocaleString('zh-CN')} 件商品</strong>
+        <br/>共 {sheet.data_rows.toLocaleString('zh-CN')} 行，已选 {sheet.matched_rows.toLocaleString('zh-CN')} 行
+      </p>)}
+      {preview.additive_checked && <p>累计新增口径已核对。</p>}
+    </section>}
     {!browser&&preview?.preparation&&!pending&&<fieldset className="anf-review-fields" disabled={busy||suspended}>
       <legend>员工机执行</legend>
       {!computers?<p role="status">正在核对本人已绑定的电脑…</p>:<>
@@ -511,7 +550,10 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       {facts && <CollectionDetail task={(!metadataReady || task.execution_device==='browser') && facts.start_status==='MANUAL'?{...facts,start_status:undefined}:facts} actorId={scope.employee_id}/>}
       <button type="button" className="dw-button" disabled={busy||suspended||!metadataReady} onClick={()=>void run(async ()=>{
         if(!submissionKey.current||!task.execution_id)throw new Error('原提交记录尚未核实，请保留原任务。');
-        await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});submissionKey.current=null;intent.current=undefined;setRegistered(false);setSimple(false);setPending(false);setTask(undefined);setFacts(undefined);setPreview(undefined);setInspection(undefined);setSelection(emptySelection());setFile(null);setMetadata(undefined);setMetadataReady(false);setFailedStep(undefined);
+        await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});
+        submissionKey.current=null;intent.current=undefined;setRegistered(false);setPending(false);setTask(undefined);setFacts(undefined);
+        resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');presetApplied.current=false;
+        setMetadata(undefined);setMetadataReady(false);setFailedStep(undefined);
       })}>准备另一项复查</button>
     </section>}
   </section>;

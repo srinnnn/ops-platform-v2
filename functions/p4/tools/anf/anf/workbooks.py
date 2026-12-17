@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
+from itertools import chain, islice
 from pathlib import Path
 import re
 from zipfile import BadZipFile
@@ -41,6 +42,10 @@ class SheetFilter:
             raise ReviewError('每张表需要不重复的Price Flag及列筛选条件')
 
 
+class UnsupportedFilterValue(ReviewError):
+    pass
+
+
 def filter_value_key(value: object) -> str:
     if value is None:return 'null:'
     if isinstance(value,str):return 's:'+value.strip()
@@ -52,7 +57,7 @@ def filter_value_key(value: object) -> str:
         text=format(number,'f')
         if '.' in text:text=text.rstrip('0').rstrip('.')
         return 'n:'+('0' if number==0 else text)
-    raise ReviewError('筛选列包含不支持的单元格类型')
+    raise UnsupportedFilterValue('筛选列包含不支持的单元格类型')
 
 
 def filter_value_label(key: str) -> str:
@@ -85,18 +90,44 @@ class SheetProducts:
     applied_filters: tuple[dict, ...] = ()
 
 
-def map_headers(headers: tuple) -> dict[str, int]:
+def _header_candidates(headers: tuple) -> dict[str, list[int]]:
     names = [v.strip() if isinstance(v, str) else "" for v in headers]
-    mapping = {}
-    for field, candidates in {
+    return {
         "brand": [i for i, v in enumerate(names) if v == "Brand"],
         "flag": [i for i, v in enumerate(names) if re.match(r"^Price Flag(?:-|$)", v)],
         "code": [i for i, v in enumerate(names) if v == "商品编号"],
-    }.items():
+    }
+
+
+def map_headers(headers: tuple) -> dict[str, int]:
+    mapping = {}
+    for field, candidates in _header_candidates(headers).items():
         if len(candidates) != 1:
             raise ReviewError(f"表头 {field} 必须且只能出现一次（Brand / Price Flag / 商品编号）")
         mapping[field] = candidates[0]
     return mapping
+
+
+def _validate_header_row(header_row: int | None):
+    if header_row is not None and (type(header_row) is not int or not 1 <= header_row <= 1048576):
+        raise ReviewError('表头行必须是 1 到 1048576 之间的整数')
+
+
+def _sheet_rows(sheet, header_row: int | None):
+    """Return the header and the same stream, positioned at the first data row."""
+    if header_row is not None and sheet.max_row is not None and header_row > sheet.max_row:
+        raise ReviewError(f'表头行 {header_row} 超出工作表范围')
+    rows = sheet.iter_rows(min_row=header_row or 1, values_only=True)
+    headers = next(rows, ())
+    if header_row is None:
+        # Retain the first-row diagnostic if there is no complete header.
+        for number, row in enumerate(islice(chain((headers,), rows), 20), 1):
+            columns = _header_candidates(row)
+            # Never skip ambiguous required columns in favour of a later row.
+            if all(columns.values()) or any(len(indices) > 1 for indices in columns.values()):
+                header_row, headers = number, row
+                break
+    return header_row or 1, headers, map_headers(headers), rows
 
 
 class _ReviewReader(ExcelReader):
@@ -132,7 +163,7 @@ def open_read_only(path: Path):
         raise ReviewError("无法读取 XLSX 工作簿，请确认文件格式及完整性") from exc
 
 
-def _price_flag_options(sheet, fields, brand):
+def _price_flag_options(sheet, fields, brand, header_row):
     """Count only the two text columns needed before the user can select sheets."""
     from xml.parsers import expat
     from xml.etree.ElementTree import TreeBuilder
@@ -168,7 +199,7 @@ def _price_flag_options(sheet, fields, brand):
                 raise _FullRowRequired
             in_row = True
             row.clear()
-        elif tag == cell_tag and in_row and row_number > 1:
+        elif tag == cell_tag and in_row and row_number > header_row:
             if 'r' not in attrs:
                 raise _FullRowRequired
             current = columns.get(attrs['r'].rstrip('0123456789').upper())
@@ -203,7 +234,7 @@ def _price_flag_options(sheet, fields, brand):
         try:
             parser.ParseFile(stream)
         except _FullRowRequired:
-            flags = _workbook_filter_values(book, sheet.title, fields['flag'], brand)
+            flags = _workbook_filter_values(book, sheet.title, fields['flag'], brand, header_row=header_row)
             return [dict(value=item['key'][2:], count=item['count']) for item in flags['values']
                     if item['key'].startswith('s:') and item['key'][2:]]
         except ReviewError:
@@ -217,18 +248,20 @@ class _FullRowRequired(Exception):
     """Use the original reader for implicit coordinates or inconsistent dimensions."""
 
 
-def inspect_workbook(path: Path, *, brand: str | None = None) -> list[dict]:
+def inspect_workbook(path: Path, *, brand: str | None = None, header_row: int | None = None,
+                     allow_header_correction: bool = False) -> list[dict]:
+    _validate_header_row(header_row)
     book = open_read_only(path)
     try:
         result = []
         for sheet in book:
-            headers = next(sheet.iter_rows(min_row=1, max_row=1, values_only=True), ())
             try:
-                fields = map_headers(headers)
+                number, headers, fields, _ = _sheet_rows(sheet, header_row)
                 result.append({"name": sheet.title, "valid": True, "fields": fields,
+                               "header_row": number,
                                "headers":[{'index':i,'label':v.strip(),'letter':get_column_letter(i+1)}
                                           for i,v in enumerate(headers) if isinstance(v,str) and v.strip()],
-                               "error": None, "estimated_rows": max((sheet.max_row or 1)-1, 0)})
+                               "error": None, "estimated_rows": max((sheet.max_row or number)-number, 0)})
             except ReviewError as exc:
                 result.append({"name": sheet.title, "valid": False, "fields": {}, "error": str(exc)})
         if brand is not None:
@@ -238,26 +271,35 @@ def inspect_workbook(path: Path, *, brand: str | None = None) -> list[dict]:
                 sheet['price_flag_options'] = []
                 if sheet['valid']:
                     store_for_brand(brand)
-                    sheet['price_flag_options'] = _price_flag_options(book[sheet['name']], sheet['fields'], brand)
+                    try:
+                        sheet['price_flag_options'] = _price_flag_options(
+                            book[sheet['name']], sheet['fields'], brand, sheet['header_row'])
+                    except UnsupportedFilterValue:
+                        if not allow_header_correction:
+                            raise
+                        sheet.pop('header_row')
+                        sheet.update(valid=False, fields={}, headers=[], estimated_rows=None,
+                                     error='Price Flag 含不支持的值，请核对表头行和该列内容。')
         return result
     finally:
         book.close()
 
 
 def read_filter_values(path: Path, sheet_name: str, column_index: int, brand: str,
-                       config: SheetFilter | None = None) -> dict:
+                       config: SheetFilter | None = None, *, header_row: int | None = None) -> dict:
+    _validate_header_row(header_row)
     store_for_brand(brand)
     book=open_read_only(path)
     try:
-        return _workbook_filter_values(book, sheet_name, column_index, brand, config)
+        return _workbook_filter_values(book, sheet_name, column_index, brand, config, header_row=header_row)
     finally:
         book.close()
 
 
 def _workbook_filter_values(book, sheet_name: str, column_index: int, brand: str,
-                            config: SheetFilter | None = None) -> dict:
+                            config: SheetFilter | None = None, *, header_row: int | None = None) -> dict:
     if sheet_name not in book.sheetnames:raise ReviewError('工作表不存在')
-    rows=book[sheet_name].iter_rows(values_only=True);headers=next(rows,());fields=map_headers(headers)
+    _, headers, fields, rows = _sheet_rows(book[sheet_name], header_row)
     if not 0<=column_index<len(headers) or not isinstance(headers[column_index],str) or not headers[column_index].strip():
         raise ReviewError('筛选表头不存在')
     if config:
@@ -280,7 +322,9 @@ def _workbook_filter_values(book, sheet_name: str, column_index: int, brand: str
 
 
 def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stage_sheets: list[str] | None = None,
-                         sheet_filters: tuple[SheetFilter, ...] = ()) -> list[SheetProducts]:
+                         sheet_filters: tuple[SheetFilter, ...] = (), *,
+                         header_row: int | None = None) -> list[SheetProducts]:
+    _validate_header_row(header_row)
     store_for_brand(brand)
     if not sheets or len(set(sheets)) != len(sheets):
         raise ReviewError("请选择不重复的工作表")
@@ -295,9 +339,7 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
         for name in sheets:
             if name not in book.sheetnames:
                 raise ReviewError(f"工作表不存在：{name}")
-            rows = book[name].iter_rows(values_only=True)
-            headers = next(rows, ())
-            fields = map_headers(headers)
+            header_number, headers, fields, rows = _sheet_rows(book[name], header_row)
             config=configs.get(name,SheetFilter(name))
             validate_filter_columns(headers,fields,config,brand)
             accepted=[(rule.column_index,set(rule.values)) for rule in config.columns]
@@ -307,7 +349,7 @@ def read_selected_sheets(path: Path, sheets: list[str], brand: str = "ANF", stag
                 raise ReviewError(f'{name} 累计核对需要唯一的 sale专区 表头（新增标记）')
             codes, new_codes, count = [], [], 0
             step_counts=[0]*(2+len(accepted))
-            for number, row in enumerate(rows, 2):
+            for number, row in enumerate(rows, header_number + 1):
                 if not any(v is not None for v in row):
                     continue
                 count += 1

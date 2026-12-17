@@ -254,12 +254,12 @@ it('HCO 工作台真实条数、等待登录、完成和失败分开显示，点
   expect(fetcher.mock.calls[0][0]).toContain('shop_id=HCO0S01');
   expect(fetcher.mock.calls[0][1].headers.get('X-Anf-Job')).toBe('list');
   fireEvent.click(screen.getByRole('button',{name:'查看结果'}));
-  expect(await screen.findByText('1 张工作表存在商品差异')).toBeTruthy();
-  for(const summary of screen.getAllByText(/查看全部编号/))fireEvent.click(summary);
-  expect(screen.getByRole('region',{name:'原表有，活动缺少'}).textContent).toBe('0004\n0005');
-  expect(screen.getByRole('region',{name:'活动有，原表没有'}).textContent).toBe('0001\n0003');
+  fireEvent.click(await screen.findByText('先锋缺少 2 件'));
+  fireEvent.click(screen.getByText('原表缺少 2 件'));
+  expect(screen.getByRole('region',{name:'先锋缺少'}).textContent).toBe('0004\n0005');
+  expect(screen.getByRole('region',{name:'原表缺少'}).textContent).toBe('0001\n0003');
   act(()=>{ window.dispatchEvent(new Event('portal-auth-expired')); });
-  expect(screen.queryByText('1 张工作表存在商品差异')).toBeNull();
+  expect(screen.queryByText('先锋缺少 2 件')).toBeNull();
 });
 
 it.each([{brand:'HCO'},{activity_id:'P7'},{total:0},{stage:'READ'},{preparation_id:'other'},
@@ -345,7 +345,7 @@ it('单表且只有 RL 时上传即预览，活动编号有效后仅开放统一
   await screen.findByText(/已选 原表/);
   expect(anf.previewAnfWorkbook).toHaveBeenCalledWith(scope,expect.any(File),
     expect.objectContaining({sheets:['原表'],filters:[{sheet_name:'原表',price_flags:['RL'],columns:[]}]}),
-    expect.any(AbortSignal),preparation);
+    expect.any(AbortSignal),preparation,undefined);
   expect(screen.queryByRole('button',{name:'创建商品核对任务'})).toBeNull();
   const submit=screen.getByRole('button',{name:'确认原表并创建任务'}) as HTMLButtonElement;
   expect(submit.disabled).toBe(true);

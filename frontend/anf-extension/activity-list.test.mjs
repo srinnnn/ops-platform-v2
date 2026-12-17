@@ -8,7 +8,7 @@ function page(total, offset = 0, store = shop) {
   const content = Array.from({length: Math.min(50, total - offset)}, (_, i) => ({
     bizId: 'P' + (1 + offset + i), beginTime: '2026-12-04 00:00:00 +0800',
     endTime: '2026-12-10 23:59:59 +0800', status: 2, runningState: false,
-    finalStatus: 6, limitStoreCodes: [store], subType: 'ITEM_ACTIVITY'
+    finalStatus: 6, limitStoreCodes: [store], subType: 'ITEM_ACTIVITY', promotionType: 2
   }));
   return {success: true, data: {total, content}};
 }

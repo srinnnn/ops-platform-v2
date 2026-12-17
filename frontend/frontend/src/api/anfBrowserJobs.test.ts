@@ -9,6 +9,8 @@ const activity = {id: 'P1', start: '2028-02-29 00:00:00', end: '2028-02-29 23:59
 const peer = {...activity, id: 'P2', start: activity.end, end: '2028-03-01 00:00:00',
   same_label: true, shared_count: 1, rule_status: 'REVIEW_REQUIRED'};
 const review = {activity, list_total: 12, elapsed_ms: 80, overlaps: [peer], label_validity: 'UNCONFIRMED'};
+const match = {id: peer.id, start: activity.end, end: activity.end, codes: ['A']};
+const duplicate_check = {pending_ids: ['P3'], matches: [match]};
 const result = {...binding, label_status: 'NOT_CHECKED', official: false, total: 2,
   sheets: [{sheet_name: '工作表', status: 'MATCH', file_unique_count: 2, matched_count: 2,
     backend_unique_count: 2, backend_record_count: 2, missing_in_activity: [], extra_in_activity: []}]};
@@ -33,6 +35,43 @@ it('读回完整复查证据并兼容仅核对商品的历史记录', async () =
   expect((await jobRequest('HCO', 'get', binding, signal)).result?.review).toEqual(review);
   reply({...job, result});
   expect((await jobRequest('HCO', 'get', binding, signal)).result).not.toHaveProperty('review');
+});
+
+it('读回同类活动的首尾同秒、完整交集和待核实编号，零共同商品不列入风险', async () => {
+  const full = {...peer, id: 'P4', start: '2028-02-28 12:00:00', end: '2028-02-29 09:00:00',
+    label: '其他力度', same_label: false, shared_count: 2, all_products: true};
+  const checked = {...review, overlaps: [peer, {...peer, id: 'P5', shared_count: 0}, full],
+    duplicate_check: {pending_ids: ['P3'], matches: [
+      {id: full.id, start: activity.start, end: full.end, codes: ['A', 'B']}, match]}};
+  for (const brand of ['ANF', 'HCO'] as const) {
+    reply({...job, brand, result: {...result, review: checked}});
+    expect((await jobRequest(brand, 'get', binding, signal)).result?.review).toEqual(checked);
+  }
+  const empty = {...review, overlaps: [], duplicate_check: {pending_ids: [], matches: []}};
+  expect(readBrowserReview(empty, 'P1', 2)).toEqual(empty);
+  const legacy = {...review, overlaps: [{...peer, kind: 6}]};
+  expect(readBrowserReview(legacy, 'P1', 2)).toEqual(legacy);
+});
+
+it('拒绝新版回执中遗漏、错配、重复或跨类型的活动和共同商品', async () => {
+  for (const invalid of [
+    {duplicate_check: null}, {duplicate_check: {}}, {list_total: 2},
+    {overlaps: [{...peer, kind: 2}]}, {overlaps: [{...peer, shared_count: 0}]},
+    {overlaps: [peer, {...peer, id: 'P4'}]},
+    {overlaps: [peer, {...peer, id: 'P4', shared_count: 2}], duplicate_check: {
+      pending_ids: [], matches: [match, {...match, id: 'P4', codes: ['B', 'C']}]}},
+    {overlaps: [{...peer, shared_count: 2}], duplicate_check: {
+      pending_ids: [], matches: [{...match, codes: ['A', 'A']}]}},
+    ...[null, 1, ['P1'], ['P2'], ['P3', 'P3'], ['P'], ['P 5'], [1]].map(pending_ids =>
+      ({duplicate_check: {...duplicate_check, pending_ids}})),
+    ...[null, [], [null], [match, match], ...[
+      {id: 'P1'}, {id: 'P3'}, {start: activity.start}, {end: peer.end}, {codes: []},
+      {codes: ['A', 'B']}, {codes: ['A B']}, {codes: ['#A']}, {codes: ['A'.repeat(129)]}, {codes: [1]},
+    ].map(change => [{...match, ...change}])].map(matches => ({duplicate_check: {...duplicate_check, matches}})),
+  ]) {
+    reply({...job, result: {...result, review: {...review, duplicate_check, ...invalid}}});
+    await expect(jobRequest('HCO', 'get', binding, signal)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
+  }
 });
 
 it('空标签不视为同标签，支持无同期活动及全商品交集', () => {

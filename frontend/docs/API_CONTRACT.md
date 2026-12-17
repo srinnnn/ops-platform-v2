@@ -320,11 +320,15 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 
 0.2.0 通过已打开的新版 Portal 工作台与先锋页面完成执行，不新增执行页。关闭建单所在标签页前必须保留另一个已登录的新版中台工作台及先锋。插件经工作台只调用 `get`、`claim`、`progress`、`finish`、`fail`，建单、取消和恢复由中台处理。插件送达回执不能代替服务端接单。旧版草稿等待领取超过 20 分钟或运行中超过 90 秒无有效上报，服务端按失败展示。执行阶段每 10 秒尝试同步进度，写入结果未知时读回原任务，不自动重放写入。
 
+### 原表行号与筛选
+
+AF/HCO 的原表首次上传仍使用 `workbook-preparations`。归档确认后，`workbook-inspections`、`workbook-filter-values` 和 `workbook-previews` 接收 JSON 的 `preparation_id`、`selection` 以及可选的 `header_row`（整数 1 至 1048576）。重新检查表头时 `selection` 为空对象。显式行号在响应顶层回显，并参与预览摘要。省略时各表自动检查前 20 行，摘要兼容原有预览。有效表返回实际表头行号。更改行号后须重新选择筛选条件并核对范围。Price Flag 为主列，RP/RL 可另行筛选。
+
 ### 采集与结果
 
 商品快照按店铺、活动、页序、总量及首尾编码校验。任务提交还要求商品编码唯一。新版插件按每批 100 条查询，将活动、同期活动、列表总数和采集核验耗时放入 `capture.evidence`。P4 按预览逐表核对商品差异，独立计算时间重叠（含端点）、共同商品数与相同的非空展示标签。具体限制见[先锋查询约定](../anf-extension/PIONEER_API.md)。
 
-- `result.review` 含 `activity`、`list_total`、`elapsed_ms`、`overlaps` 与 `label_validity`。同期活动保留活动编号、起止时间、展示标签及类型等信息，另有 `shared_count`、`same_label`、`rule_status`。不向报告回传同期商品明细。
+- `result.review` 含 `activity`、`list_total`、`elapsed_ms`、`overlaps` 与 `label_validity`。同期活动保留活动编号、起止时间、展示标签及类型等信息，另有 `shared_count`、`same_label`、`rule_status`。有完整清单证据时另有 `duplicate_check`。其中 `matches` 按活动返回编号、重叠起止时刻与共同商品编号，`pending_ids` 列出待核实活动。缺少该字段时不推断无重复。
 - `label_validity=UNCONFIRMED` 和 `rule_status=REVIEW_REQUIRED` 分别表示展示标签独立有效期和叠加规则待确认。保留 `official=false` 与 `label_status=NOT_CHECKED`，完成不代表优惠结算通过。
 - P4 复查工作台与执行记录按品牌展示同一组任务。历史结果缺少 `review` 时仅展示原商品差异。0.1.1 的独立进度页不参与新版执行。更早的即时预览不带 `X-Anf-Job`，使用 `X-Anf-Preparation` 与 `X-Anf-Preview` 核实预览，原结果不补录为任务。
 

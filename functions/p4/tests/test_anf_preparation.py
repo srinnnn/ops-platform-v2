@@ -340,6 +340,116 @@ def create_stored(client, content, key='prepare-one'):
     return client.post(PREFIX+'workbook-preparations', params=scope(),
         headers={**WRITE, 'Idempotency-Key':key}, files={'file':('original.xlsx',content)},data={'selection':'{}'})
 
+
+@pytest.mark.parametrize('line', [1, 2, 3, 5, 21])
+def test_header_change_reuses_original_and_binds_preview(stored_api, line):
+    client, _, workspace, files = stored_api
+    book = Workbook()
+    sheet = book.active
+    for _ in range(line - 1):
+        sheet.append(['标题'])
+    sheet.append(['Brand', '商品编号', 'Price Flag-12.17', 'RP/RL'])
+    sheet.append(['ANF', '0001', 'RL', 'RP'])
+    sheet.append(['ANF', '0002', 'RP', 'RL'])
+    content = BytesIO()
+    book.save(content)
+    raw = content.getvalue()
+    initial = create_stored(client, raw).json()
+    tid = initial['preparation']['task_id']
+    assert initial['sheets'][0]['valid'] == (line <= 20)
+
+    def query(operation, selection, **options):
+        return client.post(PREFIX+'workbook-'+operation, params=scope(), headers=WRITE,
+                           json=dict(preparation_id=tid, selection=selection, **options))
+
+    assert query('inspections', {}, header_row=line+1).json()['sheets'][0]['valid'] is False
+    inspected = query('inspections', {}, header_row=line).json()
+    assert inspected['header_row'] == inspected['sheets'][0]['header_row'] == line
+    assert inspected['standard_sha256'] == sha256(raw).hexdigest()
+    assert not workspace.state.get(tid).get('_preparation_results')
+    selected = dict(sheets=[sheet.title], filters=[])
+    column = dict(sheet_name=sheet.title, column_index=3)
+    assert query('filter-values', column, header_row=line).json()['values'] == [dict(key='s:RP', label='RP', count=1)]
+    preview = query('previews', selected, header_row=line).json()
+    assert preview['header_row'] == line and preview['sheets'][0]['unique_count'] == 1
+    assert query('filter-values', column, header_row=line+1).status_code == 422
+    assert query('previews', selected, header_row=line+1).status_code == 422
+    if line <= 20:
+        auto = query('previews', selected).json()
+        assert auto['sheets'] == preview['sheets'] and auto['preview_sha256'] != preview['preview_sha256']
+    else:
+        assert query('previews', selected).status_code == 422
+    body = dict(parameters=dict(**selected, activity_id='P1', product_source='DATA_QUERY'),
+                preview_sha256=preview['preview_sha256'])
+    frozen = client.post(PREFIX+'workbook-preparations/'+tid+'/freeze', params=scope(),
+                         headers={**WRITE, 'Idempotency-Key':'prepare-one'}, json=body)
+    assert frozen.status_code == 200, frozen.text
+    assert query('inspections', {}, header_row=line).status_code == 409
+    assert files.uploads == 1 and list(files.data.values()) == [raw]
+    assert workspace.state.get(tid)['_prepared_input']['sheets'][0]['codes'] == ['0001']
+
+
+def test_unusable_price_cells_do_not_prevent_header_correction(stored_api):
+    from datetime import time
+    client, _, _, files = stored_api
+    book = Workbook()
+    header = ['Brand', '商品编号', 'Price Flag']
+    for row in (header, ['ANF','bad',time(8,30)], header, ['ANF','0001','RL']):
+        book.active.append(row)
+    good = book.create_sheet('good')
+    good.append(header)
+    good.append(['ANF','0002','RL'])
+    content = BytesIO()
+    book.save(content)
+    initial = create_stored(client, content.getvalue()).json()
+    tid = initial['preparation']['task_id']
+    assert [s['valid'] for s in initial['sheets']] == [False, True]
+    assert 'Price Flag' in initial['sheets'][0]['error']
+    result = client.post(PREFIX+'workbook-inspections', params=scope(), headers=WRITE,
+                         json=dict(preparation_id=tid, selection={}, header_row=3)).json()
+    assert result['sheets'][0]['price_flag_options'] == [dict(value='RL', count=1)]
+    assert files.uploads == 1
+
+
+def test_header_must_be_strict_and_existing_draft_owned(stored_api):
+    client, _, _, files = stored_api
+    tid = create_stored(client, workbook()).json()['preparation']['task_id']
+    for value in (True, 0, -1, None, '3', 1.5, 1048577):
+        for route in ('inspections', 'filter-values', 'previews'):
+            assert client.post(PREFIX+'workbook-'+route, params=scope(), headers=WRITE,
+                json=dict(preparation_id=tid, selection={}, header_row=value)).status_code == 422
+    client.cookies.set(SESSION, 'employee-two')
+    assert client.post(PREFIX+'workbook-inspections', params=scope(), headers=WRITE,
+        json=dict(preparation_id=tid, selection={}, header_row=1)).status_code == 404
+    assert files.reads == 0
+
+
+def test_large_original_read_view_never_opens_cache_parts(stored_api, monkeypatch):
+    from zipfile import ZipFile, ZIP_DEFLATED
+    client, _, _, files = stored_api
+    content = BytesIO(workbook())
+    caches = ('xl/externalLinks/externalLink1.xml', 'xl/pivotCache/pivotCacheRecords2.xml')
+    with ZipFile(content, 'a', ZIP_DEFLATED) as archive:
+        limit = sum(info.file_size for info in archive.infolist())
+        for name in caches:
+            archive.writestr(name, b'x'*2048)
+    monkeypatch.setattr(anf_preparation, 'AF_HCO_SOURCE_EXPANDED_BYTES', limit)
+    monkeypatch.setattr(anf_preparation, 'original_file_limit', lambda scope: 20*1024**2)
+    original_open = ZipFile.open
+    def guard(self, name, *args, **kwargs):
+        assert getattr(name, 'filename', name) not in caches
+        return original_open(self, name, *args, **kwargs)
+    monkeypatch.setattr(ZipFile, 'open', guard)
+    raw = content.getvalue()
+    response = create_stored(client, raw)
+    assert response.status_code == 200 and response.json()['standard_sha256'] == sha256(raw).hexdigest()
+    assert files.uploads == 1 and list(files.data.values()) == [raw]
+    with ZipFile(content, 'a', ZIP_DEFLATED) as archive:
+        archive.writestr('xl/pivotCache/pivotCacheRecordsX.xml', b'x')
+    assert create_stored(client, content.getvalue(), 'over').status_code == 413
+    assert files.uploads == 1
+
+
 def test_stored_single_archive_freeze_and_recovery(stored_api, monkeypatch):
     client, _, workspace, files = stored_api
     raw = workbook()
@@ -974,6 +1084,7 @@ class TestBrowserJobs:
         assert done['status'] == 'COMPLETED' and done['total'] == done['read'] == 3
         review = done['result']['review']
         assert review['activity'] == target and review['label_validity'] == 'UNCONFIRMED'
+        assert 'duplicate_check' not in review
         overlap, = review['overlaps']
         assert overlap['same_label'] and overlap['shared_count'] == 1
         assert overlap['rule_status'] == 'REVIEW_REQUIRED' and 'codes' not in overlap
@@ -1226,6 +1337,57 @@ class TestFormalBrowserJobs:
         assert freeze().status_code == 409
         assert freeze(execution_device='browser').json() == result.json()
         return params, binding, capture
+
+    @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
+    def test_scan_is_bound_to_authorized_shop_and_original_result(self, json_core_stored_api, brand, monkeypatch):
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)
+        client, workspace, _, rows, _, _ = json_core_stored_api
+        params, binding, capture = self.freeze(client, brand)
+        tid = binding['preparation_id']
+        workspace.state.mutate(tid, lambda current: current.update(
+            execution_id='exec', state='QUEUED', dispatch_issued_at='2026-12-17T00:00:00Z'))
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='同期活动复查')
+        job_post(client, params, 'register', registration).raise_for_status()
+        worker = dict(**binding, claim_id='a'*32)
+        job_post(client, params, 'claim', worker).raise_for_status()
+
+        target = dict(id=binding['activity_id'], start='2028-12-01 00:00:00', end='2028-12-31 23:59:59',
+                      label='示例', sharable=True, shareType='PRICE', kind=2, all_products=False)
+        peer = dict(target, id='P2', start=target['end'], end='2029-01-01 00:00:00', codes=['EXTRA', 'OTHER'])
+        row = dict(id=target['id'], shop=params['shop_id'], sub_type='ITEM_ACTIVITY',
+                   start=target['start'], end=target['end'], kind=2, status=2, final_status=2)
+        scan = [row, dict(row, id='P2', start=peer['start'], end=peer['end']), dict(row, id='P3', kind=None)]
+        evidence = dict(target=target, peers=[peer], scan=scan, list_total=3, elapsed_ms=123)
+
+        def finish(**updates):
+            return job_post(client, params, 'finish', worker, capture=dict(capture, evidence=evidence | updates))
+
+        before = deepcopy(rows)
+        other = 'ANF0S01' if brand == 'HCO' else 'HCO0S01'
+        assert finish(scan=[dict(r, shop=other) for r in scan]).status_code == 409
+        assert finish(scan=[row, scan[1], dict(scan[2], shop=other)]).status_code == 422
+        assert finish(duplicate_check={'matches': [], 'pending_ids': []}).status_code == 422
+        assert finish(scan=scan[:-1]).status_code == 422
+        with monkeypatch.context() as limit:
+            limit.setattr(anf_preparation, 'MAX_PREPARATION_BYTES', 8)
+            limit.setattr(anf_preparation, 'evaluate_evidence', lambda *args: pytest.fail('expanded oversized result'))
+            storewide = {k: v for k, v in peer.items() if k != 'codes'} | dict(all_products=True)
+            assert finish(peers=[storewide]).status_code == 413
+        assert rows == before
+
+        result = finish()
+        assert result.status_code == 200, result.text
+        done = result.json()
+        assert done['status'] == 'COMPLETED' and done['result']['sheets'][0]['status'] == 'MISMATCH'
+        assert rows[params['brand_id'], tid]['summary']['state'] == 'INCOMPLETE'
+        assert done['result']['review']['duplicate_check'] == {
+            'matches': [dict(id='P2', start=target['end'], end=target['end'], codes=['OTHER', 'EXTRA'])],
+            'pending_ids': ['P3'],
+        }
+        saved = deepcopy(rows)
+        assert finish().json() == done
+        assert finish(scan=[row, scan[1], dict(scan[2], kind=3)]).status_code == 409
+        assert job_get(client, params, tid).json() == done and rows == saved
 
     @pytest.mark.parametrize('brand', ['ANF','HCO'])
     def test_register_after_dispatch(self, json_core_stored_api, brand, monkeypatch):

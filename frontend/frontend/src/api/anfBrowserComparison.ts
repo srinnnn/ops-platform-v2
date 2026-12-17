@@ -13,13 +13,19 @@ export type Promotion = {
   id: string; start: string; end: string; label: string; kind: number;
   sharable: boolean; shareType: string; all_products: boolean;
 };
+type DuplicateCheck = {
+  pending_ids: string[];
+  matches: {id: string; start: string; end: string; codes: string[]}[];
+};
 export type BrowserReview = {
   activity: Promotion; list_total: number; elapsed_ms: number; label_validity: 'UNCONFIRMED';
   overlaps: (Promotion & {same_label: boolean; shared_count: number; rule_status: 'REVIEW_REQUIRED'})[];
+  duplicate_check?: DuplicateCheck;
 };
 export type BrowserComparison = {total: number; sheets: Sheet[]; review?: BrowserReview};
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const promotionId = (id: unknown): id is string => typeof id === 'string' && /^P[0-9]{1,79}$/.test(id);
 const codes = (v: unknown): v is string[] => Array.isArray(v) && v.every(code =>
   typeof code === 'string' && code.trim().length > 0 && !/[\u0000-\u001f\u007f]/.test(code));
 const incomplete = () => new ApiError(409, 'BROWSER_CAPTURE_INCOMPLETE');
@@ -36,11 +42,42 @@ function timestamp(value: unknown): value is string {
 function readPromotion(raw: unknown): Promotion {
   if (!record(raw)) throw invalid();
   const {id, start, end, label, kind, sharable, shareType, all_products} = raw;
-  if (typeof id !== 'string' || !/^P[0-9]{1,79}$/.test(id) || !timestamp(start) || !timestamp(end) ||
+  if (!promotionId(id) || !timestamp(start) || !timestamp(end) ||
       start > end || typeof label !== 'string' || typeof kind !== 'number' || !Number.isSafeInteger(kind) ||
       typeof sharable !== 'boolean' || typeof shareType !== 'string' || !shareType.trim() ||
       typeof all_products !== 'boolean') throw invalid();
   return {id, start, end, label, kind, sharable, shareType, all_products};
+}
+
+function readDuplicateCheck(raw: unknown, review: BrowserReview, total: number): DuplicateCheck {
+  const {activity, overlaps, list_total} = review;
+  if (!record(raw) || !Array.isArray(raw.pending_ids) || !Array.isArray(raw.matches) ||
+      overlaps.some(peer => peer.kind !== activity.kind) ||
+      overlaps.length + raw.pending_ids.length + 1 > list_total) throw invalid();
+  const seen = new Set([activity.id, ...overlaps.map(peer => peer.id)]);
+  const pending_ids = raw.pending_ids.map((id: unknown) => {
+    if (!promotionId(id) || seen.has(id)) throw invalid();
+    seen.add(id);
+    return id;
+  });
+  const expected = new Map(overlaps.filter(peer => peer.shared_count > 0).map(peer => [peer.id, peer]));
+  if (raw.matches.length !== expected.size) throw invalid();
+  const products = new Set<string>();
+  const matches = raw.matches.map((row: unknown) => {
+    if (!record(row) || !promotionId(row.id)) throw invalid();
+    const peer = expected.get(row.id);
+    if (!peer) throw invalid();
+    expected.delete(row.id);
+    const start = activity.start > peer.start ? activity.start : peer.start;
+    const end = activity.end < peer.end ? activity.end : peer.end;
+    if (row.start !== start || row.end !== end || !codes(row.codes) || row.codes.length !== peer.shared_count ||
+        new Set(row.codes).size !== row.codes.length ||
+        row.codes.some(code => !/^[^#\s\p{Cc}][^\s\p{Cc}]{0,127}$/u.test(code))) throw invalid();
+    for (const code of row.codes) products.add(code);
+    if (products.size > total) throw invalid();
+    return {id: peer.id, start, end, codes: row.codes};
+  });
+  return {pending_ids, matches};
 }
 
 export function readBrowserReview(raw: unknown, activityId: string, total: number): BrowserReview {
@@ -64,7 +101,9 @@ export function readBrowserReview(raw: unknown, activityId: string, total: numbe
     seen.add(peer.id);
     return {...peer, shared_count, same_label, rule_status};
   });
-  return {activity, list_total, elapsed_ms, label_validity, overlaps: checked};
+  const review: BrowserReview = {activity, list_total, elapsed_ms, label_validity, overlaps: checked};
+  if (raw.duplicate_check !== undefined) review.duplicate_check = readDuplicateCheck(raw.duplicate_check, review, total);
+  return review;
 }
 
 export function checkBrowserPreview(scope: AnfScope, preview: AnfPreview, activityId: string) {

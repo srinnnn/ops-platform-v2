@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "scope": "afhco-overlap",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/afhco-acceptance/REQUIREMENTS.md",
+    "governance/afhco-acceptance/ACCEPTANCE.yaml"
+  ],
+  "technical_review": true,
+  "environment": "SHANGHAI_SIT",
+  "cases": [
+    {
+      "id": "PAIR",
+      "title": "同店同类型重复配置",
+      "check": "按同一店铺内不同活动编号、同一优惠类型、有效期相交且存在共同商品识别风险。包含已安排的未来活动，目标也可以是未来活动。报告列明活动编号、重叠时段、共同商品数及具体编码。",
+      "expect": {
+        "both_brands": true,
+        "scheduled_included": true,
+        "exact_window": true,
+        "shared_codes": true,
+        "duplicate_warning": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "EXCLUDE",
+      "title": "不误报和不漏报",
+      "check": "同一活动、跨店、跨品牌、不同优惠类型、运费优惠、已终止活动、无共同商品与前后接档均不报。按北京时间到秒，首尾同秒按可能重叠保守提醒。不同名称和优惠力度不掩盖同类风险。",
+      "expect": {
+        "cross_shop": false,
+        "shipping": false,
+        "successive": false,
+        "disjoint": false,
+        "other_offer": false,
+        "stopped": false,
+        "self": false,
+        "inclusive_boundary": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "LIMIT",
+      "title": "区分未核实和真实风险",
+      "check": "范围、状态不明确或采集不完整时不得误显全部通过，展示已核实部分和待核实范围。无结算依据不宣称已双重打折。历史报告保留原核验口径。",
+      "expect": {
+        "unsupported_clear": false,
+        "overlap_proves_settlement": false,
+        "legacy_reinterpreted": false,
+        "known_results_kept": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "KEEP",
+      "title": "原任务和整合保护",
+      "check": "两品牌均从原任务到原报告，保留原表、定时、飞书、权限、模板、取消和历史。后台执行不新建标签页。先独立验证，保护现有上海 SIT，统一版 0.2.2 需与工作站配套验证，其他七品牌不被覆盖。",
+      "expect": {
+        "existing_path": true,
+        "new_entry": false,
+        "new_tab": false,
+        "scheduling_preserved": true,
+        "permissions_preserved": true,
+        "notice_preserved": true,
+        "original_comparison": true,
+        "unified_compatibility": true,
+        "other_brands_preserved": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ],
+  "reject": []
+}

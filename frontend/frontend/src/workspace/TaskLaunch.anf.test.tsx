@@ -25,14 +25,18 @@ async function open(brandId:string,entry:string,actions=app.actions,reason='AVAI
 }
 it.each([[af,'ANF0S01'],[hco,'HCO0S01']])('已发布精确品牌在原创建弹窗打开准备，不自动创建执行：%s',async (brand,shop)=>{
   await open(brand,'ANF_HCO_REVIEW');
-  await screen.findByText('当前应用暂无可用模板。');
+  await screen.findByText('暂无已保存的工作流模板。');
+  const link = screen.getByRole('link',{name:'下载标准核验模板（Excel）'});
+  expect(link.getAttribute('href')).toBe('/assets/anf-review/AF-HCO-Review-12b7d1b4a221.xlsx');
+  expect(link.getAttribute('download')).toBe('AF-HCO-标准核验模板.xlsx');
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   expect((await screen.findByRole('region',{name:'AF HCO 准备入口'})).textContent).toBe(shop+' · 本次活动复查');
   expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);
 });
 it('没有上传权限不能跳到原表写入准备',async ()=>{
   await open(af,'ANF_HCO_REVIEW',['view','execute']);
-  await screen.findByText('当前应用暂无可用模板。');
+  await screen.findByText('暂无已保存的工作流模板。');
+  expect(screen.queryByRole('link',{name:/标准核验模板/})).toBeNull();
   expect(screen.getByText('当前账号缺少复查原表上传权限。')).toBeTruthy();
   expect(screen.getByRole('button',{name:'创建任务'}).hasAttribute('disabled')).toBe(true);
 });
@@ -106,7 +110,7 @@ it.each(['执行资格','上传权限'])('重新核权期间隐藏准备数据�
 
 it('定时复查自动提醒任务本人，结果收件人单独选择',async()=>{
   await open(af,'ANF_HCO_REVIEW');
-  await screen.findByText('当前应用暂无可用模板。');
+  await screen.findByText('暂无已保存的工作流模板。');
   fireEvent.click(screen.getByRole('radio',{name:'定时执行'}));
   expect(screen.queryByLabelText('提醒时间（自定义）')).toBeNull();
   expect(screen.getByText(/执行前 5 分钟/)).toBeTruthy();
@@ -118,7 +122,7 @@ it('定时复查自动提醒任务本人，结果收件人单独选择',async()=
 
 it.each([af,hco])('插件和员工机共用原建单按钮，切换设备保留设置，敏感任务仍禁用 %s',async brand=>{
   await open(brand,'ANF_HCO_REVIEW');
-  await screen.findByText('当前应用暂无可用模板。');
+  await screen.findByText('暂无已保存的工作流模板。');
   const button=screen.getByRole('button',{name:'创建任务'});
   expect(screen.queryByRole('button',{name:/插件/})).toBeNull();
   const browser=screen.getByRole('radio',{name:'浏览器插件'}) as HTMLInputElement;

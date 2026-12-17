@@ -1,6 +1,6 @@
 'use strict';
 
-globalThis.activityScope = ({brand, activityId, detail} = {}) => {
+globalThis.activityScope = ({brand, activityId, detail, allowAll = false} = {}) => {
   const shop = brand === 'HCO' ? 'HCO0S01' : brand === 'ANF' ? 'ANF0S01' : null;
   const info = detail?.baseInfo;
   const limit = detail?.baseLimit;
@@ -36,25 +36,41 @@ globalThis.activityScope = ({brand, activityId, detail} = {}) => {
   }
   const exclusions = ['excludeBrandSkuCode', 'excludeExternalSkuCode', 'excludeOriginSpuCode', 'excludeSpuCode'];
   const selector = parseSetting(info.extensionInfo);
+  if (allowAll && limit.limitAll === true) {
+    const omittedOrEmpty = key => limit[key] === undefined || limit[key] === '';
+    if (selector?.rangeType !== 'ALL' || selector.filterExcludeSpu !== false ||
+        Object.keys(selector).length !== 2 || !Array.isArray(limit.displayRange) ||
+        limit.displayRange.length !== 1 || limit.displayRange[0] !== 'all_product' ||
+        !limit.excludeItems || Array.isArray(limit.excludeItems) || typeof limit.excludeItems !== 'object' ||
+        Object.keys(limit.excludeItems).length || Object.keys(limit).some(key => !allowed.has(key)) ||
+        limit.limitCategory !== false || inactive.some(key =>
+          key !== 'limitAll' && limit[key] !== undefined && limit[key] !== false) ||
+        [...lists,'categories'].some(key => limit[key] !== undefined && !empty(limit[key])) ||
+        !omittedOrEmpty('uploadOssKey') || !omittedOrEmpty('catalogValue') ||
+        (limit.fullSeniorAttributes !== undefined && !noAdvancedFilter(parseSetting(limit.fullSeniorAttributes)))) {
+      throw Object.assign(new Error('请核对全店优惠的商品范围及排除项。'), {code:'UNKNOWN_PRODUCT_SCOPE'});
+    }
+    return null;
+  }
   if (!Array.isArray(limit.displayRange) || limit.displayRange.length !== 1 ||
       limit.displayRange[0] !== 'specify_category' || selector?.rangeType !== 'SELECTOR' ||
       selector.showExcludeFilter !== false || selector.filterExcludeSpu !== false ||
       !empty(selector.selectedExcludeSpuCode) || exclusions.some(key => !empty(selector[key])) ||
       Object.keys(selector).length !== exclusions.length + 4) {
-    throw new Error('无法确认活动仅按分类选择且未排除商品，请核对先锋的活动商品范围及已排除商品。');
+    throw Object.assign(new Error('无法确认活动仅按分类选择且未排除商品，请核对先锋的活动商品范围及已排除商品。'), {code:'UNKNOWN_PRODUCT_SCOPE'});
   }
   if (limit.limitCategory !== true || inactive.some(key => limit[key] !== false) ||
       lists.some(key => !empty(limit[key])) || limit.uploadOssKey !== '' || limit.catalogValue !== '' ||
       !noAdvancedFilter(parseSetting(limit.fullSeniorAttributes)) || Object.keys(limit).some(key => !allowed.has(key)) ||
       exclusions.some(key => !empty(limit.excludeItems?.[key])) ||
       Object.keys(limit.excludeItems).length !== exclusions.length) {
-    throw new Error('活动包含排除商品、其他筛选条件或范围信息不完整，无法仅按分类核对。请检查活动商品范围。');
+    throw Object.assign(new Error('活动包含排除商品、其他筛选条件或范围信息不完整，无法仅按分类核对。请检查活动商品范围。'), {code:'UNKNOWN_PRODUCT_SCOPE'});
   }
 
   const codes = Array.isArray(limit.categories) ? limit.categories.map(item => item?.categoryCode) : [];
   if (!codes.length || codes.some(code => typeof code !== 'string' || !/^[a-f0-9]{24}$/i.test(code)) ||
       new Set(codes.map(code => code.toLowerCase())).size !== codes.length) {
-    throw new Error('活动商品分类缺失、重复或编码无效，请检查分类设置。');
+    throw Object.assign(new Error('活动商品分类缺失、重复或编码无效，请检查分类设置。'), {code:'UNKNOWN_PRODUCT_SCOPE'});
   }
   const conditionRoot = {operator: 'OR', conditions: [
     {operator: 'AND', conditions: [

@@ -5,6 +5,9 @@ from dataclasses import asdict
 import re
 from hashlib import sha256
 from pathlib import Path
+from io import BytesIO
+from shutil import copyfileobj
+from zipfile import BadZipFile, ZipFile
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
@@ -105,6 +108,7 @@ JOB_MODELS = dict(register=RegisterJob, create=CreateJob, claim=ClaimedJob, prog
                   fail=ProgressJob, cancel=JobBinding, resume=JobBinding)
 QUEUE_TIMEOUT = 20 * 60
 HEARTBEAT_TIMEOUT = 90
+MAX_PREPARATION_BYTES = 12 * 1024**2
 
 
 def browser_response(data):
@@ -139,6 +143,14 @@ def compare_capture(scope, body, entry):
     if capture.evidence is not None:
         if not isinstance(body, FinishJob):
             raise HTTPException(422, 'INVALID_BROWSER_CAPTURE')
+        if capture.evidence.scan:
+            if capture.evidence.scan[0].shop != capture.shop_id:
+                raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+            # A small scan can repeat every target SPU for many storewide promotions.
+            # Check that lower bound before serializing the complete task.
+            storewide = sum(peer.all_products for peer in capture.evidence.peers)
+            if storewide and storewide * len(canonical(codes)) > MAX_PREPARATION_BYTES:
+                raise HTTPException(413, 'WORKBOOK_PREPARATION_TOO_LARGE')
         try:
             result['review'] = evaluate_evidence(capture.evidence, body.activity_id, codes)
         except ValueError:
@@ -228,10 +240,59 @@ def transition_job(task, action, body, entry):
 
 
 
-def preview_digest(task, scope, selection, parsed):
+def read_view_parts(data, limit):
+    from .bape_routes import validate_source_archive
+    expanded = AF_HCO_SOURCE_EXPANDED_BYTES if limit > MAX_FILE_BYTES else 80 * 1024**2
+    try:
+        validate_source_archive(data, max_bytes=limit, max_expanded_bytes=expanded)
+    except HTTPException as err:
+        if err.status_code == 422 and err.detail == 'BAPE_INVALID_WORKBOOK':
+            raise HTTPException(422, dict(code='INVALID_WORKBOOK', message='请上传可打开的 .xlsx 工作簿。')) from None
+        if err.status_code != 413 or limit <= MAX_FILE_BYTES or len(data) > limit:
+            raise
+        # Excel can cache remote workbooks and pivot rows. Never decompress those
+        # parts for the read-only view. Archive and hash the exact upload separately.
+        try:
+            with ZipFile(BytesIO(data)) as source:
+                entries = source.infolist()
+                if len(entries) > 2000 or len(set(source.namelist())) != len(entries):
+                    raise err
+                kept = [item for item in entries if not re.fullmatch(
+                    r'xl/(?:externalLinks/externalLink|pivotCache/pivotCacheRecords)[1-9][0-9]*\.xml', item.filename)]
+                size = sum(item.file_size for item in kept)
+                if size > expanded or sum(item.file_size for item in entries) - size > 64 * 1024**2:
+                    raise err
+                return [item.filename for item in kept]
+        except (BadZipFile, ValueError):
+            raise HTTPException(422, dict(code='INVALID_WORKBOOK', message='请上传可打开的 .xlsx 工作簿。')) from None
+    return None
+
+
+def write_read_view(path, data, parts):
+    if parts is None:
+        path.write_bytes(data)
+        return
+    try:
+        with ZipFile(BytesIO(data)) as source, ZipFile(path, 'w') as view:
+            for name in parts:
+                with source.open(name) as src, view.open(name, 'w') as dest:
+                    copyfileobj(src, dest)
+    except (BadZipFile, ValueError, RuntimeError, EOFError):
+        raise HTTPException(422, dict(code='INVALID_WORKBOOK', message='无法读取工作簿，请另存为 Excel 工作簿后再上传。')) from None
+
+
+def preview_digest(task, scope, selection, parsed, header_row=None):
     return digest(dict(task_id=task['task_id'], employee_id=task['employee_id'], scope=scope,
                        standard_sha256=task['standard_sha256'], selection=selection, parsed=parsed,
+                       **({'header_row': header_row} if header_row is not None else {}),
                        rule_version='af-hco-review-rules-v1'))
+
+
+def valid_preview(task, scope, entries, expected):
+    if len(entries) != 1:
+        return False
+    entry = entries[0]
+    return preview_digest(task, scope, entry['selection'], entry['parsed'], entry['result'].get('header_row')) == expected
 
 
 def compare_preview(entry, codes):
@@ -329,13 +390,16 @@ def register_anf_preparation(app, workspace, Sheet):
                 return await run_in_threadpool(save_original, request, owner, scope, data, name)
             return await run_in_threadpool(prepare, data, name, scope, selected, operation)
 
-    def read_preparation(path, data, name, scope, selection, operation, capture=None):
+    def read_preparation(path, data, name, scope, selection, operation, capture=None, header_row=None):
         result = dict(scope=scope, standard_sha256=sha256(data).hexdigest(), file_name=name, file_size=len(data))
+        if header_row is not None:
+            result['header_row'] = header_row
         if operation == 'inspect':
-            result['sheets'] = inspect_workbook(path, brand=scope['brand'])
+            result['sheets'] = inspect_workbook(path, brand=scope['brand'], header_row=header_row,
+                                                allow_header_correction=True)
         elif operation == 'values':
             result.update(read_filter_values(path, selection.sheet_name, selection.column_index,
-                                             scope['brand'], filter_config(selection)))
+                                             scope['brand'], filter_config(selection), header_row=header_row))
         else:
             baseline = selection.baseline_sheet
             if baseline in selection.sheets:
@@ -343,7 +407,7 @@ def register_anf_preparation(app, workspace, Sheet):
             configs = tuple(filter_config(item) for item in selection.filters)
             names = selection.sheets + ([baseline] if baseline else [])
             parsed = read_selected_sheets(path, names, scope['brand'],
-                                          selection.sheets if baseline else None, configs)
+                                          selection.sheets if baseline else None, configs, header_row=header_row)
             if baseline:
                 for row in parsed[:-1]:
                     compare_stage_products(row.sheet_name, parsed[-1].sheet_name, parsed[-1].codes,
@@ -356,18 +420,15 @@ def register_anf_preparation(app, workspace, Sheet):
                 capture.extend(asdict(row) for row in parsed)
         return result
 
-    def prepare(data, name, scope, selection, operation, capture=None):
-        from .bape_routes import validate_source_archive
-        limit = original_file_limit(scope)
-        validate_source_archive(data, max_bytes=limit,
-                             max_expanded_bytes=AF_HCO_SOURCE_EXPANDED_BYTES if limit > MAX_FILE_BYTES else 80 * 1024**2)
+    def prepare(data, name, scope, selection, operation, capture=None, header_row=None):
+        parts = read_view_parts(data, original_file_limit(scope))
         failure = None
         try:
             with TemporaryDirectory(prefix='ops-p4-anf-preview-') as folder:
                 path = Path(folder) / 'source.xlsx'
-                path.write_bytes(data)
+                write_read_view(path, data, parts)
                 try:
-                    result = read_preparation(path, data, name, scope, selection, operation, capture)
+                    result = read_preparation(path, data, name, scope, selection, operation, capture, header_row)
                 except ReviewError as error:
                     # Release parser traceback/ZIP readers before Windows removes the source.
                     failure = str(error)
@@ -398,7 +459,7 @@ def register_anf_preparation(app, workspace, Sheet):
 
     def bounded(task):
         if len(canonical({'task': {k:v for k,v in task.items() if k not in ('revision', '_pilot_archive')},
-                          'archive': task.get('_pilot_archive', {})})) > 12 * 1024**2:
+                          'archive': task.get('_pilot_archive', {})})) > MAX_PREPARATION_BYTES:
             raise HTTPException(413, 'WORKBOOK_PREPARATION_TOO_LARGE')
 
     def recover_archive(task):
@@ -473,25 +534,33 @@ def register_anf_preparation(app, workspace, Sheet):
             raw.extend(chunk)
         try:
             body = strict_json(raw)
-            if not isinstance(body, dict) or set(body) != {'preparation_id', 'selection'}:
+            if not isinstance(body, dict) or set(body) - {'header_row'} != {'preparation_id', 'selection'}:
                 raise ValueError()
-            selected = {'values': FilterValues, 'preview': Preview}[operation].model_validate(body['selection'])
+            header_row = body.get('header_row')
+            if 'header_row' in body and (type(header_row) is not int or not 1 <= header_row <= 1048576):
+                raise ValueError()
+            selected = {'inspect': Inspection, 'values': FilterValues, 'preview': Preview}[operation].model_validate(body['selection'])
         except (ValueError, TypeError, ValidationError, RecursionError):
             raise HTTPException(422, 'INVALID_WORKBOOK_SELECTION') from None
-        return await run_in_threadpool(stored_result, request, owner, scope, body['preparation_id'], selected, operation)
+        return await run_in_threadpool(stored_result, request, owner, scope, body['preparation_id'], selected, operation, header_row)
 
-    def stored_result(request, owner, scope, tid, selected, operation):
+    def stored_result(request, owner, scope, tid, selected, operation, header_row):
         task = preparation_task(request, tid, owner, scope)
         if task.get('preparation_state') != 'DRAFT':
             raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
-        signature = digest(dict(operation=operation, selection=selected.model_dump(), standard_sha256=task['standard_sha256']))
+        if operation == 'inspect':
+            if task.get('_browser_job'):
+                raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+            return prepare(original_bytes(task), task['_original_name'], scope, selected, operation, header_row=header_row)
+        signature = digest(dict(operation=operation, selection=selected.model_dump(), standard_sha256=task['standard_sha256'],
+                                **({'header_row': header_row} if header_row is not None else {})))
         previous = task.get('_preparation_results', {}).get(signature)
         if previous:
             return previous['result']
         captured = []
-        result = prepare(original_bytes(task), task['_original_name'], scope, selected, operation, captured)
+        result = prepare(original_bytes(task), task['_original_name'], scope, selected, operation, captured, header_row)
         if operation == 'preview':
-            result['preview_sha256'] = preview_digest(task, scope, selected.model_dump(), captured)
+            result['preview_sha256'] = preview_digest(task, scope, selected.model_dump(), captured, header_row)
         # Match Core's JSON wire form before its strict committed-payload readback.
         entry = strict_json(canonical(dict(result=result, selection=selected.model_dump(), parsed=captured)))
         def record(current):
@@ -531,7 +600,7 @@ def register_anf_preparation(app, workspace, Sheet):
             raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
         entries = [v for v in task.get('_preparation_results', {}).values()
                    if v['result'].get('preview_sha256') == ref.preview_sha256 and v.get('parsed')]
-        if len(entries) != 1 or preview_digest(task, scope, entries[0]['selection'], entries[0]['parsed']) != ref.preview_sha256:
+        if not valid_preview(task, scope, entries, ref.preview_sha256):
             raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
         return entries[0]
 
@@ -757,7 +826,7 @@ def register_anf_preparation(app, workspace, Sheet):
                 selection.setdefault('baseline_sheet', None)
                 entries = [v for v in current.get('_preparation_results', {}).values()
                            if v['result'].get('preview_sha256') == body['preview_sha256'] and v['selection'] == selection]
-                if len(entries) != 1:
+                if not valid_preview(current, scope, entries, body['preview_sha256']):
                     raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
                 parsed = [SheetProducts(row['sheet_name'], row['data_rows'], tuple(row['codes']),
                     tuple(row['new_codes']) if row['new_codes'] is not None else None,
@@ -777,6 +846,8 @@ def register_anf_preparation(app, workspace, Sheet):
 
     @app.post('/api/p4/v1/anf/workbook-inspections')
     async def inspections(request: Request):
+        if request.headers.get('content-type', '').split(';')[0] == 'application/json':
+            return await stored_prepare(request, 'inspect')
         return await upload(request, 'inspect')
 
     @app.post('/api/p4/v1/anf/workbook-filter-values')

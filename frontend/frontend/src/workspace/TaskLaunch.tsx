@@ -114,7 +114,8 @@ function useTaskTemplates(brand:string, module:string, appId:string, snapshot:ob
   return {templates:current?.items,refresh:()=>retry(value=>value+1)};
 }
 
-function TaskTemplatePicker({templates,selectedId,select,refresh}:{
+function TaskTemplatePicker({templates,selectedId,select,refresh,anf=false}:{
+  anf?: boolean;
   templates:WorkflowTemplate[]|null|undefined; selectedId:string; select:(id:string)=>void; refresh:()=>void;
 }) {
   if (templates===null) return <p role="alert">暂时无法读取该应用的模板。 <button className="dw-button" onClick={refresh}>重读模板</button></p>;
@@ -128,7 +129,7 @@ function TaskTemplatePicker({templates,selectedId,select,refresh}:{
       </option>)}
     </select></label>
     {selectedId && !selected && <p role="alert">该模板已不可用，请选择其他模板。</p>}
-    {!selectedId && !templates.length && <p>当前应用暂无可用模板。</p>}
+    {!selectedId && !templates.length && <p>{anf ? '暂无已保存的工作流模板。' : '当前应用暂无可用模板。'}</p>}
     {selected?.description && <p>{selected.description}</p>}
   </div>;
 }
@@ -388,10 +389,14 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     </fieldset>}
     {directory && !canReadTemplates && <div className="dw-task-scope"><label>使用模板（可选）
       <select disabled><option>不使用模板</option></select></label></div>}
-    {canReadTemplates && <TaskTemplatePicker templates={templates} refresh={refreshTemplates}
+    {canReadTemplates && <TaskTemplatePicker anf={canOpenAnf} templates={templates} refresh={refreshTemplates}
       selectedId={templateId} select={id => choose(module, appId, id)}/>}
+    {canOpenAnf && canLaunch && canUploadOriginal &&
+      <a className="dw-button" href="/assets/anf-review/AF-HCO-Review-12b7d1b4a221.xlsx"
+        download="AF-HCO-标准核验模板.xlsx">下载标准核验模板（Excel）</a>}
     {directory && <>
-      <p className="task-create-note">模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。</p>
+      <p className="task-create-note">{canOpenAnf ? '工作流模板只复用任务设置。点击“创建任务”后上传标准模板或自有原表，确认范围后才会提交。' :
+        '模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。'}</p>
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>setNotify(event.target.checked)}/>
         {reviewNotifications && plannedTime?'通过飞书发送复查结果':isSuperadmin || reviewNotifications?'通过飞书发送提醒':'通过飞书提醒我'}</label>
       {notify && <TaskNotificationFields scheduledReview={Boolean(reviewNotifications && plannedTime)} key={key} employee={employee??''} isSuperadmin={isSuperadmin} brand={brand} app={appId} allowed={Boolean(current?.response && canExecute && scopeReady && (!reviewNotifications ? current.response.reason!=='NO_EXECUTE_PERMISSION' : canLaunch && application?.actions.includes('file.upload')))} accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}

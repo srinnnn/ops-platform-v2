@@ -63,6 +63,8 @@ Before development, read the [rules index](RULES-INDEX.md), [migration governanc
 
 ### 5. 先完成本地验收和必要复审
 
+AF/HCO 复查按[已确认需求与独立验收](governance/afhco-acceptance/README.md)执行。开发前固定基线，合并与发布前核对候选证据，发布后用同版本实际回执逐项验收。不得把执行结束当作业务通过。 / For AF/HCO, freeze the acceptance criteria before implementation, check the candidate evidence before integration and deployment, and verify the deployed version separately.
+
 按实际改动执行最小必要检查，再补受影响的回归：前后端构建与通信、权限/品牌隔离、反馈回复回读、任务/文件/回执/审计、数据库升级、成功/失败/恢复、确认版页面，以及无Functions基础运行。测试采用隔离配置和获准数据，合成测试不冒充真实环境。
 
 现有检查入口：

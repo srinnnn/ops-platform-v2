@@ -14,7 +14,7 @@ METADATA = ROOT / "frontend" / "src" / "downloads" / "chromeRelease.json"
 PUBLIC_RELEASE = ASSETS / "review-extension.json"
 FILES = {
     "manifest.json", "worker.mjs", "connection.mjs", "vault.mjs", "release.mjs",
-    "popup.html", "popup.js", "popup.css", "device-popup.js",
+    "popup.html", "popup.js", "popup.css", "options.html", "options.css", "device-popup.js",
     "desk.js", "background.js", "pioneer-api.js", "activity-scope.js", "activity-list.js",
     "product-query.js", "async-verify.js", "review.js", "source.js",
     "merchant-context.mjs", "merchant-popup.mjs", "merchant-access.mjs", "merchant-visible.mjs",
@@ -35,7 +35,8 @@ def package():
     version = manifest["version"]
     if not re.fullmatch(r"\d{1,5}(?:\.\d{1,5}){2}", version):
         raise SystemExit("Invalid extension version.")
-    declared = {manifest["background"]["service_worker"], manifest["action"]["default_popup"]}
+    declared = {manifest["background"]["service_worker"], manifest["action"]["default_popup"],
+                manifest["options_ui"]["page"]}
     for content in manifest["content_scripts"]:
         declared.update(content["js"])
     if not declared.issubset(FILES):

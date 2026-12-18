@@ -1,3 +1,5 @@
+import {verifyActivity} from '../api/anfPreflight';
+vi.mock('../api/anfPreflight',()=>({verifyActivity:vi.fn(async()=>{})}));
 import React from 'react';
 import {webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,onTestFinished,vi} from 'vitest';
@@ -66,7 +68,7 @@ it.each(['clear','active','queued'] as const)('新建时先自动查回旧提交
     await screen.findByText(/原任务已提交/);
     expect(screen.queryByLabelText('Excel 原表')).toBeNull();
   }else{
-    await screen.findByText(/原任务正在等待执行/);
+    await screen.findByText(/中台已有原任务，执行登记待核实/);
     expect(screen.getByRole('button',{name:'核对并继续原任务'})).toBeTruthy();
   }
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
@@ -652,13 +654,17 @@ it.each([
   localStorage.setItem(record,JSON.stringify({scope,key:prep.key,preparation:prep,file:original,attempted:true}));
   vi.stubGlobal('navigator',{locks:{request:(_name:string,_options:unknown,action:(lock:object)=>unknown)=>action({})}});
   vi.mocked(submissions.startAnfSubmission).mockImplementation(actual.startAnfSubmission);
+  vi.mocked(metadata.prepareAnfTaskMetadata).mockImplementation(async()=>{
+    vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
+    return meta;
+  });
   vi.mocked(submissions.resumeAnfSubmission).mockImplementation(actual.resumeAnfSubmission);
   vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(actual.getPendingAnfSubmission);
   const frozen={...scope,task_id:prep.task_id,tool:'anf',operation:'activity_review',brand:'ANF',pilot:1,execution_contract:'af-hco-review-v1',
     standard_sha256:original.sha256,parameters,state:'PREPARED',revision:1,execution_device:'browser',
     file_archive:{state:'PENDING',inputs:{state:'VERIFIED',files:[{...original,object_id:'original',role:'frozen_plan_source',
       mime:'application/octet-stream',operation_id:'original-op',file_id:'original-file'}]},output:{state:'NOT_STAGED',files:[]}}};
-  const executed={...frozen,revision:2,execution_id:'fixture-execution',state:due?'SCHEDULED':'QUEUED',
+  const executed={...frozen,browser_handoff:'registered',revision:2,execution_id:'fixture-execution',state:due?'SCHEDULED':'QUEUED',
     ...(due?{schedule_id:'schedule-1',scheduled_for:due,schedule_status:'SCHEDULED'}:{})};
   const fetcher=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(frozen))).mockResolvedValueOnce(new Response(JSON.stringify(executed)));
   vi.stubGlobal('fetch',fetcher);
@@ -669,8 +675,10 @@ it.each([
   expect(fetcher.mock.calls[0][0]).toContain('/workbook-preparations/fixture-task/freeze');
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({parameters,preview_sha256:preview.preview_sha256,execution_device:'browser'});
   expect(fetcher.mock.calls[1][0]).toContain(due?'/fixture-task/schedule':'/fixture-task/dispatch');
-  if(due)expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({due_at:due});
-  expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({execution_device:'browser',parameters}),props.taskName,expect.any(AbortSignal));
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({...(due?{due_at:due}:{}),
+    browser_setup:{display_name:props.taskName,notification:null}});
+  expect(metadata.confirmAnfTaskMetadata).not.toHaveBeenCalled();
+  expect(registerBrowserStart).not.toHaveBeenCalled();
   expect(vi.mocked(coreRequest).mock.calls.some(([path,options])=>path==='/me/device-bindings'||options?.method==='POST')).toBe(false);
 });
 it('仅有空时段且已选 Price Flag 可按原员工机路径提交',async()=>{
@@ -730,6 +738,10 @@ it('派发成功后保存名称遇到操作占用，核对我的操作后沿原�
   vi.spyOn(api,'describeAnfFile').mockResolvedValue(source);
   vi.spyOn(api,'assertCurrentAnfPreparation').mockImplementation(()=>{});
   vi.mocked(submissions.startAnfSubmission).mockReset().mockImplementation(actual.startAnfSubmission);
+  vi.mocked(metadata.prepareAnfTaskMetadata).mockImplementation(async()=>{
+    vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
+    return meta;
+  });
   vi.mocked(submissions.resumeAnfSubmission).mockImplementation(actual.resumeAnfSubmission);
   vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(actual.getPendingAnfSubmission);
   const frozen=()=>({...task(),revision:1,state:'PREPARED',execution_id:undefined,execution_device:'browser',
@@ -790,6 +802,10 @@ it.each(['定时','立即','失权','冻结待确认','排期待确认','原单�
   vi.spyOn(api,'describeAnfFile').mockResolvedValue(source);
   vi.spyOn(api,'assertCurrentAnfPreparation').mockImplementation(()=>{});
   vi.mocked(submissions.startAnfSubmission).mockReset().mockImplementation(actual.startAnfSubmission);
+  vi.mocked(metadata.prepareAnfTaskMetadata).mockImplementation(async()=>{
+    vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
+    return meta;
+  });
   vi.mocked(submissions.resumeAnfSubmission).mockImplementation(actual.resumeAnfSubmission);
   vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(actual.getPendingAnfSubmission);
   const prepared=()=>({...task(),revision:1,state:'PREPARED',execution_id:undefined,execution_device:'browser',
@@ -1117,4 +1133,19 @@ it('HCO 按本次品牌、店铺和执行记录登记到点执行',async()=>{
   await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
   expect(writes()).toHaveLength(1);
   expect(writes()[0][1]?.body).toMatchObject({brand_id:hco.brand_id,execution_id:scheduled.execution_id,task_id:scheduled.task_id});
+});
+
+it.each([scope.employee_id,'colleague'])('已核实的授权留给本人确认，插件在冻结前仍要核对品牌与活动 %s',async target=>{
+  render(<AnfReviewPreparation {...props} device="browser"/>);
+  await uploadBrowserFile();
+  vi.mocked(openOperations).mockResolvedValueOnce([{operation_id:crypto.randomUUID(),
+    operation_type:'employee.grant.create',state:'COMMITTED',acknowledgement_state:'UNACKNOWLEDGED',
+    available_acknowledgement_mode:'OBJECT_VERIFIED',result_ref:{type:'grant',id:'grant',employee_id:target}} as OperationReceipt]);
+  vi.mocked(verifyActivity).mockRejectedValueOnce(new Error('活动仅适用于另一品牌，请核对编号。'));
+  create();
+  expect((await screen.findByRole('alert')).textContent).toContain('仅适用于另一品牌');
+  expect(verifyActivity).toHaveBeenCalledOnce();
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  expect(submissions.resumeAnfSubmission).not.toHaveBeenCalled();
+  expect(registerBrowserStart).not.toHaveBeenCalled();
 });

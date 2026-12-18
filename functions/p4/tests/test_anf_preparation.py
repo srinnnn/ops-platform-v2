@@ -1366,6 +1366,116 @@ class TestFormalBrowserJobs:
         assert freeze(execution_device='browser').json() == result.json()
         return params, binding, capture
 
+    @pytest.mark.parametrize('route', ['dispatch', 'schedule'])
+    @pytest.mark.parametrize('brand,notification', [
+        ('ANF', None),
+        ('HCO', dict(enabled=True, kind='person', recipient_id='496682c5-5ba0-4016-8bc8-710569041bb4', include_result=True)),
+    ])
+    def test_browser_setup_registers_only_after_confirmation(self, json_core_stored_api, monkeypatch, route, brand, notification):
+        from datetime import datetime, timedelta, timezone
+
+        client, workspace, _, rows, *_ = json_core_stored_api
+        params, binding, _ = self.freeze(client, brand)
+        tid = binding['preparation_id']
+        key = params['brand_id'], tid
+        original = deepcopy(rows[key]['payload']['task'])
+        path = '/api/p4/v1/tasks/' + tid
+        setup = dict(display_name='活动复查', notification=notification)
+        scheduled = route == 'schedule'
+        due = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=1)
+        options = {'due_at': due.isoformat()} if scheduled else {}
+        form = dict(**options, browser_setup=setup)
+        execution = dict(task_id=tid, execution_id='exec', source_application='ops-p4-review', dispatch_state='QUEUED')
+        plan = dict(task_id=tid, execution_id='exec', schedule_id='sched', due_at=due.isoformat(), status='SCHEDULED',
+                    brand_id=params['brand_id'], application_id=APP)
+        posts, saved = [], {}
+
+        def core(request):
+            resource = request.url.path.split('/automation/')[-1]
+            if request.method == 'GET':
+                if resource == 'my-review-schedules':
+                    return httpx.Response(200, json={'items': [plan] if scheduled and saved else []})
+                assert resource == 'my-review-executions/' + tid
+                if not saved:
+                    return httpx.Response(404, json={'error': {'code': 'RESOURCE_NOT_FOUND'}})
+                return httpx.Response(200, json=execution)
+            assert request.method == 'POST'
+            assert resource == ('my-review-schedules' if scheduled else 'my-review-executions')
+            body = json.loads(request.content)
+            envelope = body['envelope'] if scheduled else body
+            assert envelope['task_type'] == 'review_browser' and envelope['browser_setup'] == setup
+            assert envelope['task_id'] == envelope['payload_ref'] == envelope['idempotency_key'] == tid
+            assert envelope['brand_id'] == params['brand_id'] and envelope['application_id'] == APP
+            posts.append(body)
+            if len(posts) == 1 and notification is not None:
+                return httpx.Response(503, json={'error': {'code': 'SAVE_FAILED'}})
+            assert saved.setdefault(envelope['idempotency_key'], body) == body
+            if len(posts) == 1:
+                raise httpx.ReadTimeout('lost receipt')
+            return httpx.Response(200, json=plan if scheduled else execution)
+
+        devices = workspace.authority.devices(params['brand_id'], APP)
+        devices.transport = httpx.MockTransport(core)
+        monkeypatch.setattr(workspace.authority, 'devices', lambda *_: devices)
+
+        def submit(body):
+            return client.post(path + '/' + route, headers=WRITE, json=body)
+
+        worker = dict(binding, claim_id='d'*32)
+        assert submit(options or None).json()['detail'] == 'BROWSER_SETUP_REQUIRED'
+        assert not posts
+        assert client.get(path, params={'check_browser_setup':1}).json()['browser_handoff'] == 'unsubmitted'
+        assert submit(form).status_code == 503
+        pending = rows[key]['payload']['task']
+        assert not pending.get('execution_id') and not pending.get('_browser_job')
+        observed = client.get(path).json()
+        assert observed['browser_handoff'] == 'pending'
+        if saved and scheduled:
+            assert observed['execution_id'] == 'exec' and observed['schedule_id'] == 'sched'
+        # A deadline alone is insufficient. An authorized 404 or a matching
+        # expired execution permits local archival but never a second dispatch.
+        with monkeypatch.context() as late:
+            late.setattr(anf_preparation, 'time', lambda: due.timestamp() + 7201)
+            assert submit(form).status_code == 409 and len(posts) == 1
+            if saved:
+                assert client.get(path).json()['browser_handoff'] == 'pending'
+                late.setitem(execution, 'dispatch_state', 'EXPIRED')
+            assert client.get(path).json()['browser_handoff'] == 'expired'
+        assert job_get(client, params).json()['jobs'] == []
+        assert job_post(client, params, 'claim', worker).status_code == 409
+        assert job_post(client, params, 'register', dict(preparation_id=tid, execution_id='exec',
+                                                        task_name=setup['display_name'])).status_code == 409
+        for expected_writes in (1, 2):
+            assert submit(options or None).status_code == 409
+            assert submit(dict(form, browser_setup=dict(setup, display_name='另一个任务'))).status_code == 409
+            changed = None if notification else dict(enabled=True, kind='person', recipient_id='other')
+            assert submit(dict(form, browser_setup=dict(setup, notification=changed))).status_code == 409
+            assert len(posts) == expected_writes
+            result = submit(form)
+            assert result.status_code == 200, result.text
+            task = result.json()
+            assert task['browser_handoff'] == 'registered' and task['execution_id'] == 'exec' and task['task_id'] == tid
+            assert not {'_browser_setup_digest', '_browser_job', 'browser_setup'} & task.keys()
+
+        assert posts == [posts[0]] * 2 and list(saved) == [tid] and list(rows) == [key]
+        current = rows[key]['payload']['task']
+        for field in ('parameters', 'standard_sha256', '_preparation_results', '_freeze_sha256', 'employee_id'):
+            assert current[field] == original[field]
+        job, = job_get(client, params).json()['jobs']
+        assert all(job[k] == v for k, v in binding.items())
+        assert job['task_name'] == setup['display_name'] and job['status'] == 'QUEUED'
+        if scheduled:
+            monkeypatch.setattr(anf_preparation, 'time', lambda: due.timestamp() - 1)
+            for status in ('SCHEDULED', 'DISPATCHED'):
+                plan['status'] = status
+                assert job_post(client, params, 'claim', worker).status_code == 409
+            monkeypatch.setattr(anf_preparation, 'time', due.timestamp)
+        claimed = job_post(client, params, 'claim', worker)
+        assert claimed.status_code == 200 and claimed.json()['status'] == 'RUNNING'
+        assert submit(form).status_code == 200
+        assert job_get(client, params, tid).json()['status'] == 'RUNNING'
+        assert len(posts) == 2 and list(rows) == [key]
+
     @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
     def test_scan_is_bound_to_authorized_shop_and_original_result(self, json_core_stored_api, brand, monkeypatch):
         monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)

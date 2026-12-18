@@ -65,6 +65,9 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 		if err != nil || due == nil || !due.Equal(b.DueAt) {
 			return nil, fail("REVIEW_SCHEDULE_CONFLICT", 409)
 		}
+		if err := checkBrowserSetupDigest(row.Payload, b.Envelope); err != nil {
+			return nil, err
+		}
 	}
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task}
 	bound, err := a.activeReviewBinding(tx, scope)
@@ -92,7 +95,7 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	if !b.DueAt.After(now()) || !bound.ExpiresAt.After(b.DueAt) {
 		return nil, fail("REVIEW_SCHEDULE_OUTSIDE_BINDING", 422)
 	}
-	expiry, err := parseEnvelope(b.Envelope, "EXECUTION_REQUEST")
+	expiry, err := parseEnvelope(dispatchEnvelope(b.Envelope), "EXECUTION_REQUEST")
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +111,12 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	row.ExecutionID = exID
 	if err := tx.Create(&row).Error; err != nil {
 		return nil, err
+	}
+	// Scheduled reminders must see the schedule to suppress immediate delivery.
+	if raw, present := b.Envelope["browser_setup"]; present {
+		if err := a.saveBrowserSetup(tx, p, exID, raw); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.queueReviewAdvance(tx, row); err != nil {
 		return nil, err

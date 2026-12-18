@@ -17,7 +17,7 @@ if(typeof document!=='undefined'){
   const version=chrome.runtime.getManifest().version;
   const button=document.getElementById('check-version');
   const state=document.getElementById('release-state');
-  document.getElementById('installed').textContent='当前版本 '+version;
+  document.getElementById('installed').textContent=version;
   button.onclick=async()=>{
     button.disabled=true;
     state.textContent='正在核对版本…';

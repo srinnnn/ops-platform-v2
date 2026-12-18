@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import chrome_coupon
 from .adapters import normalize_http
-from .anf_preparation import register_anf_preparation
+from .anf_preparation import BrowserDispatch, authorize_setup, bind_setup, expired_setup, finish_setup, register_anf_preparation
 from .collection_schema import Collection, EXECUTION_CONTRACT
 from .core_files import FileArchiveError, ServiceFileArchive, file_scope
 from .file_archive import ArchiveFile, MAX_FILE_BYTES, AF_HCO_SOURCE_EXPANDED_BYTES, original_file_limit
@@ -267,6 +267,8 @@ class Workspace:
                     and chrome_coupon.BINDING in task and chrome_coupon.STOP in task):
                 detail["coupon_review_closed"] = True
             return detail
+        if expired_setup(self, request, task):
+            return {**self.public(task), "browser_handoff": "expired", "state": "UNKNOWN"}
         return self.public(projected_schedule(self, request, task))
 
     def stage(self, task, phase, ref, item):
@@ -324,8 +326,11 @@ class Workspace:
             return self.detail(request, tid)
         return self.public(self.require_tool(tid))
 
-    def dispatch(self, request, tid):
+    def dispatch(self, request, tid, setup=None):
         task = self.owned(request, tid, "execute")
+        authorize_setup(self, request, task, setup)
+        if task.get("execution_id"):
+            bind_setup(task, setup)
         if task.get("preparation_state") not in (None, "FROZEN"):
             raise HTTPException(409, "PREPARATION_NOT_FROZEN")
         if task["tool"] == "rituals":
@@ -340,6 +345,7 @@ class Workspace:
             raise HTTPException(409, "ORIGINAL_RECEIPT_REQUIRED")
         if not task.get("execution_id"):
             def reserve_immediate(current):
+                bind_setup(current, setup)
                 if current.get("preparation_state") not in (None, "FROZEN"):
                     raise HTTPException(409, "PREPARATION_NOT_FROZEN")
                 if current.get('scheduled_for') is not None:
@@ -350,12 +356,13 @@ class Workspace:
             if task.get('execution_id'):
                 return self.public(task)
             devices = self.authority.devices(task["brand_id"], task["application_id"])
-            eid = devices.dispatch(request, task)
+            eid = devices.dispatch(request, task) if setup is None else devices.dispatch(request, task, setup)
             if not isinstance(eid, str) or not ID.fullmatch(eid):
                 raise HTTPException(503, "DISPATCH_RECEIPT_MISMATCH")
             def record(current):
                 if not current.get("execution_id"):
                     current.update(state="QUEUED", execution_id=eid)
+                    finish_setup(self, current, setup)
                 elif current["execution_id"] != eid:
                     raise HTTPException(409, "DISPATCH_CONFLICT")
 
@@ -657,8 +664,18 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         return workspace.create(request, body.model_dump(), idempotency_key)
 
     @app.get(PREFIX + "/tasks/{tid}")
-    def detail(request: Request, tid: str):
-        return workspace.detail(request, tid)
+    def detail(request: Request, tid: str, check_browser_setup: bool = False):
+        task = workspace.detail(request, tid)
+        if (check_browser_setup and af_hco_review_task(task) and task.get("execution_device") == "browser"
+                and task.get("preparation_state") == "FROZEN" and task.get("state") == "PREPARED"
+                and not any(task.get(k) for k in ("dispatch_issued_at", "execution_id", "browser_handoff", "scheduled_for"))
+                and task["file_archive"]["inputs"]["state"] == "VERIFIED"):
+            from .pilot_schedule import no_execution
+            current = workspace.owned(request, tid, "execute")
+            if (current["revision"] == task["revision"] and no_execution(workspace, request, current)
+                    and workspace.require_tool(tid)["revision"] == current["revision"]):
+                task["browser_handoff"] = "unsubmitted"
+        return task
 
     @app.put(PREFIX + "/tasks/{tid}/original")
     async def original(request: Request, tid: str, x_p4_filename: str = Header()):
@@ -668,8 +685,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         )
 
     @app.post(PREFIX + "/tasks/{tid}/dispatch")
-    def dispatch(request: Request, tid: str):
-        return workspace.dispatch(request, tid)
+    def dispatch(request: Request, tid: str, form: BrowserDispatch | None = None):
+        return workspace.dispatch(request, tid, form.browser_setup if form else None)
 
     @app.get(PREFIX + "/tasks/{tid}/input")
     def task_input(request: Request, tid: str):

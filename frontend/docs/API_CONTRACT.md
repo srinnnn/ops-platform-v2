@@ -251,6 +251,8 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 ### AF/HCO 原表准备与恢复
 
+上海 SIT 候选插件 0.2.3 在冻结前查询活动所属店铺，品牌不符或无法确认时不派发。浏览器新任务在原派发或定时请求中携带 `browser_setup`，包含 `display_name` 和必填的 `notification`。后者为空表示未选择本次可选通知，定时本人的提前提醒仍按既有规则执行。只有服务端确认 `browser_handoff=registered` 才结束本地交接，不再单独保存或补发。旧执行号沿原回执继续，关闭弹窗不表示取消。
+
 当前创建弹窗仅在原 AF/HCO 品牌、`p4-anf-hco-review`、查看、执行及上传权限匹配，并且 Core 返回 `AVAILABLE` 与 `ANF_HCO_REVIEW` 后进入原表准备。进入时固定任务名称、立即或定时选择和已核实的提醒对象；重新核权会暂停写入并保留准备，明确失权后卸载。其他三品牌继续原 `P4_COLLECTOR_REVIEW` 入口，五品牌共用下述通知规则。
 
 原表经 `POST /api/p4/v1/anf/workbook-preparations` 一次上传；恢复通过同路径 GET 的原 `idempotency_key` 查询。仅当用户再次点击读取且确认原草稿为 `NOT_STAGED`、未冻结、身份及文件一致，才允许原键补传。可先选择已核对的工作表、标记与列，读取列值、预览与提交须等原件核验通过。其余状态不补传。筛选与预览沿现有接口传 `{preparation_id,selection}`，选择员工机执行时向 `POST /anf/workbook-preparations/{id}/freeze` 提交 `{parameters,preview_sha256}`，沿用原准备键和同一任务。丢响应时先读原准备或任务，不能新建键重复上传、冻结或派发。员工机的 `GET /tasks/{id}/input/prepared` 仍须有效设备租约、已冻结及已核验原件，不由页面直接读取。

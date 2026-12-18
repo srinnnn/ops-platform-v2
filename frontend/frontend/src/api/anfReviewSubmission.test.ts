@@ -1,3 +1,4 @@
+import * as checks from './anfPreflight';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 import {createElement} from 'react';
@@ -6,7 +7,7 @@ import AnfReviewPreparation from '../workspace/AnfReviewPreparation';
 import * as metadata from './anfReviewMetadata';
 import {anfCanonical, anfMaxOriginalBytes, describeAnfFile, type AnfScope} from './anfReview';
 import {prepareAnfTaskMetadata,readAnfTaskMetadata} from './anfReviewMetadata';
-import {archiveCompletedAnfSubmission, findAnfSubmissionForTask, getPendingAnfSubmission, resumeAnfSubmission, startAnfSubmission,correctRejectedAnfSchedule} from './anfReviewSubmission';
+import {reconcileAnfSubmission, archiveCompletedAnfSubmission, findAnfSubmissionForTask, getPendingAnfSubmission, resumeAnfSubmission, startAnfSubmission,correctRejectedAnfSchedule} from './anfReviewSubmission';
 
 const scope: AnfScope = {employee_id: 'employee', brand_id: 'e4df136a99874a164cf5910e8f8921c9', application_id: 'p4-anf-hco-review', shop_id: 'ANF-shop'};
 const parameters = {activity_id: 'P123', sheets: ['current'], baseline_sheet: null, filters: [], product_source: 'DATA_QUERY' as const};
@@ -327,6 +328,7 @@ async function browserDispatch(scheduled=false,taskId='browser-task') {
   const due=scheduled?'2035-01-02T02:00:00.000Z':undefined;
   const journal=await startAnfSubmission(scope,f,parameters,due,{scope:view,standard_sha256:source.sha256,
     file_name:f.name,file_size:f.size,preparation:prep,preview_sha256:'b'.repeat(64),additive_checked:false,sheets:[]},'browser');
+  await prepareAnfTaskMetadata(scope,journal.key,'活动复查');
   const prepared={...scope,...view,task_id:prep.task_id,parameters,standard_sha256:source.sha256,tool:'anf',operation:'activity_review',
     execution_contract:'af-hco-review-v1',pilot:1,execution_device:'browser',revision:2,state:'PREPARED',
     file_archive:{state:'PENDING',inputs:{state:'VERIFIED',files:[{...source,object_id:'original',role:'frozen_plan_source',
@@ -355,7 +357,7 @@ async function browserDispatch(scheduled=false,taskId='browser-task') {
     }
     return action===prep.task_id?control.read(options.signal!):answer({},404);
   });
-  return {control,writes,reads,pending,issued,journal,run:(s=signal())=>resumeAnfSubmission(scope,f,s,journal.key)};
+  return {control,writes,reads,prepared,pending,issued,journal,run:(s=signal())=>resumeAnfSubmission(scope,f,s,journal.key)};
 }
 
 it.each(['立即','定时'])('浏览器%s提交中断后按原键查回晚到的执行号，保持原执行方式',async mode=>{
@@ -476,4 +478,71 @@ it.each(['失权','员工变化','执行设备变化','原表变化','操作取�
   expect(test.reads).toHaveLength(['操作取消','其他页签替换'].includes(issue)?2:3);
   expect(vi.getTimerCount()).toBe(0);
   expect(test.writes).toEqual(['freeze','dispatch']);
+});
+
+it('建单页关闭后从中台查回完整登记，保留原单并释放原表，不重发',async()=>{
+  const test=await browserDispatch();
+  const issued={...test.issued,browser_handoff:'registered'};
+  test.control.post=async()=>answer(issued);
+  await test.run();
+  test.control.lookup=()=>answer({status:'FOUND',scope:{brand:'ANF',brand_id:scope.brand_id,shop_id:scope.shop_id,application_id:scope.application_id},task:issued});
+  test.control.read=()=>answer(issued);
+  expect(await reconcileAnfSubmission(scope,signal())).toBe('clear');
+  expect(getPendingAnfSubmission(scope)).toBeNull();
+  expect(test.writes).toEqual(['freeze','dispatch']);
+});
+
+it('原单登记中断后查回同一份已绑定设置，才可从原入口核对相同执行',async()=>{
+  const test=await browserDispatch();
+  const cancelled=new AbortController();
+  test.control.post=async()=>{cancelled.abort();throw new Error('中断');};
+  await expect(test.run(cancelled.signal)).rejects.toBeTruthy();
+  const pending={...test.pending,browser_handoff:'pending',dispatch_issued_at:new Date().toISOString()};
+  test.control.lookup=()=>answer({status:'FOUND',scope:{brand:'ANF',brand_id:scope.brand_id,shop_id:scope.shop_id,application_id:scope.application_id},task:pending});
+  test.control.read=()=>answer(pending);
+  test.control.post=async()=>answer({...test.issued,browser_handoff:'registered'});
+  expect((await test.run()).execution_id).toBe(test.issued.execution_id);
+  expect(test.writes).toEqual(['freeze','dispatch','dispatch']);
+});
+
+it.each(['SCHEDULED','DISPATCHED'])('定时单已有执行号而插件未登记，原入口按同一计划恢复 %s',async status=>{
+  const test=await browserDispatch(true),cancel=new AbortController();
+  test.control.post=async()=>{cancel.abort();throw new Error('中断');};
+  await expect(test.run(cancel.signal)).rejects.toBeTruthy();
+  const pending={...test.issued,browser_handoff:'pending',dispatch_issued_at:new Date().toISOString(),
+    schedule_status:status,state:status==='DISPATCHED'?'QUEUED':'SCHEDULED'};
+  test.control.lookup=()=>answer({status:'FOUND',scope:{brand:'ANF',brand_id:scope.brand_id,shop_id:scope.shop_id,application_id:scope.application_id},task:pending});
+  test.control.read=()=>answer(pending);
+  test.control.post=async()=>answer({...pending,browser_handoff:'registered'});
+  expect((await test.run()).browser_handoff).toBe('registered');
+  expect(test.writes).toEqual(['freeze','schedule','schedule']);
+});
+
+it.each([true,false])('登记超时且本机没有执行号，须同一原单两次核实已过期才归档 %s',async match=>{
+  const test=await browserDispatch(),cancel=new AbortController();
+  test.control.post=async()=>{cancel.abort();throw new Error('中断');};
+  await expect(test.run(cancel.signal)).rejects.toBeTruthy();
+  const expired={...test.pending,browser_handoff:'expired',state:'UNKNOWN'};
+  test.control.lookup=()=>answer({status:'FOUND',scope:{brand:'ANF',brand_id:scope.brand_id,shop_id:scope.shop_id,application_id:scope.application_id},task:expired});
+  test.control.read=()=>answer(match?expired:test.pending);
+  expect(await reconcileAnfSubmission(scope,signal())).toBe(match?'clear':'unknown');
+  expect(Boolean(getPendingAnfSubmission(scope))).toBe(!match);
+  expect(test.writes).toEqual(['freeze','dispatch']);
+});
+
+it.each([true,false])('冻结后派发未到达，原件及未派发回执一致时重新核对品牌 %s',async allow=>{
+  const test=await browserDispatch(),cancel=new AbortController();
+  test.control.post=async()=>{cancel.abort();throw new Error('中断');};
+  await expect(test.run(cancel.signal)).rejects.toBeTruthy();
+  const initial=test.prepared;
+  test.control.lookup=()=>answer({status:'FOUND',scope:{brand:'ANF',brand_id:scope.brand_id,shop_id:scope.shop_id,application_id:scope.application_id},task:initial});
+  test.control.read=()=>answer({...initial,browser_handoff:'unsubmitted'});
+  const check=vi.spyOn(checks,'verifyActivity').mockImplementation(async()=>{if(!allow)throw new Error('活动品牌不符');});
+  test.control.post=async()=>answer({...test.issued,browser_handoff:'registered'});
+  try{
+    if(allow) expect((await test.run()).browser_handoff).toBe('registered');
+    else await expect(test.run()).rejects.toThrow('活动品牌不符');
+    expect(check).toHaveBeenCalledOnce();
+    expect(test.writes).toEqual(allow?['freeze','dispatch','dispatch']:['freeze','dispatch']);
+  }finally{check.mockRestore();}
 });

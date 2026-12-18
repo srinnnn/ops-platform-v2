@@ -9,6 +9,8 @@ const origin='https://rscsiyu-sit.baozun.com';
 const id='single-extension';
 const getURL=name=>'chrome-extension://'+id+'/'+name;
 const user={id,url:getURL('popup.html')};
+const optionsURL=getURL(manifest.options_ui.page);
+const options={id,url:optionsURL,frameId:0,tab:{id:4,url:optionsURL}};
 const desk={id,tab:{id:2},origin,url:origin+'/workspace',frameId:0};
 const binding={brand:'HCO',activity_id:'P55',preparation_id:'prep-55',preview_sha256:'b'.repeat(64)};
 const activity={kind:'start',binding};
@@ -21,7 +23,7 @@ const event=()=>{
 // matching listener, but each supported message must have a single responder.
 test('统一后台守住两条接单路径，旧端口、重复任务和换人不触发第二次采集',{timeout:3000},async t=>{
   const runtime={id,getURL,getManifest:()=>manifest,onMessage:event(),onConnect:event(),onStartup:event(),onInstalled:event()};
-  const send=(message,sender=user)=>new Promise((resolve,reject)=>{
+  const send=(message,sender=message.action?options:user)=>new Promise((resolve,reject)=>{
     let count=0;
     const answered=runtime.onMessage.fire(message,sender,response=>{
       count++;
@@ -71,6 +73,8 @@ test('统一后台守住两条接单路径，旧端口、重复任务和换人�
   await assert.rejects(send({kind:'status'},desk));
   await assert.rejects(send({kind:'status'},{id,url:getURL('other.html')}));
   await assert.rejects(send({action:'connect'},desk));
+  await assert.rejects(send({action:'connect'},user));
+  await assert.rejects(send({kind:'status'},options));
   assert.deepEqual(await send(activity,desk),{ok:false});
   assert.deepEqual(operations,['get']);
   await settle();

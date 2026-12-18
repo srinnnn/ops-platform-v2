@@ -142,6 +142,7 @@ function setup(t,{lose,deny=false}={}) {
   return {start,close,reads,operations,tick,server,connections,
     expire:()=>tabs.get(1).handlers['portal-auth-expired'](),
     setLogin:loggedIn=>{unavailable=!loggedIn;},
+    platforms:async()=>(await message(background,{kind:'status'},{...worker,url:background.getURL('popup.html')})).platforms,
     stage:async()=>(await message(background,{kind:'status'},{...worker,url:background.getURL('popup.html')})).stage,
     ops:()=>operations.map(row=>row.op)};
 }
@@ -212,9 +213,11 @@ for(const terminal of ['CANCELLED','FAILED']) test('心跳遭拒后读回终态�
 
 test('等待 Pioneer 登录后自动继续，连接中断一次后仍在原任务完成',async t=>{
   const x=setup(t);
+  assert.deepEqual(await x.platforms(),[]);
   x.setLogin(false);
   await x.start();
   assert.equal(await x.stage(),'LOGIN_REQUIRED');
+  assert.deepEqual(await x.platforms(),[{name:'Pioneer',state:'signedOut'}]);
   assert.equal(x.reads.length,0);
   x.setLogin(true);
   await x.tick(5000);
@@ -222,9 +225,11 @@ test('等待 Pioneer 登录后自动继续，连接中断一次后仍在原任�
   await settle();
   assert.ok(x.reads[0].signal.aborted);
   assert.equal(x.reads.length,2);
+  assert.deepEqual(await x.platforms(),[{name:'Pioneer',state:'connected'}]);
   x.reads[1].resolve(capture);
   await settle();
   assert.equal(await x.stage(),'COMPLETED');
+  assert.deepEqual(await x.platforms(),[]);
   assert.deepEqual(x.ops(),['get','claim','progress','finish']);
 });
 

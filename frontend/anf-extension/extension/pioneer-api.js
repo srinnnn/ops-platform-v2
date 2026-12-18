@@ -30,14 +30,26 @@ globalThis.pioneerAPI = function pioneerAPI(shop) {
     tail = pending.catch(() => {});
     return pending;
   }
-  async function detail(id, signal) {
+  async function readDetail(id, signal) {
     if (!/^P[0-9]{1,79}$/.test(id)) throw Error('请核实活动编号。');
     const {data} = await request(promotions + id, null, signal);
+    return data;
+  }
+  async function detail(id, signal) {
+    const data = await readDetail(id, signal);
     if (data.tenantCode !== 'ANF' || data.baseInfo?.bizId !== id || data.baseInfo.storeCode !== shop ||
         data.baseLimit?.stores?.length !== 1 || data.baseLimit.stores[0]?.storeCode !== shop) {
       throw Error('Pioneer 返回的活动或店铺与任务不符。');
     }
     return data;
   }
-  return {request,detail};
+  async function preflight(id, signal) {
+    const {tenantCode, baseInfo:info, baseLimit:limit} = await readDetail(id, signal);
+    const store = info?.storeCode;
+    if (tenantCode !== 'ANF' || info?.bizId !== id || !['ANF0S01','HCO0S01'].includes(store) ||
+        limit?.limitStoreCode !== true || limit.storeCode !== store || !Array.isArray(limit.stores) ||
+        limit.stores.length !== 1 || limit.stores[0]?.storeCode !== store) return 'UNVERIFIED';
+    return store === shop ? 'MATCH' : 'BRAND_MISMATCH';
+  }
+  return {request,detail,preflight};
 };

@@ -22,8 +22,8 @@ async function openMerchant(panel) {
   await settled();
 }
 
-async function popup(t, tab={}, granted=true) {
-  const {window} = new JSDOM(source(manifest.action.default_popup), {url: getURL(manifest.action.default_popup)});
+async function openPage(t, tab={}, granted=true, page=manifest.options_ui.page) {
+  const {window} = new JSDOM(source(page), {url: getURL(page)});
   const {document, Option} = window;
   const get = id => document.getElementById(id);
   const actions = () => [...get('actions').querySelectorAll('button')].filter(b => !b.hidden && !b.disabled);
@@ -48,8 +48,12 @@ async function popup(t, tab={}, granted=true) {
       }
     },
     permissions: {async request() { return granted; }, async contains() { return granted; }},
-    tabs: {async query() {
-      return [{id: 11, active: true, status: 'complete', url: 'https://weisas-admin.baozun.com/newframe/#/commodity/price', ...tab}];
+    windows:{get:async()=>({state:state.minimized?'minimized':'normal'})},
+    tabs: {getCurrent:async()=>({windowId:1}), async query(filter) {
+      assert.deepEqual(filter,{active:true,windowType:'normal'});
+      return [{id:1,windowId:1,active:true,status:'complete',url:getURL(page)},
+        {id:11,windowId:2,active:true,status:'complete',url:'https://weisas-admin.baozun.com/newframe/#/commodity/price',...tab},
+        ...state.extraTabs??[]];
     }},
     scripting: {async executeScript({func, args, world, target}) {
       assert.equal(world, 'ISOLATED');
@@ -72,7 +76,7 @@ async function popup(t, tab={}, granted=true) {
     return {url, ok: true, redirected: false, async text() { return JSON.stringify(value); }};
   };
   // JSDOM does not load extension modules. Use the entry points referenced by
-  // the real popup and give each open a fresh module scope and Chrome fixture.
+  // the real page and give each open a fresh module scope and Chrome fixture.
   for (const [key, value] of Object.entries({window, document, Option, chrome, fetch})) {
     const prior = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, {configurable: true, value});
@@ -92,10 +96,12 @@ async function popup(t, tab={}, granted=true) {
 }
 
 test('在弹窗核对随包清单和工作台清单，同版不同内容时阻止误报一致', async t => {
-  const {get, state} = await popup(t);
+  const {get, state} = await openPage(t,{},true,manifest.action.default_popup);
   get('version').querySelector('summary').click();
   assert.ok(get('installed').textContent.includes(manifest.version));
-  assert.equal(get('version').querySelector('a').href, portal + '/downloads');
+  assert.equal(get('version').querySelector('a'),null);
+  assert.deepEqual(state.messages,[]);
+  assert.deepEqual(state.activityCalls,['status']);
   assert.deepEqual(state.requests, []);
   get('check-version').click();
   await settled();
@@ -109,7 +115,7 @@ test('在弹窗核对随包清单和工作台清单，同版不同内容时阻�
 });
 
 test('切换品牌清除已核实的店铺与预览结果，重新检查后仅在本机展示销售价', async t => {
-  const {window, get, state} = await popup(t);
+  const {window, get, state} = await openPage(t);
   await openMerchant(get('merchant'));
   const select = get('channel');
   assert.deepEqual([...select.options].map(option => option.text), channels.map(c => c.label));
@@ -150,7 +156,7 @@ test('切换品牌清除已核实的店铺与预览结果，重新检查后仅�
 });
 
 test('停收未确认时只显示重新确认停收和解除登记，重试仍使用原登记', async t => {
-  const {get, actions, state} = await popup(t);
+  const {get, actions, state} = await openPage(t);
   const labels = () => actions().map(b => b.textContent);
   assert.match(get('title').textContent, /已连接/);
   Object.assign(state.view, {state: 'pauseUnconfirmed', mode: 'pauseUnconfirmed'});
@@ -166,7 +172,7 @@ test('停收未确认时只显示重新确认停收和解除登记，重试仍�
 });
 
 test('仅在连接有效且 Rapido 等待本人登录时展示登录入口，离线或转人工复核后隐藏', async t => {
-  const {get, state} = await popup(t);
+  const {get, state} = await openPage(t);
   assert.equal(get('login').hidden, true);
   state.view.coupon = 'login';
   state.tick();
@@ -191,7 +197,7 @@ for(const [brand,tab,granted] of [
   ['columbia',{url:'https://master.weimob.com/'},true],
   ['biore',{url:'https://qn.taobao.com/home.htm/coupon'},false]
 ])test('打开检查面板时只推荐已授权业务，不自动读页面 '+brand,async t=>{
-  const {window,get,state}=await popup(t,tab,granted);
+  const {window,get,state}=await openPage(t,tab,granted);
   const panel=get('merchant');
   await openMerchant(panel);
   assert.equal(state.scripts.length,0);
@@ -215,23 +221,27 @@ for(const [brand,tab,granted] of [
   assert.deepEqual(state.requests,[]);
 });
 
-test('同一弹窗分开显示 AF 复查与 Rapido 接单，换人后不沿用账号、店铺和旧进度',async t=>{
-  const {window,get,state}=await popup(t);
+test('扩展选项保留 Rapido 接单，不读活动任务，换人后不沿用账号、店铺和旧进度',async t=>{
+  const {window,get,state}=await openPage(t);
   const ids=[...window.document.querySelectorAll('[id]')].map(node=>node.id);
   assert.equal(ids.length,new Set(ids).size);
-  assert.deepEqual(state.activityCalls,['status']);
+  assert.deepEqual(manifest.options_ui,{page:'options.html',open_in_tab:true});
+  assert.deepEqual(state.activityCalls,[]);
   assert.deepEqual(state.messages.map(m=>m.action),['view']);
-  assert.equal(window.document.title,'员工数字工作站');
-  assert.equal(get('desk').textContent,'可访问');
-  assert.equal(get('pioneer').textContent,'未打开');
+  assert.equal(window.document.title,'员工数字工作站 · 扩展选项');
+  assert.equal(window.document.querySelector('#activity,#desk,#pioneer,#version,iframe'),null);
+  assert.equal(window.document.querySelectorAll('form').length,1);
+  assert.equal(window.document.querySelector('form').method,'dialog');
+  assert.ok([...window.document.querySelectorAll('a')].every(link=>
+    link.origin==='https://innoadmin.innourl.cn' && link.target==='_blank' && link.rel==='noopener noreferrer'));
   state.activity={stage:'READ',brand:'ANF',activityId:'P110',read:100,total:117,deskOnline:true,pioneerOpen:true};
   state.view={...state.view,coupon:'review',reviewed:{done:2,total:4},taskTail:'Q1',deviceTail:'b374c2',expires:'2027-01-01T00:00:00Z'};
-  state.activityTick();
+  assert.equal(state.activityTick,undefined);
   state.tick();
   await settled();
-  assert.equal(get('scope').textContent,'已核实');
-  assert.equal(get('task').textContent,'AF · P110');
-  assert.equal(get('numbers').textContent,'100 / 117 条');
+  assert.equal(get('scope'),null);
+  assert.equal(get('task'),null);
+  assert.equal(get('numbers'),null);
   assert.match(get('device-task').textContent,/Q1/);
   assert.match(get('name').textContent,/登记尾号 b374c2/);
   assert.match(get('detail').textContent,/2 \/ 4/);
@@ -247,14 +257,14 @@ test('同一弹窗分开显示 AF 复查与 Rapido 接单，换人后不沿用�
   state.tick();
   await settled();
   assert.equal(changed,1);
-  for(const id of ['numbers','device-task','name'])assert.equal(get(id).textContent,'');
+  for(const id of ['device-task','name'])assert.equal(get(id).textContent,'');
   assert.equal(get('device-info').hidden,true);
   assert.doesNotMatch(window.document.body.textContent,/P110|Q1|b374c2|100 \/ 117/);
-  assert.equal(get('stage').textContent,'暂无任务');
+  assert.equal(get('stage'),null);
 });
 
 test('Rapido 接单权限被拒时说明保留连接与恢复入口，不自动发起授权',async t=>{
-  const {get,state,actions}=await popup(t);
+  const {get,state,actions}=await openPage(t);
   state.view.coupon='rapidoDenied';
   state.tick();
   await settled();
@@ -268,8 +278,8 @@ test('Rapido 接单权限被拒时说明保留连接与恢复入口，不自动�
   assert.equal(state.messages.at(-1).action,'check');
 });
 
-test('换人通知马上清掉活动、设备和商家预览，迟到的弹窗回执无法恢复旧记录',async t=>{
-  const {window,get,state,actions}=await popup(t);
+test('换人通知马上清掉设备和商家预览，迟到的选项页回执无法恢复旧记录',async t=>{
+  const {window,get,state,actions}=await openPage(t);
   await openMerchant(get('merchant'));
   const channel=get('channel');
   channel.selectedIndex=channels.findIndex(c=>c.brand==='bape');
@@ -280,13 +290,13 @@ test('换人通知马上清掉活动、设备和商家预览，迟到的弹窗�
   assert.match(get('feedback').textContent,/BAPE旗舰店/);
   state.activity={stage:'READ',brand:'ANF',activityId:'P110',read:100,total:117};
   state.view={...state.view,coupon:'review',reviewed:{done:2,total:4},taskTail:'Q1',deviceTail:'b374c2'};
-  state.activityTick();state.tick();
+  assert.equal(state.activityTick,undefined);state.tick();
   await settled();
   const previous=state.view;
   const signal={kind:'workstation-device-changed'};
   for(const sender of [{id:'other'},{id:'fixture',tab:{id:1}}])state.deviceSignal(signal,sender);
   assert.match(get('device-task').textContent,/Q1/);
-  assert.equal(get('task').textContent,'AF · P110');
+  assert.equal(get('task'),null);
   const late=state.delay=Promise.withResolvers();
   state.tick();
   state.view={mode:'switched',state:'switched'};
@@ -300,4 +310,68 @@ test('换人通知马上清掉活动、设备和商家预览，迟到的弹窗�
   await settled();
   assert.doesNotMatch(window.document.body.textContent,/P110|Q1|b374c2|100 \/ 117|BAPE旗舰店/);
   assert.match(get('title').textContent,/使用人已变更/);
+});
+
+test('选项页仅允许检查另一个窗口唯一的前台商家页，预览必须沿用原页',async t=>{
+  const tab={url:'https://weisas-admin.baozun.com/newframe/#/commodity/price',title:'BAPE旗舰店-智慧商城'};
+  const {get,state}=await openPage(t,tab);
+  await openMerchant(get('merchant'));
+  for(const change of [{active:false},{discarded:true},{pendingUrl:'https://example.invalid/'},{windowId:1}]) {
+    Object.assign(tab,change);
+    await get('inspect').onclick();
+    for(const key of Object.keys(change))delete tab[key];
+  }
+  state.minimized=true;
+  await get('inspect').onclick();
+  state.minimized=false;
+  state.extraTabs=[{...tab,id:12,active:true,windowId:3,status:'complete'}];
+  await get('inspect').onclick();
+  assert.match(get('feedback').textContent,/只有一个窗口/);
+  assert.deepEqual(state.scripts,[]);
+  state.extraTabs=[];
+  await get('inspect').onclick();
+  assert.equal(get('preview').hidden,false);
+  assert.equal(get('merchant').dataset.activePlatform,undefined);
+  tab.id=12;
+  await get('preview').onclick();
+  assert.match(get('feedback').textContent,/未提交结果/);
+  assert.equal(state.scripts.length,1);
+});
+
+test('定位唯一商家页后仅在本次读取中显示注册平台，结束后立即清空',async t=>{
+  const {get,state}=await openPage(t,{title:'BAPE旗舰店-智慧商城'});
+  await openMerchant(get('merchant'));
+  const ack=Promise.withResolvers(),stop=Promise.withResolvers();
+  const run=chrome.scripting.executeScript;
+  chrome.scripting.executeScript=async args=>{
+    ack.resolve();
+    await stop.promise;
+    return run(args);
+  };
+  const pending=get('inspect').onclick();
+  await ack.promise;
+  assert.equal(get('merchant').dataset.activePlatform,'智慧商城');
+  stop.resolve();
+  await pending;
+  assert.equal(state.scripts.length,1);
+  assert.equal(get('merchant').dataset.activePlatform,undefined);
+});
+
+test('扩展选项解除登记仍要求本人确认，取消不发送，确认只作用于当前登记',async t=>{
+  const {window,state,actions}=await openPage(t);
+  const dialog=window.document.querySelector('dialog');
+  dialog.showModal=()=>{dialog.open=true;};
+  const choose=value=>{
+    actions().find(button=>button.textContent==='解除登记').click();
+    assert.equal(dialog.open,true);
+    assert.match(dialog.textContent,/模拟设备/);
+    dialog.open=false;
+    dialog.returnValue=value;
+    dialog.onclose();
+  };
+  choose('cancel');
+  assert.deepEqual(state.messages.map(m=>m.action),['view']);
+  choose('confirm');
+  await settled();
+  assert.deepEqual(state.messages.slice(1),[{action:'revoke',handle:'device-1'}]);
 });

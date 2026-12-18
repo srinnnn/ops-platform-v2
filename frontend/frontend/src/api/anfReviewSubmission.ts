@@ -1,3 +1,4 @@
+import {verifyActivity} from './anfPreflight';
 import {ApiError} from './core';
 import {expiredAnfExecution} from './anfReviewExpiry';
 import {anfScopeQuery, requestAnf, type AnfInspection} from './anfReview';
@@ -202,7 +203,7 @@ function uncertainDispatch(error:unknown):error is ApiError {
 
 // Core can accept a dispatch several seconds before P4 stores the execution ID.
 // Confirm the original key once, then only read the same task. No write is retried.
-async function confirmBrowserDispatch(journal:AnfSubmission, signal:AbortSignal):Promise<AnfTask> {
+async function confirmBrowserDispatch(journal:AnfSubmission, signal:AbortSignal, recoverSetup=false):Promise<AnfTask> {
   if (!journal.task_id || journal.execution_device!=='browser' ||
       !(journal.scheduled_for ? journal.attempted.schedule : journal.attempted.dispatch)) throw storageError();
   const deadline = new AbortController();
@@ -225,11 +226,40 @@ async function confirmBrowserDispatch(journal:AnfSubmission, signal:AbortSignal)
           assertMatched(original,journal);
           previous = original;
         }
-        const task = await readAnfTask(journal.scope,journal.task_id,reading);
+        const checkUnsent=recoverSetup && !previous.dispatch_issued_at && !previous.execution_id && previous.state==='PREPARED';
+        const task = checkUnsent ? await readAnfTask(journal.scope,journal.task_id,reading,true)
+          : await readAnfTask(journal.scope,journal.task_id,reading);
         check();
         assertMatched(task,journal);
         if (task.revision<previous.revision || previous.execution_id && task.execution_id!==previous.execution_id ||
             previous.schedule_id && task.schedule_id!==previous.schedule_id) throw new ApiError(200,'INVALID_RESPONSE');
+        if (checkUnsent && task.browser_handoff==='unsubmitted' && previous.revision===task.revision &&
+            task.file_archive.inputs.state==='VERIFIED' && previous.file_archive.inputs.state==='VERIFIED') {
+          await verifyActivity(journal.scope,journal.body.parameters.activity_id,reading);
+          check();
+          return await submitExecution(journal,reading);
+        }
+        // Only an explicit return to the original submission can reconcile an
+        // interrupted handoff. Both authoritative reads must identify the same
+        // frozen setup. P4 rejects changed settings before contacting Core.
+        if (recoverSetup && task.browser_handoff==='pending' && previous.browser_handoff==='pending' &&
+            !task.schedule_rejection && !previous.schedule_rejection &&
+            previous.execution_id===task.execution_id && previous.schedule_id===task.schedule_id &&
+            task.dispatch_issued_at && task.dispatch_issued_at===previous.dispatch_issued_at &&
+            task.file_archive.inputs.state==='VERIFIED' && previous.file_archive.inputs.state==='VERIFIED' &&
+            (journal.scheduled_for ? task.scheduled_for===previous.scheduled_for && !!task.scheduled_for &&
+              (task.state==='UNKNOWN' && !task.execution_id || !!task.execution_id &&
+              (task.state==='SCHEDULED' && task.schedule_status==='SCHEDULED' || task.state==='QUEUED' && task.schedule_status==='DISPATCHED'))
+              : !task.execution_id && task.state==='PREPARED')) {
+          const issued=Date.parse(task.scheduled_for??task.dispatch_issued_at);
+          if (!Number.isFinite(issued) || issued+7200000<=Date.now()) throw dispatchPending();
+          check();
+          return await submitExecution(journal,reading);
+        }
+        if (task.browser_handoff==='pending' && !task.schedule_rejection && !['BLOCKED','CANCELLED'].includes(task.state)) {
+          previous = task;
+          continue;
+        }
         if (task.execution_id || task.schedule_rejection) {
           observe(journal,task);
           return task;
@@ -255,11 +285,14 @@ async function confirmBrowserDispatch(journal:AnfSubmission, signal:AbortSignal)
 
 async function submitExecution(journal:AnfSubmission,signal:AbortSignal):Promise<AnfTask> {
   if (!journal.task_id) throw storageError();
+  const metadata=journal.execution_device==='browser' ? readAnfTaskMetadata(journal.scope,journal.key) : null;
+  if(journal.execution_device==='browser' && !metadata) throw storageError();
+  const config=metadata?[{display_name:metadata.name.display_name,notification:metadata.notification?.preference??null}] as const:[] as const;
   let task:AnfTask;
   try {
     task = journal.scheduled_for
-      ? await scheduleAnfTask(journal.scope,journal.task_id,journal.scheduled_for,signal)
-      : await dispatchAnfTask(journal.scope,journal.task_id,signal);
+      ? await scheduleAnfTask(journal.scope,journal.task_id,journal.scheduled_for,signal,...config)
+      : await dispatchAnfTask(journal.scope,journal.task_id,signal,...config);
   } catch (error) {
     if (journal.execution_device!=='browser' || signal.aborted || !uncertainDispatch(error) || error.outcome!=='UNKNOWN') throw error;
     return confirmBrowserDispatch(journal,signal);
@@ -272,7 +305,7 @@ async function submitExecution(journal:AnfSubmission,signal:AbortSignal):Promise
 }
 
 export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: AbortSignal, expectedKey:string,
-  waitForOriginal: (receipt:Promise<AnfTask>)=>Promise<AnfTask> = receipt=>receipt, recoveringFreeze?: AnfSubmission): Promise<AnfTask> {
+  waitForOriginal: (receipt:Promise<AnfTask>)=>Promise<AnfTask> = receipt=>receipt, recoveringFreeze?: AnfSubmission, explicit=true): Promise<AnfTask> {
   return exclusive(scope, async () => {
     let journal = getPendingAnfSubmission(scope,expectedKey); if (!journal||journal.key!==expectedKey) throw storageError();
     if (recoveringFreeze && anfCanonical(journal) !== anfCanonical(recoveringFreeze)) throw storageError();
@@ -280,7 +313,7 @@ export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: A
     if (anfCanonical(source) !== anfCanonical(journal.file)) throw new Error('所选文件与原任务不一致，请选择同一份原表。');
     signal.throwIfAborted();
     if (journal.execution_device==='browser' && !journal.execution_id && (journal.attempted.dispatch || journal.attempted.schedule)) {
-      return confirmBrowserDispatch(journal,signal);
+      return confirmBrowserDispatch(journal,signal,explicit);
     }
     let task: AnfTask;
     if (recoveringFreeze) {
@@ -321,6 +354,8 @@ export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: A
       task = await createAnfTask(scope, journal.body, journal.key, signal);
       journal = observe(journal, task);
     }
+    if (task.execution_id && task.browser_handoff==='pending' && journal.scheduled_for)
+      return confirmBrowserDispatch(journal,signal,explicit);
     if (task.execution_id) return task;
     if (task.file_archive.inputs.state !== 'VERIFIED') {
       if (journal.attempted.upload || task.file_archive.inputs.state !== 'NOT_STAGED' || task.file_archive.inputs.files.length || task.state !== 'AWAITING_ORIGINAL') throw unknown();
@@ -450,10 +485,24 @@ async function reconcileLocked(journal:AnfSubmission,signal:AbortSignal):Promise
       const task = await readAnfTask(scope,journal.task_id,signal);
       signal.throwIfAborted();
       assertMatched(task,journal);
+      if (journal.execution_device==='browser' && !journal.execution_id && !original.execution_id && !task.execution_id &&
+          original.browser_handoff==='expired' && task.browser_handoff==='expired' && original.revision===task.revision &&
+          original.dispatch_issued_at===task.dispatch_issued_at && original.scheduled_for===task.scheduled_for &&
+          original.file_archive.inputs.state==='VERIFIED' && task.file_archive.inputs.state==='VERIFIED') {
+        archiveLocked(journal);
+        return 'clear';
+      }
       if (!task.execution_id || task.revision < original.revision ||
           original.execution_id && task.execution_id !== original.execution_id ||
           original.schedule_id && task.schedule_id !== original.schedule_id ||
           anfCanonical(getPendingAnfSubmission(scope,journal.key)) !== anfCanonical(journal)) return 'unknown';
+      if (task.browser_handoff==='registered' && journal.execution_device==='browser' &&
+          original.browser_handoff==='registered' && original.execution_id===task.execution_id) {
+        // The authenticated worker already owns the original. The journal only
+        // protects incomplete submissions and must not block the next activity.
+        archiveLocked(journal.phase==='COMPLETE'?journal:observe(journal,task));
+        return 'clear';
+      }
       const expired=task.state==='QUEUED' && await expiredAnfExecution(scope,task.task_id,task.execution_id,signal);
       signal.throwIfAborted();
       if (expired || ['FAILED','CANCELLED','COMPLETED','INCOMPLETE','SUCCEEDED','BLOCKED'].includes(task.state)) {
@@ -461,6 +510,7 @@ async function reconcileLocked(journal:AnfSubmission,signal:AbortSignal):Promise
         archiveLocked(journal.phase === 'COMPLETE' ? journal : observe(journal,task));
         return 'clear';
       }
+      if (task.browser_handoff==='pending') return 'unknown';
       if (task.state === 'QUEUED' || task.state === 'SCHEDULED') return 'queued';
       return ['CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','UPLOAD_PENDING','VALIDATING','ARCHIVE_PENDING']
         .includes(task.state) ? 'active' : 'unknown';

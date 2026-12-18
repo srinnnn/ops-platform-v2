@@ -28,7 +28,9 @@ export type AnfPreview = Metadata & {preparation?: AnfPreparation; preview_sha25
   additive_checked: boolean};
 export type AnfArchiveFile = {object_id: string; role: string; name: string; mime: string; size: number; sha256: string; operation_id: string; file_id: string | null};
 type ArchivePhase = {state: 'NOT_STAGED' | 'PENDING' | 'VERIFIED'; files: AnfArchiveFile[]};
+export type BrowserSetup = {display_name:string; notification:import('./taskNotifications').NotificationPreference|null};
 export type AnfTask = {
+  browser_handoff?: 'pending'|'registered'|'expired'|'unsubmitted';
   execution_device?: 'browser';
   task_id: string; employee_id: string; brand_id: string; application_id: typeof anfApplication; shop_id: string;
   brand: 'ANF' | 'HCO'; tool: 'anf'; operation: 'activity_review'; execution_contract: typeof anfContract; pilot: 1;
@@ -448,6 +450,12 @@ export function validateAnfTask(value: unknown, scope: AnfScope, taskId?: string
     !sha(value.standard_sha256) || !count(value.revision) || value.revision < 1 ||
     !['AWAITING_ORIGINAL', 'PREPARED', 'SCHEDULED', 'BLOCKED', 'QUEUED', 'CLAIMED', 'RUNNING', 'WAITING_FOR_USER', 'AUTH_EXPIRED', 'UPLOAD_PENDING', 'VALIDATING', 'ARCHIVE_PENDING', 'UNKNOWN', 'COMPLETED', 'INCOMPLETE', 'SUCCEEDED', 'FAILED', 'CANCELLED'].includes(value.state as string) ||
     value.execution_device !== undefined && value.execution_device !== 'browser' ||
+    value.browser_handoff!==undefined && (value.execution_device!=='browser' ||
+      (value.browser_handoff!=='pending' && value.browser_handoff!=='registered' && value.browser_handoff!=='expired' && value.browser_handoff!=='unsubmitted') ||
+      value.browser_handoff==='unsubmitted' && (value.state!=='PREPARED'||value.execution_id!==undefined||
+        value.dispatch_issued_at!==undefined||value.scheduled_for!==undefined) ||
+      value.browser_handoff==='expired' && (value.state!=='UNKNOWN'||value.execution_id!==undefined||!value.dispatch_issued_at) ||
+      value.browser_handoff==='registered' && !id(value.execution_id)) ||
     value.execution_id !== undefined && !id(value.execution_id) || value.dispatch_issued_at !== undefined && (typeof value.dispatch_issued_at !== 'string' || !Number.isFinite(Date.parse(value.dispatch_issued_at))) ||
     !record(value.file_archive) || !['PENDING', 'VERIFIED'].includes(value.file_archive.state as string) || !archivePhase(value.file_archive.inputs) || !archivePhase(value.file_archive.output)) throw invalid();
   try {
@@ -467,9 +475,9 @@ export function validateAnfTask(value: unknown, scope: AnfScope, taskId?: string
   } catch {throw invalid();}
   return value as AnfTask;
 }
-export async function readAnfTask(scope: AnfScope, taskId: string, signal: AbortSignal): Promise<AnfTask> {
+export async function readAnfTask(scope: AnfScope, taskId: string, signal: AbortSignal, checkSetup=false): Promise<AnfTask> {
   assertAnfScope(scope); if (!id(taskId) || taskId.length > 128) throw inputError();
-  return validateAnfTask(await request('tasks/' + encodeURIComponent(taskId), signal), scope, taskId);
+  return validateAnfTask(await request('tasks/' + encodeURIComponent(taskId)+(checkSetup?'?check_browser_setup=1':''), signal), scope, taskId);
 }
 export async function lookupAnfPreparation(scope: AnfScope, key: string, signal: AbortSignal): Promise<AnfTask | null> {
   const params = query(scope); if (!id(key)) throw inputError(); params.set('idempotency_key', key);
@@ -494,15 +502,16 @@ export async function uploadAnfOriginal(scope: AnfScope, taskId: string, file: F
   return writeTask(await request('tasks/' + encodeURIComponent(taskId) + '/original', signal,
     {method: 'PUT', body: file, timeoutMs: 180000, headers: {'Content-Type': 'application/octet-stream', 'X-P4-Filename': encodeURIComponent(file.name)}}), scope, taskId);
 }
-export async function dispatchAnfTask(scope: AnfScope, taskId: string, signal: AbortSignal): Promise<AnfTask> {
+export async function dispatchAnfTask(scope: AnfScope, taskId: string, signal: AbortSignal, setup?:BrowserSetup): Promise<AnfTask> {
   assertAnfScope(scope); if (!id(taskId) || taskId.length > 128) throw inputError();
-  return writeTask(await request('tasks/' + encodeURIComponent(taskId) + '/dispatch', signal, {method: 'POST'}), scope, taskId);
+  return writeTask(await request('tasks/' + encodeURIComponent(taskId) + '/dispatch', signal, {method: 'POST',
+    ...(setup?{headers:{'Content-Type':'application/json'},body:JSON.stringify({browser_setup:setup})}:{})}), scope, taskId);
 }
-export async function scheduleAnfTask(scope:AnfScope,taskId:string,dueAt:string,signal:AbortSignal):Promise<AnfTask> {
+export async function scheduleAnfTask(scope:AnfScope,taskId:string,dueAt:string,signal:AbortSignal,setup?:BrowserSetup):Promise<AnfTask> {
   assertAnfScope(scope);if(!id(taskId)||taskId.length>128)throw inputError();
   const due=normalizeAnfSchedule(dueAt);
   const task=writeTask(await request('tasks/'+encodeURIComponent(taskId)+'/schedule',signal,
-    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({due_at:due})}),scope,taskId);
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({due_at:due,browser_setup:setup})}),scope,taskId);
   if(!task.schedule_id||!task.execution_id||!task.scheduled_for||normalizeAnfSchedule(task.scheduled_for)!==due)
     throw new ApiError(200,'INVALID_RESPONSE','','UNKNOWN');
   return task;

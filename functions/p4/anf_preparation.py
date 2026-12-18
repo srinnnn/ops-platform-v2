@@ -331,6 +331,146 @@ def compare_preview(entry, codes):
     return sheets
 
 
+def browser_scope(scope):
+    from .pilot import AF_HCO_PROFILE_SCOPES
+    if (scope['brand_id'], scope['shop_id']) != AF_HCO_PROFILE_SCOPES.get(scope['brand']):
+        raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
+
+def checked_entry(workspace, task, owner, scope, ref, *, formal=False):
+    from .pilot import af_hco_review_task
+    if (not af_hco_review_task(task) or task['employee_id'] != owner
+            or task['task_id'] != ref.preparation_id or not task.get('_preparation_key')
+            or any(task.get(k) != v for k, v in scope.items())):
+        raise HTTPException(404, 'TASK_NOT_FOUND')
+    if formal:
+        if (task.get('preparation_state') != 'FROZEN' or task.get('execution_device') != 'browser'
+                or not task.get('execution_id') or task['parameters'].get('activity_id') != ref.activity_id):
+            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    elif task.get('preparation_state') != 'DRAFT':
+        raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
+    if workspace.state.snapshot(task)['inputs']['state'] != 'VERIFIED':
+        raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
+    entries = [v for v in task.get('_preparation_results', {}).values()
+               if v['result'].get('preview_sha256') == ref.preview_sha256 and v.get('parsed')]
+    if not valid_preview(task, scope, entries, ref.preview_sha256):
+        raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
+    return entries[0]
+
+def register_browser(workspace, current, owner, scope, body):
+    if (current.get('execution_device') != 'browser' or body.execution_id != current.get('execution_id')
+            or current.get('preparation_state') != 'FROZEN' or not current.get('dispatch_issued_at')
+            or current.get('scheduled_for') and not current.get('schedule_id')):
+        raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    job = current.get('_browser_job')
+    if job and job.get('execution_id') != body.execution_id:
+        raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    if not job and current['state'] not in ('QUEUED', 'SCHEDULED'):
+        raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    previews = current.get('_preparation_results', {})
+    if len(previews) != 1:
+        raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
+    binding = CreateJob(preparation_id=body.preparation_id, preview_sha256=next(iter(previews)),
+                        activity_id=current['parameters']['activity_id'], task_name=body.task_name)
+    entry = checked_entry(workspace, current, owner, scope, binding, formal=True)
+    transition_job(current, 'create', binding, entry)
+    if not job:
+        # Keep the queue alive until the same deadline as CoreReviewDevices.envelope.
+        start = current.get('scheduled_for') or current['dispatch_issued_at']
+        current['_browser_job'].update(execution_id=body.execution_id,
+            expires_at=int(datetime.fromisoformat(start.replace('Z', '+00:00')).timestamp()) + 7200)
+
+class BrowserNotification(BaseModel, extra='forbid', strict=True):
+    enabled: Literal[True]
+    kind: Literal['person', 'group']
+    recipient_id: str = Field(max_length=64)
+    include_result: Literal[True] = None
+    additional_recipient_ids: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=19)
+    remind_at: str = Field(default=None, max_length=64)
+
+
+class BrowserSetup(BaseModel, extra='forbid', strict=True):
+    display_name: str = Field(min_length=1, max_length=90, pattern=r'^[^\p{Cc}]+$')
+    notification: BrowserNotification | None
+
+
+class BrowserDispatch(BaseModel, extra='forbid', strict=True):
+    browser_setup: BrowserSetup
+
+
+def authorize_setup(workspace, request, task, setup):
+    if setup is None:
+        if task.get('_browser_setup_digest'):
+            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+        if task.get('execution_device') == 'browser' and not task.get('execution_id'):
+            raise HTTPException(409, 'BROWSER_SETUP_REQUIRED')
+        return
+    from .pilot import af_hco_review_task
+    if (not af_hco_review_task(task) or task.get('execution_device') != 'browser'
+            or task.get('preparation_state') != 'FROZEN' or setup.display_name != setup.display_name.strip()):
+        raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    browser_scope(task)
+    for action in ('view', 'file.upload'):
+        workspace.owned(request, task['task_id'], action)
+
+
+def setup_deadline(task):
+    start = task.get('scheduled_for') or task['dispatch_issued_at']
+    return datetime.fromisoformat(start.replace('Z', '+00:00')).timestamp() + 7200
+
+
+def expired_setup(workspace, request, task):
+    # The deadline alone cannot settle an unknown write. Only an authorized,
+    # matching Core receipt (or proven absence) can release a local journal.
+    if (not task.get('_browser_setup_digest') or task.get('execution_id') or task.get('_browser_job')
+            or task.get('_schedule_attempted') is False or setup_deadline(task) > time()):
+        return False
+    devices = workspace.authority.devices(task['brand_id'], task['application_id'])
+    with devices.session(request) as client:
+        response = client.get('my-review-executions/' + task['task_id'], params={
+            'brand_id': task['brand_id'], 'application_id': task['application_id']})
+        try:
+            data = response.json()
+            if response.status_code == 404:
+                return data['error']['code'] == 'RESOURCE_NOT_FOUND'
+            return (response.status_code == 200 and data['task_id'] == task['task_id']
+                    and data['source_application'] == 'ops-p4-review'
+                    and isinstance(data['execution_id'], str) and bool(data['execution_id'])
+                    and data['dispatch_state'] == 'EXPIRED')
+        except (KeyError, TypeError, ValueError):
+            return False
+
+
+def bind_setup(task, setup, *, correcting=False):
+    previous = task.get('_browser_setup_digest')
+    if setup is None:
+        if previous:
+            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+        return
+    # Match Go encoding/json's HTML and JavaScript escapes in the Core binding.
+    encoded = canonical(setup.model_dump(exclude_unset=True))
+    for char in '<>&\u2028\u2029':
+        encoded = encoded.replace(char.encode(), ('\\u%04x' % ord(char)).encode())
+    signature = sha256(encoded).hexdigest()
+    if previous and not task.get('execution_id') and not correcting:
+        if setup_deadline(task) <= time():
+            raise HTTPException(409, 'BROWSER_JOB_EXPIRED')
+    if previous != signature and (task.get('dispatch_issued_at') or task.get('execution_id')):
+        if not (correcting and previous and not task.get('execution_id') and task.get('_schedule_attempted') is False):
+            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
+    task['_browser_setup_digest'] = signature
+
+
+def finish_setup(workspace, task, setup):
+    if setup is None:
+        return
+    bind_setup(task, setup)
+    if task.get('_browser_job') or task['state'] in ('CANCELLED', 'BLOCKED'):
+        return
+    scope = {k: task[k] for k in ('brand_id', 'application_id', 'brand', 'shop_id')}
+    body = RegisterJob(preparation_id=task['task_id'], execution_id=task['execution_id'], task_name=setup.display_name)
+    register_browser(workspace, task, task['employee_id'], scope, body)
+
+
 def register_anf_preparation(app, workspace, Sheet):
     # Reuse the existing request model to keep filter column semantics identical.
     class FilterValues(Sheet):
@@ -593,35 +733,10 @@ def register_anf_preparation(app, workspace, Sheet):
         workspace.state.mutate(tid, record)
         return result
 
-    def browser_scope(scope):
-        from .pilot import AF_HCO_PROFILE_SCOPES
-        if (scope['brand_id'], scope['shop_id']) != AF_HCO_PROFILE_SCOPES.get(scope['brand']):
-            raise HTTPException(409, 'BROWSER_CAPTURE_MISMATCH')
-
-    def checked_entry(task, owner, scope, ref, *, formal=False):
-        from .pilot import af_hco_review_task
-        if (not af_hco_review_task(task) or task['employee_id'] != owner
-                or task['task_id'] != ref.preparation_id or not task.get('_preparation_key')
-                or any(task.get(k) != v for k, v in scope.items())):
-            raise HTTPException(404, 'TASK_NOT_FOUND')
-        if formal:
-            if (task.get('preparation_state') != 'FROZEN' or task.get('execution_device') != 'browser'
-                    or not task.get('execution_id') or task['parameters'].get('activity_id') != ref.activity_id):
-                raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
-        elif task.get('preparation_state') != 'DRAFT':
-            raise HTTPException(409, 'PREPARATION_ALREADY_FROZEN')
-        if workspace.state.snapshot(task)['inputs']['state'] != 'VERIFIED':
-            raise HTTPException(409, 'ORIGINAL_RECEIPT_REQUIRED')
-        entries = [v for v in task.get('_preparation_results', {}).values()
-                   if v['result'].get('preview_sha256') == ref.preview_sha256 and v.get('parsed')]
-        if not valid_preview(task, scope, entries, ref.preview_sha256):
-            raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
-        return entries[0]
-
     def authorized_preview(request, owner, scope, ref):
         browser_scope(scope)
         task = preparation_task(request, ref.preparation_id, owner, scope)
-        return checked_entry(task, owner, scope, ref)
+        return checked_entry(workspace, task, owner, scope, ref)
 
     def job_action(request, allowed):
         headers = request.headers.getlist('x-anf-job')
@@ -655,29 +770,6 @@ def register_anf_preparation(app, workspace, Sheet):
             view['scheduled_for'] = task['scheduled_for']
         return view
 
-    def register(current, owner, scope, body):
-        if (current.get('execution_device') != 'browser' or body.execution_id != current.get('execution_id')
-                or current.get('preparation_state') != 'FROZEN' or not current.get('dispatch_issued_at')
-                or current.get('scheduled_for') and not current.get('schedule_id')):
-            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
-        job = current.get('_browser_job')
-        if job and job.get('execution_id') != body.execution_id:
-            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
-        if not job and current['state'] not in ('QUEUED', 'SCHEDULED'):
-            raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
-        previews = current.get('_preparation_results', {})
-        if len(previews) != 1:
-            raise HTTPException(409, 'PREVIEW_BINDING_MISMATCH')
-        binding = CreateJob(preparation_id=body.preparation_id, preview_sha256=next(iter(previews)),
-                            activity_id=current['parameters']['activity_id'], task_name=body.task_name)
-        entry = checked_entry(current, owner, scope, binding, formal=True)
-        transition_job(current, 'create', binding, entry)
-        if not job:
-            # Keep the queue alive until the same deadline as CoreReviewDevices.envelope.
-            start = current.get('scheduled_for') or current['dispatch_issued_at']
-            current['_browser_job'].update(execution_id=body.execution_id,
-                expires_at=int(datetime.fromisoformat(start.replace('Z', '+00:00')).timestamp()) + 7200)
-
     def write_job(request, owner, scope, raw, action):
         browser_scope(scope)
         try:
@@ -690,7 +782,7 @@ def register_anf_preparation(app, workspace, Sheet):
             # Repeat the binding check on every Core revision retry, so a
             # concurrent employee freeze and a browser claim cannot both win.
             if action == 'register':
-                register(current, owner, scope, body)
+                register_browser(workspace, current, owner, scope, body)
             else:
                 job = current.get('_browser_job') or {}
                 formal = bool(job.get('execution_id'))
@@ -703,7 +795,7 @@ def register_anf_preparation(app, workspace, Sheet):
                         gate = scheduled_view(request, owner, scope, job, current)
                         if gate['status'] != 'QUEUED' or 'scheduled_for' in gate:
                             raise HTTPException(409, 'BROWSER_JOB_NOT_DISPATCHED')
-                entry = checked_entry(current, owner, scope, body, formal=formal)
+                entry = checked_entry(workspace, current, owner, scope, body, formal=formal)
                 transition_job(current, action, body, entry)
                 if formal:
                     # The capture is complete, but it does not certify all promotion rules.
@@ -737,7 +829,7 @@ def register_anf_preparation(app, workspace, Sheet):
             ref = JobBinding(preparation_id=ids[0], preview_sha256=job['preview_sha256'], activity_id=job['activity_id'])
             if job.get('execution_id') != task.get('execution_id'):
                 raise HTTPException(409, 'BROWSER_JOB_CONFLICT')
-            checked_entry(task, owner, scope, ref, formal='execution_id' in job)
+            checked_entry(workspace, task, owner, scope, ref, formal='execution_id' in job)
             view = scheduled_view(request, owner, scope, job, task)
             claims = request.headers.getlist('x-anf-claim')
             if claims and (len(claims) != 1 or not re.fullmatch(r'[a-f0-9]{32}', claims[0])

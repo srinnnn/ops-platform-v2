@@ -60,7 +60,7 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_nespresso_binding", "_nespresso_pending_capture", "_rituals_index", "_chrome_coupon_binding", "_chrome_coupon_stop", "coupon_review_closed", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_browser_setup_digest", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_nespresso_binding", "_nespresso_pending_capture", "_rituals_index", "_chrome_coupon_binding", "_chrome_coupon_stop", "coupon_review_closed", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "aape", "rituals", "nespresso") else {}),
@@ -69,6 +69,10 @@ def public_task(task, archive):
         result["batch_id"] = task["parameters"]["pdf_confirmation"]["batch_id"]
         if state == "PREPARED" and not task.get("pdf_confirmation_sha256"):
             result["state"] = "AWAITING_ORIGINAL"
+    if task.get("_browser_setup_digest"):
+        job = task.get("_browser_job") or {}
+        result["browser_handoff"] = ("registered" if task.get("execution_id")
+                                     and task["execution_id"] == job.get("execution_id") else "pending")
     rejection = public_schedule_rejection(task)
     if rejection is not None:
         result['schedule_rejection'] = rejection

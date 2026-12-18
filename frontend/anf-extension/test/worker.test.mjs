@@ -27,7 +27,7 @@ function indexedStorage() {
   };
 }
 
-test('worker restores a missing 30-second alarm and only accepts trusted popup controls', async t => {
+test('worker restores a missing 30-second alarm and only accepts top-level extension options controls', async t => {
   const listeners = {}, tabs = [], alarms = new Map(), calls = [];
   const listen = event => ({ addListener: listener => { listeners[event] = listener; } });
   const getURL = name => 'chrome-extension://fixture/' + name;
@@ -49,14 +49,18 @@ test('worker restores a missing 30-second alarm and only accepts trusted popup c
     return { url, status: 404, text: async () => JSON.stringify({ error: { code: 'DEVICE_BINDING_NOT_READY' } }) };
   });
   await import('../extension/worker.mjs');
-  const sender = { id: 'fixture', url: getURL('popup.html') };
+  const url = getURL(manifest.options_ui.page);
+  const sender = { id: 'fixture', url, frameId: 0, tab: {id: 1, url} };
   const command = (action, handle) => new Promise(resolve => {
     assert.equal(listeners.message({ action, handle }, sender, resolve), true);
   });
   listeners.install();
   assert.equal((await command('view')).mode, 'empty');
   assert.equal(alarms.size, 0);
-  for (const rogue of [{ ...sender, id: 'another' }, { ...sender, url: 'https://untrusted.invalid/' }])
+  for (const rogue of [{ ...sender, id: 'another' }, { ...sender, url: 'https://untrusted.invalid/' },
+    { ...sender, frameId: 1 }, { ...sender, tab: undefined }, { ...sender, url: getURL('popup.html') },
+    { ...sender, tab: {id: 1, url: 'https://untrusted.invalid/'} },
+    { ...sender, tab: {...sender.tab, pendingUrl: 'https://untrusted.invalid/'} }])
     assert.equal(listeners.message({ action: 'connect' }, rogue, assert.fail), false);
   assert.equal(listeners.message({ action: 'tick' }, sender, assert.fail), false);
   assert.equal(listeners.message({ action: 'connect' }, { ...sender, tab: { id: 1 } }, assert.fail), false);

@@ -1,3 +1,4 @@
+vi.mock('../api/anfPreflight',()=>({verifyActivity:vi.fn(async()=>{})}));
 import React from 'react';
 import {webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';

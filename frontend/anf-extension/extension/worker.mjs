@@ -46,7 +46,9 @@ chrome.runtime.onInstalled.addListener(wake);
 chrome.alarms.onAlarm.addListener(event => { if (event.name === alarm) wake(); });
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const { action, handle } = message ?? {};
-  if (sender.tab || sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html') ||
+  const options = chrome.runtime.getURL('options.html');
+  if (sender.id !== chrome.runtime.id || sender.url !== options || sender.frameId !== 0 ||
+      !Number.isInteger(sender.tab?.id) || sender.tab.url !== options || sender.tab.pendingUrl ||
       !['view', 'cancel', 'connect', 'check', 'pause', 'resume', 'revoke', 'clear'].includes(action)) return false;
   void update(action, handle).then(reply);
   return true;

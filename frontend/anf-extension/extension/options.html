@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>员工数字工作站 · 扩展选项</title>
+  <link rel="stylesheet" href="options.css">
+  <script src="device-popup.js" defer></script>
+  <script src="merchant-popup.mjs" type="module"></script>
+</head>
+<body>
+  <header class="row"><h1>员工数字工作站</h1><span>上海测试环境</span></header>
+  <main>
+    <section id="device" aria-label="浏览器接单">
+      <div aria-live="polite">
+        <h2 id="title">正在核实设备连接</h2>
+        <p id="device-task" hidden></p>
+        <p id="detail"></p>
+        <a id="login" hidden href="https://innoadmin.innourl.cn/inno/bonus.php?from=pre" rel="noopener noreferrer" target="_blank">打开 Rapido 后台登录</a>
+      </div>
+      <dl id="device-info" hidden>
+        <div class="row"><dt>设备名称</dt><dd id="name"></dd></div>
+        <div class="row"><dt>登记范围</dt><dd id="device-scope"></dd></div>
+        <div class="row"><dt>最近连接</dt><dd id="heartbeat"></dd></div>
+        <div class="row"><dt>登记到期</dt><dd id="expires"></dd></div>
+      </dl>
+      <div id="actions"></div>
+    </section>
+    <details id="merchant">
+      <summary>商家网站授权与检查</summary>
+      <p>请把商家页放在另一个 Chrome 窗口的最前面，同一网站只保留一个前台页面。</p>
+      <label for="channel">选择商家页面对应的业务</label>
+      <select id="channel"></select>
+      <p id="domain"></p>
+      <button id="inspect">授权并检查商家页</button>
+      <button id="forget" hidden>撤销此网站权限</button>
+      <button id="preview" hidden>只读预览销售价</button>
+      <button id="stop-preview" hidden>停止预览</button>
+      <p id="feedback" role="status"></p>
+    </details>
+  </main>
+  <dialog aria-labelledby="confirm-title" aria-describedby="confirm">
+    <h2 id="confirm-title">解除登记？</h2>
+    <p id="confirm"></p>
+    <form method="dialog"><button value="cancel">取消</button><button class="danger" value="confirm">解除登记</button></form>
+  </dialog>
+</body>
+</html>

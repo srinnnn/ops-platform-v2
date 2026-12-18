@@ -175,25 +175,29 @@ func (a *App) putExecutionDisplayName(tx *gorm.DB, r *http.Request, p Principal)
 		return nil, fail("EXECUTION_DISPLAY_NAME_MIGRATION_REQUIRED", 503)
 	}
 	return idem(tx, p, r.Header.Get("Idempotency-Key"), "execution-display-name:update:"+ex.ID, input, func() (any, error) {
-		var row executionDisplayName
-		err := lock(tx).Take(&row, "execution_id = ?", ex.ID).Error
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return persistExecutionDisplayName(tx, p, ex, app, value)
+	})
+}
+
+func persistExecutionDisplayName(tx *gorm.DB, p Principal, ex Execution, app Application, value string) (any, error) {
+	var row executionDisplayName
+	err := lock(tx).Take(&row, "execution_id = ?", ex.ID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if err == nil && row.DisplayName == value {
+		return row, nil
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		row = executionDisplayName{ExecutionID: ex.ID, DisplayName: value, Revision: 1, UpdatedAt: now()}
+		if err := tx.Create(&row).Error; err != nil {
 			return nil, err
 		}
-		if err == nil && row.DisplayName == value {
-			return row, nil
+	} else {
+		row.DisplayName, row.Revision, row.UpdatedAt = value, row.Revision+1, now()
+		if err := tx.Model(&executionDisplayName{}).Where("execution_id = ?", ex.ID).Updates(map[string]any{"display_name": row.DisplayName, "revision": row.Revision, "updated_at": row.UpdatedAt}).Error; err != nil {
+			return nil, err
 		}
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			row = executionDisplayName{ExecutionID: ex.ID, DisplayName: value, Revision: 1, UpdatedAt: now()}
-			if err := tx.Create(&row).Error; err != nil {
-				return nil, err
-			}
-		} else {
-			row.DisplayName, row.Revision, row.UpdatedAt = value, row.Revision+1, now()
-			if err := tx.Model(&executionDisplayName{}).Where("execution_id = ?", ex.ID).Updates(map[string]any{"display_name": row.DisplayName, "revision": row.Revision, "updated_at": row.UpdatedAt}).Error; err != nil {
-				return nil, err
-			}
-		}
-		return row, audit(tx, p, "execution.display-name.update", ex.BrandID, app.ID, "success", map[string]any{"execution_id": ex.ID, "revision": row.Revision})
-	})
+	}
+	return row, audit(tx, p, "execution.display-name.update", ex.BrandID, app.ID, "success", map[string]any{"execution_id": ex.ID, "revision": row.Revision})
 }

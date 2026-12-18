@@ -40,6 +40,18 @@ function same(b,j) {
 function tabMessage(id,message) {
   return chrome.tabs.sendMessage(id,message,{frameId:0});
 }
+async function preflight({requestId,brand,activityId}) {
+  const pages=await chrome.tabs.query({url:pioneer+'/*'});
+  for (const tab of pages) {
+    if (tab.discarded || tab.status==='loading') continue;
+    const check=await tabMessage(tab.id,{kind:'preflight',requestId,brand,activityId}).catch(()=>null);
+    if (!check) continue;
+    if (check.requestId!==requestId || check.brand!==brand || check.activityId!==activityId ||
+        !['MATCH','BRAND_MISMATCH','LOGIN_REQUIRED','UNVERIFIED'].includes(check.code)) return 'UNVERIFIED';
+    return check.code;
+  }
+  return 'PIONEER_REQUIRED';
+}
 async function rpc(task,op,extra={},verifyClaim=true) {
   if (task.detached) throw Error('中台登录已失效。');
   const {brand,activity_id,preparation_id,preview_sha256}=task.binding;
@@ -70,14 +82,30 @@ async function claim(task) {
   if ((await rpc(task,'get')).status!=='RUNNING') throw Error('未确认接单。');
 }
 async function findPioneer(task) {
+  task.pioneerId=undefined;
+  task.platformState='waiting';
   const pages=await chrome.tabs.query({url:pioneer+'/*'});
   for (const tab of pages) {
     if (tab.discarded || tab.status==='loading') continue;
     const reply=await tabMessage(tab.id,{kind:'check',brand:task.binding.brand,
       activityId:task.binding.activity_id}).catch(()=>null);
-    if (reply?.ready) return tab.id;
+    if (reply?.ready) {
+      task.pioneerId=tab.id;
+      task.platformState='connected';
+      return tab.id;
+    }
+    if (reply?.ready===false) task.platformState='signedOut';
     if (reply?.denied) throw Error(reply.message);
   }
+}
+function platforms(pages) {
+  if (!active?.confirmed || active.detached || active.control.signal.aborted || !active.platformState) return [];
+  const available=pages?.filter(tab=>!tab.discarded);
+  let state=active.platformState;
+  if (!available) state='unknown';
+  else if (!available.length) state='offline';
+  else if (state==='connected' && !available.some(tab=>tab.id===active.pioneerId && tab.status!=='loading')) state='waiting';
+  return [{name:'Pioneer',state}];
 }
 function status(task,stage,detail={}) {
   if (active!==task || task.detached) return;
@@ -104,6 +132,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       liveDesk().catch(()=>null),
       chrome.tabs.query({url:pioneer+'/*'}).catch(()=>null)
     ]).then(([id,pages])=>reply({...last,
+      platforms:platforms(pages),
       deskOnline:id===null ? undefined : id!==undefined,
       pioneerOpen:pages?.some(page=>!page.discarded)}));
     return true;
@@ -114,6 +143,14 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   if (!sender.tab || sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/')) return;
   const deskId=sender.tab.id;
+  if (m?.kind==='preflight') {
+    const {requestId,brand,activityId}=m;
+    if (typeof requestId!=='string' || !/^[a-f0-9]{32}$/.test(requestId) ||
+        !['ANF','HCO'].includes(brand) || typeof activityId!=='string' || !/^P\d{1,79}$/.test(activityId)) return;
+    const send=code=>reply({requestId,brand,activityId,code});
+    preflight(m).then(send,()=>send('UNVERIFIED'));
+    return true;
+  }
   if (m?.kind==='desk-expired') {
     activityGate.detach();
     reply({ok:true});

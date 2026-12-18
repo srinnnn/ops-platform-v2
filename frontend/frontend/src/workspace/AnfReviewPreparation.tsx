@@ -1,3 +1,4 @@
+import {verifyActivity} from '../api/anfPreflight';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {anfCanonical, anfMaxHeaderRow, describeAnfFile, prepareAnfWorkbook, inspectAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
   type AnfReadStage, type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
@@ -193,8 +194,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   }
 
   async function finishSubmission(source:File, journal:AnfSubmission, signal:AbortSignal):Promise<AnfTask> {
-    const resume=(current:AbortSignal,recoveringFreeze?:AnfSubmission)=>resumeAnfSubmission(
-      scope,source,current,journal.key,receipt=>waitForReceipt(receipt,current),recoveringFreeze);
+    const resume=(current:AbortSignal,recoveringFreeze?:AnfSubmission,explicit=false)=>resumeAnfSubmission(
+      scope,source,current,journal.key,receipt=>waitForReceipt(receipt,current),recoveringFreeze,explicit);
     if (journal.execution_device!=='browser'||!journal.task_id||!journal.preparation) return resume(signal);
     let previous=journal;
     for (;;) {
@@ -202,7 +203,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       browserSubmission.current=attempt;
       try {
         const recoveringFreeze=previous!==journal && previous.phase==='FREEZE_PENDING' ? previous : undefined;
-        const result=await resume(AbortSignal.any([signal,attempt.signal]),recoveringFreeze);
+        const result=await resume(AbortSignal.any([signal,attempt.signal]),recoveringFreeze,previous===journal);
         while (permissionCheck.current) await permissionCheck.current;
         signal.throwIfAborted();
         return result;
@@ -389,13 +390,17 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     onSaveTemplate(structuredClone(value));
   }
 
-  async function checkBeforeDispatch(signal:AbortSignal) {
+  async function checkBeforeDispatch(signal:AbortSignal, plugin=browser) {
     const receipts=await waitForReceipt(openOperations(scope.employee_id,signal),signal).catch(cause=>{
       signal.throwIfAborted();
       if (cause instanceof ApiError && (cause.status===401 || cause.status===403)) throw cause;
       throw new Error('暂时无法核对上次操作，本次未派发。请保留原表，稍后再试。');
     });
-    if (receipts.some(receiptOccupiesGate)) throw new Error(beforeDispatch);
+    // Core locks and verifies the live grant again in the transaction that saves the task.
+    if (receipts.some(row=>receiptOccupiesGate(row) && !(plugin && row.operation_type==='employee.grant.create' &&
+      row.state==='COMMITTED' && row.acknowledgement_state==='UNACKNOWLEDGED' &&
+      row.available_acknowledgement_mode==='OBJECT_VERIFIED' && row.result_ref?.type==='grant' &&
+      Boolean(row.result_ref.employee_id)))) throw new Error(beforeDispatch);
     if ((getPendingAnfSubmission(scope,submissionKey.current)?.key??null)!==submissionKey.current)
       throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
   }
@@ -406,7 +411,15 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     if((journal?.key??null)!==submissionKey.current)throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
     const resuming=journal && (journal.execution_id || journal.attempted.dispatch || journal.attempted.schedule);
     // Recover an existing dispatch through its original receipt, even if it occupies the gate.
-    if (!resuming) await checkBeforeDispatch(signal);
+    if (!resuming) {
+      const plugin=journal ? journal.execution_device==='browser' : browser;
+      await checkBeforeDispatch(signal,plugin);
+      if (plugin) {
+        await verifyActivity(scope,journal?.body.parameters.activity_id??activity,signal);
+        await awaitPermission(signal);
+        signal.throwIfAborted();
+      }
+    }
     if (!journal) {
       if (!preview || invalidRow || preview.header_row !== headerRow || !/^P[0-9]+$/.test(activity))
         throw new Error('请先核对活动编号和原表范围。');
@@ -432,6 +445,9 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     if (!signal.aborted) setMetadata(settings);
     const submittedDevice=journal.execution_device;
     const current = await finishSubmission(file,journal,signal).catch(cause=>{
+      if(cause instanceof ApiError && cause.code==='OPERATION_GATE_OCCUPIED') throw new Error(beforeDispatch);
+      if(cause instanceof ApiError && cause.code==='BROWSER_SETUP_REQUIRED')
+        throw new Error('当前页面未能提交任务设置。请刷新中台并更新插件，再从原任务继续。');
       if(submittedDevice==='browser' && cause instanceof ApiError &&
         (cause.code==='INVALID_RESPONSE' || cause.status===400 || cause.status===422)){
         throw new Error('中台未确认浏览器插件执行。请核对原任务和中台版本，不要重复创建。');
@@ -477,11 +493,13 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');setUsePlugin(false);presetApplied.current=false;
         throw new Error('原任务已结束，未重复提交。请在执行记录查看结果。');
       }
-      if(current.state!=='QUEUED' && current.state!=='SCHEDULED')
+      if(current.browser_handoff==='pending') throw new Error('插件登记仍待核实，请在原任务继续核对，不要重新创建。');
+      if(current.browser_handoff!=='registered' && current.state!=='QUEUED' && current.state!=='SCHEDULED')
         throw new Error('原任务状态已变化，请在执行记录查看进度，不要重复提交。');
       // A refresh may happen between the operation lookup and a write. Keep the original
       // receipt in flight, but wait for the same authorized scope before each new write.
-      await waitForReceipt(confirmAnfTaskMetadata(scope,originalKey,current.execution_id,signal,requireOriginal),signal);
+      if(current.browser_handoff!=='registered')
+        await waitForReceipt(confirmAnfTaskMetadata(scope,originalKey,current.execution_id,signal,requireOriginal),signal);
     } else {
       await confirmAnfTaskMetadata(scope,journal.key,current.execution_id,signal);
     }
@@ -493,7 +511,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       if(confirmed||!latest||latest.key!==journal.key||latest.execution_device!=='browser'||latest.task_id!==current.task_id||latest.execution_id!==current.execution_id)
         throw new Error('原任务记录已变化，请回到原任务核对。');
       try {
-        await waitForReceipt(registerBrowserStart(scope,current,settings.name.display_name,signal),signal);
+        if(current.browser_handoff!=='registered')
+          await waitForReceipt(registerBrowserStart(scope,current,settings.name.display_name,signal),signal);
       } catch(cause) {
         signal.throwIfAborted();
         if(cause instanceof ApiError && ![401,403].includes(cause.status))
@@ -554,7 +573,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     </p>}
     {pending && !task && recovery && !busy && !error && <p role="status">{recovery==='checking'?'正在核对上次提交的任务…':
       recovery==='active'?'原任务已提交，请在执行记录查看进度，无需再次上传原表。':
-      recovery==='queued'?'原任务正在等待执行。请在执行记录查看进度，若插件尚未登记，选择原表继续原任务。其他活动可选择新表。':
+      recovery==='queued'?'中台已有原任务，执行登记待核实。请选择原表继续原任务，其他活动可选择新表。':
       file?'已识别原表，请核对原任务。':'上次提交结果待确认。选择原表可核对原任务，选择新表可准备新任务。'}</p>}
     {recovery!=='active'&&recovery!=='checking'&&<>
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
@@ -694,7 +713,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
           <p>接收对象保持原设置。提醒时间不能晚于新的计划执行时间。</p></>}
         <button type="button" className="dw-button" disabled={!correctedTime||Boolean(metadata?.notification?.preference.remind_at&&!correctedReminder)} onClick={()=>void run(async signal=>{
           if(!submissionKey.current)throw new Error('缺少原任务提交记录，请保留原任务。');
-          await checkBeforeDispatch(signal);
+          await checkBeforeDispatch(signal,task.execution_device==='browser');
+          if(task.execution_device==='browser')await verifyActivity(scope,task.parameters.activity_id,signal);
           const current=metadata?.notification?.preference.remind_at
             ?await correctRejectedAnfSchedule(scope,submissionKey.current,new Date(correctedTime).toISOString(),signal,new Date(correctedReminder).toISOString())
             :await correctRejectedAnfSchedule(scope,submissionKey.current,new Date(correctedTime).toISOString(),signal);

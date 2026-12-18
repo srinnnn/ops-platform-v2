@@ -7,6 +7,7 @@ from fastapi import HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator
 
 from .collection_schema import EXECUTION_CONTRACT
+from .anf_preparation import BrowserSetup, authorize_setup, bind_setup, finish_setup
 
 SCHEDULE_REJECTIONS = {
     401: frozenset({'UNAUTHENTICATED'}),
@@ -48,6 +49,7 @@ def public_schedule_rejection(task):
 class ScheduleInput(BaseModel):
     model_config=ConfigDict(extra='forbid')
     due_at: AwareDatetime
+    browser_setup: BrowserSetup | None = None
 
     @field_validator('due_at',mode='before')
     @classmethod
@@ -161,6 +163,8 @@ def register_pilot_schedules(app,workspace,stamp):
     @app.post('/api/p4/v1/tasks/{tid}/schedule')
     def schedule(request:Request,tid:str,form:ScheduleInput):
         task=workspace.owned(request,tid,'execute')
+        setup = form.browser_setup
+        authorize_setup(workspace, request, task, setup)
         if task['tool'] == 'rituals':
             raise HTTPException(409, 'RITUALS_IMMEDIATE_DISPATCH_REQUIRED')
         workspace.owned(request,tid,'view')
@@ -186,6 +190,7 @@ def register_pilot_schedules(app,workspace,stamp):
                 raise HTTPException(422,'REVIEW_SCHEDULE_IN_PAST')
         first=[False]
         def reserve(current):
+            bind_setup(current, setup, correcting=correcting)
             if current.get('preparation_state') not in (None, 'FROZEN'):
                 raise HTTPException(409,'PREPARATION_NOT_FROZEN')
             first[0]=False
@@ -211,13 +216,17 @@ def register_pilot_schedules(app,workspace,stamp):
         workspace.authority.bind(request,task)
         task=workspace.state.mutate(tid,reserve)
         receipt=schedule_receipt(workspace,request,task)
+        if setup and not task.get('execution_id') and receipt is not None and receipt['status'] in ('SCHEDULED', 'DISPATCHED'):
+            # Reconcile a lost P4 write through Core's setup-bound idempotency key.
+            receipt = workspace.authority.devices(task['brand_id'],task['application_id']).schedule(request, task, due, setup)
         if receipt is None:
-            if not first[0]:
+            if not first[0] and setup is None:
                 raise HTTPException(503,'SCHEDULE_RECONCILIATION_REQUIRED')
             if not no_execution(workspace,request,task):
                 raise HTTPException(409,'TASK_ALREADY_DISPATCHED')
             try:
-                receipt=workspace.authority.devices(task['brand_id'],task['application_id']).schedule(request,task,due)
+                devices = workspace.authority.devices(task['brand_id'],task['application_id'])
+                receipt = devices.schedule(request, task, due, setup) if setup else devices.schedule(request, task, due)
             except httpx.HTTPStatusError as error:
                 # These Core failures roll back before creation; a later authorized
                 # attempt may reuse this exact task, due time and envelope.
@@ -239,5 +248,6 @@ def register_pilot_schedules(app,workspace,stamp):
             current.update(execution_id=receipt['execution_id'],schedule_id=receipt['schedule_id'],schedule_status=receipt['status'])
             if current['state'] in ('AWAITING_ORIGINAL','PREPARED','SCHEDULED'):
                 current['state']={'DISPATCHED':'QUEUED'}.get(receipt['status'],receipt['status'])
+            finish_setup(workspace, current, setup)
         task=workspace.state.mutate(tid,remember)
         return workspace.public(projected_schedule(workspace,request,task))

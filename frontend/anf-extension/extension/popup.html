@@ -6,80 +6,17 @@
   <title>员工数字工作站</title>
   <link rel="stylesheet" href="popup.css">
   <script src="popup.js" defer></script>
-  <script src="device-popup.js" defer></script>
-  <script src="merchant-popup.mjs" type="module"></script>
   <script src="release.mjs" type="module"></script>
 </head>
 <body>
-  <header>
-    <div class="row"><h1>员工数字工作站</h1><span>上海测试环境</span></div>
-    <dl aria-label="连接状态">
-      <div class="row"><dt>中台工作台</dt><dd id="desk">检测中</dd></div>
-      <div class="row"><dt>Pioneer</dt><dd id="pioneer">检测中</dd></div>
-    </dl>
-    <p id="connection" role="status"></p>
-  </header>
-  <main>
-    <section id="activity" aria-label="AF 和 HCO 活动复查" aria-live="polite">
-      <div class="row">
-        <h2 id="task">活动复查</h2>
-        <strong id="stage">正在读取状态</strong>
-      </div>
-      <div id="counts" hidden>
-        <label for="bar" class="row">商品读取<span id="numbers"></span></label>
-        <progress id="bar"></progress>
-      </div>
-      <dl id="checks" aria-label="核验进度" hidden>
-        <div class="row"><dt>店铺与活动</dt><dd id="scope"></dd></div>
-        <div class="row"><dt>同期活动与标签</dt><dd id="overlaps"></dd></div>
-        <div class="row"><dt>原表核对</dt><dd id="comparison"></dd></div>
-      </dl>
-      <p id="note"></p>
-      <button type="button" id="history">回中台查看执行记录</button>
-      <p role="status" id="path"></p>
-    </section>
-    <section id="device" aria-label="浏览器接单">
-      <div aria-live="polite">
-        <h2 id="title">正在核实设备连接</h2>
-        <p id="device-task" hidden></p>
-        <p id="detail"></p>
-        <a id="login" hidden href="https://innoadmin.innourl.cn/inno/bonus.php?from=pre" rel="noopener noreferrer" target="_blank">打开 Rapido 后台登录</a>
-      </div>
-      <dl id="device-info" hidden>
-        <div class="row"><dt>设备名称</dt><dd id="name"></dd></div>
-        <div class="row"><dt>登记范围</dt><dd id="device-scope"></dd></div>
-        <div class="row"><dt>最近连接</dt><dd id="heartbeat"></dd></div>
-        <div class="row"><dt>登记到期</dt><dd id="expires"></dd></div>
-      </dl>
-      <div id="actions"></div>
-    </section>
-    <details id="merchant">
-      <summary>商家网站授权与检查</summary>
-      <label for="channel">选择当前页面对应的业务</label>
-      <select id="channel"></select>
-      <p id="domain"></p>
-      <button id="inspect">授权并检查当前页</button>
-      <button id="forget" hidden>撤销此网站权限</button>
-      <button id="preview" hidden>只读预览销售价</button>
-      <button id="stop-preview" hidden>停止预览</button>
-      <p id="feedback" role="status"></p>
-    </details>
-    <details id="version">
-      <summary>版本与更新</summary>
-      <p id="installed"></p>
-      <button id="check-version">检查更新</button>
-      <p id="release-state" role="status"></p>
-      <a href="https://rscsiyu-sit.baozun.com/downloads" target="_blank" rel="noopener noreferrer">查看工作台安装包</a>
-    </details>
-    <nav class="row" aria-label="中台复查">
-      <a id="workspace" href="https://rscsiyu-sit.baozun.com/workspace/workbench-p4" target="_blank" rel="noopener noreferrer">打开复查工作台</a>
-      <a href="https://rscsiyu-sit.baozun.com/workspace/execution-plans" target="_blank" rel="noopener noreferrer">执行计划</a>
-    </nav>
-  </main>
-  <dialog aria-labelledby="confirm-title" aria-describedby="confirm">
-    <h2 id="confirm-title">解除登记？</h2>
-    <p id="confirm"></p>
-    <form method="dialog"><button value="cancel">取消</button><button class="danger" value="confirm">解除登记</button></form>
-  </dialog>
+  <header><h1>员工数字工作站</h1><span class="environment">上海测试环境</span></header>
+  <dl aria-label="连接状态" aria-live="polite" id="connections"></dl>
+  <details id="version">
+    <summary>版本与更新<span class="tail"><span id="installed"></span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary>
+    <div class="version">
+      <output id="release-state" aria-live="polite">尚未检查更新</output>
+      <button type="button" id="check-version">检查更新</button>
+    </div>
+  </details>
 </body>
 </html>

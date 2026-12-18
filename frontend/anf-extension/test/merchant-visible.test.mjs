@@ -187,7 +187,8 @@ function paginated(t, kind, fault='') {
   render(1);
   const browser={
     permissions:{request:async()=>true,contains:async()=>!revoked},
-    tabs:{query:async()=>[{id:clicks && fault==='tab'?81:80,active:true,status:'complete',url}]},
+    windows:{get:async()=>({state:'normal'})},
+    tabs:{getCurrent:async()=>({windowId:1}),query:async()=>[{id:clicks && fault==='tab'?81:80,windowId:2,active:true,status:'complete',url}]},
     scripting:{executeScript:async({func,args=[],world,target})=>{
       ++injections;
       assert.equal(world,'ISOLATED');
@@ -327,9 +328,9 @@ test('分页信息不唯一、页码与总数矛盾、非第一页均不提供�
   assert.equal(list.read(),undefined);
 });
 
-test('使用原弹窗逐页预览，停止和换人后不再读取，保留人工核对提示',async t=>{
+test('使用扩展选项逐页预览，停止和换人后不再读取，保留人工核对提示',async t=>{
   const list=paginated(t,'seller-coupons');
-  const {window}=new JSDOM(readFileSync(new URL('../extension/popup.html',import.meta.url),'utf8'));
+  const {window}=new JSDOM(readFileSync(new URL('../extension/options.html',import.meta.url),'utf8'));
   const {document,Option}=window;
   for (const [key,value] of Object.entries({window,document,Option,chrome:list.browser})) {
     const previous=Object.getOwnPropertyDescriptor(globalThis,key);
@@ -367,18 +368,19 @@ test('使用原弹窗逐页预览，停止和换人后不再读取，保留人�
   assert.match(get('feedback').textContent,/3 页，共 3 张商品券.*人工确认.*未上传/);
 });
 
-test('切换登记会清空弹窗，不让原用户的延迟回执覆盖新选择',async t=>{
-  const html=readFileSync(new URL('../extension/popup.html',import.meta.url),'utf8');
+test('切换登记会清空选项页，不让原用户的延迟回执覆盖新选择',async t=>{
+  const html=readFileSync(new URL('../extension/options.html',import.meta.url),'utf8');
   const {window}=new JSDOM(html);
   const {document,Option}=window;
   const get=id=>document.getElementById(id);
   const select=get('channel');
   const first=Promise.withResolvers(), second=Promise.withResolvers();
-  const tab={id:11,url:qn,status:'complete'};
+  const tab={id:11,windowId:2,active:true,url:qn,status:'complete'};
   let calls=0;
   const chrome={
     permissions:{request:async()=>true,contains:async()=>true},
-    tabs:{query:async()=>[tab]},
+    windows:{get:async()=>({state:'normal'})},
+    tabs:{getCurrent:async()=>({windowId:1}),query:async()=>[tab]},
     scripting:{executeScript:async()=>{
       ++calls;
       if (calls===1) {

@@ -1225,7 +1225,13 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 	return a.submitExecutionWithSchedule(tx, p, myReview, body, state, operation, nil)
 }
 
-func (a *App) submitExecutionWithSchedule(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string, schedule *reviewSchedule) (any, error) {
+func (a *App) submitExecutionWithSchedule(tx *gorm.DB, p Principal, myReview bool, request map[string]any, state, operation string, schedule *reviewSchedule) (any, error) {
+	body := dispatchEnvelope(request)
+	raw, withSetup := request["browser_setup"]
+	if withSetup && (!myReview || p.Kind != "employee" || mapString(body, "task_type") != browserReviewType ||
+		!anfActivityScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
 	if basePlatformDelivery && myReview {
 		if !a.admittedReviewRequest(tx, body, p.EmployeeID) {
 			return nil, fail("PERMISSION_DENIED", 403)
@@ -1233,6 +1239,16 @@ func (a *App) submitExecutionWithSchedule(tx *gorm.DB, p Principal, myReview boo
 		if state == "QUEUED" && (a.releasedReviewScope(mapString(body, "brand_id"), mapString(body, "application_id")) || a.registeredPilotScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
 			if err := a.lockReleasedImmediateSchedule(tx, body); err != nil {
 				return nil, err
+			}
+			if mapString(body, "task_type") == browserReviewType {
+				scope := workspaceScope{module: "P4", brand: mapString(body, "brand_id"), app: mapString(body, "application_id"), service: a.Config.SharedWorkload.ServiceID}
+				row, err := findWorkspace(lock(tx).Select("payload"), scope, mapString(body, "task_id"))
+				if err != nil {
+					return nil, err
+				}
+				if err := checkBrowserSetupDigest(row.Payload, request); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -1284,7 +1300,7 @@ func (a *App) submitExecutionWithSchedule(tx *gorm.DB, p Principal, myReview boo
 	if e := armReauthorize(tx, ex); e != nil {
 		return nil, e
 	}
-	out, err := idem(tx, p, mapString(body, "idempotency_key"), operation, body, func() (any, error) {
+	out, err := idem(tx, p, mapString(body, "idempotency_key"), operation, request, func() (any, error) {
 		if e := a.linkReviewExecution(tx, ex); e != nil {
 			return nil, e
 		}
@@ -1294,6 +1310,10 @@ func (a *App) submitExecutionWithSchedule(tx *gorm.DB, p Principal, myReview boo
 		var details map[string]any
 		if schedule != nil {
 			details = scheduleAuditFields(*schedule)
+		} else if withSetup {
+			if err := a.saveBrowserSetup(tx, p, ex.ID, raw); err != nil {
+				return nil, err
+			}
 		}
 		if e := auditExecution(tx, p, "automation.execution.submit", ex, "success", details); e != nil {
 			return nil, e

@@ -11,7 +11,7 @@ import BrandSelect from '../ui/BrandSelect';
 import EmployeeFeedback from './EmployeeFeedback';
 import HomePreviews from './HomePreviews';
 import ResumeWork from './ResumeWork';
-import PlatformDispatches from './PlatformDispatches';
+import PlatformDispatches, {reviewBrandFor} from './PlatformDispatches';
 import WorkflowTemplates, {WorkflowTemplatesHeading} from './WorkflowTemplates';
 import {ApplicationWorkbench, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
 import './employee-workspace.css';
@@ -27,7 +27,7 @@ const quickActions = [
   {...createAction,description:'立即执行或定时执行'},
   {id:'templates',label:'从模板创建',icon:'package',description:'复用已保存配置'},
 ];
-type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; message?:string; retryable?:boolean};
+type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; unavailableReports?:string[]; message?:string; retryable?:boolean};
 
 async function readVisibleApps(user:CoreEmployee, brandId:string, signal:AbortSignal) {
   const grants=await readBrandAccess(user.employee_id,brandId,user.is_superadmin,signal);
@@ -35,7 +35,7 @@ async function readVisibleApps(user:CoreEmployee, brandId:string, signal:AbortSi
     .map(app=>({...app,actions:allowedActions(app,grants.permission)})).filter(app=>app.actions.includes('view')) : [];
 }
 
-async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:string, signal:AbortSignal) {
+async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:string, signal:AbortSignal, unavailableReports?:string[]) {
   const groups:WorkbenchBrand[]=[];
   for(let offset=0;offset<brands.length && !signal.aborted;offset+=4){
     const batch=await Promise.all(brands.slice(offset,offset+4).map(async brand=>{
@@ -44,7 +44,10 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
         return apps.length?{brand,apps}:null;
       }catch(error){
         if(error instanceof ApiError && [403,404].includes(error.status)) return null;
-        throw error;
+        if(!unavailableReports || signal.aborted || error instanceof ScopeMismatch ||
+          (error instanceof ApiError && error.status===401))throw error;
+        unavailableReports.push(brandName(brand));
+        return null;
       }
     }));
     groups.push(...batch.filter(group=>group!==null));
@@ -52,7 +55,7 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
   return groups;
 }
 
-function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string) {
+function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string, overview=false) {
   const recovery=useContext(MaintenanceContext);
   const [brands,setBrands]=useState<Brand[]>([]);
   const [access,setAccess]=useState<Access|null>(null);
@@ -78,10 +81,13 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
         if(signal.aborted)return false;
         const brand=directory.find(b=>b.brand_id===brandId);
         if(!brand){
-          if(!brandId && workbenchModule){
-            const workbenchBrands=await readWorkbenchBrands(user,directory,workbenchModule,signal);
+          if(!brandId && (workbenchModule || overview)){
+            const unavailableReports=overview?[] as string[]:undefined;
+            const workbenchBrands=await readWorkbenchBrands(user,
+              overview?directory.filter(item=>reviewBrandFor(item.brand_id)):directory,
+              workbenchModule ?? 'P4',signal,unavailableReports);
             if(signal.aborted)return false;
-            next={scope:brandId,apps:[],workbenchBrands};
+            next={scope:brandId,apps:[],workbenchBrands,unavailableReports};
           }else{
             next={scope:brandId,apps:[],message:brandId?'该品牌不存在或当前账号无权访问。':undefined};
           }
@@ -119,7 +125,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
     window.addEventListener('pagehide',suspend);
     window.addEventListener('pageshow',restore);
     return ()=>{recovery?.checks.delete(load);cancel();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('pageshow',restore);};
-  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision,recovery]);
+  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,overview,revision,recovery]);
   return {brands,readVersion,access:access?.scope===brandId?access:null,retry:()=>{setAccess(null);setRevision(n=>n+1);}};
 }
 
@@ -130,7 +136,8 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   const location=useLocation();
   const navigate=useNavigate();
   const workbench=workbenches.find(item=>item.id===section);
-  const {brands,access,retry,readVersion}=useWorkspace(user,brandId,workbench?.module);
+  const overview=section==='history'||section==='home';
+  const {brands,access,retry,readVersion}=useWorkspace(user,brandId,workbench?.module,overview);
   const readTemplateApps=useCallback((id:string,signal:AbortSignal)=>readVisibleApps(user,id,signal),[user.employee_id,user.revision,user.is_superadmin]);
   const scoped=(path:string)=>brandId?path+'?'+new URLSearchParams({brand_id:brandId}):path;
   const tool=[createAction,...tools].find(item=>item.id===section);
@@ -163,6 +170,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
           state={{returnSection:section,returnBrandId:brandId}}><span aria-hidden="true">＋</span> {workbench.createLabel}</Link> : section==='home'?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date()):section==='execution-plans'?<Link className="dw-button primary" to={scoped('/workspace/'+createAction.id)}
           state={{returnSection:section,returnBrandId:brandId}}>＋ 安排任务</Link>:undefined}
         subtitle={workbench ? <>{workbench.description} 当前品牌：<strong>{selected ? brandName(selected) : brandId ? '当前品牌' : '全部品牌'}</strong></> : section==='home'?'快速安排任务，系统自动执行；需要你判断时，再提醒你介入。':section==='execution-plans'?'查看定时任务、下次执行时间和提醒对象。':section==='history'?'查看自动执行结果、人工介入、重试和最终业务回执。':selected?'当前品牌为'+brandName(selected):undefined}/>}
+      {!!access?.unavailableReports?.length && <p role="status">{access.unavailableReports.join('、')} 的复查报告暂时无法读取，系统会自动重试。</p>}
       {access?.message && <p role="alert">{access.message} <button className="dw-button" onClick={retry}>刷新权限</button></p>}
       {section==='home' && <><header className="dw-home-section-heading"><h2>快速操作</h2><span>常用操作，一步开始</span></header><div className="dw-quickbar">{quickActions.map(item=>
         <Link className="dw-quick" key={item.id} to={scoped('/workspace/'+item.id)}
@@ -173,7 +181,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
         </button>
         <ResumeWork brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)}/></div>
         {showBatchHint && <p role="status">批量创建入口：后续接入 CSV / 货号清单导入与批量校验</p>}</>}
-      {(section==='history'||section==='home') && <PlatformDispatches key={brandId} brand={brandId} brands={brands} apps={access?.apps??[]}
+      {overview && <PlatformDispatches key={brandId} reviewBrands={access?.workbenchBrands} brand={brandId} brands={brands} apps={access?.apps??[]}
         ready={Boolean(access&&!access.message)} searchable={section==='home'} focusRequest={location.state?.focusTaskSearch?location.key:undefined}/>}
       {section==='home' && access && !access.message && <HomePreviews key={'previews:' + brandId} brand={brandId} brands={brands} apps={access.apps}/>}
       {section==='execution-plans' && <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)} planned/>}

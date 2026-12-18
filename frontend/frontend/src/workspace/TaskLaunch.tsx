@@ -324,7 +324,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     if (current?.error) return <p role="alert">{current.error} <button type="button" className="dw-button"
       onClick={()=>refresh(value=>value+1)}>重新核对</button></p>;
     if (!current?.response) return <p role="status">正在核对清仓配置授权…</p>;
-    return <ClearancePreview key={approvalScope} brand={brand} app={application}/>;
+    return <ClearancePreview key={approvalScope} brand={brand} app={application} employee={employee}/>;
   }
   const reviewEnabled = canLaunch && templateReady;
   const checkingTemplate = canLaunch && Boolean(templateId) && templates===undefined;

@@ -30,7 +30,18 @@ export function canPreviewClearance(brand:string, app:Application) {
     && app.actions.includes('view');
 }
 
-export default function ClearancePreview({brand, app}:{brand:string;app:Application}) {
+export default function ClearancePreview({brand, app, employee}:{brand:string;app:Application;employee?:string}) {
+  const storageKey = employee ? 'clearance-isolation:'+employee+':'+brand : '';
+  const storageRead = (kind:string) => {
+    try { return storageKey ? sessionStorage.getItem(storageKey+':'+kind) || '' : ''; }
+    catch { return ''; }
+  };
+  const storageSave = (kind:string, value:string) => {
+    try {
+      if (storageKey && value) sessionStorage.setItem(storageKey+':'+kind,value);
+      else if (storageKey) sessionStorage.removeItem(storageKey+':'+kind);
+    } catch { /* The original operation ID remains visible on this page. */ }
+  };
   const canReadOriginal = ['file.upload','file.metadata.read','file.download'].every(action=>app.actions.includes(action));
   const [mode,setMode] = useState<Mode>('new');
   const [gender,setGender] = useState('男');
@@ -40,10 +51,14 @@ export default function ClearancePreview({brand, app}:{brand:string;app:Applicat
   const [supplements,setSupplements] = useState('');
   const [exclusions,setExclusions] = useState('');
   const [busy,setBusy] = useState(false);
-  const [lock,setLock] = useState('');
+  const [lock,setLock] = useState(()=>storageRead('upload'));
   const [error,setError] = useState('');
   const [result,setResult] = useState<Preview>();
-  const [taskId,setTaskId] = useState('');
+  const [taskId,setTaskId] = useState(()=>{
+    const saved = storageRead('task');
+    return /^[A-Za-z0-9_-]{1,128}$/.test(saved) ? saved : '';
+  });
+  const [recovered,setRecovered] = useState<Receipt>();
   const [receipt,setReceipt] = useState<Receipt>();
   const [taskUnknown,setTaskUnknown] = useState(false);
   const previewInput = useRef<Record<string,unknown> | undefined>(undefined);
@@ -105,12 +120,14 @@ export default function ClearancePreview({brand, app}:{brand:string;app:Applicat
           if (operationReceiptUploadsEnabled()) form.append('file',file,operationUploadFilename(file.name));
           else form.append('file',file);
           operationId = crypto.randomUUID();
+          storageSave('upload',operationId);
           original = await coreRequest<Original>('/files',{method:'POST',body:form,signal,operationId,
             idempotencyKey:operationId});
           if (!original || !idPattern.test(original.file_id) || !shaPattern.test(original.sha256)
               || original.brand_id!==brand || original.module_id!=='P3' || original.application_id!==clearanceApp
               || original.size!==file.size) throw new ApiError(200,'INVALID_RESPONSE','','UNKNOWN');
           uploaded.current = {file,original};
+          storageSave('upload','');
           operationId = '';
         }
         const authorizationId = await grantOriginal(original.file_id,signal);
@@ -142,6 +159,9 @@ export default function ClearancePreview({brand, app}:{brand:string;app:Applicat
       if (!signal.aborted) {
         if (operationId && e instanceof ApiError && e.outcome==='UNKNOWN') {
           setLock(operationId);
+          storageSave('upload',operationId);
+        } else if (operationId) {
+          storageSave('upload','');
         }
         setError(e instanceof Error ? e.message : '配置预览失败。');
       }
@@ -171,6 +191,7 @@ export default function ClearancePreview({brand, app}:{brand:string;app:Applicat
       }
       const body = operation==='freeze' ? {...envelope,...frozen,preview:input}
         : operation==='read' ? envelope : {...envelope,...frozen,expected_revision:receipt?.revision};
+      storageSave('task',id);
       dispatched = true;
       const response = await fetch('/api/p3/v1/brands/'+encodeURIComponent(brand)+'/anf-hco-clearance-isolated-tasks',
         {method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal,
@@ -191,7 +212,10 @@ export default function ClearancePreview({brand, app}:{brand:string;app:Applicat
       }
     } catch (e) {
       if (!signal.aborted) {
-        if (operation==='freeze' && (!dispatched || e instanceof ApiError)) setTaskId('');
+        if (operation==='freeze' && (!dispatched || e instanceof ApiError)) {
+          setTaskId('');
+          storageSave('task','');
+        }
         if (dispatched && !(e instanceof ApiError)) setTaskUnknown(true);
         setError(e instanceof Error ? e.message : '隔离任务处理失败。');
       }
@@ -200,8 +224,50 @@ export default function ClearancePreview({brand, app}:{brand:string;app:Applicat
     }
   }
 
+  async function readRecoveredTask() {
+    if (!taskId || busy || !app.actions.includes('execute')) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/p3/v1/brands/'+encodeURIComponent(brand)+'/anf-hco-clearance-isolated-tasks',
+        {method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,
+          headers:{'Content-Type':'application/json','X-CSRF-Token':csrfValue()},
+          body:JSON.stringify({operation:'read',task_id:taskId})});
+      if (!response.ok) throw Error('无法读回隔离任务，请核对任务编号和当前权限。');
+      const value:Receipt = await response.json();
+      if (value.task_id!==taskId || value.brand_id!==brand || value.application_id!==clearanceApp
+          || value.synthetic!==true || value.writes_performed!==0 || !shaPattern.test(value.preview_sha256)
+          || !['FROZEN','SIMULATED','SIMULATED_ROLLBACK'].includes(value.state)
+          || !Number.isSafeInteger(value.revision) || value.revision<1
+          || (value.state!=='FROZEN'&&!shaPattern.test(value.receipt_sha256??''))) {
+        throw Error('隔离任务回执与当前范围不一致。');
+      }
+      if (!controller.signal.aborted) setRecovered(value);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '无法读回隔离任务。');
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
   return <section className="dw-surface dw-config-preview" aria-label="清仓配置预览">
     <h2>清仓配置预览</h2>
+    {!result && taskId && <section aria-label="恢复隔离任务">
+      <p>发现此前的隔离任务 {taskId}。请先读回状态。</p>
+      {app.actions.includes('execute')
+        ? <button className="dw-button" type="button" disabled={busy} onClick={()=>void readRecoveredTask()}>读回原任务</button>
+        : <p>当前账号缺少隔离任务执行权限，请先核对授权。</p>}
+      {recovered && <>
+        <p role="status">隔离任务状态 {recovered.state} · 版本 {recovered.revision} · 未写入 Pioneer。</p>
+        <button className="dw-button" type="button" disabled={busy} onClick={()=>{
+          setTaskId('');
+          setRecovered(undefined);
+          storageSave('task','');
+        }}>开始新的预览</button>
+      </>}
+    </section>}
     <form onSubmit={preview}>
       <fieldset disabled={busy || Boolean(lock) || Boolean(taskId)}>
         <label>配置类型

@@ -262,6 +262,33 @@ describe('清仓配置工作台', () => {
     }
   });
 
+  it('刷新后能按原编号读回隔离任务，结果未知时不重放写操作', async () => {
+    const actor = 'fixture-user';
+    const taskId = 'fixture-task';
+    sessionStorage.setItem('clearance-isolation:'+actor+':'+brand+':task',taskId);
+    vi.mocked(coreRequest).mockResolvedValue({brand_id:brand,module_id:'P3',application_id:applicationId,
+      entry:'',reason:'NOT_RELEASED'});
+    const fetchMock = vi.spyOn(window,'fetch').mockResolvedValue(new Response(JSON.stringify({
+      task_id:taskId,brand_id:brand,application_id:applicationId,synthetic:true,writes_performed:0,
+      state:'SIMULATED',revision:2,preview_sha256:'a'.repeat(64),receipt_sha256:'b'.repeat(64),
+    }),{status:200,headers:{'Content-Type':'application/json'}}));
+    try {
+      render(<MemoryRouter initialEntries={['/workspace/create?brand_id='+brand+'&module=P3&application_id='+applicationId]}>
+        <TaskLaunch brand={brand} apps={[{...clearance,actions:['view','execute']}]} employee={actor}/>
+      </MemoryRouter>);
+      fireEvent.click(await screen.findByRole('button',{name:'读回原任务'}));
+      expect(await screen.findByText(/隔离任务状态 SIMULATED/)).toBeTruthy();
+      expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string))
+        .toEqual({operation:'read',task_id:taskId});
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button',{name:'开始新的预览'}));
+      expect(sessionStorage.getItem('clearance-isolation:'+actor+':'+brand+':task')).toBeNull();
+    } finally {
+      fetchMock.mockRestore();
+      sessionStorage.clear();
+    }
+  });
+
   it('服务端拒绝访问时不显示清仓预览入口', async () => {
     vi.mocked(coreRequest).mockRejectedValue(new ApiError(404,'RESOURCE_NOT_FOUND'));
     render(<MemoryRouter initialEntries={['/workspace/create?brand_id='+brand+'&module=P3&application_id='+applicationId]}>

@@ -258,7 +258,7 @@ CHECKED_AT = '2028-02-29 12:30:00'
 
 
 @pytest.mark.parametrize('shop', ['ANF0S01', 'HCO0S01'])
-@pytest.mark.parametrize('target_kind,peer_kind', [(0, 2), (2, 0), (0, 0), (2, 2), (3, 3)])
+@pytest.mark.parametrize('target_kind,peer_kind', [(0, 2), (2, 0), (0, 0), (2, 2), (3, 3), (0, 3), (2, 3)])
 def test_new_scan_recomputes_cross_kind_and_original_matches_in_each_shop(shop, target_kind, peer_kind):
     offers = {0: '满 600 元减 120 元', 2: '满 2 件打 7.5 折'}
     target = promotion(kind=target_kind)
@@ -266,6 +266,7 @@ def test_new_scan_recomputes_cross_kind_and_original_matches_in_each_shop(shop, 
                      end='2028-03-01 23:59:59')
     if target_kind in offers:
         target['offer'] = offers[target_kind]
+    if peer_kind in offers:
         peer['offer'] = offers[peer_kind]
     rows = [scan_row('P2', shop=shop, kind=peer_kind, start=peer['start'], end=peer['end']),
             scan_row(shop=shop, kind=target_kind, final_status=6)]
@@ -282,6 +283,39 @@ def test_new_scan_recomputes_cross_kind_and_original_matches_in_each_shop(shop, 
         'matches': [dict(id='P2', start=target['end'], end=target['end'], codes=['Z', 'A'])],
     }
     assert 'scan' not in result and result['label_validity'] == 'UNCONFIRMED'
+
+
+def test_gift_target_keeps_each_shared_product_window_across_promotions_and_phases():
+    gift_end = '2028-02-29 12:40:00'
+    reduction_start = '2028-02-29 12:40:01'
+    discount_start = '2028-02-29 12:35:00'
+    target = promotion(kind=3)
+    rows = [
+        scan_row(kind=3, final_status=6),
+        scan_row('P2', kind=3, final_status=6, end=gift_end),
+        scan_row('P3', kind=0, start=reduction_start),
+        scan_row('P4', kind=2, status=1, final_status=20, start=discount_start),
+        scan_row('P5', kind=3, final_status=6),
+        scan_row('P6', kind=3, start='2028-02-29 13:00:01', end='2028-02-29 14:00:00'),
+    ]
+    raw = scanned(
+        rows, promotion('P2', kind=3, end=gift_end, codes=['A']),
+        promotion('P3', kind=0, start=reduction_start, codes=['A'], sharable=False),
+        promotion('P4', kind=2, start=discount_start, codes=['A']),
+        promotion('P5', kind=3, codes=['OTHER']), target=target, checked_at=CHECKED_AT,
+    )
+    result = evaluate_evidence(ReviewEvidence.model_validate(raw), 'P1', ['A'])
+    assert result['duplicate_check'] == {
+        'pending_ids': [],
+        'matches': [
+            dict(id='P2', start=target['start'], end=gift_end, codes=['A']),
+            dict(id='P3', start=reduction_start, end=target['end'], codes=['A']),
+            dict(id='P4', start=discount_start, end=target['end'], codes=['A']),
+        ],
+    }
+    assert [(r['id'], r['phase'], r['shared_count']) for r in result['overlaps']] == [
+        ('P2', '生效中', 1), ('P3', '待生效', 1), ('P4', '审核中', 1), ('P5', '生效中', 0)]
+    assert all(r['rule_status'] == 'REVIEW_REQUIRED' for r in result['overlaps'])
 
 
 def test_new_scan_preserves_unknown_cross_kind_rows_and_excludes_only_known_non_candidates():

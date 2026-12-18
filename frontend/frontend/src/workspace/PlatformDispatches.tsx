@@ -5,6 +5,9 @@ import ReviewScheduleCancellation,{ScheduledReviewDetails} from './ReviewSchedul
 import {HistoryItem, useReviewJobs} from './AnfJobHistory';
 import type {Job} from '../api/anfBrowserJobs';
 import {anfApplication} from '../api/anfReview';
+import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
+import {useAuth} from '../auth/AuthProvider.jsx';
+import {useBrowserRegistration} from './useBrowserRegistration';
 import React,{useEffect,useRef,useState} from 'react';
 import {ApiError,coreRequest} from '../api/core';
 import DetailDrawer from '../admin/DetailDrawer';
@@ -18,11 +21,38 @@ function taskAction(state:string){
   if(state==='EXECUTION_COMPLETED')return '查看结果';
   return '查看详情';
 }
-const historyTabs = [['','全部'],['completed','已完成'],['failed','失败'],['unknown','未知结果']] as const;
+const historyTabs = [['','全部'],['completed','已完成'],['failed','失败'],['unknown','结果待确认']] as const;
+const unknownResult=(state:string)=>state==='UNKNOWN'||state==='OUTCOME_UNKNOWN';
 const otherHistoryStatuses = [
   ['pending','待执行'],['running','执行中'],['waiting','等待确认'],
   ['cancelling','正在取消'],['cancelled','已取消或计划未派发'],['expired','已过期'],
 ] as const;
+
+// A Core queue row alone does not identify the device. A missing list entry
+// can also mean the job is on another page or the history lookup failed.
+function ReviewDispatchState({row}:{row:DispatchRow}){
+  const {user}=useAuth();
+  const actorId=user?.employee_id;
+  const [current,setCurrent]=useState<ReviewCollection>();
+  const task=current && current.employee_id===actorId && current.task_id===row.task_id &&
+    current.brand_id===row.brand_id && current.execution_id===row.execution_id && current.state===row.state ? current : undefined;
+  const status=useBrowserRegistration(task,actorId);
+  const resolved=Boolean(task?.start_status||status==='registered');
+  useEffect(()=>{
+    if(resolved||!actorId||!row.task_id||!row.execution_id)return;
+    const controller=new AbortController();
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]);
+    readReviewCollection({actorId,brandId:row.brand_id,view:'employee'},row.task_id,signal)
+      .then(value=>{if(!controller.signal.aborted)setCurrent(value);})
+      .catch(()=>{if(!controller.signal.aborted)setCurrent(undefined);});
+    return ()=>controller.abort();
+  },[row,actorId,resolved]);
+  if(!task||(!task.start_status && task.execution_device!=='browser'))return <>待核对执行状态</>;
+  if(task.execution_device!=='browser')return <>{dispatchLabel(row.state)}</>;
+  if(status==='missing')return <>插件待登记</>;
+  if(status==='registered')return <>{row.state==='SCHEDULED'?'已排期':'等待插件接单'}</>;
+  return <>{status==='checking'?'核对登记中':'插件登记待核实'}</>;
+}
 
 export default function PlatformDispatches({brand,brands,apps,ready=true,planned=false,searchable=false,moduleId,focusRequest,reviewBrands}:{
   brand:string;brands:Brand[];apps:Application[];ready?:boolean;planned?:boolean;searchable?:boolean;moduleId?:string;focusRequest?:string;reviewBrands?:WorkbenchBrand[];
@@ -192,13 +222,20 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
         const task = taskTitle(row);
         const brandLabel = owner ? brandName(owner) : row.brand_id;
         const app = rowApps(row).find(app=>app.application_id===row.application_id);
-        const appLabel = app?.name || row.application_id;
+        const appLabel = app?.name || (row.application_id===anfApplication?'活动复查':row.application_id);
         const isReview = app?.module_id==='P4' || row.application_id===anfApplication || moduleId==='P4';
         const createdAt = Number.isFinite(Date.parse(row.created_at))
           ? new Date(row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) : undefined;
         const linked=row.brand_id===brand && row.application_id===anfApplication &&
-          review.rows?.find(job=>job.execution_id===row.execution_id);
-        if(linked && !['SCHEDULED','CANCELLED','EXPIRED','OUTCOME_UNKNOWN','CANCEL_REQUESTED','CLEANUP_PENDING'].includes(row.state)) return <HistoryItem key={row.execution_id+':'+linked.preparation_id} linked job={linked} refresh={review.refresh} brandLabel={brandLabel} createdAt={createdAt}/>;
+          review.rows?.find(job=>job.brand===reviewBrand && job.execution_id===row.execution_id && job.preparation_id===row.task_id);
+        const uncertain=unknownResult(row.state);
+        if(linked && !uncertain && (linked.status!=='QUEUED'||row.state==='QUEUED') &&
+          !['SCHEDULED','CANCELLED','EXPIRED','CANCEL_REQUESTED','CLEANUP_PENDING'].includes(row.state))
+          return <HistoryItem key={row.execution_id+':'+linked.preparation_id} linked job={linked} refresh={review.refresh} brandLabel={brandLabel} createdAt={createdAt}/>;
+        const blocked=dispatchBlocked(row);
+        const pendingReview=!linked && row.application_id===anfApplication && (row.state==='QUEUED'||row.state==='SCHEDULED');
+        const label=pendingReview ? loadingReview?'待核对执行状态':<ReviewDispatchState row={row}/> :
+          blocked?'计划未派发':uncertain?'结果待确认':isReview && row.state==='EXECUTION_COMPLETED'?'待查看结论':dispatchLabel(row.state);
         const metadata = <dl className="dw-dispatch-detail"><dt>执行编号</dt><dd>{row.execution_id}</dd>
           <dt>品牌</dt><dd>{brandLabel}</dd><dt>应用</dt><dd>{appLabel}</dd>
           <dt>创建时间（北京时间）</dt><dd>{createdAt ?? '未提供'}</dd></dl>;
@@ -210,7 +247,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
             {history && <details className="dw-history-metadata"><summary>执行信息</summary>{metadata}</details>}
           </div>
           <span className="dw-task-state" data-tone={row.state==='FAILED'?'red':row.state==='EXECUTION_COMPLETED'?(isReview?'amber':'green'):
-            dispatchBlocked(row)||['WAITING_FOR_USER','AUTH_EXPIRED','OUTCOME_UNKNOWN','EXPIRED'].includes(row.state)?'amber':'blue'}>{dispatchBlocked(row)?'计划未派发':isReview && row.state==='EXECUTION_COMPLETED'?'待查看结论':dispatchLabel(row.state)}</span>
+            pendingReview||blocked||uncertain||['WAITING_FOR_USER','AUTH_EXPIRED','EXPIRED'].includes(row.state)?'amber':'blue'}>{label}</span>
           <button type="button" className="dw-button" aria-haspopup="dialog" onClick={event=>setDetail({row,button:event.currentTarget})}>{taskAction(row.state)}</button>
         </li>;
         const scheduledAt = row.scheduled_for && Number.isFinite(Date.parse(row.scheduled_for))
@@ -219,7 +256,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
           <summary className="dw-plan-list-row">
             {scheduledAt ? <time dateTime={row.scheduled_for}>{scheduledAt}</time> : <span>暂无已核实的计划时间</span>}
             <span><strong>{task}</strong><small>{brandLabel} · {appLabel}</small></span>
-            <span className="dw-task-state">{dispatchLabel(row.state)}</span>
+            <span className="dw-task-state">{label}</span>
           </summary>
           {metadata}
           {isReview&&<ScheduledReviewDetails row={row}/>}

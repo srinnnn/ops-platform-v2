@@ -108,6 +108,23 @@ async function read(brand: Brand, signal: AbortSignal, id?: string, claim?: unkn
   return data;
 }
 
+export async function browserRegistration(
+  scope: {brand_id: string; task_id: string; execution_id: string}, signal: AbortSignal
+): Promise<'registered'|'missing'|'unknown'> {
+  const brand = (Object.keys(shops) as Brand[]).find(key => shops[key].brand_id === scope.brand_id);
+  requireValid(brand && /^[\w-]{1,128}$/.test(scope.task_id) && /^[\w-]{1,160}$/.test(scope.execution_id));
+  try {
+    const job = readJob(await read(brand, signal, scope.task_id), brand);
+    requireValid(job.preparation_id === scope.task_id && job.execution_id === scope.execution_id);
+    // The plugin may have moved on since the platform returned its queue row.
+    return job.status === 'QUEUED' ? 'registered' : 'unknown';
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ApiError && error.status === 404 && error.code === 'BROWSER_JOB_NOT_FOUND') return 'missing';
+    throw error;
+  }
+}
+
 export async function listJobs(brand: Brand, signal: AbortSignal): Promise<Job[]> {
   const data = await read(brand, signal);
   requireValid(record(data) && Array.isArray(data.jobs));

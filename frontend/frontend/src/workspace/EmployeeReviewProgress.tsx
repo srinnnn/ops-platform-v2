@@ -4,6 +4,7 @@ import {ApiError} from '../api/core';
 import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
 import ReviewRecovery from './ReviewRecovery';
 import {startNotice} from './reviewStartStatus';
+import {useBrowserRegistration,type Registration} from './useBrowserRegistration';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
 import './employee-review-progress.css';
 
@@ -14,9 +15,9 @@ const terminal=new Set(['COMPLETED','CANCELLED','FAILED','INCOMPLETE','BLOCKED']
 const unconfirmed=(task:ReviewCollection,expired:boolean)=>task.execution_device!=='browser' && task.state==='QUEUED' && expired && (!task.start_status || task.start_status==='MANUAL');
 const loginStopped=(task:ReviewCollection)=>task.execution_device!=='browser' && task.state==='AUTH_EXPIRED' && task.collection.state!=='WAITING_LOGIN';
 const count=(value:number|null,total:number|null)=>value===null?'':' · '+value+(total===null?'':' / '+total);
-export function reviewStep(task:ReviewCollection,expired:boolean) {
+export function reviewStep(task:ReviewCollection,expired:boolean,registration?:Registration) {
   const facts=task.collection;
-  const notice=startNotice(task);
+  const notice=startNotice(task,registration);
   if(notice)return notice;
   switch(task.state){
     case 'COMPLETED': return task.review_outcome==='PASS'?'复查通过':task.review_outcome==='FAIL'?'复查完成，发现差异或冲突':'执行完成，结论待核实';
@@ -84,7 +85,8 @@ export function EmployeeReviewProgress({actorId,brandId,taskId,expires}:Props){
     return ()=>{controller.abort();window.clearTimeout(timer);document.removeEventListener('visibilitychange',refresh);};
   },[actorId,brandId,taskId,expires,attempt]);
   const expired=Boolean(expires && checked>=expires);
-  const label=error?'进度暂不可用':task?reviewStep(task,expired):'正在核对执行状态…';
+  const registration=useBrowserRegistration(task,actorId);
+  const label=error?'进度暂不可用':task?reviewStep(task,expired,registration):'正在核对执行状态…';
   useEffect(()=>{
     const previous=document.title;
     document.title=label+' · 活动复查';

@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import AnfReviewPreparation from '../workspace/AnfReviewPreparation';
 import * as metadata from './anfReviewMetadata';
-import {anfMaxOriginalBytes, describeAnfFile, type AnfScope} from './anfReview';
+import {anfCanonical, anfMaxOriginalBytes, describeAnfFile, type AnfScope} from './anfReview';
 import {prepareAnfTaskMetadata,readAnfTaskMetadata} from './anfReviewMetadata';
 import {archiveCompletedAnfSubmission, findAnfSubmissionForTask, getPendingAnfSubmission, resumeAnfSubmission, startAnfSubmission,correctRejectedAnfSchedule} from './anfReviewSubmission';
 
@@ -82,7 +82,7 @@ beforeEach(() => {
   }}});
   vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-ops-core-csrf=synthetic');
 });
-afterEach(() => {cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks();});
+afterEach(() => {cleanup(); vi.useRealTimers(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
 async function server(f: File) {
   const source = await describeAnfFile(f), calls: string[] = [];
@@ -313,4 +313,163 @@ it.each([{scheduled_for:'2035-01-02T02:30:00Z'},{schedule_id:undefined},{schedul
   api.controls.lose='schedule';await expect(resumeAnfSubmission(scope,f,signal(),initial.key)).rejects.toThrow();
   api.controls.delta=delta;await expect(resumeAnfSubmission(scope,f,signal(),initial.key)).rejects.toThrow();
   expect(api.calls.filter(action=>action==='schedule')).toHaveLength(1);expect(api.calls).not.toContain('dispatch');
+});
+
+async function browserDispatch(scheduled=false,taskId='browser-task') {
+  const f=file(), source=await describeAnfFile(f);
+  const prep={key:crypto.randomUUID(),employee_id:scope.employee_id,task_id:taskId,original_state:'VERIFIED' as const};
+  localStorage.setItem('ops-anf-workbook:'+anfCanonical(scope),JSON.stringify({scope,file:source,key:prep.key,attempted:true,preparation:prep}));
+  const view={brand_id:scope.brand_id,application_id:scope.application_id,shop_id:scope.shop_id,brand:'ANF' as const};
+  const due=scheduled?'2035-01-02T02:00:00.000Z':undefined;
+  const journal=await startAnfSubmission(scope,f,parameters,due,{scope:view,standard_sha256:source.sha256,
+    file_name:f.name,file_size:f.size,preparation:prep,preview_sha256:'b'.repeat(64),additive_checked:false,sheets:[]},'browser');
+  const prepared={...scope,...view,task_id:prep.task_id,parameters,standard_sha256:source.sha256,tool:'anf',operation:'activity_review',
+    execution_contract:'af-hco-review-v1',pilot:1,execution_device:'browser',revision:2,state:'PREPARED',
+    file_archive:{state:'PENDING',inputs:{state:'VERIFIED',files:[{...source,object_id:'original',role:'frozen_plan_source',
+      mime:'application/octet-stream',operation_id:'file-op',file_id:'original-file'}]},output:{state:'NOT_STAGED',files:[]}}};
+  const pending={...prepared,revision:3,...(scheduled?{state:'UNKNOWN',scheduled_for:due}:{dispatch_issued_at:'2026-12-17T12:27:35Z'})};
+  const issued={...pending,revision:4,execution_id:'original-execution',state:scheduled?'SCHEDULED':'QUEUED',
+    ...(scheduled?{schedule_id:'original-schedule',schedule_status:'SCHEDULED'}:{})};
+  const writes:string[]=[],reads:string[]=[];
+  const control={
+    post:async (_signal:AbortSignal):Promise<Response>=>{throw new Error('回包丢失');},
+    lookup:()=>answer({status:'FOUND',scope:view,task:pending}),
+    read:(_signal:AbortSignal):Response|Promise<Response>=>answer(pending),
+  };
+  vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{
+    const path=new URL(url,'https://portal.test');
+    const action=path.pathname.split('/').at(-1)!;
+    if(options.method==='POST'){
+      writes.push(action);
+      if(action==='freeze')return answer(prepared);
+      return control.post(options.signal!);
+    }
+    reads.push(action);
+    if(action==='task-preparations'){
+      if(path.searchParams.get('idempotency_key')!==prep.key)return answer({},400);
+      return control.lookup();
+    }
+    return action===prep.task_id?control.read(options.signal!):answer({},404);
+  });
+  return {control,writes,reads,pending,issued,journal,run:(s=signal())=>resumeAnfSubmission(scope,f,s,journal.key)};
+}
+
+it.each(['立即','定时'])('浏览器%s提交中断后按原键查回晚到的执行号，保持原执行方式',async mode=>{
+  const test=await browserDispatch(mode==='定时');
+  vi.useFakeTimers();
+  const result=test.run();
+  await vi.advanceTimersByTimeAsync(10500);
+  expect(test.reads[0]).toBe('task-preparations');
+  expect(test.reads.slice(1)).toEqual(Array(5).fill('browser-task'));
+  test.control.read=()=>answer(test.issued);
+  await vi.advanceTimersByTimeAsync(3500);
+  expect(await result).toEqual(copy(test.issued));
+  expect(test.writes).toEqual(['freeze',mode==='定时'?'schedule':'dispatch']);
+  expect(getPendingAnfSubmission(scope)).toMatchObject({phase:'COMPLETE',key:test.journal.key,execution_id:test.issued.execution_id});
+  // 让各个 fetch 自带的 60 秒超时信号到期，确认之后没有额外查询。
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(test.reads).toHaveLength(7);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('浏览器核权时先停止派发请求，同一任务恢复后只读等待，不重复派发',async()=>{
+  const test=await browserDispatch();
+  const refresh=new AbortController();
+  test.control.post=async()=>{refresh.abort();throw new Error('核权中断');};
+  await expect(test.run(refresh.signal)).rejects.toBeTruthy();
+  expect(test.reads).toEqual([]);
+  vi.useFakeTimers();
+  const result=test.run();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(test.reads).toEqual(['task-preparations','browser-task']);
+  test.control.read=()=>answer(test.issued);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await result).execution_id).toBe(test.issued.execution_id);
+  expect(test.writes).toEqual(['freeze','dispatch']);
+});
+
+it.each(['CANCELLED','FAILED','COMPLETED'])('有执行号的浏览器原任务已结束，返回实际状态 %s，归档后允许用同一原表发起新复查',async state=>{
+  const first=await browserDispatch();
+  first.control.read=()=>answer({...first.issued,state});
+  const result=await first.run();
+  expect(result.state).toBe(state);
+  expect(first.writes).toEqual(['freeze','dispatch']);
+  await archiveCompletedAnfSubmission(scope,{key:first.journal.key,task_id:result.task_id,execution_id:result.execution_id!});
+  const next=await browserDispatch(false,'other-task');
+  expect(next.journal.file).toEqual(first.journal.file);
+  expect(next.journal.key).not.toBe(first.journal.key);
+  next.control.post=async()=>answer({...next.issued,execution_id:'new-execution'});
+  expect(await next.run()).toMatchObject({task_id:'other-task',execution_id:'new-execution'});
+  expect(next.writes).toEqual(['freeze','dispatch']);
+});
+
+it('排期回包丢失后查到明确未生效，交给原任务修正时间，不转成立即派发',async()=>{
+  const test=await browserDispatch(true);
+  const rejection={due_at:test.journal.scheduled_for,outcome:'NOT_APPLIED',code:'REVIEW_SCHEDULE_OUTSIDE_BINDING'};
+  test.control.read=()=>answer({...test.pending,state:'PREPARED',schedule_rejection:rejection});
+  expect((await test.run()).schedule_rejection).toEqual(rejection);
+  expect(test.writes).toEqual(['freeze','schedule']);
+  expect(getPendingAnfSubmission(scope)).toMatchObject({phase:'SCHEDULE_PENDING',attempted:{schedule:true,dispatch:false}});
+});
+
+it('定时回执持续未知只保留原排期，不重新排期，也不派发',async()=>{
+  const test=await browserDispatch(true);
+  vi.useFakeTimers();
+  const done=expect(test.run()).rejects.toThrow(/结果待确认/);
+  await vi.advanceTimersByTimeAsync(21000);
+  await done;
+  expect(test.writes).toEqual(['freeze','schedule']);
+  expect(test.reads).toHaveLength(8);
+  expect(getPendingAnfSubmission(scope)).toMatchObject({phase:'SCHEDULE_PENDING',scheduled_for:test.journal.scheduled_for});
+});
+
+it.each([undefined,'2035-01-02T02:01:00Z'])('未确认同一排期的未知状态不会继续核对 %s',async scheduled_for=>{
+  const test=await browserDispatch(true);
+  test.control.read=()=>answer({...test.pending,scheduled_for});
+  await expect(test.run()).rejects.toThrow();
+  expect(test.reads).toEqual(['task-preparations','browser-task']);
+  expect(test.writes).toEqual(['freeze','schedule']);
+});
+
+it('浏览器派发请求明确失权后不自动核对和继续',async()=>{
+  const test=await browserDispatch();
+  test.control.post=async()=>answer({detail:'PERMISSION_DENIED'},403);
+  await expect(test.run()).rejects.toMatchObject({status:403});
+  expect(test.reads).toEqual([]);
+  expect(test.writes).toEqual(['freeze','dispatch']);
+});
+
+it.each(['一直未写回','读取超时','断网'])('浏览器提交后%s会结束等待，保留原任务供后续只读核对',async issue=>{
+  const test=await browserDispatch();
+  vi.useFakeTimers();
+  if(issue==='读取超时')test.control.read=s=>new Promise<Response>((_,reject)=>s.addEventListener('abort',()=>reject(s.reason),{once:true}));
+  if(issue==='断网')test.control.lookup=()=>{throw new Error('网络中断');};
+  const pending=expect(test.run()).rejects.toThrow(/结果待确认.*核对并继续原任务/);
+  await vi.advanceTimersByTimeAsync(20000);
+  await pending;
+  expect(test.reads.length).toBeLessThanOrEqual(8);
+  expect(getPendingAnfSubmission(scope)).toMatchObject({key:test.journal.key,phase:'DISPATCH_PENDING',attempted:{dispatch:true}});
+  test.control.lookup=()=>answer({status:'FOUND',scope:{...scope,brand:'ANF'},task:test.issued});
+  test.control.read=()=>answer(test.issued);
+  expect((await test.run()).execution_id).toBe(test.issued.execution_id);
+  expect(test.writes).toEqual(['freeze','dispatch']);
+});
+
+it.each(['失权','员工变化','执行设备变化','原表变化','操作取消','其他页签替换','任务取消','任务失败','版本回退'])('等待浏览器执行号期间遇到%s立即停止，不再派发',async issue=>{
+  const test=await browserDispatch(),controller=new AbortController();
+  vi.useFakeTimers();
+  const stopped=expect(test.run(controller.signal)).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(0);
+  if(issue==='操作取消')controller.abort();
+  if(issue==='其他页签替换')localStorage.removeItem(key());
+  const delta=issue==='员工变化'?{employee_id:'other'}:issue==='执行设备变化'?{execution_device:undefined}:
+    issue==='原表变化'?{standard_sha256:'a'.repeat(64)}:issue==='版本回退'?{revision:2}:{};
+  test.control.read=()=>issue==='失权'?answer({},403):issue==='任务取消'||issue==='任务失败'?
+    answer({...test.pending,state:issue==='任务取消'?'CANCELLED':'FAILED'}):answer({...test.issued,...delta});
+  await vi.advanceTimersByTimeAsync(1000);
+  await stopped;
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(test.reads).toHaveLength(['操作取消','其他页签替换'].includes(issue)?2:3);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(test.writes).toEqual(['freeze','dispatch']);
 });

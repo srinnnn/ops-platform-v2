@@ -1,5 +1,6 @@
 import ReviewRecovery from './ReviewRecovery';
 import {startNotice} from './reviewStartStatus';
+import {useBrowserRegistration} from './useBrowserRegistration';
 import React from 'react';
 import type {ReviewCollection} from '../api/reviewCollections';
 import ReviewResultDetail from './ReviewResultDetail';
@@ -21,7 +22,8 @@ const count = (value: number | null) => value === null ? '未知' : value.toLoca
 const complete = (value: boolean | null) => value === null ? '待核实' : value ? '完整' : '未完整';
 const date = (value: string) => new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', dateStyle:'short', timeStyle:'medium'}).format(new Date(value));
 
-export function CollectionDetail({task,actorId,admin=false}: {task: ReviewCollection;actorId?:string;admin?:boolean}) {
+export function CollectionDetail({task,actorId,admin=false,registration}: {task: ReviewCollection;actorId?:string;admin?:boolean;registration?:'checking'|'registered'}) {
+  const status=useBrowserRegistration(task,admin?undefined:actorId,registration);
   const facts = task.collection;
   const synthetic = task.collection_source_mode === 'SIT_SYNTHETIC_ACCEPTANCE';
   const elapsed=facts.source_state==='AVAILABLE'&&facts.started_at
@@ -31,7 +33,7 @@ export function CollectionDetail({task,actorId,admin=false}: {task: ReviewCollec
     <dl><dt>品牌</dt><dd>{task.brand_id==='e4df136a99874a164cf5910e8f8921c9'?'AF':'HCO'}</dd>
       <dt>应用</dt><dd>AF / HCO 活动复查</dd><dt>员工</dt><dd>{task.employee_name?`${task.employee_name} · ${task.employee_id}`:task.employee_id}</dd>
       <dt>店铺</dt><dd>{task.shop_id??'尚未核实'}</dd><dt>执行编号</dt><dd>{task.execution_id??'尚未取得执行记录'}</dd></dl>
-    <dl><dt>执行状态</dt><dd>{startNotice(task) ?? states[task.state] ?? '待核实'}</dd>
+    <dl><dt>执行状态</dt><dd>{startNotice(task,status) ?? states[task.state] ?? '待核实'}</dd>
       <dt>复查结论</dt><dd>{task.review_outcome === 'PASS' ? '通过' : task.review_outcome === 'FAIL' ? '存在差异或冲突' : '待核实'}</dd>
       <dt>结果归档</dt><dd>{task.file_archive?.state === 'VERIFIED' ? '已核验归档' : '尚未核验完成'}</dd></dl>
     {task.schedule_id&&task.scheduled_for&&<dl><dt>计划执行时间</dt><dd>{date(task.scheduled_for)}</dd></dl>}

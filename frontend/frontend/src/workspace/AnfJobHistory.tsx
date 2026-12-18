@@ -113,20 +113,23 @@ const periodLabels = {MISMATCH:'不一致', UNCONFIRMED:'待核实', NOT_PROVIDE
 function periodConclusion(groups?: PeriodCheck[]) {
   if (!groups) return;
   if (!groups.length) return {summary:'没有共同商品，未核对促销时间', warning:false};
-  const priority = ['MISMATCH', 'UNCONFIRMED', 'NOT_PROVIDED', 'MATCH'] as const;
+  const priority = ['MISMATCH', 'UNCONFIRMED', 'MATCH', 'NOT_PROVIDED'] as const;
   const seen = new Set<string>();
   const issues: {label: string; count: number}[] = [];
+  let skipped = 0;
   for (const status of priority) {
     const before = seen.size;
     for (const group of groups) {
       if (group.status === status) for (const code of group.codes) seen.add(code);
     }
-    if (seen.size > before && status !== 'MATCH') issues.push({label:periodLabels[status], count:seen.size - before});
+    if (status === 'NOT_PROVIDED') skipped = seen.size - before;
+    else if (seen.size > before && status !== 'MATCH') issues.push({label:periodLabels[status], count:seen.size - before});
   }
+  if (skipped === seen.size) return {summary:'未填写预期促销时间，已跳过 ' + skipped + ' 款', warning:false};
   const label = '促销时间' + (issues[0]?.label ?? '一致');
   const summary = issues.length ? '促销时间' + issues.map(item => item.label + ' ' + item.count + ' 款').join('，') :
-    label + ' · ' + seen.size + ' 款';
-  return {label, warning:issues.length > 0, summary};
+    label + (skipped ? ' ' : ' · ') + (seen.size-skipped) + ' 款';
+  return {label, warning:issues.length > 0, summary:summary + (skipped ? '，未填写已跳过 ' + skipped + ' 款' : '')};
 }
 
 function PeriodEvidence({review}: {review: BrowserReview}) {
@@ -137,7 +140,7 @@ function PeriodEvidence({review}: {review: BrowserReview}) {
     <ul className="anf-review-peers" aria-label="原表促销生效时间">
       {groups.map(group => {
         const value = group.value || '未填写';
-        return <li key={group.value} className={group.status !== 'MATCH' ? 'anf-review-match' : undefined}>
+        return <li key={group.value} className={group.status === 'MISMATCH' || group.status === 'UNCONFIRMED' ? 'anf-review-match' : undefined}>
           <div>原表 {value}{group.status !== 'NOT_PROVIDED' &&
             <strong className={group.status !== 'MATCH' ? 'anf-review-pending' : undefined}> · {periodLabels[group.status]}</strong>}</div>
           <ProductCodes label="参与商品" context={value} items={group.codes} unit="款"/>
@@ -167,7 +170,9 @@ export function JobResult({job}: {job: Job}) {
       <summary>核对明细</summary>
       {review ? <ReviewEvidence review={review}/> :
         <p>本次仅核对商品编号。请在 Pioneer 核对同期活动、展示标签和优惠规则。</p>}
-      <p className="anf-review-pending">优惠券能否叠加待核实，请核对 Pioneer 活动规则。</p>
+      {review?.activity.sub_type
+        ? <p>本次未核验展示标签有效期和购物车实际优惠。</p>
+        : <p className="anf-review-pending">优惠券能否叠加待核实，请核对 Pioneer 活动规则。</p>}
       <p>活动去重后 {sheets[0].backend_unique_count} 件商品</p>
       {sheets.map(sheet => <p key={sheet.sheet_name}>
         <strong>{sheet.sheet_name}</strong> · 本次范围去重后 {sheet.file_unique_count} 件，与活动相同 {sheet.matched_count} 件
@@ -222,11 +227,11 @@ function ReviewEvidence({review}: {review: BrowserReview}) {
         </li>;
       })}
     </ul>}
-    <p className="anf-review-pending">
+    {!activity.sub_type && <p className="anf-review-pending">
       {review.label_validity === 'UNCONFIRMED' && '展示标签的独立有效期待确认。'}
       {peers.some(peer => peer.rule_status === 'REVIEW_REQUIRED') &&
         '活动优惠能否叠加、实际结算优惠待确认。'}
-    </p>
+    </p>}
     <p>活动列表共 {list_total} 项 · 采集与核验耗时 {duration}</p>
   </>;
 }

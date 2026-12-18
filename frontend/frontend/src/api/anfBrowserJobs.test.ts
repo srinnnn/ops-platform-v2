@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {jobRequest, listJobs} from './anfBrowserJobs';
+import {browserRegistration, jobRequest, listJobs} from './anfBrowserJobs';
 import {readBrowserReview} from './anfBrowserComparison';
 
 const binding = {activity_id: 'P1', preparation_id: 'draft', preview_sha256: 'a'.repeat(64)};
@@ -16,6 +16,30 @@ const result = {...binding, label_status: 'NOT_CHECKED', official: false, total:
     backend_unique_count: 2, backend_record_count: 2, missing_in_activity: [], extra_in_activity: []}]};
 const signal = new AbortController().signal;
 const fetchMock = vi.fn();
+const probe={brand_id:'ac21743329a6a4f80f7be4438c19c5ef',task_id:'draft',execution_id:'run1'};
+it('只把原任务明确的插件记录不存在判为未登记',async()=>{
+  fetchMock.mockResolvedValueOnce(new Response('{"detail":"BROWSER_JOB_NOT_FOUND"}',{status:404}));
+  await expect(browserRegistration(probe,signal)).resolves.toBe('missing');
+  expect(fetchMock.mock.calls[0][1].headers.get('X-Anf-Preparation')).toBe(probe.task_id);
+  for(const status of [404,403,500]){
+    fetchMock.mockResolvedValueOnce(new Response('{}',{status}));
+    await expect(browserRegistration(probe,signal)).rejects.toThrow();
+  }
+});
+it.each([['RUNNING','READ'],['CANCELLED','CANCELLED'],['FAILED','FAILED']])(
+  '插件已进入 %s 时，不依据旧的平台排队状态显示等待接单', async(status,stage)=>{
+    reply({...job,execution_id:'run1',status,stage,read:0,total:0});
+    await expect(browserRegistration(probe,signal)).resolves.toBe('unknown');
+  });
+it('登记必须匹配品牌、原任务及执行号',async()=>{
+  const active={...job,execution_id:'run1',read:0,total:0,status:'QUEUED',stage:'QUEUED'};
+  reply(active);
+  await expect(browserRegistration(probe,signal)).resolves.toBe('registered');
+  for(const mismatch of [{brand:'ANF'},{preparation_id:'another'},{execution_id:'run2'}]){
+    reply({...active,...mismatch});
+    await expect(browserRegistration(probe,signal)).rejects.toThrow();
+  }
+});
 function reply(data: unknown) {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(data)));
 }

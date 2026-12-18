@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest';
 import {createHash, webcrypto} from 'node:crypto';
 import {anfCanonical, clearAnfWorkbookPreparation, createAnfTask, describeAnfFile, dispatchAnfTask, filterAnfWorkbook, inspectAnfWorkbook, lookupAnfPreparation, prepareAnfWorkbook,
-  normalizeAnfParameters, normalizeAnfSchedule, previewAnfWorkbook, readAnfTask, scheduleAnfTask, uploadAnfOriginal, type AnfScope} from './anfReview';
+  normalizeAnfParameters, normalizeAnfSchedule, previewAnfWorkbook, readAnfTask, readAnfWorkbookFreeze, scheduleAnfTask, uploadAnfOriginal, type AnfScope} from './anfReview';
 import {isAnfReviewPreset} from '../workspace/workflowTemplate';
 
 const scope: AnfScope = {employee_id: 'employee', brand_id: 'e4df136a99874a164cf5910e8f8921c9', application_id: 'p4-anf-hco-review', shop_id: 'ANF-shop'};
@@ -38,6 +38,21 @@ it('preserves a fifteen MiB original for inspection and rejects files above twen
 beforeEach(() => {vi.stubGlobal('crypto', webcrypto); vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-ops-core-csrf=synthetic-csrf');});
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
+it('原单查回在响应头返回后遇到核权中断，保留中断原因，正常读取的坏回执仍拦截',async()=>{
+  const controller = new AbortController();
+  const preparation = {key:'key',task_id:'task-1',employee_id:scope.employee_id,original_state:'VERIFIED' as const,preview_sha256:'b'.repeat(64)};
+  const response = answer({});
+  vi.spyOn(response,'json').mockImplementationOnce(async()=>{
+    controller.abort();
+    throw controller.signal.reason;
+  });
+  const fetcher=vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(new Response('broken'));
+  vi.stubGlobal('fetch',fetcher);
+  await expect(readAnfWorkbookFreeze(scope,preparation,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+  await expect(readAnfWorkbookFreeze(scope,preparation,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE',outcome:'NOT_APPLIED'});
+  expect(fetcher.mock.calls.map(call=>call[1].method)).toEqual(['GET','GET']);
+});
+
 async function originalFixture() {
   localStorage.clear();
   onTestFinished(()=>localStorage.clear());
@@ -56,6 +71,26 @@ async function originalFixture() {
   vi.stubGlobal('fetch',fetcher);
   return {source,metadata,sheet,fetcher,reference};
 }
+
+it('区分首次上传、查回原件及同一草稿补传，已归档原件只查回', async()=>{
+  const {source,metadata,sheet,fetcher,reference}=await originalFixture();
+  const stages:string[]=[];
+  const read=()=>prepareAnfWorkbook(scope,source,signal(),undefined,stage=>stages.push(stage));
+  fetcher.mockRejectedValueOnce(new Error('lost'));
+  await expect(read()).rejects.toMatchObject({outcome:'UNKNOWN'});
+  const key=new Headers(fetcher.mock.calls[0][1].headers).get('Idempotency-Key')!;
+  const lookup=(original_state:string)=>{
+    const preparation={...reference,key,original_state};
+    return answer({status:'FOUND',scope:metadata.scope,preparation,task:null,inspection:{...metadata,sheets:[sheet],preparation}});
+  };
+  fetcher.mockResolvedValueOnce(lookup('NOT_STAGED'));
+  await read();
+  fetcher.mockResolvedValueOnce(lookup('VERIFIED'));
+  await read();
+  expect(stages).toEqual(['local','send','local','lookup','resume','local','lookup']);
+  expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(['POST','GET','POST','GET']);
+  expect(reference.key).toBe(key);
+});
 
 it.each([1,2,3,5,1048576])('指定第 %i 行后检查、辅助列、范围都绑定原件和行号，仅上传一次',async header_row=>{
   const {source,metadata,sheet,fetcher}=await originalFixture();

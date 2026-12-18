@@ -1,6 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {anfCanonical, anfMaxHeaderRow, describeAnfFile, prepareAnfWorkbook, inspectAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
-  type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
+  type AnfReadStage, type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
 import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule, type AnfSubmission} from '../api/anfReviewSubmission';
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
@@ -16,14 +16,6 @@ import {pilotLaunchUrl, pilotScope} from './pilotHandoff';
 import type {NotificationPreference} from '../api/taskNotifications';
 import {isAnfReviewPreset,type AnfReviewPreset} from './workflowTemplate';
 
-const workbookSteps = {
-  checking:'正在核对所选文件，请保持页面打开。',
-  lookup:'正在查找这份原表的处理记录，请勿重复上传。',
-  sending:'正在读取原表，稍后会自动显示可用工作表。请保持页面打开，无需重复上传。',
-  inspecting:'正在按所选表头行重新读取已归档的原表。',
-  values:'正在读取所选列的可选值，请保持页面打开。',
-  preview:'正在按筛选条件核对商品范围，请保持页面打开。',
-};
 const unrestricted = (sheet_name: string): AnfSheetFilter => ({sheet_name, price_flags: [], columns: []});
 const columnLabel = (header: {letter: string; label: string}) => header.letter + ' · ' + header.label;
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
@@ -34,7 +26,11 @@ function canRecoverSubmission(before:AnfSubmission, after:AnfSubmission) {
       after.scheduled_for!==before.scheduled_for||after.freeze_rejected||
       anfCanonical(after.file)!==anfCanonical(before.file)||anfCanonical(after.preparation)!==anfCanonical(before.preparation)||
       anfCanonical(after.body)!==anfCanonical(before.body)) return false;
-  // Only a newly recorded write can trigger recovery. Its attempted flag forces a readback, never a replay.
+  // A second refresh can interrupt an already read-only lookup of the same dispatch.
+  if (anfCanonical(before)===anfCanonical(after) && (
+    after.phase==='DISPATCH_PENDING' && after.attempted.dispatch ||
+    after.phase==='SCHEDULE_PENDING' && after.attempted.schedule ||
+    after.phase==='FREEZE_PENDING' && after.attempted.create)) return true;
   return after.phase==='FREEZE_PENDING' && !before.attempted.create && after.attempted.create ||
     after.phase==='SCHEDULE_PENDING' && !before.attempted.schedule && after.attempted.schedule ||
     after.phase==='DISPATCH_PENDING' && !before.attempted.dispatch && after.attempted.dispatch;
@@ -90,7 +86,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const [correctedReminder,setCorrectedReminder]=useState('');
   const request = useRef<AbortController|null>(null);
   const readingWorkbook = useRef(false);
-  const [workbookStep,setWorkbookStep] = useState<keyof typeof workbookSteps>('checking');
+  const [readStage,setReadStage] = useState<ReadStep>('local');
   const waitingForReceipt = useRef(false);
   const browserSubmission = useRef<AbortController|null>(null);
   const permissionCheck = useRef<Promise<void>|null>(null);
@@ -147,12 +143,16 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     return ()=>{permissionCheck.current=null;resume();};
   },[suspended,scopeKey]);
 
+  async function awaitPermission(signal:AbortSignal) {
+    while(permissionCheck.current) await permissionCheck.current;
+    signal.throwIfAborted();
+  }
+
   async function waitForReceipt<T>(receipt:Promise<T>,signal:AbortSignal) {
     waitingForReceipt.current=true;
     try {
       const value=await receipt;
-      while (permissionCheck.current) await permissionCheck.current;
-      signal.throwIfAborted();
+      await awaitPermission(signal);
       return value;
     } finally {waitingForReceipt.current=false;}
   }
@@ -189,11 +189,17 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     }
   }
 
-  async function run(operation:(signal:AbortSignal)=>Promise<void>, step?:keyof typeof workbookSteps) {
+  async function run(operation:(signal:AbortSignal)=>Promise<void>, step?:ReadStep) {
     if (request.current || suspended) return;
-    const controller = new AbortController(); request.current=controller;readingWorkbook.current=Boolean(step);if(step)setWorkbookStep(step);setBusy(true);setError('');
+    const controller = new AbortController(); request.current=controller;readingWorkbook.current=Boolean(step);if(step)setReadStage(step);setBusy(true);setError('');
     try {await operation(controller.signal);}
-    catch(cause) {if (!controller.signal.aborted) {if(cause instanceof TaskStepNotApplied)setFailedStep(cause);setError(message(cause));onDenied(cause);}}
+    catch(cause) {
+      if (!controller.signal.aborted) {
+        if(cause instanceof TaskStepNotApplied)setFailedStep(cause);
+        setError(message(cause));
+        onDenied(cause);
+      }
+    }
     finally {if (request.current===controller) {request.current=null;readingWorkbook.current=false;setBusy(false);}}
   }
   async function readOriginal(source: File, signal: AbortSignal, saved?: AnfInspection['preparation']) {
@@ -203,14 +209,18 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     try {
       const initial = saved ? undefined : await prepareAnfWorkbook(scope,source,signal,sheets=>{
         if (!signal.aborted && !preset && !verified && !autoRead && headerRow === undefined) setDraftSheets(sheets);
-      },stage=>{if (!signal.aborted) setWorkbookStep(stage);});
+      },stage=>{if (!signal.aborted) setReadStage(stage);}).catch(cause=>{
+        if (cause instanceof ApiError && (cause.status===0 || cause.code==='ORIGINAL_RECEIPT_PENDING' || cause.status>=500))
+          throw new Error('尚未确认中台是否收到原表。请保留文件，稍后点击“读取原表”，系统会先查回原记录。');
+        throw cause;
+      });
       signal.throwIfAborted();
       if (initial) setOriginal(initial.preparation);
       let result = initial;
       if (!result || headerRow !== undefined) {
         const ref = saved ?? initial?.preparation;
         if (!ref) throw new Error('尚未确认原表归档，无法按指定表头行读取。请先核对原表记录。');
-        setWorkbookStep('inspecting');
+        setReadStage('inspecting');
         result = await inspectAnfWorkbook(scope,source,signal,ref,headerRow);
       }
       signal.throwIfAborted();
@@ -224,7 +234,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
           sheet.price_flag_options.length > 1 || !result.preparation) return;
       const defaults: AnfSelection = {...emptySelection(), sheets:[sheet.name], filters:[unrestricted(sheet.name)]};
       setSelection(defaults);
-      setWorkbookStep('preview');
+      setReadStage('preview');
       const checked = await previewAnfWorkbook(scope,source,defaults,signal,result.preparation,headerRow);
       signal.throwIfAborted();
       setPreview(checked);
@@ -343,17 +353,42 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       throw new Error('原任务的执行设备不一致，请核对原任务，不要重复创建。');
     if (!signal.aborted) setTask(current);
     if (!current.execution_id) throw new Error(current.schedule_rejection?'原排期未生效，请修正原任务的计划时间。':'尚未查到原任务的执行记录，请保留原任务。');
-    await confirmAnfTaskMetadata(scope,journal.key,current.execution_id,signal);
+    const browserTask=current.execution_device==='browser';
+    if(browserTask){
+      const originalKey=journal.key;
+      const requireOriginal=async()=>{
+        await awaitPermission(signal);
+        const latest=getPendingAnfSubmission(scope);
+        if(intent.current || latest?.key!==originalKey || latest.execution_device!=='browser' ||
+          latest.task_id!==current.task_id || latest.execution_id!==current.execution_id)
+          throw new Error('原任务记录已变化，请回到原任务核对。');
+      };
+      await requireOriginal();
+      if(['FAILED','CANCELLED','COMPLETED','INCOMPLETE','SUCCEEDED','BLOCKED'].includes(current.state)){
+        await archiveCompletedAnfSubmission(scope,{key:originalKey,task_id:current.task_id,execution_id:current.execution_id});
+        signal.throwIfAborted();
+        submissionKey.current=null;
+        setPending(false);setTask(undefined);setMetadata(undefined);
+        resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');setUsePlugin(false);presetApplied.current=false;
+        throw new Error('原任务已结束，未重复提交。请在执行记录查看结果。');
+      }
+      if(current.state!=='QUEUED' && current.state!=='SCHEDULED')
+        throw new Error('原任务状态已变化，请在执行记录查看进度，不要重复提交。');
+      // A refresh may happen between the operation lookup and a write. Keep the original
+      // receipt in flight, but wait for the same authorized scope before each new write.
+      await waitForReceipt(confirmAnfTaskMetadata(scope,originalKey,current.execution_id,signal,requireOriginal),signal);
+    } else {
+      await confirmAnfTaskMetadata(scope,journal.key,current.execution_id,signal);
+    }
     await waitForReceipt(readFacts(current,signal),signal);
     signal.throwIfAborted();
     const confirmed=intent.current;
-    const browserTask=current.execution_device==='browser';
     if(browserTask){
       const latest=getPendingAnfSubmission(scope);
       if(confirmed||!latest||latest.key!==journal.key||latest.execution_device!=='browser'||latest.task_id!==current.task_id||latest.execution_id!==current.execution_id)
         throw new Error('原任务记录已变化，请回到原任务核对。');
       try {
-        await registerBrowserStart(scope,current,settings.name.display_name,signal);
+        await waitForReceipt(registerBrowserStart(scope,current,settings.name.display_name,signal),signal);
       } catch(cause) {
         signal.throwIfAborted();
         if(cause instanceof ApiError && ![401,403].includes(cause.status))
@@ -408,7 +443,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     <p>{metadata?.name.display_name??taskName}</p>
     {autoRead && <p className="task-create-note" role="status">
       {connected===undefined?'正在检查浏览器插件…':connected?'浏览器插件已连接。':<>
-        暂未连接浏览器插件，任务创建后会等待接单。请启用或<a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和 Pioneer 工作台。
+        暂未连接浏览器插件，登记成功后才能接单。请启用或<a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和 Pioneer 工作台。
       </>}
       {plannedTime?<span>计划执行时间（北京时间）{new Date(plannedTime).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}。请在计划时间前登录中台和 Pioneer，并保持工作台打开。</span>:'请保持中台和 Pioneer 工作台打开并登录。'}
     </p>}
@@ -421,7 +456,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         setFile(selected);setOriginal(undefined);presetApplied.current=false;
         if (pending) {setInspection(undefined);setPreview(undefined);setFilterValues(undefined);}
         else resetRange();
-        if (selected && autoRead && !invalidRow) void run(signal=>readOriginal(selected,signal),'checking');
+        if (selected && autoRead && !invalidRow) void run(signal=>readOriginal(selected,signal),'local');
       }}/></label>
         {!pending && <label>表头行（选填）<input aria-label="表头行" inputMode="numeric" placeholder="自动识别"
           value={headerInput} aria-invalid={invalidRow} onChange={event=>{
@@ -431,9 +466,9 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       {!pending && invalidRow && <p role="alert">表头行请输入 1 到 1048576 的整数，留空可自动识别。</p>}
       {!pending && (!autoRead || file && !inspection && !busy) &&
         <button type="button" className="dw-button" disabled={!file||invalidRow}
-          onClick={()=>{if (file) void run(signal=>readOriginal(file,signal,original),'checking');}}>读取原表</button>}
+          onClick={()=>{if (file) void run(signal=>readOriginal(file,signal,original),original?'inspecting':'local');}}>读取原表</button>}
     </fieldset>
-    {busy && readingWorkbook.current && <WorkbookProgress step={workbookStep} canSelect={Boolean(draftSheets)}/>}
+    {busy && readingWorkbook.current && <WorkbookProgress stage={readStage} canSelect={Boolean(draftSheets)}/>}
     {autoRead && simple && <div className="dw-task-scope">
       <label>活动编号<input value={activity} disabled={busy||suspended}
         onChange={event=>setActivity(event.target.value.trim().toUpperCase())}
@@ -580,7 +615,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         await submit(signal);
       })}>{failedStep.step==='name'?'重新登记任务名称':'重新登记任务提醒'}</button>}
       </div>
-      {facts && <CollectionDetail task={(!metadataReady || task.execution_device==='browser') && facts.start_status==='MANUAL'?{...facts,start_status:undefined}:facts} actorId={scope.employee_id}/>}
+      {facts && <CollectionDetail registration={registered?'registered':busy?'checking':undefined} task={(!metadataReady || task.execution_device==='browser') && facts.start_status==='MANUAL'?{...facts,start_status:undefined}:facts} actorId={scope.employee_id}/>}
       <button type="button" className="dw-button" disabled={busy||suspended||!metadataReady} onClick={()=>void run(async ()=>{
         if(!submissionKey.current||!task.execution_id)throw new Error('原提交记录尚未核实，请保留原任务。');
         await archiveCompletedAnfSubmission(scope,{key:submissionKey.current,task_id:task.task_id,execution_id:task.execution_id});
@@ -592,7 +627,17 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   </section>;
 }
 
-function WorkbookProgress({canSelect,step}: {canSelect: boolean;step:keyof typeof workbookSteps}) {
+type ReadStep=AnfReadStage|'inspecting'|'values'|'preview';
+const stageMessage:Record<ReadStep,string> = {
+  inspecting:'正在按所选表头行重新读取已归档的原表。',
+  values:'正在读取所选列的可选值，请保持页面打开。',
+  preview:'正在按筛选条件核对商品范围，请保持页面打开。',
+  local:'正在核对本机文件，尚未上传。',
+  lookup:'正在查回这份原表的准备记录，尚未重新上传。',
+  send:'本机文件已核对，正在等待中台返回原表读取和归档结果，无需重复上传。',
+  resume:'已查到工作表，正在补传原表并等待归档结果。',
+};
+function WorkbookProgress({canSelect,stage}: {canSelect: boolean;stage:ReadStep}) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const start = performance.now();
@@ -601,8 +646,9 @@ function WorkbookProgress({canSelect,step}: {canSelect: boolean;step:keyof typeo
   }, []);
   return <div>
     <div role="status">{canSelect
-      ? '原表正在归档，可以先选工作表和筛选条件。归档后即可读取筛选值。'
-      : workbookSteps[step]}</div>
+      ? '原表正在归档，可以先选工作表和筛选列。归档后即可读取筛选值。'
+      : stageMessage[stage]}</div>
+    {seconds>=30 && <p>等待时间较长，请保持页面打开，无需刷新或重复上传。{(stage==='send'||stage==='resume')&&'单次上传请求最多等待 3 分钟，超时后可查回原记录。'}</p>}
     <progress aria-label="原表读取进度" style={{width:'100%'}}/>
     <small>已等待 {seconds} 秒</small>
   </div>;

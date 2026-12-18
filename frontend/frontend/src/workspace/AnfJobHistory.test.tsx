@@ -262,7 +262,10 @@ it.each([[0,'满减'],[2,'折扣'],[3,'满赠'],[11,'满送'],[9,'买免'],[17,'
       duplicate_check:{matches:check.matches,pending_ids:[]}};
     render(<JobResult job={{...complete,result:{total:2,sheets:[same],review}}}/>);
     expect(screen.getByText('折扣＋'+name+' · 与 1 个同期活动有共同商品，请确认是否应同时参加')).toBeTruthy();
-    expect(openEvidence().getByText(/同店商品促销，含未开始的活动/)).toBeTruthy();
+    const evidence=openEvidence();
+    expect(evidence.getByText(/同店商品促销，含未开始的活动/)).toBeTruthy();
+    expect(evidence.queryByText(/优惠券能否叠加待核实|独立有效期待确认|结算优惠待确认/)).toBeNull();
+    expect(evidence.getByText(/未核验展示标签有效期和购物车实际优惠/)).toBeTruthy();
     expect(screen.queryByText(/已叠加|核对通过/)).toBeNull();
   });
 
@@ -323,7 +326,9 @@ it('促销时间只在共同商品全部一致时显示一致，无商品、无�
   rerender(detail([]));
   expect(screen.getByText('没有共同商品，未核对促销时间')).toBeTruthy();
   rerender(detail([{value:'',status:'NOT_PROVIDED',codes}]));
-  expect(screen.getByText('促销时间未填写 2 款').className).toBe('anf-review-risk');
+  expect(screen.getByText('未填写预期促销时间，已跳过 2 款').className).not.toBe('anf-review-risk');
+  rerender(detail([{value:'',status:'NOT_PROVIDED',codes:['A','B']},{value:'2/29–2/29',status:'MATCH',codes:['A']}]));
+  expect(screen.getByText('促销时间一致 1 款，未填写已跳过 1 款').className).not.toBe('anf-review-risk');
   rerender(detail([{value:'待通知',status:'UNCONFIRMED',codes}]));
   expect(screen.getByText('促销时间待核实 2 款').className).toBe('anf-review-risk');
   expect(screen.queryByText(/促销时间一致|核对通过/)).toBeNull();

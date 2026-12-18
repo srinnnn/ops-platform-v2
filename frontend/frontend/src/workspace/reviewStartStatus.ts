@@ -1,11 +1,17 @@
 import type {ReviewCollection} from '../api/reviewCollections';
+import type {Registration} from './useBrowserRegistration';
 
 export function canLaunchManually(task:ReviewCollection) {
   return task.execution_device!=='browser' && task.state==='QUEUED' && task.start_status==='MANUAL' && Boolean(task.execution_id) && task.collection.state!=='WAITING_LOGIN';
 }
 
-export function startNotice(task:ReviewCollection) {
+export function startNotice(task:ReviewCollection,registration?:Registration) {
   if(task.execution_device==='browser'){
+    if(task.state==='QUEUED'||task.state==='SCHEDULED'){
+      if(registration==='checking')return '正在核对插件执行登记…';
+      if(registration==='missing')return '插件尚未登记，请在原浏览器点击“核对自动执行登记”。如已关闭建单窗口，请选择同一份原表，点击“核对并继续原任务”，不要重复创建。';
+      if(registration!=='registered')return '暂时无法确认插件是否已登记，请稍后重新查看原任务，不要重复创建。';
+    }
     switch(task.state){
       case 'SCHEDULED': return '已排期，请在计划时间保持中台和 Pioneer 工作台打开并登录。';
       case 'QUEUED': return '等待浏览器插件接单，请保持中台和 Pioneer 工作台打开并登录。';

@@ -137,7 +137,10 @@ async function request(path: string, signal: AbortSignal, write?: {method: 'POST
     throw new ApiError(0, 'NETWORK_UNAVAILABLE', '', uncertainOutcome);
   }
   if (response.status === 401 && !signal.aborted) window.dispatchEvent(new CustomEvent('portal-auth-expired'));
-  const payload: unknown = await response.json().catch(() => {throw new ApiError(response.status, 'INVALID_RESPONSE', '', uncertainOutcome);});
+  const payload: unknown = await response.json().catch(() => {
+    if (response.ok && (!write || write.readOnly)) signal.throwIfAborted();
+    throw new ApiError(response.status, 'INVALID_RESPONSE', '', uncertainOutcome);
+  });
   if (!response.ok || write && response.status === 202) {
     if (response.status === 422 && record(payload) && (payload.detail === 'INVALID_WORKBOOK' ||
         record(payload.detail) && payload.detail.code === 'INVALID_WORKBOOK'))
@@ -294,9 +297,10 @@ function originalRejection(cause: unknown, firstAttempt: boolean) {
   if (cause.code === 'BAPE_TARGET_TOO_LARGE' || cause.code === 'ANF_WORKBOOK_TOO_LARGE')
     return '原表展开后的内容过大或文件条目过多。请在副本中移除无关工作表、图片或多余格式，再选择精简后的文件。';
 }
-export type AnfWorkbookStage = 'checking' | 'lookup' | 'sending';
-export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void, onStage?: (stage:AnfWorkbookStage)=>void): Promise<AnfInspection> {
+export type AnfReadStage = 'local' | 'lookup' | 'send' | 'resume';
+export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void, onStage?: (stage:AnfReadStage)=>void): Promise<AnfInspection> {
   assertAnfScope(scope);
+  onStage?.('local');
   if (file.size > anfMaxOriginalBytes) throw new Error('原表尚未上传，请选择不超过 20 MiB 的 Excel 原表。');
   const source = await describeAnfFile(file), name = preparationStorageKey(scope);
   if (!navigator.locks) throw new Error('无法安全保存原表准备记录，请保留当前页面。');
@@ -306,7 +310,7 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
     let row: PreparationRecord = selected.row;
     let key = row.key;
     const sendOriginal = async (firstAttempt?: PreparationRecord) => {
-      onStage?.('sending');
+      onStage?.(firstAttempt ? 'send' : 'resume');
       const body = new FormData(); body.set('file',file); body.set('selection','{}');
       try {
         return await request('anf/workbook-preparations?' + query(scope),signal,{method:'POST',body,key,timeoutMs:180000});

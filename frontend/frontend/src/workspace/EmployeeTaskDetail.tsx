@@ -8,7 +8,8 @@ import ReviewRecovery from './ReviewRecovery';
 import {startNotice} from './reviewStartStatus';
 import {bioreApp,bioreBrand} from '../api/p4';
 import {localReviewLocation} from './reviewNavigation';
-import {reviewApplication,readReviewCollection} from '../api/reviewCollections';
+import {useBrowserRegistration} from './useBrowserRegistration';
+import {reviewApplication,readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
@@ -125,7 +126,7 @@ function CoreTaskDetail({row, brands, apps}: {
       : detail.application_id===reviewApplication && detail.module_id==='P4'
       ? <ReviewDeviceState key={detail.execution_id} detail={detail} setEmployeeExecution={setEmployeeExecution}/> : dispatchLabel(detail.state)}</dd>
     <dt>品牌</dt><dd>{brand ? brandName(brand) : detail.brand_id}</dd>
-    <dt>应用</dt><dd>{app?.name || detail.application_id}</dd>
+    <dt>应用</dt><dd>{app?.name || (detail.application_id===reviewApplication ? (brand?brandName(brand)+' 活动复查':'AF / HCO 活动复查') : detail.application_id)}</dd>
     <dt>业务结果</dt><dd>{outcomes[detail.business_state]}</dd>
     {detail.source_state==='UNAVAILABLE' && <><dt>结果来源</dt><dd>暂时无法读取</dd></>}
     {detail.source_state==='NOT_CONNECTED' && <><dt>结果来源</dt><dd>暂无关联记录</dd></>}
@@ -146,7 +147,9 @@ function ReviewDeviceState({detail,setEmployeeExecution}:{detail:TaskDetail;setE
   const {user}=useAuth();
   const actorId=user?.employee_id??'';
   const queued=['QUEUED','SCHEDULED'].includes(detail.state);
-  const [status,setStatus]=useState(queued?'正在核对执行设备…':dispatchLabel(detail.state));
+  const [current,setCurrent]=useState<ReviewCollection|null>();
+  const task=current?.employee_id===actorId?current:undefined;
+  const registration=useBrowserRegistration(task,actorId);
   useEffect(()=>{
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -158,19 +161,21 @@ function ReviewDeviceState({detail,setEmployeeExecution}:{detail:TaskDetail;setE
         if(task.execution_id!==detail.execution_id)throw Error();
         const browser=task.execution_device==='browser';
         setEmployeeExecution(browser?'':detail.execution_id);
-        setStatus(startNotice(task)??(browser ? dispatchLabel(task.state) : !queued ? dispatchLabel(detail.state) :
-          task.state!==detail.state?'执行状态已变化，请查看最新任务进度。':'尚未核实执行授权。'));
+        setCurrent(task);
         if((queued||browser)&&['QUEUED','SCHEDULED','WAITING_FOR_USER','RUNNING'].includes(task.state)&&task.start_status!=='EXPIRED')
           timer=setTimeout(check,5000);
       }catch{if(!controller.signal.aborted){
         setEmployeeExecution('');
-        setStatus(queued?'暂时无法核实执行设备，请核对原任务。':dispatchLabel(detail.state));
+        setCurrent(null);
       }}
     }
     void check();
     return ()=>{controller.abort();clearTimeout(timer);};
   },[actorId,detail,queued,setEmployeeExecution]);
-  return <>{status}</>;
+  if(!task)return <>{!queued?dispatchLabel(detail.state):current===null?'暂时无法核实执行设备，请核对原任务。':'正在核对执行设备…'}</>;
+  const reviewLabels:Record<string,string>={COMPLETED:'执行已结束',UNKNOWN:'执行状态待核实',ARCHIVE_PENDING:'等待归档',BLOCKED:'排期已阻止'};
+  return <>{startNotice(task,registration)??(task.execution_device==='browser'?reviewLabels[task.state]??dispatchLabel(task.state):!queued?dispatchLabel(detail.state):
+    task.state!==detail.state?'执行状态已变化，请查看最新任务进度。':'尚未核实执行授权。')}</>;
 }
 
 function ReviewNotifications({execution}:{execution:string}) {

@@ -134,7 +134,7 @@ function observe(journal: AnfSubmission, task: AnfTask): AnfSubmission {
   delete value.freeze_rejected;
   save(value, journal); return value;
 }
-function waitForFreezeRead(delay: number, signal: AbortSignal) {
+function waitForRead(delay: number, signal: AbortSignal) {
   signal.throwIfAborted();
   return new Promise<void>((resolve,reject)=>{
     const timer = setTimeout(()=>{signal.removeEventListener('abort',cancel);resolve();},delay);
@@ -148,13 +148,92 @@ async function readInterruptedFreeze(journal: AnfSubmission, signal: AbortSignal
   if (journal.execution_device !== 'browser' || !journal.preparation || journal.phase !== 'FREEZE_PENDING' ||
       !journal.attempted.create || journal.freeze_rejected) throw storageError();
   for (const delay of [0,500,1000,2000]) {
-    if (delay) await waitForFreezeRead(delay,signal);
+    if (delay) await waitForRead(delay,signal);
     signal.throwIfAborted();
     if (anfCanonical(getPendingAnfSubmission(journal.scope)) !== anfCanonical(journal)) throw storageError();
     const task = await readAnfWorkbookFreeze(journal.scope,journal.preparation,signal);
     signal.throwIfAborted();
     if (task) return task;
   }
+  throw unknown();
+}
+
+function dispatchPending() {
+  return new Error('原任务的提交结果待确认。请保留原表，稍后点击“核对并继续原任务”，不要重复创建。');
+}
+
+function uncertainDispatch(error:unknown):error is ApiError {
+  return error instanceof ApiError && (error.status===0 || error.status===202 || error.status===408 || error.status>=500);
+}
+
+// Core can accept a dispatch several seconds before P4 stores the execution ID.
+// Confirm the original key once, then only read the same task. No write is retried.
+async function confirmBrowserDispatch(journal:AnfSubmission, signal:AbortSignal):Promise<AnfTask> {
+  if (!journal.task_id || journal.execution_device!=='browser' ||
+      !(journal.scheduled_for ? journal.attempted.schedule : journal.attempted.dispatch)) throw storageError();
+  const deadline = new AbortController();
+  const timer = setTimeout(()=>deadline.abort(),20000);
+  const reading = AbortSignal.any([signal,deadline.signal]);
+  const check = () => {
+    reading.throwIfAborted();
+    if (anfCanonical(getPendingAnfSubmission(journal.scope))!==anfCanonical(journal)) throw storageError();
+  };
+  let previous:AnfTask|undefined;
+  try {
+    for (const delay of [0,1000,2000,3000,4000,4000,4000]) {
+      if (delay) await waitForRead(delay,reading);
+      check();
+      try {
+        if (!previous) {
+          const original = await lookupAnfPreparation(journal.scope,journal.key,reading);
+          check();
+          if (!original) throw dispatchPending();
+          assertMatched(original,journal);
+          previous = original;
+        }
+        const task = await readAnfTask(journal.scope,journal.task_id,reading);
+        check();
+        assertMatched(task,journal);
+        if (task.revision<previous.revision || previous.execution_id && task.execution_id!==previous.execution_id ||
+            previous.schedule_id && task.schedule_id!==previous.schedule_id) throw new ApiError(200,'INVALID_RESPONSE');
+        if (task.execution_id || task.schedule_rejection) {
+          observe(journal,task);
+          return task;
+        }
+        // The schedule projection is UNKNOWN between saving the due time and receiving Core's receipt.
+        const awaitingSchedule=task.state==='UNKNOWN' && journal.scheduled_for && task.scheduled_for;
+        if ((task.state!=='PREPARED' && !awaitingSchedule) || task.file_archive.inputs.state!=='VERIFIED') {
+          throw new Error('原任务已不能继续提交，请查看原任务状态，不要重复创建。');
+        }
+        previous = task;
+      } catch (error) {
+        check();
+        if (!uncertainDispatch(error)) throw error;
+      }
+    }
+    throw dispatchPending();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (deadline.signal.aborted) throw dispatchPending();
+    throw error;
+  } finally {clearTimeout(timer);}
+}
+
+async function submitExecution(journal:AnfSubmission,signal:AbortSignal):Promise<AnfTask> {
+  if (!journal.task_id) throw storageError();
+  let task:AnfTask;
+  try {
+    task = journal.scheduled_for
+      ? await scheduleAnfTask(journal.scope,journal.task_id,journal.scheduled_for,signal)
+      : await dispatchAnfTask(journal.scope,journal.task_id,signal);
+  } catch (error) {
+    if (journal.execution_device!=='browser' || signal.aborted || !uncertainDispatch(error) || error.outcome!=='UNKNOWN') throw error;
+    return confirmBrowserDispatch(journal,signal);
+  }
+  signal.throwIfAborted();
+  const observed = observe(journal,task);
+  if (task.execution_id) return task;
+  if (journal.execution_device==='browser' && task.state==='PREPARED') return confirmBrowserDispatch(observed,signal);
   throw unknown();
 }
 
@@ -166,6 +245,9 @@ export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: A
     const source = await describeAnfFile(file);
     if (anfCanonical(source) !== anfCanonical(journal.file)) throw new Error('所选文件与原任务不一致，请选择同一份原表。');
     signal.throwIfAborted();
+    if (journal.execution_device==='browser' && !journal.execution_id && (journal.attempted.dispatch || journal.attempted.schedule)) {
+      return confirmBrowserDispatch(journal,signal);
+    }
     let task: AnfTask;
     if (recoveringFreeze) {
       task = await readInterruptedFreeze(journal,signal);
@@ -220,19 +302,13 @@ export async function resumeAnfSubmission(scope: AnfScope, file: File, signal: A
       if(task.schedule_rejection)return task;
       if(journal.attempted.schedule||task.dispatch_issued_at||task.state!=='PREPARED')throw unknown();
       const next={...journal,attempted:{...journal.attempted,schedule:true}};
-      save(next,journal);journal=next;
-      task=await scheduleAnfTask(scope,task.task_id,journal.scheduled_for!,signal);
-      journal=observe(journal,task);
-      if(!task.execution_id||journal.phase!=='COMPLETE')throw unknown();
-      return task;
+      save(next,journal);
+      return submitExecution(next,signal);
     }
     if (journal.attempted.dispatch || task.dispatch_issued_at || task.state !== 'PREPARED') throw unknown();
     const next = {...journal, attempted: {...journal.attempted, dispatch: true}};
-    save(next, journal); journal = next;
-    task = await dispatchAnfTask(scope, task.task_id, signal);
-    journal = observe(journal, task);
-    if (!task.execution_id || journal.phase !== 'COMPLETE') throw unknown();
-    return task;
+    save(next, journal);
+    return submitExecution(next,signal);
   });
 }
 
@@ -258,8 +334,7 @@ export async function correctRejectedAnfSchedule(scope:AnfScope,expectedKey:stri
     }else if(remindAt!==undefined)throw new Error('本次只修正原排期，不新增提醒设置。');
     const next:AnfSubmission={...original,scheduled_for:due,phase:'SCHEDULE_PENDING',attempted:{...original.attempted,schedule:true}};
     save(next,original);
-    const corrected=await scheduleAnfTask(scope,original.task_id,due,signal);
-    observe(next,corrected);return corrected;
+    return submitExecution(next,signal);
   });
 }
 export async function archiveCompletedAnfSubmission(scope: AnfScope, expected:AnfSubmissionIdentity): Promise<void> {

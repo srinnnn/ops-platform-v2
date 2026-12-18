@@ -8,6 +8,7 @@ import DispatchSummary from '../admin/DispatchSummary';
 import type {Application} from './catalog';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
+vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:{employee_id:'owner'}})}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 
 const af='e4df136a99874a164cf5910e8f8921c9', hco='ac21743329a6a4f80f7be4438c19c5ef';
@@ -87,8 +88,8 @@ it('按真实任务状态查询，切换状态后从第一页展示待核实结�
   render(<PlatformDispatches brand="brand" brands={[]} apps={[]}/>);
   fireEvent.click(await screen.findByText('下一页'));
   await assertTaskStatus('task-A','执行失败');
-  fireEvent.click(screen.getByRole('button',{name:'未知结果'}));
-  const unknownRow=await assertTaskStatus('task-A','结果待核实');
+  fireEvent.click(screen.getByRole('button',{name:'结果待确认'}));
+  const unknownRow=await assertTaskStatus('task-A','结果待确认');
   expect(within(unknownRow).queryByText('执行失败')).toBeNull();
   expect(screen.queryByText('上一页')).toBeNull();
   expect(vi.mocked(coreRequest).mock.calls[2][0]).toBe('/me/platform-tasks?brand_id=brand&status=unknown');
@@ -212,7 +213,7 @@ it('沿用确认版的执行记录页签，其他状态仍交给 Core 筛选', a
   query.mockResolvedValue({source:'core_executions',items:[],next_cursor:''});
   render(<PlatformDispatches brand="brand" brands={[]} apps={[]}/>);
   const filters=within(screen.getByRole('group',{name:'执行记录状态'})).getAllByRole('button');
-  expect(filters.map(button=>button.textContent)).toEqual(['全部','已完成','失败','未知结果']);
+  expect(filters.map(button=>button.textContent)).toEqual(['全部','已完成','失败','结果待确认']);
   expect(filters[0].getAttribute('aria-pressed')).toBe('true');
   for(const [index,status] of [[1,'completed'],[2,'failed'],[3,'unknown']] as const){
     fireEvent.click(filters[index]);
@@ -274,7 +275,7 @@ it.each([{}, {searchable:true}, {moduleId:'P4'}])('工作台、首页和执行�
 it.each([af,hco])('任务先于插件关联记录返回时不猜测执行设备，关联后按原编号只显示一行 %s',async brand=>{
   const item={...deviceRow,brand_id:brand,state:'QUEUED',display_name:'新提交的复查'};
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[item]});
-  const linked:reviewJobs.Job={...legacy,brand:brand===af?'ANF':'HCO',execution_id:item.execution_id,
+  const linked:reviewJobs.Job={...legacy,brand:brand===af?'ANF':'HCO',execution_id:item.execution_id,preparation_id:item.task_id,
     task_name:item.display_name,status:'QUEUED',stage:'QUEUED',read:0,total:0};
   const jobs=vi.spyOn(reviewJobs,'listJobs').mockResolvedValueOnce([]).mockResolvedValue([linked]);
   render(<PlatformDispatches brand={brand} brands={brands} apps={[review]}/>);
@@ -289,7 +290,7 @@ it.each([af,hco])('任务先于插件关联记录返回时不猜测执行设备�
 
 it('已关联的平台任务只呈现一次，等待公共组件接单，不提供提前启动入口',async()=>{
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[{...deviceRow,state:'QUEUED'}]});
-  const linked={...legacy,execution_id:deviceRow.execution_id,status:'QUEUED' as const,stage:'QUEUED' as const,read:0,total:0};
+  const linked={...legacy,execution_id:deviceRow.execution_id,preparation_id:deviceRow.task_id,status:'QUEUED' as const,stage:'QUEUED' as const,read:0,total:0};
   vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([linked]);
   render(<PlatformDispatches brand={af} brands={brands} apps={[review]} moduleId="P4"/>);
   expect(await screen.findByText('等待插件接单')).toBeTruthy();
@@ -302,7 +303,7 @@ it('已关联的平台任务只呈现一次，等待公共组件接单，不提�
 it('只有原计划明确阻止派发时才区分系统阻止和本人取消，过期插件状态不能覆盖',async()=>{
   const blocked={...deviceRow,display_name:'未派发的计划',state:'CANCELLED',execution_device:'browser',schedule_status:'BLOCKED'};
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[blocked]});
-  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:blocked.execution_id,status:'FAILED',stage:'FAILED'}]);
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:blocked.execution_id,preparation_id:blocked.task_id,status:'FAILED',stage:'FAILED'}]);
   render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
   const item=(await screen.findByText('未派发的计划')).closest('li')!;
   expect(item.textContent).toContain('计划未派发');
@@ -310,16 +311,34 @@ it('只有原计划明确阻止派发时才区分系统阻止和本人取消，�
 });
 it('中台已取消的计划不受旧插件超时状态影响',async()=>{
   vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[{...deviceRow,display_name:'取消的计划',state:'CANCELLED',execution_device:'browser'}]});
-  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:deviceRow.execution_id,status:'FAILED',stage:'FAILED'}]);
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:deviceRow.execution_id,preparation_id:deviceRow.task_id,status:'FAILED',stage:'FAILED'}]);
   render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
   expect((await screen.findByText('取消的计划')).closest('li')?.textContent).toContain('已取消');
   expect(screen.queryByText('核对未完成')).toBeNull();
+});
+it('中台执行已结束，插件的旧排队记录不能让任务退回等待接单',async()=>{
+  const item={...deviceRow,brand_id:hco,display_name:'已结束的复查'};
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[item]});
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,brand:'HCO',execution_id:item.execution_id,
+    preparation_id:item.task_id,status:'QUEUED',stage:'QUEUED',read:0,total:0}]);
+  render(<PlatformDispatches brand={hco} brands={brands} apps={[review]}/>);
+  const record=await assertTaskStatus(item.display_name,'待查看结论');
+  expect(await within(record).findByText(/浏览器插件/)).toBeTruthy();
+  expect(screen.queryByText('等待插件接单')).toBeNull();
+});
+it.each(['UNKNOWN','OUTCOME_UNKNOWN'])('平台结果待确认时不采用原插件的完成状态 %s',async state=>{
+  vi.mocked(coreRequest).mockResolvedValue({source:'core_executions',items:[{...deviceRow,state}]});
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:deviceRow.execution_id,preparation_id:deviceRow.task_id}]);
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
+  const item=await assertTaskStatus(deviceRow.display_name,'结果待确认');
+  expect(within(item).getByText('结果待确认').getAttribute('data-tone')).toBe('amber');
+  expect(screen.queryByText(legacy.task_name)).toBeNull();
 });
 it('关联任务排期未到不启动，结束失败不再走独立复查的恢复',async()=>{
   const core=vi.mocked(coreRequest);
   core.mockResolvedValueOnce({source:'core_executions',items:[{...deviceRow,state:'SCHEDULED'}]})
     .mockResolvedValue({source:'core_executions',items:[{...deviceRow,state:'FAILED'}]});
-  const linked={...legacy,execution_id:deviceRow.execution_id,read:0,total:0};
+  const linked={...legacy,execution_id:deviceRow.execution_id,preparation_id:deviceRow.task_id,read:0,total:0};
   vi.spyOn(reviewJobs,'listJobs').mockResolvedValueOnce([{...linked,status:'QUEUED',stage:'QUEUED'}])
     .mockResolvedValue([{...linked,status:'FAILED',stage:'FAILED'}]);
   render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
@@ -343,4 +362,62 @@ it('已登记的插件任务遇到平台列表短暂未同步仍保留排期，�
   expect(screen.queryByText('等待插件接单')).toBeNull();
   expect(screen.queryByText('连接原任务')).toBeNull();
   expect(screen.queryByText('取消任务')).toBeNull();
+});
+
+it.each([af,hco])('插件列表缺项时按本人原单核实登记，同页员工机仍保持原状态 %s',async brand=>{
+  const rows=['missing','unknown','registered','computer','unidentified'].map(id=>({...deviceRow,brand_id:brand,state:'QUEUED',
+    execution_id:'exec-'+id,task_id:id,display_name:id}));
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path.startsWith('/me/platform-tasks?'))return {source:'core_executions',items:rows,next_cursor:'next-page'};
+    const item=rows.find(row=>path.startsWith('/me/review-collections/'+row.task_id+'?'))!;
+    return {...item,employee_id:'owner',module_id:'P4',revision:1,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'},
+      ...(item.task_id==='computer'?{start_status:'AUTO'}:item.task_id==='unidentified'?{}:{execution_device:'browser'})};
+  });
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([]);
+  const check=vi.spyOn(reviewJobs,'browserRegistration').mockImplementation(async scope=>{
+    expect(scope.brand_id).toBe(brand);
+    expect(scope.execution_id).toBe('exec-'+scope.task_id);
+    if(scope.task_id==='missing')return 'missing';
+    if(scope.task_id==='registered')return 'registered';
+    throw new ApiError(404,'JOB_READ_FAILED');
+  });
+  render(<PlatformDispatches brand={brand} brands={brands} apps={[review]} searchable/>);
+  for(const [id,label] of [['missing','插件待登记'],['unknown','插件登记待核实'],['registered','等待插件接单'],['computer','排队中'],['unidentified','待核对执行状态']]){
+    const item=(await screen.findByText(id)).closest('li')!;
+    expect(await within(item).findByText(label)).toBeTruthy();
+  }
+  expect(check).toHaveBeenCalledTimes(3);
+  expect(screen.getAllByText('排队中')).toHaveLength(1);
+});
+
+it('同执行编号的其他原单和不匹配的详情都不能证明已登记',async()=>{
+  const item={...deviceRow,state:'QUEUED'};
+  vi.spyOn(reviewJobs,'listJobs').mockResolvedValue([{...legacy,execution_id:item.execution_id,
+    status:'QUEUED',stage:'QUEUED',read:0,total:0}]);
+  vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/platform-tasks?')?
+    {source:'core_executions',items:[item]}:{...item,employee_id:'owner',module_id:'P4',revision:1,review_outcome:'UNKNOWN',
+      execution_id:'other',execution_device:'browser',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}});
+  const check=vi.spyOn(reviewJobs,'browserRegistration');
+  render(<PlatformDispatches brand={af} brands={brands} apps={[review]}/>);
+  await waitFor(()=>expect(coreRequest).toHaveBeenCalledWith(expect.stringContaining('/me/review-collections/'),expect.anything()));
+  expect(screen.getByText('待核对执行状态')).toBeTruthy();
+  expect(screen.queryByText(/开始接单|等待插件接单|插件待登记|排队中/)).toBeNull();
+  expect(check).not.toHaveBeenCalled();
+});
+
+it('全部品牌下定时任务保留计划时间，未登记的原单在重新核实后更新',async()=>{
+  const pending={...deviceRow,state:'SCHEDULED',scheduled_for:'2030-01-01T10:00:00Z'};
+  vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/platform-tasks?')?
+    {source:'core_executions',items:[{...pending}]}:{...pending,employee_id:'owner',module_id:'P4',revision:1,
+      review_outcome:'UNKNOWN',execution_device:'browser',schedule_id:'s1',schedule_status:'SCHEDULED',
+      collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}});
+  const check=vi.spyOn(reviewJobs,'browserRegistration').mockResolvedValueOnce('missing').mockResolvedValue('registered');
+  render(<PlatformDispatches brand="" brands={brands} apps={[]} planned/>);
+  expect(await screen.findByText('插件待登记')).toBeTruthy();
+  expect(screen.queryByText(/p4-anf-hco-review/)).toBeNull();
+  expect(screen.getByRole('time').getAttribute('datetime')).toBe(pending.scheduled_for);
+  fireEvent.click(screen.getByRole('button',{name:'刷新执行计划'}));
+  expect(await screen.findByText('已排期')).toBeTruthy();
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/等待插件接单|排队中/)).toBeNull();
 });

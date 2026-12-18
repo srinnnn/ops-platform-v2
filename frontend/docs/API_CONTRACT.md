@@ -335,3 +335,5 @@ AF/HCO 的原表首次上传仍使用 `workbook-preparations`。归档确认后�
 
 ### AF / HCO 插件与正式任务
 0.2.1 起在冻结原表时可传 execution_device=browser。省略时沿用员工机流程。原执行或排期和元信息确认后，原 browser-comparisons 路径使用 X-Anf-Job=register 绑定 preparation_id、execution_id 和 task_name。列表中带 scheduled_for 的任务尚未派发，禁止领取。只有存在 execution_id 且已派发的排队任务可自动接单。历史草稿仅供原记录查询和恢复。
+
+浏览器复查派发或排期的回包中断时，按原提交键核对准备记录，并在 20 秒内有限次读取同一任务。写入结果未知时保留原记录，不重复派发。按本人、品牌、原任务和执行号核对插件登记，只有原任务查询明确返回 404 和 `BROWSER_JOB_NOT_FOUND` 才显示尚未登记。查询失败时显示待核实。原表摘要供当前提交核对文件使用，任务完成后允许同一原表再次提交。

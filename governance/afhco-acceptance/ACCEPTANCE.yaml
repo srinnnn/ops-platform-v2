@@ -91,7 +91,7 @@
     {
       "id": "VERDICT",
       "title": "区分执行状态与业务结论",
-      "check": "分别用一致、缺商品、规则待确认的任务对照原列表和报告。存在差异或疑点时不得绿色显示整体通过。",
+      "check": "分别用一致、缺商品、同期参与及活动范围待核实的任务对照原列表和报告。存在差异、重叠待确认或应查证据不足时不得绿色显示整体通过。",
       "expect": {
         "green_with_issues": false,
         "difference_visible": true,
@@ -105,12 +105,30 @@
     },
     {
       "id": "RULES",
-      "title": "商品、时间、标签、规则分别核实",
-      "check": "核对同期活动、商品交集及标签有效期。互斥或叠加结论要有规则依据，缺证据显示待确认；不能把重叠直接判为冲突。",
+      "title": "商品、促销生效时间与同期参与提醒",
+      "check": "按品牌和完整 KIC 核对商品及选填的促销起止。同一店铺内，两个不同编号的商品促销在同一时段包含同款商品时，逐对展示活动、重叠时段与共同编码，提示运营确认。核实同类和跨类型正例、接档及无交集等反例。证据不全不得判定无风险。",
       "expect": {
-        "rule_evidence_complete": true,
-        "tag_validity_verified": true,
+        "brand_full_kic_dedup": true,
+        "two_columns_without_price_filter": true,
+        "price_checked": false,
+        "missing_and_extra_identified": true,
+        "multiple_windows_preserved": true,
+        "promotion_start_and_end_checked": true,
+        "nonparticipants_counted_as_time_errors": false,
+        "overlap_checked_without_expected_time": true,
+        "reviewing_active_scheduled_checked": true,
+        "inactive_and_shipping_excluded": true,
+        "same_store_distinct_activities": true,
+        "discount_discount_detected": true,
+        "reduction_reduction_detected": true,
+        "discount_reduction_detected": true,
+        "gift_overlap_detected": true,
+        "consecutive_windows_flagged": false,
+        "disjoint_products_flagged": false,
+        "activity_pair_window_and_kics_visible": true,
         "overlap_not_conflict": true,
+        "stacking_assumed": false,
+        "incomplete_reported_clear": false,
         "uncertainty_explicit": true
       },
       "proof": [
@@ -220,9 +238,9 @@
     },
     {
       "id": "RULES",
-      "file": "frontend/frontend/src/workspace/AnfJobHistory.tsx",
-      "contains": "展示标签的独立有效期待确认。{overlaps.length > 0",
-      "reason": "固定标签有效期待确认，缺完整核验依据"
+      "file": "frontend/anf-extension/extension/review.js",
+      "contains": "const active = rows.filter(row => row.status === 2 && row.finalStatus === 6);\n    const selected = active.find(row => row.bizId === activityId);\n    if (!selected) throw new Error('当前店铺没有找到生效中的目标活动，请核对活动编号和状态。');\n    const target = promotion(selected, data);\n    const peers = active.filter(row => row !== selected &&",
+      "reason": "只从生效中活动选取同期候选，遗漏审核中及已排期待生效的活动"
     }
   ]
 }

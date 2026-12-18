@@ -90,6 +90,7 @@ async function server(f: File) {
   const controls = {lose: '', forbid: '', lookup: 'FOUND', rejectSchedule:false, delta: {} as Record<string, unknown>};
   const fetcher = vi.fn(async (url: string, options: RequestInit) => {
     const method = options.method ?? 'GET', path = new URL(url, 'https://portal.test').pathname;
+    if(method==='GET' && path==='/api/core/v1/operations')return answer({items:[],next_cursor:null});
     if(path.startsWith('/api/core/v1/operations/')){calls.push('operation-read');return answer({error:{code:'RESOURCE_NOT_FOUND'}},404);}
     const action = method === 'POST' && path.endsWith('/tasks') ? 'create' : method === 'PUT' ? 'upload' : method === 'POST'&&path.endsWith('/schedule')?'schedule':method === 'POST' ? 'dispatch' : path.includes('task-preparations') ? 'lookup' : 'read';
     calls.push(action);

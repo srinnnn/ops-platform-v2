@@ -298,7 +298,7 @@ function originalRejection(cause: unknown, firstAttempt: boolean) {
     return '原表展开后的内容过大或文件条目过多。请在副本中移除无关工作表、图片或多余格式，再选择精简后的文件。';
 }
 export type AnfReadStage = 'local' | 'lookup' | 'send' | 'resume';
-export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void, onStage?: (stage:AnfReadStage)=>void): Promise<AnfInspection> {
+export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: AbortSignal, onDraft?: (sheets: AnfInspection['sheets'])=>void, onStage?: (stage:AnfReadStage)=>void, beforeUpload?:()=>Promise<void>): Promise<AnfInspection> {
   assertAnfScope(scope);
   onStage?.('local');
   if (file.size > anfMaxOriginalBytes) throw new Error('原表尚未上传，请选择不超过 20 MiB 的 Excel 原表。');
@@ -310,6 +310,12 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
     let row: PreparationRecord = selected.row;
     let key = row.key;
     const sendOriginal = async (firstAttempt?: PreparationRecord) => {
+      if (beforeUpload) await beforeUpload();
+      signal.throwIfAborted();
+      if (firstAttempt) {
+        storePreparationRecord(firstAttempt,row);
+        row = firstAttempt;
+      }
       onStage?.(firstAttempt ? 'send' : 'resume');
       const body = new FormData(); body.set('file',file); body.set('selection','{}');
       try {
@@ -346,8 +352,7 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
     }
     signal.throwIfAborted();
     if (upload) {
-      const next = {...row,attempted:true}; storePreparationRecord(next,row); row = next;
-      data = await sendOriginal(next);
+      data = await sendOriginal({...row,attempted:true});
     } else {
       if (!record(lookup) || lookup.status !== 'FOUND' || !record(lookup.inspection)) throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
       if (!row.attempted) {
@@ -390,7 +395,6 @@ export async function prepareAnfWorkbook(scope: AnfScope, file: File, signal: Ab
       const previousId = data.preparation.task_id;
       key = crypto.randomUUID();
       const next = {scope:{...scope},file:source,key,attempted:true};
-      storePreparationRecord(next,row); row = next;
       data = await sendOriginal(next);
       metadata(data,scope,source); preparationIdentity(data.preparation,scope,key);
       if (data.browser_job !== undefined || data.preparation.task_id === previousId ||

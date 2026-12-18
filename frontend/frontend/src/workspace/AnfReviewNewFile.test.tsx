@@ -81,6 +81,7 @@ async function setup({brand,brand_id,shop_id}:typeof scopes[number],dispatch?:'Q
     const {pathname:path,searchParams}=new URL(url,'https://portal.test');
     if(options.method==='GET') {
       reads.push(url);
+      if(path==='/api/core/v1/operations')return reply({items:[],next_cursor:null});
       if(controls.delay) await controls.delay;
       if(dispatch) {
         const queued={...completed,state:controls.active?'RUNNING':'QUEUED'};
@@ -137,12 +138,13 @@ async function clickEnabled(name:string) {
 }
 
 it.each(scopes)('$brand 派发状态查询失败，核对时不登记插件或提醒',async brand=>{
-  const {scope,controls,writes}=await setup(brand,'QUEUED');
+  const {scope,controls,writes,reads}=await setup(brand,'QUEUED');
   choose(workbook('old'));
   controls.unverified=true;
   await clickEnabled('核对并继续原任务');
   await screen.findByText(/尚未确认原任务的执行状态/);
   expect(getPendingAnfSubmission(scope)?.execution_id).toBe('old-run');
+  expect(reads).not.toContain('/api/core/v1/operations');
   expect(writes).toEqual([]);
 });
 it.each(scopes)('$brand 选表后派发过期，核对时不登记插件或提醒',async brand=>{
@@ -220,7 +222,7 @@ it.each(scopes.flatMap(brand=>[{...brand,state:'仍在排队'},{...brand,state:'
 });
 it.each(scopes.flatMap(brand=>[{...brand,activity:'P123'},{...brand,activity:'P456'}]))(
   '$brand 同活动核实旧稿未冻结才归档，其他活动保留待确认记录，提交 $activity 只使用新文件和新设置',async brand=>{
-  const {scope,journal,settings,storageKey,controls,writes,previewNew}=await setup(brand);
+  const {scope,journal,settings,storageKey,controls,reads,writes,previewNew}=await setup(brand);
   await previewNew();
   const sameActivity=brand.activity===journal.body.parameters.activity_id;
   if(sameActivity) {
@@ -231,6 +233,7 @@ it.each(scopes.flatMap(brand=>[{...brand,activity:'P123'},{...brand,activity:'P4
   fireEvent.change(screen.getByLabelText('活动编号'),{target:{value:brand.activity}});
   await clickEnabled('确认原表并创建任务');
   await screen.findByRole('alert');
+  expect(reads.filter(url=>url==='/api/core/v1/operations')).toHaveLength(1);
   expect(writes.map(item=>item.path)).toEqual([preparePath,previewPath,freezePath]);
   expect(writes[2].key).toBe(writes[0].key);
   expect(JSON.parse(writes[2].body as string)).toMatchObject({parameters:{sheets:['new'],activity_id:brand.activity},preview_sha256:'b'.repeat(64)});
@@ -264,7 +267,7 @@ it('核对旧草稿期间离开授权范围，迟到的回执不能触发新旧�
   controls.delay=new Promise(resolve=>{release=resolve;});
   fireEvent.change(screen.getByLabelText('活动编号'),{target:{value:'P123'}});
   await clickEnabled('确认原表并创建任务');
-  await waitFor(()=>expect(reads.length).toBeGreaterThan(previousReads));
+  await waitFor(()=>expect(reads.slice(previousReads).some(url=>url.startsWith(preparePath+'?')&&url.includes('idempotency_key='+journal.key))).toBe(true));
   unmount();
   await act(async()=>release());
   expect(writes.map(item=>item.path)).toEqual([preparePath,previewPath]);

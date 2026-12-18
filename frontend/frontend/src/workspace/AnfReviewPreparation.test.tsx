@@ -3,6 +3,7 @@ import {webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,onTestFinished,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {ApiError,coreRequest} from '../api/core';
+import {openOperations,type OperationReceipt} from '../api/operations';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import * as api from '../api/anfReview';
 import * as submissions from '../api/anfReviewSubmission';
@@ -13,6 +14,7 @@ import {checkBrowserPlugin} from './AnfBrowserComparison';
 import AnfReviewPreparation from './AnfReviewPreparation';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreRequest:vi.fn()}));
+vi.mock('../api/operations',async original=>({...await original<typeof import('../api/operations')>(),openOperations:vi.fn()}));
 vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),inspectAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
 vi.mock('./AnfBrowserComparison',()=>({checkBrowserPlugin:vi.fn()}));
 vi.mock('../api/anfBrowserJobs',()=>({registerBrowserStart:vi.fn(),browserRegistration:vi.fn(async()=>'missing')}));
@@ -30,6 +32,7 @@ const journal=()=>({version:1,scope,file:{name:'source.xlsx',size:5,sha256:workb
 const task=()=>({...scope,task_id:'fixture-task',execution_id:'fixture-execution',state:'QUEUED'} as api.AnfTask);
 beforeEach(()=>{
   vi.clearAllMocks();pending=null;
+  vi.mocked(openOperations).mockReset().mockResolvedValue([]);
   vi.mocked(coreRequest).mockImplementation(async path=>{
     if(path==='/me')return {employee_id:scope.employee_id,status:'ACTIVE'};
     if(path==='/me/platform-tasks/fixture-execution')return {...task(),module_id:'P4'};
@@ -171,10 +174,16 @@ it('只有权威确认未生效时才在原准备页面修正时间，同任务�
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   const input=await screen.findByLabelText('新的计划时间');
   fireEvent.change(input,{target:{value:'2035-01-03T10:00'}});
+  expect(openOperations).not.toHaveBeenCalled();
+  vi.mocked(openOperations).mockResolvedValueOnce([{state:'COMMITTED',acknowledgement_state:'UNACKNOWLEDGED'} as OperationReceipt]);
+  fireEvent.click(screen.getByRole('button',{name:'确认修正原任务时间'}));
+  await screen.findByRole('link',{name:'我的操作'});
+  expect(submissions.correctRejectedAnfSchedule).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'确认修正原任务时间'}));
   await waitFor(()=>expect(submissions.correctRejectedAnfSchedule).toHaveBeenCalledWith(scope,'key',new Date('2035-01-03T10:00').toISOString(),expect.any(AbortSignal)));
   await waitFor(()=>expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalled());
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  expect(openOperations).toHaveBeenCalledTimes(2);
 });
 it('排期提前保留原接收对象，必须明确选新提醒时间才能提交',async()=>{
   pending={...journal(),phase:'SCHEDULE_PENDING',task_id:'fixture-task',scheduled_for:'2035-01-10T02:00:00.000Z',attempted:{create:true,upload:true,dispatch:false,schedule:true}};
@@ -212,7 +221,7 @@ it('真实来源候选、原表范围及已有任务入口沿用创建框架，�
   const summary = screen.getByRole('region',{name:'原表范围预览'});
   expect(summary.textContent).toContain('本次范围去重后 1 款商品');
   expect(summary.textContent).toContain('全表 2 行 · 本次范围 1 行');
-  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),expect.any(Function),expect.any(Function));
+  expect(api.prepareAnfWorkbook).toHaveBeenCalledWith(scope,source,expect.any(AbortSignal),expect.any(Function),expect.any(Function),expect.any(Function));
   expect(screen.getByRole('checkbox',{name:'OTHER（1）'})).toBeTruthy();
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
@@ -679,6 +688,78 @@ it('仅有空时段且已选 Price Flag 可按原员工机路径提交',async()=
   expect(registerBrowserStart).not.toHaveBeenCalled();
 });
 
+it.each(['PENDING','UNKNOWN','COMMITTED','查询失败'] as const)('新建前核对本人操作，%s 时不派发，解除后用原表只提交一次',async state=>{
+  const done=vi.fn();
+  render(<AnfReviewPreparation {...props} device="browser" onSubmitted={done}/>);
+  const file=await uploadBrowserFile();
+  const receipt:OperationReceipt={
+    operation_id:crypto.randomUUID(),operation_type:'execution.display-name.update',state:'NOT_APPLIED',
+    acknowledgement_state:'UNACKNOWLEDGED',acknowledgement_mode:null,available_acknowledgement_mode:null,
+    acknowledgement_reason:null,acknowledged_at:null,acknowledged_by:null,
+    created_at:'2026-12-18T00:00:00Z',updated_at:'2026-12-18T00:00:00Z',
+  };
+  if(state==='查询失败')vi.mocked(openOperations).mockRejectedValueOnce(new ApiError(503,'SERVICE_UNAVAILABLE'));
+  else vi.mocked(openOperations).mockResolvedValueOnce([{...receipt,state}]);
+  create();
+  expect((await screen.findByRole('alert')).textContent).toMatch(state==='查询失败'?/暂时无法核对/:/我的操作/);
+  if(state!=='查询失败')expect(screen.getByRole('link',{name:'我的操作'}).getAttribute('href')).toBe('/operations');
+  expect(openOperations).toHaveBeenCalledWith(scope.employee_id,expect.any(AbortSignal));
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  expect(submissions.resumeAnfSubmission).not.toHaveBeenCalled();
+  expect(metadata.prepareAnfTaskMetadata).not.toHaveBeenCalled();
+  expect(registerBrowserStart).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+  vi.mocked(openOperations).mockResolvedValueOnce([{...receipt,operation_id:crypto.randomUUID()}]);
+  create();
+  await waitFor(()=>expect(done).toHaveBeenCalledOnce());
+  expect(openOperations).toHaveBeenCalledTimes(2);
+  expect(submissions.startAnfSubmission).toHaveBeenCalledOnce();
+  expect(vi.mocked(submissions.startAnfSubmission).mock.calls[0][1]).toBe(file);
+  expect(submissions.resumeAnfSubmission).toHaveBeenCalledOnce();
+  expect(registerBrowserStart).toHaveBeenCalledOnce();
+});
+it('派发成功后保存名称遇到操作占用，核对我的操作后沿原执行号登记，不再派发',async()=>{
+  const actual=await vi.importActual<typeof submissions>('../api/anfReviewSubmission');
+  const done=vi.fn();
+  render(<AnfReviewPreparation {...props} device="browser" onSubmitted={done}/>);
+  await uploadBrowserFile();
+  const store='ops-anf-review:'+JSON.stringify([scope.employee_id,scope.brand_id,scope.application_id,scope.shop_id]);
+  onTestFinished(()=>{localStorage.removeItem(store);vi.unstubAllGlobals();});
+  vi.stubGlobal('navigator',{locks:{request:(_name:string,_options:unknown,action:(lock:object)=>unknown)=>action({})}});
+  const source=journal().file;
+  vi.spyOn(api,'describeAnfFile').mockResolvedValue(source);
+  vi.spyOn(api,'assertCurrentAnfPreparation').mockImplementation(()=>{});
+  vi.mocked(submissions.startAnfSubmission).mockReset().mockImplementation(actual.startAnfSubmission);
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementation(actual.resumeAnfSubmission);
+  vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(actual.getPendingAnfSubmission);
+  const frozen=()=>({...task(),revision:1,state:'PREPARED',execution_id:undefined,execution_device:'browser',
+    parameters:actual.getPendingAnfSubmission(scope)!.body.parameters,standard_sha256:source.sha256,
+    file_archive:{inputs:{state:'VERIFIED',files:[{...source,object_id:'original',role:'frozen_plan_source'}]}}} as unknown as api.AnfTask);
+  const dispatched=()=>({...frozen(),revision:2,state:'QUEUED',execution_id:'fixture-execution'});
+  const freeze=vi.spyOn(api,'freezeAnfWorkbook').mockImplementation(async()=>frozen());
+  const dispatch=vi.spyOn(api,'dispatchAnfTask').mockImplementation(async()=>dispatched());
+  vi.spyOn(api,'lookupAnfPreparation').mockImplementation(async()=>dispatched());
+  vi.mocked(api.readAnfTask).mockImplementation(async()=>dispatched());
+  vi.mocked(metadata.readAnfTaskMetadata).mockReturnValueOnce(null).mockReturnValue(meta);
+  vi.mocked(metadata.confirmAnfTaskMetadata).mockRejectedValueOnce(new ApiError(409,'OPERATION_GATE_OCCUPIED'));
+  create();
+  expect((await screen.findByRole('link',{name:'我的操作'})).getAttribute('href')).toBe('/operations');
+  expect(screen.getByRole('alert').textContent).toContain('任务已创建');
+  expect(actual.getPendingAnfSubmission(scope)?.execution_id).toBe('fixture-execution');
+  expect(registerBrowserStart).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'核对自动执行登记'}));
+  await waitFor(()=>expect(done).toHaveBeenCalledOnce());
+  expect(openOperations).toHaveBeenCalledOnce();
+  expect(submissions.startAnfSubmission).toHaveBeenCalledOnce();
+  expect(freeze).toHaveBeenCalledOnce();
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(metadata.prepareAnfTaskMetadata).toHaveBeenCalledOnce();
+  expect(vi.mocked(metadata.confirmAnfTaskMetadata).mock.calls.map(([,key,id])=>[key,id]))
+    .toEqual([['key','fixture-execution'],['key','fixture-execution']]);
+  expect(registerBrowserStart).toHaveBeenCalledOnce();
+  expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({execution_id:'fixture-execution'}),props.taskName,expect.any(AbortSignal));
+});
 it.each([null,'2035-01-02T02:00:00Z'])('插件沿用正式建单、原名称和提醒，登记前核实执行记录 %s',async plannedTime=>{
   const done=vi.fn(),notification={enabled:true as const,kind:'person' as const,recipient_id:crypto.randomUUID(),include_result:true as const};
   render(<AnfReviewPreparation {...props} device="browser" plannedTime={plannedTime} notification={notification} onSubmitted={done}/>);
@@ -891,11 +972,17 @@ it('旧版回执缺少执行设备时不得改派员工机或登记插件',async
   expect(coreRequest).not.toHaveBeenCalled();
   expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
 });
-it('选择员工机进入时也只按服务器确认的原插件任务恢复，使用原任务名称',async()=>{
+it.each(['已取得执行号','派发回执待查'])('选择员工机进入时按原插件任务恢复，%s 不受新建预检阻拦，使用原任务名称',async outcome=>{
   const done=vi.fn();
-  pending={...journal(),phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution',execution_device:'browser'};
+  pending={...journal(),phase:outcome==='已取得执行号'?'COMPLETE':'DISPATCH_PENDING',task_id:'fixture-task',
+    ...(outcome==='已取得执行号'?{execution_id:'fixture-execution'}:{}),execution_device:'browser',
+    attempted:{create:true,upload:true,dispatch:outcome==='派发回执待查'}};
+  vi.mocked(openOperations).mockRejectedValue(new ApiError(503,'SERVICE_UNAVAILABLE'));
   vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
-  vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_device:'browser'});
+  vi.mocked(submissions.resumeAnfSubmission).mockImplementationOnce(async()=>{
+    pending={...pending!,phase:'COMPLETE',execution_id:'fixture-execution'};
+    return {...task(),execution_device:'browser'};
+  });
   render(<AnfReviewPreparation {...props} device="computer" taskName="另一任务" onSubmitted={done}/>);
   await screen.findByText(/上次提交结果待确认/);
   vi.spyOn(api,'describeAnfFile').mockResolvedValueOnce(pending.file);
@@ -904,6 +991,7 @@ it('选择员工机进入时也只按服务器确认的原插件任务恢复，�
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   await waitFor(()=>expect(done).toHaveBeenCalledOnce());
   expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({task_id:'fixture-task'}),props.taskName,expect.any(AbortSignal));
+  expect(openOperations).not.toHaveBeenCalled();
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
   expect(metadata.prepareAnfTaskMetadata).not.toHaveBeenCalled();
   expect(writes()).toHaveLength(0);

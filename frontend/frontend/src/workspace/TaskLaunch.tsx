@@ -134,7 +134,7 @@ function TaskTemplatePicker({templates,selectedId,select,refresh,anf=false}:{
   </div>;
 }
 
-type TaskDirectory = {accessSnapshot?:object;brands:Brand[]; loading?:boolean; error?:string};
+type TaskDirectory = {accessSnapshot?:object;brands:Brand[]; loading?:boolean; error?:string; retryDirectory?:()=>void};
 type TaskLaunchProps = {brand:string; apps:Application[]; directory?:TaskDirectory; employee?:string; isSuperadmin?:boolean; onClose?:()=>void};
 
 export default function TaskLaunch({brand, apps, directory, employee, isSuperadmin=false, onClose}: TaskLaunchProps) {
@@ -318,8 +318,11 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const checkingTemplate = canLaunch && Boolean(templateId) && templates===undefined;
   const canUploadOriginal = Boolean(application?.actions.includes('file.upload'));
   const anfReviewEnabled = reviewEnabled && canOpenAnf && canUploadOriginal;
-  if (employee && anfPreparation?.scope===approvalScope && (directory?.loading || canUploadOriginal) &&
-      (anfReviewEnabled || rechecking || checkingTemplate) && anfBrands.has(brand)) {
+  const anfRecheckFailed = approvedReviewScope===approvalScope && !directory?.error && canOpenAnf && canExecute &&
+    current?.error && !current.denied;
+  const retryAnfDirectory = approvedReviewScope===approvalScope && directory?.error ? directory.retryDirectory : undefined;
+  if (employee && anfPreparation?.scope===approvalScope && anfBrands.has(brand) &&
+      (retryAnfDirectory || (directory?.loading || canUploadOriginal) && (anfReviewEnabled || rechecking || anfRecheckFailed || checkingTemplate))) {
     return <><div hidden={!anfReviewEnabled} inert={!anfReviewEnabled}>
       <Suspense fallback={<p role="status">正在打开复查准备…</p>}>
         <AnfReviewPreparation key={approvalScope} scope={{employee_id:employee,brand_id:brand,application_id:anfApplication,
@@ -335,7 +338,9 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
             }
           }}/>
       </Suspense>
-    </div>{!anfReviewEnabled&&<p role="status">正在核对应用执行资格…</p>}</>;
+    </div>{retryAnfDirectory || anfRecheckFailed ? <p role="alert">{retryAnfDirectory ? directory?.error : current?.error} <button type="button" className="dw-button"
+      onClick={retryAnfDirectory ?? (()=>{setAccess(null);refresh(value=>value+1);})}>重新核对</button></p> :
+      !anfReviewEnabled&&<p role="status">正在核对应用执行资格…</p>}</>;
   }
   if (brand===bioreBrand && appId===bioreApp && module==='P4' && employee && (reviewEnabled || rechecking || checkingTemplate) && params.get('task_entry') === 'biore') {
     return <>
@@ -423,7 +428,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   </>;
 }
 
-export function TaskLaunchModal({open=true, brands, brand, apps, loading, error, accessSnapshot, employee, isSuperadmin=false, onClose}: TaskDirectory & {
+export function TaskLaunchModal({open=true, brands, brand, apps, loading, error, retryDirectory, accessSnapshot, employee, isSuperadmin=false, onClose}: TaskDirectory & {
   open?:boolean; brand:string; apps:Application[]; employee?:string; isSuperadmin?:boolean; onClose:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -450,7 +455,7 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, error,
         <button className="task-create-close" type="button" aria-label="关闭创建任务" onClick={onClose}>×</button>
       </header>
       <p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>
-      <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,error,accessSnapshot}}/>
+      <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,error,retryDirectory,accessSnapshot}}/>
     </div>
   </dialog>;
 }

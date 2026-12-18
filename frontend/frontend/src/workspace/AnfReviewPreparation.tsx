@@ -6,6 +6,7 @@ import {startAnfSubmission, getPendingAnfSubmission, reconcileAnfSubmission, res
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
 import {registerReviewStart,reviewComputers,type ReviewComputer} from '../api/anfReviewStart';
 import {ApiError} from '../api/core';
+import {openOperations,receiptOccupiesGate} from '../api/operations';
 import {anfDispatchState} from '../api/anfReviewExpiry';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {readReviewCollection, type ReviewCollection} from '../api/reviewCollections';
@@ -22,6 +23,8 @@ const columnLabel = (header: {letter: string; label: string}) => header.letter +
 const emptySelection = (): AnfSelection => ({sheets:[],baseline_sheet:null,filters:[],product_source:'DATA_QUERY'});
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '暂时无法核对，请保留原任务后重试。';
 const interrupted = '授权核对期间提交中断，结果待确认。请保留同一份原表，点击“核对并继续原任务”，不要重复创建。';
+const beforeDispatch = '上次操作尚未确认，本次未派发。';
+const afterDispatch = '任务已创建，设置尚未保存完整，请勿重复创建。';
 function canRecoverSubmission(before:AnfSubmission, after:AnfSubmission) {
   if (after.execution_device!=='browser'||after.key!==before.key||after.task_id!==before.task_id||
       after.scheduled_for!==before.scheduled_for||after.freeze_rejected||
@@ -161,8 +164,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   useLayoutEffect(()=>()=>request.current?.abort(),[scopeKey]);
   useLayoutEffect(()=>{
     if (!suspended || request.current?.signal.aborted) return;
-    if (!waitingForReceipt.current && !browserSubmission.current) {
-      if (!readingWorkbook.current && request.current) {
+    if (!waitingForReceipt.current && !browserSubmission.current && !readingWorkbook.current) {
+      if (request.current) {
         request.current.abort();
         if (browser && submissionKey.current) setError(task
           ? '授权核对期间操作中断。请核对原任务的自动执行登记，不要重复创建。' : interrupted);
@@ -228,7 +231,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     catch(cause) {
       if (!controller.signal.aborted) {
         if(cause instanceof TaskStepNotApplied)setFailedStep(cause);
-        setError(message(cause));
+        setError(cause instanceof ApiError && cause.code==='OPERATION_GATE_OCCUPIED' ? afterDispatch : message(cause));
         onDenied(cause);
       }
     }
@@ -241,7 +244,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     try {
       const initial = saved ? undefined : await prepareAnfWorkbook(scope,source,signal,sheets=>{
         if (!signal.aborted && !preset && !verified && !automatic && headerRow === undefined) setDraftSheets(sheets);
-      },stage=>{if (!signal.aborted) setReadStage(stage);}).catch(cause=>{
+      },stage=>{if (!signal.aborted) setReadStage(stage);},()=>awaitPermission(signal)).catch(cause=>{
         if (cause instanceof ApiError && (cause.status===0 || cause.code==='ORIGINAL_RECEIPT_PENDING' || cause.status>=500))
           throw new Error('尚未确认中台是否收到原表。请保留文件，稍后点击“读取原表”，系统会先查回原记录。');
         throw cause;
@@ -386,11 +389,24 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     onSaveTemplate(structuredClone(value));
   }
 
+  async function checkBeforeDispatch(signal:AbortSignal) {
+    const receipts=await waitForReceipt(openOperations(scope.employee_id,signal),signal).catch(cause=>{
+      signal.throwIfAborted();
+      if (cause instanceof ApiError && (cause.status===401 || cause.status===403)) throw cause;
+      throw new Error('暂时无法核对上次操作，本次未派发。请保留原表，稍后再试。');
+    });
+    if (receipts.some(receiptOccupiesGate)) throw new Error(beforeDispatch);
+    if ((getPendingAnfSubmission(scope,submissionKey.current)?.key??null)!==submissionKey.current)
+      throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
+  }
+
   async function submit(signal:AbortSignal) {
     if (!file) throw new Error('请选择本次任务使用的同一份原表。');
     let journal = getPendingAnfSubmission(scope,submissionKey.current);
     if((journal?.key??null)!==submissionKey.current)throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
     const resuming=journal && (journal.execution_id || journal.attempted.dispatch || journal.attempted.schedule);
+    // Recover an existing dispatch through its original receipt, even if it occupies the gate.
+    if (!resuming) await checkBeforeDispatch(signal);
     if (!journal) {
       if (!preview || invalidRow || preview.header_row !== headerRow || !/^P[0-9]+$/.test(activity))
         throw new Error('请先核对活动编号和原表范围。');
@@ -538,7 +554,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     </p>}
     {pending && !task && recovery && !busy && !error && <p role="status">{recovery==='checking'?'正在核对上次提交的任务…':
       recovery==='active'?'原任务已提交，请在执行记录查看进度，无需再次上传原表。':
-      recovery==='queued'?'原任务正在等待执行，请在执行记录查看进度。其他活动可选择新表。':
+      recovery==='queued'?'原任务正在等待执行。请在执行记录查看进度，若插件尚未登记，选择原表继续原任务。其他活动可选择新表。':
       file?'已识别原表，请核对原任务。':'上次提交结果待确认。选择原表可核对原任务，选择新表可准备新任务。'}</p>}
     {recovery!=='active'&&recovery!=='checking'&&<>
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
@@ -663,7 +679,8 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       </>}
     </fieldset>}
     {unsupportedPreview && <p role="alert">{unsupportedPreview}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{error}{(error===beforeDispatch || error===afterDispatch) &&
+      <>请先到“<a className="dw-text-link" href="/operations" target="_blank" rel="noopener noreferrer">我的操作</a>”核对，处理后回到此处继续。</>}</p>}
     {busy && !readingWorkbook.current && <p role="status">{(browser||intent.current)&&!registered?'正在核对任务并登记自动执行，请勿关闭网页。':'正在核对原表或原任务…'}</p>}
     {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
       <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
@@ -677,6 +694,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
           <p>接收对象保持原设置。提醒时间不能晚于新的计划执行时间。</p></>}
         <button type="button" className="dw-button" disabled={!correctedTime||Boolean(metadata?.notification?.preference.remind_at&&!correctedReminder)} onClick={()=>void run(async signal=>{
           if(!submissionKey.current)throw new Error('缺少原任务提交记录，请保留原任务。');
+          await checkBeforeDispatch(signal);
           const current=metadata?.notification?.preference.remind_at
             ?await correctRejectedAnfSchedule(scope,submissionKey.current,new Date(correctedTime).toISOString(),signal,new Date(correctedReminder).toISOString())
             :await correctRejectedAnfSchedule(scope,submissionKey.current,new Date(correctedTime).toISOString(),signal);

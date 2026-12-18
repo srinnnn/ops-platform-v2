@@ -27,7 +27,7 @@ const quickActions = [
   {...createAction,description:'立即执行或定时执行'},
   {id:'templates',label:'从模板创建',icon:'package',description:'复用已保存配置'},
 ];
-type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; message?:string};
+type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; message?:string; retryable?:boolean};
 
 async function readVisibleApps(user:CoreEmployee, brandId:string, signal:AbortSignal) {
   const grants=await readBrandAccess(user.employee_id,brandId,user.is_superadmin,signal);
@@ -96,7 +96,8 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
         const denied=error instanceof ApiError && [401,403,404].includes(error.status);
         if(recoverySignal && !denied)return false;
         directory=[];
-        next={scope:brandId,apps:[],message:denied
+        const retryable=error instanceof ApiError && ([0,408,429].includes(error.status) || error.status>=500);
+        next={scope:brandId,apps:[],retryable,message:denied
           ? '当前账号已无权读取该工作范围。':'工作范围暂时无法读取，请刷新后再试。'};
       }
       // Stage results during recovery until the session has been rechecked.
@@ -197,9 +198,9 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 }
 
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
-  const {brands,access}=useWorkspace(user,brandId);
+  const {brands,access,retry}=useWorkspace(user,brandId);
   return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
-    loading={!access} error={access?.message} onClose={onClose}/>;
+    loading={!access} error={access?.message} retryDirectory={access?.retryable?retry:undefined} onClose={onClose}/>;
 }
 
 export default function EmployeeWorkspace({user,children,title}:{user:CoreEmployee;children?:React.ReactNode;title?:string}) {

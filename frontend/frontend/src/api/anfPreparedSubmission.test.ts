@@ -40,6 +40,19 @@ async function fixture(){
   }));
   return {f,read,calls,controls,preview,inspection};
 }
+it.each([true,false])('原表写入前等待本次核权，核权恢复为 %s',async allowed=>{
+  const test=await fixture(),controller=new AbortController();
+  let release!:()=>void;
+  const hold=vi.fn(()=>new Promise<void>(resolve=>{release=resolve;}));
+  const result=prepareAnfWorkbook(scope,test.f,controller.signal,undefined,undefined,hold);
+  await vi.waitFor(()=>expect(hold).toHaveBeenCalledOnce());
+  expect(test.calls).toEqual([]);
+  if(!allowed)controller.abort();
+  release();
+  if(allowed)await expect(result).resolves.toHaveProperty('preparation.task_id','prepared-task');
+  else await expect(result).rejects.toHaveProperty('name','AbortError');
+  expect(test.calls.filter(call=>call.method==='POST')).toHaveLength(allowed?1:0);
+});
 it('一次上传后筛选和预览仅传引用，确认冻结同任务而不再创建或上传',async()=>{
   const test=await fixture(),inspection=await prepareAnfWorkbook(scope,test.f,signal());
   await filterAnfWorkbook(scope,test.f,{sheet_name:'current',price_flags:['RL'],columns:[],column_index:3},signal(),inspection.preparation);

@@ -1,5 +1,11 @@
 # P3 变更记录
 
+## 2026-12-18 · AFHCO_CLEARANCE_ISOLATED_CANDIDATE
+
+- 增加 ANF/HCO 清仓配置三个模式的只读预览、Core 原表引用与隔离任务替身，范围和启用条件见 [API 契约](API_CONTRACT.md)。
+- 真实员工机执行、租约、来源读取、完整审计和环境验收待完成。
+
+
 ## 2026-11-25 · P3_READONLY_PREVIEWS_V1
 
 - 新增 BAPE 基础售价、单品直降和 ANF/HCO 新品排序的只读 JSON 预览，使用本次提供的快照。P3 预览不持久化任务或文件。

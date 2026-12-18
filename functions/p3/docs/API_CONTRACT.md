@@ -82,3 +82,16 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 ## 接入状态
 
 算法依据为 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。只读候选复用行为与脱敏输入样例，输入至此模块前仍由来源侧完成表格解析、分类确认及快照采集。独立的实际后台读取、快照真实性核对和写入不属于本地结果。两项预览不创建后端任务或第二份持久化事实源。
+
+
+## AFHCO 清仓配置隔离候选
+
+状态为开发候选，业务计算移植自 AFHCO M48 标签 `v2026.12.17-m48` 的规则。应用标识为 `p3-anf-hco-clearance-config`，品牌限 ANF 与 HCO。提供 `POST /api/p3/v1/brands/{brand_id}/anf-hco-clearance-previews`，同源会话经 Core 核验品牌、P3、应用和查看权限。默认仍由 P3 总开关控制。
+
+`mode` 支持 `new`、`rebuild`、`merge`，`gender` 为「男」或「女」，`category_date` 为 ISO 日期。前两种模式使用 `file: {file_id, authorization_id, sha256}` 和 `observed_at`，可附商品编码数组 `supplements`、`exclusions`。文件必须由 Core 同一品牌、模块和应用上传并经本人授权下载，P3 校验元数据、大小及摘要。也可提供本次合成的 `snapshot: {brand_id, observed_at, products}` 供隔离验证。合并使用 `snapshot: {brand_id, observed_at, categories}`，每个来源有 `id`、`name`、`count`、`codes`、`status: VALID` 和 `sync_status: SYNCED`，调用方负责取得来源数据并声明观察时间。该快照并不证明 Pioneer 当前状态。
+
+预览返回目标分类、商品批次、成员数量及摘要，补剔差异或合并来源，`writes_performed: 0`。按本文件前述规则计算 `preview_sha256`，文件模式包含原件标识和摘要，不包含下载授权。原件上限 20 MiB，JSON 上限 2 MiB。Core 的实际上传上限及 Portal 代理限制独立生效，当前示例配置分别为 10 MiB 和 11m，原尺寸约 13.36 MiB 的文件不能直接通过默认配置。仅在隔离试验的网关与 Core 设置所需容量，须用同一条调用链验证。
+
+可选 `POST /api/p3/v1/brands/{brand_id}/anf-hco-clearance-isolated-tasks` 仅为隔离替身，缺省关闭。Functions 需显式设置 `OPS_P3_CLEARANCE_ISOLATED_TASKS=1` 和品牌专属工作区凭据，Core 需独立配置同范围工作区且采用合成身份。操作 `freeze` 需 `task_id`、预览请求和 `preview_sha256`，服务重新计算后冻结。 `read` 需任务编号，`simulate` 与 `rollback` 需摘要和 `expected_revision`。Core 按员工执行权限检查写入，Functions 按本人读取并验证回执及版本。回滚操作为合成状态流转，使用同一执行权限，Pioneer 写入次数恒为零。当前工作区保存最近版本，不构成完整操作审计、员工机租约或真实执行的证据。
+
+请求结果未知时按原任务编号读回，不自动重放。当前页面显示任务编号，但刷新后的任务发现和上传操作回执恢复尚未完整实现。浏览器授权过期时冻结前重新申请文件下载授权。现有任务、真实员工机执行、来源分类实时读取和生产环境均未接入此候选。

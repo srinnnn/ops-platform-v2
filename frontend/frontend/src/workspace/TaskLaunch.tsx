@@ -17,6 +17,7 @@ import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
 import AnfJobHistory from './AnfJobHistory';
+import ClearancePreview, {canPreviewClearance} from './ClearancePreview';
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -50,7 +51,10 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
       ? <p>当前品牌在此工作台没有可查看的应用。</p>
       : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
-        {app.actions.includes('execute')
+        {canPreviewClearance(brand,app)
+          ? <Link className="dw-button" to={taskCreationPath(brand,module,app.application_id)}
+            state={{returnSection:'workbench-p3',returnBrandId:brand}}>清仓配置预览</Link>
+          : app.actions.includes('execute')
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
@@ -179,6 +183,8 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute'));
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
     brand === bioreBrand && module === 'P4' && appId === bioreApp && application?.actions.includes('file.upload'));
+  const clearancePreview = Boolean(application && canPreviewClearance(brand,application));
+  const checkEntry = canExecute || clearancePreview;
   const revision = application?.revision;
   const key = JSON.stringify([employee, isSuperadmin, brand, module, appId, revision, canExecute]);
   const accessSnapshot = directory?.accessSnapshot;
@@ -190,10 +196,10 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const [approvedReviewScope, setApprovedReviewScope] = useState<string>();
   const [access, setAccess] = useState<{key:string; snapshot?:object; response?:TaskEntry; error?:string;denied?:boolean} | null>(null);
   const [attempt, refresh] = useState(0);
-  const current = access?.key === key && access.snapshot === accessSnapshot && canExecute ? access : null;
+  const current = access?.key === key && access.snapshot === accessSnapshot && checkEntry ? access : null;
 
   useEffect(() => {
-    if (!brand || !module || !appId || !canExecute) return;
+    if (!brand || !module || !appId || !checkEntry) return;
     const controller = new AbortController();
     setAccess(null);
     const query = new URLSearchParams({brand_id:brand, application_id:appId});
@@ -214,7 +220,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, checkEntry, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -313,6 +319,12 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     return <>{!collectorEnabled&&(current?.error?<p role="alert">{current.error} <button type="button" className="dw-button" onClick={()=>{setAccess(null);refresh(value=>value+1);}}>重新核对</button></p>:<p role="status">正在核对应用执行资格…</p>)}<div hidden={!collectorEnabled} inert={!collectorEnabled}><button type="button" className="dw-button" onClick={()=>setCollectorPreparation(undefined)}>返回任务设置</button><Suspense fallback={<p role="status">正在打开复查准备…</p>}>
       {registeredReviewTool(brand,collectorAppId)==='bape'?<PilotReview key={approvalScope} brandId={brand} applicationId={collectorAppId} employeeId={employee} canCreate suspended={!collectorEnabled} flow={flow}/>:collectorShops.status==='ready'?<EnrolledReview key={approvalScope} shops={collectorShops.shops} employee={employee} actions={collectorApp.actions} suspended={!collectorEnabled} onDenied={collectorDenied} flow={flow}/>:collectorShops.status==='error'?<><p role="alert">店铺信息读取失败，请重试。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:collectorShops.status==='empty'?<><p role="status">此应用尚未登记可用店铺。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:<p role="status">正在读取已登记店铺…</p>}
     </Suspense></div></>;
+  }
+  if (application && clearancePreview) {
+    if (current?.error) return <p role="alert">{current.error} <button type="button" className="dw-button"
+      onClick={()=>refresh(value=>value+1)}>重新核对</button></p>;
+    if (!current?.response) return <p role="status">正在核对清仓配置授权…</p>;
+    return <ClearancePreview key={approvalScope} brand={brand} app={application}/>;
   }
   const reviewEnabled = canLaunch && templateReady;
   const checkingTemplate = canLaunch && Boolean(templateId) && templates===undefined;

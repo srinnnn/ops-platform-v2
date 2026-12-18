@@ -145,6 +145,12 @@ func (a *App) authorizedWorkspace(w http.ResponseWriter, r *http.Request) (works
 		return scope, false
 	}
 	requested := taskWorkspaceScopeKey{r.PathValue("module_id"), r.PathValue("application_id"), r.PathValue("brand_id")}
+	// P3 workspace is an isolated acceptance candidate. A workspace bearer
+	// never admits a production clearance execution or employee device.
+	if requested.module == "P3" && !a.Identity.Synthetic() {
+		a.error(w, fail("RESOURCE_NOT_FOUND", 404))
+		return scope, false
+	}
 	authenticated, authorized := false, false
 	for key, grant := range a.taskWorkspaceGrants {
 		if matchesWorkloadBearer(bearer, grant.verifier) {

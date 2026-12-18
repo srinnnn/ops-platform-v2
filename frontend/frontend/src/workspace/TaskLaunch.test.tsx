@@ -213,3 +213,61 @@ it('Rituals 重新核对同一账号授权时保留草稿，授权撤销后移�
     expect(screen.queryByLabelText('选择本期PDF')).toBeNull();
   }finally{vi.unstubAllGlobals();}
 });
+
+
+describe('清仓配置工作台', () => {
+  const brand = 'e4df136a99874a164cf5910e8f8921c9';
+  const applicationId = 'p3-anf-hco-clearance-config';
+  const clearance = {application_id:applicationId,module_id:'P3',name:'清仓配置',
+    actions:['view'],active:true,revision:1};
+
+  it('允许仅有查看权限的员工从配置工作台进入预览', async () => {
+    vi.mocked(coreRequest).mockResolvedValue({brand_id:brand,module_id:'P3',application_id:applicationId,
+      entry:'',reason:'NOT_RELEASED'});
+    const {unmount} = render(<MemoryRouter><ApplicationWorkbench brand={brand} module="P3" apps={[clearance]}/></MemoryRouter>);
+    expect(screen.getByRole('link',{name:'清仓配置预览'}).getAttribute('href'))
+      .toContain('application_id='+applicationId);
+    unmount();
+    render(<MemoryRouter initialEntries={['/workspace/create?brand_id='+brand+'&module=P3&application_id='+applicationId]}>
+      <TaskLaunch brand={brand} apps={[clearance]}/>
+    </MemoryRouter>);
+    expect(await screen.findByRole('heading',{name:'清仓配置预览'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'确认并冻结隔离任务'})).toBeNull();
+  });
+
+  it('合并预览展示来源及数量，并且无执行授权时不会开放冻结', async () => {
+    vi.mocked(coreRequest).mockResolvedValue({brand_id:brand,module_id:'P3',application_id:applicationId,
+      entry:'',reason:'NOT_RELEASED'});
+    const digest = 'a'.repeat(64);
+    const fetchMock = vi.spyOn(window,'fetch').mockResolvedValue(new Response(JSON.stringify({
+      brand_id:brand,application_id:applicationId,mode:'merge',gender:'男',writes_performed:0,
+      source:'SUPPLIED_SNAPSHOT',channel:'unex2',target_category:'1218 全部整合 男',
+      member_count:1,members_sha256:digest,preview_sha256:digest,batches:[['KIC_1-1-1-1']],
+      categories:[{id:'sample',name:'1201 新增 男',member_count:1}],duplicates:0,isolated_task_available:true,
+    }),{status:200,headers:{'Content-Type':'application/json'}}));
+    try {
+      render(<MemoryRouter initialEntries={['/workspace/create?brand_id='+brand+'&module=P3&application_id='+applicationId]}>
+        <TaskLaunch brand={brand} apps={[clearance]}/>
+      </MemoryRouter>);
+      await screen.findByRole('heading',{name:'清仓配置预览'});
+      fireEvent.change(screen.getByLabelText('配置类型'),{target:{value:'merge'}});
+      fireEvent.change(screen.getByLabelText('分类日期'),{target:{value:'2026-12-18'}});
+      fireEvent.change(screen.getByLabelText('来源分类快照'),{target:{value:'[]'}});
+      fireEvent.click(screen.getByRole('button',{name:'生成配置预览'}));
+      expect(await screen.findByText('合并来源 · 1 个分类 · 去重 0 件')).toBeTruthy();
+      expect(screen.queryByRole('button',{name:'确认并冻结隔离任务'})).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('服务端拒绝访问时不显示清仓预览入口', async () => {
+    vi.mocked(coreRequest).mockRejectedValue(new ApiError(404,'RESOURCE_NOT_FOUND'));
+    render(<MemoryRouter initialEntries={['/workspace/create?brand_id='+brand+'&module=P3&application_id='+applicationId]}>
+      <TaskLaunch brand={brand} apps={[clearance]}/>
+    </MemoryRouter>);
+    expect((await screen.findByRole('alert')).textContent).toContain('当前账号无权');
+    expect(screen.queryByRole('heading',{name:'清仓配置预览'})).toBeNull();
+  });
+});

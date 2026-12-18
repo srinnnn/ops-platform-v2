@@ -26,10 +26,15 @@ const meta={version:1 as const,scope,submissionKey:'key',name:{display_name:prop
 const headers=[{index:0,label:'Brand',letter:'A'},{index:1,label:'Price Flag',letter:'B'},{index:2,label:'商品编号',letter:'C'},{index:3,label:'分组',letter:'D'}];
 const sheet=(name:string)=>({name,valid:true,fields:{brand:0,flag:1,code:2},headers,estimated_rows:2,error:null,price_flag_options:[{value:'RL',count:1},{value:'OTHER',count:1}]});
 let pending:submissions.AnfSubmission|null;
-const journal=()=>({version:1,scope,key:'key',phase:'CREATE_PENDING',attempted:{create:false,upload:false,dispatch:false}} as submissions.AnfSubmission);
+const journal=()=>({version:1,scope,file:{name:'source.xlsx',size:5,sha256:workbook.standard_sha256},key:'key',phase:'CREATE_PENDING',attempted:{create:false,upload:false,dispatch:false}} as submissions.AnfSubmission);
 const task=()=>({...scope,task_id:'fixture-task',execution_id:'fixture-execution',state:'QUEUED'} as api.AnfTask);
 beforeEach(()=>{
   vi.clearAllMocks();pending=null;
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path==='/me')return {employee_id:scope.employee_id,status:'ACTIVE'};
+    if(path==='/me/platform-tasks/fixture-execution')return {...task(),module_id:'P4'};
+    throw new Error('unexpected request');
+  });
   vi.mocked(checkBrowserPlugin).mockResolvedValue(true);
   vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(()=>pending);
   vi.mocked(submissions.reconcileAnfSubmission).mockResolvedValue('unknown');
@@ -160,7 +165,9 @@ it('只有权威确认未生效时才在原准备页面修正时间，同任务�
   vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce(rejected).mockResolvedValue(task());
   vi.mocked(submissions.correctRejectedAnfSchedule).mockResolvedValue({...task(),state:'SCHEDULED',schedule_id:'schedule-1',scheduled_for:'2035-01-03T02:00:00Z'});
   render(<AnfReviewPreparation {...props}/>);
+  vi.spyOn(api,'describeAnfFile').mockResolvedValueOnce(pending.file);
   fireEvent.change(await screen.findByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   const input=await screen.findByLabelText('新的计划时间');
   fireEvent.change(input,{target:{value:'2035-01-03T10:00'}});
@@ -175,7 +182,9 @@ it('排期提前保留原接收对象，必须明确选新提醒时间才能提�
   vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_id:undefined,state:'PREPARED',scheduled_for:'2035-01-10T02:00:00Z',schedule_rejection:{outcome:'NOT_APPLIED',due_at:'2035-01-10T02:00:00Z',code:'REVIEW_SCHEDULE_OUTSIDE_BINDING'}}).mockResolvedValue(task());
   vi.mocked(submissions.correctRejectedAnfSchedule).mockResolvedValue(task());
   render(<AnfReviewPreparation {...props}/>);
+  vi.spyOn(api,'describeAnfFile').mockResolvedValueOnce(pending.file);
   fireEvent.change(await screen.findByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   fireEvent.change(await screen.findByLabelText('新的计划时间'),{target:{value:'2035-01-03T10:00'}});
   expect((screen.getByRole('button',{name:'确认修正原任务时间'}) as HTMLButtonElement).disabled).toBe(true);
@@ -209,7 +218,7 @@ it('真实来源候选、原表范围及已有任务入口沿用创建框架，�
   fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
   const launch=await screen.findByRole('link',{name:'打开员工机执行复查'});
   expect(launch.getAttribute('href')).toContain('ops-p4-review://start?');
-  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({activity_id:'P123',sheets:['current']}),undefined,expect.objectContaining({additive_checked:false}));
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({activity_id:'P123',sheets:['current']}),undefined,expect.objectContaining({additive_checked:false}),undefined,expect.any(AbortSignal));
   expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal));
   expect(screen.getByText('此任务尚未接入采集进度，数量与完整性未知。')).toBeTruthy();
   expect(screen.queryByText('复查通过')).toBeNull();
@@ -409,7 +418,7 @@ it('原定时选择进入同一提交记录，排期未到点不提供员工机�
   render(<AnfReviewPreparation {...props} plannedTime="2035-01-02T10:00:00+08:00"/>);const source=await prepare();
   fireEvent.click(screen.getByRole('button',{name:'确认原表并创建任务'}));
   await screen.findByRole('region',{name:'本次复查任务'});
-  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({activity_id:'P123'}),'2035-01-02T02:00:00.000Z',expect.objectContaining({additive_checked:false}));
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({activity_id:'P123'}),'2035-01-02T02:00:00.000Z',expect.objectContaining({additive_checked:false}),undefined,expect.any(AbortSignal));
   expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();
   expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal));
 });
@@ -548,6 +557,8 @@ const prepareComputer=(items=[computer])=>{
     pending={...journal(),task_id:preparation.task_id};return pending;
   });
   vi.mocked(coreRequest).mockImplementation(async (path,options)=>{
+    if(path==='/me')return {employee_id:scope.employee_id,status:'ACTIVE'};
+    if(path==='/me/platform-tasks/fixture-execution')return {...task(),module_id:'P4'};
     if(path==='/me/device-bindings')return {items};
     if(path==='/automation/my-review-starts')return options?.body;
     throw new Error('unexpected request');
@@ -644,7 +655,7 @@ it.each([
   vi.stubGlobal('fetch',fetcher);
   create();
   await waitFor(()=>expect(done).toHaveBeenCalledOnce());
-  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({filters:parameters.filters}),due??undefined,preview,'browser');
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({filters:parameters.filters}),due??undefined,preview,'browser',expect.any(AbortSignal));
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(fetcher.mock.calls[0][0]).toContain('/workbook-preparations/fixture-task/freeze');
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({parameters,preview_sha256:preview.preview_sha256,execution_device:'browser'});
@@ -664,7 +675,7 @@ it('仅有空时段且已选 Price Flag 可按原员工机路径提交',async()=
   create();
   await screen.findByRole('link',{name:'打开员工机执行复查'});
   expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,source,expect.objectContaining({
-    filters:[{sheet_name:'current',price_flags:['RL'],columns:[]}]}),undefined,expect.any(Object));
+    filters:[{sheet_name:'current',price_flags:['RL'],columns:[]}]}),undefined,expect.any(Object),undefined,expect.any(AbortSignal));
   expect(registerBrowserStart).not.toHaveBeenCalled();
 });
 
@@ -676,7 +687,7 @@ it.each([null,'2035-01-02T02:00:00Z'])('插件沿用正式建单、原名称和�
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
   create();
   await waitFor(()=>expect(done).toHaveBeenCalledTimes(1));
-  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,file,expect.objectContaining({activity_id:'P33660'}),plannedTime?new Date(plannedTime).toISOString():undefined,expect.any(Object),'browser');
+  expect(submissions.startAnfSubmission).toHaveBeenCalledWith(scope,file,expect.objectContaining({activity_id:'P33660'}),plannedTime?new Date(plannedTime).toISOString():undefined,expect.any(Object),'browser',expect.any(AbortSignal));
   expect(metadata.prepareAnfTaskMetadata).toHaveBeenCalledWith(scope,'key',props.taskName,notification);
   expect(metadata.confirmAnfTaskMetadata).toHaveBeenCalledWith(scope,'key','fixture-execution',expect.any(AbortSignal),expect.any(Function));
   expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({task_id:'fixture-task',execution_id:'fixture-execution'}),props.taskName,expect.any(AbortSignal));
@@ -887,7 +898,9 @@ it('选择员工机进入时也只按服务器确认的原插件任务恢复，�
   vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_device:'browser'});
   render(<AnfReviewPreparation {...props} device="computer" taskName="另一任务" onSubmitted={done}/>);
   await screen.findByText(/上次提交结果待确认/);
+  vi.spyOn(api,'describeAnfFile').mockResolvedValueOnce(pending.file);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['sheet'],'source.xlsx')]}});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   await waitFor(()=>expect(done).toHaveBeenCalledOnce());
   expect(registerBrowserStart).toHaveBeenCalledWith(scope,expect.objectContaining({task_id:'fixture-task'}),props.taskName,expect.any(AbortSignal));
@@ -958,7 +971,9 @@ it('读取历史待恢复记录即使电脑可用也不自动批准',async()=>{
   pending={...journal(),task_id:'fixture-task'};
   render(<AnfReviewPreparation {...props}/>);
   await screen.findByText(/上次提交结果待确认/);
+  vi.spyOn(api,'describeAnfFile').mockResolvedValueOnce(pending.file);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
   await screen.findByRole('link',{name:'打开员工机执行复查'});
   expect(writes()).toHaveLength(0);
@@ -970,7 +985,9 @@ it.each(['AUTO','STORE_BUSY','EXPIRED','UNAVAILABLE','AUTHORIZED',undefined])('�
   vi.mocked(readReviewCollection).mockResolvedValueOnce({...task(),start_status,module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
   render(<AnfReviewPreparation {...props}/>);
   await screen.findByText(/上次提交结果待确认/);
+  vi.spyOn(api,'describeAnfFile').mockResolvedValueOnce(pending.file);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
   await screen.findByRole('region',{name:'复查采集详情'});
   expect(screen.queryByRole('link',{name:'打开员工机执行复查'})).toBeNull();

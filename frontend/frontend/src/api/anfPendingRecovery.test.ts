@@ -53,6 +53,14 @@ it.each([true,false])('定时排期生效后登记前断开，保留同一任务
   expect(await check()).toBe('queued');
   expect(localStorage.getItem(key)).toBe(JSON.stringify(saved));
 });
+it.each(['EXPIRED','AUTH_EXPIRED','QUEUED'])('旧原件已不可用，按原执行编号核对本人派发 %s',async state=>{
+  vi.mocked(fetch).mockResolvedValueOnce(answer({status:'NOT_FOUND',scope:responseScope,task:null}))
+    .mockResolvedValueOnce(answer({state,module_id:'P4',brand_id,application_id,task_id:'task',execution_id:'run'}))
+    .mockResolvedValueOnce(answer({employee_id:scope.employee_id,status:'ACTIVE'}));
+  expect(await check()).toBe(state==='EXPIRED'?'clear':'unknown');
+  expect(localStorage.getItem(key)).toBe(state==='EXPIRED'?null:JSON.stringify(journal));
+  expect(findAnfSubmissionForTask(scope,'task','run')).toEqual(journal);
+});
 it('浏览器原任务已完成，保存历史并释放旧原表',async()=>{
   const saved={...journal,execution_device:'browser',preparation:{...preparation,preview_sha256:'b'.repeat(64)}};
   localStorage.setItem(key,JSON.stringify(saved));

@@ -157,6 +157,7 @@ it.each(['dispatch','schedule','unmount','scope-change'] as const)('例行核权
   const props={scope,taskName:'合成复查',plannedTime,onBack:vi.fn(),onDenied:vi.fn()};
   const view=render(createElement(AnfReviewPreparation,props));
   fireEvent.change(await screen.findByLabelText('Excel 原表'),{target:{files:[original]}});
+  await waitFor(()=>expect((screen.getByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   await waitFor(()=>expect(uploadSignal).toBeDefined());
   view.rerender(createElement(AnfReviewPreparation,{...props,suspended:true}));

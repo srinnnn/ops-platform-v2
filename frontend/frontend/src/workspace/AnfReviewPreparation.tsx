@@ -6,6 +6,7 @@ import {startAnfSubmission, getPendingAnfSubmission, reconcileAnfSubmission, res
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
 import {registerReviewStart,reviewComputers,type ReviewComputer} from '../api/anfReviewStart';
 import {ApiError} from '../api/core';
+import {anfDispatchState} from '../api/anfReviewExpiry';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {readReviewCollection, type ReviewCollection} from '../api/reviewCollections';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
@@ -73,6 +74,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const [metadata,setMetadata] = useState<AnfTaskMetadata>();
   const [metadataReady,setMetadataReady] = useState(false);
   const submissionKey=useRef<string|null>(null);
+  const originalInput=useRef<HTMLInputElement>(null);
   const [computers,setComputers]=useState<ReviewComputer[]>();
   const [selectedId,setSelectedId]=useState('');
   const [computerError,setComputerError]=useState(false);
@@ -135,9 +137,9 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         setRecovery(undefined);
         if(journal){
           setRecovery('checking');
-          const outcome=await reconcileAnfSubmission(scope,signal);
+          const outcome=await reconcileAnfSubmission(scope,signal,journal.key);
           if(signal.aborted)return;
-          const latest=getPendingAnfSubmission(scope);
+          const latest=getPendingAnfSubmission(scope,journal.key);
           if(outcome==='clear'&&!latest){
             submissionKey.current=null;
             setPending(false);
@@ -145,7 +147,6 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
           }else{
             if(!latest || latest.key!==journal.key)throw new Error('原任务记录已更新，请返回任务设置后重新核对。');
             setRecovery(outcome==='clear'?'unknown':outcome);
-            setMetadata(readAnfTaskMetadata(scope,journal.key)??undefined);
           }
         }
       } catch(cause) {
@@ -213,7 +214,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
               cause instanceof ApiError && cause.outcome==='UNKNOWN' && (cause.status===0||cause.status===200))) throw cause;
         while (permissionCheck.current) await permissionCheck.current;
         signal.throwIfAborted();
-        const latest=getPendingAnfSubmission(scope);
+        const latest=getPendingAnfSubmission(scope,journal.key);
         if (!latest || !canRecoverSubmission(previous,latest)) throw new Error(interrupted);
         previous=latest;
       } finally {browserSubmission.current=null;}
@@ -233,13 +234,13 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     }
     finally {if (request.current===controller) {request.current=null;readingWorkbook.current=false;setBusy(false);}}
   }
-  async function readOriginal(source: File, signal: AbortSignal, saved?: AnfInspection['preparation']) {
+  async function readOriginal(source: File, signal: AbortSignal, saved?: AnfInspection['preparation'], automatic=autoRead) {
     if (invalidRow) return;
     setPreview(undefined);
     setSimple(false);
     try {
       const initial = saved ? undefined : await prepareAnfWorkbook(scope,source,signal,sheets=>{
-        if (!signal.aborted && !preset && !verified && !autoRead && headerRow === undefined) setDraftSheets(sheets);
+        if (!signal.aborted && !preset && !verified && !automatic && headerRow === undefined) setDraftSheets(sheets);
       },stage=>{if (!signal.aborted) setReadStage(stage);}).catch(cause=>{
         if (cause instanceof ApiError && (cause.status===0 || cause.code==='ORIGINAL_RECEIPT_PENDING' || cause.status>=500))
           throw new Error('尚未确认中台是否收到原表。请保留文件，稍后点击“读取原表”，系统会先查回原记录。');
@@ -261,7 +262,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         presetApplied.current=true;
       }
       const [sheet] = result.sheets;
-      if (!autoRead || preset || result.sheets.length !== 1 || !sheet.valid ||
+      if (!automatic || preset || result.sheets.length !== 1 || !sheet.valid ||
           sheet.price_flag_options.length > 1 || !result.preparation) return;
       const defaults: AnfSelection = {...emptySelection(), sheets:[sheet.name], filters:[unrestricted(sheet.name)]};
       setSelection(defaults);
@@ -283,6 +284,48 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   function resetRange() {
     setInspection(undefined);setDraftSheets(undefined);setSimple(false);setError('');
     changed(emptySelection());setFilterSheet('');setFilterColumn('');
+  }
+  function chooseOriginal(selected:File|null) {
+    setFile(null);setOriginal(undefined);presetApplied.current=false;
+    resetRange();
+    if (!selected) return;
+    let previous:AnfSubmission|null;
+    try {previous=getPendingAnfSubmission(scope);}
+    catch (cause) {setError(message(cause));return;}
+    if (!previous && !pending) {
+      setFile(selected);
+      if (autoRead && !invalidRow) void run(signal=>readOriginal(selected,signal),'local');
+      else void describeAnfFile(selected).catch(()=>{});
+      return;
+    }
+    void run(async signal=>{
+      const source=await describeAnfFile(selected);
+      signal.throwIfAborted();
+      let match=getPendingAnfSubmission(scope,source);
+      if (match && (match.key!==submissionKey.current || match.execution_id)) {
+        const state=await reconcileAnfSubmission(scope,signal,match.key);
+        signal.throwIfAborted();
+        match=getPendingAnfSubmission(scope,source);
+        if (match && state==='active') {
+          if (originalInput.current) originalInput.current.value='';
+          setError('原任务已提交，请在执行记录查看进度。其他活动可选择新表。');
+          return;
+        }
+        if (match && state!=='clear') setRecovery(state);
+      }
+      if (match && match.file.size!==source.size) throw new Error('无法确认原表内容，请重新选择文件。');
+      if (match?.key!==submissionKey.current) intent.current=undefined;
+      submissionKey.current=match?.key??null;
+      setPending(Boolean(match));
+      setMetadata(match?readAnfTaskMetadata(scope,match.key)??undefined:undefined);
+      setFailedStep(undefined);setRegistered(false);setMetadataReady(false);setFacts(undefined);
+      if (match) {
+        setFile(match.file.name===source.name?selected:new File([selected],match.file.name,{type:selected.type}));
+        return;
+      }
+      setRecovery(undefined);setFile(selected);setActivity('');setUsePlugin(false);
+      if (device==='browser'&&!invalidRow) await readOriginal(selected,signal,undefined,true);
+    },'local');
   }
   function sheetFilter(name:string):AnfSheetFilter {
     return selection.filters.find(item=>item.sheet_name===name) ?? unrestricted(name);
@@ -345,8 +388,9 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
 
   async function submit(signal:AbortSignal) {
     if (!file) throw new Error('请选择本次任务使用的同一份原表。');
-    let journal = getPendingAnfSubmission(scope);
+    let journal = getPendingAnfSubmission(scope,submissionKey.current);
     if((journal?.key??null)!==submissionKey.current)throw new Error('原提交记录已在其他页面变化，请回原任务核对。');
+    const resuming=journal && (journal.execution_id || journal.attempted.dispatch || journal.attempted.schedule);
     if (!journal) {
       if (!preview || invalidRow || preview.header_row !== headerRow || !/^P[0-9]+$/.test(activity))
         throw new Error('请先核对活动编号和原表范围。');
@@ -355,9 +399,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         throw new Error('请刷新执行电脑列表并核对本次执行电脑。');
       const parameters={...selection,activity_id:activity};
       const due=plannedTime ? new Date(plannedTime).toISOString() : undefined;
-      journal=browser
-        ?await startAnfSubmission(scope,file,parameters,due,preview,'browser')
-        :await startAnfSubmission(scope,file,parameters,due,preview);
+      journal=await startAnfSubmission(scope,file,parameters,due,preview,browser?'browser':undefined,signal);
       submissionKey.current=journal.key;
       if(!browser&&preview.preparation&&selectedComputer){
         if(preview.preparation.task_id!==journal.task_id||preview.preparation.key!==journal.key)
@@ -382,6 +424,21 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     });
     if (current.execution_device!==submittedDevice)
       throw new Error('原任务的执行设备不一致，请核对原任务，不要重复创建。');
+    if (resuming && current.state==='QUEUED' && current.execution_id) {
+      const state=await anfDispatchState(scope,current.task_id,current.execution_id,signal);
+      signal.throwIfAborted();
+      if (state==='UNKNOWN') throw new Error('尚未确认原任务的执行状态，已保留原记录。请稍后核对原任务。');
+      if (state==='EXPIRED') {
+        await archiveCompletedAnfSubmission(scope,{key:journal.key,task_id:current.task_id,execution_id:current.execution_id});
+        signal.throwIfAborted();
+        submissionKey.current=null;intent.current=undefined;
+        setPending(false);setRecovery(undefined);setMetadata(undefined);setTask(undefined);
+        if (originalInput.current) originalInput.current.value='';
+        resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');setUsePlugin(false);presetApplied.current=false;
+        throw new Error('原任务已过期，未重新执行。请选择原表创建新任务。');
+      }
+    }
+    signal.throwIfAborted();
     if (!signal.aborted) setTask(current);
     if (!current.execution_id) throw new Error(current.schedule_rejection?'原排期未生效，请修正原任务的计划时间。':'尚未查到原任务的执行记录，请保留原任务。');
     const browserTask=current.execution_device==='browser';
@@ -389,7 +446,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       const originalKey=journal.key;
       const requireOriginal=async()=>{
         await awaitPermission(signal);
-        const latest=getPendingAnfSubmission(scope);
+        const latest=getPendingAnfSubmission(scope,originalKey);
         if(intent.current || latest?.key!==originalKey || latest.execution_device!=='browser' ||
           latest.task_id!==current.task_id || latest.execution_id!==current.execution_id)
           throw new Error('原任务记录已变化，请回到原任务核对。');
@@ -400,6 +457,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
         signal.throwIfAborted();
         submissionKey.current=null;
         setPending(false);setTask(undefined);setMetadata(undefined);
+        if (originalInput.current) originalInput.current.value='';
         resetRange();setFile(null);setOriginal(undefined);setHeaderInput('');setUsePlugin(false);presetApplied.current=false;
         throw new Error('原任务已结束，未重复提交。请在执行记录查看结果。');
       }
@@ -415,7 +473,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     signal.throwIfAborted();
     const confirmed=intent.current;
     if(browserTask){
-      const latest=getPendingAnfSubmission(scope);
+      const latest=getPendingAnfSubmission(scope,journal.key);
       if(confirmed||!latest||latest.key!==journal.key||latest.execution_device!=='browser'||latest.task_id!==current.task_id||latest.execution_id!==current.execution_id)
         throw new Error('原任务记录已变化，请回到原任务核对。');
       try {
@@ -429,7 +487,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       signal.throwIfAborted();
       setRegistered(true);
     } else if(confirmed&&!confirmed.registered){
-      const latest=getPendingAnfSubmission(scope);
+      const latest=getPendingAnfSubmission(scope,journal.key);
       if(confirmed.scopeKey!==scopeKey||confirmed.key!==journal.key||confirmed.taskId!==current.task_id||
         latest?.key!==journal.key||latest.task_id!==current.task_id||latest.execution_id!==current.execution_id||
         confirmed.executionId&&confirmed.executionId!==current.execution_id)
@@ -480,18 +538,13 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     </p>}
     {pending && !task && recovery && !busy && !error && <p role="status">{recovery==='checking'?'正在核对上次提交的任务…':
       recovery==='active'?'原任务已提交，请在执行记录查看进度，无需再次上传原表。':
-      recovery==='queued'?'原任务正在等待执行，请在执行记录查看进度。如需恢复，请选择原表核对原任务。':
-      '上次提交结果待确认。请选择当时的原表，核对并继续原任务。'}</p>}
+      recovery==='queued'?'原任务正在等待执行，请在执行记录查看进度。其他活动可选择新表。':
+      file?'已识别原表，请核对原任务。':'上次提交结果待确认。选择原表可核对原任务，选择新表可准备新任务。'}</p>}
     {recovery!=='active'&&recovery!=='checking'&&<>
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
       <legend>复查原表</legend>
-      <div className={pending ? 'dw-task-scope' : 'dw-task-scope task-create-scope'}><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
-        const selected = event.target.files?.[0]??null;
-        if (selected && !pending && !autoRead) void describeAnfFile(selected).catch(()=>{}); // Local digest only. Read reports any file error.
-        setFile(selected);setOriginal(undefined);presetApplied.current=false;
-        if (pending) {setInspection(undefined);setPreview(undefined);setFilterValues(undefined);}
-        else resetRange();
-        if (selected && autoRead && !invalidRow) void run(signal=>readOriginal(selected,signal),'local');
+      <div className={pending ? 'dw-task-scope' : 'dw-task-scope task-create-scope'}><label>Excel 原表<input ref={originalInput} type="file" accept=".xlsx" onChange={event=>{
+        chooseOriginal(event.target.files?.[0]??null);
       }}/></label>
         {!pending && <label>表头行（选填）<input aria-label="表头行" inputMode="numeric" placeholder="自动识别"
           value={headerInput} aria-invalid={invalidRow} onChange={event=>{
@@ -643,7 +696,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       {launchScope && <a className="dw-button" href={pilotLaunchUrl(launchScope)}>打开员工机执行复查</a>}
       {!metadataReady && !failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(submit)}>{intent.current?.executionId||task.execution_device==='browser'?'核对自动执行登记':'核对任务设置'}</button>}
       {failedStep && <button type="button" className="dw-button" disabled={busy||suspended||!file} onClick={()=>void run(async signal=>{
-        const journal=getPendingAnfSubmission(scope);
+        const journal=getPendingAnfSubmission(scope,submissionKey.current);
         if (!journal || journal.task_id!==task.task_id || journal.execution_id!==task.execution_id)
           throw new Error('原任务记录不符，请先核对原任务。');
         const renewed=await renewUnappliedAnfMetadata(scope,journal.key,failedStep,signal);

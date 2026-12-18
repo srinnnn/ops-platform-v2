@@ -2,7 +2,7 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {anfCanonical, anfMaxHeaderRow, describeAnfFile, prepareAnfWorkbook, inspectAnfWorkbook, filterAnfWorkbook, previewAnfWorkbook, readAnfTask,
   type AnfReadStage, type AnfScope, type AnfInspection, type AnfFilterValues, type AnfPreview, type AnfSelection,
   type AnfSheetFilter, type AnfTask} from '../api/anfReview';
-import {startAnfSubmission, getPendingAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule, type AnfSubmission} from '../api/anfReviewSubmission';
+import {startAnfSubmission, getPendingAnfSubmission, reconcileAnfSubmission, resumeAnfSubmission, archiveCompletedAnfSubmission,correctRejectedAnfSchedule, type AnfSubmission} from '../api/anfReviewSubmission';
 import {readAnfTaskMetadata, prepareAnfTaskMetadata, confirmAnfTaskMetadata, renewUnappliedAnfMetadata, type AnfTaskMetadata} from '../api/anfReviewMetadata';
 import {registerReviewStart,reviewComputers,type ReviewComputer} from '../api/anfReviewStart';
 import {ApiError} from '../api/core';
@@ -69,6 +69,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const [task,setTask] = useState<AnfTask>();
   const [facts,setFacts] = useState<ReviewCollection>();
   const [pending,setPending] = useState(false);
+  const [recovery,setRecovery] = useState<'checking'|'active'|'queued'|'unknown'>();
   const [metadata,setMetadata] = useState<AnfTaskMetadata>();
   const [metadataReady,setMetadataReady] = useState(false);
   const submissionKey=useRef<string|null>(null);
@@ -120,12 +121,42 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
   const unsupportedPreview=browser && preview && (preview.preparation?.original_state!=='VERIFIED' || !preview.preview_sha256)
     ? '中台未确认原表范围，无法交给插件执行。请重新读取原表并核实中台版本。' : computerWarning;
   const needsComputer=Boolean(!browser&&preview?.preparation&&!selectedComputer);
-  useEffect(()=>{
-    try {const journal=getPendingAnfSubmission(scope);setPending(Boolean(journal));
-      submissionKey.current=journal?.key??null;
-      if (journal) setMetadata(readAnfTaskMetadata(scope,journal.key)??undefined);}
-    catch(cause) {setPending(true);setError(message(cause));}
-  },[scopeKey]);
+  const checkedScope=useRef<string|undefined>(undefined);
+  useLayoutEffect(()=>{
+    if(checkedScope.current===scopeKey || suspended)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    const inspect=async()=>{
+      try {
+        const journal=getPendingAnfSubmission(scope);
+        setPending(!!journal);
+        submissionKey.current=journal?.key??null;
+        setMetadata(undefined);
+        setRecovery(undefined);
+        if(journal){
+          setRecovery('checking');
+          const outcome=await reconcileAnfSubmission(scope,signal);
+          if(signal.aborted)return;
+          const latest=getPendingAnfSubmission(scope);
+          if(outcome==='clear'&&!latest){
+            submissionKey.current=null;
+            setPending(false);
+            setRecovery(undefined);
+          }else{
+            if(!latest || latest.key!==journal.key)throw new Error('原任务记录已更新，请返回任务设置后重新核对。');
+            setRecovery(outcome==='clear'?'unknown':outcome);
+            setMetadata(readAnfTaskMetadata(scope,journal.key)??undefined);
+          }
+        }
+      } catch(cause) {
+        if(signal.aborted)return;
+        setPending(true);setRecovery('unknown');setError(message(cause));
+      }
+      checkedScope.current=scopeKey;
+    };
+    void inspect();
+    return ()=>controller.abort();
+  },[scopeKey,suspended]);
   useLayoutEffect(()=>()=>request.current?.abort(),[scopeKey]);
   useLayoutEffect(()=>{
     if (!suspended || request.current?.signal.aborted) return;
@@ -447,7 +478,11 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
       </>}
       {plannedTime?<span>计划执行时间（北京时间）{new Date(plannedTime).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}。请在计划时间前登录中台和 Pioneer，并保持工作台打开。</span>:'请保持中台和 Pioneer 工作台打开并登录。'}
     </p>}
-    {pending && !task && <p role="status">已有本次提交记录，请选择同一份原表查回原任务。恢复时沿用原任务的执行设备。</p>}
+    {pending && !task && recovery && !busy && !error && <p role="status">{recovery==='checking'?'正在核对上次提交的任务…':
+      recovery==='active'?'原任务已提交，请在执行记录查看进度，无需再次上传原表。':
+      recovery==='queued'?'原任务正在等待执行，请在执行记录查看进度。如需恢复，请选择原表核对原任务。':
+      '上次提交结果待确认。请选择当时的原表，核对并继续原任务。'}</p>}
+    {recovery!=='active'&&recovery!=='checking'&&<>
     <fieldset disabled={busy||suspended||Boolean(task)} className="anf-review-file">
       <legend>复查原表</legend>
       <div className={pending ? 'dw-task-scope' : 'dw-task-scope task-create-scope'}><label>Excel 原表<input type="file" accept=".xlsx" onChange={event=>{
@@ -580,6 +615,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     {!task && <footer className="task-create-actions">{onSaveTemplate&&preview&&!pending&&<button type="button" className="dw-button" disabled={busy||suspended} onClick={saveTemplate}>保存为模板</button>}
       <button type="button" className="dw-button anf-review-submit" disabled={busy||suspended||!file||
       (!pending&&(Boolean(unsupportedPreview)||needsComputer||!preview||!/^P[0-9]+$/.test(activity)))} onClick={()=>void run(submit)}>{pending?'核对并继续原任务':'确认原表并创建任务'}</button></footer>}
+    </>}
     {task && <section aria-label="本次复查任务">{!facts&&<h4>{metadata?.name.display_name??taskName}</h4>}
       {task.schedule_rejection&&<fieldset disabled={busy||suspended} className="anf-review-fields"><legend>修正计划时间</legend>
         <p>原计划未生效，修改时间后仍使用本任务，不会改为立即执行。</p>

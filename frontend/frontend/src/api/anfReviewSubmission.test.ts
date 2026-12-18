@@ -142,6 +142,8 @@ it.each(['dispatch','schedule','unmount','scope-change'] as const)('例行核权
   const plannedTime=outcome==='schedule'?'2035-01-02T02:00:00Z':null;
   const journal=await startAnfSubmission(scope,original,parameters,plannedTime??undefined);
   const settings=await prepareAnfTaskMetadata(scope,journal.key,'合成复查');
+  api.controls.lose='create';
+  await expect(resumeAnfSubmission(scope,original,signal(),journal.key)).rejects.toMatchObject({outcome:'UNKNOWN'});
   const confirm=vi.spyOn(metadata,'confirmAnfTaskMetadata').mockResolvedValue(settings);
   let uploadSignal:AbortSignal|undefined, finishUpload!:()=>void;
   vi.stubGlobal('fetch',async (url:string,options:RequestInit)=>{
@@ -154,7 +156,7 @@ it.each(['dispatch','schedule','unmount','scope-change'] as const)('例行核权
   });
   const props={scope,taskName:'合成复查',plannedTime,onBack:vi.fn(),onDenied:vi.fn()};
   const view=render(createElement(AnfReviewPreparation,props));
-  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[original]}});
+  fireEvent.change(await screen.findByLabelText('Excel 原表'),{target:{files:[original]}});
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   await waitFor(()=>expect(uploadSignal).toBeDefined());
   view.rerender(createElement(AnfReviewPreparation,{...props,suspended:true}));
@@ -164,26 +166,26 @@ it.each(['dispatch','schedule','unmount','scope-change'] as const)('例行核权
     expect(uploadSignal!.aborted).toBe(true);
   }
   await act(async()=>finishUpload());
-  expect(api.calls).toEqual(['create','upload']);
+  expect(api.calls).toEqual(['create','lookup','read','upload']);
   expect(confirm).not.toHaveBeenCalled();
   expect(getPendingAnfSubmission(scope)?.attempted).toMatchObject({upload:true,dispatch:false});
   if(outcome==='unmount'){
     // The server accepted the body even though the original caller left before the receipt.
     const recovered=await resumeAnfSubmission(scope,original,signal(),journal.key);
     expect(recovered.task_id).toBe('task-1');
-    expect(api.calls).toEqual(['create','upload','lookup','read','dispatch']);
+    expect(api.calls).toEqual(['create','lookup','read','upload','lookup','read','dispatch']);
     return;
   }
   if(outcome==='scope-change'){
     await act(async()=>view.rerender(createElement(AnfReviewPreparation,{...props,suspended:true,scope:{...scope,employee_id:'other'}})));
     expect(uploadSignal!.aborted).toBe(true);
-    expect(api.calls).toEqual(['create','upload']);
+    expect(api.calls).toEqual(['create','lookup','read','upload']);
     expect(confirm).not.toHaveBeenCalled();
     return;
   }
   view.rerender(createElement(AnfReviewPreparation,props));
   await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(1));
-  expect(api.calls.filter(c=>c!=='read')).toEqual(['create','upload',outcome]);
+  expect(api.calls.filter(c=>c!=='read')).toEqual(['create','lookup','upload',outcome]);
   expect(getPendingAnfSubmission(scope)).toMatchObject({key:journal.key,task_id:'task-1',phase:'COMPLETE'});
 });
 it('persists original key, file SHA and normalized full snapshot before the first write, then keeps COMPLETE for explicit archive', async () => {

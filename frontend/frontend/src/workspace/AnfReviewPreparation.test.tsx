@@ -16,7 +16,7 @@ vi.mock('../api/core',async original=>({...await original<typeof import('../api/
 vi.mock('../api/anfReview',async original=>({...await original<typeof import('../api/anfReview')>(),prepareAnfWorkbook:vi.fn(),inspectAnfWorkbook:vi.fn(),filterAnfWorkbook:vi.fn(),previewAnfWorkbook:vi.fn(),readAnfTask:vi.fn()}));
 vi.mock('./AnfBrowserComparison',()=>({checkBrowserPlugin:vi.fn()}));
 vi.mock('../api/anfBrowserJobs',()=>({registerBrowserStart:vi.fn(),browserRegistration:vi.fn(async()=>'missing')}));
-vi.mock('../api/anfReviewSubmission',()=>({startAnfSubmission:vi.fn(),getPendingAnfSubmission:vi.fn(),resumeAnfSubmission:vi.fn(),archiveCompletedAnfSubmission:vi.fn(),correctRejectedAnfSchedule:vi.fn()}));
+vi.mock('../api/anfReviewSubmission',()=>({startAnfSubmission:vi.fn(),getPendingAnfSubmission:vi.fn(),reconcileAnfSubmission:vi.fn(),resumeAnfSubmission:vi.fn(),archiveCompletedAnfSubmission:vi.fn(),correctRejectedAnfSchedule:vi.fn()}));
 vi.mock('../api/anfReviewMetadata',()=>({readAnfTaskMetadata:vi.fn(),prepareAnfTaskMetadata:vi.fn(),confirmAnfTaskMetadata:vi.fn(),renewUnappliedAnfMetadata:vi.fn()}));
 vi.mock('../api/reviewCollections',async original=>({...await original<typeof import('../api/reviewCollections')>(),readReviewCollection:vi.fn()}));
 const scope:api.AnfScope={employee_id:'fixture-owner',brand_id:'e4df136a99874a164cf5910e8f8921c9',application_id:'p4-anf-hco-review',shop_id:'ANF0S01'};
@@ -32,6 +32,7 @@ beforeEach(()=>{
   vi.clearAllMocks();pending=null;
   vi.mocked(checkBrowserPlugin).mockResolvedValue(true);
   vi.mocked(submissions.getPendingAnfSubmission).mockImplementation(()=>pending);
+  vi.mocked(submissions.reconcileAnfSubmission).mockResolvedValue('unknown');
   vi.mocked(submissions.startAnfSubmission).mockImplementation(async()=>{pending=journal();return pending;});
   vi.mocked(submissions.resumeAnfSubmission).mockImplementation(async()=>{pending={...pending!,phase:'COMPLETE',task_id:'fixture-task',execution_id:'fixture-execution'};return task();});
   vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(null);
@@ -43,6 +44,27 @@ beforeEach(()=>{
   vi.mocked(readReviewCollection).mockResolvedValue({...task(),start_status:'MANUAL',module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
 });
 afterEach(cleanup);
+it.each(['clear','active','queued'] as const)('新建时先自动查回旧提交，不补发原任务 %s',async state=>{
+  pending=journal();
+  vi.mocked(submissions.reconcileAnfSubmission).mockImplementationOnce(async()=>{
+    if(state==='clear') pending=null;
+    return state;
+  });
+  render(<AnfReviewPreparation {...props} device="browser"/>);
+  if(state==='clear'){
+    await screen.findByLabelText('表头行');
+    expect(screen.queryByText(/核对并继续原任务/)).toBeNull();
+  }else if(state==='active'){
+    await screen.findByText(/原任务已提交/);
+    expect(screen.queryByLabelText('Excel 原表')).toBeNull();
+  }else{
+    await screen.findByText(/原任务正在等待执行/);
+    expect(screen.getByRole('button',{name:'核对并继续原任务'})).toBeTruthy();
+  }
+  expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
+  expect(submissions.resumeAnfSubmission).not.toHaveBeenCalled();
+  expect(registerBrowserStart).not.toHaveBeenCalled();
+});
 it.each([true,false])('无效表折叠显示，只有没有可用表时才提示更正表头 %s',async usable=>{
   const bad = {...sheet('价格汇总'),valid:false,headers:[],price_flag_options:[],error:'缺少商品编号'};
   vi.mocked(api.prepareAnfWorkbook).mockResolvedValueOnce({sheets:usable ? [bad,sheet('资料表')] : [bad]} as api.AnfInspection);
@@ -138,7 +160,7 @@ it('只有权威确认未生效时才在原准备页面修正时间，同任务�
   vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce(rejected).mockResolvedValue(task());
   vi.mocked(submissions.correctRejectedAnfSchedule).mockResolvedValue({...task(),state:'SCHEDULED',schedule_id:'schedule-1',scheduled_for:'2035-01-03T02:00:00Z'});
   render(<AnfReviewPreparation {...props}/>);
-  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
+  fireEvent.change(await screen.findByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   const input=await screen.findByLabelText('新的计划时间');
   fireEvent.change(input,{target:{value:'2035-01-03T10:00'}});
@@ -153,7 +175,7 @@ it('排期提前保留原接收对象，必须明确选新提醒时间才能提�
   vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_id:undefined,state:'PREPARED',scheduled_for:'2035-01-10T02:00:00Z',schedule_rejection:{outcome:'NOT_APPLIED',due_at:'2035-01-10T02:00:00Z',code:'REVIEW_SCHEDULE_OUTSIDE_BINDING'}}).mockResolvedValue(task());
   vi.mocked(submissions.correctRejectedAnfSchedule).mockResolvedValue(task());
   render(<AnfReviewPreparation {...props}/>);
-  fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
+  fireEvent.change(await screen.findByLabelText('Excel 原表'),{target:{files:[new File(['same'],'source.xlsx')]}});
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   fireEvent.change(await screen.findByLabelText('新的计划时间'),{target:{value:'2035-01-03T10:00'}});
   expect((screen.getByRole('button',{name:'确认修正原任务时间'}) as HTMLButtonElement).disabled).toBe(true);
@@ -864,7 +886,7 @@ it('选择员工机进入时也只按服务器确认的原插件任务恢复，�
   vi.mocked(metadata.readAnfTaskMetadata).mockReturnValue(meta);
   vi.mocked(submissions.resumeAnfSubmission).mockResolvedValueOnce({...task(),execution_device:'browser'});
   render(<AnfReviewPreparation {...props} device="computer" taskName="另一任务" onSubmitted={done}/>);
-  await screen.findByText(/已有本次提交记录/);
+  await screen.findByText(/上次提交结果待确认/);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['sheet'],'source.xlsx')]}});
   fireEvent.click(screen.getByRole('button',{name:'核对并继续原任务'}));
   await waitFor(()=>expect(done).toHaveBeenCalledOnce());
@@ -935,6 +957,7 @@ it('读取历史待恢复记录即使电脑可用也不自动批准',async()=>{
   prepareComputer();
   pending={...journal(),task_id:'fixture-task'};
   render(<AnfReviewPreparation {...props}/>);
+  await screen.findByText(/上次提交结果待确认/);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
   fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
   await screen.findByRole('link',{name:'打开员工机执行复查'});
@@ -946,6 +969,7 @@ it.each(['AUTO','STORE_BUSY','EXPIRED','UNAVAILABLE','AUTHORIZED',undefined])('�
   pending={...journal(),task_id:'fixture-task'};
   vi.mocked(readReviewCollection).mockResolvedValueOnce({...task(),start_status,module_id:'P4',revision:3,review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}} as never);
   render(<AnfReviewPreparation {...props}/>);
+  await screen.findByText(/上次提交结果待确认/);
   fireEvent.change(screen.getByLabelText('Excel 原表'),{target:{files:[new File(['synthetic'],'source.xlsx')]}});
   fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
   await screen.findByRole('region',{name:'复查采集详情'});

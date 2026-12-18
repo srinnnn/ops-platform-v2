@@ -1,4 +1,5 @@
 import {ApiError} from './core';
+import {anfScopeQuery, requestAnf, type AnfInspection} from './anfReview';
 import {readAnfTaskMetadata,reviseUnsubmittedAnfReminder} from './anfReviewMetadata';
 import {assertCurrentAnfPreparation, clearAnfWorkbookPreparation, freezeAnfWorkbook, recoverFrozenAnfWorkbook, readAnfWorkbookFreeze, anfApplication, anfCanonical, anfMaxOriginalBytes, assertAnfScope, createAnfTask, describeAnfFile, dispatchAnfTask, lookupAnfPreparation,
   normalizeAnfParameters, normalizeAnfSchedule, readAnfTask, scheduleAnfTask, uploadAnfOriginal, type AnfPreview, type AnfPreparedPreview, type AnfCreateBody, type AnfFile, type AnfParameters, type AnfScope, type AnfTask} from './anfReview';
@@ -101,6 +102,8 @@ export async function startAnfSubmission(scope: AnfScope, file: File, parameters
       assertCurrentAnfPreparation(scope,source,reference);
       if (localStorage.getItem(storageKey(scope)+':completed:'+prepared.key) !== null)
         throw new Error('这份原表准备记录已经提交完成，请重新读取原表。');
+      if (localStorage.getItem(storageKey(scope)+':unsubmitted:'+prepared.key) !== null)
+        throw new Error('这份原表准备记录已归档，请重新读取原表。');
     }
     const value: AnfSubmission = {version: 1, scope: {...scope}, ...(device ? {execution_device:device} : {}), key: prepared?.key ?? crypto.randomUUID(), file: source,
       ...(prepared ? {preparation:{...prepared,preview_sha256:preview!.preview_sha256!},task_id:prepared.task_id} : {}),
@@ -341,14 +344,78 @@ export async function archiveCompletedAnfSubmission(scope: AnfScope, expected:An
   return exclusive(scope, async () => {
     const value = getPendingAnfSubmission(scope);
     if (!value || value.phase !== 'COMPLETE'||value.key!==expected.key||value.task_id!==expected.task_id||value.execution_id!==expected.execution_id) throw storageError();
-    const key = storageKey(scope), historyKey = key + ':completed:' + value.key, encoded = JSON.stringify(value);
-    try {
-      const previous = localStorage.getItem(historyKey);
-      if (previous !== null && previous !== encoded) throw storageError();
-      localStorage.setItem(historyKey, encoded); if (localStorage.getItem(historyKey) !== encoded) throw storageError();
-      if (anfCanonical(getPendingAnfSubmission(scope)) !== anfCanonical(value)) throw storageError();
-      localStorage.removeItem(key); if (localStorage.getItem(key) !== null) throw storageError();
-      if (value.preparation) clearAnfWorkbookPreparation(scope,value.key);
-    } catch {throw storageError();}
+    archiveLocked(value);
   });
+}
+
+function archiveLocked(value:AnfSubmission) {
+  const {scope} = value, key = storageKey(scope), encoded = JSON.stringify(value);
+  const historyKey = key + (value.phase === 'COMPLETE' ? ':completed:' : ':unsubmitted:') + value.key;
+  try {
+    if (anfCanonical(getPendingAnfSubmission(scope)) !== anfCanonical(value)) throw storageError();
+    const previous = localStorage.getItem(historyKey);
+    if (previous !== null && previous !== encoded) throw storageError();
+    localStorage.setItem(historyKey, encoded); if (localStorage.getItem(historyKey) !== encoded) throw storageError();
+    if (value.preparation) clearAnfWorkbookPreparation(scope,value.key);
+    if (anfCanonical(getPendingAnfSubmission(scope)) !== anfCanonical(value)) throw storageError();
+    localStorage.removeItem(key); if (localStorage.getItem(key) !== null) throw storageError();
+  } catch {throw storageError();}
+}
+
+// A draft can also hold a browser job. A null frozen task alone is insufficient.
+async function unusedWorkbook(journal:AnfSubmission, signal:AbortSignal) {
+  const {scope,preparation,file} = journal;
+  if (!preparation || journal.attempted.create && !journal.freeze_rejected) return false;
+  const params = anfScopeQuery(scope);
+  params.set('idempotency_key',journal.key);
+  const data = await requestAnf('anf/workbook-preparations?' + params,signal) as {
+    status:string; scope:AnfInspection['scope']; preparation:unknown; browser_job?:unknown;
+    task:unknown; inspection:AnfInspection & {browser_job?:unknown};
+  };
+  const {inspection} = data;
+  const identity = {key:journal.key,task_id:journal.task_id,employee_id:scope.employee_id,original_state:'VERIFIED'};
+  return data.status === 'FOUND' && data.task === null && data.browser_job === undefined && inspection.browser_job === undefined &&
+    data.scope.brand_id === scope.brand_id && data.scope.application_id === scope.application_id && data.scope.shop_id === scope.shop_id &&
+    anfCanonical(inspection.scope) === anfCanonical(data.scope) && anfCanonical(data.preparation) === anfCanonical(identity) &&
+    anfCanonical(inspection.preparation) === anfCanonical(identity) && inspection.file_name === file.name &&
+    inspection.file_size === file.size && inspection.standard_sha256 === file.sha256;
+}
+
+export async function reconcileAnfSubmission(scope:AnfScope, signal:AbortSignal): Promise<'clear'|'active'|'queued'|'unknown'> {
+  try {
+    return await exclusive(scope,async () => {
+      signal.throwIfAborted();
+      const journal = getPendingAnfSubmission(scope);
+      if (!journal) return 'clear';
+      const {attempted,phase} = journal;
+      if (phase === 'CREATE_PENDING' || phase === 'FREEZE_PENDING') {
+        if (journal.execution_id || journal.schedule_id || journal.task_revision || attempted.upload || attempted.dispatch || attempted.schedule ||
+            (phase === 'CREATE_PENDING' ? attempted.create || journal.preparation : !await unusedWorkbook(journal,signal))) return 'unknown';
+        signal.throwIfAborted();
+        archiveLocked(journal);
+        return 'clear';
+      }
+      if (!journal.task_id || !(journal.scheduled_for ? attempted.schedule : attempted.dispatch)) return 'unknown';
+      const original = await lookupAnfPreparation(scope,journal.key,signal);
+      signal.throwIfAborted();
+      if (!original) return 'unknown';
+      assertMatched(original,journal);
+      const task = await readAnfTask(scope,journal.task_id,signal);
+      signal.throwIfAborted();
+      assertMatched(task,journal);
+      if (!task.execution_id || task.revision < original.revision ||
+          original.execution_id && task.execution_id !== original.execution_id ||
+          original.schedule_id && task.schedule_id !== original.schedule_id ||
+          anfCanonical(getPendingAnfSubmission(scope)) !== anfCanonical(journal)) return 'unknown';
+      if (['FAILED','CANCELLED','COMPLETED','INCOMPLETE','SUCCEEDED','BLOCKED'].includes(task.state)) {
+        if (task.schedule_status === 'SCHEDULED') return 'unknown';
+        archiveLocked(journal.phase === 'COMPLETE' ? journal : observe(journal,task));
+        return 'clear';
+      }
+      // Receipt of a schedule or queue entry can precede local registration.
+      if (task.state === 'QUEUED' || task.state === 'SCHEDULED') return 'queued';
+      return ['CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','UPLOAD_PENDING','VALIDATING','ARCHIVE_PENDING']
+        .includes(task.state) ? 'active' : 'unknown';
+    });
+  } catch {return 'unknown';}
 }

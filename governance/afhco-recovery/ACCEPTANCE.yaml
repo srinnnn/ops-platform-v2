@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "scope": "afhco-recovery",
+  "environment": "SHANGHAI_SIT",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "docs/design/approved-extension-popup.html"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "POPUP",
+      "title": "极简留白弹窗",
+      "check": "比对确认稿的空闲、单平台和多平台状态。仅保留标题、环境、实际连接和版本更新。不能把打开页面当成已登录。",
+      "expect": {
+        "demo_match": true,
+        "platform_sourced": true,
+        "fixed_brand_or_task_navigation": false,
+        "false_login": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "PRESERVE",
+      "title": "保留原业务",
+      "check": "从双品牌原创建窗口选择插件，核对原表、模板、执行计划、提醒和统一结果。其他品牌接单及网站权限仍可操作且不扩权。",
+      "expect": {
+        "original_entry": true,
+        "settings_preserved": true,
+        "other_capabilities": true,
+        "extra_tabs": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "GRANT",
+      "title": "区分授权结果与任务",
+      "check": "无关、已核实生效的历史授权不挡复查，未知、失权、本人必须确认及高风险写入仍保留原限制和审计。",
+      "expect": {
+        "unrelated_block": false,
+        "unknown_passed": false,
+        "privilege_change": false,
+        "audit_preserved": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "HANDOFF",
+      "title": "完整登记后接单",
+      "check": "中断名称、原表、提醒、登记任一步均不可误报待执行或被领取。恢复后同一执行号只能接单一次，定时任务不得提前执行。",
+      "expect": {
+        "premature_claim": false,
+        "early_schedule": false,
+        "duplicate": false,
+        "normal_claim": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "RECOVER",
+      "title": "原单与品牌核验",
+      "check": "原入口使用 AF 与 HCO 正确活动完成复查，交叉品牌在建单前拦截。断网及关窗后复用原件和原单，过期保留历史，不再派发或阻塞。",
+      "expect": {
+        "af_complete": true,
+        "hco_complete": true,
+        "wrong_brand": false,
+        "expired_replayed": false,
+        "same_source_resume": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "CONSENT",
+      "title": "保护本人确认",
+      "check": "涉及本人确认或缺少关键设置时保留任务并提示。禁止跳过确认、修改真实权限、自动补发或改写存量。",
+      "expect": {
+        "false_confirmation": false,
+        "unrequested_message": false,
+        "old_record_overwritten": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    }
+  ]
+}

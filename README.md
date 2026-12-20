@@ -4,6 +4,8 @@
 
 为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。
 
+[数据字典标准演示](docs/design/README.md)沿用管理中心的数据字典入口。平台字段按版本核对，品牌设置只在页面内演示。
+
 ## 开发进度 · 2026-12-15
 
 [管理中心接入清单](docs/ADMIN-COVERAGE.md) · [按功能查看日志与统计](docs/ADMIN-COVERAGE.md#features) · [尚待核实的统计来源](docs/ADMIN-COVERAGE.md#environment)

@@ -136,9 +136,9 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     actions={key!=='feedback' && !isEfficiency && <div className="station-controls">
       {key!=='dictionary' && <select aria-label="时间范围" value={range} onChange={e=>change('window',e.target.value)}>{Object.entries(windows).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>}
       {key!=='dictionary' && dateFields}{needsBrands && brandFilter}</div>}>
-    {key!=='feedback' && <DeskPageHeading title={page.title} eyebrow={page.eyebrow}
+    {key!=='feedback' && key!=='dictionary' && <DeskPageHeading title={page.title} eyebrow={page.eyebrow}
       subtitle={key==='overview'?'查看平台健康与派发情况，按品牌和时段核对。':page.subtitle}
-      meta={key==='dictionary'?undefined:key==='overview'?'统计窗口：'+windowText:windowText}/>}
+      meta={key==='overview'?'统计窗口：'+windowText:windowText}/>}
     {isEfficiency && <div className="station-controls efficiency-filters" role="group" aria-label="效率分析筛选">
       {brandFilter}
       <select aria-label="业务域" value={moduleId} onChange={e=>change('module_id',e.target.value)}><option value="">全部业务域</option>

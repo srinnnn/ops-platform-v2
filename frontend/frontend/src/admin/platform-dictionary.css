@@ -1,18 +1,1196 @@
-.platform-dictionary {padding:20px;min-width:0}
-.platform-dictionary .station-controls {gap:16px;align-items:end}
-.platform-dictionary .station-controls label {display:grid;gap:6px;min-width:0;max-width:100%;color:var(--dw-muted)}
-.platform-dictionary .station-controls :is(select,input) {width:100%;max-width:100%;min-height:36px;font:inherit;color:var(--dw-ink);background:var(--dw-white);box-sizing:border-box}
-.platform-dictionary .station-controls input {min-width:200px}
-.platform-dictionary > section {margin-top:24px}
-.platform-dictionary h2 {font-size:16px}
-.platform-dictionary h3 {font-size:14px;margin-top:20px}
-.platform-dictionary .dictionary-source {border-left:2px solid var(--dw-line);padding-left:12px;margin-top:12px}
-.platform-dictionary summary {overflow-wrap:anywhere}
-.platform-dictionary p {line-height:1.6;overflow-wrap:anywhere}
-.platform-dictionary a {color:var(--dw-link)}
-.platform-dictionary details {padding:10px 0;border-bottom:1px solid var(--dw-line)}
-.platform-dictionary summary {cursor:pointer;line-height:1.6}
-.platform-dictionary dl {display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;margin:16px 0}
-.platform-dictionary dt {color:var(--dw-muted)}
-.platform-dictionary dd {margin:0;overflow-wrap:anywhere}
-@media(max-width:760px){.platform-dictionary .station-controls label{width:100%}.platform-dictionary .station-controls input{min-width:0}.platform-dictionary dl{grid-template-columns:1fr;gap:6px}}
+body:has(.platform-dictionary dialog[open]) {
+  overflow: hidden;
+}
+.platform-dictionary {
+  --subtle: #f7f9fc;
+  --shade: rgb(23 32 50 / 25%);
+  --panel-shadow: -8px 0 32px rgb(23 32 50 / 8%);
+}
+.platform-dictionary h1,
+.platform-dictionary h2,
+.platform-dictionary h3,
+.platform-dictionary p,
+.platform-dictionary dl,
+.platform-dictionary dd {
+  margin: 0;
+}
+.platform-dictionary h2 {
+  font-size: 20px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.platform-dictionary h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.platform-dictionary small,
+.platform-dictionary .muted,
+.platform-dictionary .context {
+  font-size: 13px;
+  color: var(--dw-muted);
+  font-weight: 400;
+}
+.platform-dictionary button {
+  color: inherit;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.platform-dictionary button:disabled,
+.platform-dictionary button.dw-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.platform-dictionary .product,
+.platform-dictionary .titleline,
+.platform-dictionary .hint,
+.platform-dictionary .ok,
+.platform-dictionary .search,
+.platform-dictionary .layers,
+.platform-dictionary .toolbar,
+.platform-dictionary .tabs,
+.platform-dictionary .actions,
+.platform-dictionary .group,
+.platform-dictionary .panel-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.platform-dictionary .dw-page-head {
+  padding: 0;
+  border: none;
+  align-items: center;
+}
+.platform-dictionary .product {
+  font-size: 15px;
+  font-weight: 600;
+}
+.platform-dictionary .product svg {
+  color: var(--dw-link);
+}
+.platform-dictionary .product select {
+  margin-left: 8px;
+}
+.platform-dictionary select,
+.platform-dictionary form input,
+.platform-dictionary .search {
+  background: var(--dw-white);
+  border: 1px solid var(--dw-border);
+  color: var(--dw-ink-2);
+  padding: 0 12px;
+  min-height: 38px;
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.platform-dictionary select {
+  font-size: 13px;
+  cursor: pointer;
+  padding-right: 8px;
+}
+.platform-dictionary .brand {
+  font-weight: 600;
+  min-width: 148px;
+}
+.platform-dictionary .tabs {
+  gap: 28px;
+  border-bottom: 1px solid var(--dw-border);
+  margin-top: 10px;
+}
+.platform-dictionary .tabs button {
+  padding: 10px 0 12px;
+  margin-bottom: -1px;
+  color: var(--dw-muted);
+  border-bottom: 2px solid transparent;
+  font-size: 15px;
+}
+.platform-dictionary .tabs button[aria-pressed='true'] {
+  border-color: var(--dw-blue);
+  color: var(--dw-link);
+  font-weight: 600;
+}
+.platform-dictionary .toolbar {
+  padding: 18px 0;
+  gap: 12px;
+}
+.platform-dictionary .search {
+  flex: 1;
+  max-width: 460px;
+  color: var(--dw-muted);
+}
+.platform-dictionary .search:focus-within {
+  border-color: var(--dw-blue);
+  box-shadow: 0 0 0 3px var(--dw-blue-soft);
+}
+.platform-dictionary .search input {
+  width: 100%;
+  height: 36px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+  outline: none;
+  color: var(--dw-ink);
+  background: none;
+}
+.platform-dictionary .search input::placeholder {
+  color: var(--dw-soft);
+}
+.platform-dictionary .context {
+  margin-left: auto;
+}
+.platform-dictionary .workarea {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--dw-white);
+  box-shadow: var(--dw-shadow-xs);
+  height: max(536px, calc(100dvh - 310px));
+}
+.platform-dictionary .directory,
+.platform-dictionary .results {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.platform-dictionary .directory {
+  border-right: 1px solid var(--dw-line);
+}
+.platform-dictionary .directory h3 {
+  padding: 20px 18px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.platform-dictionary .directory small,
+.platform-dictionary .layers span {
+  font: 12px/1.5 var(--dw-sans);
+  color: var(--dw-soft);
+  font-variant-numeric: tabular-nums;
+}
+.platform-dictionary .groups,
+.platform-dictionary .grid-scroll {
+  overflow: auto;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dw-border) transparent;
+}
+.platform-dictionary .groups {
+  padding: 0 8px 16px;
+}
+.platform-dictionary .group,
+.platform-dictionary .report {
+  width: 100%;
+  text-align: left;
+  border-radius: 6px;
+}
+.platform-dictionary .group {
+  padding: 10px;
+  gap: 12px;
+  font-weight: 500;
+}
+.platform-dictionary .group small {
+  margin-left: auto;
+}
+.platform-dictionary .chevron {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  color: var(--dw-soft);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin-right: 2px;
+}
+.platform-dictionary [aria-expanded='true'] .chevron {
+  transform: rotate(45deg);
+  margin-top: -3px;
+}
+.platform-dictionary .report {
+  padding: 6px 10px 6px 34px;
+  color: var(--dw-muted);
+  font-size: 13px;
+  line-height: 20px;
+  position: relative;
+}
+.platform-dictionary .report::before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  height: 100%;
+  top: 0;
+  left: 14px;
+  background: var(--dw-line);
+}
+.platform-dictionary .group:hover,
+.platform-dictionary .report:hover,
+.platform-dictionary .close:hover {
+  background: var(--subtle);
+  color: var(--dw-link);
+}
+.platform-dictionary .report[aria-current] {
+  background: var(--dw-blue-soft);
+  font-weight: 600;
+  color: var(--dw-link);
+}
+.platform-dictionary .report[aria-current]::before {
+  background: var(--dw-blue);
+  width: 3px;
+  height: 16px;
+  top: 9px;
+  left: 13px;
+  border-radius: 3px;
+}
+.platform-dictionary .mobile-directory {
+  display: none;
+}
+.platform-dictionary .summary {
+  padding: 20px 24px 16px;
+  position: relative;
+}
+.platform-dictionary .titleline {
+  gap: 12px;
+}
+.platform-dictionary .titleline small {
+  border-left: 1px solid var(--dw-border);
+  padding-left: 12px;
+  line-height: 1.1;
+}
+.platform-dictionary .layers {
+  margin-top: 16px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.platform-dictionary .layers button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--dw-muted);
+  font-size: 13px;
+  background: var(--subtle);
+}
+.platform-dictionary .layers button[aria-pressed='true'] {
+  color: var(--dw-link);
+  background: var(--dw-blue-soft);
+  font-weight: 600;
+}
+.platform-dictionary .layers button[aria-pressed='true'] span {
+  color: inherit;
+}
+.platform-dictionary .layers span {
+  margin-left: 4px;
+}
+.platform-dictionary .hint {
+  font-size: 13px;
+  color: var(--dw-muted);
+  margin-top: 14px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.platform-dictionary .hint span {
+  color: var(--dw-ink-2);
+}
+.platform-dictionary .hint small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.platform-dictionary .link {
+  color: var(--dw-link);
+}
+.platform-dictionary button.return {
+  position: absolute;
+  right: 24px;
+  top: 24px;
+  font-size: 13px;
+}
+.platform-dictionary .link:hover,
+.platform-dictionary .tabs button:hover,
+.platform-dictionary .layers button:hover {
+  color: var(--dw-link-hover);
+}
+.platform-dictionary .grid-scroll {
+  flex: auto;
+}
+.platform-dictionary table {
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  color: var(--dw-ink-2);
+}
+.platform-dictionary th,
+.platform-dictionary td {
+  border-bottom: 1px solid var(--dw-line);
+  padding: 11px 12px;
+  overflow-wrap: anywhere;
+}
+.platform-dictionary tr > :first-child {
+  padding-left: 24px;
+}
+.platform-dictionary tr > :last-child {
+  padding-right: 24px;
+}
+.platform-dictionary th {
+  background: var(--subtle);
+  font-weight: 500;
+  color: var(--dw-muted);
+  font-size: 13px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: nowrap;
+}
+.platform-dictionary tbody tr {
+  cursor: pointer;
+}
+.platform-dictionary tbody tr:is(:hover, :focus-within) {
+  background: var(--dw-blue-soft);
+}
+.platform-dictionary tbody tr:hover .chevron {
+  color: var(--dw-link);
+}
+.platform-dictionary .pos {
+  width: 10%;
+}
+.platform-dictionary .pos span {
+  display: inline-block;
+  text-align: center;
+  width: 26px;
+  background: var(--subtle);
+  font: 500 12px/22px var(--dw-mono);
+  border: 1px solid var(--dw-line);
+  border-radius: 5px;
+  color: var(--dw-muted);
+}
+.platform-dictionary .num {
+  font: 13px var(--dw-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-muted);
+}
+.platform-dictionary .field-name {
+  color: var(--dw-link);
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.platform-dictionary .field-name:hover {
+  text-decoration: underline;
+}
+.platform-dictionary .ok {
+  color: var(--dw-green);
+  gap: 5px;
+  font-size: 13px;
+}
+.platform-dictionary .position {
+  max-width: 256px;
+  font-size: 13px;
+}
+.platform-dictionary .end {
+  width: 36px;
+  text-align: right;
+}
+.platform-dictionary dialog {
+  border: none;
+  padding: 0;
+  width: min(480px, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  color: var(--dw-ink);
+  background: var(--dw-white);
+  box-shadow: var(--panel-shadow);
+  overflow: hidden;
+}
+.platform-dictionary dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.platform-dictionary dialog::backdrop {
+  background: var(--shade);
+}
+.platform-dictionary .panel-top {
+  padding: 20px 24px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--dw-line);
+  overflow-wrap: anywhere;
+}
+.platform-dictionary .panel-top h2 {
+  margin-top: 4px;
+  font-size: 22px;
+}
+.platform-dictionary .close {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--dw-muted);
+  font-size: 24px;
+  flex: none;
+}
+.platform-dictionary .panel-body {
+  padding: 20px 24px 36px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.platform-dictionary .panel-body h3 {
+  margin: 24px 0 12px;
+}
+.platform-dictionary .path {
+  color: var(--dw-muted);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.platform-dictionary dl > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.platform-dictionary dt {
+  color: var(--dw-muted);
+}
+.platform-dictionary .reference,
+.platform-dictionary .caution {
+  background: var(--subtle);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 16px;
+}
+.platform-dictionary .caution {
+  color: var(--dw-amber);
+  background: var(--dw-amber-soft);
+}
+.platform-dictionary details {
+  margin-top: 20px;
+}
+.platform-dictionary summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.platform-dictionary summary svg {
+  vertical-align: middle;
+}
+.platform-dictionary details p,
+.platform-dictionary .reference p {
+  margin-top: 8px;
+}
+.platform-dictionary form label {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+}
+.platform-dictionary .actions {
+  margin: 20px 0 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.platform-dictionary .actions button {
+  padding: 8px 14px;
+  border-radius: 8px;
+  min-height: 40px;
+}
+.platform-dictionary .primary {
+  color: var(--dw-white);
+  background: var(--dw-link);
+}
+.platform-dictionary .primary:hover:enabled {
+  background: var(--dw-link-hover);
+}
+.platform-dictionary .dw-page-head {
+  display: flex;
+}
+.platform-dictionary .directory h3 {
+  flex-shrink: 0;
+}
+.platform-dictionary .workarea {
+  height: max(442px, calc(100dvh - 302px));
+}
+.platform-dictionary .groups {
+  padding-top: 2px;
+}
+.platform-dictionary .report {
+  padding-block: 6px;
+}
+.platform-dictionary .report[aria-current]::before {
+  top: 8px;
+}
+@media (min-width: 991px) and (max-height: 820px) {
+  .platform-dictionary .tabs {
+    margin-top: 0;
+  }
+  .platform-dictionary .toolbar {
+    padding: 12px 0;
+  }
+  .platform-dictionary .workarea {
+    height: max(432px, calc(100dvh - 252px));
+  }
+  .platform-dictionary .directory h3 {
+    padding-block: 14px 8px;
+  }
+  .platform-dictionary .report {
+    padding-block: 5px;
+  }
+}
+.platform-dictionary .grid-scroll {
+  scroll-padding-top: 48px;
+}
+@media (min-width: 1240px) {
+  .platform-dictionary .layers {
+    position: absolute;
+    top: 18px;
+    right: 24px;
+    margin: 0;
+  }
+  .platform-dictionary .summary {
+    padding-top: 21px;
+  }
+  .platform-dictionary .hint {
+    margin-top: 18px;
+  }
+}
+@media (max-width: 1239px) {
+  .platform-dictionary .workarea {
+    grid-template-columns: 188px minmax(0, 1fr);
+  }
+  .platform-dictionary .search {
+    max-width: 368px;
+  }
+  .platform-dictionary .context {
+    font-size: 12px;
+  }
+  .platform-dictionary .report {
+    padding-left: 28px;
+  }
+  .platform-dictionary .summary {
+    padding: 16px;
+  }
+  .platform-dictionary tr > :first-child {
+    padding-left: 16px;
+  }
+  .platform-dictionary tr > :last-child {
+    padding-right: 12px;
+  }
+  .platform-dictionary th,
+  .platform-dictionary td {
+    padding: 10px 8px;
+  }
+}
+@media (max-width: 990px) {
+  .platform-dictionary .directory {
+    display: none;
+  }
+  .platform-dictionary .mobile-directory {
+    display: block;
+    width: 100%;
+    margin-bottom: 12px;
+  }
+  .platform-dictionary .workarea {
+    display: block;
+    height: auto;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    overflow: visible;
+  }
+  .platform-dictionary .results {
+    border: 1px solid var(--dw-line);
+    border-radius: 12px;
+    background: var(--dw-white);
+    overflow: hidden;
+  }
+  .platform-dictionary .grid-scroll {
+    max-height: 64dvh;
+    min-height: 0;
+  }
+  .platform-dictionary .context {
+    margin: 0;
+  }
+  .platform-dictionary .toolbar {
+    flex-wrap: wrap;
+  }
+  .platform-dictionary .search {
+    max-width: none;
+    min-width: 240px;
+  }
+}
+@media (max-width: 760px) {
+  .platform-dictionary .dw-eyebrow {
+    display: none;
+  }
+  .platform-dictionary .dw-page-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .platform-dictionary .product {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .platform-dictionary .product select {
+    min-height: 34px;
+    padding-inline: 6px;
+    margin-left: 4px;
+    font-size: 12px;
+  }
+  .platform-dictionary .tabs {
+    margin-top: 6px;
+    gap: 20px;
+  }
+  .platform-dictionary .tabs button {
+    font-size: 14px;
+    padding: 8px 0;
+  }
+  .platform-dictionary .toolbar {
+    padding: 12px 0;
+    gap: 8px;
+  }
+  .platform-dictionary .context {
+    width: 100%;
+    font-size: 12px;
+  }
+  .platform-dictionary .brand {
+    width: 100%;
+  }
+  .platform-dictionary .summary {
+    padding: 14px 12px;
+  }
+  .platform-dictionary .layers {
+    gap: 4px;
+    margin-top: 12px;
+  }
+  .platform-dictionary .layers button {
+    padding: 7px 6px;
+    font-size: 12px;
+  }
+  .platform-dictionary .layers span {
+    margin: 0;
+    font-size: 11px;
+  }
+  .platform-dictionary .hint {
+    margin-top: 10px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .platform-dictionary .hint small {
+    width: 100%;
+    margin: 0;
+  }
+  .platform-dictionary h2 {
+    font-size: 17px;
+  }
+  .platform-dictionary button.return {
+    position: static;
+    margin-top: 8px;
+  }
+  .platform-dictionary .panel-body,
+  .platform-dictionary .panel-top {
+    padding: 16px;
+  }
+  .platform-dictionary .panel-body {
+    padding-bottom: 42px;
+  }
+  .platform-dictionary dl > div {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .platform-dictionary .search input,
+  .platform-dictionary form input {
+    font-size: 16px;
+  }
+  .platform-dictionary .search input::placeholder {
+    font-size: 13px;
+  }
+  .platform-dictionary .actions button {
+    font-size: 13px;
+  }
+  .platform-dictionary .grid-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+}
+@media (max-width: 640px) {
+  .platform-dictionary table,
+  .platform-dictionary tbody {
+    display: block;
+  }
+  .platform-dictionary thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(100%);
+    overflow: hidden;
+  }
+  .platform-dictionary tbody tr {
+    position: relative;
+    display: flex;
+    gap: 4px 12px;
+    padding: 12px 32px 12px 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    border-top: 1px solid var(--dw-line);
+  }
+  .platform-dictionary tbody tr td,
+  .platform-dictionary tbody tr td:first-child,
+  .platform-dictionary tbody tr td:last-child {
+    padding: 0;
+    border: none;
+    width: auto;
+    font-size: 13px;
+  }
+  .platform-dictionary tbody tr td.field-cell {
+    font-size: 15px;
+    flex: 1;
+    font-weight: 600;
+  }
+  .platform-dictionary td[data-label] {
+    order: 3;
+    flex-basis: 100%;
+    line-height: 1.5;
+  }
+  .platform-dictionary td[data-label]::before {
+    content: attr(data-label) '  ';
+    color: var(--dw-muted);
+    font: 12px var(--dw-sans);
+    white-space: pre;
+  }
+  .platform-dictionary td.num {
+    font-family: var(--dw-mono);
+  }
+  .platform-dictionary td.end {
+    position: absolute;
+    top: 13px;
+    right: 12px;
+  }
+  .platform-dictionary .position {
+    max-width: none;
+  }
+  .platform-dictionary table[aria-label='导出列名'] tbody tr {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .platform-dictionary table[aria-label='导出列名'] td:nth-child(3) {
+    grid-column: 2;
+    font-size: 12px;
+  }
+  .platform-dictionary table[aria-label='导出列名'] td.num {
+    grid-column: 3;
+    font-size: 12px;
+    text-align: right;
+  }
+  .platform-dictionary table[aria-label='导出列名'] td:nth-child(5) {
+    justify-self: end;
+  }
+  .platform-dictionary table[aria-label='导出列名'] td[data-label]::before {
+    font-size: 11px;
+  }
+  .platform-dictionary [aria-label='导出列名'] td .ok::before {
+    content: '列名与顺序';
+  }
+  .platform-dictionary .ok {
+    font-size: 12px;
+    gap: 2px;
+  }
+  .platform-dictionary .ok svg {
+    display: none;
+  }
+}
+
+.platform-dictionary .overview {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+  --connection: #85b1fb;
+  --faint: #eef5ff;
+}
+.platform-dictionary .overview-scope,
+.platform-dictionary .overview :is(.graph-head, .stats > div, .node, header, footer, h3, footer span) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.platform-dictionary .overview-scope {
+  font-size: 13px;
+  color: var(--dw-muted);
+}
+.platform-dictionary .graph,
+.platform-dictionary .references {
+  background: var(--dw-white);
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+  box-shadow: var(--dw-shadow-xs);
+  overflow: hidden;
+}
+.platform-dictionary .stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 22px 0;
+  border-bottom: 1px solid var(--dw-line);
+}
+.platform-dictionary .overview .stats > div {
+  gap: 16px;
+  padding-inline: clamp(16px, 2.4vw, 44px);
+  color: var(--dw-muted);
+  font-size: 13px;
+}
+.platform-dictionary .stats > div + div {
+  border-left: 1px solid var(--dw-line);
+}
+.platform-dictionary .stat-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--faint);
+  color: var(--dw-link);
+}
+.platform-dictionary .stat-icon svg {
+  width: 21px;
+  height: 21px;
+}
+.platform-dictionary .stats strong {
+  font-size: 28px;
+  color: var(--dw-ink);
+  display: block;
+  line-height: 1.2;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.platform-dictionary .stats strong small {
+  font-size: 13px;
+  font-weight: 400;
+  margin-left: 5px;
+  color: var(--dw-muted);
+}
+.platform-dictionary .graph-head {
+  padding: 22px 26px 0;
+  justify-content: space-between;
+}
+.platform-dictionary .graph-head h2 {
+  font-size: 17px;
+}
+.platform-dictionary .map {
+  padding: 22px 36px;
+  display: grid;
+  grid-template-columns: 1fr 0.48fr 1fr 0.48fr 1fr;
+}
+.platform-dictionary .column,
+.platform-dictionary .links {
+  display: grid;
+  grid-template-rows: 36px 1fr;
+}
+.platform-dictionary .column h3 {
+  font-size: 14px;
+  color: var(--dw-ink-2);
+}
+.platform-dictionary .column h3 small {
+  font-size: 12px;
+}
+.platform-dictionary .sample {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  background: var(--subtle);
+}
+.platform-dictionary .nodes {
+  display: grid;
+  align-items: center;
+  grid-auto-rows: 1fr;
+  min-height: 204px;
+}
+.platform-dictionary .links {
+  grid-template-columns: 1fr;
+}
+.platform-dictionary .links:has(svg + svg) {
+  grid-template-columns: 1fr 2fr;
+}
+.platform-dictionary .branches {
+  width: 100%;
+  height: 100%;
+  grid-row: 2;
+  fill: none;
+  overflow: visible;
+}
+.platform-dictionary .branches path {
+  stroke: var(--connection);
+  stroke-width: 2;
+}
+.platform-dictionary .branches .inactive {
+  stroke: var(--dw-border);
+  stroke-dasharray: 4 4;
+}
+.platform-dictionary .overview .node {
+  width: 100%;
+  border: 1px solid var(--dw-border);
+  border-radius: 9px;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--dw-white);
+}
+.platform-dictionary .node span:first-child {
+  display: grid;
+  gap: 3px;
+}
+.platform-dictionary .node b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.platform-dictionary .node .chevron {
+  margin-left: auto;
+  flex: none;
+}
+.platform-dictionary .node > b:nth-last-child(2) {
+  margin-left: auto;
+  font-size: 17px;
+}
+.platform-dictionary .node > b + .chevron {
+  margin-left: 6px;
+}
+.platform-dictionary .node svg {
+  color: var(--dw-muted);
+}
+.platform-dictionary .overview .node.model_fields {
+  border-color: var(--connection);
+  color: var(--dw-link);
+  background: var(--faint);
+}
+.platform-dictionary .overview .node.model_fields svg {
+  color: inherit;
+}
+.platform-dictionary .overview .node.source {
+  background: var(--faint);
+  border-color: var(--connection);
+  padding-block: 20px;
+}
+.platform-dictionary .node.source b {
+  font-size: 17px;
+}
+.platform-dictionary .overview .node.unused {
+  border-style: dashed;
+  color: var(--dw-muted);
+}
+.platform-dictionary .overview .node:hover {
+  border-color: var(--dw-blue);
+  background: var(--dw-blue-soft);
+  color: var(--dw-link);
+}
+.platform-dictionary .graph footer {
+  padding: 12px 26px 18px;
+  gap: 20px;
+  font-size: 12px;
+  color: var(--dw-muted);
+  flex-wrap: wrap;
+}
+.platform-dictionary .graph footer i {
+  width: 22px;
+  border-top: 2px solid var(--connection);
+}
+.platform-dictionary .graph .dotted {
+  border-top: 2px dashed var(--dw-border);
+}
+.platform-dictionary .graph footer small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.platform-dictionary .references header {
+  padding: 16px 24px;
+  justify-content: space-between;
+}
+.platform-dictionary .references tbody tr {
+  cursor: default;
+}
+.platform-dictionary .references tbody tr:last-child td {
+  border-bottom: 0;
+}
+.platform-dictionary .references th {
+  position: static;
+}
+.platform-dictionary .references td {
+  padding-block: 16px;
+}
+@media (max-width: 1100px) {
+  .platform-dictionary .map {
+    grid-template-columns: 1fr 0.28fr 1fr 0.28fr 1fr;
+    padding-inline: 22px;
+  }
+  .platform-dictionary .overview .node {
+    padding: 12px;
+  }
+  .platform-dictionary .overview .stats > div {
+    gap: 10px;
+    padding-inline: 18px;
+  }
+}
+@media (max-width: 900px) {
+  .platform-dictionary .overview .stats > div {
+    padding-inline: 12px;
+  }
+  .platform-dictionary .stat-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .platform-dictionary .stat-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .platform-dictionary .column h3 {
+    gap: 4px;
+  }
+  .platform-dictionary .column h3 small {
+    padding-inline: 2px;
+  }
+  .platform-dictionary .overview .node {
+    padding: 10px;
+    gap: 5px;
+  }
+  .platform-dictionary .overview .node svg {
+    display: none;
+  }
+  .platform-dictionary .graph footer {
+    gap: 8px;
+  }
+  .platform-dictionary .references table {
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .platform-dictionary .overview {
+    margin-top: 12px;
+    gap: 12px;
+  }
+  .platform-dictionary .stats {
+    padding-block: 16px;
+  }
+  .platform-dictionary .overview .stats > div {
+    justify-content: center;
+    padding: 0 2px;
+    font-size: 12px;
+    text-align: center;
+  }
+  .platform-dictionary .stat-icon {
+    display: none;
+  }
+  .platform-dictionary .stats strong {
+    font-size: 22px;
+    margin-top: 0;
+  }
+  .platform-dictionary .graph-head,
+  .platform-dictionary .references header {
+    flex-wrap: wrap;
+    padding: 16px 14px 0;
+    gap: 4px;
+  }
+  .platform-dictionary .graph-head h2 {
+    font-size: 16px;
+  }
+  .platform-dictionary .overview small {
+    font-size: 12px;
+  }
+  .platform-dictionary .map {
+    display: block;
+    padding: 10px 14px 6px;
+  }
+  .platform-dictionary .links,
+  .platform-dictionary .links:has(svg + svg) {
+    display: none;
+  }
+  .platform-dictionary .column {
+    grid-template-rows: 32px auto;
+  }
+  .platform-dictionary .column + .links + .column {
+    margin-top: 8px;
+  }
+  .platform-dictionary .column h3 {
+    gap: 8px;
+  }
+  .platform-dictionary .nodes {
+    min-height: 0;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+  }
+  .platform-dictionary .overview .node {
+    padding: 10px 6px;
+    font-size: 12px;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .platform-dictionary .overview .node.source {
+    padding: 10px 12px;
+    flex-direction: row;
+  }
+  .platform-dictionary .node.source span:first-child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .platform-dictionary .node > b:nth-last-child(2) {
+    margin: 0;
+  }
+  .platform-dictionary .node.source b,
+  .platform-dictionary .node b {
+    font-size: 14px;
+  }
+  .platform-dictionary .node:not(.source) .chevron,
+  .platform-dictionary .overview .graph footer span {
+    display: none;
+  }
+  .platform-dictionary .graph footer {
+    padding: 8px 14px 14px;
+  }
+  .platform-dictionary .graph footer small {
+    margin: 0;
+  }
+  .platform-dictionary .references header {
+    padding-bottom: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .platform-dictionary .references tbody tr {
+    gap: 6px;
+    padding: 12px 16px;
+  }
+  .platform-dictionary .references tbody td[data-label] {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    margin: 0;
+    border-bottom: none;
+    padding: 0;
+  }
+  .platform-dictionary [aria-label='报表收录明细'] td[data-label] {
+    flex-basis: auto;
+    font-size: 12px;
+  }
+}
+
+.platform-dictionary .evidence {
+  margin-block: 12px;
+  background: var(--dw-white);
+  border: 1px solid var(--dw-line);
+  border-radius: 10px;
+  padding: 8px 18px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.platform-dictionary .evidence summary {
+  cursor: pointer;
+  padding-block: 6px;
+}
+.platform-dictionary .evidence details details {
+  padding-left: 14px;
+}
+.platform-dictionary .evidence p {
+  color: var(--dw-muted);
+  margin: 6px 0;
+}
+.platform-dictionary [role='alert'] {
+  margin-top: 16px;
+}
+.platform-dictionary .panel-body {
+  overflow-wrap: anywhere;
+}

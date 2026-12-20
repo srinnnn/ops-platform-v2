@@ -12,16 +12,23 @@ export const catalogs = [v3, v2, v1].map((snapshot) => ({
     platformName: snapshot.platform_name,
   })),
 }))
-export const layers = { export: '导出核表', model: '模型字段', ui: '页面标签' }
+export const layers = { export: '导出列名', model: '数据字段', ui: '页面文字' }
 export const initialReport = 'candidate-17'
 export const brands = ['示例品牌甲', '示例品牌乙']
 export const column = (i) => String.fromCharCode(65 + i)
-export const versionName = (c) => c.catalog_version.split('-').pop().toUpperCase()
+export const versionName = (c) => '第 ' + c.catalog_version.split('-').pop().slice(1) + ' 版'
 
 export function matches({ report, field, group, model }, query) {
-  return [field.name, field.attributes.definition, model?.model_field_id, group, report.name, report.section].some(
-    (s) => s != null && String(s).toLowerCase().includes(query),
-  )
+  return [
+    field.name,
+    field.attributes.definition,
+    model?.model_field_id,
+    model?.widget_field_id,
+    model?.widget_id,
+    group,
+    report.name,
+    report.section,
+  ].some((s) => s != null && String(s).toLowerCase().includes(query))
 }
 
 export function exampleRecords() {
@@ -32,8 +39,8 @@ export function exampleRecords() {
     [keyOf(brands[0], uv)]: [
       {
         name: '渠道访客数',
-        definition: '在选定期间访问该渠道的去重用户数',
-        rule: '保留各渠道原值',
+        definition: '在选定时间内访问这个渠道的人数，同一个人只算一次',
+        rule: '沿用各渠道的原始人数',
         scope: '仅用于渠道分析，不跨渠道相加',
         version: v3.catalog_version,
         revision: 1,

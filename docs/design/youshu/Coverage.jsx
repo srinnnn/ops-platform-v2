@@ -1,17 +1,17 @@
 import React from 'react'
 import Icon from '../../../frontend/frontend/src/ui/UiIcon.jsx'
-import { brands, catalogs, keyOf, versionName } from './catalog'
+import { brands, catalogs, keyOf, layers, versionName } from './catalog'
 import { summarize } from './inventory.mjs'
 
 const records = [
-  ['ui_fields', '页面标签', 'layers'],
-  ['model_fields', '模型字段', 'data'],
-  ['export_fields', '导出列', 'download'],
+  ['ui_fields', layers.ui, 'layers'],
+  ['model_fields', layers.model, 'data'],
+  ['export_fields', layers.export, 'download'],
 ]
 const states = {
-  complete_single_response: '已取配置',
+  complete_single_response: '已获取字段清单',
   unverified: '待核实',
-  datasource_not_configured: '未配置数据源',
+  datasource_not_configured: '未设置数据来源',
 }
 
 function Branches({ targets, reverse = false }) {
@@ -33,30 +33,33 @@ export function Overview({ copies, showReports, showBrand, showField }) {
   const { sources, reports, references, fieldCount, modelIds, mappedFields } = summarize(catalogs, copies, brands)
   const links = brands.map((brand) => references.filter((r) => r.brand === brand))
   const stats = [
-    ['brands', '收录平台', sources.length],
-    ['layers', '收录数据字段', fieldCount],
-    ['data', '不同模型编号', modelIds],
+    ['brands', '收录平台', sources.length, '个'],
+    ['layers', '收录数据字段', fieldCount, '条'],
+    ['data', '去重后字段数', modelIds, '个'],
   ]
   const total = (key) => reports.reduce((n, r) => n + (r[key]?.length ?? 0), 0)
   return (
     <div className="overview">
       <section className="graph">
         <div className="stats">
-          {stats.map(([icon, label, count]) => (
+          {stats.map(([icon, label, count, unit]) => (
             <div key={label}>
               <span className="stat-icon">
                 <Icon name={icon} />
               </span>
               <span>
                 {label}
-                <strong>{count}</strong>
+                <strong>
+                  {count}
+                  <small>{unit}</small>
+                </strong>
               </span>
             </div>
           ))}
         </div>
         <div className="graph-head">
-          <h2>字典收录与引用</h2>
-          <small>各平台按最新版统计。字段每出现一次计一条，同一平台的相同编号只计一次。</small>
+          <h2>字段来源和使用情况</h2>
+          <small>同一平台内，编号相同的字段出现 3 次，收录 3 条，去重后算 1 个。</small>
         </div>
         <div className="map">
           <div className="column">
@@ -71,7 +74,7 @@ export function Overview({ copies, showReports, showBrand, showField }) {
                   <span>
                     <b>{s.platform_name}</b>
                     <small>
-                      {s.datasets.length} 个报表入口 · {versionName(s)}
+                      {s.datasets.length} 张报表 · {versionName(s)}
                     </small>
                   </span>
                   <span className="chevron" />
@@ -88,7 +91,7 @@ export function Overview({ copies, showReports, showBrand, showField }) {
           </div>
           <div className="column">
             <h3>
-              原始字段库 <small>按出现次数</small>
+              平台字段库 <small>按出现次数</small>
             </h3>
             <div className="nodes">
               {records.map(([key, label, icon]) => (
@@ -98,7 +101,7 @@ export function Overview({ copies, showReports, showBrand, showField }) {
                   onClick={() =>
                     showReports({
                       key,
-                      title: label + '分布',
+                      title: '已收录' + label + '的报表',
                       reports: reports.filter((r) => r[key]?.length).sort((a, b) => b[key].length - a[key].length),
                     })
                   }
@@ -118,7 +121,7 @@ export function Overview({ copies, showReports, showBrand, showField }) {
           </div>
           <div className="column">
             <h3>
-              品牌字段映射 <small className="sample">本地示例</small>
+              品牌字段设置 <small className="sample">本地示例</small>
             </h3>
             <div className="nodes">
               {brands.map((brand, i) => (
@@ -129,7 +132,7 @@ export function Overview({ copies, showReports, showBrand, showField }) {
                 >
                   <span>
                     <b>{brand}</b>
-                    <small>{links[i].length ? '已映射 ' + links[i].length + ' 个字段' : '尚未映射'}</small>
+                    <small>{links[i].length ? '已设置 ' + links[i].length + ' 个字段' : '尚未设置'}</small>
                   </span>
                   <span className="chevron" />
                 </button>
@@ -140,32 +143,34 @@ export function Overview({ copies, showReports, showBrand, showField }) {
         <footer>
           <span>
             <i />
-            已收录或引用
+            已收录或已设置
           </span>
           <span>
             <i className="dotted" />
-            尚未引用
+            尚未设置
           </span>
-          <small>品牌只引用有名称的模型字段，另有 {total('unnamed_configuration_entries')} 条未命名配置。</small>
+          <small>
+            另有 {total('unnamed_configuration_entries')} 个字段没有名称，未计入收录数量，暂时不能使用。
+          </small>
         </footer>
       </section>
       <section className="references">
         <header>
           <h3>
-            品牌引用明细 <small className="sample">本地示例</small>
+            品牌字段对照表 <small className="sample">本地示例</small>
           </h3>
           <small>
-            {mappedFields} 条原始字段记录 · {references.length} 项品牌映射
+            {mappedFields} 条平台字段记录 · {references.length} 项品牌设置
           </small>
         </header>
-        <table aria-label="品牌引用明细">
+        <table aria-label="品牌字段对照表">
           <thead>
             <tr>
               <th>平台 / 报表</th>
-              <th>原始字段</th>
+              <th>平台字段名</th>
               <th>品牌</th>
               <th>品牌字段名</th>
-              <th>映射版本</th>
+              <th>设置版本</th>
             </tr>
           </thead>
           <tbody>
@@ -174,9 +179,9 @@ export function Overview({ copies, showReports, showBrand, showField }) {
                 <td data-label="平台 / 报表">
                   {row.report.platformName} / {row.report.name}
                 </td>
-                <td data-label="原始字段">
+                <td data-label="平台字段名">
                   <button className="field-name" onClick={() => showField(row)}>
-                    {row.field.name} · {row.model.model_field_id}
+                    {row.field.name} · {row.group}
                   </button>
                 </td>
                 <td data-label="品牌">{brand}</td>
@@ -185,12 +190,12 @@ export function Overview({ copies, showReports, showBrand, showField }) {
                     {item.name}
                   </button>
                 </td>
-                <td data-label="映射版本">版本 {item.revision}</td>
+                <td data-label="设置版本">版本 {item.revision}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!references.length && <p className="dw-empty">还没有品牌引用原始字段。</p>}
+        {!references.length && <p className="dw-empty">还没有品牌设置字段。</p>}
       </section>
     </div>
   )
@@ -202,22 +207,22 @@ export function ReportList({ filter, choose, back }) {
       <div className="summary">
         <div className="titleline">
           <h2>{filter.title}</h2>
-          <small>{filter.reports.length} 个入口</small>
+          <small>{filter.reports.length} 张报表</small>
         </div>
         <button className="link return" onClick={back}>
           返回字段清单
         </button>
-        <p className="hint">已取配置仅指取得过一次完整配置。横线表示当前版本未收录。</p>
+        <p className="hint">已获取清单的报表仍需逐项核实字段含义。横线表示这一版没有收录。</p>
       </div>
       <div className="grid-scroll">
         <table aria-label="报表收录明细">
           <thead>
             <tr>
               <th>报表名称</th>
-              <th>配置状态</th>
-              <th>页面标签</th>
-              <th>模型字段</th>
-              <th>导出列</th>
+              <th>字段收录情况</th>
+              {records.map(([key, title]) => (
+                <th key={key}>{title}</th>
+              ))}
               <th aria-label="打开" />
             </tr>
           </thead>

@@ -17,26 +17,41 @@ function pairedFields(report) {
     : []
 }
 
+// Number same-titled charts within the full report so filtering never changes a chart's label.
+function chartLabels(report) {
+  const titles = new Map(report.widgets.map((w) => [w.id, w.title]))
+  const groups = new Map()
+  for (const { widget_id } of report.model_fields) {
+    const title = titles.get(widget_id) || '未命名图表'
+    if (!groups.has(title)) groups.set(title, new Set())
+    groups.get(title).add(widget_id)
+  }
+  const labels = new Map()
+  for (const [title, ids] of groups) {
+    let index = 0
+    for (const id of ids) labels.set(id, ids.size > 1 ? title + '（' + ++index + '）' : title)
+  }
+  return labels
+}
+
 export function rowsFor(report, layer) {
   const pairs = pairedFields(report)
   const fields = report[layer + '_fields'] ?? []
-  const widgets = new Map(report.widgets.map((w) => [w.id, w.title]))
-  // Repeated chart titles and model names may refer to different source positions.
-  const identity = (f) => JSON.stringify([f.name, widgets.get(f.widget_id)])
+  const widgets = layer === 'model' ? chartLabels(report) : null
+  const identity = (f) => JSON.stringify([f.name, f.widget_id])
   const frequencies = new Map()
   if (layer === 'model') {
     for (const f of fields) frequencies.set(identity(f), (frequencies.get(identity(f)) || 0) + 1)
   }
   return fields.map((field, i) => {
     const model = layer === 'model' ? field : layer === 'export' ? pairs[i] : null
-    const widgetTitle = model && widgets.get(model.widget_id)
     const idx = model ? pairs.indexOf(model) : -1
     let group = '页面第 ' + (field.position + 1) + ' 项'
     if (layer === 'export') group = field.group_label
     if (layer === 'model') {
-      group = widgetTitle || '组件 ' + field.widget_id
+      group = widgets.get(field.widget_id)
       if (frequencies.get(identity(field)) > 1) {
-        group += ' · 字段 ' + (field.widget_field_id ?? field.id)
+        group += ' · 第 ' + ((field.position ?? i) + 1) + ' 项'
       }
     }
     return { report, field, model, group, layer, idx }

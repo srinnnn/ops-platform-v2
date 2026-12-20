@@ -107,7 +107,7 @@ function Directory({ reports, current, choose, browsing }) {
     <>
       <aside className="directory">
         <h3>
-          报表目录 <small>{reports.length} 个入口</small>
+          报表目录 <small>{reports.length} 张报表</small>
         </h3>
         <div className="groups">
           {groups.map((group) => {
@@ -168,13 +168,13 @@ function Table({ rows, mode, open, record, searching }) {
   const mapping = mode === 'mapping'
   const compare = mode === 'export'
   const labels = mapping
-    ? ['原始字段', '所属组件', '品牌字段名', '映射版本']
+    ? ['平台字段名', '报表中的位置', '品牌字段名', '设置版本']
     : compare
-      ? ['列位', '导出表头', '后台字段', '模型编号', '名称和顺序']
-      : ['字段名称', searching ? '报表 · 位置' : '所在位置', '模型编号', '来源']
+      ? ['列号', '导出列名', '平台字段名', '字段编号', '列名和顺序']
+      : ['字段名称', searching ? '报表 · 位置' : '所在位置', '字段编号', '来源']
   return (
     <div className="grid-scroll" key={mode}>
-      <table aria-label={mapping ? '品牌字段映射' : compare ? '导出核表' : '字段清单'}>
+      <table aria-label={mapping ? '品牌字段设置' : compare ? layers.export : '字段清单'}>
         <thead>
           <tr>
             {labels.map((t) => (
@@ -215,8 +215,8 @@ function Table({ rows, mode, open, record, searching }) {
                 <td className="field-cell">{name}</td>
                 {compare ? (
                   <>
-                    <td data-label="后台字段">{model?.name ?? '待核实'}</td>
-                    <td className="num" data-label="模型编号">
+                    <td data-label="平台字段名">{model?.name ?? '待核实'}</td>
+                    <td className="num" data-label="字段编号">
                       {model?.model_field_id ?? '待核实'}
                     </td>
                     <td>
@@ -234,16 +234,18 @@ function Table({ rows, mode, open, record, searching }) {
                     </td>
                     {mapping ? (
                       <>
-                        <td data-label="品牌字段">{saved?.name ?? <span className="link">设置映射</span>}</td>
+                        <td data-label="品牌字段名">
+                          {saved?.name ?? <span className="link">设置品牌字段</span>}
+                        </td>
                         <td>{saved ? '版本 ' + saved.revision : <span className="muted">—</span>}</td>
                       </>
                     ) : (
                       <>
-                        <td data-label="模型编号" className="num">
+                        <td data-label="字段编号" className="num">
                           {model?.model_field_id ?? '—'}
                         </td>
                         <td>
-                          <small>{layer === 'export' ? '导出表头' : layers[layer]}</small>
+                          <small>{layers[layer]}</small>
                         </td>
                       </>
                     )}
@@ -339,7 +341,7 @@ function App() {
     window.scrollTo(0, 0)
     announce(
       target === brand
-        ? '已在本页保存「' + item.name + '」版本 ' + item.revision
+        ? '本页已保存「' + item.name + '」版本 ' + item.revision
         : '已复制到' + target + '，两边可以独立修改。',
     )
   }
@@ -371,7 +373,7 @@ function App() {
               >
                 {versions.map((c, i) => (
                   <option value={i} key={i}>
-                    资料 {versionName(c)}
+                    {versionName(c)}
                     {!i ? ' · 最新' : ''}
                   </option>
                 ))}
@@ -388,7 +390,7 @@ function App() {
           平台字段库
         </button>
         <button aria-pressed={mapping} onClick={() => switchTab(true)}>
-          品牌字段映射
+          品牌字段设置
         </button>
       </div>
       {overview ? (
@@ -426,7 +428,7 @@ function App() {
               <input
                 type="search"
                 aria-label="搜索全部报表"
-                placeholder="搜索全部报表、字段名称或模型编号"
+                placeholder="搜索报表名、字段名或字段编号"
                 value={query}
                 onChange={(e) => {
                   search(e.target.value)
@@ -437,13 +439,14 @@ function App() {
             </label>
             <div className="context">
               {mapping
-                ? '仅本页模拟保存，刷新后重置'
-                : catalog.coverage.complete_configuration_reports +
-                  ' 个已取得配置 · ' +
+                ? '仅在本页演示，刷新后恢复示例'
+                : '已获取 ' +
+                  catalog.coverage.complete_configuration_reports +
+                  ' 张报表的字段清单 · ' +
                   reports.filter((r) => r.configuration_status === 'unverified').length +
-                  ' 个待核实 · ' +
+                  ' 张待核实 · ' +
                   catalog.coverage.datasource_unconfigured_reports +
-                  ' 个未配置数据源'}
+                  ' 张未设置数据来源'}
             </div>
           </div>
           <div className="workarea">
@@ -466,7 +469,7 @@ function App() {
                         {q
                           ? rows.length + ' 条记录'
                           : mapping
-                            ? rows.filter(record).length + ' 项已映射'
+                            ? rows.filter(record).length + ' 个字段已设置'
                             : current.section}
                       </small>
                     </div>
@@ -491,26 +494,28 @@ function App() {
                         <Icon name="layers" />
                         <span>{current.export_fields[0].group_label}</span>
                         <small>
-                          {paired ? '仅核对列名与顺序，口径见详情' : '仅有导出表头，后台对应关系待核实'}
+                          {paired
+                            ? '只核对列名和顺序，点击字段名查看统计说明'
+                            : '目前只有导出列名，对应的平台字段还需核实'}
                         </small>
                       </div>
                     )}
                     {!q && !mapping && active === 'model' && (
                       <p className="hint">
-                        按报表组件分别列出，同名字段可能对应不同编号。
+                        同名字段可能含义不同，请查看它在报表中的位置。
                         {current.unnamed_configuration_entries.length > 0 &&
-                          '另有 ' + current.unnamed_configuration_entries.length + ' 条空名配置。'}
+                          '另有 ' + current.unnamed_configuration_entries.length + ' 个字段没有名称，未列出。'}
                       </p>
                     )}
                     {!q && !mapping && active === 'ui' && (
                       <p className="hint">
-                        {unknown ? '当前数据源未配置。' : !lists.model.length ? '后台字段配置待核实。' : ''}
-                        页面名称仅作参考，不按同名关联模型。
+                        {unknown ? '这张报表还没设置数据来源。' : !lists.model.length ? '数据字段还需核实。' : ''}
+                        这里只展示页面上的文字。名称相同的字段可能含义不同。
                       </p>
                     )}
                     {mapping && (
                       <p role="status" className={notice ? 'hint ok' : 'hint'}>
-                        {notice || '仅映射模型字段。转换规则只作记录，不执行计算。'}
+                        {notice || '点击字段名，设置品牌使用的名称和统计说明。计算方法只作记录。'}
                       </p>
                     )}
                   </div>
@@ -528,8 +533,8 @@ function App() {
                       {q
                         ? '没有匹配的字段，请更换关键词或清空搜索。'
                         : unknown
-                          ? '该报表尚未配置数据源，暂时无法核对字段。'
-                          : '尚未取得这份报表的模型字段，暂时无法映射。'}
+                          ? '这张报表还没设置数据来源，暂时无法核对字段。'
+                          : '还没获取这张报表的字段清单，暂时无法设置品牌字段。'}
                     </div>
                   )}
                 </>

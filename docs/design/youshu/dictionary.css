@@ -859,27 +859,27 @@ form label {
   .position {
     max-width: none;
   }
-  table[aria-label='导出核表'] tbody tr {
+  table[aria-label='导出列名'] tbody tr {
     display: grid;
     grid-template-columns: 26px minmax(0, 1fr) auto;
     gap: 4px 8px;
   }
-  table[aria-label='导出核表'] td:nth-child(3) {
+  table[aria-label='导出列名'] td:nth-child(3) {
     grid-column: 2;
     font-size: 12px;
   }
-  table[aria-label='导出核表'] td.num {
+  table[aria-label='导出列名'] td.num {
     grid-column: 3;
     font-size: 12px;
     text-align: right;
   }
-  table[aria-label='导出核表'] td:nth-child(5) {
+  table[aria-label='导出列名'] td:nth-child(5) {
     justify-self: end;
   }
-  table[aria-label='导出核表'] td[data-label]::before {
+  table[aria-label='导出列名'] td[data-label]::before {
     font-size: 11px;
   }
-  [aria-label='导出核表'] td .ok::before {
+  [aria-label='导出列名'] td .ok::before {
     content: '列名与顺序';
   }
   .ok {

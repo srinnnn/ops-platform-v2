@@ -74,7 +74,7 @@ export function FieldDetails({ row, catalog, close }) {
     ),
   ]
   const date = catalog.sources.find((s) => s.id === field.source_id)?.checked_at
-  const sources = { export: '导出表头', model: '后台模型配置', ui: '页面记录' }
+  const sources = { export: '导出表格', model: '平台字段清单', ui: '报表页面' }
   return (
     <Panel title={field.name} label={layers[layer] + ' · 字段详情'} close={close}>
       <p className="path">
@@ -83,35 +83,34 @@ export function FieldDetails({ row, catalog, close }) {
       <h3>字段位置</h3>
       <Facts
         items={{
-          [layer === 'ui' ? '页面位置' : '所属组件']: group,
+          [layer === 'ui' ? '页面位置' : '报表中的位置']: group,
           ...(layer === 'export' || idx >= 0
-            ? { 导出列: column(field.position) + ' 列 · 第 ' + (field.position + 1) + ' 列' }
+            ? { 导出表格位置: column(field.position) + ' 列 · 第 ' + (field.position + 1) + ' 列' }
             : {}),
-          ...(model ? { 模型编号: model.model_field_id, 组件字段编号: model.widget_field_id } : {}),
-          ...(layer === 'export' ? { 结构核对: model ? '列名与顺序一致' : '尚未找到整表对应关系' } : {}),
+          ...(layer === 'export' ? { 表头核对: model ? '列名和顺序一致' : '还没核实整张表的列名和顺序' } : {}),
         }}
       />
       {model && ids.size > 1 && (
         <p className="caution">
-          本报表有 {ids.size} 个模型编号使用「{field.name}」这一名称，请按所属组件区分。
+          这张报表里有 {ids.size} 个字段都叫「{field.name}」，请先确认它在哪张图或表里。
         </p>
       )}
-      <h3>统计口径</h3>
+      <h3>统计说明</h3>
       {attrs.definition || attrs.unit || attrs.grain || attrs.refresh_frequency ? (
         <Facts
           items={{
-            字段定义: attrs.definition,
+            字段含义: attrs.definition,
             单位: attrs.unit,
-            统计粒度: attrs.grain,
+            按什么统计: attrs.grain,
             更新频率: attrs.refresh_frequency,
           }}
         />
       ) : (
-        <p className="muted">该字段的定义、单位、统计粒度和更新频率均待核实。</p>
+        <p className="muted">这个字段的含义、单位、统计方式和更新频率还需核实。</p>
       )}
       {notes.length > 0 && (
         <div className="reference">
-          <strong>报表同名说明 · 仅供参考</strong>
+          <strong>报表中同名字段的说明，仅供参考</strong>
           {notes.map((line) => (
             <p key={line}>{line}</p>
           ))}
@@ -132,9 +131,16 @@ export function FieldDetails({ row, catalog, close }) {
       <h3>资料来源</h3>
       <Facts
         items={{
-          依据: sources[layer] + (layer === 'export' && model ? '、后台模型配置' : ''),
+          依据: sources[layer] + (layer === 'export' && model ? '、平台字段清单' : ''),
           核对日期: date,
-          资料版本: catalog.catalog_version,
+          资料版本: versionName(catalog),
+          ...(model
+            ? {
+                平台字段编号: model.model_field_id,
+                图表编号: model.widget_id,
+                图表内字段编号: model.widget_field_id,
+              }
+            : {}),
         }}
       />
       <details>
@@ -153,7 +159,7 @@ export function FieldDetails({ row, catalog, close }) {
             return (
               <p key={c.catalog_version}>
                 {versionName(c)} {c === catalog ? '（当前查看）' : ''} ·{' '}
-                {match ? '该位置已收录' : '未收录该位置的同一字段'}
+                {match ? '该位置已收录' : '这个位置没有收录该字段'}
               </p>
             )
           })}
@@ -162,7 +168,7 @@ export function FieldDetails({ row, catalog, close }) {
   )
 }
 
-const labels = { name: '品牌字段名', definition: '字段定义', rule: '转换规则', scope: '统计口径' }
+const labels = { name: '品牌字段名', definition: '字段含义', rule: '计算方法', scope: '统计范围' }
 const blank = { name: '', definition: '', rule: '', scope: '' }
 const values = (item) => Object.fromEntries(Object.keys(labels).map((k) => [k, item[k]]))
 function Origin({ item }) {
@@ -214,29 +220,28 @@ export function Mapping({ row, brand, records, close, save }) {
     })
   }
   return (
-    <Panel label={brand + ' · ' + (copying ? '复制字段映射' : '品牌字段映射')} title={model.name} close={leave}>
+    <Panel label={brand + ' · ' + (copying ? '复制字段设置' : '品牌字段设置')} title={model.name} close={leave}>
       <p className="path">
         {report.platformName} / {report.name} / {group}
       </p>
       <Facts
         items={{
-          模型编号: model.model_field_id,
-          组件字段编号: model.widget_field_id,
-          资料版本: current.catalog_version,
-          当前映射: latest ? '版本 ' + latest.revision : '尚未映射',
+          平台字段编号: model.model_field_id,
+          资料版本: versionName(current),
+          当前设置: latest ? '版本 ' + latest.revision : '尚未设置',
         }}
       />
       {latest && <Origin item={latest} />}
       {copying ? (
         <>
-          <h3>仅复制这一个字段</h3>
-          <Facts items={{ 品牌字段名: latest.name, 来源品牌: brand, 目标品牌: target }} />
+          <h3>只复制这个字段的设置</h3>
+          <Facts items={{ 品牌字段名: latest.name, 复制自: brand, 复制到: target }} />
           {exists ? (
             <p role="alert" className="caution">
-              目标品牌已有此字段映射，未覆盖。请切换到{target}查看。
+              {target}已经设置过这个字段，原有设置已保留。请切换到{target}查看。
             </p>
           ) : (
-            <p className="reference">复制后两个品牌可以独立修改。后续变更不会同步。</p>
+            <p className="reference">复制后，修改一个品牌的设置不会影响另一个品牌。</p>
           )}
           <div className="actions">
             <button className="dw-button" onClick={() => copy(false)}>
@@ -266,10 +271,10 @@ export function Mapping({ row, brand, records, close, save }) {
           {Object.entries(labels).map(([k, label]) => (
             <label key={k}>
               {label}
-              {k === 'name' ? '（必填）' : ''}
+              {k === 'name' ? '（必填）' : k === 'rule' ? '（仅作说明）' : ''}
               <input
                 value={draft[k]}
-                placeholder={k === 'rule' ? '仅记录文字，不执行公式' : '填写' + label}
+                placeholder={k === 'rule' ? '只记录方法，不会自动计算' : '填写' + label}
                 required={k === 'name'}
                 onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
               />
@@ -282,14 +287,14 @@ export function Mapping({ row, brand, records, close, save }) {
               </button>
             )}
             <button className="primary" type="submit" disabled={!draft.name.trim() || !changed}>
-              保存映射
+              保存设置
             </button>
           </div>
           <small>仅在本页演示，刷新后恢复示例。</small>
           {history.length > 0 && (
             <details>
               <summary>
-                <Icon name="history" /> 映射版本记录 · {history.length}
+                <Icon name="history" /> 修改记录 · {history.length}
               </summary>
               {[...history].reverse().map((item) => (
                 <div key={item.revision}>

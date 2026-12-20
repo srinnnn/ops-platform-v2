@@ -57,5 +57,22 @@ test('同一报表的同名图表和同名指标在搜索与映射清单里保�
   ]
   const rows = rowsFor(report, 'model')
   assert.notEqual(rows[0].group, rows[1].group)
-  assert.ok(rows.every((row) => row.group.includes('排行榜')))
+  assert.deepEqual(
+    rows.map((row) => row.group),
+    ['排行榜（1）', '排行榜（2）'],
+  )
+  report.model_fields.push({ ...report.model_fields[0], name: '成交金额', widget_field_id: 90123 })
+  const secondField = rowsFor(report, 'model')[2]
+  assert.equal(secondField.group, rows[0].group)
+  assert.notEqual(keyOf('甲', secondField), keyOf('甲', rows[0]))
+})
+
+test('同一平台按字段编号计数，名称相同不代表同一字段，报表中重复出现仍逐条收录', () => {
+  const source = snapshot('a', 'v1')
+  const report = source.datasets[0]
+  report.model_fields[1].model_field_id = 8
+  report.model_fields.push({ ...report.model_fields[0], name: '访问人数', widget_field_id: 3 })
+  const result = summarize([source], {}, [])
+  assert.equal(result.fieldCount, 3)
+  assert.equal(result.modelIds, 2)
 })

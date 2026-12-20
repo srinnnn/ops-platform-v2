@@ -1,0 +1,357 @@
+.overview {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+  --connection: #85b1fb;
+  --faint: #eef5ff;
+}
+.overview-scope,
+.overview :is(.graph-head, .stats > div, .node, header, footer, h3, footer span) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.overview-scope {
+  font-size: 13px;
+  color: var(--dw-muted);
+}
+.graph,
+.references {
+  background: var(--dw-white);
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+  box-shadow: var(--dw-shadow-xs);
+  overflow: hidden;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 22px 0;
+  border-bottom: 1px solid var(--dw-line);
+}
+.overview .stats > div {
+  gap: 16px;
+  padding-inline: clamp(16px, 2.4vw, 44px);
+  color: var(--dw-muted);
+  font-size: 13px;
+}
+.stats > div + div {
+  border-left: 1px solid var(--dw-line);
+}
+.stat-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--faint);
+  color: var(--dw-link);
+}
+.digital-admin .stat-icon svg {
+  width: 21px;
+  height: 21px;
+}
+.stats strong {
+  font-size: 28px;
+  color: var(--dw-ink);
+  display: block;
+  line-height: 1.2;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.graph-head {
+  padding: 22px 26px 0;
+  justify-content: space-between;
+}
+.graph-head h2 {
+  font-size: 17px;
+}
+.map {
+  padding: 22px 36px;
+  display: grid;
+  grid-template-columns: 1fr 0.48fr 1fr 0.48fr 1fr;
+}
+.column,
+.links {
+  display: grid;
+  grid-template-rows: 36px 1fr;
+}
+.column h3 {
+  font-size: 14px;
+  color: var(--dw-ink-2);
+}
+.column h3 small {
+  font-size: 12px;
+}
+.sample {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  background: var(--subtle);
+}
+.nodes {
+  display: grid;
+  align-items: center;
+  grid-auto-rows: 1fr;
+  min-height: 204px;
+}
+.links {
+  grid-template-columns: 1fr;
+}
+.links:has(svg + svg) {
+  grid-template-columns: 1fr 2fr;
+}
+.branches {
+  width: 100%;
+  height: 100%;
+  grid-row: 2;
+  fill: none;
+  overflow: visible;
+}
+.branches path {
+  stroke: var(--connection);
+  stroke-width: 2;
+}
+.branches .inactive {
+  stroke: var(--dw-border);
+  stroke-dasharray: 4 4;
+}
+.overview .node {
+  width: 100%;
+  border: 1px solid var(--dw-border);
+  border-radius: 9px;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--dw-white);
+}
+.node span:first-child {
+  display: grid;
+  gap: 3px;
+}
+.node b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.node .chevron {
+  margin-left: auto;
+  flex: none;
+}
+.node > b:nth-last-child(2) {
+  margin-left: auto;
+  font-size: 17px;
+}
+.node > b + .chevron {
+  margin-left: 6px;
+}
+.node svg {
+  color: var(--dw-muted);
+}
+.overview .node.model_fields {
+  border-color: var(--connection);
+  color: var(--dw-link);
+  background: var(--faint);
+}
+.overview .node.model_fields svg {
+  color: inherit;
+}
+.overview .node.source {
+  background: var(--faint);
+  border-color: var(--connection);
+  padding-block: 20px;
+}
+.node.source b {
+  font-size: 17px;
+}
+.overview .node.unused {
+  border-style: dashed;
+  color: var(--dw-muted);
+}
+.overview .node:hover {
+  border-color: var(--dw-blue);
+  background: var(--dw-blue-soft);
+  color: var(--dw-link);
+}
+.graph footer {
+  padding: 12px 26px 18px;
+  gap: 20px;
+  font-size: 12px;
+  color: var(--dw-muted);
+  flex-wrap: wrap;
+}
+.graph footer i {
+  width: 22px;
+  border-top: 2px solid var(--connection);
+}
+.graph .dotted {
+  border-top: 2px dashed var(--dw-border);
+}
+.graph footer small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.references header {
+  padding: 16px 24px;
+  justify-content: space-between;
+}
+.references tbody tr {
+  cursor: default;
+}
+.references tbody tr:last-child td {
+  border-bottom: 0;
+}
+.references th {
+  position: static;
+}
+.references td {
+  padding-block: 16px;
+}
+@media (max-width: 1100px) {
+  .map {
+    grid-template-columns: 1fr 0.28fr 1fr 0.28fr 1fr;
+    padding-inline: 22px;
+  }
+  .overview .node {
+    padding: 12px;
+  }
+  .overview .stats > div {
+    gap: 10px;
+    padding-inline: 18px;
+  }
+}
+@media (max-width: 900px) {
+  .overview .stats > div {
+    padding-inline: 12px;
+  }
+  .stat-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .digital-admin .stat-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .column h3 {
+    gap: 4px;
+  }
+  .column h3 small {
+    padding-inline: 2px;
+  }
+  .overview .node {
+    padding: 10px;
+    gap: 5px;
+  }
+  .overview .node svg {
+    display: none;
+  }
+  .graph footer {
+    gap: 8px;
+  }
+  .references table {
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .overview {
+    margin-top: 12px;
+    gap: 12px;
+  }
+  .stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 0;
+    padding-block: 16px;
+  }
+  .stats > div:nth-child(3) {
+    border: none;
+  }
+  .stats strong {
+    font-size: 22px;
+    margin-top: 0;
+  }
+  .graph-head,
+  .references header {
+    flex-wrap: wrap;
+    padding: 16px 14px 0;
+    gap: 4px;
+  }
+  .graph-head h2 {
+    font-size: 16px;
+  }
+  .overview small {
+    font-size: 12px;
+  }
+  .map {
+    display: block;
+    padding: 10px 14px 6px;
+  }
+  .links,
+  .links:has(svg + svg) {
+    display: none;
+  }
+  .column {
+    grid-template-rows: 32px auto;
+  }
+  .column + .links + .column {
+    margin-top: 8px;
+  }
+  .column h3 {
+    gap: 8px;
+  }
+  .nodes {
+    min-height: 0;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+  }
+  .overview .node {
+    padding: 10px 6px;
+    font-size: 12px;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .overview .node.source {
+    padding: 10px 12px;
+    flex-direction: row;
+  }
+  .node.source span:first-child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .node > b:nth-last-child(2) {
+    margin: 0;
+  }
+  .node.source b,
+  .node b {
+    font-size: 14px;
+  }
+  .node:not(.source) .chevron,
+  .overview .graph footer span {
+    display: none;
+  }
+  .graph footer {
+    padding: 8px 14px 14px;
+  }
+  .graph footer small {
+    margin: 0;
+  }
+  .references header {
+    padding-bottom: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .references tbody tr {
+    gap: 6px;
+    padding: 12px 16px;
+  }
+  .references tbody td[data-label] {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    margin: 0;
+    border-bottom: none;
+    padding: 0;
+  }
+  [aria-label='报表收录明细'] td[data-label] {
+    flex-basis: auto;
+    font-size: 12px;
+  }
+}

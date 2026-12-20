@@ -54,8 +54,7 @@ export function summarize(snapshots, copies, brands) {
   const platforms = new Map()
   for (const snapshot of snapshots) {
     const id = snapshot.platform_id
-    if (!platforms.has(id)) platforms.set(id, { ...snapshot, versions: [] })
-    platforms.get(id).versions.push(snapshot.catalog_version)
+    if (!platforms.has(id)) platforms.set(id, snapshot)
   }
   const sources = [...platforms.values()]
   const reports = sources.flatMap((source) => source.datasets)
@@ -70,7 +69,7 @@ export function summarize(snapshots, copies, brands) {
     sources,
     reports,
     references,
-    versions: sources.reduce((n, s) => n + s.versions.length, 0),
+    fieldCount: models.length,
     modelIds: sources.reduce(
       (n, s) =>
         n +

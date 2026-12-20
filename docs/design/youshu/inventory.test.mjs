@@ -32,7 +32,7 @@ test('同名、同编号跨平台不合并，历史快照不重复计入，品�
     const result = summarize(snapshots, copies, ['1', '2'])
     assert.equal(result.sources.length, 2)
     assert.equal(result.reports.length, 2)
-    assert.equal(result.versions, 3)
+    assert.equal(result.fieldCount, 4)
     assert.equal(result.modelIds, 2)
     assert.equal(result.references.length, n)
     assert.equal(result.mappedFields, n ? 1 : 0)

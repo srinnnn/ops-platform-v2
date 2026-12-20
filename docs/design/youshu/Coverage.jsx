@@ -30,13 +30,12 @@ function Branches({ targets, reverse = false }) {
 }
 
 export function Overview({ copies, showReports, showBrand, showField }) {
-  const { sources, reports, references, versions, modelIds, mappedFields } = summarize(catalogs, copies, brands)
+  const { sources, reports, references, fieldCount, modelIds, mappedFields } = summarize(catalogs, copies, brands)
   const links = brands.map((brand) => references.filter((r) => r.brand === brand))
   const stats = [
     ['brands', '收录平台', sources.length],
-    ['layers', '报表入口', reports.length],
+    ['layers', '收录数据字段', fieldCount],
     ['data', '不同模型编号', modelIds],
-    ['history', '资料版本', versions],
   ]
   const total = (key) => reports.reduce((n, r) => n + (r[key]?.length ?? 0), 0)
   return (
@@ -57,7 +56,7 @@ export function Overview({ copies, showReports, showBrand, showField }) {
         </div>
         <div className="graph-head">
           <h2>字典收录与引用</h2>
-          <small>报表和字段按各平台最新版统计，品牌映射单独计数。</small>
+          <small>各平台按最新版统计。字段每出现一次计一条，同一平台的相同编号只计一次。</small>
         </div>
         <div className="map">
           <div className="column">

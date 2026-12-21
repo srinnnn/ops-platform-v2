@@ -510,6 +510,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerSortCollections()
 	a.registerCombinedDaily()
 	a.registerBAPEPriceWorkspace()
+	a.registerRapidoPromotionWorkspace()
 	a.registerTaskWorkspaces()
 	a.registerAuditing()
 	a.registerReviewCollectionReads()

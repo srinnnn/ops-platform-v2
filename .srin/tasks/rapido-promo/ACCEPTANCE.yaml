@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "scope": "rapido-promo",
+  "environment": "LOCAL",
+  "trees": [
+    "frontend",
+    "functions",
+    "docs"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "functions/p3/AGENTS.md",
+    "docs/PLATFORM.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "PLAN",
+      "title": "复查规划",
+      "check": "对照 SOP、商家只读证据与主线，列明保护、差异及未验项。",
+      "expect": {
+        "scope": true,
+        "independent_actual": true,
+        "existing_modes_preserved": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "ENTRY",
+      "title": "工作台",
+      "check": "从原配置工作台填报。核对跨品牌、缺权限、服务未启用、窄屏和深浅色。",
+      "expect": {
+        "workbench": true,
+        "other_brand_allowed": false,
+        "denied_allowed": false,
+        "desktop_mobile_themes": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "RULE",
+      "title": "促销规则",
+      "check": "核对多级满减和满件折、上海时间、全部或指定商品、会员与开关。异常次序、折扣、空项与重复货号不可生成。",
+      "expect": {
+        "both_types": true,
+        "scope_and_flags": true,
+        "bad_inputs_accepted": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "STANDARD",
+      "title": "标准草稿",
+      "check": "验证内容摘要、旧结果失效、无商家写入及无虚假批准。",
+      "expect": {
+        "versioned": true,
+        "stale_visible": false,
+        "merchant_write": false,
+        "approved": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ]
+}

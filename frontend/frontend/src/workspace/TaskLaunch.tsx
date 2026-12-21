@@ -21,10 +21,17 @@ import {isRapidoPromotion, rapidoBrand, type PromotionBuffer} from './rapidoProm
 
 const RapidoPromotion = lazy(() => import('./RapidoPromotion'));
 const RapidoPromotionReview = lazy(() => import('./RapidoPromotionReview'));
+const RapidoObservation = lazy(() => import('./RapidoObservation'));
 
 function promotionSimulation(brand:string,app:Application) {
   return brand===rapidoBrand && app.promotion_simulation===true && app.active &&
     app.actions.includes('view') && app.actions.includes('execute') && location.hostname==='127.0.0.1';
+}
+
+function promotionObservation(brand:string,app:Application) {
+  return location.hostname==='127.0.0.1' && brand===rapidoBrand && app.module_id==='P4' &&
+    app.application_id==='p4-rapido-review' && app.active===true && app.actions.includes('view') &&
+    app.promotion_observation===true && (app.promotion_simulation===undefined || app.promotion_simulation===false);
 }
 
 export const workbenches = ([
@@ -67,6 +74,8 @@ export function ApplicationWorkbench({brand, module, apps, overview=[],promotion
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
+        {promotionObservation(brand,app) &&
+          <Suspense fallback={<p role="status">正在打开实店只读报告…</p>}><RapidoObservation key={app.revision}/></Suspense>}
       </li>)}</ul>}
     {module==='P4' && applications.some(app=>app.application_id==='p4-anf-hco-review' && app.actions.includes('execute')) &&
       (brand==='ac21743329a6a4f80f7be4438c19c5ef'||brand==='e4df136a99874a164cf5910e8f8921c9') &&

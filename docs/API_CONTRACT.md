@@ -15,6 +15,8 @@ P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公
 
 RAPIDO 的[常规促销预览](../functions/p3/docs/API_CONTRACT.md#rapido-promotion-preview)只返回草稿和摘要。仅当本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入 Core 测试程序时，可用[本地模拟接口](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)确认版本、校验并读回模拟配置。P4 按活动、版本和内容摘要引用标准，另行读取模拟商城的当前配置。共享入口不提供这些模拟接口。
 
+RAPIDO [实店只读报告](../frontend/docs/API_CONTRACT.md#rapido-observation)由独立的本地工作台提供。P4 只返回指定活动的固定汇总，不接受活动参数、配置或标准，不触发商家请求。与本地模拟互斥，未接入共享入口或正式任务。
+
 The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.
 
 ## 腾讯有数平台字典

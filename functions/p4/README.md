@@ -1,5 +1,7 @@
 # P4 本地 Core 适配工作区
 
+2026-12-21 RAPIDO 常规促销的[实店只读报告](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)仅覆盖登记的双品牌共用活动。由 [Ego 只读采集入口](tools/rapido/promotion/review.mjs)在已登录的商家页面内取数，[本机复查](rapido_readonly.py)核对详细设置和已选商品。缺少同场 P3 正式确认版本时仅提供汇总和 SOP 对照，整场待核对。未接入正式任务、员工机插件或商家写入。
+
 2026-11-19 五套工具的本机文件归档复用 Core `8f1a9cd` 的文件适配器。配置和补传见下文。
 
 2026-11-17 最新整改：哥伦比亚、Rituals 增加跨浏览器重启的待协调记录；Rituals 在本机核验前检查绑定、Core 状态及标准摘要；三套插件 P4 RPC 无响应时超时拒绝。P4 整组 127 项、最后改动定向 6 项、Rituals 85 项及构建通过；哥伦比亚/Rituals 真实插件与本机组件六个隔离合成场景同轮通过。完整启动竞争、物理停止与正式身份仍未关闭。见 [本次整改与责任](validation/P4_SIDE_FIXES_20261117.md)；下文旧日期按历史范围理解。

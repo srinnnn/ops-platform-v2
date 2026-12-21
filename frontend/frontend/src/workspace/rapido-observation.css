@@ -1,0 +1,34 @@
+.rp-observation {
+  flex: 1 0 100%;
+  container-type: inline-size;
+  padding: 16px;
+  font-size: 14px;
+  color: var(--dw-ink-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rp-observation :is(h3,h4,p) {margin:0}
+.rp-observation :is(h3,h4,caption) {font-size:14px;font-weight:620;color:var(--dw-ink)}
+.rp-observation h3 {font-size:16px}
+.rp-observation h4 {margin:16px 0 4px}
+.rp-observation p + p {margin-top:4px}
+.rp-observation header {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;margin-bottom:16px}
+.rp-observation header p {font-size:13px;color:var(--dw-muted)}
+.rp-observation [role=alert] {color:var(--dw-red)}
+.rp-observation-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.rp-observation-pending, .rp-observation-attention {background:var(--dw-amber-soft);color:var(--dw-amber)}
+.rp-observation-pending {padding:12px;border-radius:8px}
+.rp-observation-pending p {margin-top:4px}
+.rp-observation table {width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+.rp-observation caption {text-align:left;padding-bottom:8px}
+.rp-observation :is(td,th) {padding:6px 8px;border-bottom:1px solid var(--dw-line);text-align:left}
+.rp-observation thead th {font-weight:600;color:var(--dw-muted);background:var(--dw-bg)}
+.rp-observation tbody th {font-weight:500}
+.rp-observation-attention td:last-child {font-weight:620}
+@container (max-width:800px) {
+  .rp-observation-body {grid-template-columns:minmax(0,1fr);gap:16px}
+}
+@container (max-width:380px) {
+  .rp-observation :is(td,th) {padding:6px 3px}
+  .rp-observation th:first-child {width:31%}
+}

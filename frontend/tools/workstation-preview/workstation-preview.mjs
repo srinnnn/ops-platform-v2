@@ -37,6 +37,13 @@ for (const name of ['index.html', 'styles.css', 'workbench.mjs', 'client.mjs']) 
   dailyFiles.set(name, contents);
 }
 const alternate = 'synthetic-brand';
+const observationFile = process.env.WORKSTATION_RAPIDO_OBSERVATION;
+if (ensure && (observationFile || process.env.WORKSTATION_RAPIDO_CORE_FIXTURE))
+  throw new Error('专用复查服务不能复用通用验收实例。');
+if (observationFile && process.env.WORKSTATION_RAPIDO_CORE_FIXTURE)
+  throw new Error('实店只读报告与模拟商城请分别启动。');
+const observation = observationFile ? (await import('./rapido-observation.mjs')).observationHandler(
+  observationFile, process.env.WORKSTATION_RAPIDO_OBSERVATION_SHA256) : null;
 const promotionPreview = process.env.WORKSTATION_RAPIDO_CORE_FIXTURE && !ensure
   ? (await import('./rapido-preview.mjs')).createPromotionPreview() : null;
 const employee = 'fixture-employee';
@@ -59,6 +66,8 @@ function applications(brand,isAdmin) {
   if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
   if (config) {
     const apps=[entry('P3',config[2],config[3],['view'])];
+    if(config[1]==='RAPIDO' && observation && !isAdmin)
+      return [...apps,{...entry('P4','p4-rapido-review','常规促销',['view']),promotion_observation:true}];
     if(config[1]==='RAPIDO' && promotionPreview && !isAdmin) {
       return [entry('P3',config[2],config[3],['view','execute']),
         entry('P4','p4-rapido-review','常规促销',['view','execute'])]
@@ -114,7 +123,9 @@ if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw ne
 const timingSources=[];
 const helpers = ['platform-tasks.mjs','feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
-const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const instance = observation ? 'observation:'+process.env.WORKSTATION_RAPIDO_OBSERVATION_SHA256 :
+  promotionPreview ? 'simulation' : 'standard';
+const stamp = createHash('sha256').update(instance).update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
 if (ensure) {
   async function probe(port) {
@@ -202,6 +213,9 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
+    if (observation && await observation(req,res,url,json,{
+      getAccess:promotionAccess,csrf,origin:origin(port),
+    })) return;
     if (promotionPreview && await promotionPreview.handle(req,res,url,json,{
       getAccess:promotionAccess,csrf,origin:origin(port),
     })) return;

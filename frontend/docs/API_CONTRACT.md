@@ -247,6 +247,17 @@ RAPIDO 配置工作台在应用 `p3-rapido-promotion` 已启用且有 `view` 权
 
 本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入测试程序后，仅在 `127.0.0.1` 且对应应用已启用、标记 `promotion_simulation=true` 并具有 `view` 和 `execute` 时显示模拟操作。P3 预览后确认版本，分别显示版本确认和模拟配置读回结果。P4 的 `p4-rapido-review` 按 `promotion={activity_id}/{version}` 定位本人的确认记录，从列表取回摘要。打开详情只读取标准和已有记录，点击“重新取数并复查”才发起新比对。请求与响应见[本地模拟接口](../../functions/p3/docs/API_CONTRACT.md#rapido-simulation)。
 
+<a id="rapido-observation"></a>
+### RAPIDO 常规促销实店只读报告（本地）
+
+[专用本地工作台](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)与模拟环境分开启动。员工在 `127.0.0.1` 查看 RAPIDO 时，已启用的 P4 应用 `p4-rapido-review` 需有 `view`、标记 `promotion_observation=true` 且未启用模拟。管理员入口不提供报告。
+
+同源 `POST /api/p4/v1/rapido/promotion-observation` 只读本机文件。请求无查询参数，携带员工会话、匹配的 Origin 和 `X-CSRF-Token`，`Content-Type` 为 `application/json`，正文固定为 `{}`。不接收活动、标准、文件路径或商家凭据。服务端核验文件 SHA-256、活动登记、两次详情摘要和查询记录，返回前再次核对会话与查看权限。
+
+成功时仅返回报告，`source=MERCHANT_READ_ONLY`，`outcome=UNKNOWN`。包含采集时间、活动、档期、阶梯、商品范围及数量、品牌名称线索和十项 SOP 对照，不含商品明细。采集时间以 UTC 返回，界面按北京时间显示。仅 `coverage=RAPIDO_BEANPOLE` 表示双品牌共用，`UNCONFIRMED` 表示归属待核实。无同场 P3 正式确认版本时整场待核对。
+
+请求格式错误返回 400，未登录或拒绝访问返回 401 或 403，报告不可用返回 503。报告不完整、请求失败或权限失效时不得展示成功结论。
+
 ### 管理中心只读统计
 
 系统监控向 Core 发起 `GET /api/core/v1/admin/runtime-status?from=YYYY-MM-DD&to=YYYY-MM-DD`。时间区间用于历史指标，Core 配置和数据库连接池来自本次请求所在实例。最近成功探测使用 Core 的 `database_pool.last_successful_probe_at`，旧版缺该字段时显示空值。Portal 另读同源 `/customize_health` 核对当前入口。响应缺字段、请求失败或权限变更都清除已显示的 Core 状态。未接监控源返回 `NOT_CONNECTED`，数值留空。

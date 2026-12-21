@@ -58,6 +58,28 @@ class PromotionScopeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checker.evaluate(self.plan, {"RULES": {**facts, obsolete: True}})
 
+    def test_task_progress_stays_in_portal_and_connection_in_popup(self):
+        portal = dict(split_list=False, same_execution=True, old_history_visible=True,
+                      filters_work=True, stages_visible=True, todo_visible=True,
+                      history_entry_reachable=True)
+        popup = dict(aligned_with_design=True, connection_visible=True,
+                     platform_page_distinct=True, login_distinct=True,
+                     installed_version_visible=True, update_prompt_visible=True,
+                     duplicate_task_ui=False, actions_clear=True)
+        with redirect_stdout(StringIO()):
+            for case, facts in (("HISTORY", portal), ("POPUP", popup)):
+                self.assertEqual(self.cases[case]["expect"], facts)
+                self.assertNotIn(case, checker.evaluate(self.plan, {case: facts}))
+                for key, expected in facts.items():
+                    with self.subTest(case=case, field=key):
+                        partial = facts.copy()
+                        del partial[key]
+                        self.assertIn(case, checker.evaluate(self.plan, {case: partial}))
+                        partial[key] = not expected
+                        self.assertIn(case, checker.evaluate(self.plan, {case: partial}))
+            with self.assertRaises(ValueError):
+                checker.evaluate(self.plan, {"POPUP": dict(popup, stages_visible=True)})
+
     def test_deferred_tag_is_not_a_failure_but_current_only_selection_is(self):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
             root = Path(directory)

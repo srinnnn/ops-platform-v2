@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from .validation import PreviewError
 
 
+PROMOTION_APPS = {"p3-bape-promotion-config": "BAPE", "p3-aape-promotion-config": "AAPE"}
 SESSION_COOKIE = "__Host-ops-core-session"
 CSRF_COOKIE = "__Host-ops-core-csrf"
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,256}")
@@ -44,7 +45,7 @@ class _NoRedirects(HTTPRedirectHandler):
 
 
 class CoreEmployeeAuthorizer:
-    """Forward the request session only to the configured Core permissions route."""
+    """Send the session only to fixed Core permission and task entry routes."""
 
     def __init__(self, core_origin, public_origin, *, open_request=None):
         self.core_origin = _origin(core_origin, allow_loopback=True)
@@ -61,8 +62,28 @@ class CoreEmployeeAuthorizer:
                 or not compare_digest(csrf, _cookie(cookies, CSRF_COOKIE))):
             raise PreviewError("CSRF_FAILED", status=403)
         query = urlencode({"brand_id": brand_id, "module_id": "P3", "application_id": application_id})
+        grants = self._read(session, "permissions?" + query)
+        employee = grants.get("employee_id") if isinstance(grants, dict) else None
+        if (not isinstance(employee, str) or not EMPLOYEE_ID.fullmatch(employee)
+                or grants.get("brand_id") != brand_id or not isinstance(grants.get("permissions"), list)):
+            raise PreviewError("INVALID_CORE_IDENTITY_RESPONSE", status=503)
+        allowed = {grant["action"] for grant in grants["permissions"]
+                   if isinstance(grant, dict) and grant.get("module_id") == "P3"
+                   and grant.get("application_id") == application_id and isinstance(grant.get("action"), str)}
+        if "view" not in allowed:
+            raise PreviewError("PERMISSION_DENIED", status=403)
+        if application_id in PROMOTION_APPS:
+            if not {"execute", "file.upload", "file.download"} <= allowed:
+                raise PreviewError("PERMISSION_DENIED", status=403)
+            scope = {"brand_id": brand_id, "application_id": application_id}
+            entry = self._read(session, "workbench-task-entry?" + urlencode(scope))
+            if entry != {**scope, "module_id": "P3", "entry": "P3_PROMOTION_PREVIEW", "reason": "AVAILABLE"}:
+                raise PreviewError("PERMISSION_DENIED", status=403)
+        return employee
+
+    def _read(self, session, relative):
         request = Request(
-            self.core_origin + "/api/core/v1/me/permissions?" + query,
+            self.core_origin + "/api/core/v1/me/" + relative,
             headers={"Cookie": f"{SESSION_COOKIE}={session}", "Accept": "application/json"}, method="GET",
         )
         try:
@@ -70,7 +91,7 @@ class CoreEmployeeAuthorizer:
                 raw = response.read(MAX_CORE_RESPONSE + 1)
                 if response.status != 200 or len(raw) > MAX_CORE_RESPONSE:
                     raise PreviewError("CORE_UNAVAILABLE", status=503)
-                grants = json.loads(raw)
+                return json.loads(raw)
         except HTTPError as exc:
             with exc:
                 if exc.code in {401, 403, 404}:
@@ -79,12 +100,3 @@ class CoreEmployeeAuthorizer:
                 raise PreviewError("CORE_UNAVAILABLE", status=503) from exc
         except (URLError, OSError, ValueError) as exc:
             raise PreviewError("CORE_UNAVAILABLE", status=503) from exc
-        employee = grants.get("employee_id") if isinstance(grants, dict) else None
-        if (not isinstance(employee, str) or not EMPLOYEE_ID.fullmatch(employee)
-                or grants.get("brand_id") != brand_id or not isinstance(grants.get("permissions"), list)):
-            raise PreviewError("INVALID_CORE_IDENTITY_RESPONSE", status=503)
-        required = {"module_id": "P3", "application_id": application_id, "action": "view"}
-        if not any(isinstance(grant, dict) and all(grant.get(key) == val for key, val in required.items())
-                   for grant in grants["permissions"]):
-            raise PreviewError("PERMISSION_DENIED", status=403)
-        return employee

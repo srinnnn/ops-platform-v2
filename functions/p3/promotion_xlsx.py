@@ -31,9 +31,13 @@ _ALIASES = {
 def _inspect(part, sheet):
     # Reject ambiguous cells before openpyxl can silently overwrite or skip them.
     row = column = depth = cells = nodes = 0
+    shared = False
     for event, element in iterparse(part, events=("start", "end"), forbid_dtd=True):
         tag = element.tag.rsplit("}", 1)[-1]
         if event == "end":
+            # A negative shared-string index would otherwise silently select a different value.
+            if sheet and shared and tag == "v" and not re.fullmatch(r"[0-9]{1,8}", element.text or ""):
+                raise WorkbookError(_UNSAFE)
             # Our drop-downs contain literal choices only, never calculated ranges.
             if tag == "formula1" and not re.fullmatch(r'"[\u4e00-\u9fff]+(,[\u4e00-\u9fff]+)+"', element.text or ""):
                 raise WorkbookError(_UNSAFE)
@@ -67,6 +71,7 @@ def _inspect(part, sheet):
             if (not re.fullmatch(r"[A-L][1-9][0-9]{0,4}", cell)
                     or int(cell[1:]) != row or ord(cell[0]) <= column):
                 raise WorkbookError(_UNSAFE)
+            shared = element.get("t") == "s"
             column = ord(cell[0])
             cells += 1
     return cells

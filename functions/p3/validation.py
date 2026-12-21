@@ -5,11 +5,12 @@ from datetime import datetime
 
 
 class PreviewError(ValueError):
-    def __init__(self, code, field=None, status=422):
+    def __init__(self, code, field=None, status=422, *, message=None):
         super().__init__(code)
         self.code = code
         self.field = field
         self.status = status
+        self.message = message
 
 
 def fields(value, field, required, optional=()):

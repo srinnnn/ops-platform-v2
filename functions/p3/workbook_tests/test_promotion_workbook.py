@@ -210,6 +210,15 @@ class PromotionWorkbookTests(TestCase):
                 with self.assertRaises(WorkbookError):
                     result_workbook(preview)
 
+    def test_complete_list_limit_does_not_silently_truncate(self):
+        def edit(book):
+            sheet = book["参活商品"]
+            sheet.delete_rows(2, 5)
+            for i in range(10_001):
+                sheet.append((f"{i:013}",))
+        with self.assertRaisesRegex(WorkbookError, "10000"):
+            _read(_mutate(self.coupon, edit))
+
     def test_corrupt_or_active_content_is_never_loaded(self):
         part = "xl/worksheets/sheet3.xml"
         for content in [
@@ -218,6 +227,8 @@ class PromotionWorkbookTests(TestCase):
             _archive(self.coupon, lambda z: z.update({"xl/externalLinks/externalLink1.xml": b"<link/>"})),
             _archive(self.coupon, lambda z: z.update({part: b'<!DOCTYPE foo [<!ENTITY x "foo">]><x>&x;</x>'})),
             _archive(self.coupon, lambda z: z.update({part: b"x" * (16 * 1024**2 + 1)})),
+            _archive(self.coupon, lambda z: z.update({part: z[part].replace(
+                b't="inlineStr"><is><t>0001</t></is>', b't="s"><v>-1</v>')})),
             _archive(self.coupon, lambda z: z.update({part: z[part].replace(b'r="A6"', b'r="A3"')})),
             _mutate(self.coupon, lambda b: setattr(b["参活商品"].row_dimensions[3], "hidden", True)),
             _mutate(self.coupon, lambda b: setattr(b["参活商品"]["A3"], "hyperlink", "https://example.invalid/")),

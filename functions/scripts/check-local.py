@@ -33,6 +33,7 @@ P4_TESTS = (
     "p4/tests/test_first_pilots_profile.py",
     "p4/tests/test_p4_stop_proof.py",
     "tests/test_shared_p3_preview.py",
+    "p3/workbook_tests",  # Uses the shared runtime’s pinned Excel and XML readers.
 )
 P2_TESTS = (
     "tests/test_delivery_assembly.py",

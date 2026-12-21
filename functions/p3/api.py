@@ -7,7 +7,8 @@ from hashlib import sha256
 from http import HTTPStatus
 from typing import Callable
 
-from .auth import CoreEmployeeAuthorizer
+from .auth import CoreEmployeeAuthorizer, EMPLOYEE_ID, PROMOTION_APPS
+from .promotion_workspace import promotion_workspace
 from .price_preview import price_preview
 from .sort_preview import sort_preview
 from .validation import PreviewError
@@ -57,8 +58,9 @@ def _content_length(environ):
 class PreparedPreview:
     brand_id: str
     application_id: str
-    handler: Callable[[dict, str], dict]
+    handler: Callable[..., dict]
     content_length: int
+    employee: str | None = None
 
     def evaluate(self, raw: bytes | bytearray):
         if len(raw) != self.content_length:
@@ -67,6 +69,8 @@ class PreparedPreview:
             request = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object, parse_constant=_invalid_constant)
         except (ValueError, RecursionError) as exc:
             raise PreviewError("INVALID_JSON", status=400) from exc
+        if self.application_id in PROMOTION_APPS:
+            return self.handler(request, self.brand_id, self.application_id, self.employee)
         result = {
             "brand_id": self.brand_id, "application_id": self.application_id, "source": "SUPPLIED_SNAPSHOT",
             "writes_performed": 0, **self.handler(request, self.brand_id),
@@ -85,16 +89,22 @@ def prepare_preview(environ, authorize):
     if not path.startswith(prefix):
         raise PreviewError("RESOURCE_NOT_FOUND", status=404)
     brand_id, _, route = path[len(prefix):].partition("/")
-    if route not in PREVIEWS or brand_id not in PREVIEWS[route][0]:
+    if route in PROMOTION_APPS and EMPLOYEE_ID.fullmatch(brand_id):
+        if (PROMOTION_APPS[route] == "BAPE") != (brand_id == BAPE_BRAND):
+            raise PreviewError("RESOURCE_NOT_FOUND", status=404)
+        application_id, handler = route, promotion_workspace
+    elif route in PREVIEWS and brand_id in PREVIEWS[route][0]:
+        _, application_id, handler = PREVIEWS[route]
+    else:
         raise PreviewError("RESOURCE_NOT_FOUND", status=404)
-    _, application_id, handler = PREVIEWS[route]
     if method != "POST":
         raise PreviewError("METHOD_NOT_ALLOWED", status=405)
     if authorize is None:
         raise PreviewError("P3_AUTHORIZATION_UNAVAILABLE", status=503)
-    if not authorize(environ, brand_id, application_id):
+    employee = authorize(environ, brand_id, application_id)
+    if not employee or (route in PROMOTION_APPS and not isinstance(employee, str)):
         raise PreviewError("PERMISSION_DENIED", status=403)
-    return PreparedPreview(brand_id, application_id, handler, _content_length(environ))
+    return PreparedPreview(brand_id, application_id, handler, _content_length(environ), employee)
 
 
 def preview_response(result):
@@ -106,6 +116,8 @@ def preview_response(result):
         error = {"code": result.code}
         if result.field:
             error["field"] = result.field
+        if result.message:
+            error["message"] = result.message
         result = {"error": error}
     payload = _json_bytes(result)
     headers.extend([("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(payload))),

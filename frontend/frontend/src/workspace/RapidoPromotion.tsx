@@ -1,5 +1,7 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
-import {previewPromotion, type Draft, type Promotion, type PromotionBuffer} from './rapidoPromotionApi';
+import {Link} from 'react-router-dom';
+import {previewPromotion, rapidoBrand, type Draft, type Promotion, type PromotionBuffer} from './rapidoPromotionApi';
+import {configurationText,confirmVersion,localTime,optionKey,readVersion,versions,UncertainConfirmation,type Version} from './rapidoVersions';
 import './rapido-promotion.css';
 
 function beijing(value:string) {
@@ -30,29 +32,115 @@ function DraftResult({draft}:{draft:Draft}) {
   </section>;
 }
 
-export default function RapidoPromotion({buffer,revision}:{buffer?:PromotionBuffer;revision:number}) {
-  const [fields,setFields]=useState<NonNullable<PromotionBuffer['current']>>(()=>buffer?.current?.revision===revision
-    ? buffer.current : {revision,name:'',start:'',end:'',tiers:'',codes:'',kind:'AMOUNT_OFF',scope:''});
+type Inputs=NonNullable<PromotionBuffer['current']>;
+const blank=(revision:number):Inputs=>({revision,name:'',start:'',end:'',tiers:'',codes:'',kind:'AMOUNT_OFF',scope:''});
+export default function RapidoPromotion({buffer,revision,simulation=false}:{buffer?:PromotionBuffer;revision:number;simulation?:boolean}) {
+  const [fields,setFields]=useState<Inputs>(()=>buffer?.current?.revision===revision ? buffer.current : blank(revision));
   const {kind,scope}=fields;
   const [draft,setDraft]=useState<Draft>();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [records,setRecords]=useState<Version[]>([]);
+  const [saved,setSaved]=useState<Version>();
+  const [formKey,setFormKey]=useState(0);
+  const [loading,setLoading]=useState(simulation);
+  const [reload,setReload]=useState(0);
+  const [unavailable,setUnavailable]=useState(false);
+  const latest=records.filter((r,i)=>records.findIndex(o=>o.activity_id===r.activity_id)===i);
+  const stale=!!(simulation&&fields.base&&!latest.some(r=>optionKey(r)===optionKey(fields.base!)));
   const pending=useRef<AbortController|null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
+  useEffect(()=>{
+    if(!simulation)return;
+    const c=new AbortController();
+    setLoading(true);
+    versions(c.signal).then(async list=>{
+      if(c.signal.aborted)return;
+      setRecords(list);
+      const ref=fields.confirming;
+      if(ref){
+        const row=list.find(r=>optionKey(r)===optionKey(ref));
+        if(!row){
+          setError('尚未查到本次确认记录。重新预览后仍沿用原活动编号。');
+        }else if(row.standard_sha256!==ref.standard_sha256){
+          setError('该版本已确认了不同的内容，请重新选择活动。');
+        }else{
+          const result=await readVersion(ref,c.signal);
+          if(c.signal.aborted)return;
+          showSaved(result);
+        }
+      }
+      setUnavailable(false);
+    })
+      .catch(e=>{if(!c.signal.aborted){setError(e.message);setUnavailable(true);}})
+      .finally(()=>{if(!c.signal.aborted)setLoading(false);});
+    return ()=>c.abort();
+  },[simulation,reload]);
+  function showSaved(result:Version){
+    const next={...fields,confirming:undefined,base:{activity_id:result.activity_id,version:result.version}};
+    if(buffer)buffer.current=next;
+    setFields(next);setSaved(result);setDraft(undefined);setError('');
+  }
   const amount=kind==='AMOUNT_OFF';
   function change(update:Partial<typeof fields>) {
     const next={...fields,...update};
     if (buffer) buffer.current=next;
     setFields(next);
+    setSaved(undefined);
     pending.current?.abort();
     pending.current=null;
     setDraft(undefined);
     setBusy(false);
     setError('');
   }
+  async function selectVersion(value:string){
+    const item=records.find(v=>optionKey(v)===value);
+    const c=new AbortController();
+    pending.current?.abort();
+    pending.current=c;
+    setDraft(undefined);setSaved(undefined);setError('');setLoading(true);
+    try {
+      const next=blank(revision);
+      if(item){
+        const {standard:s}=await readVersion(item,c.signal);
+        if(c.signal.aborted)return;
+        Object.assign(next,{base:{activity_id:item.activity_id,version:item.version},name:s.name,kind:s.kind,
+          start:s.starts_at.slice(0,19),end:s.ends_at.slice(0,19),scope:s.scope,codes:s.codes.join('\n'),
+          tiers:s.tiers.map(t=>t.threshold+' '+t.value).join('\n')});
+      }
+      if(buffer)buffer.current=next;
+      setFields(next);setFormKey(n=>n+1);
+    }catch(e){if(!c.signal.aborted)setError((e as Error).message);}
+    finally{if(pending.current===c){pending.current=null;setLoading(false);}}
+  }
+  async function confirm(){
+    if(!draft||pending.current||!simulation||loading||unavailable||stale)return;
+    const c=new AbortController();
+    pending.current=c;setSaving(true);setError('');
+    try {
+      const v={activity_id:fields.base?.activity_id??fields.confirming?.activity_id??crypto.randomUUID().replaceAll('-',''),
+        version:(fields.base?.version??0)+1,
+        standard_sha256:draft.standard_sha256};
+      const queued={...fields,confirming:v};
+      if(buffer)buffer.current=queued;
+      setFields(queued);
+      const result=await confirmVersion(v,draft,c.signal);
+      if(c.signal.aborted)return;
+      showSaved(result);
+      setRecords(all=>[result,...all.filter(r=>optionKey(r)!==optionKey(v))]);
+    }catch(e){
+      if(!c.signal.aborted){
+        setError((e as Error).message);setDraft(undefined);
+        if(e instanceof UncertainConfirmation){setLoading(true);setReload(n=>n+1);}
+      }
+    }
+    finally{if(pending.current===c){pending.current=null;setSaving(false);}}
+  }
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!scope || pending.current) return;
+    if (unavailable){setReload(n=>n+1);return;}
+    if (!scope || pending.current || loading || saved || stale) return;
     const controller=new AbortController();
     pending.current=controller;
     setBusy(true); setDraft(undefined); setError('');
@@ -72,7 +160,17 @@ export default function RapidoPromotion({buffer,revision}:{buffer?:PromotionBuff
     }
   }
   return <form className="rp-promotion dw-surface" aria-label="常规促销配置" onSubmit={submit}>
-    <div className="rp-fields">
+    {simulation&&<>
+      <p className="rp-note">本地模拟 · 仅使用测试数据。确认后在模拟商城配置并读回，不影响真实活动。</p>
+      {(records.length>0||fields.base)&&<label>配置对象<select disabled={saving||loading||busy||unavailable} value={fields.base?optionKey(fields.base):''}
+        onChange={e=>void selectVersion(e.target.value)}>
+        <option value="">新建活动</option>
+        {stale&&fields.base&&<option value={optionKey(fields.base)} disabled>原版已变化，请重新选择活动</option>}
+        {latest.map(r=>
+          <option key={optionKey(r)} value={optionKey(r)}>{r.name} · 第 {r.version} 版 · {localTime(r.confirmed_at)}</option>)}
+      </select></label>}
+    </>}
+    <fieldset className="rp-fields" key={formKey} disabled={loading||saving||unavailable||stale}>
       <label>活动名称<input required name="name" maxLength={160} value={fields.name} onChange={e=>change({name:e.target.value})}/></label>
       <label>优惠方式<select value={kind} onChange={e=>change({kind:e.target.value as Promotion['kind'],tiers:''})}>
         <option value="AMOUNT_OFF">满减</option><option value="QUANTITY_DISCOUNT">满件折</option>
@@ -88,17 +186,29 @@ export default function RapidoPromotion({buffer,revision}:{buffer?:PromotionBuff
           <option disabled value="">请选择商品范围</option><option value="ALL">全部商品</option><option value="SELECTED">指定货号</option>
         </select></label>
         {scope==='SELECTED'&&<label>参加活动的货号<textarea name="codes" value={fields.codes} onChange={e=>change({codes:e.target.value})} rows={3} required placeholder="用英文逗号分隔，或每行一个货号"/></label>}
+        {simulation&&scope==='SELECTED'&&<small>可用测试货号为 0012、A010、AB123、B009 和 S00001 至 S12000。</small>}
       </div>
-    </div>
+    </fieldset>
     <div className="rp-rules">
       <p>活动设为开启，档期内每天全天生效。全体会员参加，可用优惠券。</p>
       <p>不使用积分、现金券、红包和余额，不按商品原价计算。特殊规则需另行核对。</p>
     </div>
-    <div className="rp-actions">
-      <button type="submit" className="dw-button" disabled={busy}>{busy?'正在核对…':'预览复查标准'}</button>
+    {!saved&&!(simulation&&draft)&&<div className="rp-actions">
+      <button type="submit" className="dw-button" disabled={busy||loading||(stale&&!unavailable)}>{loading?'正在读取…':unavailable?'重新读取版本':busy?'正在核对…':'预览复查标准'}</button>
       <span>仅生成草稿，不会修改商城活动。</span>
-    </div>
+    </div>}
     {error&&<p role="alert">{error}</p>}
     <div aria-live="polite">{draft&&<DraftResult draft={draft}/>}</div>
+    {simulation&&draft&&<div className="rp-actions">
+      <button type="button" className="dw-button" disabled={saving} onClick={()=>void confirm()}>
+        {saving?'正在确认并读回…':'确认第 '+((fields.base?.version??0)+1)+' 版并模拟配置'}
+      </button>
+      <span>确认版本仅在本次本地服务运行期间保留。</span>
+    </div>}
+    {simulation&&saved&&<section className="rp-result" role="status">
+      <h4>{saved.name} · 第 {saved.version} 版已确认</h4>
+      <p>{configurationText[saved.configuration]}</p>
+      <Link to={'/workspace/workbench-p4?brand_id='+rapidoBrand+'&promotion='+optionKey(saved)}>到复查工作台核对第 {saved.version} 版</Link>
+    </section>}
   </form>;
 }

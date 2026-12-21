@@ -17,9 +17,15 @@ import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
 import AnfJobHistory from './AnfJobHistory';
-import {isRapidoPromotion, type PromotionBuffer} from './rapidoPromotionApi';
+import {isRapidoPromotion, rapidoBrand, type PromotionBuffer} from './rapidoPromotionApi';
 
 const RapidoPromotion = lazy(() => import('./RapidoPromotion'));
+const RapidoPromotionReview = lazy(() => import('./RapidoPromotionReview'));
+
+function promotionSimulation(brand:string,app:Application) {
+  return brand===rapidoBrand && app.promotion_simulation===true && app.active &&
+    app.actions.includes('view') && app.actions.includes('execute') && location.hostname==='127.0.0.1';
+}
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -54,7 +60,9 @@ export function ApplicationWorkbench({brand, module, apps, overview=[],promotion
       : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
         {isRapidoPromotion(brand,app)
-          ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}><RapidoPromotion key={app.revision} revision={app.revision} buffer={promotionBuffer}/></Suspense>
+          ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}><RapidoPromotion key={app.revision} revision={app.revision} buffer={promotionBuffer} simulation={promotionSimulation(brand,app)}/></Suspense>
+          : module==='P4' && app.application_id==='p4-rapido-review' && promotionSimulation(brand,app)
+          ? <Suspense fallback={<p role="status">正在读取确认版本…</p>}><RapidoPromotionReview key={app.revision}/></Suspense>
           : app.actions.includes('execute')
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>

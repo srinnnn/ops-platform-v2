@@ -2,7 +2,9 @@
 
 本地候选提供 BAPE 基础售价调整和单品直降、ANF/HCO 新品排序的差异预览，以及 RAPIDO 常规促销标准草稿。接口详情及合成样例见 [P3 只读预览 V1](docs/API_CONTRACT.md)。
 
-RAPIDO 在原配置工作台按档期、满减或满件折阶梯、参与货号生成 `rapido-promotion-v1` 草稿。`standard_sha256` 标识规范化后的草稿内容，`preview_sha256` 覆盖本次预览响应中除自身外的字段。两者均不代表运营批准。服务不保存草稿、不读写商家后台，也不向 P4 提交复查任务。
+RAPIDO 在原配置工作台按档期、满减或满件折阶梯、参与货号生成 `rapido-promotion-v1` 草稿。`standard_sha256` 标识规范化后的草稿内容，`preview_sha256` 覆盖本次预览响应中除自身外的字段。两者均不代表运营批准。预览接口不保存草稿、不读写商家后台，也不向 P4 提交复查任务。
+
+仅在本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 指定 Core 测试程序时，可用合成员工和模拟商城[确认版本、模拟配置并按版本复查](docs/API_CONTRACT.md#rapido-simulation)。版本和历史仅在本次服务运行期间保留。以下独立服务和共用入口均不提供这些操作。
 
 ## 独立运行 / Standalone runtime
 

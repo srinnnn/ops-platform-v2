@@ -37,6 +37,8 @@ for (const name of ['index.html', 'styles.css', 'workbench.mjs', 'client.mjs']) 
   dailyFiles.set(name, contents);
 }
 const alternate = 'synthetic-brand';
+const promotionPreview = process.env.WORKSTATION_RAPIDO_CORE_FIXTURE && !ensure
+  ? (await import('./rapido-preview.mjs')).createPromotionPreview() : null;
 const employee = 'fixture-employee';
 const adminEmployee = 'fixture-admin';
 const brands = [
@@ -57,6 +59,11 @@ function applications(brand,isAdmin) {
   if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
   if (config) {
     const apps=[entry('P3',config[2],config[3],['view'])];
+    if(config[1]==='RAPIDO' && promotionPreview && !isAdmin) {
+      return [entry('P3',config[2],config[3],['view','execute']),
+        entry('P4','p4-rapido-review','常规促销',['view','execute'])]
+        .map(app=>({...app,promotion_simulation:true}));
+    }
     if(config[1]==='ANF') apps.push(entry('P1','p1-anf-hco-daily-report','ANF 每日报数',isAdmin?['view','dictionary.read']:['view','dictionary.read','execute','file.upload']));
     return apps;
   }
@@ -152,6 +159,11 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
   const grantFile=resolve(dist,'..','automation-'+port+'-grant.json');
   let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
   let signedOut = false;
+  let promotionSession = new Set();
+  const promotionAccess = brandId => ({
+    signedOut, denied, isAdmin, session:promotionSession,
+    apps:brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') ? applications(brandId,isAdmin) : [],
+  });
   const owner=isAdmin?adminEmployee:employee;
   const review=reviewFixture({employee:owner,biore,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
     hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand,isAdmin).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
@@ -181,6 +193,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         const next=url.searchParams.get('denied')==='yes';
         writeFileSync(grantFile+'.tmp',JSON.stringify({denied:next}),{flush:true});renameSync(grantFile+'.tmp',grantFile);
         denied=next;
+        if (denied) promotionSession=new Set();
         signedOut = false;
       }
       return json({ denied, signedOut, isAdmin });
@@ -189,6 +202,9 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
+    if (promotionPreview && await promotionPreview.handle(req,res,url,json,{
+      getAccess:promotionAccess,csrf,origin:origin(port),
+    })) return;
     if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
     if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),feedbackApplications,store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
@@ -242,6 +258,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       if (signedOut) return json({ error: { code: 'UNAUTHENTICATED' } }, 401);
       if (path === '/api/core/v1/auth/logout' && req.method === 'POST') {
         signedOut = true;
+        promotionSession=new Set();
         return json({ logged_out: true, upstream_revoked: true });
       }
       if (path==='/api/core/v1/automation/my-review-schedules' || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {

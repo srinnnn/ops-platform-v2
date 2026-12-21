@@ -1,7 +1,8 @@
 import {csrfValue} from '../api/http.js';
 import type {Application} from './catalog';
 
-const brand = '842552234f8c9496f6c55ba2359ae221';
+export const rapidoBrand = '842552234f8c9496f6c55ba2359ae221';
+const brand = rapidoBrand;
 const appId = 'p3-rapido-promotion';
 export function isRapidoPromotion(brandId:string, app:Application) {
   return brandId===brand && app.module_id==='P3' && app.application_id===appId &&
@@ -16,6 +17,8 @@ export type Draft = {standard:Promotion; standard_sha256:string};
 export type PromotionBuffer = {current?:{
   revision:number; name:string; start:string; end:string; tiers:string; codes:string;
   kind:Promotion['kind']; scope:Promotion['scope']|'';
+  base?:{activity_id:string;version:number};
+  confirming?:{activity_id:string;version:number;standard_sha256:string};
 }};
 
 const errors:Record<string,string> = {

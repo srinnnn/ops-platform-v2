@@ -1,7 +1,7 @@
 ---
 document_id: OPS-P3-READONLY-PREVIEW-V1
 title: "P3 只读预览 API"
-version: V1.1
+version: V1.2
 status: DRAFT
 created_at: 2026-11-25
 updated_at: 2026-12-21
@@ -80,6 +80,7 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 调用方为同一个品牌提供所选日期已确认分类与分级的新品行，分类为「男上、男下、女上、女下、裙装」。新品按场景模特、模特、白底分级置顶，同等级按原始来源行排序。已在规则内的新品移动到前面，其他商品相对顺序不变。响应 `groups` 包含每组的 `rule_code`、`published`、`observed_at`、`new_products`、`before_order`、`proposed_order`、`changed`。上述样例的新顺序为 `["NEW-SCENE","NEW-WHITE","OLD-A","OLD-B"]`。已有规则未发布时标记 `RULE_NOT_PUBLISHED`，该组的 `proposed_order` 和 `changed` 为 `null`。品牌串用、原序重复、未分级和同批新品重复按输入错误拒绝。
 
+<a id="rapido-promotion-preview"></a>
 ## RAPIDO 常规促销标准草稿
 
 下例为合成的满减输入。请求只接受下列七个字段，各档只接受 `threshold` 和 `value`。由服务端确定品牌、店铺、固定规则和草稿状态。
@@ -117,10 +118,32 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 字段错误返回 422，例如 `{"error":{"code":"DUPLICATE_CODE","field":"codes[1]"}}` 表示第 2 个货号重复。`tiers[0].value` 表示第 1 档的优惠值。失败时不返回部分标准。格式版本和摘要仅用于核对内容，不能作为已批准活动版本或商家执行回执。
 
-## 接入状态
+<a id="rapido-simulation"></a>
+## RAPIDO 本地模拟
+
+本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 指定 Core 测试程序后，以下接口仅供合成员工使用。版本、模拟商城和复查历史仅在本次服务运行期间保留。独立预览服务与共用 Functions 入口均不提供这些接口。
+
+请求均为同源 POST，使用 `application/json`、`Origin` 和 `X-CSRF-Token`，请求体上限 2 MiB。成功响应含 `simulation: true`。下表的 `{base}` 为 `/api/p3/v1/brands/{brand_id}/rapido-promotions`，品牌与预览相同。版本引用由 `activity_id`（32 位小写十六进制）、`version`（从 1 递增的整数）与 `standard_sha256` 组成。
+
+| 路径 | 请求体 | 结果 |
+|---|---|---|
+| `{base}` | `{}` | `items` 按确认顺序倒序返回本人的版本引用、`name`、`confirmed_by`、`confirmed_at` 和 `configuration` |
+| `{base}/confirm` | 版本引用和 `input`（预览的七项输入） | 确认并读回版本，模拟配置后返回详情 |
+| `{base}/detail` | 版本引用 | 返回确认信息、`standard`、`configuration` 和 `reviews`，不发起新复查 |
+| `/api/p4/v1/rapido/promotion-reviews` | 版本引用 | 重新读取当前模拟配置，追加本次复查并返回详情，最新记录在前 |
+
+确认前，本地服务须核对当前员工会话中成功预览的记录。确认和复查时须重新核对对应应用的执行权限及版本引用。
+
+P3 重算标准和摘要，按全体会员、六项优惠选项、秒级档期及阶梯生成表单。模拟配置的活动名称最多 20 个 UTF-16 代码单元，指定货号须与商品编号一一对应。预检通过后，测试 Core 核对 `view` 和 `execute`，按员工、品牌、店铺、活动和版本保存标准并读回。标准内部保留 `state="DRAFT"`，确认人、时间与版本单独记录。同一版本重复提交相同内容只读回原记录，内容冲突返回 409。修改后需重新预览并确认下一版。
+
+模拟写入后另行读取配置。`configuration` 区分未提交（`NOT_SENT`）、回执有效且读回一致（`VERIFIED`）、有差异（`DIFFERENT`）和结果待确认（`UNKNOWN`）。回执缺失或结果不明时不重发，不继续写入该活动的新版本。
+
+P4 只接收版本引用，从 Core 取回标准并核对摘要。每条 `reviews` 记录含版本引用、`checked_at`、`outcome`、字段差异 `differences`（`field`、`expected`、`actual`）、`missing_codes`、`extra_codes` 和 `issues`。读全且一致为 `PASS`，完整数据存在差异为 `FAIL`，证据不足为 `UNKNOWN`。复查不改变模拟活动。
+
+## 只读预览接入状态
 
 BAPE 和 ANF/HCO 分别参考 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。表格解析、分类确认及快照采集由来源侧完成。
 
 RAPIDO 仅按常规促销规则生成预览，不读取商家实况。共用 Functions 入口默认关闭。获准环境需按 [P3 运行说明](../README.md) 启用预览并配置同源转发，核对 Core 许可查询可达、应用已登记、品牌已开通及员工拥有对应 P3 应用的 `view`。P4 复查权限不能代替该授权。本地合成测试不代表目标环境已开通。
 
-上述接口均仅处理本次请求，不落库、不创建后端任务或文件、不写商家后台。后续如需批准版本和 P4 引用，须另行接入 Core 持久化与经批准的跨域引用契约。
+三个预览接口均仅处理本次请求，不落库、不创建后端任务或文件、不写商家后台。正式版本保存和跨域复查仍需另行接入并验收。

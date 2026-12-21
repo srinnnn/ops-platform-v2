@@ -245,6 +245,8 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 RAPIDO 配置工作台在应用 `p3-rapido-promotion` 已启用且有 `view` 权限时，通过同源 POST `/api/p3/v1/brands/{brand_id}/rapido-promotion-previews` 请求常规促销草稿。提交的档期使用北京时间并精确到秒。仅在品牌、应用、规则、商品、草稿状态与本次请求相符且无写入时展示。详见 [P3 契约](../../functions/p3/docs/API_CONTRACT.md)。刷新授权后只允许恢复同一工作范围的输入，不沿用旧预览。
 
+本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入测试程序后，仅在 `127.0.0.1` 且对应应用已启用、标记 `promotion_simulation=true` 并具有 `view` 和 `execute` 时显示模拟操作。P3 预览后确认版本，分别显示版本确认和模拟配置读回结果。P4 的 `p4-rapido-review` 按 `promotion={activity_id}/{version}` 定位本人的确认记录，从列表取回摘要。打开详情只读取标准和已有记录，点击“重新取数并复查”才发起新比对。请求与响应见[本地模拟接口](../../functions/p3/docs/API_CONTRACT.md#rapido-simulation)。
+
 ### 管理中心只读统计
 
 系统监控向 Core 发起 `GET /api/core/v1/admin/runtime-status?from=YYYY-MM-DD&to=YYYY-MM-DD`。时间区间用于历史指标，Core 配置和数据库连接池来自本次请求所在实例。最近成功探测使用 Core 的 `database_pool.last_successful_probe_at`，旧版缺该字段时显示空值。Portal 另读同源 `/customize_health` 核对当前入口。响应缺字段、请求失败或权限变更都清除已显示的 Core 状态。未接监控源返回 `NOT_CONNECTED`，数值留空。

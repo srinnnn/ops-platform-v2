@@ -56,7 +56,7 @@
 | P1 碧柔、AF/HCO 日报 | [报表完成及补发](../functions/p1_platform/core_work.py)、[试点网关](../functions/p1_platform/gateway.py)、[规则发布](../backend/internal/core/biore_report_rules.go)有代码 | 按应用核实调用和失败事件。[耗时](../backend/internal/core/execution_timing.go)由有效工作区样本决定，不能外推到所有报表 |
 | P2 素材、图片命名及加工 | [图片工具](../functions/p2-image/backend/image_naming_ui/server.py)生成本地 audit.csv | 本地文件不能证明 Core 收到业务事件。未在该路径证实批次成功、失败及产物数量进入管理中心 |
 | P3 配置预览、排序采集 | [预览](../functions/p3/api.py)未见专属事件，[排序采集](../backend/internal/core/sort_collection.go)有分阶段写入 | 采集记录不覆盖预览、保存或发布。按实际开放操作核验 |
-| RAPIDO 常规促销 | [本地标准草稿](RAPIDO_PROMOTION_REVIEW_PLAN.md)只核对本次输入，不创建任务或回执 | 预览、审批、活动复查均未接入管理统计。不得计作已配置或复查通过 |
+| RAPIDO 常规促销 | [本地模拟](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)在临时 Core 中记录版本确认和审计，模拟配置状态及复查历史仅在本次服务运行期间可查 | 预览、版本确认、模拟配置和按版本复查均未接入管理统计，不计入配置或复查成功数 |
 | P4 AF、HCO | [独立读取](../backend/internal/core/af_review_collection_read.go)已有列表、详情和执行来源 | 两品牌分别验证应用归属和管理端汇总，不能套用三品牌返回结构 |
 | P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[复查管理端](../frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
 | P4 Rapido | [登记范围和读取](../backend/internal/core/review_collection_read.go)有路径 | 核对停止、继续及不同操作的结果事件，确认范围授权 |

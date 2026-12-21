@@ -13,7 +13,7 @@ The same-origin entry routes requests by path. Protected server endpoints verify
 
 P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
 
-RAPIDO 的 [常规促销预览](../functions/p3/docs/API_CONTRACT.md#rapido-常规促销标准草稿)只返回带格式版本及内容摘要的草稿。后续由 Core 保存已确认版本再供 P4 引用，当前没有跨域调用。
+RAPIDO 的[常规促销预览](../functions/p3/docs/API_CONTRACT.md#rapido-promotion-preview)只返回草稿和摘要。仅当本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入 Core 测试程序时，可用[本地模拟接口](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)确认版本、校验并读回模拟配置。P4 按活动、版本和内容摘要引用标准，另行读取模拟商城的当前配置。共享入口不提供这些模拟接口。
 
 The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.
 

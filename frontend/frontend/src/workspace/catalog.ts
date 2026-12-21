@@ -13,7 +13,7 @@ export interface Brand {
 export function brandName(brand: Brand) {
   return brand.display_name || brand.name;
 }
-export interface Application { application_id: string; module_id: string; name: string; actions: string[]; active: boolean; revision: number }
+export interface Application { application_id: string; module_id: string; name: string; actions: string[]; active: boolean; revision: number; promotion_simulation?:boolean }
 export interface Permission { module_id: string; application_id: string; action: string }
 export interface Permissions { employee_id: string; brand_id: string; permissions: Permission[]; authorization_revision: number }
 

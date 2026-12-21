@@ -1,6 +1,8 @@
 # P4 本地 Core 适配工作区
 
-2026-12-21 RAPIDO 常规促销的[实店只读报告](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)仅覆盖登记的双品牌共用活动。由 [Ego 只读采集入口](tools/rapido/promotion/review.mjs)在已登录的商家页面内取数，[本机复查](rapido_readonly.py)核对详细设置和已选商品。缺少同场 P3 正式确认版本时仅提供汇总和 SOP 对照，整场待核对。未接入正式任务、员工机插件或商家写入。
+2026-12-21 RAPIDO [本机文件比对](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)由 [`startStandardWorkbench`](tools/rapido/promotion/review.mjs) 在获准的 Ego 列表页启动，仅覆盖登记的 RAPIDO 与 BEANPOLE 共用活动。快照通过私有管道传入，商家商品明细不落盘。打开原复查入口时，[本机服务](../rapido_file_review.py)读取 [P3 当前确认版本](../p3/docs/API_CONTRACT.md#rapido-standard)，[逐项比对](rapido_selection.py)档期、阶梯、开关和商品范围。指定货号按集合双向核对，另列标准排除但已选的货号。无定稿时不反填标准，结束后关闭不能推断档期内状态，排除项未单独核验前整场待核对。无商家写入或平台审批。
+
+2026-12-21 RAPIDO 常规促销的[独立只读报告](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)仅覆盖登记的双品牌共用活动。由 [`reviewPromotion`](tools/rapido/promotion/review.mjs) 在已登录的 Ego 商家页面内取数，[本机复查](rapido_readonly.py)核对详细设置和已选商品。该模式只展示固定汇总和 SOP 对照，不读取文件确认版本，整场待核对。未接入正式任务、员工机插件或商家写入。
 
 2026-11-19 五套工具的本机文件归档复用 Core `8f1a9cd` 的文件适配器。配置和补传见下文。
 

@@ -118,6 +118,27 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 字段错误返回 422，例如 `{"error":{"code":"DUPLICATE_CODE","field":"codes[1]"}}` 表示第 2 个货号重复。`tiers[0].value` 表示第 1 档的优惠值。失败时不返回部分标准。格式版本和摘要仅用于核对内容，不能作为已批准活动版本或商家执行回执。
 
+<a id="rapido-standard"></a>
+## RAPIDO 本机标准文件与确认版本
+
+仅[专用工作台](../../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)提供。操作人员须使用已授权的本机会话，RAPIDO 的 `p3-rapido-promotion` 须启用并具备 `view` 和 `execute`。本机确认仅供 P4 复查，不代表平台审批，不提交商家配置。原手工预览仍止于草稿。
+
+下表均为 `/api/p3/v1/rapido/standard/` 下的同源 POST，校验 `Origin` 和 `X-CSRF-Token`，不带查询参数或内容编码。除文件外，正文使用紧凑的 `application/json`，不超过 512 字节。
+
+| 路径后缀 | 正文 | 成功结果 |
+|---|---|---|
+| `current` | `{}` | 当前适用的已确认版本，没有时 `record=null` |
+| `preview` | `application/octet-stream`，原始非空 `.xlsx` 文件，最大 2 MiB | 返回 `PREVIEW`，当前会话只保留本次待确认内容，不落库 |
+| `confirm` | 仅 `version`（正整数）和 `standard_sha256`（64 位小写十六进制） | 按预览引用确认，事务内追加并读回 `CONFIRMED`。相同当前版本和摘要只读回原记录 |
+
+[文件解析](../rapido_file.py)核对「活动标准」「商品清单」两张工作表、模板标记、登记活动身份、档期、档位、参加及排除货号。禁止公式、宏和外部链接。排除情况分别为 `UNKNOWN`、`NONE`、`LIST`，未确认不能按无排除处理。时间按北京时间精确到秒，文本货号保留前导零和大小写。未收到定稿时保留空白模板，不能据实店值生成确认标准。
+
+成功响应含 `mode` 和 `record`。非空记录包含 `state`、`version`、`standard_sha256`、`confirmed_at`（预览为 `null`）、`name`、`kind`、`starts_at`、`ends_at`、`tiers`、`scope`、`code_count`、`exclusion` 和 `excluded_count`。确认引用由服务端校验，不接收页面自报的确认人、状态或完整标准。
+
+[本机 SQLite](../rapido_versions.py) 按实店 `LOCAL` 和演练 `SAMPLE` 分别保存在仓库外的 `rapido-local.sqlite3` 与 `rapido-sample.sqlite3`。表 `standard_versions` 以 `(stream, version)` 为主键，按模式、本机操作人员标识摘要、品牌、店铺、双品牌范围和登记活动区分版本。标准摘要覆盖绑定信息和规范化内容。确认时从第 1 版起递增，变更后须重新预览并确认，旧版保留。读取时复核记录校验值、绑定、状态、版本及标准摘要。只保存确认标准及其元数据，不保存商家快照或商品明细。
+
+请求不符返回 400，登录或权限失效返回 401 或 403，超限返回 413，文件错误返回 422 并提示修正位置。版本冲突或校验失败返回 409，服务不可用返回 503。确认中断先查询 `current` 核对版本和摘要，未查明时不得重发。
+
 <a id="rapido-simulation"></a>
 ## RAPIDO 本地模拟
 
@@ -144,6 +165,6 @@ P4 只接收版本引用，从 Core 取回标准并核对摘要。每条 `review
 
 BAPE 和 ANF/HCO 分别参考 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。表格解析、分类确认及快照采集由来源侧完成。
 
-RAPIDO 仅按常规促销规则生成预览，不读取商家实况。共用 Functions 入口默认关闭。获准环境需按 [P3 运行说明](../README.md) 启用预览并配置同源转发，核对 Core 许可查询可达、应用已登记、品牌已开通及员工拥有对应 P3 应用的 `view`。P4 复查权限不能代替该授权。本地合成测试不代表目标环境已开通。
+RAPIDO 手工预览接口仅按常规促销规则生成草稿，不读取商家实况。共用 Functions 入口默认关闭。获准环境需按 [P3 运行说明](../README.md) 启用预览并配置同源转发，核对 Core 许可查询可达、应用已登记、品牌已开通及员工拥有对应 P3 应用的 `view`。P4 复查权限不能代替该授权。本地合成测试不代表目标环境已开通。
 
 三个预览接口均仅处理本次请求，不落库、不创建后端任务或文件、不写商家后台。正式版本保存和跨域复查仍需另行接入并验收。

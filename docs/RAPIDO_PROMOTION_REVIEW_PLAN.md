@@ -1,14 +1,26 @@
 # RAPIDO 常规促销配置与复查开发规划
 
-在[原有预览](../.srin/tasks/rapido-promo/REQUIREMENTS.md)和[本地模拟](../.srin/tasks/rapido-interfaces/REQUIREMENTS.md)基础上，按[实店只读范围](../.srin/tasks/rapido-readonly/REQUIREMENTS.md)接入一场指定的满件折活动。P4 展示实店快照和常规设置对照。缺少同场 P3 正式确认的档期、优惠阶梯和货号，整场待核对。未接通正式审批或商家写入，未开线上权限，未发布。
+本机候选仅按[实店只读范围](../.srin/tasks/rapido-readonly/REQUIREMENTS.md)核对 RAPIDO 与 BEANPOLE 共用的一场满件折活动。按[文件确认与比对要求](../.srin/tasks/rapido-standard/REQUIREMENTS.md)，本机操作人员在 P3 确认标准后，P4 自动核对同场快照。尚未收到独立定稿，待填项留空，整场待核对。本机确认仅供复查，不代表平台审批。商家后台全程只读，未开线上权限，未发布。
 
 ## 运营从哪里开始
+
+### 本机标准文件与自动比对
+
+1. **尚未收到定稿时**，保留模板预填的活动身份和两品牌共用范围。档期、优惠、商品范围和货号留空，不用实店设置、操作说明中的示例或模拟结果代填。可以直接在「复查工作台 → RAPIDO → 常规促销」查看快照和待核对原因。
+2. **收到独立定稿后**，在「活动标准」填入精确到秒的北京时间、商品范围和排除情况。从第 15 行开始按件数递增连续填写 1 至 100 档，折数填大于 0 且不超过 10 的数字，不加「折」或百分号。排除情况还不清楚时选「未确认」，不能填成「无排除」。
+3. 两品牌合用一张「商品清单」。从第 5 行开始，B 列填参加货号，C 列填排除货号。每列独立连续填写，每格一个文本货号，保留前导零和大小写，两列不得重复。选「全部商品」时 B 列留空，仅选「有排除」时填 C 列。
+4. 在「配置工作台 → RAPIDO → 常规促销」选择填好的 `.xlsx`。按提示修正对应单元格，核对预览中的档期、档位、商品范围、数量及固定设置，再点击带有版本号的确认按钮。仅选择文件或手工预览不会保存版本。内容有变动时重新选择文件并确认。确认中断时先核对当前版本，暂勿重复提交。
+5. 点击「到复查工作台查看自动比对」，核对标准版本、确认时间与快照时间。P4 列出设置差异，分别展示少选、多选和标准排除但实际已选的货号。若商品清单未读全，保留可核实的设置，不据此认定漏选。商家排除清单未单独核验，即使已核项目一致，整场仍待核对。
+
+重新打开 P4 时，系统用当前确认版本核对启动时的同一份快照，不会重新请求商家。活动结束后看到关闭，无法据此判断档期内是否启用。
+
+### 保留的手工预览与独立模式
 
 1. 在原配置工作台选择 RAPIDO，打开常规促销。按本场已确定的活动方案填写配置。参考《RAPIDO常规促销活动配置SOP(1)》中“活动促销配置”的五段说明和五张图，示例里的活动名、日期和优惠数值不带入本场。
 2. 选择满减或满件折，逐档填写门槛和优惠，再选全部商品或指定货号。预览时逐项核对生效时间、开关、阶梯和商品范围。出错时回到对应字段或行修正。任何输入变动都使旧预览失效。
 3. 本地模拟环境中，确认后读回配置，从结果进入原复查工作台，点击“重新取数并复查”。返回配置工作台选择同一活动、修改并确认下一版。在复查工作台选择旧版，重新核对时可看到当前配置与旧版的差异，原核对记录保留。普通预览环境仍止于草稿。
 
-查看实店快照时，直接在专用本地环境打开「复查工作台 → RAPIDO → 常规促销」。先看采集时间，再看档期、阶梯、商品范围和十项常规设置。重新打开仅重读同一份报告。活动结束后看到关闭，无法据此判断档期内是否启用。
+[独立只读报告](#observation)在原复查入口展示固定汇总和十项常规设置。重新打开仅重读同一份报告，不读取文件确认版本。
 
 **沿用** P3 配置工作台、P4 复查工作台、原品牌权限、执行记录和管理中心。RAPIDO 既有调价与促销时段、上架前、上架后、优惠券四类及历史结果全部保留。调价中的促销时间表仍用于原核价流程。
 
@@ -27,13 +39,23 @@
 
 在 Ego 通过“商城 → 活动管理 → 商品促销管理 → 常规促销活动”核对。登录页显示商家主体，无法据此判断单个活动的品牌。负责人已确认本次登记的活动由 RAPIDO 和 BEANPOLE 共用，全部已选商品一起核对。商品名称中的品牌字样仅作线索，不用来筛选货号或判定错配。该确认仅适用于这一场，不读取其他场次详情。
 
+<a id="standard-workbench"></a>
+### 启动本机文件比对
+
+1. Windows 本机需有 Node、`py -3` 及该解释器隔离模式可用的 `openpyxl 3.1.5`。在 `frontend/frontend` 按项目约定运行 `pnpm build`，使用同版本的 `frontend/frontend/dist`。准备仓库外已存在、可写且仅供本人使用的标准目录和空闲端口。不要同时设置 `WORKSTATION_RAPIDO_OBSERVATION` 或 `WORKSTATION_RAPIDO_CORE_FIXTURE`。
+2. 在已授权的 Ego 专用商家列表页调用 [`await startStandardWorkbench(page, scope, directory, port)`](../functions/p4/tools/rapido/promotion/review.mjs)。`page` 是该页，`directory` 为上述目录的绝对路径，`port` 为 1024 至 65534 的整数。`scope` 仅含[本场登记](../functions/p4/tools/rapido/promotion/activities.json)对应的 `rule_id`、`name`、`kind`、`starts_at`、`ends_at`。登记信息用于定位唯一活动。Excel 的预期档期单独填写，时间差异应在复查中展示。
+3. 采集器核对商家主体和唯一记录，在原页面内同源读详情、按需查已选商品、再次读详情。禁止预检、导出、填改表单、启停或保存。商家登录信息留在浏览器，快照通过启动时的私有管道送入本机进程，商家商品明细只在内存中处理。页面不能上传或替换快照，旧汇总文件也不能代替明细。
+4. 启动函数在原页完成一次性授权，返回汇总 `observation`、进程号 `pid` 和端口 `port`。仅在该 Ego 浏览器会话中打开 `http://127.0.0.1:<port>/workspace/workbench-p3` 或 `/workspace/workbench-p4`，选择 RAPIDO。退出登录后原授权失效。再次启动时沿用本人原目录才可读回同场已确认版本。
+
+详见 [P3 文件与版本契约](../functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](../frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](../.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](../.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
+
 <a id="observation"></a>
-### 本地只读报告
+### 独立只读报告
 
 1. 由获授权的本机操作人员在 Ego 专用任务页进入指定商家的常规促销活动列表。调用 [`reviewPromotion(p, scope)`](../functions/p4/tools/rapido/promotion/review.mjs)，其中 `p` 为该页，`scope` 为独立核定的活动编号、名称、类型和起止时间（`rule_id`、`name`、`kind`、`starts_at`、`ends_at`）。五项摘要须与[本场登记](../functions/p4/tools/rapido/promotion/activities.json)一致，且当前列表只匹配一条指定记录。
 2. [采集器](../functions/p4/tools/rapido/promotion/readonly.mjs)在商家页面内同源读取详情，按原样取得的已选编号查询商品，再读一次详情。只查已选商品，不改变表单，不预检、导出或提交配置。登录信息留在浏览器。请求超出指定范围、详情前后变化或商品证据不完整时停止，不出具报告。
 3. 本机 [P4](../functions/p4/rapido_readonly.py) 核对设置和商品，操作人员仅将返回的汇总、内容摘要和脱敏请求记录用 `fs.writeFile` 的 `flag: 'wx'` 写入仓库外的受控新文件。不得存储原网页、会话或商品明细。核验文件并记录其 SHA-256。
-4. 沿用下文的前端构建步骤，在独立终端将 `WORKSTATION_RAPIDO_OBSERVATION` 指向该文件的绝对路径，`WORKSTATION_RAPIDO_OBSERVATION_SHA256` 设为上述小写摘要，`PORTAL_FIXTURE_BASE_PORT=21871`。在仓库根目录运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。不设置 `WORKSTATION_RAPIDO_CORE_FIXTURE`，不加 `--ensure`。仅本机员工入口可[查看报告](../frontend/docs/API_CONTRACT.md#rapido-observation)，工作台不连接商家。
+4. 沿用上文的前端构建步骤，在独立终端将 `WORKSTATION_RAPIDO_OBSERVATION` 指向该文件的绝对路径，`WORKSTATION_RAPIDO_OBSERVATION_SHA256` 设为上述小写摘要，`PORTAL_FIXTURE_BASE_PORT=21871`。在仓库根目录运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。不设置 `WORKSTATION_RAPIDO_CORE_FIXTURE` 或 `WORKSTATION_RAPIDO_STANDARD_DIR`，不加 `--ensure`。仅本机员工入口可[查看报告](../frontend/docs/API_CONTRACT.md#rapido-observation)，工作台不连接商家。
 
 ### 已核实的页面与接口
 
@@ -71,13 +93,13 @@ P3 校验全部输入，按统一格式生成标准内容、版本和 `standard_
 
 ### 二、确认并保存不可变版本
 
-本地已接入 Core 测试版保存和审计。正式使用前仍需接入授权环境的持久化、审批权限、留档和回执。P3 在确认时按原输入重新校验摘要，绑定品牌、店铺、本场活动、版本、确认人和时间。内容修改须产生新版本并重新确认，旧任务仍指向原版。保存结果不明时先按原操作查询，避免重复写入。
+本机文件模式在 SQLite 追加并读回标准，原模拟商城由 Core 测试版临时保存和审计。正式使用前仍需接入授权环境的持久化、审批权限、留档和回执。P3 在确认时按原输入重新校验摘要，绑定品牌、店铺、本场活动、版本、确认人和时间。内容修改须产生新版本并重新确认，旧任务仍指向原版。保存结果不明时先按原操作查询，避免重复写入。
 
 [通用任务范围](../backend/internal/core/task_workspace_scope.go)目前不直接提供 RAPIDO P3 版本库。新增保存与按版本读取契约须独立于只读预览，确认时处理并发版本冲突。P4 只接收授权引用，服务端从 P3 取得不可变内容，禁止客户端自报批准。若后续另行授权写店，先以隔离环境验证创建、更新、重复提交、结果未知与读回，再按批准版本执行并记录商家活动标识。商家写入失败不改变标准，禁止以重复创建代替核实。
 
 ### 三、按已确认标准复查
 
-[本地模拟](../frontend/frontend/src/workspace/RapidoPromotionReview.tsx)支持按版本核对。[实店只读报告](../frontend/frontend/src/workspace/RapidoObservation.tsx)将 SOP 常规设置与实读值逐项对照，排除项尚未单独核验。不能用模拟版本或 SOP 示例判断实店漏配、错配。正式接入时须复核本人权限、品牌、店铺、活动身份、批准状态和内容摘要，拒绝草稿、跨店引用、被替换的内容和仅凭同名匹配的活动。固定版本后再独立读取商家实际配置，禁止用实采值反填标准。
+[本机文件比对](#standard-workbench)自动使用适用的最新确认版。[本地模拟](../frontend/frontend/src/workspace/RapidoPromotionReview.tsx)支持按版本核对。[独立只读报告](../frontend/frontend/src/workspace/RapidoObservation.tsx)将 SOP 常规设置与实读值逐项对照，排除项尚未单独核验。不能用模拟版本或 SOP 示例判断实店漏配、错配。正式接入时须复核本人权限、品牌、店铺、活动身份、批准状态和内容摘要，拒绝草稿、跨店引用、被替换的内容和仅凭同名匹配的活动。固定版本后再独立读取商家实际配置，禁止用实采值反填标准。
 
 正式接入后，复用现有 P4 任务编号串联采集、计算、归档和结果读回。需要本人登录态时，在获准的浏览器内完成只读采集，只回传本场必要证据。现有优惠券采集器和 AF/HCO 插件均未覆盖本场促销。员工机派发方式与正式授权仍待核实，登录信息留在本机，核对和结论统一由 P4 服务端完成。
 

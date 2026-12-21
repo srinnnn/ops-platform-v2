@@ -25,6 +25,15 @@
 .rp-observation thead th {font-weight:600;color:var(--dw-muted);background:var(--dw-bg)}
 .rp-observation tbody th {font-weight:500}
 .rp-observation-attention td:last-child {font-weight:620}
+.rp-standard {grid-template-columns:minmax(0,1fr)}
+.rp-standard .rp-note {margin-top:4px}
+.rp-standard .rp-actions .rp-cancel {border:1px solid var(--dw-border);background:var(--dw-white);color:var(--dw-ink)}
+.rp-standard .rp-actions .rp-cancel:hover:not(:disabled) {background:var(--dw-bg);color:var(--dw-ink)}
+.rp-standard details .rp-promotion {padding:16px 0 0;border:0;box-shadow:none}
+.rp-comparison table {table-layout:fixed;margin-top:16px}
+.rp-comparison summary {padding:6px 0;cursor:pointer;color:var(--dw-link)}
+.rp-comparison details p {max-height:12rem;overflow:auto;padding:8px;background:var(--dw-bg)}
+.rp-comparison details + p {margin-top:4px;color:var(--dw-muted)}
 @container (max-width:800px) {
   .rp-observation-body {grid-template-columns:minmax(0,1fr);gap:16px}
 }

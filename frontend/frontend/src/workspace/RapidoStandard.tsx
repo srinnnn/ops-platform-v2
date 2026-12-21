@@ -1,0 +1,189 @@
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Link} from 'react-router-dom';
+import {rapidoBrand} from './rapidoPromotionApi';
+import {localTime} from './rapidoVersions';
+import {describeExclusion,describePeriod,describeScope,describeTiers,StandardError,standardRequest,
+  type StandardMode,type StandardRecord} from './rapidoStandardApi';
+import './rapido-observation.css';
+
+function sameVersion(r:StandardRecord|null,preview:StandardRecord) {
+  return !!r && r.state==='CONFIRMED' && r.version===preview.version &&
+    r.standard_sha256===preview.standard_sha256 && r.name===preview.name && r.kind===preview.kind &&
+    r.starts_at===preview.starts_at && r.ends_at===preview.ends_at && r.scope===preview.scope &&
+    r.code_count===preview.code_count && r.exclusion===preview.exclusion && r.excluded_count===preview.excluded_count &&
+    r.tiers.length===preview.tiers.length && r.tiers.every((tier,index)=>
+      tier.threshold===preview.tiers[index].threshold&&tier.value===preview.tiers[index].value);
+}
+
+export function StandardSettings({confirmed=false}:{confirmed?:boolean}) {
+  return <div className="rp-rules">
+    {confirmed&&<p>确认标准包含以下固定设置。</p>}
+    <p>活动设为开启，档期内每天全天生效。全体会员参加，可用优惠券。</p>
+    <p>不使用积分、现金券、红包和余额，不按商品原价计算。特殊规则需另行核对。</p>
+  </div>;
+}
+
+function Summary({record:r}:{record:StandardRecord}) {
+  return <section className="rp-result" aria-label={r.state==='PREVIEW'?'文件预览':'当前确认版本'}>
+    <h4>{r.name} · {r.state==='PREVIEW'?'待确认':'已确认'}第 {r.version} 版</h4>
+    <p>{describePeriod(r)}</p>
+    <p>{describeTiers(r)}</p>
+    <p>{describeScope(r)}，{describeExclusion(r)}</p>
+    <StandardSettings confirmed/>
+    {r.confirmed_at && <>
+      <p>确认于 {localTime(r.confirmed_at)}（北京时间）</p>
+      <Link to={'/workspace/workbench-p4?brand_id='+rapidoBrand}>到复查工作台查看自动比对</Link>
+    </>}
+  </section>;
+}
+
+const unavailable='暂时无法读取当前版本，请稍后重新核对。';
+const uncertain='确认结果待核实，请先核对当前版本，暂勿重复提交。';
+const message=(e:unknown,fallback:string)=>e instanceof StandardError ? e.message : fallback;
+const denied=(e:unknown)=>e instanceof StandardError && [401,403].includes(e.status);
+
+export default function RapidoStandard({mode,children}:{mode:StandardMode;children:ReactNode}) {
+  const [current,setCurrent]=useState<StandardRecord|null>(null);
+  const [preview,setPreview]=useState<StandardRecord|null>(null);
+  const [busy,setBusy]=useState('正在读取当前版本…');
+  const [error,setError]=useState('');
+  const [unchanged,setUnchanged]=useState(false);
+  const [blocked,setBlocked]=useState(false);
+  const pending=useRef<AbortController|null>(null);
+  const confirmation=useRef<StandardRecord|null>(null);
+  const input=useRef<HTMLInputElement>(null);
+
+  function clearPreview(){
+    setPreview(null);
+    if(input.current)input.current.value='';
+  }
+
+  async function readCurrent() {
+    const c=new AbortController();
+    pending.current=c;
+    const expected=confirmation.current;
+    setBusy(expected?'正在查询确认结果…':'正在读取当前版本…');
+    setCurrent(null);
+    setError('');
+    try{
+      const result=await standardRequest(mode,{action:'current'},c.signal);
+      if(c.signal.aborted)return;
+      if(expected&&!sameVersion(result,expected)){
+        if(!result || result.version<expected.version){
+          setError(uncertain);
+          setBlocked(true);
+          return;
+        }
+        setError('当前版本和本次预览不符，请核对后重新选择文件。');
+      }
+      confirmation.current=null;
+      setCurrent(result);
+      setBlocked(false);
+    }catch(e){
+      if(c.signal.aborted)return;
+      setBlocked(true);
+      setError(message(e,expected?uncertain:unavailable));
+    }finally{
+      if(pending.current===c){pending.current=null;setBusy('');}
+    }
+  }
+
+  useEffect(()=>{
+    void readCurrent();
+    return ()=>{pending.current?.abort();pending.current=null;};
+  },[mode]);
+
+  async function select(file?:File){
+    if(blocked||confirmation.current)return;
+    pending.current?.abort();
+    pending.current=null;
+    setBusy('');
+    setPreview(null);
+    setUnchanged(false);
+    setError('');
+    if(!file)return;
+    if(!/\.xlsx$/i.test(file.name)||!file.size||file.size>2*1024*1024){
+      clearPreview();
+      setError('请选择不超过 2 MB 的非空 .xlsx 标准文件。');
+      return;
+    }
+    const c=new AbortController();
+    pending.current=c;
+    setBusy('正在核对标准文件…');
+    try{
+      const r=await standardRequest(mode,{action:'preview',file},c.signal);
+      if(c.signal.aborted)return;
+      if(r&&sameVersion(current,r)){
+        clearPreview();
+        setUnchanged(true);
+      }else setPreview(r);
+    }catch(e){
+      if(c.signal.aborted)return;
+      clearPreview();
+      if(denied(e)){setCurrent(null);setBlocked(true);}
+      setError(message(e,'暂时无法预览，请稍后重新选择文件。'));
+    }finally{
+      if(pending.current===c){pending.current=null;setBusy('');}
+    }
+  }
+
+  async function confirm(){
+    if(!preview||pending.current||blocked||confirmation.current)return;
+    const c=new AbortController();
+    pending.current=c;
+    confirmation.current=preview;
+    setBusy('正在确认复查标准…');
+    setError('');
+    try{
+      const result=await standardRequest(mode,{action:'confirm',record:preview},c.signal);
+      if(c.signal.aborted)return;
+      if(!sameVersion(result,preview))throw new Error();
+      confirmation.current=null;
+      setCurrent(result);
+      clearPreview();
+    }catch(e){
+      if(c.signal.aborted)return;
+      clearPreview();
+      if(denied(e)||e instanceof StandardError && [409,422].includes(e.status)){
+        confirmation.current=null;
+        setCurrent(null);
+        setBlocked(true);
+        setError(message(e,unavailable));
+      }else await readCurrent();
+    }finally{
+      if(pending.current===c){pending.current=null;setBusy('');}
+    }
+  }
+
+  return <section className="rp-promotion rp-standard dw-surface" aria-label="常规促销复查标准">
+    <div>
+      <h4>{mode==='SAMPLE'?'本地模拟 · 仅供演练':'本机复查标准'} · RAPIDO 与 BEANPOLE 共用</h4>
+      <p className="rp-note">{mode==='SAMPLE'?'只接收模拟样例，结果不用于实店。':'请按独立定稿填写标准文件。'}确认后仅用于本机复查，不会修改商家配置。</p>
+    </div>
+    {current&&!preview&&<Summary record={current}/>}
+    {!blocked&&<label>
+      {current?'选择新版标准文件':'选择复查标准文件'}（.xlsx）
+      <input type="file" ref={input} accept=".xlsx" disabled={!!busy} onChange={e=>void select(e.target.files?.[0])}/>
+    </label>}
+    {busy&&<p role="status">{busy}</p>}
+    {unchanged&&<p role="status">文件与当前已确认标准相同，无需再次确认。</p>}
+    {error&&<p role="alert">{error}</p>}
+    {blocked&&!busy&&<div className="rp-actions">
+      <button type="button" className="dw-button" onClick={()=>void readCurrent()}>核对当前版本</button>
+    </div>}
+    {preview&&<>
+      <Summary record={preview}/>
+      <div className="rp-actions">
+        <button type="button" className="dw-button" disabled={!!busy} onClick={()=>void confirm()}>
+          {mode==='SAMPLE'?'模拟确认':'确认'}第 {preview.version} 版复查标准
+        </button>
+        <button type="button" className="dw-button rp-cancel" disabled={!!busy} onClick={clearPreview}>取消预览</button>
+        <span>{current?'确认后将按新版自动比对。':'请核对档期、阶梯和货号数量。'}</span>
+      </div>
+    </>}
+    {!preview&&!blocked&&<details>
+      <summary>手工预览草稿（不保存为确认版本）</summary>
+      {children}
+    </details>}
+  </section>;
+}

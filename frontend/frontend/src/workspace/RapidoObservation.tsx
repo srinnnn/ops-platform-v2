@@ -2,12 +2,18 @@ import {useEffect,useState} from 'react';
 import {csrfValue} from '../api/http.js';
 import type {Promotion} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
+import {describeExclusion,describePeriod,describeScope,describeTiers,validComparison,validTiers,
+  type Comparison,type StandardMode} from './rapidoStandardApi';
 import './rapido-observation.css';
 
-type Observation = Omit<Promotion,'codes'> & {
-  source:'MERCHANT_READ_ONLY'; outcome:'UNKNOWN'; captured_at:string; rule_id:string;
+type ProductTotals<T>={selected_count:T;unique_codes:T;rapido_titles:T;beanpole_titles:T};
+type Products=({selection_issue?:never} & ProductTotals<number>) |
+  ({selection_issue:string;mode:StandardMode;scope:'SELECTED'} & ProductTotals<null>);
+
+type Observation = Omit<Promotion,'codes'> & Products & {
+  source:'MERCHANT_READ_ONLY'|'SAMPLE_READ_ONLY'; outcome:'UNKNOWN'; captured_at:string; rule_id:string;
+  mode?:StandardMode; comparison?:Comparison|null;
   coverage:'RAPIDO_BEANPOLE'|'UNCONFIRMED';
-  selected_count:number; unique_codes:number; rapido_titles:number; beanpole_titles:number;
   checks:{label:string;expected:string;actual:string;matched:boolean}[];
 };
 
@@ -19,7 +25,7 @@ const settings=new Map([
 ]);
 
 function validUTC(time:string) {
-  return typeof time==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(time) &&
+  return typeof time==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/.test(time) &&
     Number.isFinite(Date.parse(time)) && new Date(time).toISOString().slice(0,19)===time.slice(0,19);
 }
 
@@ -27,55 +33,89 @@ function validBeijing(time:string) {
   return typeof time==='string' && time.length===19 && time[10]===' ' && validUTC(time.replace(' ','T')+'Z');
 }
 
-function validTiers({kind,tiers}:Observation) {
-  if(!Array.isArray(tiers) || !tiers.length || !['AMOUNT_OFF','QUANTITY_DISCOUNT'].includes(kind))return false;
-  const amount=/^\d{1,12}(?:\.\d{1,2})?$/;
-  return tiers.every((tier,i)=>{
-    if(typeof tier?.threshold!=='string' || typeof tier.value!=='string')return false;
-    const threshold=Number(tier.threshold),value=Number(tier.value);
-    if(!Number.isFinite(threshold) || threshold<=(i===0?0:Number(tiers[i-1].threshold)) || !(value>0))return false;
-    return kind==='AMOUNT_OFF'
-      ? amount.test(tier.threshold) && amount.test(tier.value) && value<=threshold
-      : /^\d+$/.test(tier.threshold) && /^\d+(?:\.\d+)?$/.test(tier.value) && value<=10;
-  });
-}
-
 function validProducts(r:Observation) {
+  if(r.selection_issue!==undefined){
+    return !!r.mode && r.scope==='SELECTED' && typeof r.selection_issue==='string' && !!r.selection_issue.trim() &&
+      [r.selected_count,r.unique_codes,r.rapido_titles,r.beanpole_titles].every(total=>total===null);
+  }
   const n=r.selected_count;
   return Number.isSafeInteger(n) && r.unique_codes===n &&
     ((r.scope==='ALL' && n===0) || (r.scope==='SELECTED' && n>0)) &&
     [r.rapido_titles,r.beanpole_titles].every(total=>Number.isSafeInteger(total)&&total>=0&&total<=n);
 }
 
-function validReport(data:unknown):data is Observation {
+function validReport(data:unknown,mode?:StandardMode):data is Observation {
   const r=data as Observation;
-  if(r?.source!=='MERCHANT_READ_ONLY' || r.outcome!=='UNKNOWN' || 'simulation' in r ||
+  if(r?.source!==(mode==='SAMPLE'?'SAMPLE_READ_ONLY':'MERCHANT_READ_ONLY') || r.mode!==mode ||
+    r.outcome!=='UNKNOWN' || 'simulation' in r ||
     !['RAPIDO_BEANPOLE','UNCONFIRMED'].includes(r.coverage) ||
     typeof r.rule_id!=='string' || !/^[1-9]\d*$/.test(r.rule_id) || typeof r.name!=='string' || !r.name.trim() ||
     !validUTC(r.captured_at) || !validBeijing(r.starts_at) || !validBeijing(r.ends_at) || r.starts_at>=r.ends_at ||
     !validProducts(r) || !validTiers(r))return false;
+  if(mode===undefined ? r.comparison!==undefined :
+      r.coverage!=='RAPIDO_BEANPOLE' || (r.comparison!==null && (!r.comparison || !validComparison(r.comparison,r))))return false;
   return Array.isArray(r.checks) && r.checks.length===settings.size && r.checks.every(check=>{
     const values=settings.get(check?.label);
     return values?.includes(check.expected) && values.includes(check.actual) && check.matched===(check.actual===check.expected);
   }) && new Set(r.checks.map(check=>check.label)).size===settings.size;
 }
 
-async function readReport(signal:AbortSignal):Promise<Observation|string> {
+async function readReport(signal:AbortSignal,mode?:StandardMode):Promise<Observation|string> {
   const csrf=csrfValue();
-  if(!csrf)return '请重新登录后查看实店只读报告。';
+  const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
+  if(!csrf)return '请重新登录后查看'+label+'。';
   const response=await fetch('/api/p4/v1/rapido/promotion-observation',{
     method:'POST',mode:'same-origin',credentials:'same-origin',cache:'no-store',redirect:'error',signal,
     headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}',
   });
   if(response.status===401 && !signal.aborted)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
-  if([401,403].includes(response.status))return '当前账号无法查看实店只读报告，请核对登录状态和品牌权限。';
-  if(response.status!==200)return '暂时无法读取实店只读报告，请稍后重新打开复查工作台。';
+  if([401,403].includes(response.status))return '当前账号无法查看'+label+'，请核对登录状态和品牌权限。';
+  if(response.status!==200)return '暂时无法读取'+label+'，请稍后重新打开复查工作台。';
   const data=await response.json().catch(()=>null);
-  return validReport(data)?data:'实店只读报告不完整或内容异常，请核实采集结果后重新打开工作台。';
+  return validReport(data,mode)?data:label+'不完整或内容异常，请核实采集结果后重新打开工作台。';
 }
 
 const beijingTime=(time:string)=>Date.parse(time.replace(' ','T')+'+08:00');
 const count=(n:number)=>n.toLocaleString('zh-CN');
+
+function Codes({label,codes}:{label:string;codes:string[]}) {
+  if(!codes.length)return null;
+  return <details>
+    <summary>{label} · {count(codes.length)} 个货号</summary>
+    <p tabIndex={0}>{codes.join('，')}</p>
+  </details>;
+}
+
+function ComparisonResult({comparison:c,sample,productsKnown}:{comparison:Comparison;sample:boolean;productsKnown:boolean}) {
+  const r=c.record;
+  const hasDifferences=c.differences.length+c.missing_codes.length+c.extra_codes.length+c.excluded_selected.length>0;
+  return <section className="rp-comparison" aria-label="确认标准自动比对">
+    <div className="rp-observation-pending">
+      <strong>{hasDifferences?'发现差异，整场待核对':'整场待核对'}</strong>
+      {c.issues.map((issue,i)=><p key={i}>{issue}</p>)}
+      {!c.issues.length&&<p>请进一步核实排除范围和活动期间的实际设置。</p>}
+    </div>
+    <h4>{sample?'模拟确认':'本机确认'}标准 · 第 {r.version} 版</h4>
+    <p>确认于 {localTime(r.confirmed_at!)}（北京时间）</p>
+    <p>{describePeriod(r)}</p>
+    <p>{describeTiers(r)}</p>
+    {productsKnown&&<p>{describeScope(r)}，{describeExclusion(r)}</p>}
+    {!!c.differences.length&&<table>
+      <caption>设置差异 · {count(c.differences.length)} 项</caption>
+      <thead><tr><th scope="col">核对项</th><th scope="col">确认标准</th><th scope="col">{sample?'模拟快照':'实店快照'}</th></tr></thead>
+      <tbody>{c.differences.map((d,i)=><tr key={i}>
+        <th scope="row">{d.field}</th><td>{d.expected}</td><td>{d.actual}</td>
+      </tr>)}</tbody>
+    </table>}
+    {(c.missing_codes.length>0||c.extra_codes.length>0||c.excluded_selected.length>0)&&<>
+      <h4>已选清单差异</h4>
+      <Codes label="标准有，快照未选" codes={c.missing_codes}/>
+      <Codes label="快照已选，标准没有" codes={c.extra_codes}/>
+      <Codes label="标准列为排除，快照已选" codes={c.excluded_selected}/>
+      <p>请结合排除规则核实，不能仅凭清单差异判断漏配。</p>
+    </>}
+  </section>;
+}
 
 function Report({report:r}:{report:Observation}) {
   const captured=Date.parse(r.captured_at);
@@ -83,36 +123,40 @@ function Report({report:r}:{report:Observation}) {
   const period=ended?'已结束':captured<beijingTime(r.starts_at)?'尚未开始':'处于档期内';
   const attention=r.checks.filter(c=>!c.matched).length;
   const closed=r.checks.some(c=>c.label==='活动启用' && c.actual==='关闭');
+  const sample=r.mode==='SAMPLE';
   return <>
     <header>
-      <h3>实店只读 · {r.name}</h3>
+      <h3>{sample?'本地模拟 · 仅供演练':'实店只读'} · {r.name}</h3>
       <p>仅展示本次快照 · 采集于 <time dateTime={r.captured_at}>{localTime(r.captured_at)}</time>（北京时间）</p>
     </header>
     <div className="rp-observation-body">
       <div>
-        <div className="rp-observation-pending">
+        {r.comparison ? <ComparisonResult comparison={r.comparison} sample={sample} productsKnown={r.selection_issue===undefined}/> : <div className="rp-observation-pending">
           <strong>整场待核对</strong>
           <p>缺少配置工作台（P3）独立确认的同场活动版本，无法判断档期和优惠阶梯是否正确、商品是否漏配。</p>
-        </div>
-        <h4>活动档期 · 采集时{period}</h4>
+          {r.mode&&<p>请到配置工作台选择{sample?'模拟样例':'定稿文件'}并确认标准，再打开本页自动比对。</p>}
+        </div>}
+        <h4>{r.comparison&&(sample?'模拟快照 · ':'实店快照 · ')}活动档期 · 采集时{period}</h4>
         <p>{r.starts_at} 至 {r.ends_at}（北京时间）</p>
-        {ended && closed && <p>采集时活动已关闭，无法据此判断活动期间是否开启。</p>}
+        {ended && closed && !r.comparison &&
+          <p>采集时活动已关闭，无法据此判断活动期间是否开启。</p>}
         <h4>{r.kind==='AMOUNT_OFF'?'满减':'满件折'}</h4>
-        <p>{r.tiers.map(t=>r.kind==='AMOUNT_OFF'?'满 '+t.threshold+' 元减 '+t.value+' 元':'满 '+t.threshold+' 件打 '+t.value+' 折').join('，')}</p>
+        <p>{describeTiers(r)}</p>
         <h4>参与商品</h4>
         {r.coverage==='RAPIDO_BEANPOLE'
-          ? <p>RAPIDO 与 BEANPOLE 共用活动。{r.scope==='SELECTED'?'全部已选商品一起核对。':''}</p>
+          ? <p>RAPIDO 与 BEANPOLE 共用活动。{r.scope==='SELECTED'&&!r.selection_issue?'全部已选商品一起核对。':''}</p>
           : <p>活动的品牌归属待核实，仅展示本场活动汇总。</p>}
-        {r.scope==='ALL'?<p>全部商品，未指定货号。</p>:<>
+        {r.selection_issue!==undefined?<p className="rp-observation-pending">{r.selection_issue}</p>:
+          r.scope==='ALL'?<p>全部商品，未指定货号。</p>:<>
           <p>已选 {count(r.selected_count)} 件商品，唯一货号 {count(r.unique_codes)} 个。</p>
           <p>活动详情的已选编号、查询返回编号和商品列表行已逐一核对，三方一致。</p>
           <p>商品名称中出现 RAPIDO 的有 {count(r.rapido_titles)} 件，出现 BEANPOLE 的有 {count(r.beanpole_titles)} 件。名称仅作线索，不据此判定品牌或筛选货号。</p>
         </>}
-        <p>排除项尚未单独核验。</p>
+        {!r.comparison&&<p>排除项尚未单独核验。</p>}
       </div>
       <table>
         <caption>常规设置核对 · {r.checks.length} 项中 {attention} 项需关注</caption>
-        <thead><tr><th scope="col">核对项</th><th scope="col">SOP 参考</th><th scope="col">实店快照</th><th scope="col">对照结果</th></tr></thead>
+        <thead><tr><th scope="col">核对项</th><th scope="col">SOP 参考</th><th scope="col">{sample?'模拟快照':'实店快照'}</th><th scope="col">对照结果</th></tr></thead>
         <tbody>{r.checks.map(c=><tr key={c.label} className={c.matched?undefined:'rp-observation-attention'}>
           <th scope="row">{c.label}</th><td>{c.expected}</td><td>{c.actual}</td><td>{c.matched?'一致':'需关注'}</td>
         </tr>)}</tbody>
@@ -121,22 +165,23 @@ function Report({report:r}:{report:Observation}) {
   </>;
 }
 
-export default function RapidoObservation(){
+export default function RapidoObservation({mode}:{mode?:StandardMode}){
   const [result,setResult]=useState<Observation|string>();
+  const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
   useEffect(()=>{
     const controller=new AbortController();
     const timer=window.setTimeout(()=>{
       controller.abort();
-      setResult('读取实店只读报告超时，请稍后重新打开复查工作台。');
+      setResult('读取'+label+'超时，请稍后重新打开复查工作台。');
     },10000);
-    readReport(controller.signal).catch(()=>'无法连接本地服务，请稍后重新打开复查工作台。').then(value=>{
+    readReport(controller.signal,mode).catch(()=>'无法连接本地服务，请稍后重新打开复查工作台。').then(value=>{
       clearTimeout(timer);
       if(!controller.signal.aborted)setResult(value);
     });
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[]);
-  return <section className="rp-observation dw-surface" aria-label="常规促销实店只读报告">
-    {!result?<p role="status">正在读取实店只读报告…</p>:
+  },[mode,label]);
+  return <section className="rp-observation dw-surface" aria-label={'常规促销'+label}>
+    {!result?<p role="status">正在读取{label}…</p>:
       typeof result==='string'?<p role="alert">{result}</p>:<Report report={result}/>}
   </section>;
 }

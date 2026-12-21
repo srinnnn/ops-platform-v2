@@ -136,7 +136,7 @@ def _selection(scope, raw_ids, selection):
     return sorted(codes), rapido, beanpole
 
 
-def _read(scope, packet):
+def _read(scope, packet, *, selection_errors=None):
     _shape(scope, {"rule_id", "name", "starts_at", "ends_at", "kind"}, _SCOPE_ERROR)
     _require(all(isinstance(v, str) for v in scope.values()) and _ID.fullmatch(scope["rule_id"])
              and scope["kind"] in _KINDS, _SCOPE_ERROR)
@@ -174,19 +174,27 @@ def _read(scope, packet):
     labels = promotion._fields(actual, "读回配置", issues)
     _require(not issues, _SCOPE_ERROR)
     actual["tiers"] = _tiers(controls, actual["kind"])
-    actual["codes"], rapido, beanpole = _selection(goods, raw_ids, packet["selection"])
+    try:
+        actual["codes"], rapido, beanpole = _selection(goods, raw_ids, packet["selection"])
+    except CaptureError as exc:
+        if selection_errors is None or goods != "SELECTED" or packet["selection"] is None:
+            raise
+        selection_errors.append(str(exc))
+        actual["codes"] = rapido = beanpole = None
     return actual, labels, rapido, beanpole
 
 
-def inspect_capture(scope, packet):
+def inspect_capture(scope, packet, *, allow_partial=False):
     """Only report facts for a caller-bound target. SOP checks cannot confirm a promotion."""
-    actual, labels, rapido, beanpole = _read(scope, packet)
+    errors = [] if allow_partial else None
+    actual, labels, rapido, beanpole = _read(scope, packet, selection_errors=errors)
     checks = [
         {"label": label, "expected": expected, "actual": labels[label], "matched": labels[label] == expected}
         for label, expected in _SOP.items()
     ]
-    count = len(actual["codes"])
+    count = None if errors else len(actual["codes"])
     return {
+        **({"selection_issue": errors[0]} if errors else {}),
         **scope, "tiers": actual["tiers"], "scope": actual["scope"], "selected_count": count,
         "unique_codes": count, "rapido_titles": rapido, "beanpole_titles": beanpole,
         "checks": checks, "outcome": "UNKNOWN",

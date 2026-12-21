@@ -1,4 +1,4 @@
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {readRegistered} from './readonly.mjs';
 
@@ -23,12 +23,13 @@ export function checkTrace(events, scope, selected) {
   });
 }
 
-function inspect(data) {
+function inspect(data,workstation) {
   const windows = process.platform === 'win32';
   const script = fileURLToPath(new URL('./inspect_promotion.py', import.meta.url));
   return new Promise((resolve, reject) => {
     const failure = () => reject(new Error('未能完成本机复查，未生成活动结果。'));
-    const child = execFile(windows ? 'py' : 'python3', [...(windows ? ['-3'] : []),'-I','-B','-X','utf8',script],
+    const child = execFile(windows ? 'py' : 'python3', [...(windows ? ['-3'] : []),'-I','-B','-X','utf8',script,
+      ...(workstation?['--workstation']:[])],
       {windowsHide:true,timeout:30000}, (error, stdout) => {
         if (error) return failure();
         try {
@@ -46,10 +47,61 @@ function inspect(data) {
 
 // Only an operator can supply the target. There is no inbound HTTP service
 // or page-supplied scope. P4 checks the independent shared-brand registration.
-export async function reviewPromotion(page, scope) {
+async function collect(page, scope, workstation=false) {
   const {packet} = await readRegistered(page,scope).catch(stop);
   if (await page.url() !== merchant) stop();
   const requests = checkTrace(await page.events(), scope, packet.selection !== null);
-  const observed = await inspect({scope,packet});
-  return {...observed, requests};
+  const observed = await inspect({scope,packet},workstation);
+  return {mode:'LOCAL',scope,packet,observation:{...observed, requests}};
+}
+
+export async function reviewPromotion(page,scope) {
+  return (await collect(page,scope)).observation;
+}
+
+// The existing preview can only receive this capture once over its private startup pipe.
+// It has neither a merchant session nor a route to upload a replacement capture.
+export async function startStandardWorkbench(page,scope,directory,port) {
+  if (!Number.isInteger(port) || port<1024 || port>65534) stop();
+  const seed=await collect(page,scope,true);
+  const cwd=fileURLToPath(new URL('../../../../../',import.meta.url));
+  const child=spawn('node',['frontend/tools/workstation-preview/workstation-preview.mjs','frontend/frontend/dist'],{
+    cwd,windowsHide:true,detached:true,stdio:['pipe','ignore','ignore','ipc'],
+    env:{...process.env,WORKSTATION_RAPIDO_STANDARD_DIR:directory,PORTAL_FIXTURE_BASE_PORT:String(port)},
+  });
+  const grant=await new Promise((resolve,reject)=>{
+    const fail=()=>{
+      clearTimeout(timer);
+      child.kill();
+      reject(new Error('未能启动独立工作台，请核对本地目录和端口。'));
+    };
+    const timer=setTimeout(fail,30000);
+    child.once('error',fail).once('exit',fail);
+    child.stdin.once('error',fail);
+    child.once('message',data=>{
+      if(data?.mode!=='LOCAL'||data.port!==port||!data.handoff)return fail();
+      clearTimeout(timer);
+      child.off('exit',fail);
+      child.disconnect();
+      child.unref();
+      resolve(data.handoff);
+    });
+    child.stdin.end(JSON.stringify(seed));
+  });
+  const origin='http://127.0.0.1:'+port;
+  try{
+    await page.goto(origin+'/__rapido/start');
+    if(await page.url()!==origin+'/__rapido/start')stop();
+    const status=await page.evaluate(async ({origin,grant})=>{
+      if(location.origin!==origin||location.pathname!=='/__rapido/start')return 0;
+      const r=await fetch('/__rapido/start',{method:'POST',mode:'same-origin',credentials:'same-origin',
+        cache:'no-store',redirect:'error',headers:{'X-Rapido-Handoff':grant}});
+      return r.status;
+    },{origin,grant});
+    if(status!==204)stop();
+  }catch{
+    child.kill();
+    throw new Error('本机工作台未取得授权，请检查浏览器会话。');
+  }
+  return {observation:seed.observation,pid:child.pid,port};
 }

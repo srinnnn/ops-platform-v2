@@ -3,6 +3,8 @@ import {Link} from 'react-router-dom';
 import {previewPromotion, rapidoBrand, type Draft, type Promotion, type PromotionBuffer} from './rapidoPromotionApi';
 import {configurationText,confirmVersion,localTime,optionKey,readVersion,versions,UncertainConfirmation,type Version} from './rapidoVersions';
 import './rapido-promotion.css';
+import RapidoStandard, {StandardSettings} from './RapidoStandard';
+import type {StandardMode} from './rapidoStandardApi';
 
 function beijing(value:string) {
   return value.replace(/\.0+$/,'')+(value.length===16?':00':'')+'+08:00';
@@ -34,7 +36,15 @@ function DraftResult({draft}:{draft:Draft}) {
 
 type Inputs=NonNullable<PromotionBuffer['current']>;
 const blank=(revision:number):Inputs=>({revision,name:'',start:'',end:'',tiers:'',codes:'',kind:'AMOUNT_OFF',scope:''});
-export default function RapidoPromotion({buffer,revision,simulation=false}:{buffer?:PromotionBuffer;revision:number;simulation?:boolean}) {
+type ManualProps={buffer?:PromotionBuffer;revision:number;simulation?:boolean};
+
+export default function RapidoPromotion({standardMode,...props}:ManualProps & {standardMode?:StandardMode}) {
+  return standardMode
+    ? <RapidoStandard mode={standardMode}><ManualPromotion {...props}/></RapidoStandard>
+    : <ManualPromotion {...props}/>;
+}
+
+function ManualPromotion({buffer,revision,simulation=false}:ManualProps) {
   const [fields,setFields]=useState<Inputs>(()=>buffer?.current?.revision===revision ? buffer.current : blank(revision));
   const {kind,scope}=fields;
   const [draft,setDraft]=useState<Draft>();
@@ -189,10 +199,7 @@ export default function RapidoPromotion({buffer,revision,simulation=false}:{buff
         {simulation&&scope==='SELECTED'&&<small>可用测试货号为 0012、A010、AB123、B009 和 S00001 至 S12000。</small>}
       </div>
     </fieldset>
-    <div className="rp-rules">
-      <p>活动设为开启，档期内每天全天生效。全体会员参加，可用优惠券。</p>
-      <p>不使用积分、现金券、红包和余额，不按商品原价计算。特殊规则需另行核对。</p>
-    </div>
+    <StandardSettings/>
     {!saved&&!(simulation&&draft)&&<div className="rp-actions">
       <button type="submit" className="dw-button" disabled={busy||loading||(stale&&!unavailable)}>{loading?'正在读取…':unavailable?'重新读取版本':busy?'正在核对…':'预览复查标准'}</button>
       <span>仅生成草稿，不会修改商城活动。</span>

@@ -115,14 +115,14 @@ async function capturePromotion(scope) {
     let rapido_titles = 0, beanpole_titles = 0;
     const rows = items.map(el => {
       const item = el.closest('li');
-      check(item && !el.disabled && el.type === 'checkbox' && el.value === el.getAttribute('goods_id') &&
-        item.querySelectorAll('[name=rule_goods_id]').length === 1 && item.querySelectorAll('.cont').length === 1);
+      if (!item || el.disabled || el.type !== 'checkbox' || el.value !== el.getAttribute('goods_id') ||
+        item.querySelectorAll('[name=rule_goods_id]').length !== 1 || item.querySelectorAll('.cont').length !== 1)
+        return {id:el.value,code:null,checked:false};
       const title = item.querySelector('.cont').textContent;
       if (/RAPIDO/i.test(title)) rapido_titles++;
       if (/BEANPOLE/i.test(title)) beanpole_titles++;
       const codes = [...item.querySelectorAll('p')].map(p => p.textContent.trim()).filter(t => t.startsWith('货号：'));
-      check(codes.length === 1, '商品货号不完整，已停止读取。');
-      return {id:el.value,code:codes[0].slice(3).trim(),checked:el.checked};
+      return {id:el.value,code:codes.length===1?codes[0].slice(3).trim():null,checked:el.checked};
     });
     selection = {error:data.error,count:data.count,goods_obj:data.goods_obj,rows,rapido_titles,beanpole_titles};
   }

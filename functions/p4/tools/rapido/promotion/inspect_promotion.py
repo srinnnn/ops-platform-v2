@@ -23,7 +23,7 @@ def unique(items):
     return obj
 
 
-def review(data):
+def review(data, *, allow_partial=False):
     if data.keys() != {"scope", "packet"}:
         raise ValueError()
     scope, packet = data["scope"], data["packet"]
@@ -31,7 +31,7 @@ def review(data):
     coverage = _REGISTER.get(hashlib.sha256(target).hexdigest())
     if coverage not in ("RAPIDO_BEANPOLE", "UNCONFIRMED"):
         raise CaptureError("未登记的活动，停止复查。")
-    facts = inspect_capture(scope, packet)
+    facts = inspect_capture(scope, packet, allow_partial=allow_partial)
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     report = {**facts, "source": "MERCHANT_READ_ONLY", "captured_at": stamp, "coverage": coverage}
     fingerprints = {name: hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
@@ -41,7 +41,7 @@ def review(data):
 
 if __name__ == "__main__":
     try:
-        result = review(json.load(sys.stdin, object_pairs_hook=unique))
+        result = review(json.load(sys.stdin, object_pairs_hook=unique), allow_partial=sys.argv[1:] == ["--workstation"])
     except CaptureError as exc:
         result = {"error": str(exc)}
     except (AttributeError, KeyError, TypeError, ValueError, RecursionError):

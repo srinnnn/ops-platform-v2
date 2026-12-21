@@ -24,14 +24,21 @@ const RapidoPromotionReview = lazy(() => import('./RapidoPromotionReview'));
 const RapidoObservation = lazy(() => import('./RapidoObservation'));
 
 function promotionSimulation(brand:string,app:Application) {
-  return brand===rapidoBrand && app.promotion_simulation===true && app.active &&
+  return brand===rapidoBrand && app.promotion_simulation===true && app.promotion_standard===undefined && app.active &&
     app.actions.includes('view') && app.actions.includes('execute') && location.hostname==='127.0.0.1';
+}
+
+function promotionStandard(brand:string,app:Application) {
+  return location.hostname==='127.0.0.1' && isRapidoPromotion(brand,app) && app.actions.includes('execute') &&
+    (app.promotion_simulation===undefined || app.promotion_simulation===false) &&
+    (app.promotion_standard==='LOCAL' || app.promotion_standard==='SAMPLE') ? app.promotion_standard : undefined;
 }
 
 function promotionObservation(brand:string,app:Application) {
   return location.hostname==='127.0.0.1' && brand===rapidoBrand && app.module_id==='P4' &&
     app.application_id==='p4-rapido-review' && app.active===true && app.actions.includes('view') &&
-    app.promotion_observation===true && (app.promotion_simulation===undefined || app.promotion_simulation===false);
+    app.promotion_observation===true && (app.promotion_simulation===undefined || app.promotion_simulation===false) &&
+    (app.promotion_standard===undefined || app.promotion_standard==='LOCAL' || app.promotion_standard==='SAMPLE');
 }
 
 export const workbenches = ([
@@ -67,15 +74,21 @@ export function ApplicationWorkbench({brand, module, apps, overview=[],promotion
       : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
         {isRapidoPromotion(brand,app)
-          ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}><RapidoPromotion key={app.revision} revision={app.revision} buffer={promotionBuffer} simulation={promotionSimulation(brand,app)}/></Suspense>
+          ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}>
+              <RapidoPromotion key={[app.revision,promotionStandard(brand,app),app.promotion_simulation].join('/')}
+                revision={app.revision} buffer={promotionBuffer} simulation={promotionSimulation(brand,app)}
+                standardMode={promotionStandard(brand,app)}/>
+            </Suspense>
           : module==='P4' && app.application_id==='p4-rapido-review' && promotionSimulation(brand,app)
           ? <Suspense fallback={<p role="status">正在读取确认版本…</p>}><RapidoPromotionReview key={app.revision}/></Suspense>
-          : app.actions.includes('execute')
+          : app.actions.includes('execute') && !promotionObservation(brand,app)
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
         {promotionObservation(brand,app) &&
-          <Suspense fallback={<p role="status">正在打开实店只读报告…</p>}><RapidoObservation key={app.revision}/></Suspense>}
+          <Suspense fallback={<p role="status">正在打开复查报告…</p>}>
+            <RapidoObservation key={[app.revision,app.promotion_standard].join('/')} mode={app.promotion_standard}/>
+          </Suspense>}
       </li>)}</ul>}
     {module==='P4' && applications.some(app=>app.application_id==='p4-anf-hco-review' && app.actions.includes('execute')) &&
       (brand==='ac21743329a6a4f80f7be4438c19c5ef'||brand==='e4df136a99874a164cf5910e8f8921c9') &&

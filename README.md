@@ -12,7 +12,7 @@
 
 | 范围 | 最新记录 |
 | --- | --- |
-| [RAPIDO 常规促销](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md) | 配置工作台可预览满减、满件折。[本地模拟](functions/p3/docs/API_CONTRACT.md#rapido-simulation)支持确认版本、模拟配置读回、按版本复查和查看历史。复查工作台另可查看[指定活动的实店只读报告](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)，缺少同场正式确认版本时整场待核对。未上线 |
+| [RAPIDO 常规促销](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md) | [本机文件比对](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)仅限登记的 RAPIDO 与 BEANPOLE 共用活动。配置工作台预览并确认 Excel 标准后，复查工作台自动对照实店快照。未收到定稿时保留空表，排除清单未核实前整场待核对。保留满减、满件折手工预览、[模拟配置与版本复查](functions/p3/docs/API_CONTRACT.md#rapido-simulation)和[独立只读报告](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)。不修改商家后台，未上线 |
 | Windows 员工机 | [复查启动与收尾候选](docs/CHANGELOG.md)待上海 SIT 原机验收。 [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。Portal 主线下载清单及构建校验仍锁定 0.3.0，实际在用版本需独立核实 |
 | Rituals 新品核价 | 源码候选。运营确认 PDF 标准后，由员工机采集小程序与微信小店价格，中台核价并归档。未发版，待配置与实店核验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |

@@ -71,6 +71,14 @@ const RitualsWorkspace=lazy(()=>import('./RitualsWorkspace'));
 const EnrolledReview=lazy(()=>import('./EnrolledReview'));
 const PilotReview=lazy(()=>import('./PilotReview'));
 const AnfReviewPreparation = lazy(() => import('./AnfReviewPreparation'));
+const PromotionWorkspace = lazy(() => import('./PromotionWorkspace'));
+function promotionBrand(params: URLSearchParams) {
+  if (params.get('module') !== 'P3') return;
+  switch (params.get('application_id')) {
+    case 'p3-aape-promotion-config': return 'AAPE';
+    case 'p3-bape-promotion-config': return 'BAPE';
+  }
+}
 const anfApplication = 'p4-anf-hco-review';
 const anfBrands = new Set(['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef']);
 
@@ -79,7 +87,7 @@ type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'RITUALS_REVIEW' | 'ANF_HCO_REVIEW';
+  entry: '' | 'P3_PROMOTION_PREVIEW' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'RITUALS_REVIEW' | 'ANF_HCO_REVIEW';
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
@@ -176,7 +184,13 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     return()=>validationRequest.current?.abort();
   },[employee,brand,canOpenValidation]);
   const templateId = params.get('template_id') ?? '';
-  const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute'));
+  const promotion = promotionBrand(params);
+  const promotionRecord = promotion && availableBrands?.find(item=>item.brand_id===brand);
+  const promotionMatches = promotionRecord && promotionRecord.name === promotion && promotionRecord.verification_status !== 'PENDING';
+  const canOpenPromotion = Boolean(promotionMatches && employee && application &&
+    application.actions.includes('file.upload') && application.actions.includes('file.download'));
+  const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute') &&
+    (!promotion || canOpenPromotion));
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
     brand === bioreBrand && module === 'P4' && appId === bioreApp && application?.actions.includes('file.upload'));
   const revision = application?.revision;
@@ -188,6 +202,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const approvalScope = JSON.stringify([employee, brand, module, params.get('application_id')]);
   const [ritualsAccess,setRitualsAccess]=useState<{scope:string;actions:string[]}>();
   const [approvedReviewScope, setApprovedReviewScope] = useState<string>();
+  const [promotionAccess, setPromotionAccess] = useState<{scope:string; key:string; appId:string}>();
   const [access, setAccess] = useState<{key:string; snapshot?:object; response?:TaskEntry; error?:string;denied?:boolean} | null>(null);
   const [attempt, refresh] = useState(0);
   const current = access?.key === key && access.snapshot === accessSnapshot && canExecute ? access : null;
@@ -200,13 +215,14 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !((canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
+          (response.reason === 'AVAILABLE' ? !((canOpenPromotion&&response.entry==='P3_PROMOTION_PREVIEW')||(canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
       setAccess({key, snapshot:accessSnapshot, response});
+      setPromotionAccess(response.entry === 'P3_PROMOTION_PREVIEW' ? {scope:approvalScope,key,appId} : undefined);
       setRitualsAccess(response.entry==='RITUALS_REVIEW'&&application?{scope:approvalScope,actions:application.actions}:undefined);
-      setApprovedReviewScope(response.reason === 'AVAILABLE' ? approvalScope : undefined);
+      setApprovedReviewScope(response.reason === 'AVAILABLE' && !canOpenPromotion ? approvalScope : undefined);
     }).catch(error => {
       if (controller.signal.aborted) return;
       const denied=error instanceof ApiError&&[401,403,404].includes(error.status);
@@ -214,7 +230,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, canOpenPromotion, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -236,7 +252,11 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   }
 
   const canLaunch = Boolean(current?.response?.reason==='AVAILABLE'&&((canOpenLocalBiore&&current.response.entry==='BIORE_REVIEW')||(canOpenValidation&&current.response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&current.response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&current.response.entry==='ANF_HCO_REVIEW')));
-  const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canLaunch;
+  const canReadTemplates = !promotion && (current?.response?.reason==='NOT_RELEASED' || canLaunch);
+  const promotionEnabled = canOpenPromotion && current?.response?.reason === 'AVAILABLE' &&
+    current.response.entry === 'P3_PROMOTION_PREVIEW';
+  const promotionRechecking = !directory?.error && (directory?.loading ||
+    (canExecute && (!current || (current.error && !current.denied))));
   const {templates,refresh:refreshTemplates} = useTaskTemplates(brand,module,appId,accessSnapshot,canReadTemplates);
   const selectedTemplate = templates?.find(item=>item.template_id===templateId);
   const templateReady = !templateId || Boolean(selectedTemplate);
@@ -354,7 +374,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   }
 
   return <>
-  {onClose && <div className="dw-task-scope"><label>任务名称<input value={taskName} disabled={validationBusy||Boolean(validationPending)} onChange={event=>setTaskName(event.target.value)} required maxLength={90} placeholder="例如：完成今日店铺数据采集"/></label></div>}
+  {onClose && !promotion && <div className="dw-task-scope"><label>任务名称<input value={taskName} disabled={validationBusy||Boolean(validationPending)} onChange={event=>setTaskName(event.target.value)} required maxLength={90} placeholder="例如：完成今日店铺数据采集"/></label></div>}
   <section className={directory ? 'task-create-fields' : 'dw-surface dw-config-preview'} aria-label="选择任务应用" inert={validationBusy||Boolean(validationPending)}>
     {!brand && !directory && <p>请先选择任务所属的品牌。</p>}
     {(brand || directory) && <div className="dw-task-scope task-create-scope">
@@ -377,16 +397,27 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {!directory?.loading && !directory?.error && brand && !knownBrand && <p role="alert">当前品牌不可用，请选择其他品牌。</p>}
     {module && scopeReady && applications.length === 0 && <p>当前品牌在此工作台没有可查看的应用。</p>}
     {templateId && scopeReady && !application && <p role="alert">该模板对应的应用当前不可用。</p>}
-    {appId && !canExecute && <p>{unavailable.NO_EXECUTE_PERMISSION}</p>}
+    {appId && !canExecute && <p>{!promotion ? unavailable.NO_EXECUTE_PERMISSION :
+      !promotionMatches
+        ? '该品牌与应用的对应关系未核实，请核对所选品牌。'
+        : '需具备该应用的查看、执行、上传和下载权限，请联系管理员核对。'}</p>}
+    {promotion && scopeReady && !application && !templateId && <p role="alert">该品牌当前无法使用优惠活动配置，请核对品牌和应用权限。</p>}
     {appId && canExecute && !current && <p role="status">正在核对应用执行资格…</p>}
     {current?.error && <p role="alert">{current.error} <button className="dw-button" onClick={() => {setAccess(null); refresh(value => value + 1);}}>重新核对</button></p>}
-    {directory && <TaskTiming review={reviewNotifications} notify={notify} initialPlan={plannedTime}
+    {promotion && promotionAccess?.scope === approvalScope && (promotionEnabled || promotionRechecking) &&
+      <div hidden={!promotionEnabled} inert={!promotionEnabled}>
+        <Suspense fallback={<p role="status">正在打开优惠活动配置…</p>}>
+          <PromotionWorkspace key={promotionAccess.key} brand={promotion} brandId={brand} applicationId={promotionAccess.appId}
+            suspended={!promotionEnabled} onDenied={message=>setAccess({key,snapshot:accessSnapshot,denied:true,error:message})}/>
+        </Suspense>
+      </div>}
+    {!promotion && directory && <TaskTiming review={reviewNotifications} notify={notify} initialPlan={plannedTime}
       onSchedule={setPlannedTime} onReminder={setReminderTime}/>}
-    {directory && !canReadTemplates && <div className="dw-task-scope"><label>使用模板（可选）
+    {!promotion && directory && !canReadTemplates && <div className="dw-task-scope"><label>使用模板（可选）
       <select disabled><option>不使用模板</option></select></label></div>}
     {canReadTemplates && <TaskTemplatePicker templates={templates} refresh={refreshTemplates}
       selectedId={templateId} select={id => choose(module, appId, id)}/>}
-    {directory && <>
+    {!promotion && directory && <>
       <p className="task-create-note">模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。</p>
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>setNotify(event.target.checked)}/>
         {reviewNotifications && plannedTime?'通过飞书发送复查结果':isSuperadmin || reviewNotifications?'通过飞书发送提醒':'通过飞书提醒我'}</label>
@@ -400,7 +431,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   </section>
   {validationPending&&<p role="status">请先核对原任务结果，避免重复创建。</p>}
   {preparationError && <p role="alert">{preparationError}</p>}
-  {onClose && <footer className="task-create-actions">
+  {onClose && !promotion && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
     {anfReviewEnabled && !plannedTime && !templateId && !taskName.trim() && !validationPending &&
       <button className="dw-button" type="button" disabled={sensitive||validationBusy}
@@ -416,6 +447,8 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, error,
   open?:boolean; brand:string; apps:Application[]; employee?:string; isSuperadmin?:boolean; onClose:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [params] = useSearchParams();
+  const promotion = promotionBrand(params);
   const title = useId();
   const description = useId();
 
@@ -435,10 +468,10 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, error,
     onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
     <div className="task-create-content">
       <header className="task-create-heading">
-        <h2 id={title}>创建任务</h2>
-        <button className="task-create-close" type="button" aria-label="关闭创建任务" onClick={onClose}>×</button>
+        <h2 id={title}>{promotion ? '优惠活动配置' : '创建任务'}</h2>
+        <button className="task-create-close" type="button" aria-label={promotion ? '关闭优惠活动配置' : '关闭创建任务'} onClick={onClose}>×</button>
       </header>
-      <p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>
+      <p id={description}>{promotion ? '仅生成待核对文件，不会创建执行任务或修改店铺。' : '选择品牌、业务工作台和应用，核对当前是否可以创建任务。'}</p>
       <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,error,accessSnapshot}}/>
     </div>
   </dialog>;

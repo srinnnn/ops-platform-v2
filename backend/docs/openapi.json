@@ -12905,7 +12905,8 @@
                         "ANF_HCO_REVIEW",
                         "P4_COLLECTOR_REVIEW",
                         "RITUALS_REVIEW",
-                        "PLATFORM_VALIDATION"
+                        "PLATFORM_VALIDATION",
+                        "P3_PROMOTION_PREVIEW"
                       ],
                       "type": "string"
                     },

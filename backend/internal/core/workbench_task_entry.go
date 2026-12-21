@@ -38,6 +38,31 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 		return nil, err
 	}
 	result := workbenchTaskEntry{BrandID: brand, ApplicationID: application, ModuleID: app.ModuleID, Reason: "NOT_RELEASED"}
+	if app.ModuleID == "P3" && (application == "p3-bape-promotion-config" || application == "p3-aape-promotion-config") {
+		var record Brand
+		if err := authorizationLookup(tx.First(&record, "id = ?", brand).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+			return nil, err
+		}
+		// A renamed record must not inherit the other brand's preview scope.
+		expected := "AAPE"
+		if application == "p3-bape-promotion-config" {
+			expected = "BAPE"
+		}
+		if record.ID != brand || brand != plannedBrandID(expected) || record.Name != expected || record.VerificationStatus != "VERIFIED" {
+			return result, nil
+		}
+		for _, action := range []string{"execute", "file.upload", "file.download"} {
+			if err := authorizeAccess(tx, p, brand, app.ModuleID, application, action, false); err != nil {
+				if !isAuthorizationDenial(err) {
+					return nil, err
+				}
+				result.Reason = "NO_EXECUTE_PERMISSION"
+				return result, nil
+			}
+		}
+		result.Entry, result.Reason = "P3_PROMOTION_PREVIEW", "AVAILABLE"
+		return result, nil
+	}
 	if app.ModuleID == "P4" && a.registeredPilotScope(brand, application) {
 		for _, action := range []string{"execute", "file.upload"} {
 			if err := authorizeAccess(tx, p, brand, app.ModuleID, application, action, false); err != nil {

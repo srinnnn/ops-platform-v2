@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from p3.rapido_file import StandardFileError, read_standard_file
 from p3.rapido_versions import Confirmations, InvalidStandard, digest, summary

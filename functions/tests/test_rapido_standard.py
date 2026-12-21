@@ -1,6 +1,10 @@
 """Tests use independent synthetic controls. There is no merchant or network connection."""
 import base64
+import json
+import subprocess
+import sys
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +27,17 @@ def expected(scope, **update):
 
 def ref(preview):
     return {name: preview[name] for name in ("version", "standard_sha256")}
+
+
+def test_isolated_worker_starts_and_rejects_unregistered_activity(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "rapido_file_review.py"
+    scope, packet = sample()
+    seed = {"scope": scope, "packet": packet, "mode": "SAMPLE"}
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", str(script), str(tmp_path)],
+        input=json.dumps(seed) + "\n", capture_output=True, encoding="utf-8", cwd=tmp_path, check=True, timeout=30,
+    )
+    assert json.loads(result.stdout) == {"status": 503, "data": {"error": {"code": "OBSERVATION_UNAVAILABLE"}}}
 
 
 def test_preview_confirm_reopen_and_stale_or_duplicate(tmp_path):

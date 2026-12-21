@@ -1,6 +1,5 @@
 """Validate private fixed-window coupons and preview whole-PLU replacement sets."""
 
-from datetime import timedelta
 from decimal import Decimal
 
 from .price_preview import amount
@@ -20,7 +19,7 @@ def _integer(value, field):
 def _window(raw, field):
     fields(raw, field, ("start", "end"))
     start, end = (timestamp(raw[k], f"{field}.{k}") for k in ("start", "end"))
-    if any(t.utcoffset() != timedelta(hours=8) for t in (start, end)):
+    if not all(raw[k].endswith("+08:00") for k in ("start", "end")):
         raise PreviewError("BEIJING_TIME_REQUIRED", field)
     if start >= end:
         raise PreviewError("INVALID_WINDOW", field)

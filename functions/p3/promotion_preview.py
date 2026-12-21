@@ -52,7 +52,8 @@ def _template_preview(template, sale, result):
                 batches["banner"].append({**item, "banner": ",".join(row["after_banners"])})
             if row["current_price"] != row["target_price"]:
                 batches["price"].append({**item, "price": row["target_price"]})
-    return {"sheet": template["sheet"], "columns": columns, "cell_format": "TEXT", "batches": batches}
+    return {"sheet": template["sheet"], "columns": columns, "cell_format": "TEXT",
+            "headers_sha256": _fingerprint(template["headers"]), "batches": batches}
 
 
 def promotion_preview(request, *, brand, shop, template=None):

@@ -3,7 +3,7 @@
 import re
 from collections import Counter, defaultdict
 from decimal import Decimal
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 from .price_preview import amount
 from .validation import PreviewError, fields, promotion_plu, promotion_text, sequence, source_row, text
@@ -78,7 +78,19 @@ def _menus(raw, *, existing):
     return result
 
 
+def _existing_zones(original):
+    by_banner, by_link = defaultdict(set), defaultdict(set)
+    for (zone, banner), menu in original.items():
+        by_banner[banner].add(zone)
+        path, _, query = menu["link"].partition("?")
+        if path == "/pages/plp/plp":
+            for pair in parse_qs(query.split("#", 1)[0]).get("propIds", []):
+                by_link[pair].add(zone)
+    return by_banner, by_link
+
+
 def _navigation(expected, requested, original, attribute_id, ids, conflicts, issues):
+    zones, links = _existing_zones(original)
     result = []
     for zone, banner in dict.fromkeys([*expected, *requested]):
         key = (zone, banner)
@@ -90,6 +102,8 @@ def _navigation(expected, requested, original, attribute_id, ids, conflicts, iss
             reason = "BANNER_ATTRIBUTE_ID_MISSING"
         elif banner not in ids:
             reason = conflicts.get(banner, "BANNER_VALUE_MISSING")
+        elif zones[banner] - {zone} or links[f"{attribute_id}-{ids[banner]}"] - {zone}:
+            reason = "NAVIGATION_GROUP_CONFLICT"
         if reason:
             state = "BLOCKED"
             issues.append({"zone": zone, "banner": banner, "reason": reason})
@@ -131,6 +145,10 @@ def sale_preview(body, snapshot):
     activity = promotion_text(body["activity_banner"], "activity_banner")
     sale = promotion_text(body["sale_banner"], "sale_banner")
     groups = _groups(body["groups"])
+    original = _menus(snapshot["navigation"], existing=True)
+    group_tags = {key[0] for key in groups} | set(groups.values()) | {banner for _, banner in original}
+    if activity in group_tags or sale in group_tags:
+        raise PreviewError("SALE_GROUP_ROLE_CONFLICT", "groups")
     ids, conflicts = _attribute_values(snapshot["values"])
     attribute_id = snapshot.get("attribute_id")
     products = defaultdict(list)
@@ -165,13 +183,16 @@ def sale_preview(body, snapshot):
         tags = [activity, zone, child, sale]
         if not _valid_id(attribute_id):
             reasons.append("BANNER_ATTRIBUTE_ID_MISSING")
-        unresolved = dict.fromkeys(tag for tag in tags if tag and tag not in ids)
-        unresolved.update(dict.fromkeys(tag for tag in before or () if tag in conflicts))
+        merged = list(dict.fromkeys([*(before or ()), *tags]))
+        unresolved = [tag for tag in merged if tag and tag not in ids]
+        misplaced = [tag for tag in merged if tag in group_tags and tag not in (zone, child)]
+        issues.extend({"source_row": number, "plu": code, "banner": tag,
+                       "reason": "BANNER_GROUP_CONFLICT"} for tag in misplaced)
         if target_price is None:
             reasons.append("INVALID_TARGET_PRICE")
         after, state = None, "BLOCKED"
-        if not reasons and not unresolved:
-            after = list(dict.fromkeys(before + tags))
+        if not reasons and not unresolved and not misplaced:
+            after = merged
             state = "UNCHANGED" if before == after and current_price == target_price else "CHANGED"
         issues.extend({"source_row": number, "plu": code, "reason": reason} for reason in reasons)
         issues.extend({"source_row": number, "plu": code, "banner": tag,
@@ -180,6 +201,6 @@ def sale_preview(body, snapshot):
                      "category": category, "subcategory": child, "product_status": status,
                      "before_banners": before, "after_banners": after,
                      "current_price": current_price, "target_price": target_price})
-    navigation = _navigation(expected, _menus(body["navigation"], existing=False),
-                             _menus(snapshot["navigation"], existing=True), attribute_id, ids, conflicts, issues)
+    requested = _menus(body["navigation"], existing=False)
+    navigation = _navigation(expected, requested, original, attribute_id, ids, conflicts, issues)
     return {"rows": rows, "navigation": navigation, "issues": issues}

@@ -106,6 +106,7 @@ class CouponTests(unittest.TestCase):
             {"tiers": [dict(tier, value=1.2)]}, {"tiers": [dict(tier, value="101")]},
             {"benefit": "DISCOUNT", "tiers": [tier]}, {"benefit": "DISCOUNT", "tiers": [dict(tier, value="0")]},
             {"claim": dict(window("01"), end=window("01")["start"])},
+            {"use": dict(window("03"), start="2026-05-03T00:00:00+07:60")},
             {"use": dict(window("03"), start="2026-05-03T00:00:00Z")},
         ):
             with self.subTest(change=change), self.assertRaises(PreviewError):
@@ -192,6 +193,13 @@ class TemplateTests(unittest.TestCase):
                 blocked = promotion_preview(body, brand=brand, shop=body["shop"], template=template)
                 self.assertEqual(blocked["status"], "NEEDS_INPUT")
                 self.assertEqual(blocked["template"]["batches"], {"price": [], "banner": []})
+
+    def test_header_version_changes_even_if_target_columns_stay_in_place(self):
+        template = coupon_template()
+        before = preview(coupon(), template)
+        template["headers"][2] = "说明"
+        after = preview(coupon(), template)
+        self.assertNotEqual(before["preview_sha256"], after["preview_sha256"])
 
     def test_reject_wrong_or_ambiguous_template(self):
         template = coupon_template()

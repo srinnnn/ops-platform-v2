@@ -23,7 +23,8 @@ def sale_fixture():
     snapshot = {
         "attribute_id": "123",
         "values": [{"name": name, "id": str(index)}
-                   for index, name in enumerate(["夏季活动", "低至5折", "5折男上装", "SALE"], 1)],
+                   for index, name in enumerate(["夏季活动", "低至5折", "5折男上装", "SALE"], 1)]
+                  + [{"name": "旧", "id": "11"}, {"name": "冬季", "id": "12"}],
         "products": [{"plu": "0000000000001", "status": "销售中", "current_price": "199", "banners": ["旧"]}],
         "navigation": [],
     }
@@ -172,6 +173,32 @@ class SalePreviewTests(unittest.TestCase):
         result = sale_preview(body, snapshot)
         self.assertEqual([row["state"] for row in result["rows"]], ["CHANGED", "BLOCKED"])
         self.assertEqual(result["issues"], [{"source_row": 8, "plu": "002", "reason": "PRODUCT_NOT_FOUND"}])
+
+    def test_never_reapply_missing_or_cross_group_banners(self):
+        body, snapshot = sale_fixture()
+        snapshot["values"] += [{"name": "低至6折", "id": "5"}, {"name": "6折男上装", "id": "6"}]
+        body["groups"].append({**body["groups"][0], "zone": "低至6折", "subcategory": "6折男上装"})
+        for tag, reason in (("过期", "BANNER_VALUE_MISSING"), ("低至6折", "BANNER_GROUP_CONFLICT"),
+                            ("6折男上装", "BANNER_GROUP_CONFLICT")):
+            snapshot["products"][0]["banners"] = ["旧", tag]
+            result = self.assert_blocked(body, snapshot, reason)
+            self.assertEqual(result["rows"][0]["before_banners"], ["旧", tag])
+            self.assertEqual(result["issues"][0]["banner"], tag)
+        for field in ("activity_banner", "sale_banner"):
+            for tag in ("低至5折", "6折男上装"):
+                with self.assertRaisesRegex(PreviewError, "SALE_GROUP_ROLE_CONFLICT"):
+                    sale_preview({**body, field: tag}, snapshot)
+
+    def test_existing_menu_in_another_zone_cannot_reuse_this_banner(self):
+        body, snapshot = sale_fixture()
+        child = body["navigation"][1]
+        for banner in (child["banner"], "另一分区的标签"):
+            snapshot["navigation"] = [{**child, "banner": banner, "zone": "低至6折",
+                                       "link": "/pages/plp/plp?title=x&propIds=123-3"}]
+            result = sale_preview(body, snapshot)
+            self.assertEqual(result["navigation"][1]["state"], "BLOCKED")
+            self.assertIsNone(result["navigation"][1]["after"]["link"])
+            self.assertEqual(result["issues"][-1]["reason"], "NAVIGATION_GROUP_CONFLICT")
 
     def test_navigation_requires_explicit_scope_image_and_visibility(self):
         body, snapshot = sale_fixture()

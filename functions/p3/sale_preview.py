@@ -78,19 +78,24 @@ def _menus(raw, *, existing):
     return result
 
 
-def _existing_zones(original):
-    by_banner, by_link = defaultdict(set), defaultdict(set)
+def _existing_zones(original, attribute_id, ids, issues):
+    # A menu label can be stale. Its link determines which products actually appear.
+    labels = {f"{attribute_id}-{value_id}": name for name, value_id in ids.items()}
+    zones = defaultdict(set)
     for (zone, banner), menu in original.items():
-        by_banner[banner].add(zone)
+        zones[banner].add(zone)
         path, _, query = menu["link"].partition("?")
-        if path == "/pages/plp/plp":
-            for pair in parse_qs(query.split("#", 1)[0]).get("propIds", []):
-                by_link[pair].add(zone)
-    return by_banner, by_link
+        pairs = parse_qs(query.split("#", 1)[0], keep_blank_values=True).get("propIds", [])
+        linked = labels.get(pairs[0]) if path == "/pages/plp/plp" and len(pairs) == 1 else None
+        if linked is not None:
+            zones[linked].add(zone)
+        if linked != banner:
+            issues.append({"zone": zone, "banner": banner, "linked_banner": linked,
+                           "reason": "NAVIGATION_LINK_MISMATCH" if linked else "NAVIGATION_LINK_UNKNOWN"})
+    return zones
 
 
-def _navigation(expected, requested, original, attribute_id, ids, conflicts, issues):
-    zones, links = _existing_zones(original)
+def _navigation(expected, requested, original, zones, attribute_id, ids, conflicts, issues):
     result = []
     for zone, banner in dict.fromkeys([*expected, *requested]):
         key = (zone, banner)
@@ -102,7 +107,7 @@ def _navigation(expected, requested, original, attribute_id, ids, conflicts, iss
             reason = "BANNER_ATTRIBUTE_ID_MISSING"
         elif banner not in ids:
             reason = conflicts.get(banner, "BANNER_VALUE_MISSING")
-        elif zones[banner] - {zone} or links[f"{attribute_id}-{ids[banner]}"] - {zone}:
+        elif zones[banner] - {zone}:
             reason = "NAVIGATION_GROUP_CONFLICT"
         if reason:
             state = "BLOCKED"
@@ -167,6 +172,8 @@ def sale_preview(body, snapshot):
         targets.append((number, code, _group_key(target), _price(target.get("target_price"))))
 
     rows, issues, expected = [], [], {}
+    zones = _existing_zones(original, attribute_id, ids, issues)
+    group_tags.update(zones)
     for number, code, key, target_price in targets:
         zone, gender, category = key
         child = groups.get(key)
@@ -202,5 +209,5 @@ def sale_preview(body, snapshot):
                      "before_banners": before, "after_banners": after,
                      "current_price": current_price, "target_price": target_price})
     requested = _menus(body["navigation"], existing=False)
-    navigation = _navigation(expected, requested, original, attribute_id, ids, conflicts, issues)
+    navigation = _navigation(expected, requested, original, zones, attribute_id, ids, conflicts, issues)
     return {"rows": rows, "navigation": navigation, "issues": issues}

@@ -201,6 +201,25 @@ class TemplateTests(unittest.TestCase):
         after = preview(coupon(), template)
         self.assertNotEqual(before["preview_sha256"], after["preview_sha256"])
 
+    def test_hidden_cross_zone_links_block_all_spu_batches(self):
+        template = {"brand": "BAPE", "shop": "test-BAPE", "sheet": "SPU批量编辑",
+                    "headers": ["*商品编码", "banner系列(多选)", "销售价"]}
+        for pair in ("123-4", "123-1", "123-11", "123%2D4", "123-4%2C123-1", "999-4", ""):
+            with self.subTest(pair=pair):
+                body = sale()
+                snapshot = body["snapshot"]["data"]
+                snapshot["values"].append({"name": "旧菜单", "id": "56"})
+                snapshot["navigation"] = [{
+                    **body["settings"]["navigation"][1], "banner": "旧菜单", "zone": "低至6折",
+                    "link": "/pages/plp/plp?title=x&propIds=" + pair,
+                }]
+                result = preview(body, template)
+                self.assertEqual(result["status"], "NEEDS_INPUT")
+                self.assertEqual(result["template"]["batches"], {"price": [], "banner": []})
+                self.assertEqual(result["rows"][0]["before_banners"], ["旧"])
+                if pair in ("123-4", "123-1", "123-11", "123%2D4"):
+                    self.assertEqual(result["rows"][0]["state"], "BLOCKED")
+
     def test_reject_wrong_or_ambiguous_template(self):
         template = coupon_template()
         for request, headers in ((sale(), template["headers"]), (coupon(), ["SKU编码"]),

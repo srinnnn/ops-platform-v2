@@ -17,6 +17,9 @@ import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
 import AnfJobHistory from './AnfJobHistory';
+import {isRapidoPromotion, type PromotionBuffer} from './rapidoPromotionApi';
+
+const RapidoPromotion = lazy(() => import('./RapidoPromotion'));
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -34,8 +37,8 @@ export function taskCreationPath(brand: string, module: string, application = ''
 
 export type WorkbenchBrand = {brand:Brand; apps:Application[]};
 
-export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
-  brand:string; module:string; apps:Application[]; overview?:WorkbenchBrand[];
+export function ApplicationWorkbench({brand, module, apps, overview=[],promotionBuffer}: {
+  brand:string; module:string; apps:Application[]; overview?:WorkbenchBrand[]; promotionBuffer?:PromotionBuffer;
 }) {
   const applications = apps.filter(app => app.module_id === module);
   return <section className="dw-workbench-applications" aria-label="工作台应用">
@@ -50,7 +53,9 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
       ? <p>当前品牌在此工作台没有可查看的应用。</p>
       : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
-        {app.actions.includes('execute')
+        {isRapidoPromotion(brand,app)
+          ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}><RapidoPromotion key={app.revision} revision={app.revision} buffer={promotionBuffer}/></Suspense>
+          : app.actions.includes('execute')
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}

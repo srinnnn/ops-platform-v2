@@ -39,6 +39,12 @@ test('prepared inputs dispatch offline once, cancelled or revoked schedules stay
   const mine=platformTasks(executions,params,false,'me',()=>true).body;
   assert.deepEqual(mine.items.map(row=>row.task_id),['a']);
   assert.equal(mine.items[0].employee_id,undefined);
+  const workbench=new URLSearchParams({brand_id:'brand',view:'tasks',module_id:'P3'});
+  assert.deepEqual(platformTasks(executions,workbench,false,'me',()=>true).body.items,[]);
+  workbench.set('module_id','P4');
+  assert.deepEqual(platformTasks(executions,workbench,false,'me',()=>true).body.items,mine.items);
+  workbench.append('module_id','P3');
+  assert.equal(platformTasks(executions,workbench,false,'me',()=>true).status,422);
   assert.deepEqual(platformTasks(executions,params,false,'other',()=>true).body.items,[]);
   assert.equal(platformTasks(executions,params,false,'me',()=>false).status,403);
   assert.equal(platformTasks(executions,new URLSearchParams({brand_id:'unknown'}),false,'me',()=>false).status,403);

@@ -4,13 +4,17 @@ title: "变更记录"
 version: V1.1
 status: DRAFT
 created_at: 2026-11-05
-updated_at: 2026-12-06
+updated_at: 2026-12-21
 maintainer: "待用户指定（角色：ops-portal 文档维护负责人）"
 applications: "ops-portal"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
 # 变更记录
+
+## 2026-12-21 · RAPIDO 常规促销（本地候选）
+
+从配置工作台预览满减和满件折。修改信息后需重新预览。临时切到其他标签页复制货号，再返回时会重新核对权限，权限有效时保留输入。关闭或刷新页面、切换品牌或账号后需重新填写。预览不保存，不发布。
 
 ## 2026-12-15 · 飞书通知本地候选
 

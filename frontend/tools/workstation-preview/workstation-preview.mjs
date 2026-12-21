@@ -45,6 +45,7 @@ const brands = [
   { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 }
 ];
 const configBrands = [
+  ['842552234f8c9496f6c55ba2359ae221','RAPIDO','p3-rapido-promotion','常规促销','rapido-promotion-previews'],
   ['b3fcfcc319ba669fae2a92780cc62601','BAPE','p3-bape-price-adjustment','价格调整预览','bape-price-previews'],
   ['e4df136a99874a164cf5910e8f8921c9','ANF','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
   ['ac21743329a6a4f80f7be4438c19c5ef','HCO','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],

@@ -10,6 +10,8 @@ function validDate(value){
 export function platformTasks(records,query,summary,owner,authorized){
   for(const [key,value] of query){
     if(query.getAll(key).length!==1)return invalid;
+    if(!summary && key==='view' && value==='tasks')continue;
+    if(!summary && key==='module_id' && /^P[1-4]$/.test(value))continue;
     if(['brand_id','application_id',...(summary?[]:['cursor'])].includes(key)){
       if(!id.test(value))return invalid;
     }else if(!summary || !['from','to'].includes(key))return invalid;
@@ -18,7 +20,8 @@ export function platformTasks(records,query,summary,owner,authorized){
   if(!summary && brand && !authorized(brand,query.get('application_id'))){
     return {status:403,body:{error:{code:'PERMISSION_DENIED'}}};
   }
-  const inScope=r=>(!query.has('brand_id') || r.brand_id===query.get('brand_id')) &&
+  const inScope=r=>(!query.has('module_id') || r.module_id===query.get('module_id')) &&
+    (!query.has('brand_id') || r.brand_id===query.get('brand_id')) &&
     (!query.has('application_id') || r.application_id===query.get('application_id'));
   if(summary){
     const from=query.get('from'),to=query.get('to');

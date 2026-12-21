@@ -4,7 +4,7 @@ title: "Core消费者契约"
 version: V0.1
 status: REVIEW
 created_at: 2026-11-09
-updated_at: 2026-11-12
+updated_at: 2026-12-21
 maintainer: "项目负责人实名待核实"
 applications: ops-portal
 related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
@@ -242,6 +242,8 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
 本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
+
+RAPIDO 配置工作台在应用 `p3-rapido-promotion` 已启用且有 `view` 权限时，通过同源 POST `/api/p3/v1/brands/{brand_id}/rapido-promotion-previews` 请求常规促销草稿。提交的档期使用北京时间并精确到秒。仅在品牌、应用、规则、商品、草稿状态与本次请求相符且无写入时展示。详见 [P3 契约](../../functions/p3/docs/API_CONTRACT.md)。刷新授权后只允许恢复同一工作范围的输入，不沿用旧预览。
 
 ### 管理中心只读统计
 

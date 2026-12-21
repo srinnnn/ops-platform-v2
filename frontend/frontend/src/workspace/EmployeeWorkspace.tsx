@@ -15,6 +15,7 @@ import PlatformDispatches from './PlatformDispatches';
 import WorkflowTemplates, {WorkflowTemplatesHeading} from './WorkflowTemplates';
 import {ApplicationWorkbench, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
 import './employee-workspace.css';
+import {isRapidoPromotion, type PromotionBuffer} from './rapidoPromotionApi';
 
 const tools = [
   {id:'templates', label:'我的工作流', icon:'package', description:'查看与管理工作流模板'},
@@ -130,6 +131,13 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   const navigate=useNavigate();
   const workbench=workbenches.find(item=>item.id===section);
   const {brands,access,retry,readVersion}=useWorkspace(user,brandId,workbench?.module);
+  // Station is keyed by the employee, revision, workbench and brand. Hide on suspension and recheck before restoring inputs.
+  const promotionBuffer=React.useRef<PromotionBuffer['current']>(undefined);
+  useEffect(()=>{
+    if (!access || !promotionBuffer.current) return;
+    const app=access.apps.find(item=>isRapidoPromotion(brandId,item));
+    if (app?.revision!==promotionBuffer.current.revision) promotionBuffer.current=undefined;
+  },[access,brandId,promotionBuffer]);
   const readTemplateApps=useCallback((id:string,signal:AbortSignal)=>readVisibleApps(user,id,signal),[user.employee_id,user.revision,user.is_superadmin]);
   const scoped=(path:string)=>brandId?path+'?'+new URLSearchParams({brand_id:brandId}):path;
   const tool=[createAction,...tools].find(item=>item.id===section);
@@ -177,7 +185,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
       {section==='home' && access && !access.message && <HomePreviews key={'previews:' + brandId} brand={brandId} brands={brands} apps={access.apps}/>}
       {section==='execution-plans' && <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)} planned/>}
       {workbench && (access && !access.message
-        ? <><ApplicationWorkbench brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands}/>
+        ? <><ApplicationWorkbench brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands} promotionBuffer={promotionBuffer}/>
           <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}/></>
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='templates' && (access && !access.message

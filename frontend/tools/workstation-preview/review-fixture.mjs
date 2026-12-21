@@ -82,7 +82,7 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     return [...tasks.values()].filter(rec=>rec.dispatched).map(rec=>{
       const row=currentRow(rec);
       return {
-        execution_id:row.task_id,task_id:row.task_id,employee_id:row.employee_id,
+        module_id:'P4',execution_id:row.task_id,task_id:row.task_id,employee_id:row.employee_id,
         brand_id:row.brand_id,application_id:row.application_id,
         created_at:new Date(rec.dispatched).toISOString(),
         state:row.execution_state==='COMPLETED'?'EXECUTION_COMPLETED':row.execution_state==='RUNNING'?'RUNNING':'QUEUED',

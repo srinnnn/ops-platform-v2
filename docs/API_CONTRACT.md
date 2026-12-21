@@ -13,6 +13,8 @@ The same-origin entry routes requests by path. Protected server endpoints verify
 
 P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
 
+RAPIDO 的 [常规促销预览](../functions/p3/docs/API_CONTRACT.md#rapido-常规促销标准草稿)只返回带格式版本及内容摘要的草稿。后续由 Core 保存已确认版本再供 P4 引用，当前没有跨域调用。
+
 The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.
 
 ## 腾讯有数平台字典

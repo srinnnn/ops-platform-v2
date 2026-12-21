@@ -35,6 +35,9 @@
   .promo-workspace .task-create-modes label { flex: 1 0 auto; justify-content: center; padding-inline: 4px; gap: 4px; }
   .promo-table :is(th, td) { padding: 6px 4px; }
   .promo-comparison { max-height: min(60dvh, 480px); }
+  .promo-table:not(:has(tbody tr:nth-child(9))) { max-height: none; overflow: visible; }
+  .promo-download > span { flex: 1 1 146px; }
+  .promo-download strong { display: block; color: var(--dw-text); }
   .promo-comparison :is(table, caption, tbody, tr, th, td) { display: block; }
   .promo-comparison thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .promo-comparison th { background: var(--dw-bg); }

@@ -29,7 +29,7 @@ type Preview = {
 } & (
   {kind:'SALE'; rows:SaleRow[]; navigation:Navigation[]} |
   {kind:'COUPON'|'LADDER'; rules:Rules; previous_version:string|null;
-    delta:{added:string[]; removed:string[]; unchanged:string[]}|null;
+    delta:{added:string[]; removed:string[]; unchanged:string[]}|null; removed_source_rows?:Record<string,number>;
     rows:(Row & {state:'ADDED'|'UNCHANGED'|'UNKNOWN'})[]}
 );
 
@@ -96,7 +96,8 @@ function validPreview(p:Preview) {
       (rules.unit==='COUNT' ? Number.isSafeInteger(t.threshold) : price(t.threshold))) &&
     (rules.replace_activity===undefined || text(rules.replace_activity)) &&
     (p.previous_version===null || text(p.previous_version)) &&
-    (delta===null ? !ready : [delta.added,delta.removed,delta.unchanged].every(texts)) &&
+    (delta===null ? !ready : [delta.added,delta.removed,delta.unchanged].every(texts) &&
+      delta.removed.every(code=>Number.isSafeInteger(p.removed_source_rows?.[code]))) &&
     p.rows.every(r=>r.state==='ADDED' || r.state==='UNCHANGED' || (!ready && r.state==='UNKNOWN'));
 }
 
@@ -167,7 +168,7 @@ function Details({result:p}:{result:Preview}) {
       <caption>整款商品 · 包含所有规格</caption>
       <thead><tr><th>原表行号</th><th>商品编码</th><th>变动</th></tr></thead>
       <tbody>
-        {delta?.removed.map(code=><tr key={code}><td>原清单</td><td>{code}</td><td>移除</td></tr>)}
+        {delta?.removed.map(code=><tr key={code}><td>原清单第 {p.removed_source_rows?.[code]} 行</td><td>{code}</td><td>移除</td></tr>)}
         {p.rows.map(row=><tr key={row.plu}><td>{row.source_row}</td><td>{row.plu}</td><td>{states[row.state]}</td></tr>)}
       </tbody>
     </table></div>
@@ -301,7 +302,7 @@ function Workbook({kind,brand,brandId,applicationId,suspended,onDenied}:Scope & 
     {(!exportFeedback || !preview) && feedback}
     {preview && <PreviewDetails result={preview.result}/>}
     {preview?.result.status==='PREVIEW_READY' && <footer className="promo-download">
-      {exportFeedback ? feedback : <span>待核对 · 未提交店铺</span>}
+      {exportFeedback ? feedback : <span><strong>{brand} {kinds[kind]}</strong>　待核对 · 未提交店铺</span>}
       <button type="button" className="dw-button" disabled={!!pending} onClick={()=>void run('export')}>下载待核对文件</button>
     </footer>}
   </>;

@@ -58,9 +58,8 @@ def _content_length(environ):
 class PreparedPreview:
     brand_id: str
     application_id: str
-    handler: Callable[..., dict]
+    handler: Callable[[dict, str], dict]
     content_length: int
-    employee: str | None = None
 
     def evaluate(self, raw: bytes | bytearray):
         if len(raw) != self.content_length:
@@ -70,7 +69,7 @@ class PreparedPreview:
         except (ValueError, RecursionError) as exc:
             raise PreviewError("INVALID_JSON", status=400) from exc
         if self.application_id in PROMOTION_APPS:
-            return self.handler(request, self.brand_id, self.application_id, self.employee)
+            return self.handler(request, self.brand_id)
         result = {
             "brand_id": self.brand_id, "application_id": self.application_id, "source": "SUPPLIED_SNAPSHOT",
             "writes_performed": 0, **self.handler(request, self.brand_id),
@@ -92,7 +91,7 @@ def prepare_preview(environ, authorize):
     if route in PROMOTION_APPS and EMPLOYEE_ID.fullmatch(brand_id):
         if (PROMOTION_APPS[route] == "BAPE") != (brand_id == BAPE_BRAND):
             raise PreviewError("RESOURCE_NOT_FOUND", status=404)
-        application_id, handler = route, promotion_workspace
+        application_id = route
     elif route in PREVIEWS and brand_id in PREVIEWS[route][0]:
         _, application_id, handler = PREVIEWS[route]
     else:
@@ -104,7 +103,14 @@ def prepare_preview(environ, authorize):
     employee = authorize(environ, brand_id, application_id)
     if not employee or (route in PROMOTION_APPS and not isinstance(employee, str)):
         raise PreviewError("PERMISSION_DENIED", status=403)
-    return PreparedPreview(brand_id, application_id, handler, _content_length(environ), employee)
+    if application_id in PROMOTION_APPS:
+        def handler(request, scoped_brand):
+            result = promotion_workspace(request, scoped_brand, application_id, employee)
+            # Upload and workbook generation can outlast a grant or session.
+            if authorize(environ, scoped_brand, application_id) != employee:
+                raise PreviewError("PERMISSION_DENIED", status=403)
+            return result
+    return PreparedPreview(brand_id, application_id, handler, _content_length(environ))
 
 
 def preview_response(result):

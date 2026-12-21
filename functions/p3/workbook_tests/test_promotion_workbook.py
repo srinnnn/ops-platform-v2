@@ -128,7 +128,7 @@ class PromotionWorkbookTests(TestCase):
         self.assertEqual(preview["rules"]["tiers"], [{"threshold": "100.00", "value": "20.00"}])
         book = load_workbook(BytesIO(result_workbook(preview)))
         self.assertEqual(list(book["参活商品"].values)[1:], [("3", "0001", "新增"), ("6", "0002", "保留")])
-        self.assertEqual(list(book["移出商品"].values)[1:], [("0003",)])
+        self.assertEqual(list(book["移出商品"].values)[1:], [("3", "0003")])
         self.assertEqual(book["参活商品"]["B2"].number_format, "@")
         self.assertEqual(dict(book["核对说明"].values)["原清单版本"], "V1")
         book.close()
@@ -142,9 +142,10 @@ class PromotionWorkbookTests(TestCase):
         book = load_workbook(BytesIO(result_workbook(preview)))
         self.assertEqual(book["参活商品"].max_row, 5)
         self.assertEqual(book["参活商品"]["C5"].value, "未变")
+        self.assertEqual(book["参活商品"]["I3"].value, "【已核实无标签】")
         self.assertEqual(list(book["标签变更"].values)[1:],
                          [("2", "0001", "旧", "旧,夏季活动,低至5折,5折男上装,SALE"),
-                          ("3", "0002", None, "夏季活动,低至5折,5折男上装,SALE")])
+                          ("3", "0002", "【已核实无标签】", "夏季活动,低至5折,5折男上装,SALE")])
         self.assertEqual(list(book["售价变更"].values)[1:],
                          [("2", "0001", "199.00", "99.00"), ("4", "0003", "159.00", "99.00")])
         self.assertEqual(book["售价变更"]["D2"].number_format, "@")
@@ -238,6 +239,14 @@ class PromotionWorkbookTests(TestCase):
         ]:
             with self.subTest(size=len(content)), self.assertRaises(WorkbookError):
                 _read(content)
+
+    def test_removed_rows_reference_original_sheet_even_with_blanks(self):
+        raw = _mutate(self.coupon, lambda b: b["原清单"].insert_rows(3, 7))
+        preview = _preview(raw)
+        self.assertEqual(preview["removed_source_rows"], {"0003": 10})
+        book = load_workbook(BytesIO(result_workbook(preview)))
+        self.assertEqual(list(book["移出商品"].values)[1:], [("10", "0003")])
+        book.close()
 
     def test_core_still_validates_tier_order(self):
         bad = _mutate(self.ladder, lambda b: b["档位"].__setitem__("A3", "1"))

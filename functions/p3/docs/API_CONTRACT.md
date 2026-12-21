@@ -18,12 +18,14 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 |---|---|---|
 | BAPE | `POST /api/p3/v1/brands/{brand_id}/bape-price-previews` | `p3-bape-price-adjustment` |
 | ANF 或 HCO | `POST /api/p3/v1/brands/{brand_id}/anf-hco-sort-previews` | `p3-anf-hco-new-product-sort` |
+| AAPE | `POST /api/p3/v1/brands/{brand_id}/p3-aape-promotion-config` | `p3-aape-promotion-config` |
+| BAPE | `POST /api/p3/v1/brands/{brand_id}/p3-bape-promotion-config` | `p3-bape-promotion-config` |
 
 ## 请求和响应
 
 路径品牌 ID 使用 Core 登记值。浏览器请求发送同源员工会话、`Origin` 和与 Core CSRF cookie 相同的 `X-CSRF-Token`。JSON 请求须声明准确的 `Content-Length`，上限 2 MiB。服务端通过 Core 的 `/api/core/v1/me/permissions` 核对当前员工、同一品牌、`P3`、对应应用和 `view`。标准预览服务只向配置的 Core Origin 发送会话，不转发到重定向目标。当前入口不接受用户声明的员工 ID 或角色。
 
-成功响应包含 `brand_id`、`application_id`、`source: "SUPPLIED_SNAPSHOT"`、`writes_performed: 0`、`status`、`summary`、`issues` 和业务明细。快照是调用方本次提供的参考，`observed_at` 是其声明的时间。服务端对响应对象中除 `preview_sha256` 外的字段按 UTF-8、字段名排序、紧凑 JSON 编码计算 SHA-256。相同预览结果产生相同摘要。
+调价和排序预览的成功响应包含 `brand_id`、`application_id`、`source: "SUPPLIED_SNAPSHOT"`、`writes_performed: 0`、`status`、`summary`、`issues` 和业务明细。快照是调用方本次提供的参考，`observed_at` 是其声明的时间。服务端对响应对象中除 `preview_sha256` 外的字段按 UTF-8、字段名排序、紧凑 JSON 编码计算 SHA-256。相同预览结果产生相同摘要。
 
 `PREVIEW_READY` 表示本批预览没有待处理的问题。`NEEDS_INPUT` 表示可查看已计算结果和需要处理的问题。响应禁止缓存。错误响应结构为 `{"error":{"code":"...","field":"..."}}`，按条件携带字段名。常见状态为 400 无效 JSON 或请求体长度不符、401 无会话、403 权限或防跨站检查拒绝、404 无该范围或端点、405 方法不支持、411 缺少有效的 `Content-Length`、413 超过大小、415 类型不支持、422 输入字段不合规、503 Core 授权不可用。共用入口未启用 P3 时返回 404。
 
@@ -87,7 +89,19 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 <a id="promotion-local"></a>
 ## 双品牌优惠活动本地预演
 
-`p3.promotion_preview.promotion_preview(request, *, brand, shop, template=None)` 是本地函数，未向 HTTP 注册。调用方另传预期品牌代号 AAPE 或 BAPE 和店铺引用。请求、快照、可选模板都须与之相符。输入仅用于比较，无法证明身份、来源完整性或商家真实状态。正式接入要由 Core 核准范围并绑定来源版本。使用[开发规划](../../../governance/p3-promo/REQUIREMENTS.md)分阶段验收。
+工作台从「创建配置任务」选择「优惠活动配置」。两个应用只用当前品牌对应的已核验中台范围，未登记到线上。每次读表前及返回结果前向 Core 核对相同员工、品牌与应用的 `view`、`execute`、`file.upload`、`file.download`，并要求 `/me/workbench-task-entry` 对该范围返回 `P3_PROMOTION_PREVIEW` 和 `AVAILABLE`。不借调价权限。服务端以中台品牌编号绑定工作簿的「中台范围」，此编号不代表商家店铺已验证。
+
+请求只允许 `kind`（COUPON、LADDER、SALE）、`operation` 及以下对应字段。JSON 整体不超过 2 MiB，文件不超过 1,500,000 字节。商家导入空表和中台填写模板用途不同。
+
+| operation | 其他请求字段 | 结果 |
+|---|---|---|
+| template | 无 | 本品牌本类型的填写模板，返回 filename 和 file_base64 |
+| preview | file_base64 | 解析中台 .xlsx，返回下述业务预览、file_sha256 和 preview_sha256。原清单移出款的行号见 removed_source_rows |
+| export | file_base64、preview_sha256 | 用原文件重新计算。预览不一致返回 409，有问题返回 422。通过后返回待核对文件的 filename 和 file_base64 |
+
+所有成功响应都含 brand_id、application_id、kind 和 `writes_performed: 0`。活动预览摘要由当前员工、应用、品牌、类型、原表字节摘要和规则预览摘要依次用换行分隔后计算 SHA-256。它只用于一致性校验。工作簿、预览和结果不落库，无确认、发布或店铺写入接口。原清单缺失、原标签未知、价格或导航不清时不能下载结果。已核实没有标签时填「【已核实无标签】」。仅支持整款，参活商品最多 10000 款，不能拆开清单覆盖。
+
+`p3.promotion_preview.promotion_preview(request, *, brand, shop, template=None)` 是表格解析后的内部规则函数。调用方另传预期品牌代号 AAPE 或 BAPE 和店铺引用。请求、快照、可选模板都须与之相符。输入仅用于比较，无法证明身份、来源完整性或商家真实状态。正式接入要由 Core 核准范围并绑定来源版本。使用[开发规划](../../../governance/p3-promo/REQUIREMENTS.md)分阶段验收。
 
 | 输入 | 格式 |
 |---|---|

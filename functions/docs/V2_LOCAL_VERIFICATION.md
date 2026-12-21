@@ -30,9 +30,9 @@ python3.12 -B functions/scripts/check-local.py p3
 
 For local use, set `RUNNER_TEMP` to a task-owned temporary directory. On Windows use each virtual environment's `Scripts/python.exe`. The P2 assembler, generated assets and test data run in a temporary copy.
 
-当前候选在 Windows Python 3.12 通过 P1 碧柔 12 项、P1 ANF/HCO 4 项、P4 53 项、共用 P3 5 项和独立 P3 10 项。此前独立 P2 回归通过 23 项。Linux CI 可运行同一组入口。
+初次接入时在 Windows Python 3.12 通过 P1 碧柔 12 项、P1 ANF/HCO 4 项、P4 53 项、共用 P3 5 项和独立 P3 10 项。此前独立 P2 回归通过 23 项。Linux CI 可运行同一组入口。
 
-On Windows Python 3.12, this candidate passed 12 P1 Bioré, 4 P1 ANF/HCO, 53 P4, 5 shared P3, and 10 standalone P3 tests. The earlier isolated P2 regression passed 23 tests. Linux CI can use the same entry points.
+The initial integration on Windows Python 3.12 passed 12 P1 Bioré, 4 P1 ANF/HCO, 53 P4, 5 shared P3, and 10 standalone P3 tests. The earlier isolated P2 regression passed 23 tests. Linux CI can use the same entry points.
 
 ## 固定离线输入 / Pinned offline inputs
 
@@ -93,9 +93,9 @@ The acceptance workbench creates two synthetic Excel boards in temporary storage
 
 ## P3 共用入口 / Shared P3 listener
 
-装好上文的 P1/P4 依赖后，在 `functions` 目录运行 `python -m functions_listener --config <synthetic-profile>`。本机进程默认监听回环地址。容器入口使用同一模块并监听 8080。共用入口默认对 `/api/p3/v1` 和子路径返回 404，即使已设置 Origin。获准环境须同时设定 `OPS_FUNCTIONS_P3_PREVIEW=1`、固定的 `OPS_P3_CORE_ORIGIN` 和同源的 `OPS_P3_PUBLIC_ORIGIN`。显式启用时缺少许可配置会导致启动失败。独立 WSGI 验证仍可在标准库运行。
+装好上文的 P1/P4 依赖后，在 `functions` 目录运行 `python -m functions_listener --config <synthetic-profile>`。本机进程默认监听回环地址。容器入口使用同一模块并监听 8080。共用入口默认对 `/api/p3/v1` 和子路径返回 404，即使已设置 Origin。获准环境须同时设定 `OPS_FUNCTIONS_P3_PREVIEW=1`、固定的 `OPS_P3_CORE_ORIGIN` 和同源的 `OPS_P3_PUBLIC_ORIGIN`。显式启用时缺少许可配置会导致启动失败。独立规则测试仍可用标准库运行。活动表格的读写、入口及权限回归在现有 `p1-p4` 共用环境运行，使用固定版本的 openpyxl、defusedxml。
 
-After installing the P1/P4 dependencies above, run `python -m functions_listener --config <synthetic-profile>` from `functions`. The local process binds loopback by default. The container uses the same module on port 8080. The shared listener returns 404 for `/api/p3/v1` and its subpaths by default, including with the origins present. An approved environment must explicitly set `OPS_FUNCTIONS_P3_PREVIEW=1` and provide the fixed `OPS_P3_CORE_ORIGIN` and same-origin `OPS_P3_PUBLIC_ORIGIN`. Explicit enablement requires valid authorization configuration at startup. The standalone WSGI tests use the standard library.
+After installing the P1/P4 dependencies above, run `python -m functions_listener --config <synthetic-profile>` from `functions`. The local process binds loopback by default. The container uses the same module on port 8080. The shared listener returns 404 for `/api/p3/v1` and its subpaths by default, including with the origins present. An approved environment must explicitly set `OPS_FUNCTIONS_P3_PREVIEW=1` and provide the fixed `OPS_P3_CORE_ORIGIN` and same-origin `OPS_P3_PUBLIC_ORIGIN`. Explicit enablement requires valid authorization configuration at startup. The standalone rules use the standard library. Promotion workbook and HTTP tests run with the pinned Excel and XML dependencies in the shared p1-p4 suite.
 
 本地共用入口回归以合成 Core 权限回执验证 P4 与 P3 健康响应、匿名、错 Origin/CSRF、P1 权限拒绝及 P3 `view` 只读预览。JSON 请求须声明 `Content-Length`，上限 2 MiB。测试覆盖短读、超出声明、超限和断开。Portal 路由、目标镜像及上海 SIT 仍需在获准环境分别验证。
 

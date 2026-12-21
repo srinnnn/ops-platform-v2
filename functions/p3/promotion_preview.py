@@ -1,4 +1,4 @@
-"""Local P3 preview only. No HTTP registration, merchant client or durable state."""
+"""Pure P3 promotion rules. No merchant client or durable state."""
 
 from copy import deepcopy
 from hashlib import sha256

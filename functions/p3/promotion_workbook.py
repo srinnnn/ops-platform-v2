@@ -196,7 +196,7 @@ def _coupon(values, tables, kind):
         if settings["unit"] == "COUNT":
             threshold = _positive(threshold, f"「档位」第 {n} 行门槛")
         settings["tiers"].append({"threshold": threshold, "value": str(row["优惠值"])})
-    previous = [code for _, _, _, code in _products(tables, "原清单")]
+    previous = {code: n for n, _, _, code in _products(tables, "原清单")}
     if values["活动操作"] == "新建":
         if previous or any(values[key] != "" for key in ("原活动编号", "原清单版本", "原商品总数")):
             raise WorkbookError("新建活动请清空原活动编号、原清单版本、原商品总数和「原清单」。")
@@ -209,7 +209,7 @@ def _coupon(values, tables, kind):
     if _positive(values["原商品总数"], "原商品总数", maximum=10_000) != len(previous):
         raise WorkbookError("「原清单」款数与原商品总数不符，请核对完整清单。")
     return settings, {"previous": {"activity": activity, "version": version, "scope": "ALL_SKUS",
-                                    "plu_codes": previous}}
+                                    "plu_codes": list(previous), "source_rows": list(previous.values())}}
 
 
 def _label(value, where):
@@ -311,7 +311,8 @@ def _coupon_result(book, preview):
     changes = {"ADDED": "新增", "UNCHANGED": "保留"}
     table(book, "参活商品", ("原表行号", "商品编码", "变化"),
           ((r["source_row"], r["plu"], changes[r["state"]]) for r in preview["rows"]))
-    table(book, "移出商品", ("商品编码",), ((code,) for code in preview["delta"]["removed"]))
+    table(book, "移出商品", ("原清单行号", "商品编码"),
+          ((preview["removed_source_rows"][code], code) for code in preview["delta"]["removed"]))
 
 
 def _menu_result(menus):
@@ -330,10 +331,10 @@ def _sale_result(book, preview):
                            "原标签", "计划标签", "原售价", "目标售价"),
           ((r["source_row"], r["plu"], "未变" if r["state"] == "UNCHANGED" else "变更",
             r["product_status"], r["zone"], r["gender"], r["category"], r["subcategory"],
-            ",".join(r["before_banners"]), ",".join(r["after_banners"]), r["current_price"], r["target_price"])
+            ",".join(r["before_banners"]) or _EMPTY_TAGS, ",".join(r["after_banners"]), r["current_price"], r["target_price"])
            for r in rows), widths=(13, 25, 12, 15, 18, 12, 14, 23, 42, 55, 16, 16))
     table(book, "标签变更", ("原表行号", "商品编码", "原标签", "计划标签"),
-          ((r["source_row"], r["plu"], ",".join(r["before_banners"]), ",".join(r["after_banners"]))
+          ((r["source_row"], r["plu"], ",".join(r["before_banners"]) or _EMPTY_TAGS, ",".join(r["after_banners"]))
            for r in rows if r["before_banners"] != r["after_banners"]), widths=(13, 25, 42, 55))
     table(book, "售价变更", ("原表行号", "商品编码", "原售价", "目标售价"),
           ((r["source_row"], r["plu"], r["current_price"], r["target_price"])

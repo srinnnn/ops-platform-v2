@@ -4,7 +4,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {coreAll,coreRequest} from '../api/core';
 import {csrfValue} from '../api/http.js';
-import TaskLaunch from './TaskLaunch';
+import TaskLaunch, {ApplicationWorkbench} from './TaskLaunch';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
@@ -24,7 +24,7 @@ const coupon = {
   name:'活动样例',status:'PREVIEW_READY',summary:{input_rows:1,issues:0},issues:[],
   rules:{distribution:'PRIVATE_QR',scope:'ALL_SKUS',unit:'AMOUNT',benefit:'REDUCTION',channel:'MINI_PROGRAM',
     replace_activity:'活动一',quantity:100,per_person:2,claim:time('01'),use:time('03'),tiers:[{threshold:'90.00',value:'20.00'}]},
-  rows:[{plu:'0001',source_row:8,state:'ADDED'}],delta:{added:['0001'],removed:['0012'],unchanged:[]},previous_version:'v1',
+  rows:[{plu:'0001',source_row:8,state:'ADDED'}],delta:{added:['0001'],removed:['0012'],unchanged:[]},previous_version:'v1',removed_source_rows:{'0012':6},
 };
 const menu = {title:'低至五折', image_ref:'五折图片', visible:true, link:'/pages/plp/plp?title=test&propIds=2-1'};
 const sale = {
@@ -56,6 +56,13 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.resetAllMocks();});
 
+it('文件权限不足时从工作台列表就能看到原因',()=>{
+  render(<MemoryRouter><ApplicationWorkbench brand={brand_id} module="P3"
+    apps={[{...app,actions:['view','execute','file.upload']}]}/></MemoryRouter>);
+  expect(screen.getByText('需上传和下载权限')).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'为优惠活动配置创建任务'})).toBeNull();
+});
+
 it('上传控件只显示一个按钮，下载操作在核对长表时保持可见',async()=>{
   const style=document.createElement('style');
   style.textContent=readFileSync(resolve(__dirname,'promotion-workspace.css'),'utf8');
@@ -68,6 +75,8 @@ it('上传控件只显示一个按钮，下载操作在核对长表时保持可�
     expect(getComputedStyle(input.closest('label')!).position).toBe('relative');
     await upload();
     const download=await screen.findByText('下载待核对文件');
+    expect(screen.getByText('原清单第 6 行')).toBeTruthy();
+    expect(download.closest('footer')?.textContent).toContain('BAPE 普通券');
     expect(getComputedStyle(download.closest('footer')!).position).toBe('sticky');
     const mobile = Array.from(style.sheet!.cssRules).find(rule=>rule.type===CSSRule.MEDIA_RULE) as CSSMediaRule;
     expect(mobile.cssText).toContain('.promo-comparison');

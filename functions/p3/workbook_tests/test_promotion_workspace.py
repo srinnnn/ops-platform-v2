@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from openpyxl import load_workbook
 
 from p3.api import BAPE_BRAND, PRICE_APP, create_application
+from p3.promotion_workbook import result_workbook
 from p3.auth import CoreEmployeeAuthorizer
 from p3.tests.test_previews import CoreReply, PORTAL, invoke
 from p3.workbook_tests.test_promotion_workbook import sample
@@ -135,6 +136,33 @@ class PromotionExchangeTests(unittest.TestCase):
                                            "preview_sha256": pending["preview_sha256"]})
         self.assertEqual(blocked[1]["error"]["code"], "PREVIEW_BLOCKED")
         self.assertNotIn("file_base64", blocked[1])
+
+    def test_access_lost_while_building_workbook_suppresses_file(self):
+        raw = sample("BAPE", BAPE_BRAND, "SALE")
+        request = {"operation": "preview", "kind": "SALE", "file_base64": b64encode(raw).decode()}
+        preview = invoke(self.app, ROUTE, request)[1]
+        export = {**request, "operation": "export", "preview_sha256": preview["preview_sha256"]}
+        for change in ("expiry", "switch", "disable"):
+            with self.subTest(change=change):
+                self.actions.add("file.download")
+                self.employee = "fixture-user"
+                self.entry_override = {}
+
+                def build_then_change(result):
+                    content = result_workbook(result)
+                    if change == "expiry":
+                        self.actions.remove("file.download")
+                    elif change == "switch":
+                        self.employee = "other-user"
+                    else:
+                        self.entry_override = {"entry": "", "reason": "NOT_RELEASED"}
+                    return content
+
+                with patch("p3.promotion_workbook.result_workbook", side_effect=build_then_change) as build:
+                    status, response, _ = invoke(self.app, ROUTE, export)
+                build.assert_called_once()
+                self.assertNotIn("file_base64", response.keys())
+                self.assertEqual(status, 403)
 
     def test_never_accept_identity_or_merchant_action_from_request(self):
         for body in (None, [], {**TEMPLATE, "shop": AAPE}, {**TEMPLATE, "employee": "user"},

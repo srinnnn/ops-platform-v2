@@ -58,7 +58,7 @@ def _previous(snapshot, reference):
         return set()
     if previous is None:
         return None
-    fields(previous, "snapshot.previous", ("activity", "version", "plu_codes", "scope"))
+    fields(previous, "snapshot.previous", ("activity", "version", "plu_codes", "scope"), ("source_rows",))
     if previous["activity"] != reference or previous["scope"] != "ALL_SKUS":
         raise PreviewError("ACTIVITY_SCOPE_MISMATCH", "snapshot.previous")
     text(previous["version"], "snapshot.previous.version")
@@ -66,6 +66,11 @@ def _previous(snapshot, reference):
     result = {promotion_plu(code, "snapshot.previous.plu_codes") for code in codes}
     if len(result) != len(codes):
         raise PreviewError("DUPLICATE_PREVIOUS_PRODUCT", "snapshot.previous.plu_codes")
+    if "source_rows" in previous:
+        numbers = sequence(previous["source_rows"], "snapshot.previous.source_rows",
+                           minimum=len(codes), limit=len(codes))
+        if len({source_row(n, "snapshot.previous.source_rows") for n in numbers}) != len(codes):
+            raise PreviewError("DUPLICATE_SOURCE_ROW", "snapshot.previous.source_rows")
     return result
 
 
@@ -121,5 +126,10 @@ def coupon_preview(body, snapshot, *, ordinary):
     rows, delta = _products(body["products"], previous)
     rules = {k: v for k, v in body.items() if k not in ("products", "excluded")}
     rules["tiers"] = tiers
-    return {"rules": rules, "rows": rows, "delta": delta, "issues": issues,
-            "previous_version": (snapshot.get("previous") or {}).get("version")}
+    original = snapshot.get("previous") or {}
+    result = {"rules": rules, "rows": rows, "delta": delta, "issues": issues,
+              "previous_version": original.get("version")}
+    if "source_rows" in original:
+        indexes = dict(zip(original["plu_codes"], original["source_rows"]))
+        result["removed_source_rows"] = {code: indexes[code] for code in delta["removed"]}
+    return result

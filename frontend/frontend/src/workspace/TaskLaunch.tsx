@@ -50,7 +50,8 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
       ? <p>当前品牌在此工作台没有可查看的应用。</p>
       : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
-        {app.actions.includes('execute')
+        {promotionBrand(module,app.application_id) && app.actions.includes('execute') && !hasPromotionFiles(app)
+          ? <span>需上传和下载权限</span> : app.actions.includes('execute')
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
@@ -72,9 +73,12 @@ const EnrolledReview=lazy(()=>import('./EnrolledReview'));
 const PilotReview=lazy(()=>import('./PilotReview'));
 const AnfReviewPreparation = lazy(() => import('./AnfReviewPreparation'));
 const PromotionWorkspace = lazy(() => import('./PromotionWorkspace'));
-function promotionBrand(params: URLSearchParams) {
-  if (params.get('module') !== 'P3') return;
-  switch (params.get('application_id')) {
+function hasPromotionFiles(app: Application) {
+  return app.actions.includes('file.upload') && app.actions.includes('file.download');
+}
+function promotionBrand(module: string|null, app: string|null) {
+  if (module !== 'P3') return;
+  switch (app) {
     case 'p3-aape-promotion-config': return 'AAPE';
     case 'p3-bape-promotion-config': return 'BAPE';
   }
@@ -184,11 +188,11 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     return()=>validationRequest.current?.abort();
   },[employee,brand,canOpenValidation]);
   const templateId = params.get('template_id') ?? '';
-  const promotion = promotionBrand(params);
+  const promotion = promotionBrand(params.get('module'),params.get('application_id'));
   const promotionRecord = promotion && availableBrands?.find(item=>item.brand_id===brand);
   const promotionMatches = promotionRecord && promotionRecord.name === promotion && promotionRecord.verification_status !== 'PENDING';
   const canOpenPromotion = Boolean(promotionMatches && employee && application &&
-    application.actions.includes('file.upload') && application.actions.includes('file.download'));
+    hasPromotionFiles(application));
   const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute') &&
     (!promotion || canOpenPromotion));
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
@@ -448,7 +452,7 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, error,
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [params] = useSearchParams();
-  const promotion = promotionBrand(params);
+  const promotion = promotionBrand(params.get('module'),params.get('application_id'));
   const title = useId();
   const description = useId();
 

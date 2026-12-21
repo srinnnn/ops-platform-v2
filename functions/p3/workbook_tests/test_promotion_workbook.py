@@ -137,6 +137,46 @@ class PromotionWorkbookTests(TestCase):
                                                    {"threshold": 3, "value": "8.50"}])
         self.assertNotIn("channel", ladder["rules"])
 
+    def test_bape_standard_coupon_workbooks_round_trip(self):
+        cases = [
+            ("小程序", "金额", "减元", "替换商品清单", [("300.00", "50.00")]),
+            ("线下门店", "金额", "打折", "新建", [("500.00", "8.50")]),
+            (None, "金额", "减元", "替换商品清单", [("300.00", "30.00"), ("600.00", "80.00"), ("900.00", "150.00")]),
+            (None, "金额", "打折", "新建", [("500.00", "9.00"), ("800.00", "8.50")]),
+            (None, "件数", "减元", "新建", [("2", "60.00")]),
+            (None, "件数", "打折", "替换商品清单", [("2", "9.00"), ("3", "8.50")]),
+        ]
+        for channel, unit, benefit, operation, tiers in cases:
+            with self.subTest(channel=channel, unit=unit, benefit=benefit, operation=operation):
+                kind, raw = ("COUPON", self.coupon) if channel else ("LADDER", self.ladder)
+                book = load_workbook(BytesIO(raw))
+                _set(book, 门槛单位=unit, 优惠方式=benefit, 活动操作=operation)
+                if channel:
+                    _set(book, 使用渠道=channel)
+                is_new = operation == "新建"
+                if is_new:
+                    _set(book, 原活动编号=None, 原清单版本=None, 原商品总数=None)
+                    book["原清单"].delete_rows(2, 2)
+                book["档位"].delete_rows(2, 2)
+                for tier in tiers:
+                    book["档位"].append(tier)
+
+                review = load_workbook(BytesIO(result_workbook(_preview(_bytes(book), kind))))
+                self.addCleanup(review.close)
+                info = dict(review["核对说明"].values)
+                self.assertEqual((info["门槛单位"], info["优惠方式"], info.get("使用渠道")),
+                                 (unit, benefit, channel))
+                headers = ("门槛（元）" if unit == "金额" else "门槛（件）",
+                           "减免金额（元）" if benefit == "减元" else "折数")
+                self.assertEqual(list(review["档位"].values), [headers, *tiers])
+                self.assertEqual(list(review["参活商品"].values)[1:],
+                                 [("3", "0001", "新增"), ("6", "0002", "新增" if is_new else "保留")])
+                self.assertEqual(list(review["移出商品"].values)[1:], [] if is_new else [("3", "0003")])
+                self.assertEqual((info["新增款数"], info["保留款数"], info["移出款数"]),
+                                 ("2", "0", "0") if is_new else ("1", "1", "1"))
+                self.assertEqual(info.get("原活动编号"), None if is_new else "活动01")
+                self.assertEqual(info.get("原清单版本"), None if is_new else "V1")
+
     def test_sale_separate_changes_and_menu_versions(self):
         preview = _preview(self.sale, "SALE")
         book = load_workbook(BytesIO(result_workbook(preview)))
@@ -212,13 +252,20 @@ class PromotionWorkbookTests(TestCase):
                     result_workbook(preview)
 
     def test_complete_list_limit_does_not_silently_truncate(self):
-        def edit(book):
+        def fill(book):
             sheet = book["参活商品"]
             sheet.delete_rows(2, 5)
-            for i in range(10_001):
+            for i in range(1, 10_001):
                 sheet.append((f"{i:013}",))
+        full = _mutate(self.coupon, fill)
+        review = load_workbook(BytesIO(result_workbook(_preview(full))), read_only=True)
+        self.addCleanup(review.close)
+        rows = list(review["参活商品"].values)[1:]
+        self.assertEqual(len(rows), 10_000)
+        self.assertEqual(rows[0], ("2", "0000000000001", "新增"))
+        self.assertEqual(rows[-1], ("10001", "0000000010000", "新增"))
         with self.assertRaisesRegex(WorkbookError, "10000"):
-            _read(_mutate(self.coupon, edit))
+            _read(_mutate(full, lambda book: book["参活商品"].append(("0000000010001",))))
 
     def test_corrupt_or_active_content_is_never_loaded(self):
         part = "xl/worksheets/sheet3.xml"

@@ -4,6 +4,8 @@
 
 [AAPE 与 BAPE 活动配置](docs/API_CONTRACT.md#promotion-local)在原工作台提供模板、预览和待核对文件。仅用中台模板及本次填写的资料，不调用商家后台，不创建执行任务。测试样例见 [普通券和阶梯券](tests/test_promotion_preview.py)及[折扣专区](tests/test_sale_preview.py)。
 
+先用 BAPE 工作台下载的三种标准表测试。[标准表回归](workbook_tests/test_promotion_workbook.py)覆盖普通券两种渠道、阶梯券金额与件数两种门槛、折扣专区的标签、售价和导航。业务原表到位后，在 P3 将原表字段映射到同一套规则，保留原行号，对照标准表核对结果。AAPE 等 BAPE 测试完成后单独开通。
+
 ## 独立运行 / Standalone runtime
 
 调价、排序与规则单测使用 Python 3.12 标准库。优惠活动表格功能需要 [Functions 共用依赖](../requirements-ci.txt)中的 openpyxl 和 defusedxml。其[回归用例](workbook_tests)随 `p1-p4` 检查运行。以下命令在 `functions` 目录执行。

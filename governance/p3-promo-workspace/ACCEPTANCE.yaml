@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "scope": "p3-promo-workspace",
+  "environment": "LOCAL",
+  "trees": [
+    "functions",
+    "frontend",
+    "backend"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/p3-promo/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ENTRY",
+      "title": "在原有创建配置任务内操作",
+      "check": "两个品牌按当前有效授权各显示一个优惠活动配置入口，内选普通券、阶梯券、折扣专区，沿用现有样式，保留原调价和复查，不另开页面或创建虚假任务。桌面及窄屏检查两种主题。",
+      "expect": {
+        "single_entry": true,
+        "existing_paths": true,
+        "responsive": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "INPUT",
+      "title": "按模板上传和校验",
+      "check": "使用中台模板标明品牌和范围，按表头读取文本商品编码，保留前导零和行号。分别检查普通券、阶梯券规则与领用时间、整款限制、专区原值快照和导航。不完整或歧义输入阻断生成。",
+      "expect": {
+        "all_kinds": true,
+        "invalid_blocked": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "OUTPUT",
+      "title": "预览后生成待核对文件",
+      "check": "核实两品牌合成样本的规则、全量清单及增减、标签和价格差异、导航链接。生成文件可再次打开，无公式执行。明确待核对，未向店铺提交。",
+      "expect": {
+        "roundtrip": true,
+        "changes": true,
+        "review_only": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "SAFETY",
+      "title": "品牌隔离与结果有效性",
+      "check": "沿用本人、品牌应用及操作授权，禁止借用调价权限或客户端指定店铺，换文件、品牌或撤权后旧结果不可继续下载。测试异常表格与无商家写入。",
+      "expect": {
+        "isolation": true,
+        "no_merchant_write": true,
+        "stale_blocked": true
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ]
+}

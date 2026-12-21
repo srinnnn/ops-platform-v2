@@ -69,7 +69,9 @@ it('上传控件只显示一个按钮，下载操作在核对长表时保持可�
     await upload();
     const download=await screen.findByText('下载待核对文件');
     expect(getComputedStyle(download.closest('footer')!).position).toBe('sticky');
-    expect(Array.from(style.sheet!.cssRules).some(rule=>rule.type===CSSRule.MEDIA_RULE)).toBe(true);
+    const mobile = Array.from(style.sheet!.cssRules).find(rule=>rule.type===CSSRule.MEDIA_RULE) as CSSMediaRule;
+    expect(mobile.cssText).toContain('.promo-comparison');
+    expect(mobile.cssText).not.toMatch(/min-width:\s*400px/);
   } finally { style.remove(); }
 });
 

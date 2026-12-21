@@ -138,7 +138,7 @@ function Details({result:p}:{result:Preview}) {
     const navigation = p.navigation.filter(row=>row.state==='CHANGED').length;
     return <>
       <p>拟调整售价 {prices} 款 · 更新标签 {tags} 款 · 变更导航 {navigation} 项</p>
-      <div className="promo-table"><table><caption>商品标签和售价（元）</caption>
+      <div className="promo-table promo-comparison"><table><caption>商品标签和售价（元）</caption>
         <thead><tr><th>原行 / 商品编码</th><th>当前</th><th>拟调整为</th></tr></thead>
         <tbody>{p.rows.map(row=><tr key={row.source_row}>
           <th>{row.source_row} / {row.plu}<br/>{row.zone} · {row.subcategory || '待分组'}<br/>{states[row.state]}</th>
@@ -146,7 +146,7 @@ function Details({result:p}:{result:Preview}) {
           <td>{row.target_price ?? '目标价待核对'}<br/>{row.after_banners?.join('、') || '待核对'}</td>
         </tr>)}</tbody>
       </table></div>
-      {p.navigation.length>0 && <div className="promo-table"><table><caption>分区和小类导航</caption>
+      {p.navigation.length>0 && <div className="promo-table promo-comparison"><table><caption>分区和小类导航</caption>
         <thead><tr><th>分区 / 标签</th><th>当前</th><th>拟调整为</th></tr></thead>
         <tbody>{p.navigation.map((row,index)=><tr key={index}>
           <th>{row.zone} / {row.banner}<br/>{states[row.state]}</th>
@@ -284,7 +284,7 @@ function Workbook({kind,brand,brandId,applicationId,suspended,onDenied}:Scope & 
     {(pending || notice) && <p role="status">{pending ? pendingText[pending] : notice}</p>}
   </>;
   return <>
-    <p id={instructions}>下载{brand}的{kinds[kind]}模板，填写后上传，系统将自动预览。仅支持 .xlsx，最大 1.5 MB。</p>
+    <p id={instructions}>下载 {brand} {kinds[kind]}模板，填好后上传即可预览。仅支持 .xlsx，最大 1.5 MB。</p>
     <div className="promo-files">
       <button type="button" className="dw-button" disabled={!!pending} onClick={()=>void run('template')}>下载模板</button>
       <label className="dw-button promo-upload">

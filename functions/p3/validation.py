@@ -1,4 +1,4 @@
-"""JSON boundary validation shared by the two P3 previews."""
+"""JSON boundary validation shared by P3 previews."""
 
 import re
 from datetime import datetime

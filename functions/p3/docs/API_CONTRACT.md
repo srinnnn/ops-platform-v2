@@ -1,10 +1,10 @@
 ---
 document_id: OPS-P3-READONLY-PREVIEW-V1
 title: "P3 只读预览 API"
-version: V1.0
+version: V1.1
 status: DRAFT
 created_at: 2026-11-25
-updated_at: 2026-11-26
+updated_at: 2026-12-21
 maintainer: "待用户指定"
 applications: "ops-core、ops-portal、P3"
 related_adrs: "ADR-019、ADR-022、ADR-023"
@@ -18,12 +18,13 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 |---|---|---|
 | BAPE | `POST /api/p3/v1/brands/{brand_id}/bape-price-previews` | `p3-bape-price-adjustment` |
 | ANF 或 HCO | `POST /api/p3/v1/brands/{brand_id}/anf-hco-sort-previews` | `p3-anf-hco-new-product-sort` |
+| RAPIDO | `POST /api/p3/v1/brands/842552234f8c9496f6c55ba2359ae221/rapido-promotion-previews` | `p3-rapido-promotion` |
 
 ## 请求和响应
 
 路径品牌 ID 使用 Core 登记值。浏览器请求发送同源员工会话、`Origin` 和与 Core CSRF cookie 相同的 `X-CSRF-Token`。JSON 请求须声明准确的 `Content-Length`，上限 2 MiB。服务端通过 Core 的 `/api/core/v1/me/permissions` 核对当前员工、同一品牌、`P3`、对应应用和 `view`。标准预览服务只向配置的 Core Origin 发送会话，不转发到重定向目标。当前入口不接受用户声明的员工 ID 或角色。
 
-成功响应包含 `brand_id`、`application_id`、`source: "SUPPLIED_SNAPSHOT"`、`writes_performed: 0`、`status`、`summary`、`issues` 和业务明细。快照是调用方本次提供的参考，`observed_at` 是其声明的时间。服务端对响应对象中除 `preview_sha256` 外的字段按 UTF-8、字段名排序、紧凑 JSON 编码计算 SHA-256。相同预览结果产生相同摘要。
+成功响应包含 `brand_id`、`application_id`、`source: "SUPPLIED_SNAPSHOT"`、`writes_performed: 0`、`status`、`summary`、`issues` 和业务明细。来源指调用方本次提供的数据。BAPE 和 ANF/HCO 的 `observed_at` 为调用方声明的快照时间，RAPIDO 直接使用本次提交的配置。服务端对响应对象中除 `preview_sha256` 外的字段按 UTF-8、对象字段名排序、无多余空格、中文不转义的 JSON 编码计算 SHA-256。相同预览结果产生相同摘要。
 
 `PREVIEW_READY` 表示本批预览没有待处理的问题。`NEEDS_INPUT` 表示可查看已计算结果和需要处理的问题。响应禁止缓存。错误响应结构为 `{"error":{"code":"...","field":"..."}}`，按条件携带字段名。常见状态为 400 无效 JSON 或请求体长度不符、401 无会话、403 权限或防跨站检查拒绝、404 无该范围或端点、405 方法不支持、411 缺少有效的 `Content-Length`、413 超过大小、415 类型不支持、422 输入字段不合规、503 Core 授权不可用。共用入口未启用 P3 时返回 404。
 
@@ -79,6 +80,47 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 调用方为同一个品牌提供所选日期已确认分类与分级的新品行，分类为「男上、男下、女上、女下、裙装」。新品按场景模特、模特、白底分级置顶，同等级按原始来源行排序。已在规则内的新品移动到前面，其他商品相对顺序不变。响应 `groups` 包含每组的 `rule_code`、`published`、`observed_at`、`new_products`、`before_order`、`proposed_order`、`changed`。上述样例的新顺序为 `["NEW-SCENE","NEW-WHITE","OLD-A","OLD-B"]`。已有规则未发布时标记 `RULE_NOT_PUBLISHED`，该组的 `proposed_order` 和 `changed` 为 `null`。品牌串用、原序重复、未分级和同批新品重复按输入错误拒绝。
 
+## RAPIDO 常规促销标准草稿
+
+下例为合成的满减输入。请求只接受下列七个字段，各档只接受 `threshold` 和 `value`。由服务端确定品牌、店铺、固定规则和草稿状态。
+
+```json
+{
+  "name": "跨年满减",
+  "starts_at": "2026-12-31T22:01:30+08:00",
+  "ends_at": "2027-01-01T00:00:01+08:00",
+  "kind": "AMOUNT_OFF",
+  "tiers": [{"threshold": "100", "value": "10"}, {"threshold": "200", "value": "25"}],
+  "scope": "SELECTED",
+  "codes": [" xyZ ", "0010", "XyZ", "0009"]
+}
+```
+
+| 项目 | 请求与结果 |
+|---|---|
+| 名称与档期 | `name` 为 1 至 160 个字符，不含首尾空格或控制字符。起止时间精确到秒，使用 `YYYY-MM-DDTHH:mm:ss+08:00`。结束时间须晚于开始时间。 |
+| 阶梯 | 至少一档，门槛按数值严格递增。门槛和优惠值均为十进制字符串。没有固定末档。 |
+| 满减 `AMOUNT_OFF` | 门槛和减额均为正金额，整数部分至多 12 位，小数至多 2 位，减额不超过门槛。结果保留两位小数。 |
+| 满件折 `QUANTITY_DISCOUNT` | 门槛为正整数件数，折扣大于 0 且不超过 10。`{"threshold":"2","value":"8.5"}` 表示满 2 件打 8.5 折。折扣去掉无意义的小数尾零。 |
+| 全部商品 `ALL` | 必须传 `"codes":[]`。 |
+| 指定商品 `SELECTED` | `codes` 为非空货号字符串数组。单个货号去掉首尾空格，保留前导零和大小写，按 Unicode 码点排序。空项、重复、内嵌空白、控制字符或逗号等分隔符会导致整次请求失败。 |
+
+上例返回 `status="PREVIEW_READY"`、`issues=[]`、`summary={"tier_count":2,"code_count":4}`。`standard` 含上述七项规范化输入，例如第一档为 `{"threshold":"100.00","value":"10.00"}`，货号为 `["0009","0010","XyZ","xyZ"]`。另含以下服务端固定字段。
+
+| 含义 | `standard` 字段 |
+|---|---|
+| 草稿及范围 | `schema="rapido-promotion-v1"`、`state="DRAFT"`、`brand_id="842552234f8c9496f6c55ba2359ae221"`、`shop_id="sit-rapido-review"` |
+| 开启、每天生效、不限时段、全会员 | `enabled=true`、`period="DAILY"`、`time_limit=false`、`members="ALL"` |
+| 允许优惠券，其余约定选项关闭 | `allow_coupon=true`、`allow_points=false`、`allow_cash_coupon=false`、`restore_market_price=false`、`allow_red_packet=false`、`allow_balance=false` |
+
+响应顶层 `standard_sha256` 为整个 `standard` 对象的 SHA-256。`preview_sha256` 覆盖包含 `standard_sha256` 在内的整个响应，排除 `preview_sha256` 自身。两者采用前述相同的 JSON 编码，输出 64 位小写十六进制。仅调整货号顺序或把 `"10"` 改成等值金额 `"10.00"` 时，两者均保持不变。
+
+字段错误返回 422，例如 `{"error":{"code":"DUPLICATE_CODE","field":"codes[1]"}}` 表示第 2 个货号重复。`tiers[0].value` 表示第 1 档的优惠值。失败时不返回部分标准。格式版本和摘要仅用于核对内容，不能作为已批准活动版本或商家执行回执。
+
 ## 接入状态
 
-算法依据为 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。只读候选复用行为与脱敏输入样例，输入至此模块前仍由来源侧完成表格解析、分类确认及快照采集。独立的实际后台读取、快照真实性核对和写入不属于本地结果。两项预览不创建后端任务或第二份持久化事实源。
+BAPE 和 ANF/HCO 分别参考 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。表格解析、分类确认及快照采集由来源侧完成。
+
+RAPIDO 仅按常规促销规则生成预览，不读取商家实况。共用 Functions 入口默认关闭。获准环境需按 [P3 运行说明](../README.md) 启用预览并配置同源转发，核对 Core 许可查询可达、应用已登记、品牌已开通及员工拥有对应 P3 应用的 `view`。P4 复查权限不能代替该授权。本地合成测试不代表目标环境已开通。
+
+上述接口均仅处理本次请求，不落库、不创建后端任务或文件、不写商家后台。后续如需批准版本和 P4 引用，须另行接入 Core 持久化与经批准的跨域引用契约。

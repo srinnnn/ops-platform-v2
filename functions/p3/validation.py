@@ -1,4 +1,4 @@
-"""JSON boundary validation shared by the two P3 previews."""
+"""JSON boundary validation shared by P3 previews."""
 
 import re
 from datetime import datetime
@@ -47,3 +47,18 @@ def timestamp(value, field):
         return datetime.fromisoformat(value)
     except ValueError as exc:
         raise PreviewError("INVALID_TIMESTAMP", field) from exc
+
+
+def promotion_text(value, field, *, limit=160):
+    value = text(value, field, limit=limit)
+    if (not value.isprintable() or value.casefold() == "delete" or value.startswith(("=", "+", "-", "@"))
+            or any(c in value for c in ",，\ufffd")):
+        raise PreviewError("INVALID_PROMOTION_VALUE", field)
+    return value
+
+
+def promotion_plu(value, field):
+    code = promotion_text(value, field, limit=64)
+    if any(char.isspace() for char in code):
+        raise PreviewError("INVALID_PRODUCT_CODE", field)
+    return code

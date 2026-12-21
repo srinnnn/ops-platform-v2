@@ -37,6 +37,8 @@ flowchart TD
 
 **业务分为 P1 数据、P2 素材、P3 配置、P4 复查。** 四个域可独立使用，共用平台能力。上图表示职责关系，各应用按需选择服务端、本机或协作执行。
 
+[AAPE、BAPE 优惠活动配置](governance/p3-promo/REQUIREMENTS.md)已开始本地开发。券规则与折扣专区可用合成资料预演，尚未开放员工操作。
+
 [基础验收快照](governance/foundation-baseline.json) · [各模块交付记录](docs/CHANGELOG.md) · [AI 开发流程](AGENTS.md#ai-development-workflow)
 
 ---

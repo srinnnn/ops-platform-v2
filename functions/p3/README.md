@@ -2,6 +2,8 @@
 
 本地候选提供 BAPE 基础售价调整、单品直降和 ANF/HCO 新品排序的差异预览。P3 根据员工有权查看的品牌、已整理的数据和本次提供的业务快照计算结果。共用 Functions 入口支持显式启用预览。Portal 路由和上海 SIT 的部署仍待验证。接口详情及可用样例见 [P3 只读预览 V1](docs/API_CONTRACT.md)。
 
+另有 [AAPE 与 BAPE 活动配置预演](docs/API_CONTRACT.md#promotion-local)，只接受本地规范化数据。它没有 HTTP 路由，启用共享入口也不会开放活动操作。测试样例见 [普通券和阶梯券](tests/test_promotion_preview.py)及[折扣专区](tests/test_sale_preview.py)。
+
 ## 独立运行 / Standalone runtime
 
 在 `functions` 目录使用 Python 3.12 标准库。 / Run from `functions` with the Python 3.12 standard library.

@@ -82,3 +82,20 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 ## 接入状态
 
 算法依据为 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本地工具的 `anf/sort_workbooks.py`。只读候选复用行为与脱敏输入样例，输入至此模块前仍由来源侧完成表格解析、分类确认及快照采集。独立的实际后台读取、快照真实性核对和写入不属于本地结果。两项预览不创建后端任务或第二份持久化事实源。
+
+
+<a id="promotion-local"></a>
+## 双品牌优惠活动本地预演
+
+`p3.promotion_preview.promotion_preview(request, *, brand, shop, template=None)` 是本地函数，未向 HTTP 注册。调用方另传预期品牌代号 AAPE 或 BAPE 和店铺引用。请求、快照、可选模板都须与之相符。输入仅用于比较，无法证明身份、来源完整性或商家真实状态。正式接入要由 Core 核准范围并绑定来源版本。使用[开发规划](../../../governance/p3-promo/REQUIREMENTS.md)分阶段验收。
+
+| 输入 | 格式 |
+|---|---|
+| request | `brand, shop, name, kind, settings, snapshot`。快照含 `brand, shop, observed_at, data`。时间有明确时区，券窗口按东八区。 |
+| COUPON、LADDER | `claim, use` 各有 start、end。distribution 为 PRIVATE_QR，quantity 为发行量，per_person 为每人上限。普通券 channel 为 MINI_PROGRAM 或 OFFLINE。unit 为 AMOUNT 或阶梯专用 COUNT，benefit 为 REDUCTION 或 DISCOUNT，tiers 按门槛升序列出 threshold 和 value。件数用正整数，金额及折数用十进制文本，8.5 折输入 "8.5"。 |
+| 参活商品 | scope 固定 ALL_SKUS，products 各行仅含 source_row、plu。每款所有规格参与。新建时 data 为空对象。重传指定 replace_activity，data.previous 含 activity、version、scope 和原清单 plu_codes。未取得旧版时差异为 null，禁止据此覆盖。 |
+| SALE | settings 中 activity_banner、sale_banner 指定活动和专区标签。targets 提供 source_row、plu、zone、gender、category 和 target_price。groups 按 zone、gender、category 映射到 subcategory。navigation 每项填 zone、banner、title、image_ref 和 visible。分区本身的 banner 与 zone 相同。 |
+| 专区快照 | data 中 attribute_id 为本店 Banner 属性编号，values 每项为 name、id。products 每项含 plu、status、current_price、banners。navigation 为原导航，字段同目标导航，另含 link。未读到原标签不能传空数组。旧标签也须在属性值中唯一命中。保留原值会导致跨区、跨小类时先核实，旧导航在异区使用同一标签或同一列表编号时不生成冲突链接。 |
+| template | 指定 brand、shop、sheet、headers。传入本次已核对的表头数组，含空列。券用商品SKU模板第 1 行，专区用 SPU批量编辑第 2 行。只按唯一列名匹配，返回表头摘要、从 1 开始的列号和建议文本值。表头摘要不能代替原文件摘要。 |
+
+返回 rows、issues、summary、输入与预览摘要、来源时刻及 `writes_performed: 0`。券返回规则和参活差异，专区返回逐款标签、价格和导航前后值。传入模板时另有 template.batches。券重传包含全部目标款，专区标签和售价分开，仅列有变化的字段。发生待核问题时状态为 NEEDS_INPUT，保留差异，批次为空。格式、范围或歧义错误抛出 PreviewError。PREVIEW_READY 仅说明本地预演通过。此函数不读写文件、不验真、不生成太阳码、不提交审批或配置。

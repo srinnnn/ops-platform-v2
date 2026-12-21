@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "scope": "p3-promo-local",
+  "environment": "LOCAL",
+  "trees": [
+    "functions"
+  ],
+  "standards": [
+    "functions/p3/AGENTS.md",
+    "docs/PLATFORM.md",
+    "governance/zh-CN/foundation-boundary.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "SCOPE",
+      "title": "分支和品牌范围",
+      "check": "查远端起点、现场与手册差异。两个品牌分别输入，换店或换品牌拒绝。",
+      "expect": {
+        "branch": true,
+        "site_limits": true,
+        "scope_rejected": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "COUPON",
+      "title": "普通和阶梯券",
+      "check": "分别跑两种普通、四种阶梯、单档多档和不同时间。核实变更清单、未知旧版、整款含义、异常档位、超量与排除混用。",
+      "expect": {
+        "six_rules": true,
+        "windows": true,
+        "delta": true,
+        "unsafe_rejected": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "SALE",
+      "title": "低至折扣",
+      "check": "核对同名跨区、旧标签、显隐、来源价、内链与模板。检查仓库、缺失、重复、清除与歧义反例。",
+      "expect": {
+        "grouping": true,
+        "banner": true,
+        "prices": true,
+        "links": true,
+        "template": true,
+        "unsafe_rejected": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "SAFE",
+      "title": "只读和回归",
+      "check": "对照原有预览契约、路由及回归，区分预览与执行，验证稳定摘要。",
+      "expect": {
+        "repeatable": true,
+        "legacy": true,
+        "merchant_writes": false,
+        "new_access": false
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ]
+}

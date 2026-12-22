@@ -62,12 +62,15 @@
     {
       "id": "HISTORY",
       "title": "原任务列表和原执行记录",
-      "check": "同一个编号、一个列表、一份报告。历史任务可查，两个执行端均可筛选，不重复显示。",
+      "check": "同一个编号、一个列表、一份报告。历史任务可查，两个执行端均可筛选，不重复显示。在中台原任务列表逐项核对分项进度和待办，从原执行记录入口查看同一任务的历史和报告。",
       "expect": {
         "split_list": false,
         "same_execution": true,
         "old_history_visible": true,
-        "filters_work": true
+        "filters_work": true,
+        "stages_visible": true,
+        "todo_visible": true,
+        "history_entry_reachable": true
       },
       "proof": [
         "screenshot",
@@ -77,11 +80,15 @@
     {
       "id": "POPUP",
       "title": "插件样式与状态",
-      "check": "按 UI.md 的默认主题、层级和状态语义呈现，区分中台可达、页面打开、登录有效，核对分项进度、待办和历史入口。",
+      "check": "按 UI.md 的默认主题、层级和状态语义呈现。分别核对中台连接、商家平台页面是否打开和登录是否有效，确认当前版本和更新提示清晰可见。弹窗不重复展示任务进度、待办或历史入口。",
       "expect": {
         "aligned_with_design": true,
+        "connection_visible": true,
+        "platform_page_distinct": true,
         "login_distinct": true,
-        "stages_visible": true,
+        "installed_version_visible": true,
+        "update_prompt_visible": true,
+        "duplicate_task_ui": false,
         "actions_clear": true
       },
       "proof": [

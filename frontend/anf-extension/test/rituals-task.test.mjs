@@ -17,7 +17,7 @@ function scenario(options={}){
   const bound={...execution,...owner,...lease,chrome_rituals_price:true};
   const source={...bound,tool:'rituals',operation:'price',shop_id:'sit-rituals-review',
     standard_sha256:'c'.repeat(64),confirmation_sha256:'d'.repeat(64),
-    channel_shops:{mini_program:'9901',wechat_shop:'wx'+'9'.repeat(16)},codes:['000001'],stop_proof_required:true};
+    channel_shops:{mini_program:'9901',wechat_shop:'wx'+'9'.repeat(16)},codes:['000001'],stop_proof_required:true,wechat_search:'batch-v1'};
   const events=[],calls=[],plans=[],posts=[];
   let clock=Date.now(),saved,approved=false,confirmed=false,complete=false;
   const file={file_id:'report',size:255,sha256:'7'.repeat(64)};
@@ -53,6 +53,7 @@ function scenario(options={}){
         receipt_id:'receipt',lease_current:!complete,closure_state:complete?'RECEIVED':null};
     }
     if(path.endsWith('/input')){
+      assert.equal(headers['X-P4-Rituals-Search'],'batch-v1');
       if(options.late&&posts.length)throw Object.assign(Error('late'),{ritualsRecovery:'REVIEW_ALREADY_STARTED'});
       return {...source,...options.input};
     }
@@ -94,7 +95,7 @@ function scenario(options={}){
     assert.ok(!options.revoked);
     if(options.limited)throw Object.assign(Error(),{code:'LIMIT',channel:'wechat_shop',tabId:17,
       documentId:options.documentId,retryAt:Date.now()+120000});
-    if(options.forbidden)throw Object.assign(Error(),{code:'ACCESS',channel:'wechat_shop',tabId:17,documentId:options.documentId,
+    if(options.forbidden)throw Object.assign(Error(),{code:options.issue??'ACCESS',channel:'wechat_shop',tabId:17,documentId:options.documentId,
       otherPage:options.mallPage?{code:'ACCESS',channel:'mini_program',tabId:18,documentId:options.mallPage}:null});
     if(options.login)throw Object.assign(Error(),{code:'LOGIN'});
     const captures=[{channel:'mini_program',n:plans.length},{channel:'wechat_shop',n:plans.length}];
@@ -128,8 +129,8 @@ test('限流后保留中台续租，页面重开也不会提前请求',async()=>
   s.saved().deniedPage.retryAt=Date.now()-1;
   assert.equal(await s.step(),'completed');assert.equal(s.posts.length,1);
 });
-test('微信拒绝读取后暂停，原页面不反复请求，权限恢复且页面更新后续跑',async()=>{
-  const options={forbidden:true,documentId:'original'},s=scenario(options);
+for(const issue of ['ACCESS','INVALID'])test('微信未获完整结果后暂停，原页面不反复请求，处理后续跑 '+issue,async()=>{
+  const options={forbidden:true,issue,documentId:'original'},s=scenario(options);
   await s.step();assert.equal(s.saved().phase,'login');
   assert.equal(s.saved().deniedPage.documentId,'original');
   options.forbidden=false;
@@ -154,7 +155,7 @@ for(const mode of ['revoked','forbidden'])test('保留原单并在等待期间�
   assert.equal(await s.step(),'completed');assert.equal(s.posts.length,1);
 });
 for(const invalid of [{offer:{chrome_bape_price:true}},{lease:{binding_generation:8}},
-    {input:{shop_id:'other'}},{result:{capture_sha256:'1'.repeat(64)}},{result:{local_run_id:'0'.repeat(32)}}]){
+    {input:{wechat_search:null}},{input:{shop_id:'other'}},{result:{capture_sha256:'1'.repeat(64)}},{result:{local_run_id:'0'.repeat(32)}}]){
   test('Rituals 拒绝错误绑定或归档 '+JSON.stringify(invalid),async()=>{
     const s=scenario(invalid);await assert.rejects(s.step());assert.ok(!s.calls.includes('stop-proof'));
   });

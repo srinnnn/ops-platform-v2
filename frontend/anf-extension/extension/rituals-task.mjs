@@ -69,12 +69,12 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       await update({deniedPage:null});
     }
     let task;
-    try{task=await get('input');}
+    try{task=await get('input',{'X-P4-Rituals-Search':'batch-v1'});}
     catch(error){
       if(job.capture&&error.ritualsRecovery==='REVIEW_ALREADY_STARTED')return update({phase:'upload',closed:true});
       throw error;
     }
-    matches(task,{...target,...lease,stop_proof_required:true});
+    matches(task,{...target,...lease,stop_proof_required:true,wechat_search:'batch-v1'});
     check(hash(task.standard_sha256)&&hash(task.confirmation_sha256));
     const standard=task.standard_sha256;
     const pin=await digest(canonical([standard,task.confirmation_sha256,task.channel_shops,task.codes]));
@@ -110,7 +110,7 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       if(job.phase==='catalog'&&job.capture&&error.ritualsRecovery==='REVIEW_ALREADY_STARTED')
         return update({phase:'upload',closed:true});
       if(!['catalog','login'].includes(job.phase))throw error;
-      if(['ACCESS','LIMIT','CAPACITY'].includes(error.code)){
+      if(['ACCESS','LIMIT','CAPACITY'].includes(error.code)||error.code==='INVALID'&&error.channel==='wechat_shop'){
         const hold=({tabId,documentId,channel,code,retryAt})=>{
           check(Number.isInteger(tabId)&&documentId&&['mini_program','wechat_shop'].includes(channel));
           return {tabId,documentId,channel,reason:code,retryAt:Number.isFinite(retryAt)?retryAt:null};

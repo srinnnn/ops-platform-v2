@@ -152,11 +152,12 @@ def session():
         yield client, core, authority
 
 
-def confirmed(client, *, interrupted=False):
+def confirmed(client, *, interrupted=False, codes=(CODE,)):
     from reportlab.pdfgen.canvas import Canvas
     buffer = BytesIO()
     sheet = Canvas(buffer, invariant=True)
-    sheet.drawString(50, 500, f"TU {CODE} PRODUCT CNY 25.50")
+    for i, code in enumerate(codes):
+        sheet.drawString(50, 500 - i * 30, f"TU {code} PRODUCT CNY 25.50")
     sheet.save()
     pdf = buffer.getvalue()
     params = {"shop_id": SHOP, "brand_id": BRAND}
@@ -166,10 +167,11 @@ def confirmed(client, *, interrupted=False):
     document = response.json()
     pin = document["document_sha256"]
     assert not document["approved"]
-    product = dict(code=CODE, name="product", specification="1", price_minor=2550,
-                   channels=["mini_program", "wechat_shop"], source_regions=document["candidates"][0]["regions"])
+    regions = {row["code"]: row["regions"] for row in document["candidates"]}
+    products = [dict(code=code, name="product", specification="1", price_minor=2550,
+                     channels=["mini_program", "wechat_shop"], source_regions=regions[code]) for code in codes]
     review = dict(batch_id="fixture", documents=[pin], selected_pages={pin: [1]}, scope_attested={pin: True},
-                  page_reviews={pin: [1]}, page_notes={}, excluded_codes={}, rows=[product])
+                  page_reviews={pin: [1]}, page_notes={}, excluded_codes={}, rows=products)
     response = client.post(ROUTE + "/pdf-confirmation", params=params, data={"review": json.dumps(review)},
                            headers={"Idempotency-Key": "fixture"}, files={"files": ("test.pdf", pdf, "application/pdf")})
     if interrupted:
@@ -180,25 +182,52 @@ def confirmed(client, *, interrupted=False):
     return task["task_id"]
 
 
-def source_packets(task, amount):
-    data = dict(format="catalogue-source-v1", captured_at=time(), requested_codes=[CODE])
-    listed = dict(id=1, code="x", status=3, sku_ids=[7])
+def search_batch(codes, ids):
+    pages = [dict(page=i // 20 + 1, total=len(ids), ids=ids[i:i + 20]) for i in range(0, len(ids) or 1, 20)]
+    return dict(codes=codes, before=pages, after=deepcopy(pages))
+
+
+def source_packets(task, amount, *, links=None):
+    codes = task["codes"]
+    data = dict(format="catalogue-source-v1", captured_at=time(), requested_codes=codes)
+    listed = dict(id=1, code="x", status=3, sku_ids=list(range(7, 7 + len(codes))))
     mini_page = dict(page=1, pages=1, total=1, rows=[listed])
     mini_shop = dict(id="9911", name="mini", status=1)
-    item = dict(item_id=1, item_code="x", name=None, sku_id=7, sku_code=CODE, sku_status=1, store_sale_price=None)
+    items = [dict(item_id=1, item_code="x", name=None, sku_id=i, sku_code=code, sku_status=1, store_sale_price=None)
+             for i, code in enumerate(codes, 7)]
     mini = dict(data, channel="mini_program", shop_before=mini_shop, shop_after=mini_shop, before=[mini_page],
-                after=[mini_page], queries=[dict(code=CODE, pages=[dict(mini_page, rows=[item])])])
+                after=[mini_page], queries=[dict(code=item["sku_code"], pages=[dict(mini_page, rows=[item])])
+                                            for item in items])
     shop = [dict(id=ROW["channel_shops"]["wechat_shop"], name="shop")]
-    sku = dict(product_id=3, sku_id=6, snapshot="r1", sku_code=CODE, status=5, detail_price=None)
-    product = dict(id=3, sku_ids=[6], status=5, name=None, quotes=[dict(sku_id=6, snapshot="r1", list_price=None)])
-    page = dict(page=1, total=1, rows=[product])
+    if links is None:
+        links = {3: [CODE]}
+    products, details = [], []
+    for pid, variants in links.items():
+        skus = [dict(product_id=pid, sku_id=i, snapshot="r1", sku_code=code, status=5, detail_price=None)
+                for i, code in enumerate(variants, 6)]
+        ids = [row["sku_id"] for row in skus]
+        products.append(dict(id=pid, sku_ids=ids, status=5, name=None,
+                             quotes=[dict(sku_id=i, snapshot="r1", list_price=None) for i in ids]))
+        details.append(dict(requested_id=pid, rows=skus))
+    pages = [dict(page=i // 20 + 1, total=len(products), rows=products[i:i + 20])
+             for i in range(0, len(products) or 1, 20)]
     wechat = dict(data, channel="wechat_shop", shop_before=shop, shop_after=shop,
-                  before=[page], after=[page], details=[dict(requested_id=3, rows=[sku])])
+                  before=pages, after=pages, details=details)
+    if task.get("wechat_search") == "batch-v1":
+        wechat["search_batches"] = []
+        for i in range(0, len(codes), 2):
+            group = codes[i:i + 2]
+            hits = [str(pid) for pid, variants in links.items() if any(code.strip() in group for code in variants)]
+            wechat["search_batches"].append(search_batch(group, hits))
     body = dict(task_id=task["task_id"], standard_sha256=task["standard_sha256"], captures=[mini, wechat])
     plan = dict(deepcopy(body), format="rituals-source-index-v1")
-    item.update(name="one", store_sale_price="25.50")
-    product.update(name="three")
-    sku["detail_price"] = product["quotes"][0]["list_price"] = amount
+    for item in items:
+        item.update(name="one", store_sale_price="25.50")
+    for product, detail in zip(products, details):
+        for quote, sku in zip(product["quotes"], detail["rows"]):
+            if sku["sku_code"].strip() in codes:
+                product.update(name="three")
+                sku["detail_price"] = quote["list_price"] = amount
     return plan, body
 
 
@@ -277,6 +306,7 @@ def test_bound_device_review_and_receipts(session, amount, outcome, complete):
     assert client.get(device + "/input").status_code == 403
     packet = client.get(device + "/input", headers=DEVICE).json()
     assert packet["stop_proof_required"] and packet["codes"] == [CODE] and "parameters" not in packet
+    assert "wechat_search" not in packet
     plan, data = source_packets(packet, amount)
     if amount == 2551:
         data["captures"][0]["queries"][0]["pages"][0]["rows"][0]["store_sale_price"] = None
@@ -284,6 +314,9 @@ def test_bound_device_review_and_receipts(session, amount, outcome, complete):
         assert client.post(url, json=data).status_code == 404
     assert client.post(task + "/results", headers=DEVICE, json={"result_id": tid, "details": {}}).status_code == 403
     post = lambda suffix, body: client.post(device + "/device-" + suffix, json=body, headers=DEVICE)
+    if amount == 2550:
+        browser_plan, browser_data = source_packets(dict(packet, wechat_search="batch-v1"), amount)
+        assert post("plan", browser_plan).status_code == post("captures", browser_data).status_code == 422
     assert post("plan", dict(plan, task_id="0" * 32)).status_code == 409
     wrong = deepcopy(plan)
     wrong["captures"][0]["shop_before"]["id"] = "7722"
@@ -360,7 +393,8 @@ def test_bound_device_review_and_receipts(session, amount, outcome, complete):
 
 
 def browser_lease(devices, tid):
-    headers = {**DEVICE, "Authorization": AUTH, "X-P4-Resource-Id": "autostart-" + "a" * 32,
+    headers = {**DEVICE, "Authorization": AUTH, "X-P4-Rituals-Search": "batch-v1",
+               "X-P4-Resource-Id": "autostart-" + "a" * 32,
                "X-P4-Lease-Id": "lease", "X-P4-Fencing-Token": "7", "X-P4-Resource-Generation": "2"}
     lease = dict(LEASE, task_id=tid, resource_id=headers["X-P4-Resource-Id"], brand_id=BRAND,
                  employee_id="employee", application_id=APP, execution_target="EMPLOYEE_AGENT", execution_revision=2,
@@ -374,6 +408,106 @@ def browser_lease(devices, tid):
     devices.lease = CoreReviewDevices("https://fixture.invalid", brand=BRAND, application=APP,
                                       transport=httpx.MockTransport(core)).lease
     return headers, lease
+
+
+def test_browser_search_paging_cross_group_skus_and_archive(session):
+    client, core, devices = session
+    codes = [CODE, "00123457", "00123458"]
+    tid = confirmed(client, codes=codes)
+    assert client.post(PREFIX + "/tasks/" + tid + "/dispatch").status_code == 200
+    device = ROUTE + "/tasks/" + tid
+    headers, _ = browser_lease(devices, tid)
+    packet = client.get(device + "/input", headers=headers).json()
+    assert packet["codes"] == codes
+    links = {i: [CODE] for i in range(1, 22)}
+    links[1] += [" " + codes[2] + " ", "unrelated"]
+    links[2].append(codes[2])
+    links[22] = [codes[2]]
+    plan, data = source_packets(packet, 2550, links=links)
+    post = lambda path, body: client.post(device + "/device-" + path, json=body, headers=headers)
+    shop = plan["captures"][1]
+    first, last = shop["search_batches"]
+    page, tail = first["before"]
+    assert tail["ids"] == ["21"] and last["before"][0]["ids"] == ["1", "2", "22"]
+
+    def reject(**changes):
+        bad = dict(plan, captures=[plan["captures"][0], dict(shop, **changes)])
+        response = post("plan", bad)
+        assert response.status_code == 422, response.text
+
+    reject(requested_codes=codes[::-1])
+    reject(search_batches=[first])
+    reject(search_batches=[last, first])
+    reject(search_batches=[dict(first, codes=codes[:1]), dict(last, codes=codes[1:])])
+    reject(search_batches=[dict(first, extra=1), last])
+    reject(search_batches=[dict(first, after=[page]), last])
+    for pages in ([page], [page, tail, tail], [page, dict(tail, page=1)], [page, dict(tail, total=20)],
+                  [page, dict(tail, ids=[])], [page, dict(tail, ids=["1"])], [page, dict(tail, ids=[21])],
+                  [page, dict(tail, ids=["21 "])], [page, dict(tail, extra=1)], [dict(page, page=True), tail],
+                  [dict(page, total="21"), tail], [dict(page, ids=page["ids"][::-1]), tail]):
+        reject(search_batches=[dict(first, before=pages, after=pages), last])
+    # Every exact match must appear in its group. A hit in the other group cannot cover it.
+    for bad_hits in (["1", "22"], ["1", "2", "3", "22"], ["1", "2"]):
+        reject(search_batches=[first, search_batch(codes[2:], bad_hits)])
+    reject(details=shop["details"][1:])
+    reject(details=shop["details"][::-1])
+    # The remaining SKUs still cover both groups. The missing one must fail catalogue validation.
+    reject(details=[dict(shop["details"][0], rows=shop["details"][0]["rows"][:2]), *shop["details"][1:]])
+    reject(after=[dict(shop["after"][0], rows=shop["after"][0]["rows"][::-1]), shop["after"][1]])
+    misplaced = deepcopy(plan)
+    misplaced["captures"][0]["search_batches"] = [first]
+    assert post("plan", misplaced).status_code == 422
+    duplicate = canonical(plan).replace(b'"search_batches":', b'"search_batches":[],"search_batches":', 1)
+    assert client.post(device + "/device-plan", content=duplicate, headers=headers).status_code == 422
+    assert "device_plan" not in client.get(device + "/input", headers=headers).json()
+
+    selected = post("plan", plan).json()
+    assert selected["plan_sha256"] == digest(plan["captures"])
+    assert len(selected["fields"]["wechat_shop"]["details"]) == 24
+    assert [0, 2] not in selected["fields"]["wechat_shop"]["details"]
+    bad = deepcopy(data)
+    # Reordering only shared products leaves the aggregate unchanged but changes the plan.
+    bad["captures"][1]["search_batches"][1] = search_batch(codes[2:], ["2", "1", "22"])
+    assert post("captures", bad).status_code == 409
+    bad["captures"][1]["search_batches"][1] = search_batch(codes[2:], ["1", "22"])
+    assert post("captures", bad).status_code == 422
+    bad = deepcopy(data)
+    bad_shop = bad["captures"][1]
+    bad_shop["after"] = deepcopy(bad_shop["before"])
+    bad_shop["after"][1]["rows"][0]["quotes"][0]["list_price"] = 2500
+    assert post("captures", bad).status_code == 422
+    bad_shop["after"][1]["rows"][0]["quotes"][0]["list_price"] = 2550
+    bad_shop["after"][1]["rows"][0]["name"] = "changed"
+    assert post("captures", bad).status_code == 422
+    assert len(core.uploads) == 2
+    receipt = post("captures", data)
+    assert receipt.status_code == 200 and receipt.json()["capture_sha256"] == digest(data["captures"])
+    result = client.get(device + "/collector-result", headers=headers).json()["result"]
+    assert result["outcome"] == "INCOMPLETE" and not result["complete"]
+    a, b, c = [row["channels"]["wechat_shop"] for row in result["rows"]]
+    assert len(a["matches"]) == 21 and a["status"] == "PASS"
+    assert not b["matches"] and b["reasons"] == ["NOT_FOUND"]
+    assert [item["product_id"] for item in c["matches"]] == ["1", "2", "22"] and c["status"] == "PASS"
+    assert core.output["captures"] == data["captures"] and len(core.uploads) == 3
+
+
+def test_browser_zero_hits_requires_one_empty_page_and_never_passes(session):
+    client, core, devices = session
+    tid = confirmed(client)
+    assert client.post(PREFIX + "/tasks/" + tid + "/dispatch").status_code == 200
+    device = ROUTE + "/tasks/" + tid
+    headers, _ = browser_lease(devices, tid)
+    packet = client.get(device + "/input", headers=headers).json()
+    plan, data = source_packets(packet, 2550, links={})
+    for pages in ([], [dict(page=1, total=False, ids=[])], [dict(page=1, total=0, ids=["1"])]):
+        bad = deepcopy(plan)
+        bad["captures"][1]["search_batches"][0].update(before=pages, after=pages)
+        assert client.post(device + "/device-plan", headers=headers, json=bad).status_code == 422
+    selected = client.post(device + "/device-plan", headers=headers, json=plan)
+    assert selected.status_code == 200 and not selected.json()["fields"]["wechat_shop"]["details"]
+    receipt = client.post(device + "/device-captures", headers=headers, json=data)
+    assert receipt.status_code == 200 and receipt.json()["complete"] is False
+    assert core.output["result"]["outcome"] == "INCOMPLETE" and core.output["captures"] == data["captures"]
 
 
 def test_browser_lease_plan_recovery_archive_and_signed_closure(session):
@@ -392,12 +526,26 @@ def test_browser_lease_plan_recovery_archive_and_signed_closure(session):
         valid, lease[key] = lease[key], bad
         assert get("input").status_code == 403
         lease[key] = valid
+    headers.pop("X-P4-Rituals-Search")
+    for version in (None, "batch-v0"):
+        if version:
+            headers["X-P4-Rituals-Search"] = version
+        incompatible = get("input")
+        assert incompatible.status_code == 409 and incompatible.json() == {"detail": "RITUALS_SEARCH_VERSION_REQUIRED"}
+    headers["X-P4-Rituals-Search"] = "batch-v1"
+    duplicate = [*headers.items(), ("X-P4-Rituals-Search", "batch-v0")]
+    assert client.get(device + "/input", headers=duplicate).status_code == 409
     packet = get("input").json()
+    assert packet["wechat_search"] == "batch-v1"
     assert packet["chrome_rituals_price"] and packet["binding_generation"] == 4
     assert packet["binding_id"] == lease["binding_id"] and "device_plan" not in packet
     plan, data = source_packets(packet, 2550)
+    old_plan, old_data = source_packets(dict(packet, wechat_search=None), 2550)
+    assert post("plan", old_plan).status_code == 422
     selection = post("plan", plan).json()
     assert selection["format"] == "rituals-source-fields-v1"
+    assert selection["plan_sha256"] == digest(plan["captures"])
+    assert post("captures", old_data).status_code == 422
     assert get("input").json()["device_plan"] == selection
     assert post("plan", plan).json() == selection
     assert get("collector-result").status_code == 503
@@ -430,6 +578,8 @@ def test_browser_lease_plan_recovery_archive_and_signed_closure(session):
     output, = result["file_archive"]["output"]["files"]
     assert result["local_run_id"] == collector_run_id(tid, digest(result["result"]), output)
     assert result["result_sha256"] == digest(core.output["result"])
+    assert core.output["captures"] == captured["captures"]
+    assert result["capture_sha256"] == digest(captured["captures"])
     original = dict(core.file_receipts)
     core.file_receipts.clear()
     assert credential().status_code == 409

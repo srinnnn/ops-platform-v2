@@ -20,6 +20,7 @@ SCOPE = {
 }
 IDENTITY = ("task_id", "execution_id", "brand_id", "application_id", "shop_id", "tool", "operation")
 CHROME = "chrome_rituals_price"
+WECHAT_SEARCH = "batch-v1"
 OWNER = ("task_id", "execution_id", "employee_id", "brand_id", "application_id")
 DEVICE = ("binding_id", "binding_generation", "resource_id", "resource_generation", "lease_id", "fencing_token")
 
@@ -362,10 +363,21 @@ def submit(ws, request, tid, raw, *, plan):
     from .tools.rituals.src.rituals_audit.models import StandardRow
 
     task, lease = leased(ws, request, tid)
-    form = parse(Evidence, raw)
+    browser = lease.get(CHROME) is True
+    model = Evidence
+    if browser:
+        from .rituals_search import BrowserEvidence, BrowserIndex, validate_search
+        model = BrowserIndex if plan else BrowserEvidence
+    form = parse(model, raw)
     if (isinstance(form, SourceIndex) != plan or form.task_id != tid
             or form.standard_sha256 != task["standard_sha256"]):
         raise HTTPException(409, "RITUALS_TASK_BINDING_MISMATCH")
+    params = task["parameters"]
+    if browser:
+        try:
+            validate_search(form.captures, [row["code"] for row in params["rows"]])
+        except ValueError as exc:
+            raise HTTPException(422, "RITUALS_CAPTURE_INVALID") from exc
     if plan:
         if task.get("review_started"):
             raise HTTPException(409, "REVIEW_ALREADY_STARTED")
@@ -376,12 +388,11 @@ def submit(ws, request, tid, raw, *, plan):
 
     facts = strict_json(raw)["captures"]
     pin = digest(facts)
-    params = task["parameters"]
     codes = {row["code"] for row in params["rows"]}
     index = masked(form.captures, codes)
     expected = {"binding": lease_binding(lease), "sha256": digest(index)}
     saved = task.get("_rituals_index", {})
-    if lease.get(CHROME) is True:
+    if browser:
         saved = {key: saved.get(key) for key in expected}
     if saved != expected:
         raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
@@ -391,7 +402,7 @@ def submit(ws, request, tid, raw, *, plan):
         return receipt(ws, task)
 
     # The original evidence, including native JSON number types, is archived unchanged.
-    parsed = parse(Evidence, raw)
+    parsed = parse(model, raw)
     started = perf_counter()
     try:
         catalogues = [derive(cap, codes, params["channel_shops"][cap.channel]) for cap in parsed.captures]
@@ -416,7 +427,7 @@ def submit(ws, request, tid, raw, *, plan):
         if (current.get("_rituals_index") != task["_rituals_index"]
                 or current.get("execution_id") != task["execution_id"] or current.get("review_started")):
             raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
-        if lease.get(CHROME) is True:
+        if browser:
             current["_rituals_index"]["pending_captures"] = facts
         current.update(review_started=True, state="ARCHIVE_PENDING", capture_sha256=pin,
                        collection={"state": "COMPLETE", "complete": True,
@@ -471,8 +482,12 @@ def install(app, ws, prefix, read_body):
         if task.get("review_started"):
             raise HTTPException(409, "REVIEW_ALREADY_STARTED")
         scope = browser_scope(lease)
-        if scope and "_rituals_index" in task:
-            scope["device_plan"] = task["_rituals_index"]["device_plan"]
+        if scope:
+            if request.headers.getlist("X-P4-Rituals-Search") != [WECHAT_SEARCH]:
+                raise HTTPException(409, "RITUALS_SEARCH_VERSION_REQUIRED")
+            scope["wechat_search"] = WECHAT_SEARCH
+            if "_rituals_index" in task:
+                scope["device_plan"] = task["_rituals_index"]["device_plan"]
         return {key: task[key] for key in (*IDENTITY, "standard_sha256", "employee_id")} | scope | {
             "codes": [row["code"] for row in task["parameters"]["rows"]],
             "channel_shops": task["parameters"]["channel_shops"],

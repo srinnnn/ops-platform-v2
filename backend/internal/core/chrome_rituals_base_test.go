@@ -25,6 +25,107 @@ func (c chromeBapeClient) createRituals(t *testing.T) reviewStart {
 	return in
 }
 
+// Reconstruct a pre-upgrade registration in the isolated fixture, including its matching binding.
+func (c chromeBapeClient) fixtureBrowserVersion(t *testing.T, version string) {
+	t.Helper()
+	mrUpdate(t, c.a, &employeeDeviceBinding{}, "id = ?", c.binding.ID, map[string]any{"runtime_version": version})
+	mrUpdate(t, c.a, &Resource{}, "id = ?", c.binding.ResourceID, map[string]any{"runtime_version": version})
+}
+
+func TestChromeRitualsBatchSearchReadiness(t *testing.T) {
+	fixtures := newP4RegisteredFixtures(t, "bape", "rituals")
+	c := newChromeClient(t, fixtures["rituals"], false)
+	bape := c
+	bape.p4RegisteredFixture = fixtures["bape"]
+	proof := portableTestProof(t)
+	path := devicesPath + "?client=chrome&brand_id=" + c.brand + "&application_id=" + c.app
+	devices := func() int { return len(c.send(t, "GET", path, c.login, "", nil, 200)["items"].([]any)) }
+	rid := c.binding.ResourceID
+	for _, version := range []string{"0.2.6", "0.2.7-rc", "0.2", "0.1.100"} {
+		c.fixtureBrowserVersion(t, version)
+		c.poll(t, proof, "")
+		var count int64
+		if err := c.a.DB.Model(&IdempotencyRecord{}).Where("key_hash = ?", ritualsPresenceKey(rid)).Count(&count).Error; err != nil || count != 0 || devices() != 0 {
+			t.Fatal("incompatible version advertised Rituals readiness", version, err)
+		}
+	}
+	c.fixtureBrowserVersion(t, "0.2.6")
+	bape.poll(t, portableTestProof(t), "")
+	// An old poll can still be within its normal 60-second lifetime after the Core upgrade.
+	old := IdempotencyRecord{KeyHash: ritualsPresenceKey(rid), Owner: rid, RequestHash: digest(chromeRitualsScope), Response: "true", CreatedAt: now().Add(-time.Second)}
+	if err := saveReviewPresence(c.a.DB, old); err != nil {
+		t.Fatal(err)
+	}
+	c.poll(t, proof, "")
+	var snapshot IdempotencyRecord
+	if err := c.a.DB.Take(&snapshot, "key_hash = ?", old.KeyHash).Error; err != nil || !snapshot.CreatedAt.Equal(old.CreatedAt) || devices() != 0 || checkChromePresence(c.a.DB, rid) != nil {
+		t.Fatal("stale Rituals presence renewed or affected BAPE", err)
+	}
+	in := c.createRituals(t)
+	c.send(t, "POST", startPath, c.login, "", in, 409)
+	var grants int64
+	if err := c.a.DB.Model(&reviewSessionGrant{}).Where("execution_id = ?", in.ExecutionID).Count(&grants).Error; err != nil || grants != 0 {
+		t.Fatal("incompatible registration received an approval", err)
+	}
+	for _, version := range []string{"0.2.7", "0.2.10"} {
+		c.fixtureBrowserVersion(t, version)
+		c.poll(t, proof, "")
+		if devices() != 1 {
+			t.Fatal("compatible registration was not ready", version)
+		}
+	}
+	c.send(t, "POST", startPath, c.login, "", in, 200)
+	c.claim(t, in, proof)
+	c.checkAccount(t, in.ExecutionID)
+}
+
+func TestChromeRitualsOldQueuedOfferCannotClaim(t *testing.T) {
+	c := newChromeClient(t, newP4RegisteredFixture(t, "rituals"), false)
+	proof := portableTestProof(t)
+	c.fixtureBrowserVersion(t, "0.2.7")
+	c.poll(t, proof, "")
+	in := c.createRituals(t)
+	c.send(t, "POST", startPath, c.login, "", in, 200)
+	c.poll(t, proof, in.ExecutionID)
+	c.fixtureBrowserVersion(t, "0.2.6")
+	c.poll(t, proof, "")
+	redeem := "/automation/review-session-grants/redeem"
+	c.send(t, "POST", redeem, "", "", map[string]any{"code_verifier": proof}, 409)
+	c.fixtureBrowserVersion(t, "0.2.7")
+	grant := c.send(t, "POST", redeem, "", "", map[string]any{"code_verifier": proof}, 200)
+	path, token := "/automation/resources/"+mapString(grant, "resource_id"), mapString(grant, "device_bearer")
+	hb := c.send(t, "POST", path+"/heartbeats", "", token, map[string]any{"resource_generation": 1, "expected_revision": 1, "event_id": newID(), "runtime_version": "1.0.0", "observed_at": now().Format(time.RFC3339Nano)}, 200)
+	// A previously redeemed worker has its own 1.0.0 runtime. The browser still determines eligibility.
+	c.fixtureBrowserVersion(t, "0.2.6")
+	c.send(t, "POST", path+"/claims", "", token, map[string]any{"resource_generation": 1, "expected_revision": hb["revision"], "idempotency_key": newID()}, 409)
+	var ex Execution
+	if err := c.a.DB.Take(&ex, "id = ?", in.ExecutionID).Error; err != nil || ex.State != "QUEUED" || ex.ResourceID != "" || ex.LeaseID != "" || ex.Fence != 0 {
+		t.Fatal("incompatible registration claimed a task", err)
+	}
+	var held int64
+	if err := c.a.DB.Model(&AccountLock{}).Where("execution_id = ?", ex.ID).Count(&held).Error; err != nil || held != 0 {
+		t.Fatal("incompatible registration locked the shop", err)
+	}
+}
+
+func TestChromeRitualsLegacyExpiryReceipt(t *testing.T) {
+	c := newChromeClient(t, newP4RegisteredFixture(t, "rituals"), false)
+	proof := portableTestProof(t)
+	c.poll(t, proof, "")
+	in := c.createRituals(t)
+	c.send(t, "POST", startPath, c.login, "", in, 200)
+	c.poll(t, proof, in.ExecutionID)
+	c.fixtureBrowserVersion(t, "0.2.6")
+	mrUpdate(t, c.a, &Execution{}, "id = ?", in.ExecutionID, map[string]any{"expires_at": now().Add(-time.Minute)})
+	poll := map[string]any{chromeRitualsScope: true, "code_challenge": reviewProofDigest(proof)}
+	for _, body := range []map[string]any{poll, ritualsStatusRequest(in, proof)} {
+		got := c.send(t, "POST", c.path, "", c.token, body, 410)
+		if got["unclaimed"] != true || got["execution_id"] != in.ExecutionID || got["binding_id"] != in.BindingID {
+			t.Fatal("lost original expiry receipt", got)
+		}
+	}
+}
+
 func TestChromeRitualsScopedStartAndClosure(t *testing.T) {
 	c := newChromeClient(t, newP4RegisteredFixture(t, "rituals"), false)
 	proof := portableTestProof(t)

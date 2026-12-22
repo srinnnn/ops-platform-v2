@@ -61,6 +61,17 @@ func (a *App) pollChromeReview(tx *gorm.DB, r *http.Request, p Principal) (any, 
 		if err := a.allowChromeReview(tx, p.EmployeeID, ritualsPriceAuditBrand, ritualsPriceAuditApp); err != nil {
 			return nil, err
 		}
+		supported, err := supportsRitualsSearch(tx, p.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		if !supported {
+			// Preserve the original expiry receipt without advertising readiness or offering work.
+			if receipt, err := a.unclaimedChromeOffer(tx, p, challenge, chromeRitualsScope, serverRequestID(r)); err != nil || receipt != nil {
+				return receipt, err
+			}
+			return reviewStartResponse(map[string]any{"available": false}), nil
+		}
 		if err := saveReviewPresence(tx, IdempotencyRecord{KeyHash: ritualsPresenceKey(p.ResourceID), Owner: p.ResourceID, RequestHash: digest(chromeRitualsScope), Response: "true", CreatedAt: now()}); err != nil {
 			return nil, err
 		}

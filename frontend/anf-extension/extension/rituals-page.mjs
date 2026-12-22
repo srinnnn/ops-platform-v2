@@ -32,20 +32,24 @@ export async function ritualsPage(channel, action, args) {
     check(String(result.statusCode)==='100010');
     return result.data;
   }
-  async function wechat(path,body){
-    const reply=await fetch('/shop-faas/'+path+'?token=&lang=zh_CN',{
+  async function wechat(path,body,query=''){
+    const reply=await fetch('/shop-faas/'+path+'?token=&lang=zh_CN'+query,{
       method:body?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',
       signal:AbortSignal.timeout(20000),
       ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
     });
-    if(reply.status===429||reply.status===403){
-      const header=reply.headers?.get('Retry-After')?.trim()||'';
-      const until=/^\d+$/.test(header)?Date.now()+Number(header)*1000:Date.parse(header);
-      throw Object.assign(Error(reply.status===429?'LIMIT':'ACCESS'),{retryAt:Number.isFinite(until)?until:null});
-    }
-    if(reply.status===401)login();
-    check(reply.ok);
-    return reply.json();
+    const header=reply.headers?.get('Retry-After')?.trim()||'';
+    const until=/^\d+$/.test(header)?Date.now()+Number(header)*1000:Date.parse(header);
+    const pause=()=>{throw Object.assign(Error(reply.status===429?'LIMIT':'ACCESS'),
+      {retryAt:Number.isFinite(until)?until:null});};
+    if(reply.status===401&&!header)login();
+    if(!reply.ok)pause();
+    // A nominal HTTP success is not permission to repeat a failed business request.
+    let result;
+    try{result=await reply.json();}catch{pause();}
+    if(action==='products'?result?.ret!==0||result.success!==true:result?.code!==0)pause();
+    if(until>Date.now())throw Object.assign(Error('LIMIT'),{retryAt:until});
+    return result;
   }
   async function query(){
     if(mini){
@@ -68,16 +72,21 @@ export async function ritualsPage(channel, action, args) {
     }
     if(action==='identity'){
       const result=await wechat('mmecnodelogin/session/getShopSwitchList');
-      if(result.code!==0||!result.list?.length)login();
+      if(!result.list?.length)login();
       if(result.list.length!==1)throw Error('SHOP');
       return {shop:[{id:scalar(result.list[0].appid),name:scalar(result.list[0].nickname)}]};
     }
     if(action==='products'){
-      const result=await wechat('mmchannelstradeproductcore/cgi/goods/scanProductPreview',{
-        pageSize:20,productStatus:[-1],productSource:'[1,16,32]',searchSource:1,useNew:true,fromProductManager:1,
-        channelType:1,needRestrictedInfo:true,pageNum:args.page,status:[-1],...(args.cursor?{nextKey:args.cursor}:{})});
-      check(result.ret===0&&result.success===true&&Array.isArray(result.productList));
-      return {total:result.totalNum,cursor:result.nextKey??null,rows:result.productList.map(p=>({
+      const {codes,page}=args;
+      check(Array.isArray(codes)&&codes.length>=1&&codes.length<=2&&new Set(codes).size===codes.length&&
+        codes.every(code=>typeof code==='string'&&/^\d{6,12}$/.test(code))&&Number.isInteger(page)&&page>=1&&page<=100);
+      const search=new URLSearchParams({
+        pageSize:20,'productStatus[]':-1,productSource:'[1,16,32]',searchSource:1,useNew:true,fromProductManager:1,
+        channelType:1,needRestrictedInfo:true,pageNum:page,'status[]':-1,spuCode:codes.join(',')
+      });
+      const result=await wechat('mmchannelstradeproductcore/cgi/goods/searchProduct',null,'&'+search);
+      check(Array.isArray(result.productList));
+      return {total:result.totalNum,rows:result.productList.map(p=>({
         id:scalar(p.productId),name:scalar(p.title),status:scalar(p.status),sku_ids:p.skuIdList.skuIds.map(scalar),
         quotes:p.skuList.map(q=>({sku_id:scalar(q.skuId),snapshot:scalar(q.skuSnapId),list_price:scalar(q.price)}))
       }))};
@@ -85,7 +94,7 @@ export async function ritualsPage(channel, action, args) {
     check(action==='details');
     const result=await wechat('mmecnodeproductlist/cgi/goods/getProductSkusPreview',{
       productId:args.id,skuSnapKeys:args.quotes.map(q=>({skuId:q.sku_id,snapId:q.snapshot}))});
-    check(result.code===0&&Array.isArray(result.skus));
+    check(Array.isArray(result.skus));
     return result.skus.map(({skuKey:k,productSkuInfo:info,status})=>({
       product_id:scalar(k.productKey.productId),sku_id:scalar(k.skuId),snapshot:scalar(k.skuSnapId),
       sku_code:scalar(info.skuCode),status:scalar(status),detail_price:scalar(info.salePrice)

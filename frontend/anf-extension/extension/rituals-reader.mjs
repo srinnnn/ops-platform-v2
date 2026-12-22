@@ -41,8 +41,8 @@ async function bind(browser,channel,expected,guard,tick,windowFor){
   let delay=minGap;
   for(const tab of tabs){
     let documentId;
+    const stop=(code,retryAt=null)=>{throw Object.assign(Error(code),{code,channel,tabId:tab.id,documentId,retryAt});};
     const call=async(action,args={})=>{
-      const stop=(code,retryAt=null)=>{throw Object.assign(Error(code),{code,channel,tabId:tab.id,documentId,retryAt});};
       if(channel===wechat){
         if(documentId&&delay>=windowFor(stop))stop('CAPACITY');
         await new Promise(resolve=>setTimeout(resolve,delay));
@@ -72,10 +72,6 @@ async function bind(browser,channel,expected,guard,tick,windowFor){
       await permit();
       if(error)fail(['LOGIN','SHOP'].includes(error)?error:'INVALID');
       check(data);
-      if(channel===wechat&&action==='products'&&args.page===1&&Number.isSafeInteger(data.total)){
-        // Two list passes and one detail read per product must fit the existing evidence lifetime.
-        if((data.total+2*Math.ceil(data.total/20)+3)*minGap>=windowFor(stop))stop('CAPACITY');
-      }
       return data;
     };
     const initial=await call('identity');
@@ -87,17 +83,20 @@ async function bind(browser,channel,expected,guard,tick,windowFor){
     const verify=async()=>{
       if(!same(initial,await call('identity')))fail('SHOP');
     };
-    matches.push({call,shop:initial.shop,operator:initial.operator,verify});
+    const reserve=count=>{
+      if(count*minGap>=windowFor(stop))stop('CAPACITY');
+    };
+    matches.push({call,shop:initial.shop,operator:initial.operator,verify,reserve,stop});
   }
   if(!matches.length||new Set(matches.map(m=>m.operator)).size!==1)fail('SHOP');
   return matches[0];
 }
 
-async function list(source,channel,code){
-  const size=channel===mini?100:20,rows=[], cursors=new Set();
-  let total,cursor;
+async function list(source,channel,filter={},onFirst){
+  const size=channel===mini?100:20,rows=[];
+  let total;
   for(let page=1;;page++){
-    const reply=await source.call(code?'prices':'products',{page,code,cursor});
+    const reply=await source.call(filter.code?'prices':'products',{page,...filter});
     total??=reply.total;
     const count=Math.ceil(total/size);
     check(Number.isSafeInteger(total)&&total>=0&&total===reply.total&&count<=(channel===mini?300:100)&&
@@ -108,12 +107,8 @@ async function list(source,channel,code){
       entry.pages=reply.pages;
     }
     rows.push(entry);
+    if(page===1)onFirst?.(total,Math.max(1,count));
     if(page>=count)break;
-    if(channel===wechat){
-      cursor=reply.cursor;
-      check(typeof cursor==='string'&&cursor&&!cursors.has(cursor));
-      cursors.add(cursor);
-    }
   }
   return rows;
 }
@@ -143,9 +138,43 @@ async function grouped(items,read){
   return collected;
 }
 
+// Keep actual merchant pages per batch. The existing field plan addresses
+// one stable, first-seen product list, with one detail read per unique item.
+async function search(source,codes,previous){
+  const batches=[],seen=new Map();
+  const groups=Math.ceil(codes.length/2);
+  let pages=0;
+  if(!previous)source.reserve(groups*2+4);
+  for(let offset=0;offset<codes.length;offset+=2){
+    const batch=codes.slice(offset,offset+2);
+    const result=await list(source,wechat,{codes:batch},(total,count)=>{
+      if(previous)return;
+      // Remaining pages, recheck, details and four identity checks.
+      const remaining=groups-batches.length-1;
+      source.reserve(count-1+pages+count+2*remaining+Math.max(seen.size,total)+4);
+    });
+    pages+=result.length;
+    const evidence=result.map(({page,total,rows})=>({page,total,ids:rows.map(p=>String(p.id))}));
+    if(previous)check(same(previous[batches.length].before,evidence));
+    batches.push({codes:batch,before:evidence});
+    for(const [id,product] of products(result,wechat)){
+      if(seen.has(id))check(same(seen.get(id),product));
+      else seen.set(id,product);
+    }
+    check(seen.size<=2000);
+    if(!previous)source.reserve(seen.size+pages+2*(groups-batches.length-1)+4);
+  }
+  const items=[...seen.values()],catalogue=[];
+  for(let i=0;i<items.length||i===0;i+=20){
+    catalogue.push({page:i/20+1,total:items.length,rows:items.slice(i,i+20)});
+  }
+  return {catalogue,batches};
+}
+
 async function collect(channel,source,codes){
   const captured_at=Date.now()/1000;
-  const before=await list(source,channel);
+  const first=channel===wechat?await search(source,codes):null;
+  const before=first?.catalogue??await list(source,channel);
   const all=products(before,channel);
   const data={format:'catalogue-source-v1',channel,captured_at,requested_codes:codes,shop_before:source.shop,before};
   const rows=[],details=[],byProduct=new Map(),hidden=[];
@@ -159,7 +188,7 @@ async function collect(channel,source,codes){
   }
   if(channel===mini){
     const seen=new Set();
-    const readPrices=()=>grouped(codes,async code=>({code,pages:await list(source,channel,code)}));
+    const readPrices=()=>grouped(codes,async code=>({code,pages:await list(source,channel,{code})}));
     data.queries=await readPrices();
     // A price alone can change without any alteration to the catalogue.
     await source.verify();
@@ -184,35 +213,41 @@ async function collect(channel,source,codes){
       }
     }
   }else{
-    const scope=new Set(codes);
-    data.details=[];
-    for(const {id,quotes} of all.values()){
-      const records=await source.call('details',{id,quotes:quotes.map(({sku_id,snapshot})=>({sku_id,snapshot}))});
-      data.details.push({requested_id:id,rows:records});
+    const groupFor=new Map(codes.map((code,i)=>[code,Math.floor(i/2)]));
+    const groupsByProduct=new Map([...all.keys()].map(id=>[id,new Set()]));
+    for(const [i,group] of first.batches.entries())for(const {ids} of group.before){
+      for(const id of ids)groupsByProduct.get(id).add(i);
     }
+    data.details=[];
     plan.details=details;
-    for(const [batch,{requested_id,rows:records}] of data.details.entries()){
-      const pid=String(requested_id),{quotes}=all.get(pid);
+    for(const [pid,{id,quotes}] of all){
+      const records=await source.call('details',{id,quotes:quotes.map(({sku_id,snapshot})=>({sku_id,snapshot}))});
+      const batch=data.details.length,matched=new Set();
+      data.details.push({requested_id:id,rows:records});
       const declared=unique(quotes,q=>q.sku_id),selected=new Map();
       check(records.length===declared.size&&unique(records,r=>r.sku_id).size===declared.size);
       for(const [r,row] of records.entries()){
         const sku=String(row.sku_id),quote=declared.get(sku);
         check(validId(row.product_id)&&String(row.product_id)===pid&&quote&&quote.snapshot===row.snapshot&&
           Number.isInteger(row.status)&&typeof row.sku_code==='string'&&row.sku_code.length<=160);
-        const match=scope.has(row.sku_code.trim());
+        const group=groupFor.get(row.sku_code.trim()),match=group!==undefined;
         if(match){
-          check(row.detail_price===quote.list_price);
+          check(row.detail_price===quote.list_price&&groupsByProduct.get(pid).has(group));
+          matched.add(group);
           const path=[batch,r];
           details.push(path);
           selected.set(sku,path);
         }
         mask(row,'detail_price',match);
       }
+      check(matched.size===groupsByProduct.get(pid).size);
       byProduct.set(pid,selected);
     }
   }
   if(channel===wechat){
-    data.after=await list(source,channel);
+    const second=await search(source,codes,first.batches);
+    data.search_batches=first.batches.map((batch,i)=>({...batch,after:second.batches[i].before}));
+    data.after=second.catalogue;
     check(same(before,data.after));
     for(const pass of ['before','after']){
       plan[pass]=[];
@@ -234,7 +269,7 @@ async function collect(channel,source,codes){
 
 // Nothing outside the original source protocol, even if a site returns more.
 const allowed=new Set(('channel format requested_codes captured_at shop_before shop_after id name status '+
-  'before after page total pages rows code sku_ids queries item_id item_code sku_id sku_code sku_status '+
+  'search_batches codes ids before after page total pages rows code sku_ids queries item_id item_code sku_id sku_code sku_status '+
   'store_sale_price quotes snapshot list_price details requested_id product_id detail_price').split(' '));
 function validateKeys(value){
   if(Array.isArray(value))value.forEach(validateKeys);
@@ -297,7 +332,13 @@ export async function readRituals({browser,task,checkpoint,signal}){
     await tick(true);
     const sources=await together(channels.map(channel=>bind(browser,channel,shops[channel],guard,tick,windowFor)));
     await tick(true);
-    pending=await together(channels.map((channel,i)=>collect(channel,sources[i],codes)));
+    pending=await together(channels.map(async(channel,i)=>{
+      try{return await collect(channel,sources[i],codes);}
+      catch(error){
+        if(channel===wechat&&error.code==='INVALID'&&!interrupted)sources[i].stop('INVALID');
+        throw error;
+      }
+    }));
     const verify=async()=>{
       await tick(true);
       await together(sources.map(source=>source.verify()));

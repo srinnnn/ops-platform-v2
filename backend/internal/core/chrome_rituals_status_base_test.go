@@ -38,6 +38,12 @@ func (c chromeBapeClient) assertRitualsClosed(t *testing.T, in reviewStart, proo
 			t.Fatal("wrong terminal receipt", got)
 		}
 	}
+	// A previous build may still need the original receipt after a service upgrade.
+	c.fixtureBrowserVersion(t, "0.2.6")
+	if digest(c.send(t, "POST", c.path, "", c.token, status, 200)) != digest(want) {
+		t.Fatal("legacy registration lost its terminal receipt")
+	}
+	c.fixtureBrowserVersion(t, c.binding.RuntimeVersion)
 	if counts() != before || checkChromeCapability(c.a.DB, c.binding.ResourceID, chromeRitualsScope) == nil {
 		t.Fatal("read updated status or renewed presence")
 	}

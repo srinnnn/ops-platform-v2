@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {readRituals} from '../extension/rituals-reader.mjs';
+import {ritualsPage} from '../extension/rituals-page.mjs';
 
 const wx='wx'+'c'.repeat(16);
 const sites=['https://weisas-admin.baozun.com/newframe/#/commodity/commoditylibrary','https://store.weixin.qq.com/shop/goods/list'];
 const fields=({captures:[a,b]})=>({
   mini_program:{captured_at:a.captured_at,rows:[[0,0,0]]},
-  wechat_shop:{captured_at:b.captured_at,details:[[0,0]],before:[[0,0,0,0,0]],after:[[0,0,0,0,0]]}
+  wechat_shop:{captured_at:b.captured_at,details:b.details.map((_,i)=>[i,0]),
+    before:b.details.map((_,i)=>[Math.floor(i/20),i%20,0,i,0]),after:b.details.map((_,i)=>[Math.floor(i/20),i%20,0,i,0])}
 });
 const expected=code=>error=>error.code===code&&error.message===code;
 
@@ -31,7 +33,7 @@ function fixture(options={}){
   let checks=0,miniReads=0,shopReads=0;
   const products=Array.from({length:options.miniCount??1},(_,i)=>({id:i+1,code:'item'+i,status:3,skuIdList:[i+7]}));
   const wechat=Array.from({length:options.wechatCount??1},(_,i)=>({
-    productId:3+i,title:i?'unselected':'WxName',status:5,skuIdList:{skuIds:[6,9]},
+    productId:3+i,title:'WxName'+i,status:5,skuIdList:{skuIds:[6,9]},
     skuList:[{skuId:6,skuSnapId:'a',price:2551},{skuId:9,skuSnapId:'b',price:838383}]
   }));
   function data(name,payload){
@@ -47,7 +49,7 @@ function fixture(options={}){
       return {paginator:{page,totalCount:products.length,totalPages:Math.ceil(products.length/100)},list};
     }
     assert.equal(name,'goods/fetchGoodsPriceList');
-    assert.equal(skuCode,'000001');
+    if(skuCode!=='000001')return {paginator:{page,totalCount:0,totalPages:0},list:[]};
     const list=[{skuId:7,skuCode,skuStatus:1,itemId:1,itemCode:'item0',itemName:'MiniName',storeSalePrice:'25.50'},
       {skuId:8,skuCode:'000002',skuStatus:1,itemId:1,itemCode:'item0',itemName:'unselected',storeSalePrice:'838383'}];
     if(options.duplicate)list[1]=list[0];
@@ -69,25 +71,39 @@ function fixture(options={}){
       return {status:429,headers:{get:key=>key==='Retry-After'?options.limit:null}};
     if(options.denied)return {status:403,headers:{get:()=>options.retry}};
     if(options.loggedOut)return {status:401};
+    if(options.refused&&path.includes(options.refused))
+      return {...response({code:1,ret:1,success:false}),ok:!options.down,status:options.down?503:200,headers:{get:()=>options.retry}};
     if(path==='/shop-faas/mmecnodelogin/session/getShopSwitchList?token=&lang=zh_CN'){
       assert.equal(init.method,'GET');
       const item={appid:wx,nickname:'shop'};
       return response({code:0,list:options.multiple?[item,item]:[item]});
     }
+    if(path.startsWith('/shop-faas/mmchannelstradeproductcore/cgi/goods/searchProduct?')){
+      assert.equal(init.method,'GET');
+      assert.equal(init.body,undefined);
+      const query=new URL(path,sites[1]).searchParams;
+      const n=Number(query.get('pageNum')),codes=query.get('spuCode');
+      assert.deepEqual(Object.fromEntries(query),{token:'',lang:'zh_CN',pageSize:'20','productStatus[]':'-1',
+        productSource:'[1,16,32]',searchSource:'1',useNew:'true',fromProductManager:'1',channelType:'1',
+        needRestrictedInfo:'true',pageNum:String(n),'status[]':'-1',spuCode:codes});
+      (options.searches??=[]).push([codes,n]);
+      if(options.denySearch)return {status:403};
+      if(options.waitSearch)return {...response({ret:0,success:true,totalNum:0,productList:[]}),headers:{get:()=>'120'}};
+      if(n===1)shopReads++;
+      const result=options.filter?options.filter(wechat,codes,shopReads):wechat;
+      const productList=structuredClone(result.slice((n-1)*20,n*20));
+      if(options.changedSku&&shopReads===2)productList[0].skuList[0].skuSnapId='c';
+      if(options.wxShort&&n===2)productList.pop();
+      if(options.wxDuplicate&&n===2)productList[0]=wechat[0];
+      if(options.wxChangedPrice&&shopReads===2)productList[0].skuList[0].price++;
+      return response({ret:0,success:true,totalNum:result.length+(options.wxTotal&&n===2?1:0),productList});
+    }
     assert.equal(init.method,'POST');
     const body=JSON.parse(init.body);
-    if(path==='/shop-faas/mmchannelstradeproductcore/cgi/goods/scanProductPreview?token=&lang=zh_CN'){
-      const {pageNum:n}=body;
-      if(n===1)shopReads++;
-      if(n>1)assert.equal(body.nextKey,'p'+n);
-      const productList=structuredClone(wechat.slice((n-1)*20,n*20));
-      if(options.changedSku&&shopReads===2)productList[0].skuList[0].skuSnapId='c';
-      return response({ret:0,success:true,totalNum:wechat.length,productList,nextKey:options.noCursor?'':'p'+(n+1)});
-    }
     assert.equal(path,'/shop-faas/mmecnodeproductlist/cgi/goods/getProductSkusPreview?token=&lang=zh_CN');
     const skus=body.skuSnapKeys.map(({skuId,snapId})=>({
       skuKey:{skuId,skuSnapId:options.stale?'old':snapId,productKey:{productId:body.productId}},status:5,
-      productSkuInfo:{skuCode:body.productId===3&&skuId===6?'000001':'000003',salePrice:skuId===6?2551:838383}
+      productSkuInfo:{skuCode:options.codeFor?options.codeFor(body.productId,skuId):skuId===6?'000001':'000003',salePrice:skuId===6?2551:838383}
     }));
     if(options.incomplete)skus.pop();
     return response({code:0,skus});
@@ -112,7 +128,7 @@ function fixture(options={}){
       else assert.deepEqual(target.frameIds,[0]);
       actions.push(args[1]);
       pageCalls.push([args[0],args[1],args[2]?.page]);
-      const realm={location:{href:sites[i]},AbortSignal,args,...(i?{fetch}:{g_app:{_models:models}})};
+      const realm={location:{href:sites[i]},AbortSignal,args,...(i?{fetch,URLSearchParams}:{g_app:{_models:models}})};
       const result=await runInNewContext('('+func.toString()+')(...args)',realm);
       if(options.race&&args[1]==='identity'){
         if(!i)result.error=options.mallDenied?'ACCESS':'LOGIN';
@@ -135,9 +151,92 @@ test('微信身份、两轮分页、逐件规格和最终复核均串行，逐�
   assert.equal(calls.filter(([,action])=>action==='details').length,21);
   assert.equal(calls.filter(([,action])=>action==='products').length,4);
   assert.equal(options.maximum,1);
+  assert.deepEqual(options.searches,[['000001',1],['000001',2],['000001',1],['000001',2]]);
   assert.deepEqual(options.starts,Array.from({length:calls.length},(_,i)=>i+1));
   assert.equal(gaps.length,calls.length);
 });
+test('确认编码保留前导零，跨组复用商品，同码多链接和多规格逐一核价',async()=>{
+  const options={wechatCount:3,
+    filter:(rows,codes)=>codes==='000001,000005'?rows.slice(0,2):rows.slice(1),
+    codeFor:(id,sku)=>sku===6?(id===5?'000004':'000001'):id===4?' 000004 ':'000003'};
+  const f=fixture(options);
+  f.task.codes.push('000005','000004');
+  const reader=await f.run(),b=reader.index.captures[1];
+  const first={page:1,total:2,ids:['3','4']},last={page:1,total:2,ids:['4','5']};
+  assert.deepEqual(b.search_batches,[
+    {codes:['000001','000005'],before:[first],after:[first]},
+    {codes:['000004'],before:[last],after:[last]}]);
+  assert.deepEqual(options.searches,[['000001,000005',1],['000004',1],['000001,000005',1],['000004',1]]);
+  assert.equal(options.maximum,1);
+  assert.equal(f.actions.filter(a=>a==='details').length,3);
+  assert.deepEqual(b.before[0].rows.map(r=>r.id),[3,4,5]);
+  const plan=fields(reader.index);
+  plan.wechat_shop.details.splice(2,0,[1,1]);
+  for(const key of ['before','after'])plan.wechat_shop[key].splice(2,0,[0,1,1,1,1]);
+  const full=(await reader.select(plan)).captures[1];
+  assert.deepEqual(full.search_batches,b.search_batches);
+  assert.deepEqual(full.details.map(d=>d.rows.map(r=>r.detail_price)),[[2551,null],[2551,838383],[2551,null]]);
+});
+
+test('分组缺失、同商品跨组价格不一致、复核缩减命中均拒绝',async()=>{
+  for(const options of [
+    {filter:(rows,codes)=>codes==='000004'?[]:rows},
+    {filter:(rows,codes)=>codes==='000004'?[]:rows,codeFor:()=> '000004'},
+    {filter:(rows,codes,n)=>{if(n===2)rows[0].skuList[0].price++;return rows;}},
+    {filter:(rows,codes,n)=>n===4?[]:rows},
+    {filter:rows=>rows,codeFor:()=> '000001'}
+  ]){
+    options.codeFor??=((id,sku)=>sku===6?'000001':'000004');
+    const f=fixture(options);
+    f.task.codes.push('000005','000004');
+    await assert.rejects(f.run(),expected('INVALID'));
+  }
+});
+
+test('空搜索保留两次空页，不查询详情也不回退到全店',async()=>{
+  const options={wechatCount:0},f=fixture(options),reader=await f.run();
+  const packet=await reader.select(fields(reader.index));
+  const empty=[{page:1,total:0,ids:[]}],wx=packet.captures[1];
+  assert.deepEqual(wx.search_batches,[{codes:['000001'],before:empty,after:empty}]);
+  assert.deepEqual(wx.before,[{page:1,total:0,rows:[]}]);
+  assert.deepEqual(wx.details,[]);
+  assert.deepEqual(options.searches,[['000001',1],['000001',1]]);
+  assert.equal(f.actions.includes('details'),false);
+});
+
+test('商家搜索拒绝后不换接口、不取规格、不再翻页',async()=>{
+  const options={denySearch:true},f=fixture(options);
+  await assert.rejects(f.run(),expected('ACCESS'));
+  assert.deepEqual(options.searches,[['000001',1]]);
+  assert.deepEqual(f.pageCalls.filter(([ch])=>ch==='wechat_shop').map(([,a])=>a),['identity','products']);
+});
+
+for(const down of [false,true])test('商家业务拒绝或暂不可用时保留等待期限 HTTP '+(down?503:200),async()=>{
+  for(const refused of ['getShopSwitchList','searchProduct','getProductSkusPreview']){
+    const options={refused,down,retry:'300'},f=fixture(options),start=Date.now();
+    await assert.rejects(f.run(),e=>e.code==='ACCESS'&&e.channel==='wechat_shop'&&e.retryAt>=start+300000);
+    assert.equal(f.pageCalls.filter(([ch])=>ch==='wechat_shop').length,
+      refused==='getShopSwitchList'?1:refused==='searchProduct'?2:3);
+  }
+});
+
+test('商家即使返回成功，仍遵守更长的等待指令',async()=>{
+  const options={waitSearch:true},f=fixture(options),start=Date.now();
+  await assert.rejects(f.run(),e=>e.code==='LIMIT'&&e.retryAt>=start+120000);
+  assert.equal(options.searches.length,1);
+});
+
+test('未限定编码、重复、越界及无效页码不得发出商家请求',async()=>{
+  let requests=0;
+  for(const [codes,page] of [[undefined,1],[[],1],[['000001','000002','000003'],1],[['000001','000001'],1],
+    [['000001,000002'],1],[['000001 '],1],[[123456],1],[['000001'],0],[['000001'],101]]){
+    const realm={location:{href:sites[1]},AbortSignal,URLSearchParams,fetch:()=>{requests++;},arg:{codes,page}};
+    const result=await runInNewContext('('+ritualsPage.toString()+')("wechat_shop","products",arg)',realm);
+    assert.equal(result.error,'INVALID');
+  }
+  assert.equal(requests,0);
+});
+
 test('等待时间随上一条响应耗时增加，介于一秒和三秒之间',async()=>{
   const f=fixture({latencies:[210,1380,2700,0,80]});
   const reader=await f.run();await reader.select(fields(reader.index));
@@ -197,7 +296,7 @@ test('双渠道先提交无价目录，再仅按原款号和中台计划回传�
   assert.equal(m.queries[0].pages[0].rows[0].store_sale_price,'25.50');
   assert.equal(w.details[0].rows[0].detail_price,2551);
   assert.equal(w.after[0].rows[0].quotes[0].list_price,2551);
-  assert.equal(w.before[0].rows[0].name,'WxName');
+  assert.equal(w.before[0].rows[0].name,'WxName0');
   assert.doesNotMatch(JSON.stringify(result),/838383|unselected|operator/);
   assert.equal(JSON.stringify(index),masked);
   assert.ok(f.checks()>=4);
@@ -208,7 +307,9 @@ test('双渠道先提交无价目录，再仅按原款号和中台计划回传�
 for(const [label,options,code] of [
   ['商家页未开',{missing:1},'LOGIN'],['登录失效',{loggedOut:true},'LOGIN'],['微信拒绝访问',{denied:true},'ACCESS'],['商城拒绝访问',{mallDenied:true},'ACCESS'],
   ['错店',{shop:9912},'SHOP'],['微信多店',{multiple:true},'SHOP'],
-  ['缺页',{miniCount:101,shortPage:true},'INVALID'],['游标丢失',{wechatCount:21,noCursor:true},'INVALID'],
+  ['缺页',{miniCount:101,shortPage:true},'INVALID'],['搜索漏页',{wechatCount:21,wxShort:true},'INVALID'],
+  ['搜索重复商品',{wechatCount:21,wxDuplicate:true},'INVALID'],['分页总数变化',{wechatCount:21,wxTotal:true},'INVALID'],
+  ['微信同规格变价',{wxChangedPrice:true},'INVALID'],['仅模糊命中',{codeFor:()=>'0000011'},'INVALID'],
   ['目录不变但售价已改',{priceChange:true},'INVALID'],['同量换品',{changedItem:true},'INVALID'],['同量换规格快照',{changedSku:true},'INVALID'],
   ['重复规格',{duplicate:true},'INVALID'],['缺少规格',{incomplete:true},'INVALID'],['详情过期',{stale:true},'INVALID'],
   ['未获批准的原件字段',{extra:true},'INVALID'],['读取中撤权',{revokeDuringRead:true},'PERMISSION']
@@ -247,6 +348,6 @@ for(const [label,change,code='INVALID'] of [
 test('只读执行，不获取商家登录凭据，不操作标签或点击页面',()=>{
   for(const file of ['rituals-reader.mjs','rituals-page.mjs']){
     const text=readFileSync(new URL('../extension/'+file,import.meta.url),'utf8');
-    assert.doesNotMatch(text,/localStorage|sessionStorage|document\.cookie|Authorization|Bearer |\.click\(|querySelector|tabs\.(create|update)|XMLHttpRequest|exportGoods/);
+    assert.doesNotMatch(text,/localStorage|sessionStorage|document\.cookie|Authorization|Bearer |\.click\(|querySelector|tabs\.(create|update)|XMLHttpRequest|exportGoods|scanProductPreview/);
   }
 });

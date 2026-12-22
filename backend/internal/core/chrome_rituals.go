@@ -10,6 +10,15 @@ import (
 
 const chromeRitualsScope = "chrome_rituals_price"
 
+// Only the original browser registration identifies the installed extension version.
+func supportsRitualsSearch(tx *gorm.DB, resourceID string) (bool, error) {
+	var browser Resource
+	if err := authorizationLookup(tx.Select("runtime_version").Take(&browser, "id = ?", resourceID).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+		return false, err
+	}
+	return versionAtLeast(browser.RuntimeVersion, "0.2.7"), nil
+}
+
 func ritualsScope(brand, app string) bool {
 	return brand == ritualsPriceAuditBrand && app == ritualsPriceAuditApp
 }

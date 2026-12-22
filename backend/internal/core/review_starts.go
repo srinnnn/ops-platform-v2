@@ -588,6 +588,14 @@ func checkChromePresence(tx *gorm.DB, id string) error {
 func checkChromeCapability(tx *gorm.DB, id, capability string) error {
 	key := presenceKey(id)
 	if capability == chromeRitualsScope {
+		// A still-fresh poll recorded before batch search was required cannot authorize a new pickup.
+		supported, err := supportsRitualsSearch(tx, id)
+		if err != nil {
+			return err
+		}
+		if !supported {
+			return fail("REVIEW_DEVICE_OFFLINE", 409)
+		}
 		key = ritualsPresenceKey(id)
 	} else if capability != chromeBapeScope {
 		return fail("PERMISSION_DENIED", 403)

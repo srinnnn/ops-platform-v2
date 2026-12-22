@@ -56,6 +56,27 @@ def test_optional_baseline_and_empty_filters_preserve_known_empty_values():
     assert review_input(source)['parameters']==source['parameters']
 
 
+def test_no_price_filter_remains_explicit_in_request_and_public_input():
+    from p4.pilot import Sheet
+    from p4.tools.anf.anf.app import SheetFilterRequest
+
+    for schema in (Sheet, SheetFilterRequest):
+        assert schema(sheet_name='current').price_flags == ['RL']
+        assert schema(sheet_name='current', price_flags=[]).price_flags == []
+        with pytest.raises(ValueError):
+            schema(sheet_name='current', price_flags=None)
+    source = task()
+    item = source['parameters']['filters'][0]
+    item['price_flags'] = []
+    assert review_input(source)['parameters'] == source['parameters']
+    for invalid in [None, [''], ['RL', 'RL'], 'RL', list(map(str, range(101)))]:
+        item['price_flags'] = invalid
+        assert review_input(source) == {'source_state': 'UNAVAILABLE'}
+    item['price_flags'] = []
+    item['columns'][0]['values'] = []
+    assert review_input(source) == {'source_state': 'UNAVAILABLE'}
+
+
 def test_af_workspace_summary_still_uses_bounded_input_instead_of_raw_parameters():
     from p4.pilot_state import projection
     source = task()

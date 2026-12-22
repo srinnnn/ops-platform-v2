@@ -15,11 +15,19 @@ async function identify(brand,activityId,signal) {
 }
 
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-  if (message?.kind!=='check' || !own(message,sender)) return;
+  if (!own(message,sender)) return;
+  if (message.kind==='preflight' && typeof message.requestId==='string' && /^[a-f0-9]{32}$/.test(message.requestId)) {
+    const {requestId,brand,activityId}=message;
+    const send=code=>reply({requestId,brand,activityId,code});
+    globalThis.pioneerAPI(brand+'0S01').preflight(activityId,AbortSignal.timeout(15000)).then(
+      send, error=>send(error?.code==='LOGIN_REQUIRED'?'LOGIN_REQUIRED':'UNVERIFIED'));
+    return true;
+  }
+  if (message.kind!=='check') return;
   identify(message.brand,message.activityId,AbortSignal.timeout(15000)).then(
     ()=>reply({ready:true}),
     error=>reply(error.code==='LOGIN_REQUIRED' ? {ready:false} :
-      {denied:true,message:'未能核实活动编号、店铺权限或商品范围，请检查先锋中的活动。'}));
+      {denied:true,message:'未能核实活动编号、店铺权限或商品范围，请检查 Pioneer 中的活动。'}));
   return true;
 });
 

@@ -39,6 +39,13 @@ const summary = {
     })),
 };
 const auditQuery = path => new URL(path, 'http://localhost').searchParams;
+function dailyDenials(path,count=2) {
+    const date=auditQuery(path).get('date');
+    return {source:'CORE_HTTP_OBSERVATIONS',state:'PARTIAL',date,count,observation:{
+        source:'CORE_HTTP_OBSERVATIONS',scope:'CORE_API',coverage:'PARTIAL',histogram_version:1,
+        percentile_method:'BUCKET_UPPER_BOUND',first_observed_at:date+'T01:00:00Z',last_observed_at:date+'T01:05:00Z',
+    }};
+}
 const pageOf = (receipt, cursor = null) => ({ items: [{ receipt_id: receipt }], next_cursor: cursor });
 beforeEach(() => {
     // These recovery cases exercise the pre-receipt session record.
@@ -48,6 +55,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('确认版管理区域', () => {
+    it('当前已授权人数独立于目录页长，缺少快照时保留未知', async () => {
+        mocks.list.mockResolvedValueOnce({items:[employee],next_cursor:'more',
+            authorization_snapshot:{state:'AVAILABLE',as_of:'2026-12-10T02:30:00Z',authorized_employee_count:8}});
+        render(<AdminPage section="employees" areaPresentation/>);
+        const card=screen.getByText('已授权员工').nextElementSibling;
+        expect(await within(card).findByText('8')).toBeTruthy();
+        expect(mocks.list.mock.calls[0][2]).toEqual({employeeAuthorizationMetrics:true});
+        expect(card.textContent).toContain('当前授权人数');
+        fireEvent.click(await screen.findByRole('button',{name:'加载下一页'}));
+        await waitFor(()=>expect(card.querySelector('strong').textContent).toBe('—'));
+    });
+
     it('员工目录按需显示新增表单，取消后还原入口焦点', async () => {
         render(<AdminPage section="employees" areaPresentation/>);
         await screen.findByRole('button', {name: '编辑 合成员工'});
@@ -105,15 +124,75 @@ describe('确认版管理区域', () => {
     });
 
     it('审计概览只从专用计数读取管理事件和已发生的权限变更，保留零值', async () => {
-        mocks.request.mockResolvedValue({...summary, totals: {...totals, management_event_count: 7, permission_change_event_count: 0}});
+        mocks.request.mockResolvedValue({...summary, unknown_operations:{state:'AVAILABLE',as_of:'2026-12-10T02:30:00Z',count:3,time_basis:'CURRENT'}, totals: {...totals, management_event_count: 7, permission_change_event_count: 0}});
         render(<AdminPage section="audit" areaPresentation/>);
         const metrics = within(screen.getByRole('region', {name: '管理审计'}));
         expect(await metrics.findByText('7')).toBeTruthy();
         expect(metrics.getByText('管理操作事件').nextElementSibling.querySelector('strong').textContent).toBe('7');
         expect(metrics.getByText('权限变更').nextElementSibling.querySelector('strong').textContent).toBe('0');
+        expect(metrics.getByText('UNKNOWN 操作').nextElementSibling.querySelector('strong').textContent).toBe('3');
+        expect(metrics.getByText(/当前存量 · /).textContent).toContain('12');
         expect(metrics.queryByText('12')).toBeNull();
         expect(metrics.queryByText('2')).toBeNull();
         expect(screen.getByText('查看审计趋势')).toBeTruthy();
+    });
+
+    it.each([0,3])('显示所选日 Core API 401/403 的实际拒绝数 %d，注明部分覆盖',async count=>{
+        mocks.request.mockImplementation(async path=>{
+            const row=dailyDenials(path,count);
+            return {...summary,date:row.date,access_denials:row};
+        });
+        render(<AdminPage section="audit" areaPresentation/>);
+        const card=screen.getByText('访问拒绝').nextElementSibling;
+        expect(await within(card).findByText(String(count))).toBeTruthy();
+        expect(card.querySelector('small').textContent).toMatch(/^\d{4}-\d{2}-\d{2} · Core API 401\/403 · 部分覆盖$/);
+    });
+
+    it.each(['品牌编号','应用编号','员工编号'])('%s筛选即使返回全域拒绝数也不显示',async label=>{
+        mocks.request.mockImplementation(async path=>{
+            const row=dailyDenials(path);
+            return {...summary,date:row.date,access_denials:row};
+        });
+        render(<AdminPage section="audit" areaPresentation/>);
+        const card=screen.getByText('访问拒绝').nextElementSibling;
+        expect(await within(card).findByText('2')).toBeTruthy();
+        fireEvent.change(screen.getByLabelText(label),{target:{value:'example'}});
+        fireEvent.submit(screen.getByLabelText(label).closest('form'));
+        expect(await within(card).findByText('当前筛选无法归属访问拒绝')).toBeTruthy();
+        expect(card.querySelector('strong').textContent).toBe('—');
+    });
+
+    it.each([
+        ['无样本',r=>({...r,state:'NOT_CONNECTED',count:null,observation:undefined}),'所选日期暂无已记录样本'],
+        ['NAS读取失败',r=>({...r,state:'UNAVAILABLE',count:null,observation:{...r.observation,first_observed_at:null,last_observed_at:null}}),'访问拒绝统计暂不可用'],
+        ['日期错位',r=>({...r,date:'2001-01-01'}),'访问拒绝统计暂不可用'],
+        ['错组来源',r=>({...r,observation:{...r.observation,source:'CORE_GORM_OBSERVATIONS'}}),'访问拒绝统计暂不可用'],
+        ['跨日样本',r=>({...r,observation:{...r.observation,first_observed_at:'2001-01-01T00:00:00Z'}}),'访问拒绝统计暂不可用'],
+        ['缺来源',r=>({...r,observation:undefined}),'访问拒绝统计暂不可用'],
+    ])('%s只隐藏访问拒绝计数，管理事件照常显示',async(_,change,note)=>{
+        mocks.request.mockImplementation(async path=>{
+            const row=dailyDenials(path);
+            return {...summary,date:row.date,totals:{...totals,management_event_count:7},access_denials:change(row)};
+        });
+        render(<AdminPage section="audit" areaPresentation/>);
+        const card=screen.getByText('访问拒绝').nextElementSibling;
+        expect(await within(card).findByText(note)).toBeTruthy();
+        expect(card.querySelector('strong').textContent).toBe('—');
+        expect(screen.getByText('管理操作事件').nextElementSibling.querySelector('strong').textContent).toBe('7');
+    });
+
+    it('品牌筛选后的当前未知操作无法归属，保留历史日管理事件数',async()=>{
+        mocks.request.mockImplementation(async(path)=>({...summary,totals:{...totals,management_event_count:7},
+          unknown_operations:{as_of:'2026-12-10T02:30:00Z',time_basis:'CURRENT',
+            ...(auditQuery(path).has('brand_id')?{state:'UNATTRIBUTABLE',count:null}:{state:'AVAILABLE',count:3})}}));
+        render(<AdminPage section="audit" areaPresentation/>);
+        const card=screen.getByText('UNKNOWN 操作').nextElementSibling;
+        expect(await within(card).findByText('3')).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('品牌编号'),{target:{value:'anf'}});
+        fireEvent.submit(screen.getByLabelText('品牌编号').closest('form'));
+        expect(await within(card).findByText('当前存量无法按品牌或应用归属')).toBeTruthy();
+        expect(card.querySelector('strong').textContent).toBe('—');
+        expect(screen.getByText('管理操作事件').nextElementSibling.querySelector('strong').textContent).toBe('7');
     });
 
     it.each([

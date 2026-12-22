@@ -63,7 +63,7 @@ Before development, read the [rules index](RULES-INDEX.md), [migration governanc
 
 ### 5. 先完成本地验收和必要复审
 
-AF/HCO 复查按[已确认需求与独立验收](governance/afhco-acceptance/README.md)执行。开发前固定基线，合并与发布前核对候选证据，发布后用同版本实际回执逐项验收。不得把执行结束当作业务通过。 / For AF/HCO, freeze the acceptance criteria before implementation, check the candidate evidence before integration and deployment, and verify the deployed version separately.
+按本次改动涉及的业务、模块和用户路径确定验收范围。区分任务执行状态和业务结论。 / Scope acceptance to the affected business flows and modules. Distinguish execution status from the business outcome.
 
 按实际改动执行最小必要检查，再补受影响的回归：前后端构建与通信、权限/品牌隔离、反馈回复回读、任务/文件/回执/审计、数据库升级、成功/失败/恢复、确认版页面，以及无Functions基础运行。测试采用隔离配置和获准数据，合成测试不冒充真实环境。
 
@@ -92,6 +92,10 @@ Linux基础构建使用 `bash scripts/ci-target.sh frontend --base-platform` 和
 需要停机时执行[计划维护与恢复标准](governance/zh-CN/remote-delivery-policy.md#maintenance)。发布前核实排空、续登记和回退条件，恢复后从业务入口验收。 / For downtime, apply the [planned maintenance and recovery standard](governance/en-US/remote-delivery-policy.md#maintenance).
 
 以获准真实身份和业务范围，从实际入口验证执行及结果回传、权限拒绝、失败/UNKNOWN/重试和审计。本地成功、HTTP 200、制品入库不能替代真实SIT验收。每次只上架一个明确模块，不自动开放其他历史业务；生产准备与生产发布单独验收和授权。
+
+**保持 GitHub 与公司交付源码一致。** 开工及交付收尾时，按[三仓映射](governance/zh-CN/remote-delivery-policy.md#targets)核对 GitHub main、GitLab 实际构建分支和 Bee 最近成功构建的提交。分支头与构建来源不同或最近构建失败时分开记录，插件等分发包另核包内版本与对应源码。逐文件比对共享源码的路径、内容和执行权限。公司侧先落地的修复需从最新 main 开分支，经原有测试、复审和 PR 补回 GitHub，保留两端独有功能。公司专用配置、凭据、业务数据和受控制品留在原处。合入后回读两端，记录版本、已解释差异和缺口。仅有草稿、未合入或仍有未解释差异时不得报已追平。同步本身不授权向公司仓写入、构建或发布。
+
+Reconcile GitHub main with the actual GitLab build branches and successful Bee revisions at task start and closeout. Compare shared source paths, contents and executable bits. Bring company fixes back through the existing review and PR process, preserve private assets and verify the merged result.
 
 ### 8. 核实结果，记录交付并收尾
 

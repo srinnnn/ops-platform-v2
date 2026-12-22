@@ -8,6 +8,7 @@
   padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-block-end: 80px;
   border: 1px solid var(--dw-line);
   border-radius: 16px;
   background: var(--dw-white);
@@ -98,7 +99,9 @@
 .anf-review-preparation legend { margin-bottom: 8px; font-weight: 600; }
 .anf-review-preparation details { margin-block: 16px; }
 .anf-review-preparation select[multiple] { min-height: 120px; }
+.anf-scope-preview { margin-block: 12px; line-height: 1.6; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.anf-scope-preview ul { margin: 0; padding-inline-start: 20px; max-height: 12rem; overflow: auto; }
 .anf-review-task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
 .anf-review-preparation .task-create-actions > .dw-button { min-height:36px; }
-.anf-review-preparation .anf-review-submit:not(:disabled) { background: var(--dw-blue); border-color: var(--dw-blue); color: var(--dw-white); }
-.anf-review-preparation .anf-review-submit:hover:not(:disabled) { background: color-mix(in srgb, var(--dw-blue) 90%, var(--dw-ink)); }
+.task-create-actions .anf-review-submit:not(:disabled) { background: var(--dw-blue); border-color: var(--dw-blue); color: var(--dw-white); }
+.task-create-actions .anf-review-submit:hover:not(:disabled) { background: color-mix(in srgb, var(--dw-blue) 90%, var(--dw-ink)); }

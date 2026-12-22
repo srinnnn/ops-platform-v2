@@ -58,18 +58,18 @@ test('BAPE selects a shop, confirms mapping and posts a scoped P4 task',async()=
   await screen.findByText('试点店铺');
   fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[new File(['sample'],'sample.xlsx')]}});
   fireEvent.click(screen.getByText('预览表头'));
-  await screen.findByText('确认字段映射');
-  expect(screen.queryByText('备用编码')).toBeNull();
+  await screen.findByText('确认商品编码和目标价');
+  expect(screen.queryByText('第 1 行 · 备用编码',{selector:'option'})).toBeNull();
   fireEvent.change(screen.getByLabelText('工作表'),{target:{value:'备选表'}});
-  expect(screen.getByText('备用编码',{selector:'td'})).toBeTruthy();
+  expect(screen.getByText('第 1 行 · 备用编码',{selector:'option'})).toBeTruthy();
   fireEvent.change(screen.getByLabelText('工作表'),{target:{value:'价格'}});
   const product = screen.getByLabelText('商品编码辅助列（可选）') as HTMLInputElement;
   fireEvent.change(screen.getByLabelText('编码类型'),{target:{value:'PLU'}});
   expect(product.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('编码类型'),{target:{value:'SKU'}});
   fireEvent.change(product,{target:{value:'3'}});
-  fireEvent.change(screen.getByLabelText('编码列序号'),{target:{value:'1'}});
-  fireEvent.change(screen.getByLabelText('目标价列序号'),{target:{value:'2'}});
+  fireEvent.change(screen.getByLabelText('编码列'),{target:{value:'1'}});
+  fireEvent.change(screen.getByLabelText('目标价列'),{target:{value:'2'}});
   fireEvent.submit(screen.getByRole('button',{name:'发起价格核验'}).closest('form')!);
   await screen.findByText('任务 sample-task · 等待员工端');
   expect((await screen.findByRole('link', {name:'打开员工端采集价格'})).getAttribute('href')).toBe(
@@ -170,7 +170,7 @@ test('ignores delayed readiness from a previously selected brand',async()=>{
 
 
 test('固定详情不读其他任务或新建店铺，原执行可补归档而不重新执行',async()=>{
-  const row={task_id:'detail-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'UNKNOWN',result:{matched_skus:7,different_skus:1,issues:0},file_archive:{output:{state:'PENDING',files:[{file_id:'current-file',name:'原任务结果.xlsx'}]}}};
+  const row={task_id:'detail-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'ARCHIVE_PENDING',result:{matched_skus:7,different_skus:1,issues:0},file_archive:{output:{state:'PENDING',files:[{file_id:'current-file',name:'原任务结果.xlsx'}]}}};
   const fetcher=vi.fn(async(url:string,options?:RequestInit)=>{
     if(url.endsWith('/access-authorizations'))return Response.json({authorization_id:'scoped-ticket'});
     if(url.endsWith('/current-file?authorization_id=scoped-ticket'))return new Response(null,{status:404});
@@ -179,7 +179,7 @@ test('固定详情不读其他任务或新建店铺，原执行可补归档而�
   sessionStorage.setItem('review-pilot:'+JSON.stringify(['employee','test-bape',app]),JSON.stringify({key:'old-intent',task:'other-task'}));
   vi.stubGlobal('fetch',fetcher);
   render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate={false} canExecute openTask="detail-task" expectedExecution="same-execution"/>);
-  await screen.findByText('任务 detail-task · 待核对执行结果');
+  await screen.findByText('任务 detail-task · 结果已收到，待归档');
   fireEvent.click(await screen.findByRole('button',{name:'补交未确认的文件'}));
   await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url==='/api/core/v1/bape/tasks/detail-task/archive/retry')).toBe(true));
   expect(fetcher.mock.calls.some(([url])=>url.includes('/tasks?')||url.includes('/pilot-shops?')||url.endsWith('/other-task'))).toBe(false);
@@ -202,13 +202,13 @@ test('有固定执行参照时最近任务仍按各自执行读取，不套用�
 
 
 test.each(['task','execution','owner','brand'] as const)('固定BAPE详情拒绝补档回执串%s',async wrong=>{
-  const row={task_id:'fixed-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'UNKNOWN',file_archive:{output:{state:'PENDING',files:[]}}};
+  const row={task_id:'fixed-task',brand_id:'test-bape',application_id:app,employee_id:'employee',execution_id:'same-execution',state:'ARCHIVE_PENDING',file_archive:{output:{state:'PENDING',files:[]}}};
   const other={...row,...({task:{task_id:'other-task'},execution:{execution_id:'other'},owner:{employee_id:'other'},brand:{brand_id:'other'}}[wrong])};
   vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>Response.json(options?.method==='POST'?other:row)));
   render(<PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate={false} canExecute openTask="fixed-task" expectedExecution="same-execution"/>);
   fireEvent.click(await screen.findByRole('button',{name:'补交未确认的文件'}));
   expect((await screen.findByRole('status')).textContent).toContain('返回任务与当前品牌或应用不符');
-  expect(screen.getByText('任务 fixed-task · 待核对执行结果')).toBeTruthy();
+  expect(screen.getByText('任务 fixed-task · 结果已收到，待归档')).toBeTruthy();
 });
 
 test('只读BAPE详情保留原结果和下载，不显示补交执行控件',async()=>{
@@ -240,11 +240,11 @@ test('长表头请求只显示真实等待秒数，超过十秒不伪造完成�
   act(()=>vi.advanceTimersByTime(11000));
   expect(screen.getByRole('status').textContent).toContain('已等待 11 秒');
   expect(screen.getByRole('button',{name:'正在读取表头…'}).hasAttribute('disabled')).toBe(true);
-  expect(screen.queryByText('确认字段映射')).toBeNull();
+  expect(screen.queryByText('确认商品编码和目标价')).toBeNull();
   expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
   vi.useRealTimers();
   await act(async()=>finish(Response.json({sheets:[{name:'价格',rows:[{number:1,values:['SKU','价格']}]}]})));
-  await screen.findByText('确认字段映射');
+  await screen.findByText('确认商品编码和目标价');
   expect(screen.queryByText(/已等待/)).toBeNull();
 });
 
@@ -262,13 +262,13 @@ test('BAPE临时核权取消未知创建并保留映射文件，恢复沿原键�
   const ui=(suspended=false)=><PilotReview brandId="test-bape" applicationId={app} employeeId="employee" canCreate suspended={suspended}/>;
   const view=render(ui());await screen.findByText('合成店铺');
   const input=screen.getByLabelText('目标价表') as HTMLInputElement,file=new File(['synthetic'],'same.xlsx');fireEvent.change(input,{target:{files:[file]}});
-  fireEvent.click(screen.getByRole('button',{name:'预览表头'}));await screen.findByText('确认字段映射');
-  fireEvent.change(screen.getByLabelText('编码列序号'),{target:{value:'1'}});fireEvent.change(screen.getByLabelText('目标价列序号'),{target:{value:'2'}});
+  fireEvent.click(screen.getByRole('button',{name:'预览表头'}));await screen.findByText('确认商品编码和目标价');
+  fireEvent.change(screen.getByLabelText('编码列'),{target:{value:'1'}});fireEvent.change(screen.getByLabelText('目标价列'),{target:{value:'2'}});
   const form=screen.getByRole('button',{name:'发起价格核验'}).closest('form')!;
   fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(1));
   view.rerender(ui(true));expect(signals[0].aborted).toBe(true);
   fireEvent.submit(form);await Promise.resolve();expect(keys).toHaveLength(1);
-  view.rerender(ui());expect(input.files?.[0]).toBe(file);expect((screen.getByLabelText('编码列序号') as HTMLInputElement).value).toBe('1');
+  view.rerender(ui());expect(input.files?.[0]).toBe(file);expect((screen.getByLabelText('编码列') as HTMLInputElement).value).toBe('1');
   expect(keys).toHaveLength(1);fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(2));expect(keys[1]).toBe(keys[0]);
   expect(screen.queryByRole('link',{name:'打开员工端采集价格'})).toBeNull();
 });

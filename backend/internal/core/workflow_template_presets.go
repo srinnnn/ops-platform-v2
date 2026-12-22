@@ -66,8 +66,8 @@ func validPresetHeader(value string) bool {
 
 var workflowPresetActivity = regexp.MustCompile(`^P[0-9]{1,79}$`)
 
-func uniquePresetStrings(values []string, max int, valid func(string) bool) bool {
-	if len(values) == 0 || len(values) > max {
+func uniquePresetStrings(values []string, min, max int, valid func(string) bool) bool {
+	if values == nil || len(values) < min || len(values) > max {
 		return false
 	}
 	seen := map[string]bool{}
@@ -156,7 +156,7 @@ func parseWorkflowTemplatePreset(raw []byte, brand, module, application string) 
 	p := &preset.Parameters
 	text := func(v string) bool { return validPresetText(v, 2048) }
 	sheet := func(v string) bool { return validPresetText(v, 31) }
-	if !workflowPresetActivity.MatchString(p.ActivityID) || !uniquePresetStrings(p.Sheets, 255, sheet) ||
+	if !workflowPresetActivity.MatchString(p.ActivityID) || !uniquePresetStrings(p.Sheets, 1, 255, sheet) ||
 		(p.ProductSource != "DATA_QUERY" && p.ProductSource != "PAGE") || p.Filters == nil || preset.ColumnHeaders == nil {
 		return bad()
 	}
@@ -189,7 +189,7 @@ func parseWorkflowTemplatePreset(raw []byte, brand, module, application string) 
 	filtered := map[string]bool{}
 	for _, f := range p.Filters {
 		if !sheets[f.SheetName] || filtered[f.SheetName] || f.Columns == nil || len(f.Columns) > 30 ||
-			!uniquePresetStrings(f.PriceFlags, 100, func(v string) bool { return text(v) && strings.TrimSpace(v) == v }) {
+			!uniquePresetStrings(f.PriceFlags, 0, 100, func(v string) bool { return text(v) && strings.TrimSpace(v) == v }) {
 			return bad()
 		}
 		filtered[f.SheetName] = true
@@ -202,7 +202,7 @@ func parseWorkflowTemplatePreset(raw []byte, brand, module, application string) 
 				return bad()
 			}
 			columns[key] = true
-			if !uniquePresetStrings(c.Values, 20000, func(v string) bool {
+			if !uniquePresetStrings(c.Values, 1, 20000, func(v string) bool {
 				return text(v) && (strings.HasPrefix(v, "s:") || strings.HasPrefix(v, "n:") || strings.HasPrefix(v, "d:") || strings.HasPrefix(v, "b:") || strings.HasPrefix(v, "null:"))
 			}) {
 				return bad()

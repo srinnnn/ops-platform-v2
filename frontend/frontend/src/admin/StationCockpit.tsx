@@ -1,3 +1,4 @@
+import {CockpitRefreshContext} from './CockpitRefreshContext';
 import {dispatchDates} from '../api/platformTasks';
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
@@ -41,6 +42,7 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
   const [params,setParams]=useSearchParams();
   const {refresh}=useAuth();
   const [brands,setBrands]=useState<Brand[]>([]);
+  const [refreshEpoch,setRefreshEpoch]=useState(0);
   const [directory,setDirectory]=useState(directoryLoading);
   const [query,setQuery]=useState('');
   const [status,setStatus]=useState('全部');
@@ -49,24 +51,27 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     if(!needsBrands)return;
     let controller:AbortController;
     function clear(){controller?.abort();setBrands([]);setDirectory(directoryLoading);}
-    async function load(){
-      clear();
+    async function load(background=false){
+      if(background)controller?.abort();else clear();
       if(document.hidden)return;
       controller=new AbortController();
       const signal=controller.signal;
       try {
         const records=await coreAll<Brand>('/admin/brands',signal);
-        if(!signal.aborted){setBrands(records);setDirectory('');}
+        if(!signal.aborted){setBrands(records);setDirectory('');setRefreshEpoch(value=>value+1);}
       } catch {
-        if(!signal.aborted){setDirectory(directoryUnavailable);void refresh();}
+        if(!signal.aborted){setBrands([]);setDirectory(directoryUnavailable);void refresh();}
       }
     }
     void load();
-    const timer=window.setInterval(load,60_000);
-    document.addEventListener('visibilitychange',load);
-    window.addEventListener('pageshow',load);
+    // A successful background recheck must not unmount the open task drawer.
+    // Identity/visibility changes still clear immediately; failures fail closed.
+    const recheck=()=>void load(true),resume=()=>void load();
+    const timer=window.setInterval(recheck,60_000);
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('pageshow',resume);
     window.addEventListener('pagehide',clear);
-    return ()=>{controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',load);window.removeEventListener('pageshow',load);window.removeEventListener('pagehide',clear);};
+    return ()=>{controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('pageshow',resume);window.removeEventListener('pagehide',clear);};
   },[refresh,user.employee_id,needsBrands]);
   useEffect(()=>{setQuery('');setStatus('全部');},[section]);
   const key=section as Page;
@@ -129,9 +134,9 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
         <option>全部</option><option value="ACTIVE">有效</option><option value="INACTIVE">停用</option>
       </select>
     </div>}/>;
-  const businessOperations=(summary:DispatchSummaryView)=><BusinessOperations summary={summary} scopeLabel={scopeLabel} detailsDisabled={!ready}
+  const businessOperations=(summary:DispatchSummaryView)=><BusinessOperations actorId={user.employee_id} summary={summary} scopeLabel={scopeLabel} detailsDisabled={!ready}
     scope={ready ? {brand:selected,...dispatchDates(range,start,end)} : undefined}/>;
-  return <DigitalWorkspaceShell kind="admin" user={user} current={page.label} groups={adminGroups(params)} toolsLabel="管理入口"
+  return <CockpitRefreshContext.Provider value={refreshEpoch}><DigitalWorkspaceShell kind="admin" user={user} current={page.label} groups={adminGroups(params)} toolsLabel="管理入口"
     extraLinks={adminTools(params)}
     actions={key!=='feedback' && !isEfficiency && <div className="station-controls">
       {key!=='dictionary' && <select aria-label="时间范围" value={range} onChange={e=>change('window',e.target.value)}>{Object.entries(windows).map(([id,text])=><option key={id} value={id}>{text}</option>)}</select>}
@@ -167,5 +172,5 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
     {key==='business' && (ready ? <DispatchSummary key={summaryKey} brand={selected} brands={brands}
       range={range} start={start} end={end} showDetails={false} overview={businessOperations}/>
       : businessOperations(unavailableSummary))}
-  </DigitalWorkspaceShell>;
+  </DigitalWorkspaceShell></CockpitRefreshContext.Provider>;
 }

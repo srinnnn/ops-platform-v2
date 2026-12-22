@@ -355,3 +355,10 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 - `result.review` 含 `activity`、`list_total`、`elapsed_ms`、`overlaps` 与 `label_validity`。同期活动保留活动编号、起止时间、展示标签及类型等信息，另有 `shared_count`、`same_label`、`rule_status`。不向报告回传同期商品明细。
 - `label_validity=UNCONFIRMED` 和 `rule_status=REVIEW_REQUIRED` 分别表示展示标签独立有效期和叠加规则待确认。保留 `official=false` 与 `label_status=NOT_CHECKED`，完成不代表优惠结算通过。
 - P4 复查工作台与执行记录按品牌展示同一组任务。历史结果缺少 `review` 时仅展示原商品差异。0.1.1 的独立进度页不参与新版执行。更早的即时预览不带 `X-Anf-Job`，使用 `X-Anf-Preparation` 与 `X-Anf-Preview` 核实预览，原结果不补录为任务。
+
+## BAPE 浏览器核价候选
+已登记店铺 22 使用现有建单与派发入口。插件原单仅通过 `POST /api/p4/v1/tasks/{task_id}/bape-archive/retry` 重新核对归档回执，不开放其他品牌的通用补交入口。浏览器登记按品牌、应用和本人筛选，逐单确认全部商品导出。表单传 `export_confirmed=true`，设备从 `resources/{resource_id}/review-starts` 原单收到 `chrome_bape_price=true`。插件通过原有智慧商城页面调用业务方法。导出提交结果未知时先查原记录，拒绝用文件名或最新一条记录认领。已接收的上传仅查询原回执。AF、HCO 活动核对兼容 0.2.4 和 0.2.5。
+
+登录中断前已登记意图时，仅本地还未调用导出或商家页明确在调用前中止，才允许在 120 秒窗口过后凭原意图核实未导出并结束原单。已发出或结果不明确时不得走这条路径。临时授权过期后，原设备凭原任务、执行和挑战向 `resources/{resource_id}/review-starts` 以 `chrome_bape_status=true` 查询终态，不会派发新任务。仅当原单已经结束、回执已收且租约释放，才清除原单占用。
+
+店铺 22 已导出且无法核验时，插件按原单提交停止证明，保留原导出事实。中台确认失败并签收后显示原因。只有受理、处理中或网关拒收时不能解除占用。原件上传返回 413 或 422 后须查原任务，即使查不到文件也不能重传。已签收的失败使用 `BAPE_EXPORT_REJECTED`，不生成结果引用。原件明确拒收和清单变化在详情中分别显示处理建议。

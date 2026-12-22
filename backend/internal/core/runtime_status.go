@@ -46,20 +46,22 @@ type runtimeDatabasePool struct {
 }
 
 type runtimeAPIMetrics struct {
-	State            string   `json:"state"`
-	RequestCount     *int64   `json:"request_count"`
-	SuccessRatio     *float64 `json:"success_ratio"`
-	ClientErrorRatio *float64 `json:"client_error_ratio"`
-	ServerErrorRatio *float64 `json:"server_error_ratio"`
-	P50MS            *float64 `json:"p50_ms"`
-	P95MS            *float64 `json:"p95_ms"`
-	P99MS            *float64 `json:"p99_ms"`
+	Observation      *runtimeMetricObservation `json:"observation,omitempty"`
+	State            string                    `json:"state"`
+	RequestCount     *int64                    `json:"request_count"`
+	SuccessRatio     *float64                  `json:"success_ratio"`
+	ClientErrorRatio *float64                  `json:"client_error_ratio"`
+	ServerErrorRatio *float64                  `json:"server_error_ratio"`
+	P50MS            *float64                  `json:"p50_ms"`
+	P95MS            *float64                  `json:"p95_ms"`
+	P99MS            *float64                  `json:"p99_ms"`
 }
 
 type runtimeDatabaseQueryMetrics struct {
-	State      string   `json:"state"`
-	ErrorRatio *float64 `json:"error_ratio"`
-	P95MS      *float64 `json:"p95_ms"`
+	Observation *runtimeMetricObservation `json:"observation,omitempty"`
+	State       string                    `json:"state"`
+	ErrorRatio  *float64                  `json:"error_ratio"`
+	P95MS       *float64                  `json:"p95_ms"`
 }
 
 type runtimeInfrastructure struct {
@@ -147,6 +149,15 @@ func (a *App) readRuntimeStatus(db *gorm.DB, r *http.Request, p Principal) (any,
 		out.APIMetrics = observedAPI(db, out.From, out.To)
 		out.DatabaseQueryMetrics = observedQueries(db, out.From, out.To)
 		out.Infrastructure, out.EventIngestLagMS = observedInfrastructure(db, out.From, out.To)
+	}
+	if out.APIMetrics.State == monitoringNotConnected || out.DatabaseQueryMetrics.State == monitoringNotConnected {
+		totals, err := a.readRuntimeObservationWindow(ctx, out.From, out.To)
+		if out.APIMetrics.State == monitoringNotConnected {
+			out.APIMetrics = runtimeAPIObservation(totals["HTTP"], err)
+		}
+		if out.DatabaseQueryMetrics.State == monitoringNotConnected {
+			out.DatabaseQueryMetrics = runtimeQueryObservation(totals["SQL"], err)
+		}
 	}
 	out.Alerts = a.runtimeAlerts(db, from, to, out.CheckedAt)
 	if a.Config.RuntimeAlertsView || a.Config.RuntimeMetricsViews {

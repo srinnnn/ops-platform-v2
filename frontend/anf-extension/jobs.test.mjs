@@ -33,7 +33,7 @@ function setup(states,other=false){
   return {tabs,opened,start,attach,updates,out,calls,readers,runtime};
 }
 async function until(fn){for(let i=0;i<80&&!fn();i++)await wait(5);assert.ok(fn());}
-test('进度页独立绑定，关闭建单页后只在新开的先锋页采集',async()=>{
+test('进度页独立绑定，关闭建单页后只在新开的 Pioneer 页采集',async()=>{
   const x=setup(['login','other','loading','matched'],true);
   assert.equal(await x.start(),true);
   assert.equal(await x.start(),false);

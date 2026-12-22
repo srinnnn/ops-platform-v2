@@ -23,7 +23,7 @@ globalThis.collectProducts = async ({shop, conditionRoot, request, onPage, signa
     const data = result?.data;
     if (result?.success !== true || !Number.isSafeInteger(data?.count) || data.count < 1 ||
         data.count > 100000 || !Array.isArray(data.results)) {
-      throw new Error('先锋未返回可核对的商品清单，请确认活动商品范围后重试。');
+      throw new Error('Pioneer 未返回可核对的商品清单，请确认活动商品范围后重试。');
     }
     total ??= data.count;
     if (total !== data.count || data.results.length !== Math.min(size, total - offset)) {
@@ -33,7 +33,7 @@ globalThis.collectProducts = async ({shop, conditionRoot, request, onPage, signa
       const code = item?.spuCode;
       if (typeof code !== 'string' || !code || code.trim() !== code || code.length > 128 ||
           /[\u0000-\u001f\u007f-\u009f]/.test(code)) {
-        throw new Error('先锋返回的商品编码不完整，请核实活动商品。');
+        throw new Error('Pioneer 返回的商品编码不完整，请核实活动商品。');
       }
       return code;
     });

@@ -28,7 +28,7 @@ func auditDashboardOperation(op map[string]any, path string) {
 	}
 	op["parameters"] = append(params,
 		param("date", "Shanghai calendar date; defaults to the date of as_of", map[string]any{"type": "string", "format": "date"}),
-		map[string]any{"name": "X-Ops-Audit-Metrics", "in": "header", "description": "Opt in to management and permission change totals", "schema": map[string]any{"type": "string", "enum": []string{"management"}}},
+		map[string]any{"name": "X-Ops-Audit-Metrics", "in": "header", "description": "Include management and permission change totals for the selected date, plus current UNKNOWN operation receipts in unknown_operations. Actor filtering is supported for receipts; brand/application filters cannot attribute current receipts. Include separately observed Core API 401/403 responses for the Shanghai date. Denials cannot be attributed to any actor, brand or application filter.", "schema": map[string]any{"type": "string", "enum": []string{"management"}}},
 	)
 	number := map[string]any{"type": "integer", "minimum": 0}
 	nullableNumber := map[string]any{"type": []string{"integer", "null"}, "minimum": 0}
@@ -53,10 +53,32 @@ func auditDashboardOperation(op map[string]any, path string) {
 			"source": map[string]any{"const": "CORE_STORED_AUDIT"}, "employee_scope": map[string]any{"enum": []string{"VERIFIED_BUSINESS_ACTORS", "UNVERIFIED"}},
 			"complete": map[string]any{"const": false},
 		}, "source", "employee_scope", "complete"),
-		"totals": object(totals, "audit_event_count", "audited_employee_count", "failed_audit_event_count"),
-		"hourly": map[string]any{"type": "array", "minItems": 24, "maxItems": 24, "items": object(hour, "start_at", "is_partial", "audit_event_count", "audited_employee_count", "failed_audit_event_count")},
+		"unknown_operations": unknownOperationsSchema(),
+		"access_denials":     accessDenialsSchema(),
+		"totals":             object(totals, "audit_event_count", "audited_employee_count", "failed_audit_event_count"),
+		"hourly":             map[string]any{"type": "array", "minItems": 24, "maxItems": 24, "items": object(hour, "start_at", "is_partial", "audit_event_count", "audited_employee_count", "failed_audit_event_count")},
 	}, "date", "timezone", "window_start", "window_end", "as_of", "coverage", "totals", "hourly")
 	responses := op["responses"].(map[string]any)
 	delete(responses, "409")
 	responses["200"] = map[string]any{"description": "Read-only, snapshot-consistent Core audit counts for current superadmins", "content": map[string]any{"application/json": map[string]any{"schema": response}}}
+}
+
+func accessDenialsSchema() fields {
+	nullCount := fields{"type": "null"}
+	stamps := func(kind string) fields {
+		return fields{"properties": fields{"first_observed_at": fields{"type": kind}, "last_observed_at": fields{"type": kind}}}
+	}
+	return fields{"type": "object", "additionalProperties": false, "required": []string{"source", "state", "date", "count"},
+		"description": "Recorded Core API HTTP 401/403 responses. A partial zero requires actual HTTP samples. Missing coverage or filtered requests have no count.",
+		"properties": fields{
+			"source": fields{"const": "CORE_HTTP_OBSERVATIONS"}, "date": fields{"type": "string", "format": "date"},
+			"state": fields{"enum": []string{"PARTIAL", "NOT_CONNECTED", "UNATTRIBUTABLE", "UNAVAILABLE"}},
+			"count": fields{"type": []string{"integer", "null"}, "minimum": 0}, "observation": runtimeObservationSchema("api_metrics"),
+		},
+		"oneOf": []fields{
+			{"required": []string{"observation"}, "properties": fields{"state": fields{"const": "PARTIAL"}, "count": fields{"type": "integer"}, "observation": stamps("string")}},
+			{"properties": fields{"state": fields{"enum": []string{"NOT_CONNECTED", "UNAVAILABLE"}}, "count": nullCount, "observation": stamps("null")}},
+			{"not": fields{"required": []string{"observation"}}, "properties": fields{"state": fields{"const": "UNATTRIBUTABLE"}, "count": nullCount}},
+		},
+	}
 }

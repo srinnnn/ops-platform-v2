@@ -30,6 +30,9 @@ func (a *App) brandBusinessOutcomes(db *gorm.DB, r *http.Request, p Principal) (
 	if err != nil {
 		return nil, err
 	}
+	if q.Get("date_basis") == "task_created" {
+		return a.nativeBrandBusinessOutcomes(db, p, q, brands)
+	}
 	var windows map[string]*brandOutcomeWindow
 	if a.Config.BusinessOutcomesView {
 		err = db.Transaction(func(tx *gorm.DB) error {
@@ -68,6 +71,10 @@ func outcomeWindowQuery(r *http.Request, batch bool) (url.Values, []string, erro
 	for k := range q {
 		switch k {
 		case "from", "to", "brand_id":
+		case "date_basis":
+			if len(q[k]) != 1 || q.Get(k) != "task_created" {
+				return nil, nil, invalid
+			}
 		case "application_id":
 			id := q.Get(k)
 			if len(q[k]) != 1 || (id != "" && !validID(id)) {

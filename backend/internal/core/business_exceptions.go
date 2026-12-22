@@ -40,6 +40,12 @@ func (a *App) businessExceptions(db *gorm.DB, r *http.Request, p Principal) (any
 	if err != nil {
 		return nil, err
 	}
+	if q.Has("date_basis") {
+		if q.Get("date_basis") != "task_created" {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		return a.nativeBusinessExceptions(db, p, q)
+	}
 	snapshot := emptyExceptionSnapshot("NOT_CONNECTED")
 	if a.Config.BusinessExceptionsView {
 		err = db.Transaction(func(tx *gorm.DB) error {

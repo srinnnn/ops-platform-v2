@@ -5,9 +5,11 @@
 
   const pending = new Map();
   const brands = ['ANF', 'HCO'];
+  const brandIds = {ANF:'e4df136a99874a164cf5910e8f8921c9',HCO:'ac21743329a6a4f80f7be4438c19c5ef'};
   const operations = ['get', 'claim', 'progress', 'finish', 'fail'];
   const post = data => window.postMessage(data, origin);
   let heartbeat;
+  let owner, session=0;
 
   async function online() {
     try { await chrome.runtime.sendMessage({kind:'desk-online'}); }
@@ -17,13 +19,69 @@
     if (heartbeat !== undefined) return;
     heartbeat = setInterval(online, 20000);
     online();
+    window.dispatchEvent?.(new Event('portal-auth-check'));
   }
   window.addEventListener('pageshow', start);
+  window.addEventListener('portal-auth-confirmed', async event=>{
+    const employee_id=event.detail?.employee_id;
+    if(heartbeat===undefined || typeof employee_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(employee_id))return;
+    if (owner!==undefined && employee_id!==owner) session++;
+    owner=employee_id;
+    // This signal can stop a displaced registration, never approve or resume it.
+    try {await chrome.runtime.sendMessage({kind:'desk-owner',employee_id});}
+    catch { /* A closed tab cannot confirm another employee. */ }
+  });
+  window.addEventListener('portal-auth-expired', async () => {
+    if (heartbeat===undefined) return;
+    session++;
+    owner=null;
+    try { await chrome.runtime.sendMessage({kind:'desk-expired'}); }
+    catch { /* A stopped background worker has no in-memory activity. */ }
+    for (const finish of pending.values()) finish({ok:false,status:401});
+  });
   window.addEventListener('pagehide', () => {
+    session++;
+    owner=undefined;
     clearInterval(heartbeat);
     heartbeat = undefined;
     for (const finish of pending.values()) finish({ok:false});
   });
+
+  async function preflight({requestId,employeeId,brand,activityId}) {
+    if (!brands.includes(brand) || typeof activityId!=='string' || !/^P[0-9]{1,79}$/.test(activityId) ||
+        typeof employeeId!=='string' || !/^[\w-]{1,128}$/.test(employeeId)) return;
+    const current=session;
+    const valid=()=>session===current && heartbeat!==undefined && (owner===undefined || owner===employeeId);
+    const send=code=>post({type:'OPS_ANF_PREFLIGHT_RESULT_V2',requestId,brand,activityId,code,ok:code==='MATCH',
+      ...(code==='MATCH'?{version:chrome.runtime.getManifest().version}:{}),
+      ...(code==='BRAND_MISMATCH'?{actualBrand:brand==='ANF'?'HCO':'ANF'}:{})});
+    if (!valid()) return send('DESK_REQUIRED');
+    const signal=AbortSignal.timeout(19000);
+    const app='p4-anf-hco-review';
+    const brandId=brandIds[brand];
+    async function read(suffix) {
+      const response=await fetch(origin+'/api/core/v1/me'+suffix,{
+        method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',signal
+      });
+      if (response.status===200) return response.json();
+    }
+    try {
+      const [me,entry]=await Promise.all([read(''),read('/workbench-task-entry?brand_id='+brandId+'&application_id='+app)]);
+      if (!valid() || signal.aborted || me?.employee_id!==employeeId || me.status!=='ACTIVE' ||
+          entry?.brand_id!==brandId || entry.application_id!==app || entry.module_id!=='P4' ||
+          entry.reason!=='AVAILABLE' || entry.entry!=='ANF_HCO_REVIEW') return send('DESK_REQUIRED');
+    } catch { return send('DESK_REQUIRED'); }
+    let response;
+    try {
+      response=await chrome.runtime.sendMessage({kind:'preflight',requestId,brand,activityId});
+    } catch { /* A disconnected bridge cannot confirm an activity. */ }
+    if (!valid()) return send('DESK_REQUIRED');
+    if (signal.aborted || response?.requestId!==requestId || response.brand!==brand || response.activityId!==activityId ||
+        !['MATCH','BRAND_MISMATCH','TERMINATED','UNVERIFIED','LOGIN_REQUIRED','PIONEER_REQUIRED'].includes(response.code)) {
+      return send('UNVERIFIED');
+    }
+    send(response.code);
+  }
 
   async function accept(message) {
     const {brand, activityId, preparation_id, preview_sha256} = message;
@@ -55,16 +113,23 @@
     }
     const requestId = message?.requestId;
     if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) return;
-    if (message.type === 'OPS_ANF_PING_V1') {
-      post({type:'OPS_ANF_READY_V1', requestId, version:'0.2.0'});
-    } else if (message.type === 'OPS_ANF_JOB_V1') {
+    if (message.type === 'OPS_ANF_PREFLIGHT_V2') {
+      await preflight(message);
+    } else if (message.type === 'OPS_ANF_PING_V2') {
+      post({type:'OPS_ANF_READY_V2', requestId, version:chrome.runtime.getManifest().version});
+    } else if (message.type === 'OPS_ANF_JOB_V2') {
       const ok = await accept(message);
-      if (heartbeat !== undefined) post({type:'OPS_ANF_JOB_ACK_V1', requestId, ok});
+      if (heartbeat !== undefined) post({type:'OPS_ANF_JOB_ACK_V2', requestId, ok});
     }
   });
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (heartbeat === undefined || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.kind === 'history') {
+      post({type:'OPS_ANF_HISTORY', brand:brands.includes(message.brand) ? message.brand : null});
+      respond({ok:true});
+      return;
+    }
     const probe = message?.kind === 'available';
     if (!probe && (message?.kind !== 'rpc' || !operations.includes(message.op) || !brands.includes(message.brand) ||
         !message.body || typeof message.body !== 'object' || Array.isArray(message.body))) return;

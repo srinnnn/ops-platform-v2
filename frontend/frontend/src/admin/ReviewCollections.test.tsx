@@ -1,168 +1,166 @@
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {afterEach,expect,it,vi} from 'vitest';
-import ReviewCollections from './ReviewCollections';
-import {coreRequest} from '../api/core';
-vi.mock('../api/core',()=>({coreRequest:vi.fn()}));
-afterEach(()=>{cleanup();vi.resetAllMocks();});
-const scope={brand:'fixture-brand',from:'2026-12-09',to:'2026-12-10'};
-const row={task_id:'a'.repeat(32),brand_id:scope.brand,application_id:'p4-bape-price-verification',employee_id:'fixture-employee',state:'COMPLETED',operation:'price_review',shop_id:'fixture-shop',outcome:'FAIL',binding_state:'BOUND',collection:{state:'COMPLETE'},timing:{executionMs:12,deliveryMs:null}};
-const summary={source_state:'AVAILABLE',total:25,outcomes:{PASS:20,FAIL:1,UNKNOWN:4},exception_count:1};
-it('分页读取不缩小总量，未知耗时留空，详情沿同一品牌范围读取',async()=>{
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:path.includes('/'+row.task_id+'?')?row:{source_state:'AVAILABLE',items:[row],next_cursor:path.includes('cursor=')?null:'page-two'});
-  render(<ReviewCollections scope={scope}/>);
-  expect(await screen.findByText('25')).toBeTruthy();
-  expect(screen.getByText('12 毫秒')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('自动释放 未知');
-  fireEvent.click(screen.getByRole('button',{name:'下一页'}));
-  await waitFor(()=>expect(screen.queryByRole('button',{name:'下一页'})).toBeNull());
-  expect(screen.getByText('25')).toBeTruthy();
-  expect(vi.mocked(coreRequest).mock.calls.filter(([path])=>path.includes('/summary?')).every(([path])=>!path.includes('cursor='))).toBe(true);
-  fireEvent.click(screen.getByRole('button',{name:/查看任务/}));
-  expect(await screen.findByRole('region',{name:'复查任务详情'})).toBeTruthy();
-});
-it('管理中心按所选原任务执行编号核实店铺，展开前不读取占用',async()=>{
-  const failure={...row,state:'FAILED',execution_id:'original-execution'};
-  const query='/automation/review-recovery/original-execution?brand_id='+row.brand_id;
-  vi.mocked(coreRequest).mockImplementation(async path=>path===query?{...failure,revision:1,store_held:true,device_status:'OFFLINE',device_suffix:'232323',closure_received:false,last_heartbeat_at:null,can_unlock:false,can_cancel:false,recovery_mode:'NONE'}:
-    path.includes('/summary?')?summary:path.includes('/'+row.task_id+'?')?failure:{source_state:'AVAILABLE',items:[failure],next_cursor:null});
-  render(<ReviewCollections scope={scope}/>);
-  fireEvent.click(await screen.findByRole('button',{name:/查看任务/}));
-  const button=await screen.findByText('核实店铺和电脑状态');
-  expect(vi.mocked(coreRequest).mock.calls.some(([path])=>path===query)).toBe(false);
-  fireEvent.click(button);
-  await screen.findByText(/本任务占用中/);
-  expect(screen.queryByText('强制解锁')).toBeNull();
-});
-it('已确认解锁后刷新原页统计，刷新中和刷新后均保留原详情已核实的结果',async()=>{
-  let released=false;
-  const original={...row,state:'FAILED',execution_id:'old-execution'};
-  const held={device_suffix:'ab1234',store_held:true,recovery_mode:'NONE',state:'OUTCOME_UNKNOWN'};
-  const done={...held,store_held:false,recovery_mode:'MANUAL',state:'FAILED',recovery_seconds:10};
-  const page=(recovery:typeof held)=>({source_state:'AVAILABLE',items:[{...original,recovery}],next_cursor:null});
-  let finish!:(data:unknown)=>void;
-  vi.mocked(coreRequest).mockImplementation(async (path,options)=>{
-    if(path.includes('/summary?'))return summary;
-    if(path.includes('/'+original.task_id+'?'))return original;
-    if(path.includes('/automation/review-recovery/')){
-      if(options?.method==='POST'){released=true;return {};}
-      return {...original,...(released?done:held),revision:released?2:1,device_status:released?'READY':'BUSY',
-        closure_received:released,last_heartbeat_at:null,can_unlock:!released,can_cancel:false};
-    }
-    if(!path.includes('cursor=page-two'))return {...page(held),next_cursor:'page-two'};
-    return released?new Promise(resolve=>{finish=resolve;}):page(held);
-  });
-  render(<ReviewCollections scope={scope}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'下一页'}));
-  await screen.findByText('返回首页');
-  fireEvent.change(screen.getByLabelText('电脑尾号'),{target:{value:'1234'}});
-  fireEvent.click(screen.getByRole('button',{name:/查看任务/}));
-  fireEvent.click(await screen.findByText('核实店铺和电脑状态'));
-  fireEvent.click(await screen.findByText('强制解锁'));
-  fireEvent.click(screen.getByText('确认强制解锁'));
-  await screen.findByText('人工处理');
-  expect(screen.queryByText(/待核实 1/)).toBeNull();
-  await waitFor(()=>expect(finish).toBeTypeOf('function'));
-  await act(async()=>finish(page(done)));
-  expect(screen.getByText('人工处理')).toBeTruthy();
-  expect(screen.getByText(/本任务未占用/)).toBeTruthy();
-  expect(screen.getByText(/人工解锁 1/)).toBeTruthy();
-  expect((screen.getByLabelText('电脑尾号') as HTMLInputElement).value).toBe('1234');
-  expect(vi.mocked(coreRequest).mock.calls.filter(([path])=>path.includes('cursor=page-two'))).toHaveLength(2);
-});
-it('当前页筛选和统计复用列表，缺失时长不补零，正常执行占用不计入待核实',async()=>{
-  const items=[
-    {device_suffix:'012345',store_held:false,recovery_mode:'AUTO',recovery_seconds:0},
-    {device_suffix:'123456',store_held:false,recovery_mode:'MANUAL',recovery_seconds:8},
-    {device_suffix:'abc999',store_held:true,recovery_mode:'NONE',state:'OUTCOME_UNKNOWN'},
-    {device_suffix:'',store_held:true,recovery_mode:'NONE',state:'RUNNING'},
-    {device_suffix:'',store_held:false,recovery_mode:'AUTO'},
-    undefined,
-  ].map((recovery,i)=>({...row,task_id:'task-'+i,shop_id:i===1?'other-shop':'22',recovery}));
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:{source_state:'AVAILABLE',items,next_cursor:'page-two'});
-  render(<ReviewCollections scope={scope}/>);
-  await screen.findByText('task-2');
-  const status=screen.getByRole('status');
-  expect(status.textContent).toContain('显示 6 / 6 条');
-  expect(status.textContent).toContain('自动释放 2，人工解锁 1，待核实 1');
-  expect(status.textContent).toContain('1 条缺少占用记录');
-  expect(status.textContent).toContain('平均用时 4 秒');
-  expect(screen.getByText('0 秒')).toBeTruthy();
-  const set=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
-  set('店铺编号','22');set('任务编号','task-');set('占用状态','held');set('电脑尾号','999');
-  expect(screen.getByText('task-2')).toBeTruthy();
-  expect(status.textContent).toContain('显示 1 / 6 条');
-  expect(screen.getByText('25')).toBeTruthy();
-  set('任务编号','no-match');
-  expect(screen.getByText('当前页没有符合筛选条件的任务。')).toBeTruthy();
-  fireEvent.click(screen.getByText('清空本页筛选'));
-  set('占用状态','unknown');
-  expect(screen.getByText('task-5')).toBeTruthy();
-  expect(status.textContent).toContain('自动释放 未知');
-  expect(vi.mocked(coreRequest)).toHaveBeenCalledTimes(2);
+import React from 'react';
+import {reviewCollectionFixture} from '../test/reviewCollectionFixture';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {ApiError} from '../api/core';
+import {readReviewCollection, readReviewCollections, type ReviewCollection} from '../api/reviewCollections';
+import ReviewCollections, {CollectionDetail} from './ReviewCollections';
+
+vi.mock('../api/reviewCollections', async original => ({...await original<typeof import('../api/reviewCollections')>(),
+  readReviewCollection:vi.fn(),readReviewCollections:vi.fn()}));
+const list = vi.mocked(readReviewCollections), detail = vi.mocked(readReviewCollection);
+const brandId = 'e4df136a99874a164cf5910e8f8921c9';
+const facts = reviewCollectionFixture('af_hco_collection_details_v1.json');
+const props = {actorId:'admin-fixture',brandId,from:'2026-12-07',to:'2026-12-07'};
+const task = (): ReviewCollection => ({task_id:'task-fixture',employee_id:'employee-fixture',brand_id:brandId,
+  application_id:'p4-anf-hco-review',module_id:'P4',revision:1,state:'COMPLETED',review_outcome:'FAIL',
+  collection:{...structuredClone(facts),source_state:'AVAILABLE'},review_result:{source_state:'NOT_CONNECTED',outcome:'UNKNOWN'}});
+beforeEach(()=>{list.mockReset();detail.mockReset();});
+afterEach(cleanup);
+
+it('排期仍在原详情区按北京时间显示，未到点不伪装执行完成',()=>{
+  render(<CollectionDetail task={{...task(),state:'SCHEDULED',schedule_id:'plan-fixture',scheduled_for:'2035-01-02T02:00:00Z',schedule_status:'SCHEDULED',review_outcome:'UNKNOWN',review_result:{source_state:'NOT_CONNECTED',outcome:'UNKNOWN'}}}/>);
+  expect(screen.getByText('已排期')).toBeTruthy();expect(screen.getByText('计划执行时间')).toBeTruthy();
+  expect(screen.getByText('2035/1/2 10:00:00')).toBeTruthy();expect(screen.queryByText('执行完成')).toBeNull();
 });
 
-it.each([['e4df136a99874a164cf5910e8f8921c9','ANF0S01'],['ac21743329a6a4f80f7be4438c19c5ef','HCO0S01']])('AF/HCO 使用原采集契约，仅读取本页及选中详情 %s',async(brand,shop)=>{
-  const item={...row,brand_id:brand,application_id:'p4-anf-hco-review',module_id:'P4',execution_id:'current-id',shop_id:shop,outcome:undefined,
-    review_outcome:'UNKNOWN',recovery:{state:'FAILED',device_suffix:'fe0123',store_held:true,recovery_mode:'NONE'}};
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/'+item.task_id+'?')?item:{source:'core_service_task_workspaces',items:[item],next_cursor:null});
-  render(<ReviewCollections scope={{...scope,brand}}/>);
-  await screen.findByText(shop);
-  expect(screen.getByRole('status').textContent).toContain('待核实 1');
-  expect(screen.queryByText('任务总量')).toBeNull();
-  expect(coreRequest).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button',{name:/查看任务/}));
-  await screen.findByText('核实店铺和电脑状态');
-  expect(coreRequest).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(coreRequest).mock.calls.every(([path])=>path.includes('application_id='+item.application_id)&&!path.includes('/summary'))).toBe(true);
-  expect(vi.mocked(coreRequest).mock.calls[1][0]).toBe('/admin/review-collections/'+item.task_id+'?brand_id='+brand+'&application_id='+item.application_id);
+it('管理端合成历史不标作真实业务读取',()=>{
+  render(<CollectionDetail admin task={{...task(),collection_source_mode:'SIT_SYNTHETIC_ACCEPTANCE'}}/>);
+  expect(screen.getByText('SIT合成联调')).toBeTruthy();
+  expect(screen.queryByText(/业务系统查询|业务页面读取/)).toBeNull();
 });
-it('人工取消排队任务不计为人工解锁',async()=>{
-  const cancelled={...row,recovery:{state:'CANCELLED',device_suffix:'',store_held:false,recovery_mode:'MANUAL'}};
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:{source_state:'AVAILABLE',items:[cancelled],next_cursor:null});
-  render(<ReviewCollections scope={scope}/>);
-  await screen.findByText('人工取消');
-  expect(screen.getByRole('status').textContent).toContain('人工解锁 0');
-  expect(screen.getByRole('status').textContent).toContain('人工取消 1');
+
+it('沿用详情区并展示producer真实分母，执行完成不等于复查通过或文件归档', async ()=>{
+  list.mockResolvedValue({items:[task()],next_cursor:null});detail.mockResolvedValue(task());
+  render(<ReviewCollections {...props}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'查看采集'}));
+  const table = await screen.findByRole('table',{name:'实际采集进度'});
+  expect(within(table).getByRole('row',{name:'商品记录（条） 350 350 完整'})).toBeTruthy();
+  expect(within(table).getByRole('row',{name:'活动清单（个） 4 4 未完整'})).toBeTruthy();
+  expect(within(table).getByRole('row',{name:'活动详情（有效候选） 1 2 —'})).toBeTruthy();
+  expect(screen.getAllByText('执行完成').length).toBeGreaterThan(0);
+  expect(screen.getByText('存在差异或冲突')).toBeTruthy();
+  expect(screen.getByText('尚未核验完成')).toBeTruthy();
+  expect(list.mock.calls[0][1]).toEqual({from:props.from,to:props.to,date_basis:'task_created'});
+  expect(detail.mock.calls[0][1]).toBe('task-fixture');
 });
-it('隐藏不符合脱敏格式的设备标识',async()=>{
-  const invalid={...row,recovery:{device_suffix:'private-device-id',store_held:true,recovery_mode:'NONE'}};
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:{source_state:'AVAILABLE',items:[invalid],next_cursor:null});
-  render(<ReviewCollections scope={scope}/>);
+
+it('从未知状态打开同一任务时保留列表的日期口径，不误读旧的排队投影',async()=>{
+  const unknown={...task(),state:'UNKNOWN' as const};
+  list.mockResolvedValue({items:[unknown],next_cursor:null});
+  detail.mockImplementation(async (_scope,_id,_signal,basis)=>basis==='task_created'?unknown:{...unknown,state:'QUEUED'});
+  render(<ReviewCollections {...props}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'查看采集'}));
+  const region=await screen.findByRole('region',{name:'复查采集详情'});
+  expect(within(region).getByText('执行状态').nextElementSibling?.textContent).toBe(screen.getByRole('row',{name:/task-fixture/}).children[2].textContent);
+  expect(detail.mock.calls[0][3]).toBe('task_created');
+});
+it('未知进度明确保留未知，已验证零保持零', ()=>{
+  const {rerender} = render(<CollectionDetail task={{...task(),collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}}}/>);
+  expect(screen.getByText('此任务尚未接入采集进度，数量与完整性未知。')).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
+  const value = task();
+  if (value.collection.source_state === 'AVAILABLE') value.collection.products = {records:0,total:null,pages:0,complete:null};
+  rerender(<CollectionDetail task={value}/>);
+  expect(screen.getByRole('row',{name:'商品记录（条） 0 未知 待核实'})).toBeTruthy();
+});
+
+it('范围变化清除旧数据并取消旧读取，不把授权失败呈现为空数据',async ()=>{
+  list.mockResolvedValueOnce({items:[task()],next_cursor:null});
+  const {rerender} = render(<ReviewCollections {...props}/>);
+  await screen.findByText('task-fixture');
+  const signal = list.mock.calls[0][2];
+  list.mockRejectedValueOnce(new ApiError(403,'PERMISSION_DENIED'));
+  rerender(<ReviewCollections {...props} brandId="ac21743329a6a4f80f7be4438c19c5ef"/>);
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByText('task-fixture')).toBeNull();
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent','当前无权查看复查采集记录。');
+  expect(screen.queryByText('当前范围没有可核实的采集记录。')).toBeNull();
+});
+
+it('仅显式刷新和状态筛选重新读取，分页失败不重放已消费cursor',async ()=>{
+  list.mockResolvedValueOnce({items:[task()],next_cursor:'cursor-fixture'});
+  render(<ReviewCollections {...props}/>);
+  list.mockRejectedValueOnce(new ApiError(503,'UNAVAILABLE'));
+  fireEvent.click(await screen.findByRole('button',{name:'加载更多采集'}));
+  await waitFor(()=>expect(list).toHaveBeenCalledTimes(2));
   await screen.findByRole('alert');
-  expect(screen.queryByText('private-device-id')).toBeNull();
+  expect(screen.queryByRole('button',{name:'加载更多采集'})).toBeNull();
+  list.mockResolvedValue({items:[],next_cursor:null});
+  fireEvent.change(screen.getByRole('combobox',{name:'复查采集任务状态'}),{target:{value:'RUNNING'}});
+  await screen.findByText('当前范围没有可核实的采集记录。');
+  expect(list.mock.calls.at(-1)?.[1]).toEqual({from:props.from,to:props.to,date_basis:'task_created',state:'RUNNING'});
 });
 
-it('跨品牌记录拒绝展示，读取失败不伪装无数据',async()=>{
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:{source_state:'AVAILABLE',items:[{...row,brand_id:'other'}],next_cursor:null});
-  render(<ReviewCollections scope={scope}/>);
-  expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.queryByText('fixture-shop')).toBeNull();
-  expect(screen.queryByText('当前范围没有复查任务。')).toBeNull();
+it('其他品牌或应用不读取AF/HCO记录',()=>{
+  const {rerender} = render(<ReviewCollections {...props} brandId="other-brand"/>);
+  rerender(<ReviewCollections {...props} application="other-app"/>);
+  expect(list).not.toHaveBeenCalled();
 });
-it('全部品牌不发起缺少范围的读取',()=>{
-  render(<ReviewCollections scope={{...scope,brand:''}}/>);
-  expect(screen.getByText('请先选择一个品牌查看复查任务。')).toBeTruthy();
-  expect(coreRequest).not.toHaveBeenCalled();
+
+it('旧品牌列表和详情在切换后延迟返回也不能带回旧数据',async ()=>{
+  let oldList!: (value: {items: ReviewCollection[]; next_cursor: null})=>void;
+  list.mockReturnValueOnce(new Promise(resolve=>{oldList=resolve;}));
+  const {rerender} = render(<ReviewCollections {...props}/>);
+  list.mockResolvedValueOnce({items:[],next_cursor:null});
+  rerender(<ReviewCollections {...props} brandId="ac21743329a6a4f80f7be4438c19c5ef"/>);
+  await screen.findByText('当前范围没有可核实的采集记录。');
+  await act(async ()=>oldList({items:[task()],next_cursor:null}));
+  expect(screen.queryByText('task-fixture')).toBeNull();
+  list.mockResolvedValueOnce({items:[task()],next_cursor:null});
+  rerender(<ReviewCollections {...props}/>);
+  let oldDetail!: (value: ReviewCollection)=>void;
+  detail.mockReturnValueOnce(new Promise(resolve=>{oldDetail=resolve;}));
+  fireEvent.click(await screen.findByRole('button',{name:'查看采集'}));
+  list.mockResolvedValueOnce({items:[],next_cursor:null});
+  rerender(<ReviewCollections {...props} brandId="ac21743329a6a4f80f7be4438c19c5ef"/>);
+  await screen.findByText('当前范围没有可核实的采集记录。');
+  await act(async ()=>oldDetail(task()));
+  expect(screen.queryByRole('region',{name:'复查采集详情'})).toBeNull();
+  expect(screen.queryByText('任务 task-fixture')).toBeNull();
 });
-it('Rituals 的不完整结论、待核对、采集与归档分别统计，详情使用同一应用',async()=>{
-  const brand='6fda585d42e1e842fcdc26a34888c3be';
-  const application='rituals-price-audit';
-  const task={...row,brand_id:brand,application_id:application,operation:'price',state:'INCOMPLETE',outcome:'INCOMPLETE',file_archive:{state:'VERIFIED'}};
-  const stats={...summary,total:28,outcomes:{...summary.outcomes,INCOMPLETE:3},collection_complete:24,result_count:24,archive_verified:23};
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?stats:path.includes('/'+task.task_id+'?')?task:{source_state:'AVAILABLE',items:[task],next_cursor:null});
-  render(<ReviewCollections scope={{...scope,brand}}/>);
-  expect((screen.getByLabelText('复查应用') as HTMLSelectElement).value).toBe(application);
-  expect(await screen.findByText('28')).toBeTruthy();
-  expect(screen.getByText('核验不完整').nextElementSibling?.textContent).toBe('3');
-  expect(screen.getByText('待核对').nextElementSibling?.textContent).toBe('4');
-  expect(screen.getByText('采集完整').nextElementSibling?.textContent).toBe('24');
-  expect(screen.getByText('归档已核实').nextElementSibling?.textContent).toBe('23');
-  fireEvent.click(screen.getByRole('button',{name:/查看任务/}));
-  expect((await screen.findByRole('region',{name:'复查任务详情'})).textContent).toContain('归档：已核实');
-  expect(vi.mocked(coreRequest).mock.calls.every(([path])=>path.includes('application_id='+application)&&path.includes('brand_id='+brand))).toBe(true);
+
+
+it('原详情明确对象、可信起止及耗时，失败数不由未读取数推算',()=>{
+  const value=task();if(value.collection.source_state!=='AVAILABLE')throw Error('fixture');
+  value.shop_id='ANF0S01';value.execution_id='execution-fixture';value.employee_name='合成员工';
+  value.collection.started_at='2026-12-07T10:00:00Z';value.collection.finished_at='2026-12-07T10:02:00.500Z';
+  value.collection.updated_at='2026-12-07T10:02:00.500Z';value.collection.activities.details_failed=1;
+  render(<CollectionDetail task={value} admin/>);
+  expect(screen.getByText('ANF0S01')).toBeTruthy();expect(screen.getByText('execution-fixture')).toBeTruthy();expect(screen.getByText('合成员工 · employee-fixture')).toBeTruthy();
+  expect(screen.getByText('120.5 秒')).toBeTruthy();expect(screen.getByRole('row',{name:'详情读取失败（个） 1 — —'})).toBeTruthy();
+  expect(screen.getByText('尚无可核实的关联回执，不能据此认定没有历史回执。')).toBeTruthy();
 });
-it('Rituals 缺少不完整计数时不把它当作零',async()=>{
-  vi.mocked(coreRequest).mockImplementation(async path=>path.includes('/summary?')?summary:{source_state:'NO_DATA',items:[],next_cursor:null});
-  render(<ReviewCollections scope={{...scope,application:'rituals-price-audit'}}/>);
-  expect(await screen.findByRole('alert')).toBeTruthy();
+it('正在采集仅显示截至最近真实回传用时，未报告详情失败不补零',()=>{
+  const value=task();if(value.collection.source_state!=='AVAILABLE')throw Error('fixture');
+  value.collection.state='RUNNING';value.collection.started_at='2026-12-07T10:00:00Z';value.collection.finished_at=null;value.collection.updated_at='2026-12-07T10:00:02Z';
+  render(<CollectionDetail task={value}/>);expect(screen.getByText('截至最近回传用时')).toBeTruthy();expect(screen.getByText('2 秒')).toBeTruthy();
+  expect(screen.getByRole('row',{name:'详情读取失败（个） 未知 — —'})).toBeTruthy();
+});
+it('员工筛选携带原编号并清除旧读取，非法输入不发查询',async()=>{
+  list.mockResolvedValue({items:[task()],next_cursor:null});render(<ReviewCollections {...props}/>);
+  await screen.findByText('task-fixture');const original=list.mock.calls[0][2];
+  fireEvent.change(screen.getByLabelText('员工编号'),{target:{value:'employee-fixture'}});fireEvent.click(screen.getByRole('button',{name:'筛选员工'}));
+  await waitFor(()=>expect(list).toHaveBeenLastCalledWith(expect.objectContaining({employeeId:'employee-fixture'}),{from:props.from,to:props.to,date_basis:'task_created'},expect.any(AbortSignal)));
+  expect(original?.aborted).toBe(true);const count=list.mock.calls.length;
+  fireEvent.change(screen.getByLabelText('员工编号'),{target:{value:'invalid employee'}});fireEvent.click(screen.getByRole('button',{name:'筛选员工'}));
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent','请输入有效的员工编号。');expect(list).toHaveBeenCalledTimes(count);
+});
+
+it('AF 管理入口保留任务占用筛选、统计与已完成任务的核实入口',async()=>{
+  const held={...task(),shop_id:'fixture-store',execution_id:'exec-1',recovery:{device_suffix:'ABC123',store_held:true,recovery_mode:'NONE' as const}};
+  list.mockResolvedValue({items:[held],next_cursor:null});
+  detail.mockResolvedValue({...task(),shop_id:'fixture-store',execution_id:'exec-1'});
+  render(<ReviewCollections {...props} application="p4-anf-hco-review"/>);
+  const suffix=await screen.findByLabelText('电脑尾号');
+  expect(screen.getByText('占用中',{selector:'td'})).toBeTruthy();
+  fireEvent.change(suffix,{target:{value:'333'}});
+  expect(screen.queryByText(held.task_id)).toBeNull();
+  fireEvent.change(suffix,{target:{value:'123'}});
+  fireEvent.change(screen.getByLabelText('店铺编号'),{target:{value:'fixture-store'}});
+  fireEvent.change(screen.getByLabelText('占用状态'),{target:{value:'held'}});
+  fireEvent.click(screen.getByRole('button',{name:'查看采集'}));
+  expect(await screen.findByRole('region',{name:'复查采集详情'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'核实店铺和电脑状态'})).toBeTruthy();
+  expect(list).toHaveBeenCalledTimes(1);
 });

@@ -34,7 +34,7 @@ globalThis.createVerifier = function createVerifier({brand, activityId, shop, si
     }
     for (const code of codes) {
       if (typeof code !== 'string' || !/^[^#\s\p{Cc}][^\s\p{Cc}]{0,127}$/u.test(code)) {
-        throw new Error('商品编号缺失或格式异常，请核对先锋商品。');
+        throw new Error('商品编号缺失或格式异常，请核对 Pioneer 商品。');
       }
       if (seen.has(code)) throw new Error('商品编号重复，无法排除漏读，请重新读取活动。');
       seen.add(code);

@@ -57,8 +57,9 @@ write_proxy() {
     upstream=$2
     limit=$3
     timeout=$4
+    selector=${5-^~}
     cat >> "$route" <<EOF
-location ^~ $path {
+location $selector $path {
     client_max_body_size $limit;
     proxy_read_timeout $timeout;
     proxy_pass http://$upstream\$request_uri;
@@ -81,7 +82,8 @@ if [ -n "$core_origin" ]; then
 fi
 if [ -n "$functions_origin" ]; then
     write_proxy /api/p3/v1/ "$functions_origin" 2m 60s
-    write_proxy /api/p4/ "$functions_origin" 10m 60s
+    write_proxy '"^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/bape-capture$"' "$functions_origin" 65m 120s '~'
+    write_proxy /api/p4/ "$functions_origin" 10m 60s ''
     write_proxy /p1/ "$functions_origin" 64m 100s
 else
     cat >> "$route" <<'EOF'

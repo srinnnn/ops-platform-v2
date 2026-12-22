@@ -50,7 +50,7 @@ type reviewClosureProof struct {
 
 func (p reviewClosureProof) valid() bool {
 	if p.Failure != "" {
-		return p.Failure == "BAPE_NO_EXPORT" && p.ApplicationID == bapeToolkitApp && p.BrandID == bapeToolkitBrand &&
+		return bapeFailureCode(p.Failure) && bapeScope(p.BrandID, p.ApplicationID) &&
 			p.ResultID == "" && p.ResultSHA256 == "" && p.OutputFileID == "" && p.OutputSHA256 == "" &&
 			validID(p.ExecutionID) && validID(p.ResourceID) && p.Generation > 0 && validID(p.LeaseID) && p.Fence > 0 && validSHA256(p.ProofSHA256)
 	}
@@ -166,6 +166,9 @@ func (a *App) postReviewClosure(w http.ResponseWriter, r *http.Request) {
 		} else if err := a.verifyReviewResultArchive(tx, claim, proof); err != nil {
 			return err
 		}
+		if err := a.verifyChromeStop(tx, ex, proof); err != nil {
+			return err
+		}
 		if !a.portableReviewAssignmentCurrent(ex, res) {
 			return fail("LEASE_CONFLICT", 409)
 		}
@@ -249,6 +252,9 @@ func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res
 		return false, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
 	}
 	if err := a.authorizePortableReviewClosure(tx, *ex, *res); err != nil {
+		return false, err
+	}
+	if err := a.verifyChromeStop(tx, *ex, proof); err != nil {
 		return false, err
 	}
 	account, err := reviewClosureAccount(tx, *ex)

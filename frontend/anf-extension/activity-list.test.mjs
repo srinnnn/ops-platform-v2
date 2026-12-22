@@ -7,8 +7,8 @@ const shop = 'HCO0S01';
 function page(total, offset = 0, store = shop) {
   const content = Array.from({length: Math.min(50, total - offset)}, (_, i) => ({
     bizId: 'P' + (1 + offset + i), beginTime: '2026-12-04 00:00:00 +0800',
-    endTime: '2026-12-10 23:59:59 +0800', status: 2, runningState: false,
-    finalStatus: 6, limitStoreCodes: [store], subType: 'ITEM_ACTIVITY'
+    endTime: '2026-12-10 23:59:59 +0800', status: 2,
+    finalStatus: 6, limitStoreCodes: [store], subType: 'ITEM_ACTIVITY', promotionType: 2
   }));
   return {success: true, data: {total, content}};
 }
@@ -79,9 +79,22 @@ test('第二页失败、空缺、总量改变或跨页重号，整次停止', as
   }
 });
 
+test('runningState 不改变 Pioneer 状态，缺失的对照状态保留给中台复核', async () => {
+  const response = page(5);
+  const rows = response.data.content;
+  rows[0].runningState = 'false';
+  rows[1].runningState = true;
+  rows[2].runningState = false;
+  rows[3].finalStatus = 20;
+  delete rows[4].finalStatus;
+  const result = await list({shop, activityId: 'P1', request: () => response});
+  assert.deepEqual(result.map(row => row.finalStatus), [6, 6, 6, 20, null]);
+  assert.equal(result.some(row => 'runningState' in row), false);
+});
+
 test('拒绝错误时间、结束早于开始或缺失状态', async () => {
   for (const change of [{beginTime: '2026-11-31 00:00:00 +0800'}, {endTime: '2026-11-01 01:00:00 +0800'},
-    {runningState: 'false'}, {finalStatus: null}]) {
+    {status: '2'}, {finalStatus: null}]) {
     const response = page(1);
     Object.assign(response.data.content[0], change);
     await assert.rejects(list({shop, request: () => response}), /有效期/);

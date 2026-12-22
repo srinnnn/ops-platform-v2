@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,8 +21,56 @@ func requireRuntimeStatusFields(value map[string]any) {
 	}
 }
 
+func runtimeObservationSchema(group string) fields {
+	source, scope := "CORE_HTTP_OBSERVATIONS", "CORE_API"
+	if group == "database_query_metrics" {
+		source, scope = "CORE_GORM_OBSERVATIONS", "CORE_GORM"
+	}
+	stamp := fields{"type": []string{"string", "null"}, "format": "date-time", "pattern": "Z$"}
+	obs := fields{"type": "object", "additionalProperties": false, "properties": fields{
+		"source": fields{"const": source}, "scope": fields{"const": scope}, "coverage": fields{"const": "PARTIAL"},
+		"percentile_method": fields{"const": "BUCKET_UPPER_BOUND"}, "histogram_version": fields{"const": 1},
+		"first_observed_at": stamp, "last_observed_at": stamp,
+	}}
+	requireRuntimeStatusFields(obs)
+	return obs
+}
+
+func runtimeObservationContract(section fields, group string) {
+	props := section["properties"].(fields)
+	required := section["required"].([]string)
+	section["required"] = slices.DeleteFunc(required, func(name string) bool { return name == "observation" })
+	props["observation"] = runtimeObservationSchema(group)
+	props["state"] = fields{"enum": []string{"NOT_CONNECTED", "NO_DATA", "AVAILABLE", "UNAVAILABLE", "PARTIAL"}}
+	timestamps := func(kind string) fields {
+		return fields{"properties": fields{"first_observed_at": fields{"type": kind}, "last_observed_at": fields{"type": kind}}}
+	}
+	observed := fields{"state": fields{"const": "PARTIAL"}, "observation": timestamps("string")}
+	empty := fields{"state": fields{"const": "NOT_CONNECTED"}, "observation": timestamps("null")}
+	unavailable := fields{"state": fields{"const": "UNAVAILABLE"}, "observation": fields{"oneOf": []fields{timestamps("null"), timestamps("string")}}}
+	for name := range props {
+		if name == "state" || name == "observation" {
+			continue
+		}
+		empty[name] = fields{"type": "null"}
+		unavailable[name] = fields{"type": "null"}
+		if strings.HasSuffix(name, "_ratio") {
+			observed[name] = fields{"type": "number"}
+		}
+		if name == "request_count" {
+			observed[name] = fields{"type": "integer", "minimum": 1}
+		}
+	}
+	section["oneOf"] = []fields{
+		{"not": fields{"required": []string{"observation"}}, "properties": fields{"state": fields{"enum": []string{"NOT_CONNECTED", "NO_DATA", "AVAILABLE", "UNAVAILABLE"}}}},
+		{"required": []string{"observation"}, "properties": observed},
+		{"required": []string{"observation"}, "properties": empty},
+		{"required": []string{"observation"}, "properties": unavailable},
+	}
+}
+
 func runtimeStatusOperation(op, responses map[string]any, params []any) {
-	op["description"] = "Read the responding Core instance, a successful database connection probe, and the database connection pool. Historical observations without a connected source contain null metrics."
+	op["description"] = "Read the responding Core instance, a successful database connection probe, and the database connection pool. Native HTTP and Core GORM observations cover recorded samples only. Percentiles are estimated histogram bucket upper bounds; an overflowing percentile is null. Native unobserved windows have null metrics. Historical observations without a connected source contain null metrics."
 	date := map[string]any{"type": "string", "format": "date"}
 	for _, name := range []string{"from", "to"} {
 		params = append(params, map[string]any{"name": name, "in": "query", "required": true, "schema": date,
@@ -38,7 +87,7 @@ func runtimeStatusOperation(op, responses map[string]any, params []any) {
 	instance["functions_gate"] = map[string]any{"enum": []string{"BLOCKED", "NOT_REPORTED"}}
 	for _, group := range []string{"api_metrics", "database_query_metrics"} {
 		fields := top[group].(map[string]any)["properties"].(map[string]any)
-		fields["state"] = map[string]any{"enum": []string{"NOT_CONNECTED", "NO_DATA", "AVAILABLE", "UNAVAILABLE"}}
+		delete(fields, "observation") // Legacy responses omit the native observation metadata.
 		for name, property := range fields {
 			if name == "request_count" {
 				fields[name] = map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "maximum": 1<<53 - 1}
@@ -53,6 +102,7 @@ func runtimeStatusOperation(op, responses map[string]any, params []any) {
 			}
 			property.(map[string]any)["anyOf"] = []any{number, map[string]any{"type": "null"}}
 		}
+		runtimeObservationContract(top[group].(map[string]any), group)
 	}
 	top["alerts"].(map[string]any)["properties"].(map[string]any)["state"] = map[string]any{"enum": []string{"NOT_CONNECTED", "NO_DATA", "AVAILABLE", "UNAVAILABLE"}, "description": "Exact Shanghai-date window. NO_DATA is an explicitly covered empty window. Missing coverage is NOT_CONNECTED; a failed or invalid source is UNAVAILABLE."}
 	infrastructure := top["infrastructure"].(map[string]any)["properties"].(map[string]any)

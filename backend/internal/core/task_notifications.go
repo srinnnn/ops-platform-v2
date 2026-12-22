@@ -337,7 +337,7 @@ func (a *App) notificationBinding(tx *gorm.DB, ex Execution, id string) (TaskNot
 		if err := a.authorizeNotificationSelfScope(tx, p, ex.BrandID, appID); err != nil {
 			return binding, err
 		}
-		if err := authorizeNotificationSelfTarget(tx, ex, binding.EmployeeID); err != nil {
+		if err := a.authorizeNotificationSelfTarget(tx, ex, binding.EmployeeID); err != nil {
 			return binding, err
 		}
 		self, found, err := a.readNotificationSelfBinding(tx, binding.EmployeeID)
@@ -613,6 +613,12 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 		var binding TaskNotificationRecipientBinding
 		if authErr == nil {
 			binding, authErr = a.notificationBinding(tx, ex, row.RecipientID)
+			if authErr == nil && a.pilotNotificationExecution(ex) {
+				primary := row.Trigger == "REMINDER" || row.Trigger == "RESULT:00"
+				if !a.pilotResultScope(ex, binding) || primary && !a.pilotResultOwner(ex, binding) {
+					authErr = fail("PERMISSION_DENIED", 403)
+				}
+			}
 		}
 		if authErr != nil && !isAuthorizationDenial(authErr) {
 			var api *APIError
@@ -662,7 +668,7 @@ func (a *App) sendTaskNotification(ctx context.Context, db *gorm.DB, sender Task
 				row.Text = text
 			}
 		} else if strings.HasPrefix(row.Trigger, "UNCERTAIN:") {
-			eligible = eligible && reviewNotificationScope(ex) && ex.State == "OUTCOME_UNKNOWN" && row.EventRevision == ex.EventRevision
+			eligible = eligible && reviewNotificationScope(ex) && ex.State == "OUTCOME_UNKNOWN" && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now())) && row.EventRevision == ex.EventRevision
 		} else {
 			eligible = eligible && ex.State != "OUTCOME_UNKNOWN" && !armTerminal(ex.State) && ex.ClosureState == "" && ex.State != "CANCEL_REQUESTED" && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now()))
 		}
@@ -852,7 +858,7 @@ func (a *App) enqueueTaskNotificationWaits(db *gorm.DB) error {
 				if !current.Enabled {
 					return nil
 				}
-				if ex.State == "OUTCOME_UNKNOWN" && reviewNotificationScope(ex) {
+				if ex.State == "OUTCOME_UNKNOWN" && reviewNotificationScope(ex) && (ex.ExpiresAt.IsZero() || ex.ExpiresAt.After(now())) {
 					return queueUncertain(tx, ex)
 				}
 				trusted, err := trustedTaskNotificationWait(tx, ex, ex.EventRevision)

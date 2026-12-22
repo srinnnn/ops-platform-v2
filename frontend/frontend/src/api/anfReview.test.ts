@@ -1,13 +1,17 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest';
 import {createHash, webcrypto} from 'node:crypto';
-import {createAnfTask, describeAnfFile, dispatchAnfTask, filterAnfWorkbook, inspectAnfWorkbook, lookupAnfPreparation,
-  normalizeAnfParameters, normalizeAnfSchedule, previewAnfWorkbook, readAnfTask, scheduleAnfTask, uploadAnfOriginal, type AnfScope} from './anfReview';
+import {anfCanonical, clearAnfWorkbookPreparation, createAnfTask, describeAnfFile, dispatchAnfTask, filterAnfWorkbook, inspectAnfWorkbook, lookupAnfPreparation, prepareAnfWorkbook,
+  normalizeAnfParameters, normalizeAnfSchedule, previewAnfWorkbook, readAnfTask, readAnfWorkbookFreeze, scheduleAnfTask, uploadAnfOriginal, type AnfScope} from './anfReview';
 import {isAnfReviewPreset} from '../workspace/workflowTemplate';
 
 const scope: AnfScope = {employee_id: 'employee', brand_id: 'e4df136a99874a164cf5910e8f8921c9', application_id: 'p4-anf-hco-review', shop_id: 'ANF-shop'};
 const parameters = {activity_id: 'P123', sheets: ['current'], filters: [], product_source: 'DATA_QUERY' as const};
 const signal = () => new AbortController().signal;
-function file() {const f = new File(['synthetic'], 'plan.xlsx'); Object.defineProperty(f, 'arrayBuffer', {value: async () => new TextEncoder().encode('synthetic').buffer}); return f;}
+function file(content='synthetic', name='plan.xlsx') {
+  const f = new File([content], name);
+  Object.defineProperty(f, 'arrayBuffer', {value: async () => new TextEncoder().encode(content).buffer});
+  return f;
+}
 const task = () => ({...scope, task_id: 'task-1', tool: 'anf', operation: 'activity_review', brand: 'ANF', pilot: 1, execution_contract: 'af-hco-review-v1',
   standard_sha256: 'a'.repeat(64), parameters, state: 'AWAITING_ORIGINAL', revision: 1,
   file_archive: {state: 'PENDING', inputs: {state: 'NOT_STAGED', files: []}, output: {state: 'NOT_STAGED', files: []}}});
@@ -33,6 +37,221 @@ it('preserves a fifteen MiB original for inspection and rejects files above twen
 });
 beforeEach(() => {vi.stubGlobal('crypto', webcrypto); vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-ops-core-csrf=synthetic-csrf');});
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();});
+
+it('原单查回在响应头返回后遇到核权中断，保留中断原因，正常读取的坏回执仍拦截',async()=>{
+  const controller = new AbortController();
+  const preparation = {key:'key',task_id:'task-1',employee_id:scope.employee_id,original_state:'VERIFIED' as const,preview_sha256:'b'.repeat(64)};
+  const response = answer({});
+  vi.spyOn(response,'json').mockImplementationOnce(async()=>{
+    controller.abort();
+    throw controller.signal.reason;
+  });
+  const fetcher=vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(new Response('broken'));
+  vi.stubGlobal('fetch',fetcher);
+  await expect(readAnfWorkbookFreeze(scope,preparation,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+  await expect(readAnfWorkbookFreeze(scope,preparation,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE',outcome:'NOT_APPLIED'});
+  expect(fetcher.mock.calls.map(call=>call[1].method)).toEqual(['GET','GET']);
+});
+
+async function originalFixture() {
+  localStorage.clear();
+  onTestFinished(()=>localStorage.clear());
+  vi.stubGlobal('navigator',{locks:{request:async (_key:string,_options:object,run:(lock:object)=>unknown)=>run({})}});
+  const source = file(), metadata = await meta(source);
+  const sheet = {name:'current',valid:true,fields:{brand:0,flag:1,code:2},error:null,estimated_rows:2,
+    headers:[{index:1,letter:'B',label:'Price Flag-12.17'},{index:3,letter:'D',label:'RP/RL'}],
+    price_flag_options:[{value:'RL',count:1}]};
+  const reference = {task_id:'original',key:'',employee_id:scope.employee_id,original_state:'VERIFIED'};
+  const fetcher = vi.fn(async (_url:string,options:RequestInit)=>{
+    expect(options.method).toBe('POST');
+    expect((options.body as FormData).get('selection')).toBe('{}');
+    reference.key=new Headers(options.headers).get('Idempotency-Key')!;
+    return answer({...metadata,preparation:reference,sheets:[sheet]});
+  });
+  vi.stubGlobal('fetch',fetcher);
+  return {source,metadata,sheet,fetcher,reference};
+}
+
+it('区分首次上传、查回原件及同一草稿补传，已归档原件只查回', async()=>{
+  const {source,metadata,sheet,fetcher,reference}=await originalFixture();
+  const stages:string[]=[];
+  const read=()=>prepareAnfWorkbook(scope,source,signal(),undefined,stage=>stages.push(stage));
+  fetcher.mockRejectedValueOnce(new Error('lost'));
+  await expect(read()).rejects.toMatchObject({outcome:'UNKNOWN'});
+  const key=new Headers(fetcher.mock.calls[0][1].headers).get('Idempotency-Key')!;
+  const lookup=(original_state:string)=>{
+    const preparation={...reference,key,original_state};
+    return answer({status:'FOUND',scope:metadata.scope,preparation,task:null,inspection:{...metadata,sheets:[sheet],preparation}});
+  };
+  fetcher.mockResolvedValueOnce(lookup('NOT_STAGED'));
+  await read();
+  fetcher.mockResolvedValueOnce(lookup('VERIFIED'));
+  await read();
+  expect(stages).toEqual(['local','send','local','lookup','resume','local','lookup']);
+  expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(['POST','GET','POST','GET']);
+  expect(reference.key).toBe(key);
+});
+
+it.each([1,2,3,5,1048576])('指定第 %i 行后检查、辅助列、范围都绑定原件和行号，仅上传一次',async header_row=>{
+  const {source,metadata,sheet,fetcher}=await originalFixture();
+  const {preparation}=await prepareAnfWorkbook(scope,source,signal());
+  const result={...metadata,header_row,preparation};
+  const filter={sheet_name:'current',column_index:3,price_flags:['RL'],columns:[]};
+  fetcher.mockResolvedValueOnce(answer({...result,sheets:[{...sheet,header_row}]}))
+    .mockResolvedValueOnce(answer({...result,sheet_name:'current',column_index:3,header:'RP/RL',values:[]}))
+    .mockResolvedValueOnce(answer({...result,preview_sha256:'b'.repeat(64),additive_checked:false,
+      sheets:[{sheet_name:'current',data_rows:2,matched_rows:1,unique_count:1,price_flags:['RL'],applied_filters:[],is_baseline:false}]}))
+    .mockResolvedValueOnce(answer({...metadata,sheets:[{...sheet,header_row:3}]}));
+  const inspected=await inspectAnfWorkbook(scope,source,signal(),preparation,header_row);
+  expect(inspected.sheets[0].header_row).toBe(header_row);
+  await filterAnfWorkbook(scope,source,filter,signal(),preparation,header_row);
+  expect((await previewAnfWorkbook(scope,source,parameters,signal(),preparation,header_row)).header_row).toBe(header_row);
+  await inspectAnfWorkbook(scope,source,signal(),preparation);
+  expect(fetcher.mock.calls.slice(1).map(([path])=>path.split('?')[0].split('/').at(-1))).toEqual([
+    'workbook-inspections','workbook-filter-values','workbook-previews','workbook-inspections']);
+  expect(fetcher.mock.calls.slice(1).map(([,options])=>JSON.parse(options.body as string))).toEqual([
+    {preparation_id:'original',selection:{},header_row},
+    {preparation_id:'original',selection:filter,header_row},
+    {preparation_id:'original',selection:{sheets:['current'],baseline_sheet:null,filters:[]},header_row},
+    {preparation_id:'original',selection:{}},
+  ]);
+});
+
+it('阻止无效行号、无原件的手动检查和缺失或不匹配的表头回执',async()=>{
+  const {source,metadata,sheet,fetcher}=await originalFixture();
+  const {preparation}=await prepareAnfWorkbook(scope,source,signal());
+  for (const row of [0,-1,1.5,1048577,NaN,Infinity]) {
+    await expect(inspectAnfWorkbook(scope,source,signal(),preparation,row)).rejects.toMatchObject({code:'VALIDATION_ERROR'});
+  }
+  await expect(inspectAnfWorkbook(scope,source,signal(),undefined,2)).rejects.toMatchObject({code:'VALIDATION_ERROR'});
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  for (const change of [{},{header_row:3},{header_row:2,sheets:[{...sheet,header_row:3}]}]) {
+    fetcher.mockResolvedValueOnce(answer({...metadata,sheets:[sheet],...change}));
+    await expect(inspectAnfWorkbook(scope,source,signal(),preparation,2)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+  fetcher.mockResolvedValueOnce(answer({...metadata,sheet_name:'current',column_index:3,header:'RP/RL',values:[]}))
+    .mockResolvedValueOnce(answer({...metadata,header_row:1,preview_sha256:'b'.repeat(64),additive_checked:false,
+      sheets:[{sheet_name:'current',data_rows:2,matched_rows:1,unique_count:1,price_flags:['RL'],applied_filters:[],is_baseline:false}]}));
+  await expect(filterAnfWorkbook(scope,source,{sheet_name:'current',column_index:3,price_flags:['RL'],columns:[]},signal(),preparation,2))
+    .rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  await expect(previewAnfWorkbook(scope,source,parameters,signal(),preparation,2)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+});
+
+it.each([
+  [413,'FILE_SIZE_LIMIT','20 MiB'],
+  [413,'ANF_WORKBOOK_TOO_LARGE','展开后的内容过大'],
+  [413,'BAPE_TARGET_TOO_LARGE','展开后的内容过大'],
+  [413,'WORKBOOK_PREPARATION_TOO_LARGE','移除无关列'],
+  [422,'BAPE_INVALID_WORKBOOK','另存为 Excel 工作簿'],
+  [422,{code:'INVALID_WORKBOOK',message:'请检查表头'},'请检查表头'],
+  [422,'INVALID_WORKBOOK','核对文件格式'],
+] as const)('首次明确拒收才允许主动重新读取 %i %j',async (status,detail,reason)=>{
+  const {source,fetcher,metadata}=await originalFixture();
+  fetcher.mockResolvedValueOnce(answer({detail},status))
+    .mockResolvedValueOnce(answer({status:'NOT_FOUND',scope:metadata.scope,preparation:null,inspection:null,task:null}));
+  await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toThrow(reason);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await prepareAnfWorkbook(scope,source,signal());
+  expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(['POST','GET','POST']);
+  const keys=fetcher.mock.calls.map(([,options])=>new Headers(options.headers).get('Idempotency-Key'));
+  expect(fetcher.mock.calls[1][0]).toContain('idempotency_key='+keys[0]);
+  expect(keys[0]).toBe(keys[2]);
+});
+
+it('重读前核实原件范围和空回执，同键重传断线后禁止再传',async()=>{
+  const {source,fetcher,metadata}=await originalFixture();
+  const missing={status:'NOT_FOUND',scope:metadata.scope,preparation:null,inspection:null,task:null};
+  fetcher.mockResolvedValueOnce(answer({detail:'WORKBOOK_PREPARATION_TOO_LARGE'},413));
+  await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toThrow('原表未接收');
+  for (const change of [{scope:{...metadata.scope,brand:'HCO'}},{preparation:{}},{inspection:{}},{task:{}},{task:undefined}]) {
+    fetcher.mockResolvedValueOnce(answer({...missing,...change}));
+    await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+  fetcher.mockResolvedValueOnce(answer(missing)).mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(answer(missing));
+  await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+  await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+  expect(fetcher.mock.calls.filter(([,options])=>options.method==='POST')).toHaveLength(2);
+});
+
+it.each(['超时','403','归档中','旧键'])('原表 A %s 后改选同名同大小 B，再选 A 用原键查回，不重新上传',async mode=>{
+  const {source,fetcher,metadata,sheet,reference}=await originalFixture();
+  let key='legacy-key';
+  if (mode==='旧键') {
+    localStorage.setItem('ops-anf-workbook:'+anfCanonical(scope),JSON.stringify({
+      scope,file:await describeAnfFile(source),key,attempted:true}));
+  } else {
+    if (mode==='超时') fetcher.mockRejectedValueOnce(new Error('lost'));
+    if (mode==='403') fetcher.mockResolvedValueOnce(answer({detail:'DENIED'},403));
+    if (mode==='归档中') fetcher.mockImplementationOnce(async (_url,options)=>answer({
+      ...metadata,sheets:[sheet],preparation:{...reference,original_state:'PENDING',key:new Headers(options.headers).get('Idempotency-Key')}}));
+    await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toBeTruthy();
+    key=new Headers(fetcher.mock.calls[0][1].headers).get('Idempotency-Key')!;
+  }
+  const other=file('alternate'), otherMeta=await meta(other);
+  fetcher.mockImplementationOnce(async (_url,options)=>answer({...otherMeta,sheets:[sheet],
+    preparation:{...reference,task_id:'other',key:new Headers(options.headers).get('Idempotency-Key')}}));
+  await prepareAnfWorkbook(scope,other,signal());
+  const parked=Object.keys(localStorage).find(name=>name.includes(':pending:'))!;
+  expect(parked).not.toContain(source.name);
+  expect(localStorage.getItem(parked)).toBe(key);
+  const preparation={...reference,key};
+  fetcher.mockResolvedValueOnce(answer({status:'FOUND',scope:metadata.scope,preparation,task:null,
+    inspection:{...metadata,sheets:[sheet],preparation}}));
+  expect((await prepareAnfWorkbook(scope,file(),signal())).preparation).toEqual(preparation);
+  expect(fetcher.mock.calls.at(-1)![0]).toContain('idempotency_key='+key);
+  expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(mode==='旧键'?['POST','GET']:['POST','POST','GET']);
+  expect(localStorage.getItem(parked)).toBeNull();
+});
+
+it('多份未决原表各自保留原键，清理其中一份不影响其他原件',async()=>{
+  const {source,fetcher,metadata}=await originalFixture();
+  const second=file('synthetic','other.xlsx'),third=file('third');
+  for (const item of [source,second,third]) {
+    fetcher.mockRejectedValueOnce(new Error('lost'));
+    await expect(prepareAnfWorkbook(scope,item,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+  }
+  const keys=fetcher.mock.calls.map(([,options])=>new Headers(options.headers).get('Idempotency-Key')!);
+  expect(new Set(keys).size).toBe(3);
+  clearAnfWorkbookPreparation(scope,keys[0]);
+  expect(JSON.stringify(localStorage)).not.toContain(keys[0]);
+  for (const [index,item] of [[1,second],[2,third],[1,second]] as const) {
+    fetcher.mockResolvedValueOnce(answer({status:'NOT_FOUND',scope:metadata.scope,task:null,preparation:null,inspection:null}));
+    await expect(prepareAnfWorkbook(scope,item,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+    expect(fetcher.mock.calls.at(-1)![0]).toContain('idempotency_key='+keys[index]);
+  }
+  expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(['POST','POST','POST','GET','GET','GET']);
+});
+
+it.each([[413,'ARCHIVE_REQUEST_REJECTED'],[403,'PERMISSION_DENIED'],[502,'FILE_SIZE_LIMIT'],[422,'OTHER'] ] as const)(
+  '未知、权限不足或非首次拒收不重发，查不到也保留原键 %i %s',async (status,detail)=>{
+    const {source,fetcher}=await originalFixture();
+    fetcher.mockResolvedValueOnce(answer({detail},status))
+      .mockResolvedValueOnce(answer({status:'NOT_FOUND'})).mockResolvedValueOnce(answer({status:'NOT_FOUND'}));
+    await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toBeTruthy();
+    await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toThrow('不要反复点击');
+    await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+    expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(['POST','GET','GET']);
+    expect(fetcher.mock.calls[2][0]).toBe(fetcher.mock.calls[1][0]);
+});
+
+it.each([[413,'FILE_SIZE_LIMIT'],[413,'WORKBOOK_PREPARATION_TOO_LARGE'],[422,'BAPE_INVALID_WORKBOOK']] as const)(
+  '补传原件收到 %i %s 仍先查回原草稿，不把已存在的任务当作未创建',async(status,detail)=>{
+  const {source,metadata,sheet,fetcher,reference}=await originalFixture();
+  fetcher.mockRejectedValueOnce(new Error('lost response'));
+  await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+  const key=new Headers(fetcher.mock.calls[0][1].headers).get('Idempotency-Key');
+  const preparation={...reference,key,original_state:'NOT_STAGED'};
+  fetcher.mockResolvedValueOnce(answer({status:'FOUND',scope:metadata.scope,preparation,task:null,
+    inspection:{...metadata,preparation,sheets:[sheet]}}))
+    .mockResolvedValueOnce(answer({detail},status))
+    .mockResolvedValueOnce(answer({status:'NOT_FOUND',scope:metadata.scope,task:null,preparation:null,inspection:null}));
+  const resumed=prepareAnfWorkbook(scope,source,signal());
+  if (detail==='FILE_SIZE_LIMIT') await expect(resumed).rejects.toThrow('已保留原准备记录');
+  else await expect(resumed).rejects.toMatchObject({status,code:detail,outcome:'UNKNOWN'});
+  await expect(prepareAnfWorkbook(scope,source,signal())).rejects.toMatchObject({outcome:'UNKNOWN'});
+  expect(fetcher.mock.calls.map(([,options])=>options.method)).toEqual(['POST','GET','POST','GET']);
+  expect(fetcher.mock.calls[3][0]).toBe(fetcher.mock.calls[1][0]);
+});
 
 it('accepts seven sheets with wrapped Excel headers and preserves original bytes, indexes and template compatibility',async()=>{
   const f=file(), metadata=await meta(f), wrapped='商品\n 参考', sheets=Array.from({length:7},(_,index)=>({
@@ -152,6 +371,52 @@ it('retains invalid sheets for correction and accepts exact cascading typed filt
   expect((await filterAnfWorkbook(scope, f, {sheet_name: 'current', column_index: 3, price_flags: ['RL'], columns: []}, signal())).values[0].key).toBe('s:test');
   expect(JSON.parse(fetcher.mock.calls[1][1].body.get('selection'))).toEqual({sheet_name: 'current', column_index: 3, price_flags: ['RL'], columns: []});
 });
+it('接受新版两列表和旧版有标记表，拒绝标记与列号或可选值不符的回执',async()=>{
+  const f=file(),m=await meta(f);
+  const lean={name:'current',valid:true,fields:{brand:0,code:1},headers:[{index:0,label:'Brand',letter:'A'},{index:1,label:'KIC',letter:'B'}],
+    has_price_flag:false,estimated_rows:3,error:null,price_flag_options:[]};
+  const flagged={...lean,fields:{...lean.fields,flag:2},has_price_flag:true,price_flag_options:[{value:'RL',count:2}]};
+  const fetcher=vi.fn();
+  vi.stubGlobal('fetch',fetcher);
+  for (const sheet of [lean,flagged,{...flagged,has_price_flag:undefined}]) {
+    fetcher.mockResolvedValueOnce(answer({...m,sheets:[sheet]}));
+    expect((await inspectAnfWorkbook(scope,f,signal())).sheets[0]).toEqual(sheet);
+  }
+  for (const delta of [{has_price_flag:1},{has_price_flag:true},{has_price_flag:undefined},{fields:{brand:0}},
+    {fields:flagged.fields},{price_flag_options:flagged.price_flag_options}]) {
+    fetcher.mockResolvedValueOnce(answer({...m,sheets:[{...lean,...delta}]}));
+    await expect(inspectAnfWorkbook(scope,f,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+});
+
+it('只允许 Price Flag 显式空数组代表不限，不能放宽其他必选值或把不限改为 RL',async()=>{
+  const f=file(),m=await meta(f);
+  const filter={sheet_name:'current',price_flags:[],columns:[]};
+  const selection={...parameters,filters:[filter]};
+  expect(normalizeAnfParameters(selection)).toEqual(selection);
+  expect(isAnfReviewPreset({kind:'af-hco-review',schema_version:1,parameters:selection,column_headers:[]})).toBe(true);
+  for (const delta of [{price_flags:undefined},{price_flags:null},{price_flags:['RL','RL']},{columns:[{column_index:36,values:[]}]}]) {
+    expect(()=>normalizeAnfParameters({...parameters,filters:[{...filter,...delta}]} as never)).toThrow();
+  }
+  const data={...m,additive_checked:false,sheets:[{sheet_name:'current',is_baseline:false,
+    data_rows:10,brand_rows:7,matched_rows:7,unique_count:5,price_flags:[],applied_filters:[],
+    periods:[{value:'12/1–12/8',count:4},{value:'',count:2}]}]};
+  const fetcher=vi.fn().mockResolvedValueOnce(answer({...m,sheet_name:'current',column_index:36,header:'生效时间',values:[]}))
+    .mockResolvedValueOnce(answer(data));
+  vi.stubGlobal('fetch',fetcher);
+  await filterAnfWorkbook(scope,f,{...filter,column_index:36},signal());
+  expect(JSON.parse(fetcher.mock.calls[0][1].body.get('selection')).price_flags).toEqual([]);
+  expect(await previewAnfWorkbook(scope,f,selection,signal())).toEqual(data);
+  expect(JSON.parse(fetcher.mock.calls[1][1].body.get('selection')).filters).toEqual([filter]);
+  for (const delta of [{price_flags:['RL']},...[0,6,11,7.5,'7',null].map(brand_rows=>({brand_rows})),
+    ...[null,{},[null],[{value:'A',count:6}],[{value:1,count:5}],[{value:'A',count:0}],
+      [{value:'A',count:3},{value:'A',count:2}],[{value:'A',count:4},{value:'B',count:4}],
+      [{value:'A',count:1}]].map(periods=>({periods}))]) {
+    fetcher.mockResolvedValueOnce(answer({...data,sheets:[{...data.sheets[0],...delta}]}));
+    await expect(previewAnfWorkbook(scope,f,selection,signal())).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  }
+});
+
 it('verifies baseline, real flags and every returned filter in preview without sending a task or product-source field', async () => {
   const f = file(), m = await meta(f); const selection = {...parameters, baseline_sheet: 'before', filters: [{sheet_name: 'current', price_flags: ['FP'], columns: [{column_index: 3, values: ['s:test']}]}]};
   const data = {...m, additive_checked: true, sheets: [

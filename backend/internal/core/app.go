@@ -384,6 +384,9 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 		return nil, errors.New("DATABASE_ENGINE_CONFIGURATION_MISMATCH")
 	}
 	a := &App{fieldDictionary: dictionary, uploadSlots: make(chan struct{}, maxPendingUploads), cursorKey: []byte(newID() + newID()), Config: c, DB: db, Vault: v, Identity: identity, HTTPClient: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, Mux: http.NewServeMux()}
+	a.runtimeObservation = newRuntimeObservation(c)
+	a.DB = db.Session(&gorm.Session{Logger: runtimeObservationLogger{a.runtimeObservation}})
+	db = a.DB
 	a.legacyBAPEToolkit = useLegacyBAPEToolkit(c, os.Getenv("OPS_CORE_SIT_BAPE_COLLECTOR_SHA256"))
 	if c.FieldDictionary.postgresStore() {
 		var version SchemaMigration
@@ -498,6 +501,7 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerEmployeeDeviceBindings()
 	if c.PortableReviewSessions {
 		a.registerReviewSessions()
+		a.registerReviewRecovery()
 	}
 	a.registerWarehouse()
 	a.registerDictionaryReads()

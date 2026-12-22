@@ -32,7 +32,7 @@ function value(number: number | null | undefined) {
   return number == null ? '—' : numbers.format(number);
 }
 
-export default function BusinessOperations({summary,scopeLabel,scope,detailsDisabled=false}:{summary:DispatchSummaryView; scopeLabel:string; scope?:OutcomeScope; detailsDisabled?:boolean}) {
+export default function BusinessOperations({summary,scopeLabel,scope,actorId,detailsDisabled=false}:{summary:DispatchSummaryView; scopeLabel:string; scope?:OutcomeScope; actorId?:string; detailsDisabled?:boolean}) {
   const [selected,setSelected] = useState<Domain|''>('');
   const [detail,setDetail] = useState<{domain:Domain;trigger:HTMLButtonElement}|null>(null);
 
@@ -58,7 +58,7 @@ export default function BusinessOperations({summary,scopeLabel,scope,detailsDisa
     <div className="business-operations-pair">
       <section aria-labelledby="business-status-heading">
         <header className="business-operations-heading"><h2 id="business-status-heading">{selected ? domains[selected].label+'任务状态' : '全业务任务状态'}</h2>
-          <span>{scopeLabel} · 统一映射口径</span></header>
+          <span>{scopeLabel} · 按任务创建日{current?.state==='PARTIAL'?' · 部分覆盖，仅统计已接入业务':''}</span></header>
         <dl className="business-operations-metrics">{metrics.map(([label,source],index)=><div key={label} role="group" aria-label={label}>
           <dt>{label}</dt><dd><strong aria-label={values[index]==='—'?label+'暂无数据':undefined}>{values[index]}</strong><small>{source}</small></dd>
         </div>)}</dl>
@@ -73,7 +73,7 @@ export default function BusinessOperations({summary,scopeLabel,scope,detailsDisa
     </div>
     <div className="business-operations-pair business-operations-reports">
       <section aria-labelledby="business-trend-heading">
-        <header className="business-operations-heading"><h2 id="business-trend-heading">业务趋势</h2><span>按日聚合</span></header>
+        <header className="business-operations-heading"><h2 id="business-trend-heading">业务趋势</h2></header>
         <BusinessOutcomeTrend scope={scope} moduleId={selected} application={summary.application}
           emptyText={selected?'所选业务域暂无可核实的每日终态数据。':'尚未接入按日业务终态数据。'}/>
       </section>
@@ -92,14 +92,14 @@ export default function BusinessOperations({summary,scopeLabel,scope,detailsDisa
           return <tr key={domain}>
           <th scope="row">{domains[domain].label}</th>
           {keys.map(key=><td key={key}>{value(row?.[key])}</td>)}
-          <td>{row?.state==='AVAILABLE'?'已接入':outcomes?.error??(scope && !snapshot?'待核实':'未接入')}</td>
+          <td>{row?.state==='PARTIAL'?'部分覆盖':row?.state==='AVAILABLE'?'已接入':outcomes?.error??(scope && !snapshot?'待核实':'未接入')}</td>
           <td><button type="button" className="dw-button" disabled={detailsDisabled} aria-haspopup="dialog" aria-label={'查看'+domains[domain].label+'派发明细'}
             onClick={event=>setDetail({domain,trigger:event.currentTarget})}>查看</button></td>
         </tr>;})}</tbody></table>
       </div>
     </section>
     {detail && detailRows && <DetailDrawer closeLabel="关闭派发明细" title={domains[detail.domain].label+'派发明细'} trigger={detail.trigger} onClose={()=>setDetail(null)}>
-      {detail.domain==='P4'&&<ReviewCollections scope={scope && {...scope,application:summary.application || scope.application}}/>}
+      {detail.domain==='P4' && scope && actorId && <ReviewCollections actorId={actorId} brandId={scope.brand} application={summary.application || scope.application} from={scope.from} to={scope.to}/>}
       <BusinessDetailFacts scope={scope && {...scope,application:summary.application || scope.application}} moduleId={detail.domain}/>
       <p className="business-operations-note">同一 Core 汇总快照</p>
       {unclassified>0 && <p className="business-operations-note">另有 {value(unclassified)} 条派发缺少可核验的业务域归属。</p>}

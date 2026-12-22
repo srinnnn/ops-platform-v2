@@ -55,6 +55,12 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	if err := verify(); err != nil {
 		return nil, err
 	}
+	if err := projectBapePickupExpiry(db, &ex); err != nil {
+		return nil, err
+	}
+	if ex.State == "EXPIRED" {
+		task.State = ex.State
+	}
 	names, err := readExecutionDisplayNames(db, []string{ex.ID})
 	if err != nil {
 		return nil, err

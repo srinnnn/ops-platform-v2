@@ -349,7 +349,7 @@ func (a *App) registerAutomation() {
 			}
 			t := now()
 			row.LastHeartbeat = &t
-			if row.State == "REGISTERED" || (row.State == "OFFLINE" && p.Scopes["device.heartbeat"]) {
+			if row.State == "REGISTERED" || (row.State == "OFFLINE" && (p.Scopes["device.heartbeat"] || p.ReviewExecutionID != "" && p.Scopes["review.resume"])) {
 				row.State = "READY"
 			}
 			row.Revision++
@@ -972,16 +972,20 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 		}
 		status := mapString(b, "status")
 		noExport := status == "FAILED" && mapString(b, "error_code") == "BAPE_NO_EXPORT" && ex.State == "RUNNING" && b["result_ref"] == nil
-		if p.ReviewExecutionID != "" && (status == "EXECUTION_COMPLETED" || noExport) {
+		rejected := bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && mapString(b, "error_code") == bapeExportRejected
+		if rejected && (!p.Scopes[chromeBapeScope] || p.ReviewExecutionID != ex.ID || ex.State != "RUNNING" || status != "FAILED" || b["result_ref"] != nil) {
+			return nil, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
+		}
+		if p.ReviewExecutionID != "" && (status == "EXECUTION_COMPLETED" || noExport || rejected) {
 			failure := ""
-			if noExport {
-				failure = "BAPE_NO_EXPORT"
+			if noExport || rejected {
+				failure = mapString(b, "error_code")
 			}
 			closureReceived, e = a.releasePortableReview(tx, p, &ex, &res, mapString(b, "result_ref"), failure)
 			if e != nil {
 				return nil, e
 			}
-			if noExport && !closureReceived {
+			if !closureReceived && (noExport || p.Scopes[chromeBapeScope]) {
 				return nil, fail("REVIEW_CLOSURE_PROOF_REQUIRED", 409)
 			}
 		}
@@ -1213,7 +1217,13 @@ func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myRevie
 	}
 	return a.submitExecutionBody(tx, p, myReview, body, "QUEUED", "automation.submit")
 }
-func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body map[string]any, state, operation string) (any, error) {
+func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, request map[string]any, state, operation string) (any, error) {
+	body := dispatchEnvelope(request)
+	raw, withSetup := request["browser_setup"]
+	if withSetup && (!myReview || p.Kind != "employee" || mapString(body, "task_type") != browserReviewType ||
+		!anfActivityScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
 	if basePlatformDelivery && myReview {
 		if !a.admittedReviewRequest(tx, body, p.EmployeeID) {
 			return nil, fail("PERMISSION_DENIED", 403)
@@ -1221,6 +1231,16 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		if state == "QUEUED" && (a.releasedReviewScope(mapString(body, "brand_id"), mapString(body, "application_id")) || a.registeredPilotScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
 			if err := a.lockReleasedImmediateSchedule(tx, body); err != nil {
 				return nil, err
+			}
+			if mapString(body, "task_type") == browserReviewType {
+				scope := workspaceScope{module: "P4", brand: mapString(body, "brand_id"), app: mapString(body, "application_id"), service: a.Config.SharedWorkload.ServiceID}
+				row, err := findWorkspace(lock(tx).Select("payload"), scope, mapString(body, "task_id"))
+				if err != nil {
+					return nil, err
+				}
+				if err := checkBrowserSetupDigest(row.Payload, request); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -1261,15 +1281,28 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, body 
 		return nil, fail("B2_SECURITY_APPROVAL_REQUIRED", 403)
 	}
 	ex := Execution{ID: newID(), SourceApplication: source, EmployeeID: p.EmployeeID, BrandID: mapString(body, "brand_id"), AccountRef: mapString(body, "target_account_ref"), Kind: mapString(body, "execution_target"), Envelope: body, State: state, Revision: 1, ExpiresAt: expires, CreatedAt: now()}
+	if mapString(body, "task_type") == browserReviewType {
+		if !myReview || !a.releasedReviewScope(ex.BrandID, appID) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		// The browser uses the employee submission contract but cannot be leased
+		// by an employee resource, even if that resource advertises review support.
+		ex.Kind = browserReviewKind
+	}
 	if e := armReauthorize(tx, ex); e != nil {
 		return nil, e
 	}
-	out, err := idem(tx, p, mapString(body, "idempotency_key"), operation, body, func() (any, error) {
+	out, err := idem(tx, p, mapString(body, "idempotency_key"), operation, request, func() (any, error) {
 		if e := a.linkReviewExecution(tx, ex); e != nil {
 			return nil, e
 		}
 		if e := tx.Create(&ex).Error; e != nil {
 			return nil, e
+		}
+		if withSetup && state == "QUEUED" {
+			if err := a.saveBrowserSetup(tx, p, ex.ID, raw); err != nil {
+				return nil, err
+			}
 		}
 		if e := audit(tx, p, "automation.execution.submit", ex.BrandID, "", "success", map[string]any{"execution_id": ex.ID}); e != nil {
 			return nil, e

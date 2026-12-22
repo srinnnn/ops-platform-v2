@@ -60,15 +60,23 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_browser_setup_digest", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "_chrome_bape_binding", "_chrome_bape_stop", "_chrome_bape_rejection", "_chrome_bape_processing", "_chrome_bape_upload_started", "_chrome_bape_baseline", "bape_not_sent_proof", "bape_not_sent_intent_sha256", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
     }
+    if task.get("tool") == "bape" and task.get("export_confirmed") is True:
+        result.pop("bape_snapshot_sha256", None)
+        if task.get("failure_reason") == "BAPE_EXPORT_REJECTED":
+            result.pop("failure_reason", None)
     if task.get("tool") == "rituals":
         result["batch_id"] = task["parameters"]["pdf_confirmation"]["batch_id"]
         if state == "PREPARED" and not task.get("pdf_confirmation_sha256"):
             result["state"] = "AWAITING_ORIGINAL"
+    if task.get("_browser_setup_digest"):
+        job = task.get("_browser_job") or {}
+        result["browser_handoff"] = ("registered" if task.get("execution_id")
+                                     and task["execution_id"] == job.get("execution_id") else "pending")
     rejection = public_schedule_rejection(task)
     if rejection is not None:
         result['schedule_rejection'] = rejection
@@ -135,9 +143,18 @@ BROWSER_JOB_FIELDS = ("preparation_id", "preview_sha256", "activity_id", "task_n
 
 def browser_summary(task):
     job = task.get("_browser_job")
-    if not job or task.get("preparation_state") != "DRAFT" or task.get("tool") != "anf":
+    if not job or task.get("tool") != "anf":
         return {}
-    return {"browser_job": {k: job[k] for k in BROWSER_JOB_FIELDS}}
+    summary = {k: job[k] for k in BROWSER_JOB_FIELDS}
+    if task.get("preparation_state") == "FROZEN":
+        if (task.get("execution_device") != "browser" or not task.get("execution_id")
+                or task["execution_id"] != job.get("execution_id")):
+            raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+        summary["execution_id"] = job["execution_id"]
+    elif task.get("preparation_state") != "DRAFT" or "execution_id" in job:
+        raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+    return {"browser_job": summary}
+
 
 
 def projection(task):
@@ -146,17 +163,22 @@ def projection(task):
         "brand", "brand_id", "application_id", "shop_id", "tool", "pilot", "task_id",
         "employee_id", "state", "standard_sha256", "execution_id", "progress_revision",
         "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
-        "schedule_id", "scheduled_for", "schedule_status", "preparation_state", "prepared_input_sha256",
+        "schedule_id", "scheduled_for", "schedule_status", "execution_device", "preparation_state", "prepared_input_sha256",
     )
     if task.get("tool") == "rituals":
         keys += ("operation", "batch_id", "capture_sha256", "dispatch_issued_at", "summary_version",
                  "identity", "created_at", "updated_at", "timing", "executionFinishedAt",
                  "deliveryFinishedAt", "result_receipt")
+    if task.get("tool") == "bape" and task.get("export_confirmed") is True:
+        keys += ("dispatch_issued_at", "export_confirmed")
     if task.get("tool") in ("rapido", "columbia", "bape"):
         keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
                  "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
                  "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
-    return {**{key: public[key] for key in keys if key in public}, 'review_input': review_input(task), **browser_summary(task)}
+    summary = {**{key: public[key] for key in keys if key in public}, "review_input": review_input(task), **browser_summary(task)}
+    if task.get("tool") == "bape" and task.get("export_confirmed") is True and task.get("failure_reason") == "BAPE_EXPORT_REJECTED":
+        summary["failure_reason"] = task["failure_reason"]
+    return summary
 
 
 class LocalPilotState:
@@ -218,7 +240,7 @@ class LocalPilotState:
             rows = self.store.db.execute(
                 """SELECT id FROM tasks WHERE owner=? AND json_extract(body,'$.brand_id')=?
                    AND json_extract(body,'$.application_id')=? AND json_extract(body,'$.shop_id')=?
-                   AND json_extract(body,'$.preparation_state')='DRAFT'
+                   AND json_extract(body,'$.preparation_state') IN ('DRAFT','FROZEN')
                    AND json_extract(body,'$._browser_job') IS NOT NULL ORDER BY rowid DESC""",
                 (owner, scope['brand_id'], scope['application_id'], scope['shop_id']),
             ).fetchall()
@@ -226,7 +248,10 @@ class LocalPilotState:
                 task = self.get(tid)
                 if task['employee_id'] != owner or any(task.get(k) != v for k, v in scope.items()):
                     raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
-                yield browser_summary(task)['browser_job']
+                job = browser_summary(task)['browser_job']
+                if task.get('scheduled_for'):
+                    job['scheduled_for'] = task['scheduled_for']
+                yield job
 
     def listing(self, owner, brand, app, shops, cursor):
         with self.store.lock:
@@ -412,13 +437,19 @@ class CorePilotState:
                 if "browser_job" not in view:
                     continue
                 job = view["browser_job"]
+                frozen = view.get("preparation_state") == "FROZEN"
+                expected = set(BROWSER_JOB_FIELDS) | ({"execution_id"} if frozen else set())
                 if (row["employee_id"] != owner or view.get("employee_id") != owner
                         or view.get("task_id") != row["task_id"] or view.get("pilot") != 1
-                        or view.get("tool") != "anf" or view.get("preparation_state") != "DRAFT"
+                        or view.get("tool") != "anf" or view.get("preparation_state") not in ("DRAFT","FROZEN")
                         or any(view.get(k) != v for k, v in scope.items())
-                        or not isinstance(job, dict) or set(job) != set(BROWSER_JOB_FIELDS)
+                        or not isinstance(job, dict) or set(job) != expected
+                        or frozen and (view.get("execution_device") != "browser" or not job["execution_id"]
+                                       or job["execution_id"] != view.get("execution_id"))
                         or job["brand"] != scope["brand"] or job["preparation_id"] != row["task_id"]):
                     raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+                if frozen and view.get("scheduled_for"):
+                    job = {**job, "scheduled_for": view["scheduled_for"]}
                 yield job
             following = result["next_cursor"]
             if following is None:
@@ -462,7 +493,7 @@ class CorePilotState:
             raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID") from exc
         return {"items": items, "next_cursor": None if cursor is None else int(cursor)}
 
-    def stage(self, task, phase, ref, item, files):
+    def stage(self, task, phase, ref, item, files, *, reserve=None):
         role, name, mime, size, fingerprint = archive_metadata(item)
         wanted = {
             "object_id": item.object_id, "role": role, "name": name, "mime": mime,
@@ -471,6 +502,9 @@ class CorePilotState:
         operation = str(uuid4())
 
         def stage(current):
+            # A capture reservation and its immutable file operation share one Core revision.
+            if reserve is not None:
+                reserve(current)
             archive = current["_pilot_archive"]
             pending = archive.get(phase)
             if pending is None or pending["state"] == "NOT_STAGED":
@@ -515,9 +549,19 @@ class CorePilotState:
                 raise FileArchiveError("FILE_RECEIPT_MISMATCH")
             if saved["state"] == "VERIFIED":
                 return
+            if phase == "output" and current.get("export_confirmed") is True:
+                if current.get("_chrome_bape_processing") != task.get("_chrome_bape_processing"):
+                    raise FileArchiveError("FILE_RECEIPT_MISMATCH")
+                current.pop("_chrome_bape_processing", None)
             if file_id is not None:
                 old["file_id"] = file_id
                 saved["state"] = "VERIFIED"
+                if phase == "output" and current.get("export_confirmed") is True:
+                    current["deliveryFinishedAt"] = stamp()
+                    current["timing"]["deliveryMs"] = max(0, round(1000 * (
+                        datetime.fromisoformat(current["deliveryFinishedAt"].replace("Z", "+00:00"))
+                        - datetime.fromisoformat(current["executionFinishedAt"].replace("Z", "+00:00"))
+                    ).total_seconds()))
             saved["error"] = failure
 
         return self.snapshot(self.mutate(task["task_id"], record))

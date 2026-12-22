@@ -1,4 +1,5 @@
 import AdminDetailWorkspace from './admin/AdminDetailWorkspace';
+import {listenForBrowserReviews} from './api/anfReviewDispatch';
 import React, { useEffect } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthProvider.jsx';
@@ -39,6 +40,9 @@ function AuthenticatedApplication() {
   const auth=useAuth();
   const location=useLocation();
   const navigate=useNavigate();
+  useEffect(() => {
+    if (auth.status === 'authenticated' && auth.user?.employee_id) return listenForBrowserReviews();
+  }, [auth.status, auth.user?.employee_id]);
   const scope=JSON.stringify([auth.user?.employee_id,auth.user?.is_superadmin,auth.user?.revision]);
   useEffect(()=>{const old=legacyRoute(location.hash);if(old) navigate(old,{replace:true});},[location.hash,navigate]);
   useEffect(()=>{window.scrollTo?.(0,0);},[location.pathname]);

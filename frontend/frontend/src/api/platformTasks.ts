@@ -1,6 +1,8 @@
 import {validExecutionName} from './executionNames';
 export const platformTasksChanged = 'portal-platform-tasks-changed';
 export interface DispatchRow {
+  execution_device?: 'browser'|'employee';
+  schedule_status?: 'BLOCKED';
   execution_id: string;
   task_id: string;
   display_name?:string;

@@ -2,7 +2,7 @@ import {keepDialogTabFocus} from '../ui/dialogFocus';
 import React, {useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {DeskPageHeading} from '../layout/DigitalWorkspaceShell';
-import {ApiError, coreList, coreRequest, type CorePage} from '../api/core';
+import {ApiError, coreList, type CorePage} from '../api/core';
 import {brandName, type Application, type Brand} from './catalog';
 import {taskCreationPath, workbenches} from './TaskLaunch';
 import {workflowTemplateEndpoint as endpoint,isAnfReviewPreset,type AnfTemplateDraft,type TemplateScope,type WorkflowTemplate} from './workflowTemplate';
@@ -19,9 +19,9 @@ export function WorkflowTemplatesHeading({action}: {action?: React.ReactNode}) {
     subtitle="个人模板由自己管理；公司公共模板由管理员发布。模板复用配置，不继承账号凭证或授权。"/>;
 }
 
-export default function WorkflowTemplates({brand, brands, apps, admin, readApps,employee='',draft,onDraftConsumed}: {
+export default function WorkflowTemplates({brand, brands, apps, admin, readApps,employee,draft,onDraftConsumed}: {
   brand: string; brands: Brand[]; apps: Application[]; admin: boolean; readApps?:(id:string, signal:AbortSignal)=>Promise<Application[]>;
-  employee?:string;draft?:AnfTemplateDraft;onDraftConsumed?:(draft:AnfTemplateDraft)=>void;
+  employee:string;draft?:AnfTemplateDraft;onDraftConsumed?:(draft:AnfTemplateDraft)=>void;
 }) {
   const [scopeFilter, setScopeFilter] = useState<(typeof templateFilters)[number]['value']>('');
   const [page, setPage] = useState<CorePage<WorkflowTemplate> | null>(null);
@@ -37,7 +37,6 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
   const request = useRef<AbortController|null>(null);
   const active = useRef(false);
   const inFlight = useRef(false);
-  const submission = useRef<{intent: string; key: string}|null>(null);
   const appDirectory = apps.filter(app => app.active && app.actions.includes('view'));
   const [open,setOpen]=useState(false);
   const [selectedBrand,setSelectedBrand]=useState('');
@@ -52,7 +51,6 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
   const [pendingCreate,setPendingCreate]=useState(false);
   const [pendingArchive,setPendingArchive]=useState(false);
   useEffect(()=>{
-    if(!employee)return;
     try{setPendingCreate(Boolean(pendingWorkflowTemplate(employee)));setPendingArchive(Boolean(pendingTemplateArchive(employee)));}catch(error){setPendingCreate(true);setPendingArchive(true);setActionError(error instanceof Error?error.message:'原模板尚未核实。');}
   },[employee]);
   useEffect(()=>{
@@ -84,14 +82,14 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
   },[open]);
   function startCreate(){
     setSelectedBrand(brand || '');setModuleId('');setAppId('');setName('');setDescription('');
-    setScope('personal');setActionError('');setLoaded(undefined);setPresetDraft(undefined);setOpen(true);
+    setScope('personal');setActionError('');setLoaded(undefined);setOpen(true);
+    setPresetDraft(undefined);
   }
-
-
   function closeCreate(){
     setOpen(false);
     if(consumedDraft.current)onDraftConsumed?.(consumedDraft.current);
   }
+
 
   async function load(filter: string, cursor?: string) {
     request.current?.abort();
@@ -130,31 +128,6 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
     return () => request.current?.abort();
   }, [brand, scopeFilter, apps]);
 
-  async function save(path: string, body: object, message: string, onSuccess?: () => void) {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setActionError('');
-    setNotice('');
-    const intent = JSON.stringify([path, body]);
-    if (submission.current?.intent !== intent) submission.current = {intent, key: crypto.randomUUID()};
-    try {
-      await coreRequest(path, {method: 'POST', body, idempotencyKey: submission.current.key});
-      if (!active.current) return;
-      submission.current = null;
-      onSuccess?.();
-      setNotice(message);
-      await load(scopeFilter);
-    } catch (error) {
-      if (!active.current) return;
-      setActionError(error instanceof Error ? error.message : '操作结果未能确认，请刷新核对。');
-      if (error instanceof ApiError && [401, 403, 404, 409].includes(error.status)) await load(scopeFilter);
-    } finally {
-      inFlight.current = false;
-      if (active.current) setBusy(false);
-    }
-  }
-
   async function archive(template?:WorkflowTemplate) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -186,23 +159,15 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
     }catch(error){if(active.current)setActionError(error instanceof Error?error.message:'原模板保存结果仍待核实。');}
     finally{inFlight.current=false;if(active.current)setBusy(false);}
   }
-  async function createAnf(){
-    if(inFlight.current||!employee||!preset||pendingCreate)return;
+  async function create(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current||pendingCreate||!brandAllowed || !allowedApp || !name.trim()||afConfiguration&&!preset) return;
     inFlight.current=true;setBusy(true);setActionError('');setNotice('');
     try{
-      const template=await submitWorkflowTemplate(employee,{brand_id:selectedBrand,application_id:appId,name:name.trim(),description:description.trim(),scope,preset},new AbortController().signal);
-      if(!active.current)return;
-      closeCreate();setPendingCreate(false);setNotice(template.archived?'原模板已保存并归档。':scope==='company'?'公司模板已发布。':'个人模板已保存。');await load(scopeFilter);
+      const template=await submitWorkflowTemplate(employee,{brand_id:selectedBrand,application_id:appId,name:name.trim(),description:description.trim(),scope,...(preset?{preset}:{})},new AbortController().signal);
+      if(!active.current)return;closeCreate();setPendingCreate(false);setNotice(template.archived?'原模板已保存并归档。':scope==='company'?'公司模板已发布。':'个人模板已保存。');await load(scopeFilter);
     }catch(error){if(active.current){try{setPendingCreate(Boolean(pendingWorkflowTemplate(employee)));}catch{setPendingCreate(true);}setActionError(error instanceof Error?error.message:'原模板保存结果待核实。');}}
     finally{inFlight.current=false;if(active.current)setBusy(false);}
-  }
-
-  function create(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (inFlight.current || !brandAllowed || !allowedApp || !name.trim() || afConfiguration&&(!employee||!preset||pendingCreate)) return;
-    if(afConfiguration&&preset){void createAnf();return;}
-    void save(endpoint, {brand_id: selectedBrand, application_id: appId, name: name.trim(), description: description.trim(), scope},
-      scope === 'company' ? '公司模板已发布。' : '个人模板已保存。', () => {setOpen(false);});
   }
 
   return <>
@@ -242,7 +207,7 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
       <p>保存模板不会保存账号凭证、浏览器登录态、个人授权或一次性审批结果。</p>
       {actionError && <p role="alert">{actionError}</p>}
       <footer className="task-create-actions"><button type="button" className="dw-button" disabled={busy} onClick={closeCreate}>取消</button>
-      <button className="dw-button primary" disabled={busy || !allowedApp || !name.trim() || afConfiguration&&(!employee||!preset||pendingCreate)}>{scope==='company'?'发布公司模板':'保存个人模板'}</button></footer>
+      <button className="dw-button primary" disabled={busy || pendingCreate || !allowedApp || !name.trim()||afConfiguration&&!preset}>{scope==='company'?'发布公司模板':'保存个人模板'}</button></footer>
     </form></dialog>}
     {notice && <p role="status">{notice}</p>}
     {pendingCreate&&<p role="status">有一项模板保存结果待核实。 <button type="button" className="dw-button" disabled={busy} onClick={()=>void recoverCreate()}>核对原模板</button></p>}
@@ -276,8 +241,8 @@ export default function WorkflowTemplates({brand, brands, apps, admin, readApps,
           {canUse && <Link className="dw-button" aria-label={`使用${template.name}`}
             state={{returnSection:'templates',returnBrandId:brand}}
             to={taskCreationPath(template.brand_id, template.module_id, template.application_id, template.template_id)}>使用模板</Link>}
-          {(template.scope === 'personal' || admin) && <button className="dw-button" disabled={busy || loading || template.application_id==='p4-anf-hco-review'&&(!employee||pendingArchive)} aria-label={`归档${template.name}`}
-            onClick={() => {if(template.application_id==='p4-anf-hco-review')void archive(template);else void save(`${endpoint}/${encodeURIComponent(template.template_id)}/archives`, {expected_revision: template.revision}, '模板已归档。');}}>归档</button>}
+          {(template.scope === 'personal' || admin) && <button className="dw-button" disabled={busy || loading||pendingArchive} aria-label={`归档${template.name}`}
+            onClick={() => void archive(template)}>归档</button>}
           </div>
         </li>;
       })}</ul>}

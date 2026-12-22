@@ -31,6 +31,15 @@ describe('Core HTTP contract', () => {
     expect(fetcher.mock.calls[0][1].headers.get('X-Ops-Audit-Metrics')).toBe('management');
     expect(fetcher.mock.calls[1][1].headers.has('X-Ops-Audit-Metrics')).toBe(false);
   });
+  it('requests employee metrics only for opted-in reads',async()=>{
+    const fetcher=vi.fn().mockResolvedValue(reply({items:[],next_cursor:null}));vi.stubGlobal('fetch',fetcher);
+    await coreList('/employees',undefined,{employeeAuthorizationMetrics:true});
+    await coreList('/employees');
+    await coreRequest('/admin/employee-activity',{businessActivityMetrics:true});
+    expect(fetcher.mock.calls[0][1].headers.get('X-Ops-Employee-Metrics')).toBe('authorization');
+    expect(fetcher.mock.calls[1][1].headers.has('X-Ops-Employee-Metrics')).toBe(false);
+    expect(fetcher.mock.calls[2][1].headers.get('X-Ops-Activity-Metrics')).toBe('business');
+  });
   it('emits session invalidation on 401 and retains request and outcome metadata', async () => {
     const expired = vi.fn(); window.addEventListener('portal-auth-expired', expired);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ error: { code: 'UNAUTHENTICATED', request_id: 'request-1', outcome: 'NOT_APPLIED' } }, 401)));

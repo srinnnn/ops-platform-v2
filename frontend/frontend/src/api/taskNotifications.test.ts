@@ -60,6 +60,20 @@ it('reads suppression as suppression rather than delivery',async()=>{
   vi.mocked(coreRequest).mockResolvedValue({...row,status:'SUPPRESSED',enabled:false});
   expect((await readTaskNotification('exec-1',signal())).status).toBe('SUPPRESSED');
 });
+it('本人重复和附加人重复在取回执前拒绝',async()=>{
+  const extra=crypto.randomUUID();
+  for(const additional_recipient_ids of [[row.recipient_id],[extra,extra]]){
+    const preference={...request.preference,include_result:true as const,additional_recipient_ids};
+    await expect(saveTaskNotification('owner','exec-1',{...request,preference},signal())).rejects.toMatchObject({status:422});
+  }
+  expect(getOperation).not.toHaveBeenCalled();
+  expect(coreRequest).not.toHaveBeenCalled();
+});
+it('已尝试提交但回执仍缺失，不再次提交',async()=>{
+  vi.mocked(getOperation).mockRejectedValueOnce(new ApiError(404,'RESOURCE_NOT_FOUND'));
+  await expect(saveTaskNotification('owner','exec-1',request,signal(),()=>{throw Error('待确认');})).rejects.toThrow('待确认');
+  expect(coreRequest).not.toHaveBeenCalled();
+});
 
 it('多人结果提醒保存全部接收人，回读不一致时禁止确认',async()=>{
   const extra=crypto.randomUUID();

@@ -1,3 +1,5 @@
+import {observationWindow} from '../api/runtimeObservation';
+import {currentCount,snapshotTime} from '../api/currentManagementCount';
 import React, { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ApiError, coreAll, coreList, coreRequest } from '../api/core';
@@ -7,11 +9,19 @@ import AdminTable from './AdminTable';
 import AdminAreaOverview from './AdminAreaOverview';
 import AuditTrend, { type AuditSummary } from './AuditTrend';
 
+type AccessDenials = {
+  source:'CORE_HTTP_OBSERVATIONS';
+  date:string;
+  state:'PARTIAL'|'NOT_CONNECTED'|'UNATTRIBUTABLE'|'UNAVAILABLE';
+  count:number|null;
+  observation?:unknown;
+};
+type ManagementSummary = AuditSummary & {access_denials?:AccessDenials};
 type AuditRow = Record<string, unknown>;
 type Page = { items: AuditRow[]; next_cursor: string | null };
 type Reading<T> = { data: T | null; pending: boolean; error: string; restart?: boolean };
 type Filters = { date: string; brand_id: string; actor_id: string; application_id: string; from: string; to: string; status: string };
-type Reads = { summary: Reading<AuditSummary>; failures: Reading<Page>; details: Reading<Page> };
+type Reads = { summary: Reading<ManagementSummary>; failures: Reading<Page>; details: Reading<Page> };
 
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 const initialFilters: Filters = { date: '', brand_id: '', actor_id: '', application_id: '', from: '', to: '', status: '' };
@@ -38,7 +48,7 @@ type FilterOption = { id:string; name:string };
 const empty = <T,>(): Reading<T> => ({ data: null, pending: false, error: '' });
 const resetReads = (): Reads => ({ summary: empty(), failures: empty(), details: empty() });
 
-function summaryResponse(value: AuditSummary) {
+function summaryResponse(value: ManagementSummary) {
   const count = (number: unknown) => Number.isSafeInteger(number) && (number as number) >= 0;
   const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
   if (value?.timezone !== 'Asia/Shanghai' || !/^\d{4}-\d{2}-\d{2}$/.test(value.date) ||
@@ -55,6 +65,23 @@ function summaryResponse(value: AuditSummary) {
     throw new ApiError(200, 'INVALID_RESPONSE');
   }
   return value;
+}
+
+function accessDenialMetric(summary:ManagementSummary|null, date:string, filtered:boolean):[string,number|null,string] {
+  const label='访问拒绝';
+  const row=summary?.access_denials;
+  if (!row) return [label,null,'暂无独立统计来源'];
+  if (filtered) return [label,null,'当前筛选无法归属访问拒绝'];
+  if (row.source==='CORE_HTTP_OBSERVATIONS' && summary.date===date && row.date===date) {
+    const window=observationWindow(row.observation,'http',date,date);
+    if (row.state==='PARTIAL' && window==='OBSERVED' && typeof row.count==='number' && Number.isSafeInteger(row.count) && row.count>=0) {
+      return [label,row.count,date+' · Core API 401/403 · 部分覆盖'];
+    }
+    if (row.state==='NOT_CONNECTED' && row.count===null && (row.observation===undefined || window==='EMPTY')) {
+      return [label,null,'所选日期暂无已记录样本'];
+    }
+  }
+  return [label,null,'访问拒绝统计暂不可用'];
 }
 
 function auditPaths(filters: Filters) {
@@ -81,6 +108,7 @@ function auditPaths(filters: Filters) {
   if (filters.status) details.set('status',filters.status);
   else details.delete('status');
   return {
+    date,
     summary: '/statistics/audit-summary?' + summary,
     failures: '/audit-events?' + failures,
     details: '/audit-events?' + details,
@@ -152,7 +180,7 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
     }));
     try {
       if (key === 'summary') {
-        const data = summaryResponse(await coreRequest<AuditSummary>(path,
+        const data = summaryResponse(await coreRequest<ManagementSummary>(path,
           areaPresentation ? { signal, auditManagementMetrics: true } : { signal }));
         if (!signal.aborted) setReads(previous => ({ ...previous, summary: { data, pending: false, error: '' } }));
       } else {
@@ -290,6 +318,10 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
 
   if (denied) return <p role="alert">{denied}</p>;
   const summary = reads.summary.data;
+  const unknown=summary?.unknown_operations;
+  const scoped=!!(active.current.brand_id.trim()||active.current.application_id.trim());
+  const currentUnknown=!scoped && unknown?.time_basis==='CURRENT'?currentCount(unknown,'count'):null;
+  const unknownNote=scoped && unknown?.state==='UNATTRIBUTABLE' && unknown.time_basis==='CURRENT' && unknown.count===null?'当前存量无法按品牌或应用归属':currentUnknown?'当前存量 · '+snapshotTime(currentUnknown):'当前存量暂无可信数据';
   return <>
     {!areaPresentation && <nav className="audit-jump-links" aria-label="审计页面导航">
       <a href="#audit-overview">概览</a><a href="#audit-filters">筛选</a><a href="#audit-failures">最新失败</a><a href="#audit-details">审计明细</a>
@@ -302,7 +334,7 @@ export default function AuditDashboard({areaPresentation = false}: {areaPresenta
         summary?.totals.management_event_count === undefined ? '暂不可统计' : '所选日期与范围'],
       ['权限变更', summary?.totals.permission_change_event_count ?? null,
         summary?.totals.permission_change_event_count === undefined ? '暂不可统计' : '已记录的成功权限变更'],
-      ['访问拒绝', null, '暂无独立统计来源'], ['UNKNOWN 操作', null, '以操作回执核对为准'],
+      accessDenialMetric(summary,paths.current.date,scoped || !!active.current.actor_id.trim()), ['UNKNOWN 操作', currentUnknown?.count??null, unknownNote],
     ]} notesTitle="审计覆盖说明" notesSource="可信边界" notes={[
       ['管理操作审计', '展示 Core 已持久化的审计记录。'],
       ['员工实际使用行为', '已记录的身份和业务事件可查，页面访问量与在线人数未纳入。'],

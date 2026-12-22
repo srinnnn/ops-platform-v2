@@ -5,7 +5,7 @@
   let active;
   const post = message => window.postMessage(message, origin);
   const fail = (requestId, message) => post({type: 'OPS_ANF_RESULT_V1', requestId, ok: false, message});
-  const lost = '插件连接中断。请刷新中台和先锋页面，重新打开活动详情后再读取。';
+  const lost = '插件连接中断。请刷新中台和 Pioneer 页面，重新打开活动详情后再读取。';
   const denied = '无法确认本次原表预览和复查权限。请确认中台登录有效，重新核对原表范围。';
   const scopes = {
     ANF: ['e4df136a99874a164cf5910e8f8921c9', 'ANF0S01'],
@@ -133,7 +133,7 @@
     };
     active = {requestId, close};
     window.addEventListener('pagehide', close);
-    deadline = setTimeout(() => stop('读取商品超过 15 分钟。请确认先锋登录有效，打开活动详情后重新读取。'), 900000);
+    deadline = setTimeout(() => stop('读取商品超过 15 分钟。请确认 Pioneer 登录有效，打开活动详情后重新读取。'), 900000);
     try {
       if (!await authorized(binding, signal)) return stop(denied);
       if (signal.aborted) return;

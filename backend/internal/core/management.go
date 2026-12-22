@@ -256,7 +256,18 @@ func (a *App) registerManagement() {
 		if e := tx.Order("id").Find(&rows).Error; e != nil {
 			return nil, e
 		}
-		return a.mgPage(r, p, "employees", rows)
+		page, err := a.mgPage(r, p, "employees", rows)
+		if err != nil {
+			return nil, err
+		}
+		if r.Header.Get("X-Ops-Employee-Metrics") == "authorization" {
+			snapshot, err := currentAuthorizedEmployees(tx)
+			if err != nil {
+				return nil, err
+			}
+			page.(map[string]any)["authorization_snapshot"] = snapshot
+		}
+		return page, nil
 	})
 	a.Auth("GET /api/core/v1/employees/{employee_id}/uac-registration", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if err := requireAdmin(tx, p); err != nil {

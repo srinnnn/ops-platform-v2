@@ -240,7 +240,7 @@ it.each(['metadata-missing','no-original','completed','view-only','no-download']
 });
 
 
-it.each([['rapido','UNKNOWN'],['columbia','UNKNOWN'],['rapido','FAILED'],['columbia','FAILED']] as const)('详情只补交原任务并读回原状态，不创建或重新执行：%s/%s',async(tool,state)=>{
+it.each([['rapido','FAILED'],['columbia','FAILED']] as const)('详情只补交原任务并读回原状态，不创建或重新执行：%s/%s',async(tool,state)=>{
   const selected={...shop,tool};
   const current={...task,...selected,operation:tool==='rapido'?'coupon':'web',parameters:{mode:'web'},execution_id:'same-execution',state};
   const fetcher=vi.fn(async(path:string,options?:RequestInit)=>{
@@ -271,7 +271,7 @@ it.each([['rapido','UNKNOWN'],['columbia','UNKNOWN'],['rapido','FAILED'],['colum
 });
 
 it.each(['task','execution','owner','brand'] as const)('详情补交拒绝返回其他%s，保持原任务',async wrong=>{
-  const current={...task,execution_id:'same-execution',state:'UNKNOWN'};
+  const current={...task,execution_id:'same-execution',state:'FAILED'};
   const other={...current,...({task:{task_id:'d'.repeat(32)},execution:{execution_id:'other'},owner:{employee_id:'other'},brand:{brand_id:'other'}}[wrong])};
   vi.stubGlobal('fetch',vi.fn(async(_path:string,options?:RequestInit)=>Response.json(options?.method==='POST'?other:current)));
   render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={actions} onDenied={vi.fn()} openTask={task.task_id} expectedExecution="same-execution"/>);
@@ -395,4 +395,19 @@ it('临时核权取消在途提交但保留文件预览，恢复同提交键且�
   expect(screen.getByRole('button',{name:'确认预览并复核'})).toBeTruthy();expect(keys).toHaveLength(1);
   fireEvent.submit(form);await waitFor(()=>expect(keys).toHaveLength(2));expect(keys[1]).toBe(keys[0]);
   await screen.findByRole('alert');expect(deny).toHaveBeenCalledTimes(1);
+});
+it.each(['rapido','columbia'] as const)('结果未知只读核实，不允许补交或采集 %s',async tool=>{
+  const current={...task,tool,operation:tool==='rapido'?'price':'web',execution_id:'same-execution',state:'UNKNOWN'};
+  const fetcher=vi.fn(async(_path:string,_options?:RequestInit)=>Response.json(current));vi.stubGlobal('fetch',fetcher);
+  render(<EnrolledReview shops={[{...shop,tool}]} employee={task.employee_id} actions={actions} onDenied={vi.fn()} openTask={task.task_id} expectedExecution={current.execution_id}/>);
+  await screen.findByText(/结果待确认/);
+  expect(screen.queryByRole('link')).toBeNull();expect(screen.queryByRole('button')).toBeNull();
+  expect(fetcher.mock.calls.map(([,opts])=>opts?.method)).toEqual(['GET']);
+});
+it('Rapido 上架前排队原单保留原三列表加工入口',async()=>{
+  const current={...generationTask,execution_id:'same-execution',state:'QUEUED'};
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(current)));
+  render(<EnrolledReview shops={[shop]} employee={task.employee_id} actions={generationActions} onDenied={vi.fn()} openTask={task.task_id} expectedExecution={current.execution_id}/>);
+  await screen.findByRole('button',{name:'按原三列表生成加工表'});
+  expect(screen.queryByRole('button',{name:'补交原任务资料'})).toBeNull();
 });

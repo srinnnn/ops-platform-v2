@@ -1,3 +1,4 @@
+import {currentCount,snapshotTime,type CurrentCount} from '../api/currentManagementCount';
 import GrantBatch from './GrantBatch';
 import DetailDrawer from './DetailDrawer';
 import EmployeeAccessDetail from './EmployeeAccessDetail';
@@ -90,6 +91,7 @@ function EntityManager({ kind, areaPresentation }: {
     const [detail,setDetail]=useState<{row:Row;button:HTMLButtonElement}>();
     const [directoryFilters, setDirectoryFilters] = useState(unfilteredDirectory);
     const [directoryRead, setDirectoryRead] = useState(false);
+    const [authorized,setAuthorized]=useState<CurrentCount|null>(null);
     const [name, setName] = useState(''), [status, setStatus] = useState('ACTIVE'), [reason, setReason] = useState(''), [appId, setAppId] = useState(''), [module, setModule] = useState('P1'), [actions, setActions] = useState('view'), [permissions, setPermissions] = useState<Row[]>([]), [superadmin, setSuperadmin] = useState(false);
     const mutation = useMutation();
     const generation = useRef(0);
@@ -104,10 +106,12 @@ function EntityManager({ kind, areaPresentation }: {
         try {
             const page: {
                 items: Row[];
+                authorization_snapshot?:unknown;
                 next_cursor?: string | null;
-            } = await coreList<Row>(def.path + (next ? '?cursor=' + enc(next) : ''), signal);
+            } = await coreList<Row>(def.path + (next ? '?cursor=' + enc(next) : ''), signal, employeeDirectory?{employeeAuthorizationMetrics:true}:{});
             if (current !== generation.current)
                 return;
+            if (employeeDirectory) setAuthorized(currentCount(page.authorization_snapshot,'authorized_employee_count'));
             setRows(previous => next ? [...previous, ...page.items] : page.items);
             setCursor(page.next_cursor || null);
             if (kind === 'employees') {
@@ -127,6 +131,7 @@ function EntityManager({ kind, areaPresentation }: {
         catch (e) {
             if (current === generation.current && (e as Error).name !== 'AbortError') {
                 setError(message(e as Failure));
+                setAuthorized(null);
                 const status = (e as Failure).status;
                 if (status === 401 || status === 403 || status === 404) {
                     setDirectoryRead(false);
@@ -267,7 +272,7 @@ function EntityManager({ kind, areaPresentation }: {
       <AdminAreaOverview title="员工账号概况" source="以 Core 员工主数据为准" metrics={[
         ['员工账号', directoryComplete ? rows.length : null, cursor ? '加载完整目录后统计' : '当前账号目录'],
         ['有效账号', directoryComplete ? rows.filter(row => row.status === 'ACTIVE').length : null, '按账号状态统计'],
-        ['已授权员工', null, '授权范围可按员工查询'], ['待处理授权', null, '暂无独立统计来源'],
+        ['已授权员工', authorized?.count ?? null, authorized?'当前授权人数 · '+snapshotTime(authorized):'当前授权人数暂不可用'], ['待处理授权', null, '申请流程尚未启用'],
       ]} notesTitle="权限管理原则" notesSource="现有权限模型" notes={[
         ['员工账号由管理员预先开通', '员工本人通过公司统一登录绑定预登记账号。'],
         ['按品牌和业务模块授权', '品牌成员关系与 P1–P4 模块权限分别管理。'],

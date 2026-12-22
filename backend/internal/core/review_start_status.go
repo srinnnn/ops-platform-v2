@@ -11,6 +11,10 @@ import (
 // Only the employee detail read projects launch availability. Never infer it from
 // producer JSON or disclose another execution's identity when the store is busy.
 func (a *App) projectReviewStart(db *gorm.DB, p Principal, binding serviceTaskBinding, detail map[string]any) {
+	if detail["execution_device"] == "browser" {
+		delete(detail, "start_status")
+		return
+	}
 	detail["start_status"] = "UNAVAILABLE"
 	if binding.ExecutionID == "" || binding.ExecutionID != detail["execution_id"] ||
 		!a.reviewScopeEnabled(binding.BrandID, binding.ApplicationID) || a.requirePortableReviewTrust(binding.BrandID, binding.ApplicationID) != nil ||
@@ -50,7 +54,11 @@ func (a *App) reviewStartStatus(db *gorm.DB, binding serviceTaskBinding, ex Exec
 	if !grant.ExpiresAt.After(now()) {
 		return "EXPIRED"
 	}
-	if checkReviewSessionLogin(db, grant) != nil {
+	if err := checkReviewSessionLogin(db, grant); err != nil {
+		var api *APIError
+		if errors.As(err, &api) && api.Code == "REVIEW_START_WINDOW_EXPIRED" {
+			return "EXPIRED"
+		}
 		return "UNAVAILABLE"
 	}
 	status := "AUTHORIZED"
@@ -90,6 +98,15 @@ func (a *App) readReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if _, err := a.reviewSessionExecution(tx, g); err != nil {
 		return nil, err
 	}
+	if r.URL.RawQuery != "" {
+		if err := requireBoundDeviceEmployee(tx, p); err != nil {
+			return nil, err
+		}
+		if err := a.checkChromeDispatch(tx, p.EmployeeID, ex.BrandID, bapeToolkitApp, task, id, nil); err != nil {
+			return nil, err
+		}
+		return a.readChromeAssignment(tx, r, g)
+	}
 	var binding serviceTaskBinding
 	if err := authorizationLookup(tx.Take(&binding, "id = ? AND execution_id = ?", bindingID(a.Config.SharedWorkload.ServiceID, task), id).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return nil, err
@@ -98,5 +115,9 @@ func (a *App) readReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if (ex.State == "QUEUED" || ex.State == "SCHEDULED") && ex.ResourceID == "" {
 		status = a.reviewStartStatus(tx, binding, ex)
 	}
-	return reviewStartResponse(map[string]any{"execution_id": id, "task_id": task, "start_status": status}), nil
+	out := map[string]any{"execution_id": id, "task_id": task, "start_status": status}
+	if status == "MANUAL" && a.checkChromeDispatch(tx, p.EmployeeID, ex.BrandID, bapeToolkitApp, task, id, nil) == nil {
+		out[chromeBapeScope] = true
+	}
+	return reviewStartResponse(out), nil
 }

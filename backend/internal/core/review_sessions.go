@@ -50,8 +50,8 @@ func reviewProofDigest(value string) string {
 func (a *App) registerReviewSessions() {
 	a.Auth("GET /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("POST /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
-	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
 	a.Auth("GET /api/core/v1/automation/my-review-starts/{execution_id}", a.readReviewStart)
+	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
 	a.Auth("POST /api/core/v1/automation/my-review-starts", a.approveReviewStart)
 	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/review-starts", a.pollReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-session-grants", a.approveReviewSession)
@@ -104,6 +104,9 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	}
 	ex, err := a.reviewSessionExecution(tx, g)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.denyLegacyBapePickup(tx, b.BrandID, b.ApplicationID, b.TaskID, p.EmployeeID); err != nil {
 		return nil, err
 	}
 	if ex.State != "QUEUED" || ex.ResourceID != "" {
@@ -208,6 +211,15 @@ func checkReviewSessionLogin(tx *gorm.DB, g reviewSessionGrant) error {
 	if !g.ExpiresAt.After(now()) {
 		return fail("UNAUTHENTICATED", 401)
 	}
+	if bapeScope(g.BrandID, g.ApplicationID) && strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+		in, err := reviewAssignment(tx, g)
+		if err != nil {
+			return err
+		}
+		if in.ScheduledReviews {
+			return checkScheduledStart(tx, g, in)
+		}
+	}
 	var session LoginSession
 	err := tx.Take(&session, "session_hash = ? AND employee_id = ?", g.LoginHash, g.EmployeeID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -261,11 +273,24 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if device.ID != "" && g.CredentialHash == nil {
-			if g.ApplicationID == bapeToolkitApp && !bapeDeviceReady(tx, device.ResourceID, false) {
-				return fail("REVIEW_DEVICE_OFFLINE", 409)
-			}
-			if err := authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true").Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+			chrome, err := chromeDevice(tx, device)
+			if err != nil {
 				return err
+			}
+			if chrome {
+				if err := checkChromePresence(tx, device.ResourceID); err != nil {
+					return err
+				}
+			} else {
+				q := tx.Where("key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true")
+				if g.ApplicationID == bapeToolkitApp {
+					q = q.Where("request_hash = ?", bapePresenceHash())
+				} else if g.ApplicationID != anfHcoToolkitApp {
+					q = q.Where("request_hash IN ?", []string{pilotPresenceHash(), bapePresenceHash()})
+				}
+				if err := authorizationLookup(q.Take(&IdempotencyRecord{}).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+					return err
+				}
 			}
 		}
 		ex, err := a.reviewSessionExecution(tx, g)
@@ -388,11 +413,34 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 	if err := checkReviewSessionLogin(tx, grant); err != nil {
 		return Principal{}, err
 	}
-	if _, err := a.reviewStartDevice(tx, grant); err != nil {
+	device, err := a.reviewStartDevice(tx, grant)
+	if err != nil {
 		return Principal{}, err
 	}
-	if _, err := a.reviewSessionExecution(tx, grant); err != nil {
+	ex, err := a.reviewSessionExecution(tx, grant)
+	if err != nil {
 		return Principal{}, err
+	}
+	scopes := map[string]bool{}
+	capability := chromeCapability(grant.BrandID, grant.ApplicationID)
+	if device.ID != "" && capability != "" {
+		chrome, err := chromeDevice(tx, device)
+		if err != nil {
+			return Principal{}, err
+		}
+		if chrome {
+			scopes[capability] = true
+		}
+	}
+	if scopes[capability] && ex.ResourceID == "" && ex.State == "QUEUED" &&
+		(pattern == "POST /api/core/v1/automation/resources/{resource_id}/claims" || pattern == "POST /api/core/v1/automation/resources/{resource_id}/heartbeats") {
+		if _, err := a.activeReviewDevice(tx, device, true); err != nil {
+			return Principal{}, err
+		}
+		if err := checkChromePresence(tx, device.ResourceID); err != nil {
+			return Principal{}, err
+		}
+		scopes["review.resume"] = true
 	}
 	if _, err := a.reviewAcceptanceSource(tx, grant); err != nil {
 		return Principal{}, err
@@ -403,5 +451,5 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		return Principal{}, err
 	}
 	return Principal{Kind: "resource", Subject: grant.ResourceID, EmployeeID: grant.EmployeeID,
-		ResourceID: grant.ResourceID, ResourceGeneration: 1, ReviewExecutionID: grant.ExecutionID}, nil
+		ResourceID: grant.ResourceID, ResourceGeneration: 1, ReviewExecutionID: grant.ExecutionID, Scopes: scopes}, nil
 }

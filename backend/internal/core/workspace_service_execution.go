@@ -409,14 +409,17 @@ func (a *App) reportWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 // real computation becomes UNKNOWN; it is never automatically run a second time.
 func (a *App) expireWorkspaceExecutions(db *gorm.DB) error {
 	var rows []Execution
-	if err := db.Where("source_application = ? AND kind = ? AND resource_id = ? AND brand_id = ?", "ops-p4-review", "SERVER_WORKER", "", columbiaSITBrand).Where("(state = ? AND lease_expires_at <= ?) OR (state = ? AND expires_at <= ?)", "RUNNING", now(), "QUEUED", now()).Order("id").Limit(100).Find(&rows).Error; err != nil {
+	if err := db.Where("source_application = ? AND resource_id = ? AND ((kind = ? AND brand_id = ?) OR (kind = ? AND brand_id IN ?))", "ops-p4-review", "", "SERVER_WORKER", columbiaSITBrand, browserReviewKind, []string{anfToolkitBrand, hcoToolkitBrand}).Where("(state = ? AND lease_expires_at <= ?) OR (state = ? AND expires_at <= ?)", "RUNNING", now(), "QUEUED", now()).Order("id").Limit(100).Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, ex := range rows {
-		if !workspaceServerExecution(ex) {
+		if !workspaceServerExecution(ex) && ex.Kind != browserReviewKind {
 			continue
 		}
 		state, code := "OUTCOME_UNKNOWN", "LEASE_EXPIRED"
+		if ex.Kind == browserReviewKind {
+			state = "FAILED"
+		}
 		if ex.State == "QUEUED" {
 			state, code = "EXPIRED", "EXECUTION_EXPIRED"
 		}

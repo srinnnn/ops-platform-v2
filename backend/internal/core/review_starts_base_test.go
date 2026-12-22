@@ -56,7 +56,7 @@ func (c startClient) poll(t *testing.T, proof string, want bool) map[string]any 
 	return out
 }
 func (c startClient) input(id, task string) reviewStart {
-	return reviewStart{c.device.ID, 1, c.brand, anfHcoToolkitApp, task, id}
+	return reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: c.brand, ApplicationID: anfHcoToolkitApp, TaskID: task, ExecutionID: id}
 }
 func TestReviewStartImmediateAndScheduled(t *testing.T) {
 	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
@@ -154,6 +154,7 @@ func TestReviewStartRejectsStaleAndCancelledWork(t *testing.T) {
 	}
 	replacement := portableTestProof(t)
 	c.poll(t, replacement, true)
+	assertRetiredReview(t, c, proof, id)
 	c.send(t, "POST", redeem, "", "", body, 404)
 	if err := c.a.DB.Model(&Resource{}).Where("id = ?", c.device.ResourceID).Update("generation", 2).Error; err != nil {
 		t.Fatal(err)

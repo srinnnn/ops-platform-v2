@@ -4,7 +4,7 @@ import {Link} from 'react-router-dom';
 import {dispatchLabel} from '../api/platformTasks';
 import {brandName, type Brand} from '../workspace/catalog';
 import type {DispatchSummaryView} from './DispatchSummary';
-import {useEmployeeActivity} from '../api/employeeActivity';
+import {partialActivityLabel,useEmployeeActivity} from '../api/employeeActivity';
 import {useBrandOutcomes} from '../api/brandOutcomes';
 import BusinessDetailFacts from './BusinessDetailFacts';
 import {completionRate,type OutcomeScope} from '../api/businessOutcomes';
@@ -72,17 +72,17 @@ export default function BrandOperations({summary, scope, application, brands, fi
   const outcomes=useBrandOutcomes(ids,scope,application);
   const activity=useEmployeeActivity(ids,scope,application);
   const covered=brands.filter(b=>activity?.rows?.get(b.brand_id)?.state==='AVAILABLE').length;
-  const activityCoverage=covered ? covered+' / '+brands.length+' 个品牌' :
+  const activityCoverage=brands.some(b=>activity?.rows?.get(b.brand_id)?.state==='PARTIAL') ? partialActivityLabel : covered ? covered+' / '+brands.length+' 个品牌' :
     activity?.error ?? (brands.some(b=>activity?.rows?.get(b.brand_id)?.state==='UNAVAILABLE')?'暂不可用':scope && brands.length && !activity?'正在读取…':'未接入');
   const observed=brands.flatMap(brand=>{
     const row=outcomes?.rows?.get(brand.brand_id);
-    return row?.state==='AVAILABLE' && row.total!==null && row.completed!==null ?
+    return row && (row.state==='AVAILABLE' || row.state==='PARTIAL') && row.total!==null && row.completed!==null ?
       [{id:brand.brand_id,name:brandName(brand),total:row.total,completed:row.completed}] : [];
   });
-  const damaged=brands.some(b=>outcomes?.rows?.get(b.brand_id)?.state==='UNAVAILABLE');
   const waiting=scope && !outcomes && brands.length>0;
-  const coverage=observed.length ? observed.length+' / '+brands.length+' 个品牌' :
-    outcomes?.error || damaged ? '暂不可用' : waiting ? '正在读取…' : '未接入';
+  const partial=brands.some(b=>outcomes?.rows?.get(b.brand_id)?.state==='PARTIAL');
+  const coverage=partial ? '部分覆盖，仅统计已接入业务' : observed.length ? observed.length+' / '+brands.length+' 个品牌' :
+    outcomes?.error ? '暂不可用' : waiting ? '正在读取…' : '未接入';
   const largest=observed.reduce((maximum,row)=>Math.max(maximum,row.total),1);
   const selection = detail && brands.find(brand => brand.brand_id === detail.id);
   const known = summary.total !== null && !summary.error;
@@ -100,7 +100,7 @@ export default function BrandOperations({summary, scope, application, brands, fi
               <rect x="120" y="14" rx="3" width={540*row.completed/largest} height="15"/>
             </g>)}
           </svg></div> : <div className="brand-ops-chart-empty">
-            <p>{outcomes?.error || (waiting ? '正在读取品牌任务数据…' : damaged ? '品牌任务数据暂时无法核实。' : '尚未接入可核验的品牌任务数据。')}</p>
+            <p>{outcomes?.error || (waiting ? '正在读取品牌任务数据…' : '尚未接入可核验的品牌任务数据。')}</p>
           </div>}
         </figure>
         {summary.error ? <p role="alert">{summary.error}</p>
@@ -113,14 +113,14 @@ export default function BrandOperations({summary, scope, application, brands, fi
           </tr></thead><tbody>{brands.map(brand => {
             const row=outcomes?.rows?.get(brand.brand_id);
             const active=activity?.rows?.get(brand.brand_id);
-            const values=row?.state==='AVAILABLE'?[row.total,completionRate(row),row.failed,row.unknown]:[];
+            const values=row && (row.state==='AVAILABLE'||row.state==='PARTIAL')?[row.total,completionRate(row),row.failed,row.unknown]:[];
             return (
             <tr key={brand.brand_id}>
               <th scope="row">{brandName(brand)}</th><td><span className="brand-ops-label" data-state={brand.status}>{statusNames[brand.status] ?? '状态待核实'}</span></td>
               {brandMetrics.map((metric,i)=>{
                 const value=metric==='活跃员工'?active?.active_employee_count:values[i];
                 return <td key={metric} aria-label={value==null?metric+((metric==='活跃员工'?active:row)?.state==='UNAVAILABLE'?'暂不可用':'未接入'):undefined}>
-                  {typeof value==='number'?format.format(value):value??'—'}</td>;
+                  {typeof value==='number'?format.format(value):value??'—'}{metric==='活跃员工' && active?.state==='PARTIAL' && <small>（部分覆盖）</small>}</td>;
               })}
               <td className="brand-ops-row-actions">
                 <button className="dw-button" type="button" aria-label={`下钻 ${brandName(brand)}`}
@@ -133,7 +133,7 @@ export default function BrandOperations({summary, scope, application, brands, fi
         </div>
       </div>
       <aside className="brand-ops-notes" aria-label="品牌数据说明">
-        <h3>品牌数据说明</h3><p>口径与数据覆盖</p>
+        <h3>品牌数据说明</h3><p>任务按创建日，活跃员工按业务活动日统计</p>
         <dl>
           <div><dt>正式启用品牌</dt><dd>{activeBrandCount === null ? '—' : format.format(activeBrandCount)}</dd></div>
           <div><dt>品牌任务事实覆盖</dt><dd>{coverage}</dd></div>

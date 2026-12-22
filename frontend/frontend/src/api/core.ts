@@ -7,6 +7,8 @@ export interface CoreOptions {
   idempotencyKey?: string;
   operationId?: string;
   auditManagementMetrics?: boolean;
+  employeeAuthorizationMetrics?: boolean;
+  businessActivityMetrics?: boolean;
 }
 export interface CorePage<T> { items: T[]; next_cursor: string | null }
 export type Outcome = 'NOT_APPLIED' | 'UNKNOWN';
@@ -71,6 +73,8 @@ export async function coreRequest<T>(path: string, options: CoreOptions = {}): P
   const method = (options.method || 'GET').toUpperCase();
   const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   const headers = new Headers();
+  if (options.employeeAuthorizationMetrics) headers.set('X-Ops-Employee-Metrics', 'authorization');
+  if (options.businessActivityMetrics) headers.set('X-Ops-Activity-Metrics', 'business');
   if (options.auditManagementMetrics) headers.set('X-Ops-Audit-Metrics', 'management');
   let body: BodyInit | undefined;
   if (options.body instanceof FormData || options.body instanceof Blob) body = options.body;
@@ -101,8 +105,8 @@ export async function coreRequest<T>(path: string, options: CoreOptions = {}): P
   return payload as T;
 }
 
-export async function coreList<T>(path: string, signal?: AbortSignal): Promise<CorePage<T>> {
-  const payload = await coreRequest<CorePage<T>>(path, { signal });
+export async function coreList<T>(path: string, signal?: AbortSignal, options: Pick<CoreOptions, 'employeeAuthorizationMetrics'> = {}): Promise<CorePage<T>> {
+  const payload = await coreRequest<CorePage<T>>(path, { ...options, signal });
   if (!payload || !Array.isArray(payload.items) || (payload.next_cursor !== null && typeof payload.next_cursor !== 'string')) throw new ApiError(200, 'INVALID_RESPONSE');
   return payload;
 }

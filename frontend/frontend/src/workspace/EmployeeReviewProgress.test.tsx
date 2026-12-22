@@ -1,15 +1,40 @@
 import {act,cleanup,render,screen} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
+import {browserRegistration} from '../api/anfBrowserJobs';
 import {EmployeeReviewProgress,reviewStep,pendingReviewResult,rememberReviewResult} from './EmployeeReviewProgress';
 
 vi.mock('../api/reviewCollections',()=>({readReviewCollection:vi.fn()}));
+vi.mock('../api/anfBrowserJobs',()=>({browserRegistration:vi.fn()}));
 vi.mock('./AnfReviewCollectionDetail',()=>({CollectionDetail:()=> <div>查看结果文件</div>}));
 const props={actorId:'owner',brandId:'ac21743329a6a4f80f7be4438c19c5ef',taskId:'task-012'};
 const item=(state:string)=>({state,review_outcome:'FAIL',collection:{state:'RUNNING',source_state:'AVAILABLE',
   phase:'PRODUCTS',products:{records:15,total:300}}} as ReviewCollection);
 afterEach(()=>{cleanup();sessionStorage.clear();vi.useRealTimers();vi.resetAllMocks();});
 
+it.each([['QUEUED','等待浏览器插件接单'],['WAITING_FOR_USER','Pioneer 工作台完成登录'],['INCOMPLETE','复查结论待核实'],['FAILED','执行失败']])('插件复查按实际状态展示 %s',async(state,label)=>{
+  vi.mocked(browserRegistration).mockResolvedValue('registered');
+  vi.mocked(readReviewCollection).mockResolvedValue({...item(state),execution_device:'browser',execution_id:'exec',
+    employee_id:props.actorId,brand_id:props.brandId,task_id:props.taskId});
+  await act(async()=>{render(<EmployeeReviewProgress {...props} expires={Date.now()-1}/>);});
+  expect(screen.getByRole('status').textContent).toContain(label);
+  expect(screen.queryByText(/员工机|核实店铺和电脑状态|重新查看进度/)).toBeNull();
+  expect(browserRegistration).toHaveBeenCalledTimes(state==='QUEUED'?1:0);
+});
+
+it('插件登记未完成、读取失败、确认已登记按进度轮询分别显示',async()=>{
+  vi.useFakeTimers();
+  vi.mocked(readReviewCollection).mockImplementation(async()=>({...item('QUEUED'),execution_device:'browser' as const,
+    employee_id:props.actorId,brand_id:props.brandId,task_id:props.taskId,execution_id:'exec'}));
+  vi.mocked(browserRegistration).mockResolvedValueOnce('missing').mockRejectedValueOnce(Error()).mockResolvedValue('registered');
+  await act(async()=>{render(<EmployeeReviewProgress {...props}/>);});
+  expect(screen.getByRole('status').textContent).toContain('核对自动执行登记');
+  expect(document.title).not.toContain('等待浏览器插件接单');
+  await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+  expect(screen.getByRole('status').textContent).toContain('暂时无法确认插件是否已登记');
+  await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+  expect(screen.getByRole('status').textContent).toContain('等待浏览器插件接单');
+});
 it('领取前不显示正在执行，归档完成后显示真实差异并停止读取',async()=>{
   vi.useFakeTimers();
   const read=vi.mocked(readReviewCollection).mockResolvedValueOnce(item('QUEUED')).mockResolvedValueOnce(item('RUNNING'))
@@ -62,6 +87,19 @@ it('手动确认码兑换期结束后仍按服务端有效授权轮询同店排�
   expect(screen.getByRole('status').textContent).toContain('同店有任务占用');
   await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
   expect(screen.getByRole('status').textContent).toBe('员工机已领取');
+});
+it('员工机等登录不因兑换期限停止轮询，完成后关闭恢复入口',async()=>{
+  vi.useFakeTimers();
+  const task={...item('QUEUED'),employee_id:props.actorId,brand_id:props.brandId,task_id:props.taskId,execution_id:'exec',start_status:'MANUAL' as const};
+  task.collection.state='WAITING_LOGIN';
+  vi.mocked(readReviewCollection).mockResolvedValueOnce(task).mockResolvedValue(item('COMPLETED'));
+  await act(async()=>{render(<EmployeeReviewProgress {...props} expires={Date.now()-1}/>);});
+  expect(screen.getByRole('status').textContent).toContain('商家页面完成登录');
+  expect(screen.getByRole('button',{name:'核实店铺和电脑状态'})).toBeTruthy();
+  expect(screen.queryByText('重新查看进度')).toBeNull();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+  expect(screen.getByText('查看结果文件')).toBeTruthy();
+  expect(screen.queryByText('核实店铺和电脑状态')).toBeNull();
 });
 it('登录只恢复站内结果地址，不保留其他参数',()=>{
   const search='?brand_id='+props.brandId+'&task_id='+props.taskId;

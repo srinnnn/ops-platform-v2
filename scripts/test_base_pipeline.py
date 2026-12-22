@@ -1,5 +1,6 @@
 """Guard the base CI entrypoint and preserve historical checks explicitly."""
 from pathlib import Path
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +20,15 @@ class BasePipelineContractTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.legacy_functions",workflow)
         self.assertIn('run: bash tests/system/run-linux.sh',workflow)
 
+    def test_default_pipeline_does_not_require_afhco_receipts(self):
+        source = (ROOT / ".github/workflows/migration.yml").read_text(encoding="utf-8")
+        for marker in ("acceptance_ci.py", "governance/afhco-acceptance", "acceptance/afhco/"):
+            self.assertNotIn(marker, source)
+
+    def test_retired_evidence_directory_stays_out_of_git(self):
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "acceptance/afhco"], cwd=ROOT)
+        self.assertFalse(tracked, "Keep AF/HCO evidence outside Git.")
+
     def test_core_base_checks_are_not_empty_or_packaging_substitutes(self):
         script=(ROOT/'scripts/ci-target.sh').read_text(encoding='utf-8')
         self.assertIn('bash backend/scripts/verify-company-base.sh',script)
@@ -29,6 +39,15 @@ class BasePipelineContractTests(unittest.TestCase):
         self.assertIn('go run -mod=readonly ./cmd/openapi',script)
         self.assertIn('if [[ "$scope" == --legacy ]]; then',script)
         self.assertIn('node --test frontend/modules/p2-image/tests/test_core_csrf.cjs',script)
+
+    def test_portal_build_includes_public_assets_in_both_local_contexts(self):
+        staging = (ROOT / 'scripts/base-system.sh').read_text(encoding='utf-8')
+        dockerfile = (ROOT / 'frontend/Dockerfile.local').read_text(encoding='utf-8')
+        allowed = (ROOT / 'frontend/Dockerfile.local.dockerignore').read_text(encoding='utf-8').splitlines()
+        self.assertIn('git archive HEAD:frontend/frontend public | tar -x -C "$run/portal/frontend"', staging)
+        self.assertIn('!frontend/public/', allowed)
+        self.assertIn('!frontend/public/**', allowed)
+        self.assertLess(dockerfile.index('COPY frontend/public ./public'), dockerfile.index('pnpm build'))
 
     def test_independent_system_smoke_stays_isolated(self):
         script=(ROOT/'scripts/base-system.sh').read_text(encoding='utf-8')

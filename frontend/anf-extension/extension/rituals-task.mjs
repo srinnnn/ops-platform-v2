@@ -55,15 +55,16 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
   }
   if(job.phase==='catalog'||job.phase==='login'){
     if(!await browser.permissions.contains(ritualsSites))return pause();
-    // A 403 is not a request to scan again. Wait for a different document
-    // before making any further merchant requests.
+    // Never poll a denied page. A reload cannot shorten the server's waiting period.
     if(job.deniedPage){
       await checkpoint();
-      const {tabId,documentId,channel}=job.deniedPage;
-      const tabs=await browser.tabs.query({url:ritualsSites.origins[channel==='mini_program'?0:1]});
-      if(tabs.some(tab=>tab.id===tabId)){
-        const frames=await browser.scripting.executeScript({target:{tabId,frameIds:[0]},world:'ISOLATED',func:()=>true});
-        if(!frames?.[0]?.documentId||frames[0].documentId===documentId)return;
+      for(const {tabId,documentId,channel,retryAt} of [job.deniedPage,job.deniedPage.otherPage].filter(Boolean)){
+        if(retryAt&&Date.now()<retryAt)return;
+        const tabs=await browser.tabs.query({url:ritualsSites.origins[channel==='mini_program'?0:1]});
+        if(tabs.some(tab=>tab.id===tabId)){
+          const frames=await browser.scripting.executeScript({target:{tabId,frameIds:[0]},world:'ISOLATED',func:()=>true});
+          if(!frames?.[0]?.documentId||frames[0].documentId===documentId)return;
+        }
       }
       await update({deniedPage:null});
     }
@@ -109,9 +110,12 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       if(job.phase==='catalog'&&job.capture&&error.ritualsRecovery==='REVIEW_ALREADY_STARTED')
         return update({phase:'upload',closed:true});
       if(!['catalog','login'].includes(job.phase))throw error;
-      if(error.code==='ACCESS'){
-        check(Number.isInteger(error.tabId)&&error.documentId);
-        await update({deniedPage:{tabId:error.tabId,documentId:error.documentId,channel:error.channel}});
+      if(['ACCESS','LIMIT','CAPACITY'].includes(error.code)){
+        const hold=({tabId,documentId,channel,code,retryAt})=>{
+          check(Number.isInteger(tabId)&&documentId&&['mini_program','wechat_shop'].includes(channel));
+          return {tabId,documentId,channel,reason:code,retryAt:Number.isFinite(retryAt)?retryAt:null};
+        };
+        await update({deniedPage:{...hold(error),otherPage:error.otherPage?hold(error.otherPage):null}});
       }else if(!['LOGIN','SHOP','PERMISSION'].includes(error.code))throw error;
       return pause();
     }finally{await source?.dispose();}

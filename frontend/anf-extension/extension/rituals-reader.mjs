@@ -1,6 +1,9 @@
 import {ritualsPage} from './rituals-page.mjs';
 
 const mini='mini_program',wechat='wechat_shop';
+// Local ceiling, not a merchant quota. All WeChat requests, including
+// identity and rechecks, run serially with a gap after the previous response.
+const minGap=1000, maxGap=3000, captureWindow=600000;
 const pages={
   [mini]:['https://weisas-admin.baozun.com',/^\/newframe\/#\/commodity\/(?:commoditylibrary|price)(?:\?|$)/],
   [wechat]:['https://store.weixin.qq.com',/^\/shop\/goods\/list(?:[?#]|$)/]
@@ -21,7 +24,7 @@ function unique(rows,key){
   return found;
 }
 
-async function bind(browser,channel,expected,guard,tick){
+async function bind(browser,channel,expected,guard,tick,windowFor){
   const [origin,path]=pages[channel];
   const grant={origins:[origin+'/*'],permissions:['scripting']};
   async function permit(){
@@ -35,27 +38,44 @@ async function bind(browser,channel,expected,guard,tick){
     tab.url?.startsWith(origin+'/')&&path.test(tab.url.slice(origin.length)));
   if(!tabs.length)fail('LOGIN');
   const matches=[];
+  let delay=minGap;
   for(const tab of tabs){
     let documentId;
     const call=async(action,args={})=>{
+      const stop=(code,retryAt=null)=>{throw Object.assign(Error(code),{code,channel,tabId:tab.id,documentId,retryAt});};
+      if(channel===wechat){
+        if(documentId&&delay>=windowFor(stop))stop('CAPACITY');
+        await new Promise(resolve=>setTimeout(resolve,delay));
+      }
       await tick();
       await permit();
       const target={tabId:tab.id,...(documentId?{documentIds:[documentId]}:{frameIds:[0]})};
       let frames;
+      const started=performance.now();
       try{
         frames=await browser.scripting.executeScript({
           target,world:channel===mini?'MAIN':'ISOLATED',func:ritualsPage,args:[channel,action,args]
         });
       }catch{fail('LOGIN');}
-      await permit();
       const frame=frames?.[0];
       if(frames?.length!==1||frame?.frameId!==0||!frame.documentId||
          documentId&&documentId!==frame.documentId||!frame.result)fail('LOGIN');
       documentId=frame.documentId;
+      // Even if the other channel stopped in flight, retain the merchant's refusal.
       const {data,error}=frame.result;
-      if(error==='ACCESS')throw Object.assign(Error('ACCESS'),{code:'ACCESS',channel,tabId:tab.id,documentId});
+      if(error==='LIMIT')stop('LIMIT',frame.result.retryAt);
+      if(error==='ACCESS')stop('ACCESS',frame.result.retryAt);
+      if(channel===wechat){
+        delay=Math.min(maxGap,minGap+Math.ceil(Math.max(0,performance.now()-started)));
+        windowFor(stop);
+      }
+      await permit();
       if(error)fail(['LOGIN','SHOP'].includes(error)?error:'INVALID');
       check(data);
+      if(channel===wechat&&action==='products'&&args.page===1&&Number.isSafeInteger(data.total)){
+        // Two list passes and one detail read per product must fit the existing evidence lifetime.
+        if((data.total+2*Math.ceil(data.total/20)+3)*minGap>=windowFor(stop))stop('CAPACITY');
+      }
       return data;
     };
     const initial=await call('identity');
@@ -165,10 +185,11 @@ async function collect(channel,source,codes){
     }
   }else{
     const scope=new Set(codes);
-    data.details=await grouped([...all.values()],async({id,quotes})=>{
+    data.details=[];
+    for(const {id,quotes} of all.values()){
       const records=await source.call('details',{id,quotes:quotes.map(({sku_id,snapshot})=>({sku_id,snapshot}))});
-      return {requested_id:id,rows:records};
-    });
+      data.details.push({requested_id:id,rows:records});
+    }
     plan.details=details;
     for(const [batch,{requested_id,rows:records}] of data.details.entries()){
       const pid=String(requested_id),{quotes}=all.get(pid);
@@ -236,9 +257,31 @@ export async function readRituals({browser,task,checkpoint,signal}){
   const channels=[mini,wechat],start=Date.now();
   let disposed=false,used=false,last=0,pending,renewal;
   const dispose=()=>{disposed=true;pending=null;};
+  let expired,interrupted;
+  const windowFor=stop=>{
+    expired=stop;
+    return captureWindow-(Date.now()-start);
+  };
+  async function together(jobs){
+    const settled=await Promise.allSettled(jobs.map(job=>job.catch(error=>{
+      interrupted??=error;
+      throw error;
+    })));
+    if(interrupted){
+      const holds=settled.filter(r=>r.status==='rejected'&&['LIMIT','ACCESS','CAPACITY'].includes(r.reason?.code))
+        .map(r=>r.reason);
+      const primary=holds.find(e=>e.channel===wechat)??holds[0];
+      if(!primary)throw interrupted;
+      primary.otherPage=holds.find(e=>e.channel!==primary.channel);
+      throw primary;
+    }
+    return settled.map(r=>r.value);
+  }
   const guard=()=>{
     if(signal?.aborted)fail('LOGIN');
-    check(!disposed&&Date.now()-start<=600000&&task.task_id===task_id&&task.standard_sha256===standard_sha256&&
+    if(interrupted)throw interrupted;
+    if(!disposed&&expired&&Date.now()-start>=captureWindow)expired('CAPACITY');
+    check(!disposed&&Date.now()-start<=captureWindow&&task.task_id===task_id&&task.standard_sha256===standard_sha256&&
       task.confirmation_sha256===confirmation_sha256&&task.execution_id===execution_id&&same(task.codes,codes)&&
       same(task.channel_shops,shops));
   };
@@ -252,12 +295,12 @@ export async function readRituals({browser,task,checkpoint,signal}){
   };
   try{
     await tick(true);
-    const sources=await Promise.all(channels.map(channel=>bind(browser,channel,shops[channel],guard,tick)));
+    const sources=await together(channels.map(channel=>bind(browser,channel,shops[channel],guard,tick,windowFor)));
     await tick(true);
-    pending=await Promise.all(channels.map((channel,i)=>collect(channel,sources[i],codes)));
+    pending=await together(channels.map((channel,i)=>collect(channel,sources[i],codes)));
     const verify=async()=>{
       await tick(true);
-      await Promise.all(sources.map(source=>source.verify()));
+      await together(sources.map(source=>source.verify()));
       guard();
     };
     await verify();

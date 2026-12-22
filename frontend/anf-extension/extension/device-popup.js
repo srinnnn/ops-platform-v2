@@ -38,6 +38,8 @@ function show(view,changed=false) {
   [byId('title').textContent, byId('detail').textContent] = copy[view.state];
   const phase = (view.rituals && ({
     redeem:'正在核对本次新品核价授权。',catalog:'正在核对小程序和微信小店的商品及规格。',
+    limited:'微信小店已限制请求，核价暂停。请勿反复刷新或扫码。平台允许后再打开原店商品列表，系统会核实等待时间。',
+    oversized:'微信小店商品数量超出本次核价时限，已暂停。请联系管理员核实批量读取方式，不要重复提交。',
     mallAccess:'小程序商城拒绝了插件读取，核价已暂停。请联系管理员核实读取权限后重新打开商品列表。',
     access:'微信小店拒绝了插件读取，核价已暂停。无需重复扫码，请联系管理员核实读取权限后重新打开商品列表。',
     login:'请核对两个网站的插件授权，登录原店铺并保留小程序商城、微信小店商品列表页。核实后自动继续。',

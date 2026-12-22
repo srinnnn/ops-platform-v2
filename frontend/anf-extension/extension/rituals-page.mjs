@@ -38,7 +38,11 @@ export async function ritualsPage(channel, action, args) {
       signal:AbortSignal.timeout(20000),
       ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
     });
-    if(reply.status===403)throw Error('ACCESS');
+    if(reply.status===429||reply.status===403){
+      const header=reply.headers?.get('Retry-After')?.trim()||'';
+      const until=/^\d+$/.test(header)?Date.now()+Number(header)*1000:Date.parse(header);
+      throw Object.assign(Error(reply.status===429?'LIMIT':'ACCESS'),{retryAt:Number.isFinite(until)?until:null});
+    }
     if(reply.status===401)login();
     check(reply.ok);
     return reply.json();
@@ -93,7 +97,8 @@ export async function ritualsPage(channel, action, args) {
     if(!current())login();
     return {data};
   }catch(error){
-    if(error?.message==='ACCESS')return {error:'ACCESS'};
+    if(error?.message==='LIMIT')return {error:'LIMIT',retryAt:error.retryAt};
+    if(error?.message==='ACCESS')return {error:'ACCESS',retryAt:error.retryAt??null};
     return {error:error?.message==='SHOP'?'SHOP':error?.message==='LOGIN'||error?.name==='AbortError'||
       error?.name==='TimeoutError'||error instanceof TypeError?'LOGIN':'INVALID'};
   }

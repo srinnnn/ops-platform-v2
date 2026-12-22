@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+import {mock,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
@@ -14,7 +14,16 @@ const expected=code=>error=>error.code===code&&error.message===code;
 
 // Execute the actual serialized page function without access to the test's
 // globals. Neither realm has a network connection or any real merchant data.
+const realTimeout=globalThis.setTimeout;
+let gaps=[],simulated=0;
+mock.method(performance,'now',()=>simulated);
+mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+  if(ms<1000||ms>3000)return realTimeout(fn,ms,...args);
+  gaps.push(ms);
+  queueMicrotask(()=>fn(...args));
+});
 function fixture(options={}){
+  gaps=[];
   const task={task_id:'a'.repeat(32),execution_id:'ex-1',codes:['000001'],
     standard_sha256:'b'.repeat(64),confirmation_sha256:'c'.repeat(64),
     channel_shops:{mini_program:'9911',wechat_shop:wx}};
@@ -56,7 +65,9 @@ function fixture(options={}){
     assert.equal(init.credentials,'same-origin');
     assert.equal(init.redirect,'error');
     assert.equal(init.cache,'no-store');
-    if(options.denied)return {status:403};
+    if(options.limit&&(options.race||path.includes('getProductSkusPreview')))
+      return {status:429,headers:{get:key=>key==='Retry-After'?options.limit:null}};
+    if(options.denied)return {status:403,headers:{get:()=>options.retry}};
     if(options.loggedOut)return {status:401};
     if(path==='/shop-faas/mmecnodelogin/session/getShopSwitchList?token=&lang=zh_CN'){
       assert.equal(init.method,'GET');
@@ -88,6 +99,13 @@ function fixture(options={}){
       [{url:site,id,status:'complete'}]:[])},
     scripting:{executeScript:async({args,world,target,func})=>{
       const i=target.tabId;
+      if(i){
+        options.active=(options.active??0)+1;
+        options.maximum=Math.max(options.maximum??0,options.active);
+        options.starts??=[];
+        options.starts.push(gaps.length);
+        simulated+=options.latencies?.shift()??0;
+      }
       assert.equal(world,i?'ISOLATED':'MAIN');
       const documentId='doc'+i;
       if(target.documentIds)assert.deepEqual(target.documentIds,[documentId]);
@@ -96,14 +114,67 @@ function fixture(options={}){
       pageCalls.push([args[0],args[1],args[2]?.page]);
       const realm={location:{href:sites[i]},AbortSignal,args,...(i?{fetch}:{g_app:{_models:models}})};
       const result=await runInNewContext('('+func.toString()+')(...args)',realm);
+      if(options.race&&args[1]==='identity'){
+        if(!i)result.error=options.mallDenied?'ACCESS':'LOGIN';
+        else await new Promise(resolve=>realTimeout(resolve,5));
+      }
       if(options.extra&&args[1]==='products')result.data.rows[0].unrequested='unexpected';
       if(options.revokeDuringRead&&args[1]==='details')options.revoked=true;
+      if(i)options.active--;
       return [{frameId:0,documentId:options.moved?'changed':documentId,result:structuredClone(result)}];
     }}
   };
   return {task,pageCalls,actions,abort:()=>controller.abort(),checks:()=>checks,
     run:()=>readRituals({browser,task,signal:controller.signal,checkpoint:async()=>{checks++;}})};
 }
+
+test('微信身份、两轮分页、逐件规格和最终复核均串行，逐次至少等待一秒',async()=>{
+  const options={wechatCount:21},f=fixture(options),reader=await f.run();
+  await reader.select(fields(reader.index));
+  const calls=f.pageCalls.filter(([ch])=>ch==='wechat_shop');
+  assert.equal(calls.filter(([,action])=>action==='details').length,21);
+  assert.equal(calls.filter(([,action])=>action==='products').length,4);
+  assert.equal(options.maximum,1);
+  assert.deepEqual(options.starts,Array.from({length:calls.length},(_,i)=>i+1));
+  assert.equal(gaps.length,calls.length);
+});
+test('等待时间随上一条响应耗时增加，介于一秒和三秒之间',async()=>{
+  const f=fixture({latencies:[210,1380,2700,0,80]});
+  const reader=await f.run();await reader.select(fields(reader.index));
+  assert.deepEqual(gaps.slice(0,6),[1000,1210,2380,3000,1000,1080]);
+});
+test('真实耗时超出证据有效期时暂停而不自动从头重读',async t=>{
+  const f=fixture(),reader=await f.run();
+  const later=Date.now()+601000;
+  t.mock.method(Date,'now',()=>later);
+  await assert.rejects(reader.select(fields(reader.index)),expected('CAPACITY'));
+});
+test('微信规格限流后立即停读，保留平台指定的等待期限，不提交部分结果',async()=>{
+  for(const limit of ['120',new Date(Date.now()+300000).toUTCString(),'unknown']){
+    const f=fixture({wechatCount:6,limit}),before=Date.now();
+    await assert.rejects(f.run(),err=>err.code==='LIMIT'&&
+      (limit==='unknown'?err.retryAt===null:limit==='120'?err.retryAt>=before+120000:err.retryAt===Date.parse(limit)));
+    assert.equal(f.actions.filter(a=>a==='details').length,1);
+  }
+});
+test('另一渠道中断时保留在途微信限流和拒绝访问的等待期限',async()=>{
+  for(const options of [{limit:'300',race:true},{denied:true,retry:'300'}]){
+    const f=fixture(options),before=Date.now();
+    await assert.rejects(f.run(),err=>err.code===(options.denied?'ACCESS':'LIMIT')&&err.retryAt>=before+300000);
+    assert.equal(f.actions.filter(a=>a==='details').length,0);
+  }
+});
+test('两站同时拒绝时保留微信等待期限和小程序原页',async()=>{
+  const before=Date.now(),f=fixture({race:true,mallDenied:true,denied:true,retry:'300'});
+  await assert.rejects(f.run(),err=>err.code==='ACCESS'&&err.channel==='wechat_shop'&&err.retryAt>=before+300000&&
+    err.otherPage?.code==='ACCESS'&&err.otherPage.channel==='mini_program');
+});
+test('预估超过十分钟有效期时只读微信首屏，不反复扫全店',async()=>{
+  const f=fixture({wechatCount:600});
+  await assert.rejects(f.run(),expected('CAPACITY'));
+  assert.equal(f.pageCalls.filter(([ch,a])=>ch==='wechat_shop'&&a==='products').length,1);
+  assert.equal(f.actions.filter(a=>a==='details').length,0);
+});
 
 test('双渠道先提交无价目录，再仅按原款号和中台计划回传名称及售价',async()=>{
   const f=fixture({miniCount:101,wechatCount:21});

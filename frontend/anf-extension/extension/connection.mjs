@@ -130,7 +130,10 @@ export function connection({ coupon, enableBape=false, enableRituals=false, forg
       ...(record?.mode==='active' && (job ? job.bape || job===record.bapeJob : !denied && record.doneBape)?{bape:true}:{}),
       ...(record?.mode==='active' && (job ? job.rituals || job===record.ritualsJob :
         denied ? record.ritualsDenied : record.doneRituals)?{rituals:true}:{}),
-      coupon: record?.mode==='active' ? (job?.deniedPage?(job.deniedPage.channel==='mini_program'?'mallAccess':'access'):job?.phase ?? (denied?'rapidoDenied':record.done)) : undefined,
+      coupon: record?.mode==='active' ? (job?.deniedPage ? (
+        job.deniedPage.reason==='LIMIT'?'limited':job.deniedPage.reason==='CAPACITY'?'oversized':
+          job.deniedPage.channel==='mini_program'?'mallAccess':'access'
+      ) : job?.phase ?? (denied?'rapidoDenied':record.done)) : undefined,
       mode: record?.mode ?? 'empty', name: record?.name,
       pending: record?.redeemPending === true, scheduled: registration.test(record?.binding?.device_bearer),
       expires: record?.binding?.expires_at, heartbeat: last?.heartbeat, handle: record?.handle };

@@ -23,8 +23,8 @@ function scenario(options={}){
   const file={file_id:'report',size:255,sha256:'7'.repeat(64)};
   const resultHash='4'.repeat(64);
   const base={task_id:task.task_id,standard_sha256:source.standard_sha256};
-  const browser={tabs:{query:async()=>[{id:17}]},scripting:{
-    executeScript:async()=>[{documentId:options.documentId}]},permissions:{contains:async value=>{assert.deepEqual(value,ritualsSites);return !options.revoked;}}};
+  const browser={tabs:{query:async()=>[{id:17},{id:18}]},scripting:{
+    executeScript:async({target})=>[{documentId:target.tabId===18?options.mallPage:options.documentId}]},permissions:{contains:async value=>{assert.deepEqual(value,ritualsSites);return !options.revoked;}}};
   const request=async(path,body,token,signal,headers)=>{
     calls.push(path.split('/').at(-1));
     if(path.endsWith('/review-starts')){
@@ -92,7 +92,10 @@ function scenario(options={}){
   };
   async function readRituals(){
     assert.ok(!options.revoked);
-    if(options.forbidden)throw Object.assign(Error(),{code:'ACCESS',channel:'wechat_shop',tabId:17,documentId:options.documentId});
+    if(options.limited)throw Object.assign(Error(),{code:'LIMIT',channel:'wechat_shop',tabId:17,
+      documentId:options.documentId,retryAt:Date.now()+120000});
+    if(options.forbidden)throw Object.assign(Error(),{code:'ACCESS',channel:'wechat_shop',tabId:17,documentId:options.documentId,
+      otherPage:options.mallPage?{code:'ACCESS',channel:'mini_program',tabId:18,documentId:options.mallPage}:null});
     if(options.login)throw Object.assign(Error(),{code:'LOGIN'});
     const captures=[{channel:'mini_program',n:plans.length},{channel:'wechat_shop',n:plans.length}];
     return {index:{...base,format:'rituals-source-index-v1',captures},select:async()=>({...base,captures}),dispose(){}};
@@ -106,6 +109,24 @@ test('Rituals 独立领取并按服务器核价结果签收，有价差也关闭
   const s=scenario();assert.equal(await s.step(),'completed');
   assert.deepEqual(s.events,['RUNNING','UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED']);
   assert.equal(s.posts.length,1);assert.equal(s.saved(),null);
+});
+test('两站拒绝只恢复一站时不重读任何商家页面',async()=>{
+  const options={forbidden:true,documentId:'shop',mallPage:'mall'},s=scenario(options);
+  await s.step();options.forbidden=false;
+  options.documentId='shop2';await s.step();
+  assert.equal(s.calls.filter(c=>c==='input').length,1);
+  options.mallPage='mall2';assert.equal(await s.step(),'completed');
+});
+test('限流后保留中台续租，页面重开也不会提前请求',async()=>{
+  const options={limited:true,documentId:'original'},s=scenario(options);
+  await s.step();assert.equal(s.saved().deniedPage.reason,'LIMIT');
+  options.limited=false; options.documentId='reopened';
+  const at=s.calls.length;
+  await s.step();
+  assert.ok(s.calls.slice(at).includes('lease-renewals'));
+  assert.ok(!s.calls.slice(at).includes('input'));assert.equal(s.posts.length,0);
+  s.saved().deniedPage.retryAt=Date.now()-1;
+  assert.equal(await s.step(),'completed');assert.equal(s.posts.length,1);
 });
 test('微信拒绝读取后暂停，原页面不反复请求，权限恢复且页面更新后续跑',async()=>{
   const options={forbidden:true,documentId:'original'},s=scenario(options);

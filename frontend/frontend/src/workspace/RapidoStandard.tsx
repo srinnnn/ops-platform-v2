@@ -45,7 +45,7 @@ const uncertain='确认结果待核实，请先核对当前版本，暂勿重复
 const message=(e:unknown,fallback:string)=>e instanceof StandardError ? e.message : fallback;
 const denied=(e:unknown)=>e instanceof StandardError && [401,403].includes(e.status);
 
-type StandardProps={mode:StandardMode;buffer?:PromotionBuffer;children:(scopedDraft?:PromotionBuffer)=>ReactNode};
+type StandardProps={mode:StandardMode;buffer?:PromotionBuffer;children:(scopedDraft?:PromotionBuffer,onDenied?:(message:string)=>void)=>ReactNode};
 export default function RapidoStandard({mode,children,live,buffer}:StandardProps & {live?:boolean}) {
   const forget=useCallback(()=>{if(buffer)buffer.current=undefined;},[buffer]);
   return <section className="rp-promotion rp-standard dw-surface" aria-label="常规促销复查标准">
@@ -211,7 +211,7 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
     </>}
     {!preview&&!blocked&&<details open={!!activity&&!!buffer?.current}>
       <summary>手工预览草稿（不保存为确认版本）</summary>
-      {children(activity?buffer??localDraft:undefined)}
+      {children(activity?buffer??localDraft:undefined,onDenied)}
     </details>}
   </>;
 }

@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {previewPromotion, rapidoBrand, type Draft, type Promotion, type PromotionBuffer} from './rapidoPromotionApi';
+import {previewPromotion, PreviewAccessDenied, rapidoBrand, type Draft, type Promotion, type PromotionBuffer} from './rapidoPromotionApi';
 import {configurationText,confirmVersion,localTime,optionKey,readVersion,versions,UncertainConfirmation,type Version} from './rapidoVersions';
 import './rapido-promotion.css';
 import RapidoStandard, {StandardSettings} from './RapidoStandard';
@@ -41,12 +41,12 @@ type ManualProps={buffer?:PromotionBuffer;revision:number;simulation?:boolean};
 export default function RapidoPromotion({standardMode,live,...props}:ManualProps & {standardMode?:StandardMode;live?:boolean}) {
   return standardMode
     ? <RapidoStandard mode={standardMode} live={live} buffer={props.buffer}>
-        {scopedDraft=><ManualPromotion {...props} buffer={scopedDraft??props.buffer}/>}
+        {(scopedDraft,onDenied)=><ManualPromotion {...props} buffer={scopedDraft??props.buffer} onDenied={onDenied}/>}
       </RapidoStandard>
     : <ManualPromotion {...props}/>;
 }
 
-function ManualPromotion({buffer,revision,simulation=false}:ManualProps) {
+function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps & {onDenied?:(reason:string)=>void}) {
   const [fields,setFields]=useState<Inputs>(()=>buffer?.current?.revision===revision ? buffer.current : blank(revision));
   const {kind,scope}=fields;
   const [draft,setDraft]=useState<Draft>();
@@ -165,8 +165,13 @@ function ManualPromotion({buffer,revision,simulation=false}:ManualProps) {
       const result=await previewPromotion(input,controller.signal);
       if (!controller.signal.aborted) setDraft(result);
     } catch (err) {
-      if (!controller.signal.aborted)
-        setError(err instanceof Error && !(err instanceof TypeError) ? err.message : '未能连接预览服务，请重新预览。');
+      if (controller.signal.aborted)return;
+      if(err instanceof PreviewAccessDenied){
+        if(buffer)buffer.current=undefined;
+        if(onDenied)return onDenied(err.message);
+        setFields(blank(revision));setFormKey(n=>n+1);
+      }
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : '未能连接预览服务，请重新预览。');
     } finally {
       if (pending.current===controller) {pending.current=null;setBusy(false);}
     }

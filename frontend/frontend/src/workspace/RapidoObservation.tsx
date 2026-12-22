@@ -210,18 +210,18 @@ function Review({mode,label,activity,onDenied,onRead}:{
   const [result,setResult]=useState<Observation|string>();
   const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
-    if(result!==disconnected||!window.BroadcastChannel)return;
-    const channel=new BroadcastChannel('rapido-reader');
-    channel.onmessage=event=>{
-      if(event.data!=='ready')return;
-      channel.close();
+    const controller=new AbortController();
+    const channel=activity&&mode==='LOCAL'&&window.BroadcastChannel?new BroadcastChannel('rapido-reader'):null;
+    let ready=false,waiting=false;
+    function resume(){
+      if(!waiting||!ready||controller.signal.aborted)return;
+      waiting=false;
       setResult(undefined);
       setAttempt(n=>n+1);
+    }
+    if(channel)channel.onmessage=event=>{
+      if(event.data==='ready'){ready=true;resume();}
     };
-    return ()=>channel.close();
-  },[result]);
-  useEffect(()=>{
-    const controller=new AbortController();
     const timer=window.setTimeout(()=>{
       controller.abort();
       setResult(activity&&mode?'本次取数超时，无法复查。'+recovery(mode):'读取'+label+'超时，请稍后重新打开复查工作台。');
@@ -229,13 +229,15 @@ function Review({mode,label,activity,onDenied,onRead}:{
     readReport(controller.signal,mode,activity).then(value=>{
       if(controller.signal.aborted)return;
       if(typeof value!=='string')onRead?.(value);
+      waiting=value===disconnected;
       setResult(value);
+      resume();
     }).catch(error=>{
       if(controller.signal.aborted)return;
       if(error instanceof StandardError){(onDenied??setResult)(error.message);return;}
       setResult(activity&&mode?'无法连接本地服务。'+recovery(mode):'无法连接本地服务，请稍后重新打开复查工作台。');
     }).finally(()=>clearTimeout(timer));
-    return ()=>{clearTimeout(timer);controller.abort();};
+    return ()=>{clearTimeout(timer);controller.abort();channel?.close();};
   },[mode,label,activity,onDenied,onRead,attempt]);
   return <>
     {activity&&<div className="rp-activity-actions">

@@ -95,6 +95,33 @@ test('when access changes during an in-flight preview it cannot confirm a queued
 });
 
 const activity={'x-rapido-activity':'57'};
+test('同场旧上传迟到不进入工作进程，异场上传不受影响',async()=>{
+  const calls=[];
+  const service=makeStandardService('LOCAL',async input=>{
+    const data=JSON.parse(input);
+    calls.push([data.activity,Buffer.from(data.body,'base64').toString()]);
+    return {status:200,data:{mode:'LOCAL'}};
+  },{ids:new Set(['57','58'])});
+  const session=new Set();
+  const getAccess=()=>({session,apps:[{...standard,promotion_live:true}]});
+  async function preview(id,body){
+    const req=Object.assign(Readable.from(body),{method:'POST',headers:{origin,
+      'x-csrf-token':'test','x-rapido-activity':id,'content-type':'application/octet-stream'}});
+    let code;
+    await service.handle(req,{},new URL(root+'preview',origin),(_,status)=>code=status,{getAccess,origin,csrf:'test'});
+    return code;
+  }
+  let release;
+  const until=new Promise(resolve=>release=resolve);
+  async function* slow(){await until;yield Buffer.from('old');}
+  const first=preview('57',slow());
+  const other=preview('58',slow());
+  assert.equal(await preview('57',[Buffer.from('new')]),200);
+  release();
+  assert.deepEqual(await Promise.all([first,other]),[409,200]);
+  assert.deepEqual(calls,[['57','new'],['58','old']]);
+});
+
 test('live lists require their own grants and only registered IDs can start a fresh read',async()=>{
   const live={ids:new Set(['57']),...sampleReader({'57':[{n:1},{n:2},null]})};
   const {calls,request,state}=harness(null,live);

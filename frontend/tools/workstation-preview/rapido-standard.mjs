@@ -108,8 +108,12 @@ export function makeStandardService(mode,exchange,live) {
     const preview=action==='preview';
     if(req.method!=='POST'||url.search||req.headers['content-encoding']||
         req.headers['content-type']!==(preview?'application/octet-stream':'application/json'))return refuse(400);
-    if(!sessions.has(session))sessions.set(session,randomUUID());
-    const owner=sessions.get(session);
+    if(!sessions.has(session))sessions.set(session,{owner:randomUUID(),uploads:new Map()});
+    const {owner,uploads}=sessions.get(session);
+    // Mark arrival before reading bytes. A slower, earlier upload must not replace its successor.
+    const upload=preview?Symbol():null;
+    if(preview)uploads.set(activity,upload);
+    const superseded=()=>preview&&uploads.get(activity)!==upload;
     let body;
     try {
       const chunks=[];let size=0;
@@ -131,7 +135,11 @@ export function makeStandardService(mode,exchange,live) {
     }catch{return refuse(400);}
     const active=()=>allowed()&&!res.destroyed&&!req.aborted;
     const request={action,body,session:owner,activity};
-    const send=payload=>enqueue(()=>active()?exchange(JSON.stringify(payload)):null);
+    const send=payload=>enqueue(()=>{
+      if(!active())return null;
+      if(superseded())return {status:409,data:{error:{code:'STANDARD_CONFLICT'}}};
+      return exchange(JSON.stringify(payload));
+    });
     let work;
     if(live && action==='review'){
       // Only one merchant read at a time. Leave the worker available for P3
@@ -149,6 +157,7 @@ export function makeStandardService(mode,exchange,live) {
     }else work=send(request);
     const result=await work.catch(()=>unavailable);
     if(!allowed()||!result)return refuse(403);
+    if(superseded())return refuse(409);
     if(result.status===200&&result.data?.mode!==mode)return respond(unavailable);
     return respond(result);
   }

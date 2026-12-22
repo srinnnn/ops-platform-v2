@@ -71,18 +71,20 @@ function matches(reply:any, input:Promotion):reply is Draft {
     });
 }
 
+export class PreviewAccessDenied extends Error {}
+
 export async function previewPromotion(input:Promotion, signal:AbortSignal):Promise<Draft> {
   const csrf=csrfValue();
-  if (!csrf) throw new Error('登录状态已失效，请重新登录后预览。');
+  if (!csrf) throw new PreviewAccessDenied('登录状态已失效，请重新登录后预览。');
   const response=await fetch('/api/p3/v1/brands/'+brand+'/rapido-promotion-previews',{
     method:'POST', signal, credentials:'same-origin', redirect:'error', cache:'no-store',
     headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify(input),
   });
   if (response.status===401) {
     if (!signal.aborted) window.dispatchEvent(new CustomEvent('portal-auth-expired'));
-    throw new Error('登录已失效，请重新登录。');
+    throw new PreviewAccessDenied('登录已失效，请重新登录。');
   }
-  if (response.status===403) throw new Error('当前账号无法预览，请核对登录状态和品牌权限。');
+  if (response.status===403) throw new PreviewAccessDenied('当前账号无法预览，请核对登录状态和品牌权限。');
   if (response.status===413) throw new Error('本次活动资料超过 2 MiB，无法完整预览。请核对货号清单。');
   const reply=await response.json().catch(()=>null);
   if (response.status===422) throw new Error(explain(reply?.error?.code,reply?.error?.field));

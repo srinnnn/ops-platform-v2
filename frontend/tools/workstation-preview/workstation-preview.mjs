@@ -181,6 +181,11 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
   let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
   let signedOut = false;
   let promotionSession = new Set();
+  let authorizationRevision=1;
+  function revokeSession(){
+    promotionSession=new Set();
+    authorizationRevision++;
+  }
   const promotionAccess = brandId => ({
     signedOut, denied, isAdmin, session:promotionSession,
     apps:brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') ? applications(brandId,isAdmin) : [],
@@ -216,7 +221,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         const next=url.searchParams.get('denied')==='yes';
         writeFileSync(grantFile+'.tmp',JSON.stringify({denied:next}),{flush:true});renameSync(grantFile+'.tmp',grantFile);
         denied=next;
-        if (denied) promotionSession=new Set();
+        if (denied) revokeSession();
         signedOut = false;
       }
       return json({ denied, signedOut, isAdmin });
@@ -289,7 +294,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         local?.close();
         standards?.live?.close?.();
         signedOut = true;
-        promotionSession=new Set();
+        revokeSession();
         return json({ logged_out: true, upstream_revoked: true });
       }
       if (path==='/api/core/v1/automation/my-review-schedules' || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
@@ -318,7 +323,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         return json(result.body,result.status);
       }
       if (path === '/api/core/v1/applications') return json(page(applications(brand,isAdmin)));
-      if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:1,
+      if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:authorizationRevision,
         permissions:applications(brand,isAdmin).flatMap(app=>app.actions.map(action=>({module_id:app.module_id,application_id:app.application_id,action}))) });
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if(path==='/api/core/v1/admin/execution-timing'){

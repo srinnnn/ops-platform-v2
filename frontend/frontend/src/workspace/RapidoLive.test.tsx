@@ -199,6 +199,26 @@ it('连接中断清空旧结果，收到恢复通知后仅重新读取一次本�
   expect(calls().slice(1)).toEqual([[check,'32','{}'],[check,'32','{}']]);
 });
 
+it('恢复消息先于断连响应到达，也只重新取数一次',async()=>{
+  let notify!:(e:{data:string})=>void;
+  vi.stubGlobal('BroadcastChannel',class {
+    set onmessage(handler:typeof notify){notify=handler;}
+    close(){}
+  });
+  activities([first,second],'LOCAL');
+  let finish!:(response:Response)=>void;
+  request.mockImplementationOnce(()=>new Promise<Response>(resolve=>{finish=resolve;}));
+  reply({...report,mode:'LOCAL',source:'MERCHANT_READ_ONLY'});
+  render(page({...p4,promotion_standard:'LOCAL'},selected));
+  await waitFor(()=>expect(request).toHaveBeenCalledTimes(2));
+  await act(async()=>{
+    notify({data:'ready'});
+    finish(Response.json({error:{code:'READER_DISCONNECTED'}},{status:503}));
+  });
+  await screen.findByText(/发现差异，整场待核对/);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it('P4 切场取消旧请求，拒绝迟到结果，未识别商品品牌不当作已确认的适用范围',async()=>{
   activities();const finish=delayed();
   reply({...report,coverage:'UNCONFIRMED',comparison:null,brand_evidence:{...evidence,rapido:0,unknown:1,verified:false}});

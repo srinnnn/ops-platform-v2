@@ -141,6 +141,18 @@ it('多场模式同一场次切回标签后重新授权，恢复手工输入，�
   }
 });
 
+it.each([401,403])('手工预览被拒绝时隐藏表单并丢弃草稿 %i',async status=>{
+  await openLive();
+  request.mockResolvedValueOnce(Response.json({},{status}));
+  submit();
+  await screen.findByText(/登录已失效|当前账号无法预览/);
+  expect(input('name')).toBeNull();
+  fireEvent.click(screen.getByText('重新读取场次'));
+  await screen.findByLabelText('活动名称');
+  expect(input('name').value).toBe('');
+  expect(input('codes')).toBeNull();
+});
+
 it('场次列表明确拒绝访问后再次授权也不恢复旧输入',async()=>{
   await openLive();
   request.mockResolvedValueOnce(Response.json({},{status:403}));
@@ -188,6 +200,8 @@ it('多余空列、无权限及与本次活动不符的返回均不能生成草�
   fireEvent.change(input('tiers'),{target:{value:'300 40'}});
   request.mockResolvedValueOnce(Response.json({},{status:403}));
   submit();await screen.findByText(/当前账号无法预览/);
+  expect(input('name').value).toBe('');
+  fill();
   request.mockImplementationOnce(async (_,opts)=>respond(JSON.parse(String(opts?.body)),{allow_coupon:false}));
   submit();await screen.findByText(/返回的标准与本次活动不符/);
   expect(screen.queryByText(/仅供核对/)).toBeNull();

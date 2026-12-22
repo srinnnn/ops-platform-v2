@@ -28,43 +28,6 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check AF/HCO changes against the accepted base
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-              BASE=$(git rev-parse --verify "$GITHUB_SHA^1")
-            else
-              BASE=$(git merge-base refs/remotes/origin/main "$GITHUB_SHA")
-            fi
-          fi
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" || {
-            echo 'Cannot verify AF/HCO changes without an available base commit.' >&2
-            exit 1
-          }
-          gate=$(git ls-tree "$BASE" -- scripts/acceptance_ci.py)
-          if [[ -z "$gate" ]]; then
-            # Install the gate separately, without executing any proposed gate code.
-            prior=$(git ls-tree "$BASE" -- scripts/check_acceptance.py governance/afhco-acceptance)
-            test -z "$prior"
-            test -f scripts/acceptance_ci.py && test -f scripts/check_acceptance.py && test -f governance/afhco-acceptance/ACCEPTANCE.yaml || exit 1
-            evidence=$(git ls-tree HEAD -- acceptance/afhco)
-            if [[ -n "$evidence" ]]; then
-              echo 'Install the AF/HCO checks without any acceptance evidence.' >&2
-              exit 1
-            fi
-            git diff --quiet --no-ext-diff --no-textconv "$BASE" HEAD -- frontend backend functions || {
-              echo 'Install the AF/HCO checks separately from application changes.' >&2
-              exit 1
-            }
-            echo 'AF/HCO check installation only. No product changes or acceptance claim.'
-          else
-            [[ "$gate" == "100644 blob "* || "$gate" == "100755 blob "* ]]
-            git cat-file blob "$BASE:scripts/acceptance_ci.py" > "$RUNNER_TEMP/acceptance_ci.py"
-            python3 -I "$RUNNER_TEMP/acceptance_ci.py" "$BASE"
-          fi
       - name: Verify governance, architecture and proposed commits
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

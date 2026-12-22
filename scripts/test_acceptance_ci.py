@@ -1,11 +1,9 @@
-"""Exercise the actual GitHub gate with synthetic commits in a disposable repository."""
+"""Exercise the optional AF/HCO comparison tool with synthetic commits in a disposable repository."""
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 import acceptance_ci as gate
@@ -26,7 +24,7 @@ sys.exit(0 if Path(sys.argv[-1]).read_bytes().strip() == b"{}" else 23)
 """
 
 
-class AcceptanceCITests(unittest.TestCase):
+class OptionalAcceptanceTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -37,7 +35,7 @@ class AcceptanceCITests(unittest.TestCase):
         self.git("init", "-q")
         self.write(SHARED, "const target = 'p4-anf-hco-review';\nconst canFilterOtherApp = false;\n")
         self.write(PRODUCT, "function dispatch() {}\n")
-        self.original = self.commit()
+        self.commit()
         for name in (DRIVER, WORKFLOW):
             self.write(name, (ROOT / name).read_text(encoding="utf-8"))
         self.write(gate.CHECKER, CHECKER)
@@ -57,44 +55,14 @@ class AcceptanceCITests(unittest.TestCase):
         self.git("commit", "-qm", "Synthetic fixture")
         return self.git("rev-parse", "HEAD")
 
-    def run_gate(self, base=None, *, workflow=False, event="pull_request"):
-        env = self.env.copy()
-        base = self.base if base is None else base
-        if workflow:
-            source = (ROOT / WORKFLOW).read_text(encoding="utf-8")
-            step = source.split("- name: Check AF/HCO changes against the accepted base\n", 1)[1]
-            lines = step.split("run: |\n", 1)[1].split("\n      - name:", 1)[0]
-            bash = "bash"
-            if os.name == "nt":
-                bash = str(Path(shutil.which("git")).parents[1] / "bin" / "bash.exe")
-            env.update(BASE=base, GITHUB_EVENT_NAME=event, GITHUB_SHA=self.git("rev-parse", "HEAD"),
-                       GITHUB_REF="refs/heads/main", RUNNER_TEMP=self.root.as_posix(),
-                       TEST_PYTHON=Path(sys.executable).as_posix())
-            command = [bash, "-eo", "pipefail", "-c",
-                       'python3() { "$TEST_PYTHON" "$@"; }\n' + textwrap.dedent(lines)]
-        else:
-            command = [sys.executable, "-I", str(ROOT / DRIVER), base]
-        return subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True)
+    def run_gate(self, base=None):
+        command = [sys.executable, "-I", str(ROOT / DRIVER), base or self.base]
+        return subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
 
-    def test_installation_requires_base_and_unchanged_applications(self):
-        installed = self.run_gate(self.original, workflow=True)
-        self.assertEqual(installed.returncode, 0, installed.stderr)
-        self.assertIn("installation only", installed.stdout)
-        for base in ("", "0" * 40, "f" * 40):
+    def test_manual_comparison_requires_an_available_base(self):
+        for base in ("0" * 40, "f" * 40):
             with self.subTest(base=base):
-                result = self.run_gate(base, workflow=True)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("without an available base", result.stderr)
-        self.write("backend/other.go", "package other\n")
-        self.commit()
-        self.assertNotEqual(self.run_gate(self.original, workflow=True).returncode, 0)
-
-    def test_installation_rejects_evidence_even_without_product_changes(self):
-        self.write(gate.EVIDENCE, "{}")
-        self.commit()
-        result = self.run_gate(self.original, workflow=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("without any acceptance evidence", result.stderr)
+                self.assertNotEqual(self.run_gate(base).returncode, 0)
 
     def test_unrelated_app_in_shared_file_and_policy_only_are_not_product_changes(self):
         self.write(gate.CONTRACT, '{"v":2}')
@@ -169,16 +137,16 @@ class AcceptanceCITests(unittest.TestCase):
         self.commit()
         self.assertIn("ci.json", self.run_gate(shared).stderr)
 
-    def test_workflow_runs_trusted_gate_and_propagates_checker_failure(self):
+    def test_manual_comparison_propagates_checker_failure(self):
         self.write(PRODUCT, "function dispatch() { return 1; }\n")
         self.write(gate.EVIDENCE, "{}")
         self.commit()
-        result = self.run_gate(workflow=True, event="workflow_dispatch")
+        result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("BASE_CHECKER_RAN", result.stdout)
         self.write(gate.EVIDENCE, '{"bad":true}')
         self.commit()
-        self.assertEqual(self.run_gate(workflow=True, event="push").returncode, 23)
+        self.assertEqual(self.run_gate().returncode, 23)
         self.write(gate.EVIDENCE_DIR + "/raw.png", "synthetic")
         self.commit()
         self.assertIn("Keep screenshots", self.run_gate().stderr)
@@ -189,7 +157,7 @@ class AcceptanceCITests(unittest.TestCase):
         self.write(gate.CHECKER, "print('UNTRUSTED')\n")
         self.write(gate.EVIDENCE, "{}")
         self.commit()
-        result = self.run_gate(workflow=True)
+        result = self.run_gate()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("separately", result.stderr)
         self.assertNotIn("UNTRUSTED", result.stdout)

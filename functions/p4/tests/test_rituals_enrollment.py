@@ -1,5 +1,7 @@
 """Synthetic Rituals profile and HTTP contract. PDF integration uses the retained component."""
+from base64 import urlsafe_b64decode
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import hmac
 from io import BytesIO
 import json
@@ -20,6 +22,8 @@ from p4.rituals_enrollment import SCOPE
 from p4.stop_proof import StopProofVerifier, TrustedSigner
 from p4.tests.test_enrolled_review_profile import enrolled, secret
 from p4.tests.test_pilot_core_workspace import Authority, Core
+from p4.tests.test_task_credential import AUTH, PROOF
+from p4.web_device_authority import CoreReviewDevices
 
 ROW = {**SCOPE, "channel_shops": {"mini_program": "9911", "wechat_shop": "wxaaaaaaaaaaaaaaaa"}}
 BRAND, APP, SHOP = (ROW[key] for key in ("brand_id", "application_id", "shop_id"))
@@ -353,3 +357,141 @@ def test_bound_device_review_and_receipts(session, amount, outcome, complete):
         assert row["review_outcome"] == outcome
     assert history["execution_state"] == "EXECUTION_COMPLETED"
     assert detail["result"] == result["result"]
+
+
+def browser_lease(devices, tid):
+    headers = {**DEVICE, "Authorization": AUTH, "X-P4-Resource-Id": "autostart-" + "a" * 32,
+               "X-P4-Lease-Id": "lease", "X-P4-Fencing-Token": "7", "X-P4-Resource-Generation": "2"}
+    lease = dict(LEASE, task_id=tid, resource_id=headers["X-P4-Resource-Id"], brand_id=BRAND,
+                 employee_id="employee", application_id=APP, execution_target="EMPLOYEE_AGENT", execution_revision=2,
+                 lease_expires_at=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+                 binding_id="f" * 32, binding_generation=4, chrome_rituals_price=True)
+
+    def core(request):
+        assert request.headers["Authorization"] == AUTH
+        assert request.url.path.endswith("/executions/test-execution/lease-checks")
+        return httpx.Response(200, json=lease)
+    devices.lease = CoreReviewDevices("https://fixture.invalid", brand=BRAND, application=APP,
+                                      transport=httpx.MockTransport(core)).lease
+    return headers, lease
+
+
+def test_browser_lease_plan_recovery_archive_and_signed_closure(session):
+    client, core, devices = session
+    tid = confirmed(client)
+    task, device = PREFIX + "/tasks/" + tid, ROUTE + "/tasks/" + tid
+    assert client.post(task + "/dispatch").json()["state"] == "QUEUED"
+    headers, lease = browser_lease(devices, tid)
+    get = lambda path: client.get(device + "/" + path, headers=headers)
+    post = lambda path, body: client.post(device + "/device-" + path, json=body, headers=headers)
+    credential = lambda: client.post(task + "/stop-credential", headers=headers, content=PROOF)
+    stop = lambda body: client.post(task + "/stop-proof", headers=headers, json=body)
+    assert credential().status_code == 409
+    for key, bad in (("binding_generation", True), ("binding_id", ""), ("chrome_rituals_price", False),
+                     ("employee_id", "other"), ("lease_expires_at", "2020-01-01T00:00:00Z")):
+        valid, lease[key] = lease[key], bad
+        assert get("input").status_code == 403
+        lease[key] = valid
+    packet = get("input").json()
+    assert packet["chrome_rituals_price"] and packet["binding_generation"] == 4
+    assert packet["binding_id"] == lease["binding_id"] and "device_plan" not in packet
+    plan, data = source_packets(packet, 2550)
+    selection = post("plan", plan).json()
+    assert selection["format"] == "rituals-source-fields-v1"
+    assert get("input").json()["device_plan"] == selection
+    assert post("plan", plan).json() == selection
+    assert get("collector-result").status_code == 503
+    headers["X-P4-Rituals-Plan"] = selection["plan_sha256"]
+    before = core.rows[(BRAND, APP)][tid]["revision"]
+    missing = get("collector-result")
+    assert missing.status_code == 409 and missing.json()["detail"] == "RITUALS_CAPTURE_NOT_RECEIVED"
+    assert core.rows[(BRAND, APP)][tid]["revision"] == before
+    lease.pop("chrome_rituals_price")
+    assert get("input").status_code == 403
+    lease["chrome_rituals_price"] = True
+    lease["binding_generation"] = 5
+    assert get("input").status_code == post("captures", data).status_code == 403
+    lease["binding_generation"] = 4
+    fresh, captured = source_packets(packet, 2549)
+    updated = post("plan", fresh).json()
+    assert get("collector-result").json()["detail"] == "RITUALS_CAPTURE_PLAN_MISMATCH"
+    headers["X-P4-Rituals-Plan"] = updated["plan_sha256"]
+    assert post("plan", plan).status_code == post("captures", data).status_code == 409
+    assert credential().status_code == 409
+    core.fail_upload = 3
+    assert post("captures", captured).status_code == 503
+    assert get("collector-result").status_code == 503
+    assert credential().status_code == 409
+    core.pending_operation = False
+    result = get("collector-result").json()
+    assert "pending_captures" not in core.rows[(BRAND, APP)][tid]["payload"]["task"]["_rituals_index"]
+    assert result["chrome_rituals_price"] and result["binding_generation"] == 4
+    assert result["complete"] and result["result"]["outcome"] == "FAIL"
+    output, = result["file_archive"]["output"]["files"]
+    assert result["local_run_id"] == collector_run_id(tid, digest(result["result"]), output)
+    assert result["result_sha256"] == digest(core.output["result"])
+    original = dict(core.file_receipts)
+    core.file_receipts.clear()
+    assert credential().status_code == 409
+    core.file_receipts.update(original)
+    assert post("plan", fresh).status_code == 409
+    assert client.post(task + "/stop-credential", headers=headers, content=b"B" * 43).status_code == 403
+    issued = credential().json()
+    assert_unconfirmed(client, task)
+
+    def signed(run, *, native=False):
+        payload = dict(issued["scope"], key_id="test" if native else issued["key_id"], version="P4_STOP_V1",
+                       local_run_id=run, active_operations=0, control_channel="CLOSED", stopped_at=stamp())
+        key = b"synthetic" if native else urlsafe_b64decode(issued["key"] + "=")
+        return dict(payload=payload, signature=hmac.digest(key, canonical(payload), "sha256").hex())
+
+    assert stop(signed(result["local_run_id"], native=True)).status_code == 422
+    assert stop(signed("0" * 32)).status_code == 422
+    proof = signed(result["local_run_id"])
+    assert stop(proof).json()["state"] == "RECORDED"
+    index = core.rows[(BRAND, APP)][tid]["payload"]["task"]["_rituals_index"]
+    assert index["stop_sha256"] == digest(proof)
+    assert credential().status_code == 409
+    assert stop(proof).status_code == 200
+    assert stop(signed(result["local_run_id"])).status_code == 409
+    assert len(core.uploads) == 3 and devices.calls == 1
+    assert "_rituals_index" not in client.get(task).json()
+
+
+def test_browser_late_capture_wins_before_replan_and_missing_archive_recovers_same_operation(session):
+    client, core, devices = session
+    tid = confirmed(client)
+    device = ROUTE + "/tasks/" + tid
+    assert client.post(PREFIX + "/tasks/" + tid + "/dispatch").status_code == 200
+    headers, lease = browser_lease(devices, tid)
+    packet = client.get(device + "/input", headers=headers).json()
+    plan, body = source_packets(packet, 2550)
+    selected = client.post(device + "/device-plan", headers=headers, json=plan).json()
+    headers["X-P4-Rituals-Plan"] = selected["plan_sha256"]
+    result = lambda: client.get(device + "/collector-result", headers=headers)
+    assert result().json()["detail"] == "RITUALS_CAPTURE_NOT_RECEIVED"
+    replacement, _ = source_packets(packet, 2549)
+    core.fail_upload = 3
+    core.commit_before_failure = False
+    assert client.post(device + "/device-captures", headers=headers, json=body).status_code == 503
+    stale = client.post(device + "/device-plan", headers=headers, json=replacement)
+    assert stale.status_code == 409 and stale.json()["detail"] == "REVIEW_ALREADY_STARTED"
+    original_id = core.uploads[-1]
+    frozen = deepcopy(core.output)
+    row = core.rows[(BRAND, APP)][tid]
+    assert row["payload"]["task"]["_rituals_index"]["pending_captures"] == body["captures"]
+    assert "_rituals_index" not in row["summary"]
+    assert result().status_code == 503 and len(core.uploads) == 3
+    core.pending_operation = False
+    lease["binding_generation"] += 1
+    assert result().status_code == 403 and len(core.uploads) == 3
+    lease["binding_generation"] -= 1
+    row["payload"]["task"]["_rituals_index"]["pending_captures"].pop()
+    assert result().json()["detail"] == "TASK_RECEIPT_CONFLICT" and len(core.uploads) == 3
+    row["payload"]["task"]["_rituals_index"]["pending_captures"] = body["captures"]
+    response = result()
+    assert response.status_code == 200, response.text
+    assert response.json()["capture_sha256"] == digest(body["captures"])
+    assert core.uploads[2:] == [original_id, original_id] and core.output == frozen
+    assert "pending_captures" not in row["payload"]["task"]["_rituals_index"]
+    assert result().status_code == 200 and len(core.uploads) == 4 and devices.calls == 1

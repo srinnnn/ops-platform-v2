@@ -9036,7 +9036,7 @@
     },
     "/api/core/v1/automation/executions/{execution_id}/lease-checks": {
       "post": {
-        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and chrome_bape_price=true.",
+        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and the corresponding chrome_bape_price=true or chrome_rituals_price=true.",
         "parameters": [
           {
             "in": "path",
@@ -9552,7 +9552,7 @@
     },
     "/api/core/v1/automation/my-review-starts": {
       "post": {
-        "description": "Employee session and CSRF confirm one original task and device. Chrome requires chrome_bape_price=true. BAPE requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
+        "description": "Employee session and CSRF confirm one original task and device. Chrome Rituals requires chrome_rituals_price=true on an immediate confirmed PDF order. Chrome BAPE requires chrome_bape_price=true and explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9569,6 +9569,9 @@
                     "type": "string"
                   },
                   "chrome_bape_price": {
+                    "type": "boolean"
+                  },
+                  "chrome_rituals_price": {
                     "type": "boolean"
                   },
                   "due_at": {
@@ -9610,6 +9613,9 @@
                       "type": "string"
                     },
                     "chrome_bape_price": {
+                      "type": "boolean"
+                    },
+                    "chrome_rituals_price": {
                       "type": "boolean"
                     },
                     "due_at": {
@@ -9654,7 +9660,7 @@
     },
     "/api/core/v1/automation/my-review-starts/{execution_id}": {
       "get": {
-        "description": "Read an employee's BAPE start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval.",
+        "description": "Read an employee's BAPE or Rituals start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval.",
         "parameters": [
           {
             "in": "path",
@@ -9692,6 +9698,10 @@
                           "description": "Present only for MANUAL BAPE prices. Selecting Chrome requires true.",
                           "type": "boolean"
                         },
+                        "chrome_rituals_price": {
+                          "const": true,
+                          "description": "Immediate eligible order or original queued Chrome assignment."
+                        },
                         "execution_id": {
                           "type": "string"
                         },
@@ -9721,6 +9731,16 @@
                       "oneOf": [
                         {
                           "properties": {
+                            "chrome_rituals_price": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "chrome_rituals_price"
+                          ]
+                        },
+                        {
+                          "properties": {
                             "chrome_bape_price": {
                               "const": true
                             }
@@ -9741,6 +9761,9 @@
                           "type": "string"
                         },
                         "chrome_bape_price": {
+                          "type": "boolean"
+                        },
+                        "chrome_rituals_price": {
                           "type": "boolean"
                         },
                         "due_at": {
@@ -10092,7 +10115,7 @@
     },
     "/api/core/v1/automation/resources/{resource_id}/review-starts": {
       "post": {
-        "description": "Chrome reports chrome_bape_price=true with code_challenge, or enabled=false to stop polling. Use pickup_only=chrome_bape_price for BAPE. With both flags true, pickup_only=chrome_rapido_coupon returns available=false without updating readiness or offering work. A BAPE offer also carries chrome_bape_price=true. A separate chrome_bape_status=true request reads only a claimed task's verified terminal receipt with its original device and challenge after lease expiry. It never offers work or updates readiness. Other clients continue to use their original capabilities.",
+        "description": "For Rituals use a separate poll containing only chrome_rituals_price=true and code_challenge. The offer repeats chrome_rituals_price=true. A separate chrome_rituals_status=true request with the original task, execution and challenge only checks a closed result or a terminal unclaimed offer. For BAPE Chrome reports chrome_bape_price=true with code_challenge, or enabled=false to stop polling. Use pickup_only=chrome_bape_price for BAPE. With both flags true, pickup_only=chrome_rapido_coupon returns available=false without updating readiness or offering work. A BAPE offer also carries chrome_bape_price=true. A separate chrome_bape_status=true request reads only a claimed task's verified terminal receipt with its original device and challenge after lease expiry. It never offers work or updates readiness. Other clients continue to use their original capabilities.",
         "parameters": [
           {
             "in": "path",
@@ -10199,6 +10222,51 @@
                       "execution_id"
                     ],
                     "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "chrome_rituals_price": {
+                        "const": true
+                      },
+                      "code_challenge": {
+                        "maxLength": 43,
+                        "minLength": 43,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "chrome_rituals_price",
+                      "code_challenge"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "chrome_rituals_status": {
+                        "const": true
+                      },
+                      "code_challenge": {
+                        "description": "The original offer challenge",
+                        "maxLength": 43,
+                        "minLength": 43,
+                        "type": "string"
+                      },
+                      "execution_id": {
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "chrome_rituals_status",
+                      "code_challenge",
+                      "task_id",
+                      "execution_id"
+                    ],
+                    "type": "object"
                   }
                 ]
               }
@@ -10299,12 +10367,65 @@
                         "error_code"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "application_id": {
+                          "const": "rituals-price-audit"
+                        },
+                        "binding_id": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "chrome_rituals_price": {
+                          "const": true
+                        },
+                        "closure_state": {
+                          "const": "RECEIVED"
+                        },
+                        "error_code": {
+                          "type": "null"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "lease_current": {
+                          "const": false
+                        },
+                        "resource_generation": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "const": "EXECUTION_COMPLETED"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "chrome_rituals_price",
+                        "brand_id",
+                        "application_id",
+                        "task_id",
+                        "execution_id",
+                        "binding_id",
+                        "resource_generation",
+                        "closure_state",
+                        "lease_current",
+                        "status",
+                        "error_code"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Poll availability or a verified BAPE terminal receipt for the original claim. An unconfirmed status must never release local work."
+            "description": "Poll availability or a verified terminal receipt for the original Chrome assignment. An unconfirmed status must never release local work."
           },
           "401": {
             "description": "No trusted identity"
@@ -14159,7 +14280,7 @@
     },
     "/api/core/v1/me/device-bindings": {
       "get": {
-        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price readiness in ready_brand_ids.",
+        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE or Rituals price readiness in ready_brand_ids.",
         "parameters": [
           {
             "in": "query",

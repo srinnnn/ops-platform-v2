@@ -101,9 +101,13 @@ func (c chromeBapeClient) createAt(t *testing.T, operation string, due, issued t
 
 func (c chromeBapeClient) poll(t *testing.T, proof, want string) {
 	t.Helper()
-	got := c.send(t, "POST", c.path, "", c.token, map[string]any{chromeBapeScope: true, "code_challenge": reviewProofDigest(proof)}, 200)
-	if c.app == bapeToolkitApp && want != "" && got[chromeBapeScope] != true {
-		t.Fatal("missing BAPE offer scope")
+	capability := chromeBapeScope
+	if c.app == ritualsPriceAuditApp {
+		capability = chromeRitualsScope
+	}
+	got := c.send(t, "POST", c.path, "", c.token, map[string]any{capability: true, "code_challenge": reviewProofDigest(proof)}, 200)
+	if want != "" && (got[capability] != true || (got[chromeBapeScope] == true) == (got[chromeRitualsScope] == true)) {
+		t.Fatal("wrong Chrome offer scope")
 	}
 	if got["available"] != (want != "") || mapString(got, "execution_id") != want {
 		t.Fatal("unexpected offer", got)
@@ -132,7 +136,7 @@ func (c chromeBapeClient) claim(t *testing.T, in reviewStart, proof string) (str
 	check := copyMap(lease)
 	check["brand_id"], check["application_id"], check["task_id"] = in.BrandID, in.ApplicationID, in.TaskID
 	got := c.send(t, "POST", base+"/lease-checks", "", token, check, 200)
-	if got[chromeBapeScope] != true || got["binding_id"] != in.BindingID || got["binding_generation"] != float64(1) {
+	if got[in.chromeScope()] != true || (got[chromeBapeScope] == true) == (got[chromeRitualsScope] == true) || got["binding_id"] != in.BindingID || got["binding_generation"] != float64(1) {
 		t.Fatal("missing original enrollment")
 	}
 	lease["expected_revision"] = claim["execution_revision"]

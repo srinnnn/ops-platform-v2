@@ -549,6 +549,11 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 		if before.Task != after.Task {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
+		if ritualsScope(scope.brand, scope.app) {
+			if err := guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
+				return err
+			}
+		}
 		if bapeScope(scope.brand, scope.app) {
 			if err := guardBapeConfirmation(row.Payload, workspaceJSON(in.Payload)); err != nil {
 				return err

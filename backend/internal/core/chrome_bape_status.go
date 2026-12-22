@@ -9,28 +9,34 @@ import (
 
 // This is a receipt lookup on the original browser, never an offer or a
 // renewal. Expiry of the grant alone says nothing about the outcome.
-func (a *App) chromeBapeStatus(tx *gorm.DB, p Principal, fields map[string]any) (any, error) {
+func (a *App) chromeReviewStatus(tx *gorm.DB, p Principal, fields map[string]any, rituals bool, requestID string) (any, error) {
+	brand, app, flag := bapeToolkitBrand, bapeToolkitApp, "chrome_bape_status"
+	if rituals {
+		brand, app, flag = ritualsPriceAuditBrand, ritualsPriceAuditApp, "chrome_rituals_status"
+	}
+	capability := chromeCapability(brand, app)
+	shop, _ := registeredPilotShop(brand, app)
 	task, execution, challenge := mapString(fields, "task_id"), mapString(fields, "execution_id"), mapString(fields, "code_challenge")
-	if len(fields) != 4 || fields["chrome_bape_status"] != true || !ritualsTaskID.MatchString(task) || !validID(execution) || !validReviewSessionProof(challenge) {
+	if len(fields) != 4 || fields[flag] != true || !ritualsTaskID.MatchString(task) || !validID(execution) || !validReviewSessionProof(challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	denied := fail("PERMISSION_DENIED", 403)
 	conflict := fail("REVIEW_SESSION_APPROVAL_CONFLICT", 409)
-	if !p.Scopes["device.chrome"] || !a.registeredPilotScope(bapeToolkitBrand, bapeToolkitApp) {
+	if !p.Scopes["device.chrome"] || !a.registeredPilotScope(brand, app) {
 		return nil, denied
 	}
 	var g reviewSessionGrant
-	if err := authorizationLookup(tx.Take(&g, "challenge = ? AND execution_id = ? AND task_id = ? AND employee_id = ? AND brand_id = ? AND application_id = ?", challenge, execution, task, p.EmployeeID, bapeToolkitBrand, bapeToolkitApp).Error, "PERMISSION_DENIED", 403); err != nil {
+	if err := authorizationLookup(lock(tx).Take(&g, "challenge = ? AND execution_id = ? AND task_id = ? AND employee_id = ? AND brand_id = ? AND application_id = ?", challenge, execution, task, p.EmployeeID, brand, app).Error, "PERMISSION_DENIED", 403); err != nil {
 		return nil, err
 	}
-	if g.CredentialHash == nil || !validSHA256(*g.CredentialHash) || !strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+	if !strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
 		return nil, conflict
 	}
 	in, err := reviewAssignment(tx, g)
 	if err != nil {
 		return nil, err
 	}
-	if !in.validChromeScope() || !in.ChromeBapePrice {
+	if in.chromeScope() != capability {
 		return nil, denied
 	}
 	device, err := readAssignedDevice(tx, g, in)
@@ -47,13 +53,24 @@ func (a *App) chromeBapeStatus(tx *gorm.DB, p Principal, fields map[string]any) 
 	}
 	if ex.EmployeeID != g.EmployeeID || ex.BrandID != g.BrandID || mapString(ex.Envelope, "application_id") != g.ApplicationID || mapString(ex.Envelope, "task_id") != task ||
 		!reviewDispatchEnvelope(ex.Envelope) || mapString(ex.Envelope, "task_type") != "review" || mapString(ex.Envelope, "target_account_ref") != ex.AccountRef ||
-		ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || ex.ResourceID != g.ResourceID || ex.AccountRef != digest([]string{g.BrandID, "22"}) ||
+		ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || ex.AccountRef != digest([]string{g.BrandID, shop}) {
+		return nil, conflict
+	}
+	// A lost offer and a lost completion have different receipts. The former
+	// also needs a terminal queue state and no claim, event or account traces.
+	if rituals && ex.ResourceID == "" {
+		if receipt, err := a.unclaimedChromeOffer(tx, p, challenge, capability, requestID); err != nil || receipt != nil {
+			return receipt, err
+		}
+		return nil, conflict
+	}
+	if g.CredentialHash == nil || !validSHA256(*g.CredentialHash) || ex.ResourceID != g.ResourceID ||
 		ex.ClosureState != "RECEIVED" || ex.RecoveryRef != "" || ex.EventRevision < 1 || ex.Fence < 1 || !validID(ex.LeaseID) ||
 		ex.LeaseExpiresAt == nil || ex.LeaseExpiresAt.IsZero() || ex.LeaseExpiresAt.After(now()) {
 		return nil, conflict
 	}
 	completed := ex.State == "EXECUTION_COMPLETED" && ex.ErrorCode == "" && ex.ResultRef == task
-	failed := ex.State == "FAILED" && bapeFailureCode(ex.ErrorCode) && ex.ResultRef == ""
+	failed := !rituals && ex.State == "FAILED" && bapeFailureCode(ex.ErrorCode) && ex.ResultRef == ""
 	if !completed && !failed {
 		return nil, conflict
 	}
@@ -119,16 +136,16 @@ func (a *App) chromeBapeStatus(tx *gorm.DB, p Principal, fields map[string]any) 
 			return nil, conflict
 		}
 	}
-	if err := checkBapeTerminalEvent(tx, ex); err != nil {
+	if err := checkChromeTerminalEvent(tx, ex, app); err != nil {
 		return nil, err
 	}
 	if account.Fence > ex.Fence {
-		if err := a.checkLaterBapeReleases(tx, ex, account.Fence); err != nil {
+		if err := a.checkLaterChromeReleases(tx, ex, app, account.Fence); err != nil {
 			return nil, err
 		}
 	}
 	return reviewStartResponse(map[string]any{
-		chromeBapeScope: true, "brand_id": g.BrandID, "application_id": g.ApplicationID, "task_id": task, "execution_id": execution,
+		capability: true, "brand_id": g.BrandID, "application_id": g.ApplicationID, "task_id": task, "execution_id": execution,
 		"binding_id": device.ID, "resource_generation": device.Generation, "closure_state": "RECEIVED", "lease_current": false,
 		"status": ex.State, "error_code": nullable(ex.ErrorCode),
 	}), nil
@@ -136,7 +153,7 @@ func (a *App) chromeBapeStatus(tx *gorm.DB, p Principal, fields map[string]any) 
 
 // Require the exact terminal event and its original release receipt. A
 // manually changed execution or a service stop proof on its own is not enough.
-func checkBapeTerminalEvent(tx *gorm.DB, ex Execution) error {
+func checkChromeTerminalEvent(tx *gorm.DB, ex Execution, app string) error {
 	var events []ResourceEvent
 	if err := tx.Where("sender = ? AND execution_id = ?", digest([]any{ex.ResourceID, int64(1)}), ex.ID).Find(&events).Error; err != nil {
 		return err
@@ -149,10 +166,10 @@ func checkBapeTerminalEvent(tx *gorm.DB, ex Execution) error {
 		if revision < ex.EventRevision {
 			continue
 		}
-		if found || revision != ex.EventRevision || !bapeReleaseReceipt(ex, event) || event.ContentHash != digest(report) ||
+		if found || revision != ex.EventRevision || !chromeReleaseReceipt(ex, event) || event.ContentHash != digest(report) ||
 			event.EventID != mapString(report, "event_id") ||
 			report["execution_id"] != ex.ID || report["status"] != ex.State || report["task_id"] != mapString(ex.Envelope, "task_id") ||
-			report["brand_id"] != ex.BrandID || report["application_id"] != bapeToolkitApp || report["lease_id"] != ex.LeaseID || mapInt(report, "fencing_token") != ex.Fence ||
+			report["brand_id"] != ex.BrandID || report["application_id"] != app || report["lease_id"] != ex.LeaseID || mapInt(report, "fencing_token") != ex.Fence ||
 			mapString(report, "error_code") != ex.ErrorCode || mapString(report, "result_ref") != ex.ResultRef {
 			return conflict
 		}
@@ -164,7 +181,7 @@ func checkBapeTerminalEvent(tx *gorm.DB, ex Execution) error {
 	return nil
 }
 
-func bapeReleaseReceipt(ex Execution, event ResourceEvent) bool {
+func chromeReleaseReceipt(ex Execution, event ResourceEvent) bool {
 	r := event.Receipt
 	return event.Sender == digest([]any{ex.ResourceID, int64(1)}) && event.ExecutionID == ex.ID && validID(event.EventID) &&
 		r["event_id"] == event.EventID && mapInt(r, "execution_revision") == ex.Revision && r["dispatch_state"] == ex.State &&
@@ -175,7 +192,7 @@ func bapeReleaseReceipt(ex Execution, event ResourceEvent) bool {
 // and idle, account for every later fence using only local execution metadata,
 // signed-off service receipts and release acknowledgements. Do not load a
 // later employee's workspace, report body, enrollment or business archive.
-func (a *App) checkLaterBapeReleases(tx *gorm.DB, original Execution, through int64) error {
+func (a *App) checkLaterChromeReleases(tx *gorm.DB, original Execution, app string, through int64) error {
 	conflict := fail("REVIEW_SESSION_APPROVAL_CONFLICT", 409)
 	seen := map[int64]bool{}
 	var batch []Execution
@@ -188,7 +205,7 @@ func (a *App) checkLaterBapeReleases(tx *gorm.DB, original Execution, through in
 		for _, ex := range batch {
 			if ex.Fence > through || seen[ex.Fence] || ex.BrandID != original.BrandID || ex.SourceApplication != "ops-p4-review" || ex.Kind != "EMPLOYEE_AGENT" ||
 				ex.RecoveryRef != "" || ex.ClosureState != "RECEIVED" || !validID(ex.LeaseID) || !validID(ex.ResourceID) || ex.EventRevision < 1 ||
-				!(ex.State == "EXECUTION_COMPLETED" && ex.ErrorCode == "" && validID(ex.ResultRef) || ex.State == "FAILED" && bapeFailureCode(ex.ErrorCode) && ex.ResultRef == "") {
+				!(ex.State == "EXECUTION_COMPLETED" && ex.ErrorCode == "" && validID(ex.ResultRef) || bapeScope(original.BrandID, app) && ex.State == "FAILED" && bapeFailureCode(ex.ErrorCode) && ex.ResultRef == "") {
 				return conflict
 			}
 			seen[ex.Fence] = true
@@ -205,7 +222,7 @@ func (a *App) checkLaterBapeReleases(tx *gorm.DB, original Execution, through in
 			ex, ok := claims[record.KeyHash]
 			var proof reviewClosureProof
 			if !ok || json.Unmarshal([]byte(record.Response), &proof) != nil || !proof.valid() || record.RequestHash != digest(proof) ||
-				proof.BrandID != ex.BrandID || proof.ApplicationID != bapeToolkitApp || proof.ExecutionID != ex.ID || proof.ResourceID != ex.ResourceID ||
+				proof.BrandID != ex.BrandID || proof.ApplicationID != app || proof.ExecutionID != ex.ID || proof.ResourceID != ex.ResourceID ||
 				proof.Generation != 1 || proof.LeaseID != ex.LeaseID || proof.Fence != ex.Fence || proof.ResultID != ex.ResultRef || proof.Failure != ex.ErrorCode {
 				return conflict
 			}
@@ -223,7 +240,7 @@ func (a *App) checkLaterBapeReleases(tx *gorm.DB, original Execution, through in
 				continue
 			}
 			ex, ok := pending[event.ExecutionID]
-			if !ok || !bapeReleaseReceipt(ex, event) {
+			if !ok || !chromeReleaseReceipt(ex, event) {
 				return conflict
 			}
 			delete(pending, event.ExecutionID)

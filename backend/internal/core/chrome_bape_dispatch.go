@@ -38,17 +38,34 @@ func (a *App) pollChromeReview(tx *gorm.DB, r *http.Request, p Principal) (any, 
 	if err != nil || !strictReceiptJSON(raw) || json.Unmarshal(raw, &fields) != nil {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if _, status := fields["chrome_bape_status"]; status {
+	_, bapeStatus := fields["chrome_bape_status"]
+	_, ritualsStatus := fields["chrome_rituals_status"]
+	if bapeStatus || ritualsStatus {
 		if r.URL.RawQuery != "" {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
-		return a.chromeBapeStatus(tx, p, fields)
+		return a.chromeReviewStatus(tx, p, fields, ritualsStatus, serverRequestID(r))
 	}
 	if len(fields) == 1 && fields["enabled"] == false {
+		if err := tx.Where("key_hash = ? AND owner = ?", ritualsPresenceKey(p.ResourceID), p.ResourceID).Delete(&IdempotencyRecord{}).Error; err != nil {
+			return nil, err
+		}
 		return reviewStartResponse(map[string]any{"available": false}), setReviewPresence(tx, p.ResourceID, false, false, false, false)
 	}
 	challenge, _ := fields["code_challenge"].(string)
 	delete(fields, "code_challenge")
+	if _, present := fields[chromeRitualsScope]; present {
+		if len(fields) != 1 || fields[chromeRitualsScope] != true || !validReviewSessionProof(challenge) || r.URL.RawQuery != "" {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		if err := a.allowChromeReview(tx, p.EmployeeID, ritualsPriceAuditBrand, ritualsPriceAuditApp); err != nil {
+			return nil, err
+		}
+		if err := saveReviewPresence(tx, IdempotencyRecord{KeyHash: ritualsPresenceKey(p.ResourceID), Owner: p.ResourceID, RequestHash: digest(chromeRitualsScope), Response: "true", CreatedAt: now()}); err != nil {
+			return nil, err
+		}
+		return a.offerReviewStart(tx, p, challenge, false, false, chromeRitualsScope, serverRequestID(r))
+	}
 	// The shared extension can advertise both sites. Its companion poll
 	// must never create readiness, return work, or alter an existing offer.
 	const companion = "chrome_rapido_coupon"
@@ -76,16 +93,16 @@ func (a *App) pollChromeReview(tx *gorm.DB, r *http.Request, p Principal) (any, 
 	if err := setReviewPresence(tx, p.ResourceID, true, false, false, true); err != nil {
 		return nil, err
 	}
-	return a.offerReviewStart(tx, p, challenge, false, false, serverRequestID(r))
+	return a.offerReviewStart(tx, p, challenge, false, false, chromeBapeScope, serverRequestID(r))
 }
 
-func (a *App) unclaimedChromeOffer(tx *gorm.DB, p Principal, challenge, requestID string) (any, error) {
+func (a *App) unclaimedChromeOffer(tx *gorm.DB, p Principal, challenge, capability, requestID string) (any, error) {
 	var g reviewSessionGrant
 	// Lock in the same order as reviewQueue, redemption and claim.
 	if err := lock(tx).Where("challenge = ? AND employee_id = ? AND resource_id LIKE ?", challenge, p.EmployeeID, reviewStartPrefix+"%").Limit(1).Find(&g).Error; err != nil {
 		return nil, err
 	}
-	if g.Challenge == "" || !bapeScope(g.BrandID, g.ApplicationID) {
+	if g.Challenge == "" || chromeCapability(g.BrandID, g.ApplicationID) != capability {
 		return nil, nil
 	}
 	in, err := reviewAssignment(tx, g)
@@ -270,8 +287,13 @@ func guardChromeWrite(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspac
 	if err := tx.Take(&ex, "id = ? AND employee_id = ?", g.ExecutionID, g.EmployeeID).Error; err != nil {
 		return err
 	}
-	if !in.isChrome() && bapeScope(scope.brand, scope.app) {
+	if !in.isChrome() {
 		return nil
+	}
+	if ritualsScope(scope.brand, scope.app) {
+		if err := guardRitualsTransition(row.Payload, payload); err != nil {
+			return err
+		}
 	}
 	return validateChromeDispatch(payload, ex, &in)
 }

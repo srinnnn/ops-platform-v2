@@ -21,43 +21,59 @@ type p4RegisteredFixture struct {
 
 func newP4RegisteredFixture(t *testing.T, tool string) p4RegisteredFixture {
 	t.Helper()
+	return newP4RegisteredFixtures(t, tool)[tool]
+}
+
+func newP4RegisteredFixtures(t *testing.T, tools ...string) map[string]p4RegisteredFixture {
+	t.Helper()
 	scopes := map[string][3]string{
 		"rituals":  {ritualsPriceAuditBrand, ritualsPriceAuditApp, "sit-rituals-review"},
 		"bape":     {bapeToolkitBrand, bapeToolkitApp, "22"},
 		"rapido":   {"842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"},
 		"columbia": {"44fb5b8cf9f4700a8ca57bd06605377e", "p4-columbia-review", "sit-columbia-review"},
 	}
-	s := scopes[tool]
 	seed := testApp(t)
-	if err := seed.DB.Create(&Brand{ID: s[0], Name: "Synthetic review", Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
-		t.Fatal(err)
+	for _, tool := range tools {
+		s := scopes[tool]
+		if err := seed.DB.Create(&Brand{ID: s[0], Name: "Synthetic review", Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		actions := []string{"view", "execute", "file.upload", "file.download"}
+		mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": s[1], "module_id": "P4", "name": "Synthetic review", "actions": actions}, 201)
+		mgWrite(t, seed, "PUT", "/brands/"+s[0]+"/applications/"+s[1], map[string]any{"module_id": "P4", "enabled": true, "expected_revision": 0, "reason": "synthetic fixture"}, 200)
+		for _, suffix := range []string{"", "/modules/P4"} {
+			mgWrite(t, seed, "PUT", "/employees/user/brands/"+s[0]+suffix, map[string]any{"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "synthetic fixture"}, 200)
+		}
+		var employee Employee
+		if err := seed.DB.Take(&employee, "id = ?", "user").Error; err != nil {
+			t.Fatal(err)
+		}
+		mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{"brand_id": s[0], "module_id": "P4", "application_id": s[1], "actions": actions, "expected_revision": employee.Revision, "reason": "synthetic fixture"}, 201)
 	}
-	actions := []string{"view", "execute", "file.upload", "file.download"}
-	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": s[1], "module_id": "P4", "name": "Synthetic review", "actions": actions}, 201)
-	mgWrite(t, seed, "PUT", "/brands/"+s[0]+"/applications/"+s[1], map[string]any{"module_id": "P4", "enabled": true, "expected_revision": 0, "reason": "synthetic fixture"}, 200)
-	for _, suffix := range []string{"", "/modules/P4"} {
-		mgWrite(t, seed, "PUT", "/employees/user/brands/"+s[0]+suffix, map[string]any{"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "synthetic fixture"}, 200)
-	}
-	var employee Employee
-	if err := seed.DB.Take(&employee, "id = ?", "user").Error; err != nil {
-		t.Fatal(err)
-	}
-	mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{"brand_id": s[0], "module_id": "P4", "application_id": s[1], "actions": actions, "expected_revision": employee.Revision, "reason": "synthetic fixture"}, 201)
 	for _, migrate := range []func() error{func() error { return MigrateTaskBindings(seed.DB) }, func() error { return MigrateTaskWorkspaces(seed.DB) }, func() error { return MigrateReviewSessions(seed.DB) }} {
 		if err := migrate(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	workload, workspace, login := portableTestProof(t), portableTestProof(t), portableTestProof(t)
+	workload, login := portableTestProof(t), portableTestProof(t)
 	cfg := seed.Config
 	cfg.EnableLocal = false
 	cfg.PublicOrigin = "https://functions.synthetic.invalid"
 	cfg.SharedNASRoot = t.TempDir()
 	cfg.PortableReviewSessions = true
-	scope := ReviewPilotScope{BrandID: s[0], ApplicationID: s[1]}
-	cfg.PortableReviewClosureScopes = []ReviewPilotScope{scope}
-	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "p4-registered-fixture", VerifierRef: "service-ref", SigningKeyRef: "sign-ref", ReviewPilots: []ReviewPilotScope{scope}, WorkspaceScopes: []TaskWorkspaceScope{{ModuleID: "P4", BrandID: s[0], ApplicationID: s[1], VerifierRef: "workspace-ref"}}}
-	vault := &MemoryVault{Values: map[string]string{"service-ref": textHash(workload), "workspace-ref": textHash(workspace), "sign-ref": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("S", 32)))}}
+	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "p4-registered-fixture", VerifierRef: "service-ref", SigningKeyRef: "sign-ref"}
+	vault := &MemoryVault{Values: map[string]string{"service-ref": textHash(workload), "sign-ref": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("S", 32)))}}
+	workspaces := map[string]string{}
+	for _, tool := range tools {
+		s := scopes[tool]
+		scope := ReviewPilotScope{BrandID: s[0], ApplicationID: s[1]}
+		ref := "workspace-ref-" + tool
+		workspaces[tool] = portableTestProof(t)
+		vault.Values[ref] = textHash(workspaces[tool])
+		cfg.PortableReviewClosureScopes = append(cfg.PortableReviewClosureScopes, scope)
+		cfg.SharedWorkload.ReviewPilots = append(cfg.SharedWorkload.ReviewPilots, scope)
+		cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes, TaskWorkspaceScope{ModuleID: "P4", BrandID: s[0], ApplicationID: s[1], VerifierRef: ref})
+	}
 	a, err := NewApp(cfg, seed.DB, vault, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +81,12 @@ func newP4RegisteredFixture(t *testing.T, tool string) p4RegisteredFixture {
 	if err := a.DB.Create(&LoginSession{SessionHash: textHash(login), CSRFHash: textHash("synthetic-csrf"), EmployeeID: "user", Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	return p4RegisteredFixture{a, tool, s[0], s[1], s[2], workload, workspace, login}
+	fixtures := map[string]p4RegisteredFixture{}
+	for _, tool := range tools {
+		s := scopes[tool]
+		fixtures[tool] = p4RegisteredFixture{a, tool, s[0], s[1], s[2], workload, workspaces[tool], login}
+	}
+	return fixtures
 }
 
 func (f p4RegisteredFixture) send(t *testing.T, method, path, login, bearer string, body any, status int) map[string]any {

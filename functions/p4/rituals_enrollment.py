@@ -1,4 +1,5 @@
 """Rituals PDF standards and leased two-channel collection in the enrolled profile."""
+from datetime import datetime, timezone
 import re
 from time import perf_counter, time
 
@@ -6,11 +7,11 @@ import httpx
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from .core_files import ServiceFileArchive
+from .core_files import FileArchiveError, ServiceFileArchive
 from .file_archive import ArchiveFile, MAX_FILE_BYTES
-from .pilot_state import stamp
+from .pilot_state import CorePilotState, stamp
 from .platform import canonical, digest
-from .stop_proof import strict_json
+from .stop_proof import HEX256, ID, strict_json, utc_datetime
 
 SCOPE = {
     "brand": "Rituals", "brand_id": "6fda585d42e1e842fcdc26a34888c3be",
@@ -18,6 +19,9 @@ SCOPE = {
     "shop_id": "sit-rituals-review", "workspace_secret_env": "OPS_P4_RITUALS_WORKSPACE_SECRET",
 }
 IDENTITY = ("task_id", "execution_id", "brand_id", "application_id", "shop_id", "tool", "operation")
+CHROME = "chrome_rituals_price"
+OWNER = ("task_id", "execution_id", "employee_id", "brand_id", "application_id")
+DEVICE = ("binding_id", "binding_generation", "resource_id", "resource_generation", "lease_id", "fencing_token")
 
 
 def validate_scope(row):
@@ -136,12 +140,52 @@ def lease_binding(lease):
         "execution_id", "resource_id", "resource_generation", "lease_id", "fencing_token")})
 
 
+def browser_scope(lease):
+    if lease.get(CHROME) is not True:
+        return {}
+    return {CHROME: True, **{key: lease[key] for key in (*OWNER, *DEVICE)}}
+
+
+def check_lease(ws, task, lease):
+    """Core alone selects the browser. Never reinterpret a partial browser receipt as a native lease."""
+    plan = task.get("_rituals_index")
+    if not isinstance(lease, dict):
+        raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
+    if "_rituals_index" in task and (not isinstance(plan, dict) or plan.get("binding") != lease_binding(lease)):
+        raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+    if (not any(key.startswith("chrome_") for key in lease)
+            and "binding_id" not in lease and "binding_generation" not in lease and not (plan and "browser" in plan)):
+        return
+    try:
+        submission = task["_execution_submission"]
+        now = datetime.now(timezone.utc)
+        expires = datetime.fromisoformat(lease["lease_expires_at"].replace("Z", "+00:00"))
+        if (not ws.enrolled_review_profile or not isinstance(ws.state, CorePilotState)
+                or ws.service is None or not ws.stop_proof_verifier.supports(task)
+                or lease[CHROME] is not True or lease["execution_target"] != "EMPLOYEE_AGENT"
+                or any(key.startswith("chrome_") and key != CHROME for key in lease)
+                or task["tool"] != "rituals" or task["operation"] != "price"
+                or submission["attempted"] is not True or submission["key"] != task["task_id"]
+                or submission["due_at"] is not None or utc_datetime(task["dispatch_issued_at"]) > now
+                or expires <= now or any(not ID.fullmatch(lease[k]) or lease[k] != task[k] for k in OWNER)
+                or not re.fullmatch("[0-9a-f]{32}", lease["binding_id"])
+                or not re.fullmatch("autostart-[0-9a-f]{32}", lease["resource_id"])
+                or not ID.fullmatch(lease["lease_id"])
+                or any(type(lease[k]) is not int or lease[k] < 1 for k in
+                       ("binding_generation", "resource_generation", "execution_revision", "fencing_token"))
+                or (plan is not None or task.get("review_started")) and
+                canonical(plan["browser"]) != canonical({key: lease[key] for key in (*OWNER, *DEVICE)})):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH") from None
+
+
 def leased(ws, request, tid):
     task, lease = ws.leased_with_receipt(request, tid)
     if task["tool"] != "rituals":
         raise HTTPException(404, "TASK_NOT_FOUND")
     require_ready(ws, task)
-    return task, lease_binding(lease)
+    return task, lease
 
 
 def masked(captures, codes):
@@ -177,6 +221,138 @@ def receipt(ws, task):
         "result_sha256": fact["result_sha256"], "complete": fact["complete"]}
 
 
+def browser_result(ws, task):
+    """Sign only an independently computed result and its verified archive on this exact plan."""
+    from .collector_stop_receipts import collector_run_id
+    require_ready(ws, task)
+    archive = ws.state.snapshot(task)
+    try:
+        index = task["_rituals_index"]
+        fact, result = task["review_result"], task["result"]
+        original, = archive["inputs"]["files"]
+        output, = archive["output"]["files"]
+        files = ServiceFileArchive(ws.service)
+        if (not task["review_started"] or not index["browser"] or not HEX256.fullmatch(index["sha256"])
+                or not HEX256.fullmatch(task["capture_sha256"]) or archive["state"] != "VERIFIED"
+                or archive["output"]["state"] != "VERIFIED" or fact["producer"] != "FUNCTIONS"
+                or archive["output"]["local_ref"] != task["capture_sha256"]
+                or archive["inputs"]["local_ref"] != task["task_id"]
+                or fact["outcome"] not in ("PASS", "FAIL", "INCOMPLETE")
+                or fact["outcome"] == "PASS" and not fact["complete"]
+                or fact["result_sha256"] != digest(result) or fact["standard_sha256"] != task["standard_sha256"]
+                or fact["capture_sha256"] != task["capture_sha256"] or fact["outcome"] != task["review_outcome"]
+                or fact["outcome"] != result["outcome"] or type(fact["complete"]) is not bool
+                or fact["complete"] is not result["complete"]
+                or task["result_receipt"] != {"result_id": task["task_id"], "result_sha256": fact["result_sha256"]}
+                or original["role"] != "frozen_plan_source" or output["role"] != "audit_package"
+                or any(not ID.fullmatch(item["file_id"]) or not HEX256.fullmatch(item["sha256"])
+                       or type(item["size"]) is not int or not 0 < item["size"] <= MAX_FILE_BYTES
+                       or files.recover(task, item) != item["file_id"] for item in (original, output))):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, FileArchiveError):
+        raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED") from None
+    return {"local_run_id": collector_run_id(task["task_id"], fact["result_sha256"], output),
+            "result_sha256": fact["result_sha256"], "complete": fact["complete"],
+            "output_file_id": output["file_id"], "output_sha256": output["sha256"]}
+
+
+def stop_context(ws, request, task, lease):
+    result = browser_result(ws, task)
+    current, active = leased(ws, request, task["task_id"])
+    if digest(current) != digest(task) or browser_scope(active) != browser_scope(lease):
+        raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+    index = task["_rituals_index"]
+    return {**result, "browser": index["browser"], "index_sha256": index["sha256"],
+            "confirmation_sha256": task["pdf_confirmation_sha256"], "capture_sha256": task["capture_sha256"]}
+
+
+def pin_stop(ws, task, proof_hash):
+    def pin(current):
+        if (digest(current) != digest(task)
+                or current["_rituals_index"].get("stop_sha256", proof_hash) != proof_hash):
+            raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
+        current["_rituals_index"]["stop_sha256"] = proof_hash
+    ws.state.mutate(task["task_id"], pin)
+
+
+def save_plan(ws, request, task, lease, selection, index):
+    tid = task["task_id"]
+    pin = {"binding": lease_binding(lease), "sha256": digest(index)}
+    if lease.get(CHROME) is not True:
+        ws.changes(tid, {"_rituals_index": pin, "execution_id": task["execution_id"]},
+                   immutable=("_rituals_index", "execution_id"))
+        return
+    selection["plan_sha256"] = pin["sha256"]
+    pin.update(browser={k: lease[k] for k in (*OWNER, *DEVICE)}, device_plan=selection)
+    current, active = leased(ws, request, tid)
+    if browser_scope(active) != browser_scope(lease) or current["standard_sha256"] != task["standard_sha256"]:
+        raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+
+    def record(row):
+        previous = row.get("_rituals_index")
+        if (row.get("review_started") or row.get("result_receipt") or row.get("capture_sha256")
+                or row.get("result") or ws.state.snapshot(row)["output"]["state"] != "NOT_STAGED"):
+            # A delayed capture can win while the device is re-reading the catalogues.
+            raise HTTPException(409, "REVIEW_ALREADY_STARTED")
+        if (row.get("execution_id") not in (None, task["execution_id"])
+                or row["revision"] != current["revision"]):
+            raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
+        if previous and previous != pin:
+            # Both channels must have been read again. A delayed original POST cannot roll back the plan.
+            fields = previous["device_plan"]["fields"]
+            if any(selection["fields"][k]["captured_at"] <= fields[k]["captured_at"] for k in fields):
+                raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+        row.update(_rituals_index=pin, execution_id=task["execution_id"])
+    ws.state.mutate(tid, record)
+
+
+def audit_package(task, pin, facts, result):
+    package = canonical({"task_id": task["task_id"], "standard_sha256": task["standard_sha256"],
+                         "capture_sha256": pin, "captures": facts, "result": result})
+    if len(package) > MAX_FILE_BYTES:
+        raise HTTPException(413, "FILE_SIZE_LIMIT")
+    return ArchiveFile("result", "audit_package", "price-review.json", "application/json", package)
+
+
+def check_upload(request, task, output):
+    """An absence is authoritative only for a named, still active browser plan."""
+    requested = request.headers.get("X-P4-Rituals-Plan")
+    if not requested:
+        return
+    index = task.get("_rituals_index", {})
+    if not HEX256.fullmatch(requested) or requested != index.get("sha256"):
+        raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+    if (index.get("device_plan", {}).get("plan_sha256") == requested
+            and not any(key in task for key in ("review_started", "result_receipt", "review_result", "result", "capture_sha256"))
+            and not index.get("stop_sha256") and "pending_captures" not in index
+            and output["state"] == "NOT_STAGED" and not output["files"] and output["local_ref"] is None):
+        raise HTTPException(409, "RITUALS_CAPTURE_NOT_RECEIVED")
+
+
+def recover_archive(ws, task):
+    """Core allows a replay of the original operation only after an explicit missing receipt."""
+    output = ws.state.snapshot(task)["output"]
+    if output["state"] != "PENDING" or output["error"] != "FILE_RESUBMISSION_REQUIRED":
+        return
+    captures = task["_rituals_index"].get("pending_captures")
+    if not captures:
+        return
+    pin = task["capture_sha256"]
+    if (task.get("review_started") is not True or digest(captures) != pin
+            or output["local_ref"] != pin or len(output["files"]) != 1
+            or output["files"][0].get("file_id") is not None
+            or task.get("result_receipt") != {"result_id": task["task_id"], "result_sha256": digest(task["result"])}):
+        raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
+    item = audit_package(task, pin, captures, task["result"])
+
+    def unchanged(current):
+        if current["revision"] != task["revision"]:
+            raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
+
+    # stage checks the original size and digest. ServiceFileArchive checks the same operation ID again.
+    ws.state.stage(task, "output", pin, item, ServiceFileArchive(ws.service), reserve=unchanged)
+
+
 def submit(ws, request, tid, raw, *, plan):
     from .brand_review import review_fact
     from .rituals_capture_plan import prepare_fields
@@ -185,7 +361,7 @@ def submit(ws, request, tid, raw, *, plan):
     from .rituals_sources import derive
     from .tools.rituals.src.rituals_audit.models import StandardRow
 
-    task, binding = leased(ws, request, tid)
+    task, lease = leased(ws, request, tid)
     form = parse(Evidence, raw)
     if (isinstance(form, SourceIndex) != plan or form.task_id != tid
             or form.standard_sha256 != task["standard_sha256"]):
@@ -195,9 +371,7 @@ def submit(ws, request, tid, raw, *, plan):
             raise HTTPException(409, "REVIEW_ALREADY_STARTED")
         selection = prepare_fields(task, form)
         index = [cap.model_dump(mode="json") for cap in form.captures]
-        ws.changes(tid, {"_rituals_index": {"binding": binding, "sha256": digest(index)},
-                         "execution_id": task["execution_id"]},
-                   immutable=("_rituals_index", "execution_id"))
+        save_plan(ws, request, task, lease, selection, index)
         return selection
 
     facts = strict_json(raw)["captures"]
@@ -205,7 +379,11 @@ def submit(ws, request, tid, raw, *, plan):
     params = task["parameters"]
     codes = {row["code"] for row in params["rows"]}
     index = masked(form.captures, codes)
-    if {"binding": binding, "sha256": digest(index)} != task.get("_rituals_index"):
+    expected = {"binding": lease_binding(lease), "sha256": digest(index)}
+    saved = task.get("_rituals_index", {})
+    if lease.get(CHROME) is True:
+        saved = {key: saved.get(key) for key in expected}
+    if saved != expected:
         raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
     if task.get("review_started"):
         if task.get("capture_sha256") != pin:
@@ -232,15 +410,14 @@ def submit(ws, request, tid, raw, *, plan):
     outcome = review["status"]
     result = {**review, "outcome": outcome, "complete": complete}
     fact = review_fact({**task, "capture_sha256": pin}, result)
-    package = canonical({"task_id": tid, "standard_sha256": task["standard_sha256"],
-                         "capture_sha256": pin, "captures": facts, "result": result})
-    if len(package) > MAX_FILE_BYTES:
-        raise HTTPException(413, "FILE_SIZE_LIMIT")
+    output = audit_package(task, pin, facts, result)
 
     def reserve(current):
         if (current.get("_rituals_index") != task["_rituals_index"]
                 or current.get("execution_id") != task["execution_id"] or current.get("review_started")):
             raise HTTPException(409, "TASK_RECEIPT_CONFLICT")
+        if lease.get(CHROME) is True:
+            current["_rituals_index"]["pending_captures"] = facts
         current.update(review_started=True, state="ARCHIVE_PENDING", capture_sha256=pin,
                        collection={"state": "COMPLETE", "complete": True,
                                    "recordCount": sum(len(cap.items) for cap in catalogues), "fileCount": None},
@@ -248,18 +425,18 @@ def submit(ws, request, tid, raw, *, plan):
                        result_receipt={"result_id": tid, "result_sha256": fact["result_sha256"]},
                        executionFinishedAt=finished, timing={"executionMs": execution_ms, "deliveryMs": None})
 
-    # After reservation, a lost response is reconciled by readback, never by a second upload.
-    current, checked_binding = leased(ws, request, tid)
-    if (binding != checked_binding or task["pdf_confirmation_sha256"] != current["pdf_confirmation_sha256"]):
+    # After reservation the device only reads back this result, never a second collector submission.
+    current, active = leased(ws, request, tid)
+    if (lease_binding(lease) != lease_binding(active) or browser_scope(lease) != browser_scope(active)
+            or task["pdf_confirmation_sha256"] != current["pdf_confirmation_sha256"]):
         raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
-    task = ws.state.mutate(tid, reserve)
     started = perf_counter()
-    archive = ws.stage(task, "output", pin, ArchiveFile(
-        "result", "audit_package", "price-review.json", "application/json", package))
+    # Keep the pending archive operation and the calculated result on a single Core revision.
+    archive = ws.state.stage(task, "output", pin, output, ServiceFileArchive(ws.service), reserve=reserve)
     if archive["state"] != "VERIFIED":
         raise HTTPException(503, "OUTPUT_RECEIPT_PENDING")
     task = ws.changes(tid, {"deliveryFinishedAt": stamp(), "timing": {
-        **task["timing"], "deliveryMs": round((perf_counter() - started) * 1000)}})
+        "executionMs": execution_ms, "deliveryMs": round((perf_counter() - started) * 1000)}})
     return receipt(ws, task)
 
 
@@ -290,10 +467,13 @@ def install(app, ws, prefix, read_body):
 
     @app.get(base + "/input")
     def task_input(request: Request, tid: str):
-        task, _ = leased(ws, request, tid)
+        task, lease = leased(ws, request, tid)
         if task.get("review_started"):
             raise HTTPException(409, "REVIEW_ALREADY_STARTED")
-        return {key: task[key] for key in (*IDENTITY, "standard_sha256", "employee_id")} | {
+        scope = browser_scope(lease)
+        if scope and "_rituals_index" in task:
+            scope["device_plan"] = task["_rituals_index"]["device_plan"]
+        return {key: task[key] for key in (*IDENTITY, "standard_sha256", "employee_id")} | scope | {
             "codes": [row["code"] for row in task["parameters"]["rows"]],
             "channel_shops": task["parameters"]["channel_shops"],
             "confirmation_sha256": task["pdf_confirmation_sha256"], "stop_proof_required": True}
@@ -308,14 +488,24 @@ def install(app, ws, prefix, read_body):
 
     @app.get(base + "/collector-result")
     def collector_result(request: Request, tid: str):
-        task, binding = leased(ws, request, tid)
-        if task.get("result") and ws.state.snapshot(task)["output"]["state"] == "PENDING":
-            # Inputs are already verified. Only read the existing output operation receipt.
+        task, lease = leased(ws, request, tid)
+        output = ws.state.snapshot(task)["output"]
+        if lease.get(CHROME) is True:
+            check_upload(request, task, output)
+        if task.get("result") and output["state"] == "PENDING":
             ws.state.retry(task, ServiceFileArchive(ws.service))
             task, current = leased(ws, request, tid)
-            if binding != current:
+            if lease_binding(lease) != lease_binding(current) or browser_scope(lease) != browser_scope(current):
                 raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+            if lease.get(CHROME) is True and ws.state.snapshot(task)["output"]["error"] == "FILE_RESUBMISSION_REQUIRED":
+                recover_archive(ws, task)
+                task, current = leased(ws, request, tid)
+                if browser_scope(lease) != browser_scope(current):
+                    raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
         receipt(ws, task)
         public = ws.public(task)
-        return {key: public[key] for key in (*IDENTITY, "standard_sha256", "capture_sha256",
-                                              "state", "file_archive", "review_result", "result")}
+        result = {key: public[key] for key in (*IDENTITY, "standard_sha256", "capture_sha256",
+                                               "state", "file_archive", "review_result", "result")}
+        if lease.get(CHROME) is True:
+            result.update(browser_scope(lease), **browser_result(ws, task))
+        return result

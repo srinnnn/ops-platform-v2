@@ -175,5 +175,5 @@ func (a *App) verifiedBapeRejection(tx *gorm.DB, ex Execution, scope workspaceSc
 	if err := json.Unmarshal([]byte(row.Payload), &doc); err != nil {
 		return "", mismatch
 	}
-	return doc.Task.Rejection.Reason, checkBapeTerminalEvent(tx, ex)
+	return doc.Task.Rejection.Reason, checkChromeTerminalEvent(tx, ex, bapeToolkitApp)
 }

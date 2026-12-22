@@ -364,11 +364,11 @@ class Workspace:
             task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
         chrome_bape.checked_binding(self, task, lease)
-        if task["tool"] == "rituals" and "_rituals_index" in task:
-            from .rituals_enrollment import lease_binding
-            plan = task["_rituals_index"]
-            if not isinstance(plan, dict) or plan.get("binding") != lease_binding(lease):
-                raise HTTPException(409, "RITUALS_CAPTURE_PLAN_MISMATCH")
+        if task["tool"] == "rituals":
+            from .rituals_enrollment import check_lease
+            check_lease(self, task, lease)
+        elif isinstance(lease, dict) and "chrome_rituals_price" in lease:
+            raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
         return task, lease
 
     def leased(self, request, tid):
@@ -392,6 +392,12 @@ class Workspace:
 
     def stop_credential(self, request, tid):
         task, lease = self.leased_with_receipt(request, tid)
+        if task["task_id"] == tid and lease.get("chrome_rituals_price") is True:
+            from .rituals_enrollment import stop_context
+            if task.get("_rituals_index", {}).get("stop_sha256"):
+                raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
+            context = stop_context(self, request, task, lease)
+            return self.stop_proof_verifier.task_credential(self.stop_scope(task, lease), task_context=context)
         if task["task_id"] == tid and lease.get(chrome_bape.FLAG) is True:
             if chrome_bape.STOP in task:
                 raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
@@ -505,6 +511,9 @@ class Workspace:
             if no_export:
                 return self.certify_no_export(task, lease, proof, request=request, not_sent=not_sent)
         context = None
+        if lease.get("chrome_rituals_price") is True:
+            from .rituals_enrollment import stop_context
+            context = stop_context(self, request, task, lease)
         if lease.get(chrome_bape.FLAG) is True:
             if chrome_bape.BINDING not in task:
                 raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
@@ -543,6 +552,9 @@ class Workspace:
             )
         except ValueError as exc:
             raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+        if lease.get("chrome_rituals_price") is True:
+            from .rituals_enrollment import pin_stop
+            pin_stop(self, task, proof_hash)
         if lease.get(chrome_bape.FLAG) is True:
             chrome_bape.recheck(self, request, task)
             def pin(current):

@@ -278,7 +278,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if chrome {
-				if err := checkChromePresence(tx, device.ResourceID); err != nil {
+				if _, err := a.activeReviewDeviceFor(tx, device, true, chromeCapability(g.BrandID, g.ApplicationID)); err != nil {
 					return err
 				}
 			} else {
@@ -434,10 +434,7 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 	}
 	if scopes[capability] && ex.ResourceID == "" && ex.State == "QUEUED" &&
 		(pattern == "POST /api/core/v1/automation/resources/{resource_id}/claims" || pattern == "POST /api/core/v1/automation/resources/{resource_id}/heartbeats") {
-		if _, err := a.activeReviewDevice(tx, device, true); err != nil {
-			return Principal{}, err
-		}
-		if err := checkChromePresence(tx, device.ResourceID); err != nil {
+		if _, err := a.activeReviewDeviceFor(tx, device, true, capability); err != nil {
 			return Principal{}, err
 		}
 		scopes["review.resume"] = true

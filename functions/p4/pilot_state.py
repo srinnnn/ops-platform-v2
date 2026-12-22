@@ -556,6 +556,8 @@ class CorePilotState:
             if file_id is not None:
                 old["file_id"] = file_id
                 saved["state"] = "VERIFIED"
+                if phase == "output" and current.get("tool") == "rituals":
+                    current.get("_rituals_index", {}).pop("pending_captures", None)
                 if phase == "output" and current.get("export_confirmed") is True:
                     current["deliveryFinishedAt"] = stamp()
                     current["timing"]["deliveryMs"] = max(0, round(1000 * (

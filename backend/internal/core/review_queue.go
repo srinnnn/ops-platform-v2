@@ -9,9 +9,21 @@ import (
 // A device poll may overlap another device's poll before either worker calls
 // /claims. Serialize the relevant handoffs in execution ID order, including
 // other owners of the same shop. Never read another owner's credentials.
-func (a *App) reviewQueue(tx *gorm.DB, p Principal, challenge string) ([]reviewSessionGrant, error) {
+func (a *App) reviewQueue(tx *gorm.DB, p Principal, challenge, capability string) ([]reviewSessionGrant, error) {
 	at := now()
 	shops := tx.Model(&Execution{}).Select("account_ref").Where("employee_id = ? AND state = ? AND expires_at > ?", p.EmployeeID, "QUEUED", at)
+	// Separate browser collectors have separate persisted offers. Scope the
+	// locks before choosing a challenge, while preserving same-shop ordering.
+	if capability != "" {
+		switch capability {
+		case chromeBapeScope:
+			shops = shops.Where("brand_id = ?", bapeToolkitBrand)
+		case chromeRitualsScope:
+			shops = shops.Where("brand_id = ?", ritualsPriceAuditBrand)
+		default:
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+	}
 	pending := tx.Model(&Execution{}).Select("id").Where("state = ? AND expires_at > ? AND account_ref IN (?)", "QUEUED", at, shops)
 	var ids []string
 	if err := lock(tx).Model(&reviewSessionGrant{}).Where("resource_id LIKE ? AND expires_at > ? AND execution_id IN (?)", reviewStartPrefix+"%", at, pending).Order("execution_id").Pluck("execution_id", &ids).Error; err != nil || len(ids) == 0 {
@@ -44,6 +56,9 @@ func (a *App) reviewQueue(tx *gorm.DB, p Principal, challenge string) ([]reviewS
 	}
 	var resume *reviewSessionGrant
 	for i, g := range append(active, grants...) {
+		if capability != "" && chromeCapability(g.BrandID, g.ApplicationID) != capability {
+			continue
+		}
 		claimed := i < len(active)
 		if !claimed {
 			if err := checkReviewSessionLogin(tx, g); err != nil {

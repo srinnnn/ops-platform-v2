@@ -15,14 +15,20 @@ func bapeScope(brand, app string) bool {
 }
 
 func chromeCapability(brand, app string) string {
+	if ritualsScope(brand, app) {
+		return chromeRitualsScope
+	}
 	if bapeScope(brand, app) {
 		return chromeBapeScope
 	}
 	return ""
 }
 
-func (in reviewStart) isChrome() bool { return in.ChromeBapePrice }
+func (in reviewStart) isChrome() bool { return in.ChromeBapePrice || in.ChromeRitualsPrice }
 func (in reviewStart) validChromeScope() bool {
+	if in.ChromeRitualsPrice {
+		return !in.ChromeBapePrice && !in.ScheduledReviews && in.DueAt == "" && ritualsScope(in.BrandID, in.ApplicationID)
+	}
 	return in.ChromeBapePrice && bapeScope(in.BrandID, in.ApplicationID)
 }
 
@@ -112,6 +118,9 @@ func guardBapeConfirmation(previous, next workspaceJSON) error {
 }
 
 func validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart) error {
+	if ritualsScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+		return validateRitualsDispatch(payload, ex, in)
+	}
 	if !bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 		return fail("PERMISSION_DENIED", 403)
 	}
@@ -150,6 +159,9 @@ func validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart
 // Check both the service receipt and the immutable workspace under the
 // original assignment. A verified output file alone cannot release a store.
 func (a *App) verifyChromeStop(tx *gorm.DB, ex Execution, proof reviewClosureProof) error {
+	if ritualsScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && strings.HasPrefix(ex.ResourceID, reviewStartPrefix) {
+		return a.verifyRitualsStop(tx, ex, proof)
+	}
 	if !bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 		return nil
 	}

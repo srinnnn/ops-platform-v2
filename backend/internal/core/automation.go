@@ -985,7 +985,7 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 			if e != nil {
 				return nil, e
 			}
-			if !closureReceived && (noExport || p.Scopes[chromeBapeScope]) {
+			if !closureReceived && (noExport || p.Scopes[chromeBapeScope] || p.Scopes[chromeRitualsScope]) {
 				return nil, fail("REVIEW_CLOSURE_PROOF_REQUIRED", 409)
 			}
 		}

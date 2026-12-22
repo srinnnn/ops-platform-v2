@@ -93,6 +93,10 @@ Linux基础构建使用 `bash scripts/ci-target.sh frontend --base-platform` 和
 
 以获准真实身份和业务范围，从实际入口验证执行及结果回传、权限拒绝、失败/UNKNOWN/重试和审计。本地成功、HTTP 200、制品入库不能替代真实SIT验收。每次只上架一个明确模块，不自动开放其他历史业务；生产准备与生产发布单独验收和授权。
 
+**保持 GitHub 与公司交付源码一致。** 开工及交付收尾时，按[三仓映射](governance/zh-CN/remote-delivery-policy.md#targets)核对 GitHub main、GitLab 实际构建分支和 Bee 最近成功构建的提交。分支头与构建来源不同或最近构建失败时分开记录，插件等分发包另核包内版本与对应源码。逐文件比对共享源码的路径、内容和执行权限。公司侧先落地的修复需从最新 main 开分支，经原有测试、复审和 PR 补回 GitHub，保留两端独有功能。公司专用配置、凭据、业务数据和受控制品留在原处。合入后回读两端，记录版本、已解释差异和缺口。仅有草稿、未合入或仍有未解释差异时不得报已追平。同步本身不授权向公司仓写入、构建或发布。
+
+Reconcile GitHub main with the actual GitLab build branches and successful Bee revisions at task start and closeout. Compare shared source paths, contents and executable bits. Bring company fixes back through the existing review and PR process, preserve private assets and verify the merged result.
+
 ### 8. 核实结果，记录交付并收尾
 
 固定源码、产物哈希、测试层级、真实运行版本、授权与不可变验收回执，更新对应TASK_STATE和受影响文档。DONE表示完成操作，VERIFIED表示按验收条件核实；进度按预先固定的已验证节点/适用节点计算，UNKNOWN不算通过。

@@ -979,6 +979,9 @@ func (a *App) mgPermissions(tx *gorm.DB, r *http.Request, p Principal) (any, err
 		if module != "" && app.ModuleID != module {
 			continue
 		}
+		if app.ID == tbChannelWeeklyApp && !a.tbChannelWeeklyEnabled(bid) {
+			continue
+		}
 		for _, action := range app.Actions {
 			err := authorize(tx, p, bid, app.ModuleID, app.ID, action)
 			if err == nil {

@@ -424,6 +424,10 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return true, nil
 	}
 	upload, err := receiveUpload(w, r, &stage, a.Config.MaxFileBytes, protected, func(fields map[string]string) error {
+		// This application only accepts immutable task archives from its exact workspace.
+		if fields["application_id"] == tbChannelWeeklyApp {
+			return fail("PERMISSION_DENIED", 403)
+		}
 		if protected {
 			return a.protectedUploadPrecheck(r, principal, fields)
 		}

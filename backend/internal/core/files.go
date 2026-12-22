@@ -139,7 +139,7 @@ func (row FileRecord) privateRapidoFile() bool {
 	return strings.HasPrefix(row.LineageID, rapidoTaskFileLineage)
 }
 
-func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord, error) {
+func (a *App) visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord, error) {
 	var row FileRecord
 	if e := tx.First(&row, "id = ?", fid).Error; e != nil {
 		if errors.Is(e, gorm.ErrRecordNotFound) {
@@ -153,7 +153,11 @@ func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord,
 	if strings.HasPrefix(row.LineageID, bapePriceLineage) {
 		return row, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	if row.privateRapidoFile() {
+	weekly := row.ApplicationID == tbChannelWeeklyApp
+	if weekly && !a.tbChannelWeeklyEnabled(bid) {
+		return row, fail("RESOURCE_NOT_FOUND", 404)
+	}
+	if weekly || row.privateRapidoFile() {
 		if p.Kind != "employee" || row.TaskID == "" || row.CreatedBy != p.EmployeeID {
 			return row, fail("RESOURCE_NOT_FOUND", 404)
 		}
@@ -196,7 +200,7 @@ func (a *App) registerFiles() {
 		if !validID(b.BrandID) || !checkModule(b.ModuleID) || !validID(b.ApplicationID) || !validID(b.StorageRef) || b.Size < 0 || (b.TaskID != nil && !validID(*b.TaskID)) {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
-		row, e := visibleFile(tx, p, b.StorageRef, b.BrandID, "file.metadata.create")
+		row, e := a.visibleFile(tx, p, b.StorageRef, b.BrandID, "file.metadata.create")
 		if e != nil {
 			return nil, e
 		}
@@ -213,7 +217,7 @@ func (a *App) registerFiles() {
 		return Result{Status: 201, Body: fileMetadata(row)}, nil
 	})
 	a.Auth("GET /api/core/v1/files/{file_id}/metadata", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
-		row, e := visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.metadata.read")
+		row, e := a.visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.metadata.read")
 		if e != nil {
 			return nil, e
 		}
@@ -221,7 +225,7 @@ func (a *App) registerFiles() {
 	})
 	a.Auth("POST /api/core/v1/files/{file_id}/access-authorizations", a.authorizeFileDownload)
 	a.Auth("GET /api/core/v1/files/{file_id}/content", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
-		row, e := visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.download")
+		row, e := a.visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.download")
 		if e != nil {
 			return nil, e
 		}

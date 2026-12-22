@@ -40,6 +40,8 @@
 !p4/tools/biore/app/backend/biore_review/*.py
 !p1_platform/
 !p1_platform/*.py
+!p1_tb_weekly/
+!p1_tb_weekly/*.py
 !biore-daily-report后端/
 !biore-daily-report后端/src/
 !biore-daily-report后端/src/**/

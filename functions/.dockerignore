@@ -65,6 +65,8 @@
 !delivery/p1/base-compat.SHA256SUMS
 !p1_platform/
 !p1_platform/*.py
+!p1_tb_weekly/
+!p1_tb_weekly/*.py
 !biore-daily-report后端/
 !biore-daily-report后端/src/
 biore-daily-report后端/src/**

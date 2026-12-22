@@ -280,6 +280,7 @@ func (a *App) registerPlatformDictionary() error {
 	if err != nil {
 		return err
 	}
+	a.registerChannelWeeklyDictionary(catalogs[channelWeeklyCatalog])
 	a.Auth("GET /api/core/v1/admin/platform-dictionary", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if err := requireAdmin(tx, p); err != nil {
 			return nil, err

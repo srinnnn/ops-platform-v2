@@ -282,6 +282,12 @@ func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, 
 	if err := authorizationLookup(tx.First(&b, "id = ?", bid).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return err
 	}
+	if aid == tbChannelWeeklyApp {
+		allowAdminOverride = false
+		if module != "P1" || !isChannelWeeklyBrand(b, bid) {
+			return fail("RESOURCE_NOT_FOUND", 404)
+		}
+	}
 	if !(e.Superadmin && allowAdminOverride) {
 		var m BrandMembership
 		if err := authorizationLookup(tx.First(&m, "employee_id = ? AND brand_id = ?", e.ID, bid).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
@@ -296,6 +302,9 @@ func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, 
 	}
 	if err := authorizationLookup(tx.First(&a, "id = ?", aid).Error, "BRAND_NOT_ENABLED", 403); err != nil {
 		return err
+	}
+	if a.ID == tbChannelWeeklyApp && a.ID != aid {
+		return fail("RESOURCE_NOT_FOUND", 404)
 	}
 	if a.ModuleID != module || !a.Active {
 		return fail("BRAND_NOT_ENABLED", 403)

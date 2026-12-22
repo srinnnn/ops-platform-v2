@@ -595,6 +595,10 @@ Core 在一个事务中校验前序部署契约、导入内嵌的 26 个候选�
 
 本地 PostgreSQL 并发演练在 --renew-core 后增加 --initialize-brands。
 
+## ToryBurch 渠道周报本地验证
+
+在 backend 目录执行 `go test -mod=readonly -count=1 -run '^TestChannelWeekly' ./internal/core`，再加 `-tags baseplatform` 核验基础版对其他业务的隔离。用例只使用合成员工、内存数据库、独立工作区和临时文件，覆盖授权、字典来源、不可修改的规则版本、文件隔离、耗时与审计。详见[接口说明](API_CONTRACT.md#toryburch-weekly)。这里不配置正式工作区，不自动修改品牌、权限或部署环境。
+
 ## P1 字段字典配置
 
 将字典 JSON 保存在 Core 服务账号可读的目录，在 Core 配置加入以下片段。示例品牌 ID、字典键均为合成值，接入时替换成目标环境已核实的品牌 ID 和文件中的精确键。可用 PowerShell 的 `(Get-FileHash -Algorithm SHA256 -LiteralPath $catalogPath).Hash.ToLowerInvariant()` 计算摘要。

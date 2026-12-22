@@ -55,7 +55,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		return invalid
 	}
 	seenScopes := map[taskWorkspaceScopeKey]bool{bioreWorkspaceScope: true}
-	var rapidoMatched bool
+	var rapidoMatched, weeklyRegistered bool
 	seenRefs := map[string]bool{c.VerifierRef: true, c.SigningKeyRef: true, c.WorkspaceVerifierRef: true}
 	for _, scope := range c.WorkspaceScopes {
 		key := scope.scopeKey()
@@ -63,6 +63,12 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		if !validID(scope.BrandID) || seenScopes[key] || seenRefs[ref] ||
 			!beeSecretReference.MatchString(ref) || strings.HasPrefix(ref, "oauth-") || strings.HasPrefix(ref, "session-") {
 			return invalid
+		}
+		if scope.ApplicationID == tbChannelWeeklyApp {
+			if weeklyRegistered || scope.ModuleID != "P1" {
+				return invalid
+			}
+			weeklyRegistered = true
 		}
 		switch scope.ModuleID {
 		case "P4":
@@ -95,6 +101,8 @@ func (s TaskWorkspaceScope) validP1Workspace() bool {
 	case bioreDailyApp:
 		return s.BrandID == bioreToolkitBrand && len(s.Report) <= 200 &&
 			strings.TrimSpace(s.Report) == s.Report && strings.IndexFunc(s.Report, unicode.IsControl) < 0
+	case tbChannelWeeklyApp:
+		return s.BrandID != "UNVERIFIED" && !strings.Contains(s.BrandID, ".") && s.Report == ""
 	case anfHcoDailyWorkspaceApp:
 		return (s.BrandID == anfToolkitBrand || s.BrandID == hcoToolkitBrand) && s.Report == ""
 	default:

@@ -20,6 +20,15 @@ See [local verification and offline builds](docs/V2_LOCAL_VERIFICATION.md) for d
 
 Linux 可构建独立的 [系统验收镜像](docs/V2_LOCAL_VERIFICATION.md#同一提交的隔离系统验收--same-revision-isolated-system-acceptance)，使用真实 Portal、Core、Functions 入口和合成数据。 / Linux can build the isolated system acceptance image for the real Portal, Core, and Functions entry points using synthetic data.
 
+<a id="toryburch-weekly"></a>
+## ToryBurch 渠道周报
+
+共享入口 `functions_listener` 挂载 `/p1/{brand_id}/p1-tb-channel-weekly/api/weekly`，未设置 `OPS_P1_TB_BRAND_ID` 时该路径返回 404。另需通过部署环境提供 `OPS_P1_TB_CORE_ORIGIN`、`OPS_P1_TB_PUBLIC_ORIGIN` 和专用的 `OPS_P1_TB_WORKSPACE_SECRET`。沿用 [Core 的工作区范围和品牌核验](../backend/docs/API_CONTRACT.md#toryburch-weekly)。此分支不启用实际品牌或变更员工授权。
+
+单次任务只收一个北京时间已结束的周日到周六。按平台字典核对 24 列二级渠道、25 列引流渠道，一表最多 8 MiB。明细逐页校验后各归档一次。UV 按一级渠道分组，PAID 按渠道描述顺序匹配前缀，未匹配的保留空白。两份 Excel 均按组加总成交金额、UV 和成交订单数。只在两份文件已归档后报告完成。
+
+在 functions 下使用已有测试依赖运行 `python -m pytest -q tests`。对接本机 Core 时将 `OPS_TB_WEEKLY_TEST_PYTHON` 指向该 Python 解释器，在 backend 下运行 `go test -tags baseplatform -run '^TestChannelWeekly' -count=1 ./internal/core`。跨组件用例使用临时存储、合成员工和合成数据。
+
 # 源仓 ops-p1-data / Source repository history
 
 ## 本功能分支的 P4 本地适配专项

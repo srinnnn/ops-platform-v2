@@ -3,6 +3,26 @@ package main
 import "sort"
 
 func platformDictionaryOperation(op map[string]any, method, path string) {
+	if method == "get" && path == "/api/core/v1/brands/{brand_id}/channel-weekly-dictionary" {
+		columns := func(n int) map[string]any {
+			return map[string]any{"type": "array", "items": map[string]any{"type": "string", "minLength": 1}, "minItems": n, "maxItems": n}
+		}
+		result := map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"version", "sha256", "fields"},
+			"properties": map[string]any{
+				"version": map[string]any{"const": "2026-12-11-evidence-v3"},
+				"sha256":  map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$"},
+				"fields": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"uv", "paid"},
+					"properties": map[string]any{"uv": columns(24), "paid": columns(25)}},
+			},
+		}
+		op["description"] = "仅限已登记的 ToryBurch 渠道周报工作区。员工须同时具有该应用的 view 和 dictionary.read 权限。无查询参数。"
+		responses := op["responses"].(map[string]any)
+		responses["200"] = map[string]any{"description": "腾讯有数报表 916 两张明细的模型字段原名及字典版本摘要。", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["404"] = map[string]any{"description": "品牌未登记、不可见或未匹配"}
+		delete(responses, "409")
+		return
+	}
 	if method != "get" || path != "/api/core/v1/admin/platform-dictionary" {
 		return
 	}

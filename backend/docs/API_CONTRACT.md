@@ -694,6 +694,17 @@ govulncheck -mode binary dist/maintenance/ops-maintenance
 
 交付时单独使用 `Dockerfile.maintenance`。使用非特权用户、只读根文件系统，移除全部附加能力，禁止提权和业务目录、凭据或服务账号令牌挂载。限制出站流量，只允许入口与探针访问。直接向主进程发送 SIGTERM，给足 6 秒排空时间并预留退出余量。不得继承 Core 的 Shell 启停钩子或启动参数。未确认独立部署配置、路由、恢复方式和回退版本前，不得切换业务流量。
 
+<a id="toryburch-weekly"></a>
+## ToryBurch 渠道周报（本地候选）
+
+P1 应用 `p1-tb-channel-weekly` 只使用一个显式登记的 `shared_workload.workspace_scopes` 范围，`report` 为空。品牌 ID 取自该范围，当前启用的品牌主数据须为 `VERIFIED` 且规范名称为 ToryBurch 或 Tory Burch。别名 TB 和 Thom Browne 均不匹配。保留原候选表和其他品牌的授权，本候选不登记真实 ID 或凭据。
+
+- 工作站沿用 `GET /api/core/v1/me/workbench-task-entry`。员工须有当前品牌、P1 及该应用的有效授权，超管身份不能代替员工授权。已登记且具备 `view`、`execute`、`dictionary.read`、`file.upload` 才返回 `TB_CHANNEL_WEEKLY` 和 `AVAILABLE`。无查看权限或品牌不符返回 404，缺工作区登记返回空入口和 `NOT_RELEASED`，缺其余动作返回空入口和 `NO_EXECUTE_PERMISSION`。
+- 员工会话调用 `GET /api/core/v1/brands/{brand_id}/channel-weekly-dictionary`，不带查询参数。Core 同时检查 `view` 和 `dictionary.read`。仅返回 `version`、`sha256` 和 `fields`。前两项取自腾讯有数平台字典 `2026-12-11-evidence-v3` 及其已核验的文件摘要。`fields.uv` 和 `fields.paid` 是应用 9 报表 916 中组件 35605880 和 35605737 的模型字段原名，按位置从零排列，分别为 24、25 列。版本、身份或列序不全时拒绝返回。该授权不开放品牌全量映射或管理端目录。
+- P1 用专属工作区服务身份访问下文任务工作区及其文件路径。读写均核验原任务所有者，写入额外要求 `view` 与 `dictionary.read`。任务创建、修订、文件归档与下载沿用 Core 审计，重放创建不重复记录。单周两份结果按各自操作号存档。员工只能读取自己的文件，须有 `view` 和相应的 `file.metadata.read` 或 `file.download`。该应用不接受通用员工上传、共享任务凭据或旧报表规则接口。
+- 规则第 1 版由 P1 内置。发布时用原工作区创建请求，编号 `tb-rules-{version}` 从 2 连续递增，摘要严格为 `{"kind":"channel_rules","version":2}` 形式。`employee_id` 为实际发布人，另需 `edit`。同版冲突或前版缺失返回 409，禁止替换和附加文件。专属服务按编号单条读取已发布规则时，Core 复核当前品牌及应用开通状态，不依赖原发布人在职。P1 必须另验当前阅读者的会话与权限。仅 `404 TASK_WORKSPACE_NOT_FOUND` 表示该版本未发布。规则不改变历史任务、公共字典或耗时统计。
+- 耗时沿用 `GET /api/core/v1/admin/execution-timing`。普通任务摘要包含 `task_id`、`brand_id`、`application_id` 和有完成证据的 `timing.executionMs`、`executionFinishedAt`、`timing.deliveryMs`、`deliveryFinishedAt`。未测项保留空值。工作区修订成功仅说明状态保存成功，业务结果由 P1 核对。
+
 ## P1 品牌字段字典
 
 `GET /api/core/v1/brands/{brand_id}/field-dictionary?application_id={application_id}` 返回当前品牌的字段映射元数据。可追加 URL 编码的 `report` 精确匹配一个报表或功能。由 P1 在员工会话上下文调用，Core 校验启用的品牌、P1 应用和 `dictionary.read` 操作权限。该操作允许读取此品牌全部 P1 映射，报表筛选仅缩小结果范围。

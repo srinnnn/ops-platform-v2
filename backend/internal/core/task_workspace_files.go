@@ -37,6 +37,9 @@ func (a *App) workspaceArchiveAccess(r *http.Request, scope workspaceScope) (ser
 		return access, "", fail("PERMISSION_DENIED", 403)
 	}
 	task, operation := r.PathValue("task_id"), r.PathValue("operation_id")
+	if scope.channelRule(task) {
+		return access, "", fail("PERMISSION_DENIED", 403)
+	}
 	if !validID(task) || !validID(operation) || r.URL.RawQuery != "" {
 		return access, "", fail("VALIDATION_ERROR", 422)
 	}

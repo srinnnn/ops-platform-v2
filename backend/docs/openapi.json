@@ -8826,6 +8826,91 @@
         }
       }
     },
+    "/api/core/v1/brands/{brand_id}/channel-weekly-dictionary": {
+      "get": {
+        "description": "仅限已登记的 ToryBurch 渠道周报工作区。员工须同时具有该应用的 view 和 dictionary.read 权限。无查询参数。",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fields": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "paid": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 25,
+                          "minItems": 25,
+                          "type": "array"
+                        },
+                        "uv": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 24,
+                          "minItems": 24,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "uv",
+                        "paid"
+                      ],
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "version": {
+                      "const": "2026-12-11-evidence-v3"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "sha256",
+                    "fields"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "腾讯有数报表 916 两张明细的模型字段原名及字典版本摘要。"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "品牌未登记、不可见或未匹配"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/brands/{brand_id}/field-dictionary": {
       "get": {
         "parameters": [
@@ -12863,7 +12948,7 @@
     },
     "/api/core/v1/me/workbench-task-entry": {
       "get": {
-        "description": "Read task entry availability for one brand and application under the employee's current view grant. Legacy enrollment does not enable the entry.",
+        "description": "Read task entry availability for one brand and application under the employee's current view grant. Legacy enrollment does not enable the entry. TB_CHANNEL_WEEKLY requires its verified ToryBurch workspace, execute, dictionary.read and file.upload.",
         "parameters": [
           {
             "in": "query",
@@ -12905,7 +12990,8 @@
                         "ANF_HCO_REVIEW",
                         "P4_COLLECTOR_REVIEW",
                         "RITUALS_REVIEW",
-                        "PLATFORM_VALIDATION"
+                        "PLATFORM_VALIDATION",
+                        "TB_CHANNEL_WEEKLY"
                       ],
                       "type": "string"
                     },
@@ -16049,7 +16135,7 @@
         }
       },
       "post": {
-        "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision.",
+        "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision. The p1-tb-channel-weekly scope also requires view and dictionary.read. Its reserved tb-rules-{version} IDs require edit and a contiguous version starting at 2.",
         "parameters": [
           {
             "in": "path",
@@ -16227,7 +16313,7 @@
     },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}": {
       "get": {
-        "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision.",
+        "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision. Only p1-tb-channel-weekly published tb-rules-{version} snapshots use current brand and application checks instead of the original publisher grant. P1 must authorize the reader.",
         "parameters": [
           {
             "in": "path",
@@ -16324,7 +16410,7 @@
         }
       },
       "put": {
-        "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision.",
+        "description": "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision. The p1-tb-channel-weekly scope also requires view and dictionary.read and forbids replacing published rule versions.",
         "parameters": [
           {
             "in": "path",

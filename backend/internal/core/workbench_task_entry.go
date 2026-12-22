@@ -38,6 +38,22 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 		return nil, err
 	}
 	result := workbenchTaskEntry{BrandID: brand, ApplicationID: application, ModuleID: app.ModuleID, Reason: "NOT_RELEASED"}
+	if application == tbChannelWeeklyApp {
+		if !a.tbChannelWeeklyEnabled(brand) {
+			return result, nil
+		}
+		for _, action := range []string{"execute", "dictionary.read", "file.upload"} {
+			if err := authorizeAccess(tx, p, brand, "P1", application, action, false); err != nil {
+				if !isAuthorizationDenial(err) {
+					return nil, err
+				}
+				result.Reason = "NO_EXECUTE_PERMISSION"
+				return result, nil
+			}
+		}
+		result.Entry, result.Reason = "TB_CHANNEL_WEEKLY", "AVAILABLE"
+		return result, nil
+	}
 	if app.ModuleID == "P4" && a.registeredPilotScope(brand, application) {
 		for _, action := range []string{"execute", "file.upload"} {
 			if err := authorizeAccess(tx, p, brand, app.ModuleID, application, action, false); err != nil {

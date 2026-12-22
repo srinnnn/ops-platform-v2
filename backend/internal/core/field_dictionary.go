@@ -232,6 +232,9 @@ func (a *App) readFieldDictionary(tx *gorm.DB, r *http.Request, p Principal) (an
 	if err != nil || !validID(brandID) || query.Application == "" {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
+	if query.Application == tbChannelWeeklyApp {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
 	if err := authorize(tx, p, brandID, "P1", query.Application, "dictionary.read"); err != nil {
 		return nil, err
 	}

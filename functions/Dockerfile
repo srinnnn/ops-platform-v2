@@ -91,6 +91,7 @@ RUN --network=none --mount=type=bind,from=p1-dependency-inputs,source=/tmp/p1-ru
     && sh /tmp/install-p1-runtime.sh /tmp/p1-runtime "$manifest_sha256" /opt/p1-python \
     && rm /tmp/install-p1-runtime.sh /tmp/p1-runtime.pin /tmp/p1-base-compat.pin
 COPY p1_platform/*.py /app/p1_platform/
+COPY p1_tb_weekly/*.py /app/p1_tb_weekly/
 COPY biore-daily-report后端/src/ /app/biore/src/
 COPY biore-daily-report后端/config/*.yaml /app/biore/config/
 COPY biore-daily-report前端/public/ /app/biore/frontend/

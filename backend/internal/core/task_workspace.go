@@ -105,7 +105,15 @@ func (s workspaceScope) key(kind string, parts ...string) string {
 }
 
 func (s workspaceScope) authorize(db *gorm.DB, employee, action string) error {
-	return authorize(db, Principal{Kind: "employee", EmployeeID: employee}, s.brand, s.module, s.app, action)
+	p := Principal{Kind: "employee", EmployeeID: employee}
+	if s.app == tbChannelWeeklyApp && action != "view" {
+		for _, required := range []string{"view", "dictionary.read"} {
+			if err := authorizeAccess(db, p, s.brand, s.module, s.app, required, false); err != nil {
+				return err
+			}
+		}
+	}
+	return authorize(db, p, s.brand, s.module, s.app, action)
 }
 
 func (s workspaceScope) checkBinding(db *gorm.DB, row serviceTaskWorkspace, write bool) error {
@@ -237,6 +245,9 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err := scope.authorize(tx, in.EmployeeID, "execute"); err != nil {
 			return err
 		}
+		if err := scope.checkChannelRuleCreate(tx, row); err != nil {
+			return err
+		}
 		if err := a.checkReleasedWorkspaceCreate(tx, scope, in); err != nil {
 			return err
 		}
@@ -244,7 +255,7 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		// concurrent owner-key winner is rechecked without mutating its record.
 		err := tx.Take(&stored, "owner_key = ?", row.OwnerKey).Error
 		if err == nil {
-			if stored.RequestSHA256 != in.RequestSHA256 {
+			if !scope.sameWorkspaceRequest(stored, in) {
 				return fail("TASK_WORKSPACE_IDEMPOTENCY_CONFLICT", 409)
 			}
 			return scope.checkBinding(tx, stored, true)
@@ -265,11 +276,14 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if stored.RequestSHA256 != in.RequestSHA256 {
+		if !scope.sameWorkspaceRequest(stored, in) {
 			return fail("TASK_WORKSPACE_IDEMPOTENCY_CONFLICT", 409)
 		}
 		if err := scope.checkBinding(tx, stored, false); err != nil {
 			return err
+		}
+		if scope.app == tbChannelWeeklyApp && stored.CreationNonce == row.CreationNonce {
+			return scope.auditChannelWeeklyChange(tx, stored)
 		}
 		if scope.bioreDaily() && stored.CreationNonce == row.CreationNonce {
 			_, err := pinBioreReportRules(tx, stored.TaskKey, false)
@@ -399,12 +413,22 @@ func (a *App) readTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), uploadDBTimeout)
 	defer cancel()
 	err := coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
+		sharedRule := scope.channelRule(task)
+		if sharedRule {
+			if err := scope.checkChannelRuleRead(tx); err != nil {
+				return err
+			}
+		}
 		var err error
 		row, err = findWorkspace(tx, scope, task)
 		if err != nil {
 			return err
 		}
-		if err := scope.authorize(tx, row.EmployeeID, "view"); err != nil {
+		if sharedRule {
+			if _, valid := channelRuleVersion(row); !valid {
+				return fail("DEPENDENCY_UNAVAILABLE", 503)
+			}
+		} else if err := scope.authorize(tx, row.EmployeeID, "view"); err != nil {
 			return err
 		}
 		return scope.checkBinding(tx, row, false)
@@ -422,6 +446,10 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task := r.PathValue("task_id")
+	if scope.channelRule(task) {
+		a.error(w, fail("PERMISSION_DENIED", 403))
+		return
+	}
 	var in replaceWorkspaceRequest
 	if err := decodeWorkspace(w, r, &in); err != nil {
 		a.error(w, err)
@@ -466,7 +494,7 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 			return fail("TASK_WORKSPACE_REVISION_CONFLICT", 409)
 		}
 		row.Revision, row.Payload, row.Summary = in.ExpectedRevision+1, workspaceJSON(in.Payload), workspaceJSON(in.Summary)
-		return nil
+		return scope.auditChannelWeeklyChange(tx, row)
 	})
 	if err != nil {
 		a.error(w, err)

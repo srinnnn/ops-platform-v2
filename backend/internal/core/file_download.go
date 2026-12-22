@@ -20,7 +20,7 @@ func (a *App) authorizeFileDownload(tx *gorm.DB, r *http.Request, p Principal) (
 	if !validID(b.BrandID) || b.Operation != "DOWNLOAD" || !mgReason(b.Reason) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	row, err := visibleFile(tx, p, r.PathValue("file_id"), b.BrandID, "file.download")
+	row, err := a.visibleFile(tx, p, r.PathValue("file_id"), b.BrandID, "file.download")
 	if err != nil {
 		return nil, err
 	}

@@ -119,7 +119,7 @@ type SharedTaskScope struct {
 }
 
 func (s SharedTaskScope) valid() bool {
-	if !validID(s.BrandID) || !validID(s.ApplicationID) || !validID(s.TaskID) {
+	if s.ApplicationID == tbChannelWeeklyApp || !validID(s.BrandID) || !validID(s.ApplicationID) || !validID(s.TaskID) {
 		return false
 	}
 	switch s.ModuleID {

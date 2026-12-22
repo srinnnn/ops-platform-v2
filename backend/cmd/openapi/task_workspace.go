@@ -3,7 +3,15 @@ package main
 import "strings"
 
 func workspaceOperation(op, responses map[string]any, method, path string, params []any) {
-	const description = "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision."
+	description := "Dedicated module, application and brand workspace bearer and current owner permission. Core persists opaque JSON and its revision."
+	switch {
+	case method == "get" && strings.HasSuffix(path, "/{task_id}"):
+		description += " Only p1-tb-channel-weekly published tb-rules-{version} snapshots use current brand and application checks instead of the original publisher grant. P1 must authorize the reader."
+	case method == "post":
+		description += " The p1-tb-channel-weekly scope also requires view and dictionary.read. Its reserved tb-rules-{version} IDs require edit and a contiguous version starting at 2."
+	case method == "put":
+		description += " The p1-tb-channel-weekly scope also requires view and dictionary.read and forbids replacing published rule versions."
+	}
 	op["description"] = description
 	full := schema(types["workspaceEnvelope"], 0)
 	fullProps := full["properties"].(map[string]any)

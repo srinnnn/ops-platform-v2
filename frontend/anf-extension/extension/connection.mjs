@@ -132,7 +132,7 @@ export function connection({ coupon, enableBape=false, enableRituals=false, forg
         denied ? record.ritualsDenied : record.doneRituals)?{rituals:true}:{}),
       coupon: record?.mode==='active' ? (job?.deniedPage ? (
         job.deniedPage.reason==='LIMIT'?'limited':job.deniedPage.reason==='CAPACITY'?'oversized':
-          job.deniedPage.channel==='mini_program'?'mallAccess':'access'
+          ['SHOP','LOGIN'].includes(job.deniedPage.reason)?'shopIdentity':job.deniedPage.channel==='mini_program'?'mallAccess':'access'
       ) : job?.phase ?? (denied?'rapidoDenied':record.done)) : undefined,
       mode: record?.mode ?? 'empty', name: record?.name,
       pending: record?.redeemPending === true, scheduled: registration.test(record?.binding?.device_bearer),

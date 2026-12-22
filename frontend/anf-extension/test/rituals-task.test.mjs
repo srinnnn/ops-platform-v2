@@ -17,7 +17,7 @@ function scenario(options={}){
   const bound={...execution,...owner,...lease,chrome_rituals_price:true};
   const source={...bound,tool:'rituals',operation:'price',shop_id:'sit-rituals-review',
     standard_sha256:'c'.repeat(64),confirmation_sha256:'d'.repeat(64),
-    channel_shops:{mini_program:'9901',wechat_shop:'wx'+'9'.repeat(16)},codes:['000001'],stop_proof_required:true,wechat_search:'batch-v1'};
+    channel_shops:{mini_program:'9901',wechat_shop:'wx'+'9'.repeat(16)},codes:['000001'],stop_proof_required:true,wechat_search:'batch-v2'};
   const events=[],calls=[],plans=[],posts=[];
   let clock=Date.now(),saved,approved=false,confirmed=false,complete=false;
   const file={file_id:'report',size:255,sha256:'7'.repeat(64)};
@@ -53,7 +53,7 @@ function scenario(options={}){
         receipt_id:'receipt',lease_current:!complete,closure_state:complete?'RECEIVED':null};
     }
     if(path.endsWith('/input')){
-      assert.equal(headers['X-P4-Rituals-Search'],'batch-v1');
+      assert.equal(headers['X-P4-Rituals-Search'],'batch-v2');
       if(options.late&&posts.length)throw Object.assign(Error('late'),{ritualsRecovery:'REVIEW_ALREADY_STARTED'});
       return {...source,...options.input};
     }
@@ -99,20 +99,36 @@ function scenario(options={}){
       otherPage:options.mallPage?{code:'ACCESS',channel:'mini_program',tabId:18,documentId:options.mallPage}:null});
     if(options.login)throw Object.assign(Error(),{code:'LOGIN'});
     const captures=[{channel:'mini_program',n:plans.length},{channel:'wechat_shop',n:plans.length}];
-    return {index:{...base,format:'rituals-source-index-v1',captures},select:async()=>({...base,captures}),dispose(){}};
+    return {index:{...base,format:'rituals-source-index-v1',captures},select:async()=>({...base,captures}),dispose(){},
+      async confirmProduct(){
+        if(options.reloadAt===saved.phase)throw Object.assign(Error('SHOP'),{
+          code:'SHOP',channel:'wechat_shop',tabId:17,documentId:options.documentId});
+      }};
   }
   const step=()=>couponStep({browser,request,job:saved,binding,persist:async v=>{saved=structuredClone(v);},
     signal:new AbortController().signal,now:()=>clock,onlyBrand:'rituals',bearer:'desk',readRituals});
   return {step,events,calls,plans,posts,tick:()=>{clock+=30000;},expire:()=>{clock+=700000;},saved:()=>saved};
 }
 
+for(const reloadAt of ['catalog','upload'])test('原商品页在发送前变化时暂停并保留原单 '+reloadAt,async()=>{
+  const options={documentId:'original',reloadAt},s=scenario(options);
+  await s.step();
+  assert.equal(s.saved().phase,'login');
+  assert.equal(s.saved().deniedPage.reason,'SHOP');
+  assert.equal(s.plans.length,reloadAt==='catalog'?0:1);
+  assert.equal(s.posts.length,0);
+  await s.step();
+  assert.equal(s.calls.filter(c=>c==='input').length,1);
+  options.documentId='reopened';options.reloadAt=null;
+  assert.equal(await s.step(),'completed');assert.equal(s.posts.length,1);
+});
 test('Rituals 独立领取并按服务器核价结果签收，有价差也关闭执行',async()=>{
   const s=scenario();assert.equal(await s.step(),'completed');
   assert.deepEqual(s.events,['RUNNING','UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED']);
   assert.equal(s.posts.length,1);assert.equal(s.saved(),null);
 });
-test('两站拒绝只恢复一站时不重读任何商家页面',async()=>{
-  const options={forbidden:true,documentId:'shop',mallPage:'mall'},s=scenario(options);
+for(const issue of ['ACCESS','SHOP','LOGIN'])test('两站暂停只恢复一站时不重读商家页面 '+issue,async()=>{
+  const options={forbidden:true,issue,documentId:'shop',mallPage:'mall'},s=scenario(options);
   await s.step();options.forbidden=false;
   options.documentId='shop2';await s.step();
   assert.equal(s.calls.filter(c=>c==='input').length,1);
@@ -129,7 +145,7 @@ test('限流后保留中台续租，页面重开也不会提前请求',async()=>
   s.saved().deniedPage.retryAt=Date.now()-1;
   assert.equal(await s.step(),'completed');assert.equal(s.posts.length,1);
 });
-for(const issue of ['ACCESS','INVALID'])test('微信未获完整结果后暂停，原页面不反复请求，处理后续跑 '+issue,async()=>{
+for(const issue of ['ACCESS','INVALID','SHOP','LOGIN'])test('微信未获完整结果后暂停，原页面不反复请求，处理后续跑 '+issue,async()=>{
   const options={forbidden:true,issue,documentId:'original'},s=scenario(options);
   await s.step();assert.equal(s.saved().phase,'login');
   assert.equal(s.saved().deniedPage.documentId,'original');

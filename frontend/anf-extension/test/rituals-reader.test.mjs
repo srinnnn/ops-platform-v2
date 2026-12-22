@@ -73,11 +73,6 @@ function fixture(options={}){
     if(options.loggedOut)return {status:401};
     if(options.refused&&path.includes(options.refused))
       return {...response({code:1,ret:1,success:false}),ok:!options.down,status:options.down?503:200,headers:{get:()=>options.retry}};
-    if(path==='/shop-faas/mmecnodelogin/session/getShopSwitchList?token=&lang=zh_CN'){
-      assert.equal(init.method,'GET');
-      const item={appid:wx,nickname:'shop'};
-      return response({code:0,list:options.multiple?[item,item]:[item]});
-    }
     if(path.startsWith('/shop-faas/mmchannelstradeproductcore/cgi/goods/searchProduct?')){
       assert.equal(init.method,'GET');
       assert.equal(init.body,undefined);
@@ -109,12 +104,60 @@ function fixture(options={}){
     return response({code:0,skus});
   }
   const controller=new AbortController();
+  const accounts=new Map(),listeners=new Set(),navigation=new Set(),opened=[],closed=[],accountReads=[];
   const browser={
     permissions:{contains:async grant=>grant.permissions[0]==='scripting'&&!options.revoked},
     tabs:{query:async({url})=>sites.flatMap((site,id)=>site.startsWith(url.slice(0,-1))&&options.missing!==id?
-      [{url:site,id,status:'complete'}]:[])},
+      [{url:site,id,status:'complete',windowId:12,incognito:false}]:[]),
+      onUpdated:{addListener:l=>navigation.add(l),removeListener:l=>navigation.delete(l)},
+      onActivated:{addListener:l=>listeners.add(l),removeListener:l=>listeners.delete(l)},
+      async create(input){
+        assert.deepEqual(input,{windowId:12,active:false,url:'https://store.weixin.qq.com/shop/setting/home'});
+        assert.equal(accounts.size,0);
+        const tab={...input,id:10+opened.length,incognito:false,status:'complete'};
+        opened.push(tab.id);
+        accounts.set(tab.id,tab);
+        return tab;
+      },
+      async get(id){
+        if(id===1)return {id,windowId:options.productWindow??12,incognito:false,status:'complete',url:sites[id]};
+        const tab=accounts.get(id);
+        assert.ok(tab);
+        if(options.navigate)for(const notify of navigation)notify(id,{status:'loading'});
+        if(options.takeover)for(const notify of listeners)notify({tabId:id});
+        return {...tab,...options.accountTab};
+      },
+      async remove(id){
+        assert.ok(accounts.has(id));
+        accounts.delete(id);
+        closed.push(id);
+      }
+    },
     scripting:{executeScript:async({args,world,target,func})=>{
       const i=target.tabId;
+      if(accounts.has(i)){
+        assert.equal(world,'ISOLATED');
+        assert.equal(func.name,'readAccountPage');
+        const documentId='account'+i;
+        if(target.documentIds)assert.deepEqual(target.documentIds,[documentId]);
+        else assert.deepEqual(target.frameIds,[0]);
+        accountReads.push(i);
+        if(options.reloadDuringFinal)for(const notify of navigation)notify(1,{status:'loading'});
+        const item={id:i===10?options.firstId??wx:options.lastId??wx,name:options.accountName??'shop'};
+        let result={data:{shop:options.multiple?[item,item]:[item]}};
+        if(options.loggedOut)result={error:'LOGIN'};
+        if(options.denied)result={error:'ACCESS',retryAt:options.retry?Date.now()+300000:null};
+        if(options.limit&&options.race)result={error:'LIMIT',retryAt:Date.now()+300000};
+        if(options.race)await new Promise(resolve=>realTimeout(resolve,10));
+        if(options.accountError&&i>10)result={error:options.accountError};
+        return [{frameId:0,documentId:options.replaced?'replaced':documentId,result}];
+      }
+      if(i===1&&!args){
+        assert.equal(world,'ISOLATED');
+        assert.deepEqual(target.documentIds,['doc1']);
+        const result=runInNewContext('('+func.toString()+')()',{location:{href:sites[1]}});
+        return [{frameId:0,documentId:options.productReload?'new':'doc1',result}];
+      }
       if(i){
         options.active=(options.active??0)+1;
         options.maximum=Math.max(options.maximum??0,options.active);
@@ -131,18 +174,38 @@ function fixture(options={}){
       const realm={location:{href:sites[i]},AbortSignal,args,...(i?{fetch,URLSearchParams}:{g_app:{_models:models}})};
       const result=await runInNewContext('('+func.toString()+')(...args)',realm);
       if(options.race&&args[1]==='identity'){
-        if(!i)result.error=options.mallDenied?'ACCESS':'LOGIN';
-        else await new Promise(resolve=>realTimeout(resolve,5));
+        if(!i){
+          await new Promise(resolve=>realTimeout(resolve,5));
+          result.error=options.mallDenied?'ACCESS':'LOGIN';
+        }
       }
       if(options.extra&&args[1]==='products')result.data.rows[0].unrequested='unexpected';
+      if(options.takenDuringSearch&&i===1&&args[1]==='products')options.takeover=true;
       if(options.revokeDuringRead&&args[1]==='details')options.revoked=true;
       if(i)options.active--;
       return [{frameId:0,documentId:options.moved?'changed':documentId,result:structuredClone(result)}];
     }}
   };
-  return {task,pageCalls,actions,abort:()=>controller.abort(),checks:()=>checks,
+  return {task,pageCalls,actions,opened,closed,accountReads,listeners,navigation,abort:()=>controller.abort(),checks:()=>checks,
     run:()=>readRituals({browser,task,signal:controller.signal,checkpoint:async()=>{checks++;}})};
 }
+
+for(const flag of ['reloadDuringFinal','productReload'])test('最后一次身份核验时原商品页重载须暂停 '+flag,async()=>{
+  const options={},f=fixture(options),reader=await f.run();
+  options[flag]=true;
+  await assert.rejects(reader.select(fields(reader.index)),expected('SHOP'));
+  assert.deepEqual(f.opened,f.closed);
+});
+test('释放账号页后仍须核对原商品页，期间不再读取商家数据',async()=>{
+  const options={},f=fixture(options),reader=await f.run();
+  await reader.select(fields(reader.index));
+  const before=f.pageCalls.length;
+  await reader.confirmProduct();
+  options.productReload=true;
+  await assert.rejects(reader.confirmProduct(),expected('SHOP'));
+  assert.equal(f.pageCalls.length,before);
+  assert.deepEqual(f.opened,f.closed);
+});
 
 test('微信身份、两轮分页、逐件规格和最终复核均串行，逐次至少等待一秒',async()=>{
   const options={wechatCount:21},f=fixture(options),reader=await f.run();
@@ -152,6 +215,10 @@ test('微信身份、两轮分页、逐件规格和最终复核均串行，逐�
   assert.equal(calls.filter(([,action])=>action==='products').length,4);
   assert.equal(options.maximum,1);
   assert.deepEqual(options.searches,[['000001',1],['000001',2],['000001',1],['000001',2]]);
+  assert.deepEqual(f.opened,[10,11]);
+  assert.deepEqual(f.closed,f.opened);
+  assert.equal(f.listeners.size,0);
+  assert.deepEqual([...new Set(f.accountReads)],f.opened);
   assert.deepEqual(options.starts,Array.from({length:calls.length},(_,i)=>i+1));
   assert.equal(gaps.length,calls.length);
 });
@@ -212,11 +279,11 @@ test('商家搜索拒绝后不换接口、不取规格、不再翻页',async()=>
 });
 
 for(const down of [false,true])test('商家业务拒绝或暂不可用时保留等待期限 HTTP '+(down?503:200),async()=>{
-  for(const refused of ['getShopSwitchList','searchProduct','getProductSkusPreview']){
+  for(const refused of ['searchProduct','getProductSkusPreview']){
     const options={refused,down,retry:'300'},f=fixture(options),start=Date.now();
     await assert.rejects(f.run(),e=>e.code==='ACCESS'&&e.channel==='wechat_shop'&&e.retryAt>=start+300000);
     assert.equal(f.pageCalls.filter(([ch])=>ch==='wechat_shop').length,
-      refused==='getShopSwitchList'?1:refused==='searchProduct'?2:3);
+      refused==='searchProduct'?2:3);
   }
 });
 
@@ -268,6 +335,17 @@ test('两站同时拒绝时保留微信等待期限和小程序原页',async()=>
   await assert.rejects(f.run(),err=>err.code==='ACCESS'&&err.channel==='wechat_shop'&&err.retryAt>=before+300000&&
     err.otherPage?.code==='ACCESS'&&err.otherPage.channel==='mini_program');
 });
+test('小程序先中断，微信随后登录过期或错店仍需保留原商品页暂停信息',async()=>{
+  for(const mallDenied of [true,false])for(const loggedOut of [true,false]){
+    const f=fixture({race:true,mallDenied,loggedOut,firstId:'wx'+'d'.repeat(16)});
+    await assert.rejects(f.run(),e=>e.channel==='wechat_shop'&&e.tabId===1&&e.documentId==='doc1'&&
+      e.code===(loggedOut?'LOGIN':'SHOP')&&(mallDenied?e.otherPage?.channel==='mini_program':!e.otherPage));
+    assert.deepEqual(f.opened,[10]);
+    assert.deepEqual(f.closed,[10]);
+    assert.equal(f.actions.includes('products'),false);
+  }
+});
+
 test('预估超过十分钟有效期时只读微信首屏，不反复扫全店',async()=>{
   const f=fixture({wechatCount:600});
   await assert.rejects(f.run(),expected('CAPACITY'));
@@ -283,6 +361,8 @@ test('双渠道先提交无价目录，再仅按原款号和中台计划回传�
   assert.equal(a.after[1].rows.length,1);
   assert.equal(b.before[1].rows.length,1);
   assert.equal(b.details.length,21);
+  assert.equal(b.identity_source,'account-shop-id-v1');
+  assert.deepEqual(b.shop_before,b.shop_after);
   assert.equal(f.pageCalls.filter(([,action,n])=>action==='products'&&n===2).length,4);
   const masked=JSON.stringify(index);
   assert.doesNotMatch(masked,/MiniName|WxName|25\.50|unselected|838383/);
@@ -319,6 +399,40 @@ for(const [label,options,code] of [
   if(['LOGIN','SHOP','ACCESS'].includes(code))assert.ok(f.actions.every(a=>a==='identity'));
 });
 
+test('前后两次新鲜的账号资料都须与登记一致，停读后释放本轮后台页',async()=>{
+  for(const change of [{firstId:'wx'+'b'.repeat(16)},{lastId:'wx'+'b'.repeat(16)},{accountError:'ACCESS'},
+    {accountError:'LOGIN'},{accountError:'LIMIT'}]){
+    const f=fixture(change);
+    await assert.rejects(f.run(),e=>e.code===(change.accountError??'SHOP')&&e.channel==='wechat_shop'&&e.tabId===1);
+    assert.equal(f.actions.includes('details'),!change.firstId);
+    assert.deepEqual(f.opened,change.firstId?[10]:[10,11]);
+    assert.deepEqual(f.closed,f.opened);
+    assert.equal(f.listeners.size+f.navigation.size,0);
+  }
+});
+
+test('接手、固定、切走或移动过的账号页不再读取或关闭',async()=>{
+  for(const options of [{takeover:true},{accountTab:{active:true}},{accountTab:{pinned:true}},
+    {accountTab:{url:'https://store.weixin.qq.com/shop/goods/list'}},{accountTab:{windowId:18}},
+    {productWindow:13},{takenDuringSearch:true}]){
+    const f=fixture(options);
+    await assert.rejects(f.run(),e=>['LOGIN','SHOP'].includes(e.code));
+    assert.deepEqual(f.closed,[]);
+    assert.equal(f.listeners.size+f.navigation.size,0);
+    assert.equal(f.actions.includes('details'),false);
+  }
+});
+
+test('确认计划时账号页身份或文档变化，不回传本轮结果',async()=>{
+  for(const change of [{accountName:'changed'},{replaced:true},{takeover:true},{navigate:true}]){
+    const options={},f=fixture(options),reader=await f.run();
+    Object.assign(options,change);
+    await assert.rejects(reader.select(fields(reader.index)),expected('SHOP'));
+    assert.deepEqual(f.closed,change.takeover||change.navigate?[10]:[10,11]);
+    assert.equal(f.listeners.size+f.navigation.size,0);
+  }
+});
+
 test('重复款号、缺少确认版本或多余渠道不读取任何商家资料',async()=>{
   for(const mutate of [t=>t.codes.push(t.codes[0]),t=>delete t.confirmation_sha256,t=>t.channel_shops.other='x']){
     const f=fixture();
@@ -345,9 +459,11 @@ for(const [label,change,code='INVALID'] of [
   reader.dispose();
 });
 
-test('只读执行，不获取商家登录凭据，不操作标签或点击页面',()=>{
-  for(const file of ['rituals-reader.mjs','rituals-page.mjs']){
+test('只读执行，不获取商家登录凭据，只管理专用后台页，不模拟点击',()=>{
+  for(const file of ['rituals-reader.mjs','rituals-page.mjs','rituals-account.mjs']){
     const text=readFileSync(new URL('../extension/'+file,import.meta.url),'utf8');
-    assert.doesNotMatch(text,/localStorage|sessionStorage|document\.cookie|Authorization|Bearer |\.click\(|querySelector|tabs\.(create|update)|XMLHttpRequest|exportGoods|scanProductPreview/);
+    assert.doesNotMatch(text,/localStorage|sessionStorage|document\.cookie|Authorization|Bearer |\.click\(|tabs\.update|XMLHttpRequest|exportGoods|scanProductPreview|getShopSwitchList/);
+    if(file!=='rituals-account.mjs')assert.doesNotMatch(text,/querySelector|tabs\.create/);
+    else assert.doesNotMatch(text,/fetch\(|active:true|tabs\.reload/);
   }
 });

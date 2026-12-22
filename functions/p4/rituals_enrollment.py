@@ -20,7 +20,7 @@ SCOPE = {
 }
 IDENTITY = ("task_id", "execution_id", "brand_id", "application_id", "shop_id", "tool", "operation")
 CHROME = "chrome_rituals_price"
-WECHAT_SEARCH = "batch-v1"
+WECHAT_SEARCH = "batch-v2"
 OWNER = ("task_id", "execution_id", "employee_id", "brand_id", "application_id")
 DEVICE = ("binding_id", "binding_generation", "resource_id", "resource_generation", "lease_id", "fencing_token")
 
@@ -375,7 +375,7 @@ def submit(ws, request, tid, raw, *, plan):
     params = task["parameters"]
     if browser:
         try:
-            validate_search(form.captures, [row["code"] for row in params["rows"]])
+            validate_search(form.captures, [row["code"] for row in params["rows"]], params["channel_shops"]["wechat_shop"])
         except ValueError as exc:
             raise HTTPException(422, "RITUALS_CAPTURE_INVALID") from exc
     if plan:

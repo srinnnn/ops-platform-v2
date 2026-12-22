@@ -16,7 +16,7 @@ func supportsRitualsSearch(tx *gorm.DB, resourceID string) (bool, error) {
 	if err := authorizationLookup(tx.Select("runtime_version").Take(&browser, "id = ?", resourceID).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
 		return false, err
 	}
-	return versionAtLeast(browser.RuntimeVersion, "0.2.7"), nil
+	return versionAtLeast(browser.RuntimeVersion, "0.2.8"), nil
 }
 
 func ritualsScope(brand, app string) bool {

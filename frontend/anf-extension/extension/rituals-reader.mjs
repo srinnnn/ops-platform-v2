@@ -1,8 +1,11 @@
 import {ritualsPage} from './rituals-page.mjs';
+import {accountReader} from './rituals-account.mjs';
 
 const mini='mini_program',wechat='wechat_shop';
 // Local ceiling, not a merchant quota. All WeChat requests, including
 // identity and rechecks, run serially with a gap after the previous response.
+export const holdRitualsPage=error=>['LIMIT','ACCESS','CAPACITY'].includes(error?.code)||
+  error?.channel===wechat&&['INVALID','SHOP','LOGIN'].includes(error.code);
 const minGap=1000, maxGap=3000, captureWindow=600000;
 const pages={
   [mini]:['https://weisas-admin.baozun.com',/^\/newframe\/#\/commodity\/(?:commoditylibrary|price)(?:\?|$)/],
@@ -24,7 +27,7 @@ function unique(rows,key){
   return found;
 }
 
-async function bind(browser,channel,expected,guard,tick,windowFor){
+async function bind(browser,channel,expected,guard,tick,windowFor,cleanup){
   const [origin,path]=pages[channel];
   const grant={origins:[origin+'/*'],permissions:['scripting']};
   async function permit(){
@@ -39,16 +42,40 @@ async function bind(browser,channel,expected,guard,tick,windowFor){
   if(!tabs.length)fail('LOGIN');
   const matches=[];
   let delay=minGap;
-  for(const tab of tabs){
+  // A browser window shares its merchant login. Never probe alternative shops.
+  for(const tab of channel===wechat?tabs.slice(0,1):tabs){
     let documentId;
+    const account=channel===wechat?accountReader(browser,tab):null;
+    if(account)cleanup.push(account.close);
     const stop=(code,retryAt=null)=>{throw Object.assign(Error(code),{code,channel,tabId:tab.id,documentId,retryAt});};
-    const call=async(action,args={})=>{
+    const confirmProduct=async()=>{
+      if(!await account.pinned(documentId))stop('SHOP');
+    };
+    const confirmAccount=async fresh=>{
+      let reply;
+      try{
+        reply=await account.read(fresh,async()=>{await tick();await permit();});
+      }catch(error){
+        if(error.code)throw error;
+        stop('SHOP');
+      }
+      if(reply.error)stop(reply.error,reply.retryAt);
+      const shop=reply.data?.shop;
+      if(shop?.length!==1||shop[0]?.id!==expected||!name(shop[0].name))stop('SHOP');
+      return reply;
+    };
+    const call=async(action,args={},fresh=false)=>{
       if(channel===wechat){
         if(documentId&&delay>=windowFor(stop))stop('CAPACITY');
         await new Promise(resolve=>setTimeout(resolve,delay));
       }
       await tick();
       await permit();
+      if(account&&action!=='identity'){
+        // Before each business request recheck the current rendered identity locally.
+        await confirmAccount(false);
+        await permit();
+      }
       const target={tabId:tab.id,...(documentId?{documentIds:[documentId]}:{frameIds:[0]})};
       let frames;
       const started=performance.now();
@@ -62,9 +89,15 @@ async function bind(browser,channel,expected,guard,tick,windowFor){
          documentId&&documentId!==frame.documentId||!frame.result)fail('LOGIN');
       documentId=frame.documentId;
       // Even if the other channel stopped in flight, retain the merchant's refusal.
-      const {data,error}=frame.result;
-      if(error==='LIMIT')stop('LIMIT',frame.result.retryAt);
-      if(error==='ACCESS')stop('ACCESS',frame.result.retryAt);
+      let reply=frame.result;
+      if(account&&action==='identity'&&!reply.error){
+        if(reply.data?.bound!==true)stop('SHOP');
+        reply=await confirmAccount(fresh);
+        await confirmProduct();
+      }
+      if(reply.error==='LIMIT'||reply.error==='ACCESS')stop(reply.error,reply.retryAt);
+      const {data,error}=reply;
+      if(account&&(error==='SHOP'||error==='LOGIN'))stop(error);
       if(channel===wechat){
         delay=Math.min(maxGap,minGap+Math.ceil(Math.max(0,performance.now()-started)));
         windowFor(stop);
@@ -74,19 +107,20 @@ async function bind(browser,channel,expected,guard,tick,windowFor){
       check(data);
       return data;
     };
-    const initial=await call('identity');
+    const initial=await call('identity',{},true);
     const shop=channel===mini?initial.shop:initial.shop?.[0];
     if(!shop||String(shop.id)!==expected)continue;
     check(name(shop.name));
     if(channel===mini)check(validId(shop.id)&&validId(initial.operator)&&shop.status===1);
-    else check(initial.shop.length===1);
-    const verify=async()=>{
-      if(!same(initial,await call('identity')))fail('SHOP');
+    const verify=async(fresh=false)=>{
+      const current=await call('identity',{},fresh);
+      if(!same(initial,current))stop('SHOP');
+      return current.shop;
     };
     const reserve=count=>{
       if(count*minGap>=windowFor(stop))stop('CAPACITY');
     };
-    matches.push({call,shop:initial.shop,operator:initial.operator,verify,reserve,stop});
+    matches.push({call,shop:initial.shop,operator:initial.operator,verify,reserve,stop,confirmProduct});
   }
   if(!matches.length||new Set(matches.map(m=>m.operator)).size!==1)fail('SHOP');
   return matches[0];
@@ -246,6 +280,7 @@ async function collect(channel,source,codes){
   }
   if(channel===wechat){
     const second=await search(source,codes,first.batches);
+    data.identity_source='account-shop-id-v1';
     data.search_batches=first.batches.map((batch,i)=>({...batch,after:second.batches[i].before}));
     data.after=second.catalogue;
     check(same(before,data.after));
@@ -262,14 +297,13 @@ async function collect(channel,source,codes){
       }
     }
   }
-  await source.verify();
-  data.shop_after=source.shop;
+  data.shop_after=await source.verify(channel===wechat);
   return {data,plan,hidden};
 }
 
 // Nothing outside the original source protocol, even if a site returns more.
 const allowed=new Set(('channel format requested_codes captured_at shop_before shop_after id name status '+
-  'search_batches codes ids before after page total pages rows code sku_ids queries item_id item_code sku_id sku_code sku_status '+
+  'identity_source search_batches codes ids before after page total pages rows code sku_ids queries item_id item_code sku_id sku_code sku_status '+
   'store_sale_price quotes snapshot list_price details requested_id product_id detail_price').split(' '));
 function validateKeys(value){
   if(Array.isArray(value))value.forEach(validateKeys);
@@ -291,7 +325,13 @@ export async function readRituals({browser,task,checkpoint,signal}){
     codes.every(c=>typeof c==='string'&&/^\d{6,12}$/.test(c))&&new Set(codes).size===codes.length);
   const channels=[mini,wechat],start=Date.now();
   let disposed=false,used=false,last=0,pending,renewal;
-  const dispose=()=>{disposed=true;pending=null;};
+  const cleanup=[];
+  const dispose=async()=>{
+    if(disposed)return;
+    disposed=true;
+    pending=null;
+    for(const close of cleanup)await close();
+  };
   let expired,interrupted;
   const windowFor=stop=>{
     expired=stop;
@@ -303,7 +343,7 @@ export async function readRituals({browser,task,checkpoint,signal}){
       throw error;
     })));
     if(interrupted){
-      const holds=settled.filter(r=>r.status==='rejected'&&['LIMIT','ACCESS','CAPACITY'].includes(r.reason?.code))
+      const holds=settled.filter(r=>r.status==='rejected'&&holdRitualsPage(r.reason))
         .map(r=>r.reason);
       const primary=holds.find(e=>e.channel===wechat)??holds[0];
       if(!primary)throw interrupted;
@@ -330,7 +370,7 @@ export async function readRituals({browser,task,checkpoint,signal}){
   };
   try{
     await tick(true);
-    const sources=await together(channels.map(channel=>bind(browser,channel,shops[channel],guard,tick,windowFor)));
+    const sources=await together(channels.map(channel=>bind(browser,channel,shops[channel],guard,tick,windowFor,cleanup)));
     await tick(true);
     pending=await together(channels.map(async(channel,i)=>{
       try{return await collect(channel,sources[i],codes);}
@@ -366,12 +406,13 @@ export async function readRituals({browser,task,checkpoint,signal}){
         validateKeys(body.captures);
         check(new TextEncoder().encode(JSON.stringify(body)).length<=10*1024*1024);
         await verify();
+        await sources[1].confirmProduct();
         return body;
-      }finally{dispose();}
+      }finally{await dispose();}
     }
-    return {index,select,dispose};
+    return {index,select,dispose,confirmProduct:sources[1].confirmProduct};
   }catch(error){
-    dispose();
+    await dispose();
     throw error;
   }
 }

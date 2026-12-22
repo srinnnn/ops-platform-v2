@@ -1,5 +1,5 @@
 """Browser-only evidence for Rituals WeChat merchant-code searches."""
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,7 @@ class SearchBatch(BaseModel, extra="forbid"):
 
 
 class SearchWechat(Wechat):
+    identity_source: Literal["account-shop-id-v1"]
     search_batches: list[SearchBatch] = Field(min_length=1, max_length=500)
 
 
@@ -34,10 +35,13 @@ class BrowserEvidence(Evidence):
     captures: BrowserCaptures
 
 
-def validate_search(captures, codes):
-    """Reconstruct the ordered catalogue and reconcile every hit with the SKU details."""
+def validate_search(captures, codes, shop_id):
+    """Verify the shop against the frozen task, then reconcile search hits with SKU details."""
     check({cap.channel for cap in captures} == {"mini_program", "wechat_shop"})
     shop = next(cap for cap in captures if cap.channel == "wechat_shop")
+    before, = shop.shop_before
+    after, = shop.shop_after
+    check(before.id == after.id == shop_id and before.name == after.name and before.name.strip())
     groups = [codes[i:i + 2] for i in range(0, len(codes), 2)]
     check(shop.requested_codes == codes and [batch.codes for batch in shop.search_batches] == groups)
 

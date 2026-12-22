@@ -1,4 +1,4 @@
-import {readRituals} from './rituals-reader.mjs';
+import {readRituals,holdRitualsPage} from './rituals-reader.mjs';
 
 export const ritualsScope = {
   brand_id: '6fda585d42e1e842fcdc26a34888c3be', application_id: 'rituals-price-audit'
@@ -69,12 +69,12 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       await update({deniedPage:null});
     }
     let task;
-    try{task=await get('input',{'X-P4-Rituals-Search':'batch-v1'});}
+    try{task=await get('input',{'X-P4-Rituals-Search':'batch-v2'});}
     catch(error){
       if(job.capture&&error.ritualsRecovery==='REVIEW_ALREADY_STARTED')return update({phase:'upload',closed:true});
       throw error;
     }
-    matches(task,{...target,...lease,stop_proof_required:true,wechat_search:'batch-v1'});
+    matches(task,{...target,...lease,stop_proof_required:true,wechat_search:'batch-v2'});
     check(hash(task.standard_sha256)&&hash(task.confirmation_sha256));
     const standard=task.standard_sha256;
     const pin=await digest(canonical([standard,task.confirmation_sha256,task.channel_shops,task.codes]));
@@ -88,6 +88,7 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
         await update({phase:'resuming'});
         await running();
       }
+      await source.confirmProduct();
       const selection=await p4(path+'device-plan',source.index);
       matches(selection,{format:'rituals-source-fields-v1',task_id:tid,standard_sha256:standard});
       check(hash(selection.plan_sha256));
@@ -96,11 +97,14 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       check(packet.captures?.length===2 && packet.captures[0].channel==='mini_program' &&
         packet.captures[1].channel==='wechat_shop');
       await source.dispose();
-      source=null;
       const capture=await digest(canonical(packet.captures));
       await checkpoint();
       if(!await browser.permissions.contains(ritualsSites))return pause();
+      const previous={phase:job.phase,capture:job.capture??null,plan:job.plan??null,closed:job.closed??false};
       await update({phase:'upload',capture,plan:selection.plan_sha256,closed:true});
+      // Only roll back the journal while we know no upload has been attempted.
+      try{await source.confirmProduct();}
+      catch(error){await update(previous);throw error;}
       const receipt=await p4(path+'device-captures',packet);
       matches(receipt,{task_id:tid,standard_sha256:standard,capture_sha256:capture});
       check(hash(receipt.result_sha256)&&typeof receipt.complete==='boolean');
@@ -110,7 +114,7 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       if(job.phase==='catalog'&&job.capture&&error.ritualsRecovery==='REVIEW_ALREADY_STARTED')
         return update({phase:'upload',closed:true});
       if(!['catalog','login'].includes(job.phase))throw error;
-      if(['ACCESS','LIMIT','CAPACITY'].includes(error.code)||error.code==='INVALID'&&error.channel==='wechat_shop'){
+      if(holdRitualsPage(error)){
         const hold=({tabId,documentId,channel,code,retryAt})=>{
           check(Number.isInteger(tabId)&&documentId&&['mini_program','wechat_shop'].includes(channel));
           return {tabId,documentId,channel,reason:code,retryAt:Number.isFinite(retryAt)?retryAt:null};

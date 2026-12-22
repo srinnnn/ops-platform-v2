@@ -213,7 +213,8 @@ def source_packets(task, amount, *, links=None):
              for i in range(0, len(products) or 1, 20)]
     wechat = dict(data, channel="wechat_shop", shop_before=shop, shop_after=shop,
                   before=pages, after=pages, details=details)
-    if task.get("wechat_search") == "batch-v1":
+    if task.get("wechat_search") == "batch-v2":
+        wechat["identity_source"] = "account-shop-id-v1"
         wechat["search_batches"] = []
         for i in range(0, len(codes), 2):
             group = codes[i:i + 2]
@@ -315,8 +316,14 @@ def test_bound_device_review_and_receipts(session, amount, outcome, complete):
     assert client.post(task + "/results", headers=DEVICE, json={"result_id": tid, "details": {}}).status_code == 403
     post = lambda suffix, body: client.post(device + "/device-" + suffix, json=body, headers=DEVICE)
     if amount == 2550:
-        browser_plan, browser_data = source_packets(dict(packet, wechat_search="batch-v1"), amount)
+        browser_plan, browser_data = source_packets(dict(packet, wechat_search="batch-v2"), amount)
         assert post("plan", browser_plan).status_code == post("captures", browser_data).status_code == 422
+        for document in (browser_plan, browser_data):
+            document["captures"][1].pop("identity_source")
+        assert post("plan", browser_plan).status_code == post("captures", browser_data).status_code == 422
+        identity = deepcopy(plan)
+        identity["captures"][1]["identity_source"] = "account-shop-id-v1"
+        assert post("plan", identity).status_code == 422
     assert post("plan", dict(plan, task_id="0" * 32)).status_code == 409
     wrong = deepcopy(plan)
     wrong["captures"][0]["shop_before"]["id"] = "7722"
@@ -393,7 +400,7 @@ def test_bound_device_review_and_receipts(session, amount, outcome, complete):
 
 
 def browser_lease(devices, tid):
-    headers = {**DEVICE, "Authorization": AUTH, "X-P4-Rituals-Search": "batch-v1",
+    headers = {**DEVICE, "Authorization": AUTH, "X-P4-Rituals-Search": "batch-v2",
                "X-P4-Resource-Id": "autostart-" + "a" * 32,
                "X-P4-Lease-Id": "lease", "X-P4-Fencing-Token": "7", "X-P4-Resource-Generation": "2"}
     lease = dict(LEASE, task_id=tid, resource_id=headers["X-P4-Resource-Id"], brand_id=BRAND,
@@ -408,6 +415,51 @@ def browser_lease(devices, tid):
     devices.lease = CoreReviewDevices("https://fixture.invalid", brand=BRAND, application=APP,
                                       transport=httpx.MockTransport(core)).lease
     return headers, lease
+
+
+def test_browser_verifies_account_shop_before_plan_and_before_archive(session):
+    client, core, devices = session
+    tid = confirmed(client)
+    assert client.post(PREFIX + "/tasks/" + tid + "/dispatch").status_code == 200
+    device = ROUTE + "/tasks/" + tid
+    headers, _ = browser_lease(devices, tid)
+    packet = client.get(device + "/input", headers=headers).json()
+    plan, data = source_packets(packet, 2550)
+    shop = dict(id=packet["channel_shops"]["wechat_shop"], name="shop")
+    wrong = dict(shop, id="wxbbbbbbbbbbbbbbbb")
+    renamed = dict(shop, name="other")
+    blank = dict(shop, name="  ")
+
+    for path, body in (("plan", plan), ("captures", data)):
+        endpoint = device + "/device-" + path
+        mini, wechat = body["captures"]
+        missing = dict(wechat)
+        missing.pop("identity_source")
+        for invalid in (
+            missing, dict(wechat, identity_source="direct"), dict(wechat, identity_source=None),
+            dict(wechat, shop_before=[]), dict(wechat, shop_after=[]),
+            dict(wechat, shop_before=[shop, shop]), dict(wechat, shop_after=[shop, wrong]),
+            dict(wechat, shop_before=[wrong]), dict(wechat, shop_after=[wrong]),
+            dict(wechat, shop_before=[wrong], shop_after=[wrong]),
+            dict(wechat, shop_before=[renamed]), dict(wechat, shop_after=[renamed]),
+            dict(wechat, shop_before=[blank], shop_after=[blank]),
+            dict(wechat, shop_after=[dict(shop, id=shop["id"] + " ")]),
+            dict(wechat, shop_before=[dict(shop, merchant_id="other")]),
+        ):
+            rejected = client.post(endpoint, headers=headers, json=dict(body, captures=[mini, invalid]))
+            assert rejected.status_code == 422, rejected.text
+        mixed = dict(body, captures=[dict(mini, identity_source="account-shop-id-v1"), wechat])
+        assert client.post(endpoint, headers=headers, json=mixed).status_code == 422
+        if path == "plan":
+            assert "device_plan" not in client.get(device + "/input", headers=headers).json()
+        else:
+            # Consistency within the final capture cannot replace the original identity on the plan.
+            changed = dict(wechat, shop_before=[renamed], shop_after=[renamed])
+            assert client.post(endpoint, headers=headers, json=dict(body, captures=[mini, changed])).status_code == 409
+        assert len(core.uploads) == 2
+        accepted = client.post(endpoint, headers=headers, json=body)
+        assert accepted.status_code == 200, accepted.text
+    assert core.output["captures"] == data["captures"] and core.output["result"]["outcome"] == "PASS"
 
 
 def test_browser_search_paging_cross_group_skus_and_archive(session):
@@ -527,16 +579,16 @@ def test_browser_lease_plan_recovery_archive_and_signed_closure(session):
         assert get("input").status_code == 403
         lease[key] = valid
     headers.pop("X-P4-Rituals-Search")
-    for version in (None, "batch-v0"):
+    for version in (None, "batch-v0", "batch-v1"):
         if version:
             headers["X-P4-Rituals-Search"] = version
         incompatible = get("input")
         assert incompatible.status_code == 409 and incompatible.json() == {"detail": "RITUALS_SEARCH_VERSION_REQUIRED"}
-    headers["X-P4-Rituals-Search"] = "batch-v1"
-    duplicate = [*headers.items(), ("X-P4-Rituals-Search", "batch-v0")]
+    headers["X-P4-Rituals-Search"] = "batch-v2"
+    duplicate = [*headers.items(), ("X-P4-Rituals-Search", "batch-v1")]
     assert client.get(device + "/input", headers=duplicate).status_code == 409
     packet = get("input").json()
-    assert packet["wechat_search"] == "batch-v1"
+    assert packet["wechat_search"] == "batch-v2"
     assert packet["chrome_rituals_price"] and packet["binding_generation"] == 4
     assert packet["binding_id"] == lease["binding_id"] and "device_plan" not in packet
     plan, data = source_packets(packet, 2550)

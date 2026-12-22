@@ -2,7 +2,7 @@ import release from '../downloads/chromeRelease.json';
 
 // BAPE and Rituals use separate device capabilities. The AF/HCO page protocol is unchanged.
 export function supportsActivityPlugin(version: unknown) {
-  return version === '0.2.4' || version === '0.2.5' || version === '0.2.6' || version === '0.2.7';
+  return version === '0.2.4' || version === '0.2.5' || version === '0.2.6' || version === '0.2.7' || version === '0.2.8';
 }
 import {assertAnfScope, type AnfScope} from './anfReview';
 

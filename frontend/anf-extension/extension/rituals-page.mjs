@@ -70,12 +70,9 @@ export async function ritualsPage(channel, action, args) {
           sku_code:scalar(row.skuCode),sku_status:scalar(row.skuStatus),name:row.skuCode===code?scalar(row.itemName):null,
           store_sale_price:row.skuCode===code?scalar(row.storeSalePrice):null})};
     }
-    if(action==='identity'){
-      const result=await wechat('mmecnodelogin/session/getShopSwitchList');
-      if(!result.list?.length)login();
-      if(result.list.length!==1)throw Error('SHOP');
-      return {shop:[{id:scalar(result.list[0].appid),name:scalar(result.list[0].nickname)}]};
-    }
+    // Pin the existing goods document. Only the separate account page identifies the shop.
+    check(channel==='wechat_shop');
+    if(action==='identity')return {bound:true};
     if(action==='products'){
       const {codes,page}=args;
       check(Array.isArray(codes)&&codes.length>=1&&codes.length<=2&&new Set(codes).size===codes.length&&

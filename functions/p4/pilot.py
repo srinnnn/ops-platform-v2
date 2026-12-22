@@ -1029,6 +1029,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         from .brand_review import install_brand_routes
         install_brand_routes(app)
         if enrolled_review_profile:
+            if workspace_clients is not None and any(row["tool"] == "rapido" for row in workspace.scopes.values()):
+                from rapido_platform import install_promotions
+                install_promotions(app, workspace, workspace_clients, read_body)
             from .brand_execution import ReviewExecutions
             workspace.executions = ReviewExecutions(app)
     return app

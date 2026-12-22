@@ -15,7 +15,16 @@ location ^~ /api/core/ {
 }
 location ^~ /api/p1/ { return 503; }
 location ^~ /api/p2/ { return 503; }
-location ^~ /api/p3/ { return 503; }
+# Keep the three legacy domains closed except for this exact set of promotion reads and internal confirmations.
+location ~ "^/api/p3/v1/rapido/standard/(activities|current|template|preview|manual|confirm|history)$" {
+    include /etc/nginx/af-hco-proxy.location;
+    if ($request_method != POST) { return 405; }
+}
+location /api/p3/ { return 503; }
+location ~ "^/api/p4/v1/rapido/(activities|promotion-observation|promotion-history|promotion-reader/(claim|complete|fail|status))$" {
+    include /etc/nginx/af-hco-proxy.location;
+    if ($request_method != POST) { return 405; }
+}
 # Only the explicitly enrolled consumers use this read route. Keep the historical
 # AF task-list method closed; the service still authorizes every scoped read.
 set $collector_read_scope 0;

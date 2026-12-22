@@ -311,7 +311,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         const result=platformTasks(reviews.flatMap(r=>r.executions()),url.searchParams,summary,id,
           (brandId,appId)=>!denied && brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') &&
             (!appId || applications(brandId,isAdmin).some(a=>a.application_id===appId && a.active && a.actions.includes('view') &&
-              (appId!==reviewApp || a.actions.includes('execute')))));
+              (appId!==reviewApp || a.actions.includes('execute')))),brands);
         return json(result.body,result.status);
       }
       if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);

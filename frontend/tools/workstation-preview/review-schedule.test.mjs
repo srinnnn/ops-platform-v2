@@ -63,3 +63,65 @@ test('prepared inputs dispatch offline once, cancelled or revoked schedules stay
   rows=(await call(base)).body.items;assert.equal(rows[2].status,'BLOCKED');
   assert.equal(JSON.parse(readFileSync(storePath))[0].dispatched,dispatched);
 });
+
+const execution=(n,state,fields={})=>({
+  employee_id:'me',brand_id:'brand',module_id:'P4',application_id:'app',state,
+  execution_id:'run-'+n,task_id:'task-'+n,created_at:new Date(n*1000).toISOString(),...fields,
+});
+const list=(rows,query)=>platformTasks(rows,new URLSearchParams(query),false,'me',
+  (brand,app)=>brand!=='private'&&app!=='blocked',[{brand_id:'brand',name:'RAPIDO'}]);
+
+test('home counts only the latest authorized tasks before search and status filters',()=>{
+  const rows=[
+    execution(1,'FAILED',{display_name:'Old'}),execution(2,'EXECUTION_COMPLETED',{task_id:'task-1'}),
+    execution(3,'CLAIMED',{display_name:'New'}),execution(4,'AUTH_EXPIRED'),execution(5,'SCHEDULED'),
+    execution(6,'FAILED',{employee_id:'other'}),execution(7,'FAILED',{brand_id:'private'}),
+    execution(8,'FAILED',{application_id:'blocked'}),execution(9,'FAILED',{task_id:'task-1',brand_id:'second'}),
+    execution(10,'FAILED',{task_id:'task-1',module_id:'P3'}),execution(11,'FAILED',{task_id:'task-1',application_id:'another'}),
+  ];
+  const home='view=tasks&include_counts=true';
+  const result=list(rows,home+'&status=running&q=+NeW+');
+  assert.equal(result.status??200,200);
+  assert.deepEqual(result.body.items.map(row=>row.execution_id),['run-3']);
+  assert.deepEqual(result.body.counts,{all:7,pending:1,running:1,waiting:1,failed:3});
+  const scoped=list(rows,home+'&brand_id=brand&module_id=P4&application_id=app&status=failed&q=old').body;
+  assert.deepEqual(scoped.items,[]);
+  assert.deepEqual(scoped.counts,{all:4,pending:1,running:1,waiting:1,failed:0});
+  assert.equal(list(rows,home+'&brand_id=private').status,403);
+  assert.equal(list(rows,home+'&brand_id=brand&application_id=blocked').status,403);
+});
+
+test('history searches execution, task and brand names and keeps earlier attempts',()=>{
+  const rows=[execution(1,'FAILED'),execution(2,'EXECUTION_COMPLETED',{task_id:'task-1'}),execution(3,'SCHEDULED')];
+  for(const [query,expected] of [['status=failed&q=TASK-1',['run-1']],['status=completed&q=RUN-2',['run-2']],
+    ['status=scheduled&q=rapido',['run-3']],['q=app',[]]]){
+    const result=list(rows,query);
+    assert.equal(result.status??200,200,query);
+    assert.deepEqual(result.body.items.map(row=>row.execution_id),expected);
+    assert.equal(result.body.counts,undefined);
+  }
+});
+
+test('home counts across pages and excludes earlier attempts after the cursor',()=>{
+  const rows=Array.from({length:52},(_,i)=>execution(i,'QUEUED',{task_id:i<2?'':'task-'+i}));
+  rows.push(execution(-1,'FAILED',{task_id:'task-51'}));
+  const first=list(rows,'view=tasks&include_counts=true').body;
+  assert.deepEqual(first.counts,{all:52,pending:52,running:0,waiting:0,failed:0});
+  assert.equal(first.items.length,50);
+  assert.equal(first.next_cursor,'run-2');
+  const next=list(rows,'view=tasks&include_counts=false&cursor='+first.next_cursor).body;
+  assert.deepEqual(next.items.map(row=>row.execution_id),['run-1','run-0']);
+  assert.equal(next.next_cursor,'');
+  assert.equal(next.counts,undefined);
+});
+
+test('invalid employee filters and employee-only fields on admin summary remain rejected',()=>{
+  const rows=[execution(1,'FAILED'),execution(2,'RUNNING',{employee_id:'other'})];
+  for(const query of ['include_counts=true','view=tasks&include_counts=1','view=tasks&include_counts=true&cursor=run-1',
+    'status=constructor','status=bogus','status=failed&status=running','q=++','q='+'字'.repeat(101),'cursor=run-2']){
+    assert.equal(list(rows,query).status,422,query);
+  }
+  for(const query of ['status=pending','q=task','view=tasks&include_counts=true']){
+    assert.equal(platformTasks(rows,new URLSearchParams('from=2026-12-01&to=2026-12-02&'+query),true,'admin').status,422);
+  }
+});

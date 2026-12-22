@@ -258,7 +258,9 @@ P4 沿用已启用且具有 `view` 和 `promotion_observation=true` 的 `p4-rapi
 
 同一入口标记 `promotion_live=true` 时，分别同源 POST `/api/p3/v1/rapido/standard/activities` 和 `/api/p4/v1/rapido/activities`，以空对象获取获准场次。单场操作在 `X-Rapido-Activity` 传所选编号。打开 P4、切换或重新复查时独立取数，页面不传商家数据或确认版本。当前确认版本发生变化或取数失败时不展示旧结果。
 
-多场响应的 `coverage` 表示应参加范围，可为 `RAPIDO`、`RAPIDO_BEANPOLE` 或 `UNCONFIRMED`。商品品牌筛选汇总 `brand_evidence` 不能代替独立定稿。存在比对时另列 `exclusion_check` 和 `brand_check`。
+多场响应的 `coverage` 表示应参加范围，可为 `RAPIDO`、`RAPIDO_BEANPOLE` 或 `UNCONFIRMED`。商品品牌筛选汇总 `brand_evidence` 不能代替独立定稿。存在比对时另列 `exclusion_check` 和 `brand_check`。部分品牌待核时，已按商品编号和货号逐件核实的越界项仍列入参加品牌差异。选择器沿用该场最近一次有效实况档期，独立版本保留原标准档期。
+
+取数中确认版本改变返回 409 `STANDARD_CHANGED`，按新版重新取数。其他校验冲突返回 409 `STANDARD_CONFLICT`。商家列表连接断开返回 503 `READER_DISCONNECTED`，原连接页重新配对后，仍在等待的复查页发起一次新的同场只读请求。重连通知不携带活动、权限或复查结果。
 
 两种文件模式均在下方报告字段基础上增加 `mode` 和 `comparison`。实店来源为 `MERCHANT_READ_ONLY`，演练来源为 `SAMPLE_READ_ONLY`。没有确认版本时 `comparison=null`。有版本时返回 `record`、设置差异 `differences`、少选 `missing_codes`、多选 `extra_codes`、标准排除但已选 `excluded_selected` 和待核实原因 `issues`。选品明细有缺行或歧义时，`selection_issue` 说明原因，相关数量为 `null`，不据空数组判定货号一致。排除清单尚未独立核验，整场保持 `outcome=UNKNOWN`。
 

@@ -1,22 +1,29 @@
-import {Fragment,useEffect,useState,type ReactNode} from 'react';
+import {Fragment,useCallback,useEffect,useState,type ReactNode} from 'react';
 import {useLocation,useSearchParams} from 'react-router-dom';
 import {liveTimeout,readActivities,recovery,StandardError,type Activity,type StandardMode} from './rapidoStandardApi';
 
 type Props={
   module:'P3'|'P4';mode:StandardMode;
-  children:(activity:Activity,onDenied:(message:string)=>void)=>ReactNode;
+  onAccessLost?:()=>void;
+  children:(activity:Activity,onDenied:(message:string)=>void,onRead:(report:Activity)=>void)=>ReactNode;
 };
 
 const field='rapido_activity';
 const label=(a:Activity)=>'编号 '+a.rule_id+' · '+a.name+' · '+(a.kind==='AMOUNT_OFF'?'满减':'满件折');
 
-export default function RapidoActivities({module,mode,children}:Props){
+export default function RapidoActivities({module,mode,children,onAccessLost}:Props){
   const [params,setParams]=useSearchParams();
   const {pathname,state}=useLocation();
   const creating=pathname==='/workspace/create';
   const [list,setList]=useState<Activity[]|string>();
+  // Keep the selected input stable. Changing it would start a second merchant read.
+  const [periods,setPeriods]=useState<Record<string,string>>({});
+  const onRead=useCallback(({rule_id,starts_at,ends_at}:Activity)=>{
+    setPeriods(previous=>({...previous,[rule_id]:starts_at+' 至 '+ends_at}));
+  },[]);
   const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
+    setPeriods({});
     const controller=new AbortController();
     const timer=window.setTimeout(()=>{
       controller.abort();
@@ -25,10 +32,12 @@ export default function RapidoActivities({module,mode,children}:Props){
     readActivities(module,mode,controller.signal).then(rows=>{
       if(!controller.signal.aborted)setList(rows);
     }).catch(error=>{
-      if(!controller.signal.aborted)setList(error instanceof StandardError?error.message:'暂时无法核实活动场次。'+recovery(mode));
+      if(controller.signal.aborted)return;
+      if(error instanceof StandardError&&[401,403].includes(error.status))onAccessLost?.();
+      setList(error instanceof StandardError?error.message:'暂时无法核实活动场次。'+recovery(mode));
     }).finally(()=>clearTimeout(timer));
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[module,mode,attempt]);
+  },[module,mode,attempt,onAccessLost]);
 
   const ids=params.getAll(field);
   useEffect(()=>{
@@ -56,10 +65,10 @@ export default function RapidoActivities({module,mode,children}:Props){
     {list.length>1&&<label className="rp-activity">选择场次
       <select value={selected?.rule_id??''} onChange={event=>select(event.target.value)}>
         {!selected&&<option disabled value="">请选择活动场次</option>}
-        {list.map(a=><option key={a.rule_id} value={a.rule_id}>{label(a)} · {a.starts_at} 至 {a.ends_at}</option>)}
+        {list.map(a=><option key={a.rule_id} value={a.rule_id}>{label(a)} · {periods[a.rule_id]??(a.starts_at+' 至 '+a.ends_at)}</option>)}
       </select>
     </label>}
-    {selected?<Fragment key={selected.rule_id}>{children(selected,setList)}</Fragment>:
+    {selected?<Fragment key={selected.rule_id}>{children(selected,setList,onRead)}</Fragment>:
       <div className="rp-activity-actions">
         <p role="alert">链接中的场次无效或已无权查看，请重新选择。</p>
         {list.length===1&&<button type="button" className="dw-button" onClick={()=>select(list[0].rule_id)}>查看{list[0].name} · 编号 {list[0].rule_id}</button>}

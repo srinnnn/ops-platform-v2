@@ -40,7 +40,7 @@ type ManualProps={buffer?:PromotionBuffer;revision:number;simulation?:boolean};
 
 export default function RapidoPromotion({standardMode,live,...props}:ManualProps & {standardMode?:StandardMode;live?:boolean}) {
   return standardMode
-    ? <RapidoStandard mode={standardMode} live={live}>
+    ? <RapidoStandard mode={standardMode} live={live} buffer={props.buffer}>
         {scopedDraft=><ManualPromotion {...props} buffer={scopedDraft??props.buffer}/>}
       </RapidoStandard>
     : <ManualPromotion {...props}/>;

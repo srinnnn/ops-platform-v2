@@ -131,7 +131,7 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 |---|---|---|
 | `activities` | `{}` | 多场模式返回 `mode`、`activities`。每场包含 `rule_id`、`name`、`kind`、`starts_at`、`ends_at` 和 `coverage`。列表档期用于识别场次，标准档期取自文件 |
 | `current` | `{}` | 当前适用的已确认版本，没有时 `record=null` |
-| `preview` | `application/octet-stream`，原始非空 `.xlsx` 文件，最大 2 MiB | 返回 `PREVIEW`，当前会话只保留本次待确认内容，不落库 |
+| `preview` | `application/octet-stream`，原始非空 `.xlsx` 文件，最大 2 MiB | 返回 `PREVIEW`。多场模式按会话和场次各保留一份待确认内容，重新预览只清空本场旧草稿，不落库 |
 | `confirm` | 仅 `version`（正整数）和 `standard_sha256`（64 位小写十六进制） | 按预览引用确认，事务内追加并读回 `CONFIRMED`。相同当前版本和摘要只读回原记录 |
 
 [文件解析](../rapido_file.py)核对「活动标准」「商品清单」两张工作表、模板标记、登记活动身份、档期、档位、参加及排除货号。禁止公式、宏和外部链接。排除情况分别为 `UNKNOWN`、`NONE`、`LIST`，未确认不能按无排除处理。时间按北京时间精确到秒，文本货号保留前导零和大小写。未收到定稿时保留空白模板，不能据实店值生成确认标准。

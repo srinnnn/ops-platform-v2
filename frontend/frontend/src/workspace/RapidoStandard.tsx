@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router-dom';
 import {rapidoBrand,type PromotionBuffer} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
@@ -45,26 +45,30 @@ const uncertain='确认结果待核实，请先核对当前版本，暂勿重复
 const message=(e:unknown,fallback:string)=>e instanceof StandardError ? e.message : fallback;
 const denied=(e:unknown)=>e instanceof StandardError && [401,403].includes(e.status);
 
-type StandardProps={mode:StandardMode;children:(scopedDraft?:PromotionBuffer)=>ReactNode};
-export default function RapidoStandard({mode,children,live}:StandardProps & {live?:boolean}) {
+type StandardProps={mode:StandardMode;buffer?:PromotionBuffer;children:(scopedDraft?:PromotionBuffer)=>ReactNode};
+export default function RapidoStandard({mode,children,live,buffer}:StandardProps & {live?:boolean}) {
+  const forget=useCallback(()=>{if(buffer)buffer.current=undefined;},[buffer]);
   return <section className="rp-promotion rp-standard dw-surface" aria-label="常规促销复查标准">
-    {live?<RapidoActivities module="P3" mode={mode}>
-      {(activity,onDenied)=><StandardForm mode={mode} activity={activity} onDenied={onDenied}>{children}</StandardForm>}
+    {live?<RapidoActivities module="P3" mode={mode} onAccessLost={forget}>
+      {(activity,onDenied)=><StandardForm mode={mode} activity={activity} buffer={buffer} onDenied={text=>{
+        forget();
+        onDenied(text);
+      }}>{children}</StandardForm>}
     </RapidoActivities>:<StandardForm mode={mode}>{children}</StandardForm>}
   </section>;
 }
 
-function StandardForm({mode,children,activity,onDenied}:StandardProps & {activity?:Activity;onDenied?:(message:string)=>void}) {
+function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {activity?:Activity;onDenied?:(message:string)=>void}) {
   const [current,setCurrent]=useState<StandardRecord|null>(null);
   const [preview,setPreview]=useState<StandardRecord|null>(null);
   const [busy,setBusy]=useState('正在读取当前版本…');
   const [error,setError]=useState('');
   const [unchanged,setUnchanged]=useState(false);
-  const [blocked,setBlocked]=useState(false);
+  const [blocked,setBlocked]=useState(!!activity);
   const pending=useRef<AbortController|null>(null);
   const confirmation=useRef<StandardRecord|null>(null);
   const input=useRef<HTMLInputElement>(null);
-  const scopedDraft=useRef<PromotionBuffer['current']>(undefined);
+  const localDraft=useRef<PromotionBuffer['current']>(undefined);
 
   function clearPreview(){
     setPreview(null);
@@ -103,9 +107,14 @@ function StandardForm({mode,children,activity,onDenied}:StandardProps & {activit
   }
 
   useEffect(()=>{
+    if(buffer&&activity){
+      const key=JSON.stringify([mode,activity.rule_id,activity.name,activity.kind,activity.coverage]);
+      if(key!==buffer.activityKey)buffer.current=undefined;
+      buffer.activityKey=key;
+    }
     void readCurrent();
     return ()=>{pending.current?.abort();pending.current=null;};
-  },[mode,activity]);
+  },[mode,activity,buffer]);
 
   async function select(file?:File){
     if(blocked||confirmation.current)return;
@@ -200,9 +209,9 @@ function StandardForm({mode,children,activity,onDenied}:StandardProps & {activit
         <span>{current?'确认后将按新版自动比对。':'请核对档期、阶梯和货号数量。'}</span>
       </div>
     </>}
-    {!preview&&!blocked&&<details>
+    {!preview&&!blocked&&<details open={!!activity&&!!buffer?.current}>
       <summary>手工预览草稿（不保存为确认版本）</summary>
-      {children(activity?scopedDraft:undefined)}
+      {children(activity?buffer??localDraft:undefined)}
     </details>}
   </>;
 }

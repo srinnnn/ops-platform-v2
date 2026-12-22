@@ -14,7 +14,7 @@ export type Promotion = {
   tiers:{threshold:string;value:string}[]; scope:'ALL'|'SELECTED'; codes:string[];
 };
 export type Draft = {standard:Promotion; standard_sha256:string};
-export type PromotionBuffer = {current?:{
+export type PromotionBuffer = {activityKey?:string;current?:{
   revision:number; name:string; start:string; end:string; tiers:string; codes:string;
   kind:Promotion['kind']; scope:Promotion['scope']|'';
   base?:{activity_id:string;version:number};

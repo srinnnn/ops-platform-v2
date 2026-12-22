@@ -6,11 +6,13 @@ from pathlib import Path
 
 from p3.rapido_activity import Activity
 from p3.rapido_file import read_standard_file
-from p3.rapido_versions import InvalidStandard, digest
+from p3.rapido_versions import InvalidStandard, StandardChanged, digest
 from p4.rapido_brand import brand_counts
 from p4.rapido_readonly import _read, inspect_capture
 from p4.rapido_selection import compare_live_selection
 from p4.tools.rapido.promotion.inspect_promotion import _REGISTER
+
+_ACTIVITY_LIMIT = 500
 
 
 def require(value):
@@ -22,7 +24,7 @@ class MultiReview:
     def __init__(self, directory, seed):
         self.mode = seed["mode"]
         require(self.mode in ("SAMPLE", "LOCAL") and set(seed) == {"mode", "activities"})
-        require(isinstance(seed["activities"], list) and 0 < len(seed["activities"]) <= 500)
+        require(isinstance(seed["activities"], list) and 0 < len(seed["activities"]) <= _ACTIVITY_LIMIT)
         self.activities = {}
         owner = digest(getpass.getuser())
         for scope in seed["activities"]:
@@ -33,34 +35,38 @@ class MultiReview:
             activity = Activity(Path(directory).resolve(), self.mode, scope, owner, approved)
             require(scope["rule_id"] not in self.activities)
             self.activities[scope["rule_id"]] = activity
-        self.pending = None
+        self.pending = {}
+        self.periods = {}
         self.inflight = None
 
     def request(self, action, body, session, activity=None, run=None):
         require(isinstance(session, str) and session)
         if action in ("activities", "reviewActivities") and body == {}:
             result = []
-            for item in self.activities.values():
+            for rule, item in self.activities.items():
                 row = item.current()
                 coverage = row["binding"]["coverage"] if row else item.approved
-                result.append({**item.scope, "coverage": coverage})
+                result.append({**item.scope, **self.periods.get(rule, {}), "coverage": coverage})
             return {"mode": self.mode, "activities": result}
         require(activity in self.activities)
         item = self.activities[activity]
+        key = (session, activity)
         if action == "current" and body == {}:
             record = item.record(item.current())
         elif action == "preview":
-            self.pending = None
+            self.pending.pop(key, None)
+            require(len(self.pending) < _ACTIVITY_LIMIT)
             content = read_standard_file(base64.b64decode(body, validate=True), item.scope,
                                          sample=self.mode == "SAMPLE", coverage=item.approved)
             draft = item.preview(content)
-            self.pending = (session, activity, draft)
+            self.pending[key] = draft
             record = {**item.record(draft), "state": "PREVIEW", "confirmed_at": None}
         elif action == "confirm":
-            draft = self.pending
-            require(draft and draft[:2] == (session, activity))
-            self.pending = None
-            record = item.record(item.confirm(draft[2], body))
+            draft = self.pending.get(key)
+            require(draft and body == {k: draft[k] for k in ("version", "standard_sha256")}
+                    and type(body["version"]) is int)
+            del self.pending[key]
+            record = item.record(item.confirm(draft, body))
         elif action == "prepare" and body == {} and run:
             self.inflight = (session, activity, run, item.record(item.current()))
             return {"mode": self.mode}
@@ -69,9 +75,13 @@ class MultiReview:
             require(pending and pending[:3] == (session, activity, run))
             self.inflight = None
             row = item.current()
-            require(pending[3] == item.record(row))
+            if pending[3] != item.record(row):
+                raise StandardChanged()
             report = self._review(item, row, body)
-            require(pending[3] == item.record(item.current()))
+            if pending[3] != item.record(item.current()):
+                raise StandardChanged()
+            # The display period may move. Keep the original registration bound to its standard.
+            self.periods[activity] = {k: report[k] for k in ("starts_at", "ends_at")}
             return report
         else:
             raise InvalidStandard()
@@ -91,6 +101,7 @@ class MultiReview:
             actual, *_ = _read(scope, packet, selection_errors=[])
             comparison = compare_live_selection(row["content"], actual, stamp, coverage=coverage, brand_evidence=brand)
             comparison["record"] = item.record(row)
+        summary = {k: brand[k] for k in ("rapido", "beanpole", "sport", "unknown", "verified")} if brand else None
         return {**facts, "mode": self.mode, "coverage": coverage, "comparison": comparison,
-                "captured_at": stamp, "brand_evidence": brand,
+                "captured_at": stamp, "brand_evidence": summary,
                 "source": "MERCHANT_READ_ONLY" if self.mode == "LOCAL" else "SAMPLE_READ_ONLY"}

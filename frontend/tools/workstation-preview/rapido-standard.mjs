@@ -141,6 +141,8 @@ export function makeStandardService(mode,exchange,live) {
         const prepared=await send({...request,action:'prepare'});
         if(prepared?.status!==200||prepared.data?.mode!==mode||!active())return unavailable;
         request.body=await live.collect(activity,request.run,res);
+        if(!request.body&&live.connected?.()===false)
+          return {status:503,data:{error:{code:'READER_DISCONNECTED'}}};
         return active()&&request.body?send(request):unavailable;
       });
       reviewTail=work.then(()=>undefined,()=>undefined);

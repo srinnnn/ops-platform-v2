@@ -92,6 +92,23 @@ def _exclusions(content, all_goods, selected, excluded_codes, result):
     return check + f"商家排除清单与标准一致，共 {len(observed)} 个货号。"
 
 
+def _matches_selection(evidence, selected):
+    if "matched" not in evidence:
+        return True  # Counts alone cannot identify individual outliers.
+    matched = evidence["matched"]
+    if not isinstance(matched, dict) or set(matched) != {"rapido", "beanpole", "sport"}:
+        return False
+    seen = set()
+    for key, codes in matched.items():
+        if not isinstance(codes, list) or len(codes) > evidence[key]:
+            return False
+        for code in codes:
+            if not isinstance(code, str) or code not in selected or code in seen:
+                return False
+            seen.add(code)
+    return evidence["verified"] == (seen == selected)
+
+
 def _brands(coverage, evidence, all_goods, selected, result):
     issues = result["issues"]
     expected = {"RAPIDO": "RAPIDO", "RAPIDO_BEANPOLE": "RAPIDO 和 BEANPOLE"}.get(coverage)
@@ -102,23 +119,30 @@ def _brands(coverage, evidence, all_goods, selected, result):
         issues.append("全部商品的实际品牌范围待核实。")
         return scope + "全部商品不适用已选商品的品牌筛查。"
     keys = ("rapido", "beanpole", "sport", "unknown")
-    if isinstance(evidence, dict) and evidence.get("verified") is False:
-        issues.append("商品品牌只有筛选汇总，无法逐个核实。")
-        return scope + "各货号的品牌待核实。"
-    if (selected is None or not isinstance(evidence, dict) or evidence.get("verified") is not True
+    if (selected is None or not isinstance(evidence, dict) or type(evidence.get("verified")) is not bool
             or not all(type(evidence.get(key)) is int and evidence[key] >= 0 for key in keys)
-            or sum(evidence[key] for key in keys) != len(selected)):
+            or sum(evidence[key] for key in keys) != len(selected) or not _matches_selection(evidence, selected)):
         issues.append("已选商品的品牌筛选结果缺失或与商品清单不符，请重新核实。")
         return scope + "已选商品的品牌待核实。"
 
     rapido, beanpole, sport, unknown = (evidence[key] for key in keys)
     summary = f"RAPIDO {rapido} 个，BEANPOLE {beanpole} 个，BEANPOLE SPORT {sport} 个，品牌未知 {unknown} 个"
-    if unknown:
+    matched = evidence.get("matched", {})
+    if not evidence["verified"]:
+        pending = len(selected) - sum(map(len, matched.values()))
+        issues.append(f"有 {pending} 个已选商品的品牌待核实。")
+        summary = "筛选汇总为 " + summary + f"。其中 {pending} 个货号的品牌待核实"
+    elif unknown:
         issues.append(f"有 {unknown} 个已选商品的品牌待核实。")
-    outside = sport + (beanpole if coverage == "RAPIDO" else 0)
+    groups = [("sport", "BEANPOLE SPORT")]
+    if coverage == "RAPIDO":
+        groups.append(("beanpole", "BEANPOLE"))
+    outside = sum(evidence[key] if evidence["verified"] else len(matched.get(key, [])) for key, _ in groups)
     if expected and outside:
-        result["differences"].append({"field": "参加品牌", "expected": expected, "actual": summary})
-        return scope + summary + f"。其中 {outside} 个超出范围。"
+        detail = [name + " " + "、".join(sorted(matched[key])) for key, name in groups if matched.get(key)]
+        actual = summary + ("。已核实超出范围的货号为 " + "，".join(detail) if detail else "")
+        result["differences"].append({"field": "参加品牌", "expected": expected, "actual": actual})
+        return scope + summary + f"。已核实 {outside} 个超出范围。"
     return scope + summary + "。"
 
 

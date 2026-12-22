@@ -60,6 +60,8 @@ function validReport(data:unknown,mode?:StandardMode,activity?:Activity):data is
   }) && new Set(r.checks.map(check=>check.label)).size===settings.size;
 }
 
+const disconnected='商家列表连接已中断，本次没有复查结果。请让助手在 Ego 重新连接商家列表，连接恢复后会自动重新取数。';
+
 async function readReport(signal:AbortSignal,mode?:StandardMode,activity?:Activity):Promise<Observation|string> {
   const csrf=csrfValue();
   const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
@@ -71,6 +73,13 @@ async function readReport(signal:AbortSignal,mode?:StandardMode,activity?:Activi
   });
   if(response.status===401 && !signal.aborted)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
   if([401,403].includes(response.status))throw new StandardError('当前账号无法查看'+label+'，请核对登录状态和品牌权限。',response.status);
+  if(activity&&mode&&[409,503].includes(response.status)){
+    const failure=await response.json().catch(()=>null);
+    if(response.status===409)return failure?.error?.code==='STANDARD_CHANGED'
+      ? '取数期间配置工作台已确认新版标准。请点击「重新取数并复查」，按新版核对。'
+      : '本次取数与当前场次或标准不一致，请核对场次后重新取数。';
+    if(mode==='LOCAL'&&failure?.error?.code==='READER_DISCONNECTED')return disconnected;
+  }
   if(activity&&mode&&response.status!==200)return '本次取数未完成，无法复查。'+recovery(mode);
   if(response.status!==200)return '暂时无法读取'+label+'，请稍后重新打开复查工作台。';
   const data=await response.json().catch(()=>null);
@@ -190,16 +199,27 @@ export default function RapidoObservation({mode,live}:{mode?:StandardMode;live?:
   const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
   return <section className="rp-observation dw-surface" aria-label={'常规促销'+label}>
     {live&&mode?<RapidoActivities module="P4" mode={mode}>
-      {(activity,onDenied)=><Review mode={mode} label={label} activity={activity} onDenied={onDenied}/>}
+      {(activity,onDenied,onRead)=><Review mode={mode} label={label} activity={activity} onDenied={onDenied} onRead={onRead}/>}
     </RapidoActivities>:<Review mode={mode} label={label}/>}
   </section>;
 }
 
-function Review({mode,label,activity,onDenied}:{
-  mode?:StandardMode;label:string;activity?:Activity;onDenied?:(message:string)=>void;
+function Review({mode,label,activity,onDenied,onRead}:{
+  mode?:StandardMode;label:string;activity?:Activity;onDenied?:(message:string)=>void;onRead?:(report:Activity)=>void;
 }){
   const [result,setResult]=useState<Observation|string>();
   const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    if(result!==disconnected||!window.BroadcastChannel)return;
+    const channel=new BroadcastChannel('rapido-reader');
+    channel.onmessage=event=>{
+      if(event.data!=='ready')return;
+      channel.close();
+      setResult(undefined);
+      setAttempt(n=>n+1);
+    };
+    return ()=>channel.close();
+  },[result]);
   useEffect(()=>{
     const controller=new AbortController();
     const timer=window.setTimeout(()=>{
@@ -207,14 +227,16 @@ function Review({mode,label,activity,onDenied}:{
       setResult(activity&&mode?'本次取数超时，无法复查。'+recovery(mode):'读取'+label+'超时，请稍后重新打开复查工作台。');
     },activity?liveTimeout:10000);
     readReport(controller.signal,mode,activity).then(value=>{
-      if(!controller.signal.aborted)setResult(value);
+      if(controller.signal.aborted)return;
+      if(typeof value!=='string')onRead?.(value);
+      setResult(value);
     }).catch(error=>{
       if(controller.signal.aborted)return;
       if(error instanceof StandardError){(onDenied??setResult)(error.message);return;}
       setResult(activity&&mode?'无法连接本地服务。'+recovery(mode):'无法连接本地服务，请稍后重新打开复查工作台。');
     }).finally(()=>clearTimeout(timer));
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[mode,label,activity,onDenied,attempt]);
+  },[mode,label,activity,onDenied,onRead,attempt]);
   return <>
     {activity&&<div className="rp-activity-actions">
       <button type="button" className="dw-button" disabled={!result}

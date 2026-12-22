@@ -47,7 +47,16 @@ export async function capturePromotion(target) {
     check(parent && /^http:\/\/127\.0\.0\.1:\d+$/.test(target.connect));
     const {port1,port2} = new MessageChannel();
     let active;
+    window.addEventListener('pagehide',()=>{
+      active?.controller.abort();
+      port1.postMessage({disconnected:true});
+      port1.close();
+    },{once:true});
     port1.onmessage = async ({data}) => {
+      if(data.probe){
+        port1.postMessage({ack:data.probe});
+        return;
+      }
       const {run,id} = data;
       if(data.cancel){
         if(active?.run===run)active.controller.abort();

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 import {capturePromotion} from '../../../functions/p4/tools/rapido/promotion/readonly.mjs';
+import {connectReader} from '../../../functions/p4/tools/rapido/promotion/review.mjs';
 
 const {JSDOM}=createRequire(new URL('../../frontend/package.json',import.meta.url))('jsdom');
 const origin='https://innoadmin.innourl.cn';
@@ -124,6 +125,57 @@ for(const [reason,options] of [
     await assert.rejects(capturePromotion({discover:[{rule_id:'11'}]}),/商家主体|登录状态/);
   });
 }
+
+test('刷新列表立即断开取数，原连接页重新配对后才能发起新查询',async t=>{
+  const local='http://127.0.0.1:21784';
+  const support=new JSDOM('<body></body>',{url:local+'/__rapido/start',runScripts:'outside-only'}).window;
+  t.after(()=>support.close());
+  let stream,received;
+  const reply=new Promise(resolve=>{received=resolve;});
+  Object.assign(support,{AbortController,TextDecoderStream,BroadcastChannel,fetch:async (url,options)=>{
+    if(url==='/__rapido/listen')return new Response(new ReadableStream({start(c){
+      stream=c;
+      options.signal.addEventListener('abort',()=>c.error(Error('disconnected')));
+    }}));
+    assert.equal(url,'/__rapido/result');
+    received(JSON.parse(options.body));
+    return new Response(null,{status:204});
+  }});
+  function status(title){
+    return new Promise(resolve=>{
+      const watch=new support.MutationObserver(()=>{
+        if(support.document.title===title){watch.disconnect();resolve();}
+      });
+      watch.observe(support.document,{subtree:true,childList:true});
+    });
+  }
+  const activities=[amount];
+  support.eval('('+connectReader.toString()+')')({origin:local,merchant:origin+path,key:'example',challenge:'first',activities});
+  browser(t,{responses:[]});
+  async function pair(challenge){
+    const ready=status('复查工作台已连接');
+    window.opener={postMessage:(data,target,ports)=>{
+      assert.equal(target,local);
+      support.dispatchEvent(new support.MessageEvent('message',{data,origin,ports}));
+    }};
+    await capturePromotion({connect:local,challenge,activities});
+    await ready;
+    assert.equal(window.opener,null);
+  }
+  await pair('first');
+  const offline=status('复查连接已中断');
+  window.dispatchEvent(new window.Event('pagehide'));
+  await offline;
+  assert.deepEqual(support.prepareRapidoReader('new'),activities);
+  await pair('new');
+  assert.throws(()=>support.prepareRapidoReader('another'));
+  // This ID was never registered. A rejection must come back without a merchant query.
+  stream.enqueue(new TextEncoder().encode('{"id":"99","run":"second"}\n'));
+  assert.deepEqual(await reply,{id:'99',run:'second',failed:true});
+  const end=status('复查连接已中断');
+  window.dispatchEvent(new window.Event('pagehide'));
+  await end;
+});
 
 const goodsIDs='{"7":"7","19":"19"}';
 const detail=subject+`<form id="rule_form">

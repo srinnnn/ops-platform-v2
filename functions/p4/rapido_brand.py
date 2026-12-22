@@ -11,7 +11,8 @@ def brand_counts(selection, evidence):
             return None
         rows = {r["id"]: r["code"] for r in selection["rows"]}
         stats = evidence["stats"]
-        if len(rows) != selection["count"] or len(stats) != 4:
+        if (len(rows) != selection["count"] or len(stats) != 4
+                or not all(isinstance(v, str) and v.strip() for v in rows.values())):
             return None
         counts = []
         sampled = set()
@@ -35,7 +36,9 @@ def brand_counts(selection, evidence):
             return None
         # The full count comes from a filtered catalog search. Beyond its returned
         # page that is an aggregate, not proof of each individual assignment.
+        matched = {name: [row["code"].strip() for row in group["sample"]]
+                   for name, group in zip(("rapido", "beanpole", "sport"), stats[1:])}
         return dict(rapido=rapido, beanpole=beanpole, sport=sport, unknown=unknown,
-                    verified=unknown == 0 and sampled == rows.keys())
+                    verified=unknown == 0 and sampled == rows.keys(), matched=matched)
     except (KeyError, IndexError, ValueError, TypeError):
         return None

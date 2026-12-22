@@ -146,6 +146,59 @@ it('P4 直达同场自动取数，按标准与商品品牌分别展示，重复�
     cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':'synthetic'}});
 });
 
+it('仅更新本次核实场次的档期，不改标准、不重复取数，拒绝异场日期',async()=>{
+  const ends_at='2040-03-12 23:00:00';
+  activities();reply(report);reply({...report,ends_at,comparison:{...comparison,
+    differences:[{...comparison.differences[0],actual:ends_at}]}});
+  reply({...report,rule_id:'31',ends_at:'2040-03-18 23:00:00'});
+  render(page(p4,selected));
+  await screen.findByText(/发现差异，整场待核对/);
+  retry();
+  const selector=await screen.findByRole('option',{name:/编号 32.*2040-03-12/});
+  expect(screen.getByRole('option',{name:/编号 31/}).textContent).toContain(first.ends_at);
+  expect(screen.getByText('2040-03-08 23:59:59')).toBeTruthy();
+  expect(screen.getByText(ends_at)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
+  retry();
+  await screen.findByRole('alert');
+  expect(selector.textContent).toContain(ends_at);
+  expect(document.querySelector('time,table')).toBeNull();
+});
+
+it('取数期间版本更新只引导重查，其他冲突不误报新版或登录',async()=>{
+  activities();reply(report);reply({error:{code:'STANDARD_CHANGED'}},409);
+  reply({error:{code:'STANDARD_CONFLICT'}},409);
+  reply({...report,comparison:{...comparison,record:{...confirmed,version:3}}});
+  render(page(p4,selected));
+  await screen.findByText(/发现差异，整场待核对/);
+  retry();
+  expect((await screen.findByRole('alert')).textContent).toContain('已确认新版标准');
+  expect(screen.queryByText(/登录|演练服务/)).toBeNull();
+  expect(document.querySelector('time,table')).toBeNull();
+  retry();
+  await screen.findByText(/请核对场次后重新取数/);
+  expect(screen.queryByText(/登录|新版/)).toBeNull();
+  retry();
+  await screen.findByText(/第 3 版/);
+});
+
+it('连接中断清空旧结果，收到恢复通知后仅重新读取一次本场',async()=>{
+  let notify!:(e:{data:string})=>void;
+  vi.stubGlobal('BroadcastChannel',class {
+    set onmessage(handler:typeof notify){notify=handler;}
+    close(){}
+  });
+  activities([first,second],'LOCAL');
+  reply({error:{code:'READER_DISCONNECTED'}},503);
+  reply({...report,mode:'LOCAL',source:'MERCHANT_READ_ONLY'});
+  render(page({...p4,promotion_standard:'LOCAL'},selected));
+  await screen.findByText(/商家列表连接已中断/);
+  expect(document.querySelector('time,table')).toBeNull();
+  await act(async()=>notify({data:'ready'}));
+  await screen.findByText(/发现差异，整场待核对/);
+  expect(calls().slice(1)).toEqual([[check,'32','{}'],[check,'32','{}']]);
+});
+
 it('P4 切场取消旧请求，拒绝迟到结果，未识别商品品牌不当作已确认的适用范围',async()=>{
   activities();const finish=delayed();
   reply({...report,coverage:'UNCONFIRMED',comparison:null,brand_evidence:{...evidence,rapido:0,unknown:1,verified:false}});

@@ -127,6 +127,7 @@ test('revocation while collecting blocks a returned result',async()=>{
 
 test('only a paired local reader can answer an outstanding challenge once',async()=>{
   const live=createReader(),events=[];
+  let socket;
   async function send(url,data,headers={}){
     const req=Readable.from([Buffer.from(JSON.stringify(data))]);
     req.method='POST';req.url='/__rapido/'+url;
@@ -134,6 +135,7 @@ test('only a paired local reader can answer an outstanding challenge once',async
     const res=Object.assign(new EventEmitter(),{end(){},writeHead(status){this.status=status;},
       flushHeaders(){},write(line){events.push(JSON.parse(line));}});
     assert.equal(await live.handleReader(req,res,origin),true);
+    if(url==='listen'&&res.status===200)socket=res;
     return res.status;
   }
   const result={id:'57',run:'first',result:{n:1}};
@@ -156,9 +158,28 @@ test('only a paired local reader can answer an outstanding challenge once',async
   assert.deepEqual(events.at(-1),{id:'57',run:'second',cancel:true});
   const third=live.collect('58','third',res);
   assert.equal(await send('result',{...result,run:'second'}),409);
-  live.close();
+  socket.emit('close');
   assert.equal(await third,null);
+  assert.equal(live.connected(),false);
   assert.equal(await live.collect('57','lost',res),null);
+  assert.equal(await send('listen',{}),200);
+  const fresh=live.collect('57','after',res);
+  assert.equal(await send('result',{...result,run:'third'}),409);
+  assert.equal(await send('result',{...result,run:'after'}),204);
+  assert.deepEqual(await fresh,{n:1});
+  live.close();
+});
+
+test('断开连接时明确区别于采集失败，不返回旧结果',async()=>{
+  const live={ids:new Set(['57']),collect:()=>null,connected:()=>false};
+  const service=makeStandardService('LOCAL',async()=>({status:200,data:{mode:'LOCAL'}}),live);
+  const req=Object.assign(Readable.from([Buffer.from('{}')]),{method:'POST',headers:{...activity,origin,
+    'x-csrf-token':'test','content-type':'application/json'}});
+  const access={session:new Set(),apps:[{...app,promotion_live:true}]};
+  let reply;
+  await service.handle(req,{},new URL(read,origin),(data,status)=>{reply={data,status};},
+    {getAccess:()=>access,origin,csrf:'test'});
+  assert.deepEqual(reply,{status:503,data:{error:{code:'READER_DISCONNECTED'}}});
 });
 
 test('P3 can confirm while a slow read is outstanding, then P4 rechecks its original version',async()=>{

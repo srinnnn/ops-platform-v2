@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://127.0.0.1:19443/"}
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {Link,MemoryRouter,Route,Routes} from 'react-router-dom';
@@ -15,6 +16,10 @@ const endpoint='/api/p3/v1/brands/'+brand+'/rapido-promotion-previews';
 const request=vi.fn<typeof fetch>();
 let granted=true;
 let employee=user;
+let live=false;
+let execute=true;
+let authorization=1;
+const liveApp={...app,actions:['view','execute'],promotion_standard:'SAMPLE',promotion_live:true};
 function page(){
   return <MemoryRouter initialEntries={['/workspace/workbench-p3?brand_id='+brand]}>
     <Link to="?brand_id=other">其他范围</Link><Link to={'?brand_id='+brand}>回到原范围</Link>
@@ -32,15 +37,16 @@ function respond(input:Promotion,change={}) {
   });
 }
 beforeEach(()=>{
-  granted=true;
+  granted=true;live=false;execute=true;authorization=1;
   employee=user;
   vi.stubGlobal('fetch',request);
   request.mockImplementation(async (_,opts)=>respond(JSON.parse(String(opts?.body))));
   vi.mocked(coreAll).mockImplementation(async path=>path==='/brands'?[brand,'other'].map(brand_id=>
-    ({brand_id,name:brand_id===brand?'RAPIDO':'其他品牌',status:'ACTIVE',revision:1,access_epoch:1})):[app]);
+    ({brand_id,name:brand_id===brand?'RAPIDO':'其他品牌',status:'ACTIVE',revision:1,access_epoch:1})):[live?liveApp:app]);
   vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/permissions')?
     {employee_id:employee.employee_id,brand_id:new URL(path,'http://localhost').searchParams.get('brand_id'),
-      authorization_revision:1,permissions:granted?[{module_id:'P3',application_id:app.application_id,action:'view'}]:[]}:
+      authorization_revision:authorization,permissions:granted?(live&&execute?liveApp:app).actions.map(action=>
+        ({module_id:'P3',application_id:app.application_id,action})):[]}:
     {source:'core_executions',items:[],next_cursor:null});
 });
 afterEach(()=>{cleanup();vi.resetAllMocks();vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -100,6 +106,69 @@ it('临时切换标签页重验后只恢复输入，撤权再授权不恢复',as
   expect(input('name').value).toBe('');
   expect(input('codes')).toBeNull();
 });
+async function openLive(){
+  live=true;
+  const activities=['31','32'].map(rule_id=>({rule_id,name:'同名活动',kind:'AMOUNT_OFF',coverage:'RAPIDO',
+    starts_at:'2027-03-01 00:00:00',ends_at:'2027-03-10 23:59:59'}));
+  request.mockImplementation(async url=>{
+    if(String(url).endsWith('/activities'))return Response.json({mode:'SAMPLE',activities});
+    if(String(url).endsWith('/current'))return Response.json({mode:'SAMPLE',record:null});
+    throw Error('不能自动提交草稿');
+  });
+  render(page());
+  fireEvent.click(await screen.findByText(/手工预览草稿/));
+  await findForm();
+  fill();
+}
+
+it('多场模式同一场次切回标签后重新授权，恢复手工输入，不自动预览或确认，切换同名场次清空',async()=>{
+  await openLive();
+  switchTabs();
+  await findForm();
+  expect(input('name').closest('details')?.open).toBe(true);
+  expect(input('name').value).toBe('合成促销');
+  expect(input('start').value).toContain('2027-03-01T00:00');
+  expect(input('end').value).toContain('23:59:59');
+  expect(input('tiers').value).toBe('300\t40\n600\t80\n');
+  expect(input('codes').value).toBe('0012, A2\nAB003\n');
+  expect(request.mock.calls.map(([url,options])=>[String(url).split('/').pop(),new Headers(options?.headers).get('X-Rapido-Activity')]))
+    .toEqual([['activities',null],['current','31'],['activities',null],['current','31']]);
+  for(const value of ['32','31']){
+    fireEvent.change(screen.getByLabelText('选择场次'),{target:{value}});
+    await screen.findByLabelText('活动名称');
+    expect(input('name').value).toBe('');
+    expect(input('codes')).toBeNull();
+  }
+});
+
+it('场次列表明确拒绝访问后再次授权也不恢复旧输入',async()=>{
+  await openLive();
+  request.mockResolvedValueOnce(Response.json({},{status:403}));
+  switchTabs();
+  await screen.findByText(/无法查看活动场次/);
+  fireEvent.click(screen.getByText('重新读取场次'));
+  await screen.findByLabelText('活动名称');
+  expect(input('name').value).toBe('');
+  expect(input('codes')).toBeNull();
+});
+
+it('多场模式失去执行权限后即使恢复也不再显示原草稿，授权版本变化同样清空',async()=>{
+  await openLive();
+  execute=false;
+  switchTabs();
+  await screen.findByText('仅可查看');
+  expect(input('name')).toBeNull();
+  execute=true;
+  switchTabs();
+  await screen.findByLabelText('活动名称');
+  expect(input('name').value).toBe('');
+  fill();
+  authorization++;
+  switchTabs();
+  await screen.findByLabelText('活动名称');
+  expect(input('codes')).toBeNull();
+});
+
 it('其他品牌即使同应用也不能预览，换品牌、换人不带出临时输入',async()=>{
   const {rerender}=render(page());await findForm();fill();
   fireEvent.click(screen.getByText('其他范围'));

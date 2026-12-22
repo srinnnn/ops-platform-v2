@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from p3.rapido_file import StandardFileError
-from p3.rapido_versions import Confirmations, InvalidStandard, digest
+from p3.rapido_versions import Confirmations, InvalidStandard, StandardChanged, digest
 from p3.tests.test_rapido_file import packet as spreadsheet
 from p4.rapido_brand import brand_counts
 from p4.rapido_readonly import CaptureError
@@ -38,13 +38,14 @@ def seed():
     return {"mode": "SAMPLE", "activities": [observation()["scope"], observation("58", amount=True)["scope"]]}
 
 
-def workbook(scope, **cells):
+def workbook(scope, *, codes=("0019", "CaseX"), **cells):
     values = {"A1": "仅供模拟", "B4": scope["name"], "B5": scope["rule_id"],
               "B8": "2025-12-30 09:00:00", "B9": "2025-12-31 23:59:59",
               "B15": 1, "C15": "8.5", "B16": 3, "C16": "7.9999999999999999999"}
     if scope["kind"] == "AMOUNT_OFF":
         values.update(B7="满减", B14="门槛金额", C14="减免金额", B15="100.01", C15="0.01", B16=200, C16=20)
-    raw = spreadsheet({**values, **cells}, {"B5": "0019", "B6": "CaseX", "C5": "0007"})
+    goods = {f"B{i}": code for i, code in enumerate(codes, 5)}
+    raw = spreadsheet({**values, **cells}, {**goods, "C5": "0007"})
     return base64.b64encode(raw).decode("ascii")
 
 
@@ -143,7 +144,59 @@ def test_fresh_capture_reuses_standard_and_detects_new_schedule_tier_and_switch(
     fields = {d["field"]: d["actual"] for d in comparison["differences"]}
     assert set(fields) == {"参加品牌", "使用优惠券", "结束时间", "第2档优惠"}
     assert fields["第2档优惠"] == ("满200.00元减20.01元" if amount else "满3件打8折")
-    assert "0019" not in json.dumps(comparison) and "CaseX" not in json.dumps(comparison)
+    assert "CaseX" in fields["参加品牌"] and "0019" not in json.dumps(result)
+    assert json.dumps(result).count("CaseX") == 1
+    for action in ("activities", "reviewActivities"):
+        listed = {item["rule_id"]: item for item in worker.request(action, {}, "editor")["activities"]}
+        assert listed[rule]["ends_at"] == result["ends_at"]
+        other = "57" if amount else "58"
+        assert listed[other]["ends_at"] == first["scope"]["ends_at"]
+    assert worker.activities[rule].scope == first["scope"]
+    assert worker.request("current", {}, "editor", rule)["record"] == saved
+
+
+def test_same_name_previews_are_independent_even_after_a_bad_file(tmp_path):
+    a, b = observation()["scope"], observation("58")["scope"]
+    worker = MultiReview(tmp_path, {"mode": "SAMPLE", "activities": [a, b]})
+    first = worker.request("preview", workbook(a), "editor", "57")["record"]
+    with pytest.raises(StandardFileError):
+        worker.request("preview", workbook(a), "editor", "58")
+    other = worker.request("preview", workbook(b, C15="9"), "editor", "58")["record"]
+    with pytest.raises(InvalidStandard):
+        worker.request("confirm", reference(other), "editor", "57")
+    for draft in (first, other):
+        rule = draft["rule_id"]
+        saved = worker.request("confirm", reference(draft), "editor", rule)["record"]
+        assert reference(saved) == reference(draft) and saved["rule_id"] == rule
+        with pytest.raises(InvalidStandard):
+            worker.request("confirm", reference(draft), "editor", rule)
+        assert worker.request("current", {}, "editor", rule)["record"] == saved
+
+
+def test_stale_reference_and_foreign_session_do_not_consume_current_preview(tmp_path):
+    worker = MultiReview(tmp_path, seed())
+    scope = observation()["scope"]
+    prior = confirm(worker, scope)
+    old = worker.request("preview", workbook(scope, C15="8.1"), "editor", "57")["record"]
+    new = worker.request("preview", workbook(scope, C15="8.3"), "editor", "57")["record"]
+    foreign = worker.request("preview", workbook(scope, C15="8.7"), "another", "57")["record"]
+    for stale in (prior, old, foreign):
+        with pytest.raises(InvalidStandard):
+            worker.request("confirm", reference(stale), "editor", "57")
+    saved = worker.request("confirm", reference(new), "editor", "57")["record"]
+    assert saved["version"] == 2 and reference(saved) == reference(new)
+    with pytest.raises(InvalidStandard):
+        worker.request("confirm", reference(foreign), "another", "57")
+    assert worker.request("current", {}, "editor", "57")["record"] == saved
+
+
+def test_invalid_file_still_invalidates_same_session_same_activity(tmp_path):
+    worker = MultiReview(tmp_path, seed())
+    old = worker.request("preview", workbook(observation()["scope"]), "editor", "57")["record"]
+    with pytest.raises(StandardFileError):
+        worker.request("preview", workbook(observation("58")["scope"]), "editor", "57")
+    with pytest.raises(InvalidStandard):
+        worker.request("confirm", reference(old), "editor", "57")
 
 
 @pytest.mark.parametrize("session,rule", [("other", "57"), ("editor", "58")])
@@ -185,8 +238,12 @@ def test_version_changes_before_or_during_comparison_require_a_new_read(tmp_path
         monkeypatch.setattr(worker, "_review", interleaved)
     else:
         confirm(other, scope, C15=9)
-    with pytest.raises(InvalidStandard):
-        worker.request("review", observation(), "reader", "57", "first")
+    changed = observation()
+    changed["scope"]["starts_at"] = "2025-12-30 08:00:00"
+    edit(changed["packet"], "start_time", value=changed["scope"]["starts_at"])
+    with pytest.raises(StandardChanged):
+        worker.request("review", changed, "reader", "57", "first")
+    assert worker.request("reviewActivities", {}, "reader")["activities"][0]["starts_at"] == scope["starts_at"]
     assert review(other, observation(), "second")["comparison"]["record"]["version"] == 2
 
 
@@ -229,6 +286,55 @@ def test_brand_sport_is_not_grouped_with_beanpole_by_the_worker(tmp_path):
     assert result["brand_evidence"] == dict(rapido=1, beanpole=0, sport=1, unknown=0, verified=True)
     difference, = result["comparison"]["differences"]
     assert difference["field"] == "参加品牌" and "SPORT 1" in difference["actual"]
+
+
+@pytest.mark.parametrize("coverage,brand,violation", [
+    ("RAPIDO + BEANPOLE", 3, True), ("RAPIDO + BEANPOLE", 2, False), ("RAPIDO", 2, True),
+])
+def test_unknown_item_does_not_erase_a_verified_brand_match(tmp_path, coverage, brand, violation):
+    worker = MultiReview(tmp_path, seed())
+    data = observation()
+    confirm(worker, data["scope"], B6=coverage)
+    stats = data["evidence"]["stats"]
+    for stat in stats[1:]:
+        stat.update(count=0, sample=[])
+    stats[brand].update(count=1, sample=stats[0]["sample"][:1])
+    result = review(worker, data, "one-unknown")
+    assert result["outcome"] == "UNKNOWN" and result["brand_evidence"]["unknown"] == 1
+    assert not result["brand_evidence"]["verified"] and "CaseX" not in json.dumps(result)
+    assert "1 个已选商品的品牌待核实" in "".join(result["comparison"]["issues"])
+    if violation:
+        difference, = result["comparison"]["differences"]
+        assert difference["field"] == "参加品牌" and "0019" in difference["actual"]
+    else:
+        assert not result["comparison"]["differences"] and "0019" not in json.dumps(result)
+    stats[1].update(count=1, sample=stats[brand]["sample"])
+    conflict = review(worker, data, "overlap")
+    assert conflict["brand_evidence"] is None and not conflict["comparison"]["differences"]
+
+
+@pytest.mark.parametrize("allowed,sport", [(15, 1), (16, 1), (1, 16)])
+def test_only_matched_outside_codes_are_reported_across_filter_page_boundary(tmp_path, allowed, sport):
+    worker = MultiReview(tmp_path, seed())
+    data = observation()
+    rows = [dict(id=str(n), code=f"Code{n:03}") for n in range(1, allowed + sport + 1)]
+    packet = data["packet"]
+    ids = json.dumps({r["id"]: r["id"] for r in rows})
+    edit(packet, "goods_ids", value=ids)
+    packet["selection"].update(count=len(rows), goods_obj=ids, rows=[dict(r, checked=True) for r in rows])
+    for stat, group in zip(data["evidence"]["stats"], [rows, rows[:allowed], [], rows[allowed:]]):
+        stat.update(count=len(group), sample=group[:15])
+    confirm(worker, data["scope"], codes=[r["code"] for r in rows])
+    result = review(worker, data, "first-page")
+    assert result["outcome"] == "UNKNOWN"
+    assert result["brand_evidence"]["verified"] == (max(allowed, sport) <= 15)
+    comparison = result["comparison"]
+    difference, = comparison["differences"]
+    assert difference["field"] == "参加品牌"
+    assert all(r["code"] in difference["actual"] for r in rows[allowed:allowed + 15])
+    assert not any(r["code"] in json.dumps(result) for r in rows[:allowed] + rows[allowed + 15:])
+    if max(allowed, sport) > 15:
+        assert "1 个已选商品的品牌待核实" in "".join(comparison["issues"])
 
 
 def test_unknown_brand_and_title_only_or_incomplete_selection_are_not_verified(tmp_path):

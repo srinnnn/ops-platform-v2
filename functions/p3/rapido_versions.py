@@ -15,6 +15,10 @@ class InvalidStandard(ValueError):
     """A corrupt confirmation or an outdated preview must not become the basis of a review."""
 
 
+class StandardChanged(InvalidStandard):
+    """The confirmed version changed during a fresh read."""
+
+
 def digest(obj):
     return hashlib.sha256(_json_bytes(obj)).hexdigest()
 

@@ -47,6 +47,8 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 3. [采集器](../functions/p4/tools/rapido/promotion/readonly.mjs)逐页校验活动编号、页码与总数。缺页、重复、歧义或身份不符时停止匹配。成功后保留连接页和商家列表页。每次复查重新核对列表，只读所选场次详情、必要的商品与品牌信息，再读详情核对前后一致。档期变动与独立标准逐项比对。采集失败、版本变化或迟到的其他场次结果不能替代本次实况。
 4. 活动对应的待填模板由启动方使用 [`standard_template(scope, *, sample, coverage)`](../functions/p3/rapido_file.py) 生成。保留本人原标准目录可续用已确认版本。商家查询在浏览器内同源完成，登录信息留在浏览器，实店商品明细仅在内存处理。禁止预检、导出、填改表单、启停或保存。
 
+刷新或关闭商家列表会断开该页的只读连接。保留原工作台和连接页。连接页显示「复查连接已中断」时，由助手在同一 Ego 任务中用原连接页和原端口调用 `startLiveWorkbench({reader, port})`，打开新的商家列表并复核主体。沿用原登记范围与本机服务，不重传标准、不重复确认。收到重新连接的通知后，等待中的复查页自动重新取数。若连接页也已关闭，则按上述步骤重新启动并复用原标准目录。
+
 ### 保留的单场快照模式
 
 1. 沿用上述本机环境，在已授权的 Ego 专用商家列表页调用 [`startStandardWorkbench(page, scope, directory, port)`](../functions/p4/tools/rapido/promotion/review.mjs)。`page` 是该页，`scope` 仅含[本场登记](../functions/p4/tools/rapido/promotion/activities.json)对应的 `rule_id`、`name`、`kind`、`starts_at`、`ends_at`。

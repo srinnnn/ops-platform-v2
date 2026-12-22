@@ -59,7 +59,7 @@ export function createReader() {
       channel.write(JSON.stringify({id,run})+'\n');
     });
   }
-  return {key,handleReader,collect,close};
+  return {key,handleReader,collect,close,connected:()=>!!channel&&!channel.destroyed};
 }
 
 export function sampleReader(samples) {

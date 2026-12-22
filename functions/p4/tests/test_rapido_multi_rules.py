@@ -128,6 +128,18 @@ def test_brand_evidence_must_come_from_verified_counts_covering_selected_items(e
     assert result["issues"] and "待核实" in result["brand_check"] and not result["differences"]
 
 
+@pytest.mark.parametrize("code", ["Ab", "001", "UNKNOWN"])
+def test_partial_brand_evidence_cannot_assign_another_selection_or_overlap(code):
+    evidence = brands(1, 0, 1, 1, verified=False)
+    evidence["matched"] = {"rapido": ["001"], "beanpole": [], "sport": [code]}
+    result = compare(brand_evidence=evidence)
+    assert result["issues"] and "待核实" in result["brand_check"]
+    if code == "Ab":
+        assert "Ab" in result["differences"][0]["actual"]
+    else:
+        assert not result["differences"]
+
+
 def test_selected_brands_cannot_set_the_expected_scope():
     pending = compare(coverage="UNCONFIRMED", excluded_codes=["01", "X"])
     assert pending["issues"] and not pending["differences"]

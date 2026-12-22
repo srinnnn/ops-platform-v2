@@ -10,7 +10,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from p3.rapido_file import StandardFileError, read_standard_file
-from p3.rapido_versions import Confirmations, InvalidStandard, digest, summary
+from p3.rapido_versions import Confirmations, InvalidStandard, StandardChanged, digest, summary
 from p4.rapido_readonly import _read, inspect_capture
 from p4.rapido_selection import compare_selection
 from p4.tools.rapido.promotion.inspect_promotion import _REGISTER, review, unique
@@ -102,6 +102,8 @@ def main():
             respond(200, data)
         except StandardFileError as exc:
             respond(422, {"error": {"code": "INVALID_FILE", "message": str(exc)}})
+        except StandardChanged:
+            respond(409, {"error": {"code": "STANDARD_CHANGED"}})
         except InvalidStandard:
             respond(409, {"error": {"code": "STANDARD_CONFLICT"}})
         except Exception:

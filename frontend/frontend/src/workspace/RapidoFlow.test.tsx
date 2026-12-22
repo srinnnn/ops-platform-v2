@@ -56,12 +56,56 @@ it('回执不明先查询，查不到原记录时沿用原编号，用户重新�
   expect(request.mock.calls[2][1]?.body).toBe(request.mock.calls[5][1]?.body);
 });
 
+it.each([401,403].flatMap(status=>Object.entries({'预览':2,'选择版本':3,'确认':3,'列表重读':4,'确认读回':5})
+  .map(([step,calls])=>({status,step,calls}))))
+  ('模拟配置 $step 遭拒 $status 后清空手工输入、预览和确认引用，仅手动重读',async({status,step,calls})=>{
+    buffer.current!.base={activity_id:row.activity_id,version:1};
+    const other={...row,name:'另一场',activity_id:'b'.repeat(32)};
+    request.mockResolvedValueOnce(reply({items:[row,other]}));
+    if(step!=='预览')request.mockResolvedValueOnce(reply(draft));
+    if(step==='列表重读'||step==='确认读回')request.mockRejectedValueOnce(new TypeError());
+    if(step==='确认读回')request.mockResolvedValueOnce(reply({items:[{...row,version:2}]}));
+    request.mockResolvedValueOnce(Response.json({},{status}));
+    form();await choose('预览复查标准');
+    if(step!=='预览'){
+      const confirm=await screen.findByText('确认第 2 版并模拟配置');
+      if(step==='选择版本')fireEvent.change(screen.getByLabelText('配置对象'),{target:{value:other.activity_id+'/1'}});
+      else fireEvent.click(confirm);
+    }
+    await screen.findByText(/当前账号无法继续|当前账号无法预览|登录已失效/);
+    expect(buffer.current).toBeUndefined();
+    expect(screen.queryByLabelText('配置对象')).toBeNull();
+    expect(screen.queryByText(/复查标准草稿|并模拟配置|已确认$/)).toBeNull();
+    expect(screen.queryByDisplayValue(input.name)).toBeNull();
+    expect(request).toHaveBeenCalledTimes(calls);
+    request.mockResolvedValueOnce(reply({items:[]}));
+    await choose('重新读取版本');
+    await screen.findByText('预览复查标准');
+    expect(request).toHaveBeenCalledTimes(calls+1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(request.mock.calls[calls][0]).toMatch(/\/rapido-promotions$/);
+    for(const field of ['name','start','end','tiers'])expect(document.querySelector<HTMLInputElement>('[name='+field+']')?.value).toBe('');
+  });
+
 it('版本内容与摘要不符时不能展示一致',async()=>{
   request.mockResolvedValueOnce(reply({items:[row]}))
     .mockResolvedValueOnce(reply({...row,standard:{...standard,allow_points:true},reviews:[]}));
   render(<MemoryRouter><RapidoPromotionReview/></MemoryRouter>);
   await screen.findByRole('alert');expect(screen.queryByText(/与确认标准一致/)).toBeNull();
   expect(screen.queryByRole('button',{name:'重新取数并复查'})).toBeNull();
+});
+
+it.each([401,403])('模拟复查被拒 %i 后清除版本、标准和历史结果，不重发取数',async status=>{
+  const check={...row,checked_at:row.confirmed_at,outcome:'PASS',issues:[],differences:[],missing_codes:[],extra_codes:[]};
+  request.mockResolvedValueOnce(reply({items:[row]})).mockResolvedValueOnce(reply({...row,standard,reviews:[check]}))
+    .mockResolvedValueOnce(Response.json({},{status}));
+  render(<MemoryRouter><RapidoPromotionReview/></MemoryRouter>);
+  await screen.findByText(/与确认标准一致/);
+  await choose('重新取数并复查');
+  await screen.findByRole('alert');
+  expect(screen.queryByLabelText('已确认的活动版本')).toBeNull();
+  expect(screen.queryByText(/确认标准 ·|与确认标准一致|重新取数并复查/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
 });
 
 it('复查只发确认引用，缺少配置回执与复查结果分开显示',async()=>{

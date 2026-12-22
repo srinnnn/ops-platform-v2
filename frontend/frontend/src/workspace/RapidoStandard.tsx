@@ -43,7 +43,7 @@ function Summary({record:r,activity}:{record:StandardRecord;activity?:Activity})
 const unavailable='暂时无法读取当前版本，请稍后重新核对。';
 const uncertain='确认结果待核实，请先核对当前版本，暂勿重复提交。';
 const message=(e:unknown,fallback:string)=>e instanceof StandardError ? e.message : fallback;
-const denied=(e:unknown)=>e instanceof StandardError && [401,403].includes(e.status);
+const denied=(e:unknown):e is StandardError & {status:401|403}=>e instanceof StandardError && [401,403].includes(e.status);
 
 type StandardProps={mode:StandardMode;buffer?:PromotionBuffer;children:(scopedDraft?:PromotionBuffer,onDenied?:(message:string)=>void)=>ReactNode};
 export default function RapidoStandard({mode,children,live,buffer}:StandardProps & {live?:boolean}) {
@@ -54,7 +54,7 @@ export default function RapidoStandard({mode,children,live,buffer}:StandardProps
         forget();
         onDenied(text);
       }}>{children}</StandardForm>}
-    </RapidoActivities>:<StandardForm mode={mode}>{children}</StandardForm>}
+    </RapidoActivities>:<StandardForm mode={mode} buffer={buffer}>{children}</StandardForm>}
   </section>;
 }
 
@@ -64,7 +64,7 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
   const [busy,setBusy]=useState('正在读取当前版本…');
   const [error,setError]=useState('');
   const [unchanged,setUnchanged]=useState(false);
-  const [blocked,setBlocked]=useState(!!activity);
+  const [blocked,setBlocked]=useState(true);
   const pending=useRef<AbortController|null>(null);
   const confirmation=useRef<StandardRecord|null>(null);
   const input=useRef<HTMLInputElement>(null);
@@ -73,6 +73,17 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
   function clearPreview(){
     setPreview(null);
     if(input.current)input.current.value='';
+  }
+
+  function deny(reason:string){
+    if(onDenied)return onDenied(reason);
+    pending.current?.abort();
+    pending.current=null;
+    confirmation.current=null;
+    if(buffer)buffer.current=undefined;
+    clearPreview();
+    setCurrent(null);setUnchanged(false);setBusy('');
+    setBlocked(true);setError(reason);
   }
 
   async function readCurrent() {
@@ -98,7 +109,7 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
       setBlocked(false);
     }catch(e){
       if(c.signal.aborted)return;
-      if(onDenied&&denied(e))return onDenied(message(e,unavailable));
+      if(denied(e))return deny(e.message);
       setBlocked(true);
       setError(message(e,expected?uncertain:unavailable));
     }finally{
@@ -142,9 +153,8 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
       }else setPreview(r);
     }catch(e){
       if(c.signal.aborted)return;
+      if(denied(e))return deny(e.message);
       clearPreview();
-      if(onDenied&&denied(e))return onDenied(message(e,unavailable));
-      if(denied(e)){setCurrent(null);setBlocked(true);}
       setError(message(e,'暂时无法预览，请稍后重新选择文件。'));
     }finally{
       if(pending.current===c){pending.current=null;setBusy('');}
@@ -167,9 +177,9 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
       clearPreview();
     }catch(e){
       if(c.signal.aborted)return;
+      if(denied(e))return deny(e.message);
       clearPreview();
-      if(onDenied&&denied(e))return onDenied(message(e,uncertain));
-      if(denied(e)||e instanceof StandardError && [409,422].includes(e.status)){
+      if(e instanceof StandardError && [409,422].includes(e.status)){
         confirmation.current=null;
         setCurrent(null);
         setBlocked(true);
@@ -211,7 +221,7 @@ function StandardForm({mode,children,activity,onDenied,buffer}:StandardProps & {
     </>}
     {!preview&&!blocked&&<details open={!!activity&&!!buffer?.current}>
       <summary>手工预览草稿（不保存为确认版本）</summary>
-      {children(activity?buffer??localDraft:undefined,onDenied)}
+      {children(activity?buffer??localDraft:undefined,deny)}
     </details>}
   </>;
 }

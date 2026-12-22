@@ -62,6 +62,15 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
   const latest=records.filter((r,i)=>records.findIndex(o=>o.activity_id===r.activity_id)===i);
   const stale=!!(simulation&&fields.base&&!latest.some(r=>optionKey(r)===optionKey(fields.base!)));
   const pending=useRef<AbortController|null>(null);
+  function reportError(e:unknown){
+    if(e instanceof PreviewAccessDenied){
+      if(buffer)buffer.current=undefined;
+      if(onDenied)return onDenied(e.message);
+      setFields(blank(revision));setFormKey(n=>n+1);
+      setRecords([]);setSaved(undefined);setDraft(undefined);setUnavailable(simulation);
+    }
+    setError(e instanceof Error && !(e instanceof TypeError) ? e.message : '未能连接预览服务，请重新预览。');
+  }
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
     if(!simulation)return;
@@ -70,6 +79,7 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
     versions(c.signal).then(async list=>{
       if(c.signal.aborted)return;
       setRecords(list);
+      setError('');
       const ref=fields.confirming;
       if(ref){
         const row=list.find(r=>optionKey(r)===optionKey(ref));
@@ -85,7 +95,7 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
       }
       setUnavailable(false);
     })
-      .catch(e=>{if(!c.signal.aborted){setError(e.message);setUnavailable(true);}})
+      .catch(e=>{if(!c.signal.aborted){reportError(e);setUnavailable(true);}})
       .finally(()=>{if(!c.signal.aborted)setLoading(false);});
     return ()=>c.abort();
   },[simulation,reload]);
@@ -123,7 +133,7 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
       }
       if(buffer)buffer.current=next;
       setFields(next);setFormKey(n=>n+1);
-    }catch(e){if(!c.signal.aborted)setError((e as Error).message);}
+    }catch(e){if(!c.signal.aborted)reportError(e);}
     finally{if(pending.current===c){pending.current=null;setLoading(false);}}
   }
   async function confirm(){
@@ -143,7 +153,7 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
       setRecords(all=>[result,...all.filter(r=>optionKey(r)!==optionKey(v))]);
     }catch(e){
       if(!c.signal.aborted){
-        setError((e as Error).message);setDraft(undefined);
+        reportError(e);setDraft(undefined);
         if(e instanceof UncertainConfirmation){setLoading(true);setReload(n=>n+1);}
       }
     }
@@ -165,13 +175,7 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
       const result=await previewPromotion(input,controller.signal);
       if (!controller.signal.aborted) setDraft(result);
     } catch (err) {
-      if (controller.signal.aborted)return;
-      if(err instanceof PreviewAccessDenied){
-        if(buffer)buffer.current=undefined;
-        if(onDenied)return onDenied(err.message);
-        setFields(blank(revision));setFormKey(n=>n+1);
-      }
-      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : '未能连接预览服务，请重新预览。');
+      if(!controller.signal.aborted)reportError(err);
     } finally {
       if (pending.current===controller) {pending.current=null;setBusy(false);}
     }

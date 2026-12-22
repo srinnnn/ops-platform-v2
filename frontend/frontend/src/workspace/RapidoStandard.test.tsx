@@ -4,7 +4,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {csrfValue} from '../api/http.js';
 import {ApplicationWorkbench} from './TaskLaunch';
-import {rapidoBrand} from './rapidoPromotionApi';
+import {rapidoBrand,type PromotionBuffer} from './rapidoPromotionApi';
 import type {Application} from './catalog';
 
 vi.mock('../api/http.js',async original=>({...await original<typeof import('../api/http.js')>(),csrfValue:vi.fn()}));
@@ -32,8 +32,8 @@ const report={
   ].map(([label,expected],i)=>({label,expected,actual:i?expected:'关闭',matched:i!==0})),
 };
 
-const page=(app:Application,brand=rapidoBrand)=><MemoryRouter>
-  <ApplicationWorkbench brand={brand} module={app.module_id} apps={[app]}/>
+const page=(app:Application,brand=rapidoBrand,promotionBuffer?:PromotionBuffer)=><MemoryRouter>
+  <ApplicationWorkbench brand={brand} module={app.module_id} apps={[app]} promotionBuffer={promotionBuffer}/>
 </MemoryRouter>;
 const root='/api/p3/v1/rapido/standard/';
 const reply=(data:unknown,status=200)=>request.mockResolvedValueOnce(Response.json(data,{status}));
@@ -135,6 +135,58 @@ it.each([401,403,409])('权限或版本变化 %s 时关闭确认并清除当前�
     await screen.findByText(/已确认第 2 版/);
     expect(request.mock.calls.map(([url])=>url)).toEqual(['current','preview','confirm','current'].map(k=>root+k));
   }
+});
+
+it.each([401,403].flatMap(status=>Object.entries({'读取':1,'文件预览':2,'文件确认':3,'确认读回':4,'手工预览':2})
+  .map(([step,calls])=>({status,step,calls}))))
+  ('单场 $step 被拒 $status 后清空版本和草稿，手工重读不恢复旧输入或待确认记录',async({status,step,calls})=>{
+    const buffer:PromotionBuffer={current:{revision:1,name:'原手工草稿',kind:'AMOUNT_OFF',
+      start:'2040-03-01T00:00',end:'2040-03-09T23:59',tiers:'100 10',scope:'SELECTED',codes:'A123'}};
+    if(step!=='读取')record({...confirmed,version:1});
+    if(step==='文件确认'||step==='确认读回')record(preview);
+    if(step==='确认读回')request.mockRejectedValueOnce(new TypeError());
+    reply({},status);
+    render(page(p3,rapidoBrand,buffer));
+    if(step!=='读取'){
+      await screen.findByText(/已确认第 1 版/);
+      expect(screen.getByDisplayValue('原手工草稿')).toBeTruthy();
+      if(step==='手工预览'){
+        fireEvent.click(screen.getByText(/手工预览草稿/));
+        fireEvent.click(screen.getByText('预览复查标准'));
+      }else{
+        await choose();
+        if(step!=='文件预览')await submit();
+      }
+    }
+    await screen.findByRole('alert');
+    expect(buffer.current).toBeUndefined();
+    expect(screen.queryAllByText(/合成样例|模拟确认第|手工预览草稿/)).toHaveLength(0);
+    expect(document.querySelector('input[type=file]')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(calls);
+    record(null);
+    fireEvent.click(screen.getByText('核对当前版本'));
+    expect((await screen.findByLabelText<HTMLInputElement>('活动名称')).value).toBe('');
+    expect(screen.queryByDisplayValue('A123')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(calls+1);
+    expect(request.mock.calls[calls][0]).toBe(root+'current');
+  });
+
+it('单场手工预览被拒后，迟到的文件预览不能重新打开确认',async()=>{
+  record(null);
+  let finish!:()=>void;
+  request.mockImplementationOnce(()=>new Promise(resolve=>{
+    finish=()=>resolve(Response.json({mode:'SAMPLE',record:preview}));
+  }));
+  reply({},403);
+  render(page(p3,rapidoBrand,{current:{revision:1,name:'草稿',kind:'AMOUNT_OFF',
+    start:'2040-03-01T00:00',end:'2040-03-09T23:59',tiers:'100 10',scope:'ALL',codes:''}}));
+  await choose();
+  fireEvent.click(screen.getByText(/手工预览草稿/));
+  fireEvent.click(screen.getByText('预览复查标准'));
+  await screen.findByText(/当前账号无法预览/);
+  expect(request.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  await act(async()=>finish());
+  expect(screen.queryByText(/待确认第|模拟确认第/)).toBeNull();
 });
 
 it('标准文件不接受非工作簿、空文件或超限文件',async()=>{

@@ -1,5 +1,5 @@
 import {csrfValue} from '../api/http.js';
-import {rapidoBrand,type Draft,type Promotion} from './rapidoPromotionApi';
+import {PreviewAccessDenied,rapidoBrand,type Draft,type Promotion} from './rapidoPromotionApi';
 
 export type VersionRef={activity_id:string;version:number;standard_sha256:string};
 export type Version=VersionRef & {name:string;confirmed_at:string;configuration:'VERIFIED'|'UNKNOWN'|'DIFFERENT'|'NOT_SENT'};
@@ -34,13 +34,13 @@ const errors:Record<string,string>={
 
 async function request(action:'list'|'detail'|'confirm'|'review',body:object,signal:AbortSignal) {
   const csrf=csrfValue();
-  if (!csrf) throw new Error('请重新登录后继续。');
+  if (!csrf) throw new PreviewAccessDenied('请重新登录后继续。');
   const path=action==='review'?'/api/p4/v1/rapido/promotion-reviews':action==='list'?base:base+'/'+action;
   const result=await fetch(path,{method:'POST',signal,credentials:'same-origin',cache:'no-store',redirect:'error',
     headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)})
     .catch(()=>{throw action==='confirm'?new UncertainConfirmation():new Error('暂时无法连接本地服务，请稍后重试。');});
   if(result.status===401 && !signal.aborted)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
-  if([401,403].includes(result.status))throw new Error('当前账号无法继续，请核对登录状态和品牌权限。');
+  if([401,403].includes(result.status))throw new PreviewAccessDenied('当前账号无法继续，请核对登录状态和品牌权限。');
   const data=await result.json().catch(()=>null);
   if(!result.ok){
     const code=data?.error?.code;

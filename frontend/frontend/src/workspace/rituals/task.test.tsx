@@ -3,7 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {pilotLaunchUrl,pilotScope,pilotTaskPath} from '../pilotHandoff';
 import RitualsWorkspace from '../RitualsWorkspace';
 import {checkDetail,phase,ritualsApp,type Task} from './task';
-import {priceTable} from './Results';
+import Results,{priceTable} from './Results';
 
 vi.mock('../../api/http.js',async original=>({...await original<typeof import('../../api/http.js')>(),csrfValue:()=> 'fixture'}));
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();});
@@ -159,6 +159,18 @@ it('原任务已有其他浏览器回执时拒绝交接，不能覆盖已有接�
   expect(trace.approvals).toEqual([]);
   expect(trace.unhandled).toEqual([]);
   expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('两渠道均同价但规格名称缺失时单列提醒，按款去重，不将标准当作实测',()=>{
+  const item={product_id:'1',sku_id:'2',price_minor:123,difference_minor:0,status:'PASS' as const};
+  const channel={status:'PASS' as const,reasons:[],matches:[item]};
+  const task:Task={...queued,parameters:{rows:[{code:'001',specification:'100 ml',price_minor:123,channels:['mini_program','wechat_shop']}]},
+    result:{status:'PASS',rows:[{code:'001',name:'样例',price_minor:123,status:'PASS',channels:{mini_program:channel,wechat_shop:channel}}]}};
+  render(<Results task={task} download={false} onDenied={()=>{}}/>);
+  expect(screen.getByText('核价结果 · 售价一致')).toBeTruthy();
+  expect(screen.getByText(/1 款商品的渠道规格待核对/)).toBeTruthy();
+  expect(screen.getAllByText('渠道规格 待核对')).toHaveLength(2);
+  expect(screen.getByText(/标准规格 100 ml/)).toBeTruthy();
 });
 
 it('拒绝越权、换店、换执行记录和未闭环的结论，导出保留款号与分差',()=>{

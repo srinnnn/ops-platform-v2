@@ -41,7 +41,9 @@ export function priceTable(rows:Row[],specs=new Map<string,string>()){
 export default function Results({task,download,onDenied}:{task:Task;download:boolean;onDenied:(e:unknown)=>void}){
   const {rows,status}=task.result!;
   const specs=standardSpecs(task);
-  const attention=rows.filter(r=>r.status!=='PASS');
+  const unmatchedSpecs=new Set(rows.filter(row=>Object.values(row.channels).some(channel=>
+    channel?.matches.some(m=>!m.specification?.trim()||m.specification.trim()==='待核对'))));
+  const attention=rows.filter(r=>r.status!=='PASS'||unmatchedSpecs.has(r));
   const [onlyIssues,filter]=useState(attention.length>0);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
   const active=useRef<AbortController|null>(null);
@@ -72,17 +74,18 @@ export default function Results({task,download,onDenied}:{task:Task;download:boo
     finally{if(!c.signal.aborted){setBusy(false);active.current=null;}}
   }
   return <section className="ra-results">
-    <div className="ra-head"><h3>核价结果 · {outcomes[status]}</h3>
+    <div className="ra-head"><h3>核价结果 · {status==='PASS'?'售价一致':outcomes[status]}</h3>
       {download&&file&&<button className="quiet" disabled={busy} onClick={exportReport}>{busy?'正在导出…':'导出全部核价明细'}</button>}
     </div>
     {error&&<p role="alert">{error}</p>}
-    <p>共 {rows.length} 款，{rows.length-attention.length} 款一致，{rows.filter(r=>r.status==='FAIL').length} 款价格不一致，{rows.filter(r=>r.status==='INCOMPLETE').length} 款待核对，{rows.filter(r=>r.status==='NOT_LIVE').length} 款未上架。原件和结果已归档。</p>
+    <p>共 {rows.length} 款，{rows.filter(r=>r.status==='PASS').length} 款售价一致，{rows.filter(r=>r.status==='FAIL').length} 款价格不一致，{rows.filter(r=>r.status==='INCOMPLETE').length} 款售价待核对，{rows.filter(r=>r.status==='NOT_LIVE').length} 款未上架。原件和结果已归档。</p>
+    {unmatchedSpecs.size>0&&<p>{unmatchedSpecs.size} 款商品的渠道规格待核对，请对照原文和商家后台确认。</p>}
     {attention.length>0&&<div className="dw-task-tabs">
       <button aria-pressed={onlyIssues} onClick={()=>filter(true)}>需处理 <span>{attention.length}</span></button>
       <button aria-pressed={!onlyIssues} onClick={()=>filter(false)}>全部商品 <span>{rows.length}</span></button>
     </div>}
     {(onlyIssues?attention:rows).map(row=><details key={row.code} open={onlyIssues||rows.length===1}>
-      <summary><strong>{row.name}</strong> · {row.code} · 标准规格 {specs.get(row.code)||'待核对'} · 标准价 ¥{money(row.price_minor)} <b data-tone={row.status}>{outcomes[row.status]}</b></summary>
+      <summary><strong>{row.name}</strong> · {row.code} · 标准规格 {specs.get(row.code)||'待核对'} · 标准价 ¥{money(row.price_minor)} <b data-tone={row.status}>{row.status==='PASS'?'售价一致':outcomes[row.status]}</b></summary>
       {rowsFor(row).map((line,i)=><div className="ra-quote" key={i}>
         <div><strong>{line.channel}</strong><small>商品 {line.product} · 规格编号 {line.sku}</small><small>渠道规格 {line.spec}</small></div>
         <div>售价 {line.price==='待核对'?line.price:'¥'+line.price}<small>差额 {line.delta==='待核对'?line.delta:line.delta+' 元'}</small></div>

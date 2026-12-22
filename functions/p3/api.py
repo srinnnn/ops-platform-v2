@@ -105,7 +105,16 @@ def prepare_preview(environ, authorize):
         raise PreviewError("PERMISSION_DENIED", status=403)
     if application_id in PROMOTION_APPS:
         def handler(request, scoped_brand):
-            result = promotion_workspace(request, scoped_brand, application_id, employee)
+            if (application_id == "p3-bape-promotion-config" and isinstance(request, dict)
+                    and request.get("operation") in ("prepare", "task", "claim", "report", "confirm",
+                                                     "history", "task_export")):
+                tasks = getattr(authorize, "coupon_tasks", None)
+                if tasks is None:
+                    raise PreviewError("COLLECTION_NOT_CONNECTED", status=503,
+                                       message="尚未接通商品核对服务，请联系管理员。")
+                result = tasks.handle(request, employee)
+            else:
+                result = promotion_workspace(request, scoped_brand, application_id, employee)
             # Upload and workbook generation can outlast a grant or session.
             if authorize(environ, scoped_brand, application_id) != employee:
                 raise PreviewError("PERMISSION_DENIED", status=403)
@@ -152,7 +161,14 @@ def configured_authorizer():
     public = os.getenv("OPS_P3_PUBLIC_ORIGIN")
     if bool(core) != bool(public):
         raise ValueError("Both P3 origin settings are required to enable Core authorization")
-    return CoreEmployeeAuthorizer(core, public) if core else None
+    if not core:
+        return None
+    authorizer = CoreEmployeeAuthorizer(core, public)
+    store = os.getenv("OPS_P3_BAPE_STORE_ID")
+    if store or os.getenv("OPS_P3_BAPE_WORKSPACE_BEARER"):
+        from .coupon_tasks import configured_tasks
+        authorizer.coupon_tasks = configured_tasks(authorizer.core_origin, store)
+    return authorizer
 
 
 def create_application_from_environment():

@@ -47,7 +47,8 @@ class _NoRedirects(HTTPRedirectHandler):
 class CoreEmployeeAuthorizer:
     """Send the session only to fixed Core permission and task entry routes."""
 
-    def __init__(self, core_origin, public_origin, *, open_request=None):
+    def __init__(self, core_origin, public_origin, *, open_request=None, coupon_tasks=None):
+        self.coupon_tasks = coupon_tasks
         self.core_origin = _origin(core_origin, allow_loopback=True)
         self.public_origin = _origin(public_origin)
         self.open_request = open_request or build_opener(ProxyHandler({}), _NoRedirects()).open

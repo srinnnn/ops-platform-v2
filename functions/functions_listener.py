@@ -21,6 +21,9 @@ def compose_listener(p1_p4):
         authorizer = configured_authorizer()
         if authorizer is None:
             raise ValueError("Enable the P3 preview with both OPS_P3_CORE_ORIGIN and OPS_P3_PUBLIC_ORIGIN")
+        if getattr(authorizer, "coupon_tasks", None) is not None:
+            from p4.promotion_review import review_promotion
+            authorizer.coupon_tasks.reviewer = review_promotion
         preview = create_asgi_application(authorizer)
 
     async def listener(scope, receive, send):

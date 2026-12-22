@@ -22,6 +22,7 @@ P1_TESTS = (
 )
 P4_TESTS = (
     "tests/test_offline_inputs.py",
+    "p4/tests/test_promotion_review.py",
     "p4/tests/test_web_review.py",
     "p4/tests/test_web_toolkits.py",
     "p4/tests/test_biore_archive_worker.py",

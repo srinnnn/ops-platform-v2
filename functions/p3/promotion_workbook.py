@@ -237,7 +237,9 @@ def _menus(tables, sheet):
         yield item
 
 
-def _sale(values, tables):
+def _sale(values, tables, *, collecting=False):
+    if collecting and values["原导航数量"] == "" and not tables["原导航"]:
+        values["原导航数量"] = "0"
     if _positive(values["原导航数量"], "原导航数量", minimum=0, maximum=20_000) != len(tables["原导航"]):
         raise WorkbookError("「原导航」行数和原导航数量不符，请核实完整导航。")
     settings = {
@@ -269,14 +271,18 @@ def _sale(values, tables):
     return settings, data
 
 
-def read_workbook(raw: bytes, brand: str, shop: str, kind: str) -> dict:
+def read_workbook(raw: bytes, brand: str, shop: str, kind: str, *, collected_at=None, collecting_scope=None) -> dict:
     tables = read_tables(raw, _layout(kind))
     values = _settings(tables["活动设置"], _fields(brand, shop, kind))
     if not 1 <= len(tables["参活商品"]) <= 10_000:
         raise WorkbookError("「参活商品」请填 1 至 10000 款。超出时请先核实上限，不要拆分清单。")
     name = _text(values, "活动名称", "「活动设置」")
-    observed = _time(values, "资料核对时间")
-    settings, data = _sale(values, tables) if kind == "SALE" else _coupon(values, tables, kind)
+    observed = (collected_at if collected_at and brand == "BAPE"
+                and values["资料核对时间"] == "" else _time(values, "资料核对时间"))
+    if kind == "SALE" and collecting_scope is not None:
+        collecting_scope["navigation_supplied"] = values["原导航数量"] != ""
+    settings, data = (_sale(values, tables, collecting=collecting_scope is not None) if kind == "SALE"
+                      else _coupon(values, tables, kind))
     return {"brand": brand, "shop": shop, "name": name, "kind": kind, "settings": settings,
             "snapshot": {"brand": brand, "shop": shop, "observed_at": observed, "data": data}}
 
@@ -312,7 +318,7 @@ def _coupon_result(book, preview):
     table(book, "参活商品", ("原表行号", "商品编码", "变化"),
           ((r["source_row"], r["plu"], changes[r["state"]]) for r in preview["rows"]))
     table(book, "移出商品", ("原清单行号", "商品编码"),
-          ((preview["removed_source_rows"][code], code) for code in preview["delta"]["removed"]))
+          ((preview.get("removed_source_rows", {}).get(code, "原活动清单"), code) for code in preview["delta"]["removed"]))
 
 
 def _menu_result(menus):
@@ -358,6 +364,15 @@ def result_workbook(preview: dict) -> bytes:
     ]
     if preview["kind"] != "SALE":
         review.extend(_coupon_details(preview))
+    if preview.get("environment") == "isolated":
+        review.extend([("商品来源", "隔离测试商城读回，仅供核对。未操作真实店铺。"),
+                       ("商品核对结束时间", preview["checked_at"])])
+        if "rules" in preview:
+            review.append(("隔离测试规则", "全部人群与门店，不限制支付方式，不可叠加，无优惠上限。"))
+    elif preview["source"] == "BROWSER_REPORT":
+        review.extend([("商品来源", "BAPE 浏览器回传，逐款核对销售状态。优惠规则和原清单以表内资料为准。"),
+                       ("商品核对结束时间", preview["checked_at"]),
+                       ("仍需人工核对", "门店、人群、优惠叠加、非公开领取及导入范围。未生成领券码。")])
     table(book, "核对说明", ("项目", "本次预览"), review, widths=(24, 80))
     if preview["kind"] == "SALE":
         _sale_result(book, preview)

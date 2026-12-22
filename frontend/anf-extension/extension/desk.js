@@ -4,6 +4,7 @@
   if (window !== window.top || location.origin !== origin) return;
 
   const pending = new Map();
+  const promotions = new Map();
   const brands = ['ANF', 'HCO'];
   const brandIds = {ANF:'e4df136a99874a164cf5910e8f8921c9',HCO:'ac21743329a6a4f80f7be4438c19c5ef'};
   const operations = ['get', 'claim', 'progress', 'finish', 'fail'];
@@ -47,6 +48,67 @@
     for (const finish of pending.values()) finish({ok:false});
   });
 
+  async function read(suffix,signal) {
+    const response=await fetch(origin+'/api/core/v1/me'+suffix,{
+      method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',signal
+    });
+    if (response.status===200) return response.json();
+  }
+
+  // Only the isolated desk talks to P4. The page supplies no operation,
+  // site, activity or claim and cannot receive the collected evidence.
+  async function promotion({task_id,employee_id}) {
+    const id=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value);
+    if (!id(task_id) || typeof employee_id!=='string' || !/^[\w-]{1,128}$/.test(employee_id) ||
+        promotions.has(task_id) || !['/workspace/workbench-p3','/workspace/workbench-p4'].includes(location.pathname)) return;
+    const brands=new URLSearchParams(location.search).getAll('brand_id');
+    if (brands.length!==1 || brands[0]!=='842552234f8c9496f6c55ba2359ae221') return;
+    const current=session, deskUrl=location.href;
+    const valid=()=>heartbeat!==undefined && current===session && location.href===deskUrl &&
+      (owner===undefined || owner===employee_id);
+    if (!valid()) return;
+    const notify=phase=>{if(valid())post({type:'ops-rapido-promotion-receipt',task_id,phase});};
+    async function write(operation,body) {
+      if (!valid()) throw Error();
+      const me=await read('',AbortSignal.timeout(10000));
+      if (!valid() || me?.status!=='ACTIVE' || me.employee_id!==employee_id) throw Error();
+      // Read only the Portal's anti-CSRF value, never a merchant cookie.
+      const csrf=decodeURIComponent((await cookieStore.get('__Host-ops-core-csrf'))?.value ?? '');
+      if (!valid() || !csrf) throw Error();
+      const url=origin+'/api/p4/v1/rapido/promotion-reader/'+operation;
+      const reply=await fetch(url,{method:'POST',mode:'same-origin',credentials:'same-origin',
+        cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000),
+        headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)});
+      if (!valid() || reply.status!==200 || reply.redirected || reply.url!==url) throw Error();
+      return reply;
+    }
+    promotions.set(task_id,valid);
+    try {
+      const claim=await (await write('claim',{task_id})).json();
+      if (!valid() || claim?.task_id!==task_id || claim.employee_id!==employee_id || !id(claim.claim_id)) throw Error();
+      const {claim_id,action,scope}=claim;
+      notify('claimed');
+      let answer;
+      try {
+        answer=await chrome.runtime.sendMessage({kind:'rapido-promotion',task_id,action,scope});
+      } catch { /* A disconnected reader has no confirmed result. */ }
+      if (!valid()) return;
+      if (answer?.result) {
+        // A lost response to complete is uncertain. Never follow it with fail.
+        await write('complete',{task_id,claim_id,result:answer.result});
+        notify('sent');
+      } else {
+        const reason=['LOGIN','UNAVAILABLE','MISMATCH'].includes(answer?.reason)?answer.reason:'INTERRUPTED';
+        await write('fail',{task_id,claim_id,reason});
+        notify('failed');
+      }
+    } catch {
+      notify('failed');
+    } finally {
+      promotions.delete(task_id);
+    }
+  }
+
   async function preflight({requestId,employeeId,brand,activityId}) {
     if (!brands.includes(brand) || typeof activityId!=='string' || !/^P[0-9]{1,79}$/.test(activityId) ||
         typeof employeeId!=='string' || !/^[\w-]{1,128}$/.test(employeeId)) return;
@@ -59,14 +121,8 @@
     const signal=AbortSignal.timeout(19000);
     const app='p4-anf-hco-review';
     const brandId=brandIds[brand];
-    async function read(suffix) {
-      const response=await fetch(origin+'/api/core/v1/me'+suffix,{
-        method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',signal
-      });
-      if (response.status===200) return response.json();
-    }
     try {
-      const [me,entry]=await Promise.all([read(''),read('/workbench-task-entry?brand_id='+brandId+'&application_id='+app)]);
+      const [me,entry]=await Promise.all([read('',signal),read('/workbench-task-entry?brand_id='+brandId+'&application_id='+app,signal)]);
       if (!valid() || signal.aborted || me?.employee_id!==employeeId || me.status!=='ACTIVE' ||
           entry?.brand_id!==brandId || entry.application_id!==app || entry.module_id!=='P4' ||
           entry.reason!=='AVAILABLE' || entry.entry!=='ANF_HCO_REVIEW') return send('DESK_REQUIRED');
@@ -100,6 +156,7 @@
   window.addEventListener('message', async event => {
     if (heartbeat === undefined || event.source !== window || event.origin !== origin) return;
     const message = event.data;
+    if (message?.type==='ops-rapido-promotion') return promotion(message);
     if (message?.type === 'OPS_ANF_RPC_RESULT_V2') {
       const finish = pending.get(message.id);
       if (!finish || typeof message.ok !== 'boolean') return;
@@ -125,6 +182,10 @@
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (heartbeat === undefined || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.kind==='rapido-promotion-live') {
+      respond({ok:promotions.get(message.task_id)?.()===true});
+      return;
+    }
     if (message?.kind === 'history') {
       post({type:'OPS_ANF_HISTORY', brand:brands.includes(message.brand) ? message.brand : null});
       respond({ok:true});

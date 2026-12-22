@@ -92,6 +92,12 @@ test('千牛只返回唯一可见的数字店铺编号，不回传账户、链�
 test('优惠券的商家主体、微盟业务表格只能说明找到了页面', () => {
   const subject = '<div class="login_brand">三星法绅</div><header data-shop-id="901"></header>';
   check('rapido', coupon + '?from=pre', subject, page);
+  const list = 'https://innoadmin.innourl.cn/inno/promotion_rule.php';
+  check('rapido', list, subject, page);
+  check('rapido', list + '?act=edit&rule_id=1', subject, wrong);
+  check('rapido', list, subject + subject, wrong);
+  check('rapido', list, subject.replace('三星法绅', '其他主体'), wrong);
+  check('rapido', list, subject + '<input type="password">', wrong);
   check('rapido', coupon + '?act=edit&type_id=101', subject, page);
   check('rapido', coupon + '?act=list&act=edit', subject, wrong);
   check('rapido', coupon + '?act=save', subject, wrong);

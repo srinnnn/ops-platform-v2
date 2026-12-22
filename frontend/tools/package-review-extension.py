@@ -18,7 +18,7 @@ FILES = {
     "desk.js", "background.js", "pioneer-api.js", "activity-scope.js", "activity-list.js",
     "product-query.js", "async-verify.js", "review.js", "source.js",
     "merchant-context.mjs", "merchant-popup.mjs", "merchant-access.mjs", "merchant-visible.mjs",
-    "weisas-price.mjs", "columbia-list.mjs", "coupon-task.mjs", "rapido-coupon.mjs",
+    "weisas-price.mjs", "columbia-list.mjs", "coupon-task.mjs", "rapido-coupon.mjs", "rapido-promotion.mjs",
     "bape-page.mjs", "bape-task.mjs", "catalog-receipt.mjs", "catalog-history.mjs", "catalog-archive.mjs",
 }
 # Keep historical and synthetic tests reproducible without shipping a second

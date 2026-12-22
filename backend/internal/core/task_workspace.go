@@ -105,7 +105,24 @@ func (s workspaceScope) key(kind string, parts ...string) string {
 }
 
 func (s workspaceScope) authorize(db *gorm.DB, employee, action string) error {
-	return authorize(db, Principal{Kind: "employee", EmployeeID: employee}, s.brand, s.module, s.app, action)
+	p := Principal{Kind: "employee", EmployeeID: employee}
+	if s.module == "P3" && s.app == bapePromotionApp {
+		if s.brand != bapeToolkitBrand || (action != "view" && action != "execute") {
+			return fail("PERMISSION_DENIED", 403)
+		}
+		if err := authorizeAccess(db, p, s.brand, s.module, s.app, "view", false); err != nil {
+			return err
+		}
+		reason, err := promotionReadiness(db, p, s.brand, s.app)
+		if err != nil {
+			return err
+		}
+		if reason != "AVAILABLE" {
+			return fail("PERMISSION_DENIED", 403)
+		}
+		return nil
+	}
+	return authorize(db, p, s.brand, s.module, s.app, action)
 }
 
 func (s workspaceScope) checkBinding(db *gorm.DB, row serviceTaskWorkspace, write bool) error {
@@ -158,6 +175,10 @@ func (a *App) authorizedWorkspace(w http.ResponseWriter, r *http.Request) (works
 	}
 	if !authorized {
 		a.error(w, fail("PERMISSION_DENIED", 403))
+		return scope, false
+	}
+	if requested == bapePromotionWorkspaceScope && r.URL.RawQuery != "" && (r.Method != http.MethodGet || r.PathValue("task_id") != "") {
+		a.error(w, fail("VALIDATION_ERROR", 422))
 		return scope, false
 	}
 	scope = workspaceScope{service.ServiceID, requested.module, requested.application, requested.brand, a.taskWorkspaceGrants[requested].report}

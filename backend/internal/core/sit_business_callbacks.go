@@ -9,7 +9,7 @@ import (
 // The existing Core handlers still check the employee or workload and task owner.
 func additionalCallbackWorkspace(s taskWorkspaceScopeKey) bool {
 	switch s {
-	case bioreWorkspaceScope,
+	case bioreWorkspaceScope, bapePromotionWorkspaceScope,
 		taskWorkspaceScopeKey{"P1", bioreDailyApp, bioreToolkitBrand},
 		taskWorkspaceScopeKey{"P4", anfHcoToolkitApp, anfToolkitBrand},
 		taskWorkspaceScopeKey{"P4", anfHcoToolkitApp, hcoToolkitBrand},
@@ -26,7 +26,7 @@ func (a *App) businessCallbackPermissions(q url.Values) bool {
 		return false
 	}
 	s := taskWorkspaceScopeKey{q.Get("module_id"), q.Get("application_id"), q.Get("brand_id")}
-	if s.module == "P3" {
+	if s.module == "P3" && s != bapePromotionWorkspaceScope {
 		return (s.application == sortCollectApp && (s.brand == anfToolkitBrand || s.brand == hcoToolkitBrand)) ||
 			(s.application == "p3-bape-price-adjustment" && s.brand == bapeToolkitBrand)
 	}
@@ -42,6 +42,18 @@ func (a *App) registerSITBusinessCallbacks(m *http.ServeMux) {
 		tasks := "/api/core/v1/service-task-workspaces/" + scope.module + "/" + scope.application + "/" + scope.brand + "/tasks"
 		for _, pattern := range []string{"GET " + tasks, "POST " + tasks, "GET " + tasks + "/{task_id}", "PUT " + tasks + "/{task_id}"} {
 			m.Handle(pattern, a)
+		}
+		if scope == bapePromotionWorkspaceScope {
+			m.HandleFunc("GET /api/core/v1/me/workbench-task-entry", func(w http.ResponseWriter, r *http.Request) {
+				q, err := url.ParseQuery(r.URL.RawQuery)
+				if r.Method != http.MethodGet || err != nil || len(q) != 2 ||
+					len(q["brand_id"]) != 1 || q.Get("brand_id") != bapeToolkitBrand ||
+					len(q["application_id"]) != 1 || q.Get("application_id") != bapePromotionApp {
+					a.error(w, fail("PERMISSION_DENIED", 403))
+					return
+				}
+				a.ServeHTTP(w, r)
+			})
 		}
 		if scope.module == "P1" {
 			file := tasks + "/{task_id}/files/{operation_id}"

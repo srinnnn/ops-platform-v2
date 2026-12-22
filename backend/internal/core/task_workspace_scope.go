@@ -7,6 +7,7 @@ import (
 )
 
 const anfHcoDailyWorkspaceApp = "p1-anf-hco-daily-report"
+const bapePromotionApp = "p3-bape-promotion-config"
 
 // TaskWorkspaceScope binds one independent verifier to one brand, module and app.
 // Report is fixed for a P1 scope that participates in Core report task bindings.
@@ -32,6 +33,7 @@ type taskWorkspaceGrant struct {
 }
 
 var bioreWorkspaceScope = taskWorkspaceScopeKey{"P4", bioreToolkitApp, bioreToolkitBrand}
+var bapePromotionWorkspaceScope = taskWorkspaceScopeKey{"P3", bapePromotionApp, bapeToolkitBrand}
 
 func (c *SharedWorkloadConfig) WorkspaceEnabled() bool {
 	return c != nil && (c.WorkspaceVerifierRef != "" || len(c.WorkspaceScopes) != 0)
@@ -41,7 +43,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 	rapido := c.RapidoCollection
 	if rapido != nil && (!validID(rapido.BrandID) || !validID(rapido.ApplicationID) ||
 		rapido.BrandID == "UNVERIFIED" || rapido.ApplicationID == "UNVERIFIED" ||
-		rapido.ApplicationID == bioreToolkitApp || additionalReviewApplication(rapido.ApplicationID)) {
+		rapido.ApplicationID == bioreToolkitApp || rapido.ApplicationID == bapePromotionApp || additionalReviewApplication(rapido.ApplicationID)) {
 		return errors.New("INVALID_RAPIDO_COLLECTION_SCOPE")
 	}
 	if len(c.WorkspaceScopes) == 0 {
@@ -76,6 +78,10 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 			}
 		case "P1":
 			if !scope.validP1Workspace() {
+				return invalid
+			}
+		case "P3":
+			if key != bapePromotionWorkspaceScope || scope.Report != "" {
 				return invalid
 			}
 		default:

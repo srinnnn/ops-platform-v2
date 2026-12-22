@@ -1,4 +1,4 @@
-"""Scoped transport for Core-owned task workspaces shared by P1 and P4."""
+"""Scoped transport for Core-owned task workspaces shared by approved business modules."""
 
 from __future__ import annotations
 
@@ -47,7 +47,9 @@ def _envelope(row: dict, *, full: bool = True) -> dict:
 class TaskWorkspaceClient:
     def __init__(self, http: httpx.Client, module_id: str, application_id: str,
                  brand_id: str, bearer: Callable[[], str]):
-        if module_id not in ("P1", "P4") or not all(
+        bape_coupon = (module_id, application_id, brand_id) == (
+            "P3", "p3-bape-promotion-config", "b3fcfcc319ba669fae2a92780cc62601")
+        if not (module_id in ("P1", "P4") or bape_coupon) or not all(
             isinstance(value, str) and _ID.fullmatch(value)
             for value in (application_id, brand_id)
         ):

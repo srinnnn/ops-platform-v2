@@ -1,4 +1,5 @@
 import { activityGate as gate } from './background.js';
+import { bapeSetup } from './bape-setup.mjs';
 import { connection } from './connection.mjs';
 import { couponStep } from './coupon-task.mjs';
 import { promotionReader } from './rapido-promotion.mjs';
@@ -34,6 +35,7 @@ const run = connection({
 // A portal identity signal is only a stop condition. No page can invoke
 // connection controls or receive device details through this channel.
 gate.confirmOwner=employee=>run('owner',employee);
+gate.bapeSetup=(sender,requestId)=>bapeSetup(chrome,sender,info=>run('bape-setup',{...info,requestId}));
 gate.notify=()=>chrome.runtime.sendMessage?.({kind:'workstation-device-changed'}).catch(()=>{});
 async function update(action,handle){
   const view=await run(action,handle);

@@ -53,11 +53,11 @@ function Downloads({employee,approval}:{employee?:string;approval:React.ReactNod
     <DeskPageHeading title="员工机客户端" eyebrow="EMPLOYEE CLIENT" subtitle="选择本次工作需要的工具，连接上海 SIT。"/>
     {!approval&&<section aria-label="Chrome 插件下载" className="dw-client-download">
       <h2>员工数字工作站</h2>
-      <p>上海 SIT · Chrome 插件 {chromeRelease.version}。适用于 AF 和 HCO 活动复查，无需员工机。</p>
+      <p>上海 SIT · Chrome 插件 {chromeRelease.version}。适用于 AF 和 HCO 活动复查、BAPE 店铺 22 价格核验，无需员工机。</p>
       <a className="dw-button" href={chromeRelease.path} download>下载 Chrome 插件（ZIP）</a>
-      <p>解压后，在 Chrome 扩展管理中加载解压目录。只启用一个版本，保留目录并刷新中台和 Pioneer 工作台。</p>
-      <p>在 P4 复查工作台创建活动复查任务，执行设备选择浏览器插件。可关闭建单窗口，执行时请保持中台与 Pioneer 工作台登录并打开。</p>
-      <p>BAPE 店铺（22）核价请在插件选项中授权智慧商城，点击“登记本机接收复查任务”，在中台确认后返回插件核对连接。保持中台和智慧商城登录。</p>
+      <p>解压后，在 Chrome 扩展管理中加载解压目录。只启用一个版本，保留目录。安装后打开新的中台标签页，保留原核价页。</p>
+      <p>BAPE 店铺（22）核价需要登记本机并授权智慧商城。在扩展选项点击「登记本机接收复查任务」，在中台确认后，选择「BAPE 智慧商城」，点击「授权并检查商家页」。请保持中台和智慧商城登录。返回原表，核对接单浏览器后再确认导出。</p>
+      <p>AF 和 HCO 请刷新中台和 Pioneer 工作台。在 P4 复查工作台创建活动复查任务，执行设备选择浏览器插件。可关闭建单窗口，执行时请保持中台与 Pioneer 工作台登录并打开。</p>
       <p>SHA-256 <code>{chromeRelease.sha256}</code></p>
     </section>}
     {!approval&&employee&&<ChromeRegistrations key={employee} employee={employee}/>}

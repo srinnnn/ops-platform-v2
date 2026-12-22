@@ -78,7 +78,8 @@ async function refresh() {
     'qn.taobao.com':'核对当前店铺和本页商品券',
     'oms4.baozun.com':'检查店铺和页面可见的促销单号',
     'store.weixin.qq.com':'检查是否打开微信小店商品列表'
-  })[channel.host] ?? (channel.brand==='nespresso'?'核对本页直播报名商品或规格闪降价':'检查商家页面和店铺标识');
+  })[channel.host] ?? (channel.brand==='nespresso'?'核对本页直播报名商品或规格闪降价':
+    channel.brand==='bape'?'请在店铺 22 打开商品库或销售价页。这里只检查页面和店铺标识':'检查商家页面和店铺标识');
   get('domain').textContent = scope+'，不提交任务。网站权限适用于 '+channel.host+'。';
   preview.hidden=!listPreview && (!storeName || !pricesEnabled(channel));
   preview.textContent=listPreview?'逐页预览当前列表':'只读预览销售价';
@@ -142,9 +143,10 @@ async function perform(revoke) {
         storeName=result.identity;
         previewBrowser=browser;
       }
+      const next = storeName && channel.brand==='bape' ? ' 核价请回中台逐单确认导出，无需预览销售价。' : '';
       const hint=listPreview?' 逐页预览会翻到末页，请保持选项页打开。':
         storeName?' 如需预览，请从销售价第一页开始，清空筛选。插件会翻到末页，不提交结果。':'';
-      feedback.textContent = messages[result.status]+hint;
+      feedback.textContent = messages[result.status]+next+hint;
     }
   } catch {
     if (!signal.aborted) feedback.textContent = '无法核实当前页，请检查网站权限、登录和页面加载状态。';

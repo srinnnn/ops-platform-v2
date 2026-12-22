@@ -4,7 +4,7 @@
 
 The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are separate from dispatch and outcome metrics. Coupons retain their original review tasks. Deployment, downloads and live reporting remain unverified.
 
-**2026-12-22 BAPE 店铺 22 源码候选**　沿用原任务、归档、通知和统计。浏览器插件候选包 0.2.5，摘要前缀 86f452c55405。尚未发布，实店核价、统计与通知待同版本验收。
+**2026-12-22 BAPE 店铺 22 源码候选**　沿用原任务、归档、通知和统计。浏览器插件候选包 0.2.7，摘要前缀 098c26ed7cd5。核价前分别核对中台连接、本机登记和智慧商城权限，连接恢复后仍需本人确认导出。尚未发布，实店核价、统计与通知待同版本验收。
 
 **2026-12-20 数据字典门户候选**　[标准演示](design/README.md)展示各平台最新资料的收录条数和按平台字段编号去重后的数量。品牌设置只演示本页操作，不写入品牌，不计入使用量。原只读接口、历史口径和既有统计缺口保持不变。以下为历史核查。
 

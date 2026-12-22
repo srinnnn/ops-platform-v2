@@ -40,7 +40,10 @@ class CoreReviewDevices:
                 "payload_schema_version": "1.0.0", "payload_ref": tid, "issued_at": task["dispatch_issued_at"],
                 "expires_at": ((due or issued) + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
                 "required_runtime_capabilities": ["review"], "required_agent_version": "1.0.0"}
-        if task.get("operation") == "anf_activity_list":
+        if task.get("execution_device") == "browser":
+            # Older Core installations must reject rather than queue an employee-agent lease.
+            body["task_type"] = "review_browser"
+        elif task.get("operation") == "anf_activity_list":
             body.update(task_type="anf_activity_list", required_runtime_capabilities=["anf_activity_list"],
                         required_agent_version="1.1.0")
         return body
@@ -56,11 +59,14 @@ class CoreReviewDevices:
                 isinstance(row.get("execution_id"),str) and row.get("brand_id")==self.brand
                 and row.get("application_id")==self.application}
 
-    def schedule(self, request, task, due):
+    def schedule(self, request, task, due, setup=None):
         timestamp = due.isoformat()
         with self.session(request) as client:
-            result = client.post("my-review-schedules", json={"envelope": self.envelope(task, due), "due_at": timestamp})
-            result.raise_for_status()
+            body = self.envelope(task, due)
+            if setup:
+                body["browser_setup"] = setup.model_dump(exclude_unset=True)
+            result = client.post("my-review-schedules", json={"envelope": body, "due_at": timestamp})
+            self.check_setup(result, setup)
             receipt = result.json()
         if (not isinstance(receipt, dict) or receipt.get("task_id") != task["task_id"]
                 or receipt.get("brand_id") != self.brand or receipt.get("application_id") != self.application
@@ -75,14 +81,28 @@ class CoreReviewDevices:
             raise HTTPException(503, "SCHEDULE_RECEIPT_MISMATCH")
         return receipt
 
-    def dispatch(self, request, task):
+    @staticmethod
+    def check_setup(response, setup):
+        if setup and response.status_code == 409:
+            try:
+                if response.json()['error']['code'] == 'OPERATION_GATE_OCCUPIED':
+                    raise HTTPException(409, 'OPERATION_GATE_OCCUPIED')
+            except (KeyError, ValueError, TypeError):
+                pass
+        response.raise_for_status()
+
+    def dispatch(self, request, task, setup=None):
         tid = task["task_id"]
         body = self.envelope(task)
         with self.session(request) as client:
             result = client.get("my-review-executions/" + tid, params={"brand_id": self.brand, "application_id": self.application})
-            if result.status_code == 404:
+            if setup and result.status_code != 404:
+                result.raise_for_status()
+            if result.status_code == 404 or setup:
+                if setup:
+                    body["browser_setup"] = setup.model_dump(exclude_unset=True)
                 result = client.post("my-review-executions", json=body)
-            result.raise_for_status()
+            self.check_setup(result, setup)
             receipt = result.json()
         if receipt.get("task_id") != tid or receipt.get("source_application") != "ops-p4-review":
             raise HTTPException(503, "DISPATCH_RECEIPT_MISMATCH")

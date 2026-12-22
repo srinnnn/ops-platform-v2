@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {webcrypto} from 'node:crypto';
-const src=readFileSync(new URL('./extension/background.js',import.meta.url),'utf8');
+const src=readFileSync(new URL('./extension/background.js',import.meta.url),'utf8').replace('export const activityGate','const activityGate');
 const binding={brand:'ANF',preparation_id:'demo',preview_sha256:'b'.repeat(64),activity_id:'P1'};
 const origin='https://rscsiyu-sit.baozun.com';
 const sender={id:'ext',origin,url:origin+'/workspace',frameId:0,tab:{id:2}};
 function setup(mode='normal') {
   let listen,claimed;
   const ops=[];
-  const runtime={id:'ext',onMessage:{addListener(fn){listen=fn;}}};
+  const runtime={id:'ext',getURL:file=>'chrome-extension://ext/'+file,onMessage:{addListener(fn){listen=fn;}}};
   const tabs={onRemoved:{addListener(){}},query:async()=>[{id:3}],async sendMessage(id,m){
     if(m.kind==='available')return {ok:true};
     if(m.kind==='check')return {ready:true};
@@ -65,4 +65,47 @@ test('两品牌同时建单，原任务结束后复查排队任务，重复送�
   finished[1]();
   await new Promise(r=>setImmediate(r));
   assert.deepEqual(received,['ANF','HCO']);
+});
+
+test('工作台尚未登记时从现有页面探测，只有本人扩展顶层的有效响应才显示已连接',async()=>{
+  const t=setup();
+  const {chrome}=t.ctx;
+  const calls=[];
+  const request=kind=>new Promise(resolve=>t.listen({kind},{id:'ext',url:'chrome-extension://ext/popup.html'},resolve));
+  chrome.tabs.query=async ({url})=>url===origin+'/*' ? [{id:4,discarded:true},{id:5}] : [{id:3}];
+  chrome.tabs.sendMessage=async (id,m,options)=>{
+    calls.push([id,m.kind,options.frameId]);
+    return {ok:id===5};
+  };
+  chrome.tabs.update=async (id,options)=>{
+    assert.equal(id,5);
+    assert.equal(options.active,true);
+    return {windowId:6};
+  };
+  chrome.windows={update:async(id,options)=>{assert.equal(id,6);assert.equal(options.focused,true);}};
+  assert.equal((await request('status')).deskOnline,true);
+  assert.equal((await request('show-desk')).ok,true);
+  assert.deepEqual(calls,[[5,'available',0],[5,'available',0],[5,'history',0]]);
+  t.listen({kind:'desk-online'},sender,()=>{});
+  chrome.tabs.query=async()=>[];
+  assert.equal((await request('status')).deskOnline,false);
+  assert.equal((await request('show-desk')).ok,false);
+  assert.deepEqual(calls.slice(-2),[[2,'available',0],[2,'available',0]]);
+  assert.deepEqual(t.ops,[]);
+});
+
+test('无法按域名筛选中台时只尝试现有活动页，不打开新页也不发送任务数据',async()=>{
+  const t=setup(),tabs=t.ctx.chrome.tabs;
+  tabs.query=async q=>{
+    if (q.url===origin+'/*') throw Error('No host permission');
+    return q.active&&q.currentWindow ? [{id:9}] : [];
+  };
+  tabs.sendMessage=async(id,m)=>{
+    assert.equal(id,9);
+    assert.deepEqual(structuredClone(m),{kind:'available'});
+    return {ok:true};
+  };
+  const status=await new Promise(resolve=>t.listen({kind:'status'},{id:'ext',url:'chrome-extension://ext/popup.html'},resolve));
+  assert.equal(status.deskOnline,true);
+  assert.equal(status.pioneerOpen,false);
 });

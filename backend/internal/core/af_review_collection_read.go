@@ -90,6 +90,36 @@ func reviewCollectionProjection(row serviceTaskWorkspace, scope workspaceScope) 
 	return out, true
 }
 
+// Browser execution has no employee-machine lease. Its Core state is authoritative
+// for dispatch and expiry; a returned comparison is not a business approval.
+func projectBrowserReviewState(out, stored map[string]any, binding serviceTaskBinding, ex Execution) bool {
+	if ex.Kind != browserReviewKind || !binding.matchesExecution(ex) || ex.ID != binding.ExecutionID ||
+		mapString(ex.Envelope, "task_type") != browserReviewType || stored["execution_device"] != "browser" {
+		return false
+	}
+	out["execution_device"] = "browser"
+	out["execution_id"] = ex.ID
+	out["review_outcome"] = "UNKNOWN"
+	state := platformExecutionState(ex, now())
+	switch state {
+	case "QUEUED", "SCHEDULED", "FAILED", "CANCELLED":
+	case "RUNNING":
+		if ex.LeaseExpiresAt == nil || !ex.LeaseExpiresAt.After(now()) {
+			state = "FAILED"
+		} else if stored["state"] == "WAITING_FOR_USER" {
+			state = "WAITING_FOR_USER"
+		}
+	case "EXPIRED":
+		state = "FAILED"
+	case "EXECUTION_COMPLETED":
+		state = "INCOMPLETE"
+	default:
+		state = "UNKNOWN"
+	}
+	out["state"] = state
+	return true
+}
+
 func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Principal) (any, error) {
 	return func(db *gorm.DB, r *http.Request, p Principal) (any, error) {
 		if p.Kind != "employee" || p.EmployeeID == "" {
@@ -120,13 +150,34 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			if q.employee != "" && row.EmployeeID != q.employee {
 				return nil, nil
 			}
+			if q.dateBasis != "" {
+				fact, err := a.projectReviewManagementTask(db, scope, row)
+				if err != nil || fact == nil {
+					return nil, err
+				}
+				if q.from != "" {
+					start, _ := time.ParseInLocation(time.DateOnly, q.from, auditShanghai)
+					end, _ := time.ParseInLocation(time.DateOnly, q.to, auditShanghai)
+					if !reviewManagementInWindow(*fact, q.dateBasis, start, end.AddDate(0, 0, 1)) {
+						return nil, nil
+					}
+				}
+				if q.state != "" && fact.Public["state"] != q.state {
+					return nil, nil
+				}
+				return fact.Public, nil
+			}
 			trusted, err := trustedReviewCollectionRow(db, scope, row)
 			if err != nil || !trusted {
 				return nil, err
 			}
 			result, valid := reviewCollectionProjection(row, scope)
 			if !valid {
-				return nil, nil
+				fact, err := a.projectReviewManagementTask(db, scope, row)
+				if err != nil || fact == nil {
+					return nil, err
+				}
+				result = fact.Public
 			}
 			if q.from != "" {
 				collection := result["collection"].(map[string]any)
@@ -139,6 +190,15 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				if day < q.from || day > q.to {
 					return nil, nil
 				}
+			}
+			if !valid {
+				// The fallback already checked Core identity, binding, source and
+				// current state. Requiring the damaged JSON to parse again would
+				// make the same trusted task disappear only in legacy reads.
+				if q.state != "" && result["state"] != q.state {
+					return nil, nil
+				}
+				return result, nil
 			}
 			// An execution reference is read from the trusted binding, not arbitrary JSON.
 			var binding serviceTaskBinding
@@ -158,6 +218,15 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			if valid, err := projectReviewSchedule(db, result, stored, row, binding, scope); err != nil || !valid {
 				return nil, err
 			}
+			if stored["execution_device"] == "browser" && binding.ExecutionID != "" && result["schedule_id"] == nil {
+				var ex Execution
+				if err := db.Take(&ex, "id = ?", binding.ExecutionID).Error; err != nil {
+					return nil, err
+				}
+				if !projectBrowserReviewState(result, stored, binding, ex) {
+					return nil, nil
+				}
+			}
 			source, err := reviewExecutionSource(db, binding, row, scope)
 			if err != nil {
 				return nil, err
@@ -166,12 +235,27 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			if err := projectReviewSourceMode(db, result, binding, row, scope); err != nil {
 				var damaged *APIError
 				if errors.As(err, &damaged) && damaged.Code == "REVIEW_SESSION_SOURCE_UNCONFIRMED" {
+					// Match the existing invalid-record convention: omit from a
+					// list; detail resolves to RESOURCE_NOT_FOUND, never real data.
 					return nil, nil
 				}
 				return nil, err
 			}
-			if !admin && r.PathValue("task_id") != "" && (result["state"] == "QUEUED" || result["state"] == "SCHEDULED") {
-				a.projectReviewStart(db, p, binding, result)
+			if binding.ExecutionID != "" {
+				var execution Execution
+				if err := db.Take(&execution, "id = ?", binding.ExecutionID).Error; err != nil {
+					return nil, err
+				}
+				if !binding.matchesExecution(execution) {
+					return nil, nil
+				}
+				result["execution_id"] = execution.ID
+				if execution.Kind != browserReviewKind {
+					projectReviewExecutionState(result, execution)
+				}
+				if execution.Kind != browserReviewKind && !admin && r.PathValue("task_id") != "" && (result["state"] == "QUEUED" || result["state"] == "SCHEDULED") {
+					a.projectReviewStart(db, p, binding, result)
+				}
 			}
 			if q.state != "" && result["state"] != q.state {
 				return nil, nil
@@ -217,7 +301,11 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 			scopes = append(scopes, scope.key("employee", owner))
 		}
 		pages := &managementReadPages{a}
-		context := digest([]any{"review-collections-v1", p.EmployeeID, admin, scope.service, q.brand, q.application, q.employee, q.limit, q.from, q.to, q.state})
+		cursorScope := []any{"review-collections-v1", p.EmployeeID, admin, scope.service, q.brand, q.application, q.employee, q.limit, q.from, q.to, q.state}
+		if q.dateBasis != "" {
+			cursorScope = append(cursorScope, q.dateBasis)
+		}
+		context := digest(cursorScope)
 		anchor, err := pages.after(ctx, q.cursor, context)
 		if err != nil {
 			return nil, err
@@ -287,7 +375,11 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 				}
 			}
 		}
-		return map[string]any{"source": "core_service_task_workspaces", "items": items, "next_cursor": next}, nil
+		body := map[string]any{"source": "core_service_task_workspaces", "items": items, "next_cursor": next}
+		if q.dateBasis != "" {
+			body["source"], body["date_basis"] = reviewManagementSource, q.dateBasis
+		}
+		return body, nil
 	}
 }
 
@@ -295,7 +387,7 @@ func (a *App) readReviewCollections(admin bool) func(*gorm.DB, *http.Request, Pr
 // execution or interprets business results in the stored payload.
 type afReviewCollectionQuery struct {
 	brand, application, employee, cursor string
-	from, to, state                      string
+	from, to, state, dateBasis           string
 	limit                                int
 }
 
@@ -306,12 +398,16 @@ func parseAFReviewCollectionQuery(r *http.Request, p Principal, admin bool) (afR
 		return q, fail("VALIDATION_ERROR", 422)
 	}
 	for key, items := range values {
-		if len(items) != 1 || items[0] == "" || !contains([]string{"brand_id", "application_id", "employee_id", "limit", "cursor", "from", "to", "state"}, key) {
+		if len(items) != 1 || items[0] == "" || !contains([]string{"brand_id", "application_id", "employee_id", "limit", "cursor", "from", "to", "state", "date_basis"}, key) {
 			return q, fail("VALIDATION_ERROR", 422)
 		}
 	}
 	q.brand, q.application, q.employee, q.cursor = values.Get("brand_id"), values.Get("application_id"), values.Get("employee_id"), values.Get("cursor")
 	q.from, q.to, q.state = values.Get("from"), values.Get("to"), values.Get("state")
+	q.dateBasis = values.Get("date_basis")
+	if q.dateBasis != "" && !contains([]string{"task_created", "business_completed"}, q.dateBasis) {
+		return q, fail("VALIDATION_ERROR", 422)
+	}
 	if q.from != "" || q.to != "" {
 		for _, day := range []string{q.from, q.to} {
 			parsed, err := time.Parse("2006-01-02", day)

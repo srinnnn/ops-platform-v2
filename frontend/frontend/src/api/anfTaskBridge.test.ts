@@ -83,6 +83,20 @@ it('仅转发五项已绑定操作，回执省略任务名称、结果明细和�
   expect(window.postMessage).toHaveBeenCalledTimes(7);
 });
 
+it('只在查询时转交中台预约状态，插件不能据本机时间提前取数', async () => {
+  const scheduled_for = '2026-12-17T09:00:00+08:00';
+  vi.mocked(jobRequest).mockResolvedValue({...job, scheduled_for});
+  await send();
+  expect(window.postMessage).toHaveBeenLastCalledWith({
+    ...receipt, ok:true, job:{...summary, scheduled_for},
+  }, location.origin);
+  await send({op:'progress', body:{...binding, claim_id, stage:'READ'}});
+  expect(window.postMessage).toHaveBeenLastCalledWith({...receipt, ok:true, job:summary}, location.origin);
+  await send({body:{...binding, scheduled_for}});
+  expect(window.postMessage).toHaveBeenLastCalledWith({...receipt, ok:false, status:400}, location.origin);
+  expect(jobRequest).toHaveBeenCalledTimes(2);
+});
+
 it('AF 登录或权限失败只回状态，连接异常不重试', async () => {
   for (const status of [401, 403, 409, 0]) {
     vi.mocked(jobRequest).mockRejectedValueOnce(status ? new ApiError(status, 'private') : Error('private'));

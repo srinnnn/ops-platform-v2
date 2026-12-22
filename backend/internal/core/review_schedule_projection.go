@@ -83,6 +83,15 @@ func projectReviewSchedule(db *gorm.DB, out, stored map[string]any, row serviceT
 	out["execution_id"] = binding.ExecutionID
 	out["scheduled_for"] = plan.DueAt.UTC().Format(time.RFC3339Nano)
 	out["schedule_status"] = plan.Status
+	if execution.Kind == browserReviewKind {
+		if !projectBrowserReviewState(out, stored, binding, execution) {
+			return false, nil
+		}
+		if plan.Status == "BLOCKED" {
+			out["state"] = "BLOCKED"
+		}
+		return true, nil
+	}
 	if contains([]string{"AWAITING_ORIGINAL", "PREPARED", "SCHEDULED", "BLOCKED", "CANCELLED", "UNKNOWN"}, resultTextState(stored)) {
 		state := plan.Status
 		if plan.Status == "DISPATCHED" {

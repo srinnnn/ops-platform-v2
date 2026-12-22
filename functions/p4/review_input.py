@@ -14,8 +14,8 @@ def _text(value, maximum):
             and not any(ord(char) < 32 or ord(char) == 127 for char in value))
 
 
-def _strings(value, maximum, width=2048):
-    return (isinstance(value, list) and 0 < len(value) <= maximum
+def _strings(value, maximum, width=2048, *, minimum=1):
+    return (isinstance(value, list) and minimum <= len(value) <= maximum
             and all(_text(item, width) for item in value) and len(set(value)) == len(value))
 
 
@@ -32,7 +32,8 @@ def _parameters(value):
     for item in value['filters']:
         if (not isinstance(item, dict) or set(item) != {'sheet_name', 'price_flags', 'columns'}
                 or not _text(item.get('sheet_name'), 31) or item['sheet_name'] not in sheets or item['sheet_name'] in used
-                or not _strings(item.get('price_flags'), 100) or not isinstance(item.get('columns'), list) or len(item['columns']) > 30):
+                or not _strings(item.get('price_flags'), 100, minimum=0)
+                or not isinstance(item.get('columns'), list) or len(item['columns']) > 30):
             raise ValueError('INVALID_PUBLIC_REVIEW_INPUT')
         used.add(item['sheet_name'])
         columns = set()

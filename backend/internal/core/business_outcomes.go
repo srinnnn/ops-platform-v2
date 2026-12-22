@@ -35,6 +35,9 @@ func (a *App) businessOutcomes(db *gorm.DB, r *http.Request, p Principal) (any, 
 	if err != nil {
 		return nil, err
 	}
+	if q.Get("date_basis") == "task_created" {
+		return a.nativeBusinessOutcomes(db, p, q)
+	}
 	// Dispatch and receipt records establish platform activity, not final business outcomes.
 	missing := businessOutcomeCounts{State: "NOT_CONNECTED"}
 	domains := make([]domainOutcomes, 0, 4)

@@ -35,7 +35,7 @@
 
   function dialog() {
     const open = find(document, '[role="dialog"]');
-    requireFact(open.length <= 1, '先锋有多个弹窗。请只保留当前活动的商品预览。');
+    requireFact(open.length <= 1, 'Pioneer 有多个弹窗。请只保留当前活动的商品预览。');
     return open[0];
   }
   function previewButton(root) {
@@ -68,11 +68,11 @@
     if (number !== expected) return;
     const headers = find(root, 'th').map(text);
     requireFact(same(headers, ['商品信息', '商品名称', '销售价', '上下架状态']),
-      '先锋商品预览的表头无法识别。请确认已打开“查看已选分类”里的商品预览。');
+      'Pioneer 商品预览的表头无法识别。请确认已打开“查看已选分类”里的商品预览。');
     const codes = rows.map(row => {
       const code = row.querySelector('td')?.innerText.match(/SPU编码:\s*(\S+)/)?.[1];
       requireFact(code && !/^#|[\u0000-\u001f\u007f-\u009f]/.test(code) && [...code].length <= 128,
-        '部分商品缺少完整的 SPU 编码。请核对先锋商品预览。');
+        '部分商品缺少完整的 SPU 编码。请核对 Pioneer 商品预览。');
       return code;
     });
     const next = find(pager, '.ant-pagination-next');
@@ -87,11 +87,11 @@
     const deadline = Date.now() + 900000;
     function check() {
       signal.throwIfAborted();
-      requireFact(Date.now() < deadline, '商品读取超时。请检查先锋登录状态和商品范围后重试。');
+      requireFact(Date.now() < deadline, '商品读取超时。请检查 Pioneer 登录状态和商品范围后重试。');
       const state = sessionState();
-      if (state === 'login') throw new LoginError('先锋登录失效，请完成登录后重新核对商品范围。');
-      requireFact(!state, '先锋提示权限不足或读取出错。请确认登录有效，重新打开活动详情后再读取。');
-      requireFact(inspect(request) === 'matched', '先锋店铺或活动详情已变化，读取已停止。' + refresh);
+      if (state === 'login') throw new LoginError('Pioneer 登录失效，请完成登录后重新核对商品范围。');
+      requireFact(!state, 'Pioneer 提示权限不足或读取出错。请确认登录有效，重新打开活动详情后再读取。');
+      requireFact(inspect(request) === 'matched', 'Pioneer 店铺或活动详情已变化，读取已停止。' + refresh);
     }
     // Observe before clicking so even a synchronous table refresh is accounted for.
     function observe(control, read, timeoutMessage, openMenu = false) {
@@ -139,7 +139,7 @@
         const root = dialog();
         const button = root && previewButton(root);
         return button && !button.disabled && button;
-      }, () => '未能打开商品范围。请在先锋点“查看已选分类”，再回中台读取。');
+      }, () => '未能打开商品范围。请在 Pioneer 点“查看已选分类”，再回中台读取。');
     }
 
     function load(control, number, previous, preview = false) {
@@ -157,7 +157,7 @@
         const pagers = find(root, '.ant-pagination');
         if (pagers.length === 1 && /共\s*0\s*条/.test(text(pagers[0])) &&
             !find(root, 'tr.ant-table-row, .ant-spin-spinning').length) {
-          return '商品预览显示 0 条，无法核对。请先在先锋确认当前活动的商品范围。';
+          return '商品预览显示 0 条，无法核对。请先在 Pioneer 确认当前活动的商品范围。';
         }
         return '未能确认第 ' + number + ' 页已重新加载，可能是登录过期、页面重复或加载超时。请重新打开商品预览。';
       });
@@ -208,7 +208,7 @@
     const total = page.total;
     const size = page.size || page.codes.length;
     const lastNumber = Math.ceil(total / size);
-    requireFact(size <= 100 && lastNumber <= 10000, '分页数量或每页条数超出范围。请在先锋选择每页 100 条再读取。');
+    requireFact(size <= 100 && lastNumber <= 10000, '分页数量或每页条数超出范围。请在 Pioneer 选择每页 100 条再读取。');
     function validate(current) {
       requireFact(current.total === total && (!current.size || current.size === size), '商品总数或分页大小发生变化。' + refresh);
       requireFact(current.last === (current.number === lastNumber) &&
@@ -220,7 +220,7 @@
     for (;;) {
       validate(page);
       const key = JSON.stringify(page.codes);
-      requireFact(!seen.has(key), '先锋返回了重复的商品页，无法确认完整性。' + refresh);
+      requireFact(!seen.has(key), 'Pioneer 返回了重复的商品页，无法确认完整性。' + refresh);
       seen.add(key);
       pages.push({number: page.number, codes: page.codes});
       count += page.codes.length;
@@ -378,7 +378,7 @@
     port.onDisconnect.addListener(() => controller.abort());
     port.onMessage.addListener(async request => {
       if (busy) {
-        port.postMessage({kind: 'result', ok: false, message: '这个先锋页面正在读取商品，请等本次读取结束。'});
+        port.postMessage({kind: 'result', ok: false, message: '这个 Pioneer 页面正在读取商品，请等本次读取结束。'});
         return;
       }
       busy = true;

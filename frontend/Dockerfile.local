@@ -6,10 +6,11 @@ COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml 
 RUN pnpm install --frozen-lockfile
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/THIRD_PARTY_NOTICES.md ./
 COPY frontend/src ./src
+COPY frontend/public ./public
 ARG VITE_CORE_OPERATION_RECEIPTS=true
 ARG VITE_CORE_OPERATION_RECEIPT_UPLOADS=true
 ENV VITE_CORE_OPERATION_RECEIPTS=${VITE_CORE_OPERATION_RECEIPTS} VITE_CORE_OPERATION_RECEIPT_UPLOADS=${VITE_CORE_OPERATION_RECEIPT_UPLOADS}
-RUN pnpm typecheck && pnpm build
+RUN pnpm typecheck && pnpm build && chmod -R a+rX dist
 
 FROM nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
 USER root

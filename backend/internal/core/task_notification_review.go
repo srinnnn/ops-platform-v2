@@ -12,10 +12,21 @@ import (
 // The existing unique key covers execution, trigger and event revision.
 // A stable recipient position distinguishes deliveries without inventing events.
 func (a *App) createReviewDeliveries(tx *gorm.DB, ex Execution, primary TaskNotificationRecipientBinding, input taskNotificationInput, parent *TaskNotification) error {
+	if reviewNotificationScope(ex) && !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && !a.pilotResultOwner(ex, primary) {
+		return fail("VALIDATION_ERROR", 422)
+	}
 	if !input.IncludeResult && len(input.AdditionalRecipientIDs) == 0 {
 		return nil
 	}
-	if !reviewNotificationScope(ex) || len(input.AdditionalRecipientIDs) > 19 {
+	if !reviewNotificationScope(ex) {
+		return fail("VALIDATION_ERROR", 422)
+	}
+	if a.pilotNotificationExecution(ex) {
+		if _, _, _, err := a.pilotResultContext(tx, ex); err != nil {
+			return err
+		}
+	}
+	if len(input.AdditionalRecipientIDs) > 19 {
 		return fail("VALIDATION_ERROR", 422)
 	}
 	seen := map[string]bool{}
@@ -79,14 +90,20 @@ func reviewRecipientAccess(tx *gorm.DB, brand, app, employee string) error {
 // Use only the same trusted projection as the owner's result page. An execution
 // finishing does not prove that the review passed or its output was archived.
 func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificationRecipientBinding) (string, error) {
-	if !reviewNotificationScope(ex) || !armTerminal(ex.State) || to.Kind != "person" || to.BrandID != "" || to.ApplicationID != "" {
+	if !reviewNotificationScope(ex) {
+		return "", fail("PERMISSION_DENIED", 403)
+	}
+	if !armTerminal(ex.State) || to.Kind != "person" || to.BrandID != "" || to.ApplicationID != "" {
 		return "", nil
 	}
-	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" && !workspaceServerExecution(ex) {
+	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" && ex.Kind != browserReviewKind && !workspaceServerExecution(ex) {
 		return "", nil
 	}
 	if !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
-		return a.pilotNotificationText(tx, ex, to)
+		if !a.pilotResultScope(ex, to) {
+			return "", fail("PERMISSION_DENIED", 403)
+		}
+		return a.pilotResultText(tx, ex, to)
 	}
 	task := mapString(ex.Envelope, "task_id")
 	p := Principal{Kind: "employee", EmployeeID: ex.EmployeeID, Subject: ex.EmployeeID}
@@ -129,6 +146,33 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	}
 	conclusion := map[string]string{"FAILED": "执行失败", "CANCELLED": "已取消", "EXPIRED": "已过期"}[ex.State]
 	file := "暂无可用文件"
+	if ex.Kind == browserReviewKind {
+		if identity.ExecutionID != ex.ID || mapString(ex.Envelope, "task_type") != browserReviewType {
+			return "", nil
+		}
+		if ex.State == "EXECUTION_COMPLETED" {
+			var view struct {
+				Job    browserJob `json:"browser_job"`
+				Device string     `json:"execution_device"`
+			}
+			if json.Unmarshal([]byte(row.Summary), &view) != nil || view.Device != "browser" || view.Job.Status != "COMPLETED" || view.Job.Execution != ex.ID || view.Job.Preparation != task {
+				return "", nil
+			}
+			conclusion = "复查结果已回传，请核实商品差异和优惠规则"
+		}
+		if conclusion == "" {
+			return "", nil
+		}
+		brand := "AF"
+		if ex.BrandID == hcoToolkitBrand {
+			brand = "HCO"
+		}
+		text := fmt.Sprintf("【%s 活动复查】\n任务编号：%s\n%s", brand, task, conclusion)
+		if to.EmployeeID != ex.EmployeeID {
+			return text + "\n如需查看详情，请联系任务创建人。", nil
+		}
+		return text + "\n请在员工数字工作站的执行记录中查看。", nil
+	}
 	if ex.State == "EXECUTION_COMPLETED" {
 		if identity.ExecutionID != ex.ID {
 			return "", nil

@@ -1,13 +1,12 @@
-import React, {useEffect, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {taskCreationPath} from './TaskLaunch';
 import {isRituals} from './rituals/task';
 import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
-import TaskNotificationHistory from './TaskNotificationHistory';
 import ReviewRecovery from './ReviewRecovery';
-import {startNotice} from './reviewStartStatus';
-import {reviewApplication,readReviewCollection} from '../api/reviewCollections';
+import TaskNotificationHistory from './TaskNotificationHistory';
+import {reviewApplication} from '../api/reviewCollections';
 import {registeredReviewTool} from './reviewEnrollment';
+import React, {useEffect, useRef, useState} from 'react';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
 import {dispatchLabel, isDispatchModule, type DispatchRow} from '../api/platformTasks';
@@ -15,6 +14,7 @@ import {brandName, type Application, type Brand} from './catalog';
 import {useAuth} from '../auth/AuthProvider.jsx';
 import {PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
 import {platformTasksChanged} from '../api/platformTasks';
+import EmployeeReviewTask from './EmployeeReviewTask';
 
 interface TaskDetail extends DispatchRow {
   module_id: string;
@@ -56,18 +56,19 @@ function ExpiredReview({row,apps}:DetailProps){
   const canWrite=['execute','file.upload'].every(a=>app.actions.includes(a));
   return <section aria-label="已过期的复查任务">
     <p>{row.display_name??row.task_id}</p>
-    <p>已过期。员工机未在截止时间前领取，原任务不会再执行。</p>
+    <p>已过期。执行设备未在截止时间前领取，原任务不会再执行。</p>
     {canWrite&&<><p>新任务仅沿用品牌和应用，请重新选择文件并确认执行时间。</p>
       <Link className="dw-button" to={taskCreationPath(row.brand_id,'P4',row.application_id)}>沿用品牌和应用新建任务</Link></>}
   </section>;
 }
 export default function EmployeeTaskDetail(props:DetailProps){
   const {brand_id,application_id,state}=props.row;
-  if(state==='EXPIRED'&&(registeredReviewTool(brand_id,application_id)||
-    (application_id==='p4-anf-hco-review'&&['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id))))
+  const anfReview=application_id===reviewApplication && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id);
+  if(state==='EXPIRED'&&(registeredReviewTool(brand_id,application_id)||anfReview))
     return <ExpiredReview {...props}/>;
   if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
   if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
+  if(anfReview)return <EmployeeReviewTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
 }
 function CoreTaskDetail({row, brands, apps}: {
@@ -104,12 +105,12 @@ function CoreTaskDetail({row, brands, apps}: {
   },[row,module]);
   if(failure)return <p role="alert">{failure}</p>;
   if(!detail)return <p role="status">正在读取任务详情…</p>;
+  const {execution_device,...recoveryTask}=detail;
   return <><dl className="dw-dispatch-detail">
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
-    <dt>状态</dt><dd>{detail.application_id===reviewApplication && detail.module_id==='P4' && ['QUEUED','SCHEDULED'].includes(detail.state)
-      ? <ReviewQueueState key={detail.execution_id} detail={detail}/> : dispatchLabel(detail.state)}</dd>
+    <dt>状态</dt><dd>{dispatchLabel(detail.state)}</dd>
     <dt>品牌</dt><dd>{brand ? brandName(brand) : detail.brand_id}</dd>
     <dt>应用</dt><dd>{app?.name || detail.application_id}</dd>
     <dt>业务结果</dt><dd>{outcomes[detail.business_state]}</dd>
@@ -121,31 +122,9 @@ function CoreTaskDetail({row, brands, apps}: {
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
   </dl>
   {detail.application_id===reviewApplication && detail.module_id==='P4' &&
-    <><ReviewRecovery task={detail}/><ReviewNotifications execution={detail.execution_id}/></>}
+    <>{row.execution_device!=='browser' && execution_device!=='browser' && <ReviewRecovery task={recoveryTask}/>}
+      <ReviewNotifications execution={detail.execution_id}/></>}
   </>;
-}
-
-function ReviewQueueState({detail}:{detail:TaskDetail}){
-  const {user}=useAuth();
-  const actorId=user?.employee_id??'';
-  const [status,setStatus]=useState('正在核对执行授权…');
-  useEffect(()=>{
-    const controller=new AbortController();
-    let timer:ReturnType<typeof setTimeout>;
-    async function check(){
-      try{
-        const task=await readReviewCollection({actorId,brandId:detail.brand_id,view:'employee'},detail.task_id,
-          AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
-        if(controller.signal.aborted)return;
-        if(task.execution_id!==detail.execution_id)throw Error();
-        setStatus(startNotice(task)??(task.state!==detail.state?'执行状态已变化，请查看最新任务进度。':'尚未核实执行授权。'));
-        if(task.start_status!=='EXPIRED')timer=setTimeout(check,5000);
-      }catch{if(!controller.signal.aborted)setStatus('暂时无法核实自动执行授权，请核对原任务。');}
-    }
-    void check();
-    return ()=>{controller.abort();clearTimeout(timer);};
-  },[actorId,detail]);
-  return <>{status}</>;
 }
 
 function ReviewNotifications({execution}:{execution:string}) {

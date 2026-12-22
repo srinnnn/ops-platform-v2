@@ -50,15 +50,20 @@ func uploadJournalExists(root *os.Root) (bool, error) {
 	return true, nil
 }
 
-func reserveUpload(ctx context.Context, db *gorm.DB, key string) error {
+func reserveUpload(ctx context.Context, db *gorm.DB, key string, checks ...func(*gorm.DB) error) error {
 	ctx, cancel := context.WithTimeout(ctx, uploadDBTimeout)
 	defer cancel()
 	return coreTransaction(db.WithContext(ctx), func(tx *gorm.DB) error {
-		return reserveUploadInTransaction(tx, key)
+		return reserveUploadInTransaction(tx, key, checks...)
 	})
 }
 
-func reserveUploadInTransaction(tx *gorm.DB, key string) error {
+func reserveUploadInTransaction(tx *gorm.DB, key string, checks ...func(*gorm.DB) error) error {
+	for _, check := range checks {
+		if err := check(tx); err != nil {
+			return err
+		}
+	}
 	for slot := 1; slot <= maxPendingUploads; slot++ {
 		intent := FileUploadIntent{Slot: slot, StorageKey: key, ExpiresAt: now().Add(uploadIntentTTL), Phase: uploadStaging}
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&intent)

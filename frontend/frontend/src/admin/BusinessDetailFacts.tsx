@@ -25,7 +25,7 @@ export default function BusinessDetailFacts({scope,moduleId=''}:{scope?:OutcomeS
       const row=result?.data?.domains.find(item=>item.module_id===id);
       return <tr key={id}><th scope="row">{id}</th>
         {(Object.keys(metrics) as Array<keyof typeof metrics>).map(k=><td key={k}>{row?.[k]??'—'}</td>)}
-        <td>{row?.state==='AVAILABLE'?'已接入':row?.state==='NOT_CONNECTED'?'未覆盖':'待核实'}</td></tr>;
+        <td>{row?.state==='PARTIAL'?'部分覆盖':row?.state==='AVAILABLE'?'已接入':row?.state==='NOT_CONNECTED'?'未覆盖':'待核实'}</td></tr>;
     })}</tbody></table></div>
     {moduleId && <>
       <h3>业务专项指标</h3>

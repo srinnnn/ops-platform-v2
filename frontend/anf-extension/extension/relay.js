@@ -2,8 +2,8 @@
 
 const portalOrigin = 'https://rscsiyu-sit.baozun.com';
 const pioneerOrigin = 'https://pioneer.baozun.com';
-const openHint = '请在同一浏览器登录先锋，选择对应店铺，按活动编号查询后点“查看”，保留活动详情页再读取。';
-const refreshHint = '无法核实先锋页面。请关闭多余的先锋页，刷新保留的页面并重新打开活动详情。';
+const openHint = '请在同一浏览器登录 Pioneer，选择对应店铺，按活动编号查询后点“查看”，保留活动详情页再读取。';
+const refreshHint = '无法核实 Pioneer 页面。请关闭多余的 Pioneer 页，刷新保留的页面并重新打开活动详情。';
 
 chrome.runtime.onConnect.addListener(port => {
   if (port.name === 'anf-task') return;
@@ -33,7 +33,7 @@ chrome.runtime.onConnect.addListener(port => {
       fail('请核对本次品牌和活动编号。');
       return;
     }
-    port.postMessage({kind: 'progress', message: '正在核对先锋店铺和活动详情。'});
+    port.postMessage({kind: 'progress', message: '正在核对 Pioneer 店铺和活动详情。'});
     probing = setTimeout(() => fail(refreshHint), 12000);
     try {
       const tabs = await chrome.tabs.query({url: pioneerOrigin + '/*'});
@@ -47,15 +47,15 @@ chrome.runtime.onConnect.addListener(port => {
       if (closed) return;
       const found = probes.filter(probe => probe.state === 'matched');
       if (found.length > 1) {
-        fail('先锋打开了多个匹配的活动详情。请只保留一个，再读取商品。');
+        fail('Pioneer 打开了多个匹配的活动详情。请只保留一个，再读取商品。');
         return;
       }
       if (!found.length) {
-        fail(probes.some(p => p.state === 'shop') ? '活动店铺与本次品牌不一致。请核对先锋当前店铺和活动适用店铺。' : openHint);
+        fail(probes.some(p => p.state === 'shop') ? '活动店铺与本次品牌不一致。请核对 Pioneer 当前店铺和活动适用店铺。' : openHint);
         return;
       }
       reader = chrome.tabs.connect(found[0].id, {name: 'anf-pioneer', frameId: 0});
-      reader.onDisconnect.addListener(() => fail('先锋页面已断开。请检查登录状态，重新打开对应的活动详情后再读取。'));
+      reader.onDisconnect.addListener(() => fail('Pioneer 页面已断开。请检查登录状态，重新打开对应的活动详情后再读取。'));
       reader.onMessage.addListener(reply => {
         if (closed) return;
         port.postMessage(reply);

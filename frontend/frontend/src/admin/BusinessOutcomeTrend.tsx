@@ -1,12 +1,14 @@
-import React,{useEffect,useState} from 'react';
+import {CockpitRefreshContext} from './CockpitRefreshContext';
+import React,{useContext,useEffect,useState} from 'react';
 import {coreRequest,ApiError} from '../api/core';
 import type {OutcomeScope} from '../api/businessOutcomes';
 import './business-outcome-trend.css';
 
+import {coverageLabel,validCoverage,validProjection,type ManagementCoverage,type Projection} from '../api/managementCoverage';
 const series = ['completed','failed','unknown'] as const;
 const labels = {completed:'已完成',failed:'失败',unknown:'UNKNOWN'};
-type Day=Record<typeof series[number],number|null> & {date:string;state:'AVAILABLE'|'NOT_CONNECTED'|'UNAVAILABLE'};
-type Snapshot={from:string;to:string;brand_id:string;application_id:string;module_id:string;items:Day[]};
+type Day=Record<typeof series[number],number|null> & {date:string;state:'AVAILABLE'|'NOT_CONNECTED'};
+type Snapshot=Projection & {coverage:ManagementCoverage;from:string;to:string;brand_id:string;application_id:string;module_id:string;items:Day[]};
 const dayMs=86400000;
 function describe(row:Day) {
   return row.date+' '+(row.state==='AVAILABLE'?series.map(key=>labels[key]+' '+row[key]).join('，'):
@@ -37,31 +39,33 @@ export default function BusinessOutcomeTrend({scope,application='',moduleId='',e
   scope?:OutcomeScope;application?:string;moduleId?:string;emptyText?:string;
 }){
   const {from='',to='',brand=''}=scope??{};
-  const query=new URLSearchParams({from,to});
+  const refreshEpoch = useContext(CockpitRefreshContext);
+  const query=new URLSearchParams({from,to,date_basis:'business_completed'});
   if(brand)query.set('brand_id',brand);
   if(application)query.set('application_id',application);
   if(moduleId)query.set('module_id',moduleId);
   const key=scope?query.toString():'';
   const length=1+(Date.parse(to)-Date.parse(from))/dayMs;
   const valid=Number.isInteger(length)&&length>=1&&length<=90;
-  const [result,setResult]=useState<{key:string;rows?:Day[];error?:string}>();
+  const [result,setResult]=useState<{key:string;rows?:Day[];coverage?:ManagementCoverage;error?:string}>();
   useEffect(()=>{
     if(!key||!valid)return;
     const controller=new AbortController();
     coreRequest<Snapshot>('/admin/business-outcome-trend?'+key,{signal:controller.signal}).then(data=>{
       if(controller.signal.aborted)return;
-      if(data?.from!==from||data.to!==to||data.brand_id!==brand||data.application_id!==application||data.module_id!==moduleId||
+      if(!validProjection(data,'business_completed')||!validCoverage(data.coverage,'business_completed',brand,application,moduleId)||data.from!==from||data.to!==to||data.brand_id!==brand||data.application_id!==application||data.module_id!==moduleId||
         !Array.isArray(data.items)||data.items.length!==length||!data.items.every((row,i)=>
-          row?.date===new Date(Date.parse(from)+i*dayMs).toISOString().slice(0,10) &&
+          row?.state===(data.coverage.state==='NOT_CONNECTED'?'NOT_CONNECTED':'AVAILABLE') &&
+          row.date===new Date(Date.parse(from)+i*dayMs).toISOString().slice(0,10) &&
           (row.state==='AVAILABLE'?series.every(k=>Number.isSafeInteger(row[k])&&row[k]!>=0):
-           ['NOT_CONNECTED','UNAVAILABLE'].includes(row.state)&&series.every(k=>row[k]===null))))throw new Error('Invalid daily outcome scope');
-      setResult({key,rows:data.items});
+           row.state==='NOT_CONNECTED'&&series.every(k=>row[k]===null))))throw new Error('Invalid daily outcome scope');
+      setResult({key,rows:data.items,coverage:data.coverage});
     }).catch(error=>{if(!controller.signal.aborted)setResult({key,error:error instanceof ApiError&&[401,403].includes(error.status)?
       '当前账号无权查看业务趋势。':'业务趋势暂时无法读取。'});});
     return ()=>controller.abort();
-  },[key,valid,from,to,brand,application,moduleId,length]);
+  },[key,valid,from,to,brand,application,moduleId,length,refreshEpoch]);
   const current=result?.key===key?result:undefined;
-  if(current?.rows?.some(row=>row.state==='AVAILABLE'))return <TrendPlot rows={current.rows}/>;
+  if(current?.rows?.some(row=>row.state==='AVAILABLE'))return <><p>按业务完成日统计 · {coverageLabel(current.coverage)}</p><TrendPlot rows={current.rows}/></>;
   return <div className="overview-trend-empty"><p>{!key?emptyText:!valid?'请选择不超过 90 天的有效日期范围。':
-    current?.error??(!current?'正在读取业务趋势…':current.rows?.some(row=>row.state==='UNAVAILABLE')?'业务趋势数据暂时无法核实。':emptyText)}</p></div>;
+    current?.error??(!current?'正在读取业务趋势…':emptyText)}</p></div>;
 }

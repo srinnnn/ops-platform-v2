@@ -65,6 +65,13 @@ func (t *persistedTaskTrust) resolve(tx *gorm.DB, service string, scope SharedTa
 		return "", "", fail("PERMISSION_DENIED", 403)
 	}
 	if row.ExecutionID != "" {
+		frozen, err := reviewWriteFrozen(tx, row)
+		if err != nil {
+			return "", "", err
+		}
+		if frozen {
+			return "", "", fail("PERMISSION_DENIED", 403)
+		}
 		var ex Execution
 		if err = tx.First(&ex, "id = ?", row.ExecutionID).Error; err != nil {
 			return "", "", err
@@ -178,6 +185,9 @@ func (a *App) bindTask(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	}
 	if row.EmployeeID != p.EmployeeID || row.SharedTaskScope != scope || row.Revoked {
 		return nil, fail("TASK_BINDING_CONFLICT", 409)
+	}
+	if err := checkReviewWrite(tx, row); err != nil {
+		return nil, err
 	}
 	if e := a.checkWorkspaceOwnerForBinding(tx, row); e != nil {
 		return nil, e

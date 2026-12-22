@@ -117,7 +117,7 @@ func (a *App) protectedUploadPrecheck(r *http.Request, p Principal, fields map[s
 
 // Hold the gate while the directory and durable intent are first associated.
 // The transaction releases every lock before the caller reads the file body.
-func (a *App) reserveProtectedUpload(r *http.Request, row OperationReceipt, stage stagedUpload) error {
+func (a *App) reserveProtectedUpload(r *http.Request, row OperationReceipt, stage stagedUpload, checks ...func(*gorm.DB) error) error {
 	ctx, cancel := context.WithTimeout(r.Context(), uploadDBTimeout)
 	defer cancel()
 	return coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
@@ -137,7 +137,7 @@ func (a *App) reserveProtectedUpload(r *http.Request, row OperationReceipt, stag
 		if err := stage.root.Mkdir(stage.directory(), 0700); err != nil {
 			return fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		return reserveUploadInTransaction(tx, stage.key)
+		return reserveUploadInTransaction(tx, stage.key, checks...)
 	})
 }
 

@@ -235,6 +235,23 @@ it('requires a meaningful task name and carries the trimmed value to the origina
   expect((await screen.findByLabelText('复查任务名称')).textContent).toBe('核对资料');
 });
 
+it('超管必须明确选择员工后才能创建任务并传递该员工的提醒设置',async()=>{
+  vi.mocked(coreRequest).mockImplementation(((path:string)=>Promise.resolve(path.startsWith('/me/task-notification-employees?')?
+    {state:'AVAILABLE',items:[{recipient_id:recipientID,display_name:'合成员工'}],has_more:false}:available)) as never);
+  render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
+    apps={[app]} employee="fixture" isSuperadmin onClose={vi.fn()}/></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成超管任务'}});
+  await screen.findByLabelText('选择接收员工');
+  const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('选择接收员工'),{target:{value:'合成'}});
+  const employee=await screen.findByRole('button',{name:'合成员工'});
+  expect(button.disabled).toBe(true);
+  fireEvent.click(employee);
+  await waitFor(()=>expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect((await screen.findByLabelText('复查通知设置')).textContent).toBe(JSON.stringify({enabled:true,kind:'person',recipient_id:recipientID}));
+});
 
 it.each([503,'network'] as const)('原Biore准备重核%s仍按原规则清除，不沿用新三品牌保留策略',async failure=>{
   let phase='available';

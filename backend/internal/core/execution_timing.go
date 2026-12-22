@@ -63,9 +63,19 @@ func (a *App) readExecutionTiming(db *gorm.DB, r *http.Request, p Principal) (an
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	for k, v := range q {
-		if len(v) != 1 || k != "from" && k != "to" && k != "brand_id" && k != "module_id" {
+		if len(v) != 1 || k != "from" && k != "to" && k != "brand_id" && k != "module_id" && k != "date_basis" && k != "application_id" {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
+	}
+	if q.Has("date_basis") {
+		if q.Get("date_basis") != "task_created" || (q.Has("application_id") && !validID(q.Get("application_id"))) ||
+			(q.Has("brand_id") && !validID(q.Get("brand_id"))) || (q.Has("module_id") && !checkModule(q.Get("module_id"))) {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		return a.nativeExecutionTiming(db, p, q)
+	}
+	if q.Has("application_id") {
+		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	brand := q.Get("brand_id")
 	_, brandPresent := q["brand_id"]

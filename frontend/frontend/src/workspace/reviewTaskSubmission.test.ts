@@ -1,4 +1,5 @@
 import {webcrypto} from 'node:crypto';
+import {correctNotice,ReviewNoticeCorrection} from './reviewTaskSubmission';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {prepareReviewTask,confirmReviewTask,readReviewSubmission,reviewSettingsConfirmed,renewReviewSetting,type ReviewTask} from './reviewTaskSubmission';
 import {reviewRequest} from './reviewEnrollment';
@@ -18,15 +19,35 @@ const signal=()=>new AbortController().signal;
 beforeEach(()=>{localStorage.clear();vi.stubGlobal('crypto',webcrypto);Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async(_name:unknown,_options:unknown,fn:(lock:object)=>unknown)=>fn({})}});});
 afterEach(()=>{vi.unstubAllGlobals();vi.resetAllMocks();});
 it('立即执行先取得同任务真实执行编号，再沿原帮手保存名称与提醒',async()=>{
-  const create=vi.fn(async()=>task),flow={taskName:'离线原表核对',plannedTime:null,notification:{enabled:true,kind:'person',recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e'} as const};
+  const create=vi.fn(async()=>task),flow={taskName:'离线原表核对',plannedTime:null,notification:{enabled:true,kind:'person',include_result:true,recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e'} as const};
+  vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[{recipient_id:flow.notification.recipient_id}],has_more:false});
+  vi.mocked(saveTaskNotification).mockResolvedValue({enabled:true} as never);
   await prepareReviewTask(scope,{original:'same hash'},flow,create,signal());
   vi.mocked(reviewRequest).mockImplementation(async(path)=>path.endsWith('/dispatch')?{...task,execution_id:'real-eid',state:'QUEUED'}:task);
   const current=await confirmReviewTask(scope,task,signal());
   expect(current.execution_id).toBe('real-eid');expect(create).toHaveBeenCalledTimes(1);
   expect(reviewRequest).toHaveBeenCalledWith('tasks/'+task.task_id+'/dispatch',expect.anything(),undefined,undefined,'POST');
   expect(saveExecutionName).toHaveBeenCalledWith('owner','real-eid',expect.objectContaining({display_name:flow.taskName}),expect.anything());
-  expect(saveTaskNotification).toHaveBeenCalledWith('owner','real-eid',expect.objectContaining({preference:flow.notification}),expect.anything());
+  expect(saveTaskNotification).toHaveBeenCalledWith('owner','real-eid',expect.objectContaining({preference:flow.notification}),expect.anything(),expect.any(Function));
   expect(readReviewSubmission(scope)).toBeNull();expect(readReviewSubmission(scope,task.task_id)?.execution_id).toBe('real-eid');
+});
+it.each([true,false])('附加收件人随原任务提交，主收件人必须与本人一致 self=%s',async matching=>{
+  const owner=crypto.randomUUID(),extra=crypto.randomUUID();
+  const notification={enabled:true,kind:'person',include_result:true,recipient_id:owner,additional_recipient_ids:[extra]} as const;
+  const pref={...notification,additional_recipient_ids:[extra]};
+  vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[{recipient_id:matching?owner:extra}],has_more:false});
+  vi.mocked(saveTaskNotification).mockResolvedValue({enabled:true} as never);
+  await prepareReviewTask(scope,{}, {taskName:'附加通知',plannedTime:null,notification:pref},async()=>task,signal());
+  vi.mocked(reviewRequest).mockResolvedValue({...task,execution_id:'real-eid',state:'QUEUED'});
+  const result=confirmReviewTask(scope,task,signal());
+  if(!matching){
+    await expect(result).rejects.toThrow('本人飞书绑定未能核实');
+    expect(saveTaskNotification).not.toHaveBeenCalled();
+    return;
+  }
+  await result;
+  expect(saveTaskNotification).toHaveBeenCalledTimes(1);
+  expect(saveTaskNotification).toHaveBeenCalledWith('owner','real-eid',expect.objectContaining({preference:pref}),expect.anything(),expect.any(Function));
 });
 it('定时原样传due_at，不能默改立即；读回必须同一排期',async()=>{
   const due='2099-01-01T08:00:00.000Z';await prepareReviewTask(scope,{}, {taskName:'定时核对',plannedTime:due},async()=>task,signal());
@@ -84,26 +105,135 @@ it('历史任务的设置恢复不得覆盖同店铺另一在途提交',async()=
   expect(readReviewSubmission(scope)?.task_id).toBe(next.task_id);
 });
 
+it('三品牌登记未知只核原执行，改选或离线不登记，恢复后沿用原键和电脑',async()=>{
+  const laptop={employee_id:scope.employee_id,device_name:'原电脑',resource_id:'e'.repeat(32),binding_id:'d'.repeat(32),
+    resource_generation:2,expires_at:'2099-01-01T00:00:00Z',pilot_auto:true,revoked:false,redeemed:true} as const;
+  let selected=laptop.binding_id,online=true;
+  const confirmed:{current?:import('./ReviewComputerChoice').ComputerIntent}={};
+  const selection={intent:{computer:laptop,operation:'web',stillSelected:()=>selected===laptop.binding_id},confirmed};
+  const prepared={...task,operation:'web'};
+  const create=vi.fn(async()=>prepared);
+  const flow={taskName:'原任务',plannedTime:null};
+  await prepareReviewTask(scope,{},flow,create,signal(),selection);
+  const key=readReviewSubmission(scope)!.key;
+  const submitted={...prepared,execution_id:'the-execution',state:'QUEUED'};
+  vi.mocked(reviewRequest).mockResolvedValueOnce(prepared).mockResolvedValue(submitted);
+  const attempts:unknown[]=[];
+  vi.mocked(coreRequest).mockImplementation(async(path,opts)=>{
+    if(path==='/me/device-bindings')return {items:online?[laptop]:[]};
+    if(path!=='/automation/my-review-starts')throw Error('unexpected request');
+    attempts.push(opts?.body);
+    if(attempts.length===1)throw Error('unknown');
+    return opts?.body;
+  });
+  const confirm=()=>confirmReviewTask(scope,prepared,signal(),confirmed.current);
+  await expect(confirm()).rejects.toThrow('登记待确认');
+  selected='b'.repeat(32);
+  await expect(prepareReviewTask(scope,{},flow,create,signal(),selection)).rejects.toThrow('执行电脑已变化');
+  await expect(confirm()).rejects.toThrow('执行电脑已变化');
+  selected=laptop.binding_id;online=false;
+  await expect(confirm()).rejects.toThrow('原电脑已离线');
+  expect(attempts).toHaveLength(1);expect(readReviewSubmission(scope)?.key).toBe(key);
+  online=true;await confirm();
+  expect(attempts).toHaveLength(2);expect(attempts[0]).toEqual(attempts[1]);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(reviewRequest).mock.calls.filter(([path])=>path.endsWith('/dispatch'))).toHaveLength(1);
+});
+
+const pref={enabled:true,kind:'person',include_result:true,recipient_id:'e18796eb-9547-4ac2-a61a-06c742e7743e'} as const;
+it('创建上传耗时导致提醒过期，不先排期，改正后仅原任务一次排期',async()=>{
+  const due='2099-01-03T00:00:00.000Z',notice={...pref,remind_at:'2099-01-01T01:00:00.000Z'};
+  await prepareReviewTask(scope,{}, {taskName:'定时原件',plannedTime:due,notification:notice},async()=>task,signal());
+  const clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2099-01-01T02:00:00Z'));
+  try{
+    vi.mocked(reviewRequest).mockResolvedValue(task);
+    await expect(confirmReviewTask(scope,task,signal())).rejects.toBeInstanceOf(ReviewNoticeCorrection);
+    expect(reviewRequest).toHaveBeenCalledTimes(1);
+    const old=readReviewSubmission(scope)!;
+    await correctNotice(scope,task.task_id,old.notification!.operationId,{...notice,remind_at:'2099-01-02T01:00:00Z'},signal());
+    vi.mocked(reviewRequest).mockResolvedValueOnce(task).mockResolvedValue({...task,execution_id:'eid',scheduled_for:due,schedule_id:'sid'});
+    vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[pref],has_more:false});
+    vi.mocked(saveTaskNotification).mockResolvedValue({enabled:true} as never);
+    await confirmReviewTask(scope,task,signal());
+    expect(vi.mocked(reviewRequest).mock.calls.filter(([url])=>url.endsWith('/schedule'))).toHaveLength(1);
+    expect(readReviewSubmission(scope,task.task_id)?.key).toBe(old.key);
+  }finally{clock.mockRestore();}
+});
+it.each([403,404])('接收人失权 %i 只更正已证实未写入的原通知，不作为应用失权',async status=>{
+  await prepareReviewTask(scope,{}, {taskName:'原任务',plannedTime:null,notification:pref},async()=>task,signal());
+  const queued={...task,execution_id:'same-eid',state:'QUEUED'};
+  vi.mocked(reviewRequest).mockResolvedValueOnce(task).mockResolvedValue(queued);
+  vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[pref],has_more:false});
+  vi.mocked(saveTaskNotification).mockImplementationOnce(async(_a,_e,_r,_s,write)=>{write!();throw new ApiError(status,'PERMISSION_DENIED');});
+  vi.mocked(getOperation).mockResolvedValue({state:'NOT_APPLIED',operation_type:'task-notification.create'} as never);
+  await expect(confirmReviewTask(scope,task,signal())).rejects.toBeInstanceOf(ReviewNoticeCorrection);
+  expect(await reviewSettingsConfirmed(scope,queued,signal())).toBe(false);
+  const original=readReviewSubmission(scope)!.notification!.operationId;
+  for(const state of ['COMMITTED','UNKNOWN','PENDING']){
+    vi.mocked(getOperation).mockResolvedValueOnce({state,operation_type:'task-notification.create'} as never);
+    await expect(correctNotice(scope,task.task_id,original,null,signal())).rejects.toThrow('不能修改');
+    expect(readReviewSubmission(scope)!.notification!.operationId).toBe(original);
+  }
+  await correctNotice(scope,task.task_id,original,null,signal());
+  await confirmReviewTask(scope,task,signal());
+  expect(vi.mocked(reviewRequest).mock.calls.filter(([url])=>url.endsWith('/dispatch'))).toHaveLength(1);
+  expect(saveTaskNotification).toHaveBeenCalledTimes(1);
+  expect(readReviewSubmission(scope)).toBeNull();
+});
+it('重开待办不能从本地历史授权电脑，必须明确手动继续',async()=>{
+  const original={...task,operation:'web'},queued={...original,state:'QUEUED',execution_id:'same'};
+  await prepareReviewTask(scope,{}, {taskName:'核对原件',plannedTime:null},async()=>original,signal(),
+    {confirmed:{},intent:{computer:{} as never,operation:'web',stillSelected:()=>true}});
+  vi.mocked(reviewRequest).mockResolvedValue(queued);
+  await expect(confirmReviewTask(scope,queued,signal())).rejects.toThrow('手动继续');
+  const key=readReviewSubmission(scope)!.key;
+  await confirmReviewTask(scope,queued,signal(),undefined,key);
+  expect(readReviewSubmission(scope)).toBeNull();
+  expect(coreRequest).not.toHaveBeenCalled();
+  expect(vi.mocked(reviewRequest).mock.calls.every(([path])=>path.endsWith(task.task_id))).toBe(true);
+});
+it('通知已尝试后本人解绑，先读回执，未知不重发，明确未生效才允许放弃',async()=>{
+  await prepareReviewTask(scope,{}, {taskName:'保留原件',plannedTime:null,notification:pref},async()=>task,signal());
+  const queued={...task,execution_id:'same',state:'QUEUED'};
+  vi.mocked(reviewRequest).mockResolvedValue(queued);
+  vi.mocked(coreRequest).mockResolvedValueOnce({state:'AVAILABLE',items:[pref],has_more:false})
+    .mockResolvedValue({state:'NOT_CONNECTED',items:[],has_more:false});
+  vi.mocked(saveTaskNotification).mockImplementationOnce(async(_a,_e,_r,_s,write)=>{write!();throw Error('连接中断');});
+  await expect(confirmReviewTask(scope,queued,signal())).rejects.toThrow('连接中断');
+  const operation=readReviewSubmission(scope)!.notification!.operationId;
+  vi.mocked(getOperation).mockResolvedValueOnce({state:'UNKNOWN',operation_type:'task-notification.create'} as never)
+    .mockResolvedValue({state:'NOT_APPLIED',operation_type:'task-notification.create'} as never);
+  await expect(confirmReviewTask(scope,queued,signal())).rejects.toThrow('待确认');
+  await expect(confirmReviewTask(scope,queued,signal())).rejects.toBeInstanceOf(ReviewNoticeCorrection);
+  expect(vi.mocked(getOperation).mock.calls[0][1]).toBe(operation);
+  expect(coreRequest).toHaveBeenCalledTimes(1);
+  await correctNotice(scope,task.task_id,operation,null,signal());
+  await confirmReviewTask(scope,queued,signal());
+  expect(saveTaskNotification).toHaveBeenCalledTimes(1);
+  expect(readReviewSubmission(scope)).toBeNull();
+});
+
 it('多人结果通知未知保留原请求，仅凭明确未生效回执更换提醒操作号，沿用原执行和完整名单',async()=>{
   const notification={enabled:true as const,kind:'person' as const,recipient_id:crypto.randomUUID(),
     include_result:true as const,additional_recipient_ids:[crypto.randomUUID(),crypto.randomUUID()]};
   await prepareReviewTask(scope,{}, {taskName:'多人提醒',plannedTime:null,notification},async()=>task,signal());
   const original=readReviewSubmission(scope)!;
   vi.mocked(reviewRequest).mockResolvedValue({...task,execution_id:'original-eid'});
-  vi.mocked(saveTaskNotification).mockRejectedValueOnce(Error('unknown'));
+  vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[{recipient_id:notification.recipient_id}],has_more:false});
+  vi.mocked(saveTaskNotification).mockImplementationOnce(async(_employee,_execution,_request,_signal,before)=>{before?.();throw Error('unknown');}).mockResolvedValue({enabled:true} as never);
   await expect(confirmReviewTask(scope,task,signal())).rejects.toThrow('unknown');
   vi.mocked(getOperation).mockResolvedValueOnce({state:'UNKNOWN',operation_type:'task-notification.create'} as never)
     .mockResolvedValueOnce({state:'NOT_APPLIED',operation_type:'task-notification.create'} as never);
   await expect(renewReviewSetting(scope,task.task_id,'notification',signal())).rejects.toThrow('未生效');
   expect(readReviewSubmission(scope)?.notification).toEqual(original.notification);
-  await renewReviewSetting(scope,task.task_id,'notification',signal());
+  await correctNotice(scope,task.task_id,original.notification!.operationId,notification,signal());
   const next=readReviewSubmission(scope)!;
   expect(next.name).toEqual(original.name);
   expect(next.notification?.operationId).not.toBe(original.notification!.operationId);
   expect(next.notification?.idempotencyKey).not.toBe(original.notification!.idempotencyKey);
   expect(next.notification?.preference).toEqual(notification);
   await confirmReviewTask(scope,task,signal());
-  expect(saveTaskNotification).toHaveBeenLastCalledWith('owner','original-eid',next.notification,expect.anything());
+  expect(saveTaskNotification).toHaveBeenLastCalledWith('owner','original-eid',next.notification,expect.anything(),expect.any(Function));
   expect(vi.mocked(reviewRequest).mock.calls.every(([path])=>path==='tasks/'+task.task_id)).toBe(true);
   expect(readReviewSubmission(scope,task.task_id)?.notification?.preference).toEqual(notification);
 });
@@ -124,10 +254,11 @@ it.each([
 ] as const)('核对原通知设置及发送后递增的版本 %s %s %s',async(type,revision,id,ready)=>{
   const execution_id='original-eid',ref={...scope,module_id:'P4',execution_id};
   vi.mocked(coreRequest).mockResolvedValue({execution_id,display_name:'原任务',revision:1});
-  vi.mocked(readTaskNotification).mockResolvedValue({execution_id,notification_id:'notify',revision:5} as never);
-  const ack={state:'COMMITTED',acknowledgement_state:'ACKNOWLEDGED'};
+  vi.mocked(readTaskNotification).mockResolvedValue({execution_id,notification_id:'notify',revision:5,enabled:type!=='cancel',status:type==='cancel'?'SUPPRESSED':'ACCEPTED'} as never);
+  const ack={state:'COMMITTED',acknowledgement_state:'ACKNOWLEDGED',acknowledgement_mode:'OBJECT_VERIFIED'};
   vi.mocked(listOperations).mockResolvedValue({next_cursor:null,items:[
     {...ack,operation_type:'execution.display-name.update',result_ref:{...ref,type:'execution-display-name',id:execution_id,revision:1}},
+    ...(type==='retry'&&revision===3&&id==='notify'?[{...ack,operation_type:'task-notification.create',result_ref:{...ref,type:'task-notification',id,revision:1}}]:[]),
     {...ack,operation_type:'task-notification.'+type,result_ref:{...ref,type:'task-notification',id,revision}},
   ]} as never);
   vi.mocked(openOperations).mockResolvedValueOnce([]).mockResolvedValueOnce([{state:'UNKNOWN'}] as never);
@@ -142,8 +273,24 @@ it('名称已保存且任务快速结束，原草稿的通知尚未登记时保�
   vi.mocked(coreRequest).mockResolvedValue({execution_id,display_name:'离线任务',revision:1});
   vi.mocked(readTaskNotification).mockRejectedValue(new ApiError(404,'RESOURCE_NOT_FOUND'));
   expect(await reviewSettingsConfirmed(scope,current,signal())).toBe(false);
+  vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[{recipient_id:notification.recipient_id}],has_more:false});
+  vi.mocked(saveTaskNotification).mockResolvedValue({enabled:true} as never);
   vi.mocked(reviewRequest).mockResolvedValue(current);
   await confirmReviewTask(scope,current,signal());
   expect(saveTaskNotification).toHaveBeenCalledTimes(1);
   expect(reviewRequest).toHaveBeenCalledTimes(1);
+});
+
+it('三品牌定时执行只保存结果名单，提前提醒由服务端负责',async()=>{
+  const due='2099-01-01T08:00:00.000Z';
+  const notification={enabled:true as const,kind:'person' as const,recipient_id:crypto.randomUUID(),
+    include_result:true as const,additional_recipient_ids:[crypto.randomUUID()]};
+  vi.mocked(coreRequest).mockResolvedValue({state:'AVAILABLE',items:[{recipient_id:notification.recipient_id}],has_more:false});
+  vi.mocked(saveTaskNotification).mockImplementationOnce(async(_employee,_execution,_request,_signal,before)=>{
+    before?.();return {enabled:true} as never;
+  });
+  await prepareReviewTask(scope,{}, {taskName:'定时复查',plannedTime:due,notification},async()=>task,signal());
+  vi.mocked(reviewRequest).mockImplementation(async path=>path.endsWith('/schedule')?{...task,execution_id:'eid',schedule_id:'sid',scheduled_for:due,state:'SCHEDULED'}:task);
+  await confirmReviewTask(scope,task,signal());
+  expect(vi.mocked(saveTaskNotification).mock.calls[0][2].preference).toStrictEqual(notification);
 });

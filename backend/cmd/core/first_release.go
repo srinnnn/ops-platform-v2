@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -19,6 +20,15 @@ type beeReleaseStartup struct {
 	workspaceMode       string
 	workspaceActivation string
 	workstationSchema   string
+}
+
+func beeReleaseFromEnvironment() *beeReleaseStartup {
+	return &beeReleaseStartup{
+		renewal:             os.Getenv("OPS_CORE_SIT_SOURCE_RENEW"),
+		workspaceMode:       os.Getenv("OPS_CORE_SIT_WORKSPACE_MODE"),
+		workspaceActivation: os.Getenv("OPS_CORE_SIT_WORKSPACE_ACTIVATE"),
+		workstationSchema:   os.Getenv("OPS_CORE_SIT_WORKSTATION_SCHEMA"),
+	}
 }
 
 func (r beeReleaseStartup) applyWorkstationSchema(ctx context.Context, c core.Config, db *gorm.DB) error {
@@ -62,6 +72,23 @@ func (r beeReleaseStartup) renewSource(ctx context.Context, c core.Config, db *g
 	}
 	ctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
+	if sitSourceJobMarked(r.renewal) {
+		op, err := sitSourceJobOperation(c, r.renewal)
+		if err != nil {
+			return err
+		}
+		state, err := sitSourceJobSteps(op, func(command string) (string, error) {
+			return runSITSourceChild(ctx, command)
+		})
+		if err != nil {
+			return err
+		}
+		if state == "SIT_SOURCE_RESTORED" {
+			return sitSourceRestoreComplete
+		}
+		fmt.Fprintln(os.Stdout, state)
+		return nil
+	}
 	var code string
 	if core.BasePlatformDelivery() {
 		code, err = core.RenewSITReviewEnrollment(c, db.WithContext(ctx), vault, previous)
@@ -73,6 +100,117 @@ func (r beeReleaseStartup) renewSource(ctx context.Context, c core.Config, db *g
 	}
 	fmt.Fprintln(os.Stdout, code)
 	return nil
+}
+
+func sitSourceJobMarked(marker string) bool {
+	_, body, ok := strings.Cut(marker, "|")
+	return ok && strings.HasPrefix(body, "source-v2,")
+}
+
+// Validate the command envelope before spawning a child or opening its DB.
+// Core checks the full grant against the target deployment and live contract.
+func sitSourceJobOperation(c core.Config, marker string) (string, error) {
+	window, payload, ok := strings.Cut(marker, "|")
+	fields := strings.Split(payload, ",")
+	if !ok || strings.Contains(payload, "|") || len(fields) != 7 || fields[0] != "source-v2" ||
+		(fields[1] != "apply" && fields[1] != "restore") || fields[2] == "" || fields[3] == "" || fields[4] == "" || fields[5] == "" ||
+		!core.BasePlatformDelivery() || c.Mode != "production" || c.SharedWorkload == nil || len(c.SharedWorkload.WorkspaceScopes) != 5 {
+		return "", startupFailure("SIT_SOURCE_SCOPE")
+	}
+	until, err := firstReleaseWindow(c, window, time.Now())
+	if err != nil || until.IsZero() {
+		return "", startupFailure("SIT_SOURCE_SCOPE")
+	}
+	if _, err := core.ApprovedReviewEnrollmentPeer(c); err != nil {
+		return "", startupFailure("SIT_SOURCE_SCOPE")
+	}
+	return fields[1], nil
+}
+
+func sitSourceJobFailure(code string) startupFailure {
+	switch code {
+	case "SIT_HISTORY_READ", "SIT_HISTORY_UPLOAD", "SIT_HISTORY_ACCOUNT", "SIT_HISTORY_OPERATION",
+		"SIT_HISTORY_NOTIFICATION", "SIT_HISTORY_EXECUTION", "SIT_HISTORY_UNKNOWN", "SIT_HISTORY_BINDING",
+		"SIT_HISTORY_GRANT", "SIT_HISTORY_RESOURCE", "SIT_HISTORY_FREEZE",
+		"SIT_SOURCE_SCOPE", "SIT_SOURCE_CONTRACT", "SIT_SOURCE_BUSY", "SIT_SOURCE_PREFLIGHT", "SIT_SOURCE_NOT_CONFIRMED":
+		return startupFailure(code)
+	}
+	return startupFailure("SIT_SOURCE_NOT_CONFIRMED")
+}
+
+func sitSourceJobResult(command, code string) (string, error) {
+	switch command {
+	case "sit127-check":
+		if code == "SIT_SOURCE_PREVIOUS" || code == "SIT_SOURCE_CURRENT" || code == "SIT_SOURCE_RESTORED" {
+			return code, nil
+		}
+	case "sit127-apply":
+		if code == "SIT_SOURCE_CHANGED_VERIFY_SEPARATELY" || code == "SIT_SOURCE_CURRENT" {
+			return code, nil
+		}
+	case "sit127-restore":
+		if code == "SIT_SOURCE_CHANGED_VERIFY_SEPARATELY" || code == "SIT_SOURCE_RESTORED" {
+			return code, nil
+		}
+	}
+	return "", startupFailure("SIT_SOURCE_NOT_CONFIRMED")
+}
+
+func sitSourceChild(ctx context.Context, command string) *exec.Cmd {
+	switch command {
+	case "sit127-check", "sit127-apply", "sit127-restore":
+		return exec.CommandContext(ctx, "/usr/local/bin/ops-core", "-command", command,
+			"-config", "/etc/ops-core/config.json", "-sit127-source", sourceCommit)
+	}
+	return nil
+}
+
+func runSITSourceChild(ctx context.Context, command string) (string, error) {
+	child := sitSourceChild(ctx, command)
+	if child == nil {
+		return "", startupFailure("SIT_SOURCE_SCOPE")
+	}
+	output, err := child.Output()
+	if err != nil {
+		if failed, ok := err.(*exec.ExitError); ok {
+			return "", sitSourceJobFailure(strings.TrimSpace(string(failed.Stderr)))
+		}
+		return "", startupFailure("SIT_SOURCE_NOT_CONFIRMED")
+	}
+	return sitSourceJobResult(command, strings.TrimSpace(string(output)))
+}
+
+func sitSourceJobSteps(op string, runChild func(string) (string, error)) (string, error) {
+	from, want := "SIT_SOURCE_PREVIOUS", "SIT_SOURCE_CURRENT"
+	if op == "restore" {
+		from, want = "SIT_SOURCE_CURRENT", "SIT_SOURCE_RESTORED"
+	} else if op != "apply" {
+		return "", startupFailure("SIT_SOURCE_SCOPE")
+	}
+	state, err := runChild("sit127-check")
+	if err != nil {
+		return "", err
+	}
+	if state == want {
+		return want, nil
+	}
+	if state != from {
+		return "", startupFailure("SIT_SOURCE_CONTRACT")
+	}
+	// A second replica may win the transaction. Even a lost acknowledgement
+	// permits only an independent read, never another submission.
+	_, err = runChild("sit127-" + op)
+	if err != nil && err != startupFailure("SIT_SOURCE_NOT_CONFIRMED") {
+		return "", err
+	}
+	state, err = runChild("sit127-check")
+	if err != nil {
+		return "", err
+	}
+	if state != want {
+		return "", startupFailure("SIT_SOURCE_NOT_CONFIRMED")
+	}
+	return want, nil
 }
 
 // A stale request from a previous release gives no permission to write.

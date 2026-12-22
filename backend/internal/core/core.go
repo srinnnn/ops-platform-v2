@@ -121,27 +121,29 @@ type Config struct {
 	HistoricalReviewAccess *HistoricalReviewAccessConfig `json:"historical_review_access,omitempty"`
 }
 type App struct {
-	rapidoRecovery *rapidoRecoveryGate
-	hcoAdmission   *hcoAdmission
-	antaImages     *antaImageStore
+	runtimeObservation *runtimeObservation
+	rapidoRecovery     *rapidoRecoveryGate
+	hcoAdmission       *hcoAdmission
+	antaImages         *antaImageStore
 	// The BAPE employee collector is pinned to the release image.
-	bapeCollectorDir    string
-	anfToolkits         *anfToolkitRelease
-	anfOnlyActivity     bool
-	legacyBAPEToolkit   bool
-	SharedTaskTrust     SharedTaskTrust
-	fieldDictionary     *fieldDictionary
-	taskWorkspaceGrants map[taskWorkspaceScopeKey]taskWorkspaceGrant
-	Config              Config
-	DB                  *gorm.DB
-	Vault               SecretStore
-	Identity            IdentityProvider
-	VerifiedIdentity    VerifiedIdentityProvider
-	HTTPClient          *http.Client
-	RuntimePolicy       RuntimePolicy
-	ClosureVerifier     ClosureVerifier
-	RecoveryVerifier    RecoveryVerifier
-	Warehouse           WarehouseAdapter
+	bapeCollectorDir       string
+	anfToolkits            *anfToolkitRelease
+	anfOnlyActivity        bool
+	legacyBAPEToolkit      bool
+	SharedTaskTrust        SharedTaskTrust
+	fieldDictionary        *fieldDictionary
+	taskWorkspaceGrants    map[taskWorkspaceScopeKey]taskWorkspaceGrant
+	Config                 Config
+	DB                     *gorm.DB
+	Vault                  SecretStore
+	Identity               IdentityProvider
+	VerifiedIdentity       VerifiedIdentityProvider
+	HTTPClient             *http.Client
+	RuntimePolicy          RuntimePolicy
+	ClosureVerifier        ClosureVerifier
+	ReviewRecoveryVerifier ClosureVerifier
+	RecoveryVerifier       RecoveryVerifier
+	Warehouse              WarehouseAdapter
 	// OnCredentialCleanupFailure is configured before serving; it receives only the server request ID.
 	OnCredentialCleanupFailure func(requestID string)
 	OnLoginDiagnostic          func(requestID string, detail logging.LoginDetail)

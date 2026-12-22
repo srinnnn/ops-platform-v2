@@ -55,6 +55,20 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	if basePlatformDelivery && !a.admittedReviewRequest(tx, b.Envelope, p.EmployeeID) || !basePlatformDelivery && (brand != bioreToolkitBrand || app != "p4-biore-review") {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
+	if mapString(b.Envelope, "task_type") == browserReviewType {
+		s := workspaceScope{module: "P4", brand: brand, app: app, service: a.Config.SharedWorkload.ServiceID}
+		row, err := findWorkspace(lock(tx), s, task)
+		if err != nil {
+			return nil, err
+		}
+		due, err := releasedScheduleDue([]byte(row.Summary))
+		if err != nil || due == nil || !due.Equal(b.DueAt) {
+			return nil, fail("REVIEW_SCHEDULE_CONFLICT", 409)
+		}
+		if err := checkBrowserSetupDigest(row.Payload, b.Envelope); err != nil {
+			return nil, err
+		}
+	}
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task}
 	bound, err := a.activeReviewBinding(tx, scope)
 	if err != nil {
@@ -81,7 +95,7 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	if !b.DueAt.After(now()) || !bound.ExpiresAt.After(b.DueAt) {
 		return nil, fail("REVIEW_SCHEDULE_OUTSIDE_BINDING", 422)
 	}
-	expiry, err := parseEnvelope(b.Envelope, "EXECUTION_REQUEST")
+	expiry, err := parseEnvelope(dispatchEnvelope(b.Envelope), "EXECUTION_REQUEST")
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +110,12 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 	row := reviewSchedule{ID: newID(), EmployeeID: p.EmployeeID, TaskID: task, BrandID: brand, ApplicationID: app, BindingRevision: bound.Revision, DueAt: b.DueAt.UTC(), Status: "SCHEDULED", ExecutionID: exID, RequestHash: hash}
 	if err := tx.Create(&row).Error; err != nil {
 		return nil, err
+	}
+	// Scheduled reminders must see the schedule to suppress immediate delivery.
+	if raw, present := b.Envelope["browser_setup"]; present {
+		if err := a.saveBrowserSetup(tx, p, exID, raw); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.queueReviewAdvance(tx, row); err != nil {
 		return nil, err
@@ -247,6 +267,10 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 						_, bound, e := a.serviceExecutionWorkspace(tx, s, row.TaskID)
 						err = e
 						if err == nil && bound.ExecutionID != ex.ID {
+							err = fail("PERMISSION_DENIED", 403)
+						}
+					} else if ex.Kind == browserReviewKind {
+						if !a.releasedReviewRequest(tx, ex.Envelope, ex.EmployeeID) || mapString(ex.Envelope, "task_type") != browserReviewType {
 							err = fail("PERMISSION_DENIED", 403)
 						}
 					} else if !a.admittedReviewExecution(tx, ex) {

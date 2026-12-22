@@ -101,7 +101,7 @@ def test_inspection_filters_and_additive_preview_use_original_rules(api, brand, 
     assert inspected['sheets'][1]['price_flag_options'] == [
         {'value': 'OTHER', 'count': 1}, {'value': 'RL', 'count': 3}]
     assert inspected['sheets'][2] == dict(name='invalid', valid=False, fields={},
-        error='表头 brand 必须且只能出现一次（Brand / Price Flag / 商品编号）', headers=[],
+        error='表头 Brand 必须且只能出现一次', headers=[],
         estimated_rows=None, price_flag_options=[])
     values = post(client, 'workbook-filter-values', dict(sheet_name='current', column_index=3), brand)
     assert values.status_code == 200, values.text
@@ -339,6 +339,116 @@ def stored_api(api, monkeypatch):
 def create_stored(client, content, key='prepare-one'):
     return client.post(PREFIX+'workbook-preparations', params=scope(),
         headers={**WRITE, 'Idempotency-Key':key}, files={'file':('original.xlsx',content)},data={'selection':'{}'})
+
+
+@pytest.mark.parametrize('line', [1, 2, 3, 5, 21])
+def test_header_change_reuses_original_and_binds_preview(stored_api, line):
+    client, _, workspace, files = stored_api
+    book = Workbook()
+    sheet = book.active
+    for _ in range(line - 1):
+        sheet.append(['标题'])
+    sheet.append(['Brand', '商品编号', 'Price Flag-12.17', 'RP/RL'])
+    sheet.append(['ANF', '0001', 'RL', 'RP'])
+    sheet.append(['ANF', '0002', 'RP', 'RL'])
+    content = BytesIO()
+    book.save(content)
+    raw = content.getvalue()
+    initial = create_stored(client, raw).json()
+    tid = initial['preparation']['task_id']
+    assert initial['sheets'][0]['valid'] == (line <= 20)
+
+    def query(operation, selection, **options):
+        return client.post(PREFIX+'workbook-'+operation, params=scope(), headers=WRITE,
+                           json=dict(preparation_id=tid, selection=selection, **options))
+
+    assert query('inspections', {}, header_row=line+1).json()['sheets'][0]['valid'] is False
+    inspected = query('inspections', {}, header_row=line).json()
+    assert inspected['header_row'] == inspected['sheets'][0]['header_row'] == line
+    assert inspected['standard_sha256'] == sha256(raw).hexdigest()
+    assert not workspace.state.get(tid).get('_preparation_results')
+    selected = dict(sheets=[sheet.title], filters=[])
+    column = dict(sheet_name=sheet.title, column_index=3)
+    assert query('filter-values', column, header_row=line).json()['values'] == [dict(key='s:RP', label='RP', count=1)]
+    preview = query('previews', selected, header_row=line).json()
+    assert preview['header_row'] == line and preview['sheets'][0]['unique_count'] == 1
+    assert query('filter-values', column, header_row=line+1).status_code == 422
+    assert query('previews', selected, header_row=line+1).status_code == 422
+    if line <= 20:
+        auto = query('previews', selected).json()
+        assert auto['sheets'] == preview['sheets'] and auto['preview_sha256'] != preview['preview_sha256']
+    else:
+        assert query('previews', selected).status_code == 422
+    body = dict(parameters=dict(**selected, activity_id='P1', product_source='DATA_QUERY'),
+                preview_sha256=preview['preview_sha256'])
+    frozen = client.post(PREFIX+'workbook-preparations/'+tid+'/freeze', params=scope(),
+                         headers={**WRITE, 'Idempotency-Key':'prepare-one'}, json=body)
+    assert frozen.status_code == 200, frozen.text
+    assert query('inspections', {}, header_row=line).status_code == 409
+    assert files.uploads == 1 and list(files.data.values()) == [raw]
+    assert workspace.state.get(tid)['_prepared_input']['sheets'][0]['codes'] == ['0001']
+
+
+def test_unusable_price_cells_do_not_prevent_header_correction(stored_api):
+    from datetime import time
+    client, _, _, files = stored_api
+    book = Workbook()
+    header = ['Brand', '商品编号', 'Price Flag']
+    for row in (header, ['ANF','bad',time(8,30)], header, ['ANF','0001','RL']):
+        book.active.append(row)
+    good = book.create_sheet('good')
+    good.append(header)
+    good.append(['ANF','0002','RL'])
+    content = BytesIO()
+    book.save(content)
+    initial = create_stored(client, content.getvalue()).json()
+    tid = initial['preparation']['task_id']
+    assert [s['valid'] for s in initial['sheets']] == [True, True]
+    assert initial['sheets'][0]['price_flag_options'] == [dict(value='RL', count=1)]
+    result = client.post(PREFIX+'workbook-inspections', params=scope(), headers=WRITE,
+                         json=dict(preparation_id=tid, selection={}, header_row=3)).json()
+    assert result['sheets'][0]['price_flag_options'] == [dict(value='RL', count=1)]
+    assert files.uploads == 1
+
+
+def test_header_must_be_strict_and_existing_draft_owned(stored_api):
+    client, _, _, files = stored_api
+    tid = create_stored(client, workbook()).json()['preparation']['task_id']
+    for value in (True, 0, -1, None, '3', 1.5, 1048577):
+        for route in ('inspections', 'filter-values', 'previews'):
+            assert client.post(PREFIX+'workbook-'+route, params=scope(), headers=WRITE,
+                json=dict(preparation_id=tid, selection={}, header_row=value)).status_code == 422
+    client.cookies.set(SESSION, 'employee-two')
+    assert client.post(PREFIX+'workbook-inspections', params=scope(), headers=WRITE,
+        json=dict(preparation_id=tid, selection={}, header_row=1)).status_code == 404
+    assert files.reads == 0
+
+
+def test_large_original_read_view_never_opens_cache_parts(stored_api, monkeypatch):
+    from zipfile import ZipFile, ZIP_DEFLATED
+    client, _, _, files = stored_api
+    content = BytesIO(workbook())
+    caches = ('xl/externalLinks/externalLink1.xml', 'xl/pivotCache/pivotCacheRecords2.xml')
+    with ZipFile(content, 'a', ZIP_DEFLATED) as archive:
+        limit = sum(info.file_size for info in archive.infolist())
+        for name in caches:
+            archive.writestr(name, b'x'*2048)
+    monkeypatch.setattr(anf_preparation, 'AF_HCO_SOURCE_EXPANDED_BYTES', limit)
+    monkeypatch.setattr(anf_preparation, 'original_file_limit', lambda scope: 20*1024**2)
+    original_open = ZipFile.open
+    def guard(self, name, *args, **kwargs):
+        assert getattr(name, 'filename', name) not in caches
+        return original_open(self, name, *args, **kwargs)
+    monkeypatch.setattr(ZipFile, 'open', guard)
+    raw = content.getvalue()
+    response = create_stored(client, raw)
+    assert response.status_code == 200 and response.json()['standard_sha256'] == sha256(raw).hexdigest()
+    assert files.uploads == 1 and list(files.data.values()) == [raw]
+    with ZipFile(content, 'a', ZIP_DEFLATED) as archive:
+        archive.writestr('xl/pivotCache/pivotCacheRecordsX.xml', b'x')
+    assert create_stored(client, content.getvalue(), 'over').status_code == 413
+    assert files.uploads == 1
+
 
 def test_stored_single_archive_freeze_and_recovery(stored_api, monkeypatch):
     client, _, workspace, files = stored_api
@@ -665,6 +775,34 @@ BROWSER_SCOPES = [
 COMPARISONS = PREFIX + 'browser-comparisons'
 
 
+@pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
+@pytest.mark.parametrize('flags,period', [([], ''), (['RL'], '12.18-12.20')])
+def test_browser_only_scope_is_not_silently_sent_to_an_old_worker(stored_api, flags, period):
+    client, _, workspace, files = stored_api
+    book = Workbook()
+    book.active.append(['Brand', '商品编号', 'Price Flag', '生效时间'])
+    book.active.append(['ANF', 'KIC_A', 'RL', period])
+    content = BytesIO()
+    book.save(content)
+    params = {k: BROWSER_SCOPES[0][k] for k in ('brand_id','application_id','shop_id')}
+    initial = client.post(PREFIX+'workbook-preparations', params=params, headers={**WRITE,'Idempotency-Key':'prepare-one'},
+                          files={'file':('input.xlsx',content.getvalue())},data={'selection':'{}'}).json()
+    tid = initial['preparation']['task_id']
+    sheet = initial['sheets'][0]['name']
+    selected = dict(sheets=[sheet], filters=[dict(sheet_name=sheet, price_flags=flags, columns=[])])
+    preview = client.post(PREFIX+'workbook-previews', params=params, headers=WRITE,
+        json=dict(preparation_id=tid, selection=selected)).json()
+    body = dict(parameters=dict(**selected, activity_id='P1', product_source='DATA_QUERY'),
+                preview_sha256=preview['preview_sha256'])
+    url = PREFIX+'workbook-preparations/'+tid+'/freeze'
+    headers = {**WRITE, 'Idempotency-Key':'prepare-one'}
+    denied = client.post(url, params=params, headers=headers, json=body)
+    assert denied.status_code == 422 and '浏览器插件' in denied.json()['detail']['message']
+    assert workspace.state.get(tid)['preparation_state'] == 'DRAFT'
+    frozen = client.post(url, params=params, headers=headers, json=dict(body,execution_device='browser'))
+    assert frozen.status_code == 200 and files.uploads == 1
+
+
 def browser_request(client, brand='ANF', baseline=None):
     params = {k: v for row in BROWSER_SCOPES if row['brand'] == brand
               for k, v in row.items() if k in ('brand_id', 'application_id', 'shop_id')}
@@ -942,6 +1080,7 @@ class TestBrowserJobs:
         assert done['status'] == 'COMPLETED' and done['total'] == done['read'] == 3
         review = done['result']['review']
         assert review['activity'] == target and review['label_validity'] == 'UNCONFIRMED'
+        assert 'duplicate_check' not in review
         overlap, = review['overlaps']
         assert overlap['same_label'] and overlap['shared_count'] == 1
         assert overlap['rule_status'] == 'REVIEW_REQUIRED' and 'codes' not in overlap
@@ -1171,3 +1310,314 @@ class TestBrowserJobs:
         pages['42']['next_cursor'] = None
         task['summary']['employee_id'] = 'different'
         assert job_get(client, params).status_code == 503
+
+
+@pytest.mark.parametrize('api', [BROWSER_SCOPES], indirect=True)
+class TestFormalBrowserJobs:
+    def freeze(self, client, brand='ANF'):
+        params, binding = browser_request(client, brand)
+        capture = binding.pop('capture')
+        capture['first_codes'][1] = capture['pages'][0]['codes'][1] = 'OTHER'
+        tid = binding['preparation_id']
+        body = dict(parameters=dict(activity_id=binding['activity_id'], sheets=['current'], filters=[]),
+                    preview_sha256=binding['preview_sha256'])
+
+        def freeze(**extra):
+            return client.post(PREFIX+'workbook-preparations/'+tid+'/freeze', params=params,
+                               headers={**WRITE, 'Idempotency-Key': 'draft'}, json={**body, **extra})
+
+        assert freeze(execution_device='invalid').status_code == 422
+        result = freeze(execution_device='browser')
+        assert result.status_code == 200, result.text
+        assert result.json()['execution_device'] == 'browser'
+        assert freeze().status_code == 409
+        assert freeze(execution_device='browser').json() == result.json()
+        return params, binding, capture
+
+    @pytest.mark.parametrize('route', ['dispatch', 'schedule'])
+    @pytest.mark.parametrize('brand,notification', [
+        ('ANF', None),
+        ('HCO', dict(enabled=True, kind='person', recipient_id='496682c5-5ba0-4016-8bc8-710569041bb4', include_result=True)),
+    ])
+    def test_browser_setup_registers_only_after_confirmation(self, json_core_stored_api, monkeypatch, route, brand, notification):
+        from datetime import datetime, timedelta, timezone
+
+        client, workspace, _, rows, *_ = json_core_stored_api
+        params, binding, _ = self.freeze(client, brand)
+        tid = binding['preparation_id']
+        key = params['brand_id'], tid
+        original = deepcopy(rows[key]['payload']['task'])
+        path = '/api/p4/v1/tasks/' + tid
+        setup = dict(display_name='活动复查', notification=notification)
+        scheduled = route == 'schedule'
+        due = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=1)
+        options = {'due_at': due.isoformat()} if scheduled else {}
+        form = dict(**options, browser_setup=setup)
+        execution = dict(task_id=tid, execution_id='exec', source_application='ops-p4-review', dispatch_state='QUEUED')
+        plan = dict(task_id=tid, execution_id='exec', schedule_id='sched', due_at=due.isoformat(), status='SCHEDULED',
+                    brand_id=params['brand_id'], application_id=APP)
+        posts, saved = [], {}
+
+        def core(request):
+            resource = request.url.path.split('/automation/')[-1]
+            if request.method == 'GET':
+                if resource == 'my-review-schedules':
+                    return httpx.Response(200, json={'items': [plan] if scheduled and saved else []})
+                assert resource == 'my-review-executions/' + tid
+                if not saved:
+                    return httpx.Response(404, json={'error': {'code': 'RESOURCE_NOT_FOUND'}})
+                return httpx.Response(200, json=execution)
+            assert request.method == 'POST'
+            assert resource == ('my-review-schedules' if scheduled else 'my-review-executions')
+            body = json.loads(request.content)
+            envelope = body['envelope'] if scheduled else body
+            assert envelope['task_type'] == 'review_browser' and envelope['browser_setup'] == setup
+            assert envelope['task_id'] == envelope['payload_ref'] == envelope['idempotency_key'] == tid
+            assert envelope['brand_id'] == params['brand_id'] and envelope['application_id'] == APP
+            posts.append(body)
+            if len(posts) == 1 and notification is not None:
+                return httpx.Response(503, json={'error': {'code': 'SAVE_FAILED'}})
+            assert saved.setdefault(envelope['idempotency_key'], body) == body
+            if len(posts) == 1:
+                raise httpx.ReadTimeout('lost receipt')
+            return httpx.Response(200, json=plan if scheduled else execution)
+
+        devices = workspace.authority.devices(params['brand_id'], APP)
+        devices.transport = httpx.MockTransport(core)
+        monkeypatch.setattr(workspace.authority, 'devices', lambda *_: devices)
+
+        def submit(body):
+            return client.post(path + '/' + route, headers=WRITE, json=body)
+
+        worker = dict(binding, claim_id='d'*32)
+        assert submit(options or None).json()['detail'] == 'BROWSER_SETUP_REQUIRED'
+        assert not posts
+        assert client.get(path, params={'check_browser_setup':1}).json()['browser_handoff'] == 'unsubmitted'
+        assert submit(form).status_code == 503
+        pending = rows[key]['payload']['task']
+        assert not pending.get('execution_id') and not pending.get('_browser_job')
+        observed = client.get(path).json()
+        assert observed['browser_handoff'] == 'pending'
+        if saved and scheduled:
+            assert observed['execution_id'] == 'exec' and observed['schedule_id'] == 'sched'
+        # A deadline alone is insufficient. An authorized 404 or a matching
+        # expired execution permits local archival but never a second dispatch.
+        with monkeypatch.context() as late:
+            late.setattr(anf_preparation, 'time', lambda: due.timestamp() + 7201)
+            assert submit(form).status_code == 409 and len(posts) == 1
+            if saved:
+                assert client.get(path).json()['browser_handoff'] == 'pending'
+                late.setitem(execution, 'dispatch_state', 'EXPIRED')
+            assert client.get(path).json()['browser_handoff'] == 'expired'
+        assert job_get(client, params).json()['jobs'] == []
+        assert job_post(client, params, 'claim', worker).status_code == 409
+        assert job_post(client, params, 'register', dict(preparation_id=tid, execution_id='exec',
+                                                        task_name=setup['display_name'])).status_code == 409
+        for expected_writes in (1, 2):
+            assert submit(options or None).status_code == 409
+            assert submit(dict(form, browser_setup=dict(setup, display_name='另一个任务'))).status_code == 409
+            changed = None if notification else dict(enabled=True, kind='person', recipient_id='other')
+            assert submit(dict(form, browser_setup=dict(setup, notification=changed))).status_code == 409
+            assert len(posts) == expected_writes
+            result = submit(form)
+            assert result.status_code == 200, result.text
+            task = result.json()
+            assert task['browser_handoff'] == 'registered' and task['execution_id'] == 'exec' and task['task_id'] == tid
+            assert not {'_browser_setup_digest', '_browser_job', 'browser_setup'} & task.keys()
+
+        assert posts == [posts[0]] * 2 and list(saved) == [tid] and list(rows) == [key]
+        current = rows[key]['payload']['task']
+        for field in ('parameters', 'standard_sha256', '_preparation_results', '_freeze_sha256', 'employee_id'):
+            assert current[field] == original[field]
+        job, = job_get(client, params).json()['jobs']
+        assert all(job[k] == v for k, v in binding.items())
+        assert job['task_name'] == setup['display_name'] and job['status'] == 'QUEUED'
+        if scheduled:
+            monkeypatch.setattr(anf_preparation, 'time', lambda: due.timestamp() - 1)
+            for status in ('SCHEDULED', 'DISPATCHED'):
+                plan['status'] = status
+                assert job_post(client, params, 'claim', worker).status_code == 409
+            monkeypatch.setattr(anf_preparation, 'time', due.timestamp)
+        claimed = job_post(client, params, 'claim', worker)
+        assert claimed.status_code == 200 and claimed.json()['status'] == 'RUNNING'
+        assert submit(form).status_code == 200
+        assert job_get(client, params, tid).json()['status'] == 'RUNNING'
+        assert len(posts) == 2 and list(rows) == [key]
+
+    @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
+    def test_scan_is_bound_to_authorized_shop_and_original_result(self, json_core_stored_api, brand, monkeypatch):
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)
+        client, workspace, _, rows, _, _ = json_core_stored_api
+        params, binding, capture = self.freeze(client, brand)
+        tid = binding['preparation_id']
+        workspace.state.mutate(tid, lambda current: current.update(
+            execution_id='exec', state='QUEUED', dispatch_issued_at='2026-12-17T00:00:00Z'))
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='同期活动复查')
+        job_post(client, params, 'register', registration).raise_for_status()
+        worker = dict(**binding, claim_id='a'*32)
+        job_post(client, params, 'claim', worker).raise_for_status()
+
+        target = dict(id=binding['activity_id'], start='2028-12-01 00:00:00', end='2028-12-31 23:59:59',
+                      label='示例', sharable=True, shareType='PRICE', kind=2, all_products=False)
+        peer = dict(target, id='P2', start=target['end'], end='2029-01-01 00:00:00', codes=['EXTRA', 'OTHER'])
+        row = dict(id=target['id'], shop=params['shop_id'], sub_type='ITEM_ACTIVITY',
+                   start=target['start'], end=target['end'], kind=2, status=2, final_status=2)
+        scan = [row, dict(row, id='P2', start=peer['start'], end=peer['end']), dict(row, id='P3', kind=None)]
+        evidence = dict(target=target, peers=[peer], scan=scan, list_total=3, elapsed_ms=123)
+
+        def finish(**updates):
+            return job_post(client, params, 'finish', worker, capture=dict(capture, evidence=evidence | updates))
+
+        before = deepcopy(rows)
+        other = 'ANF0S01' if brand == 'HCO' else 'HCO0S01'
+        assert finish(checked_at='2028-10-15 13:45:00').status_code == 409
+        assert finish(checked_at='2025-10-15 13:45:00').status_code == 409
+        assert finish(scan=[dict(r, shop=other) for r in scan]).status_code == 409
+        assert finish(scan=[row, scan[1], dict(scan[2], shop=other)]).status_code == 422
+        assert finish(duplicate_check={'matches': [], 'pending_ids': []}).status_code == 422
+        assert finish(scan=scan[:-1]).status_code == 422
+        with monkeypatch.context() as limit:
+            limit.setattr(anf_preparation, 'MAX_PREPARATION_BYTES', 8)
+            limit.setattr(anf_preparation, 'evaluate_evidence', lambda *args: pytest.fail('expanded oversized result'))
+            storewide = {k: v for k, v in peer.items() if k != 'codes'} | dict(all_products=True)
+            assert finish(peers=[storewide]).status_code == 413
+        assert rows == before
+
+        result = finish()
+        assert result.status_code == 200, result.text
+        done = result.json()
+        assert done['status'] == 'COMPLETED' and done['result']['sheets'][0]['status'] == 'MISMATCH'
+        assert rows[params['brand_id'], tid]['summary']['state'] == 'INCOMPLETE'
+        assert done['result']['review']['duplicate_check'] == {
+            'matches': [dict(id='P2', start=target['end'], end=target['end'], codes=['OTHER', 'EXTRA'])],
+            'pending_ids': ['P3'],
+        }
+        saved = deepcopy(rows)
+        assert finish().json() == done
+        assert finish(scan=[row, scan[1], dict(scan[2], kind=3)]).status_code == 409
+        assert job_get(client, params, tid).json() == done and rows == saved
+
+    @pytest.mark.parametrize('brand', ['ANF','HCO'])
+    def test_register_after_dispatch(self, json_core_stored_api, brand, monkeypatch):
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)
+        client, workspace, _, rows, _, _ = json_core_stored_api
+        params, binding, capture = self.freeze(client, brand)
+        tid = binding['preparation_id']
+        recorded = rows[params['brand_id'], tid]
+        assert recorded['summary']['execution_device'] == 'browser'
+        assert list(recorded['payload']['task']['_preparation_results']) == [binding['preview_sha256']]
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='正式复查')
+        assert job_post(client, params, 'register', registration).status_code == 409
+        assert job_post(client, params, 'create', binding, task_name='草稿').status_code == 409
+        task = workspace.state.mutate(tid, lambda c:c.update(execution_id='exec',state='QUEUED',
+                                                              dispatch_issued_at='2026-12-17T00:00:00Z'))
+        devices = workspace.authority.devices(params['brand_id'], APP)
+        from unittest.mock import MagicMock, patch
+        gateway = MagicMock()
+        gateway.get.return_value.status_code = 404
+        gateway.post.return_value.json.return_value = dict(
+            task_id=tid, execution_id='exec', source_application='ops-p4-review', dispatch_state='QUEUED')
+        with patch.object(devices, 'session') as session:
+            session.return_value.__enter__.return_value = gateway
+            assert devices.dispatch(None, task) == 'exec'
+        gateway.post.assert_called_once_with('my-review-executions', json=devices.envelope(task))
+        assert gateway.post.call_args.kwargs['json']['task_type'] == 'review_browser'
+        assert job_post(client, params, 'register', registration, execution_id='other').status_code == 409
+        created = job_post(client, params, 'register', registration)
+        assert created.status_code == 200, created.text
+        assert created.json()['execution_id'] == 'exec'
+        assert job_post(client, params, 'register', registration).json() == created.json()
+        assert job_post(client, params, 'register', registration, task_name='改名').status_code == 409
+        assert job_get(client, params).json()['jobs'] == [created.json()]
+        def assert_state(expected):
+            row = rows[params['brand_id'], tid]
+            assert row['summary']['state'] == row['payload']['task']['state'] == expected
+            assert client.get('/api/p4/v1/tasks/'+tid).json()['state'] == expected
+
+        worker = {**binding, 'claim_id':'e'*32}
+        assert_state('QUEUED')
+        assert job_post(client, params, 'claim', worker).json()['status'] == 'RUNNING'
+        assert_state('RUNNING')
+        assert job_post(client, params, 'progress', worker, stage='LOGIN_REQUIRED').status_code == 200
+        assert_state('WAITING_FOR_USER')
+        assert job_post(client, params, 'progress', worker, stage='READ').status_code == 200
+        assert_state('RUNNING')
+        result = job_post(client, params, 'finish', worker, capture=capture)
+        assert_state('INCOMPLETE')
+        assert result.status_code == 200, result.text
+        assert result.json()['status'] == 'COMPLETED'
+        assert job_get(client, params, tid).json() == result.json()
+        assert job_post(client, params, 'resume', binding).status_code == 409
+        assert job_post(client, params, 'register', registration).json() == result.json()
+        assert len(rows) == 1
+
+    def test_cancel_dispatched_before_claim(self, json_core_stored_api, monkeypatch):
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 1797465601)
+        client, workspace, _, rows, *_ = json_core_stored_api
+        params, binding, _ = self.freeze(client)
+        tid = binding['preparation_id']
+        workspace.state.mutate(tid, lambda c: c.update(execution_id='exec', state='QUEUED',
+            dispatch_issued_at='2026-12-17T00:00:00Z'))
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='正式复查')
+        assert job_post(client, params, 'register', registration).status_code == 200
+        for _ in range(2):
+            result = job_post(client, params, 'cancel', binding)
+            assert result.status_code == 200 and result.json()['status'] == 'CANCELLED'
+        assert rows[params['brand_id'], tid]['summary']['state'] == 'CANCELLED'
+        assert job_post(client, params, 'claim', binding, claim_id='e'*32).status_code == 409
+
+    @pytest.mark.parametrize('action,expected', [('fail','FAILED'), ('finish','INCOMPLETE'), ('cancel','CANCELLED')])
+    def test_schedule_requires_live_dispatch(self, json_core_stored_api, monkeypatch, action, expected):
+        client, workspace, _, rows, *_ = json_core_stored_api
+        params, binding, capture = self.freeze(client)
+        tid = binding['preparation_id']
+        due = '2035-01-01T00:00:00Z'
+        monkeypatch.setattr(anf_preparation,'time',lambda: 2051222400 - 3600)
+        receipt = dict(task_id=tid, execution_id='exec', brand_id=params['brand_id'], application_id=APP,
+                       schedule_id='sched', due_at=due, status='SCHEDULED')
+        workspace.state.mutate(tid,lambda c:c.update(state='SCHEDULED', execution_id='exec',
+            scheduled_for=due, schedule_id='sched', schedule_status='SCHEDULED',dispatch_issued_at='2026-12-17T00:00:00Z'))
+        def core(request):
+            if request.url.path.endswith('/my-review-schedules'):
+                return httpx.Response(200,json={'items':[receipt]})
+            assert request.url.path.endswith('/my-review-executions/'+tid)
+            return httpx.Response(200,json=dict(task_id=tid,execution_id='exec',source_application='ops-p4-review',
+                                                dispatch_state='QUEUED'))
+        devices = workspace.authority.devices(params['brand_id'], APP)
+        devices.transport = httpx.MockTransport(core)
+        monkeypatch.setattr(workspace.authority, 'devices', lambda *_: devices)
+        registration = dict(preparation_id=tid, execution_id='exec', task_name='定时复查')
+        created = job_post(client, params, 'register', registration)
+        assert created.status_code == 200, created.text
+        assert created.json()['scheduled_for'] == due
+        assert job_post(client, params, 'cancel', binding).status_code == 409
+        worker = {**binding,'claim_id':'e'*32}
+        for state,status in [('SCHEDULED','QUEUED'),('BLOCKED','FAILED'),('CANCELLED','CANCELLED'),('DISPATCHED','QUEUED')]:
+            receipt['status'] = state
+            assert job_get(client,params).json()['jobs'][0]['status'] == status
+            assert job_get(client,params,tid).json()['status'] == status
+            assert job_post(client,params,'claim',worker).status_code == 409
+        monkeypatch.setattr(anf_preparation, 'time', lambda: 2051222400 + 7201)
+        for state, status in [('CANCELLED', 'CANCELLED'), ('DISPATCHED', 'FAILED')]:
+            receipt['status'] = state
+            for view in (job_get(client, params).json()['jobs'][0], job_get(client, params, tid).json()):
+                assert view['status'] == view['stage'] == status
+            assert job_post(client, params, 'claim', worker).status_code == 409
+        monkeypatch.setattr(anf_preparation,'time',lambda:2051222401)
+        receipt['status']='SCHEDULED'
+        assert job_post(client,params,'claim',worker).status_code == 409
+        receipt['status']='DISPATCHED'
+        assert 'scheduled_for' not in job_get(client,params).json()['jobs'][0]
+        assert job_post(client,params,'claim',worker).json()['status'] == 'RUNNING'
+        def assert_projection(state):
+            summary = rows[params['brand_id'], tid]['summary']
+            assert summary['state'] == state and summary['schedule_status'] == 'DISPATCHED'
+            assert client.get('/api/p4/v1/tasks/'+tid).json()['state'] == state
+            query = {'brand_id':params['brand_id'], 'application_id':APP}
+            assert client.get('/api/p4/v1/tasks',params=query).json()['items'][0]['state'] == state
+
+        assert_projection('RUNNING')
+        payload = {'cancel':binding, 'finish':{**worker,'capture':capture}, 'fail':{**worker,'stage':'FAILED'}}
+        assert job_post(client,params,action,payload[action]).status_code == 200
+        assert_projection(expected)
+        assert job_post(client,params,'resume',binding).status_code == 409

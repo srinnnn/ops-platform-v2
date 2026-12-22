@@ -51,9 +51,9 @@ async function prepare(plannedTime:string|null=null){
   Object.defineProperty(file,'arrayBuffer',{value:async()=>new TextEncoder().encode('synthetic').buffer});
   fireEvent.change(screen.getByLabelText('目标价表'),{target:{files:[file]}});
   fireEvent.click(screen.getByRole('button',{name:'预览表头'}));
-  await screen.findByText('确认字段映射');
-  fireEvent.change(screen.getByLabelText('编码列序号'),{target:{value:'1'}});
-  fireEvent.change(screen.getByLabelText('目标价列序号'),{target:{value:'2'}});
+  await screen.findByText('确认商品编码和目标价');
+  fireEvent.change(screen.getByLabelText('编码列'),{target:{value:'1'}});
+  fireEvent.change(screen.getByLabelText('目标价列'),{target:{value:'2'}});
   return {done,form:screen.getByRole('button',{name:'发起价格核验'}).closest('form')!};
 }
 const launch=()=>screen.queryByRole('link',{name:'打开员工端采集价格'});

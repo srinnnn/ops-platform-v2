@@ -41,14 +41,16 @@ type auditSummaryCoverage struct {
 }
 
 type auditSummaryResponse struct {
-	Date        string               `json:"date"`
-	Timezone    string               `json:"timezone"`
-	WindowStart time.Time            `json:"window_start"`
-	WindowEnd   time.Time            `json:"window_end"`
-	AsOf        time.Time            `json:"as_of"`
-	Coverage    auditSummaryCoverage `json:"coverage"`
-	Totals      auditSummaryCounts   `json:"totals"`
-	Hourly      []auditSummaryHour   `json:"hourly"`
+	Date              string                    `json:"date"`
+	Timezone          string                    `json:"timezone"`
+	WindowStart       time.Time                 `json:"window_start"`
+	WindowEnd         time.Time                 `json:"window_end"`
+	AsOf              time.Time                 `json:"as_of"`
+	Coverage          auditSummaryCoverage      `json:"coverage"`
+	Totals            auditSummaryCounts        `json:"totals"`
+	Hourly            []auditSummaryHour        `json:"hourly"`
+	UnknownOperations *unknownOperationSnapshot `json:"unknown_operations,omitempty"`
+	AccessDenials     *runtimeAccessDenials     `json:"access_denials,omitempty"`
 }
 
 type auditCountRow struct {
@@ -104,6 +106,7 @@ func (a *App) readAuditSummary(db *gorm.DB, r *http.Request, principal Principal
 		opts = nil // SQLite is an isolated component adapter.
 	}
 	var response auditSummaryResponse
+	var observationFilters auditEventFilters
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// This actual table read establishes the snapshot on InnoDB and PostgreSQL.
 		if err := requireAdmin(tx, principal); err != nil {
@@ -120,15 +123,26 @@ func (a *App) readAuditSummary(db *gorm.DB, r *http.Request, principal Principal
 		if err != nil {
 			return err
 		}
+		observationFilters = filters
 		asOf, err := auditSnapshotTime(tx)
 		if err != nil {
 			return err
 		}
 		response, err = queryAuditSummary(tx, filters, query.Get("date"), asOf, a.Config.AuditDashboard.VerifiedBusinessActors, r.Header.Get("X-Ops-Audit-Metrics") == "management")
+		if err == nil && r.Header.Get("X-Ops-Audit-Metrics") == "management" {
+			snapshot, e := a.currentUnknownOperations(tx, filters)
+			if e != nil {
+				return e
+			}
+			response.UnknownOperations = &snapshot
+		}
 		return err
 	}, opts)
 	if err != nil {
 		return nil, err
+	}
+	if r.Header.Get("X-Ops-Audit-Metrics") == "management" {
+		response.AccessDenials = a.readAccessDenials(ctx, response.Date, observationFilters)
 	}
 	return response, nil
 }

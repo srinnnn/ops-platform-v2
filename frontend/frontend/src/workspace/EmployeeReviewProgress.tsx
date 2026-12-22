@@ -3,20 +3,25 @@ import {Link,useSearchParams} from 'react-router-dom';
 import {ApiError} from '../api/core';
 import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
 import ReviewRecovery from './ReviewRecovery';
-import {startNotice} from './reviewStartStatus';
 import {CollectionDetail} from './AnfReviewCollectionDetail';
+import {startNotice} from './reviewStartStatus';
+import {useBrowserRegistration,type Registration} from './useBrowserRegistration';
 import './employee-review-progress.css';
 
 type Props={actorId:string;brandId:string;taskId:string;expires?:number};
 const terminal=new Set(['COMPLETED','CANCELLED','FAILED','INCOMPLETE','BLOCKED']);
-// expires on the manual confirmation is the deadline to redeem the challenge.
-// Once redeemed, Core's current approval takes precedence over that deadline.
-const unconfirmed=(task:ReviewCollection,expired:boolean)=>task.state==='QUEUED' && expired && (!task.start_status || task.start_status==='MANUAL');
-const loginStopped=(task:ReviewCollection)=>task.state==='AUTH_EXPIRED' && task.collection.state!=='WAITING_LOGIN';
+// The manual redemption deadline does not end an already approved execution.
+function needsAttention(task:ReviewCollection,expired:boolean) {
+  if(task.execution_device==='browser')return false;
+  if(task.start_status==='EXPIRED')return true;
+  if(task.collection.state==='WAITING_LOGIN')return false;
+  return task.state==='AUTH_EXPIRED' ||
+    (task.state==='QUEUED' && expired && (!task.start_status || task.start_status==='MANUAL'));
+}
 const count=(value:number|null,total:number|null)=>value===null?'':' · '+value+(total===null?'':' / '+total);
-export function reviewStep(task:ReviewCollection,expired:boolean) {
+export function reviewStep(task:ReviewCollection,expired:boolean,registration?:Registration) {
   const facts=task.collection;
-  const notice=startNotice(task);
+  const notice=startNotice(task,registration);
   if(notice)return notice;
   switch(task.state){
     case 'COMPLETED': return task.review_outcome==='PASS'?'复查通过':task.review_outcome==='FAIL'?'复查完成，发现差异或冲突':'执行完成，结论待核实';
@@ -66,8 +71,7 @@ export function EmployeeReviewProgress({actorId,brandId,taskId,expires}:Props){
         setTask(value);
         setChecked(Date.now());
         setError('');
-        done=terminal.has(value.state) || loginStopped(value) || value.start_status==='EXPIRED' ||
-          unconfirmed(value,Boolean(expires && expires<=Date.now()));
+        done=terminal.has(value.state) || needsAttention(value,Boolean(expires && expires<=Date.now()));
       }catch(reason){
         if(controller.signal.aborted)return;
         done=true;
@@ -84,14 +88,15 @@ export function EmployeeReviewProgress({actorId,brandId,taskId,expires}:Props){
     return ()=>{controller.abort();window.clearTimeout(timer);document.removeEventListener('visibilitychange',refresh);};
   },[actorId,brandId,taskId,expires,attempt]);
   const expired=Boolean(expires && checked>=expires);
-  const label=error?'进度暂不可用':task?reviewStep(task,expired):'正在核对执行状态…';
+  const registration=useBrowserRegistration(task,actorId);
+  const label=error?'进度暂不可用':task?reviewStep(task,expired,registration):'正在核对执行状态…';
   useEffect(()=>{
     const previous=document.title;
     document.title=label+' · 活动复查';
     return ()=>{document.title=previous;};
   },[label]);
   const finished=task && terminal.has(task.state);
-  const attention=task && (loginStopped(task) || task.start_status==='EXPIRED' || unconfirmed(task,expired));
+  const attention=task && needsAttention(task,expired);
   return <>
     <div className="employee-review-progress">
       <strong role="status">{label}</strong>
@@ -99,7 +104,8 @@ export function EmployeeReviewProgress({actorId,brandId,taskId,expires}:Props){
       {(error || attention) && <button type="button" onClick={()=>{setError('');setTask(undefined);retry(n=>n+1);}}>重新查看进度</button>}
       {task && !finished && !attention && <span>进度自动更新。上次核对 {new Date(checked).toLocaleTimeString('zh-CN')}</span>}
     </div>
-    {task && (finished || attention ? <CollectionDetail task={task} actorId={actorId}/> : <ReviewRecovery task={task}/>)}
+    {task && (finished || attention ? <CollectionDetail task={task} actorId={actorId}/> :
+      task.execution_device!=='browser' && task.employee_id===actorId && <ReviewRecovery task={task}/>)}
   </>;
 }
 

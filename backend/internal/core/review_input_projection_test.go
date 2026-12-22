@@ -38,6 +38,32 @@ func TestReviewInputProjectionPreservesOriginalPlanAndNoInternals(t *testing.T) 
 	}
 }
 
+func TestReviewInputProjectionPriceFlags(t *testing.T) {
+	value, scope := reviewInputFixture(t)
+	parameters := value["parameters"].(map[string]any)
+	baseline := map[string]any{"sheet_name": "baseline", "price_flags": []any{}, "columns": []any{}}
+	parameters["filters"] = append(parameters["filters"].([]any), baseline)
+	project := func() map[string]any {
+		return publicReviewInput(value, true, scope, strings.Repeat("a", 64), releasedReviewContract)
+	}
+	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+		scope.brand = brand
+		if got := project(); string(mustJSON(got)) != string(mustJSON(value)) {
+			t.Fatal("mixed price selections changed", got)
+		}
+	}
+	delete(baseline, "price_flags")
+	if got := project(); got["source_state"] != "UNAVAILABLE" {
+		t.Fatal("missing price_flags accepted", got)
+	}
+	for _, invalid := range []any{nil, []any(nil), "RL", false, []any{nil}, []any{1}, []any{""}, []any{"RL", "RL"}} {
+		baseline["price_flags"] = invalid
+		if got := project(); got["source_state"] != "UNAVAILABLE" {
+			t.Fatal("invalid price_flags accepted", invalid, got)
+		}
+	}
+}
+
 func TestReviewInputProjectionMissingMalformedAndOversize(t *testing.T) {
 	for _, change := range []func(map[string]any){
 		func(v map[string]any) { v["standard_sha256"] = strings.Repeat("b", 64) },
@@ -47,6 +73,7 @@ func TestReviewInputProjectionMissingMalformedAndOversize(t *testing.T) {
 		func(v map[string]any) { v["parameters"].(map[string]any)["activity_id"] = "123" },
 		func(v map[string]any) { v["parameters"].(map[string]any)["baseline_sheet"] = "current" },
 		func(v map[string]any) { v["parameters"].(map[string]any)["sheets"] = []any{"current", "current"} },
+		func(v map[string]any) { v["parameters"].(map[string]any)["sheets"] = []any{} },
 		func(v map[string]any) {
 			v["parameters"].(map[string]any)["filters"].([]any)[0].(map[string]any)["sheet_name"] = "outside"
 		},
@@ -55,6 +82,9 @@ func TestReviewInputProjectionMissingMalformedAndOversize(t *testing.T) {
 		},
 		func(v map[string]any) {
 			v["parameters"].(map[string]any)["filters"].([]any)[0].(map[string]any)["columns"].([]any)[0].(map[string]any)["values"] = []any{"0001"}
+		},
+		func(v map[string]any) {
+			v["parameters"].(map[string]any)["filters"].([]any)[0].(map[string]any)["columns"].([]any)[0].(map[string]any)["values"] = []any{}
 		},
 		func(v map[string]any) {
 			v["parameters"].(map[string]any)["filters"].([]any)[0].(map[string]any)["columns"].([]any)[0].(map[string]any)["values"] = []any{"same", "same"}

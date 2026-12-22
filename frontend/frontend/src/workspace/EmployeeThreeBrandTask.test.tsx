@@ -1,10 +1,14 @@
 import {MemoryRouter} from 'react-router-dom';
 import React from 'react';
-import {cleanup,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
+import {webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
 import {reviewRequest} from './reviewEnrollment';
-import {reviewSettingsConfirmed} from './reviewTaskSubmission';
+import {prepareReviewTask,readReviewSubmission,reviewSettingsConfirmed} from './reviewTaskSubmission';
+import {saveExecutionName} from '../api/executionNames';
+vi.mock('../api/executionNames',async original=>({...await original<typeof import('../api/executionNames')>(),saveExecutionName:vi.fn()}));
 vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:{employee_id:'owner',revision:1}})}));
 vi.mock('./reviewEnrollment',async original=>({...await original<typeof import('./reviewEnrollment')>(),reviewRequest:vi.fn()}));
 vi.mock('./reviewTaskSubmission',async original=>({...await original<typeof import('./reviewTaskSubmission')>(),reviewSettingsConfirmed:vi.fn()}));
@@ -15,7 +19,7 @@ const row={brand_id:'44fb5b8cf9f4700a8ca57bd06605377e',application_id:'p4-columb
 const app={application_id:row.application_id,module_id:'P4',active:true,revision:1,actions:['view','execute','file.upload'],name:'Columbia'};
 const task={...row,employee_id:'owner',shop_id:'synthetic-shop',standard_sha256:'b'.repeat(64),state:'COMPLETED'};
 beforeEach(()=>{localStorage.clear();vi.mocked(reviewRequest).mockResolvedValue(task);vi.mocked(reviewSettingsConfirmed).mockResolvedValue(true);});
-afterEach(()=>{cleanup();vi.resetAllMocks();});
+afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
 it('原任务抽屉按真实execution打开既有三品牌结果组件',async()=>{
   render(<EmployeeTaskDetail row={row} brands={[]} apps={[app]}/>);
   await screen.findByRole('region',{name:'原三品牌结果'});
@@ -29,6 +33,71 @@ it('未确认任务设置可读结果但不给采集执行能力',async()=>{
   vi.mocked(reviewSettingsConfirmed).mockResolvedValue(false);render(<EmployeeTaskDetail row={row} brands={[]} apps={[app]}/>);
   await screen.findByRole('region',{name:'原三品牌结果'});
   expect(child.mock.calls.at(-1)![0].actions).not.toContain('execute');
+});
+it('关闭后重开：原电脑确认不从历史恢复，须明确手动继续，完成后不再展示待办',async()=>{
+  vi.stubGlobal('crypto',webcrypto);
+  vi.stubGlobal('navigator',{locks:{request:async(_key:unknown,_opts:unknown,fn:(lock:object)=>unknown)=>fn({})}});
+  const queued={...task,state:'QUEUED',operation:'web'};
+  const scope={employee_id:task.employee_id,brand_id:task.brand_id,application_id:task.application_id,shop_id:task.shop_id};
+  vi.mocked(reviewRequest).mockResolvedValue(queued);
+  await prepareReviewTask(scope,{}, {taskName:'本人任务',plannedTime:null},async()=>queued,new AbortController().signal,
+    {confirmed:{},intent:{computer:{} as never,operation:'web',stillSelected:()=>true}});
+  const open=()=>render(<EmployeeTaskDetail row={{...row,state:'QUEUED'}} brands={[]} apps={[app]}/>);
+  const initial=open();
+  await screen.findByText('我确认手动继续原任务');initial.unmount();
+  open();
+  const resume=await screen.findByRole('button',{name:'核对并继续原任务'}) as HTMLButtonElement;
+  expect(resume.disabled).toBe(true);
+  expect(child.mock.calls.at(-1)![0].actions).not.toContain('execute');
+  expect(saveExecutionName).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox',{name:'我确认手动继续原任务'}));
+  fireEvent.click(resume);
+  await waitFor(()=>expect(readReviewSubmission(scope)).toBeNull());
+  expect(saveExecutionName).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('我确认手动继续原任务')).toBeNull();
+  expect(vi.mocked(reviewRequest).mock.calls.every(([path])=>path==='tasks/'+task.task_id)).toBe(true);
+});
+it('待办请求挂起时切换应用版本，旧响应不能污染新操作或占住按钮',async()=>{
+  vi.stubGlobal('crypto',webcrypto);
+  vi.stubGlobal('navigator',{locks:{request:async(_key:unknown,_opts:unknown,fn:(lock:object)=>unknown)=>fn({})}});
+  const queued={...task,state:'QUEUED'};
+  const scope={employee_id:task.employee_id,brand_id:task.brand_id,application_id:task.application_id,shop_id:task.shop_id};
+  vi.mocked(reviewRequest).mockResolvedValue(queued);
+  await prepareReviewTask(scope,{}, {taskName:'原待办',plannedTime:null},async()=>queued,new AbortController().signal);
+  let reject!:(e:Error)=>void;
+  vi.mocked(saveExecutionName).mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}));
+  const view=(revision:number)=><EmployeeTaskDetail row={{...row,state:'QUEUED'}} brands={[]} apps={[{...app,revision}]}/>;
+  const page=render(view(1));
+  fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
+  await waitFor(()=>expect(saveExecutionName).toHaveBeenCalledTimes(1));
+  const signal=vi.mocked(saveExecutionName).mock.calls[0][3];
+  page.rerender(view(2));
+  expect(signal.aborted).toBe(true);
+  const resume=await screen.findByRole('button',{name:'核对并继续原任务'});
+  expect(resume.matches(':disabled')).toBe(false);
+  await act(async()=>{reject(new TaskStepNotApplied('notification','old-op'));});
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('本次不发送飞书通知')).toBeNull();
+  fireEvent.click(resume);
+  await waitFor(()=>expect(readReviewSubmission(scope)).toBeNull());
+});
+it.each([
+  ['ARCHIVE_PENDING',true,true,false,true],
+  ['UPLOAD_PENDING',true,true,false,true],
+  ['QUEUED',true,true,true,true],
+  ['UNKNOWN',true,true,false,false],
+  ['OUTCOME_UNKNOWN',true,true,false,false],
+  ['ARCHIVE_PENDING',false,true,false,false],
+  ['ARCHIVE_PENDING',true,false,false,false],
+] as const)('BAPE 原任务 %s，设置确认 %s、上传权限 %s 时，分别授权启动和补交',async(state,ready,upload,canExecute,canRetryArchive)=>{
+  const current={...row,brand_id:'b3fcfcc319ba669fae2a92780cc62601',application_id:'p4-bape-price-verification',state};
+  vi.mocked(reviewRequest).mockResolvedValue({...task,...current,file_archive:{inputs:{state:'VERIFIED'},output:{state:'PENDING'}}});
+  vi.mocked(reviewSettingsConfirmed).mockResolvedValue(ready);
+  render(<EmployeeTaskDetail row={current} brands={[]} apps={[{...app,application_id:current.application_id,
+    actions:upload?app.actions:['view','execute']}]}/>);
+  await screen.findByRole('region',{name:'原三品牌结果'});
+  expect(child.mock.calls.at(-1)![0]).toMatchObject({openTask:current.task_id,expectedExecution:current.execution_id,
+    canCreate:false,canExecute,canRetryArchive});
 });
 
 it.each([true,false])('过期任务只提供有权限的新建入口，不继续旧任务，写权限 %s',canWrite=>{

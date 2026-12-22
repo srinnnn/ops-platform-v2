@@ -270,7 +270,13 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		return
 	}
 	defer root.Close()
-	stage, err := a.reserveArchive(r.Context(), root)
+	// AF recovery checks for outstanding intents under the binding lock.
+	// Repeat authorization under that lock before admitting the body.
+	var checks []func(*gorm.DB) error
+	if afReviewWriteScope(access.scope) {
+		checks = append(checks, access.authorize)
+	}
+	stage, err := a.reserveArchive(r.Context(), root, checks...)
 	if err != nil {
 		reject(err)
 		return
@@ -300,7 +306,7 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 	a.respond(w, result)
 }
 
-func (a *App) reserveArchive(ctx context.Context, root *os.Root) (stagedUpload, error) {
+func (a *App) reserveArchive(ctx context.Context, root *os.Root, checks ...func(*gorm.DB) error) (stagedUpload, error) {
 	if err := root.Mkdir(uploadJournal, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return stagedUpload{}, err
 	}
@@ -311,7 +317,7 @@ func (a *App) reserveArchive(ctx context.Context, root *os.Root) (stagedUpload, 
 	if err := root.Mkdir(stage.directory(), 0700); err != nil {
 		return stagedUpload{}, err
 	}
-	if err := reserveUpload(ctx, a.DB, stage.key); err != nil {
+	if err := reserveUpload(ctx, a.DB, stage.key, checks...); err != nil {
 		// No body has been written. An uncertain intent remains recoverable.
 		if !isUnknownOperationError(err) {
 			_ = root.Remove(stage.directory())

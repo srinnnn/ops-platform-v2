@@ -4,6 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import BusinessOperations from './BusinessOperations';
 import type {DispatchSummaryView} from './DispatchSummary';
 
+import {sourceFields,fixtureCoverage} from './managementProjection.fixture';
 import {coreRequest} from '../api/core';
 vi.mock('../api/core', async original => ({...await original<typeof import('../api/core')>(), coreRequest:vi.fn()}));
 
@@ -109,17 +110,17 @@ it('区分授权错误、读取中和成功返回的业务空态',()=>{
 
 
 it('按品牌日期回读业务快照，部分覆盖不推算全域总量，真实零值可区分', async()=>{
-  const scope = {brand:'示例品牌',from:'2026-12-01',to:'2026-12-03'};
-  const missing = {state:'NOT_CONNECTED',total:null,completed:null,pending:null,failed:null,unknown:null,confirmed_terminal_count:null};
-  const measured = {state:'AVAILABLE',total:10,completed:3,pending:0,failed:2,unknown:1,confirmed_terminal_count:6};
-  const data = {brand_id:scope.brand,from:scope.from,to:scope.to,totals:missing,
+  const scope = {brand:'test-brand',from:'2026-12-01',to:'2026-12-03'};
+  const missing = {coverage:fixtureCoverage('NOT_CONNECTED'),state:'NOT_CONNECTED',total:null,completed:null,pending:null,failed:null,unknown:null,confirmed_terminal_count:null};
+  const measured = {coverage:fixtureCoverage('FULL',scope.brand,'P1'),state:'AVAILABLE',total:10,completed:3,pending:0,failed:2,unknown:1,confirmed_terminal_count:6};
+  const data = {...sourceFields(),brand_id:scope.brand,from:scope.from,to:scope.to,totals:missing,
     domains:['P1','P2','P3','P4'].map(id=>({...(id==='P1'?measured:missing),module_id:id}))};
   vi.mocked(coreRequest).mockResolvedValue(data);
   const show=(brand:string)=><BusinessOperations scope={{...scope,brand}} summary={{rows:[],total:0,error:''}} scopeLabel={brand}/>;
   const view=render(show(scope.brand));
   await screen.findByText('已接入');
   expect(coreRequest).toHaveBeenCalledWith('/admin/business-outcomes?'+new URLSearchParams({
-    from:scope.from,to:scope.to,brand_id:scope.brand}),{signal:expect.any(AbortSignal)});
+    date_basis:'task_created',from:scope.from,to:scope.to,brand_id:scope.brand}),{signal:expect.any(AbortSignal)});
   const metric=(label:string)=>within(screen.getByRole('group',{name:label}));
   expect(metric('任务总量').getByText('—')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'P1 数据'}));
@@ -130,6 +131,24 @@ it('按品牌日期回读业务快照，部分覆盖不推算全域总量，真�
   expect(metric('任务总量').getByText('—')).toBeTruthy();
 });
 
+
+it('新日期协议拒绝缺覆盖、范围不符及损坏的部分计数',async()=>{
+  const brand='scope-a',from='2026-12-01',to='2026-12-02';
+  const measured={state:'PARTIAL',total:2,completed:0,pending:1,failed:1,unknown:0,confirmed_terminal_count:1,
+    coverage:fixtureCoverage('PARTIAL',brand)};
+  const missing={state:'NOT_CONNECTED',total:null,completed:null,pending:null,failed:null,unknown:null,confirmed_terminal_count:null,
+    coverage:fixtureCoverage('NOT_CONNECTED')};
+  const payload={...sourceFields(),from,to,brand_id:brand,application_id:'',totals:measured,
+    domains:['P1','P2','P3','P4'].map(module_id=>({...(module_id==='P4'?measured:missing),module_id}))};
+  for(const change of [{coverage:undefined},{coverage:fixtureCoverage('PARTIAL','other')},{coverage:fixtureCoverage('FULL',brand)},
+    {pending:3}]) {
+    vi.mocked(coreRequest).mockResolvedValue({...payload,totals:{...measured,...change}});
+    const view=render(<BusinessOperations scope={{brand,from,to}} summary={{rows:[],total:0,error:''}} scopeLabel="当前品牌"/>);
+    await screen.findAllByText('暂不可用');
+    expect(within(screen.getByRole('group',{name:'任务总量'})).getByText('—')).toBeTruthy();
+    view.unmount();
+  }
+});
 
 it('范围仍在核对时禁止打开派发明细，范围就绪后恢复入口',()=>{
   const summary={rows:[],total:null,error:''};
@@ -143,4 +162,26 @@ it('范围仍在核对时禁止打开派发明细，范围就绪后恢复入口'
   expect(trigger().disabled).toBe(false);
   fireEvent.click(trigger());
   expect(screen.getByRole('dialog',{name:'P1 数据派发明细'})).toBeTruthy();
+});
+
+
+it('合成测试响应中P4完整报告的失败结论显示为存在差异，趋势按业务完成日读取',async()=>{
+  const from='2026-12-01',to=from,brand='test-brand';
+  const scope={from,to,brand_id:brand,application_id:'',module_id:''};
+  vi.mocked(coreRequest).mockImplementation(async (path)=>{
+    const req=new URL(path,'https://test.invalid');
+    if(req.pathname==='/admin/business-exceptions')return {...scope,...sourceFields(),coverage:fixtureCoverage('PARTIAL',brand),
+      state:'AVAILABLE',total:1,items:[{exception_id:'diff-one',brand_id:brand,application_id:'review',module_id:'P4',
+        kind:'FAILED',status:'OPEN',task_ref:'task-one',observed_at:from+'T08:00:00Z'}]};
+    if(req.pathname==='/admin/business-outcome-trend')return {...scope,...sourceFields('business_completed'),
+      coverage:fixtureCoverage('PARTIAL',brand,'P4','business_completed'),items:[{date:from,state:'AVAILABLE',completed:0,failed:1,unknown:0}]};
+    throw new Error('其他业务源未接');
+  });
+  render(<BusinessOperations scope={{brand,from,to}} summary={{rows:[],total:0,error:''}} scopeLabel={brand}/>);
+  expect(await screen.findByText('P4 存在差异')).toBeTruthy();
+  expect(await screen.findByText('按业务完成日统计 · 部分覆盖，仅统计已接入业务')).toBeTruthy();
+  const exceptions=screen.getByRole('region',{name:'异常明细'});
+  fireEvent.click(within(exceptions).getByRole('button',{name:'详情'}));
+  expect(within(screen.getByRole('dialog',{name:'业务异常详情'})).getByText('存在差异')).toBeTruthy();
+  expect(vi.mocked(coreRequest).mock.calls.some(([url])=>url.startsWith('/admin/business-outcome-trend?')&&url.includes('date_basis=business_completed'))).toBe(true);
 });

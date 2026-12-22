@@ -1,5 +1,6 @@
 """Synthetic prepared execution preserves full parsing and rejects altered bindings."""
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 import io
@@ -44,9 +45,33 @@ def source(tmp_path, brand='ANF'):
 @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
 def test_roundtrip_keeps_duplicates_hidden_rows_and_additive_input(tmp_path, brand):
     task, prepared, parsed, _ = source(tmp_path, brand)
-    assert validate_prepared_input(prepared, task) == parsed
+    assert validate_prepared_input(prepared, task) == [replace(row, brand_rows=0) for row in parsed]
     assert prepared['sheets'][0]['codes'] == ['0001', '0002', '0002']
     assert prepared['sheets'][0]['new_codes'] == ['0002', '0002']
+
+
+@pytest.mark.parametrize('filters', [[], [dict(sheet_name='current', price_flags=[], columns=[])]])
+def test_two_column_input_and_unfiltered_prices_preserve_the_v1_employee_contract(tmp_path, filters):
+    task, _, _, _ = source(tmp_path)
+    task.pop('prepared_input_sha256')
+    task['parameters'].update(baseline_sheet=None, filters=filters)
+    book = Workbook()
+    sheet = book.active
+    sheet.title = 'current'
+    sheet.append(['Brand', 'KIC', '生效时间'])
+    sheet.append(['ANF', '0001', '12.17-12.25'])
+    path = tmp_path / 'minimal.xlsx'
+    book.save(path)
+    task['standard_sha256'] = sha256(path.read_bytes()).hexdigest()
+    parsed = read_selected_sheets(path, ['current'])
+    assert parsed[0].brand_rows == 1 and parsed[0].periods == ('12.17-12.25',)
+    prepared = build_prepared_input(task, parsed)
+    assert prepared['sheets'] == [dict(sheet_name='current', data_rows=1, codes=['0001'], new_codes=None,
+                                       price_flags=[], applied_filters=[])]
+    assert validate_prepared_input(prepared, task)[0].price_flags == ()
+    task['parameters']['filters'] = [dict(sheet_name='current', price_flags=['RL'], columns=[])]
+    with pytest.raises(ReviewError):
+        build_prepared_input(task, parsed)
 
 
 @pytest.mark.parametrize('field', ['task_id', 'employee_id', 'brand_id', 'application_id', 'shop_id', 'brand', 'standard_sha256', 'parameters'])

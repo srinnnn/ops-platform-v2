@@ -10,9 +10,11 @@ import (
 )
 
 type activityCount struct {
-	BrandID string `json:"brand_id"`
-	State   string `json:"state"`
-	Count   *int64 `json:"active_employee_count"`
+	BrandID  string                    `json:"brand_id"`
+	State    string                    `json:"state"`
+	Count    *int64                    `json:"active_employee_count"`
+	Source   string                    `json:"source,omitempty"`
+	Coverage *reviewManagementCoverage `json:"coverage,omitempty"`
 }
 
 func (a *App) employeeActivity(db *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -64,9 +66,28 @@ func (a *App) employeeActivity(db *gorm.DB, r *http.Request, p Principal) (any, 
 		if !ok {
 			item = activityCount{BrandID: b, State: "NOT_CONNECTED"}
 		}
+		if r.Header.Get("X-Ops-Activity-Metrics") == "business" {
+			if item.State == "NOT_CONNECTED" {
+				item, err = a.nativeEmployeeActivity(db, p, q, b)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				c := reviewManagementCoverage{State: "NOT_CONNECTED", CoveredScopes: []reviewManagementScope{}, MissingScope: true, DateBasis: "business_activity"}
+				if item.State == "AVAILABLE" {
+					c.State = "FULL"
+					c.MissingScope = false
+				}
+				item.Source, item.Coverage = "AUTHORITATIVE_VIEW", &c
+			}
+		}
 		items = append(items, item)
 	}
-	return Result{Status: 200, Headers: map[string]string{"Cache-Control": "no-store"}, Body: map[string]any{"from": q.Get("from"), "to": q.Get("to"), "application_id": q.Get("application_id"), "items": items}}, nil
+	body := map[string]any{"from": q.Get("from"), "to": q.Get("to"), "application_id": q.Get("application_id"), "items": items}
+	if r.Header.Get("X-Ops-Activity-Metrics") == "business" {
+		body["source"], body["date_basis"] = "CORE_BUSINESS_ACTIVITY", "business_activity"
+	}
+	return Result{Status: 200, Headers: map[string]string{"Cache-Control": "no-store"}, Body: body}, nil
 }
 
 func readEmployeeActivity(db *gorm.DB, from, to, app string, brands []string) (map[string]activityCount, error) {

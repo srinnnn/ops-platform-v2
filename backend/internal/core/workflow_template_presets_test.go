@@ -60,7 +60,14 @@ func TestWorkflowPresetValidation(t *testing.T) {
 		strings.Replace(presetJSON, `"schema_version":1`, `"schema_version":2`, 1),
 		strings.Replace(presetJSON, `"activity_id":"P123"`, `"activity_id":"P"`, 1),
 		strings.Replace(presetJSON, `"sheets":["活动"]`, `"sheets":["活动","活动"]`, 1),
+		strings.Replace(presetJSON, `"sheets":["活动"]`, `"sheets":[]`, 1),
 		strings.Replace(presetJSON, `"baseline_sheet":"基准"`, `"baseline_sheet":"活动"`, 1),
+		strings.Replace(presetJSON, `"price_flags":["RL"],`, ``, 1),
+		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":null`, 1),
+		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":"RL"`, 1),
+		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":[null]`, 1),
+		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":[1]`, 1),
+		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":[""]`, 1),
 		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":[" RL"]`, 1),
 		strings.Replace(presetJSON, `"price_flags":["RL"]`, `"price_flags":["RL","RL"]`, 1),
 		strings.Replace(presetJSON, `"column_index":0`, `"column_index":-1`, 1),
@@ -68,6 +75,7 @@ func TestWorkflowPresetValidation(t *testing.T) {
 		strings.Replace(presetJSON, `"column_index":0,`, ``, 1),
 		strings.Replace(presetJSON, `"s:ANF","s:"`, `"untyped","s:"`, 1),
 		strings.Replace(presetJSON, `"s:ANF","s:"`, `"s:ANF","s:ANF"`, 1),
+		strings.Replace(presetJSON, `"values":["s:ANF","s:","n:0","b:1","d:2026-12-07","null:"]`, `"values":[]`, 1),
 		strings.Replace(presetJSON, `"sheet_name":"活动"`, `"sheet_name":"其他"`, 1),
 		strings.Replace(presetJSON, `"label":"Brand"`, `"label":""`, 1),
 		strings.Replace(presetJSON, `"column_headers":[{"sheet_name":"活动","column_index":0,"label":"Brand"}]`, `"column_headers":[]`, 1),
@@ -125,6 +133,35 @@ func TestWorkflowPresetOriginalWrappedHeaders(t *testing.T) {
 		if _, err := parseWorkflowTemplatePreset([]byte(raw), presetAF, "P4", presetApp); err == nil {
 			t.Fatal("invalid header accepted")
 		}
+	}
+}
+
+func TestWorkflowPresetEmptyPriceFlagsRoundTrip(t *testing.T) {
+	a := testApp(t)
+	if err := MigrateWorkflowTemplates(a.DB); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateWorkflowTemplatePresets(a.DB); err != nil {
+		t.Fatal(err)
+	}
+	seedPresetScope(t, a)
+	const path = "/me/workflow-templates"
+	for _, brand := range []string{presetAF, presetHCO} {
+		body := presetBody()
+		body["brand_id"] = brand
+		preset := body["preset"].(map[string]any)
+		parameters := preset["parameters"].(map[string]any)
+		parameters["filters"] = append(parameters["filters"].([]any), map[string]any{
+			"sheet_name": "基准", "price_flags": []any{}, "columns": []any{},
+		})
+		want := string(mustJSON(preset))
+		first := mgRequest(t, a, "POST", path, "user", brand, body, 200)
+		read := mgRequest(t, a, "GET", path+"/"+first["template_id"].(string), "user", "", nil, 200)
+		if string(mustJSON(first["preset"])) != want || string(mustJSON(read["preset"])) != want {
+			t.Fatal("mixed price selections changed during save or readback", first, read)
+		}
+		parameters["filters"].([]any)[1].(map[string]any)["price_flags"] = []any{"RL"}
+		mgRequest(t, a, "POST", path, "user", brand, body, 409)
 	}
 }
 

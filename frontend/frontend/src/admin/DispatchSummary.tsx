@@ -1,4 +1,5 @@
-import React,{useEffect,useState} from 'react';
+import {CockpitRefreshContext} from './CockpitRefreshContext';
+import React,{useContext,useEffect,useRef,useState} from 'react';
 import {ApiError,coreRequest} from '../api/core';
 import {dispatchDates,dispatchLabel,isDispatchModule,type DispatchSummary as Summary} from '../api/platformTasks';
 import {brandName,type Brand} from '../workspace/catalog';
@@ -11,12 +12,16 @@ export default function DispatchSummary({brand,brands,range,start,end,restrictTo
   overview?: (summary: DispatchSummaryView) => React.ReactNode;
 }){
   const {from,to}=dispatchDates(range,start,end);
+  const refreshEpoch = useContext(CockpitRefreshContext);
   const [data,setData]=useState<Summary|null>(null);
   const [error,setError]=useState('');
   const [application,setApplication]=useState('');
   const [retry,setRetry]=useState(0);
+  const lastScope=useRef('');
   useEffect(()=>{
-    setData(null);setError('');setApplication('');
+    const scope=JSON.stringify([brand,from,to]);
+    if(lastScope.current!==scope){setData(null);setApplication('');lastScope.current=scope;}
+    setError('');
     if(!from||!to||from>to){setError('请选择有效的起止日期。');return;}
     const c=new AbortController();
     const q=new URLSearchParams({from,to});if(brand)q.set('brand_id',brand);
@@ -28,9 +33,9 @@ export default function DispatchSummary({brand,brands,range,start,end,restrictTo
       }
       if(!c.signal.aborted)setData({...r,items:r.items.map(row =>
         isDispatchModule(row.module_id) ? row : {...row,module_id:undefined})});
-    }).catch(e=>{if(!c.signal.aborted)setError(e instanceof ApiError && [401,403].includes(e.status)?'当前账号无权查看派发统计。':'平台派发统计暂时无法读取。');});
+    }).catch(e=>{if(!c.signal.aborted){setData(null);setError(e instanceof ApiError && [401,403].includes(e.status)?'当前账号无权查看派发统计。':'平台派发统计暂时无法读取。');}});
     return ()=>c.abort();
-  },[brand,from,to,retry]);
+  },[brand,from,to,retry,refreshEpoch]);
   const scoped=(data?.items||[]).filter(row=>!restrictToBrands||brands.some(item=>item.brand_id===row.brand_id));
   const applicationIds=Array.from(new Set(scoped.map(row=>row.application_id))).sort();
   const selectedApplication=applicationIds.includes(application)?application:'';

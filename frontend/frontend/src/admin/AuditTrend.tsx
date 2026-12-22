@@ -13,6 +13,7 @@ export type AuditSummary = {
   window_end: string;
   as_of: string;
   coverage: { source: 'CORE_STORED_AUDIT'; employee_scope: 'VERIFIED_BUSINESS_ACTORS' | 'UNVERIFIED'; complete: boolean };
+  unknown_operations?:{state:'AVAILABLE'|'NOT_CONNECTED'|'UNATTRIBUTABLE';time_basis:'CURRENT';count:number|null;as_of:string};
   totals: Counts & { management_event_count?: number; permission_change_event_count?: number };
   hourly: (Counts & { start_at: string; is_partial: boolean })[];
 };

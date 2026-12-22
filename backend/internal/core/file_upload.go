@@ -313,7 +313,8 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 			return fail("UPLOAD_CAPACITY_UNAVAILABLE", 503)
 		}
 	}
-	stageFile := func() error {
+	stageFile := func(fields map[string]string) error {
+		check := func(tx *gorm.DB) error { return a.checkReviewUpload(tx, fields) }
 		if err := holdSlot(); err != nil {
 			return err
 		}
@@ -338,7 +339,7 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 			return fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
 		if protected {
-			return a.reserveProtectedUpload(r, receipt, stage)
+			return a.reserveProtectedUpload(r, receipt, stage, check)
 		}
 		candidate := stagedUpload{root, newID()}
 		if err := root.Mkdir(candidate.directory(), 0700); err != nil {
@@ -347,7 +348,7 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 		// The directory must exist before reserving a durable intent, so
 		// recovery can reconcile failures between the two operations.
 		stage = candidate
-		err = reserveUpload(r.Context(), a.DB, stage.key)
+		err = reserveUpload(r.Context(), a.DB, stage.key, check)
 		if err == nil {
 			return nil
 		}
@@ -359,7 +360,7 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			a.reportMaintenanceFailure(MaintenanceFailure{Operation: "upload.reclaim", StorageKey: stage.key, Failures: 1, Recovered: recovered, Cause: recoveryErr})
 			if recovered > 0 {
-				return reserveUpload(r.Context(), a.DB, stage.key)
+				return reserveUpload(r.Context(), a.DB, stage.key, check)
 			}
 		}
 		return err
@@ -379,6 +380,9 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 				return false, err
 			}
 			if replay == nil {
+				if err := a.checkReviewUpload(db, upload.fields); err != nil {
+					return false, err
+				}
 				if err := holdSlot(); err != nil {
 					return false, err
 				}
@@ -418,7 +422,7 @@ func (a *App) uploadFile(w http.ResponseWriter, r *http.Request) {
 				return false, nil
 			}
 		}
-		if err := stageFile(); err != nil {
+		if err := stageFile(upload.fields); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -502,6 +506,9 @@ func (a *App) commitUpload(r *http.Request, principal Principal, stage stagedUpl
 				return err
 			}
 			tx = tx.WithContext(context.WithValue(r.Context(), receiptExecutionKey{}, execution))
+		}
+		if err := a.checkReviewUpload(tx, upload.fields); err != nil {
+			return err
 		}
 		intent := tx.Model(&FileUploadIntent{}).Where("storage_key = ? AND phase = ? AND expires_at > ?", stage.key, uploadStaging, now()).Update("phase", uploadPublishing)
 		if intent.Error != nil {

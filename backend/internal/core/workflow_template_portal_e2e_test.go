@@ -210,6 +210,7 @@ equalPreset(nullTemplate.preset,nullBody.preset);assert.ok(Object.hasOwn(nullTem
 const omittedBody=body('省略参数','omit'),omitted=await submitWorkflowTemplate('user',omittedBody,signal());
 equalPreset(omitted.preset,omittedBody.preset);assert.equal(Object.hasOwn(omitted.preset.parameters,'baseline_sheet'),false);
 const lostBody=body('HCO断线保全','基准','ac21743329a6a4f80f7be4438c19c5ef');dropNext='create';
+lostBody.preset.parameters.filters.push({sheet_name:'基准',price_flags:[],columns:[]});
 await assert.rejects(submitWorkflowTemplate('user',lostBody,signal()),error=>error instanceof ApiError&&error.outcome==='UNKNOWN');
 const pending=structuredClone(pendingWorkflowTemplate('user'));assert.equal(pending.attempted,true);const beforeInvalid=calls.length;
 await assert.rejects(submitWorkflowTemplate('user',{...lostBody,name:'不得换键重建'},signal()));assert.equal(calls.length,beforeInvalid);

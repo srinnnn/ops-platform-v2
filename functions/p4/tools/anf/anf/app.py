@@ -31,7 +31,7 @@ class ColumnFilterRequest(BaseModel):
 class SheetFilterRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     sheet_name: str = Field(min_length=1)
-    price_flags: list[str] = Field(default_factory=lambda:['RL'],min_length=1)
+    price_flags: list[str] = Field(default_factory=lambda: ['RL'])
     columns: list[ColumnFilterRequest] = Field(default_factory=list,max_length=30)
 
     def filter_config(self) -> SheetFilter:

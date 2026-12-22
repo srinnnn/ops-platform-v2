@@ -68,7 +68,9 @@ func workflowPresetSchema() map[string]any {
 	column := map[string]any{"type": "integer", "minimum": 0, "maximum": 9007199254740991}
 	values := array(map[string]any{"type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^(s:|n:|d:|b:|null:)"}, 1, 20000)
 	filterColumn := object([]string{"column_index", "values"}, map[string]any{"column_index": column, "values": values})
-	filter := object([]string{"sheet_name", "price_flags", "columns"}, map[string]any{"sheet_name": sheet, "price_flags": array(map[string]any{"type": "string", "minLength": 1, "maxLength": 2048}, 1, 100), "columns": array(filterColumn, 0, 30)})
+	priceFlags := array(map[string]any{"type": "string", "minLength": 1, "maxLength": 2048}, 0, 100)
+	priceFlags["description"] = "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags."
+	filter := object([]string{"sheet_name", "price_flags", "columns"}, map[string]any{"sheet_name": sheet, "price_flags": priceFlags, "columns": array(filterColumn, 0, 30)})
 	parameters := object([]string{"activity_id", "sheets", "filters", "product_source"}, map[string]any{
 		"activity_id": map[string]any{"type": "string", "pattern": "^P[0-9]{1,79}$"}, "sheets": array(sheet, 1, 255), "baseline_sheet": map[string]any{"anyOf": []any{sheet, map[string]any{"type": "null"}}},
 		"filters": array(filter, 0, 256), "product_source": map[string]any{"type": "string", "enum": []string{"DATA_QUERY", "PAGE"}},

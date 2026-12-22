@@ -45,15 +45,19 @@ export async function prepareAnfTaskMetadata(scope:AnfScope, submissionKey:strin
     return value;
   });
 }
-export async function confirmAnfTaskMetadata(scope:AnfScope, submissionKey:string, executionId:string, signal:AbortSignal) {
+export async function confirmAnfTaskMetadata(scope:AnfScope, submissionKey:string, executionId:string, signal:AbortSignal, beforeWrite?:()=>Promise<void>) {
   return exclusive(scope,submissionKey,async ()=>{
     const original=readAnfTaskMetadata(scope,submissionKey);
     if (!original) throw new Error('缺少原任务设置，请保留任务并核对我的操作。');
     signal.throwIfAborted();
     // Existing public helpers first read the original operation receipt and then
     // verify the same object, so reconnecting never creates new operation keys.
-    await saveExecutionName(scope.employee_id,executionId,original.name,signal);
-    if (original.notification) await saveTaskNotification(scope.employee_id,executionId,original.notification,signal);
+    const guard=beforeWrite ? [beforeWrite] as const : [] as const;
+    await saveExecutionName(scope.employee_id,executionId,original.name,signal,...guard);
+    if (original.notification) {
+      const checks=beforeWrite ? [undefined,beforeWrite] as const : [] as const;
+      await saveTaskNotification(scope.employee_id,executionId,original.notification,signal,...checks);
+    }
     return original;
   });
 }

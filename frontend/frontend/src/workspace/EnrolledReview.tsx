@@ -1,6 +1,8 @@
+import ReviewContinue from './ReviewContinue';
 import './three-brand-review.css';
+import {useReviewComputer} from './ReviewComputerChoice';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
-import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow} from './reviewTaskSubmission';
+import {prepareReviewTask,confirmReviewTask,ReviewNoticeCorrection,type ReviewFlow} from './reviewTaskSubmission';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { encodedFile, reviewRequest, saveReviewFile, type Shop } from './reviewEnrollment';
 import { referenceId } from '../api/p4';
@@ -11,10 +13,26 @@ const columbiaModes:Record<string,string>={'fixed-price':'一口价 · 标准列
 const rapidoModes:Record<string,string>={price:'调价与促销时段',listing_before:'上架前复核',listing_after:'上架后复核',coupon:'优惠券核对'};
 const roles:Record<string,string>={brand:'品牌原表',platform:'平台导出表',second:'第二份品牌表',master:'商品大表',price:'调价标准表',time:'促销时间表',rules:'上架规则表',original:'原始商品表',listing:'上架标准表',commission:'佣金表',follow:'跟随规则表'};
 const statuses:Record<string,string>={PASS:'一致',FAIL:'发现差异',INCOMPLETE:'资料不完整',UNKNOWN:'待核对',PREPARED:'已保存标准',AWAITING_ORIGINAL:'等待原表',COMPLETED:'已完成',pending:'待人工核对',passed:'已人工通过',problem:'人工确认有问题',stale:'资料已变更，请重新核对',match:'一致',different:'不一致',unknown:'待确认'};
+const taskStates:Record<string,string>={
+  SCHEDULED:'已排期，到计划时间后开始处理。',CLAIMED:'员工客户端已领取，请在原电脑查看进度。',
+  RUNNING:'正在执行，请等待复核结果。',WAITING_FOR_USER:'等待本人确认，请在原电脑按员工客户端提示继续。',
+  AUTH_EXPIRED:'登录已过期，请在原电脑重新登录后继续。',UPLOAD_PENDING:'正在上传采集资料，请保持原电脑在线。',
+  VALIDATING:'已收到采集资料，正在核验结果。',ARCHIVE_PENDING:'结果已收到，正在归档。',
+  UNKNOWN:'结果待确认，请保留原任务，勿重复提交。',OUTCOME_UNKNOWN:'结果待确认，请保留原任务，勿重复提交。',
+  CANCEL_REQUESTED:'正在取消，请等待确认。',CLEANUP_PENDING:'正在清理，请等待确认。',CANCELLED:'已取消。',EXPIRED:'任务已过期。',
+  FAILED:'执行失败，请核对原任务资料。',EXECUTION_COMPLETED:'执行完成。',SUCCEEDED:'已完成。',
+};
 const textFields:Record<string,string>={brand_sheet:'品牌工作表名称',brand_price_column:'品牌价格列（如 D）',platform_price_column:'平台价格列（如 F）',second_sheet:'第二份品牌表工作表名称',second_price_header:'第二份品牌表价格表头',sheet:'品牌工作表名称',column:'JDE Style 列（如 A）',year:'排期年份'};
 type Row=Record<string,unknown>;
 type Task={task_id:string;brand_id:string;application_id:string;employee_id:string;shop_id:string;tool:string;operation:string;state:string;standard_sha256:string;capture_sha256?:string;execution_id?:string;
   standard_files?:{role:string;name:string}[];parameters?:{mode?:string};result?:Record<string,unknown>&{status?:string;outcome?:string};review_result?:{result_sha256?:string};issue_handling_revision?:number;issue_handling?:Record<string,{handled:boolean;time:string;reason:string;originalStatus:string}>;file_archive?:{output?:{files?:{file_id:string;name:string}[]}};coupon_checks?:Record<string,string>;coupon_review_revision?:number;coupon_reviews?:Record<string,{status:string}>};
+function reviewStatus(task:Task,clientTask:boolean){
+  if(task.state==='QUEUED')return clientTask?'等待员工客户端采集。':'等待系统复核，无需打开员工客户端。';
+  const result=task.result?.status??task.result?.outcome;
+  if(result&&['COMPLETED','SUCCEEDED','EXECUTION_COMPLETED','INCOMPLETE','PREPARED'].includes(task.state))
+    return statuses[result]??'结果待确认，请核对复核明细。';
+  return taskStates[task.state]??statuses[task.state]??'结果待确认，请保留原任务，勿重复提交。';
+}
 type Packet={task_id:string;standard_sha256:string;operation:string;coupon_ids:string[]};
 type GeneratedProducts={task_id:string;standard_sha256:string;generated:{sheets:{name:string;rows:unknown[][]}[];issues:Row[];count:number;sizeMode:string};processed:{name:string;base64:string}};
 const colFiles:Record<string,string[]>={membership:['brand','platform','master'],direct:['brand','second','platform','master'],web:['brand'],coupon:['brand']};
@@ -97,15 +115,19 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   const id=first.application_id,brand=first.brand_id,tool=first.tool;
   const query=new URLSearchParams({brand_id:brand,application_id:id}).toString();
   const canWrite=['view','execute','file.upload'].every(action=>actions.includes(action));
-  const launchScope=(!col||['web','coupon'].includes(task?.operation??''))&&(!flow||settingsReady)&&task?.execution_id&&!task.result?pilotScope(brand,id,task.task_id):null;
+  const device=useReviewComputer({employee_id:employee,brand_id:brand,application_id:id,shop_id:shop},mode,
+    Boolean(flow&&canWrite&&!openTask&&!recovering&&!suspended),flow?.plannedTime);
+  const clientTask=!col||['web','coupon'].includes(task?.operation??'');
+  const canChange=canWrite&&task&&['PREPARED','AWAITING_ORIGINAL','COMPLETED','SUCCEEDED','EXECUTION_COMPLETED','INCOMPLETE','FAILED'].includes(task.state);
+  const launchScope=clientTask&&(!flow||settingsReady)&&task?.execution_id&&task.state==='QUEUED'&&!task.result?pilotScope(brand,id,task.task_id):null;
   const launchKey=launchScope?JSON.stringify(launchScope):'';
   useEffect(()=>{
     setPortableReady(null);
     if(!launchKey||!canWrite)return;
     const controller=new AbortController();
     coreRequest<{portable_review_available?:unknown}>('/automation/my-review-resources?'+query,{signal:controller.signal})
-      .then(value=>{if(!controller.signal.aborted&&value.portable_review_available===true)setPortableReady(launchKey);})
-      .catch(()=>{});
+      .then(value=>{if(!controller.signal.aborted)setPortableReady(value.portable_review_available===true?launchKey:'unavailable');})
+      .catch(()=>{if(!controller.signal.aborted)setPortableReady('error');});
     return ()=>controller.abort();
   },[launchKey,query,canWrite]);
   useEffect(()=>{active.current?.abort();active.current=null;setBusy(false);setTask(null);setRecovering(null);setPacket(null);setPreview(null);setError('');if(!openTask)return;const c=new AbortController();reviewRequest('tasks/'+encodeURIComponent(openTask),c.signal).then(data=>{if(!c.signal.aborted)show(data,openTask);}).catch(e=>{if(!c.signal.aborted){setError(e.message);onDenied(e);}});return()=>c.abort();},[openTask,query,employee,expectedExecution,onDenied]);
@@ -123,7 +145,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   async function run(fn:(s:AbortSignal)=>Promise<void>){
     if(suspended||active.current)return;
     const c=new AbortController();active.current=c;setBusy(true);setError('');
-    try{await fn(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
+    try{await fn(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);else if(e instanceof ReviewNoticeCorrection)setFailedSetting('notification');setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
     finally{if(active.current===c){active.current=null;setBusy(false);}}
   }
   function show(data:Task,expected?:string){
@@ -156,8 +178,8 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
     }
     requestKey.current ||= crypto.randomUUID();
     const scope={employee_id:employee,brand_id:brand,application_id:id,shop_id:shop};
-    const prepare=async(body:unknown,create:(key:string)=>Promise<Task>)=>flow&&!recovering?prepareReviewTask(scope,body,flow,create,signal):create(requestKey.current);
-    const accept=async(data:Task)=>{if(recovering&&(data.standard_sha256!==recovering.standard_sha256||data.operation!==recovering.operation))throw Error('返回的任务与当前选择不符。');show(data,recovering?.task_id);if(flow&&!recovering){const current=await confirmReviewTask(scope,data,signal);if(!signal.aborted){show(current,data.task_id);setSettingsReady(true);flow.onSubmitted?.();}}};
+    const prepare=async(body:unknown,create:(key:string)=>Promise<Task>)=>flow&&!recovering?prepareReviewTask(scope,body,flow,create,signal,{intent:device.select(),confirmed:device.confirmed}):create(requestKey.current);
+    const accept=async(data:Task)=>{if(recovering&&(data.standard_sha256!==recovering.standard_sha256||data.operation!==recovering.operation))throw Error('返回的任务与当前选择不符。');show(data,recovering?.task_id);if(flow&&!recovering){const current=await confirmReviewTask(scope,data,signal,device.confirmed.current);if(!signal.aborted){show(current,data.task_id);setSettingsReady(true);flow.onSubmitted?.();}}};
     const storeQuery=new URLSearchParams({brand_id:brand,shop_id:shop}).toString();
     if(col){
       for(const name of selectedFields[mode]??[]){const v=String(values.get(name)??'').trim();if(v)payload[name]=name==='year'?Number(v):v;}
@@ -185,7 +207,14 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
     if(!signal.aborted)refresh(v=>v+1);
   }
   return <section className="daily-workspace three-brand-review"><h3>{col?'哥伦比亚商品复核':'RAPIDO 商品复核'}</h3>
-    {flow&&!openTask&&task&&<button className="dw-button" disabled={busy} onClick={()=>void run(async signal=>{const scope={employee_id:employee,brand_id:brand,application_id:id,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,signal);const current=await confirmReviewTask(scope,task,signal);if(!signal.aborted){show(current,task.task_id);setSettingsReady(true);setFailedSetting(undefined);flow.onSubmitted?.();}})}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
+    {flow&&!openTask&&task&&canWrite&&<ReviewContinue key={task.task_id} scope={{employee_id:employee,brand_id:brand,application_id:id,shop_id:task.shop_id}}
+      taskId={task.task_id} intent={device.confirmed.current} busy={busy||suspended} step={failedSetting}
+      resume={(prepare,manualKey)=>void run(async signal=>{
+        await prepare(signal);setFailedSetting(undefined);
+        const scope={employee_id:employee,brand_id:brand,application_id:id,shop_id:task.shop_id};
+        const current=await confirmReviewTask(scope,task,signal,device.confirmed.current,manualKey);
+        if(!signal.aborted){show(current,task.task_id);setSettingsReady(true);flow.onSubmitted?.();}
+      })}/>}
     {canWrite&&(!openTask||recovering?.task_id===openTask)&&<form ref={formRef} onChange={event=>{requestKey.current='';setPreview(null);if(event.target instanceof HTMLInputElement&&event.target.type==='file')encodings.current.files=new WeakMap();}} onSubmit={event=>{event.preventDefault();const form=event.currentTarget;void run(s=>submit(form,s));}}>
       <fieldset className="daily-inputs" disabled={busy}><legend>{recovering?'补交原任务资料 · '+recovering.task_id.slice(-8):'创建任务'}</legend>
       {recovering&&<><p>请选择该任务原先使用的文件和字段。补交后读取原任务状态，不会重新执行。</p><button type="button" onClick={()=>{setRecovering(null);setPreview(null);requestKey.current='';formRef.current?.reset();}}>退出补交</button></>}
@@ -201,13 +230,17 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
         <label>跟随值 0<select name="map_zero"><option value="">未确认 · 列待确认</option><option>不允许</option><option>不可用</option><option>不使用</option></select></label>
       </>}
       {preview&&<WorkbookPreview values={preview.values} kind={mode}/>}
-      <button className="daily-primary">{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并读取原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
+      {device.field}
+      <button className="daily-primary" disabled={device.blocked}>{col&&needsPreview(mode)&&!preview?'预览原表范围':recovering?'补交并读取原任务':col?preview?'确认预览并复核':'提交原表并复核':'保存标准并创建任务'}</button></fieldset></form>}
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理… 已等待 {waitingSeconds} 秒</p>}
     {!openTask&&<section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
       {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>}
-    {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{statuses[task.result?.status??task.result?.outcome??task.state]??'待核对'}</p>
+    {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{reviewStatus(task,clientTask)}</p>
+      {canWrite&&launchScope&&portableReady!==launchKey&&<p role="status">{portableReady==='unavailable'
+        ?'当前暂时无法使用员工客户端采集，请联系管理员核对采集权限和服务状态。'
+        :portableReady==='error'?'暂时无法核实员工客户端是否可用，请稍后重新核实原任务。':'正在核实员工客户端是否可用…'}</p>}
       {canWrite&&launchScope&&portableReady===launchKey&&<a href={pilotLaunchUrl(launchScope)}>打开员工客户端采集</a>}
-      {canWrite&&actions.includes('file.download')&&tool==='rapido'&&task.operation==='listing_before'&&!task.result&&task.standard_files?.some(file=>file.role==='original')&&<>
+      {canWrite&&['PREPARED','QUEUED'].includes(task.state)&&actions.includes('file.download')&&tool==='rapido'&&task.operation==='listing_before'&&!task.result&&task.standard_files?.some(file=>file.role==='original')&&<>
         <button disabled={busy} onClick={()=>void run(async s=>{
           setGenerated(null);
           const data=await reviewRequest('rapido/tasks/'+task.task_id+'/generate-products',s,{standard_sha256:task.standard_sha256});
@@ -224,7 +257,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
           <button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('rapido/tasks/'+task.task_id+'/captures',s,{task_id:task.task_id,standard_sha256:task.standard_sha256,operation:'listing_before',collection_complete:true,files:{processed:generated.processed}});if(!s.aborted){show(data,task.task_id);refresh(value=>value+1);}})}>使用生成表并复核</button>
         </details>}
       </>}
-      {task.result&&<ResultDetails task={task} busy={busy} onHandling={canWrite&&tool==='rapido'&&['listing_before','listing_after'].includes(task.operation)?(row,handled)=>void run(async s=>{
+      {task.result&&<ResultDetails task={task} busy={busy} onHandling={canChange&&tool==='rapido'&&['listing_before','listing_after'].includes(task.operation)?(row,handled)=>void run(async s=>{
         const data=await reviewRequest('rapido/tasks/'+task.task_id+'/issue-handling',s,{standard_sha256:task.standard_sha256,result_sha256:task.review_result?.result_sha256,expected_revision:task.issue_handling_revision??0,issue_id:String(row.id),handled});
         if(!s.aborted)show(data,task.task_id);
       }):undefined}/>}
@@ -236,9 +269,9 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
         if(!response.ok)throw Error('文件读取失败，请重新核对权限。');
         const blob=await response.blob();if(!s.aborted)saveReviewFile(blob,f.name);
       })}>下载复核明细</button>)}
-      {canWrite&&!flow&&!task.execution_id&&!task.result&&(!col||['web','coupon'].includes(task.operation))&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+task.task_id+'/dispatch',s,undefined,undefined,'POST');if(!s.aborted)show(data,task.task_id);})}>交给员工客户端采集</button>}
-      {canWrite&&!task.result&&<button disabled={busy} onClick={()=>resumeWithFiles(task)}>补交原任务资料</button>}
-      {canWrite&&task.coupon_checks&&<form onSubmit={e=>{e.preventDefault();void run(async s=>{
+      {canChange&&task.state==='PREPARED'&&!flow&&!task.execution_id&&!task.result&&(!col||['web','coupon'].includes(task.operation))&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+task.task_id+'/dispatch',s,undefined,undefined,'POST');if(!s.aborted)show(data,task.task_id);})}>交给员工客户端采集</button>}
+      {canChange&&!task.result&&['PREPARED','AWAITING_ORIGINAL','FAILED','INCOMPLETE'].includes(task.state)&&<button disabled={busy} onClick={()=>resumeWithFiles(task)}>补交原任务资料</button>}
+      {canChange&&task.coupon_checks&&<form onSubmit={e=>{e.preventDefault();void run(async s=>{
         const data=await reviewRequest('rapido/tasks/'+task.task_id+'/coupon-reviews',s,{standard_sha256:task.standard_sha256,capture_sha256:task.capture_sha256,
           expected_revision:task.coupon_review_revision,reviews:[{coupon_id:coupon,status:decision,note}]});if(!s.aborted)show(data,task.task_id);
       });}}><fieldset disabled={busy}><legend>优惠券人工复核</legend><label>优惠券<select required value={coupon} onChange={e=>setCoupon(e.target.value)}><option value="">选择优惠券</option>{Object.entries(task.coupon_checks).map(([k,v])=><option key={k} value={k}>{k} · {statuses[v]??'待核对'}</option>)}</select></label>

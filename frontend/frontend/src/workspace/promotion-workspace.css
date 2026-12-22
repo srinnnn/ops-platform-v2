@@ -13,11 +13,11 @@
 .promo-files .promo-upload { position: relative; overflow: hidden; }
 .promo-files .promo-upload:focus-within { outline: 2px solid var(--dw-link); outline-offset: 2px; }
 .promo-files .promo-upload input[type="file"] { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
-.promo-files .promo-upload:has(:disabled) { cursor: wait; color: var(--dw-muted); }
-.promo-files .promo-upload:not(:has(:disabled)), .promo-download .dw-button:not(:disabled) {
+.promo-files .promo-upload:has(:disabled) { cursor: not-allowed; color: var(--dw-muted); }
+.promo-files .promo-upload:not(:has(:disabled)), .promo-download .dw-button:last-child:not(:disabled) {
   color: var(--dw-white); background: var(--dw-link); border-color: transparent;
 }
-.promo-files .promo-upload:hover:not(:has(:disabled)), .promo-download .dw-button:hover:not(:disabled) { background: var(--dw-link-hover); }
+.promo-files .promo-upload:hover:not(:has(:disabled)), .promo-download .dw-button:last-child:hover:not(:disabled) { background: var(--dw-link-hover); }
 .promo-preview { margin-top: 16px; border-top: 1px solid var(--dw-line); }
 .promo-preview h3 { margin: 16px 0 8px; font-size: 16px; }
 .promo-table { margin-top: 12px; max-height: min(40dvh, 320px); overflow: auto; }
@@ -31,7 +31,31 @@
   background: var(--dw-white); justify-content: space-between; color: var(--dw-muted);
 }
 .promo-download > p { flex: 1 1 160px; margin: 0; }
+.promo-progress { margin-block: 12px; }
+.promo-workspace .promo-verify { color: var(--dw-white); background: var(--dw-link); border-color: transparent; }
+.promo-workspace .promo-verify:hover { background: var(--dw-link-hover); }
+.promo-steps summary { cursor: pointer; color: var(--dw-link); padding-block: 8px; }
+.promo-steps dl, .promo-steps dd { margin: 0 0 8px; }
+.promo-steps dd, .promo-differences li { overflow-wrap: anywhere; word-break: normal; font-variant-numeric: tabular-nums; }
+.promo-steps dd { color: var(--dw-muted); }
+.promo-differences li { padding-block: 4px; }
+.promo-steps ol, .promo-workspace .promo-history { margin: 8px 0; padding: 0; list-style: none; }
+.promo-steps li, .promo-history button {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
+  padding-block: 6px; border-bottom: 1px solid var(--dw-line);
+}
+.promo-steps li > span, .promo-history button > span:first-child { flex: 1 1 140px; }
+.promo-history button {
+  width: 100%; padding-inline: 8px; font: inherit; text-align: left; color: var(--dw-link);
+  background: transparent; border-width: 0 0 1px; cursor: pointer; min-height: 36px;
+}
+.promo-history small { display: block; color: var(--dw-muted); }
+.promo-history button:hover, .promo-history button:focus-visible { background: var(--dw-blue-soft); }
+.promo-execute > span { flex: 1 1 152px; }
 @media (max-width: 480px) {
+  .promo-execute > span:first-child { flex-basis: 100%; }
+  .promo-execute > span:first-child strong { display: inline; }
+  .promo-execute .dw-button { flex: 1 0 auto; }
   .promo-workspace .task-create-modes label { flex: 1 0 auto; justify-content: center; padding-inline: 4px; gap: 4px; }
   .promo-table :is(th, td) { padding: 6px 4px; }
   .promo-comparison { max-height: min(60dvh, 480px); }
@@ -42,6 +66,5 @@
   .promo-comparison thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .promo-comparison th { background: var(--dw-bg); }
   .promo-comparison td { padding-left: 74px; position: relative; }
-  .promo-comparison td::before { position: absolute; left: 4px; color: var(--dw-muted); content: "当前"; }
-  .promo-comparison td:last-child::before { content: "拟调整为"; }
+  .promo-comparison td::before { position: absolute; left: 4px; color: var(--dw-muted); content: attr(data-label); }
 }

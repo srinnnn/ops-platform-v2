@@ -411,7 +411,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     {promotion && promotionAccess?.scope === approvalScope && (promotionEnabled || promotionRechecking) &&
       <div hidden={!promotionEnabled} inert={!promotionEnabled}>
         <Suspense fallback={<p role="status">正在打开优惠活动配置…</p>}>
-          <PromotionWorkspace key={promotionAccess.key} brand={promotion} brandId={brand} applicationId={promotionAccess.appId}
+          <PromotionWorkspace key={promotionAccess.key} accessScope={promotionAccess.key} brand={promotion} brandId={brand} applicationId={promotionAccess.appId}
             suspended={!promotionEnabled} onDenied={message=>setAccess({key,snapshot:accessSnapshot,denied:true,error:message})}/>
         </Suspense>
       </div>}
@@ -475,7 +475,9 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, error,
         <h2 id={title}>{promotion ? '优惠活动配置' : '创建任务'}</h2>
         <button className="task-create-close" type="button" aria-label={promotion ? '关闭优惠活动配置' : '关闭创建任务'} onClick={onClose}>×</button>
       </header>
-      <p id={description}>{promotion ? '仅生成待核对文件，不会创建执行任务或修改店铺。' : '选择品牌、业务工作台和应用，核对当前是否可以创建任务。'}</p>
+      <p id={description}>{promotion==='BAPE' ? '上传活动表，核对配置变更。仅隔离测试支持执行，真实店铺不受影响。'
+        : promotion==='AAPE' ? '当前仅支持表内预览和下载待核对文件，未开放店铺配置。'
+        : '选择品牌、业务工作台和应用，核对当前是否可以创建任务。'}</p>
       <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,error,accessSnapshot}}/>
     </div>
   </dialog>;

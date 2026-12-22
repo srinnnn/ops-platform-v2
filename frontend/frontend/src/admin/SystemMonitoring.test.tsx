@@ -24,7 +24,7 @@ const snapshot={
     severity:'警告',request_id:'fixture-request',status:'待核查'}]},
 };
 
-function renderMonitoring(response:typeof snapshot) {
+function renderMonitoring(response:unknown) {
   vi.mocked(coreRequest).mockResolvedValue(response);
   vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('ok',{headers:{'Content-Type':'text/plain'}})));
   return render(<SystemMonitoring range="custom" start={from} end={to}/>);
@@ -137,4 +137,59 @@ it('完整零请求保留计数，分母为空时不显示比率，设施来源�
     const row=within(rows).getByRole('rowheader',{name:new RegExp(name)}).closest('tr')!;
     expect(within(row).getByRole('cell').textContent).toBe(state);
   }
+});
+
+const observed={coverage:'PARTIAL',first_observed_at:'2026-12-04T01:00:00Z',last_observed_at:'2026-12-04T02:00:00Z',
+  percentile_method:'BUCKET_UPPER_BOUND',histogram_version:1};
+const httpObservation={...observed,source:'CORE_HTTP_OBSERVATIONS',scope:'CORE_API'};
+const sqlObservation={...observed,source:'CORE_GORM_OBSERVATIONS',scope:'CORE_GORM'};
+
+it('部分覆盖仅显示所记录的 Core 请求与数据库调用，分位溢出继续留空',async()=>{
+  renderMonitoring({...snapshot,api_metrics:{...snapshot.api_metrics,state:'PARTIAL',observation:httpObservation,p99_ms:null},
+    database_query_metrics:{state:'PARTIAL',observation:sqlObservation,error_ratio:0,p95_ms:0}});
+  const api=within(screen.getByRole('region',{name:'API 运行指标'}));
+  expect(await api.findByText(/部分覆盖.*延迟为桶上界估算.*Core API/)).toBeTruthy();
+  expect(api.getByText('请求总量').nextElementSibling?.textContent).toBe('123');
+  expect(api.getByText('P95 / P99 延迟').nextElementSibling?.textContent).toBe('31 ms / —');
+  const db=within(screen.getByRole('region',{name:'数据库运行指标'}));
+  expect(db.getByText(/部分覆盖.*仅 Core GORM 查询/)).toBeTruthy();
+  expect(db.getByText('查询失败比例').nextElementSibling?.textContent).toBe('0%');
+  expect(screen.getByRole('rowheader',{name:/Nginx \/ ALB/}).closest('tr')?.textContent).toContain('未接入');
+});
+
+it.each([sqlObservation,{...httpObservation,unexpected:true},{...httpObservation,histogram_version:2},{...httpObservation,first_observed_at:null},
+  {...httpObservation,last_observed_at:'2026-12-04T16:00:00Z'}])('来源不符、时间损坏或越界只拒绝该组',async observation=>{
+  renderMonitoring({...snapshot,api_metrics:{...snapshot.api_metrics,state:'PARTIAL',observation}});
+  const api=within(screen.getByRole('region',{name:'API 运行指标'}));
+  expect(await api.findByText('暂不可用')).toBeTruthy();
+  expect(api.getByText('请求总量').nextElementSibling?.textContent).toBe('—');
+  expect(screen.getByText('查询 P95').nextElementSibling?.textContent).toBe('41 ms');
+});
+
+it('没有已观测样本时不输出全窗零请求',async()=>{
+  renderMonitoring({...snapshot,api_metrics:{state:'NOT_CONNECTED',request_count:null,success_ratio:null,client_error_ratio:null,
+    server_error_ratio:null,p50_ms:null,p95_ms:null,p99_ms:null,observation:{...httpObservation,first_observed_at:null,last_observed_at:null}}});
+  const api=within(screen.getByRole('region',{name:'API 运行指标'}));
+  expect(await api.findByText('所选时段缺少已记录样本')).toBeTruthy();
+  expect(api.getByText('请求总量').nextElementSibling?.textContent).toBe('—');
+});
+
+it.each([
+  {success_ratio:1,client_error_ratio:1,server_error_ratio:1},
+  {p50_ms:0,p95_ms:null,p99_ms:1},
+])('互斥状态比例或延迟桶不一致时仅拒绝 HTTP 观测',async invalid=>{
+  renderMonitoring({...snapshot,api_metrics:{...snapshot.api_metrics,state:'PARTIAL',observation:httpObservation,...invalid}});
+  const api=within(screen.getByRole('region',{name:'API 运行指标'}));
+  expect(await api.findByText('暂不可用')).toBeTruthy();
+  expect(api.getByText('请求总量').nextElementSibling?.textContent).toBe('—');
+  expect(screen.getByText('查询 P95').nextElementSibling?.textContent).toBe('41 ms');
+  expect(screen.getByText('使用中连接').nextElementSibling?.textContent).toBe('5');
+});
+
+it('互斥比例总和允许双精度计算产生的末位偏差',async()=>{
+  renderMonitoring({...snapshot,api_metrics:{...snapshot.api_metrics,state:'PARTIAL',observation:httpObservation,
+    success_ratio:0.5,client_error_ratio:0.25,server_error_ratio:0.25+Number.EPSILON}});
+  const api=within(screen.getByRole('region',{name:'API 运行指标'}));
+  expect(await api.findByText(/延迟为桶上界估算/)).toBeTruthy();
+  expect(api.getByText('请求总量').nextElementSibling?.textContent).toBe('123');
 });

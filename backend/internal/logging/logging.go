@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -114,7 +115,28 @@ func (c Config) Validate(coreMode string) error {
 	return nil
 }
 
+// HTTPDetail contains only measurements and constants selected by the server.
+type HTTPDetail struct {
+	Method   string `json:"method"`
+	Route    string `json:"route_template,omitempty"`
+	Status   int    `json:"status_code,omitempty"`
+	Duration int64  `json:"duration_ms"`
+	Bytes    int64  `json:"response_bytes"`
+	Version  string `json:"source_version,omitempty"`
+}
+
+var buildSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+func httpMethod(method string) string {
+	switch method {
+	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE":
+		return method
+	}
+	return "OTHER"
+}
+
 type record struct {
+	*HTTPDetail
 	*LoginDetail
 	Timestamp   string `json:"timestamp"`
 	Level       Level  `json:"level"`
@@ -318,6 +340,27 @@ func (l *Logger) LogMaintenance(level Level, event Event, detail MaintenanceDeta
 }
 
 func (l *Logger) log(level Level, event Event, id string, detail MaintenanceDetail, withDetail bool, login *LoginDetail) error {
+	return l.writeRecord(level, event, id, detail, withDetail, login, nil)
+}
+
+// LogHTTP takes the live mux, so callers cannot supply a URL as a route template.
+func (l *Logger) LogHTTP(level Level, event Event, id string, mux *http.ServeMux, req *http.Request, status int, elapsed time.Duration, bytes int64, version string) error {
+	detail := &HTTPDetail{Method: httpMethod(req.Method), Status: status, Duration: elapsed.Milliseconds(), Bytes: bytes}
+	if buildSHA.MatchString(version) {
+		detail.Version = version
+	}
+	if mux != nil {
+		_, pattern := mux.Handler(req)
+		method, route, ok := strings.Cut(pattern, " ")
+		// Automatic redirects may return a URL path instead of a registered pattern.
+		if ok && httpMethod(method) != "OTHER" && strings.HasPrefix(route, "/") {
+			detail.Route = route
+		}
+	}
+	return l.writeRecord(level, event, id, MaintenanceDetail{}, false, nil, detail)
+}
+
+func (l *Logger) writeRecord(level Level, event Event, id string, detail MaintenanceDetail, withDetail bool, login *LoginDetail, observation *HTTPDetail) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
@@ -346,6 +389,9 @@ func (l *Logger) log(level Level, event Event, id string, detail MaintenanceDeta
 	// Go's fixed millisecond layout uses .000; company convention uses :SSS.
 	r.Timestamp = now.Format("2006-01-02 15:04:05") + fmt.Sprintf(":%03d", now.Nanosecond()/1_000_000)
 	if l.config.IncludeEvent {
+		if event != Redacted {
+			r.HTTPDetail = observation
+		}
 		r.Event = event
 	}
 	if l.config.IncludeRequestID {

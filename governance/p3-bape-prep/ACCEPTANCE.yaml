@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "scope": "bape-prep",
+  "environment": "LOCAL",
+  "trees": [
+    "functions",
+    "frontend",
+    "backend",
+    "employee-agent"
+  ],
+  "standards": [
+    "docs/PLATFORM.md",
+    "functions/p3/AGENTS.md",
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/p3-promo/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "READ",
+      "title": "只读来源",
+      "check": "真实页面查销售、仓库和普通券，未创建或导出",
+      "expect": {
+        "merchant_read": true,
+        "exact_plu": true,
+        "merchant_write": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "PREP",
+      "title": "普通券准备",
+      "check": "普通券自动准备与重开文件，缺资料和错店阻断",
+      "expect": {
+        "review_only": true,
+        "partial_released": false,
+        "wrong_store": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "TASK",
+      "title": "工作区恢复",
+      "check": "同任务重读和异常，验证幂等、失权和乱序",
+      "expect": {
+        "resume": true,
+        "duplicate": false,
+        "stale_result": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "ENTRY",
+      "title": "入口保护",
+      "check": "原入口上传预览和下载，旧导航阻断、现有入口保留",
+      "expect": {
+        "original_entry": true,
+        "old_link_released": false,
+        "extra_entry": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    }
+  ]
+}

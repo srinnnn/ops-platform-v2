@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "scope": "rituals-plugin-1222",
+  "environment": "SIT",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "governance/zh-CN/foundation-boundary.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ENTRY",
+      "title": "原工作台和标准",
+      "check": "沿用 Rituals 新品核价入口，上传 PDF、选页、确认标准后开始双渠道核价。未确认不得启动。插件就绪时在原入口发起，旧员工机及历史单仍可用，不双发、不新增业务入口。",
+      "expect": {
+        "pdf_required": true,
+        "duplicate_entry": false,
+        "legacy_preserved": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "SOURCE",
+      "title": "双渠道只读与完整性",
+      "check": "本人同一 Chrome 内的两个已登录商品页，仅用授权同源接口，不读凭据、不模拟点击、不抢焦点、不切店。核对店铺、商品、分页、总数、规格、重复、缺项和采集中变动。缺任一渠道不得通过。",
+      "expect": {
+        "read_only": true,
+        "both_channels": true,
+        "incomplete_pass": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "RESULT",
+      "title": "中台独立核算与原单归档",
+      "check": "仅按中台确认的字段计划回传，标准、原件、报告、进度、历史及统计关联原单。按渠道列出规格、标准价、实际价、价差和处理建议。单独核实归档和业务结论，不采信插件自报。",
+      "expect": {
+        "server_review": true,
+        "same_task": true,
+        "unverified_pass": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "RESUME",
+      "title": "中断与恢复",
+      "check": "断网、登录过期、换店、撤权时保护原任务，恢复时重验身份和店铺。结果未知先查原单，不重复建单、派发、回传。过期单保留历史，核实结束后才释放。",
+      "expect": {
+        "same_order": true,
+        "duplicate_submission": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "ISOLATION",
+      "title": "隔离及回归",
+      "check": "员工、设备、品牌、任务、标准及店铺精确匹配，同店冲突排队，不同任务安全并行，不得扩大权限。保护 AF/HCO、BAPE 和其他原工作区，错误授权不得领取或读写。",
+      "expect": {
+        "cross_scope": false,
+        "legacy_regression": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "LIVE",
+      "title": "实店另验",
+      "check": "候选阶段用隔离样例验证上述流程并记录覆盖和缺项。实店另在已获授权的同一版本，从原入口到完整报告计时，目标 30 秒正常上限 60 秒，异步等待及大单分列，验证实际末页、断登录恢复、归档回读及原工作台与管理统计一致。",
+      "expect": {
+        "merchant_confirmed": true,
+        "end_to_end": true,
+        "receipts": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    }
+  ]
+}

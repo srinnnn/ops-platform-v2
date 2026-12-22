@@ -83,7 +83,7 @@ async function request(url:string, method='GET', body?:BodyInit, headers:Record<
     if(response.status===403) throw new Error('当前员工无权执行此操作。');
     if(response.status===503||detail==='CORE_REQUEST_REJECTED') throw new Error('暂时无法连接中台服务。');
     if(url===bapeTaskPath&&method==='POST'&&response.status===422&&detail==='BAPE_MAPPING_REJECTED_BEFORE_CREATE')
-      throw new BapeMappingNotCreated('表头或选列未通过核验，本次未创建任务。已保留文件，请核对表头行和列名，改正后重新提交。');
+      throw new BapeMappingNotCreated('表头或选列未通过核验，本次未创建任务。已保留文件，请核对表头行和列名，确保至少一行同时有编码和目标价，再重新提交。');
     if(url===bapeTaskPath&&method==='POST'&&response.status===422&&detail==='BAPE_INVALID_FIELD_MAPPING')
       throw new BapeMappingRejected('表头或选列未通过核验。请核对表头行，确保编码、目标价和辅助列都有列名且互不重复。已保留文件和选择，请先在任务记录核对是否已创建，勿重复提交。');
     if(url.startsWith(p4Prefix+'/bape/price-verifications')){

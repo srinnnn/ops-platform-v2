@@ -614,6 +614,36 @@ def test_inventory_digest_has_exact_cents_and_js_string_order_across_chunks():
             _sale_cents(raw)
 
 
+@pytest.mark.parametrize("rows", [[], [[CODE, None], [None, "12.30"]], [[" ", "12.30"]]])
+def test_empty_target_rejected_before_export(job, rows):
+    task, source, _, _ = fixture()
+    book = load_workbook(BytesIO(source))
+    book.active.delete_rows(2)
+    for row in rows:
+        book.active.append(row)
+    response = job.client.post(PREFIX + "/bape/price-verifications",
+        headers={**WRITE, "Idempotency-Key": "empty-target"},
+        files={"file": ("source.xlsx", book_bytes(book))},
+        data=dict(brand_id=BRAND, application_id=APP, shop_id=SHOP,
+                  mapping=json.dumps(task["parameters"]["mapping"]), export_confirmed="true"))
+    assert response.status_code == 422 and response.json()["detail"] == "BAPE_MAPPING_REJECTED_BEFORE_CREATE"
+    assert len(job.files.names) == 1 and not job.closures
+    assert [r["task_id"] for r in job.state.listing("owner", BRAND, APP, [SHOP], 0)["items"]] == [job.tid]
+
+
+def test_targets_beyond_preview_and_zero_are_not_empty():
+    from p4.bape_routes import validate_workbook_mapping
+    task, source, _, _ = fixture()
+    book = load_workbook(BytesIO(source))
+    book.active.delete_rows(2)
+    book.active["A15"], book.active["B15"] = CODE, 0
+    original = load_workbook(BytesIO(book_bytes(book)), read_only=True)
+    try:
+        validate_workbook_mapping(original, task["parameters"]["mapping"], require_target=True)
+    finally:
+        original.close()
+
+
 def test_store22_rejects_invalid_mapping_before_creating_or_dispatching(job):
     task, source, _, _ = fixture()
     for field in ({"price_column": 1}, {"price_column": 3}, {"sheet": "missing"}, {"header_row": 3}):

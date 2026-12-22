@@ -44,21 +44,25 @@ def inspect_source_bytes(content, *, max_bytes=MAX_FILE_BYTES, max_expanded_byte
     return book
 
 
-def validate_workbook_mapping(book, mapping):
+def validate_workbook_mapping(book, mapping, *, require_target=False):
     if mapping["sheet"] not in book.sheetnames:
         raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
     sheet = book[mapping["sheet"]]
     sheet.reset_dimensions()
-    header = next(
-        sheet.iter_rows(
-            min_row=mapping["header_row"], max_row=mapping["header_row"], values_only=True
-        ),
-        (),
-    )
+    rows = sheet.iter_rows(min_row=mapping["header_row"], values_only=True)
+    header = next(rows, ())
     columns = [mapping["code_column"], mapping["price_column"]]
     if "product_column" in mapping:
         columns.append(mapping["product_column"])
-    if any(col > len(header) or header[col - 1] is None for col in columns):
+    if any(col > len(header) or header[col - 1] is None or
+           (require_target and not str(header[col - 1]).strip()) for col in columns):
+        raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING")
+
+    # The preview is truncated. Only the original sheet can rule out a blank target list.
+    if require_target and not any(
+        all(col <= len(row) and row[col - 1] is not None and str(row[col - 1]).strip() for col in columns[:2])
+        for row in rows
+    ):
         raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING")
 
 
@@ -111,7 +115,7 @@ def install_bape_routes(app):
         content, book = _workbook(file)
         try:
             if chrome:
-                validate_workbook_mapping(book, params["mapping"])
+                validate_workbook_mapping(book, params["mapping"], require_target=True)
             elif params["mapping"]["sheet"] not in book.sheetnames:
                 raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
         except HTTPException as exc:

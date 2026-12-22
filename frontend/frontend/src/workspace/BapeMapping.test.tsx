@@ -6,6 +6,9 @@ import BapeMapping,{readBapeMapping,type BapeInspection} from './BapeMapping';
 afterEach(cleanup);
 it('表头在预览之外时手动指定行列，变更须再次核对并拦截越界及重复列',()=>{
   const read=show({sheets:[{name:'表',rows:[]}]});
+  const manualConfirm=document.querySelector<HTMLInputElement>('input[name="confirmed"]')!;
+  expect(manualConfirm.closest('label')?.hidden).toBe(true);
+  expect(manualConfirm.disabled).toBe(true);
   fireEvent.click(screen.getByRole('checkbox',{name:/手动填写/}));
   choose('表头行号','100');choose('编码类型','PLU');choose('编码列字母或序号','a');choose('目标价列字母或序号','XFD');
   expect(read().error).toContain('勾选确认');

@@ -1,4 +1,4 @@
-import {approveBapeBrowser,checkBapeBrowser,isBapeStore,originalBrowser,useBapeBrowser} from './BapeBrowser';
+import {approveBapeBrowser,BapeBrowserBlocked,checkBapeBrowser,isBapeStore,originalBrowser,useBapeBrowser} from './BapeBrowser';
 import ReviewContinue from './ReviewContinue';
 import ReviewRecovery from './ReviewRecovery';
 import './three-brand-review.css';
@@ -128,7 +128,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [confirmedTask,setConfirmedTask]=useState<string>(),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<PilotTask|null>(null);
   const settingsReady=Boolean(task&&task.task_id===confirmedTask);
-  const [message,setMessage]=useState('');
+  const [feedback,setMessage]=useState<string|{taskId:string;approvalHint:string}>('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
   const [shopError,setShopError]=useState('');
   const [listError,setListError]=useState('');
@@ -139,7 +139,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const browserTask=bape&&task?.export_confirmed===true;
   const due=flow?.plannedTime?Date.parse(flow.plannedTime):0;
   const canUseBrowser=browserForm&&canCreate&&canExecute!==false&&!suspended&&!!preview&&!intent?.task&&shops.some(item=>item.shop_id===shop);
-  const browser=useBapeBrowser(employeeId,due,canUseBrowser,intent?.browser);
+  const browser=useBapeBrowser(employeeId,due,{enabled:canUseBrowser,busy,suspended,pinned:intent?.browser});
   const device=useReviewComputer({employee_id:employeeId,...scope,shop_id:shop},'price_review',
     Boolean(!browserForm&&flow&&bape&&canCreate&&canExecute!==false&&!confirmedTask&&!openTask&&!suspended&&preview&&shops.some(item=>item.shop_id===shop)),flow?.plannedTime,busy);
   const [waitingSeconds,setWaitingSeconds]=useState(0);
@@ -307,9 +307,11 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       setSection('history');
       try{
         await approveBapeBrowser(current,employeeId,signal,recover);
-      }catch{
+      }catch(error){
         signal.throwIfAborted();
-        setMessage('任务已创建。正在核对原浏览器授权，请勿另建任务。');
+        setMessage({taskId:current.task_id,approvalHint:error instanceof BapeBrowserBlocked
+          ? '任务已创建。'+error.message+'恢复后点击「核对并继续原任务」，请勿另建任务。'
+          : '任务已创建。正在核对原浏览器授权，请勿另建任务。'});
         return;
       }
       signal.throwIfAborted();
@@ -445,10 +447,15 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const showResult=!browserTask||!!task&&browserReportReady(task);
   const inputFiles=task?.file_archive?.inputs;
   const files=[...(!browserTask||inputFiles?.state==='VERIFIED'?inputFiles?.files||[]:[]),...(showResult?task?.file_archive?.output?.files||[]:[])];
-  const continueSettings=flow&&!openTask&&task&&!settingsReady&&(!browserTask||task.task_id===intent?.task);
+  // A scheduled execution can enter the queue without ever receiving a browser grant.
+  // Its original deadline still applies after that state change.
+  const missedApproval=browserTask&&status==='MANUAL'&&!!task?.scheduled_for&&Date.parse(task.scheduled_for)<=Date.now();
+  const message=typeof feedback==='string'?feedback:
+    !missedApproval&&feedback.taskId===task?.task_id?feedback.approvalHint:'';
+  const continueSettings=!missedApproval&&flow&&!openTask&&task&&!settingsReady&&(!browserTask||task.task_id===intent?.task);
   let continueBrowser=false;
   if(task&&browserTask&&status==='MANUAL'&&registration?.browserReady&&
-    (task.state==='QUEUED'||task.state==='SCHEDULED'&&Date.parse(task.scheduled_for??'')>Date.now())){
+    (task.scheduled_for?task.state==='SCHEDULED'&&Date.parse(task.scheduled_for)>Date.now():task.state==='QUEUED'&&!task.schedule_id)){
     try{
       const pending=readReviewSubmission({employee_id:employeeId,...scope,shop_id:task.shop_id});
       continueBrowser=pending?.task_id!==task.task_id&&!!originalBrowser(task,employeeId);
@@ -534,7 +541,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         <p role="status">{task.bape_rejection_reason==='INVENTORY_CHANGED'?'导出期间商品、规格或价格发生变化，请在商品信息稳定后重新核验。':
           task.bape_rejection_reason==='CAPTURE_REJECTED'?'导出文件未通过校验，请核对商城导出记录和文件完整性。':'导出后核验已停止，请核对商城导出记录。'}本次没有核价结论，未修改价格。</p>}
       {bape && task.failure_reason==='BAPE_NO_EXPORT' && <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>}
-      {statusKey&&<p role="status">{status?(browserTask?browserStart:startLabels)[status]:'正在核对执行授权…'}</p>}
+      {statusKey&&<p role="status">{missedApproval?'预约时间已过，原任务未获浏览器授权，不能补授权。请核对原任务记录。':
+        status?(browserTask?browserStart:startLabels)[status]:'正在核对执行授权…'}</p>}
       {bape&&!browserTask&&!suspended&&<ReviewRecovery task={task}/>}
       {bape&&!browserTask&&task.state==='QUEUED'&&!launchScope&&(!needsStatus||status==='MANUAL')&&(!expectedExecution||canExecute)&&<div className="pilot-feedback" role="status">
         {suspended?'正在核对访问权限。':!(canExecute??canCreate)?'当前账号只能查看任务，请由有执行权限的员工处理。':

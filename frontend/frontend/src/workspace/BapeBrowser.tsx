@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import BapeSetup,{blockedBrowser,inspectBapeSetup,setupHint,type Setup} from './BapeSetup';
 import {chromeDevices, type ReviewComputer} from '../api/anfReviewStart';
 import {ApiError, coreRequest} from '../api/core';
 import {referenceId} from '../api/p4';
@@ -15,56 +16,85 @@ export function isBapeStore(brand:string,app:string,shop:string) {
 }
 
 async function browsers(employee:string,due:number,signal:AbortSignal) {
-  const items=await chromeDevices(employee,signal,query);
-  return items.filter(item=>!due||item.scheduled_reviews===true&&Date.parse(item.expires_at)>due);
+  const devices=await chromeDevices(employee,signal,query);
+  const rows=devices.filter(item=>!due||item.scheduled_reviews===true&&Date.parse(item.expires_at)>due);
+  const setup=await inspectBapeSetup(signal,rows.length>0);
+  const blocked=await blockedBrowser(setup,rows.map(keyOf));
+  signal.throwIfAborted();
+  return {items:blocked?rows.filter(row=>keyOf(row)!==blocked):rows,setup};
 }
+
+export class BapeBrowserBlocked extends Error {}
 
 export async function checkBapeBrowser(employee:string,due:number,key:string,signal:AbortSignal) {
   if(!key||due&&due<=Date.now())throw Error('请核对采集浏览器和执行时间。');
-  const device=(await browsers(employee,due,signal)).find(item=>keyOf(item)===key);
+  const {items,setup}=await browsers(employee,due,signal);
+  const device=items.find(item=>keyOf(item)===key);
+  if(!device && await blockedBrowser(setup,[key]))throw new BapeBrowserBlocked(setupHint(setup));
   if(!device)throw Error('本次选择的浏览器已离线或授权发生变化，请检查插件连接。');
   return device;
 }
 
 // A single eligible browser is named in the export confirmation. If there are
 // several, never choose between accounts or silently move a pending submission.
-export function useBapeBrowser(employee:string,due:number,enabled:boolean,pinned?:string) {
+export function useBapeBrowser(employee:string,due:number,{enabled,busy,suspended,pinned}:{
+  enabled:boolean;busy:boolean;suspended:boolean;pinned?:string;
+}) {
   const key=JSON.stringify([employee,due,pinned]);
-  const [list,setList]=useState<{key:string;items:ReviewComputer[];error?:boolean}>();
-  const [choice,choose]=useState('');
+  const [list,setList]=useState<{key:string;items:ReviewComputer[];setup?:Setup;error?:string}>();
+  const [choice,choose]=useState<{key:string;device:string;manual:boolean}>();
   const [revision,setRevision]=useState(0);
   useEffect(()=>{
     setList(undefined);
-    choose('');
-    if(!enabled)return;
+    if(!enabled){
+      if(!suspended)choose(undefined);
+      return;
+    }
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
+    let loading=false,returning=false;
     async function load() {
+      if(controller.signal.aborted)return;
+      if(loading){returning=true;return;}
+      loading=true;
+      clearTimeout(timer);
       try {
-        const rows=await browsers(employee,due,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
+        const {items:rows,setup}=await browsers(employee,due,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
         if(controller.signal.aborted)return;
         const items=pinned?rows.filter(row=>keyOf(row)===pinned):rows;
-        setList({key,items});
-        if(items.length)return;
-      }catch{
+        setList({key,items,setup});
+        if(items.length){
+          // A later list change must never silently switch the export to another device.
+          choose(previous=>{
+            if(previous?.key!==key)return {key,device:items.length===1?keyOf(items[0]):'',manual:false};
+            if(!previous.manual&&items.length>1)return {...previous,device:''};
+            return previous;
+          });
+          return;
+        }
+      }catch(error){
         if(controller.signal.aborted)return;
-        setList({key,items:[],error:true});
+        const status=error instanceof ApiError?error.status:0;
+        setList({key,items:[],error:status===403?'当前账号无权查看 BAPE 接单浏览器，请联系管理员核对核价权限。':
+          status===401?'中台登录已失效，请用原账号重新登录。':'暂时无法核对插件连接，正在重试。无需重新选表。'});
+      }finally{
+        loading=false;
+        if(returning){returning=false;void load();}
       }
-      timer=setTimeout(load,5000);
+      if(!loading&&!controller.signal.aborted)timer=setTimeout(load,5000);
     }
+    window.addEventListener('focus',load);
     void load();
-    return ()=>{controller.abort();clearTimeout(timer);};
-  },[employee,due,enabled,pinned,key,revision]);
+    return ()=>{controller.abort();clearTimeout(timer);window.removeEventListener('focus',load);};
+  },[employee,due,enabled,suspended,pinned,key,revision]);
   const ready=enabled&&list?.key===key?list:undefined;
   const rows=ready?.items??[];
-  const selected=rows.length===1?keyOf(rows[0]):rows.find(item=>keyOf(item)===choice)?choice:'';
-  const prompt=!ready?'正在核对本人已连接的浏览器…':ready.error?'暂时无法核对插件连接，正在重试。':
-    pinned?'请重新连接本单原先的浏览器，恢复后会自动识别。':
-    due?'暂无授权覆盖预约时间的浏览器。请在插件中核对预约接单和智慧商城权限。':
-    '请连接 Chrome 插件并授权访问智慧商城，连接后会自动识别。';
-  const fields=rows.length===0?<p role="status">{prompt}</p>:<>
-    {rows.length===1?<p>采集浏览器 · {label(rows[0])}</p>:
-      <label>采集浏览器<select value={selected} onChange={event=>choose(event.target.value)} required>
+  const selected=choice?.key===key&&rows.some(item=>keyOf(item)===choice.device)?choice.device:'';
+  const fields=!enabled?null:!ready?<p role="status">正在核对本人已连接的浏览器…</p>:
+    ready.error?<p role="status">{ready.error}</p>:
+    rows.length===0&&ready.setup?<BapeSetup key={key} setup={ready.setup} pinned={!!pinned} scheduled={!!due}/>:<>
+    {rows.length===1&&selected?<p>采集浏览器 · {label(rows[0])}</p>:
+      <label>采集浏览器<select value={selected} disabled={busy} onChange={event=>choose({key,device:event.target.value,manual:true})} required>
         <option value="">选择已登录 BAPE 的浏览器</option>
         {rows.map(row=><option key={keyOf(row)} value={keyOf(row)}>{label(row)}</option>)}
       </select></label>}

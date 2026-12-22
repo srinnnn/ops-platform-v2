@@ -61,7 +61,7 @@ class ChromeCatalogIntegration(unittest.TestCase):
         with TemporaryDirectory() as temp, ZipFile(package) as archive:
             for name in archive.namelist():
                 self.assertEqual(Path(name).name, name)
-                if name.endswith(".mjs"):
+                if name.endswith(".mjs") or name == "manifest.json":
                     archive.extract(name, temp)
             self.assertNotIn("catalog-submit.mjs", archive.namelist())
             with subprocess.Popen(["node", "frontend/anf-extension/fixtures/bape-bridge.mjs",

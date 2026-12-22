@@ -53,7 +53,7 @@ function backend(options:{deviceDenied?:boolean;rejectMappingOnce?:boolean;devic
       return Response.json(body);
     }
     if(path.startsWith(starts+'/execution-a?')){
-      if(options.approval==='missing')return Response.json({error:{code:'RESOURCE_NOT_FOUND'}},{status:404});
+      if(!approvals.length||options.approval==='missing')return Response.json({error:{code:'RESOURCE_NOT_FOUND'}},{status:404});
       return Response.json({...approvals[0],...(options.approval==='wrong'?{binding_id:'d'.repeat(32)}:{})});
     }
     if(path===starts+'/execution-a')return Response.json({execution_id:queued.execution_id,task_id:queued.task_id,
@@ -66,7 +66,9 @@ function backend(options:{deviceDenied?:boolean;rejectMappingOnce?:boolean;devic
 
 async function open(plannedTime:string|null=null){
   const finished=vi.fn();
-  render(<PilotReview {...props} canCreate flow={{taskName:'核验目标价',plannedTime,onSubmitted:finished}}/>);
+  const form=(suspended=false)=><PilotReview {...props} canCreate suspended={suspended}
+    flow={{taskName:'核验目标价',plannedTime,onSubmitted:finished}}/>;
+  const {rerender}=render(form());
   await screen.findByText('BAPE 智慧商城');
   const file=new File(['synthetic'],'targets.xlsx');
   Object.defineProperty(file,'arrayBuffer',{value:async()=>new TextEncoder().encode('synthetic').buffer});
@@ -74,7 +76,7 @@ async function open(plannedTime:string|null=null){
   await screen.findByText('确认商品编码和目标价');
   const submit=screen.getByRole('button',{name:confirmation}) as HTMLButtonElement;
   expect(screen.queryByText(/原程序|员工机|员工端/)).toBeNull();
-  return {finished,submit};
+  return {finished,submit,suspend:(value:boolean)=>rerender(form(value))};
 }
 
 it.each([false,true])('店 22 选表即预览，显式确认才建单并只授权原浏览器，预约 %s',async scheduled=>{
@@ -303,13 +305,13 @@ it('插件建议不能替代本人接单名单，忽略异源、旧请求和未�
   expect(creates).toHaveLength(0);
 });
 
-it('已有 0.2.5 提供可操作的选项指引，不误报未装或要求强制升级',async()=>{
+it.each(['0.2.5','0.2.6'])('已有 %s 提供可操作的选项指引，不误报未装或要求强制升级',async version=>{
   backend({devices:()=>[]});
   const next=setupReply();
   const {submit}=await open();
   const reply=await next(0);
   const [ping]=vi.mocked(window.postMessage).mock.calls.find(([m])=>m.type==='OPS_ANF_PING_V2')!;
-  reply('',false,{data:{type:'OPS_ANF_READY_V2',requestId:ping.requestId,version:'0.2.5'}});
+  reply('',false,{data:{type:'OPS_ANF_READY_V2',requestId:ping.requestId,version}});
   expect(await screen.findByText(/当前版本.*右键.*选项.*登记.*智慧商城/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'打开扩展选项'})).toBeNull();
   expect(screen.getByRole('link',{name:/插件安装说明/}).getAttribute('href')).toBe('/downloads');
@@ -374,4 +376,107 @@ it('插件超时只提示未收到回应，切换账号或关闭表单后不采�
   const pending=inspectBapeSetup(controller.signal,false);
   controller.abort();
   await expect(pending).rejects.toMatchObject({name:'AbortError'});
+});
+
+it('暂时复核操作资格后，不能将先前选中的浏览器改派到剩下的一台',async()=>{
+  const other={...device,binding_id:'c'.repeat(32),resource_id:'d'.repeat(32),device_name:'另一台'};
+  let initial=true;
+  const {creates}=backend({devices:()=>initial?[device,other]:[other]});
+  const {submit,suspend}=await open();
+  const selection=await screen.findByLabelText('采集浏览器') as HTMLSelectElement;
+  fireEvent.change(selection,{target:{value:selection.options[1].value}});
+  expect(submit.disabled).toBe(false);
+  initial=false;
+  suspend(true);
+  suspend(false);
+  await screen.findByText(/另一台/);
+  expect(submit.disabled).toBe(true);
+  expect((screen.getByLabelText('采集浏览器') as HTMLSelectElement).value).toBe('');
+  expect(creates).toHaveLength(0);
+});
+
+it('核对接单资格时锁住本人已确认的浏览器',async()=>{
+  const other={...device,binding_id:'c'.repeat(32),resource_id:'d'.repeat(32),device_name:'另一台'};
+  const {approvals}=backend({devices:()=>[device,other]});
+  const next=setupReply();
+  const {submit,finished}=await open();
+  (await next(0))('ready',true);
+  const selection=await screen.findByLabelText('采集浏览器') as HTMLSelectElement;
+  fireEvent.change(selection,{target:{value:selection.options[2].value}});
+  fireEvent.submit(submit.form!);
+  const checked=await next(1);
+  expect(selection.disabled).toBe(true);
+  checked('ready',true);
+  await waitFor(()=>expect(finished).toHaveBeenCalledTimes(1),{timeout:2500});
+  expect(approvals.map(row=>row.binding_id)).toEqual([other.binding_id]);
+});
+
+it('刷新后出现第二台时要求本人选择，下一次复查仍保留手选结果',async()=>{
+  const other={...device,binding_id:'c'.repeat(32),resource_id:'d'.repeat(32),device_name:'另一台'};
+  backend({devices:n=>n===1?[device]:[device,other]});
+  const next=setupReply();
+  const {submit}=await open();
+  (await next(0))('ready',true);
+  await screen.findByText(/采集浏览器 · 工作浏览器/);
+  fireEvent.focus(window);
+  (await next(1))('ready',true);
+  const select=await screen.findByLabelText('采集浏览器') as HTMLSelectElement;
+  expect(select.value).toBe('');
+  expect(submit.disabled).toBe(true);
+  const chosen=select.options[2].value;
+  fireEvent.change(select,{target:{value:chosen}});
+  fireEvent.focus(window);
+  (await next(2))('ready',true);
+  expect((await screen.findByLabelText('采集浏览器') as HTMLSelectElement).value).toBe(chosen);
+  expect(submit.disabled).toBe(false);
+});
+
+it('建单后本机失去商城权限，明确说明恢复办法，确认后只交原单一次',async()=>{
+  const {creates,approvals,posts}=backend();
+  const next=setupReply();
+  const {submit,finished}=await open();
+  (await next(0))('ready',true);
+  await screen.findByText(/采集浏览器 · 工作浏览器/);
+  fireEvent.submit(submit.form!);
+  (await next(1))('ready',true);
+  (await next(2))('permission',false,{},device);
+  await screen.findByText(/任务已创建.*授权并检查商家页.*核对并继续原任务/);
+  expect(creates).toHaveLength(1);
+  expect(approvals).toHaveLength(0);
+  expect(finished).not.toHaveBeenCalled();
+  // The original task and manual approval status are read back after the notice appears.
+  fireEvent.click(await screen.findByRole('button',{name:'核对并继续原任务'}));
+  (await next(3))('ready',true);
+  await waitFor(()=>expect(finished).toHaveBeenCalledTimes(1));
+  expect(creates).toHaveLength(1);
+  expect(posts.filter(path=>path.endsWith('/dispatch'))).toHaveLength(1);
+  expect(approvals.map(row=>row.binding_id)).toEqual([device.binding_id]);
+});
+
+it.each(['SCHEDULED','QUEUED'])('预约时间已过且未获授权时不再引导补授权 %s',async state=>{
+  backend({scheduled:true,approval:'missing'});
+  const {submit}=await open(due);
+  await screen.findByText(/采集浏览器 · 工作浏览器/);
+  fireEvent.submit(submit.form!);
+  await screen.findByRole('button',{name:'核对并继续原任务'});
+  cleanup();
+  vi.spyOn(Date,'now').mockReturnValue(Date.parse(due)+1000);
+  const {posts}=backend({task:{...queued,state,schedule_id:'plan1',scheduled_for:due}});
+  render(<PilotReview {...props} canCreate flow={{taskName:'核验目标价',plannedTime:due}}/>);
+  await screen.findByText(/预约时间已过.*不能补授权/);
+  expect(screen.queryByRole('button',{name:'核对并继续原任务'})).toBeNull();
+  expect(posts).toHaveLength(0);
+});
+
+it('已错过授权的预约单仍保留目标价表下载失败提示',async()=>{
+  const {posts}=backend({task:{...queued,schedule_id:'plan1',scheduled_for:'2020-01-01T08:00:00Z',
+    file_archive:{inputs:report.file_archive.inputs}}});
+  render(<PilotReview {...props} canCreate={false} canExecute openTask={original.task_id} expectedExecution={queued.execution_id}/>);
+  await screen.findByText(/预约时间已过.*不能补授权/);
+  fireEvent.click(screen.getByRole('button',{name:'下载 目标价表'}));
+  await waitFor(()=>{
+    expect(screen.getByText(/预约时间已过.*不能补授权/)).toBeTruthy();
+    expect(screen.getByText('文件授权回执无效。')).toBeTruthy();
+  });
+  expect(posts).toEqual(['/api/p4/v1/tasks/'+original.task_id+'/files/in/access-authorizations']);
 });

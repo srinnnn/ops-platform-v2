@@ -48,16 +48,15 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
   // Diagnostics never run a connection action, wake a paused registration,
   // refresh a credential or wait behind an in-flight merchant operation.
   async function bapeState({person, items, permission, failure, requestId}) {
-    if (failure==='denied') return 'denied';
     const record=await store.load();
+    if (failure==='denied' && !record?.binding) return 'denied';
     if (!record) return 'unregistered';
-    if (mismatch(record,person) || hidden(record)) return 'switched';
+    if (mismatch(record,person)) return 'switched';
     if (record.mode==='approving') return record.redeemPending ? 'unknown' : 'approval';
     const binding=record.binding;
+    if (!binding) return record.mode==='denied'?'denied':'unknown';
     const time=now()+(record.offset??0);
-    if (binding && timestamp(binding.expires_at)<=time) return 'expired';
-    if (record.mode==='denied') return 'denied';
-    if (!binding || !['active','paused','pauseUnconfirmed'].includes(record.mode)) return 'unknown';
+    if (timestamp(binding.expires_at)<=time) return 'expired';
     validateBinding(binding,time);
     const key=(registration.exec(binding.device_bearer) ?? legacy.exec(binding.device_bearer))[1];
     const local=person===binding.employee_id && items?.find(item=>item.binding_id===key &&
@@ -70,10 +69,13 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
       return {state,blocked:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
     }
+    if (hidden(record)) return unavailable('switched');
+    if (failure==='denied' || record.mode==='denied') return unavailable('denied');
+    if (record.mode==='revoking' || record.mode==='pauseUnconfirmed') return unavailable(record.mode);
+    if (stopping.has(record.handle) || !['active','paused'].includes(record.mode)) return unavailable('unknown');
     if (record.version!==version) return unavailable('upgrade');
-    if (record.switched) return unavailable('switched');
-    if (record.mode==='pauseUnconfirmed' || stopping.has(record.handle)) return unavailable('unknown');
     if (record.mode==='paused') return unavailable('paused');
+    if (record.switched) return unavailable('switched');
     if (record.bapeJob?.task_id || record.job?.bape) return unavailable('busy');
     if (record.bapeDenied || last?.state==='restricted') return unavailable('denied');
     if (permission===false) return unavailable('permission');
@@ -81,7 +83,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if (failure==='offline' || last?.state==='offline') return unavailable('offline');
     if (!person || failure || !Array.isArray(items) || record.bapeJob ||
         record.job?.phase==='poll' && !record.rapidoPoll) return 'unknown';
-    return local?'ready':'offline';
+    return local?'ready':unavailable('offline');
   }
 
   async function send(path, body, bearer) {

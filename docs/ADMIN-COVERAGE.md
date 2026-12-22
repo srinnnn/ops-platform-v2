@@ -1,6 +1,10 @@
 # 管理中心接入清单与开发进度 / Admin coverage and delivery status
 
-**2026-12-22 BAPE 店铺 22 源码候选**　沿用原任务、归档、通知和统计。浏览器插件候选包 0.2.6，摘要前缀 1b8f540883b6。核价前分别核对中台连接、本机登记和智慧商城权限，连接恢复后仍需本人确认导出。尚未发布，实店核价、统计与通知待同版本验收。
+**2026-12-22 RAPIDO 中台源码候选**　[员工插件](../frontend/anf-extension/extension/manifest.json)源码版本 0.2.6。常规促销的确认、读取、领取和回传可查 [Core 审计](../backend/docs/API_CONTRACT.md#rapido-platform)，未纳入通用派发或业务结果统计。优惠券沿用原复查任务，按最新人工修订核对归档和停止回执。未部署，Portal 分发、实店采集及管理中心读回待核实。
+
+The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are separate from dispatch and outcome metrics. Coupons retain their original review tasks. Deployment, downloads and live reporting remain unverified.
+
+**2026-12-22 BAPE 店铺 22 源码候选**　沿用原任务、归档、通知和统计。浏览器插件候选包 0.2.7，摘要前缀 098c26ed7cd5。核价前分别核对中台连接、本机登记和智慧商城权限，连接恢复后仍需本人确认导出。尚未发布，实店核价、统计与通知待同版本验收。
 
 **2026-12-20 数据字典门户候选**　[标准演示](design/README.md)展示各平台最新资料的收录条数和按平台字段编号去重后的数量。品牌设置只演示本页操作，不写入品牌，不计入使用量。原只读接口、历史口径和既有统计缺口保持不变。以下为历史核查。
 
@@ -58,7 +62,8 @@
 | P1 碧柔、AF/HCO 日报 | [报表完成及补发](../functions/p1_platform/core_work.py)、[试点网关](../functions/p1_platform/gateway.py)、[规则发布](../backend/internal/core/biore_report_rules.go)有代码 | 按应用核实调用和失败事件。[耗时](../backend/internal/core/execution_timing.go)由有效工作区样本决定，不能外推到所有报表 |
 | P2 素材、图片命名及加工 | [图片工具](../functions/p2-image/backend/image_naming_ui/server.py)生成本地 audit.csv | 本地文件不能证明 Core 收到业务事件。未在该路径证实批次成功、失败及产物数量进入管理中心 |
 | P3 配置预览、排序采集 | [预览](../functions/p3/api.py)未见专属事件，[排序采集](../backend/internal/core/sort_collection.go)有分阶段写入 | 采集记录不覆盖预览、保存或发布。按实际开放操作核验 |
-| RAPIDO 常规促销 | [本机文件比对](RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)在本机 SQLite 保存操作人员确认的标准版本，P4 在内存中对照本场快照。[本地模拟](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)在临时 Core 中记录确认和审计，模拟配置及复查历史仅本次运行可查。[独立只读报告](RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)仅读取本机汇总 | 文件确认和自动比对不创建平台任务，不产生正式审批记录。以上本机操作均未接入管理统计，不计入配置或复查成功数 |
+| RAPIDO 常规促销（中台候选） | [中台标准及报告](../backend/docs/API_CONTRACT.md#rapido-platform)按本人、场次、版本和读取任务留存 | 分开核对目录读取、单场复查和版本确认。审计的成功回执不计入复查通过数 |
+| RAPIDO 常规促销（本机） | [本机文件比对](RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)在本机 SQLite 保存操作人员确认的标准版本，P4 在内存中对照本场快照。[本地模拟](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)在临时 Core 中记录确认和审计，模拟配置及复查历史仅本次运行可查。[独立只读报告](RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)仅读取本机汇总 | 文件确认和自动比对不创建平台任务，不产生正式审批记录。以上本机操作均未接入管理统计，不计入配置或复查成功数 |
 | P4 AF、HCO | [独立读取](../backend/internal/core/af_review_collection_read.go)已有列表、详情和执行来源 | 两品牌分别验证应用归属和管理端汇总，不能套用三品牌返回结构 |
 | P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[复查管理端](../frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
 | P4 Rapido | [登记范围和读取](../backend/internal/core/review_collection_read.go)有路径 | 核对停止、继续及不同操作的结果事件，确认范围授权 |

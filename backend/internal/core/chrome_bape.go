@@ -15,15 +15,20 @@ func bapeScope(brand, app string) bool {
 }
 
 func chromeCapability(brand, app string) string {
+	if couponScope(brand, app) {
+		return chromeCouponScope
+	}
 	if bapeScope(brand, app) {
 		return chromeBapeScope
 	}
 	return ""
 }
 
-func (in reviewStart) isChrome() bool { return in.ChromeBapePrice }
+func (in reviewStart) isChrome() bool { return in.ChromeBapePrice || in.ChromeRapidoCoupon }
 func (in reviewStart) validChromeScope() bool {
-	return in.ChromeBapePrice && bapeScope(in.BrandID, in.ApplicationID)
+	return in.ChromeBapePrice != in.ChromeRapidoCoupon &&
+		(in.ChromeBapePrice && bapeScope(in.BrandID, in.ApplicationID) ||
+			in.ChromeRapidoCoupon && couponScope(in.BrandID, in.ApplicationID) && !in.ScheduledReviews && in.DueAt == "")
 }
 
 func (a *App) denyLegacyBapePickup(tx *gorm.DB, brand, app, task, employee string) error {
@@ -112,6 +117,13 @@ func guardBapeConfirmation(previous, next workspaceJSON) error {
 }
 
 func validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart) error {
+	if in != nil && (!in.validChromeScope() || in.BrandID != ex.BrandID || in.ApplicationID != mapString(ex.Envelope, "application_id") ||
+		in.TaskID != mapString(ex.Envelope, "task_id") || in.ExecutionID != ex.ID) {
+		return fail("PERMISSION_DENIED", 403)
+	}
+	if couponScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+		return validateCouponDispatch(payload, ex, in)
+	}
 	if !bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 		return fail("PERMISSION_DENIED", 403)
 	}
@@ -150,7 +162,8 @@ func validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart
 // Check both the service receipt and the immutable workspace under the
 // original assignment. A verified output file alone cannot release a store.
 func (a *App) verifyChromeStop(tx *gorm.DB, ex Execution, proof reviewClosureProof) error {
-	if !bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+	app := mapString(ex.Envelope, "application_id")
+	if chromeCapability(ex.BrandID, app) == "" {
 		return nil
 	}
 	if !strings.HasPrefix(ex.ResourceID, reviewStartPrefix) {
@@ -160,7 +173,7 @@ func (a *App) verifyChromeStop(tx *gorm.DB, ex Execution, proof reviewClosurePro
 		return nil
 	}
 	task := mapString(ex.Envelope, "task_id")
-	g := reviewSessionGrant{TaskID: task, ExecutionID: ex.ID, EmployeeID: ex.EmployeeID, BrandID: ex.BrandID, ApplicationID: bapeToolkitApp, ResourceID: ex.ResourceID}
+	g := reviewSessionGrant{TaskID: task, ExecutionID: ex.ID, EmployeeID: ex.EmployeeID, BrandID: ex.BrandID, ApplicationID: app, ResourceID: ex.ResourceID}
 	in, err := reviewAssignment(tx, g)
 	if err != nil {
 		return err
@@ -174,10 +187,13 @@ func (a *App) verifyChromeStop(tx *gorm.DB, ex Execution, proof reviewClosurePro
 	if _, err := a.reviewStartDevice(tx, g); err != nil {
 		return err
 	}
-	scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: ex.BrandID, app: bapeToolkitApp}
+	scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", brand: ex.BrandID, app: app}
 	row, err := findWorkspace(lock(tx), scope, task)
 	if err != nil {
 		return err
+	}
+	if in.ChromeRapidoCoupon {
+		return verifyCouponStopWorkspace(tx, ex, proof, in, scope, row)
 	}
 	return verifyBapeStopWorkspace(tx, ex, proof, in, scope, row)
 }

@@ -209,28 +209,33 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   }
   const resource={resource_id:job.resource_id,resource_generation:1};
   const execution={...task,execution_id:job.execution_id};
-  const token='p4s.'+b64(new Uint8Array(await digest('ops-core/p4-review/session\0'+job.verifier)));
   // A rejected or ambiguous transfer cannot be replayed. Check the original
   // closure as soon as the wait event is recorded, even before session expiry.
   const awaitingClosure=job.bape && job.waitingRevision &&
     ['unconfirmed','changed','rejected'].includes(job.phase);
-  if(job.bape && job.assignment && Number.isSafeInteger(job.expires) && job.expires>0 &&
+  // The last coupon event may have committed before Chrome went to sleep.
+  // Once the grant expires, only the original device can read that receipt.
+  const couponFinal=!job.bape && job.closed===true && job.phase==='finish' && job.index===4;
+  if((job.bape || couponFinal) && job.assignment && Number.isSafeInteger(job.expires) && job.expires>0 &&
       (job.expires<=now() || awaitingClosure)){
-    valid(enableBape && autoResource(resource.resource_id));
+    valid((!job.bape || enableBape) && autoResource(resource.resource_id));
     match(job.assignment,{...execution,message_type:'EXECUTION_ASSIGNMENT',source_application:'ops-p4-review'});
     signal.throwIfAborted();
     const code_challenge=b64(new Uint8Array(await digest(job.verifier)));
+    const lookup=job.bape?{chrome_bape_status:true}:{chrome_rapido_coupon_status:true};
     let receipt;
     try {
-      receipt=await request(device,{chrome_bape_status:true,code_challenge,task_id:job.task_id,
+      receipt=await request(device,{...lookup,code_challenge,task_id:job.task_id,
         execution_id:job.execution_id},bearer,signal);
     } catch(error) {
       if(awaitingClosure && error.status===409 && job.expires>now())return;
       throw error;
     }
-    match(receipt,{...execution,chrome_bape_price:true,binding_id:owner.binding_id,
-      resource_generation:owner.binding_generation,closure_state:'RECEIVED',lease_current:false});
-    const failed=receipt.status==='FAILED';
+    const expected={...execution,...(job.bape?{chrome_bape_price:true}:{chrome_rapido_coupon:true}),
+      binding_id:owner.binding_id,resource_generation:owner.binding_generation,closure_state:'RECEIVED',lease_current:false};
+    match(receipt,expected);
+    valid(Object.keys(receipt).every(k=>Object.hasOwn(expected,k)||k==='status'||k==='error_code'));
+    const failed=job.bape && receipt.status==='FAILED';
     const rejected=failed && receipt.error_code==='BAPE_EXPORT_REJECTED';
     valid(failed ? rejected ? Boolean(job.rejection)&&!job.noExport :
       !awaitingClosure && !job.rejection && receipt.error_code==='BAPE_NO_EXPORT' :
@@ -240,6 +245,7 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     return rejected?'exportRejected':failed?'noExport':'completed';
   }
   valid(autoResource(resource.resource_id)&&job.expires>now());
+  const token='p4s.'+b64(new Uint8Array(await digest('ops-core/p4-review/session\0'+job.verifier)));
   const run=(path,body)=>request(core+path,body,token,signal);
   const resourcePath='resources/'+job.resource_id;
   const executionPath='executions/'+job.execution_id;

@@ -2,6 +2,7 @@ import { activityGate as gate } from './background.js';
 import { bapeSetup } from './bape-setup.mjs';
 import { connection } from './connection.mjs';
 import { couponStep } from './coupon-task.mjs';
+import { promotionReader } from './rapido-promotion.mjs';
 import { vault } from './vault.mjs';
 
 const alarm = 'device-check';
@@ -17,6 +18,7 @@ async function schedule(enabled) {
 // The current workstation uses one-shot messages. Legacy task and preview
 // ports must never start a second run alongside the registered activity.
 chrome.runtime.onConnect.addListener(port => port.disconnect());
+chrome.runtime.onMessage.addListener(promotionReader(chrome,gate));
 const run = connection({
   gate, enableBape:true, coupon: params => couponStep({...params,browser:chrome,enableBape:true}),
   async forgetSites(){

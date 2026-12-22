@@ -1,6 +1,8 @@
 **
 !requirements-ci.txt
 !functions_listener.py
+!rapido_platform.py
+!rapido_multi_review.py
 !platform_task_workspace.py
 !p3/
 !p3/*.py
@@ -25,6 +27,9 @@
 !p4/tools/bape/original/*.py
 !p4/tools/bape/original/source-sha256.json
 !p4/tools/rapido/
+!p4/tools/rapido/promotion/
+!p4/tools/rapido/promotion/activities.json
+!p4/tools/rapido/promotion/inspect_promotion.py
 !p4/tools/rapido/*.js
 !p4/tools/rapido/coupon/
 !p4/tools/rapido/coupon/*.js

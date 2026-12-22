@@ -12,6 +12,26 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # API 契约状态
 
+<a id="rapido-platform"></a>
+## RAPIDO 中台候选（未部署） / RAPIDO platform candidate
+
+[促销接口](../rapido_platform.py)只在已登记 RAPIDO 店铺、具备 Core 工作区客户端的 P4 试点服务挂载。以下均为同源 POST，校验员工会话、Origin 和 `X-CSRF-Token`，不带查询参数。除 `promotion-reader/*` 外，必须传唯一的 `X-Rapido-Employee` 并与当前员工相符。单场操作须用 `X-Rapido-Activity` 指定 `rule_id`，活动列表和 reader 请求不带场次头。除 Excel 预览外用 JSON 对象，正文上限 2 MiB，reader 的 `complete` 为 16 MiB。成功 JSON 含 `mode: "PLATFORM"`。
+
+P3 前缀为 `/api/p3/v1/rapido/standard/`，P4 为 `/api/p4/v1/rapido/`。按发起模块核验本人 `view`，标准预览与确认、新发起的单场复查另需对应应用的 `execute`。[P3 标准契约](../p3/docs/API_CONTRACT.md#rapido-platform)。
+
+| 路径 | 请求与结果 |
+| --- | --- |
+| P3 或 P4 的 `activities` | `{"stored":true}` 读取本人在该模块上次保存的活动列表。具有当前模块执行权时传 `{}` 新建列表读取任务，返回 202 和 `task_id` |
+| P4 的 `promotion-observation` | `{}` 发起所选场次的读取，返回 202 和 `task_id`。服务端绑定当时的本人确认版本，缺标准时只返回可核实的实况 |
+| P4 的 `promotion-history` | `{}` 返回该场最近 10 份已完成报告 `reports`，保留原任务、取数时间及当时的比对依据 |
+| P4 的 `promotion-reader/claim` | `{task_id}` 限本人领取一次，返回 `employee_id`、`claim_id`、`action` 和 `scope`。列表任务为 `catalog`，单场为 `capture` |
+| P4 的 `promotion-reader/complete` 或 `fail` | 传 `task_id` 和 `claim_id`，成功附 `result`，失败附 `reason`。仅接受 `LOGIN`、`MISMATCH`、`INTERRUPTED` 或 `UNAVAILABLE` |
+| P4 的 `promotion-reader/status` | `{task_id}` 查询原任务。处理中返回 202，完成后 200 返回 `activities` 或该场报告。冲突或过期返回 409，登录中断或错配返回 422，读取中断或不可用返回 503 |
+
+列表回传 `{activities,listing}`，单场回传 `{scope,packet,listing,evidence}`。P4 核对场次身份和采集证据后独立计算 `comparison`。确认版本在取数期间有变化时拒收旧结果。缺标准时 `comparison=null`。保留已知差异，未核实的排除项、商品或品牌仍待核对。商家只读，登录信息留在浏览器。
+
+The enrolled pilot serves dedicated same-origin POST routes. An employee header binds workspace calls to the active session. Reader calls use employee-bound tasks. P4 computes comparisons on the server and rejects a version change during collection. Read completion and the business outcome are separate.
+
 ## AF / HCO 活动复查（本地候选）
 
 本人在授权范围使用 GET 或 POST `/api/p4/v1/anf/browser-comparisons`。原任务、活动和预览摘要共同绑定一次核对。仅当前领取者能上报进度和完成结果。已派发排队或执行中的任务可以取消。未到期的预约沿用原排期取消。仅旧草稿允许失败后在原草稿恢复，新领取会排除旧领取标识。完成时检查分页及商品唯一性，复核活动时间与共同商品，保存结果供本人查阅。仅凭时间重叠、商品交集或展示标签无法确认优惠叠加，结果不作为员工机正式结论。
@@ -153,7 +173,9 @@ Portal 对已排队的 ANF/HCO 活动复核、BAPE 价格核验任务提供 `ops
 
 Rapido/Columbia通过 `POST /{tool}/tasks/{task_id}/dispatch` 使用已有任务派发。设备端 `collector-context`、`collector-result` 的GET及 `collector-captures` 的POST均使用当前execution/lease/fencing和既有设备授权验证，不以任务编号代替租约。context仅返回任务范围、标准摘要和文件元数据，不把标准Excel交给本机计算。采集必须明确 `collection_complete=true`；结果读回核Functions来源、标准/采集/结果摘要和实际归档。
 
-Rapido券context附 `coupon_state={revision,capture_sha256,rules,records,reviews,timeReview}`，未采集时规则和时间核查为null。时间核查由服务端原算法产生，客户端仅展示。`POST /rapido/tasks/{task_id}/collector-coupon-reviews` 经同一租约校验，使用与员工会话 `/coupon-reviews` 相同的标准/采集摘要、expected_revision和人工reviews契约。原指纹由服务端绑定；旧版本返回409，未知响应不自动重放。初始归档及历次人工复核文件保持不可变；当前公开结果与output文件对应同一已验证revision，历史文件沿原任务及文件权限授权读取。归档未确认时不得将新结论发布为已完成；同包重试只恢复该次归档。Portal不再要求员工传手工JSON采集单。
+Rapido 原员工机的券 context 附 `coupon_state={revision,capture_sha256,rules,records,reviews,timeReview}`，未采集时规则和时间核查为 null。时间核查由服务端原算法产生，客户端仅展示。该路径的 `POST /rapido/tasks/{task_id}/collector-coupon-reviews` 经同一租约校验，使用与员工会话 `/coupon-reviews` 相同的标准和采集摘要、`expected_revision` 和人工 `reviews` 契约。旧版本返回 409，未知响应先查原单。初始归档和历次人工复核文件不可变，同包重试只恢复该次归档。
+
+[Chrome 优惠券候选](../p4/chrome_coupon.py)仅接本人指定浏览器的立即任务。校验原单、商家主体、券编号、设备和租约。`collector-context` 的 `coupon_state` 仅含 `capture_sha256`。采集归档核实后，限本人通过员工会话 `/coupon-reviews` 逐券复核，插件代交返回 403。本人在采集或人工意见归档中断后，通过 `POST /api/p4/v1/tasks/{task_id}/coupon-archive/retry` 继续核实原单，仅允许已绑定的浏览器券单。`collector-result` 返回复核进度，不含员工评语和历史决定。所有券均已判定且最新修订归档核实后，才可返回 `stop_ready=true` 和 `local_run_id`。停止证明绑定该版结果，登记后锁定复核。回执不明查原单，不重复派发。保留商家全局券的店铺、品牌范围待核提示。
 
 Rapido上架前后 `POST /rapido/tasks/{task_id}/issue-handling` 使用本人会话及execute权限，精确接收 `{standard_sha256,result_sha256,expected_revision,issue_id,handled}`。仅原结果中的非“一致”项可标记“已处理／特殊要求”或取消；服务端绑定原结果、保存处理时间及原状态。`issue_handling_revision` 控制并发，同一请求重试不增加修订；旧修订或摘要不符返回409。处理记录随原任务恢复，原核对结果、业务结论和报告文件保持不变。
 
@@ -177,7 +199,7 @@ AF/HCO 活动复查的受控工具在领取有效任务后，向 POST /api/p4/v1
 
 短期执行端完成事件的 `result_ref` 为本次持久化结果编号。直到 Core 明确返回 `closure_state=RECEIVED`，任务保持待核对状态。ANF/HCO 工具暂时返回 `409 P4_STOP_NOT_CONFIRMED` 时，员工端在授权时间内继续等同一份回执。
 
-Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可信读回服务端结果及当前已验证归档，停止接收采集RPC并等待所有请求退出，再实际关闭本次独立Chrome，才签发原P4_STOP_V1证明。业务result摘要与归档文件摘要分别核对；local_run_id绑定任务、业务摘要及当前文件ID/摘要/大小，券人工修订后未确认的旧证明不能冒当前输出。Functions仍逐次核当前租约、信任及原Core关闭回执，不以collector_finish或浏览器关闭提示代替Core RECEIVED。
+Rapido/Columbia 原员工机采集任务沿同一停止证明接口，员工本体须先可信读回服务端结果及当前已验证归档，停止接收采集 RPC 并等待所有请求退出，再实际关闭本次独立 Chrome，才签发原 P4_STOP_V1 证明。业务结果与归档文件摘要分别核对。`local_run_id` 绑定任务、业务摘要及当前文件 ID、摘要和大小。券人工修订后不能用旧证明确认新输出。Functions 逐次核对当前租约、信任及原 Core 关闭回执，释放以 Core 的 RECEIVED 为准。
 
 本体按已验证工具范围读取私有data/collector-stop-signers/<tool>/signer.json，精确字段为brand_id/application_id/store_id/key_id/key_file；只可引用同tool私有子目录中的合法既有32字节密钥，不生成或借用其他品牌密钥，无配置拒绝执行。仅这两品牌在现Windows DPAPI保护下按task+scope+portal保存原短期授权，恢复仍检查原有效期并逐次经Core鉴权，不重新领任务或采集。已持久停止证明可按原日志补提交，Core确认关闭后只清本任务临时授权；旧进程未知、残留通道或尚无持久证明则保持待协调，不自报已关闭。所有授权、密钥及真实信任配置另按批准范围执行，合成签名联验不代表真实店铺或安装后exe通过。
 

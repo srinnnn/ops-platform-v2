@@ -1,6 +1,7 @@
 import {saveExecutionName,validExecutionName,type ExecutionNameRequest} from '../api/executionNames';
 import {saveTaskNotification,isNotificationPreference,isNotificationRequest,type NotificationPreference,type NotificationRequest} from '../api/taskNotifications';
 import {onlineReviewComputers,registerBapeStart,registerConfirmedComputer} from '../api/anfReviewStart';
+import {approveCouponBrowser,browserKey,isBrowserCoupon,readCouponApproval,verifyCouponBrowser} from '../api/couponReviewStart';
 import {usesComputer,type ComputerIntent} from './ReviewComputerChoice';
 import {platformTasksChanged} from '../api/platformTasks';
 import {ApiError,coreRequest} from '../api/core';
@@ -15,7 +16,7 @@ export type ReviewFlow={taskName:string;plannedTime:string|null;notification?:No
 export type ReviewTask={operation?:string;task_id:string;employee_id:string;brand_id:string;application_id:string;shop_id:string;standard_sha256:string;execution_id?:string;scheduled_for?:string;schedule_id?:string;state:string;
   export_confirmed?:boolean;file_archive?:{inputs?:{state?:string};output?:unknown};execution_rejection?:{outcome:string;code:string;due_at?:string}};
 type Journal={scope:ReviewScope;key:string;input:string;due:string|null;name:ExecutionNameRequest;notification?:NotificationRequest;task_id?:string;attempted:boolean;execution_id?:string;
-  bapeBrowser?:string;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
+  bapeBrowser?:string;couponBrowser?:string;couponStartAttempted?:true;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
 export class ReviewNoticeCorrection extends Error {}
 export class BapeMappingNotCreated extends Error {}
 export class BapeMappingRejected extends Error {}
@@ -38,6 +39,9 @@ export function readReviewSubmission(scope:ReviewScope,taskId?:string):Journal|n
   if(!v||JSON.stringify(v.scope)!==JSON.stringify(scope)||!validExecutionName(v.name?.display_name)||
     v.bapeBrowser!==undefined&&(registeredReviewTool(scope.brand_id,scope.application_id)!=='bape'||scope.shop_id!=='22'||
       typeof v.bapeBrowser!=='string'||!/^[a-f0-9]{32}:[a-f0-9]{32}:[1-9]\d*$/.test(v.bapeBrowser))||
+    v.couponBrowser!==undefined&&(!isBrowserCoupon(scope,'coupon')||v.due!==null||v.computerPending!==true||
+      typeof v.couponBrowser!=='string'||!/^[a-f0-9]{32}:[a-f0-9]{32}:[1-9]\d*$/.test(v.couponBrowser))||
+    v.couponStartAttempted!==undefined&&(v.couponStartAttempted!==true||!v.couponBrowser||!v.task_id||!v.execution_id)||
     !/^[a-f0-9]{64}$/.test(v.input)||typeof v.attempted!=='boolean'||typeof v.key!=='string'||
     (v.notification!==undefined&&!isNotificationRequest(v.notification))||
     (v.due!==null&&!Number.isFinite(Date.parse(v.due))))throw Error('无法核对原任务提交记录，请保留原页面。');
@@ -145,6 +149,16 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
     if(value&&value.input!==hash)throw Error('已有原提交待核对，请保持同一原表和选择，勿另建任务。');
     const previous=selection?.confirmed.current;
     if(value&&previous&&previous.key===value.key)checkSelection(previous);
+    const selected=selection?.intent;
+    const couponBrowser=selected?.computer.client==='chrome'?browserKey(selected.computer):undefined;
+    if(value&&value.couponBrowser!==couponBrowser)throw Error('原任务的执行方式已变化，请从原任务继续核对。');
+    if(couponBrowser&&selected){
+      if(!isBrowserCoupon(scope,selected.operation)||flow.plannedTime!==null||
+        (input as {operation?:string})?.operation!=='coupon'||selected.computer.employee_id!==scope.employee_id)
+        throw Error('浏览器仅可领取本人立即执行的 RAPIDO 优惠券任务。');
+      if(!value?.task_id)await verifyCouponBrowser(scope.employee_id,couponBrowser,signal);
+      checkSelection(selected);
+    }
     if(value?.task_id)return assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(value.task_id),signal),value.task_id) as T;
     const chosen=value?previous:selection?.intent;
     if(chosen&&registeredReviewTool(scope.brand_id,scope.application_id)==='bape')
@@ -155,6 +169,7 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       value={scope:{...scope},input:hash,key:originalKey??crypto.randomUUID(),due:flow.plannedTime?new Date(flow.plannedTime).toISOString():null,
         name:{display_name:flow.taskName,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()},attempted:false,
         ...(flow.bapeBrowser?{bapeBrowser:flow.bapeBrowser}:{}),
+        ...(couponBrowser?{couponBrowser}:{}),
         computerPending:Boolean(selection?.intent),notificationAttempted:false,
         ...(flow.notification?{notification:{preference:structuredClone(flow.notification),operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}}:{})};
       save(value);
@@ -188,6 +203,26 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
       throw Error('原任务导出确认已变化，请核对原任务。');
     if(current.standard_sha256!==task.standard_sha256)throw Error('原任务标准已变化，请核对原任务。');
     const start=intent&&intent.key===value.key&&intent.taskId===task.task_id?intent:undefined;
+    const finish=()=>{
+      signal.throwIfAborted();
+      const history=storageKey(scope)+':completed:'+task.task_id,raw=JSON.stringify(value);
+      localStorage.setItem(history,raw);if(localStorage.getItem(history)!==raw)throw Error('无法保全原任务记录，请保留页面。');
+      if(readReviewSubmission(scope)?.task_id===task.task_id)localStorage.removeItem(storageKey(scope));
+      window.dispatchEvent(new Event(platformTasksChanged));return current as T;
+    };
+    if(value.couponBrowser){
+      if(!isBrowserCoupon(scope,current.operation)||task.operation!=='coupon'||current.schedule_id||current.scheduled_for||
+        start&&(start.computer.client!=='chrome'||browserKey(start.computer)!==value.couponBrowser))
+        throw Error('本单与原优惠券浏览器确认不符，请核对原任务。');
+      if(value.couponStartAttempted){
+        if(!current.execution_id||current.execution_id!==value.execution_id)throw Error('原执行编号不符，请核对原任务。');
+        if(await readCouponApproval(current,value.couponBrowser,signal)){
+          if(start)start.registered=true;
+          return finish();
+        }
+        if(!start)throw Error('未确认原浏览器授权，请保留原任务，勿改用其他电脑。');
+      }
+    }else if(start?.computer.client==='chrome')throw Error('原任务没有确认浏览器，不能变更执行方式。');
     if(value.computerPending&&!start&&manualKey!==value.key)
       throw Error('已保留原任务。请在原任务确认是否手动继续，不会自动登记电脑。');
     if(start)checkSelection(start);
@@ -246,7 +281,7 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
       if(verified.execution_id!==start.executionId||verified.standard_sha256!==task.standard_sha256||operation(verified)!==start.operation||
         (value.due?(!verified.schedule_id||verified.schedule_id!==current.schedule_id||Date.parse(verified.scheduled_for??'')!==Date.parse(value.due)):
           Boolean(verified.schedule_id||verified.scheduled_for)))throw Error('原任务执行信息待核对，未登记自动执行。');
-      if(!bape){
+      if(!bape&&!value.couponBrowser){
         const devices=await onlineReviewComputers(scope.employee_id,signal);
         if(!devices.some(item=>item.pilot_auto===true&&item.binding_id===start.computer.binding_id&&
             item.resource_generation===start.computer.resource_generation&&item.resource_id===start.computer.resource_id&&
@@ -257,7 +292,16 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
       const pending=readReviewSubmission(scope);
       if(pending?.key!==value.key||pending.task_id!==task.task_id||pending.execution_id!==verified.execution_id||
           !['QUEUED','SCHEDULED'].includes(verified.state))throw Error('原执行状态已变化，请在任务详情核对，勿重复提交。');
-      if(bape){
+      if(value.couponBrowser){
+        const journal=value;
+        if(verified.state!=='QUEUED')throw Error('本单暂时不能交给浏览器，请在原任务核对。');
+        await approveCouponBrowser(verified,value.couponBrowser,signal,()=>{
+          checkSelection(start);
+          if(JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(journal))throw Error('原任务已发生变化，请重新核对。');
+          journal.couponStartAttempted=true;save(journal);
+        });
+        start.registered=true;
+      }else if(bape){
         // A lost receipt is reconciled by reading the original execution in PilotReview.
         if(!value.bapeStartAttempted){
           value.bapeStartAttempted=true;save(value);
@@ -275,11 +319,7 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
         }
       }
     }
-    signal.throwIfAborted();
-    const history=storageKey(scope)+':completed:'+task.task_id,raw=JSON.stringify(value);
-    localStorage.setItem(history,raw);if(localStorage.getItem(history)!==raw)throw Error('无法保全原任务记录，请保留页面。');
-    if(readReviewSubmission(scope)?.task_id===task.task_id)localStorage.removeItem(storageKey(scope));
-    window.dispatchEvent(new Event(platformTasksChanged));return current as T;
+    return finish();
   });
 }
 export async function reviewSettingsConfirmed(scope:ReviewScope,task:ReviewTask,signal:AbortSignal){

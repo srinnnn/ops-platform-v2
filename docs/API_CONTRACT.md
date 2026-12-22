@@ -6,12 +6,17 @@
 | Portal 客户端 / Portal client | [Portal API](../frontend/docs/API_CONTRACT.md) |
 | P2 Core 访问 / P2 Core access | [会话、品牌与 CSRF / Session, brand and CSRF](../functions/p2-image/backend/deployment/CORE_ACCESS.md) |
 | P3 只读预览 / P3 read-only preview | [请求与响应 / Requests and responses](../functions/p3/docs/API_CONTRACT.md) |
+| RAPIDO 中台候选 / RAPIDO platform candidate | [工作台 / Portal](../frontend/docs/API_CONTRACT.md#rapido-platform) · [标准 / Standards](../functions/p3/docs/API_CONTRACT.md#rapido-platform) · [采集和复查 / Collection and review](../functions/docs/API_CONTRACT.md#rapido-platform) · [版本与审计 / Versions and audit](../backend/docs/API_CONTRACT.md#rapido-platform) |
 
 同源入口按路径把请求转发到对应服务。受保护的服务端端点按员工会话、品牌和相应操作复核权限。P3 向 P4 提供配置快照或任务引用，跨域交付还须验收对应契约和调用方。共享契约的变更触发三个目标的检查。
 
 The same-origin entry routes requests by path. Protected server endpoints verify the employee session, brand and operation. P3 supplies snapshots or task references to P4. Cross-domain delivery requires validation of the contract and its consumer. Shared contract changes select all three verification targets.
 
-P3 可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
+RAPIDO 中台候选通过已登记的 P4 试点服务提供常规促销专用路径。P3 经本人确认保存复查标准，P4 只读采集并按同场确认版本比对。优惠券沿用原任务、本人设备授权和人工复核。未部署，不修改商家配置。
+
+The RAPIDO candidate exposes dedicated promotion routes in the enrolled P4 pilot service. P3 stores employee-confirmed standards. P4 compares read-only observations with the matching version. Coupons retain per-task device approval and human review. This candidate has not been deployed.
+
+原 P3 只读预览的可选路由为 `/api/p3/v1/`。Functions 需显式配置开关、Core 和公共 Origin。启用后，原契约中的授权、CSRF、2 MiB 请求体和只读约束在共享入口生效。
 
 RAPIDO 的[常规促销预览](../functions/p3/docs/API_CONTRACT.md#rapido-promotion-preview)只返回草稿和摘要。仅当本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入 Core 测试程序时，可用[本地模拟接口](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)确认版本、校验并读回模拟配置。P4 按活动、版本和内容摘要引用标准，另行读取模拟商城的当前配置。共享入口不提供这些模拟接口。
 

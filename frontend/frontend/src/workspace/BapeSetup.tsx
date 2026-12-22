@@ -6,6 +6,8 @@ const messages={
   unregistered:'本机尚未登记。'+register,
   approval:'本机登记等待本人确认。请返回中台核对设备并确认连接。找不到确认页时，在扩展选项点击「打开确认页」。',
   permission:'本机尚未授权访问智慧商城。'+authorize,
+  pauseUnconfirmed:'本机已暂停接单。请在扩展选项核对原任务，点击「重新确认停收」。',
+  revoking:'本机正在解除登记，暂时无法接单。请在扩展选项点击「核实状态」，勿重复登记。',
   paused:'本机已暂停接单。请在扩展选项中点击「恢复连接」。',
   switched:'本机登记的中台账号与当前账号不一致。请用原账号登录并核对登记。',
   expired:'本机登记已过期。请在扩展选项核对原登记后重新连接。',
@@ -45,7 +47,7 @@ export function inspectBapeSetup(signal:AbortSignal,hasCandidates:boolean):Promi
       if(event.source!==window||event.origin!==origin||data?.requestId!==requestId)return;
       if(data.type==='OPS_ANF_READY_V2'&&typeof data.version==='string'){
         detected=true;
-        if(data.version==='0.2.5')finish({state:'legacy'});
+        if(data.version==='0.2.5'||data.version==='0.2.6')finish({state:'legacy'});
         else if(/^0\.2\.[0-4]$/.test(data.version))finish({state:'unsupported'});
       }
       if(data.type==='OPS_BAPE_SETUP_RESULT_V1'&&typeof data.state==='string'&&
@@ -71,13 +73,17 @@ export async function blockedBrowser(setup:Setup,keys:string[]){
   }
 }
 
+export function setupHint({state,permission}:Setup){
+  return messages[state]+(state==='unregistered'&&permission===false?'确认后，'+authorize:'');
+}
+
 export default function BapeSetup({setup,pinned,scheduled}:{setup:Setup;pinned:boolean;scheduled:boolean}) {
   const [opened,showFallback]=useState(false);
   const state=setup.state;
   return <div className="pilot-feedback" role="status">
     {pinned?<div>请重新连接本单原先的浏览器，不能改派。</div>:
       scheduled&&<div>暂无授权覆盖预约时间的浏览器。请核对预约接单权限和登记有效期。</div>}
-    <div>{messages[state]}{state==='unregistered'&&setup.permission===false&&'确认后，'+authorize}</div>
+    <div>{setupHint(setup)}</div>
     {state==='legacy'||state==='silent'||state==='unsupported'?
         <a href="/downloads" target="_blank" rel="noopener noreferrer">查看 Chrome 插件安装说明 ↗</a>:
         <><button type="button" data-bape-setup="" onClick={()=>showFallback(true)}>打开扩展选项</button>

@@ -129,7 +129,7 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
     reset();
     for(const [change,state] of [
       [{mode:'approving'},'approval'],[{mode:'approving',redeemPending:true},'unknown'],
-      [{mode:'paused'},'paused'],[{mode:'pauseUnconfirmed'},'unknown'],[{mode:'revoking'},'unknown'],
+      [{mode:'paused'},'paused'],[{mode:'pauseUnconfirmed'},'pauseUnconfirmed'],[{mode:'revoking'},'revoking'],
       [{mode:'denied'},'denied'],[{bapeDenied:true},'denied'],[{version:'old'},'upgrade'],
       [{binding:{...device,employee_id:'other'}},'switched'],
       [{binding:{...device,expires_at:'2020-01-01T00:00:00Z'}},'expired'],
@@ -157,6 +157,58 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
     read=async url=>url===meURL?{status:200,json:async()=>me}:{status:403};
     assert.equal((await send(message)).state,'denied');
   });
+  for(const [scenario,patch,status,want] of [
+    ['解除登记的结果未确认',{mode:'revoking'},200,'revoking'],
+    ['设备登记已拒绝',{mode:'denied'},200,'denied'],
+    ['停收尚待确认',{mode:'pauseUnconfirmed'},200,'pauseUnconfirmed'],
+    ['复核接单名单被拒绝',{},403,'denied'],
+    ['复核名单已移除本机',{},200,'offline']
+  ]){
+    await t.test(scenario+'时排除名单上残留的本机，不暴露登记号',async()=>{
+      reset();
+      record={...active,...patch};
+      if(status===403)read=async url=>url===meURL?{status:200,json:async()=>me}:{status};
+      if(want==='offline')items=[];
+      await post();
+      const result=posted.at(-1).m;
+      const raw=[request.requestId,binding_id,resource_id,device.resource_generation].join(':');
+      const tag=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+      assert.equal(result.blocked,Buffer.from(tag).toString('hex'));
+      assert.equal(result.state,want);
+      me={...me,employee_id:'other'};
+      await post();
+      assert.equal(posted.at(-1).m.blocked,undefined);
+    });
+  }
+  await t.test('安装前打开的标签页无法回应时弹窗改查已加载插件的页面，已有回应时不跨页',async()=>{
+    reset();
+    const original=browser.tabs.sendMessage,probes=[];
+    tabs=[{id:9,active:false},{id:8,active:true},{id:10,discarded:true}];
+    let reply;
+    browser.tabs.sendMessage=async(tab,m,target)=>{
+      probes.push(tab);
+      if(tab===8){
+        if(reply)return reply;
+        throw Error('no receiving end');
+      }
+      return original(desk.tab.id,m,target);
+    };
+    try{
+      assert.equal((await send(message)).state,'ready');
+      assert.deepEqual(probes,[8,9]);
+      for(const outcome of [{failure:'offline'},{person,failure:'denied'},{person:'other',items:[]}]){
+        probes.length=0;
+        reply=outcome;
+        assert.notEqual((await send(message)).state,'ready');
+        assert.deepEqual(probes,[8]);
+      }
+      probes.length=0;
+      reply=undefined;
+      const current={...desk,tab:{id:8,active:true}};
+      assert.equal((await send({...message,requestId:request.requestId},current)).state,'unknown');
+      assert.deepEqual(probes,[8]);
+    }finally{browser.tabs.sendMessage=original;}
+  });
   await t.test('必须是本人在可信顶层页面点击指定按钮，只能打开固定选项页',async()=>{
     reset();
     for(const override of [{id:'other'},{origin:'https://example.invalid'},{frameId:1},{tab:{id:7,pendingUrl:origin}}]){
@@ -177,6 +229,16 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
     await click();
     assert.deepEqual(options,[[]]);
     assert.deepEqual(calls.map(c=>c.url),[meURL]);
+  });
+  await t.test('原使用人返回后按停收进度给出下一步，不会恢复接单或丢失原登记',async()=>{
+    reset();
+    record={...active,switched:true,mode:'pauseUnconfirmed'};
+    assert.equal((await send(message)).state,'switched');
+    await send({kind:'desk-owner',employee_id:person},desk);
+    assert.equal((await send(message)).state,'pauseUnconfirmed');
+    record={...record,mode:'paused'};
+    assert.equal((await send(message)).state,'paused');
+    assert.deepEqual(mutations,[]);
   });
   await t.test('页面离开后丢弃迟到的诊断和打开选项请求',async()=>{
     reset();

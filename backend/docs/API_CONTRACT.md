@@ -1054,6 +1054,23 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 
 完整候选契约见 [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md)。固定 `platform-validation` / `ops-platform-validation`，仅获批上海 SIT 范围启用，默认不开执行。创建及可选通知原子登记，使用既有回执、租约、事件和员工权限。任务响应明确 `synthetic_acceptance=true`，不代表任何品牌业务完成；历史 P1–P4 门禁保持。
 
+<a id="rapido-platform"></a>
+## RAPIDO 常规促销（中台候选，未部署）
+
+`GET /api/core/v1/applications?brand_id=842552234f8c9496f6c55ba2359ae221` 在已登记 RAPIDO 试点范围内为启用且可见的 `P3/p3-rapido-promotion` 和 `P4/p4-rapido-review` 返回可选字段 `promotion_platform:true`。该标记只表示支持此流程。服务端每次按本人、品牌、模块和应用核验权限，不增加授权。
+
+专用工作区仅限已登记的 Functions，使用 `POST /api/core/v1/service-task-workspaces/P4/p4-rapido-review/842552234f8c9496f6c55ba2359ae221/rapido-promotions/{operation}`。正文带从员工会话取得的 `employee_id`。固定店铺为 `sit-rapido-review`，原模拟接口仍限合成测试。
+
+| 操作 | 范围与约束 |
+| --- | --- |
+| `stored`、`catalog` | 按 `module` 核验 P3 或 P4 查看权，读已存目录。发起新读取或执行未完成的插件任务还须有执行权 |
+| `current`、`history`、`template` | P3 查看权，按 `rule_id` 取当前或指定版本、版本列表、模板所需的场次信息 |
+| `open`、`preview`、`confirm` | P3 查看和执行权。开启预览时替换该场旧草稿，签发绑定本次目录的 30 分钟票据。确认核对版本和摘要，同版同摘要返回原确认记录 |
+| `capture`、`reports` | P4 查看和执行权发起取数，锁定本人该场最新确认版，缺标准记为 0。查看权可读已完成报告 |
+| `task`、`claim`、`complete`、`fail` | 按任务查本人及原模块权限。读取任务有效期 150 秒，领取一次，回传须匹配 `claim_id`。过期、重复提交、迟到的旧目录或取数中换版返回 409 |
+
+审计动作以 `p3.rapido.promotion.` 或 `p4.rapido.promotion.` 开头，记录 `request`、`claim`、`complete`、`fail` 或 P3 的 `confirm`。`fail` 的审计成功仅表示已记录失败原因。复查结论由 P4 提供。
+
 ## Chrome 扩展登记与授权
 
 - 本人确认后返回 client 及已选择的 scheduled_reviews。仅本人新确认的 Chrome 长期登记可在原网页自然到期后继续连接，有效期从批准起 30 天。主动退出撤销本人所有长期登记，包括临时关闭设备功能期间的退出。解绑只影响原资源及代次。
@@ -1061,7 +1078,10 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 - POST `/api/core/v1/automation/resources/{resource_id}/device-revocation` 使用原设备短凭据和 resource_generation。回包丢失后仅用 POST `/api/core/v1/device-bindings/revocation-status` 提交原 registration_token 读取 revoked，不自动重发解除。
 - GET `/api/core/v1/me/device-bindings?client=chrome` 核实本人的有效扩展登记。无参数的接单列表仍要求有效接单状态。普通登记不能用于定时领取。
 - BAPE 核价使用 `GET /api/core/v1/me/device-bindings?brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification`，可同时传 `client=chrome`。仅返回本人在线且声明可接 BAPE 核价的 Chrome。Windows 仍走无参数列表及原 `bape_ready` 预检。
-- Chrome 的 review-starts 轮询提交 `code_challenge`，须声明 `chrome_bape_price:true`。插件同时声明 `chrome_rapido_coupon:true` 时忽略该项，不登记其他品牌就绪状态，也不派发其他品牌任务。核价轮询可传 `pickup_only:"chrome_bape_price"`。仅当两项均为 true 时，`pickup_only:"chrome_rapido_coupon"` 返回 `{"available":false}`，不更新就绪状态或原任务。停收发送 `{"enabled":false}`。Core 按本人当前权限逐项筛选，首次确认、兑换和领取要求最近 60 秒的就绪记录及有效心跳。BAPE 仅限店 22 的 `price_review`，任务创建时须已由本人确认导出，工作区中的 `export_confirmed:true` 不可追加或撤换。此类任务只向本人逐单指定的 Chrome 派发，返回原品牌、应用、任务、执行编号和 `chrome_bape_price:true`。
+- Chrome 的 review-starts 轮询提交 `code_challenge`，声明 `chrome_bape_price:true`、`chrome_rapido_coupon:true` 或两者。按本人当前权限逐项筛选，`pickup_only` 可指定其中一项接单。仅登记 BAPE 时，同时声明两项但只询问优惠券仍返回 `{"available":false}`，不刷新就绪记录或改派原单。停收发送 `{"enabled":false}`。首次确认、兑换和领取要求最近 60 秒的就绪记录及有效心跳。
+- BAPE 仅限店 22 的 `price_review`，创建时须已由本人确认导出，工作区中的 `export_confirmed:true` 不可追加或撤换。只向本人逐单指定的 Chrome 派发，返回原品牌、应用、任务、执行编号和 `chrome_bape_price:true`。
+- RAPIDO 优惠券最终事件已送达但响应丢失、临时授权已过期时，原设备可在轮询端点单独提交 `chrome_rapido_coupon_status:true`、`code_challenge`、`task_id`、`execution_id`。只读核实原单、绑定、结案、最新人工归档和账号释放。仅接受 `EXECUTION_COMPLETED`，不重新派单。
+- RAPIDO 优惠券候选用 `GET /api/core/v1/me/device-bindings?brand_id=842552234f8c9496f6c55ba2359ae221&application_id=p4-rapido-review&client=chrome` 查本人就绪浏览器。仅接受原店铺 `coupon` 立即任务，须有 `view`、`execute` 和 `file.upload`。逐单指定时仅传 `chrome_rapido_coupon:true` 这一项能力，不带预约时间。结束前核对原设备、租约、逐券复核、最新归档与停止回执。定时及其他操作沿用原流程。常规促销读取独立于此设备派单接口。
 - 本人逐单 POST my-review-starts 除原六个标识外须传与任务对应的一项 Chrome 声明。定时单另传 `scheduled_reviews:true` 和原时间 `due_at`（RFC3339），成功原样返回。GET `/api/core/v1/automation/my-review-starts/{execution_id}` 可查本人任务的 start_status。只有 MANUAL 响应中对应能力为 true 才可选择 Chrome。附带 `binding_id` 与 `resource_generation` 可读回同设备原授权，未找到返回 404，设备不符返回 409。
 - 兑换和领取沿用原受控设备流程。已授权的 Chrome 租约在 lease-checks 额外返回对应的能力字段、原 `binding_id` 和正整数 `binding_generation`。登记停止凭据与释放时均核对原执行、设备、在用租约、停止摘要、核价结果及归档回执。BAPE 已开始导出时不能改报未导出。确认尚未开始时，先以 `failure=BAPE_NO_EXPORT` 登记同单停采证明，再从 RUNNING 直接报 `FAILED`、`error_code=BAPE_NO_EXPORT`、`result_ref=null`。正常核价经 UPLOAD_PENDING、VALIDATING 再报 EXECUTION_COMPLETED。以 `closure_state=RECEIVED` 和 `lease_current=false` 同时成立核实释放。
 - 若 Chrome BAPE 已登记意图但已确认未发出请求，须保留原 `_chrome_bape_binding`、`bape_export_started`、意图与库存摘要、提交和登记时间。仅当 `bape_submitted_after`、`bape_intent_registered_at` 各自已过去超过 120 秒，且没有上传、采集、结果或输出记录时，才允许用 P4 核实的同单签名证明走上述未导出流程。`bape_not_sent_intent_sha256` 须等于原 `bape_intent_sha256`，`bape_not_sent_proof`、`no_export_proof`、`_chrome_bape_stop` 及停采回执 `proof_sha256` 须相同。超时本身不能释放，缺少冻结时间的旧单也不能使用此特例。
@@ -1158,7 +1178,7 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
 
 
-### AF/HCO 和 BAPE 单次任务后台启动（开发候选）
+### AF/HCO 和 BAPE 原员工机单次任务后台启动（开发候选）
 
 - GET `/api/core/v1/me/device-bindings` 需要本人登录，返回 `items`，沿用单台设备元数据。只列出本人绑定、心跳有效且最近 30 秒轮询过的电脑，过期时间取本人当前登录和原设备授权的较早者。
 - POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查或已完成本机预检的 BAPE 本人核价任务，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。

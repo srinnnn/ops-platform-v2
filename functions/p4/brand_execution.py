@@ -84,6 +84,9 @@ class ReviewExecutions:
             return employee_view(self, request, task)
         catalog = task['tool'] == 'bape' and task.get('export_confirmed') is True
         result = dict(task) if summary else self.ws.public(task)
+        coupon = result.get("chrome_rapido_coupon") is True
+        if coupon and result["state"] in ("COMPLETED", "INCOMPLETE"):
+            result["state"] = "UNKNOWN"
         rejected = catalog and task.get("failure_reason") == EXPORT_REJECTED
         if rejected:
             # P4 records the proof before Core signs off. A lost reply is not a final receipt.
@@ -100,16 +103,16 @@ class ReviewExecutions:
             if summary and not task.get('dispatch_issued_at'):
                 return result
         attempt = task.get('_execution_submission')
-        if not catalog and attempt is None and task.get('execution_id'):
+        if not catalog and not coupon and attempt is None and task.get('execution_id'):
             return result  # Historical tasks retain their original representation.
         try:
             value = self.read(request, task)
         except (HTTPException, httpx.HTTPError):
-            if attempt is not None or catalog and task.get('execution_id'):
+            if coupon or attempt is not None or catalog and task.get('execution_id'):
                 result['state'] = 'UNKNOWN'
             return result
         if value is None:
-            if catalog and (summary or task.get('execution_id') or task.get('result_receipt')):
+            if coupon or catalog and (summary or task.get('execution_id') or task.get('result_receipt')):
                 result['state'] = 'UNKNOWN'
                 return result
             code = 'NOT_SUBMITTED' if attempt is None else attempt.get('rejection_code') if attempt.get('attempted') is False else None
@@ -155,6 +158,16 @@ class ReviewExecutions:
             elif task.get('state') in ('WAITING_FOR_USER', 'AUTH_EXPIRED', 'UNKNOWN'):
                 state = task['state']
         result['state'] = {'EXECUTION_COMPLETED': 'COMPLETED', 'OUTCOME_UNKNOWN': 'UNKNOWN'}.get(state, state)
+        if coupon:
+            from .rituals_enrollment import confirmed_result
+            if state == "EXECUTION_COMPLETED":
+                if not result.get("coupon_review_locked") or not confirmed_result(result, value, summary=summary):
+                    result["state"] = "UNKNOWN"
+                else:
+                    result["closure_state"] = "RECEIVED"
+            elif state == "RUNNING" and (result.get("coupon_review_pending") or
+                    result.get("coupon_checks") and result["file_archive"]["output"]["state"] != "VERIFIED"):
+                result["state"] = "ARCHIVE_PENDING"
         if catalog:
             from .rituals_enrollment import confirmed_result
             if state == 'EXECUTION_COMPLETED':

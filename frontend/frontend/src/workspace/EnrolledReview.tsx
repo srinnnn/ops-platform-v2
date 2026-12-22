@@ -6,7 +6,8 @@ import {prepareReviewTask,confirmReviewTask,ReviewNoticeCorrection,type ReviewFl
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { encodedFile, reviewRequest, saveReviewFile, type Shop } from './reviewEnrollment';
 import { referenceId } from '../api/p4';
-import { coreRequest } from '../api/core';
+import { ApiError, coreRequest } from '../api/core';
+import {couponStartStatus,isBrowserCoupon} from '../api/couponReviewStart';
 import { pilotScope, pilotLaunchUrl } from './pilotHandoff';
 
 const columbiaModes:Record<string,string>={'fixed-price':'一口价 · 标准列',legacy:'限时折扣 · 两表',membership:'满减满折',direct:'限时折扣 · 四表直降','fixed-price-custom':'一口价 · 自选列',web:'网页日期与参考文案复核',coupon:'优惠券复核'};
@@ -25,8 +26,39 @@ const taskStates:Record<string,string>={
 const textFields:Record<string,string>={brand_sheet:'品牌工作表名称',brand_price_column:'品牌价格列（如 D）',platform_price_column:'平台价格列（如 F）',second_sheet:'第二份品牌表工作表名称',second_price_header:'第二份品牌表价格表头',sheet:'品牌工作表名称',column:'JDE Style 列（如 A）',year:'排期年份'};
 type Row=Record<string,unknown>;
 type Task={task_id:string;brand_id:string;application_id:string;employee_id:string;shop_id:string;tool:string;operation:string;state:string;standard_sha256:string;capture_sha256?:string;execution_id?:string;
+  scheduled_for?:string;schedule_id?:string;execution_state?:string;closure_state?:string;chrome_rapido_coupon?:true;
+  coupon_review_pending?:boolean;coupon_review_locked?:boolean;review_outcome?:string;
   standard_files?:{role:string;name:string}[];parameters?:{mode?:string};result?:Record<string,unknown>&{status?:string;outcome?:string};review_result?:{result_sha256?:string};issue_handling_revision?:number;issue_handling?:Record<string,{handled:boolean;time:string;reason:string;originalStatus:string}>;file_archive?:{output?:{files?:{file_id:string;name:string}[]}};coupon_checks?:Record<string,string>;coupon_review_revision?:number;coupon_reviews?:Record<string,{status:string}>};
-function reviewStatus(task:Task,clientTask:boolean){
+function canReviewCoupon(task:Task){
+  return task.chrome_rapido_coupon===true&&isBrowserCoupon(task,task.operation)&&task.tool==='rapido'&&
+    task.state==='RUNNING'&&task.execution_state==='RUNNING'&&task.coupon_review_pending===false&&task.coupon_review_locked===false&&
+    /^[a-f0-9]{64}$/.test(task.capture_sha256??'')&&Number.isSafeInteger(task.coupon_review_revision)&&
+    (task.coupon_review_revision??-1)>=0&&Object.keys(task.coupon_checks??{}).length>0;
+}
+function reviewStatus(task:Task,clientTask:boolean,start?:string){
+  if(task.chrome_rapido_coupon===true){
+    if(task.state==='COMPLETED'){
+      const result=task.review_outcome??task.result?.outcome;
+      if(task.execution_state==='EXECUTION_COMPLETED'&&task.closure_state==='RECEIVED'&&
+          task.coupon_review_locked===true&&task.coupon_review_pending===false&&(result==='PASS'||result==='FAIL'))
+        return '已归档，浏览器已结束采集。'+(result==='PASS'?'核对一致。':'发现差异，请查看复核明细。');
+      return '复核结果或归档回执待确认，请保留原任务。';
+    }
+    if(['UNKNOWN','OUTCOME_UNKNOWN','CANCELLED','EXPIRED','FAILED'].includes(task.state))return taskStates[task.state];
+    if(task.state==='ARCHIVE_PENDING')return task.coupon_review_pending===true?'复核意见归档待确认，请保留原任务。':'采集结果归档待确认，请保留原任务。';
+    if(task.coupon_review_locked===true)return '复核意见已锁定，正在核实归档回执。';
+    if(canReviewCoupon(task)){
+      const checks=Object.values(task.coupon_checks!);
+      const pending=checks.filter(status=>!['passed','problem'].includes(status)).length;
+      return pending?'已采集 '+checks.length+' 张优惠券，待人工核对 '+pending+' 张。':'已逐张核对，请保持浏览器插件在线，等待归档确认。';
+    }
+    return taskStates[task.state]??'浏览器采集结果待核实，请在原任务查看进度。';
+  }
+  if(start&&start!=='MANUAL'){
+    return ({AUTO:'已登记自动执行，等待指定设备领取。',STORE_BUSY:'店铺正在执行其他任务，请等待本单接单。',
+      AUTHORIZED:'已确认执行设备，正在等待采集。',EXPIRED:'执行授权已过期，请核对原任务。',CHECKING:'正在核实原任务的执行方式…'} as Record<string,string>)[start]??
+      '原任务的执行方式待核实，请勿重复提交。';
+  }
   if(task.state==='QUEUED')return clientTask?'等待员工客户端采集。':'等待系统复核，无需打开员工客户端。';
   const result=task.result?.status??task.result?.outcome;
   if(result&&['COMPLETED','SUCCEEDED','EXECUTION_COMPLETED','INCOMPLETE','PREPARED'].includes(task.state))
@@ -118,8 +150,14 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   const device=useReviewComputer({employee_id:employee,brand_id:brand,application_id:id,shop_id:shop},mode,
     Boolean(flow&&canWrite&&!openTask&&!recovering&&!suspended),flow?.plannedTime);
   const clientTask=!col||['web','coupon'].includes(task?.operation??'');
-  const canChange=canWrite&&task&&['PREPARED','AWAITING_ORIGINAL','COMPLETED','SUCCEEDED','EXECUTION_COMPLETED','INCOMPLETE','FAILED'].includes(task.state);
-  const launchScope=clientTask&&(!flow||settingsReady)&&task?.execution_id&&task.state==='QUEUED'&&!task.result?pilotScope(brand,id,task.task_id):null;
+  const couponTask=task&&task.execution_id&&!task.schedule_id&&!task.scheduled_for&&isBrowserCoupon(task,task.operation)?task:null;
+  const [registration,setRegistration]=useState<{execution:string;status:string}>();
+  const [couponError,setCouponError]=useState('');
+  const canChange=canWrite&&!suspended&&task&&(task.chrome_rapido_coupon===true?(!couponError&&canReviewCoupon(task)):
+    ['PREPARED','AWAITING_ORIGINAL','COMPLETED','SUCCEEDED','EXECUTION_COMPLETED','INCOMPLETE','FAILED'].includes(task.state));
+  const couponStart=couponTask?.state==='QUEUED'&&canWrite?(registration?.execution===couponTask.execution_id?registration?.status:'CHECKING'):undefined;
+  const launchScope=clientTask&&(!flow||settingsReady)&&task?.execution_id&&task.state==='QUEUED'&&!task.result&&
+    !task.chrome_rapido_coupon&&(!couponTask||couponStart==='MANUAL'&&!couponError)?pilotScope(brand,id,task.task_id):null;
   const launchKey=launchScope?JSON.stringify(launchScope):'';
   useEffect(()=>{
     setPortableReady(null);
@@ -132,6 +170,49 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   },[launchKey,query,canWrite]);
   useEffect(()=>{active.current?.abort();active.current=null;setBusy(false);setTask(null);setRecovering(null);setPacket(null);setPreview(null);setError('');if(!openTask)return;const c=new AbortController();reviewRequest('tasks/'+encodeURIComponent(openTask),c.signal).then(data=>{if(!c.signal.aborted)show(data,openTask);}).catch(e=>{if(!c.signal.aborted){setError(e.message);onDenied(e);}});return()=>c.abort();},[openTask,query,employee,expectedExecution,onDenied]);
   const scoped=(t:Task)=>t && /^[a-f0-9]{32}$/.test(t.task_id) && t.brand_id===brand && t.application_id===id && t.employee_id===employee && t.tool===tool && shops.some(s=>s.shop_id===t.shop_id);
+  function sameCoupon(original:Task,next:Task){
+    return scoped(next)&&next.task_id===original.task_id&&next.execution_id===original.execution_id&&next.shop_id===original.shop_id&&
+      next.operation==='coupon'&&next.standard_sha256===original.standard_sha256&&
+      (!original.chrome_rapido_coupon||next.chrome_rapido_coupon===true&&(!original.capture_sha256||next.capture_sha256===original.capture_sha256)&&
+        (next.coupon_review_revision??-1)>=(original.coupon_review_revision??0)&&(!original.coupon_review_locked||next.coupon_review_locked===true));
+  }
+  useEffect(()=>{
+    if(!couponTask||suspended||busy||!['QUEUED','CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','UPLOAD_PENDING','VALIDATING','ARCHIVE_PENDING'].includes(couponTask.state))return;
+    const initial=couponTask;
+    const controller=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    async function check(){
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]);
+      try{
+        const next:Task=await reviewRequest('tasks/'+initial.task_id,signal);
+        if(!sameCoupon(initial,next))throw Error();
+        if(canWrite&&next.state==='QUEUED'){
+          const value=await couponStartStatus(next,signal);
+          signal.throwIfAborted();
+          setRegistration({execution:initial.execution_id!,status:value.start_status});
+        }
+        signal.throwIfAborted();
+        if(next.coupon_review_revision!==initial.coupon_review_revision){
+          setCoupon('');setDecision('pending');setNote('');
+        }
+        setTask(next);setCouponError('');
+      }catch(error){
+        if(controller.signal.aborted)return;
+        setRegistration(undefined);
+        if(error instanceof ApiError&&[401,403,404].includes(error.status)){
+          setTask(null);setCoupon('');setDecision('pending');setNote('');
+          setError('当前账号无法继续查看原任务，请核对登录和品牌权限。');
+          onDenied(error);
+          return;
+        }
+        setCouponError('暂时无法核实原任务，正在重试。请保留当前页面，勿重复提交。');
+        timer=setTimeout(check,4000);
+      }
+    }
+    if(initial.state==='QUEUED'&&canWrite&&registration?.execution!==initial.execution_id)void check();
+    else timer=setTimeout(check,4000);
+    return ()=>{controller.abort();clearTimeout(timer);};
+  },[couponTask,busy,suspended,canWrite,registration?.execution,onDenied]);
   useEffect(()=>()=>active.current?.abort(),[]);
   useEffect(()=>{
     setHistory([]);if(openTask)return;
@@ -145,12 +226,17 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
   async function run(fn:(s:AbortSignal)=>Promise<void>){
     if(suspended||active.current)return;
     const c=new AbortController();active.current=c;setBusy(true);setError('');
-    try{await fn(c.signal);}catch(e){if(!c.signal.aborted){onDenied(e);if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);else if(e instanceof ReviewNoticeCorrection)setFailedSetting('notification');setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
+    try{await fn(c.signal);}catch(e){if(!c.signal.aborted){
+      if(couponTask&&e instanceof ApiError&&[401,403,404].includes(e.status)){
+        setTask(null);setCoupon('');setDecision('pending');setNote('');
+      }
+      onDenied(e);if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);else if(e instanceof ReviewNoticeCorrection)setFailedSetting('notification');setError(e instanceof Error?e.message:'操作未确认，请从最近任务查回。');}}
     finally{if(active.current===c){active.current=null;setBusy(false);}}
   }
   function show(data:Task,expected?:string){
     if(!scoped(data)||(openTask&&data.task_id!==openTask)||(expected&&data.task_id!==expected)||(expectedExecution&&data.execution_id!==expectedExecution))throw Error('返回的任务与当前选择不符。');
-    setTask(data);setRecovering(null);setPacket(null);setCoupon('');setNote('');setGenerated(null);
+    setTask(data);setRecovering(null);setPacket(null);setCoupon('');setDecision('pending');setNote('');setGenerated(null);
+    setCouponError('');setRegistration(undefined);
   }
   function issue(data:Packet,expected?:Task|null){
     if(!/^[a-f0-9]{32}$/.test(data?.task_id)||!/^[a-f0-9]{64}$/.test(data.standard_sha256)||!Object.hasOwn(rapidoModes,data.operation)||
@@ -162,6 +248,44 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
     if(!saved || !Object.hasOwn(modes,saved)){setError('无法识别原任务的复核项目。');return;}
     setRecovering(target);setShop(target.shop_id);setMode(saved);setPacket(null);setPreview(null);setError('');
     requestKey.current='';formRef.current?.reset();formRef.current?.scrollIntoView?.({block:'start'});
+  }
+  async function submitCoupon(original:Task,signal:AbortSignal,retry=false){
+    const body={standard_sha256:original.standard_sha256,capture_sha256:original.capture_sha256,
+      expected_revision:original.coupon_review_revision,reviews:[{coupon_id:coupon,status:decision,note}]};
+    const route='rapido/tasks/'+original.task_id+'/coupon-reviews';
+    if(!original.chrome_rapido_coupon){
+      const data=await reviewRequest(route,signal,body);
+      if(!signal.aborted)show(data,original.task_id);
+      return;
+    }
+    const path='tasks/'+original.task_id;
+    async function read(){
+      const latest:Task=await reviewRequest(path,signal);
+      signal.throwIfAborted();
+      if(!sameCoupon(original,latest))throw Error('原任务与当前采集不符，请重新核对。');
+      return latest;
+    }
+    const before=await read();
+    if(before.coupon_review_revision!==original.coupon_review_revision||before.coupon_review_locked!==false||
+        (retry?before.state!=='ARCHIVE_PENDING'||before.coupon_review_pending!==original.coupon_review_pending:
+          !canReviewCoupon(before)||!Object.hasOwn(before.coupon_checks!,coupon))){
+      show(before,original.task_id);
+      throw Error('复核进度已变化，请核对原任务，未重复保存。');
+    }
+    try{
+      await reviewRequest(retry?path+'/coupon-archive/retry':route,signal,retry?{}:body);
+    }catch(error){
+      signal.throwIfAborted();
+      if(error instanceof ApiError&&[401,403,404].includes(error.status))throw error;
+    }
+    // Only the owner detail includes the actual execution and closure state.
+    const latest=await read();
+    if(!retry&&latest.coupon_review_revision===original.coupon_review_revision&&!latest.coupon_review_pending&&!latest.coupon_review_locked)
+      throw Error('尚未确认保存复核意见，请核对原任务。');
+    show(latest,original.task_id);
+    if(!retry&&!latest.coupon_review_pending&&
+        (latest.coupon_review_revision!==original.coupon_review_revision!+1||latest.coupon_reviews?.[coupon]?.status!==decision))
+      throw Error('复核记录已更新，请核实最新意见，未重复提交。');
   }
   async function submit(form:HTMLFormElement,signal:AbortSignal){
     if(openTask&&recovering?.task_id!==openTask)throw Error('请从当前任务打开补交资料。');
@@ -194,7 +318,12 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
       if(!signal.aborted)await accept(data);
     }else{
       const standard:Record<string,unknown>={operation:mode,files};
-      if(mode==='coupon')standard.coupon_ids=String(values.get('coupons')).trim().split(/[，,\s]+/);
+      if(mode==='coupon'){
+        const ids=String(values.get('coupons')??'').trim().split(/[，,\s]+/);
+        if(ids.length>500||new Set(ids).size!==ids.length||ids.some(value=>!/^[-\w]{1,128}$/.test(value)))
+          throw Error('请输入最多 500 个不重复的优惠券编号，每个编号限 128 位字母、数字、短横线或下划线。');
+        standard.coupon_ids=ids;
+      }
       const size=values.get('size_mode');if(size)standard.size_mode=size;
       if(mode==='listing_after'){
         const one=String(values.get('map_one')??'跟随规则'),zero=String(values.get('map_zero')??'');
@@ -235,7 +364,7 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">正在处理… 已等待 {waitingSeconds} 秒</p>}
     {!openTask&&<section className="daily-history"><header><h4>我的最近任务</h4><button disabled={busy} onClick={()=>refresh(v=>v+1)}>刷新</button></header>
       {history.length?<ul>{history.map(t=><li key={t.task_id}><button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+t.task_id,s);if(!s.aborted)show(data,t.task_id);})}>{modes[t.operation]??'商品复核'} · {t.task_id.slice(-8)}</button></li>)}</ul>:<p>暂无已读取的任务。</p>}</section>}
-    {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{reviewStatus(task,clientTask)}</p>
+    {task&&<section className="daily-result"><h4>任务 {task.task_id.slice(-8)}</h4><p>{couponError||reviewStatus(task,clientTask,couponStart)}</p>
       {canWrite&&launchScope&&portableReady!==launchKey&&<p role="status">{portableReady==='unavailable'
         ?'当前暂时无法使用员工客户端采集，请联系管理员核对采集权限和服务状态。'
         :portableReady==='error'?'暂时无法核实员工客户端是否可用，请稍后重新核实原任务。':'正在核实员工客户端是否可用…'}</p>}
@@ -271,10 +400,11 @@ export default function EnrolledReview({shops,employee,actions,onDenied,flow,ope
       })}>下载复核明细</button>)}
       {canChange&&task.state==='PREPARED'&&!flow&&!task.execution_id&&!task.result&&(!col||['web','coupon'].includes(task.operation))&&<button disabled={busy} onClick={()=>void run(async s=>{const data=await reviewRequest('tasks/'+task.task_id+'/dispatch',s,undefined,undefined,'POST');if(!s.aborted)show(data,task.task_id);})}>交给员工客户端采集</button>}
       {canChange&&!task.result&&['PREPARED','AWAITING_ORIGINAL','FAILED','INCOMPLETE'].includes(task.state)&&<button disabled={busy} onClick={()=>resumeWithFiles(task)}>补交原任务资料</button>}
-      {canChange&&task.coupon_checks&&<form onSubmit={e=>{e.preventDefault();void run(async s=>{
-        const data=await reviewRequest('rapido/tasks/'+task.task_id+'/coupon-reviews',s,{standard_sha256:task.standard_sha256,capture_sha256:task.capture_sha256,
-          expected_revision:task.coupon_review_revision,reviews:[{coupon_id:coupon,status:decision,note}]});if(!s.aborted)show(data,task.task_id);
-      });}}><fieldset disabled={busy}><legend>优惠券人工复核</legend><label>优惠券<select required value={coupon} onChange={e=>setCoupon(e.target.value)}><option value="">选择优惠券</option>{Object.entries(task.coupon_checks).map(([k,v])=><option key={k} value={k}>{k} · {statuses[v]??'待核对'}</option>)}</select></label>
+      {canWrite&&!suspended&&!couponError&&couponTask?.chrome_rapido_coupon===true&&
+        couponTask.coupon_review_locked===false&&couponTask.state==='ARCHIVE_PENDING'&&
+        <button disabled={busy} onClick={()=>void run(signal=>submitCoupon(couponTask,signal,true))}>{couponTask.coupon_review_pending?'继续归档复核意见':'继续归档采集结果'}</button>}
+      {canChange&&task.coupon_checks&&<form onSubmit={e=>{e.preventDefault();void run(s=>submitCoupon(task,s));}}>
+      <fieldset disabled={busy}><legend>优惠券人工复核</legend><label>优惠券<select required value={coupon} onChange={e=>{setCoupon(e.target.value);setDecision('pending');setNote('');}}><option value="">选择优惠券</option>{Object.entries(task.coupon_checks).map(([k,v])=><option key={k} value={k}>{k} · {statuses[v]??'待核对'}</option>)}</select></label>
       <label>核对意见<select value={decision} onChange={e=>setDecision(e.target.value)}><option value="pending">待核对</option><option value="passed">已核对通过</option><option value="problem">有问题</option></select></label><label>备注<input maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label><button>保存意见</button></fieldset></form>}
     </section>}
     {canWrite && packet && <section className="daily-result"><h4>{rapidoModes[packet.operation]} · {packet.task_id.slice(-8)}</h4>

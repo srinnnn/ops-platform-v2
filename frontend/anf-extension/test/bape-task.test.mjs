@@ -295,6 +295,7 @@ test('授权过期后仅凭本人同设备同单且已释放的中台原回执�
       return {...correct,...change};
     }});
   for(const bad of [{binding_id:'other'},{execution_id:'late'},{resource_generation:8},{task_id:'other'},
+      {chrome_rapido_coupon:true},{chrome_bape_price:false},{application_id:'p4-rapido-review'},
       {lease_current:true},{closure_state:'PENDING'},{status:'EXECUTION_COMPLETED'},{error_code:null}]){
     await assert.rejects(tick(bad),/UNCONFIRMED/);
     assert.equal(saved,'unchanged');

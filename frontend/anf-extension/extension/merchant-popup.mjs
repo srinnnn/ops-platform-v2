@@ -73,6 +73,7 @@ async function refresh() {
   inspect.disabled=!channel;
   if(!channel)return;
   const scope = ({
+    'innoadmin.innourl.cn':'核对常规促销列表或优惠券页面的商家身份',
     'master.weimob.com':'核对本页优惠券、指定商品、任务列表或只读详情',
     'qn.taobao.com':'核对当前店铺和本页商品券',
     'oms4.baozun.com':'检查店铺和页面可见的促销单号',
@@ -134,7 +135,7 @@ async function perform(revoke) {
         denied:'未授权，未读取页面。',
         changed:'页面或授权已变更，请在原页面重新检查。',
         wrong:'请在另一个窗口登录对应店铺，确保只有一个窗口在前台显示该网站，再重新检查。',
-        page:channel.host==='store.weixin.qq.com' ?
+        page:channel.brand==='rapido' ? '已核对商家身份。复查常规促销时，请保留一个常规促销活动列表页，再回到中台。' : channel.host==='store.weixin.qq.com' ?
           '已打开微信小店商品列表。尚无法核实当前店铺、已上架规格和售价，未提交核价。':'已找到业务页面，尚不能确认当前店铺。',
         identified:'当前页显示的店铺为 '+result.identity+'。尚未与任务核对。'
       };

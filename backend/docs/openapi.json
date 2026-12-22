@@ -8244,6 +8244,7 @@
     },
     "/api/core/v1/applications": {
       "get": {
+        "description": "Brand-scoped application catalogue. The enrolled RAPIDO P3 and P4 applications include promotion_platform=true. Check employee permissions separately.",
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"
@@ -8266,6 +8267,7 @@
         }
       },
       "post": {
+        "description": "Brand-scoped application catalogue. The enrolled RAPIDO P3 and P4 applications include promotion_platform=true. Check employee permissions separately.",
         "parameters": [
           {
             "description": "Required on every client when the matching receipt route is enabled.",
@@ -9036,7 +9038,7 @@
     },
     "/api/core/v1/automation/executions/{execution_id}/lease-checks": {
       "post": {
-        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and chrome_bape_price=true.",
+        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and the matching chrome_bape_price or chrome_rapido_coupon flag.",
         "parameters": [
           {
             "in": "path",
@@ -9273,7 +9275,7 @@
     },
     "/api/core/v1/automation/my-review-executions/{task_id}": {
       "get": {
-        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. For receipt-checked reviews, including Chrome BAPE, only reconciled completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256. A verified Chrome BAPE rejection returns FAILED, RECEIVED, BAPE_EXPORT_REJECTED, bape_rejection_reason and a null result_ref.",
+        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. For receipt-checked reviews, including Chrome BAPE and RAPIDO, only reconciled completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256. A verified Chrome BAPE rejection returns FAILED, RECEIVED, BAPE_EXPORT_REJECTED, bape_rejection_reason and a null result_ref.",
         "parameters": [
           {
             "in": "path",
@@ -9552,7 +9554,7 @@
     },
     "/api/core/v1/automation/my-review-starts": {
       "post": {
-        "description": "Employee session and CSRF confirm one original task and device. Chrome requires chrome_bape_price=true. BAPE requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
+        "description": "Employee session and CSRF confirm one original task and device. Chrome requires the exact site flag. RAPIDO uses chrome_rapido_coupon=true for immediate coupon tasks only. BAPE uses chrome_bape_price=true and requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9569,6 +9571,9 @@
                     "type": "string"
                   },
                   "chrome_bape_price": {
+                    "type": "boolean"
+                  },
+                  "chrome_rapido_coupon": {
                     "type": "boolean"
                   },
                   "due_at": {
@@ -9610,6 +9615,9 @@
                       "type": "string"
                     },
                     "chrome_bape_price": {
+                      "type": "boolean"
+                    },
+                    "chrome_rapido_coupon": {
                       "type": "boolean"
                     },
                     "due_at": {
@@ -9654,7 +9662,7 @@
     },
     "/api/core/v1/automation/my-review-starts/{execution_id}": {
       "get": {
-        "description": "Read an employee's BAPE start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval.",
+        "description": "Read an employee's BAPE price or RAPIDO coupon start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval.",
         "parameters": [
           {
             "in": "path",
@@ -9690,6 +9698,10 @@
                       "properties": {
                         "chrome_bape_price": {
                           "description": "Present only for MANUAL BAPE prices. Selecting Chrome requires true.",
+                          "type": "boolean"
+                        },
+                        "chrome_rapido_coupon": {
+                          "description": "Present for eligible MANUAL RAPIDO coupons. Selecting Chrome requires true.",
                           "type": "boolean"
                         },
                         "execution_id": {
@@ -9728,6 +9740,16 @@
                           "required": [
                             "chrome_bape_price"
                           ]
+                        },
+                        {
+                          "properties": {
+                            "chrome_rapido_coupon": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "chrome_rapido_coupon"
+                          ]
                         }
                       ],
                       "properties": {
@@ -9741,6 +9763,9 @@
                           "type": "string"
                         },
                         "chrome_bape_price": {
+                          "type": "boolean"
+                        },
+                        "chrome_rapido_coupon": {
                           "type": "boolean"
                         },
                         "due_at": {
@@ -10092,7 +10117,7 @@
     },
     "/api/core/v1/automation/resources/{resource_id}/review-starts": {
       "post": {
-        "description": "Chrome reports chrome_bape_price=true with code_challenge, or enabled=false to stop polling. Use pickup_only=chrome_bape_price for BAPE. With both flags true, pickup_only=chrome_rapido_coupon returns available=false without updating readiness or offering work. A BAPE offer also carries chrome_bape_price=true. A separate chrome_bape_status=true request reads only a claimed task's verified terminal receipt with its original device and challenge after lease expiry. It never offers work or updates readiness. Other clients continue to use their original capabilities.",
+        "description": "Chrome declares ready sites (chrome_bape_price or chrome_rapido_coupon) with code_challenge, or enabled=false to stop polling. pickup_only selects one declared site. A separate chrome_bape_status or chrome_rapido_coupon_status request checks only an expired claim's terminal receipt using the original device and challenge. It never offers work or updates readiness.",
         "parameters": [
           {
             "in": "path",
@@ -10110,22 +10135,51 @@
                 "oneOf": [
                   {
                     "additionalProperties": false,
-                    "dependentRequired": {
-                      "chrome_rapido_coupon": [
-                        "chrome_bape_price"
-                      ],
-                      "pickup_only": [
-                        "chrome_bape_price"
-                      ]
-                    },
-                    "if": {
-                      "properties": {
-                        "pickup_only": {
-                          "const": "chrome_rapido_coupon"
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "pickup_only": {
+                              "const": "chrome_rapido_coupon"
+                            }
+                          },
+                          "required": [
+                            "pickup_only"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "chrome_rapido_coupon"
+                          ]
                         }
                       },
-                      "required": [
-                        "pickup_only"
+                      {
+                        "if": {
+                          "properties": {
+                            "pickup_only": {
+                              "const": "chrome_bape_price"
+                            }
+                          },
+                          "required": [
+                            "pickup_only"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "chrome_bape_price"
+                          ]
+                        }
+                      }
+                    ],
+                    "dependentRequired": {
+                      "chrome_bape_price": [
+                        "code_challenge"
+                      ],
+                      "chrome_rapido_coupon": [
+                        "code_challenge"
+                      ],
+                      "pickup_only": [
+                        "code_challenge"
                       ]
                     },
                     "properties": {
@@ -10138,7 +10192,7 @@
                       },
                       "chrome_rapido_coupon": {
                         "const": true,
-                        "description": "Optional companion declaration ignored for BAPE pickup. Does not grant readiness or access."
+                        "type": "boolean"
                       },
                       "code_challenge": {
                         "type": "string"
@@ -10164,13 +10218,6 @@
                         "type": "boolean"
                       }
                     },
-                    "then": {
-                      "required": [
-                        "chrome_bape_price",
-                        "chrome_rapido_coupon",
-                        "code_challenge"
-                      ]
-                    },
                     "type": "object"
                   },
                   {
@@ -10194,6 +10241,33 @@
                     },
                     "required": [
                       "chrome_bape_status",
+                      "code_challenge",
+                      "task_id",
+                      "execution_id"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "chrome_rapido_coupon_status": {
+                        "const": true
+                      },
+                      "code_challenge": {
+                        "description": "The original offer challenge",
+                        "maxLength": 43,
+                        "minLength": 43,
+                        "type": "string"
+                      },
+                      "execution_id": {
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "chrome_rapido_coupon_status",
                       "code_challenge",
                       "task_id",
                       "execution_id"
@@ -10299,12 +10373,65 @@
                         "error_code"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "application_id": {
+                          "const": "p4-rapido-review"
+                        },
+                        "binding_id": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "chrome_rapido_coupon": {
+                          "const": true
+                        },
+                        "closure_state": {
+                          "const": "RECEIVED"
+                        },
+                        "error_code": {
+                          "type": "null"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "lease_current": {
+                          "const": false
+                        },
+                        "resource_generation": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "const": "EXECUTION_COMPLETED"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "chrome_rapido_coupon",
+                        "brand_id",
+                        "application_id",
+                        "task_id",
+                        "execution_id",
+                        "binding_id",
+                        "resource_generation",
+                        "closure_state",
+                        "lease_current",
+                        "status",
+                        "error_code"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "Poll availability or a verified BAPE terminal receipt for the original claim. An unconfirmed status must never release local work."
+            "description": "Poll availability or the verified terminal receipt for the original Chrome claim. An unconfirmed status must never release local work."
           },
           "401": {
             "description": "No trusted identity"
@@ -14159,7 +14286,7 @@
     },
     "/api/core/v1/me/device-bindings": {
       "get": {
-        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price readiness in ready_brand_ids.",
+        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price or RAPIDO coupon readiness in ready_brand_ids.",
         "parameters": [
           {
             "in": "query",
@@ -19597,6 +19724,106 @@
           },
           "404": {
             "description": "Task or bound execution not found"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/rapido-promotions/{operation}": {
+      "post": {
+        "description": "Enrolled RAPIDO workspace service only. Core rechecks the employee and exact P3 or P4 permissions. Catalogues, previews, immutable versions, reader claims and reports are employee and shop scoped.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "claim_id": {
+                    "type": "string"
+                  },
+                  "employee_id": {
+                    "type": "string"
+                  },
+                  "module": {
+                    "type": "string"
+                  },
+                  "payload": {},
+                  "reason": {
+                    "type": "string"
+                  },
+                  "rule_id": {
+                    "type": "string"
+                  },
+                  "standard_sha256": {
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "type": "string"
+                  },
+                  "ticket": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
           },
           "409": {
             "description": "Revision/idempotency/lease conflict"

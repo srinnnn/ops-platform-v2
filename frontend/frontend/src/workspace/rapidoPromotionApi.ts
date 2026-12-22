@@ -17,6 +17,7 @@ export type Draft = {standard:Promotion; standard_sha256:string};
 export type PromotionBuffer = {activityKey?:string;current?:{
   revision:number; name:string; start:string; end:string; tiers:string; codes:string;
   kind:Promotion['kind']; scope:Promotion['scope']|'';
+  coverage?:'RAPIDO'|'RAPIDO_BEANPOLE';exclusion?:'UNKNOWN'|'NONE'|'LIST';excluded?:string;
   base?:{activity_id:string;version:number};
   confirming?:{activity_id:string;version:number;standard_sha256:string};
 }};

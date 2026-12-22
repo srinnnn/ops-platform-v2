@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from .file_archive import ArchiveFile, MAX_FILE_BYTES, archive_metadata
 from .core_files import ServiceFileArchive
+from . import chrome_coupon
 from .pilot_state import transfer_coupon_review
 from .platform import canonical, digest
 
@@ -253,8 +254,11 @@ class BrandReviews:
         return self.ws.owned(request, tid, "execute")
 
     def response(self, task):
-        return {**self.ws.public(task), "coupon_ids": task["parameters"].get("coupon_ids", []),
-                "capture_request": capture_request(task)}
+        response = {**self.ws.public(task), "coupon_ids": task["parameters"].get("coupon_ids", []),
+                    "capture_request": capture_request(task)}
+        if chrome_coupon.BINDING in task and response["state"] in ("COMPLETED", "INCOMPLETE"):
+            response["state"] = "VALIDATING" if response["state"] == "COMPLETED" else "RUNNING"
+        return response
 
     def stage_standard(self, request, task, frozen):
         self.ws.authority.bind(request, task)
@@ -304,6 +308,8 @@ class BrandReviews:
             reject("STANDARD_INTEGRITY_FAILED", 503)
         try:
             frozen = json.loads(raw)
+            if chrome_coupon.BINDING in task and (frozen["operation"] != "coupon" or frozen["parameters"] != task["parameters"]):
+                reject("STANDARD_MISMATCH", 409)
             return frozen, encoded_files(frozen["files"])
         except (ValueError, KeyError, TypeError):
             reject("STANDARD_INTEGRITY_FAILED", 503)
@@ -348,6 +354,10 @@ class BrandReviews:
             role = "processed" if task["operation"] == "listing_before" else "backend"
             if set(capture_files) != {role}:
                 reject("CAPTURE_FILES_REQUIRED")
+        if chrome_coupon.BINDING in task:
+            if not device or chrome_coupon.STOP in task:
+                reject("CAPTURE_BINDING_MISMATCH", 409)
+            chrome_coupon.validate_packet(task, body)
         if tool == "rapido" and task["operation"] == "coupon":
             ids = []
             for row in body["records"]:
@@ -363,6 +373,10 @@ class BrandReviews:
         if set(files) & set(capture_files):
             reject("CAPTURE_ROLE_CONFLICT")
         files.update(capture_files)
+        if chrome_coupon.BINDING in task:
+            chrome_coupon.recheck(self.ws, request, task)
+            ack = chrome_coupon.receipt(self.evaluate(task, frozen, files, body))
+            return JSONResponse(ack, headers={"Cache-Control": "no-store"})
         return self.evaluate(task, frozen, files, body)
 
     def evaluate(self, task, frozen, files, capture):
@@ -375,6 +389,10 @@ class BrandReviews:
         def claim(current):
             nonlocal claimed
             claimed = False
+            if chrome_coupon.BINDING in task:
+                if chrome_coupon.STOP in current or current.get("review_started") and current.get(chrome_coupon.BINDING) != task[chrome_coupon.BINDING]:
+                    reject("CAPTURE_BINDING_MISMATCH", 409)
+                current.update({chrome_coupon.BINDING: task[chrome_coupon.BINDING], "execution_id": task["execution_id"]})
             if current.get("capture_sha256") not in (None, fingerprint):
                 reject("CAPTURE_CONFLICT", 409)
             if current.get("review_started"):
@@ -415,6 +433,10 @@ class BrandReviews:
                 raise HTTPException(422, "REVIEW_NOT_CONFIRMED") from exc
         if not task.get("result"):
             return self.response(task)
+        return self.archive_capture(task, capture)
+
+    def archive_capture(self, task, capture):
+        tid, fingerprint = task["task_id"], task["capture_sha256"]
         output = canonical({"task_id": tid, "standard_sha256": task["standard_sha256"],
                             "capture_sha256": fingerprint, "capture": capture, "result": task["result"]})
         started = perf_counter()
@@ -424,6 +446,35 @@ class BrandReviews:
             self.ws.changes(tid, {"deliveryFinishedAt": stamp(), "timing": {
                 **task.get("timing", {}), "deliveryMs": round((perf_counter() - started) * 1000)}})
         return self.response(self.ws.require_tool(tid))
+
+    def finish_coupon_review(self, task):
+        started = perf_counter()
+        pending = task['coupon_review_pending']
+        output = canonical({'task_id': task['task_id'], 'standard_sha256': task['standard_sha256'],
+                            'capture_sha256': task['capture_sha256'], 'capture': task['coupon_capture'],
+                            'result': pending['result'], 'coupon_review_revision': pending['revision'],
+                            'coupon_reviews': pending['reviews']})
+        task = transfer_coupon_review(self.ws.state, task, ServiceFileArchive(self.ws.service), output)
+        if task.get('coupon_review_pending', {}).get('archive', {}).get('state') not in (None, 'VERIFIED'):
+            reject('COUPON_REVIEW_ARCHIVE_PENDING', 503)
+        def commit(current):
+            saved = current.get('coupon_review_pending')
+            if saved is None:
+                if current.get('coupon_review_revision') != pending['revision']:
+                    reject('COUPON_REVIEW_REVISION_CONFLICT', 409)
+                return
+            if saved['request_sha256'] != pending['request_sha256'] or saved['archive']['state'] != 'VERIFIED':
+                reject('COUPON_REVIEW_ARCHIVE_PENDING', 409)
+            result = saved['result']
+            current.setdefault('coupon_review_archives', []).append({**saved['archive'], 'revision': saved['revision']})
+            current.update(coupon_reviews=saved['reviews'], coupon_review_revision=saved['revision'],
+                           coupon_review_result=result, review_outcome=result['outcome'],
+                           review_result=review_fact(current, result),
+                           coupon_checks={str(row['key']): row.get('status', 'pending') for row in result['records']},
+                           deliveryFinishedAt=stamp(), timing={**current.get('timing', {}),
+                                                               'deliveryMs': round((perf_counter() - started) * 1000)})
+            del current['coupon_review_pending']
+        return self.response(self.ws.state.mutate(task['task_id'], commit))
 
 
 def install_brand_routes(app):
@@ -456,6 +507,10 @@ def install_brand_routes(app):
         frozen, files = reviews.load(task)
         if binding is not None:
             require_collector_identity_binding(task, frozen)
+        if chrome_coupon.BINDING in task:
+            context = {**chrome_coupon.receipt(task), **capture_request(task), "collector_identity": binding,
+                       "coupon_state": {"capture_sha256": task.get("capture_sha256")}}
+            return JSONResponse(context, headers={"Cache-Control": "no-store"})
         return {**capture_request(task), "tool": tool, "execution_id": task["execution_id"],
                 "brand_id": task["brand_id"], "application_id": task["application_id"],
                 "shop_id": task["shop_id"], "employee_id": task["employee_id"],
@@ -479,9 +534,10 @@ def install_brand_routes(app):
     @app.middleware("http")
     async def bounded_brand_body(request, call_next):
         if request.url.path.startswith((PREFIX + "/rapido/", PREFIX + "/columbia/")) and request.method == "POST":
+            limit = 16 * 1024**2 if request.url.path == PREFIX + "/rapido/promotion-reader/complete" else MAX_FILE_BYTES
             raw = bytearray()
             async for chunk in request.stream():
-                if len(raw) + len(chunk) > MAX_FILE_BYTES:
+                if len(raw) + len(chunk) > limit:
                     return JSONResponse({"detail": "FILE_SIZE_LIMIT"}, status_code=413)
                 raw.extend(chunk)
             if raw:
@@ -529,6 +585,8 @@ def install_brand_routes(app):
         return reviews.capture(request, "columbia", tid, body)
 
     def save_coupon_reviews(task, tid, body):
+        if chrome_coupon.STOP in task:
+            reject("COUPON_REVIEW_CLOSED", 409)
         if task["operation"] != "coupon" or not task.get("capture_sha256") or not task.get("coupon_checks"):
             reject("COUPON_CAPTURE_REQUIRED", 409)
         if set(body) != {"standard_sha256", "capture_sha256", "expected_revision", "reviews"}:
@@ -553,7 +611,7 @@ def install_brand_routes(app):
         if pending is not None:
             if pending['request_sha256'] != request_sha:
                 reject('COUPON_REVIEW_ARCHIVE_PENDING', 409)
-            return finish_coupon_review(task)
+            return reviews.finish_coupon_review(task)
         # Bind human decisions to the fingerprints generated by the original tool.
         original_rows = {str(row["key"]): row for row in task["result"]["records"]}
         saved = dict(task.get("coupon_reviews", {}))
@@ -581,6 +639,8 @@ def install_brand_routes(app):
                               'files': [{'object_id': 'result', 'role': role, 'name': name, 'mime': mime,
                                          'size': size, 'sha256': fingerprint, 'operation_id': str(uuid4()), 'file_id': None}]}}
         def record(current):
+            if chrome_coupon.STOP in current:
+                reject("COUPON_REVIEW_CLOSED", 409)
             if current.get("coupon_review_revision", 0) != revision:
                 reject("COUPON_REVIEW_REVISION_CONFLICT", 409)
             existing = current.get('coupon_review_pending')
@@ -588,50 +648,32 @@ def install_brand_routes(app):
                 reject('COUPON_REVIEW_ARCHIVE_PENDING', 409)
             if existing is None:
                 current['coupon_review_pending'] = intent
-        return finish_coupon_review(reviews.ws.state.mutate(tid, record))
-
-    def finish_coupon_review(task):
-        started = perf_counter()
-        pending = task['coupon_review_pending']
-        output = canonical({'task_id': task['task_id'], 'standard_sha256': task['standard_sha256'],
-                            'capture_sha256': task['capture_sha256'], 'capture': task['coupon_capture'],
-                            'result': pending['result'], 'coupon_review_revision': pending['revision'],
-                            'coupon_reviews': pending['reviews']})
-        task = transfer_coupon_review(reviews.ws.state, task, ServiceFileArchive(reviews.ws.service), output)
-        if task.get('coupon_review_pending', {}).get('archive', {}).get('state') not in (None, 'VERIFIED'):
-            reject('COUPON_REVIEW_ARCHIVE_PENDING', 503)
-        def commit(current):
-            saved = current.get('coupon_review_pending')
-            if saved is None:
-                if current.get('coupon_review_revision') != pending['revision']:
-                    reject('COUPON_REVIEW_REVISION_CONFLICT', 409)
-                return
-            if saved['request_sha256'] != pending['request_sha256'] or saved['archive']['state'] != 'VERIFIED':
-                reject('COUPON_REVIEW_ARCHIVE_PENDING', 409)
-            result = saved['result']
-            current.setdefault('coupon_review_archives', []).append({**saved['archive'], 'revision': saved['revision']})
-            current.update(coupon_reviews=saved['reviews'], coupon_review_revision=saved['revision'],
-                           coupon_review_result=result, review_outcome=result['outcome'],
-                           review_result=review_fact(current, result),
-                           coupon_checks={str(row['key']): row.get('status', 'pending') for row in result['records']},
-                           deliveryFinishedAt=stamp(), timing={**current.get('timing', {}),
-                                                               'deliveryMs': round((perf_counter() - started) * 1000)})
-            del current['coupon_review_pending']
-        return reviews.response(reviews.ws.state.mutate(task['task_id'], commit))
-
+        return reviews.finish_coupon_review(reviews.ws.state.mutate(tid, record))
 
     @app.get(PREFIX + "/{tool}/tasks/{tid}/collector-result")
     def collector_result(request: Request, tool: str, tid: str):
         if tool not in APPS:
             reject("TASK_NOT_FOUND", 404)
         reviews.ws.require_tool(tid, tool)
-        return reviews.response(reviews.ws.leased(request, tid))
+        task = reviews.ws.leased(request, tid)
+        if chrome_coupon.BINDING in task:
+            return JSONResponse(chrome_coupon.result(reviews.ws, task), headers={"Cache-Control": "no-store"})
+        return reviews.response(task)
 
     @app.post(PREFIX + "/rapido/tasks/{tid}/coupon-reviews")
     def coupon_reviews(request: Request, tid: str, body: dict):
-        return save_coupon_reviews(reviews.owned(request, tid, "rapido"), tid, body)
+        task = reviews.owned(request, tid, "rapido")
+        if chrome_coupon.BINDING in task:
+            for action in ("view", "file.upload"):
+                reviews.ws.owned(request, tid, action)
+            if task["_pilot_archive"].get("output", {}).get("state") != "VERIFIED":
+                reject("COUPON_CAPTURE_ARCHIVE_PENDING", 409)
+        return save_coupon_reviews(task, tid, body)
 
     @app.post(PREFIX + "/rapido/tasks/{tid}/collector-coupon-reviews")
     def collector_coupon_reviews(request: Request, tid: str, body: dict):
         reviews.ws.require_tool(tid, "rapido")
-        return save_coupon_reviews(reviews.ws.leased(request, tid), tid, body)
+        task = reviews.ws.leased(request, tid)
+        if chrome_coupon.BINDING in task:
+            reject("COUPON_EMPLOYEE_REVIEW_REQUIRED", 403)
+        return save_coupon_reviews(task, tid, body)

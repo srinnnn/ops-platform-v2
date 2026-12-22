@@ -8,7 +8,7 @@ const sorted=x=>Array.isArray(x)?x.map(sorted):x&&typeof x==='object'?Object.fro
 const canonical=x=>JSON.stringify(sorted(x));
 
 function fixture(options={}) {
-  const now=()=>Date.parse('2026-12-16T07:00:00Z');
+  const now=()=>Date.parse('2026-12-16T07:00:00Z')+(options.elapsed??0);
   const binding={resource_id:'registration',resource_generation:5,employee_id:'owner',device_bearer:'opsr.'+'a'.repeat(32)+'.'+'b'.repeat(43)};
   const bearer='device-only';
   const owner={employee_id:'owner',binding_id:'a'.repeat(32),binding_generation:5};
@@ -33,6 +33,15 @@ function fixture(options={}) {
     calls.push(path);
     if(path.endsWith('/review-starts')){
       assert.equal(auth,bearer);
+      if(body.chrome_rapido_coupon_status){
+        assert.equal(path,'/api/core/v1/automation/resources/registration/review-starts');
+        assert.deepEqual(body,{chrome_rapido_coupon_status:true,task_id:task.task_id,
+          execution_id:execution.execution_id,code_challenge:challenge});
+        assert.ok(released);
+        if(options.statusError)throw Object.assign(Error('lookup failed'),{status:options.statusError});
+        return {...execution,chrome_rapido_coupon:true,binding_id:owner.binding_id,resource_generation:5,
+          closure_state:'RECEIVED',lease_current:false,status:'EXECUTION_COMPLETED',error_code:null,...options.receipt};
+      }
       if(challenge && options.expired){
         options.expired=false;
         options.old=challenge;
@@ -199,6 +208,55 @@ test('人工复核含差异时，原单四步回执和停止证明都核实才�
   assert.deepEqual(f.counts(),{reads:1,uploads:1,released:true});
   assert.equal(f.phase(),undefined);
 });
+
+test('完成已入中台但回执丢失，休眠到授权过期后只查本人原单，确认结案才解除占用',async()=>{
+  const options={lostEvent:4};
+  const f=fixture(options);
+  f.review();
+  await assert.rejects(f.step(),/lost event/);
+  assert.equal(f.phase(),'finish');
+  const count=f.calls.length;
+  f.revoke();
+  options.elapsed=600001;
+  for(const status of [403,409,500]){
+    options.statusError=status;
+    await assert.rejects(f.step(),/lookup failed/);
+    assert.equal(f.phase(),'finish');
+  }
+  options.statusError=null;
+  for(const receipt of [
+    {brand_id:'other'},{application_id:'p4-bape-price-verification'},{task_id:'other'},{execution_id:'other'},
+    {binding_id:'other'},{resource_generation:6},{chrome_rapido_coupon:false},{chrome_bape_price:true},
+    {available:true},{closure_state:'PENDING'},{lease_current:true},{status:'VALIDATING'},{error_code:undefined},
+    {status:'FAILED',error_code:'BAPE_NO_EXPORT'},{status:'FAILED',error_code:'BAPE_EXPORT_REJECTED'}
+  ]){
+    options.receipt=receipt;
+    await assert.rejects(f.step(),/UNCONFIRMED/);
+    assert.equal(f.phase(),'finish');
+  }
+  options.receipt={};
+  assert.equal(await f.step(),'completed');
+  assert.equal(f.phase(),undefined);
+  assert.ok(f.calls.slice(count).every(path=>path.endsWith('/review-starts')));
+  assert.deepEqual(f.attempts.map(body=>body.event_revision),[1,2,3,4]);
+  assert.deepEqual(f.counts(),{reads:1,uploads:1,released:true});
+});
+
+test('授权过期前未到最后一步，不能查询完成或重报事件',async()=>{
+  for(const lostEvent of [2,3]){
+    const options={lostEvent};
+    const f=fixture(options);
+    f.review();
+    await assert.rejects(f.step(),/lost event/);
+    const count=f.calls.length;
+    options.elapsed=600000;
+    await assert.rejects(f.step(),/UNCONFIRMED/);
+    assert.equal(f.phase(),'finish');
+    assert.equal(f.calls.length,count);
+    assert.equal(f.counts().released,false);
+  }
+});
+
 test('上传回执丢失只读回原包，停止回执丢失原样核对',async()=>{
   const f=fixture({lostUpload:true,lostProof:true});
   await assert.rejects(f.step(),/lost/);

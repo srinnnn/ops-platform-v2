@@ -180,6 +180,7 @@ test('只在接单核实且商城权限有效时显示可接单，平台列表�
   for(const [state,label,action] of [
     ['approval','等待本人确认','确认页'],['permission','商城未授权','BAPE 智慧商城'],
     ['offline','暂时无法接单','登录中台'],['paused','已暂停接单','恢复连接'],
+    ['pauseUnconfirmed','停收待确认','重新确认停收'],['revoking','解除登记待确认','核实状态'],
     ['switched','使用人已变更','原使用人'],['expired','登记已过期','重新登记'],
     ['busy','本机正忙','核实原单'],['denied','接单受限','核价权限'],
     ['upgrade','登记需要更新','核实原单']

@@ -3,9 +3,9 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "346b21cef21c859773bde8ef429a793787df932c",
-  "source_commit": "346b21cef21c859773bde8ef429a793787df932c",
-  "source_tree_id": "4bd107b4d91ff3f05160d1530bd3c0305ed61daa",
+  "source_ref": "f884d0e42f14fc6cb3ebb48df64517931ef435f7",
+  "source_commit": "f884d0e42f14fc6cb3ebb48df64517931ef435f7",
+  "source_tree_id": "1639ea62c91aab0dbb8c5a238af7f7d65ddc48b1",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "47199d2a3ae226294456a2a8ab0cee42d8e2f8d4",
+      "source_tree_id": "7084ea75882e1bf6957a63b8ebf0b65c2e9918af",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -9359,7 +9359,7 @@
       "path": "frontend/frontend/src/workspace/BaseWorkspaceAccess.test.tsx",
       "component_path": "frontend/src/workspace/BaseWorkspaceAccess.test.tsx",
       "mode": "100644",
-      "git_object_id": "7aa7a50444c3b4c811e536d8cb6734f721142c77",
+      "git_object_id": "3b7150822f83e54d8c784a66a760e1d7cd30e2fd",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9494,7 +9494,7 @@
       "path": "frontend/frontend/src/workspace/EmployeeReviewTask.tsx",
       "component_path": "frontend/src/workspace/EmployeeReviewTask.tsx",
       "mode": "100644",
-      "git_object_id": "f014c5ebcb235c87fbd4afc3acb67f8d0d25792e",
+      "git_object_id": "d429ec1e38c4f0a7cbb834af5be3928846bc4358",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9512,7 +9512,7 @@
       "path": "frontend/frontend/src/workspace/EmployeeTaskDetail.tsx",
       "component_path": "frontend/src/workspace/EmployeeTaskDetail.tsx",
       "mode": "100644",
-      "git_object_id": "cb7ba6a50985fc67f73af9805df87f60bae05c3b",
+      "git_object_id": "5ca50f9c39a419c07d2bf0d239ab26ff03199980",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9539,7 +9539,7 @@
       "path": "frontend/frontend/src/workspace/EmployeeThreeBrandTask.test.tsx",
       "component_path": "frontend/src/workspace/EmployeeThreeBrandTask.test.tsx",
       "mode": "100644",
-      "git_object_id": "dc0e62bfd88c5d0d12fe071ece4c0895d801dffe",
+      "git_object_id": "54f91a26388016d50303c502ada38ea707d53f3d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9746,7 +9746,7 @@
       "path": "frontend/frontend/src/workspace/RapidoFlow.test.tsx",
       "component_path": "frontend/src/workspace/RapidoFlow.test.tsx",
       "mode": "100644",
-      "git_object_id": "3034278dc66f46cfba4715f775a590651a4d2b03",
+      "git_object_id": "11e615ad708977af2430ff4ecda947782360012b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9791,7 +9791,7 @@
       "path": "frontend/frontend/src/workspace/RapidoPromotion.tsx",
       "component_path": "frontend/src/workspace/RapidoPromotion.tsx",
       "mode": "100644",
-      "git_object_id": "0b47afca71426223804357618c06f1a7d7430e2f",
+      "git_object_id": "f7e5297c40ade5f4cf1e3d85fd9cb5be6cbd0b40",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9809,7 +9809,7 @@
       "path": "frontend/frontend/src/workspace/RapidoStandard.test.tsx",
       "component_path": "frontend/src/workspace/RapidoStandard.test.tsx",
       "mode": "100644",
-      "git_object_id": "26ef3f6c34affb8ee96c11cf192c67deb8fd9808",
+      "git_object_id": "8e8b1250d837b3ff3e4f1f8df30f6dd6578d32fa",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9818,7 +9818,7 @@
       "path": "frontend/frontend/src/workspace/RapidoStandard.tsx",
       "component_path": "frontend/src/workspace/RapidoStandard.tsx",
       "mode": "100644",
-      "git_object_id": "fe51b7ff6db0297e9c0cc1b26119c960363a707f",
+      "git_object_id": "ac92848294195387dbb2f53925fa853c35fcb2f3",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10331,7 +10331,7 @@
       "path": "frontend/frontend/src/workspace/rapidoVersions.ts",
       "component_path": "frontend/src/workspace/rapidoVersions.ts",
       "mode": "100644",
-      "git_object_id": "f0f05b748adca94950dff2b1b62d98c4891cd89c",
+      "git_object_id": "809690488c5ceb001ab199e75eeefa1ef079b928",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10575,6 +10575,15 @@
       "component_path": "frontend/src/workspace/useBrowserRegistration.ts",
       "mode": "100644",
       "git_object_id": "5f15d374645826e41098adc326bf4e6f9c0e9dcd",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
+      "path": "frontend/frontend/src/workspace/useReviewTaskAccess.ts",
+      "component_path": "frontend/src/workspace/useReviewTaskAccess.ts",
+      "mode": "100644",
+      "git_object_id": "e10e5633f538ffc674fab39394562c433804ac10",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11303,7 +11312,7 @@
       "path": "frontend/tools/workstation-preview/platform-tasks.mjs",
       "component_path": "tools/workstation-preview/platform-tasks.mjs",
       "mode": "100644",
-      "git_object_id": "ff1a6490f0a9f0d2d62f8674bedbde15e63ddd63",
+      "git_object_id": "81b8a0e28a4cc741a1c23b631b5975e1f09b39da",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11402,7 +11411,7 @@
       "path": "frontend/tools/workstation-preview/review-schedule.test.mjs",
       "component_path": "tools/workstation-preview/review-schedule.test.mjs",
       "mode": "100644",
-      "git_object_id": "1c41b5eb55015807ee6f8336a7c340da084cce36",
+      "git_object_id": "c8ef3d04e40f9c52ace99ff9e676dbf74816e8e4",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -11429,7 +11438,7 @@
       "path": "frontend/tools/workstation-preview/workstation-preview.mjs",
       "component_path": "tools/workstation-preview/workstation-preview.mjs",
       "mode": "100644",
-      "git_object_id": "8e7a499de3e54459c12b7f40b811d6b6682d5573",
+      "git_object_id": "5b2d9a70ed511b989a3094237183c2d91a72a307",
       "company_mode": null,
       "company_git_object_id": null
     },

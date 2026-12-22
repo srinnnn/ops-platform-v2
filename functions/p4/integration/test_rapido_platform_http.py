@@ -224,6 +224,29 @@ def test_rapido_platform_http(tmp_path):
             post(employee, READER + "fail", {**interrupted, "reason": "LOGIN"})
             failure = post(employee, READER + "status", {"task_id": interrupted["task_id"]}, status=422)
             assert failure["error"]["code"] == "LOGIN"
+            changed = catalog()
+            changed["activities"][0]["name"] = "合成促销改名"
+            for service in (P3, P4):
+                refreshed = finish(reopened, begin(reopened, service + "activities"), changed)
+                stored = post(employee, service + "activities", {"stored": True})["activities"]
+                assert refreshed["activities"] == stored
+                assert stored[0]["history_only"] and stored[0]["name"] == proof["quantity"]["name"]
+                assert all("history_only" not in row for row in stored[1:])
+            assert post(employee, P3 + "current", rule="57")["record"] == proof["quantity"]
+            assert post(employee, P4 + "promotion-history", rule="57")["reports"] == [proof["reports"]["57"]]
+            post(employee, P4 + "promotion-observation", rule="57", status=409)
+            post(employee, P3 + "manual", manual(), rule="57", status=409)
+            assert post(reopened, P3 + "current", rule="58")["record"] == newer
+            proof["reused_number"] = {"history_only": True, "blocked": 409, "other_rule_readable": True}
+            changed["activities"] = changed["activities"][1:2]
+            for service, expected in ((P3, ["57"]), (P4, ["57", "59"])):
+                updated = finish(reopened, begin(reopened, service + "activities"), changed)
+                assert [a["rule_id"] for a in updated["activities"] if a.get("history_only")] == expected
+                assert updated["activities"][0]["rule_id"] == "58"
+                assert post(employee, service + "activities", {"stored": True})["activities"] == updated["activities"]
+            post(employee, P4 + "promotion-observation", rule="59", status=409)
+            assert post(employee, P4 + "promotion-history", rule="59")["reports"] == [proof["reports"]["59"]]
+            proof["removed"] = {"confirmed_history": ["57"], "reports": ["57", "59"], "blocked": 409}
             blocked = begin(employee, P4 + "promotion-observation", "58")
             assert manifest["control"]("revoke-p4")["revoked"]
             post(employee, READER + "complete", {**blocked, "result": capture("58")}, status=403)

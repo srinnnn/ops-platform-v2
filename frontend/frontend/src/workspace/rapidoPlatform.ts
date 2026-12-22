@@ -9,6 +9,13 @@ export const readerHelp='请在 Chrome 中连接员工数字工作站插件，�
 const reader='/api/p4/v1/rapido/promotion-reader/';
 const idPattern=/^[a-f0-9]{32}$/;
 
+// A revoked brand can be hidden by Core with 404. The old screen must disappear immediately.
+export async function accessStatus(response:Response){
+  if(response.status!==404)return response.status;
+  const payload=await response.clone().json().catch(()=>null);
+  return payload?.error?.code==='ACCESS_DENIED'?403:404;
+}
+
 export async function platformRequest(path:string,signal:AbortSignal,employee:string,activity?:string,body:object={}){
   const csrf=csrfValue();
   if(!csrf)throw new StandardError('登录状态已失效，请重新登录。',401);
@@ -18,9 +25,10 @@ export async function platformRequest(path:string,signal:AbortSignal,employee:st
       ...(activity&&{'X-Rapido-Activity':activity})},body:JSON.stringify(body),
   });
   signal.throwIfAborted();
-  if(res.status===401)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
-  if(res.status===401||res.status===403)
-    throw new StandardError('当前账号已无法查看这场促销，请重新登录或核对品牌权限。',res.status);
+  const status=await accessStatus(res);
+  if(status===401)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
+  if(status===401||status===403)
+    throw new StandardError('当前账号已无法查看这场促销，请重新登录或核对品牌权限。',status);
   return res;
 }
 

@@ -51,12 +51,17 @@ set $portal_server_name "fixture.example";
 set $p4_origin "http://127.0.0.1:18081";
 set $functions_origin "http://127.0.0.1:18081";
 set $p2_origin "http://127.0.0.1:18081";
+set $af_hco_origin "http://127.0.0.1:18081";
 include /fixture/core-base.location;
 EOF
 nginx -t -c /tmp/portal-nginx/test.conf
 nginx -c /tmp/portal-nginx/test.conf -g 'daemon off;' & pid=$!
 trap 'kill -QUIT "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
 i=0; until curl -fsS http://127.0.0.1:8080/customize_health >/dev/null; do i=$((i+1)); [ "$i" -lt 20 ]; sleep 1; done
+for path in /api/p3/v1/rapido/standard/activities /api/p4/v1/rapido/promotion-reader/complete /api/p4/v1/rapido/promotion-history; do
+  test "$(curl -fsS -X POST "http://127.0.0.1:8080$path")" = CORE_FIXTURE
+  test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$path")" = 405
+done
 for path in /api/core/v1/me /api/core/v1/me/feedback /api/core/v1/operations '/api/core/v1/me?probe=1'; do
   test "$(curl -fsS "http://127.0.0.1:8080$path")" = CORE_FIXTURE
 done

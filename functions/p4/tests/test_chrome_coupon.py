@@ -1,5 +1,6 @@
 """The employee browser and the legacy Windows collector have separate authority."""
 from datetime import datetime, timedelta, timezone
+import json
 from types import SimpleNamespace
 
 from fastapi import HTTPException
@@ -96,3 +97,88 @@ def test_chrome_coupon_summary_fits_core_at_500_long_ids_and_revisions():
     for row, brief in ((summary, True), (detail, False)):
         assert confirmed_result(row, execution, summary=brief)
         assert not confirmed_result(row, {**execution, "output_file_id": phase(499)["files"][0]["file_id"]}, summary=brief)
+
+
+def _large_coupon_capture():
+    from p4.brand_engines import review_rapido
+    ids = [str(10000000 + n) for n in range(500)]
+    def record(ident, reference):
+        fields = {"优惠券名称": "合成样例优惠券" + ident, "优惠券类型": "满减券", "优惠券描述": "测" * 100,
+                  "发放类型": "随活动发放", "领券冻结时间（小时）": "1", "有效期类型": "规定时间",
+                  "有效期—开始时间": "2026-01-01 00:00:00", "有效期—结束时间": "2026-01-31 00:00:00",
+                  "订单满金额（元）": "100", "抵扣金额（元）": "10", **reference}
+        return dict(url="https://innoadmin.innourl.cn/inno/bonus.php?act=edit&type_id=" + ident,
+                    number=ident + "-YHQ", publicationStatus="已发布", fields=fields, warnings=[],
+                    pageSchema=[{"label": label} for label in fields])
+
+    sample = dict(records=[record(ids[0], {})], collection_complete=True)
+    rules = review_rapido("coupon", {}, {"coupon_ids": ids[:1]}, sample)["rules"]
+    reference = {**rules["通用"], **rules["满减券"]}
+    return ids, dict(records=[record(ident, reference) for ident in ids], collection_complete=True)
+
+
+def test_chrome_coupon_pending_workspace_keeps_engine_fingerprints_and_archive_bytes():
+    from p4.brand_engines import review_rapido
+    from p4.file_archive import MAX_FILE_BYTES
+    ids, capture = _large_coupon_capture()
+    parameters = {"coupon_ids": ids}
+    initial = review_rapido("coupon", {}, parameters, capture)
+    saved = {row["key"]: dict(status="passed", data=row["data"], rules=row["rules"], note="")
+             for row in initial["records"]}
+    previous = {ident: saved[ident] for ident in ids[:-1]}
+    reviewed = review_rapido("coupon", {}, {**parameters, "reviews": previous}, capture)
+    final = review_rapido("coupon", {}, {**parameters, "reviews": saved}, capture)
+    assert final["records"][-1]["status"] == "passed" and reviewed["records"][-1]["status"] == "pending"
+    app = chrome_coupon.APP
+    brand, shop, tool = chrome_coupon.SCOPES[app]
+    task = dict(tool=tool, operation="coupon", pilot=1, brand_id=brand, application_id=app, shop_id=shop,
+                employee_id="owner", task_id="a" * 32, _pilot_archive={}, _chrome_coupon_binding={"binding_id": "b" * 32},
+                parameters=parameters, coupon_capture=capture, capture_sha256=digest(capture), result=initial,
+                coupon_reviews=previous, coupon_review_result=reviewed, coupon_review_revision=1,
+                coupon_checks={row["key"]: row["status"] for row in reviewed["records"]},
+                coupon_review_pending=dict(revision=2, result=final, reviews=saved, archive={"state": "PENDING"}))
+
+    def archive(row):
+        pending = row["coupon_review_pending"]
+        return canonical(dict(task_id=row["task_id"], capture_sha256=row["capture_sha256"],
+                              capture=row["coupon_capture"], result=pending["result"],
+                              coupon_review_revision=pending["revision"], coupon_reviews=pending["reviews"]))
+
+    exact = archive(task)
+    payload = CorePilotState._payload(task)
+    assert len(exact) <= MAX_FILE_BYTES
+    assert len(canonical(payload)) < 12 << 20 < len(canonical(task))
+    for key in ("_chrome_coupon_binding", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision"):
+        assert payload["task"][key] == task[key]
+    assert payload["task"]["coupon_review_pending"]["archive"]["state"] == "PENDING"
+    document = dict(payload=json.loads(canonical(payload)), task_id=task["task_id"], employee_id="owner", revision=7)
+    reopened = CorePilotState._task(document, (brand, app))
+    assert reopened == {**task, "revision": 7}
+    assert archive(reopened) == exact
+    # JSON object order, unlike equality of dicts, affects recordFingerprint in the original tool.
+    assert list(reopened["coupon_capture"]["records"][0]["fields"]) == list(capture["records"][0]["fields"])
+
+
+def test_chrome_coupon_storage_legacy_and_invalid_data(monkeypatch):
+    from p4 import pilot_state
+    app = chrome_coupon.APP
+    brand, shop, tool = chrome_coupon.SCOPES[app]
+    task = dict(tool=tool, operation="coupon", pilot=1, brand_id=brand, application_id=app, shop_id=shop,
+                employee_id="owner", task_id="a" * 32, result={"records": []})
+    archive = {"inputs": {"state": "VERIFIED"}}
+    document = dict(task_id=task["task_id"], employee_id="owner", revision=1)
+    assert CorePilotState._payload(dict(task, _pilot_archive=archive)) == {"task": task, "archive": archive}
+    old = {**task, "_chrome_coupon_binding": {"binding_id": "b" * 32}}
+    document["payload"] = {"task": old, "archive": archive}
+    restored = CorePilotState._task(document, (brand, app))
+    assert restored == {**old, "revision": 1, "_pilot_archive": archive}
+    payload = CorePilotState._payload(restored)
+    key = pilot_state._COUPON_DETAILS
+    packed = payload["task"][key]
+    for changes in ({key: packed[:-4]}, {"result": {}}, {"operation": "price"}):
+        document["payload"] = {"task": {**payload["task"], **changes}, "archive": archive}
+        with pytest.raises(HTTPException, match="TASK_WORKSPACE_RESPONSE_INVALID"):
+            CorePilotState._task(document, (brand, app))
+    monkeypatch.setattr(pilot_state, "MAX_FILE_BYTES", 5)
+    with pytest.raises(HTTPException, match="TASK_WORKSPACE_RESPONSE_INVALID"):
+        CorePilotState._task({**document, "payload": payload}, (brand, app))

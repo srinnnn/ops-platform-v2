@@ -227,7 +227,7 @@ function PlatformReview({activity,access,onDenied,onRead}:{
       setBusy('');
     },capture?liveTimeout:15000);
     function valid(row:Observation){
-      return validReport(row,'PLATFORM',activity)&&typeof row.task_id==='string'&&/^[a-f0-9]{32}$/.test(row.task_id)&&
+      return row?.rule_id===activity.rule_id&&validReport(row,'PLATFORM',capture?activity:row)&&typeof row.task_id==='string'&&/^[a-f0-9]{32}$/.test(row.task_id)&&
         (!row.comparison||row.comparison.record.confirmed_by===access.employee);
     }
     async function read(){
@@ -255,7 +255,7 @@ function PlatformReview({activity,access,onDenied,onRead}:{
     return ()=>{clearTimeout(timer);controller.abort();};
   },[request,activity,access.employee,onDenied,onRead]);
   function start(capture:boolean){
-    if(busy||capture&&!access.execute)return;
+    if(busy||capture&&(!access.execute||activity.history_only))return;
     setBusy(capture?'正在请求插件读取本场活动，请保持工作台和商家列表页打开。':'正在查询历史报告…');
     setError('');setReports([]);setIndex(0);setFresh(false);
     setRequest({capture});
@@ -263,18 +263,19 @@ function PlatformReview({activity,access,onDenied,onRead}:{
   return <>
     <h3>常规促销复查 · {activity.name} · 编号 {activity.rule_id}</h3>
     <div className="rp-activity-actions">
-      {access.execute?<button type="button" className="dw-button" disabled={!!busy} onClick={()=>start(true)}>
+      {access.execute&&!activity.history_only?<button type="button" className="dw-button" disabled={!!busy} onClick={()=>start(true)}>
         {report||error?'重新取数并复查':'取数并复查'}</button>:<span>当前仅可查看历史报告。</span>}
       {(fresh||error)&&<button type="button" className="dw-button" disabled={!!busy} onClick={()=>start(false)}>查询历史报告</button>}
       {busy&&<p role="status">{busy}</p>}
     </div>
     {error&&<p role="alert">{error}</p>}
-    {!report&&!busy&&!error&&<p>本场还没有复查报告。{access.execute&&readerHelp}</p>}
-    {report&&!fresh&&<label className="rp-activity">历史报告（按取数时的确认版本比对）
+    {!report&&!busy&&!error&&<p>本场还没有复查报告。{access.execute&&!activity.history_only&&readerHelp}</p>}
+    {report&&!fresh&&<label className="rp-activity">历史报告（最近 10 份，按取数时的确认版本比对）
       <select value={index} onChange={e=>setIndex(Number(e.target.value))}>
         {reports.map((r,i)=><option key={r.task_id} value={i}>{localTime(r.captured_at)} · {r.comparison?'第 '+r.comparison.record.version+' 版':'当时未确认标准'} · {r.task_id?.slice(0,8)}</option>)}
       </select>
     </label>}
+    {report&&!fresh&&(report.name!==activity.name||report.kind!==activity.kind)&&<p>原活动名称为「{report.name}」，优惠方式为{report.kind==='AMOUNT_OFF'?'满减':'满件折'}。此报告仅供追溯。</p>}
     {report&&<Report report={report}/>}
   </>;
 }

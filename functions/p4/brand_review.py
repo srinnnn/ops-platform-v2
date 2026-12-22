@@ -534,9 +534,10 @@ def install_brand_routes(app):
     @app.middleware("http")
     async def bounded_brand_body(request, call_next):
         if request.url.path.startswith((PREFIX + "/rapido/", PREFIX + "/columbia/")) and request.method == "POST":
+            limit = 16 * 1024**2 if request.url.path == PREFIX + "/rapido/promotion-reader/complete" else MAX_FILE_BYTES
             raw = bytearray()
             async for chunk in request.stream():
-                if len(raw) + len(chunk) > MAX_FILE_BYTES:
+                if len(raw) + len(chunk) > limit:
                     return JSONResponse({"detail": "FILE_SIZE_LIMIT"}, status_code=413)
                 raw.extend(chunk)
             if raw:

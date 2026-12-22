@@ -210,7 +210,7 @@ type promotionSnapshot struct {
 
 // Snapshot payload is kept out of the indexed summary and not returned in history.
 func (s promotionStore) snapshot(rule string, version int64) (*promotionSnapshot, error) {
-	q := s.rows(s.key("standards", rule)).Where("task_id = ?", rule)
+	q := s.rows(s.key("standards")).Where("task_id = ?", rule)
 	if version != 0 {
 		q = q.Where("revision = ?", version)
 	}
@@ -236,7 +236,7 @@ func (s promotionStore) snapshot(rule string, version int64) (*promotionSnapshot
 
 func (s promotionStore) history(rule string) (any, error) {
 	var rows []serviceTaskWorkspace
-	if err := s.rows(s.key("standards", rule)).Select("summary", "revision").Order("revision DESC").Find(&rows).Error; err != nil {
+	if err := s.rows(s.key("standards")).Where("task_id = ?", rule).Select("summary", "revision").Order("revision DESC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	result := make([]promotionSnapshot, 0, len(rows))
@@ -273,6 +273,9 @@ func (s promotionStore) standard(op string, in promotionRequest) (any, error) {
 	catalog, scope, err := s.activity("P3", in.Rule)
 	if err != nil {
 		return nil, err
+	}
+	if current != nil && !samePromotionIdentity(scope, current.Record) {
+		return nil, fail("ACTIVITY_REQUIRED", 409)
 	}
 	result["scope"] = scope
 	if op == "template" {
@@ -326,7 +329,7 @@ func (s promotionStore) standard(op string, in promotionRequest) (any, error) {
 	}
 	confirmed := promotionSnapshot{Version: next, Hash: in.Hash, ConfirmedAt: &stamp, ConfirmedBy: in.Employee, Record: draft.Record}
 	id := strconv.FormatInt(next, 10)
-	insert := serviceTaskWorkspace{TaskKey: s.key("standard", in.Rule, id), TaskID: in.Rule, EmployeeScope: s.key("standards", in.Rule), IdempotencyKey: id, Revision: next}
+	insert := serviceTaskWorkspace{TaskKey: s.key("standard", in.Rule, id), TaskID: in.Rule, EmployeeScope: s.key("standards"), IdempotencyKey: id, Revision: next}
 	if err := s.save(insert, confirmed, json.RawMessage(row.Payload)); err != nil {
 		return nil, err
 	}

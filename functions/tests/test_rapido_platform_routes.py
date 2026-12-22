@@ -190,6 +190,40 @@ def test_catalog_status_uses_original_authorization_and_frozen_identity():
     assert client.post(READER + "claim", json=ref).status_code == 403
 
 
+@pytest.mark.parametrize("size", [10 * 1024**2 + 1, 16 * 1024**2])
+def test_reader_complete_accepts_valid_catalog_through_16_mib(size):
+    surface = Surface()
+    ref = {"task_id": TASK, "claim_id": CLAIM}
+    task = {**ref, "module": "P3", "action": "catalog", "state": "CLAIMED"}
+    surface.work.side_effect = [{"task": task}, {}]
+    result = {"activities": [SCOPE], "listing": LIST}
+    body = json.dumps({**ref, "result": result}).encode().ljust(size)
+    response = surface.client().post(READER + "complete", content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 200
+    surface.work.assert_called_with("complete", {**ref, "payload": result})
+
+
+@pytest.mark.parametrize("path,mib", [
+    (READER + "complete", 16), (READER + "status", 2),
+    (P4 + "tasks", 10), ("/api/p4/v1/columbia/tasks", 10),
+    (READER + "complete/extra", 10),
+])
+def test_reader_upload_exception_is_limited_to_exact_complete_path(path, mib):
+    surface = Surface()
+    body = b"{}".ljust(mib * 1024**2 + 1)
+    response = surface.client().post(path, content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+    surface.work.assert_not_called()
+
+
+def test_large_reader_completion_still_rejects_duplicate_json_fields():
+    surface = Surface()
+    body = b'{"task_id":"first","task_id":"second"}'.ljust(10 * 1024**2 + 1)
+    response = surface.client().post(READER + "complete", content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422 and response.json()["detail"] == "INVALID_REVIEW_JSON"
+    surface.work.assert_not_called()
+
+
 def test_capture_without_a_confirmed_standard_retains_only_validated_observations():
     surface = Surface()
     client = surface.client()

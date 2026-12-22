@@ -63,7 +63,7 @@ export default function RapidoStandard({mode,children,live,buffer,access}:Standa
 
 function StandardForm({mode,children,activity,onDenied,buffer,access}:StandardProps & {activity?:Activity;onDenied?:(message:string)=>void}) {
   const platform=mode==='PLATFORM';
-  const editable=!platform||!!access?.execute;
+  const editable=!platform||!!access?.execute&&!activity?.history_only;
   const [history,setHistory]=useState<StandardRecord[]>();
   const [current,setCurrent]=useState<StandardRecord|null>(null);
   const [preview,setPreview]=useState<StandardRecord|null>(null);
@@ -126,6 +126,7 @@ function StandardForm({mode,children,activity,onDenied,buffer,access}:StandardPr
 
   useEffect(()=>{
     if(buffer&&activity){
+      if(activity.history_only)buffer.current=undefined;
       const key=JSON.stringify([mode,activity.rule_id,activity.name,activity.kind,activity.coverage]);
       if(key!==buffer.activityKey)buffer.current=undefined;
       buffer.activityKey=key;

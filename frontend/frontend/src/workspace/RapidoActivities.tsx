@@ -76,10 +76,11 @@ export default function RapidoActivities({module,mode,children,onAccessLost,acce
     {list.length>1&&<label className="rp-activity">选择场次
       <select value={selected?.rule_id??''} onChange={event=>select(event.target.value)}>
         {!selected&&<option disabled value="">请选择活动场次</option>}
-        {list.map(a=><option key={a.rule_id} value={a.rule_id}>{label(a)} · {periods[a.rule_id]??(a.starts_at+' 至 '+a.ends_at)}</option>)}
+        {list.map(a=><option key={a.rule_id} value={a.rule_id}>{label(a)} · {a.history_only?'仅历史记录':periods[a.rule_id]??(a.starts_at+' 至 '+a.ends_at)}</option>)}
       </select>
     </label>}
-    {selected?<Fragment key={selected.rule_id}>{children(selected,setList,onRead)}</Fragment>:
+    {selected?.history_only&&<p role="alert">活动已移出列表，或名称、优惠方式、适用品牌已变化。此编号仅显示原场历史，暂停确认和取数。请核对商家活动后更新列表。</p>}
+    {selected?<Fragment key={selected.rule_id+String(!!selected.history_only)}>{children(selected,setList,onRead)}</Fragment>:
       <div className="rp-activity-actions">
         <p role="alert">链接中的场次无效或已无权查看，请重新选择。</p>
         {list.length===1&&<button type="button" className="dw-button" onClick={()=>select(list[0].rule_id)}>查看{list[0].name} · 编号 {list[0].rule_id}</button>}

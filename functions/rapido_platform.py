@@ -69,8 +69,33 @@ def catalog_view(view):
     if view["result"] is None:
         return []
     rows = checked_catalog(view["result"])["activities"]
-    return [{**row, "coverage": resolve_coverage(row, approved_coverage(row), view["records"].get(row["rule_id"]))}
-            for row in rows]
+    activities = []
+    for row in rows:
+        prior = view["records"].get(row["rule_id"])
+        approved = approved_coverage(row)
+        if prior and (prior["kind"] != row["kind"] or prior["name"] != row["name"]
+                      or approved not in ("UNCONFIRMED", prior["coverage"])):
+            # A reused number must not invalidate the whole directory or inherit the old approval.
+            # Return only the original identity for history. Never show new dates against an old name.
+            require(prior["rule_id"] == row["rule_id"])
+            activities.append(history_activity(prior))
+        else:
+            activities.append({**row, "coverage": resolve_coverage(row, approved, prior)})
+    active = {row["rule_id"] for row in rows}
+    for rule, previous in sorted(view.get("previous", {}).items()):
+        if rule in active:
+            continue
+        prior = view["records"].get(rule) or previous
+        require(prior["rule_id"] == rule)
+        activities.append(history_activity(prior))
+    return activities
+
+
+def history_activity(prior):
+    return {key: prior[key] for key in ("name", "kind", "rule_id")} | {
+        "coverage": prior.get("coverage", "UNCONFIRMED"),
+        "starts_at": prior["starts_at"][:19].replace("T", " "),
+        "ends_at": prior["ends_at"][:19].replace("T", " "), "history_only": True}
 
 
 def employee_session(authority, request):

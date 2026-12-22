@@ -127,11 +127,44 @@ it('复查只以原任务服务端回读为准，插件回执及旧报告不能�
   expect(screen.queryByText('取数并复查')).toBeNull();
 });
 
+it('商家复用编号时原标准和报告仅供查看，其他同名场次仍可读取',async()=>{
+  for(const app of [p3,p4]){
+    reply({activities:[first,{...second,history_only:true,coverage:'RAPIDO'}]});
+    reply(app===p3?{record:confirmed}:{reports:[report]});
+    renderApp(app);
+    await screen.findByText(/此编号仅显示原场历史/);
+    await screen.findByText(app===p3?/已确认第 2 版/:/发现差异/);
+    expect(screen.queryByText('手工填写复查标准')).toBeNull();
+    expect(screen.queryByRole('button',{name:/取数并复查/})).toBeNull();
+    reply(app===p3?{record:null}:{reports:[]});
+    fireEvent.change(screen.getByRole('combobox',{name:'选择场次'}),{target:{value:'31'}});
+    await screen.findByText(app===p3?'手工填写复查标准':/本场还没有复查报告/);
+    cleanup();
+  }
+});
+
+it.each([p3,p4])('撤销品牌返回 ACCESS_DENIED 的 404 也立即清空场次和旧数据 ($module_id)',async app=>{
+  rows();reply(app===p3?{record:confirmed}:{reports:[report]});
+  reply({error:{code:'ACCESS_DENIED'}},404);
+  renderApp(app);
+  await screen.findByText(app===p3?/已确认第 2 版/:/发现差异/);
+  if(app===p3){
+    fireEvent.click(screen.getByText('手工填写复查标准'));
+    fireEvent.change(screen.getByLabelText(/门槛件数/),{target:{value:'5 9'}});
+  }
+  fireEvent.click(button(app===p3?'查看历史版本':'重新取数并复查'));
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('combobox',{name:'选择场次'})).toBeNull();
+  expect(screen.queryByDisplayValue('5 9')).toBeNull();
+  expect(screen.queryByText(/已确认第 2 版|发现差异/)).toBeNull();
+});
+
 it('历史报告保留当时缺标准的记录，不能按之后的定稿补判',async()=>{
   reply({activities:[{...second,coverage:'RAPIDO'}]});
-  reply({reports:[{...report,comparison:null,coverage:'UNCONFIRMED'}]});
+  reply({reports:[{...report,name:'原场次未定稿',comparison:null,coverage:'UNCONFIRMED'}]});
   renderApp(p4);
   await screen.findByText(/缺少配置工作台/);
+  expect(screen.getByText(/原场次未定稿/)).toBeTruthy();
   expect(screen.queryByText('通过')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
 });

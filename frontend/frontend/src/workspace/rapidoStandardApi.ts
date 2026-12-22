@@ -1,12 +1,12 @@
 import {csrfValue} from '../api/http.js';
-import {collect,platformRequest,readerHelp,StandardError} from './rapidoPlatform';
+import {accessStatus,collect,platformRequest,readerHelp,StandardError} from './rapidoPlatform';
 export {StandardError} from './rapidoPlatform';
 import type {Promotion} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
 
 export type StandardMode='LOCAL'|'SAMPLE'|'PLATFORM';
 export type Coverage='RAPIDO'|'RAPIDO_BEANPOLE'|'UNCONFIRMED';
-export type Activity=Pick<Promotion,'name'|'kind'|'starts_at'|'ends_at'> & {rule_id:string;coverage:Coverage};
+export type Activity=Pick<Promotion,'name'|'kind'|'starts_at'|'ends_at'> & {rule_id:string;coverage:Coverage;history_only?:true};
 export type StandardRecord=Omit<Promotion,'codes'> & {
   rule_id?:string;coverage?:Coverage;confirmed_by?:string;
   state:'PREVIEW'|'CONFIRMED';version:number;standard_sha256:string;confirmed_at:string|null;
@@ -105,7 +105,7 @@ export async function readActivities(module:'P3'|'P4',mode:StandardMode,signal:A
   if([401,403].includes(response.status))throw new StandardError('无法查看活动场次，请核对登录状态和品牌权限。',response.status);
   const data=response.status===200?await response.json():null;
   const rows:Activity[]=data?.activities;
-  if(data?.mode!==mode || !Array.isArray(rows) || !rows.every(validActivity) ||
+  if(data?.mode!==mode || !Array.isArray(rows) || !rows.every(row=>validActivity(row)&&(row.history_only===undefined||mode==='PLATFORM'&&row.history_only===true)) ||
       new Set(rows.map(row=>row.rule_id)).size!==rows.length)throw new Error();
   return rows;
 }
@@ -129,7 +129,7 @@ export async function standardRequest(mode:StandardMode,req:Request,parent:Abort
         version:req.record.version,standard_sha256:req.record.standard_sha256,
       }):'{}',
     });
-    const {status}=response;
+    const status=mode==='PLATFORM'?await accessStatus(response):response.status;
     if(status===401&&!parent.aborted)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
     if(status===403&&req.action==='confirm')
       throw new StandardError('确认结果待核实，请检查品牌权限并核对当前版本，暂勿重复提交。',status);

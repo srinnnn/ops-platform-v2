@@ -1,16 +1,18 @@
 """Replaceable storage for P4 pilots, with Core as the production authority."""
 
+import base64
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
 import re
 from uuid import uuid4
+import zlib
 
 import httpx
 from fastapi import HTTPException
 
 from .core_files import FileArchiveError, ServiceFileArchive
-from .file_archive import PHASES, TaskFileArchive, archive_metadata, error_code
+from .file_archive import MAX_FILE_BYTES, PHASES, TaskFileArchive, archive_metadata, error_code
 from .platform import Store, digest
 from .review_input import review_input
 from .pilot_schedule import public_schedule_rejection
@@ -289,6 +291,49 @@ class LocalPilotState:
         return self.archive.transfer(task, files)
 
 
+_COUPON_DETAILS = "_chrome_coupon_zlib_v1"
+
+
+def _coupon_storage(task, *, reading):
+    """Keep Core's lease, status and file receipts readable. Only P4 opens the large review details."""
+    if ("_chrome_coupon_binding" not in task or task.get("tool") != "rapido"
+            or task.get("operation") != "coupon" or task.get("application_id") != "p4-rapido-review"):
+        if _COUPON_DETAILS in task:
+            raise ValueError("Unexpected coupon details")
+        return task
+
+    def convert(row, keys, limit):
+        if reading:
+            if _COUPON_DETAILS not in row:  # Earlier workspaces have plain JSON.
+                return row
+            stream = zlib.decompressobj()
+            raw = stream.decompress(base64.b64decode(row[_COUPON_DETAILS], validate=True), limit + 1)
+            if len(raw) > limit or not stream.eof or stream.unused_data:
+                raise ValueError("Invalid coupon data")
+            values = json.loads(raw)
+            if (not isinstance(values, dict) or not values or not values.keys() <= keys
+                    or values.keys() & row.keys() or not all(isinstance(v, dict) for v in values.values())):
+                raise ValueError("Invalid coupon fields")
+            return {**{k: v for k, v in row.items() if k != _COUPON_DETAILS}, **values}
+
+        values = {k: v for k, v in row.items() if k in keys}
+        if not values:
+            return row
+        # The original engine fingerprints JSON in insertion order, including the coupon fields.
+        raw = json.dumps(values, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        if len(raw) > limit:
+            raise HTTPException(413, "FILE_SIZE_LIMIT")
+        packed = base64.b64encode(zlib.compress(raw, level=1)).decode("ascii")
+        return {**{k: v for k, v in row.items() if k not in keys}, _COUPON_DETAILS: packed}
+
+    # Original capture and latest decision each fit one archive. A pending decision is a third.
+    stored = convert(task, {"coupon_capture", "result", "coupon_reviews", "coupon_review_result"}, 2 * MAX_FILE_BYTES)
+    if "coupon_review_pending" in stored:
+        pending = convert(stored["coupon_review_pending"], {"result", "reviews"}, MAX_FILE_BYTES)
+        stored = {**stored, "coupon_review_pending": pending}
+    return stored
+
+
 class CorePilotState:
     def __init__(self, clients, *, enrolled_review_profile=False):
         self.enrolled_review_profile = enrolled_review_profile
@@ -321,14 +366,16 @@ class CorePilotState:
                 or "_pilot_archive" in task
             ):
                 raise ValueError("Invalid task scope")
+            task = _coupon_storage(task, reading=True)
             return {**task, "revision": document["revision"], "_pilot_archive": payload["archive"]}
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, RecursionError, zlib.error) as exc:
             raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID") from exc
 
     @staticmethod
     def _payload(task):
+        body = {k: v for k, v in task.items() if k not in ("revision", "_pilot_archive")}
         return {
-            "task": {k: v for k, v in task.items() if k not in ("revision", "_pilot_archive")},
+            "task": _coupon_storage(body, reading=False),
             "archive": task["_pilot_archive"],
         }
 

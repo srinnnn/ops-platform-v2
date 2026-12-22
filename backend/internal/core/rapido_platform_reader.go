@@ -61,41 +61,56 @@ func (s promotionStore) stored(module string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.catalogView(row)
+	return s.catalogView(row, module)
 }
 
-// Supply only the previously approved coverage for matching identities.
-// A changed merchant window does not invalidate the original confirmation.
-func (s promotionStore) catalogView(row serviceTaskWorkspace) (any, error) {
-	var list struct {
-		Activities []struct {
-			Rule string `json:"rule_id"`
-		} `json:"activities"`
-	}
-	if json.Unmarshal([]byte(row.Payload), &list) != nil {
-		return nil, fail("PROMOTION_INTEGRITY_FAILED", 503)
-	}
-	scopes := make([]string, 0, len(list.Activities))
-	for _, item := range list.Activities {
-		scopes = append(scopes, s.key("standards", item.Rule))
-	}
+// Project only this employee's latest confirmation and report per rule. The live
+// catalog remains the sole authority for writing standards and starting reads.
+func (s promotionStore) catalogView(row serviceTaskWorkspace, module string) (any, error) {
+	latest := s.rows(s.key("standards")).Model(&serviceTaskWorkspace{}).Select("MAX(sequence_id)").Group("task_id")
 	var versions []serviceTaskWorkspace
-	if len(scopes) > 0 {
-		latest := s.db.Model(&serviceTaskWorkspace{}).Select("MAX(sequence_id)").
-			Where("employee_id = ? AND employee_scope IN ?", s.user.EmployeeID, scopes).Group("employee_scope")
-		if err := s.db.Select("task_id", "summary").Where("sequence_id IN (?)", latest).Find(&versions).Error; err != nil {
-			return nil, err
-		}
+	if err := s.db.Select("task_id", "summary").Where("sequence_id IN (?)", latest).Find(&versions).Error; err != nil {
+		return nil, err
 	}
 	records := map[string]json.RawMessage{}
+	previous := map[string]json.RawMessage{}
 	for _, v := range versions {
 		var snapshot promotionSnapshot
 		if json.Unmarshal([]byte(v.Summary), &snapshot) != nil || snapshot.ConfirmedBy != s.user.EmployeeID || snapshot.ConfirmedAt == nil {
 			return nil, fail("PROMOTION_INTEGRITY_FAILED", 503)
 		}
 		records[v.TaskID] = snapshot.Record
+		if module == "P3" {
+			previous[v.TaskID] = snapshot.Record
+		}
 	}
-	return map[string]any{"result": json.RawMessage(row.Payload), "records": records}, nil
+	if module == "P4" {
+		lastReports := s.rows(s.key("reports")).Model(&serviceTaskWorkspace{}).Select("MAX(sequence_id)").Group("idempotency_key")
+		var reports []serviceTaskWorkspace
+		if err := s.db.Select("task_id", "idempotency_key", "summary").Where("sequence_id IN (?)", lastReports).Find(&reports).Error; err != nil {
+			return nil, err
+		}
+		for _, v := range reports {
+			var t promotionReader
+			if json.Unmarshal([]byte(v.Summary), &t) != nil || t.ID != v.TaskID || t.Rule != v.IdempotencyKey ||
+				t.Action != "capture" || t.Module != "P4" || t.State != "COMPLETE" {
+				return nil, fail("PROMOTION_INTEGRITY_FAILED", 503)
+			}
+			previous[t.Rule] = t.Scope
+		}
+	}
+	return map[string]any{"result": json.RawMessage(row.Payload), "records": records, "previous": previous}, nil
+}
+
+func samePromotionIdentity(scope, record json.RawMessage) bool {
+	type identity struct {
+		Rule string `json:"rule_id"`
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	}
+	var actual, original identity
+	return json.Unmarshal(scope, &actual) == nil && json.Unmarshal(record, &original) == nil &&
+		actual == original && original.Rule != "" && original.Name != "" && original.Kind != ""
 }
 
 func (s promotionStore) start(module, rule string) (any, error) {
@@ -114,10 +129,17 @@ func (s promotionStore) start(module, rule string) (any, error) {
 			return nil, err
 		}
 		if current != nil {
+			if !samePromotionIdentity(scope, current.Record) {
+				return nil, fail("ACTIVITY_REQUIRED", 409)
+			}
 			task.Version = current.Version
 		}
 	}
 	row := serviceTaskWorkspace{TaskKey: s.key("reader", task.ID), TaskID: task.ID, EmployeeScope: s.key("pending", module, rule), IdempotencyKey: task.ID}
+	if rule != "" {
+		// The reader task is unique by task key. Group reports by their original rule.
+		row.IdempotencyKey = rule
+	}
 	if err := s.save(row, task, json.RawMessage("{}")); err != nil {
 		return nil, err
 	}
@@ -153,7 +175,7 @@ func (s promotionStore) reader(op string, in promotionRequest) (any, error) {
 		}
 		if task.State == "COMPLETE" {
 			if task.Action == "catalog" {
-				body, err := s.catalogView(row)
+				body, err := s.catalogView(row, task.Module)
 				if err != nil {
 					return nil, err
 				}
@@ -235,6 +257,9 @@ func (s promotionStore) reader(op string, in promotionRequest) (any, error) {
 			}
 			task.State, data = "COMPLETE", in.Payload
 			row.EmployeeScope = s.key("completed", task.Module, task.Rule)
+			if task.Action == "capture" {
+				row.EmployeeScope = s.key("reports")
+			}
 		}
 	}
 	if err := s.save(row, task, data); err != nil {
@@ -245,7 +270,7 @@ func (s promotionStore) reader(op string, in promotionRequest) (any, error) {
 
 func (s promotionStore) reports(rule string) (any, error) {
 	var rows []serviceTaskWorkspace
-	if err := s.rows(s.key("completed", "P4", rule)).Order("sequence_id DESC").Limit(10).Find(&rows).Error; err != nil {
+	if err := s.rows(s.key("reports")).Where("idempotency_key = ?", rule).Order("sequence_id DESC").Limit(10).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	reports := make([]json.RawMessage, 0, len(rows))

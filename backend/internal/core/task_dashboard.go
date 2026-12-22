@@ -147,9 +147,10 @@ type taskMetricSource struct {
 
 type taskDashboardResponse struct {
 	taskDashboardWindow
-	Coverage taskMetricCoverage  `json:"coverage"`
-	Totals   taskMetricValues    `json:"totals"`
-	Sources  [2]taskMetricSource `json:"sources"`
+	Coverage  taskMetricCoverage  `json:"coverage"`
+	Totals    taskMetricValues    `json:"totals"`
+	Sources   [2]taskMetricSource `json:"sources"`
+	Promotion *promotionMetrics   `json:"promotion,omitempty"`
 }
 
 type taskDashboardPilot struct {
@@ -346,7 +347,8 @@ func (a *App) readTaskSummary(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if r.URL.RawQuery != "" {
+	includePromotion := r.URL.RawQuery == "include_promotion=true"
+	if r.URL.RawQuery != "" && !includePromotion {
 		a.error(w, fail("VALIDATION_ERROR", http.StatusUnprocessableEntity))
 		return
 	}
@@ -368,6 +370,9 @@ func (a *App) readTaskSummary(w http.ResponseWriter, r *http.Request) {
 			fetch.Go(func() { out.Sources[i] = a.fetchTaskMetricSource(ctx, pilot) })
 		}
 	}
+	if includePromotion {
+		out.Promotion = a.promotionSnapshot(db)
+	}
 	fetch.Wait()
 
 	// Recheck authorization before exposing a response obtained during a
@@ -379,13 +384,9 @@ func (a *App) readTaskSummary(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	if out.Sources[0].AsOf == nil && out.Sources[1].AsOf == nil {
-		a.error(w, fail("DEPENDENCY_UNAVAILABLE", http.StatusServiceUnavailable))
-		return
-	}
 	at := now()
 	maxAge := taskDashboardMaxAge
-	if settings.MaxAgeSeconds != 0 {
+	if settings != nil && settings.MaxAgeSeconds != 0 {
 		maxAge = time.Duration(settings.MaxAgeSeconds) * time.Second
 	}
 	out.taskDashboardWindow = taskMetricWindow(at)
@@ -404,7 +405,10 @@ func (a *App) readTaskSummary(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Sources[i] = out.Sources[i].fresh(at, maxAge)
 	}
-	if out.Sources[0].AsOf == nil && out.Sources[1].AsOf == nil {
+	if out.Promotion != nil && (taskMetricWindow(out.Promotion.AsOf).Date != out.Date || !promotionScopeActive(db)) {
+		out.Promotion = nil
+	}
+	if out.Promotion == nil && out.Sources[0].AsOf == nil && out.Sources[1].AsOf == nil {
 		a.error(w, fail("DEPENDENCY_UNAVAILABLE", http.StatusServiceUnavailable))
 		return
 	}

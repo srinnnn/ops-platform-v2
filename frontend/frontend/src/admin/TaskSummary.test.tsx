@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen, within, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { coreRequest, ApiError } from '../api/core';
 import TaskSummary from './TaskSummary';
@@ -64,4 +64,35 @@ it('keeps the cockpit snapshot scoped to the selected brand and module after ref
   view.rerender(<TaskSummary compact brand="other" moduleId="P4"/>);
   expect(screen.queryByText('2')).toBeNull();
   expect(screen.getByText('当前范围暂无已接入的任务统计。')).toBeTruthy();
+});
+
+const promotion = () => ({
+  brand_id:'b3fcfcc319ba669fae2a92780cc62601', application_id:'p3-bape-promotion-config',
+  as_of:new Date().toISOString(),
+  readonly:{tasks:5,processing:1,waiting:2,preview:1,exceptions:1,verified:0,mean_elapsed_seconds:13},
+  isolated:{tasks:6,processing:0,waiting:1,preview:2,exceptions:1,verified:2,mean_elapsed_seconds:24},
+});
+
+it('只展示独立的活动核对与隔离测试数据，权限失效后不保留统计', async ()=>{
+  vi.mocked(coreRequest).mockResolvedValueOnce({...sample(),promotion:promotion()}).mockRejectedValueOnce(new ApiError(403,'PERMISSION_DENIED'));
+  render(<TaskSummary promotionOnly/>);
+  await screen.findByText('商城只读');
+  expect(coreRequest).toHaveBeenCalledWith('/statistics/task-summary?include_promotion=true', {signal: expect.any(AbortSignal)});
+  expect(cells('商城只读')).toEqual(['5','1','2','1','1','—','13 秒']);
+  expect(cells('隔离测试')).toEqual(['6','0','1','2','1','2','24 秒']);
+  expect(screen.queryByRole('button')).toBeNull();
+  fireEvent(document,new Event('visibilitychange'));
+  await waitFor(()=>expect(coreRequest).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('商城只读')).toBeNull();
+});
+
+it.each(['brand','expired','impossible','missing'])('不显示失效或未接入的活动统计 %s', async variant=>{
+  const value=promotion();
+  if(variant==='brand')value.brand_id='other';
+  if(variant==='expired')value.as_of=new Date(Date.now()-360000).toISOString();
+  if(variant==='impossible')value.readonly.verified=1;
+  vi.mocked(coreRequest).mockResolvedValue({...sample(),promotion:variant==='missing'?undefined:value});
+  render(<TaskSummary promotionOnly/>);
+  await waitFor(()=>expect(coreRequest).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('table')).toBeNull();
 });

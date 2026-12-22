@@ -556,9 +556,12 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		responses["422"] = map[string]string{"description": "Invalid date range, brand or module identifier, repeated or unknown parameter"}
 		delete(responses, "409")
 	case "/api/core/v1/statistics/task-summary":
-		op["description"] = "Employee session and active Core superadmin required. P1 and P4 observations carry separate time, scope and coverage. Zero is observed zero. Null is unknown."
-		responses["200"] = map[string]any{"description": "At least one source returned a verifiable snapshot; check its coverage and freshness"}
-		responses["503"] = map[string]any{"description": "No verifiable source snapshot"}
+		op["description"] = "Employee session and active Core superadmin required. P1 and P4 observations carry separate time, scope and coverage. Optional promotion counts for BAPE P3 distinguish read-only tasks from isolated reviews and never enter merchant totals. Zero is observed zero. Null is unknown."
+		op["parameters"] = append(params, map[string]any{"name": "include_promotion", "in": "query", "required": false, "schema": map[string]any{"type": "boolean", "const": true},
+			"description": "Set to true to also accept the configured BAPE promotion snapshot. Omit for P1/P4 only."})
+		responses["200"] = map[string]any{"description": "A verifiable P1 or P4 snapshot, or a BAPE P3 snapshot when include_promotion=true"}
+		responses["422"] = map[string]string{"description": "Unsupported, repeated or malformed query parameter"}
+		responses["503"] = map[string]any{"description": "No verifiable snapshot among the requested sources"}
 		delete(responses, "409")
 	}
 }

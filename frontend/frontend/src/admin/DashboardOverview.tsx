@@ -7,6 +7,7 @@ import {completionRate, useBusinessOutcomes} from '../api/businessOutcomes';
 import {dispatchDates} from '../api/platformTasks';
 import {brandName, type Brand} from '../workspace/catalog';
 import DispatchSummary, {type DispatchSummaryView} from './DispatchSummary';
+import TaskSummary, {promotionBrand, promotionApp} from './TaskSummary';
 import BusinessExceptions from './BusinessExceptions';
 import BusinessOutcomeTrend from './BusinessOutcomeTrend';
 import './dashboard-overview.css';
@@ -113,6 +114,11 @@ export default function DashboardOverview(props:OverviewProps) {
 function OverviewSections({ready,brand,brands,range,start,end,systemsLink,businessLink,brandsLink,summary}:OverviewProps & {summary:DispatchSummaryView}){
   const {from,to}=dispatchDates(range,start,end);
   const {total,error,application}=summary;
+  const today = dispatchDates('today','','').to;
+  const showPromotions = ready && from && from<=today && today<=to &&
+    (!brand || brand===promotionBrand) && (!application || application===promotionApp) &&
+    brands.some(row=>row.brand_id===promotionBrand && row.status==='ACTIVE' && row.name==='BAPE' &&
+      row.verification_status==='VERIFIED');
   const listed=brands.slice(0,5);
   const activity=useEmployeeActivity([brand,...listed.map(b=>b.brand_id)],ready?{from,to}:undefined,application);
   const selectedActivity=activity?.rows?.get(brand);
@@ -161,6 +167,7 @@ function OverviewSections({ready,brand,brands,range,start,end,systemsLink,busine
           <BusinessExceptions scope={ready?{from,to,brand}:undefined} application={application} attentionOnly/>
         </section>
       </div>
+      {showPromotions && <TaskSummary promotionOnly/>}
       <section aria-label="品牌运行概览" className="overview-brands">
         <header className="overview-heading"><h2>品牌运行概览</h2><Link to={brandsLink}>进入品牌运营分析 →</Link></header>
         <div className="overview-table" tabIndex={0} role="region" aria-label="品牌运行概览列表">

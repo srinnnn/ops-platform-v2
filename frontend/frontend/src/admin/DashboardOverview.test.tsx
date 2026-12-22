@@ -122,3 +122,30 @@ it('零请求不产生比率，事件采集延迟独立保留实测零',async()=
   expect(metric('平台健康','API P95 延迟').getByText('—')).toBeTruthy();
   expect(metric('平台健康','事件采集延迟').getByText('0 ms')).toBeTruthy();
 });
+
+it('仅在管理范围已确认、可见 BAPE 且包含今天时读取优惠活动统计',async()=>{
+  const id='b3fcfcc319ba669fae2a92780cc62601';
+  const brands=[{...brand(id),name:'BAPE',verification_status:'VERIFIED' as const}];
+  const current={...props,brands,brand:id,range:'today'};
+  const counts={tasks:0,processing:0,waiting:0,preview:0,exceptions:0,verified:0,mean_elapsed_seconds:null};
+  const api=vi.mocked(coreRequest);
+  const path='/statistics/task-summary?include_promotion=true';
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short'}).format(new Date());
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(null,{status:503})));
+  api.mockImplementation(async p=>{
+    if (p===path) return {date,timezone:'Asia/Shanghai',sources:[],promotion:{
+      brand_id:id,application_id:'p3-bape-promotion-config',as_of:new Date().toISOString(),
+      readonly:counts,isolated:counts,
+    }};
+    throw new ApiError(503,'DEPENDENCY_UNAVAILABLE');
+  });
+  const view=render(show({...current,ready:false}));
+  view.rerender(show({...current,brand:'other'}));
+  view.rerender(show({...current,range:'custom',start:'2020-01-01',end:'2020-01-02'}));
+  expect(api.mock.calls.some(([p])=>p===path)).toBe(false);
+  view.rerender(show(current));
+  expect(await screen.findByRole('table',{name:'优惠活动任务统计'})).toBeTruthy();
+  expect(api.mock.calls.filter(([p])=>p===path)).toHaveLength(1);
+  view.rerender(show({...current,ready:false}));
+  expect(screen.queryByRole('table',{name:'优惠活动任务统计'})).toBeNull();
+});

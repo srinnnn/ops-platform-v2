@@ -16,7 +16,17 @@ type Source = Values & {
   module_id: string; source: string; brand_id: string; application_id: string;
   status: string; as_of: string | null; coverage?: Coverage;
 };
+export const promotionBrand = 'b3fcfcc319ba669fae2a92780cc62601';
+export const promotionApp = 'p3-bape-promotion-config';
+type PromotionCounts = {
+  tasks:number; processing:number; waiting:number; preview:number;
+  exceptions:number; verified:number; mean_elapsed_seconds:number|null;
+};
+type Promotion = {
+  as_of:string; brand_id:string; application_id:string; readonly:PromotionCounts; isolated:PromotionCounts;
+};
 type Summary = {
+  promotion?:Promotion;
   date: string; timezone: string; sources: Source[]; totals: Values; coverage: Coverage;
 };
 const pilots = { P1: 'ops-p1-data', P4: 'ops-p4-review' } as const;
@@ -46,8 +56,46 @@ function sourceRow(summary: Summary | null, module: keyof typeof pilots, now: nu
   return { module, row, scope, snapshot, values };
 }
 
-type Filters = { brand?: string; moduleId?: string; compact?: boolean };
-export default function TaskSummary({ brand = '', moduleId = '', compact = false }: Filters = {}) {
+function validCounts(counts?:PromotionCounts) {
+  if (!counts) return false;
+  const {tasks, processing, waiting, preview, exceptions, verified, mean_elapsed_seconds:elapsed} = counts;
+  const count = (value:number) => Number.isSafeInteger(value) && value >= 0;
+  return [tasks,processing,waiting,preview,exceptions,verified].every(count) &&
+    tasks === processing + waiting + preview + exceptions + verified &&
+    (tasks === 0 ? elapsed === null : elapsed !== null && count(elapsed));
+}
+
+function promotionTable(summary:Summary|null) {
+  const data = summary?.promotion;
+  if (!data || data.brand_id !== promotionBrand || data.application_id !== promotionApp ||
+      !validCounts(data.readonly) || !validCounts(data.isolated) || data.readonly.verified !== 0) return null;
+  const at = Date.parse(data.as_of);
+  const now = Date.now();
+  if (summary?.timezone !== 'Asia/Shanghai' || !Number.isFinite(at) || at > now+15000 || now-at>300000 ||
+      day.format(at)!==summary.date || day.format(now)!==summary.date) return null;
+  const groups = [['商城只读',data.readonly],['隔离测试',data.isolated]] as const;
+  return <section className="overview-brands" aria-label="BAPE 优惠活动">
+    <header className="overview-heading"><h2>BAPE 优惠活动</h2>
+      <span>今日有更新的任务 · 北京时间 <time dateTime={data.as_of}>{timestamp.format(at)}</time></span>
+    </header>
+    <div className="overview-table" tabIndex={0} role="region" aria-label="优惠活动任务明细">
+      <table aria-label="优惠活动任务统计">
+        <thead><tr>{['范围','任务数','处理中','待登录','已预览','需核对','复查通过','平均用时'].map(label =>
+          <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{groups.map(([label,row])=><tr key={label}>
+          <th scope="row">{label}</th><td>{row.tasks}</td><td>{row.processing}</td>
+          <td>{row.waiting}</td><td>{row.preview}</td><td>{row.exceptions}</td>
+          <td>{row===data.readonly?'—':row.verified}</td>
+          <td>{row.mean_elapsed_seconds===null?'—':row.mean_elapsed_seconds+' 秒'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <small>每项任务只计一次。用时从创建算到最近操作，含等待时间。只读核对和隔离测试均不计入实店业绩。</small>
+  </section>;
+}
+
+type Filters = { brand?: string; moduleId?: string; compact?: boolean; promotionOnly?: boolean };
+export default function TaskSummary({ brand = '', moduleId = '', compact = false, promotionOnly = false }: Filters = {}) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -69,7 +117,8 @@ export default function TaskSummary({ brand = '', moduleId = '', compact = false
       const controller = new AbortController();
       request = controller;
       try {
-        const data = await coreRequest<Summary>('/statistics/task-summary', { signal: controller.signal });
+        const path = promotionOnly ? '/statistics/task-summary?include_promotion=true' : '/statistics/task-summary';
+        const data = await coreRequest<Summary>(path, { signal: controller.signal });
         if (!Array.isArray(data?.sources)) throw new ApiError(200, 'INVALID_RESPONSE');
         if (!controller.signal.aborted) {
           setSummary(data);
@@ -97,7 +146,8 @@ export default function TaskSummary({ brand = '', moduleId = '', compact = false
       window.removeEventListener('pagehide', suspend);
       window.removeEventListener('pageshow', restore);
     };
-  }, [refresh]);
+  }, [refresh, promotionOnly]);
+  if (promotionOnly) return promotionTable(summary);
   const rows = modules.map(module => sourceRow(summary, module, Date.now()));
   const visible = rows.filter(item => (!brand || (item.scope && item.row?.brand_id === brand)) &&
     (!moduleId || moduleId === item.module));

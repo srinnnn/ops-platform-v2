@@ -17547,10 +17547,22 @@
     },
     "/api/core/v1/statistics/task-summary": {
       "get": {
-        "description": "Employee session and active Core superadmin required. P1 and P4 observations carry separate time, scope and coverage. Zero is observed zero. Null is unknown.",
+        "description": "Employee session and active Core superadmin required. P1 and P4 observations carry separate time, scope and coverage. Optional promotion counts for BAPE P3 distinguish read-only tasks from isolated reviews and never enter merchant totals. Zero is observed zero. Null is unknown.",
+        "parameters": [
+          {
+            "description": "Set to true to also accept the configured BAPE promotion snapshot. Omit for P1/P4 only.",
+            "in": "query",
+            "name": "include_promotion",
+            "required": false,
+            "schema": {
+              "const": true,
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "At least one source returned a verifiable snapshot; check its coverage and freshness"
+            "description": "A verifiable P1 or P4 snapshot, or a BAPE P3 snapshot when include_promotion=true"
           },
           "401": {
             "description": "No trusted identity"
@@ -17559,10 +17571,10 @@
             "description": "Permission denied"
           },
           "422": {
-            "description": "Invalid input"
+            "description": "Unsupported, repeated or malformed query parameter"
           },
           "503": {
-            "description": "No verifiable source snapshot"
+            "description": "No verifiable snapshot among the requested sources"
           }
         }
       }

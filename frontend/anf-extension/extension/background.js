@@ -86,6 +86,11 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   if (!sender.tab || sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/')) return;
   const deskId=sender.tab.id;
+  if (m?.kind==='tb-weekly') {
+    if (!weeklyJob(m.job)) return;
+    channelRead(m.job).then(reply,()=>reply({status:'UNAVAILABLE'}));
+    return true;
+  }
   if (m?.kind==='desk-online') {desks.set(deskId,true);reply({ok:true});return;}
   if (m?.kind!=='start' || !valid(m.binding)) return;
   if (active) {
@@ -229,4 +234,37 @@ async function run(task) {
     clearTimeout(deadline);
     task.control.abort();
   }
+}
+
+// Only the authenticated Portal can ask for a complete, already closed week.
+function weeklyJob(job) {
+  if (!job || !/^[\w-]{1,128}$/.test(job.brand_id || '') ||
+      typeof job.employee_id!=='string' || !job.employee_id || job.start<'1900-01-07' || job.project!=='ToryBurch线上精品店' || !['uv','paid'].includes(job.kind) ||
+      !/^tb-week-[0-9a-f]{32}$/.test(job.task_id) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(job.start) || !/^\d{4}-\d{2}-\d{2}$/.test(job.end)) return false;
+  const start = new Date(job.start+'T00:00:00Z');
+  return start.getUTCDay()===0 && start.toISOString().slice(0,10)===job.start &&
+    new Date(start.getTime()+6*86400000).toISOString().slice(0,10)===job.end &&
+    Date.parse(job.end+'T00:00:00+08:00')+86400000<=Date.now();
+}
+async function channelRead(job) {
+  const candidates=await chrome.tabs.query({url:'https://youshu.tencent.com/dc/auto/report/page*'});
+  const check=id=>chrome.tabs.sendMessage(id,{kind:'tb-scope'},{frameId:0}).catch(()=>null);
+  let other=false,reopen=false;
+  for (const tab of candidates) {
+    if (tab.discarded || !tab.id) continue;
+    const before=await check(tab.id);
+    if (!before || before.status!=='OK') {
+      if (before?.status==='STORE') other=true;
+      if (before?.status==='REOPEN') reopen=true;
+      continue;
+    }
+    const result=await chrome.tabs.sendMessage(tab.id,{kind:'tb-source',job}).catch(()=>null);
+    if (!result) continue;
+    if (result.status!=='OK') return result;
+    const after=await check(tab.id);
+    if (after?.status!=='OK' || after.stamp!==before.stamp) return {status:'STORE'};
+    return result;
+  }
+  return {status:reopen?'REOPEN':other?'STORE':'LOGIN'};
 }

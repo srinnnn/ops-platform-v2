@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "员工数字工作站",
-  "description": "在已登录的中台和先锋工作台后台执行 AF 和 HCO 活动复查。无需打开新页面。",
-  "version": "0.2.0",
+  "description": "使用当前浏览器里的有数登录生成 ToryBurch 渠道周报，支持 AF 和 HCO 活动复查。",
+  "version": "0.3.0",
   "host_permissions": [
-    "https://pioneer.baozun.com/*"
+    "https://pioneer.baozun.com/*",
+    "https://youshu.tencent.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -15,7 +16,8 @@
         "https://rscsiyu-sit.baozun.com/*"
       ],
       "js": [
-        "desk.js"
+        "desk.js",
+        "weekly-desk.js"
       ]
     },
     {
@@ -31,6 +33,17 @@
         "review.js",
         "source.js"
       ]
+    },
+    {
+      "matches": ["https://youshu.tencent.com/dc/*"],
+      "js": ["weekly-store.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://bi.zhls.qq.com/*"],
+      "js": ["weekly-source.js"],
+      "run_at": "document_start",
+      "all_frames": true
     }
   ],
   "content_security_policy": {

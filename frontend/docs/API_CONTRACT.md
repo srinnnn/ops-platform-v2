@@ -12,6 +12,17 @@ related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
 
 # Portal消费的Core契约
 
+## 单周渠道周报
+
+沿用员工工作台的 `workbench-task-entry`，仅在已授权的 P1 应用返回 `TB_CHANNEL_WEEKLY` 后打开任务。以下均为同源 `/p1/{brand_id}/p1-tb-channel-weekly/api/weekly` 下的相对路径。写请求使用原会话及防跨站请求校验。
+
+| 操作 | 请求 | 核验与恢复 |
+| --- | --- | --- |
+| 新建与查回 | 根路径 POST 提交 start，GET 取历史或按 key 核实 | 只接受一个已结束周的周日。相同提交标识只创建一次，结果不明先读回 |
+| 收集与归档 | GET /{task}/collect/{slot}，POST /{task}/sources/{slot} | 插件采集前及回传前分别核对本人、权限、品牌、日期和缺件。slot 为 uv 或 paid，409 后读回原任务 |
+| 生成与下载 | GET /{task}，POST /{task}/finish，POST /{task}/files/{slot}/access，GET /{task}/files/{slot} | 完成且两份行数均有效方可下载。每次下载需单独授权，使用返回的 authorization_id |
+| 分类 | GET /rules，POST /rules/preview，POST /rules/publish | 试算绑定原任务、版本和有序规则。提交预览标识后核实最新版本。冲突保留草稿，历史版本不变 |
+
 ## 计划维护期间的 Core 请求
 
 Portal 仅在同源 Core 请求同时返回 503、`X-Ops-Maintenance: 1` 及 JSON 中 `status=maintenance`、`business_available=false` 时显示维护提示。普通 503、探针成功或网络错误不作为维护信号。此响应不会触发退出，也不会自动重交业务请求。未获明确响应的写请求仍需查询回执。

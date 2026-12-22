@@ -71,6 +71,10 @@ const RitualsWorkspace=lazy(()=>import('./RitualsWorkspace'));
 const EnrolledReview=lazy(()=>import('./EnrolledReview'));
 const PilotReview=lazy(()=>import('./PilotReview'));
 const AnfReviewPreparation = lazy(() => import('./AnfReviewPreparation'));
+const WeeklyPanel = lazy(() => import('./tbWeekly'));
+export function isWeeklySelection(params: URLSearchParams) {
+  return params.get('module') === 'P1' && params.get('application_id') === 'p1-tb-channel-weekly';
+}
 const anfApplication = 'p4-anf-hco-review';
 const anfBrands = new Set(['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef']);
 
@@ -79,7 +83,7 @@ type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'RITUALS_REVIEW' | 'ANF_HCO_REVIEW';
+  entry: '' | 'BIORE_REVIEW' | 'PLATFORM_VALIDATION' | 'P4_COLLECTOR_REVIEW' | 'RITUALS_REVIEW' | 'ANF_HCO_REVIEW' | 'TB_CHANNEL_WEEKLY';
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
@@ -136,7 +140,7 @@ function TaskTemplatePicker({templates,selectedId,select,refresh}:{
   </div>;
 }
 
-type TaskDirectory = {accessSnapshot?:object;brands:Brand[]; loading?:boolean; error?:string};
+type TaskDirectory = {accessSnapshot?:object;brands:Brand[]; loading?:boolean; error?:string; denied?:boolean; retry?:()=>void};
 type TaskLaunchProps = {brand:string; apps:Application[]; directory?:TaskDirectory; employee?:string; isSuperadmin?:boolean; onClose?:()=>void};
 
 export default function TaskLaunch({brand, apps, directory, employee, isSuperadmin=false, onClose}: TaskLaunchProps) {
@@ -163,6 +167,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const applications = scopeReady ? apps.filter(app => app.module_id === module) : [];
   const application = applications.find(app => app.application_id === params.get('application_id'));
   const appId = application?.application_id || '';
+  const weekly = Boolean(employee && directory && isWeeklySelection(params));
   const canOpenValidation=Boolean(employee&&directory&&module==='P1'&&appId===PLATFORM_VALIDATION_APP);
   const canOpenRituals=Boolean(employee&&directory&&module==='P4'&&isRituals(brand,appId)&&application?.actions.includes('file.upload'));
   const canOpenCollector=Boolean(employee&&directory&&module==='P4'&&registeredReviewTool(brand,appId)&&application?.actions.includes('file.upload'));
@@ -187,10 +192,15 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   },[key,accessSnapshot]);
   const approvalScope = JSON.stringify([employee, brand, module, params.get('application_id')]);
   const [ritualsAccess,setRitualsAccess]=useState<{scope:string;actions:string[]}>();
+  const [weeklyAccess,setWeeklyAccess]=useState<{scope:string;actions:string[]}>();
   const [approvedReviewScope, setApprovedReviewScope] = useState<string>();
   const [access, setAccess] = useState<{key:string; snapshot?:object; response?:TaskEntry; error?:string;denied?:boolean} | null>(null);
   const [attempt, refresh] = useState(0);
   const current = access?.key === key && access.snapshot === accessSnapshot && canExecute ? access : null;
+  useEffect(()=>{
+    if (!weekly || weeklyAccess?.scope !== approvalScope || directory?.denied ||
+        (!directory?.loading && !directory?.error && !canExecute)) setWeeklyAccess(undefined);
+  },[weekly,weeklyAccess?.scope,approvalScope,directory?.loading,directory?.error,directory?.denied,canExecute]);
 
   useEffect(() => {
     if (!brand || !module || !appId || !canExecute) return;
@@ -200,21 +210,23 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
       if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !((canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
+          (response.reason === 'AVAILABLE' ? !((weekly && response.entry === 'TB_CHANNEL_WEEKLY')||(canOpenRituals&&response.entry==='RITUALS_REVIEW')||(canOpenLocalBiore&&response.entry==='BIORE_REVIEW')||(canOpenValidation&&response.entry==='PLATFORM_VALIDATION')||(canOpenCollector&&response.entry==='P4_COLLECTOR_REVIEW')||(canOpenAnf&&response.entry==='ANF_HCO_REVIEW'))
             : response.entry !== '' || !Object.hasOwn(unavailable, response.reason))) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
       setAccess({key, snapshot:accessSnapshot, response});
+      setWeeklyAccess(response.entry==='TB_CHANNEL_WEEKLY'&&application?{scope:approvalScope,actions:application.actions}:undefined);
       setRitualsAccess(response.entry==='RITUALS_REVIEW'&&application?{scope:approvalScope,actions:application.actions}:undefined);
       setApprovedReviewScope(response.reason === 'AVAILABLE' ? approvalScope : undefined);
     }).catch(error => {
       if (controller.signal.aborted) return;
       const denied=error instanceof ApiError&&[401,403,404].includes(error.status);
+      if(denied)setWeeklyAccess(undefined);
       if(denied||!(canOpenCollector||canOpenAnf||canOpenRituals))setApprovedReviewScope(undefined);
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, weekly, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -287,6 +299,25 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     setAnfPreparation({scope:approvalScope,taskName:taskName.trim(),plannedTime,
       ...(isAnfReviewPreset(selectedTemplate?.preset)?{preset:structuredClone(selectedTemplate.preset)}:{}),
       ...(notify&&chosenRecipient?{notification:{enabled:true,...chosenRecipient}}:{})});
+  }
+
+  if (weekly && directory && employee) {
+    if (directory.denied || current?.denied || (!directory.loading && !directory.error && !canExecute))
+      return <p role="alert">{directory.error || current?.error || unavailable.NO_EXECUTE_PERMISSION}</p>;
+    if (current?.response && current.response.reason !== 'AVAILABLE') return <p role="alert">{unavailable[current.response.reason]}</p>;
+    const enabled = canExecute && current?.response?.entry === 'TB_CHANNEL_WEEKLY';
+    const error = directory.error || current?.error;
+    return <>
+      {!enabled && (error ? <p role="alert">{error} <button type="button" className="dw-button"
+        onClick={()=>directory.error ? directory.retry?.() : refresh(n=>n+1)}>重新核对</button></p>
+        : <p role="status">正在核对周报权限…</p>)}
+      {weeklyAccess?.scope===approvalScope && <div hidden={!enabled} inert={!enabled}>
+        <Suspense fallback={<p role="status">正在打开渠道周报…</p>}>
+          <WeeklyPanel key={approvalScope} brand={brand} employee={employee}
+            actions={enabled && application ? application.actions : weeklyAccess.actions} suspended={!enabled}/>
+        </Suspense>
+      </div>}
+    </>;
   }
 
   const preparation=findLocalPreparation(employee,location.state?.localPreparationId,params.get('task_id'));
@@ -412,12 +443,14 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   </>;
 }
 
-export function TaskLaunchModal({open=true, brands, brand, apps, loading, error, accessSnapshot, employee, isSuperadmin=false, onClose}: TaskDirectory & {
+export function TaskLaunchModal({open=true, brands, brand, apps, loading, error, denied, retry, accessSnapshot, employee, isSuperadmin=false, onClose}: TaskDirectory & {
   open?:boolean; brand:string; apps:Application[]; employee?:string; isSuperadmin?:boolean; onClose:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const description = useId();
+  const [params] = useSearchParams();
+  const weekly = isWeeklySelection(params);
 
   useEffect(() => {
     const element = dialog.current;
@@ -431,15 +464,15 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, error,
   }, [open]);
 
   if (!open) return null;
-  return <dialog onKeyDown={keepDialogTabFocus} ref={dialog} className="task-create-dialog" aria-labelledby={title} aria-describedby={description}
+  return <dialog onKeyDown={keepDialogTabFocus} ref={dialog} className="task-create-dialog" aria-labelledby={title} aria-describedby={weekly ? undefined : description}
     onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
     <div className="task-create-content">
       <header className="task-create-heading">
         <h2 id={title}>创建任务</h2>
         <button className="task-create-close" type="button" aria-label="关闭创建任务" onClick={onClose}>×</button>
       </header>
-      <p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>
-      <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,error,accessSnapshot}}/>
+      {!weekly && <p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>}
+      <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,error,denied,retry,accessSnapshot}}/>
     </div>
   </dialog>;
 }

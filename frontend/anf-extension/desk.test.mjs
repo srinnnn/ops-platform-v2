@@ -62,7 +62,7 @@ test('版本和任务回执绑定请求编号，只向扩展提交四个字段',
   await x.deliver({type:'OPS_ANF_PING_V1',requestId});
   await x.deliver({...job, extra:123});
   assert.deepEqual(x.posted,[
-    {data:{type:'OPS_ANF_READY_V1',requestId, version:'0.2.0'},target:origin},
+    {data:{type:'OPS_ANF_READY_V1',requestId, version:'0.3.0'},target:origin},
     {data:{type:'OPS_ANF_JOB_ACK_V1',requestId:job.requestId,ok:true},target:origin}
   ]);
   assert.deepEqual(x.sent[1],{kind:'start',binding:{brand:'ANF',activity_id:'P1',

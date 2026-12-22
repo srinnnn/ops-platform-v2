@@ -29,7 +29,7 @@ with ZipFile(result, 'w') as archive:
         archive.writestr(info, data)
 content = result.getvalue()
 sha = hashlib.sha256(content).hexdigest()
-filename = 'AF-HCO-SIT-' + manifest['version'] + '-' + sha[:12] + '.zip'
+filename = 'Employee-Workspace-SIT-' + manifest['version'] + '-' + sha[:12] + '.zip'
 target = destination / filename
 if sys.argv[1:] == ['--check']:
     if not target.is_file() or target.read_bytes() != content:

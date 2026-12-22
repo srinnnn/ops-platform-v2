@@ -181,15 +181,16 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
 }
 
-test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
+test('只在工作站、先锋、有数及其报表站点运行，扩展不声明额外权限或外部接口', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.version, '0.3.0');
   assert.equal(manifest.background.service_worker, 'background.js');
-  assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
+  assert.deepEqual(manifest.host_permissions, [pioneer + '/*','https://youshu.tencent.com/*']);
   assert.deepEqual(manifest.content_scripts, [
-    {matches: [origin + '/*'], js: ['desk.js']}, {matches: [pioneer + '/*'], js: [
+    {matches: [origin + '/*'], js: ['desk.js','weekly-desk.js']}, {matches: [pioneer + '/*'], js: [
       'pioneer-api.js','activity-scope.js','activity-list.js','product-query.js','async-verify.js','review.js','source.js'
-    ]}]);
+    ]}, {matches:['https://youshu.tencent.com/dc/*'],js:['weekly-store.js'],run_at:'document_start'},
+    {matches:['https://bi.zhls.qq.com/*'],js:['weekly-source.js'],run_at:'document_start',all_frames:true}]);
   for (const field of ['permissions', 'optional_permissions', 'optional_host_permissions', 'externally_connectable']) {
     assert.equal(manifest[field], undefined);
   }
@@ -197,7 +198,7 @@ test('只在两个指定站点运行，扩展不声明额外权限或外部接�
     assert.doesNotMatch(source(file), /tabs\.(create|remove|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
     assert.doesNotMatch(source(file).replace('chrome.tabs.update(id,{active:true})',''), /tabs\.update/);
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);
-    assert.equal((source(file).match(/fetch\(/g) || []).length, file === 'pioneer-api.js' ? 1 : 0);
+    assert.equal((source(file).match(/fetch\(/g) || []).length, ['pioneer-api.js','weekly-desk.js','weekly-store.js','weekly-source.js'].includes(file) ? 1 : 0);
   }
 });
 

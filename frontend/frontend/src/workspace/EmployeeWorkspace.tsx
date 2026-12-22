@@ -13,7 +13,7 @@ import HomePreviews from './HomePreviews';
 import ResumeWork from './ResumeWork';
 import PlatformDispatches from './PlatformDispatches';
 import WorkflowTemplates, {WorkflowTemplatesHeading} from './WorkflowTemplates';
-import {ApplicationWorkbench, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
+import {ApplicationWorkbench, TaskLaunchModal, isWeeklySelection, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
 import './employee-workspace.css';
 
 const tools = [
@@ -27,7 +27,7 @@ const quickActions = [
   {...createAction,description:'立即执行或定时执行'},
   {id:'templates',label:'从模板创建',icon:'package',description:'复用已保存配置'},
 ];
-type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; message?:string};
+type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; message?:string; denied?:boolean};
 
 async function readVisibleApps(user:CoreEmployee, brandId:string, signal:AbortSignal) {
   const grants=await readBrandAccess(user.employee_id,brandId,user.is_superadmin,signal);
@@ -52,7 +52,7 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
   return groups;
 }
 
-function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string) {
+function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string, pauseOnCheck=false) {
   const recovery=useContext(MaintenanceContext);
   const [brands,setBrands]=useState<Brand[]>([]);
   const [access,setAccess]=useState<Access|null>(null);
@@ -67,7 +67,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
       if(recovery?.active && !recoverySignal)return false;
       cancel();
       if(document.hidden)return false;
-      if(!brandId && workbenchModule && !recoverySignal)setAccess(null);
+      if((pauseOnCheck || !brandId && workbenchModule) && !recoverySignal)setAccess(null);
       const controller=new AbortController();
       request=controller;
       const signal=recoverySignal?AbortSignal.any([recoverySignal,controller.signal]):controller.signal;
@@ -83,7 +83,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
             if(signal.aborted)return false;
             next={scope:brandId,apps:[],workbenchBrands};
           }else{
-            next={scope:brandId,apps:[],message:brandId?'该品牌不存在或当前账号无权访问。':undefined};
+            next={scope:brandId,apps:[],denied:!!brandId,message:brandId?'该品牌不存在或当前账号无权访问。':undefined};
           }
         }else{
           const apps=await readVisibleApps(user,brandId,signal);
@@ -93,10 +93,10 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
       }catch(error){
         if(signal.aborted || (recovery?.active && !recoverySignal))return false;
         if(recoverySignal && error instanceof ScopeMismatch)throw new ApiError(403,'PERMISSION_DENIED');
-        const denied=error instanceof ApiError && [401,403,404].includes(error.status);
+        const denied=error instanceof ScopeMismatch || error instanceof ApiError && [401,403,404].includes(error.status);
         if(recoverySignal && !denied)return false;
         directory=[];
-        next={scope:brandId,apps:[],message:denied
+        next={scope:brandId,apps:[],denied,message:denied
           ? '当前账号已无权读取该工作范围。':'工作范围暂时无法读取，请刷新后再试。'};
       }
       // Stage results during recovery until the session has been rechecked.
@@ -118,7 +118,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
     window.addEventListener('pagehide',suspend);
     window.addEventListener('pageshow',restore);
     return ()=>{recovery?.checks.delete(load);cancel();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('pageshow',restore);};
-  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision,recovery]);
+  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision,recovery,pauseOnCheck]);
   return {brands,readVersion,access:access?.scope===brandId?access:null,retry:()=>{setAccess(null);setRevision(n=>n+1);}};
 }
 
@@ -196,9 +196,10 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 }
 
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
-  const {brands,access}=useWorkspace(user,brandId);
+  const [params]=useSearchParams();
+  const {brands,access,retry}=useWorkspace(user,brandId,undefined,isWeeklySelection(params));
   return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
-    loading={!access} error={access?.message} onClose={onClose}/>;
+    loading={!access} error={access?.message} denied={access?.denied} retry={retry} onClose={onClose}/>;
 }
 
 export default function EmployeeWorkspace({user,children,title}:{user:CoreEmployee;children?:React.ReactNode;title?:string}) {

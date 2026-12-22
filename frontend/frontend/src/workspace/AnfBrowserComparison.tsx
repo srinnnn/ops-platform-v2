@@ -32,7 +32,7 @@ async function exchange(signal: AbortSignal, job?: Job): Promise<boolean> {
     function receive(event: MessageEvent) {
       const m = event.data;
       if (event.source !== window || event.origin !== origin || m?.requestId !== id) return;
-      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.2.0');
+      if (!job && m.type === 'OPS_ANF_READY_V1') finish(m.version === '0.2.0' || m.version === '0.3.0');
       if (job && m.type === 'OPS_ANF_JOB_ACK_V1' && typeof m.ok === 'boolean') finish(m.ok);
     }
     window.addEventListener('message', receive);

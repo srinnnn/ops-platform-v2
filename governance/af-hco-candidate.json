@@ -3,9 +3,9 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "f732858c1f684625bdefbf1aec7208700c8433b6",
-  "source_commit": "f732858c1f684625bdefbf1aec7208700c8433b6",
-  "source_tree_id": "ae15a500257c543b99a1924ebc5a6d559db866bd",
+  "source_ref": "132c771dff5f34fddb7158d8adb0a9d6b47ac630",
+  "source_commit": "132c771dff5f34fddb7158d8adb0a9d6b47ac630",
+  "source_tree_id": "0fbbcf7511975b5d4895208d4f92828e9dd015a4",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "94ba6fcbf98fa6a02ef1e0656bb9bacadb298d7a",
+      "source_tree_id": "fe4673ff9a4d909723a9b175a509cea50bd2c23d",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -5255,7 +5255,7 @@
       "path": "frontend/Dockerfile.local",
       "component_path": "Dockerfile.local",
       "mode": "100644",
-      "git_object_id": "627b082b2a47fbf32bad45d267ac9e654aeee0b4",
+      "git_object_id": "b116b63dc647d99fcf81c31516058967fd0e97a2",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5264,7 +5264,7 @@
       "path": "frontend/Dockerfile.local.dockerignore",
       "component_path": "Dockerfile.local.dockerignore",
       "mode": "100644",
-      "git_object_id": "c4e4bd1e52840e756a3e92eef720341f23808c11",
+      "git_object_id": "1e8a3d3eac052e1dbf5dd8873a373fa05d9065d2",
       "company_mode": null,
       "company_git_object_id": null
     },

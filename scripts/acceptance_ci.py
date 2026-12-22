@@ -1,4 +1,4 @@
-"""Run the accepted AF/HCO checker for an affected, committed GitHub checkout."""
+"""Compare historical AF/HCO receipts on demand, outside the default pipeline."""
 from __future__ import annotations
 
 import difflib

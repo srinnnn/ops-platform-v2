@@ -1,5 +1,7 @@
 # 管理中心接入清单与开发进度 / Admin coverage and delivery status
 
+**2026-12-22 BAPE 优惠活动配置（分支开发版）**　管理总览在所选范围包含今天及 BAPE 时，按[任务摘要](../backend/internal/core/promotion_metrics.go)区分商城只读与隔离测试。统计北京时间当天更新的任务，每个任务计一次。显示处理中、待登录、预览、需核对、复查通过及从创建到最近操作的平均秒数，包含等待。登录中断优先归到待登录。任务未接通或数据不可验证时不填零。不并入 P1、P4 或实店成功数。管理端接口和页面已做本地回归，现场读回待验。AAPE 未启用。
+
 **2026-12-21 双品牌优惠活动配置**　[P3 工作台本地候选](../governance/p3-promo-workspace/REQUIREMENTS.md)按请求预览并生成待核对文件，不创建执行任务，尚无实际任务和统计事件。后续按品牌、店铺、任务、步骤和版本关联预览、审批、导入回执和复查结果，按任务去重。现有调价与采集记录不代表活动已配置。
 
 **2026-12-20 数据字典门户候选**　[标准演示](design/README.md)展示各平台最新资料的收录条数和按平台字段编号去重后的数量。品牌设置只演示本页操作，不写入品牌，不计入使用量。原只读接口、历史口径和既有统计缺口保持不变。以下为历史核查。
@@ -89,8 +91,9 @@ Source review only. The client source and owner-reported package are 0.3.1. Port
 
 | 交付项 | 本次状态和证据 |
 | --- | --- |
-| 源码与打包 | [员工数字工作站 0.2.0](../frontend/anf-extension/README.md) 已生成候选包 `AF-HCO-SIT-0.2.0-d9ccddea7798.zip`。在仓库根目录运行 `python frontend/tools/package-anf-extension.py --check` 核对插件、压缩包及[下载页源码](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)中的地址和摘要 |
-| 分发与实机 | 本机 Chrome 已加载 0.2.0，两个中台页面均返回该版本，13 个文件与候选包一致。尚未核实新版线上下载、关闭建单页后继续执行及两品牌结果读回 |
+| 本分支候选 | [员工数字工作站 0.3.0](../frontend/anf-extension/README.md) 在原下载入口提供 `Workspace-SIT-0.3.0-0c40684579de.zip`。本地核对压缩包摘要、下载页和未改包的模拟商品查询。未上线、未在实际商家验证。 |
+| 历史源码与打包 | [员工数字工作站 0.2.0](../frontend/anf-extension/README.md) 已生成候选包 `AF-HCO-SIT-0.2.0-d9ccddea7798.zip`。在仓库根目录运行 `python frontend/tools/package-anf-extension.py --check` 核对插件、压缩包及[下载页源码](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)中的地址和摘要 |
+| 历史分发与实机 | 本机 Chrome 已加载 0.2.0，两个中台页面均返回该版本，13 个文件与候选包一致。尚未核实新版线上下载、关闭建单页后继续执行及两品牌结果读回 |
 | 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](../frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |
 | 管理统计 | 插件记录来自 P4 的 `anf/browser-comparisons`，独立于员工机派发。未接入管理中心正式复查统计，不派发员工机、不发送通知。展示耗时不含排队、上传和服务端处理时间 |
 

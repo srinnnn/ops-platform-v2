@@ -37,7 +37,9 @@ flowchart TD
 
 **业务分为 P1 数据、P2 素材、P3 配置、P4 复查。** 四个域可独立使用，共用平台能力。上图表示职责关系，各应用按需选择服务端、本机或协作执行。
 
-[AAPE、BAPE 优惠活动配置](governance/p3-promo-workspace/REQUIREMENTS.md)已在本地接入「配置工作台 → 创建配置任务」。按品牌下载模板，填好上传后可核对普通券、阶梯券和折扣专区，下载待核对文件。未向实店提交，未开通线上权限。
+[优惠活动配置](governance/p3-bape-plugin/REQUIREMENTS.md)沿用「配置工作台 → 创建配置任务」。先用 BAPE 的普通券、阶梯券和折扣专区标准表，上传后可核对并下载待核对文件。插件与中台接通时按店铺核对商品，支持查看记录、恢复任务。AAPE 保留表内预览，尚未开通店铺操作。业务原表待提供后适配。
+
+BAPE 仅使用 Chrome 插件和中台。当前为独立分支开发版，实店创建、导入、调价、导航和结果回读未接通。[本地 Chrome 回归](tests/promotion_browser/test_promotions.py)通过隔离商城验证确认、执行、回执与独立复查，不能作为实店验收。
 
 [基础验收快照](governance/foundation-baseline.json) · [各模块交付记录](docs/CHANGELOG.md) · [AI 开发流程](AGENTS.md#ai-development-workflow)
 
@@ -158,6 +160,6 @@ bash scripts/base-system.sh
 
 ## AF / HCO 活动复查插件
 
-「员工数字工作站」Chrome 插件 0.2.0 已生成上海 SIT 候选包，尚未通过本机和 SIT 端到端验收。在 P4 复查工作台核对原表范围后，可由插件在已有的中台和先锋工作台后台查询，无需 Windows 员工机，不新增执行页面。接单后如需关闭整个建单页，须保留另一个已登录的新版中台工作台及先锋。
+[「员工数字工作站」Chrome 插件](frontend/anf-extension/README.md) 0.3.0 本地候选包增加 BAPE 商品核对，保留 AF/HCO 0.2.0 协议。线上分发和现场实测待验证。在 P4 复查工作台核对原表范围后，可由插件在已有的中台和先锋工作台后台查询，无需 Windows 员工机，不新增执行页面。接单后如需关闭整个建单页，须保留另一个已登录的新版中台工作台及先锋。
 
 在对应品牌的「活动复查记录」查看商品差异、同期活动、共同商品和展示标签。标签独立有效期与优惠叠加仍需人工确认。详见[插件使用说明](frontend/anf-extension/README.md)和[分发与验收状态](docs/ADMIN-COVERAGE.md#anf-extension)。

@@ -2,7 +2,7 @@
 
 本地候选提供 BAPE 基础售价调整、单品直降和 ANF/HCO 新品排序的差异预览。P3 根据员工有权查看的品牌、已整理的数据和本次提供的业务快照计算结果。共用 Functions 入口支持显式启用预览。Portal 路由和上海 SIT 的部署仍待验证。接口详情及可用样例见 [P3 只读预览 V1](docs/API_CONTRACT.md)。
 
-[AAPE 与 BAPE 活动配置](docs/API_CONTRACT.md#promotion-local)在原工作台提供模板、预览和待核对文件。仅用中台模板及本次填写的资料，不调用商家后台，不创建执行任务。测试样例见 [普通券和阶梯券](tests/test_promotion_preview.py)及[折扣专区](tests/test_sale_preview.py)。
+[AAPE 与 BAPE 活动配置](docs/API_CONTRACT.md#promotion-local)在原工作台提供模板、预览和待核对文件。未接入采集时按表内资料核对。BAPE 可由 Chrome 插件与中台按授权读取商品状态，使用 Core 工作区保存进度。执行及 P4 独立复查仅在[隔离回归](workbook_tests/test_isolated_promotions.py)启用。运行配置不能启用商家写入。测试样例见 [普通券和阶梯券](tests/test_promotion_preview.py)及[折扣专区](tests/test_sale_preview.py)。
 
 先用 BAPE 工作台下载的三种标准表测试。[标准表回归](workbook_tests/test_promotion_workbook.py)覆盖普通券两种渠道、阶梯券金额与件数两种门槛、折扣专区的标签、售价和导航。业务原表到位后，在 P3 将原表字段映射到同一套规则，保留原行号，对照标准表核对结果。AAPE 等 BAPE 测试完成后单独开通。
 

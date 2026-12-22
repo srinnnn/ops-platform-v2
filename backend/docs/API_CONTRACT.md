@@ -726,7 +726,9 @@ govulncheck -mode binary dist/maintenance/ops-maintenance
 
 ## P1 / P4 任务汇总
 
-`GET /api/core/v1/statistics/task-summary` 由 Portal 使用员工会话请求，仅当前有效的 Core 超管可读，无查询参数。Core 使用配置中的试点品牌和应用，请求 P1、P4 各自的 `task-metrics/summary`。响应包含北京时间日期和统计窗口、`sources` 和 `totals`，来源各自携带 `as_of`、`status`、`coverage` 和三项指标。单个来源不可用时保留另一个来源，无法确认的合计为 `null`。超出新鲜度窗口的来源标记 `STALE`，数字为 `null`。两个来源均无可核验快照时返回 503。三项指标为 `created_task_count`、`queued_task_count`、`running_application_count`，试点范围的明确空数据为 0。
+`GET /api/core/v1/statistics/task-summary` 由 Portal 使用员工会话请求，仅当前有效的 Core 超管可读。默认无查询参数。Core 使用配置中的试点品牌和应用，请求 P1、P4 各自的 `task-metrics/summary`。响应包含北京时间日期和统计窗口、`sources` 和 `totals`，来源各自携带 `as_of`、`status`、`coverage` 和三项指标。单个来源不可用时保留另一个来源，无法确认的合计为 `null`。超出新鲜度窗口的来源标记 `STALE`，数字为 `null`。两个来源均无可核验快照时返回 503。三项指标为 `created_task_count`、`queued_task_count`、`running_application_count`，试点范围的明确空数据为 0。
+
+管理总览可单独指定 `?include_promotion=true`，此时若只有可核验的 BAPE P3 快照也返回 200，原有 `sources`、`totals` 口径保持不变。其他参数、重复参数或混用均返回 422。仅在已登记 P3 专属工作区、品牌核验通过且应用启用时读取任务摘要。可选 `promotion` 返回 brand_id、application_id、as_of、readonly、isolated。两组按北京时间当天有更新的唯一任务统计 tasks、processing、waiting、preview、exceptions、verified、mean_elapsed_seconds。等待登录优先于待核对。平均耗时包含等待，无任务时为空。只读核对不能计作复查通过，隔离测试不计实店成功。缺少可靠数据时省略该分组，不返回员工、活动或商品明细。
 
 ## BIORE_WEB_REVIEW_V1 员工任务绑定（增量候选）
 
@@ -934,7 +936,7 @@ The active superadmin reads independent execution and delivery sample counts and
 
 Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application_id=…` 读取员工在该品牌应用下可进入的任务入口。两个参数均必填，拒绝重复、额外和非法参数。Core 从应用目录取 `module_id`，核对有效品牌、应用开通配置、员工品牌与模块成员关系及当前 `view` 授权。超级管理员在员工工作站同样需要这些授权。会话失效返回 401，非员工主体返回 403，不存在或不可见的品牌应用统一返回 404，数据库故障返回 503。
 
-成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。双品牌优惠活动配置的本地候选只接受 `p3-aape-promotion-config`、`p3-bape-promotion-config` 对应的已核验同名品牌和初始化编号。P3 应用已开通且员工具备 `view`、`execute`、`file.upload`、`file.download` 时返回 `P3_PROMOTION_PREVIEW`、`AVAILABLE`。缺少后三项任一项返回 `NO_EXECUTE_PERMISSION`。仅用于上传、核对与生成文件，不授予店铺操作能力。已登记的 AF/HCO 复查范围可返回 `ANF_HCO_REVIEW`；平台验证可返回 `PLATFORM_VALIDATION`。基础构建中，BAPE、Rapido、Columbia 的固定 P4 范围须同时具备现有 ReviewPilots、关闭范围、工作区授权及共享信任登记，并通过当前员工 `view`、`execute`、`file.upload` 授权，才返回 `P4_COLLECTOR_REVIEW`、`AVAILABLE`。缺执行或上传权限为 `NO_EXECUTE_PERMISSION`，缺登记仍为 `NOT_RELEASED`；应用ID或历史工作区存在本身不能开放入口。碧柔及其他未获批业务保持关闭。入口可用只定义允许进入表单，不代表定时、通知、客户端或真实商家已经验收。
+成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。双品牌优惠活动配置的本地候选只接受 `p3-aape-promotion-config`、`p3-bape-promotion-config` 对应的已核验同名品牌和初始化编号。P3 应用已开通且员工具备 `view`、`execute`、`file.upload`、`file.download` 时返回 `P3_PROMOTION_PREVIEW`、`AVAILABLE`。缺少后三项任一项返回 `NO_EXECUTE_PERMISSION`。入口支持上传、核对与生成文件。BAPE 插件任务另需 [P3 专属任务工作区](../../functions/p3/docs/API_CONTRACT.md#bape-插件任务)，只读接入不授予店铺操作能力。已登记的 AF/HCO 复查范围可返回 `ANF_HCO_REVIEW`；平台验证可返回 `PLATFORM_VALIDATION`。基础构建中，BAPE、Rapido、Columbia 的固定 P4 范围须同时具备现有 ReviewPilots、关闭范围、工作区授权及共享信任登记，并通过当前员工 `view`、`execute`、`file.upload` 授权，才返回 `P4_COLLECTOR_REVIEW`、`AVAILABLE`。缺执行或上传权限为 `NO_EXECUTE_PERMISSION`，缺登记仍为 `NOT_RELEASED`；应用ID或历史工作区存在本身不能开放入口。碧柔及其他未获批业务保持关闭。入口可用只定义允许进入表单，不代表定时、通知、客户端或真实商家已经验收。
 
 该查询不写入任务、计划或权限，也不调用业务服务。Portal 仅在返回精确品牌、应用及非空已知入口时加载对应模块。后续模块仍须独立核对执行、调度和结果回传。
 

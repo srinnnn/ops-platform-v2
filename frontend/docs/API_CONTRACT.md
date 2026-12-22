@@ -176,7 +176,7 @@ Portal 根据本轮授权实现候选接口。P4 的标准、分页、回查及�
 
 员工下载沿用 Core `POST /api/core/v1/files/{file_id}/access-authorizations`，提交 brand_id、operation=DOWNLOAD、reason 和原授权申请幂等键。Portal 核对 file_id、authorization_id、expires_at 后，通过同源 `GET /api/core/v1/files/{file_id}/content?brand_id=…&authorization_id=…` 获取二进制。Core 在读取时复核员工、文件归属、下载权限和期限。
 
-超管会话读取 `GET /api/core/v1/statistics/task-summary`。响应消费 date、timezone、sources、coverage、totals。每源使用 module_id、source、brand_id、application_id、as_of、status 和 coverage.metrics。三个计数为 created_task_count、queued_task_count、running_application_count。来源范围匹配、统计时点属于上海当天且在五分钟内、该指标标为 AVAILABLE 时才显示非负整数。试点总计取 Core totals，各源未完整确认的指标保留待确认。当前映射按 Core 的 `codex/core-p1-p4-sit-v1` 开发工作树核对，SIT 版本待固定。
+超管会话读取 `GET /api/core/v1/statistics/task-summary`。管理总览仅在筛选包含今日及 BAPE 对应应用时额外请求 `?include_promotion=true`。按北京时间展示当日有更新的任务数和含等待的平均用时，商城只读与隔离测试分开，范围、时效、合计不符时不展示此表。响应消费 date、timezone、sources、coverage、totals。每源使用 module_id、source、brand_id、application_id、as_of、status 和 coverage.metrics。三个计数为 created_task_count、queued_task_count、running_application_count。来源范围匹配、统计时点属于上海当天且在五分钟内、该指标标为 AVAILABLE 时才显示非负整数。试点总计取 Core totals，各源未完整确认的指标保留待确认。当前映射按 Core 的 `codex/core-p1-p4-sit-v1` 开发工作树核对，SIT 版本待固定。
 
 
 #### BIORE_WEB_REVIEW_V1 员工网页接口
@@ -240,7 +240,7 @@ ANF 新品排序只从中台归档任务确认方案摘要，POST 到任务的 e
 
 Portal 以当前员工在对应品牌、应用上的操作权限显示入口。碧柔日报由其品牌应用路径下的 api/runs 提供近期记录，以 job_id 打开原记录。ANF/HCO 使用同品牌应用下 api/daily-reports 查询和提交；写入需要 execute 和 file.upload，创建携带 Idempotency-Key，恢复通过 POST 到原 task_id 的 resume。配置冲突须核对原任务。仅 TASK_WORKSPACE_IDEMPOTENCY_CONFLICT 允许人工确认后换提交编号。
 
-安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。双品牌优惠活动配置在原创建任务窗口内使用 [P3 模板、预览和文件接口](../../functions/p3/docs/API_CONTRACT.md#promotion-local)，需 Core 返回 P3_PROMOTION_PREVIEW 和 AVAILABLE。此应用不提交通用执行、定时或通知表单。每次切换范围或文件均清除旧预览。各类调用依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
+安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。双品牌优惠活动配置在原创建任务窗口内使用 [P3 模板、预览和文件接口](../../functions/p3/docs/API_CONTRACT.md#promotion-local)，需 Core 返回 P3_PROMOTION_PREVIEW 和 AVAILABLE。此应用不提交通用执行、定时或通知表单。BAPE 在同一窗口按[任务版本](../../functions/p3/docs/API_CONTRACT.md#bape-插件任务)读取、恢复、查看回执和差异。没有插件时只核对表内资料。Chrome 插件 0.3.0 原包只核对 BAPE 商品，隔离测试才展示确认执行。页面消息仅通知重新读取任务状态。AAPE 仍限表内预览。每次切换范围或文件均清除旧预览。各类调用依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
 本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
 
 ### 管理中心只读统计

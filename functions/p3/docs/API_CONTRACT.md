@@ -91,7 +91,7 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 工作台从「创建配置任务」选择「优惠活动配置」。两个应用只用当前品牌对应的已核验中台范围，未登记到线上。每次读表前及返回结果前向 Core 核对相同员工、品牌与应用的 `view`、`execute`、`file.upload`、`file.download`，并要求 `/me/workbench-task-entry` 对该范围返回 `P3_PROMOTION_PREVIEW` 和 `AVAILABLE`。不借调价权限。服务端以中台品牌编号绑定工作簿的「中台范围」，此编号不代表商家店铺已验证。
 
-请求只允许 `kind`（COUPON、LADDER、SALE）、`operation` 及以下对应字段。JSON 整体不超过 2 MiB，文件不超过 1,500,000 字节。商家导入空表和中台填写模板用途不同。
+表内预览路径的请求只允许 `kind`（COUPON、LADDER、SALE）、`operation` 及以下对应字段。JSON 整体不超过 2 MiB，文件不超过 1,500,000 字节。商家导入空表和中台填写模板用途不同。
 
 | operation | 其他请求字段 | 结果 |
 |---|---|---|
@@ -99,7 +99,24 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 | preview | file_base64 | 解析中台 .xlsx，返回下述业务预览、file_sha256 和 preview_sha256。原清单移出款的行号见 removed_source_rows |
 | export | file_base64、preview_sha256 | 用原文件重新计算。预览不一致返回 409，有问题返回 422。通过后返回待核对文件的 filename 和 file_base64 |
 
-所有成功响应都含 brand_id、application_id、kind 和 `writes_performed: 0`。活动预览摘要由当前员工、应用、品牌、类型、原表字节摘要和规则预览摘要依次用换行分隔后计算 SHA-256。它只用于一致性校验。工作簿、预览和结果不落库，无确认、发布或店铺写入接口。原清单缺失、原标签未知、价格或导航不清时不能下载结果。已核实没有标签时填「【已核实无标签】」。仅支持整款，参活商品最多 10000 款，不能拆开清单覆盖。
+以上三个操作的成功响应都含 brand_id、application_id、kind 和 `writes_performed: 0`。活动预览摘要由当前员工、应用、品牌、类型、原表字节摘要和规则预览摘要依次用换行分隔后计算 SHA-256。它只用于一致性校验。工作簿、预览和结果不落库，无确认、发布或店铺写入接口。原清单缺失、原标签未知、价格或导航不清时不能下载结果。已核实没有标签时填「【已核实无标签】」。仅支持整款，参活商品最多 10000 款，不能拆开清单覆盖。
+
+### BAPE 插件任务
+
+BAPE 的同一个 POST 路径支持下列任务操作，均传 `operation` 和 `kind`。表内预览和 AAPE 的原有行为不变。接通任务需要中台身份校验、HTTPS Core、已登记的 BAPE 专属 P3 工作区，以及环境注入的店铺编号 `OPS_P3_BAPE_STORE_ID` 和专属工作区凭据 `OPS_P3_BAPE_WORKSPACE_BEARER`。本分支不配置实际授权。未配置任务时返回 503 和 `COLLECTION_NOT_CONNECTED`，仍可使用表内预览。遇到在途任务或结果未知先读原任务。
+
+| 操作 | 其他字段 | 约束及结果 |
+|---|---|---|
+| prepare | request_id、file_base64 | 使用 32 位小写十六进制请求号和原表。相同请求对应同一任务，换文件须用新请求号 |
+| task、history | task 传 task_id，history 无 | 按本人、店铺、应用、类型和环境读取当前进度或近期摘要。任务编号为 64 位小写十六进制 |
+| claim | task_id、revision | 插件领取服务端限定的单步命令和回传票据。商品按每批最多 10 款核对，查询分批不等于分批覆盖清单 |
+| report | task_id、revision、ticket、observation | 使用领取后返回的版本和票据。拒绝错店、错批次和过期回执。回传后从 task 读取进度 |
+| task_export | task_id、preview_sha256 | 按任务内资料重算预览，摘要相同且问题清零才可下载待核对文件 |
+| confirm | task_id、revision、preview_sha256 | 仅隔离测试支持。对照确认版本执行，版本过期返回 409，普通运行配置禁用 |
+
+`readonly` 只核实商品库中销售和仓库的匹配情况，其他资料来自表内。任务工作区保存解析结果、操作进度、版本和回执，登录资料保留在浏览器。响应中的 `writes_performed: 0` 表示未执行实店写入。仅测试代码注入 `isolated` 和独立复查函数，测试使用临时插件清单和合成商家。模拟写操作发出前先记为结果待确认，恢复时查询原回执。仅登录中断且同一操作和版本明确未受理、无在途请求时可续办。P4 核对本次实际读回的规则、导入明细、领券码或标签、售价与导航。测试结果不证明商城接口兼容或店铺已配置。
+
+### 预览规则
 
 `p3.promotion_preview.promotion_preview(request, *, brand, shop, template=None)` 是表格解析后的内部规则函数。调用方另传预期品牌代号 AAPE 或 BAPE 和店铺引用。请求、快照、可选模板都须与之相符。输入仅用于比较，无法证明身份、来源完整性或商家真实状态。正式接入要由 Core 核准范围并绑定来源版本。使用[开发规划](../../../governance/p3-promo/REQUIREMENTS.md)分阶段验收。
 

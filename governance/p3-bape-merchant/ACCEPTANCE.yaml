@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "scope": "bape-merchant",
+  "environment": "TEST_STORE",
+  "trees": [
+    "functions",
+    "backend",
+    "frontend"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/PLATFORM.md",
+    "governance/p3-promo/REQUIREMENTS.md",
+    "governance/p3-bape-plugin/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "COUPON",
+      "title": "普通券和阶梯券导入表",
+      "check": "从原标准表和已确认的参活清单生成普通券、阶梯券两类商城导入文件。原模板的商品工作表按唯一表头定位，保留说明、错误说明和前导零，SKU 为空。更新使用含未变款的完整清单。空、重复、参排混用、错店、错模板、未知原清单或超过一万款时不提交，不拆表覆盖。用商城原版空模板生成并重开，逐款与确认版核对。",
+      "expect": {
+        "templates": true,
+        "full_scope": true,
+        "exact_text": true,
+        "unknown_blocked": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "SALE",
+      "title": "专区原模板",
+      "check": "在原 SPU 工作表按真实表头定位。保留分组说明、其他列、校验和工作表，原标签有序保留并去重。售价、标签两次独立导入，只含变更款。原值不明、清除指令、跨店、歧义、缺价和模板变化均须拦截。核对生成文件并独立读回实际单元格。",
+      "expect": {
+        "template": true,
+        "unrelated_changes": false,
+        "separate": true,
+        "verified_cells": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "STORE",
+      "title": "BAPE 测试店实操",
+      "check": "仅在已核实的独立测试店，复核环境、店号、测试商品、当前身份和应用权限，从原入口依次做普通券、阶梯券、换款和专区。绑定预览与确认版本，缺失属性须创建后回读，登录中断按原任务核实，未知结果不得重发。错店、失权、版本变化阻断。保留去敏身份、批次、步骤和回执。",
+      "expect": {
+        "identified_test_store": true,
+        "executed": true,
+        "production_change": false,
+        "blind_retry": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "REVIEW",
+      "title": "测试店独立读回",
+      "check": "从测试店独立读取活动、非公开领券、规则时段、同批次逐款导入结果、标签价格、图片与导航的显隐及落地商品。错款、缺回执、部分失败、错链和未知结果不得通过。对照原确认版本、原任务和差异截图核验，不以模拟结论替代。",
+      "expect": {
+        "merchant_readback": true,
+        "matching": true,
+        "false_success": false,
+        "protected_paths": true
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ]
+}

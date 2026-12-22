@@ -15,6 +15,7 @@ import {useAuth} from '../auth/AuthProvider.jsx';
 import {PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
 import {platformTasksChanged} from '../api/platformTasks';
 import EmployeeReviewTask from './EmployeeReviewTask';
+import {useReviewTaskAccess} from './useReviewTaskAccess';
 
 interface TaskDetail extends DispatchRow {
   module_id: string;
@@ -61,13 +62,19 @@ function ExpiredReview({row,apps}:DetailProps){
       <Link className="dw-button" to={taskCreationPath(row.brand_id,'P4',row.application_id)}>沿用品牌和应用新建任务</Link></>}
   </section>;
 }
+function RegisteredReviewDetail(props:DetailProps){
+  const {app,checking,failed}=useReviewTaskAccess(props);
+  if(checking)return <p role="status">正在核对任务所属品牌的查看权限…</p>;
+  if(failed)return <p role="alert">暂时无法核对品牌权限，请稍后重新打开任务详情。</p>;
+  const Detail=props.row.state==='EXPIRED'?ExpiredReview:EmployeeThreeBrandTask;
+  return <Detail {...props} apps={app?[app]:[]}/>;
+}
 export default function EmployeeTaskDetail(props:DetailProps){
   const {brand_id,application_id,state}=props.row;
   const anfReview=application_id===reviewApplication && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id);
-  if(state==='EXPIRED'&&(registeredReviewTool(brand_id,application_id)||anfReview))
-    return <ExpiredReview {...props}/>;
+  if(registeredReviewTool(brand_id,application_id)||(state==='EXPIRED'&&anfReview))
+    return <RegisteredReviewDetail {...props}/>;
   if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
-  if(registeredReviewTool(props.row.brand_id,props.row.application_id))return <EmployeeThreeBrandTask {...props}/>;
   if(anfReview)return <EmployeeReviewTask {...props}/>;
   return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
 }

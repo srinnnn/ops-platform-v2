@@ -5,11 +5,13 @@ import {TaskStepNotApplied} from '../api/taskStepFailure';
 import {webcrypto} from 'node:crypto';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
+import {coreAll,coreRequest} from '../api/core';
 import {reviewRequest} from './reviewEnrollment';
 import {prepareReviewTask,readReviewSubmission,reviewSettingsConfirmed} from './reviewTaskSubmission';
 import {saveExecutionName} from '../api/executionNames';
 vi.mock('../api/executionNames',async original=>({...await original<typeof import('../api/executionNames')>(),saveExecutionName:vi.fn()}));
-vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:{employee_id:'owner',revision:1}})}));
+vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreAll:vi.fn(),coreRequest:vi.fn()}));
+vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:{employee_id:'owner',revision:1,is_superadmin:false}})}));
 vi.mock('./reviewEnrollment',async original=>({...await original<typeof import('./reviewEnrollment')>(),reviewRequest:vi.fn()}));
 vi.mock('./reviewTaskSubmission',async original=>({...await original<typeof import('./reviewTaskSubmission')>(),reviewSettingsConfirmed:vi.fn()}));
 const child=vi.hoisted(()=>vi.fn());
@@ -20,6 +22,28 @@ const app={application_id:row.application_id,module_id:'P4',active:true,revision
 const task={...row,employee_id:'owner',shop_id:'synthetic-shop',standard_sha256:'b'.repeat(64),state:'COMPLETED'};
 beforeEach(()=>{localStorage.clear();vi.mocked(reviewRequest).mockResolvedValue(task);vi.mocked(reviewSettingsConfirmed).mockResolvedValue(true);});
 afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
+it.each([
+  ['842552234f8c9496f6c55ba2359ae221','p4-rapido-review'],
+  ['b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification'],
+])('全部品牌核实原单权限后只读结果，撤权即关闭原结果 %s',async(brand_id,application_id)=>{
+  const original={...row,brand_id,application_id};
+  const brand={brand_id,status:'ACTIVE',name:'合成品牌',revision:1,access_epoch:1};
+  const permission={employee_id:'owner',brand_id,authorization_revision:1,permissions:[{module_id:'P4',application_id,action:'view'}]};
+  vi.mocked(coreAll).mockResolvedValue([{...app,application_id}]);
+  vi.mocked(coreRequest).mockResolvedValueOnce(permission).mockResolvedValueOnce({...permission,permissions:[]});
+  vi.mocked(reviewRequest).mockResolvedValue({...task,brand_id,application_id,shop_id:application_id==='p4-bape-price-verification'?'22':'synthetic-shop'});
+  const view=render(<EmployeeTaskDetail row={original} brands={[brand]} apps={[]}/>);
+  await screen.findByRole('region',{name:'原三品牌结果'});
+  expect(coreAll).toHaveBeenCalledWith('/applications?brand_id='+brand_id,expect.anything());
+  expect(reviewRequest).toHaveBeenCalledTimes(1);
+  const props=child.mock.calls.at(-1)![0];
+  if(application_id==='p4-bape-price-verification')expect(props).toMatchObject({canCreate:false,canExecute:false,canRetryArchive:false});
+  else expect(props.actions).toEqual(['view']);
+  view.rerender(<EmployeeTaskDetail row={original} brands={[{...brand,access_epoch:2}]} apps={[]}/>);
+  expect(screen.queryByRole('region',{name:'原三品牌结果'})).toBeNull();
+  await screen.findByText('当前账号无权查看此任务。');
+  expect(reviewRequest).toHaveBeenCalledTimes(1);
+});
 it('原任务抽屉按真实execution打开既有三品牌结果组件',async()=>{
   render(<EmployeeTaskDetail row={row} brands={[]} apps={[app]}/>);
   await screen.findByRole('region',{name:'原三品牌结果'});

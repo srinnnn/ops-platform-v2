@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
@@ -6,6 +7,7 @@ import {createHash} from 'node:crypto';
 // Load the exact worker module from the packaged extension. Only synthetic
 // requests cross this pipe to the in-process FastAPI test client.
 const {couponStep}=await import(pathToFileURL(process.argv[2]));
+const runtimeVersion=JSON.parse(readFileSync(new URL('./manifest.json',pathToFileURL(process.argv[2])),'utf8')).version;
 const input=createInterface({input:process.stdin})[Symbol.asyncIterator]();
 const read=async()=>JSON.parse((await input.next()).value);
 const {tid,zip,expire,swap,reject,gateway}=await read();
@@ -107,7 +109,7 @@ globalThis.fetch=async(url,init)=>{
   }else if(path.endsWith('/redeem')){
     const token=createHash('sha256').update('ops-core/p4-review/session\0'+body.code_verifier).digest('base64url');
     result={...task,...resource,device_bearer:'p4s.'+token,expires_at:new Date(Date.now()+600000).toISOString()};
-  }else if(path.endsWith(resource.resource_id))result={...resource,revision:1,runtime_version:'0.2.5'};
+  }else if(path.endsWith(resource.resource_id))result={...resource,revision:1,runtime_version:runtimeVersion};
   else if(path.endsWith('/heartbeats'))result={...resource,revision:2};
   else if(path.endsWith('/claims'))result={assignment};
   else if(path.endsWith('/lease-checks'))result={...owner,...execution,...lease,execution_target:'EMPLOYEE_AGENT',

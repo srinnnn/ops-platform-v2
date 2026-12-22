@@ -357,7 +357,9 @@ GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别
 - P4 复查工作台与执行记录按品牌展示同一组任务。历史结果缺少 `review` 时仅展示原商品差异。0.1.1 的独立进度页不参与新版执行。更早的即时预览不带 `X-Anf-Job`，使用 `X-Anf-Preparation` 与 `X-Anf-Preview` 核实预览，原结果不补录为任务。
 
 ## BAPE 浏览器核价候选
-已登记店铺 22 使用现有建单与派发入口。插件原单仅通过 `POST /api/p4/v1/tasks/{task_id}/bape-archive/retry` 重新核对归档回执，不开放其他品牌的通用补交入口。浏览器登记按品牌、应用和本人筛选，逐单确认全部商品导出。表单传 `export_confirmed=true`，设备从 `resources/{resource_id}/review-starts` 原单收到 `chrome_bape_price=true`。插件通过原有智慧商城页面调用业务方法。导出提交结果未知时先查原记录，拒绝用文件名或最新一条记录认领。已接收的上传仅查询原回执。AF、HCO 活动核对兼容 0.2.4 和 0.2.5。
+已登记店铺 22 使用现有建单与派发入口。插件原单仅通过 `POST /api/p4/v1/tasks/{task_id}/bape-archive/retry` 重新核对归档回执，不开放其他品牌的通用补交入口。浏览器登记按品牌、应用和本人筛选，逐单确认全部商品导出。表单传 `export_confirmed=true`，设备从 `resources/{resource_id}/review-starts` 原单收到 `chrome_bape_price=true`。插件通过原有智慧商城页面调用业务方法。导出提交结果未知时先查原记录，拒绝用文件名或最新一条记录认领。已接收的上传仅查询原回执。AF、HCO 活动核对兼容 0.2.4、0.2.5 和 0.2.6。
+
+0.2.6 在中台同源顶层页面响应只读连接检查。用一次性请求号关联 OPS_BAPE_SETUP_V1 和 OPS_BAPE_SETUP_RESULT_V1。插件在内部核对登录人、本机登记、智慧商城权限以及本人浏览器接单列表。页面只收到状态、是否已授权和必要时仅本次有效的不可用设备匹配摘要。摘要绑定请求号、登记、资源及代次，只能排除对应设备。页面消息不能增加可用设备、执行登记或发起导出，建单和逐单确认仍需核实本人的服务端名单。
 
 登录中断前已登记意图时，仅本地还未调用导出或商家页明确在调用前中止，才允许在 120 秒窗口过后凭原意图核实未导出并结束原单。已发出或结果不明确时不得走这条路径。临时授权过期后，原设备凭原任务、执行和挑战向 `resources/{resource_id}/review-starts` 以 `chrome_bape_status=true` 查询终态，不会派发新任务。仅当原单已经结束、回执已收且租约释放，才清除原单占用。
 

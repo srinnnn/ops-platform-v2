@@ -127,6 +127,15 @@ async function locate(task) {
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if (sender.id!==chrome.runtime.id) return;
   if (!sender.tab && sender.url!==chrome.runtime.getURL('popup.html')) return;
+  if (m?.kind==='bape-setup' && typeof activityGate.bapeSetup==='function') {
+    if (sender.tab) {
+      if (sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/') ||
+        !Number.isInteger(sender.tab.id) || sender.tab.pendingUrl || Object.keys(m).length!==2 ||
+        typeof m.requestId!=='string' || !/^[a-f0-9]{32}$/.test(m.requestId)) return;
+    } else if (Object.keys(m).length!==1) return;
+    activityGate.bapeSetup(sender,m.requestId).then(reply,()=>reply({state:'unknown'}));
+    return true;
+  }
   if (!sender.tab && m?.kind==='status') {
     Promise.all([
       liveDesk().catch(()=>null),
@@ -143,6 +152,10 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   if (!sender.tab || sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/')) return;
   const deskId=sender.tab.id;
+  if (m?.kind==='bape-options' && Object.keys(m).length===1 && Number.isInteger(deskId) && !sender.tab.pendingUrl) {
+    chrome.runtime.openOptionsPage().then(()=>reply({ok:true}),()=>reply({ok:false}));
+    return true;
+  }
   if (m?.kind==='preflight') {
     const {requestId,brand,activityId}=m;
     if (typeof requestId!=='string' || !/^[a-f0-9]{32}$/.test(requestId) ||

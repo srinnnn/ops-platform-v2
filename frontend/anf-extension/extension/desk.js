@@ -47,6 +47,71 @@
     for (const finish of pending.values()) finish({ok:false});
   });
 
+  const bapeBrand='b3fcfcc319ba669fae2a92780cc62601';
+  const bapeList='/device-bindings?brand_id='+bapeBrand+'&application_id=p4-bape-price-verification&client=chrome';
+  async function readDesk(suffix,signal) {
+    const response=await fetch(origin+'/api/core/v1/me'+suffix,{
+      method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',signal
+    });
+    if (response.status!==200) throw Object.assign(Error(),{status:response.status});
+    return response.json();
+  }
+  async function bapeEmployee(current,signal) {
+    const me=await readDesk('',signal);
+    if (session!==current || heartbeat===undefined || me?.status!=='ACTIVE' ||
+        typeof me.employee_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(me.employee_id) ||
+        owner && owner!==me.employee_id) throw Error();
+    return me.employee_id;
+  }
+  // Only our worker receives the matching keys. No binding, name, account
+  // identifier or server response is sent through window.postMessage.
+  async function bapeAvailability() {
+    const current=session, signal=AbortSignal.timeout(4000);
+    let person;
+    try {
+      person=await bapeEmployee(current,signal);
+      const result=await readDesk(bapeList,signal);
+      if (current!==session || signal.aborted || !Array.isArray(result?.items)) throw Error();
+      const seen=new Set();
+      const items=result.items.map(item=>{
+        const {binding_id,resource_id,resource_generation}=item;
+        const expires=Date.parse(item.expires_at);
+        if (item.employee_id!==person || item.client!=='chrome' || item.revoked!==false || item.redeemed!==true ||
+            !Array.isArray(item.ready_brand_ids) || item.ready_brand_ids.length!==1 || item.ready_brand_ids[0]!==bapeBrand ||
+            ![binding_id,resource_id].every(id=>typeof id==='string' && /^[a-f0-9]{32}$/.test(id)) || seen.has(binding_id) ||
+            !Number.isSafeInteger(resource_generation) || resource_generation<1 ||
+            typeof item.expires_at!=='string' || !Number.isFinite(expires)) throw Error();
+        seen.add(binding_id);
+        return {binding_id,resource_id,resource_generation,expires};
+      });
+      return {person,items};
+    } catch (error) {
+      if (current!==session || error.status===401) return {failure:'offline'};
+      return {person,failure:error.status===403?'denied':'unknown'};
+    }
+  }
+  async function bapeSetup(requestId) {
+    const current=session;
+    let result;
+    try { result=await chrome.runtime.sendMessage({kind:'bape-setup',requestId}); }
+    catch { /* A disconnected extension cannot confirm readiness. */ }
+    if (session!==current || heartbeat===undefined) return;
+    const states=['unregistered','approval','permission','offline','ready','paused','switched',
+      'expired','busy','denied','unknown','upgrade'];
+    const permission=result?.permission;
+    const state=states.includes(result?.state) && (result.state!=='ready'||permission===true) ? result.state : 'unknown';
+    const blocked=result?.blocked;
+    post({type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,...(typeof permission==='boolean'?{permission}:{}),
+      ...(state!=='ready' && typeof blocked==='string' && /^[a-f0-9]{64}$/.test(blocked)?{blocked}:{})});
+  }
+  window.document?.addEventListener('click',async event=>{
+    if (heartbeat===undefined || !event.isTrusted || !event.target?.closest?.('button[data-bape-setup]:enabled')) return;
+    try {
+      await bapeEmployee(session,AbortSignal.timeout(4000));
+      await chrome.runtime.sendMessage({kind:'bape-options'});
+    } catch { /* Opening settings requires a live, signed-in workspace. */ }
+  });
+
   async function preflight({requestId,employeeId,brand,activityId}) {
     if (!brands.includes(brand) || typeof activityId!=='string' || !/^P[0-9]{1,79}$/.test(activityId) ||
         typeof employeeId!=='string' || !/^[\w-]{1,128}$/.test(employeeId)) return;
@@ -59,12 +124,7 @@
     const signal=AbortSignal.timeout(19000);
     const app='p4-anf-hco-review';
     const brandId=brandIds[brand];
-    async function read(suffix) {
-      const response=await fetch(origin+'/api/core/v1/me'+suffix,{
-        method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',signal
-      });
-      if (response.status===200) return response.json();
-    }
+    const read=suffix=>readDesk(suffix,signal);
     try {
       const [me,entry]=await Promise.all([read(''),read('/workbench-task-entry?brand_id='+brandId+'&application_id='+app)]);
       if (!valid() || signal.aborted || me?.employee_id!==employeeId || me.status!=='ACTIVE' ||
@@ -113,7 +173,9 @@
     }
     const requestId = message?.requestId;
     if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) return;
-    if (message.type === 'OPS_ANF_PREFLIGHT_V2') {
+    if (message.type==='OPS_BAPE_SETUP_V1' && Object.keys(message).length===2) {
+      await bapeSetup(requestId);
+    } else if (message.type === 'OPS_ANF_PREFLIGHT_V2') {
       await preflight(message);
     } else if (message.type === 'OPS_ANF_PING_V2') {
       post({type:'OPS_ANF_READY_V2', requestId, version:chrome.runtime.getManifest().version});
@@ -125,6 +187,10 @@
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (heartbeat === undefined || sender?.id !== chrome.runtime.id || sender.tab) return;
+    if (message?.kind==='bape-availability') {
+      bapeAvailability().then(respond,()=>respond({failure:'unknown'}));
+      return true;
+    }
     if (message?.kind === 'history') {
       post({type:'OPS_ANF_HISTORY', brand:brands.includes(message.brand) ? message.brand : null});
       respond({ok:true});

@@ -88,6 +88,7 @@ async function openPage(t, tab={}, granted=true, page=manifest.options_ui.page) 
     if (script.type === 'module') await import(new URL(file + '?open=' + ++instance, root));
     else runInNewContext(source(file), {document, window, chrome, clearInterval, setInterval(fn,delay) {
       if(delay===1000)state.activityTick=fn;
+      else if(delay===15000)state.setupTick=fn;
       else {assert.equal(delay,3000);state.tick=fn;}
     }});
   }
@@ -101,7 +102,7 @@ test('在弹窗核对随包清单和工作台清单，同版不同内容时阻�
   assert.ok(get('installed').textContent.includes(manifest.version));
   assert.equal(get('version').querySelector('a'),null);
   assert.deepEqual(state.messages,[]);
-  assert.deepEqual(state.activityCalls,['status']);
+  assert.deepEqual(state.activityCalls,['status','bape-setup']);
   assert.deepEqual(state.requests, []);
   get('check-version').click();
   await settled();
@@ -112,6 +113,21 @@ test('在弹窗核对随包清单和工作台清单，同版不同内容时阻�
   await settled();
   assert.match(get('release-state').textContent, /内容不同/);
   assert.equal(get('check-version').disabled, false);
+});
+
+test('BAPE 选项提示登记和授权顺序，查看提示不代办登记或商家检查', async t=>{
+  const {get,state,actions}=await openPage(t,{},false);
+  assert.match(get('detail').textContent,/商家网站授权与检查.*BAPE 智慧商城.*暂停连接.*Rapido/);
+  state.view={state:'empty',mode:'empty'};
+  state.tick();
+  await settled();
+  assert.match(get('detail').textContent,/先登记本机.*中台确认.*商家网站授权与检查.*BAPE 智慧商城.*逐单确认/);
+  assert.deepEqual(actions().map(button=>button.textContent),['登记本机接收复查任务']);
+  assert.deepEqual(state.messages.map(message=>message.action),['view','view']);
+  assert.equal(get('merchant').open,false);
+  assert.equal(get('channel').selectedIndex,-1);
+  assert.deepEqual(state.scripts,[]);
+  assert.deepEqual(state.requests,[]);
 });
 
 test('切换品牌清除已核实的店铺与预览结果，重新检查后仅在本机展示销售价', async t => {
@@ -127,16 +143,20 @@ test('切换品牌清除已核实的店铺与预览结果，重新检查后仅�
     assert.equal(get('feedback').textContent, '');
   }
   await choose('bape');
+  assert.match(get('domain').textContent,/店铺 22.*商品库或销售价页/);
   get('inspect').click();
   await settled();
   assert.match(get('feedback').textContent, /BAPE旗舰店/);
+  assert.match(get('feedback').textContent, /回中台逐单确认导出.*无需预览.*清空筛选/);
   assert.equal(get('preview').hidden, false);
   await choose('aape');
+  assert.doesNotMatch(get('domain').textContent,/店铺 22|BAPE/);
   get('preview').click();
   await settled();
   assert.equal(state.scripts.length, 1);
   get('inspect').click();
   await settled();
+  assert.doesNotMatch(get('feedback').textContent,/逐单确认导出/);
   assert.equal(get('preview').hidden, false);
   get('preview').click();
   assert.equal(select.disabled, true);

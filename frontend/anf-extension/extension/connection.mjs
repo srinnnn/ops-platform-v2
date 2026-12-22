@@ -45,6 +45,45 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
   const stopping=new Set();
   const serverNow = () => now() + offset;
 
+  // Diagnostics never run a connection action, wake a paused registration,
+  // refresh a credential or wait behind an in-flight merchant operation.
+  async function bapeState({person, items, permission, failure, requestId}) {
+    if (failure==='denied') return 'denied';
+    const record=await store.load();
+    if (!record) return 'unregistered';
+    if (mismatch(record,person) || hidden(record)) return 'switched';
+    if (record.mode==='approving') return record.redeemPending ? 'unknown' : 'approval';
+    const binding=record.binding;
+    const time=now()+(record.offset??0);
+    if (binding && timestamp(binding.expires_at)<=time) return 'expired';
+    if (record.mode==='denied') return 'denied';
+    if (!binding || !['active','paused','pauseUnconfirmed'].includes(record.mode)) return 'unknown';
+    validateBinding(binding,time);
+    const key=(registration.exec(binding.device_bearer) ?? legacy.exec(binding.device_bearer))[1];
+    const local=person===binding.employee_id && items?.find(item=>item.binding_id===key &&
+      item.resource_id===binding.resource_id && item.resource_generation===binding.resource_generation && item.expires>time);
+    // The server can still list a recently paused browser until its last poll expires.
+    // Only veto that exact row. Never expose a persistent device identifier to the page.
+    async function unavailable(state) {
+      if (!requestId || person!==binding.employee_id) return state;
+      const value=[requestId,key,binding.resource_id,binding.resource_generation].join(':');
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+      return {state,blocked:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+    }
+    if (record.version!==version) return unavailable('upgrade');
+    if (record.switched) return unavailable('switched');
+    if (record.mode==='pauseUnconfirmed' || stopping.has(record.handle)) return unavailable('unknown');
+    if (record.mode==='paused') return unavailable('paused');
+    if (record.bapeJob?.task_id || record.job?.bape) return unavailable('busy');
+    if (record.bapeDenied || last?.state==='restricted') return unavailable('denied');
+    if (permission===false) return unavailable('permission');
+    if (permission!==true) return unavailable('unknown');
+    if (failure==='offline' || last?.state==='offline') return unavailable('offline');
+    if (!person || failure || !Array.isArray(items) || record.bapeJob ||
+        record.job?.phase==='poll' && !record.rapidoPoll) return 'unknown';
+    return local?'ready':'offline';
+  }
+
   async function send(path, body, bearer) {
     const url = api + path;
     const response = await request(url, {
@@ -408,6 +447,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
   }
 
   return (action, handle) => {
+    if (enableBape && action==='bape-setup') return bapeState(handle).catch(()=>'unknown');
     if(action==='owner'){
       valid(typeof handle==='string' && id.test(handle));
       const changed=employee && employee!==handle;

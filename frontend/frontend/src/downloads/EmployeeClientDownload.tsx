@@ -17,13 +17,14 @@ function Downloads() {
   const validQuery=!!deviceBindingRequest(location.pathname,location.search,location.hash);
   return <>
     <DeskPageHeading title="员工机客户端" eyebrow="EMPLOYEE CLIENT" subtitle="选择本次工作需要的工具，连接上海 SIT。"/>
-    {!hasBinding&&<section aria-label="AF 和 HCO 插件下载" className="dw-client-download">
+    {!hasBinding&&<section aria-label="员工数字工作站插件下载" className="dw-client-download">
       <h2>员工数字工作站</h2>
-      <p>上海 SIT · Chrome 插件 0.2.0。适用于 AF 和 HCO 活动复查，无需员工机。</p>
-      <a className="dw-button" href="/assets/anf-review/AF-HCO-SIT-0.2.0-d9ccddea7798.zip" download>下载 Chrome 插件（ZIP）</a>
-      <p>解压后，在 Chrome 扩展管理中加载解压目录。只启用一个版本，保留目录并刷新中台和先锋工作台。</p>
-      <p>在 P4 复查工作台选择品牌，上传原表并确认活动编号。接单后可关闭建单窗口，请保持中台和先锋工作台打开。</p>
-      <p>SHA-256 <code>d9ccddea779825055d2468659377ba35c5f4c95cbba85799a74ebcba22490b3b</code></p>
+      <p>Chrome 插件 0.3.0，适用于 AF 和 HCO 活动复查、BAPE 活动商品核对，无需员工机。</p>
+      <a className="dw-button" href="/assets/anf-review/Workspace-SIT-0.3.0-0c40684579de.zip" download>下载 Chrome 插件（ZIP）</a>
+      <p>解压后，在 Chrome 扩展管理中加载解压目录。只启用一个版本，保留目录并刷新中台和对应的商家页面。</p>
+      <p>AF 和 HCO 请在复查工作台上传原表并确认活动编号。接单后可关闭建单窗口，请保持中台和先锋工作台打开。</p>
+      <p>BAPE 请登录智慧商城，在配置工作台上传活动表。核对时请保持中台和商城打开，插件只查询商品，不修改店铺。</p>
+      <p>SHA-256 <code>0c40684579dece5265510825dbfb6b00881b534b03f24d0c278a243030bc2acd</code></p>
     </section>}
     <section aria-label="客户端下载" className="dw-client-download">
       <h2>Windows 客户端</h2>

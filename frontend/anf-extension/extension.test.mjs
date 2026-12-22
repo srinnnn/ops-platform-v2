@@ -181,19 +181,23 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
 }
 
-test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
+test('只增加智慧商城商品核对页面，先锋脚本和扩展权限不变', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.0');
-  assert.equal(manifest.background.service_worker, 'background.js');
+  assert.equal(manifest.version, '0.3.0');
+  assert.equal(manifest.background.service_worker, 'worker.js');
+  assert.equal(source('worker.js').trim(), "'use strict';\nimportScripts('background.js', 'bape-browser.js');");
+  assert.equal(manifest.content_security_policy.extension_pages, "script-src 'self'; object-src 'none'; connect-src 'none'");
   assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
   assert.deepEqual(manifest.content_scripts, [
-    {matches: [origin + '/*'], js: ['desk.js']}, {matches: [pioneer + '/*'], js: [
+    {matches: [origin + '/*'], js: ['desk.js','bape-desk.js']}, {matches: [pioneer + '/*'], js: [
       'pioneer-api.js','activity-scope.js','activity-list.js','product-query.js','async-verify.js','review.js','source.js'
-    ]}]);
+    ]},
+    {matches:['https://weisas-admin.baozun.com/newframe/*'], js:['bape-observe.js'], world:'MAIN', run_at:'document_start'},
+    {matches:['https://weisas-admin.baozun.com/newframe/*'], js:['bape-shop.js']}]);
   for (const field of ['permissions', 'optional_permissions', 'optional_host_permissions', 'externally_connectable']) {
     assert.equal(manifest[field], undefined);
   }
-  for (const file of [manifest.background.service_worker,...manifest.content_scripts.flatMap(s=>s.js)]) {
+  for (const file of ['background.js', 'desk.js', ...manifest.content_scripts[1].js]) {
     assert.doesNotMatch(source(file), /tabs\.(create|remove|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
     assert.doesNotMatch(source(file).replace('chrome.tabs.update(id,{active:true})',''), /tabs\.update/);
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);

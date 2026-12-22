@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "员工数字工作站",
-  "description": "在已登录的中台和先锋工作台后台执行 AF 和 HCO 活动复查。无需打开新页面。",
-  "version": "0.2.0",
+  "description": "在中台复查 AF 和 HCO 活动，核对 BAPE 智慧商城活动商品。",
+  "version": "0.3.0",
   "host_permissions": [
     "https://pioneer.baozun.com/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "worker.js"
   },
   "content_scripts": [
     {
@@ -15,7 +15,8 @@
         "https://rscsiyu-sit.baozun.com/*"
       ],
       "js": [
-        "desk.js"
+        "desk.js",
+        "bape-desk.js"
       ]
     },
     {
@@ -31,6 +32,16 @@
         "review.js",
         "source.js"
       ]
+    },
+    {
+      "matches": ["https://weisas-admin.baozun.com/newframe/*"],
+      "js": ["bape-observe.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://weisas-admin.baozun.com/newframe/*"],
+      "js": ["bape-shop.js"]
     }
   ],
   "content_security_policy": {

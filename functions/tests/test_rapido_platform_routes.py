@@ -90,6 +90,7 @@ def test_session_csrf_and_independent_action_checks():
     surface.actions["P3"] = set()
     assert client.post(P3 + "current", headers=RULE, json={}).status_code == 403
     surface.actions["P3"] = {"view"}
+    assert client.post(P3 + "activities", json={}).status_code == 403
     assert client.post(P3 + "manual", headers=RULE, json=manual()).status_code == 403
     surface.actions["P4"] = {"view"}
     assert client.post(P4 + "promotion-observation", headers=RULE, json={}).status_code == 403

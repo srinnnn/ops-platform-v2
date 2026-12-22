@@ -4,6 +4,8 @@ import {previewPromotion, PreviewAccessDenied, rapidoBrand, type Draft, type Pro
 import {configurationText,confirmVersion,localTime,optionKey,readVersion,versions,UncertainConfirmation,type Version} from './rapidoVersions';
 import './rapido-promotion.css';
 import RapidoStandard, {StandardSettings} from './RapidoStandard';
+import type {PlatformAccess} from './rapidoPlatform';
+import type {ManualEntry} from './RapidoStandard';
 import type {StandardMode} from './rapidoStandardApi';
 
 function beijing(value:string) {
@@ -38,16 +40,19 @@ type Inputs=NonNullable<PromotionBuffer['current']>;
 const blank=(revision:number):Inputs=>({revision,name:'',start:'',end:'',tiers:'',codes:'',kind:'AMOUNT_OFF',scope:''});
 type ManualProps={buffer?:PromotionBuffer;revision:number;simulation?:boolean};
 
-export default function RapidoPromotion({standardMode,live,...props}:ManualProps & {standardMode?:StandardMode;live?:boolean}) {
+export default function RapidoPromotion({standardMode,live,access,...props}:ManualProps & {access?:PlatformAccess;standardMode?:StandardMode;live?:boolean}) {
   return standardMode
-    ? <RapidoStandard mode={standardMode} live={live} buffer={props.buffer}>
-        {(scopedDraft,onDenied)=><ManualPromotion {...props} buffer={scopedDraft??props.buffer} onDenied={onDenied}/>}
+    ? <RapidoStandard access={access} mode={standardMode} live={live} buffer={props.buffer}>
+        {(scopedDraft,onDenied,entry)=><ManualPromotion {...props} entry={entry} buffer={scopedDraft??props.buffer} onDenied={onDenied}/>}
       </RapidoStandard>
     : <ManualPromotion {...props}/>;
 }
 
-function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps & {onDenied?:(reason:string)=>void}) {
-  const [fields,setFields]=useState<Inputs>(()=>buffer?.current?.revision===revision ? buffer.current : blank(revision));
+function ManualPromotion({buffer,revision,simulation=false,onDenied,entry}:ManualProps & {entry?:ManualEntry;onDenied?:(reason:string)=>void}) {
+  const [fields,setFields]=useState<Inputs>(()=>{
+    const initial=buffer?.current?.revision===revision ? buffer.current : blank(revision);
+    return entry?{...initial,name:entry.activity.name,kind:entry.activity.kind,coverage:entry.coverage??initial.coverage}:initial;
+  });
   const {kind,scope}=fields;
   const [draft,setDraft]=useState<Draft>();
   const [error,setError]=useState('');
@@ -172,6 +177,11 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
         kind,tiers:readTiers(fields.tiers),scope,
         codes:scope==='ALL'?[]:fields.codes.replace(/\r?\n$/,'').split(/,|\r?\n/).map(v=>v.trim()),
       };
+      if(entry){
+        if(!fields.coverage||!fields.exclusion)throw new Error('请按定稿填写适用品牌和排除范围。');
+        const excluded_codes=fields.exclusion==='LIST'?(fields.excluded??'').trim().split(/,|\r?\n/).map(v=>v.trim()):[];
+        return await entry.preview({standard:input,coverage:fields.coverage,exclusion:fields.exclusion,excluded_codes});
+      }
       const result=await previewPromotion(input,controller.signal);
       if (!controller.signal.aborted) setDraft(result);
     } catch (err) {
@@ -191,11 +201,16 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
           <option key={optionKey(r)} value={optionKey(r)}>{r.name} · 第 {r.version} 版 · {localTime(r.confirmed_at)}</option>)}
       </select></label>}
     </>}
-    <fieldset className="rp-fields" key={formKey} disabled={loading||saving||unavailable||stale}>
-      <label>活动名称<input required name="name" maxLength={160} value={fields.name} onChange={e=>change({name:e.target.value})}/></label>
-      <label>优惠方式<select value={kind} onChange={e=>change({kind:e.target.value as Promotion['kind'],tiers:''})}>
+    <fieldset className="rp-fields" key={formKey} disabled={loading||saving||unavailable||stale||entry?.busy}>
+      <label>活动名称<input readOnly={!!entry} required name="name" maxLength={160} value={fields.name} onChange={e=>change({name:e.target.value})}/></label>
+      <label>优惠方式<select disabled={!!entry} value={kind} onChange={e=>change({kind:e.target.value as Promotion['kind'],tiers:''})}>
         <option value="AMOUNT_OFF">满减</option><option value="QUANTITY_DISCOUNT">满件折</option>
       </select></label>
+      {entry&&<label>适用品牌<select required disabled={!!entry.coverage} value={fields.coverage??''}
+          onChange={e=>change({coverage:e.target.value as Inputs['coverage']})}>
+        <option disabled value="">请按定稿选择</option>
+        <option value="RAPIDO">仅 RAPIDO</option><option value="RAPIDO_BEANPOLE">RAPIDO 与 BEANPOLE 共用</option>
+      </select></label>}
       <label>开始时间（北京时间）<input type="datetime-local" name="start" step="1" required defaultValue={fields.start} onInput={e=>change({start:e.currentTarget.value})}/></label>
       <label>结束时间（北京时间）<input type="datetime-local" name="end" step="1" required defaultValue={fields.end} onInput={e=>change({end:e.currentTarget.value})}/></label>
       <label>{amount?'门槛金额和减免金额（元）':'门槛件数和折扣（折）'}
@@ -207,12 +222,21 @@ function ManualPromotion({buffer,revision,simulation=false,onDenied}:ManualProps
           <option disabled value="">请选择商品范围</option><option value="ALL">全部商品</option><option value="SELECTED">指定货号</option>
         </select></label>
         {scope==='SELECTED'&&<label>参加活动的货号<textarea name="codes" value={fields.codes} onChange={e=>change({codes:e.target.value})} rows={3} required placeholder="用英文逗号分隔，或每行一个货号"/></label>}
+        {entry&&<>
+          <label>排除范围<select required value={fields.exclusion??''}
+            onChange={e=>change({exclusion:e.target.value as Inputs['exclusion'],excluded:''})}>
+            <option disabled value="">请按定稿选择</option>
+            <option value="UNKNOWN">尚未核实</option><option value="NONE">无排除</option><option value="LIST">指定排除货号</option>
+          </select></label>
+          {fields.exclusion==='LIST'&&<label>排除的货号<textarea name="excluded" required rows={3} value={fields.excluded??''}
+            onChange={e=>change({excluded:e.target.value})} placeholder="用英文逗号分隔，或每行一个货号"/></label>}
+        </>}
         {simulation&&scope==='SELECTED'&&<small>可用测试货号为 0012、A010、AB123、B009 和 S00001 至 S12000。</small>}
       </div>
     </fieldset>
     <StandardSettings/>
     {!saved&&!(simulation&&draft)&&<div className="rp-actions">
-      <button type="submit" className="dw-button" disabled={busy||loading||(stale&&!unavailable)}>{loading?'正在读取…':unavailable?'重新读取版本':busy?'正在核对…':'预览复查标准'}</button>
+      <button type="submit" className="dw-button" disabled={busy||entry?.busy||loading||(stale&&!unavailable)}>{loading?'正在读取…':unavailable?'重新读取版本':busy?'正在核对…':'预览复查标准'}</button>
       <span>仅生成草稿，不会修改商城活动。</span>
     </div>}
     {error&&<p role="alert">{error}</p>}

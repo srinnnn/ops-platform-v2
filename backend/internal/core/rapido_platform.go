@@ -13,9 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const rapidoPlatformPath = "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/rapido-promotions/{operation}"
-
-var rapidoRule = regexp.MustCompile("^[1-9][0-9]{0,31}$")
+var rapidoRule = regexp.MustCompile("^[1-9][0-9]{0,18}$")
 
 // Functions validates the business payload. Core owns the employee boundary,
 // immutable confirmations, task leases, comparison version fence and audit.

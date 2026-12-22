@@ -26,7 +26,7 @@ var rapidoActivityID = regexp.MustCompile("^[a-f0-9]{32}$")
 
 func (a *App) registerRapidoPromotionWorkspace() {
 	if a.registeredPilotScope(rapidoSITBrand, rapidoSITApplication) {
-		a.Mux.HandleFunc("POST "+rapidoPlatformPath, a.rapidoPlatform)
+		a.Mux.HandleFunc("POST /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/rapido-promotions/{operation}", a.rapidoPlatform)
 	}
 	// The original synthetic employee adapter remains test-only.
 	if a.Config.Mode != "test" || !a.Identity.Synthetic() {

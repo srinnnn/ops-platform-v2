@@ -4,4 +4,8 @@
 
 ADR-024 defines the three targets and migration scope. The local Portal Nginx routes Core and Functions over an isolated network. The existing company build definition remains available. Local Core verification uses a synthetic configuration and isolated SQLite. Production configuration is supplied through the existing company release process. The Functions entry point retains the P1/P4 handlers and can explicitly enable P3 read-only preview per environment. P3 uses its original Core authorization and preview logic and enforces the existing 2 MiB limit as it receives the request body. P2 retains its backend and static asset assembly; its formal same-origin mount and full runtime dependencies await verification.
 
+[RAPIDO 中台候选](API_CONTRACT.md)由已登记的 P4 试点服务挂载专用 P3 标准与 P4 复查路径。员工插件只读采集，业务服务核对，Core 保存版本和任务。原 P3 只读预览开关与本机模式独立保留。
+
+The enrolled P4 pilot serves dedicated RAPIDO standard and review routes. The extension collects read-only observations, Functions compares them, and Core stores versions and tasks. The optional P3 preview and local modes remain independent.
+
 [详细迁移治理 / Migration governance](../governance/en-US/migration.md)

@@ -12,6 +12,12 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 应用架构与职责
 
+## RAPIDO 中台候选 / RAPIDO platform candidate
+
+已登记的 P4 试点服务单独挂载[常规促销接口](API_CONTRACT.md#rapido-platform)。P3 解析标准，P4 比对插件只读采集的证据，Core 工作区保存版本和报告。优惠券沿用原设备派单、人工复核与归档。原 P3 只读预览开关保持独立。
+
+The enrolled P4 pilot mounts dedicated promotion routes independently of the optional P3 preview. P3 validates standards, P4 compares read-only evidence, and Core retains versions and reports. Coupons keep per-device dispatch, human review and archiving.
+
 ## V2 P3 只读预览 / V2 P3 read-only preview
 
 Functions 根级入口组合 P1、P4 及默认关闭的 P3 预览。获准环境启用后，共用入口将 `/api/p3/v1` 请求交给 P3 的 ASGI 输入适配器，适配器按声明长度和 2 MiB 上限读取 JSON。独立 WSGI 和共用 ASGI 沿用 P3 的 Core 员工授权、Origin、CSRF 检查和预览计算。预览只处理单次请求内容，返回零写入。见 [P3 运行说明](../p3/README.md)。

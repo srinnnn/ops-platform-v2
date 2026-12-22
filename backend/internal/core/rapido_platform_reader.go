@@ -99,7 +99,7 @@ func (s promotionStore) catalogView(row serviceTaskWorkspace) (any, error) {
 }
 
 func (s promotionStore) start(module, rule string) (any, error) {
-	if err := s.allow(module, rule != ""); err != nil {
+	if err := s.allow(module, true); err != nil {
 		return nil, err
 	}
 	task := promotionReader{ID: newID(), Module: module, Rule: rule, Action: "catalog", State: "WAITING", Deadline: now().Add(150 * time.Second)}
@@ -143,7 +143,7 @@ func (s promotionStore) reader(op string, in promotionRequest) (any, error) {
 	if task.ID != in.Task || row.TaskID != task.ID {
 		return nil, fail("PROMOTION_INTEGRITY_FAILED", 503)
 	}
-	if err := s.allow(task.Module, task.Action == "capture" && task.State != "COMPLETE"); err != nil {
+	if err := s.allow(task.Module, task.State != "COMPLETE"); err != nil {
 		return nil, err
 	}
 	response := map[string]any{"task": &task}

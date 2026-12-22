@@ -278,7 +278,7 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if chrome {
-				if err := checkChromePresence(tx, device.ResourceID); err != nil {
+				if err := checkChromePresence(tx, device.ResourceID, chromeCapability(g.BrandID, g.ApplicationID)); err != nil {
 					return err
 				}
 			} else {
@@ -437,7 +437,7 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 		if _, err := a.activeReviewDevice(tx, device, true); err != nil {
 			return Principal{}, err
 		}
-		if err := checkChromePresence(tx, device.ResourceID); err != nil {
+		if err := checkChromePresence(tx, device.ResourceID, capability); err != nil {
 			return Principal{}, err
 		}
 		scopes["review.resume"] = true

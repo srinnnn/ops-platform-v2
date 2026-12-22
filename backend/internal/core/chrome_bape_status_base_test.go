@@ -24,7 +24,11 @@ func (c chromeBapeClient) assertBapeClosed(t *testing.T, in reviewStart, proof, 
 
 func (c chromeBapeClient) assertBapeTerminal(t *testing.T, in reviewStart, proof, state string, code any) {
 	t.Helper()
-	body := bapeStatusRequest(in, proof)
+	c.assertChromeTerminal(t, in, bapeStatusRequest(in, proof), "chrome_bape_status", chromeBapeScope, state, code)
+}
+
+func (c chromeBapeClient) assertChromeTerminal(t *testing.T, in reviewStart, body map[string]any, flag, capability, state string, code any) {
+	t.Helper()
 	c.send(t, "POST", c.path, "", c.token, body, 409) // even a released lease needs its old deadline to pass
 	db := c.a.DB
 	mrUpdate(t, c.a, &Execution{}, "id = ?", in.ExecutionID, map[string]any{"lease_expires_at": now().Add(-time.Minute)})
@@ -42,7 +46,7 @@ func (c chromeBapeClient) assertBapeTerminal(t *testing.T, in reviewStart, proof
 		return digest(counts)
 	}
 	before := counts()
-	want := map[string]any{chromeBapeScope: true, "brand_id": in.BrandID, "application_id": in.ApplicationID, "task_id": in.TaskID, "execution_id": in.ExecutionID,
+	want := map[string]any{capability: true, "brand_id": in.BrandID, "application_id": in.ApplicationID, "task_id": in.TaskID, "execution_id": in.ExecutionID,
 		"binding_id": in.BindingID, "resource_generation": in.Generation, "closure_state": "RECEIVED", "lease_current": false, "status": state, "error_code": code}
 	for range 2 {
 		got := c.send(t, "POST", c.path, "", c.token, body, 200)
@@ -50,10 +54,10 @@ func (c chromeBapeClient) assertBapeTerminal(t *testing.T, in reviewStart, proof
 			t.Fatal("wrong status receipt", got)
 		}
 	}
-	if counts() != before || checkChromePresence(db, c.binding.ResourceID) == nil {
+	if counts() != before || checkChromePresence(db, c.binding.ResourceID, capability) == nil {
 		t.Fatal("status read changed records or pickup availability")
 	}
-	for name, value := range map[string]any{"chrome_bape_status": false, "enabled": false, "pickup_only": chromeBapeScope, chromeBapeScope: true, "extra": true, "code_challenge": "bad"} {
+	for name, value := range map[string]any{flag: false, "enabled": false, "pickup_only": capability, capability: true, "extra": true, "code_challenge": "bad"} {
 		bad := copyMap(body)
 		bad[name] = value
 		c.send(t, "POST", c.path, "", c.token, bad, 422)
@@ -181,7 +185,15 @@ func TestChromeBapeNotSentWindow(t *testing.T) {
 // must leave the original account and facts intact for a later verified read.
 func (c chromeBapeClient) checkBapeStatusConflicts(t *testing.T, in reviewStart, proof string) {
 	t.Helper()
-	body := bapeStatusRequest(in, proof)
+	c.checkChromeStatusConflicts(t, in, bapeStatusRequest(in, proof))
+}
+
+func (c chromeBapeClient) checkChromeStatusConflicts(t *testing.T, in reviewStart, body map[string]any) {
+	t.Helper()
+	otherBrand, otherApp := rapidoSITBrand, rapidoSITApplication
+	if in.ChromeRapidoCoupon {
+		otherBrand, otherApp = bapeToolkitBrand, bapeToolkitApp
+	}
 	db := c.a.DB
 	var ex Execution
 	var res Resource
@@ -223,8 +235,8 @@ func (c chromeBapeClient) checkBapeStatusConflicts(t *testing.T, in reviewStart,
 		{"resource_busy", &Resource{}, "id = ?", res.ID, "state", "BUSY", res.State, 409},
 		{"resource_generation", &Resource{}, "id = ?", res.ID, "generation", res.Generation + 1, res.Generation, 409},
 		{"employee_changed", &reviewSessionGrant{}, "execution_id = ?", ex.ID, "employee_id", "admin", ex.EmployeeID, 403},
-		{"brand_changed", &reviewSessionGrant{}, "execution_id = ?", ex.ID, "brand_id", rapidoSITBrand, ex.BrandID, 403},
-		{"application_changed", &reviewSessionGrant{}, "execution_id = ?", ex.ID, "application_id", rapidoSITApplication, in.ApplicationID, 403},
+		{"brand_changed", &reviewSessionGrant{}, "execution_id = ?", ex.ID, "brand_id", otherBrand, ex.BrandID, 403},
+		{"application_changed", &reviewSessionGrant{}, "execution_id = ?", ex.ID, "application_id", otherApp, in.ApplicationID, 403},
 		{"wrong_store", &Execution{}, "id = ?", ex.ID, "account_ref", digest([]string{ex.BrandID, "23"}), ex.AccountRef, 409},
 		{"result_unknown", &Execution{}, "id = ?", ex.ID, "state", "OUTCOME_UNKNOWN", ex.State, 409},
 		{"closure_missing", &Execution{}, "id = ?", ex.ID, "closure_state", "", ex.ClosureState, 409},
@@ -242,6 +254,7 @@ func (c chromeBapeClient) checkBapeStatusConflicts(t *testing.T, in reviewStart,
 	t.Run("same_employee_other_device", func(t *testing.T) {
 		other := c.binding
 		other.ID, other.ResourceID, other.Challenge = newID(), newID(), reviewProofDigest(portableTestProof(t))
+		other.ExpiresAt = other.ApprovedAt.Add(30 * time.Minute)
 		token := employeeDeviceBearerPrefix + other.ID + "." + portableTestProof(t)
 		pin := textHash(token)
 		other.CredentialHash = &pin
@@ -258,28 +271,39 @@ func (c chromeBapeClient) checkBapeStatusConflicts(t *testing.T, in reviewStart,
 			}
 		}
 		path := "/automation/resources/" + other.ResourceID + "/review-starts"
-		c.send(t, "POST", path, "", token, map[string]any{chromeBapeScope: true, "code_challenge": reviewProofDigest(portableTestProof(t))}, 200)
+		c.send(t, "POST", path, "", token, map[string]any{chromeCapability(c.brand, c.app): true, "code_challenge": reviewProofDigest(portableTestProof(t))}, 200)
 		c.send(t, "POST", path, "", token, body, 403)
 		second := chromeBapeClient{c.p4RegisteredFixture, other, path, token}
-		t.Run("same_store_next_claim", func(t *testing.T) { c.assertLaterBapeRelease(t, second, body) })
+		t.Run("same_store_next_claim", func(t *testing.T) { c.assertLaterChromeRelease(t, second, body) })
 	})
 	c.send(t, "POST", c.path, "", c.token, body, 200)
 }
 
-func (c chromeBapeClient) assertLaterBapeRelease(t *testing.T, second chromeBapeClient, original map[string]any) {
+func (c chromeBapeClient) assertLaterChromeRelease(t *testing.T, second chromeBapeClient, original map[string]any) {
 	t.Helper()
 	read := func(want int) map[string]any {
 		t.Helper()
 		return c.send(t, "POST", c.path, "", c.token, original, want)
 	}
 	first := read(200)
-	in := second.create(t, "price_review", time.Time{})
-	second.send(t, "POST", startPath, second.login, "", in, 200)
-	token, rid, assignment := second.claim(t, in, portableTestProof(t))
+	var in reviewStart
+	var token, rid string
+	var assignment map[string]any
+	if second.app == rapidoSITApplication {
+		in, _, token, rid, assignment = second.claimCoupon(t)
+	} else {
+		in = second.create(t, "price_review", time.Time{})
+		second.send(t, "POST", startPath, second.login, "", in, 200)
+		token, rid, assignment = second.claim(t, in, portableTestProof(t))
+	}
 	read(409)
 	second.checkAccount(t, in.ExecutionID)
 	second.finishWithServiceReceipt(t, in.TaskID, in.ExecutionID, rid, token, assignment, func(receipt map[string]any, service string) {
-		second.saveBapeResult(t, in, receipt)
+		if in.ChromeRapidoCoupon {
+			second.saveCouponResult(t, in, receipt, service)
+		} else {
+			second.saveBapeResult(t, in, receipt)
+		}
 		read(409)
 		second.checkAccount(t, in.ExecutionID)
 	})

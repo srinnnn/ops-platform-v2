@@ -32,60 +32,115 @@ func (a *App) allowRegisteredChromeScope(tx *gorm.DB, employee, brand, app strin
 	return a.requirePortableReviewTrust(brand, app)
 }
 
+type chromeSites struct {
+	bape, coupon bool
+}
+
+func (sites chromeSites) has(capability string) bool {
+	return capability == chromeBapeScope && sites.bape || capability == chromeCouponScope && sites.coupon
+}
+
+// Use the original BAPE fingerprint for single-site devices. Each complete
+// browser poll replaces the set, so losing a site grant also removes readiness.
+func (sites chromeSites) hash() string {
+	if sites.bape && sites.coupon {
+		return digest([]string{chromeBapeScope, chromeCouponScope})
+	}
+	if sites.coupon {
+		return digest(chromeCouponScope)
+	}
+	return digest(chromeBapeScope)
+}
+
+func chromePresence(hash string) chromeSites {
+	for _, sites := range []chromeSites{{bape: true}, {coupon: true}, {bape: true, coupon: true}} {
+		if hash == sites.hash() {
+			return sites
+		}
+	}
+	return chromeSites{}
+}
+
 func (a *App) pollChromeReview(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 4096))
 	var fields map[string]any
 	if err != nil || !strictReceiptJSON(raw) || json.Unmarshal(raw, &fields) != nil {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if _, status := fields["chrome_bape_status"]; status {
+	_, bapeStatus := fields["chrome_bape_status"]
+	_, couponStatus := fields["chrome_rapido_coupon_status"]
+	if bapeStatus || couponStatus {
 		if r.URL.RawQuery != "" {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
-		return a.chromeBapeStatus(tx, p, fields)
+		return a.chromeReviewStatus(tx, p, fields)
 	}
 	if len(fields) == 1 && fields["enabled"] == false {
-		return reviewStartResponse(map[string]any{"available": false}), setReviewPresence(tx, p.ResourceID, false, false, false, false)
+		return reviewStartResponse(map[string]any{"available": false}), setReviewPresence(tx, p.ResourceID, false, false, false, chromeSites{})
 	}
 	challenge, _ := fields["code_challenge"].(string)
 	delete(fields, "code_challenge")
-	// The shared extension can advertise both sites. Its companion poll
-	// must never create readiness, return work, or alter an existing offer.
-	const companion = "chrome_rapido_coupon"
-	dual := fields[companion] == true
-	if dual {
-		delete(fields, companion)
+	sites := chromeSites{bape: fields[chromeBapeScope] == true, coupon: fields[chromeCouponScope] == true}
+	if sites.bape {
+		delete(fields, chromeBapeScope)
 	}
-	idle := false
+	if sites.coupon {
+		delete(fields, chromeCouponScope)
+	}
+	pickup := sites
 	if mode, ok := fields["pickup_only"]; ok {
-		idle = dual && mode == companion && r.URL.RawQuery == ""
-		if !idle && mode != chromeBapeScope {
+		capability, _ := mode.(string)
+		if !sites.has(capability) {
 			return nil, fail("REVIEW_DEVICE_OFFLINE", 409)
 		}
+		pickup = chromeSites{bape: capability == chromeBapeScope, coupon: capability == chromeCouponScope}
 		delete(fields, "pickup_only")
 	}
-	if len(fields) != 1 || fields[chromeBapeScope] != true || !validReviewSessionProof(challenge) {
+	if len(fields) != 0 || !validReviewSessionProof(challenge) || sites == (chromeSites{}) || r.URL.RawQuery != "" {
 		return nil, fail("REVIEW_DEVICE_OFFLINE", 409)
 	}
-	if idle {
-		return reviewStartResponse(map[string]any{"available": false}), nil
+	// An installation that only enrolled BAPE must still ignore the extension's
+	// companion poll without refreshing the BAPE presence or rotating an offer.
+	if sites.coupon && !a.registeredPilotScope(rapidoSITBrand, rapidoSITApplication) {
+		if !sites.bape {
+			return nil, fail("REVIEW_DEVICE_OFFLINE", 409)
+		}
+		if !pickup.bape {
+			return reviewStartResponse(map[string]any{"available": false}), nil
+		}
+		sites.coupon, pickup.coupon = false, false
 	}
-	if err := a.allowChromeReview(tx, p.EmployeeID, bapeToolkitBrand, bapeToolkitApp); err != nil {
+	for _, site := range []struct {
+		ready, selected *bool
+		brand, app      string
+	}{
+		{&sites.bape, &pickup.bape, bapeToolkitBrand, bapeToolkitApp},
+		{&sites.coupon, &pickup.coupon, rapidoSITBrand, rapidoSITApplication},
+	} {
+		if !*site.ready {
+			continue
+		}
+		if err := a.allowChromeReview(tx, p.EmployeeID, site.brand, site.app); err != nil {
+			var api *APIError
+			if !errors.As(err, &api) || api.Status >= 500 || *site.selected && !(pickup.bape && pickup.coupon) {
+				return nil, err
+			}
+			*site.ready, *site.selected = false, false
+		}
+	}
+	if err := setReviewPresence(tx, p.ResourceID, true, false, false, sites); err != nil {
 		return nil, err
 	}
-	if err := setReviewPresence(tx, p.ResourceID, true, false, false, true); err != nil {
-		return nil, err
-	}
-	return a.offerReviewStart(tx, p, challenge, false, false, serverRequestID(r))
+	return a.offerReviewStart(tx, p, challenge, false, false, pickup, serverRequestID(r))
 }
 
-func (a *App) unclaimedChromeOffer(tx *gorm.DB, p Principal, challenge, requestID string) (any, error) {
+func (a *App) unclaimedChromeOffer(tx *gorm.DB, p Principal, challenge string, pickup chromeSites, requestID string) (any, error) {
 	var g reviewSessionGrant
 	// Lock in the same order as reviewQueue, redemption and claim.
 	if err := lock(tx).Where("challenge = ? AND employee_id = ? AND resource_id LIKE ?", challenge, p.EmployeeID, reviewStartPrefix+"%").Limit(1).Find(&g).Error; err != nil {
 		return nil, err
 	}
-	if g.Challenge == "" || !bapeScope(g.BrandID, g.ApplicationID) {
+	if g.Challenge == "" || !pickup.has(chromeCapability(g.BrandID, g.ApplicationID)) {
 		return nil, nil
 	}
 	in, err := reviewAssignment(tx, g)
@@ -270,8 +325,13 @@ func guardChromeWrite(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspac
 	if err := tx.Take(&ex, "id = ? AND employee_id = ?", g.ExecutionID, g.EmployeeID).Error; err != nil {
 		return err
 	}
-	if !in.isChrome() && bapeScope(scope.brand, scope.app) {
+	if !in.isChrome() {
 		return nil
+	}
+	if in.ChromeRapidoCoupon {
+		if err := guardCouponTransition(row.Payload, payload); err != nil {
+			return err
+		}
 	}
 	return validateChromeDispatch(payload, ex, &in)
 }

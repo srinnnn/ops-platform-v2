@@ -122,10 +122,10 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
         // if the freshly checked grant and application still describe the same workbench.
         if(workbenchModule==='P3'){
           const app=next.apps.find(item=>isRapidoPromotion(brandId,item));
-          if(!app || (app.promotion_live && !app.actions.includes('execute')))promotion.current=undefined;
+          if(!app || ((app.promotion_live||app.promotion_platform) && !app.actions.includes('execute')))promotion.current=undefined;
           else {
             const scope=JSON.stringify([next.brand?.access_epoch,next.authorizationRevision,app.revision,
-              app.promotion_live,app.promotion_standard,app.promotion_simulation,app.actions.includes('execute')]);
+              app.promotion_live,app.promotion_standard,app.promotion_simulation,app.promotion_platform,app.actions.includes('execute')]);
             if(promotion.current?.scope!==scope)promotion.current={scope,buffer:{}};
             next.promotion=promotion.current;
           }
@@ -208,7 +208,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
       {section==='home' && access && !access.message && <HomePreviews key={'previews:' + brandId} brand={brandId} brands={brands} apps={access.apps}/>}
       {section==='execution-plans' && <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)} planned/>}
       {workbench && (access && !access.message
-        ? <><ApplicationWorkbench key={access.promotion?.scope} brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands} promotionBuffer={access.promotion?.buffer}/>
+        ? <><ApplicationWorkbench employee={user.employee_id} key={access.promotion?.scope??access.authorizationRevision} brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands} promotionBuffer={access.promotion?.buffer}/>
           <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}
             reviewBrands={workbench.module==='P4'?access.workbenchBrands:undefined}/></>
         : !access && <p role="status">正在核对品牌授权…</p>)}

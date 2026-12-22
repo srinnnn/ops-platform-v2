@@ -84,6 +84,8 @@ func TestRapidoPlatformServiceAndEmployeeBoundaries(t *testing.T) {
 	p.request("stored", 422, "module", "P4", "brand_id", "other")
 	p.request("stored", 422, "module", "P3", "shop_id", "other")
 	p.request("current", 200, "rule_id", "57")
+	p.request("stored", 200, "module", "P3")
+	p.request("catalog", 403, "module", "P3")
 	p.request("open", 403, "rule_id", "57")
 	p.request("confirm", 403, "rule_id", "57")
 	p.catalog("P4")

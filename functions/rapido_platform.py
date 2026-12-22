@@ -22,7 +22,7 @@ READER = P4 + "promotion-reader/"
 REVIEW = "p4-rapido-review"
 APPS = {"P3": RAPIDO_APP, "P4": REVIEW}
 WORKSPACE = f"service-task-workspaces/P4/{REVIEW}/{RAPIDO_BRAND}/rapido-promotions/"
-RULE = re.compile("[1-9][0-9]{0,31}")
+RULE = re.compile("[1-9][0-9]{0,18}")
 ID = re.compile("[a-f0-9]{32}")
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 FAILURES = {
@@ -109,7 +109,8 @@ class Promotions:
             return self.reader(path.removeprefix(READER), body)
         module = "P3" if path.startswith(P3) else "P4"
         action = path.rsplit("/", 1)[1]
-        self.access(module, action in ("manual", "preview", "confirm", "promotion-observation"))
+        self.access(module, action in ("manual", "preview", "confirm", "promotion-observation")
+                    or action == "activities" and body == {})
         if action == "activities":
             require(rule is None)
             if set(body) == {"stored"} and body["stored"] is True:
@@ -177,14 +178,14 @@ class Promotions:
         view = self.core("task", **ref)
         task = view["task"]
         require(task["task_id"] == body["task_id"] and task["action"] in ("catalog", "capture"))
-        self.access(task["module"], task["action"] == "capture" and task["state"] != "COMPLETE")
+        self.access(task["module"], task["state"] != "COMPLETE")
         if action == "status":
             if task["state"] == "FAILED":
                 reason = task["reason"]
                 status, message = FAILURES[reason]
                 return error(status, reason, message)
             if task["state"] != "COMPLETE":
-                return reply(202, **ref)
+                return reply(202, **ref, claimed=task["state"] == "CLAIMED")
             if task["action"] == "catalog":
                 return reply(**ref, activities=catalog_view(view["catalog"]))
             report = view["result"]

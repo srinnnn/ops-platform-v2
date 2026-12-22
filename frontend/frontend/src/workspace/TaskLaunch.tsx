@@ -65,10 +65,12 @@ export function taskCreationPath(brand: string, module: string, application = ''
 
 export type WorkbenchBrand = {brand:Brand; apps:Application[]};
 
-export function ApplicationWorkbench({brand, module, apps, overview=[],promotionBuffer}: {
+export function ApplicationWorkbench({brand, module, apps, overview=[],promotionBuffer,employee}: {
+  employee?:string;
   brand:string; module:string; apps:Application[]; overview?:WorkbenchBrand[]; promotionBuffer?:PromotionBuffer;
 }) {
   const applications = apps.filter(app => app.module_id === module);
+  const platform=brand===rapidoBrand&&employee;
   return <section className="dw-workbench-applications" aria-label="工作台应用">
     <header className="dw-home-section-heading">
       <h2>可用应用</h2>
@@ -79,13 +81,18 @@ export function ApplicationWorkbench({brand, module, apps, overview=[],promotion
       <ul className="dw-app-list">{apps.map(app=><li className="dw-workbench-application" key={app.application_id}>{app.name}</li>)}</ul>
     </section>) : applications.length === 0
       ? <p>当前品牌在此工作台没有可查看的应用。</p>
-      : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
+      : <ul className="dw-app-list">{applications.map(app => {
+        const access=platform && app.promotion_platform===true && app.active && app.actions.includes('view') && app.promotion_simulation===undefined &&
+          app.promotion_standard===undefined && app.promotion_live===undefined && app.promotion_observation===undefined
+          ? {employee:platform,execute:app.actions.includes('execute')}:undefined;
+        return <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
-        {isRapidoPromotion(brand,app) && (legacyPromotion(app) || app.promotion_live===true && promotionStandard(brand,app))
+        {isRapidoPromotion(brand,app) && (access || app.promotion_platform===undefined &&
+          (legacyPromotion(app) || app.promotion_live===true && promotionStandard(brand,app)))
           ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}>
-              <RapidoPromotion key={[app.revision,promotionStandard(brand,app),app.promotion_simulation,app.promotion_live].join('/')}
+              <RapidoPromotion key={[app.revision,promotionStandard(brand,app),app.promotion_simulation,app.promotion_live,access?.employee,access?.execute].join('/')}
                 revision={app.revision} buffer={promotionBuffer} simulation={promotionSimulation(brand,app)}
-                standardMode={promotionStandard(brand,app)} live={app.promotion_live===true}/>
+                standardMode={access?'PLATFORM':promotionStandard(brand,app)} live={!!access||app.promotion_live===true} access={access}/>
             </Suspense>
           : module==='P4' && app.application_id==='p4-rapido-review' && promotionSimulation(brand,app)
           ? <Suspense fallback={<p role="status">正在读取确认版本…</p>}><RapidoPromotionReview key={app.revision}/></Suspense>
@@ -93,12 +100,16 @@ export function ApplicationWorkbench({brand, module, apps, overview=[],promotion
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
+        {access && module==='P4' && app.application_id==='p4-rapido-review' &&
+          <Suspense fallback={<p role="status">正在读取常规促销…</p>}>
+            <RapidoObservation key={[app.revision,access.employee,access.execute].join('/')} mode="PLATFORM" live access={access}/>
+          </Suspense>}
         {promotionObservation(brand,app) &&
           <Suspense fallback={<p role="status">正在打开复查报告…</p>}>
             <RapidoObservation key={[app.revision,app.promotion_standard,app.promotion_live].join('/')}
               mode={app.promotion_standard} live={app.promotion_live===true}/>
           </Suspense>}
-      </li>)}</ul>}
+      </li>})}</ul>}
   </section>;
 }
 

@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {collect,platformRequest,readerHelp,type PlatformAccess} from './rapidoPlatform';
 import {csrfValue} from '../api/http.js';
 import type {Promotion} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
@@ -13,7 +14,7 @@ type Products=({selection_issue?:never} & ProductTotals<number>) |
 
 type Observation = Omit<Promotion,'codes'> & Activity & Products & {
   source:'MERCHANT_READ_ONLY'|'SAMPLE_READ_ONLY'; outcome:'UNKNOWN'; captured_at:string;
-  mode?:StandardMode; comparison?:Comparison|null;
+  task_id?:string;mode?:StandardMode; comparison?:Comparison|null;
   brand_evidence?:{rapido:number;beanpole:number;sport:number;unknown:number;verified:boolean}|null;
   checks:{label:string;expected:string;actual:string;matched:boolean}[];
 };
@@ -50,7 +51,7 @@ function validReport(data:unknown,mode?:StandardMode,activity?:Activity):data is
     !validProducts(r) || !validTiers(r))return false;
   if(activity){
     if(!mode || activity.rule_id!==r.rule_id || activity.name!==r.name || activity.kind!==r.kind ||
-       !validEvidence(r) || (r.comparison===null && r.coverage!==activity.coverage))return false;
+       !validEvidence(r) || (r.comparison===null && mode!=='PLATFORM' && r.coverage!==activity.coverage))return false;
   }else if(r.brand_evidence!==undefined || r.coverage==='RAPIDO' || (mode && r.coverage!=='RAPIDO_BEANPOLE'))return false;
   if(mode===undefined ? r.comparison!==undefined :
       r.comparison!==null && (!r.comparison || !validComparison(r.comparison,r,activity)))return false;
@@ -116,7 +117,7 @@ function ProductBrands({report:r}:{report:Observation}){
   </>;
 }
 
-function ComparisonResult({comparison:c,sample,productsKnown}:{comparison:Comparison;sample:boolean;productsKnown:boolean}) {
+function ComparisonResult({comparison:c,sample,productsKnown,platform}:{comparison:Comparison;sample:boolean;productsKnown:boolean;platform:boolean}) {
   const r=c.record;
   const hasDifferences=c.differences.length+c.missing_codes.length+c.extra_codes.length+c.excluded_selected.length>0;
   return <section className="rp-comparison" aria-label="确认标准自动比对">
@@ -125,7 +126,7 @@ function ComparisonResult({comparison:c,sample,productsKnown}:{comparison:Compar
       {c.issues.map((issue,i)=><p key={i}>{issue}</p>)}
       {!c.issues.length&&<p>请进一步核实排除范围和活动期间的实际设置。</p>}
     </div>
-    <h4>{sample?'模拟确认':'本机确认'}标准 · 第 {r.version} 版</h4>
+    <h4>{sample?'模拟确认':platform?'确认':'本机确认'}标准 · 第 {r.version} 版</h4>
     <p>确认于 {localTime(r.confirmed_at!)}（北京时间）</p>
     <p>{describePeriod(r)}</p>
     <p>{describeTiers(r)}</p>
@@ -158,12 +159,12 @@ function Report({report:r}:{report:Observation}) {
   const live=r.brand_evidence!==undefined;
   return <>
     <header>
-      <h3>{sample?'本地模拟 · 仅供演练':'实店只读'} · {r.name}{live&&' · 编号 '+r.rule_id}</h3>
-      <p>{live?'本次取数':'仅展示本次快照'} · 采集于 <time dateTime={r.captured_at}>{localTime(r.captured_at)}</time>（北京时间）</p>
+      {r.mode!=='PLATFORM'&&<h3>{sample?'本地模拟 · 仅供演练':'实店只读'} · {r.name}{live&&' · 编号 '+r.rule_id}</h3>}
+      <p>{r.mode==='PLATFORM'?'实店只读快照':live?'本次取数':'仅展示本次快照'} · 采集于 <time dateTime={r.captured_at}>{localTime(r.captured_at)}</time>（北京时间）</p>
     </header>
     <div className="rp-observation-body">
       <div>
-        {r.comparison ? <ComparisonResult comparison={r.comparison} sample={sample} productsKnown={r.selection_issue===undefined}/> : <div className="rp-observation-pending">
+        {r.comparison ? <ComparisonResult platform={r.mode==='PLATFORM'} comparison={r.comparison} sample={sample} productsKnown={r.selection_issue===undefined}/> : <div className="rp-observation-pending">
           <strong>整场待核对</strong>
           <p>缺少配置工作台（P3）独立确认的同场活动版本，无法判断档期和优惠阶梯是否正确、商品是否漏配。</p>
           {r.mode&&<p>请到配置工作台选择{sample?'模拟样例':'定稿文件'}并确认标准，{live?'再点击「重新取数并复查」。':'再打开本页自动比对。'}</p>}
@@ -195,13 +196,87 @@ function Report({report:r}:{report:Observation}) {
   </>;
 }
 
-export default function RapidoObservation({mode,live}:{mode?:StandardMode;live?:boolean}){
+export default function RapidoObservation({mode,live,access}:{mode?:StandardMode;live?:boolean;access?:PlatformAccess}){
   const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
   return <section className="rp-observation dw-surface" aria-label={'常规促销'+label}>
-    {live&&mode?<RapidoActivities module="P4" mode={mode}>
-      {(activity,onDenied,onRead)=><Review mode={mode} label={label} activity={activity} onDenied={onDenied} onRead={onRead}/>}
+    {live&&mode?<RapidoActivities module="P4" mode={mode} access={access}>
+      {(activity,onDenied,onRead)=>mode==='PLATFORM'&&access?
+        <PlatformReview activity={activity} access={access} onDenied={onDenied} onRead={onRead}/>:
+        <Review mode={mode} label={label} activity={activity} onDenied={onDenied} onRead={onRead}/>}
     </RapidoActivities>:<Review mode={mode} label={label}/>}
   </section>;
+}
+
+function PlatformReview({activity,access,onDenied,onRead}:{
+  activity:Activity;access:PlatformAccess;onDenied:(message:string)=>void;onRead:(r:Activity)=>void;
+}){
+  const [reports,setReports]=useState<Observation[]>([]);
+  const [index,setIndex]=useState(0);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState('正在查询历史报告…');
+  const [fresh,setFresh]=useState(false);
+  const [request,setRequest]=useState({capture:false});
+  const report=reports[index];
+  useEffect(()=>{
+    const controller=new AbortController();
+    const {signal}=controller;
+    const capture=request.capture;
+    const timer=window.setTimeout(()=>{
+      controller.abort();
+      setError(capture?'本次取数超时。'+readerHelp:'查询历史报告超时，请重试。');
+      setBusy('');
+    },capture?liveTimeout:15000);
+    function valid(row:Observation){
+      return validReport(row,'PLATFORM',activity)&&typeof row.task_id==='string'&&/^[a-f0-9]{32}$/.test(row.task_id)&&
+        (!row.comparison||row.comparison.record.confirmed_by===access.employee);
+    }
+    async function read(){
+      const response=capture?
+        await collect('/api/p4/v1/rapido/promotion-observation',access.employee,signal,activity.rule_id,setBusy):
+        await platformRequest('/api/p4/v1/rapido/promotion-history',signal,access.employee,activity.rule_id);
+      if(response.status!==200)throw new Error();
+      const data=await response.json();
+      if(signal.aborted)return;
+      const result:Observation[]=capture?[data]:data?.reports;
+      if(data?.mode!=='PLATFORM'||!Array.isArray(result)||!result.every(valid)||
+         new Set(result.map(r=>r.task_id)).size!==result.length)throw new Error();
+      if(capture)onRead(data);
+      setFresh(capture);
+      setReports(result);
+    }
+    read().catch(e=>{
+      if(signal.aborted)return;
+      if(e instanceof StandardError&&[401,403].includes(e.status))return onDenied(e.message);
+      setError(e instanceof StandardError?e.message:capture?'未取得本场有效报告。'+readerHelp:'无法核实历史报告，请重新查询。');
+    }).finally(()=>{
+      clearTimeout(timer);
+      if(!signal.aborted)setBusy('');
+    });
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[request,activity,access.employee,onDenied,onRead]);
+  function start(capture:boolean){
+    if(busy||capture&&!access.execute)return;
+    setBusy(capture?'正在请求插件读取本场活动，请保持工作台和商家列表页打开。':'正在查询历史报告…');
+    setError('');setReports([]);setIndex(0);setFresh(false);
+    setRequest({capture});
+  }
+  return <>
+    <h3>常规促销复查 · {activity.name} · 编号 {activity.rule_id}</h3>
+    <div className="rp-activity-actions">
+      {access.execute?<button type="button" className="dw-button" disabled={!!busy} onClick={()=>start(true)}>
+        {report||error?'重新取数并复查':'取数并复查'}</button>:<span>当前仅可查看历史报告。</span>}
+      {(fresh||error)&&<button type="button" className="dw-button" disabled={!!busy} onClick={()=>start(false)}>查询历史报告</button>}
+      {busy&&<p role="status">{busy}</p>}
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    {!report&&!busy&&!error&&<p>本场还没有复查报告。{access.execute&&readerHelp}</p>}
+    {report&&!fresh&&<label className="rp-activity">历史报告（按取数时的确认版本比对）
+      <select value={index} onChange={e=>setIndex(Number(e.target.value))}>
+        {reports.map((r,i)=><option key={r.task_id} value={i}>{localTime(r.captured_at)} · {r.comparison?'第 '+r.comparison.record.version+' 版':'当时未确认标准'} · {r.task_id?.slice(0,8)}</option>)}
+      </select>
+    </label>}
+    {report&&<Report report={report}/>}
+  </>;
 }
 
 function Review({mode,label,activity,onDenied,onRead}:{

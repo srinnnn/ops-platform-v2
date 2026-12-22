@@ -53,6 +53,13 @@ for action in coupon-reviews collector-coupon-reviews generate-products issue-ha
 done
 enrolled PUT /api/p4/v1/tasks/task-fixture/bape-capture
 enrolled GET /api/p4/v1/tasks/task-fixture/bape-result
+for action in activities current template preview manual confirm history; do
+  enrolled POST "/api/p3/v1/rapido/standard/$action"
+done
+for action in activities promotion-observation promotion-history promotion-reader/claim promotion-reader/status promotion-reader/complete promotion-reader/fail; do
+  enrolled POST "/api/p4/v1/rapido/$action"
+done
+enrolled POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/coupon-archive/retry
 enrolled POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/bape-archive/retry
 enrolled POST /api/p4/v1/tasks/task-fixture/files/file-fixture/access-authorizations
 enrolled GET '/api/p4/v1/tasks/task-fixture/files/file-fixture?authorization_id=synthetic'
@@ -67,6 +74,11 @@ for pair in \
  'GET /api/p4/v1/columbia/preview' \
  'POST /api/p4/v1/columbia/tasks/task-fixture/issue-handling' \
  'POST /api/p4/v1/rapido/tasks/task-fixture/dispatch/extra' \
+ 'GET /api/p3/v1/rapido/standard/preview' 'POST /api/p3/v1/rapido/standard/save' \
+ 'POST /api/p3/v1/rapido/standard/confirm/extra' 'POST /api/p3/v1/rapido/preview' \
+ 'POST /api/p4/v1/rapido/promotion-reader/submit' 'GET /api/p4/v1/rapido/promotion-observation' \
+ 'GET /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/coupon-archive/retry' \
+ 'POST /api/p4/v1/tasks/task-fixture/coupon-archive/retry' \
  'POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/archive/retry' \
  'GET /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/bape-archive/retry' \
  'POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/bape-archive/retry/extra' \

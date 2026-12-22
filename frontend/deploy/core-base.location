@@ -108,7 +108,7 @@ location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/bape-capture$" {
     proxy_request_buffering off;
     proxy_read_timeout 120s;
 }
-location ~ "^/api/p4/v1/tasks/[a-f0-9]{32}/bape-archive/retry$" {
+location ~ "^/api/p4/v1/tasks/[a-f0-9]{32}/(bape|coupon)-archive/retry$" {
     include /etc/nginx/af-hco-proxy.location;
     if ($request_method != POST) { return 405; }
 }

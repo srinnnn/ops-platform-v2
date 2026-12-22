@@ -1,12 +1,14 @@
 import {csrfValue} from '../api/http.js';
+import {collect,platformRequest,readerHelp,StandardError} from './rapidoPlatform';
+export {StandardError} from './rapidoPlatform';
 import type {Promotion} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
 
-export type StandardMode='LOCAL'|'SAMPLE';
+export type StandardMode='LOCAL'|'SAMPLE'|'PLATFORM';
 export type Coverage='RAPIDO'|'RAPIDO_BEANPOLE'|'UNCONFIRMED';
 export type Activity=Pick<Promotion,'name'|'kind'|'starts_at'|'ends_at'> & {rule_id:string;coverage:Coverage};
 export type StandardRecord=Omit<Promotion,'codes'> & {
-  rule_id?:string;coverage?:Coverage;
+  rule_id?:string;coverage?:Coverage;confirmed_by?:string;
   state:'PREVIEW'|'CONFIRMED';version:number;standard_sha256:string;confirmed_at:string|null;
   code_count:number;exclusion:'UNKNOWN'|'NONE'|'LIST';excluded_count:number;
 };
@@ -46,7 +48,7 @@ export function validTiers({kind,tiers}:Pick<Promotion,'kind'|'tiers'>) {
   });
 }
 
-function validRecord(r:StandardRecord,state:StandardRecord['state'],activity?:Activity) {
+export function validRecord(r:StandardRecord,state:StandardRecord['state'],activity?:Activity) {
   return r?.state===state && nonempty(r.name) && Number.isSafeInteger(r.version) && r.version>0 &&
     (activity ? (r.rule_id===activity.rule_id && r.name===activity.name && r.kind===activity.kind &&
       (r.coverage==='RAPIDO'||r.coverage==='RAPIDO_BEANPOLE') &&
@@ -84,20 +86,18 @@ export const describeExclusion=(r:StandardRecord)=>r.exclusion==='LIST'?'排除 
   : r.exclusion==='NONE'?'无排除':'排除范围未确认';
 export const describePeriod=(r:StandardRecord)=>localTime(r.starts_at)+' 至 '+localTime(r.ends_at)+'（北京时间）';
 
-export class StandardError extends Error {
-  constructor(message:string,readonly status:number){super(message);}
-}
-
 export const liveTimeout=150000;
-export const recovery=(mode:StandardMode)=>mode==='LOCAL'
+export const recovery=(mode:StandardMode)=>mode==='PLATFORM'?readerHelp:mode==='LOCAL'
   ? '请确认 Ego 中的商家常规促销列表页已打开且已登录，再重试。'
   : '请确认本地演练服务已启动，再重试。';
 
-export async function readActivities(module:'P3'|'P4',mode:StandardMode,signal:AbortSignal):Promise<Activity[]>{
+export async function readActivities(module:'P3'|'P4',mode:StandardMode,signal:AbortSignal,employee?:string,stored=false,progress?:(status:string)=>void):Promise<Activity[]>{
   const csrf=csrfValue();
   if(!csrf)throw new StandardError('登录状态已失效，请重新登录。',401);
   const path=module==='P3'?'/api/p3/v1/rapido/standard/activities':'/api/p4/v1/rapido/activities';
-  const response=await fetch(path,{
+  const response=mode==='PLATFORM'
+    ? stored ? await platformRequest(path,signal,employee??'',undefined,{stored:true}) : await collect(path,employee??'',signal,undefined,progress)
+    : await fetch(path,{
     method:'POST',mode:'same-origin',credentials:'same-origin',cache:'no-store',redirect:'error',signal,
     headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}',
   });
@@ -110,8 +110,9 @@ export async function readActivities(module:'P3'|'P4',mode:StandardMode,signal:A
   return rows;
 }
 
-type Request={action:'current'}|{action:'preview';file:File}|{action:'confirm';record:StandardRecord};
-export async function standardRequest(mode:StandardMode,req:Request,parent:AbortSignal,activity?:Activity):Promise<StandardRecord|null>{
+export type ManualInput={standard:Promotion;coverage:Exclude<Coverage,'UNCONFIRMED'>;exclusion:StandardRecord['exclusion'];excluded_codes:string[]};
+type Request={action:'manual';input:ManualInput}|{action:'current'}|{action:'preview';file:File}|{action:'confirm';record:StandardRecord};
+export async function standardRequest(mode:StandardMode,req:Request,parent:AbortSignal,activity?:Activity,employee?:string):Promise<StandardRecord|null>{
   const csrf=csrfValue();
   if(!csrf)throw new StandardError('登录状态已失效，请重新登录。',401);
   const controller=new AbortController();
@@ -122,8 +123,9 @@ export async function standardRequest(mode:StandardMode,req:Request,parent:Abort
     const response=await fetch('/api/p3/v1/rapido/standard/'+req.action,{
       method:'POST',mode:'same-origin',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,
       headers:{'Content-Type':req.action==='preview'?'application/octet-stream':'application/json','X-CSRF-Token':csrf,
+        ...(mode==='PLATFORM'&&{'X-Rapido-Employee':employee??''}),
         ...(activity&&{'X-Rapido-Activity':activity.rule_id})},
-      body:req.action==='preview'?req.file:req.action==='confirm'?JSON.stringify({
+      body:req.action==='preview'?req.file:req.action==='manual'?JSON.stringify(req.input):req.action==='confirm'?JSON.stringify({
         version:req.record.version,standard_sha256:req.record.standard_sha256,
       }):'{}',
     });
@@ -135,8 +137,10 @@ export async function standardRequest(mode:StandardMode,req:Request,parent:Abort
     if(status===409)throw new StandardError('复查标准已变化，请重新核对当前版本并选择文件。',status);
     const result=await response.json().catch(()=>null);
     if(status===422 && nonempty(result?.error?.message))throw new StandardError(result.error.message,status);
-    if(status!==200 || result?.mode!==mode || (result.record===null ? req.action!=='current' :
-        !validRecord(result.record,req.action==='preview'?'PREVIEW':'CONFIRMED',activity))){
+    if(status!==200 || result?.mode!==mode ||
+        (mode==='PLATFORM'&&result.record?.state==='CONFIRMED'&&result.record.confirmed_by!==employee) ||
+        (result.record===null ? req.action!=='current' :
+        !validRecord(result.record,req.action==='preview'||req.action==='manual'?'PREVIEW':'CONFIRMED',activity))){
       throw new StandardError('未取得有效的标准文件回执，请重新核对当前版本。',status);
     }
     return result.record;

@@ -12,7 +12,7 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 # P3 只读预览 V1
 
-本地候选服务已实现以下 JSON 接口，由 Portal 消费。每次请求仅生成预览，返回 `writes_performed: 0`。当前发布范围为隔离验证。
+下表是原只读预览服务。每次请求仅生成预览，返回 `writes_performed: 0`。RAPIDO 的[中台标准](#rapido-platform)、[本机文件](#rapido-standard)和[模拟接口](#rapido-simulation)分别使用独立契约。
 
 | 品牌范围 | 方法和路径 | Core 应用 |
 |---|---|---|
@@ -117,6 +117,21 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 响应顶层 `standard_sha256` 为整个 `standard` 对象的 SHA-256。`preview_sha256` 覆盖包含 `standard_sha256` 在内的整个响应，排除 `preview_sha256` 自身。两者采用前述相同的 JSON 编码，输出 64 位小写十六进制。仅调整货号顺序或把 `"10"` 改成等值金额 `"10.00"` 时，两者均保持不变。
 
 字段错误返回 422，例如 `{"error":{"code":"DUPLICATE_CODE","field":"codes[1]"}}` 表示第 2 个货号重复。`tiers[0].value` 表示第 1 档的优惠值。失败时不返回部分标准。格式版本和摘要仅用于核对内容，不能作为已批准活动版本或商家执行回执。
+
+<a id="rapido-platform"></a>
+## RAPIDO 中台标准（源码候选，未部署）
+
+仅在已登记的 [P4 试点服务](../../docs/API_CONTRACT.md#rapido-platform)挂载，沿用其中的员工、场次请求头和授权规则。以下路径均为 `POST /api/p3/v1/rapido/standard/{操作}`。品牌为 RAPIDO，应用为 `p3-rapido-promotion`，店铺为 `sit-rapido-review`。与原本机文件模式共用路径，各自独立保存。
+
+| 操作 | 请求与结果 |
+| --- | --- |
+| `activities` | 读取已保存列表或请求本人插件更新列表。后续用编号区分同名场次 |
+| `template` | `{}` 返回本场 Excel 文件。只预填登记信息，品牌未定时由运营按定稿填写 |
+| `preview` 或 `manual` | 前者以 `application/octet-stream` 传本场 .xlsx 原件，后者传 `{standard,coverage,exclusion,excluded_codes}`，其中 `standard` 使用[草稿输入](#rapido-promotion-preview)。返回 `record.state=PREVIEW` |
+| `confirm` | 仅传 `{version,standard_sha256}`。返回 `record.state=CONFIRMED`、确认人和时间。与当前确认版本及摘要相同则读回原记录 |
+| `current` 与 `history` | 前者传 `{}` 读取当前 `record`，尚未确认时为 null，传 `{version}` 指定旧版。后者传 `{}`，返回按版本倒序排列的 `records` |
+
+预览与确认须有本应用的查看及执行权，其余操作需要查看权。预览按本人和场次保存 30 分钟内有效的草稿。重新预览、更新活动列表或确认新版可能使原草稿失效。确认冲突返回 409，先读当前版，再决定是否重新预览。仅确认的版本可作复查依据。适用品牌按独立定稿确认，不能用实选商品推断，不会修改商家后台。
 
 <a id="rapido-standard"></a>
 ## RAPIDO 本机标准文件与确认版本

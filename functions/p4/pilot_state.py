@@ -60,11 +60,14 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_browser_setup_digest", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "_chrome_bape_binding", "_chrome_bape_stop", "_chrome_bape_rejection", "_chrome_bape_processing", "_chrome_bape_upload_started", "_chrome_bape_baseline", "bape_not_sent_proof", "bape_not_sent_intent_sha256", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_browser_setup_digest", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "_chrome_coupon_binding", "_chrome_coupon_stop", "_chrome_bape_binding", "_chrome_bape_stop", "_chrome_bape_rejection", "_chrome_bape_processing", "_chrome_bape_upload_started", "_chrome_bape_baseline", "bape_not_sent_proof", "bape_not_sent_intent_sha256", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),
     }
+    if "_chrome_coupon_binding" in task:
+        result.update(chrome_rapido_coupon=True, coupon_review_locked="_chrome_coupon_stop" in task,
+                      coupon_review_pending="coupon_review_pending" in task)
     if task.get("tool") == "bape" and task.get("export_confirmed") is True:
         result.pop("bape_snapshot_sha256", None)
         if task.get("failure_reason") == "BAPE_EXPORT_REJECTED":
@@ -165,6 +168,13 @@ def projection(task):
         "review_outcome", "file_archive", "execution_contract", "collection", "review_result",
         "schedule_id", "scheduled_for", "schedule_status", "execution_device", "preparation_state", "prepared_input_sha256",
     )
+    if "_chrome_coupon_binding" in task:
+        # Core limits each list summary to 128 KiB. Keep each coupon ID once in
+        # coupon_checks. Detailed decisions and older files stay on the original task.
+        keys += ("chrome_rapido_coupon", "coupon_review_locked", "coupon_review_pending")
+        public["file_archive"] = {key: public["file_archive"][key] for key in ("state", "inputs", "output")}
+    elif task.get("tool") in ("rapido", "columbia", "bape"):
+        keys += ("parameters", "coupon_reviews")
     if task.get("tool") == "rituals":
         keys += ("operation", "batch_id", "capture_sha256", "dispatch_issued_at", "summary_version",
                  "identity", "created_at", "updated_at", "timing", "executionFinishedAt",
@@ -172,8 +182,8 @@ def projection(task):
     if task.get("tool") == "bape" and task.get("export_confirmed") is True:
         keys += ("dispatch_issued_at", "export_confirmed")
     if task.get("tool") in ("rapido", "columbia", "bape"):
-        keys += ("operation", "parameters", "capture_sha256", "coupon_checks", "coupon_review_revision",
-                 "coupon_reviews", "summary_version", "identity", "created_at", "updated_at",
+        keys += ("operation", "capture_sha256", "coupon_checks", "coupon_review_revision",
+                 "summary_version", "identity", "created_at", "updated_at",
                  "timing", "executionFinishedAt", "deliveryFinishedAt", "result_receipt")
     summary = {**{key: public[key] for key in keys if key in public}, "review_input": review_input(task), **browser_summary(task)}
     if task.get("tool") == "bape" and task.get("export_confirmed") is True and task.get("failure_reason") == "BAPE_EXPORT_REJECTED":

@@ -275,7 +275,7 @@ func (a *App) reviewRecoveryDevice(tx *gorm.DB, ex Execution, res Resource, held
 		status = "BUSY"
 	default:
 		view, checkErr := a.activeReviewDevice(tx, b, true)
-		if checkErr != nil || in.isChrome() && view.Client != "chrome" || !in.isChrome() && g.ApplicationID == bapeToolkitApp && !view.BapeReady {
+		if checkErr != nil || in.isChrome() && !view.readySites.has(chromeCapability(in.BrandID, in.ApplicationID)) || !in.isChrome() && g.ApplicationID == bapeToolkitApp && !view.BapeReady {
 			return reviewSuffix(b.ID), status, device.LastHeartbeat, nil
 		}
 		busy, err := reviewDeviceOccupied(tx, b)

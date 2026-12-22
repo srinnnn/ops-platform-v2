@@ -21,6 +21,7 @@ from functions_listener import compose_listener, main as run_functions
 from p3.api import BAPE_BRAND, MAX_REQUEST_BYTES, PREVIEWS, PRICE_APP
 from p3.asgi import create_asgi_application
 from p3.tests.test_previews import PRICE, price_request
+from p3.tests.test_rapido_preview import APP as RAPIDO_APP, BRAND as RAPIDO_BRAND, PATH as RAPIDO, digest, promotion
 from p4.cli import enable_container_health
 from p4.platform import create_app
 from p4.sit_container import SharedApplications
@@ -47,8 +48,8 @@ class CoreFixture(BaseHTTPRequestHandler):
         self.server.requests.append(request)
         body = json.dumps({
             "employee_id": "local-fixture-employee",
-            "brand_id": BAPE_BRAND,
-            "permissions": [{"module_id": self.server.module, "application_id": PRICE_APP, "action": "view"}],
+            "brand_id": self.server.brand,
+            "permissions": [{"module_id": self.server.module, "application_id": self.server.app, "action": "view"}],
         }).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
@@ -56,15 +57,20 @@ class CoreFixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def start_core(resources, brand, app, module):
+    core = resources.enter_context(HTTPServer(("127.0.0.1", 0), CoreFixture))
+    core.brand, core.app, core.module = brand, app, module
+    core.requests = []
+    thread = Thread(target=core.serve_forever, daemon=True)
+    thread.start()
+    resources.callback(lambda: (core.shutdown(), thread.join(5)))
+    return core
+
+
 def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch):
     with ExitStack() as resources:
         state = Path(resources.enter_context(TemporaryDirectory(prefix="p3-p4-")))
-        core = resources.enter_context(HTTPServer(("127.0.0.1", 0), CoreFixture))
-        core.module = "P1"
-        core.requests = []
-        thread = Thread(target=core.serve_forever, daemon=True)
-        thread.start()
-        resources.callback(lambda: (core.shutdown(), thread.join(5)))
+        core = start_core(resources, BAPE_BRAND, PRICE_APP, "P1")
 
         p4 = create_app("http://127.0.0.1:9", state, {})
         enable_container_health(p4)
@@ -118,6 +124,49 @@ def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch):
             assert oversized.status_code == 413
 
 
+def test_rapido_draft_requires_its_own_p3_grant_through_shared_listener(monkeypatch):
+    async def existing_listener(scope, receive, send):
+        pytest.fail("RAPIDO promotion previews must not reach P1/P4")
+
+    with ExitStack() as resources:
+        core = start_core(resources, RAPIDO_BRAND, "p4-rapido-review", "P4")
+        monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
+        monkeypatch.setenv("OPS_P3_CORE_ORIGIN", f"http://127.0.0.1:{core.server_port}")
+        monkeypatch.setenv("OPS_P3_PUBLIC_ORIGIN", ORIGIN)
+        client = resources.enter_context(closing(TestClient(compose_listener(existing_listener))))
+        assert client.post(RAPIDO.replace(RAPIDO_BRAND, BAPE_BRAND), json=promotion(), headers=AUTH_HEADERS).status_code == 404
+        assert client.get(RAPIDO, headers=AUTH_HEADERS).status_code == 405
+        assert client.post(RAPIDO, json=promotion()).status_code == 401
+        bad_csrf = {**AUTH_HEADERS, "X-CSRF-Token": "incorrect"}
+        assert client.post(RAPIDO, json=promotion(), headers=bad_csrf).status_code == 403
+        assert core.requests == []
+        for module, app in (("P4", "p4-rapido-review"), ("P3", PRICE_APP)):
+            core.module, core.app = module, app
+            denied = client.post(RAPIDO, json=promotion(), headers=AUTH_HEADERS)
+            assert denied.status_code == 403 and denied.json() == {"error": {"code": "PERMISSION_DENIED"}}
+
+        core.module, core.app = "P3", RAPIDO_APP
+        invalid = client.post(RAPIDO, json=promotion(codes=[]), headers=AUTH_HEADERS)
+        assert invalid.status_code == 422
+        assert invalid.json() == {"error": {"code": "CODES_REQUIRED", "field": "codes"}}
+        body = promotion(kind="QUANTITY_DISCOUNT", tiers=[{"threshold": "2", "value": "8.5"}])
+        response = client.post(RAPIDO, json=body, headers=AUTH_HEADERS)
+        assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+        result = response.json()
+        assert result.pop("preview_sha256") == digest(result)
+        standard = result["standard"]
+        assert result["standard_sha256"] == digest(standard)
+        assert result["status"] == "PREVIEW_READY" and result["writes_performed"] == 0
+        assert result["application_id"] == RAPIDO_APP and standard["brand_id"] == RAPIDO_BRAND
+        assert standard["schema"] == "rapido-promotion-v1" and standard["state"] == "DRAFT"
+        assert standard["shop_id"] == "sit-rapido-review" and standard["tiers"] == body["tiers"]
+        assert standard["codes"] == ["0009", "0010", "XyZ", "xyZ"]
+        expected = ("/api/core/v1/me/permissions",
+                    {"brand_id": [RAPIDO_BRAND], "module_id": ["P3"], "application_id": [RAPIDO_APP]},
+                    SESSION, None)
+        assert core.requests == [expected] * 4
+
+
 def test_default_p3_namespace_stays_closed_without_forwarding(monkeypatch):
     monkeypatch.delenv("OPS_FUNCTIONS_P3_PREVIEW", raising=False)
     monkeypatch.setenv("OPS_P3_CORE_ORIGIN", "http://127.0.0.1:9")
@@ -133,6 +182,7 @@ def test_default_p3_namespace_stays_closed_without_forwarding(monkeypatch):
         assert client.get("/api/p3/v1").status_code == 404
         assert client.get("/api/p3/v1/health").status_code == 404
         assert client.post(PRICE, json=price_request()).json() == {"error": {"code": "RESOURCE_NOT_FOUND"}}
+        assert client.post(RAPIDO, json=promotion(), headers=AUTH_HEADERS).status_code == 404
 
 
 def test_p3_enabled_requires_both_origin_settings(monkeypatch):

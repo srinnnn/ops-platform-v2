@@ -8,12 +8,13 @@
 
 [数据字典标准演示](docs/design/README.md)沿用管理中心的数据字典入口。平台字段按版本核对，品牌设置只在页面内演示。
 
-## 开发进度 · 2026-12-15
+## 开发进度 · 2026-12-21
 
 [管理中心接入清单](docs/ADMIN-COVERAGE.md) · [按功能查看日志与统计](docs/ADMIN-COVERAGE.md#features) · [尚待核实的统计来源](docs/ADMIN-COVERAGE.md#environment)
 
 | 范围 | 最新记录 |
 | --- | --- |
+| [RAPIDO 常规促销](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md) | [本机文件比对](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)支持按授权列表匹配多场活动。配置工作台逐场预览并确认 Excel 标准后，复查工作台每次重新读取该场设置，核对档期、优惠和货号。商品品牌筛选与独立定稿范围分开显示。未收到定稿时保留空表，排除清单未核实前整场待核对。保留满减、满件折手工预览、[模拟配置与版本复查](functions/p3/docs/API_CONTRACT.md#rapido-simulation)和[独立只读报告](docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)。不修改商家后台，未上线 |
 | Windows 员工机 | [复查启动与收尾候选](docs/CHANGELOG.md)待上海 SIT 原机验收。 [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。Portal 主线下载清单及构建校验仍锁定 0.3.0，实际在用版本需独立核实 |
 | Rituals 新品核价 | 源码候选。运营确认 PDF 标准后，由员工机采集小程序与微信小店价格，中台核价并归档。未发版，待配置与实店核验 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |

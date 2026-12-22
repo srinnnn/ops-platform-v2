@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "scope": "rapido-main",
+  "environment": "LOCAL",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions",
+    "docs"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "functions/p3/AGENTS.md",
+    "functions/p4/AGENTS.md",
+    ".srin/tasks/rapido-fix/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ROUTES",
+      "title": "工作台分流和主线兼容",
+      "check": "在原工作台检查 RAPIDO 和 BAPE 店 22 分流、权限拒绝、复查记录和恢复，合并保留主线变更。无重复入口和误建单。核对两端提交、构建、治理及同版来源。",
+      "expect": {
+        "separateRoutes": true,
+        "mainPreserved": true,
+        "duplicateOrUnauthorized": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "CONFIG",
+      "title": "配置标准和草稿隔离",
+      "check": "原 P3 同名不同场分别预览和确认。补查旧上传与重复确认、切页恢复、换场或失权清空，不能串用或自动确认。",
+      "expect": {
+        "independentStandards": true,
+        "restoredInScope": true,
+        "staleOrLeaked": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "REVIEW",
+      "title": "只读复查和结果时效",
+      "check": "原 P4 对照同场版本。检查重新配对、档期变化、版本冲突重查、双品牌共用、未知与已核实越界并存。不照搬旧结果，不写商家，不把缺证判通过。",
+      "expect": {
+        "currentVersionOnly": true,
+        "knownDifferenceRetained": true,
+        "staleOrFalsePass": false,
+        "merchantWrite": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ],
+  "reject": []
+}

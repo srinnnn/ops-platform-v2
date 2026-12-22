@@ -6,7 +6,7 @@ import EmployeeWorkspace from './EmployeeWorkspace';
 import {ApiError,coreAll,coreRequest,type CoreEmployee} from '../api/core';
 
 vi.mock('../api/core',async original=>({...await original<typeof import('../api/core')>(),coreAll:vi.fn(),coreRequest:vi.fn()}));
-vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({logout:vi.fn()})}));
+vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:employee,logout:vi.fn()})}));
 const employee:CoreEmployee={employee_id:'one',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:false};
 const brands=['a','b'].map(id=>({brand_id:id,name:'品牌'+id,status:'ACTIVE',access_epoch:1,revision:1}));
 const app={application_id:'app',module_id:'P1',name:'旧业务应用',active:true,revision:1,actions:['view']};
@@ -20,6 +20,47 @@ beforeEach(()=>{
   vi.mocked(coreRequest).mockImplementation(async path=>path.startsWith('/me/permissions')?permission('one',new URLSearchParams(path.split('?')[1]).get('brand_id')!):path.startsWith('/me/platform-tasks')?{source:'core_executions',items:[]}:{items:[]});
 });
 afterEach(()=>{cleanup();vi.resetAllMocks();});
+
+const registered=[
+  ['history','842552234f8c9496f6c55ba2359ae221','p4-rapido-review'],
+  ['home','b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification'],
+  ['workbench-p4','44fb5b8cf9f4700a8ca57bd06605377e','p4-columbia-review'],
+];
+function allBrandReview(section:string,brand_id:string,application_id:string,canView:boolean) {
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  const original={...brands[0],brand_id,name:'任务品牌'};
+  const review={...app,module_id:'P4',application_id,name:'复查应用'};
+  const row={execution_id:'review-1',task_id:'task-1',brand_id,application_id,state:'EXPIRED',
+    display_name:'原复查任务',created_at:'2026-12-02T16:00:00Z'};
+  vi.mocked(coreAll).mockImplementation(async path=>path==='/brands'?[original,brands[1]] as any:[review] as any);
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path.startsWith('/me/permissions')){
+      const id=new URLSearchParams(path.split('?')[1]).get('brand_id')!;
+      return {...permission('one',id),permissions:canView||id!==brand_id?[{module_id:'P4',application_id,action:'view'}]:[]};
+    }
+    if(path.startsWith('/me/platform-tasks'))return {source:'core_executions',
+      items:section==='home'&&!path.includes('include_counts=true')?[]:[row]};
+    return {items:[]};
+  });
+  render(<MemoryRouter initialEntries={['/workspace/'+section]}><Routes>
+    <Route path="/workspace/:section?" element={<EmployeeWorkspace user={employee}/>}/></Routes></MemoryRouter>);
+}
+
+it.each(registered)('全部品牌 %s 从原任务按本品牌查看授权打开详情，不增加执行权限',async(section,id,application)=>{
+  allBrandReview(section,id,application,true);
+  fireEvent.click(await screen.findByRole('button',{name:'查看详情'}));
+  expect(await screen.findByRole('region',{name:'已过期的复查任务'})).toBeTruthy();
+  expect(screen.queryByText('沿用品牌和应用新建任务')).toBeNull();
+  expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);
+});
+
+it('全部品牌不能借用其他品牌的同名应用授权打开原单',async()=>{
+  allBrandReview('workbench-p4',registered[0][1],registered[0][2],false);
+  fireEvent.click(await screen.findByRole('button',{name:'查看详情'}));
+  await screen.findByText('当前账号无权查看此任务。');
+  expect(screen.queryByRole('region',{name:'已过期的复查任务'})).toBeNull();
+});
 
 it('搜索控件在工作总览等授权核对后可用',async()=>{
   render(page(employee,'home'));

@@ -9,6 +9,7 @@ from typing import Callable
 
 from .auth import CoreEmployeeAuthorizer
 from .price_preview import price_preview
+from .rapido_preview import rapido_preview
 from .sort_preview import sort_preview
 from .validation import PreviewError
 
@@ -16,13 +17,16 @@ from .validation import PreviewError
 BAPE_BRAND = "b3fcfcc319ba669fae2a92780cc62601"
 ANF_BRAND = "e4df136a99874a164cf5910e8f8921c9"
 HCO_BRAND = "ac21743329a6a4f80f7be4438c19c5ef"
+RAPIDO_BRAND = "842552234f8c9496f6c55ba2359ae221"
 PRICE_APP = "p3-bape-price-adjustment"
 SORT_APP = "p3-anf-hco-new-product-sort"
+RAPIDO_APP = "p3-rapido-promotion"
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 PREVIEWS = {
     "bape-price-previews": ({BAPE_BRAND}, PRICE_APP, price_preview),
     "anf-hco-sort-previews": ({ANF_BRAND, HCO_BRAND}, SORT_APP, sort_preview),
+    "rapido-promotion-previews": ({RAPIDO_BRAND}, RAPIDO_APP, rapido_preview),
 }
 
 
@@ -71,6 +75,8 @@ class PreparedPreview:
             "brand_id": self.brand_id, "application_id": self.application_id, "source": "SUPPLIED_SNAPSHOT",
             "writes_performed": 0, **self.handler(request, self.brand_id),
         }
+        if "standard" in result:
+            result["standard_sha256"] = sha256(_json_bytes(result["standard"])).hexdigest()
         result["preview_sha256"] = sha256(_json_bytes(result)).hexdigest()
         return result
 

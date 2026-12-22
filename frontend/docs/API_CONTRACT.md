@@ -4,7 +4,7 @@ title: "Core消费者契约"
 version: V0.1
 status: REVIEW
 created_at: 2026-11-09
-updated_at: 2026-11-12
+updated_at: 2026-12-21
 maintainer: "项目负责人实名待核实"
 applications: ops-portal
 related_adrs: "ADR-019 APPROVED；总体架构以文档中心为准"
@@ -242,6 +242,38 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 
 安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
 本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
+
+RAPIDO 配置工作台在应用 `p3-rapido-promotion` 已启用且有 `view` 权限时，通过同源 POST `/api/p3/v1/brands/{brand_id}/rapido-promotion-previews` 请求常规促销草稿。提交的档期使用北京时间并精确到秒。仅在品牌、应用、规则、商品、草稿状态与本次请求相符且无写入时展示。详见 [P3 契约](../../functions/p3/docs/API_CONTRACT.md)。刷新授权后只允许恢复同一工作范围的输入，不沿用旧预览。
+
+本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入测试程序后，仅在 `127.0.0.1` 且对应应用已启用、标记 `promotion_simulation=true` 并具有 `view` 和 `execute` 时显示模拟操作。P3 预览后确认版本，分别显示版本确认和模拟配置读回结果。P4 的 `p4-rapido-review` 按 `promotion={activity_id}/{version}` 定位本人的确认记录，从列表取回摘要。打开详情只读取标准和已有记录，点击“重新取数并复查”才发起新比对。请求与响应见[本地模拟接口](../../functions/p3/docs/API_CONTRACT.md#rapido-simulation)。
+
+<a id="rapido-standard"></a>
+### RAPIDO 本机标准文件与自动比对
+
+仅在 [本机专用工作台](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)的员工入口使用。应用标记 `promotion_standard=LOCAL` 表示实店只读，`SAMPLE` 表示文件演练。两者与 `promotion_simulation=true` 互斥。实店模式由已授权的 Ego 列表页启动，仅启动时完成授权的浏览器会话可读取业务数据。注销后授权失效。
+
+在 RAPIDO 原配置入口，启用的 `p3-rapido-promotion` 需有 `view` 和 `execute`。进入时读取当前版本，选择文件只预览，操作人员显式确认后核对返回版本和摘要。确认结果不明时先读回当前版本。手工预览不生成确认记录。详见 [P3 文件接口](../../functions/p3/docs/API_CONTRACT.md#rapido-standard)。
+
+P4 沿用已启用且具有 `view` 和 `promotion_observation=true` 的 `p4-rapido-review`。每次打开同源 POST `/api/p4/v1/rapido/promotion-observation`，使用本机会话、匹配的 `Origin` 和 `X-CSRF-Token`，无查询参数，`application/json` 正文固定为 `{}`。单场模式与启动时的双品牌快照比对。
+
+同一入口标记 `promotion_live=true` 时，分别同源 POST `/api/p3/v1/rapido/standard/activities` 和 `/api/p4/v1/rapido/activities`，以空对象获取获准场次。单场操作在 `X-Rapido-Activity` 传所选编号。打开 P4、切换或重新复查时独立取数，页面不传商家数据或确认版本。当前确认版本发生变化或取数失败时不展示旧结果。
+
+多场响应的 `coverage` 表示应参加范围，可为 `RAPIDO`、`RAPIDO_BEANPOLE` 或 `UNCONFIRMED`。商品品牌筛选汇总 `brand_evidence` 不能代替独立定稿。存在比对时另列 `exclusion_check` 和 `brand_check`。部分品牌待核时，已按商品编号和货号逐件核实的越界项仍列入参加品牌差异。选择器沿用该场最近一次有效实况档期，独立版本保留原标准档期。
+
+取数中确认版本改变返回 409 `STANDARD_CHANGED`，按新版重新取数。其他校验冲突返回 409 `STANDARD_CONFLICT`。商家列表连接断开返回 503 `READER_DISCONNECTED`，原连接页重新配对后，仍在等待的复查页发起一次新的同场只读请求。重连通知不携带活动、权限或复查结果。
+
+两种文件模式均在下方报告字段基础上增加 `mode` 和 `comparison`。实店来源为 `MERCHANT_READ_ONLY`，演练来源为 `SAMPLE_READ_ONLY`。没有确认版本时 `comparison=null`。有版本时返回 `record`、设置差异 `differences`、少选 `missing_codes`、多选 `extra_codes`、标准排除但已选 `excluded_selected` 和待核实原因 `issues`。选品明细有缺行或歧义时，`selection_issue` 说明原因，相关数量为 `null`，不据空数组判定货号一致。排除清单尚未独立核验，整场保持 `outcome=UNKNOWN`。
+
+<a id="rapido-observation"></a>
+### RAPIDO 常规促销独立只读报告（本地）
+
+[专用本地工作台](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)与模拟环境分开启动。员工在 `127.0.0.1` 查看 RAPIDO 时，已启用的 P4 应用 `p4-rapido-review` 需有 `view`、标记 `promotion_observation=true` 且未启用模拟。管理员入口不提供报告。
+
+同源 `POST /api/p4/v1/rapido/promotion-observation` 只读本机文件。请求无查询参数，携带员工会话、匹配的 Origin 和 `X-CSRF-Token`，`Content-Type` 为 `application/json`，正文固定为 `{}`。不接收活动、标准、文件路径或商家凭据。服务端核验文件 SHA-256、活动登记、两次详情摘要和查询记录，返回前再次核对会话与查看权限。
+
+成功时仅返回报告，`source=MERCHANT_READ_ONLY`，`outcome=UNKNOWN`。包含采集时间、活动、档期、阶梯、商品范围及数量、品牌名称线索和十项 SOP 对照，不含商品明细。采集时间以 UTC 返回，界面按北京时间显示。仅 `coverage=RAPIDO_BEANPOLE` 表示双品牌共用，`UNCONFIRMED` 表示归属待核实。此模式不读取 P3 文件版本，不返回 `mode` 或 `comparison`，整场待核对。
+
+请求格式错误返回 400，未登录或拒绝访问返回 401 或 403，报告不可用返回 503。报告不完整、请求失败或权限失效时不得展示成功结论。
 
 ### 管理中心只读统计
 

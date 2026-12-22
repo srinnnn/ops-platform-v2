@@ -15,6 +15,7 @@ import PlatformDispatches, {reviewBrandFor} from './PlatformDispatches';
 import WorkflowTemplates, {WorkflowTemplatesHeading} from './WorkflowTemplates';
 import {ApplicationWorkbench, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
 import './employee-workspace.css';
+import {isRapidoPromotion, type PromotionBuffer} from './rapidoPromotionApi';
 
 const tools = [
   {id:'templates', label:'我的工作流', icon:'package', description:'查看与管理工作流模板'},
@@ -27,12 +28,18 @@ const quickActions = [
   {...createAction,description:'立即执行或定时执行'},
   {id:'templates',label:'从模板创建',icon:'package',description:'复用已保存配置'},
 ];
-type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; unavailableReports?:string[]; message?:string; retryable?:boolean};
+type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; unavailableReports?:string[]; message?:string; retryable?:boolean;
+  authorizationRevision?:number; promotion?:{scope:string;buffer:PromotionBuffer}};
+
+async function readAppAccess(user:CoreEmployee, brandId:string, signal:AbortSignal) {
+  const grants=await readBrandAccess(user.employee_id,brandId,user.is_superadmin,signal);
+  const apps=grants.membershipEffective ? grants.apps.filter(app=>app.active)
+    .map(app=>({...app,actions:allowedActions(app,grants.permission)})).filter(app=>app.actions.includes('view')) : [];
+  return {apps,authorizationRevision:grants.permission.authorization_revision};
+}
 
 async function readVisibleApps(user:CoreEmployee, brandId:string, signal:AbortSignal) {
-  const grants=await readBrandAccess(user.employee_id,brandId,user.is_superadmin,signal);
-  return grants.membershipEffective ? grants.apps.filter(app=>app.active)
-    .map(app=>({...app,actions:allowedActions(app,grants.permission)})).filter(app=>app.actions.includes('view')) : [];
+  return (await readAppAccess(user,brandId,signal)).apps;
 }
 
 async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:string, signal:AbortSignal, unavailableReports?:string[]) {
@@ -59,6 +66,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
   const recovery=useContext(MaintenanceContext);
   const [brands,setBrands]=useState<Brand[]>([]);
   const [access,setAccess]=useState<Access|null>(null);
+  const promotion=React.useRef<Access['promotion']>(undefined);
   const [revision,setRevision]=useState(0);
   const [readVersion,setReadVersion]=useState(0);
   useEffect(()=>{
@@ -93,9 +101,9 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
             next={scope:brandId,apps:[],message:brandId?'该品牌不存在或当前账号无权访问。':undefined};
           }
         }else{
-          const apps=await readVisibleApps(user,brandId,signal);
+          const grants=await readAppAccess(user,brandId,signal);
           if(signal.aborted)return false;
-          next={scope:brandId,brand,apps};
+          next={scope:brandId,brand,...grants};
         }
       }catch(error){
         if(signal.aborted || (recovery?.active && !recoverySignal))return false;
@@ -110,6 +118,18 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
       // Stage results during recovery until the session has been rechecked.
       const apply=()=>{
         if(signal.aborted)return;
+        // Station already isolates employee, revision and brand. Keep inputs across suspension only
+        // if the freshly checked grant and application still describe the same workbench.
+        if(workbenchModule==='P3'){
+          const app=next.apps.find(item=>isRapidoPromotion(brandId,item));
+          if(!app || (app.promotion_live && !app.actions.includes('execute')))promotion.current=undefined;
+          else {
+            const scope=JSON.stringify([next.brand?.access_epoch,next.authorizationRevision,app.revision,
+              app.promotion_live,app.promotion_standard,app.promotion_simulation,app.actions.includes('execute')]);
+            if(promotion.current?.scope!==scope)promotion.current={scope,buffer:{}};
+            next.promotion=promotion.current;
+          }
+        }
         setBrands(directory);
         setAccess(next);
         onChecking?.(false);
@@ -188,7 +208,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
       {section==='home' && access && !access.message && <HomePreviews key={'previews:' + brandId} brand={brandId} brands={brands} apps={access.apps}/>}
       {section==='execution-plans' && <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)} planned/>}
       {workbench && (access && !access.message
-        ? <><ApplicationWorkbench brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands}/>
+        ? <><ApplicationWorkbench key={access.promotion?.scope} brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands} promotionBuffer={access.promotion?.buffer}/>
           <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}
             reviewBrands={workbench.module==='P4'?access.workbenchBrands:undefined}/></>
         : !access && <p role="status">正在核对品牌授权…</p>)}

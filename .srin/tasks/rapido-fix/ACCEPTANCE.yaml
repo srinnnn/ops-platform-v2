@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "scope": "rapido-fix",
+  "environment": "LOCAL",
+  "trees": [
+    "backend",
+    "functions",
+    "frontend",
+    "docs"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "docs/PLATFORM.md",
+    "functions/p3/AGENTS.md",
+    "functions/p4/AGENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "BRAND",
+      "title": "保留已核实的越界品牌",
+      "check": "P4 混合已核实越界与未知，或一组超过首屏样本时，保留已逐件匹配的越界货号并标出待核，双品牌共用不误报。范围未确认、证据冲突、缺标准不猜测，不判整场通过。",
+      "expect": {
+        "confirmedOutsideRetained": true,
+        "unverifiedRemainsPending": true,
+        "falseBrandDifferenceOrPass": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "DRAFT",
+      "title": "分别预览和确认",
+      "check": "P3 同名不同场并行预览确认互不影响。另一场无效文件不清空有效预览。同场旧请求不消耗新版预览，不跨会话、不串版、不重复写。",
+      "expect": {
+        "parallelActivitiesIndependent": true,
+        "invalidFileAndLateRequestIsolated": true,
+        "foreignOrDuplicateCommit": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "INPUT",
+      "title": "切标签保留手工输入",
+      "check": "同人同权限同一活动切浏览器标签返回，活动名、档位和指定货号等手工输入保留。换场和撤权不泄漏草稿，不自动确认。",
+      "expect": {
+        "sameScopeRestored": true,
+        "otherScopeVisible": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "READER",
+      "title": "刷新后正确显示连接状态",
+      "check": "隔离模拟列表刷新并重复取数，断开时及时更新状态，拒用旧结果，给出可行恢复方式，重新连接后能取得本次回执。无商家写操作。",
+      "expect": {
+        "disconnectVisible": true,
+        "reconnectedReadReceipted": true,
+        "falseSuccessOrMerchantWrite": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "DATE",
+      "title": "同步已核实的档期",
+      "check": "同一编号重取后选择器与最新已核实的报告一致，标准保留原档期并列出差异。不影响其他场。",
+      "expect": {
+        "selectorMatchesReport": true,
+        "standardDifferencePreserved": true,
+        "otherActivityChanged": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "VERSION",
+      "title": "按标准变更提示重查",
+      "check": "复查期间 P3 确认新版本时拒绝旧结果，明确提示按新版重新取数，与登录和取数错误分开。",
+      "expect": {
+        "newVersionRecoveryVisible": true,
+        "staleResultOrLoginMisdiagnosis": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    }
+  ]
+}

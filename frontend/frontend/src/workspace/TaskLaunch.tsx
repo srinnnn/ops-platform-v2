@@ -16,6 +16,38 @@ import {getPendingValidation,startValidationSubmission,resumeValidationSubmissio
 import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, type RecipientDraft, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
+import {isRapidoPromotion, rapidoBrand, type PromotionBuffer} from './rapidoPromotionApi';
+
+const RapidoPromotion = lazy(() => import('./RapidoPromotion'));
+const RapidoPromotionReview = lazy(() => import('./RapidoPromotionReview'));
+const RapidoObservation = lazy(() => import('./RapidoObservation'));
+
+function legacyPromotion(app:Application) {
+  return app.promotion_live===undefined || app.promotion_live===false;
+}
+
+function promotionSimulation(brand:string,app:Application) {
+  return brand===rapidoBrand && legacyPromotion(app) && app.promotion_simulation===true && app.promotion_standard===undefined && app.active &&
+    app.actions.includes('view') && app.actions.includes('execute') && location.hostname==='127.0.0.1';
+}
+
+function promotionStandard(brand:string,app:Application) {
+  return location.hostname==='127.0.0.1' && isRapidoPromotion(brand,app) && app.actions.includes('execute') &&
+    (app.promotion_simulation===undefined || app.promotion_simulation===false) &&
+    (app.promotion_standard==='LOCAL' || app.promotion_standard==='SAMPLE') ? app.promotion_standard : undefined;
+}
+
+function promotionObservation(brand:string,app:Application) {
+  return location.hostname==='127.0.0.1' && brand===rapidoBrand && app.module_id==='P4' &&
+    app.application_id==='p4-rapido-review' && app.active===true && app.actions.includes('view') &&
+    app.promotion_observation===true && (app.promotion_simulation===undefined || app.promotion_simulation===false) &&
+    (legacyPromotion(app) || app.promotion_live===true) &&
+    ((legacyPromotion(app) && app.promotion_standard===undefined) || app.promotion_standard==='LOCAL' || app.promotion_standard==='SAMPLE');
+}
+
+function livePromotion(app:Application) {
+  return !legacyPromotion(app) && (app.application_id==='p3-rapido-promotion'||app.application_id==='p4-rapido-review');
+}
 
 export const workbenches = ([
   {id:'workbench-p1', module:'P1', title:'数据工作台', eyebrow:'P1 · DATA WORKSPACE', description:'日报采集、数据处理和来源追溯。', createLabel:'创建数据任务', icon:'data'},
@@ -33,8 +65,8 @@ export function taskCreationPath(brand: string, module: string, application = ''
 
 export type WorkbenchBrand = {brand:Brand; apps:Application[]};
 
-export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
-  brand:string; module:string; apps:Application[]; overview?:WorkbenchBrand[];
+export function ApplicationWorkbench({brand, module, apps, overview=[],promotionBuffer}: {
+  brand:string; module:string; apps:Application[]; overview?:WorkbenchBrand[]; promotionBuffer?:PromotionBuffer;
 }) {
   const applications = apps.filter(app => app.module_id === module);
   return <section className="dw-workbench-applications" aria-label="工作台应用">
@@ -49,10 +81,23 @@ export function ApplicationWorkbench({brand, module, apps, overview=[]}: {
       ? <p>当前品牌在此工作台没有可查看的应用。</p>
       : <ul className="dw-app-list">{applications.map(app => <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
-        {app.actions.includes('execute')
+        {isRapidoPromotion(brand,app) && (legacyPromotion(app) || app.promotion_live===true && promotionStandard(brand,app))
+          ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}>
+              <RapidoPromotion key={[app.revision,promotionStandard(brand,app),app.promotion_simulation,app.promotion_live].join('/')}
+                revision={app.revision} buffer={promotionBuffer} simulation={promotionSimulation(brand,app)}
+                standardMode={promotionStandard(brand,app)} live={app.promotion_live===true}/>
+            </Suspense>
+          : module==='P4' && app.application_id==='p4-rapido-review' && promotionSimulation(brand,app)
+          ? <Suspense fallback={<p role="status">正在读取确认版本…</p>}><RapidoPromotionReview key={app.revision}/></Suspense>
+          : app.actions.includes('execute') && !livePromotion(app) && !promotionObservation(brand,app)
           ? <Link className="dw-button" to={taskCreationPath(brand, module, app.application_id)}
             state={{returnSection:'workbench-'+module.toLowerCase(),returnBrandId:brand}} aria-label={`为${app.name}创建任务`}>创建任务</Link>
           : <span>仅可查看</span>}
+        {promotionObservation(brand,app) &&
+          <Suspense fallback={<p role="status">正在打开复查报告…</p>}>
+            <RapidoObservation key={[app.revision,app.promotion_standard,app.promotion_live].join('/')}
+              mode={app.promotion_standard} live={app.promotion_live===true}/>
+          </Suspense>}
       </li>)}</ul>}
   </section>;
 }

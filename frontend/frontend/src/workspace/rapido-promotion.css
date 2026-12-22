@@ -1,0 +1,29 @@
+.rp-promotion {flex:1 0 100%;min-width:0;padding:18px;display:grid;gap:16px;font-size:14px}
+.rp-promotion .rp-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;min-width:0;border:0;margin:0;padding:0}
+.rp-promotion .rp-note {font-size:13px;color:var(--dw-ink-2)}
+.rp-promotion :is(.rp-result,.rp-actions) a {color:var(--dw-link);text-decoration:underline}
+.rp-promotion .rp-deltas {display:grid;gap:6px}
+.rp-promotion .rp-deltas p {display:grid;grid-template-columns:minmax(80px,1fr) 2fr 2fr;gap:8px}
+.rp-promotion .rp-history {display:grid;gap:10px;max-height:18rem;overflow:auto}
+.rp-promotion .rp-history>details {border-top:1px solid var(--dw-line);padding-top:10px}
+.rp-promotion :is(label,fieldset,div,section) {min-width:0}
+.rp-promotion small {overflow-wrap:anywhere}
+.rp-promotion :is(label,.rp-scope) {display:grid;align-content:start;gap:6px;min-width:0}
+.rp-promotion .rp-scope {gap:12px}
+.rp-promotion :is(input,select,textarea) {width:100%;min-width:0;min-height:38px;padding:7px 10px;border-radius:8px;border:1px solid var(--dw-border);color:var(--dw-ink);background:var(--dw-white);font:inherit}
+.rp-promotion textarea {resize:vertical;font-variant-numeric:tabular-nums}
+.rp-promotion :is(input,select,textarea):focus {outline:2px solid var(--dw-link);outline-offset:1px}
+.rp-promotion :is(p,h4) {margin:0}
+.rp-promotion .rp-rules {border-top:1px solid var(--dw-line);padding-top:12px;color:var(--dw-ink-2);font-size:13px}
+.rp-promotion .rp-actions {display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dw-muted)}
+.rp-promotion .rp-actions .dw-button {background:var(--dw-link);color:var(--dw-white);min-height:38px;font-size:14px;border:0}
+.rp-promotion .rp-actions .dw-button:hover:not(:disabled) {background:var(--dw-link-hover);color:var(--dw-white)}
+.rp-promotion [role=alert] {color:var(--dw-red)}
+.rp-promotion [aria-live]:empty {display:none}
+.rp-promotion .rp-result {display:grid;gap:7px;overflow-wrap:anywhere;background:var(--dw-blue-soft);padding:14px;border-radius:8px}
+.rp-promotion summary {cursor:pointer;color:var(--dw-link)}
+.rp-promotion details p {max-height:12rem;overflow:auto}
+@media (max-width:720px) {
+  .rp-promotion {padding:12px}
+  .rp-promotion .rp-fields {grid-template-columns:minmax(0,1fr)}
+}

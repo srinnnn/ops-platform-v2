@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
-import {useAuth} from '../auth/AuthProvider.jsx';
+import {useReviewTaskAccess} from './useReviewTaskAccess';
 import {canLaunchManually} from './reviewStartStatus';
 import {readReviewCollection,type ReviewCollection} from '../api/reviewCollections';
 import {openOperations,getOperation,listOperations,receiptOccupiesGate} from '../api/operations';
@@ -14,7 +14,6 @@ import {CollectionDetail} from './AnfReviewCollectionDetail';
 import {pilotScope,pilotLaunchUrl} from './pilotHandoff';
 import {taskCreationPath} from './TaskLaunch';
 import {brandName,type Application,type Brand} from './catalog';
-import {allowedActions,readBrandAccess,ScopeMismatch} from './brandAccess';
 import {taskTitle,type DispatchRow} from '../api/platformTasks';
 
 async function settingsConfirmed(actor:string,task:ReviewCollection,signal:AbortSignal) {
@@ -72,30 +71,7 @@ async function serverSettingsConfirmed(actor:string,task:ReviewCollection,signal
 }
 
 export default function EmployeeReviewTask({row,brands,apps}:{row:DispatchRow;brands:Brand[];apps:Application[]}) {
-  const {user}=useAuth(),actor=user?.employee_id??'';
-  const brand=brands.find(item=>item.brand_id===row.brand_id);
-  // “全部品牌”未加载单个品牌的应用目录，按任务所属品牌核对当前授权。
-  const admin=user?.is_superadmin;
-  const lookup=actor && typeof admin==='boolean' && !apps.length && brand?.status==='ACTIVE'
-    ?JSON.stringify([actor,user?.revision,admin,row.brand_id,row.application_id,row.task_id,row.execution_id,brand.access_epoch,brand.revision]):undefined;
-  const [access,setAccess]=useState<{lookup:string;brand:Brand;app?:Application;failed?:boolean}>();
-  const checked=lookup && access?.lookup===lookup && access.brand===brand?access:undefined;
-  useEffect(()=>{
-    if(!lookup||!brand||typeof admin!=='boolean'){setAccess(undefined);return;}
-    const controller=new AbortController();
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
-    readBrandAccess(actor,brand.brand_id,admin,signal).then(grants=>{
-      signal.throwIfAborted();
-      const item=grants.membershipEffective && grants.apps.find(value=>value.application_id===row.application_id && value.module_id==='P4' && value.active===true);
-      setAccess({lookup,brand,app:item?{...item,actions:allowedActions(item,grants.permission)}:undefined});
-    }).catch(error=>{
-      if(controller.signal.aborted)return;
-      const denied=error instanceof ScopeMismatch || (error instanceof ApiError && [401,403,404].includes(error.status));
-      setAccess({lookup,brand,failed:!denied});
-    });
-    return ()=>controller.abort();
-  },[lookup,brand,actor,admin,row.application_id]);
-  const app=lookup?checked?.app:apps.find(item=>item.application_id===row.application_id&&item.module_id==='P4');
+  const {actor,user,brand,app,lookup,checking,failed}=useReviewTaskAccess({row,brands,apps});
   const canRead=Boolean(app?.active&&app.actions.includes('view'));
   const canExecute=Boolean(canRead&&app?.actions.includes('execute'));
   const key=JSON.stringify([actor,user?.revision,lookup,row.brand_id,row.application_id,row.task_id,row.execution_id,row.execution_device,app?.revision,app?.actions]);
@@ -127,8 +103,8 @@ export default function EmployeeReviewTask({row,brands,apps}:{row:DispatchRow;br
     void load();document.addEventListener('visibilitychange',visible);
     return()=>{stopped=true;request?.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',visible);};
   },[key,attempt,actor,canRead,canExecute,row.task_id,row.execution_id,row.execution_device,row.brand_id]);
-  if(lookup&&!checked)return <p role="status">正在核对任务所属品牌的查看权限…</p>;
-  if(checked?.failed)return <p role="alert">暂时无法核对品牌权限，请稍后重新打开任务详情。</p>;
+  if(checking)return <p role="status">正在核对任务所属品牌的查看权限…</p>;
+  if(failed)return <p role="alert">暂时无法核对品牌权限，请稍后重新打开任务详情。</p>;
   if(!actor||!canRead)return <p role="alert">当前账号无权查看此品牌的复查任务。</p>;
   const manual=canExecute && current?.task && canLaunchManually(current.task);
   const scope=manual&&current?.launchReady?pilotScope(row.brand_id,row.application_id,row.task_id):null;

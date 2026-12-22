@@ -37,6 +37,21 @@ for (const name of ['index.html', 'styles.css', 'workbench.mjs', 'client.mjs']) 
   dailyFiles.set(name, contents);
 }
 const alternate = 'synthetic-brand';
+const observationFile = process.env.WORKSTATION_RAPIDO_OBSERVATION;
+const standardDir = process.env.WORKSTATION_RAPIDO_STANDARD_DIR;
+if (ensure && (standardDir || observationFile || process.env.WORKSTATION_RAPIDO_CORE_FIXTURE))
+  throw new Error('专用复查服务不能复用通用验收实例。');
+if (standardDir && (observationFile || process.env.WORKSTATION_RAPIDO_CORE_FIXTURE))
+  throw new Error('标准文件比对须单独启动。');
+const standards = standardDir ? await (await import('./rapido-standard.mjs')).startStandards(standardDir) : null;
+const privateReview = standards?.mode==='LOCAL' ? (await import('./rapido-local-session.mjs')).localSession : null;
+if(privateReview && !process.send)throw new Error('请从已授权的本机复查会话启动。');
+if (observationFile && process.env.WORKSTATION_RAPIDO_CORE_FIXTURE)
+  throw new Error('实店只读报告与模拟商城请分别启动。');
+const observation = observationFile ? (await import('./rapido-observation.mjs')).observationHandler(
+  observationFile, process.env.WORKSTATION_RAPIDO_OBSERVATION_SHA256) : null;
+const promotionPreview = process.env.WORKSTATION_RAPIDO_CORE_FIXTURE && !ensure
+  ? (await import('./rapido-preview.mjs')).createPromotionPreview() : null;
 const employee = 'fixture-employee';
 const adminEmployee = 'fixture-admin';
 const brands = [
@@ -45,6 +60,7 @@ const brands = [
   { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 }
 ];
 const configBrands = [
+  ['842552234f8c9496f6c55ba2359ae221','RAPIDO','p3-rapido-promotion','常规促销','rapido-promotion-previews'],
   ['b3fcfcc319ba669fae2a92780cc62601','BAPE','p3-bape-price-adjustment','价格调整预览','bape-price-previews'],
   ['e4df136a99874a164cf5910e8f8921c9','ANF','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
   ['ac21743329a6a4f80f7be4438c19c5ef','HCO','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
@@ -56,6 +72,16 @@ function applications(brand,isAdmin) {
   if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
   if (config) {
     const apps=[entry('P3',config[2],config[3],['view'])];
+    if(config[1]==='RAPIDO' && standards && !isAdmin)
+      return [{...entry('P3',config[2],config[3],['view','execute']),promotion_standard:standards.mode,promotion_live:!!standards.live},
+        {...entry('P4','p4-rapido-review','常规促销',['view']),promotion_observation:true,promotion_standard:standards.mode,promotion_live:!!standards.live}];
+    if(config[1]==='RAPIDO' && observation && !isAdmin)
+      return [...apps,{...entry('P4','p4-rapido-review','常规促销',['view']),promotion_observation:true}];
+    if(config[1]==='RAPIDO' && promotionPreview && !isAdmin) {
+      return [entry('P3',config[2],config[3],['view','execute']),
+        entry('P4','p4-rapido-review','常规促销',['view','execute'])]
+        .map(app=>({...app,promotion_simulation:true}));
+    }
     if(config[1]==='ANF') apps.push(entry('P1','p1-anf-hco-daily-report','ANF 每日报数',isAdmin?['view','dictionary.read']:['view','dictionary.read','execute','file.upload']));
     return apps;
   }
@@ -106,7 +132,9 @@ if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw ne
 const timingSources=[];
 const helpers = ['platform-tasks.mjs','feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
-const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const instance = standards ? 'standards:'+standards.mode : observation ? 'observation:'+process.env.WORKSTATION_RAPIDO_OBSERVATION_SHA256 :
+  promotionPreview ? 'simulation' : 'standard';
+const stamp = createHash('sha256').update(instance).update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
 if (ensure) {
   async function probe(port) {
@@ -136,7 +164,7 @@ else {
   timingSources.push(anf.timingRows, daily.timingRows);
   const csrf = randomUUID();
   startRoleServer(basePort, false, reviews, allTasks, daily, csrf, anf);
-  startRoleServer(basePort + 1, true, reviews, allTasks, daily, csrf, anf);
+  if(!privateReview)startRoleServer(basePort + 1, true, reviews, allTasks, daily, csrf, anf);
 }
 
 function feedbackApplications(brandId, isAdmin) {
@@ -148,9 +176,20 @@ function feedbackApplications(brandId, isAdmin) {
 }
 
 function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
+  const local=privateReview?.(port);
   const grantFile=resolve(dist,'..','automation-'+port+'-grant.json');
   let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
   let signedOut = false;
+  let promotionSession = new Set();
+  let authorizationRevision=1;
+  function revokeSession(){
+    promotionSession=new Set();
+    authorizationRevision++;
+  }
+  const promotionAccess = brandId => ({
+    signedOut, denied, isAdmin, session:promotionSession,
+    apps:brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') ? applications(brandId,isAdmin) : [],
+  });
   const owner=isAdmin?adminEmployee:employee;
   const review=reviewFixture({employee:owner,biore,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
     hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand,isAdmin).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
@@ -164,6 +203,8 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     }
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Security-Policy', `default-src 'self'; frame-src ${origin(basePort)} ${origin(basePort+1)}; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'`);
+    if (local && !local.guard(req,res)) return;
+    if (local && await standards.live?.handleReader(req,res,origin(port))) return;
     if (req.url === '/__fixture/id') return res.end(stamp);
     if (req.url === '/__preview') {
       res.writeHead(200,{'Content-Type':mime['.html']});
@@ -180,6 +221,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         const next=url.searchParams.get('denied')==='yes';
         writeFileSync(grantFile+'.tmp',JSON.stringify({denied:next}),{flush:true});renameSync(grantFile+'.tmp',grantFile);
         denied=next;
+        if (denied) revokeSession();
         signedOut = false;
       }
       return json({ denied, signedOut, isAdmin });
@@ -188,6 +230,15 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
+    if (standards && await standards.handle(req,res,url,json,{
+      getAccess:promotionAccess,csrf,origin:origin(port),
+    })) return;
+    if (observation && await observation(req,res,url,json,{
+      getAccess:promotionAccess,csrf,origin:origin(port),
+    })) return;
+    if (promotionPreview && await promotionPreview.handle(req,res,url,json,{
+      getAccess:promotionAccess,csrf,origin:origin(port),
+    })) return;
     if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
     if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),feedbackApplications,store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
@@ -240,7 +291,10 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       }
       if (signedOut) return json({ error: { code: 'UNAUTHENTICATED' } }, 401);
       if (path === '/api/core/v1/auth/logout' && req.method === 'POST') {
+        local?.close();
+        standards?.live?.close?.();
         signedOut = true;
+        revokeSession();
         return json({ logged_out: true, upstream_revoked: true });
       }
       if (path==='/api/core/v1/automation/my-review-schedules' || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path.startsWith('/api/p4/v2/') || path.startsWith('/api/core/v1/service-task-bindings/') || path.startsWith('/api/core/v1/files/')) {
@@ -257,7 +311,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         const result=platformTasks(reviews.flatMap(r=>r.executions()),url.searchParams,summary,id,
           (brandId,appId)=>!denied && brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') &&
             (!appId || applications(brandId,isAdmin).some(a=>a.application_id===appId && a.active && a.actions.includes('view') &&
-              (appId!==reviewApp || a.actions.includes('execute')))));
+              (appId!==reviewApp || a.actions.includes('execute')))),brands);
         return json(result.body,result.status);
       }
       if (denied) return json({error:{code:'PERMISSION_DENIED'}},403);
@@ -269,7 +323,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         return json(result.body,result.status);
       }
       if (path === '/api/core/v1/applications') return json(page(applications(brand,isAdmin)));
-      if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:1,
+      if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:authorizationRevision,
         permissions:applications(brand,isAdmin).flatMap(app=>app.actions.map(action=>({module_id:app.module_id,application_id:app.application_id,action}))) });
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if(path==='/api/core/v1/admin/execution-timing'){
@@ -308,5 +362,8 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       res.writeHead(404);
       res.end();
     }
-  }).listen(port, '127.0.0.1', () => console.log('Synthetic fixture on http://127.0.0.1:' + port));
+  }).listen(port, '127.0.0.1', () => {
+    console.log('Synthetic fixture on http://127.0.0.1:' + port);
+    if (local) process.send({...local.ready(),reader:standards.live?.key});
+  });
 }

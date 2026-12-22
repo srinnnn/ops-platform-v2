@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "scope": "rapido-platform",
+  "environment": "LOCAL",
+  "trees": [
+    "frontend",
+    "backend",
+    "functions",
+    "docs"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "functions/p3/AGENTS.md",
+    "functions/p4/AGENTS.md",
+    ".srin/tasks/rapido-fix/REQUIREMENTS.md",
+    ".srin/tasks/rapido-multi/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ACCESS",
+      "title": "原入口与员工授权",
+      "check": "从原 P3、P4 进入 RAPIDO 常规促销。正式工作站地址可用，按品牌、店铺、应用、员工分别核验查看和执行。验证撤权、换人、跨品牌及迟到响应，旧草稿和历史不越权，不替任何人开权限。",
+      "expect": {
+        "platformEntry": true,
+        "serverAuthorized": true,
+        "unauthorizedExposure": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "STANDARD",
+      "title": "多场标准及持久历史",
+      "check": "从活动列表选择同名不同编号场次，满减与满件折分别按定稿预览和确认，重开后读回版本、时间和原记录。测试过时或无效输入、双发、并发换版，不串场、不自动确认、不写商家。",
+      "expect": {
+        "durableVersion": true,
+        "separateActivities": true,
+        "staleWrite": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "PICKUP",
+      "title": "本人插件只读接单",
+      "check": "沿用现有员工浏览器插件与工作台，授权后自动领取本人发起的促销读取任务，核实商家主体和指定场次。原优惠券插件按本人设备、原单确认和人工复核规则接单。测试错配、重复、断开与恢复，不借用其他员工或品牌权限，不改商家参数，不采集凭据。",
+      "expect": {
+        "scopedPickup": true,
+        "recovery": true,
+        "merchantWrite": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "COMPARE",
+      "title": "只读比对与原任务追溯",
+      "check": "P4 重新读取并引用最新确认标准，核实档期、开关、优惠档位、参加及排除货号、共用品牌。保留已知差异和未知，缺标准和缺证不判通过。取数中换版阻止过期结果。重读原报告与对应版本，区分任务执行和业务结论，核对审计。",
+      "expect": {
+        "versionBound": true,
+        "historyReadable": true,
+        "falsePass": false
+      },
+      "proof": [
+        "record",
+        "screenshot"
+      ]
+    },
+    {
+      "id": "REGRESSION",
+      "title": "旧流程与交付边界",
+      "check": "保留原商品复查、BAPE、其他品牌、原本机流程、权限和部署隔离。核对插件打包与下载、构建、集成、原入口与窄屏。主控自查和独立审查后由 DeepSeek 明确通过才能合并，候选检查不得冒充上线或实店验证。",
+      "expect": {
+        "existingFlows": true,
+        "candidateVerified": true,
+        "unintendedRelease": false
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ],
+  "reject": []
+}

@@ -13,7 +13,7 @@ export const stages:Record<string,string>={
   CANCELLED:'任务已取消', CANCEL_REQUESTED:'正在停止', BLOCKED:'执行受阻', EXPIRED:'任务已过期',
   ARCHIVE_PENDING:'正在确认归档', UNKNOWN:'结果待确认'
 };
-export type Item={sku_id:string;price_minor:number|null;difference_minor:number|null;status:keyof typeof outcomes;product_id:string};
+export type Item={sku_id:string;specification?:string;price_minor:number|null;difference_minor:number|null;status:keyof typeof outcomes;product_id:string};
 type Channel={status:keyof typeof outcomes;matches:Item[];reasons:string[]};
 export type Row={code:string;name:string;price_minor:number;status:keyof typeof outcomes;channels:Partial<Record<keyof typeof channelNames,Channel>>};
 export type Task={
@@ -52,7 +52,7 @@ export function checkDetail(t:Task,s:Scope,b:Binding){
         Object.keys(row.channels).length===std.channels.length&&Object.entries(row.channels).every(([key,ch])=>
           Object.hasOwn(channelNames,key)&&std.channels.includes(key)&&ch&&Object.hasOwn(outcomes,ch.status)&&
           Array.isArray(ch.reasons)&&Array.isArray(ch.matches)&&ch.matches.every(m=>
-            m && typeof m.sku_id==='string'&&Object.hasOwn(outcomes,m.status)&&
+            m && typeof m.sku_id==='string'&&(m.specification==null||typeof m.specification==='string')&&Object.hasOwn(outcomes,m.status)&&
             [m.price_minor,m.difference_minor].every(n=>n===null||Number.isSafeInteger(n))));
     })) throw Error('核价明细或归档尚未核实，请重新读取原任务。');
 }

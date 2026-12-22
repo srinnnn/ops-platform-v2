@@ -20,14 +20,18 @@ export async function onlineReviewComputers(employee:string,signal:AbortSignal){
 
 const bapeBrand='b3fcfcc319ba669fae2a92780cc62601';
 const bapeApp='p4-bape-price-verification';
+const ritualsBrand='6fda585d42e1e842fcdc26a34888c3be';
+const ritualsApp='rituals-price-audit';
 type ChromeScope={brand_id:string;application_id:string;client:string};
 
 export async function chromeDevices(employee:string,signal:AbortSignal,scope?:ChromeScope){
-  if(scope&&(scope.client!=='chrome'||scope.brand_id!==bapeBrand||scope.application_id!==bapeApp))throw invalid();
-  const query=scope?new URLSearchParams({brand_id:bapeBrand,application_id:bapeApp,client:'chrome'}).toString():'client=chrome';
+  if(scope&&(scope.client!=='chrome'||!(
+    scope.brand_id===bapeBrand&&scope.application_id===bapeApp||
+    scope.brand_id===ritualsBrand&&scope.application_id===ritualsApp)))throw invalid();
+  const query=scope?new URLSearchParams({brand_id:scope.brand_id,application_id:scope.application_id,client:'chrome'}).toString():'client=chrome';
   const devices=await listDevices(employee,signal,'?'+query);
   return devices.filter(item=>item.client==='chrome'&&(!scope||
-    item.ready_brand_ids?.length===1&&item.ready_brand_ids[0]===bapeBrand));
+    item.ready_brand_ids?.length===1&&item.ready_brand_ids[0]===scope.brand_id));
 }
 
 async function listDevices(employee:string,signal:AbortSignal,query:string){

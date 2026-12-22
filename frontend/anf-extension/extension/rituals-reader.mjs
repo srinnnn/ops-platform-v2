@@ -1,0 +1,293 @@
+import {ritualsPage} from './rituals-page.mjs';
+
+const mini='mini_program',wechat='wechat_shop';
+const pages={
+  [mini]:['https://weisas-admin.baozun.com',/^\/newframe\/#\/commodity\/(?:commoditylibrary|price)(?:\?|$)/],
+  [wechat]:['https://store.weixin.qq.com',/^\/shop\/goods\/list(?:[?#]|$)/]
+};
+function fail(code='INVALID'){throw Object.assign(Error(code),{code});}
+const check=ok=>{if(!ok)fail();};
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const validId=id=>typeof id==='string'?/^\d{1,64}$/.test(id):Number.isSafeInteger(id)&&id>=0;
+const name=s=>typeof s==='string'&&s.trim()&&s.length<=1000;
+const price=n=>Number.isSafeInteger(n)&&n>=0&&n<=1e12;
+function unique(rows,key){
+  const found=new Map();
+  for(const row of rows){
+    const id=key(row);
+    check(validId(id)&&!found.has(String(id)));
+    found.set(String(id),row);
+  }
+  return found;
+}
+
+async function bind(browser,channel,expected,guard,tick){
+  const [origin,path]=pages[channel];
+  const grant={origins:[origin+'/*'],permissions:['scripting']};
+  async function permit(){
+    guard();
+    if(!await browser.permissions.contains(grant))fail('PERMISSION');
+    guard();
+  }
+  await permit();
+  const tabs=(await browser.tabs.query({url:origin+'/*'})).filter(tab=>
+    Number.isInteger(tab.id)&&tab.status==='complete'&&!tab.pendingUrl&&
+    tab.url?.startsWith(origin+'/')&&path.test(tab.url.slice(origin.length)));
+  if(!tabs.length)fail('LOGIN');
+  const matches=[];
+  for(const tab of tabs){
+    let documentId;
+    const call=async(action,args={})=>{
+      await tick();
+      await permit();
+      const target={tabId:tab.id,...(documentId?{documentIds:[documentId]}:{frameIds:[0]})};
+      let frames;
+      try{
+        frames=await browser.scripting.executeScript({
+          target,world:channel===mini?'MAIN':'ISOLATED',func:ritualsPage,args:[channel,action,args]
+        });
+      }catch{fail('LOGIN');}
+      await permit();
+      const frame=frames?.[0];
+      if(frames?.length!==1||frame?.frameId!==0||!frame.documentId||
+         documentId&&documentId!==frame.documentId||!frame.result)fail('LOGIN');
+      documentId=frame.documentId;
+      const {data,error}=frame.result;
+      if(error==='ACCESS')throw Object.assign(Error('ACCESS'),{code:'ACCESS',channel,tabId:tab.id,documentId});
+      if(error)fail(['LOGIN','SHOP'].includes(error)?error:'INVALID');
+      check(data);
+      return data;
+    };
+    const initial=await call('identity');
+    const shop=channel===mini?initial.shop:initial.shop?.[0];
+    if(!shop||String(shop.id)!==expected)continue;
+    check(name(shop.name));
+    if(channel===mini)check(validId(shop.id)&&validId(initial.operator)&&shop.status===1);
+    else check(initial.shop.length===1);
+    const verify=async()=>{
+      if(!same(initial,await call('identity')))fail('SHOP');
+    };
+    matches.push({call,shop:initial.shop,operator:initial.operator,verify});
+  }
+  if(!matches.length||new Set(matches.map(m=>m.operator)).size!==1)fail('SHOP');
+  return matches[0];
+}
+
+async function list(source,channel,code){
+  const size=channel===mini?100:20,rows=[], cursors=new Set();
+  let total,cursor;
+  for(let page=1;;page++){
+    const reply=await source.call(code?'prices':'products',{page,code,cursor});
+    total??=reply.total;
+    const count=Math.ceil(total/size);
+    check(Number.isSafeInteger(total)&&total>=0&&total===reply.total&&count<=(channel===mini?300:100)&&
+      Array.isArray(reply.rows)&&reply.rows.length===Math.min(size,total-size*(page-1)));
+    const entry={page,total,rows:reply.rows};
+    if(channel===mini){
+      check(reply.pages===count||!total&&reply.pages===1);
+      entry.pages=reply.pages;
+    }
+    rows.push(entry);
+    if(page>=count)break;
+    if(channel===wechat){
+      cursor=reply.cursor;
+      check(typeof cursor==='string'&&cursor&&!cursors.has(cursor));
+      cursors.add(cursor);
+    }
+  }
+  return rows;
+}
+
+function products(data,channel){
+  const all=unique(data.flatMap(page=>page.rows),p=>p.id);
+  for(const p of all.values()){
+    check(p.sku_ids.length>0&&p.sku_ids.length<=5000&&Number.isInteger(p.status));
+    const ids=unique(p.sku_ids,id=>id);
+    if(channel===mini)check(name(p.code)&&p.status===3);
+    else{
+      check(name(p.name)&&p.quotes.length===ids.size);
+      for(const [id,q] of unique(p.quotes,q=>q.sku_id)){
+        check(ids.has(id)&&name(q.snapshot)&&q.snapshot.length<=200&&price(q.list_price));
+      }
+    }
+  }
+  return all;
+}
+
+// Limit outstanding reads to a small group, preserving the source order.
+async function grouped(items,read){
+  const collected=[];
+  for(let i=0;i<items.length;i+=3){
+    collected.push(...await Promise.all(items.slice(i,i+3).map(read)));
+  }
+  return collected;
+}
+
+async function collect(channel,source,codes){
+  const captured_at=Date.now()/1000;
+  const before=await list(source,channel);
+  const all=products(before,channel);
+  const data={format:'catalogue-source-v1',channel,captured_at,requested_codes:codes,shop_before:source.shop,before};
+  const rows=[],details=[],byProduct=new Map(),hidden=[];
+  const plan={captured_at};
+  function mask(row,key,selected){
+    if(selected){
+      const value=row[key];
+      hidden.push(()=>{row[key]=value;});
+    }
+    row[key]=null;
+  }
+  if(channel===mini){
+    const seen=new Set();
+    const readPrices=()=>grouped(codes,async code=>({code,pages:await list(source,channel,code)}));
+    data.queries=await readPrices();
+    // A price alone can change without any alteration to the catalogue.
+    await source.verify();
+    data.after=await list(source,channel);
+    check(same(before,data.after));
+    check(same(data.queries,await readPrices()));
+    plan.rows=rows;
+    for(const [q,{code,pages}] of data.queries.entries()){
+      for(const [p,page] of pages.entries())for(const [r,row] of page.rows.entries()){
+        check(validId(row.item_id)&&validId(row.sku_id)&&name(row.item_code)&&
+          typeof row.sku_code==='string'&&Number.isInteger(row.sku_status));
+        const match=row.sku_code===code;
+        if(match){
+          const key=row.item_id+':'+row.sku_id,item=all.get(String(row.item_id));
+          check(!seen.has(key)&&name(row.name)&&/^\d+(\.\d{1,2})?$/.test(String(row.store_sale_price)));
+          if(item)check(item.code===row.item_code&&item.sku_ids.some(id=>String(id)===String(row.sku_id)));
+          seen.add(key);
+          rows.push([q,p,r]);
+        }
+        mask(row,'name',match);
+        mask(row,'store_sale_price',match);
+      }
+    }
+  }else{
+    const scope=new Set(codes);
+    data.details=await grouped([...all.values()],async({id,quotes})=>{
+      const records=await source.call('details',{id,quotes:quotes.map(({sku_id,snapshot})=>({sku_id,snapshot}))});
+      return {requested_id:id,rows:records};
+    });
+    plan.details=details;
+    for(const [batch,{requested_id,rows:records}] of data.details.entries()){
+      const pid=String(requested_id),{quotes}=all.get(pid);
+      const declared=unique(quotes,q=>q.sku_id),selected=new Map();
+      check(records.length===declared.size&&unique(records,r=>r.sku_id).size===declared.size);
+      for(const [r,row] of records.entries()){
+        const sku=String(row.sku_id),quote=declared.get(sku);
+        check(validId(row.product_id)&&String(row.product_id)===pid&&quote&&quote.snapshot===row.snapshot&&
+          Number.isInteger(row.status)&&typeof row.sku_code==='string'&&row.sku_code.length<=160);
+        const match=scope.has(row.sku_code.trim());
+        if(match){
+          check(row.detail_price===quote.list_price);
+          const path=[batch,r];
+          details.push(path);
+          selected.set(sku,path);
+        }
+        mask(row,'detail_price',match);
+      }
+      byProduct.set(pid,selected);
+    }
+  }
+  if(channel===wechat){
+    data.after=await list(source,channel);
+    check(same(before,data.after));
+    for(const pass of ['before','after']){
+      plan[pass]=[];
+      for(const [p,page] of data[pass].entries())for(const [i,product] of page.rows.entries()){
+        const selected=byProduct.get(String(product.id));
+        mask(product,'name',selected.size>0);
+        for(const [j,quote] of product.quotes.entries()){
+          const link=selected.get(String(quote.sku_id));
+          if(link)plan[pass].push([p,i,j,...link]);
+          mask(quote,'list_price',!!link);
+        }
+      }
+    }
+  }
+  await source.verify();
+  data.shop_after=source.shop;
+  return {data,plan,hidden};
+}
+
+// Nothing outside the original source protocol, even if a site returns more.
+const allowed=new Set(('channel format requested_codes captured_at shop_before shop_after id name status '+
+  'before after page total pages rows code sku_ids queries item_id item_code sku_id sku_code sku_status '+
+  'store_sale_price quotes snapshot list_price details requested_id product_id detail_price').split(' '));
+function validateKeys(value){
+  if(Array.isArray(value))value.forEach(validateKeys);
+  else if(value&&typeof value==='object'){
+    for(const [key,child] of Object.entries(value)){
+      check(allowed.has(key));
+      validateKeys(child);
+    }
+  }
+}
+
+export async function readRituals({browser,task,checkpoint,signal}){
+  const {task_id,standard_sha256,confirmation_sha256,execution_id,channel_shops:shops,codes}=structuredClone(task);
+  check(typeof checkpoint==='function'&&typeof task_id==='string'&&/^[a-f0-9]{32}$/.test(task_id)&&
+    [standard_sha256,confirmation_sha256].every(s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s))&&
+    name(execution_id)&&typeof shops?.[mini]==='string'&&/^\d{1,64}$/.test(shops[mini])&&
+    Object.keys(shops).length===2&&typeof shops[wechat]==='string'&&/^wx[a-f0-9]{16}$/.test(shops[wechat])&&
+    Array.isArray(codes)&&codes.length>0&&codes.length<=1000&&
+    codes.every(c=>typeof c==='string'&&/^\d{6,12}$/.test(c))&&new Set(codes).size===codes.length);
+  const channels=[mini,wechat],start=Date.now();
+  let disposed=false,used=false,last=0,pending,renewal;
+  const dispose=()=>{disposed=true;pending=null;};
+  const guard=()=>{
+    if(signal?.aborted)fail('LOGIN');
+    check(!disposed&&Date.now()-start<=600000&&task.task_id===task_id&&task.standard_sha256===standard_sha256&&
+      task.confirmation_sha256===confirmation_sha256&&task.execution_id===execution_id&&same(task.codes,codes)&&
+      same(task.channel_shops,shops));
+  };
+  const tick=async(force=false)=>{
+    guard();
+    if(!renewal&&(force||Date.now()-last>=5000)){
+      renewal=Promise.resolve().then(()=>checkpoint()).then(()=>{last=Date.now();renewal=null;});
+    }
+    if(renewal)await renewal;
+    guard();
+  };
+  try{
+    await tick(true);
+    const sources=await Promise.all(channels.map(channel=>bind(browser,channel,shops[channel],guard,tick)));
+    await tick(true);
+    pending=await Promise.all(channels.map((channel,i)=>collect(channel,sources[i],codes)));
+    const verify=async()=>{
+      await tick(true);
+      await Promise.all(sources.map(source=>source.verify()));
+      guard();
+    };
+    await verify();
+    const captures=()=>pending.map(entry=>entry.data);
+    validateKeys(captures());
+    const index={format:'rituals-source-index-v1',task_id,standard_sha256,captures:structuredClone(captures())};
+    check(new TextEncoder().encode(JSON.stringify(index)).length<=10*1024*1024);
+    async function select(fields){
+      check(!used);
+      used=true;
+      try{
+        guard();
+        check(fields&&Object.keys(fields).length===2);
+        for(const [i,channel] of channels.entries()){
+          const requested=fields[channel],plan=pending[i].plan;
+          check(requested&&Object.keys(requested).length===Object.keys(plan).length&&
+            Object.keys(plan).every(key=>same(plan[key],requested[key])));
+        }
+        await verify();
+        for(const entry of pending)for(const restore of entry.hidden)restore();
+        const body={task_id,standard_sha256,captures:captures()};
+        validateKeys(body.captures);
+        check(new TextEncoder().encode(JSON.stringify(body)).length<=10*1024*1024);
+        await verify();
+        return body;
+      }finally{dispose();}
+    }
+    return {index,select,dispose};
+  }catch(error){
+    dispose();
+    throw error;
+  }
+}

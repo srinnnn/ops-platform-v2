@@ -19,6 +19,7 @@ FILES = {
     "product-query.js", "async-verify.js", "review.js", "source.js",
     "merchant-context.mjs", "merchant-popup.mjs", "merchant-access.mjs", "merchant-visible.mjs",
     "weisas-price.mjs", "columbia-list.mjs", "coupon-task.mjs", "rapido-coupon.mjs",
+    "rituals-page.mjs", "rituals-reader.mjs", "rituals-task.mjs",
     "bape-page.mjs", "bape-task.mjs", "catalog-receipt.mjs", "catalog-history.mjs", "catalog-archive.mjs",
 }
 # Keep historical and synthetic tests reproducible without shipping a second

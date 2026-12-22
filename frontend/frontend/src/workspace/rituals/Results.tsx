@@ -20,15 +20,18 @@ function rowsFor(row:Row){
     if(!ch)return [];
     const note=explain(ch.reasons);
     return (ch.matches.length?ch.matches:[null]).map(m=>({
-      channel:channelNames[key],sku:m?.sku_id??'—',product:m?.product_id??'—',price:money(m?.price_minor??null),
+      channel:channelNames[key],spec:m?.specification?.trim()||'待核对',sku:m?.sku_id??'—',product:m?.product_id??'—',price:money(m?.price_minor??null),
       delta:money(m?.difference_minor??null),status:m?.status??ch.status,note
     }));
   });
 }
-export function priceTable(rows:Row[]){
-  const table=[['款号','商品名称','标准价（元）','渠道','商品编号','规格编号','售价（元）','差额（元）','核验结论','待处理原因']];
+function standardSpecs(task:Task){
+  return new Map(task.parameters?.rows?.map(r=>[r.code,r.specification?.trim()||'待核对']));
+}
+export function priceTable(rows:Row[],specs=new Map<string,string>()){
+  const table=[['款号','商品名称','标准价（元）','渠道','商品编号','规格编号','售价（元）','差额（元）','核验结论','待处理原因','标准规格','渠道规格']];
   for(const row of rows)for(const line of rowsFor(row))table.push([row.code,row.name,money(row.price_minor),
-    line.channel,line.product,line.sku,line.price,line.delta,outcomes[line.status],line.note]);
+    line.channel,line.product,line.sku,line.price,line.delta,outcomes[line.status],line.note,specs.get(row.code)||'待核对',line.spec]);
   return '\ufeff'+table.map((cols,i)=>cols.map((value,j)=>{
     const safe=i>0&&![2,6,7].includes(j)&&(/^[\s\uFEFF]*[=+@-]/u.test(value)||/^[\t\r\n]/.test(value)||/^0\d+$/.test(value))?"'"+value:value;
     return '"'+safe.replaceAll('"','""')+'"';
@@ -37,6 +40,7 @@ export function priceTable(rows:Row[]){
 
 export default function Results({task,download,onDenied}:{task:Task;download:boolean;onDenied:(e:unknown)=>void}){
   const {rows,status}=task.result!;
+  const specs=standardSpecs(task);
   const attention=rows.filter(r=>r.status!=='PASS');
   const [onlyIssues,filter]=useState(attention.length>0);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -61,7 +65,7 @@ export default function Results({task,download,onDenied}:{task:Task;download:boo
         JSON.stringify(data.result,canonical)!==JSON.stringify(task.result,canonical))throw Error('原件与当前核价结果不符，请重新打开任务。');
       c.signal.throwIfAborted();
       const link=document.createElement('a');
-      link.href=URL.createObjectURL(new Blob([priceTable(rows)],{type:'text/csv;charset=utf-8'}));
+      link.href=URL.createObjectURL(new Blob([priceTable(rows,specs)],{type:'text/csv;charset=utf-8'}));
       link.download='Rituals-核价明细-'+task.task_id.slice(-8)+'.csv';link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     }catch(e){if(!c.signal.aborted){onDenied(e);setError(messageOf(e));}}
@@ -78,11 +82,11 @@ export default function Results({task,download,onDenied}:{task:Task;download:boo
       <button aria-pressed={!onlyIssues} onClick={()=>filter(false)}>全部商品 <span>{rows.length}</span></button>
     </div>}
     {(onlyIssues?attention:rows).map(row=><details key={row.code} open={onlyIssues||rows.length===1}>
-      <summary><strong>{row.name}</strong> · {row.code} · 标准价 ¥{money(row.price_minor)} <b data-tone={row.status}>{outcomes[row.status]}</b></summary>
+      <summary><strong>{row.name}</strong> · {row.code} · 标准规格 {specs.get(row.code)||'待核对'} · 标准价 ¥{money(row.price_minor)} <b data-tone={row.status}>{outcomes[row.status]}</b></summary>
       {rowsFor(row).map((line,i)=><div className="ra-quote" key={i}>
-        <div><strong>{line.channel}</strong><small>商品 {line.product} · SKU {line.sku}</small></div>
+        <div><strong>{line.channel}</strong><small>商品 {line.product} · 规格编号 {line.sku}</small><small>渠道规格 {line.spec}</small></div>
         <div>售价 {line.price==='待核对'?line.price:'¥'+line.price}<small>差额 {line.delta==='待核对'?line.delta:line.delta+' 元'}</small></div>
-        <div><b data-tone={line.status}>{outcomes[line.status]}</b>
+        <div><b data-tone={line.status}>{line.status==='PASS'?'售价一致':outcomes[line.status]}</b>
           {line.note&&<small>{line.note}</small>}
           {line.status==='FAIL'&&<small>请核对后台基础销售价</small>}</div>
       </div>)}

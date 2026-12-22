@@ -3,6 +3,7 @@ import {collectRapido,coversFrozenCoupons} from './rapido-coupon.mjs';
 
 const host = 'https://rscsiyu-sit.baozun.com';
 const core = '/api/core/v1/automation/';
+import {ritualsScope,ritualsSites,ritualsTask} from './rituals-task.mjs';
 import {bapeSite} from './bape-page.mjs';
 import {bapeTask,bapeScope} from './bape-task.mjs';
 const couponScope = {brand_id:'842552234f8c9496f6c55ba2359ae221',application_id:'p4-rapido-review'};
@@ -42,9 +43,11 @@ async function send(path, body, token, signal, extra={}) {
     const expired=response.status===410 && code==='REVIEW_SESSION_APPROVAL_EXPIRED';
     const stale=response.status===409 && code==='REVISION_CONFLICT';
     const denied=response.status===403 && ['PERMISSION_DENIED','BRAND_DISABLED','BRAND_NOT_ENABLED'].includes(code);
+    const ritualsRecovery=response.status===409 && path.includes('/rituals/tasks/') &&
+      ['RITUALS_CAPTURE_NOT_RECEIVED','REVIEW_ALREADY_STARTED'].includes(result?.detail) ? result.detail : undefined;
     const terminal=expired && ['unclaimed','available','binding_id','execution_id','task_id'].some(k=>Object.hasOwn(result,k))
       ? result : undefined;
-    throw Object.assign(Error('UNCONFIRMED'),{status:response.status,expired,stale,denied,terminal,
+    throw Object.assign(Error('UNCONFIRMED'),{status:response.status,expired,stale,denied,terminal,ritualsRecovery,
       captureRejected:response.status===422 && path.endsWith('/bape-result') &&
         result?.detail==='BAPE_CAPTURE_INVALID',
       retryCapture:response.status===409 && path.endsWith('/bape-result') &&
@@ -91,14 +94,18 @@ async function stopProof(issued,expected,localRun,now,noExport=false) {
 
 // The encrypted registration journal contains only the current task and its
 // original idempotency inputs. A suspended worker never reruns a merchant read.
-export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, deferRead=false, collect=collectRapido, request=send, enableBape=false, onlyBrand, openMerchant, onBape}) {
-  const canBape=enableBape && await browser.permissions.contains(bapeSite);
-  const canCoupon=await browser.permissions.contains(merchant);
-  const capabilities={...(canBape?{chrome_bape_price:true}:{}),...(canCoupon?{chrome_rapido_coupon:true}:{})};
-  const pickup=job?.task_id?(job.bape?'bape':'rapido'):onlyBrand;
+export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, deferRead=false, collect=collectRapido, request=send, enableBape=false, onlyBrand, openMerchant, onBape, readRituals}) {
+  const rituals=onlyBrand==='rituals';
+  valid(!job?.task_id || Boolean(job.rituals)===rituals);
+  const canRituals=rituals && await browser.permissions.contains(ritualsSites);
+  if(rituals&&!canRituals&&!job?.assignment)return;
+  const canBape=!rituals && enableBape && await browser.permissions.contains(bapeSite);
+  const canCoupon=!rituals && await browser.permissions.contains(merchant);
+  const capabilities=rituals?{chrome_rituals_price:true}:{...(canBape?{chrome_bape_price:true}:{}),...(canCoupon?{chrome_rapido_coupon:true}:{})};
+  const pickup=rituals?'rituals':job?.task_id?(job.bape?'bape':'rapido'):onlyBrand;
   if(!job?.task_id && (pickup==='bape'&&!canBape||pickup==='rapido'&&!canCoupon))return;
-  let scope=job?.bape?bapeScope:couponScope;
-  const allowed=()=>job?.bape ? enableBape && browser.permissions.contains(bapeSite)
+  let scope=rituals?ritualsScope:job?.bape?bapeScope:couponScope;
+  const allowed=()=>rituals?browser.permissions.contains(ritualsSites):job?.bape ? enableBape && browser.permissions.contains(bapeSite)
     :job?.task_id?browser.permissions.contains(merchant):canBape||canCoupon;
   const device=core+'resources/'+binding.resource_id+'/review-starts';
   const owner={employee_id:binding.employee_id,binding_id:binding.device_bearer.split('.')[1],
@@ -157,7 +164,7 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
       if(error.status===410 && error.expired && error.terminal)return unclaimed(error.terminal);
       // A previous challenge may have an outstanding offer. Keep it even
       // when a subsequent poll is denied. Never discard a redeem or claim.
-      if(fresh && job.phase==='poll' && !signal.aborted && error.denied===true)return 'rapidoDenied';
+      if(fresh && job.phase==='poll' && !signal.aborted && error.denied===true)return rituals?'ritualsDenied':'rapidoDenied';
       // Only an explicit pre-claim expiry can rotate this challenge.
       return renewOffer(error);
     }
@@ -179,12 +186,13 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     if(job.phase==='poll'){
       if(offer.available===false) return persist(null);
       const bape=offer.chrome_bape_price===true;
-      valid(!pickup||pickup===(bape?'bape':'rapido'));
-      valid(bape ? canBape && !offer.chrome_rapido_coupon : canCoupon);
-      scope=bape?bapeScope:couponScope;
+      valid((offer.chrome_rituals_price===true)===rituals);
+      valid(!pickup||pickup===(rituals?'rituals':bape?'bape':'rapido'));
+      valid(rituals ? !bape&&!offer.chrome_rapido_coupon : bape ? canBape && !offer.chrome_rapido_coupon : canCoupon);
+      scope=rituals?ritualsScope:bape?bapeScope:couponScope;
       match(offer,{...scope,available:true});
       valid(id(offer.task_id)&&id(offer.execution_id));
-      await save({phase:'redeem',...(bape?{bape:true}:{}),task_id:offer.task_id,execution_id:offer.execution_id});
+      await save({phase:'redeem',...(rituals?{rituals:true}:{}),...(bape?{bape:true}:{}),task_id:offer.task_id,execution_id:offer.execution_id});
     } else if(offer.available!==false){
       match(offer,{...scope,available:true,task_id:job.task_id,execution_id:job.execution_id});
     }
@@ -214,22 +222,23 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   // closure as soon as the wait event is recorded, even before session expiry.
   const awaitingClosure=job.bape && job.waitingRevision &&
     ['unconfirmed','changed','rejected'].includes(job.phase);
-  if(job.bape && job.assignment && Number.isSafeInteger(job.expires) && job.expires>0 &&
+  if((job.bape||rituals) && job.assignment && Number.isSafeInteger(job.expires) && job.expires>0 &&
       (job.expires<=now() || awaitingClosure)){
-    valid(enableBape && autoResource(resource.resource_id));
+    valid((rituals||enableBape) && autoResource(resource.resource_id));
     match(job.assignment,{...execution,message_type:'EXECUTION_ASSIGNMENT',source_application:'ops-p4-review'});
     signal.throwIfAborted();
     const code_challenge=b64(new Uint8Array(await digest(job.verifier)));
     let receipt;
     try {
-      receipt=await request(device,{chrome_bape_status:true,code_challenge,task_id:job.task_id,
+      receipt=await request(device,{...(rituals?{chrome_rituals_status:true}:{chrome_bape_status:true}),code_challenge,task_id:job.task_id,
         execution_id:job.execution_id},bearer,signal);
     } catch(error) {
       if(awaitingClosure && error.status===409 && job.expires>now())return;
       throw error;
     }
-    match(receipt,{...execution,chrome_bape_price:true,binding_id:owner.binding_id,
+    match(receipt,{...execution,...(rituals?{chrome_rituals_price:true}:{chrome_bape_price:true}),binding_id:owner.binding_id,
       resource_generation:owner.binding_generation,closure_state:'RECEIVED',lease_current:false});
+    if(rituals)valid(receipt.status==='EXECUTION_COMPLETED'&&receipt.error_code===null);
     const failed=receipt.status==='FAILED';
     const rejected=failed && receipt.error_code==='BAPE_EXPORT_REJECTED';
     valid(failed ? rejected ? Boolean(job.rejection)&&!job.noExport :
@@ -282,9 +291,9 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   let renewal=0;
   async function checkpoint(){
     signal.throwIfAborted();
-    valid(job.expires>now()&&await allowed());
+    valid(job.expires>now()&&(rituals||await allowed()));
     const check=await run(executionPath+'/lease-checks',{...lease,...task});
-    match(check,{...execution,...lease,...owner,...(job.bape?{chrome_bape_price:true}:{chrome_rapido_coupon:true}),execution_target:'EMPLOYEE_AGENT'});
+    match(check,{...execution,...lease,...owner,...(rituals?{chrome_rituals_price:true}:job.bape?{chrome_bape_price:true}:{chrome_rapido_coupon:true}),execution_target:'EMPLOYEE_AGENT'});
     if(now()>=renewal){
       await heartbeat();
       valid(Number.isSafeInteger(check.execution_revision)&&check.execution_revision>0);
@@ -311,6 +320,8 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     if(final)valid(reply.closure_state==='RECEIVED'&&reply.lease_current===false);
     else valid(reply.lease_current===true);
   }
+  if(rituals)return ritualsTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,
+    save,persist,now,signal,canonical,read:readRituals});
   if(job.bape)return bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,
     save,persist,now,signal,canonical,openMerchant});
   async function reportLoginWait(){

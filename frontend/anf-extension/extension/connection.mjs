@@ -35,7 +35,7 @@ class Waiting extends Error {}
 
 // Only the service worker receives credentials. Popup messages carry actions,
 // never URLs, request bodies, arbitrary headers or returned device identities.
-export function connection({ coupon, enableBape=false, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
+export function connection({ coupon, enableBape=false, enableRituals=false, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
   gate = { readers: new Set(), changing: false } }) {
   let activeJob, access, last, employee, queue = Promise.resolve(), offset = 0;
   const ownerOf=record=>record?.binding?.employee_id ?? record?.approver;
@@ -103,7 +103,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     const freeze=async()=>{
       access=last=undefined;
       const mode=record.mode==='active'
-        ? (record.job || record.bapeJob || record.polling ? 'pauseUnconfirmed' : 'paused') : record.mode;
+        ? (record.job || record.bapeJob || record.ritualsJob || record.polling ? 'pauseUnconfirmed' : 'paused') : record.mode;
       if(!record.switched || record.mode!==mode){
         gate.detach?.();
         gate.notify?.();
@@ -116,10 +116,10 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       if(hidden(record))return switched();
       // The popup has one detail line. Keep the status, brand and suffix
       // together, prioritising actions that need the operator.
-      const tasks=[record?.job,record?.bapeJob].filter(Boolean);
+      const tasks=[record?.job,record?.bapeJob,record?.ritualsJob].filter(Boolean);
       const job=(last?.failed&&record?.[last.failed]) ?? tasks.find(item=>item.phase==='login') ??
         tasks.find(item=>item.phase==='review') ?? tasks.find(item=>item.task_id) ?? tasks[0];
-      const denied=record?.rapidoDenied||record?.bapeDenied;
+      const denied=record?.rapidoDenied||record?.bapeDenied||record?.ritualsDenied;
       return { state,
       // Portal identifies a registration by binding_id. Resource IDs are distinct.
       deviceTail:(registration.exec(record?.binding?.device_bearer) ??
@@ -128,7 +128,9 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       started:record?.mode==='active'?job?.started:undefined,
       reviewed: record?.mode==='active' && job?.phase==='review' ? job.reviewed : undefined,
       ...(record?.mode==='active' && (job ? job.bape || job===record.bapeJob : !denied && record.doneBape)?{bape:true}:{}),
-      coupon: record?.mode==='active' ? job?.phase ?? (denied?'rapidoDenied':record.done) : undefined,
+      ...(record?.mode==='active' && (job ? job.rituals || job===record.ritualsJob :
+        denied ? record.ritualsDenied : record.doneRituals)?{rituals:true}:{}),
+      coupon: record?.mode==='active' ? (job?.deniedPage?(job.deniedPage.channel==='mini_program'?'mallAccess':'access'):job?.phase ?? (denied?'rapidoDenied':record.done)) : undefined,
       mode: record?.mode ?? 'empty', name: record?.name,
       pending: record?.redeemPending === true, scheduled: registration.test(record?.binding?.device_bearer),
       expires: record?.binding?.expires_at, heartbeat: last?.heartbeat, handle: record?.handle };
@@ -222,7 +224,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if(record.mode==='pauseUnconfirmed' && !['pause','revoke'].includes(action))return view(record.mode);
     if (action === 'pause' && ['active','pauseUnconfirmed'].includes(record.mode)) {
       // Stop locally even if the server does not acknowledge the pause.
-      const confirm=Boolean(coupon && (record.polling || record.job || record.bapeJob));
+      const confirm=Boolean(coupon && (record.polling || record.job || record.bapeJob || record.ritualsJob));
       await disable(confirm?'pauseUnconfirmed':'paused');
       if (confirm) {
         try {
@@ -315,6 +317,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
         const combined=enableBape && record.job?.phase==='poll' && !record.job.task_id && !record.rapidoPoll;
         const split=enableBape && !combined;
         const lanes=split?['rapido','bape']:[undefined];
+        if(enableRituals)lanes.push('rituals');
         const running=new Map(), failures=new Set(), wasPolling=record.polling;
         const readerBusy=Symbol();
         // Both independent steps write to one encrypted snapshot. Merge at
@@ -326,16 +329,18 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
           return saved;
         };
         function advance(onlyBrand,renewing){
-          const bape=onlyBrand==='bape',field=bape?'bapeJob':'job',denial=bape?'bapeDenied':'rapidoDenied';
+          const bape=onlyBrand==='bape',rituals=onlyBrand==='rituals';
+          const field=rituals?'ritualsJob':bape?'bapeJob':'job';
+          const denial=rituals?'ritualsDenied':bape?'bapeDenied':'rapidoDenied';
           const job=record[field], denied=record[denial]&&!job;
           const checkOnly=action==='check' && denied && heart.state==='READY';
           if(running.has(field)||controller.signal.aborted||hidden(record)||stopping.has(record.handle)||
             serverNow()>=timestamp(binding.expires_at)||renewing&&!job?.assignment||
             !checkOnly&&(action!=='tick'||denied||!job&&heart.state!=='READY')||
-            !bape&&gate.readers.size&&!job?.closed&&job?.phase!=='login')return;
-          if(!split)gate.changing=!job?.closed&&!gate.readers.size;
+            !rituals&&!bape&&gate.readers.size&&!job?.closed&&job?.phase!=='login')return;
+          if(!split&&!rituals)gate.changing=!job?.closed&&!gate.readers.size;
           const persist=next=>change(()=>{
-            if(split&&next?.task_id)valid(Boolean(next.bape)===bape);
+            if(next?.task_id)valid(Boolean(next.rituals)===rituals&&(!split||Boolean(next.bape)===bape));
             // Slow empty polls must not hold up Pioneer. If an activity
             // started during the poll, defer Rapido before any page opens.
             if(onlyBrand==='rapido'&&next?.phase==='reading'){
@@ -345,23 +350,23 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
             if(onlyBrand==='rapido'&&next?.closed)gate.changing=false;
             return {[field]:next,[denial]:false,polling:true,
               ...(onlyBrand==='rapido'?{rapidoPoll:next?.phase==='poll'}:{}),
-              ...(next?.task_id?{done:undefined,doneBape:Boolean(next.bape)}:{})};
+              ...(next?.task_id?{done:undefined,doneBape:Boolean(next.bape),doneRituals:rituals}:{})};
           });
           async function step(){
-            if(split&&job?.task_id)valid(Boolean(job.bape)===bape);
+            if(job?.task_id)valid(Boolean(job.rituals)===rituals&&(!split||Boolean(job.bape)===bape));
             const result=await coupon({binding,bearer,job,now:serverNow,signal:controller.signal,checkOnly,
               deferRead:gate.readers.size>0 && job?.phase==='login',onlyBrand,
-              onBape:()=>{if(!split)gate.changing=false;},persist});
-            if(result==='rapidoDenied'){
+              onBape:()=>{if(!split&&!rituals)gate.changing=false;},persist});
+            if(result==='rapidoDenied'||result==='ritualsDenied'){
               await change(()=>{
                 const probe=record[field];
                 valid(heart.state==='READY'&&!job&&probe?.phase==='poll'&&!probe.task_id&&
                   !probe.execution_id&&!probe.claim&&!controller.signal.aborted);
-                return {[field]:undefined,[denial]:true,...(!split?{polling:wasPolling}:{})};
+                return {[field]:undefined,[denial]:true,...(!split&&!rituals?{polling:wasPolling}:{})};
               });
             }
             if(['completed','unclaimed','noExport','exportRejected'].includes(result))
-              await change(()=>({done:result,doneBape:split?bape:record.doneBape}));
+              await change(()=>({done:result,doneBape:rituals?false:split?bape:record.doneBape,doneRituals:rituals}));
           }
           failures.delete(field);
           const task=step().catch(async error=>{
@@ -373,7 +378,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
               await change(()=>({[field]:{...record[field],phase:'uncertain'}})).catch(()=>{});
           }).finally(()=>{
             running.delete(field);
-            if(!bape)gate.changing=false;
+            if(!bape&&!rituals)gate.changing=false;
           });
           running.set(field,task);
         }

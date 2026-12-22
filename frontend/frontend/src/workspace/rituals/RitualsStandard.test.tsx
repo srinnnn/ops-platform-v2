@@ -13,6 +13,7 @@ it('submits the original PDF and operator decisions with the same key after a lo
   const candidate={candidate_id:'6fda585d42e1e842fcdc26a34888c3be',code:'00981234',suggested_name:'Sample',suggested_specification:'100ml',
     suggested_price_minor:1990,reasons:[],regions:[region]};
   const fetched=vi.fn(async(path:string,init:RequestInit)=>{
+    if(path.includes('/me/device-bindings?'))return Response.json({items:[]});
     if(path.includes('my-review-resources?'))return Response.json({portable_review_available:true});
     if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'sit-rituals-review',label:'合成店铺'}]});
     if(path.includes('/tasks?'))return Response.json({items:[]});

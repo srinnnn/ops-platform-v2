@@ -1,8 +1,8 @@
 import release from '../downloads/chromeRelease.json';
 
-// BAPE adds a registration capability. The AF/HCO page protocol is unchanged.
+// BAPE and Rituals use separate device capabilities. The AF/HCO page protocol is unchanged.
 export function supportsActivityPlugin(version: unknown) {
-  return version === '0.2.4' || version === '0.2.5';
+  return version === '0.2.4' || version === '0.2.5' || version === '0.2.6';
 }
 import {assertAnfScope, type AnfScope} from './anfReview';
 

@@ -36,7 +36,13 @@ function show(view,changed=false) {
     window.dispatchEvent(new window.Event('workstation-device-changed'));
   }
   [byId('title').textContent, byId('detail').textContent] = copy[view.state];
-  const phase = (view.bape && ({
+  const phase = (view.rituals && ({
+    redeem:'正在核对本次新品核价授权。',catalog:'正在核对小程序和微信小店的商品及规格。',
+    mallAccess:'小程序商城拒绝了插件读取，核价已暂停。请联系管理员核实读取权限后重新打开商品列表。',
+    access:'微信小店拒绝了插件读取，核价已暂停。无需重复扫码，请联系管理员核实读取权限后重新打开商品列表。',
+    login:'请核对两个网站的插件授权，登录原店铺并保留小程序商城、微信小店商品列表页。核实后自动继续。',
+    review:'正在核实中台核价报告和归档。',blocked:'商品或店铺信息不完整，请在原任务核对进度。'
+  })[view.coupon]) || (view.bape && ({
     redeem:'正在确认本单授权。',catalog:'正在核对商品和规格总数。',registering:'正在登记本次全量导出。',
     login:'请用原账号登录 BAPE 智慧商城，保持商品库或销售价页面打开。核对店铺后将继续。',
     expiredIntent:'导出确认已超时，正在核实原单是否已结束。',changed:'商品、价格或规格已变动，不能确认全量结果。请核对原任务。',unconfirmed:'没有收到明确的导出回执。请核对原导出记录，切勿重复导出。',
@@ -53,10 +59,10 @@ function show(view,changed=false) {
     upload:'正在核实原采集回执，未确认前请勿重新提交。',review:'请在工作站的原任务中逐张复核优惠券并保存意见。',
     proof:'正在核实归档与采集停止回执。',finish:'正在确认本次任务已结束。',completed:'上一单已取得完成及释放回执。'
   }[view.coupon];
-  byId('login').hidden = Boolean(view.bape) || view.coupon!=='login' || view.state!=='connected';
+  byId('login').hidden = Boolean(view.bape || view.rituals) || view.coupon!=='login' || view.state!=='connected';
   const running = view.state==='connected' && Boolean(phase);
   if(running){
-    byId('title').textContent=view.bape?'BAPE · 价格核验':({
+    byId('title').textContent=view.rituals?'Rituals · 新品核价':view.bape?'BAPE · 价格核验':({
       unclaimed:'Rapido · 上一单未领取',rapidoDenied:'BAPE 或 Rapido 接单未获授权',login:'Rapido · 等待本人登录',review:'Rapido · 待人工复核',completed:'Rapido · 已释放店铺',
       uncertain:'Rapido · 采集待核实',proof:'Rapido · 正在核实归档',finish:'Rapido · 正在收尾'
     })[view.coupon]??'Rapido · 优惠券采集';

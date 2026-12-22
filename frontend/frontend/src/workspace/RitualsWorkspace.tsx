@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {coreRequest} from '../api/core';
 import {pilotLaunchUrl,pilotScope} from './pilotHandoff';
 import {platformTasksChanged} from '../api/platformTasks';
+import {attachBrowser,checkBrowser,findBrowser,startStatus,type BrowserChoice} from './rituals/browser';
 import RitualsStandard from './rituals/RitualsStandard';
 import Results from './rituals/Results';
 import {canStart, checkDetail, digest, messageOf, outcomes, phase, request, ritualsApp, scoped, stages, taskId, terminal,
@@ -36,6 +37,9 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
   const [generation,newBatch]=useState(0);
   const allowed=actions.includes('execute')&&actions.includes('file.upload');
   const [launch,setLaunch]=useState<'checking'|'available'|'unavailable'>('checking');
+  const [browser,setBrowser]=useState<BrowserChoice|null>(null);
+  const [browserError,setBrowserError]=useState('');
+  const [byPlugin,usingPlugin]=useState(false);
   const [capabilityCheck,verify]=useState(0);
   const [shops,setShops]=useState<Shop[]>([]),[shop,setShop]=useState('');
   const [history,setHistory]=useState<Task[]>(),[revision,refresh]=useState(0);
@@ -51,16 +55,31 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
   const denied=useRef(onDenied);denied.current=onDenied;
   const scope={employee,brandId};
   const checkDevice=!suspended&&allowed&&task&&!task.result&&(canStart(task)||phase(task)==='QUEUED')?task.task_id:'';
+  const prepared=Boolean(task&&canStart(task));
   useEffect(()=>{
-    setLaunch('checking');
-    if(!checkDevice)return;
+    setLaunch('checking');setBrowser(null);setBrowserError('');
+    if(!checkDevice||!task)return;
     const c=new AbortController();
-    coreRequest<{portable_review_available:boolean}>('/automation/my-review-resources'+query,{signal:AbortSignal.any([c.signal,AbortSignal.timeout(10000)])})
-      .then(value=>{if(!c.signal.aborted)setLaunch(value?.portable_review_available===true?'available':'unavailable');})
-      .catch(e=>{if(!c.signal.aborted){denied.current(e);setLaunch('unavailable');}});
+    const signal=AbortSignal.any([c.signal,AbortSignal.timeout(12000)]);
+    async function available(row:Task){
+      if(prepared){
+        const choice=await findBrowser({employee,brandId},row,signal);
+        if(choice){
+          if(!c.signal.aborted){setBrowser(choice);setLaunch('available');}
+          return;
+        }
+      }
+      const value=await coreRequest<{portable_review_available:boolean}>('/automation/my-review-resources'+query,{signal});
+      if(!c.signal.aborted)setLaunch(value?.portable_review_available===true?'available':'unavailable');
+    }
+    available(task).catch(e=>{
+      if(c.signal.aborted)return;
+      denied.current(e);setLaunch('unavailable');setBrowserError(messageOf(e));
+    });
     return ()=>c.abort();
-  },[query,checkDevice,capabilityCheck]);
+  },[query,employee,brandId,checkDevice,prepared,capabilityCheck]);
   const storageKey='ops-portal:rituals:'+JSON.stringify([employee,brandId,binding?.id]);
+  const routeKey=storageKey+':browser';
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
@@ -79,7 +98,7 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
   },[employee,brandId,query,revision,openTask,cursor]);
   function choose(b?:Binding){
     pending.current?.abort();pending.current=null;setBusy(false);setViewing(false);setSource(undefined);
-    setTask(undefined);select(b);setError('');setPreviewError('');uncertain(false);pause(false);setNeedsResume(false);
+    setTask(undefined);setBrowser(null);usingPlugin(false);setLaunch('checking');select(b);setError('');setPreviewError('');uncertain(false);pause(false);setNeedsResume(false);
     if(!b){setCursor(0);refresh(n=>n+1);}
   }
   useEffect(()=>{if(binding&&!openTask)heading.current?.focus();},[binding,openTask]);
@@ -97,6 +116,21 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
         const notApplied=row.execution_rejection?.outcome==='NOT_APPLIED';
         const waiting=!row.execution_id&&!terminal(row)&&!notApplied&&
           (!!row.dispatch_issued_at||sessionStorage.getItem(storageKey)==='pending');
+        const intent=sessionStorage.getItem(routeKey);
+        if(terminal(row)||notApplied)sessionStorage.removeItem(routeKey);
+        if(row.execution_id&&phase(row)==='QUEUED'&&allowed){
+          if(intent){
+            usingPlugin(true);
+            await attachBrowser({employee,brandId},row,JSON.parse(intent),c.signal);
+          }else{
+            const status=await startStatus(row,c.signal);
+            if(c.signal.aborted)return;
+            usingPlugin(status.chrome_rituals_price===true&&status.start_status!=='MANUAL');
+          }
+        }else if(row.execution_id&&!terminal(row)){
+          if(intent)usingPlugin(true);
+        }
+        if(c.signal.aborted)return;
         if(row.execution_id||terminal(row)||notApplied)sessionStorage.removeItem(storageKey);
         setTask(row);setError('');uncertain(waiting);failures=0;
         setNeedsResume(!waiting&&!row.execution_id&&!row.result&&!row.dispatch_issued_at&&
@@ -113,7 +147,7 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
     };
     pause(false);void poll();
     return ()=>{c.abort();clearTimeout(timer);};
-  },[binding,employee,brandId,busy,tick,storageKey,suspended]);
+  },[binding,employee,brandId,busy,tick,storageKey,routeKey,allowed,suspended]);
   async function submit(row:Task,resume=false){
     if(suspended||!binding||pending.current||!write||unknown||(!resume&&(!canStart(row)||launch!=='available')))return;
     const c=new AbortController();pending.current=c;setBusy(true);setError('');
@@ -125,6 +159,11 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
           throw Error('恢复的核价标准与原任务不符，请核对原件。');
       }else{
         if(sessionStorage.getItem(storageKey)==='pending'){uncertain(true);return;}
+        if(browser){
+          await checkBrowser(scope,row,browser,c.signal);
+          c.signal.throwIfAborted();
+          sessionStorage.setItem(routeKey,JSON.stringify(browser));usingPlugin(true);
+        }
         sessionStorage.setItem(storageKey,'pending');
         const receipt=await request('tasks/'+row.task_id+'/dispatch',c.signal,undefined,undefined,'POST');
         if(c.signal.aborted)return;
@@ -134,10 +173,12 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
         setTask(receipt);select({...binding,execution:receipt.execution_id});
         window.dispatchEvent(new Event(platformTasksChanged));
         const link=pilotScope(brandId,ritualsApp,row.task_id);
-        if(!halted.current&&link&&phase(receipt)==='QUEUED'&&!receipt.result)window.location.assign(pilotLaunchUrl(link));
+        if(!browser&&!halted.current&&link&&phase(receipt)==='QUEUED'&&!receipt.result)window.location.assign(pilotLaunchUrl(link));
       }
     }catch(e){
-      if(!c.signal.aborted){denied.current(e);if(!resume)uncertain(true);setPreviewError(resume?messageOf(e):'');}
+      if(!c.signal.aborted){denied.current(e);const pendingDispatch=!resume&&sessionStorage.getItem(storageKey)==='pending';
+        uncertain(pendingDispatch);setPreviewError(pendingDispatch?'':messageOf(e));
+        if(!resume&&!pendingDispatch)verify(n=>n+1);}
     }finally{if(!c.signal.aborted){pending.current=null;setBusy(false);}}
   }
   async function original(id:string,pin:string,page:number){
@@ -155,7 +196,15 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
     .filter(([pin,numbers])=>digest.test(pin)&&Array.isArray(numbers)&&numbers.every(n=>Number.isSafeInteger(n)&&n>0)):[];
   const selectedShop=shops.find(item=>item.shop_id===shop);
   const current=unknown?'UNKNOWN':task?phase(task):'';
-  const link=allowed&&launch==='available'&&task?.execution_id&&current==='QUEUED'&&!task.result?
+  const browserHint:Record<string,string>={
+    PREPARED:'请在同一浏览器登录小程序商城和微信小店，保留两个商品列表页。插件会在后台读取商品，不会修改售价。',
+    QUEUED:'请保持中台和两个商品列表页打开，浏览器接单后会自动开始。',
+    WAITING_FOR_USER:'请查看插件提示，核对原店铺、登录和网站读取权限。恢复后会继续原任务。',
+    AUTH_EXPIRED:'请在原浏览器重新登录两个渠道，核实店铺后将继续原任务。',
+    FAILED:'采集未完成，请在原任务查看原因。',BLOCKED:'请核对浏览器插件连接和店铺授权。'
+  };
+  const plugin=Boolean(browser)||byPlugin;
+  const link=!plugin&&allowed&&launch==='available'&&task?.execution_id&&current==='QUEUED'&&!task.result?
     pilotScope(brandId,ritualsApp,task.task_id):null;
   return <section className="rituals-workspace" aria-label="双渠道价格核验">
     <div className="ra-head"><h2 tabIndex={-1} ref={heading}>Rituals 新品核价</h2>
@@ -188,10 +237,11 @@ function Workspace({brandId,employee,actions,onDenied,openTask,expectedExecution
       {!task&&!error&&<p role="status">正在核对原任务…</p>}
       {task&&<><h3>{taskName(task)}</h3>
         {!task.result&&<div className="ra-stage">
-          <strong role="status">{busy?'正在核实提交结果…':unknown?'结果待确认':statusText(task)}</strong>
-          <p>{hint[current]??(terminal(task)?'请查看任务记录。':'请保留原任务，系统会自动核对进度。')}</p>
-          {checkDevice&&launch==='checking'&&<p role="status">正在核对员工端授权…</p>}
-          {checkDevice&&launch==='unavailable'&&<p role="alert">暂时无法启动员工端。请核对员工端连接和品牌授权，已确认的标准会保留。 <button className="quiet" onClick={()=>verify(n=>n+1)}>重新核对</button></p>}
+          <strong role="status">{busy?'正在核实提交结果…':unknown?'结果待确认':plugin&&current==='QUEUED'?'等待浏览器接单':plugin&&current==='CLAIMED'?'浏览器已接单':statusText(task)}</strong>
+          {browser&&prepared&&<p>采集浏览器 · {browser.device_name}</p>}
+          <p>{(plugin?browserHint[current]:undefined)??hint[current]??(terminal(task)?'请查看任务记录。':'请保留原任务，系统会自动核对进度。')}</p>
+          {checkDevice&&!byPlugin&&launch==='checking'&&<p role="status">正在核对采集授权…</p>}
+          {checkDevice&&!byPlugin&&launch==='unavailable'&&<p role="alert">{browserError||'未找到可接单的浏览器或员工端。请核对插件连接、两个商家网站的授权和品牌权限。已确认的标准会保留。'} <button className="quiet" onClick={()=>verify(n=>n+1)}>重新核对</button></p>}
           {link&&<a className="ra-launch" href={pilotLaunchUrl(link)}>打开员工端继续核价</a>}
           {write&&!unknown&&canStart(task)&&launch==='available'&&<button disabled={busy||viewing} onClick={()=>submit(task)}>开始双渠道核价</button>}
           {write&&needsResume&&<button disabled={busy||viewing} onClick={()=>submit(task,true)}>恢复原任务并核对标准</button>}

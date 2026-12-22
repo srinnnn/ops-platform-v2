@@ -15,6 +15,7 @@ it.each([true,false])('recovers only the selected Rituals task and standard afte
   const row={task_id:id,tool:'rituals',operation:'price',brand_id:'6fda585d42e1e842fcdc26a34888c3be',application_id:ritualsApp,employee_id:'employee',shop_id:'sit-rituals-review',
     state:'AWAITING_ORIGINAL',standard_sha256:digest,file_archive:{inputs:{state:'VERIFIED'}},parameters:{rows:[{code:'123456'}]}};
   const fetcher=vi.fn(async(path:string)=>{
+    if(path.includes('/me/device-bindings?'))return Response.json({items:[]});
     if(path.includes('my-review-resources?'))return Response.json({portable_review_available:true});
     if(path.includes('pilot-shops?'))return Response.json({items:[{shop_id:'sit-rituals-review',label:'合成店铺'}]});
     if(path.includes('tasks?'))return Response.json({items:[row]});

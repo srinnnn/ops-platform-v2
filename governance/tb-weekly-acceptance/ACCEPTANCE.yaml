@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "scope": "tb-channel-weekly",
+  "environment": "SIT",
+  "trees": [
+    "backend",
+    "frontend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "docs/design/youshu/main.jsx"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ENTRY",
+      "title": "从员工工作站选周",
+      "check": "沿用员工工作站的品牌选择和 P1 数据报表，在已授权 TB 应用进入渠道周报。只选完整周，默认北京时间最近结束的周日到周六，清楚显示相距 52 周的对比日期。拒绝未结束周、无效起始日，核对跨年与第 53 周。保留原有导航、统一插件和桌面、窄屏与主题体验。",
+      "expect": {
+        "existing_entry": true,
+        "date_pair": true,
+        "invalid_rejected": true,
+        "duplicate_entry": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "SOURCE",
+      "title": "两份明细和两段日期",
+      "check": "从本人已登录的腾讯有数读取指定 TB 项目下的二级渠道明细表和引流渠道明细表。核对账号范围、筛选、两期日期、字段身份、总行数与各页，拒绝缺页、重复、错来源、跨品牌、错期次、错表头。仅传任务需要的明细和核验信息，不转交登录凭据。",
+      "expect": {
+        "scope_verified": true,
+        "complete_pages": true,
+        "four_slots": true,
+        "accept_wrong_source": false,
+        "login_data_sent": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "EXCEL",
+      "title": "四份原格式工作簿",
+      "check": "从同一任务下载两期各 UV、PAID，按样表保留列序、明细、汇总和原生数据透视表。逐份核对来源和单元格，并在副本修改明细再刷新验证汇总联动，静态结果不通过。",
+      "expect": {
+        "four_workbooks": true,
+        "detail_matches": true,
+        "refresh_works": true,
+        "static_summary": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "TOTAL",
+      "title": "字典与统计口径",
+      "check": "按来源位置和已核列关联有数字典。UV 按一级渠道、PAID 按渠道描述前缀匹配周报渠道。核对朋友圈、订阅号、品专及未命中，保留未知、空白和零的区别。分组加总成交金额、UV、成交订单数，逐项核对四份样本及独立复算，不用下单数或全店去重数替换。",
+      "expect": {
+        "dictionary_bound": true,
+        "detail_totals": true,
+        "blank_preserved": true,
+        "wrong_metric": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "RULES",
+      "title": "品牌规则试算与发布",
+      "check": "只在 TB 周报范围试算、确认发布、读回和查看历史。核对重复请求和冲突，规则与来源版本固定到原任务，试算、变更或其他品牌不能改写历史和公共字典。",
+      "expect": {
+        "preview_isolated": true,
+        "version_bound": true,
+        "publish_once": true,
+        "history_changed": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "ACCESS",
+      "title": "授权与历史下载",
+      "check": "以有权限和无权限身份分别核对入口、任务、试算、发布、历史、下载和切换品牌后的旧请求。服务端校验员工、品牌、应用及操作，拒绝越权，保护其他员工与品牌。任务、文件、耗时和审计可追溯。",
+      "expect": {
+        "authorized_path": true,
+        "access_rejected": true,
+        "tracked": true,
+        "cross_scope": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "RECOVER",
+      "title": "中断恢复与原功能回归",
+      "check": "验证登录中断与恢复续办，网络中断后先核回执，保留已完成步骤。空数据、缺件、失败和结果待确认均不报完成。沿用原下载和插件，验证既有品牌、字典与历史业务隔离，候选与上海 SIT 同版本从入口重新验证。",
+      "expect": {
+        "resumed_once": true,
+        "honest_status": true,
+        "regression_checked": true,
+        "false_success": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    }
+  ]
+}

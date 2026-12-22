@@ -1,5 +1,7 @@
 # OPS PLATFORM V2.0 · 品牌运营中台
 
+[BAPE 店铺 22 核价](frontend/anf-extension/README.md)沿用原创建任务入口。确认后由浏览器插件采集全部商品和规格，中台核价，不修改价格。当前为源码候选，尚未发布或实店验收。
+
 飞书关联与五品牌任务提醒已在独立分支本地开发，尚未上线。接入条件见 [Core 开发说明](backend/docs/DEVELOPMENT.md#feishu-notifications)。
 
 为员工提供统一的数字工作站，为超级管理员提供员工、品牌、应用及权限的统一管理入口。

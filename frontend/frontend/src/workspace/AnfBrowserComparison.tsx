@@ -1,4 +1,4 @@
-import release from '../downloads/chromeRelease.json';
+import {supportsActivityPlugin} from '../api/anfPreflight';
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {ApiError} from '../api/core';
 import {clearAnfWorkbookPreparation, type AnfPreview, type AnfScope} from '../api/anfReview';
@@ -33,7 +33,7 @@ async function exchange(signal: AbortSignal, job?: Job): Promise<boolean> {
     function receive(event: MessageEvent) {
       const m = event.data;
       if (event.source !== window || event.origin !== origin || m?.requestId !== id) return;
-      if (!job && m.type === 'OPS_ANF_READY_V2') finish(m.version === release.version);
+      if (!job && m.type === 'OPS_ANF_READY_V2') finish(supportsActivityPlugin(m.version));
       if (job && m.type === 'OPS_ANF_JOB_ACK_V2' && typeof m.ok === 'boolean') finish(m.ok);
     }
     window.addEventListener('message', receive);

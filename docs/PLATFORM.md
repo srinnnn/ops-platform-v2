@@ -48,7 +48,7 @@ flowchart TD
   D -->|需要本机登录态| B["业务平台浏览器"]
   B -->|采集结果| D
   D -->|按契约交接| F
-  W <-->|AF/HCO 接单与回传| X["员工数字工作站 Chrome 插件"]
+  W <-->|AF/HCO 与 BAPE 店 22 接单及回传| X["员工数字工作站 Chrome 插件"]
   X <-->|在已有先锋工作台只读查询| B
   W <-->|按本人权限提交与读取复查结果| F
   D -->|执行回报| R
@@ -74,6 +74,7 @@ flowchart TD
 | Core | 统一管理员工、品牌、权限、任务生命周期、排期与派发、文件授权、操作回执和审计。通用状态与品牌业务结论分开保存和核对 | [Core 契约](../backend/docs/API_CONTRACT.md) · [数据库](../backend/docs/DATABASE.md) |
 | Functions 与业务模块 | 各域持有自己的业务模型、校验、计算与结果语义。按契约使用公共能力，不能直接修改 Core 权限表 | [业务契约](../functions/docs/API_CONTRACT.md) · [数据边界](DATABASE.md) |
 | Windows 员工机 | 本人设备绑定、连接、获准的本机执行与回传。中台身份与业务网站登录态分开，业务登录态保留在本机 | [客户端说明](../employee-agent/README.md) |
+| BAPE 店 22 价格核验 | 本人确认后，浏览器插件采集全部商品和规格，P4 核对清单与原表、计算差异并归档。登录信息保留在浏览器内，历史任务仍从原任务查看，不修改价格 | [插件说明](../frontend/anf-extension/README.md) · [核价契约](../functions/docs/API_CONTRACT.md) |
 | AF/HCO 活动复查插件 | 复用现有中台和先锋页面，不新增执行页。插件经中台页面领取任务、上报进度与证据，先锋登录信息留在浏览器。P4 按原表预览重算差异和活动交集，沿用原准备任务保存记录 | [插件说明](../frontend/anf-extension/README.md) · [查询范围](../frontend/anf-extension/PIONEER_API.md) |
 
 追踪一项工作时，先确定员工、品牌、应用与操作，再关联任务、各次执行、输入和结果文件、回执与审计。数据库结构按[迁移规则](../governance/zh-CN/migration.md)逐步升级。仓库只保留脱敏说明和证据引用。
@@ -149,6 +150,8 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 ## English overview
 
 One employee workspace serves authorized brands and applications. Superadmins manage access and trace operations. Deliver one complete workflow first, then reuse proven capabilities for the next brand. Keep infrastructure proportional to measured needs.
+
+For BAPE shop 22, new price checks use the registered browser to collect all products and variants after explicit approval. P4 verifies the inventory and compares prices without changing them. Existing tasks retain their original execution path.
 
 P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Authorized collection can use a bound Windows device or, for AF/HCO activity reviews, a Chrome extension that uses existing Portal and Pioneer tabs. P4 computes the review results. Server-side processing can run independently or complete a hybrid flow.
 

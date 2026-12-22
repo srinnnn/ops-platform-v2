@@ -37,14 +37,14 @@ def validate_parameters(params):
     return {"mapping": mapping.model_dump(exclude_none=True)}
 
 
-def validate_result(task, details):
+def validate_result(task, details, *, max_bytes=10 * 1024 * 1024):
     counts = ("matched_skus", "different_skus", "compared_skus", "issues", "input_rows")
     expected = {"source_sha256", "output_sha256", "output_size", "verification_result", *counts}
     if not isinstance(details, dict) or set(details) != expected:
         raise ValueError("BAPE_INVALID_RESULT")
     if (details["source_sha256"] != task["standard_sha256"]
             or not re.fullmatch(r"[a-f0-9]{64}", str(details["output_sha256"]))
-            or type(details["output_size"]) is not int or not 0 < details["output_size"] <= 10 * 1024 * 1024):
+            or type(details["output_size"]) is not int or not 0 < details["output_size"] <= max_bytes):
         raise ValueError("BAPE_INVALID_RESULT_BINDING")
     if any(type(details[k]) is not int or details[k] < 0 for k in counts):
         raise ValueError("BAPE_INVALID_COUNTS")

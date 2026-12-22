@@ -18,7 +18,7 @@
   gap: 12px;
   margin: 12px 0;
 }
-.pilot-workspace .bape-mapping .fields label[hidden],
+.pilot-workspace .bape-mapping #wb-mapping label[hidden],
 .pilot-workspace .bape-mapping .table-wrap[hidden] { display: none; }
 .pilot-workspace .bape-mapping select { text-overflow: ellipsis; min-width: 0; }
 .pilot-workspace .bape-mapping #wb-mapping label.wb-check:not([hidden]) {

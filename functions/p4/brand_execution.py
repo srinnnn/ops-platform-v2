@@ -9,6 +9,7 @@ import httpx
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
+from .chrome_bape import EXPORT_REJECTED, REJECTION
 from .pilot_state import CorePilotState
 
 OFFLINE = frozenset({'legacy', 'direct', 'membership', 'fixed-price', 'fixed-price-custom'})
@@ -77,21 +78,40 @@ class ReviewExecutions:
             value = self.devices(task).read_execution(request, task)
         return self.checked(task, value) if value is not None else None
 
-    def project(self, request, task):
+    def project(self, request, task, *, summary=False):
         if task['tool'] == 'rituals':
             from .rituals_enrollment import employee_view
             return employee_view(self, request, task)
-        result = self.ws.public(task)
+        catalog = task['tool'] == 'bape' and task.get('export_confirmed') is True
+        result = dict(task) if summary else self.ws.public(task)
+        rejected = catalog and task.get("failure_reason") == EXPORT_REJECTED
+        if rejected:
+            # P4 records the proof before Core signs off. A lost reply is not a final receipt.
+            result.pop("failure_reason", None)
+            result["state"] = "UNKNOWN"
+        if catalog:
+            # Employee projections stay separate from leased readback and the stored Core facts.
+            archive = result['file_archive']
+            result['file_archive'] = {**archive, 'output': {'state': archive['output']['state'], 'files': []}}
+            for key in ('result', 'review_result', 'review_outcome', 'result_receipt'):
+                result.pop(key, None)
+            if result['state'] in ('COMPLETED', 'INCOMPLETE'):
+                result['state'] = 'UNKNOWN'
+            if summary and not task.get('dispatch_issued_at'):
+                return result
         attempt = task.get('_execution_submission')
-        if attempt is None and task.get('execution_id'):
+        if not catalog and attempt is None and task.get('execution_id'):
             return result  # Historical tasks retain their original representation.
         try:
             value = self.read(request, task)
         except (HTTPException, httpx.HTTPError):
-            if attempt is not None:
+            if attempt is not None or catalog and task.get('execution_id'):
                 result['state'] = 'UNKNOWN'
             return result
         if value is None:
+            if catalog and (summary or task.get('execution_id') or task.get('result_receipt')):
+                result['state'] = 'UNKNOWN'
+                return result
             code = 'NOT_SUBMITTED' if attempt is None else attempt.get('rejection_code') if attempt.get('attempted') is False else None
             if code == 'NOT_SUBMITTED' or code in REJECTIONS:
                 if self.ws.state.snapshot(task)['inputs']['state'] != 'VERIFIED' or task.get('review_started'):
@@ -119,12 +139,39 @@ class ReviewExecutions:
                 raise HTTPException(503, 'SCHEDULE_RECEIPT_MISMATCH')
             result.update(schedule_id=schedule_id, schedule_status=value['dispatch_state'])
         state = value['dispatch_state']
+        if rejected:
+            reason = value.get("bape_rejection_reason")
+            if (state == "FAILED" and task.get("state") == "FAILED"
+                    and task.get("execution_id") == value["execution_id"]
+                    and value.get("closure_state") == "RECEIVED" and value.get("error_code") == EXPORT_REJECTED
+                    and "result_ref" in value and value["result_ref"] is None
+                    and reason in ("INVENTORY_CHANGED", "CAPTURE_REJECTED")
+                    and (summary or (task.get(REJECTION) or {}).get("reason") == reason)):
+                result.update(state="FAILED", failure_reason=EXPORT_REJECTED, bape_rejection_reason=reason)
+            return result
         if task['tool'] == 'bape' and state == 'RUNNING':
             if task.get('no_export_proof'):
                 state = 'UNKNOWN'
             elif task.get('state') in ('WAITING_FOR_USER', 'AUTH_EXPIRED', 'UNKNOWN'):
                 state = task['state']
         result['state'] = {'EXECUTION_COMPLETED': 'COMPLETED', 'OUTCOME_UNKNOWN': 'UNKNOWN'}.get(state, state)
+        if catalog:
+            from .rituals_enrollment import confirmed_result
+            if state == 'EXECUTION_COMPLETED':
+                if (not task.get('dispatch_issued_at') or
+                        not confirmed_result({**task, 'file_archive': archive}, value, summary=summary)):
+                    result['state'] = 'UNKNOWN'
+                    return result
+                result.update(state='COMPLETED' if task['review_result']['complete'] else 'INCOMPLETE',
+                              review_outcome=task['review_outcome'], file_archive=archive)
+                if not summary:
+                    result.update(result=task['result'], review_result=task['review_result'],
+                                  result_receipt=task['result_receipt'])
+            elif state in ('CLAIMED', 'RUNNING', 'UPLOAD_PENDING', 'VALIDATING'):
+                if task.get('result_receipt'):
+                    result['state'] = 'VALIDATING' if archive['state'] == 'VERIFIED' else 'ARCHIVE_PENDING'
+                elif state in ('CLAIMED', 'RUNNING') and task['state'] in ('WAITING_FOR_USER', 'AUTH_EXPIRED'):
+                    result['state'] = task['state']
         return result
 
     def submit(self, request, task, due=None):

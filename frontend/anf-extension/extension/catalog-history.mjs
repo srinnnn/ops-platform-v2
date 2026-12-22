@@ -103,14 +103,15 @@ function scoped(history,shop,operator,after){
   return rows;
 }
 
-export function catalogBaseline(history,shop,operator,now){
-  return scoped(history,shop,operator,now-2000).map(row=>row.id);
+export function catalogBaseline(history,shop,operator,now,skew=2000){
+  return scoped(history,shop,operator,now-skew).map(row=>row.id);
 }
 
 export function catalogRecord(history,intent,contract,bound){
   const start=Date.parse(intent.submitted_after);
   const baseline=new Set(intent.baseline_ids);
-  const matches=scoped(history,intent.store_id,intent.operator_id,start-2000)
+  const bape=intent.brand_code==='BAPE' && intent.store_id==='22' && intent.contract_version==='BAPE_STORE22_V1';
+  const matches=scoped(history,intent.store_id,intent.operator_id,start-(bape?5000:2000))
     .filter(row=>!baseline.has(row.id) && row.ms<=start+contract.windowSeconds*1000);
   check(matches.length<=1,'AMBIGUOUS');
   const [record]=matches;
@@ -125,8 +126,9 @@ export function catalogRecord(history,intent,contract,bound){
   const row={id,createTime:created,state:'pending'};
   if(status!=='3')return row;
   check(item.successCount===intent.expected_products && item.failureCount===0,'INCOMPLETE');
-  if(item.filePath==null || item.filePath==='')return row;
-  check(nonempty(item.filePath) && typeof item.fileName==='string' &&
+  if(bape ? item.fileResult!==true : item.filePath==null||item.filePath==='')return row;
+  check(bape||nonempty(item.filePath),'INCOMPLETE');
+  check(typeof item.fileName==='string' &&
     /^[^<>:"/\\|?*\p{C}]{1,200}\.zip$/iu.test(item.fileName),'INCOMPLETE');
   return {...row,state:'ready',fileName:item.fileName};
 }

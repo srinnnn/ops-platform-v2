@@ -3,17 +3,17 @@ const copy = {
   pollUnconfirmed: ['接单状态待确认', '设备已连接，暂时无法确认新任务。请在工作站查看原申请。'],
   taskUnconfirmed: ['任务状态待核对', '已保留原任务，请在工作站核对执行记录。切勿重复发起。'],
   pauseUnconfirmed: ['已暂停本机连接', '工作站未确认停止接单，请核实原任务和登记状态。'],
-  empty: ['Rapido 优惠券接单', '登记本机后，还需在中台逐单确认接收。AF 和 HCO 复查无需登记设备。'],
+  empty: ['浏览器接单', '在中台逐单确认 BAPE 核价或 Rapido 优惠券任务。AF 和 HCO 复查无需登记设备。'],
   approving: ['等待本人确认', '请在工作站勾选同意并确认设备。确认后会自动连接。'],
   active: ['正在核实设备', '已保存登记，等待下一次连接检查。'],
-  connected: ['设备已连接', '暂停连接只停收 Rapido 优惠券任务。AF 和 HCO 任务请在中台取消。'],
+  connected: ['设备已连接', '暂停连接后不再接收 BAPE 和 Rapido 任务。AF 和 HCO 任务请在中台取消。'],
   reading: ['正在核对活动商品', '请等本次核对结束，或在发起核对的页面停止后再更换登记。'],
   uncertain: ['登记结果待确认', '正在核实原申请，请勿重复登记。'],
   cleared: ['已清除本机记录', '未请求撤销服务端登记。更换使用人前，请先退出工作站、Pioneer 和商家后台账号。'],
   clearing: ['服务端已解除登记', '本机记录或商家网站权限尚未清除，请继续清除后再连接。'],
   clearFailed: ['本机记录未清除', '请检查本机存储是否可用，再重试清除。'],
   upgrade: ['设备登记需要更新', '已停止在此浏览器接收旧版任务。请到中台核实原任务，完成后解除旧登记并重新连接。'],
-  paused: ['已暂停本机连接', '已停止接收 Rapido 任务，仍保留设备登记。AF 和 HCO 任务不受影响。'],
+  paused: ['已暂停本机连接', '已停止接收 BAPE 和 Rapido 任务，仍保留设备登记。AF 和 HCO 任务不受影响。'],
   restricted: ['设备已暂停使用', '请联系管理员核实设备状态。'],
   offline: ['连接暂未确认', '原记录已保留，浏览器运行时会自动重试。请检查网络。'],
   denied: ['登记已失效或授权被拒绝', '已停止连接，无法确认服务端是否已撤销。请核实权限，再清除本机记录。'],
@@ -21,7 +21,7 @@ const copy = {
   revoking: ['解除结果待确认', '已暂停连接。请核实原登记，若无法确认，请在工作站检查设备列表。'],
   unavailable: ['暂时无法核实', '请重新打开扩展选项检查本机记录，勿重复登记。']
 };
-const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '登记本机接收优惠券任务', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
+const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '登记本机接收复查任务', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
 const actions = {
   switched: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
   pauseUnconfirmed:['pause','revoke'], paused: ['resume', 'revoke'], denied: ['clear'], clearing: ['clear'], revoking: ['check'], unknown: ['view']
@@ -36,20 +36,28 @@ function show(view,changed=false) {
     window.dispatchEvent(new window.Event('workstation-device-changed'));
   }
   [byId('title').textContent, byId('detail').textContent] = copy[view.state];
-  const phase = {
+  const phase = (view.bape && ({
+    redeem:'正在确认本单授权。',catalog:'正在核对商品和规格总数。',registering:'正在登记本次全量导出。',
+    login:'请用原账号登录 BAPE 智慧商城，保持商品库或销售价页面打开。核对店铺后将继续。',
+    expiredIntent:'导出确认已超时，正在核实原单是否已结束。',changed:'商品、价格或规格已变动，不能确认全量结果。请核对原任务。',unconfirmed:'没有收到明确的导出回执。请核对原导出记录，切勿重复导出。',
+    rejected:'原件校验未通过，已停止回传。请在原任务核对导出范围和文件。',
+    exportRejected:'上次导出的商品未能完成核价。请在原任务查看原因，再决定是否重新核验。',
+    submitting:'导出结果待核实，请在原任务查看，切勿重新导出。',exporting:'等待智慧商城生成全部商品原件。',
+    downloading:'正在核对分卷和商品数量。',noExport:'导出前已停止，请返回原任务核实。'
+  })[view.coupon]) || {
     unclaimed:'上一单已超时或已取消，中台确认本机未领取。可接收后续任务。',
-    rapidoDenied:'设备仍已连接，已停收 Rapido 优惠券任务。中台开通后请点“核实状态”。',
+    rapidoDenied:'设备仍已连接，接单权限待确认。中台开通后请点“核实状态”。',
     redeem:'正在核对本人批准的 Rapido 任务。',claim:'等待工作站确认本单。',start:'正在核实原任务范围。',
     login:'请登录原商家账号并保留优惠券列表页。核实后将自动继续本单。',
     reading:'正在读取 Rapido 优惠券，请勿操作采集页。',uncertain:'采集已中断，当前结果待核对。请查看原任务，勿重复提交。',
     upload:'正在核实原采集回执，未确认前请勿重新提交。',review:'请在工作站的原任务中逐张复核优惠券并保存意见。',
     proof:'正在核实归档与采集停止回执。',finish:'正在确认本次任务已结束。',completed:'上一单已取得完成及释放回执。'
   }[view.coupon];
-  byId('login').hidden = view.coupon!=='login' || view.state!=='connected';
+  byId('login').hidden = Boolean(view.bape) || view.coupon!=='login' || view.state!=='connected';
   const running = view.state==='connected' && Boolean(phase);
   if(running){
-    byId('title').textContent=({
-      unclaimed:'Rapido · 上一单未领取',rapidoDenied:'Rapido · 接单未获授权',login:'Rapido · 等待本人登录',review:'Rapido · 待人工复核',completed:'Rapido · 已释放店铺',
+    byId('title').textContent=view.bape?'BAPE · 价格核验':({
+      unclaimed:'Rapido · 上一单未领取',rapidoDenied:'BAPE 或 Rapido 接单未获授权',login:'Rapido · 等待本人登录',review:'Rapido · 待人工复核',completed:'Rapido · 已释放店铺',
       uncertain:'Rapido · 采集待核实',proof:'Rapido · 正在核实归档',finish:'Rapido · 正在收尾'
     })[view.coupon]??'Rapido · 优惠券采集';
     const count=view.reviewed;

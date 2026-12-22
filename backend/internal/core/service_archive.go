@@ -20,6 +20,69 @@ import (
 
 const serviceArchiveScope = "file.service-archive"
 
+const bapeResultLimit = 128 << 20
+const bapeResultFilename = "bape-verification.zip"
+
+// The merchant ZIP is nested inside the verified audit package. Originals,
+// private evidence parts and ordinary uploads retain their existing limits.
+func (a *App) bapeArchiveWriter(access serviceArchiveAccess) bool {
+	s := access.scope
+	return s.ModuleID == "P4" && bapeScope(s.BrandID, s.ApplicationID) && s.Report == "" && validID(s.TaskID) &&
+		access.receiptScope == serviceArchiveScope && access.principal.Kind == "service" &&
+		access.principal.SourceApplication == "ops-p4-review" && validID(access.principal.EmployeeID) &&
+		a.registeredPilotScope(s.BrandID, s.ApplicationID) && access.principal.Subject == a.Config.SharedWorkload.ServiceID
+}
+
+// Read the immutable workspace flag, never a filename or client-provided
+// header. The registered workspace also checks the owner, tool, shop and task.
+func (a *App) chromeBapeArchive(db *gorm.DB, access serviceArchiveAccess) (bool, error) {
+	s := access.scope
+	row, ok := a.registeredPilotWorkspace(db, s.BrandID, s.ApplicationID, s.TaskID, access.principal.EmployeeID)
+	var task registeredPilotTask
+	if !ok || json.Unmarshal([]byte(row.Summary), &task) != nil {
+		return false, fail("PERMISSION_DENIED", 403)
+	}
+	return task.ExportConfirmed, nil
+}
+
+func (a *App) serviceArchiveLineage(tx *gorm.DB, access serviceArchiveAccess, input serviceArchiveInput) (string, error) {
+	s := input.Scope
+	if basePlatformDelivery && access.receiptScope == serviceArchiveScope && s.ModuleID == "P4" && bapeScope(s.BrandID, s.ApplicationID) {
+		if s != access.scope || !a.bapeArchiveWriter(access) {
+			return "", fail("PERMISSION_DENIED", 403)
+		}
+		chrome, err := a.chromeBapeArchive(tx, access)
+		if err != nil {
+			return "", err
+		}
+		if input.Size > a.Config.MaxFileBytes && (!chrome || input.Role != "result" || input.Filename != bapeResultFilename || input.Size > bapeResultLimit) {
+			return "", fail("FILE_TOO_LARGE", 413)
+		}
+		if chrome {
+			switch input.Role {
+			case "original":
+				return bapeOriginalLineage + newID(), nil
+			case "result":
+				// Serialize result publication with P4 failure proofs.
+				// If the file commits first, verifyChromeStop sees the output.
+				scope := workspaceScope{service: access.principal.Subject, module: s.ModuleID, brand: s.BrandID, app: s.ApplicationID}
+				row, err := findWorkspace(lock(tx).Select("payload"), scope, s.TaskID)
+				if err != nil {
+					return "", err
+				}
+				var doc bapeChromeDocument
+				if json.Unmarshal([]byte(row.Payload), &doc) != nil || doc.Task.notSent() || doc.Task.exportRejected() {
+					return "", fail("CAPTURE_BINDING_MISMATCH", 409)
+				}
+				return bapeResultLineage + newID(), nil
+			default:
+				return "", fail("VALIDATION_ERROR", 422)
+			}
+		}
+	}
+	return a.archiveFileLineage(access, input)
+}
+
 type serviceArchiveInput struct {
 	Scope    SharedTaskScope `json:"scope"`
 	Role     string          `json:"file_role"`
@@ -209,10 +272,35 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		w.Header().Set("Connection", "close")
 		a.error(w, err)
 	}
-	input, err := archiveInput(r, access.scope, a.archiveFileLimit(access))
+	limit := a.archiveFileLimit(access)
+	bapeResult := r.Header.Get("X-File-Role") == "result" && a.bapeArchiveWriter(access)
+	if bapeResult {
+		limit = bapeResultLimit
+	}
+	input, err := archiveInput(r, access.scope, limit)
 	if err != nil {
 		reject(err)
 		return
+	}
+	if bapeResult && input.Size > a.Config.MaxFileBytes {
+		if input.Filename != bapeResultFilename {
+			reject(fail("FILE_TOO_LARGE", 413))
+			return
+		}
+		base := access
+		access.authorize = func(db *gorm.DB) error {
+			if err := base.authorize(db); err != nil {
+				return err
+			}
+			chrome, err := a.chromeBapeArchive(db, base)
+			if err != nil {
+				return err
+			}
+			if !chrome {
+				return fail("FILE_TOO_LARGE", 413)
+			}
+			return nil
+		}
 	}
 	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
 		matchesApp := input.Scope.BrandID == policy.brand && input.Scope.ApplicationID == policy.app
@@ -347,7 +435,7 @@ func (a *App) commitArchive(ctx context.Context, access serviceArchiveAccess, op
 			if access.expiresAt != 0 && access.expiresAt <= now().Unix() {
 				return nil, fail("UNAUTHENTICATED", 401)
 			}
-			lineage, err := a.archiveFileLineage(access, input)
+			lineage, err := a.serviceArchiveLineage(tx, access, input)
 			if err != nil {
 				return nil, err
 			}

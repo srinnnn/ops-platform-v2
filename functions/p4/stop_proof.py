@@ -61,23 +61,29 @@ class StopProofVerifier:
     def supports(self, task):
         return (task["brand_id"], task["application_id"], task["shop_id"]) in self._scopes
 
-    def _task_key(self, expected, key_id=None):
+    def _task_key(self, expected, key_id=None, *, task_context=None):
         scope = {field: expected[field] for field in TASK_FIELDS}
         owner = tuple(scope[field] for field in SCOPE_FIELDS)
+        material = b"P4_STOP_TASK_KEY_V1\x00" + canonical(scope)
+        if task_context is not None:
+            if scope["application_id"] != "p4-bape-price-verification":
+                raise ValueError("STOP_PROOF_BINDING_MISMATCH")
+            material = b"P4_CHROME_BAPE_KEY_V1\x00" + canonical([scope, task_context])
         for signer in self._signers.values():
             if signer.scope != owner:
                 continue
-            key = hmac.digest(signer.credential, b"P4_STOP_TASK_KEY_V1\x00" + canonical(scope), "sha256")
+            key = hmac.digest(signer.credential, material, "sha256")
             identifier = "task-v1-" + sha256(key).hexdigest()
             if identifier not in self._signers and (key_id is None or hmac.compare_digest(identifier, key_id)):
                 return identifier, key, scope
         raise ValueError("STOP_PROOF_SIGNER_NOT_TRUSTED")
 
-    def task_credential(self, expected):
-        identifier, key, scope = self._task_key(expected)
+    def task_credential(self, expected, *, task_context=None):
+        identifier, key, scope = self._task_key(expected, task_context=task_context)
         return {"key_id": identifier, "key": urlsafe_b64encode(key).rstrip(b"=").decode("ascii"), "scope": scope}
 
-    def verify(self, proof, expected, *, dispatched_at, now=None, allow_task_key=False, no_export=False):
+    def verify(self, proof, expected, *, dispatched_at, now=None, allow_task_key=False, no_export=False,
+               task_context=None):
         if not isinstance(proof, dict) or proof.keys() != {"payload", "signature"}:
             raise ValueError("INVALID_STOP_PROOF")
         payload, signature = proof["payload"], proof["signature"]
@@ -86,16 +92,17 @@ class StopProofVerifier:
             or not isinstance(signature, str) or not HEX256.fullmatch(signature)
             or not isinstance(payload["key_id"], str) or not ID.fullmatch(payload["key_id"])
             or payload["version"] != ("P4_BAPE_NO_EXPORT_V1" if no_export else "P4_STOP_V1")
-            or no_export and (expected["application_id"] != "p4-bape-price-verification" or allow_task_key)
+            or no_export and (expected["application_id"] != "p4-bape-price-verification"
+                              or allow_task_key and not (task_context and task_context.get("no_export") is True))
             or type(payload["active_operations"]) is not int or payload["active_operations"] != 0
             or payload["control_channel"] != "CLOSED"
         ):
             raise ValueError("INVALID_STOP_PROOF")
         signer = self._signers.get(payload["key_id"])
-        if signer is not None and signer.scope == tuple(expected[field] for field in SCOPE_FIELDS):
+        if task_context is None and signer is not None and signer.scope == tuple(expected[field] for field in SCOPE_FIELDS):
             credential = signer.credential
         elif allow_task_key and TASK_KEY_ID.fullmatch(payload["key_id"]):
-            _, credential, _ = self._task_key(expected, payload["key_id"])
+            _, credential, _ = self._task_key(expected, payload["key_id"], task_context=task_context)
         else:
             raise ValueError("STOP_PROOF_SIGNER_NOT_TRUSTED")
         if any(type(payload[field]) is not type(expected[field]) or payload[field] != expected[field]

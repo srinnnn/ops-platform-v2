@@ -1,5 +1,5 @@
 import {webcrypto} from 'node:crypto';
-import {correctNotice,ReviewNoticeCorrection} from './reviewTaskSubmission';
+import {correctNotice,ReviewNoticeCorrection,BapeMappingNotCreated} from './reviewTaskSubmission';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {prepareReviewTask,confirmReviewTask,readReviewSubmission,reviewSettingsConfirmed,renewReviewSetting,type ReviewTask} from './reviewTaskSubmission';
 import {reviewRequest} from './reviewEnrollment';
@@ -293,4 +293,35 @@ it('三品牌定时执行只保存结果名单，提前提醒由服务端负责'
   vi.mocked(reviewRequest).mockImplementation(async path=>path.endsWith('/schedule')?{...task,execution_id:'eid',schedule_id:'sid',scheduled_for:due,state:'SCHEDULED'}:task);
   await confirmReviewTask(scope,task,signal());
   expect(vi.mocked(saveTaskNotification).mock.calls[0][2].preference).toStrictEqual(notification);
+});
+
+it('跨标签恢复店铺 22 丢失的建单回执，只能复用相同浏览器、原表、映射和设置的原键',async()=>{
+  const shop={...scope,brand_id:'b3fcfcc319ba669fae2a92780cc62601',application_id:'p4-bape-price-verification',shop_id:'22'};
+  const flow={taskName:'浏览器核价',plannedTime:null,bapeBrowser:'a'.repeat(32)+':'+'b'.repeat(32)+':1'};
+  const input={sha256:task.standard_sha256,mapping:'{"price_column":2}'};
+  const saved={...task,...shop,export_confirmed:true};
+  const create=vi.fn().mockRejectedValueOnce(Error('响应中断')).mockResolvedValue(saved);
+  await expect(prepareReviewTask(shop,input,flow,create,signal())).rejects.toThrow('响应中断');
+  const key=readReviewSubmission(shop)!.key;
+  expect(readReviewSubmission({...shop,employee_id:'other'})).toBeNull();
+  await expect(prepareReviewTask(shop,input,{...flow,bapeBrowser:flow.bapeBrowser.slice(0,-1)+'2'},create,signal())).rejects.toThrow('原提交');
+  await expect(prepareReviewTask(shop,input,{...flow,taskName:'另一次核对'},create,signal())).rejects.toThrow('设置');
+  await expect(prepareReviewTask(shop,{...input,sha256:'c'.repeat(64)},flow,create,signal())).rejects.toThrow('同一原表');
+  await expect(prepareReviewTask(shop,{...input,mapping:'{}'},flow,create,signal())).rejects.toThrow('同一原表');
+  await expect(prepareReviewTask(shop,input,flow,create,signal())).resolves.toEqual(saved);
+  expect(readReviewSubmission(shop)?.task_id).toBe(saved.task_id);
+  await expect(prepareReviewTask(shop,input,flow,create,signal())).rejects.toThrow('原提交');
+  expect(create.mock.calls).toEqual([[key],[key]]);
+  expect(reviewRequest).not.toHaveBeenCalled();
+});
+
+it('先前建单结果未知，后续拒绝选列也不能释放原提交',async()=>{
+  const shop={...scope,brand_id:'b3fcfcc319ba669fae2a92780cc62601',application_id:'p4-bape-price-verification',shop_id:'22'};
+  const flow={taskName:'浏览器核价',plannedTime:null,bapeBrowser:'a'.repeat(32)+':'+'b'.repeat(32)+':1'};
+  const input={sha256:task.standard_sha256,mapping:'{"price_column":2}'};
+  await expect(prepareReviewTask(shop,input,flow,async()=>{throw Error('lost');},signal())).rejects.toThrow('lost');
+  const saved=readReviewSubmission(shop);
+  expect(saved?.key).toBeTruthy();
+  await expect(prepareReviewTask(shop,input,flow,async()=>{throw new BapeMappingNotCreated();},signal())).rejects.toThrow('原提交结果仍待核对');
+  expect(readReviewSubmission(shop)).toEqual(saved);
 });

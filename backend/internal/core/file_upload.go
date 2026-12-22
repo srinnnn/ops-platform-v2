@@ -547,7 +547,7 @@ func (a *App) commitUpload(r *http.Request, principal Principal, stage stagedUpl
 				if err := mgFind(tx, &old, "id = ?", previous); err != nil {
 					return nil, err
 				}
-				if old.privateRapidoFile() || old.BrandID != bid || old.ModuleID != module || old.ApplicationID != aid {
+				if old.privateTaskFile() || old.BrandID != bid || old.ModuleID != module || old.ApplicationID != aid {
 					return nil, fail("RESOURCE_NOT_FOUND", 404)
 				}
 				var count int64

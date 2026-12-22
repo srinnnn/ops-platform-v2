@@ -168,6 +168,9 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 	if err != nil {
 		return nil, err
 	}
+	if err := projectBapePickupExpiry(tx, &ex); err != nil {
+		return nil, err
+	}
 	cancel := execute == nil && !held && ex.State == "QUEUED" && ex.ResourceID == "" && ex.LeaseID == "" && ex.Fence == 0 && ex.EventRevision == 0 && ex.ClosureState == ""
 	var receipt IdempotencyRecord
 	var proof reviewClosureProof
@@ -247,7 +250,11 @@ func (a *App) reviewRecoveryDevice(tx *gorm.DB, ex Execution, res Resource, held
 		}
 		return "", status, res.LastHeartbeat, nil
 	}
-	b, err := assignedReviewDevice(tx, g)
+	in, err := reviewAssignment(tx, g)
+	if err != nil {
+		return "", "UNKNOWN", nil, err
+	}
+	b, err := readAssignedDevice(tx, g, in)
 	if err != nil {
 		return "", "UNKNOWN", nil, err
 	}
@@ -268,7 +275,7 @@ func (a *App) reviewRecoveryDevice(tx *gorm.DB, ex Execution, res Resource, held
 		status = "BUSY"
 	default:
 		view, checkErr := a.activeReviewDevice(tx, b, true)
-		if checkErr != nil || g.ApplicationID == bapeToolkitApp && !view.BapeReady {
+		if checkErr != nil || in.isChrome() && view.Client != "chrome" || !in.isChrome() && g.ApplicationID == bapeToolkitApp && !view.BapeReady {
 			return reviewSuffix(b.ID), status, device.LastHeartbeat, nil
 		}
 		busy, err := reviewDeviceOccupied(tx, b)

@@ -52,6 +52,8 @@ for action in coupon-reviews collector-coupon-reviews generate-products issue-ha
   enrolled POST "/api/p4/v1/rapido/tasks/task-fixture/$action"
 done
 enrolled PUT /api/p4/v1/tasks/task-fixture/bape-capture
+enrolled GET /api/p4/v1/tasks/task-fixture/bape-result
+enrolled POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/bape-archive/retry
 enrolled POST /api/p4/v1/tasks/task-fixture/files/file-fixture/access-authorizations
 enrolled GET '/api/p4/v1/tasks/task-fixture/files/file-fixture?authorization_id=synthetic'
 enrolled_after=$(wc -l < /tmp/portal-nginx/upstream.log)
@@ -65,6 +67,10 @@ for pair in \
  'GET /api/p4/v1/columbia/preview' \
  'POST /api/p4/v1/columbia/tasks/task-fixture/issue-handling' \
  'POST /api/p4/v1/rapido/tasks/task-fixture/dispatch/extra' \
+ 'POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/archive/retry' \
+ 'GET /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/bape-archive/retry' \
+ 'POST /api/p4/v1/tasks/0123456789abcdef0123456789abcdef/bape-archive/retry/extra' \
+ 'POST /api/p4/v1/tasks/task-fixture/bape-archive/retry' \
  'POST /api/p4/v1/bape/execute' \
  'POST /api/p4/v2/tasks' 'POST /api/p1/run' 'GET /api/p3/v1/health'; do
   set -- $pair

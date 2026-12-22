@@ -38,16 +38,19 @@ def test_bape_confirmed_mapping_and_inspection():
         def create(self, request, body, key):
             assert body["parameters"] == {"mapping": MAPPING}
             assert body["standard_sha256"] == sha256(content).hexdigest()
+            called.append(("create", key))
             return {"task_id":"t"}
 
         def original(self, req, tid, data, name):
             assert data == content
+            called.append(("original", tid, name))
 
         def dispatch(self, req, tid):
-            called.append(tid)
+            pytest.fail("原表准备不能抢在确认立即执行或定时执行前派发")
 
         def detail(self, req, tid):
-            return {"task_id":tid}
+            called.append(("detail", tid))
+            return {"task_id":tid, "state":"PREPARED"}
 
     app.state.pilot = Scope()
     install_bape_routes(app)
@@ -56,11 +59,15 @@ def test_bape_confirmed_mapping_and_inspection():
     kwargs = {"files":{"file":("target.xlsx", content)}, "data":{"brand_id":"brand", "application_id":"app",
               "shop_id":"shop","mapping":json.dumps(MAPPING)}, "headers":{"Idempotency-Key":"create"}}
     assert client.post(PREFIX+"/inspection", **kwargs).json()["sheets"][0]["rows"][0]["values"] == ["PLU","目标价"]
-    assert client.post(PREFIX, **kwargs).status_code == 202
+    response = client.post(PREFIX, **kwargs)
+    assert response.status_code == 202
+    assert response.json() == {"task_id": "t", "state": "PREPARED"}
     assert called == [("shop","bape","execute"), ("shop","bape","file.upload"),
-                      ("shop","bape","execute"), ("shop","bape","file.upload"), "t"]
+                      ("shop","bape","execute"), ("shop","bape","file.upload"),
+                      ("create", "create"), ("original", "t", "target.xlsx"), ("detail", "t")]
     kwargs["data"]["mapping"] = json.dumps({**MAPPING, "price_column":1})
     assert client.post(PREFIX, **kwargs).status_code == 422
+    assert called.count(("create", "create")) == 1
 
 
 @pytest.mark.parametrize("extra", [{"mode":"DIRECT"},{"source_path":"untrusted"}])

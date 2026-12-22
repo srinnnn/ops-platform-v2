@@ -667,6 +667,9 @@ func (a *App) oidcLogout(r *http.Request) (any, error) {
 		if err := a.checkCSRF(r, s); err != nil {
 			return err
 		}
+		if err := revokeScheduledDevices(tx, s.EmployeeID); err != nil {
+			return err
+		}
 		return tx.Model(&LoginSession{}).Where("session_hash = ?", s.SessionHash).Updates(map[string]any{"active": false, "revoked": true}).Error
 	})
 	if e != nil {

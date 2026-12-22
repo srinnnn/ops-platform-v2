@@ -349,7 +349,7 @@ func (a *App) registerAutomation() {
 			}
 			t := now()
 			row.LastHeartbeat = &t
-			if row.State == "REGISTERED" || (row.State == "OFFLINE" && p.Scopes["device.heartbeat"]) {
+			if row.State == "REGISTERED" || (row.State == "OFFLINE" && (p.Scopes["device.heartbeat"] || p.ReviewExecutionID != "" && p.Scopes["review.resume"])) {
 				row.State = "READY"
 			}
 			row.Revision++
@@ -972,16 +972,20 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 		}
 		status := mapString(b, "status")
 		noExport := status == "FAILED" && mapString(b, "error_code") == "BAPE_NO_EXPORT" && ex.State == "RUNNING" && b["result_ref"] == nil
-		if p.ReviewExecutionID != "" && (status == "EXECUTION_COMPLETED" || noExport) {
+		rejected := bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && mapString(b, "error_code") == bapeExportRejected
+		if rejected && (!p.Scopes[chromeBapeScope] || p.ReviewExecutionID != ex.ID || ex.State != "RUNNING" || status != "FAILED" || b["result_ref"] != nil) {
+			return nil, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
+		}
+		if p.ReviewExecutionID != "" && (status == "EXECUTION_COMPLETED" || noExport || rejected) {
 			failure := ""
-			if noExport {
-				failure = "BAPE_NO_EXPORT"
+			if noExport || rejected {
+				failure = mapString(b, "error_code")
 			}
 			closureReceived, e = a.releasePortableReview(tx, p, &ex, &res, mapString(b, "result_ref"), failure)
 			if e != nil {
 				return nil, e
 			}
-			if noExport && !closureReceived {
+			if !closureReceived && (noExport || p.Scopes[chromeBapeScope]) {
 				return nil, fail("REVIEW_CLOSURE_PROOF_REQUIRED", 409)
 			}
 		}

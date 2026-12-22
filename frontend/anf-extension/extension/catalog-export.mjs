@@ -1,3 +1,5 @@
+import {verifyCatalogReceipt} from './catalog-receipt.mjs';
+export {verifyCatalogReceipt};
 import {validatePriceContext} from './weisas-price.mjs';
 import {submitCatalogForm} from './catalog-submit.mjs';
 import {catalogBaseline, catalogRecord, verifyCatalogContract} from './catalog-history.mjs';
@@ -8,22 +10,6 @@ const numeric = x => typeof x === 'string' && /^[1-9]\d{0,29}$/.test(x);
 const digest = x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const stamp = x => typeof x === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(x) ? Date.parse(x) : NaN;
-
-export function verifyCatalogReceipt(task, receipt, captureSha256) {
-  const archive=receipt?.file_archive, input=archive?.inputs, out=archive?.output;
-  check(archive?.state==='VERIFIED' && input?.state==='VERIFIED' &&
-    Array.isArray(input.files) && input.files.length===1 && digest(task.standard_sha256) &&
-    input.files[0]?.sha256===task.standard_sha256 && typeof input.files[0].file_id==='string' &&
-    input.files[0].file_id.trim(), 'RECEIPT');
-  check(receipt?.task_id === task.task_id && receipt.execution_id === task.execution_id &&
-    digest(captureSha256) && receipt.capture_sha256 === captureSha256 &&
-    receipt.result_id === task.task_id && digest(receipt.result_sha256) && digest(receipt.output_sha256) &&
-    out?.state === 'VERIFIED' && Array.isArray(out.files) && out.files.length === 1 &&
-    typeof out.files[0]?.file_id === 'string' && out.files[0].file_id.trim() &&
-    out.files[0].sha256 === receipt.output_sha256, 'RECEIPT');
-  return {state:'archived', result_id:receipt.result_id, result_sha256:receipt.result_sha256,
-    capture_sha256:receipt.capture_sha256};
-}
 
 // No live merchant or device transport is registered. The worker must supply
 // a per-order approval, a trusted contract and atomic journal transitions.

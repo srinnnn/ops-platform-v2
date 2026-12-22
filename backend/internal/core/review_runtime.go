@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -174,7 +175,17 @@ func (a *App) checkReviewLease(tx *gorm.DB, r *http.Request, p Principal) (any, 
 	if account.ExecutionID != ex.ID || account.Fence != b.Fence {
 		return nil, fail("LEASE_CONFLICT", 409)
 	}
-	return map[string]any{"employee_id": ex.EmployeeID, "task_id": b.TaskID, "execution_id": ex.ID, "execution_revision": ex.Revision, "resource_id": res.ID, "resource_generation": res.Generation, "lease_id": ex.LeaseID, "fencing_token": ex.Fence, "brand_id": ex.BrandID, "application_id": b.ApplicationID, "execution_target": res.Kind, "lease_expires_at": ex.LeaseExpiresAt}, nil
+	result := map[string]any{"employee_id": ex.EmployeeID, "task_id": b.TaskID, "execution_id": ex.ID, "execution_revision": ex.Revision, "resource_id": res.ID, "resource_generation": res.Generation, "lease_id": ex.LeaseID, "fencing_token": ex.Fence, "brand_id": ex.BrandID, "application_id": b.ApplicationID, "execution_target": res.Kind, "lease_expires_at": ex.LeaseExpiresAt}
+	if capability := chromeCapability(ex.BrandID, b.ApplicationID); p.ReviewExecutionID == ex.ID && capability != "" && p.Scopes[capability] && strings.HasPrefix(res.ID, reviewStartPrefix) {
+		binding, err := a.chromeReviewLease(tx, ex, res)
+		if err != nil {
+			return nil, err
+		}
+		result[capability] = true
+		result["binding_id"] = binding.ID
+		result["binding_generation"] = binding.Generation
+	}
+	return result, nil
 }
 func dedicatedReviewResource(res Resource) bool {
 	for _, c := range res.Capabilities {
@@ -195,8 +206,15 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
 		return nil, err
 	}
+	if bapeScope(brand, app) && a.registeredPilotScope(brand, app) {
+		row, ok := a.registeredPilotWorkspace(tx, brand, app, task, p.EmployeeID)
+		var summary registeredPilotTask
+		if ok && json.Unmarshal([]byte(row.Summary), &summary) == nil && summary.ExportConfirmed {
+			return a.scopedReviewReceipt(tx, p, brand, app, task)
+		}
+	}
 	if app == ritualsPriceAuditApp {
-		return a.ritualsExecutionReceipt(tx, p, task)
+		return a.scopedReviewReceipt(tx, p, brand, app, task)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task})
 	if err != nil {

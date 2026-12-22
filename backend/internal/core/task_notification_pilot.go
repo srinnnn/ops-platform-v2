@@ -76,6 +76,11 @@ func (a *App) pilotResultText(tx *gorm.DB, ex Execution, to TaskNotificationReci
 		if err := verifyReviewArchive(tx, s, &item); err != nil {
 			return "", err
 		}
+		if item.chromeBape {
+			if _, err := a.reconcileRitualsReview(tx, ex, &item); err != nil {
+				return "", err
+			}
+		}
 		if files.State != "VERIFIED" {
 			return "", nil
 		}

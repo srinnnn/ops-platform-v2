@@ -119,3 +119,17 @@ it.each(['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'])
     .toBe('/workspace/create?brand_id='+brand_id+'&module=P4&application_id='+application_id);
   expect(reviewRequest).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['22',true,'2099-01-01T08:00:00Z',true],
+  ['22',true,'2001-01-01T08:00:00Z',false],
+  ['22',false,'2099-01-01T08:00:00Z',false],
+  ['23',true,'2099-01-01T08:00:00Z',false],
+] as const)('预约恢复限店22插件未到期原单 %s %s %s',async(shop_id,export_confirmed,scheduled_for,canExecute)=>{
+  const current={...row,brand_id:'b3fcfcc319ba669fae2a92780cc62601',application_id:'p4-bape-price-verification',state:'SCHEDULED'};
+  vi.mocked(reviewRequest).mockResolvedValue({...task,...current,shop_id,export_confirmed,scheduled_for});
+  vi.mocked(reviewSettingsConfirmed).mockResolvedValue(true);
+  render(<EmployeeTaskDetail row={current} brands={[]} apps={[{...app,application_id:current.application_id}]}/>);
+  await screen.findByRole('region',{name:'原三品牌结果'});
+  expect(child.mock.calls.at(-1)![0]).toMatchObject({openTask:current.task_id,canCreate:false,canExecute});
+});

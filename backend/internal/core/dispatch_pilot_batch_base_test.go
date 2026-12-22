@@ -18,7 +18,7 @@ func TestP4TenAutomaticHandoffs(t *testing.T) {
 				f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 				f.prepareOriginal(t, task)
 				id := f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 202)["execution_id"].(string)
-				f.send(t, "POST", startPath, f.login, "", reviewStart{c.device.ID, 1, f.brand, f.app, task, id}, 200)
+				f.send(t, "POST", startPath, f.login, "", reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: id}, 200)
 				pending[id] = task
 			}
 			for len(pending) > 0 {

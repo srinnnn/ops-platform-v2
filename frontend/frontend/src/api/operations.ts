@@ -200,13 +200,14 @@ async function verifyObject(actor: string, row: OperationReceipt, signal: AbortS
     throw new Error('业务对象或版本与回执不匹配，确认未提交。');
 }
 
-export async function confirmOperation(actor: string, operationId: string, selectedMode: AcknowledgementMode, signal: AbortSignal) {
+export async function confirmOperation(actor: string, operationId: string, selectedMode: AcknowledgementMode, signal: AbortSignal, beforeWrite?:()=>void|Promise<void>) {
     const current = await getOperation(actor, operationId, signal);
     if (current.acknowledgement_state === 'ACKNOWLEDGED') return current;
     if (current.available_acknowledgement_mode !== selectedMode) {
         throw new Error('当前状态已变化，请重新读取可用的核验操作。');
     }
     if (selectedMode === 'OBJECT_VERIFIED') await verifyObject(actor, current, signal);
+    if (beforeWrite) await beforeWrite();
     signal.throwIfAborted();
     const confirmed = receipt(await coreRequest<unknown>(`/operations/${enc(operationId)}/acknowledgement`, {
         method: 'PUT', body: { mode: selectedMode }, signal,

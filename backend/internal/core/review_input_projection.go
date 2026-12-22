@@ -49,9 +49,9 @@ func reviewInputText(value any, maximum int) bool {
 	return true
 }
 
-func reviewInputStrings(value any, maximum, width int) ([]string, bool) {
+func reviewInputStrings(value any, minimum, maximum, width int) ([]string, bool) {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > maximum {
+	if !ok || items == nil || len(items) < minimum || len(items) > maximum {
 		return nil, false
 	}
 	seen := map[string]bool{}
@@ -75,7 +75,7 @@ func validReviewInputParameters(value any) bool {
 	if !ok || !reviewInputActivity.MatchString(activity) || !contains([]string{"DATA_QUERY", "PAGE"}, mapString(parameters, "product_source")) {
 		return false
 	}
-	sheets, ok := reviewInputStrings(parameters["sheets"], 255, 31)
+	sheets, ok := reviewInputStrings(parameters["sheets"], 1, 255, 31)
 	if !ok {
 		return false
 	}
@@ -97,7 +97,7 @@ func validReviewInputParameters(value any) bool {
 			return false
 		}
 		seenSheets[mapString(filter, "sheet_name")] = true
-		if _, ok := reviewInputStrings(filter["price_flags"], 100, 2048); !ok {
+		if _, ok := reviewInputStrings(filter["price_flags"], 0, 100, 2048); !ok {
 			return false
 		}
 		columns, ok := filter["columns"].([]any)
@@ -119,7 +119,7 @@ func validReviewInputParameters(value any) bool {
 				return false
 			}
 			seenColumns[index] = true
-			values, ok := reviewInputStrings(column["values"], 20000, 2048)
+			values, ok := reviewInputStrings(column["values"], 1, 20000, 2048)
 			if !ok {
 				return false
 			}

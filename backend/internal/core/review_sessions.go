@@ -50,8 +50,8 @@ func reviewProofDigest(value string) string {
 func (a *App) registerReviewSessions() {
 	a.Auth("GET /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("POST /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
-	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
 	a.Auth("GET /api/core/v1/automation/my-review-starts/{execution_id}", a.readReviewStart)
+	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
 	a.Auth("POST /api/core/v1/automation/my-review-starts", a.approveReviewStart)
 	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/review-starts", a.pollReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-session-grants", a.approveReviewSession)
@@ -261,10 +261,13 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if device.ID != "" && g.CredentialHash == nil {
-			if g.ApplicationID == bapeToolkitApp && !bapeDeviceReady(tx, device.ResourceID, false) {
-				return fail("REVIEW_DEVICE_OFFLINE", 409)
+			q := tx.Where("key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true")
+			if g.ApplicationID == bapeToolkitApp {
+				q = q.Where("request_hash = ?", bapePresenceHash())
+			} else if g.ApplicationID != anfHcoToolkitApp {
+				q = q.Where("request_hash IN ?", []string{pilotPresenceHash(), bapePresenceHash()})
 			}
-			if err := authorizationLookup(tx.Take(&IdempotencyRecord{}, "key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true").Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
+			if err := authorizationLookup(q.Take(&IdempotencyRecord{}).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
 				return err
 			}
 		}

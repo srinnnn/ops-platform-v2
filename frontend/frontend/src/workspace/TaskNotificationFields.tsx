@@ -24,6 +24,7 @@ function employeeLabel(item:Recipient){
 
 type FieldProps = {
   scheduledReview?:boolean;
+  draftRef?:React.RefObject<RecipientDraft|null>;
   employee:string;brand:string;app:string;allowed:boolean;isSuperadmin?:boolean;accessSnapshot?:object;onSelection?:(choice:RecipientChoice|undefined)=>void;
 };
 async function loadDirectory(brand:string,app:string,source:DirectorySource,signal:AbortSignal,term=''){
@@ -70,8 +71,9 @@ function useDirectory({employee,brand,app,allowed,accessSnapshot}:FieldProps, se
 
 export default function TaskNotificationFields(props:FieldProps) {
   const {employee,brand,app,isSuperadmin=false}=props;
-  const review=registeredReviewTool(brand,app) || app==='p4-anf-hco-review' && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand);
-  return review?<ReviewRecipients key={JSON.stringify([employee,brand,app,isSuperadmin,props.allowed])} {...props}/>:<SingleRecipient {...props}/>;
+  const review=app==='p4-anf-hco-review' && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand);
+  if(registeredReviewTool(brand,app))return <ReviewRecipients key={JSON.stringify([employee,brand,app,isSuperadmin])} {...props} keepOwner/>;
+  return review?<ReviewRecipients key={JSON.stringify([employee,brand,app,isSuperadmin])} {...props}/>:<SingleRecipient {...props}/>;
 }
 
 function SingleRecipient(props:FieldProps) {
@@ -93,23 +95,71 @@ function SingleRecipient(props:FieldProps) {
   </div>;
 }
 
-function ReviewRecipients(props:FieldProps) {
+// Keep only the draft in this dialog. A row is sendable only after its exact
+// binding has been found in the current, authorized directory.
+export type RecipientDraft={id:string;owner:boolean;term:string}[];
+type DraftRow=RecipientDraft[number] & {item?:Recipient};
+type ReviewDraft={self?:Directory;snapshot?:object;rows:DraftRow[]};
+function draftRow(item:Recipient,owner:Recipient|undefined,query=''):DraftRow{
+  const term=[item.employee_number, item.display_name, query].map(value=>value?.trim())
+    .find(value=>value && [...value].length>=2 && [...value].length<=40)??'';
+  return {id:item.recipient_id,owner:item.recipient_id===owner?.recipient_id,term,item};
+}
+async function checkRows(rows:DraftRow[],owner:Recipient|undefined,brand:string,app:string,signal:AbortSignal){
+  const searches=new Map<string,Promise<Directory|undefined>>();
+  return Promise.all(rows.map(async ({id,term,owner:isOwner})=>{
+    let item:Recipient|undefined;
+    if(isOwner){
+      if(owner?.recipient_id===id)item=owner;
+    }else if(term && id!==owner?.recipient_id){
+      if(!searches.has(term))searches.set(term,loadDirectory(brand,app,'employees',signal,term).catch(()=>undefined));
+      const found=await searches.get(term);
+      item=found?.items.find(candidate=>candidate.recipient_id===id);
+    }
+    return {id,term,owner:isOwner,item};
+  }));
+}
+
+function ReviewRecipients(props:FieldProps & {keepOwner?:boolean}) {
+  const {keepOwner}=props;
   const {brand,app,accessSnapshot,onSelection}=props;
-  const [query,setQuery]=useState('');
+  const [search,setSearch]=useState({query:'',accessSnapshot});
+  const query=search.accessSnapshot===accessSnapshot?search.query:'';
   const {value:self,enabled}=useDirectory(props,false,'');
-  const {value:matches}=useDirectory(props,true,query);
-  const [selection,setSelection]=useState<{snapshot?:object;items:Recipient[]}>();
+  const owner=self?.items[0];
+  const {draftRef}=props;
+  const [draft,setDraft]=useState<ReviewDraft|undefined>(()=>draftRef?.current?{rows:draftRef.current}:undefined);
+  useEffect(()=>{
+    if(draftRef && draft)draftRef.current=draft.rows.map(({id,owner,term})=>({id,owner,term}));
+  },[draftRef,draft]);
   const [checking,setChecking]=useState(false);
   const [notice,setNotice]=useState('');
   const pending=React.useRef<AbortController|null>(null);
+  const ready=Boolean(self && self.state!=='UNAVAILABLE' && (!keepOwner || owner));
+  const fresh=ready && draft?.self===self && draft?.snapshot===accessSnapshot;
+  const rows=fresh?draft?.rows:undefined;
+  const canSearch=ready && (fresh || !draft && !owner);
+  const {value:matches}=useDirectory(props,true,canSearch?query:'');
   useEffect(()=>{
-    setSelection(undefined);
     setNotice('');
     setChecking(false);
+    setSearch({query:'',accessSnapshot});
     return ()=>{pending.current?.abort();pending.current=null;};
-  },[accessSnapshot]);
+  },[accessSnapshot,enabled]);
+  useEffect(()=>{
+    if(!ready || !self || fresh)return;
+    if(!draft){
+      if(owner)setDraft({self,snapshot:accessSnapshot,rows:[draftRow(owner,owner)]});
+      return;
+    }
+    const controller=new AbortController();
+    void checkRows(draft.rows,owner,brand,app,controller.signal).then(verified=>{
+      if(!controller.signal.aborted)setDraft({self,snapshot:accessSnapshot,rows:verified});
+    });
+    return ()=>controller.abort();
+  },[ready,self,owner,draft,fresh,accessSnapshot,brand,app]);
   async function reuseLast(){
-    if(!enabled || !self || pending.current)return;
+    if(!canSearch || !self || pending.current)return;
     const controller=new AbortController();
     pending.current=controller;
     setChecking(true);
@@ -122,50 +172,62 @@ function ReviewRecipients(props:FieldProps) {
         setNotice('上次没有可复用的接收人，当前选择已保留。');
         return;
       }
-      setQuery('');
-      setSelection({snapshot:accessSnapshot,items:last.items});
-      setNotice('已按当前权限选中 '+last.items.length+' 人，请核对名单。');
+      const recipients=keepOwner&&owner?[owner,...last.items.filter(item=>item.recipient_id!==owner.recipient_id)]:last.items;
+      if(recipients.length>20){setNotice('加上本人后超过 20 人，当前选择已保留。请手动选择接收人。');return;}
+      setSearch({query:'',accessSnapshot});
+      setDraft({self,snapshot:accessSnapshot,rows:recipients.map(item=>draftRow(item,owner))});
+      setNotice('已按当前权限选中 '+recipients.length+' 人，请核对名单。');
     }catch{
       if(!controller.signal.aborted)setNotice('暂时无法核对上次的名单，当前选择已保留，请稍后重试。');
     }finally{
       if(!controller.signal.aborted){pending.current=null;setChecking(false);}
     }
   }
-  const owner=self?.state==='AVAILABLE'?self.items[0]:undefined;
-  const items=React.useMemo(()=>selection && selection.snapshot===accessSnapshot ? selection.items : owner?[owner]:[],
-    [selection,accessSnapshot,owner]);
+  const missing=rows?.some(row=>!row.item);
+  const changedOwner=keepOwner && rows && rows[0]?.id!==owner?.recipient_id;
   useEffect(()=>{
-    const [first,...others]=items;
-    onSelection?.(enabled && !checking && first?{kind:'person',recipient_id:first.recipient_id,include_result:true,
-      ...(others.length?{additional_recipient_ids:others.map(item=>item.recipient_id)}:{})}:undefined);
-  },[items,onSelection,enabled,checking]);
-  const selected=new Set(items.map(item=>item.recipient_id));
+    if(!rows?.length || checking || missing || changedOwner){onSelection?.(undefined);return;}
+    const [first,...others]=rows;
+    onSelection?.({kind:'person',recipient_id:first.id,include_result:true,
+      ...(others.length?{additional_recipient_ids:others.map(row=>row.id)}:{})});
+  },[rows,onSelection,checking,missing,changedOwner]);
+  const selected=new Set(rows?.map(row=>row.id));
+  const items=rows?.flatMap(row=>row.item?[row.item]:[])??[];
   const candidates=matches?.items.filter(item=>!selected.has(item.recipient_id) && item.recipient_id!==owner?.recipient_id)??[];
-  const choices=[...(owner?[owner]:[]),...items.filter(item=>item.recipient_id!==owner?.recipient_id),...candidates];
+  const choices=[...(owner && fresh && !rows?.some(row=>row.id===owner.recipient_id && !row.item)?[owner]:[]),...items.filter(item=>item.recipient_id!==owner?.recipient_id),...candidates];
+  function update(next:DraftRow[]){
+    if(!canSearch || !self || checking)return;
+    setNotice('');
+    setDraft({self,snapshot:accessSnapshot,rows:next});
+  }
   return <div className="dw-task-scope task-create-scope task-create-recipients" role="group" aria-label="飞书接收人">
-    <small>{props.scheduledReview?'所选员工只接收复查结论。':'所选员工会收到任务提醒和复查结论。'}登录授权提醒和结果文件入口仅发送给任务本人。</small>
+    <small>{keepOwner?'本人必选，还可选择最多 19 名同事接收复查结论。':props.scheduledReview?'所选员工只接收复查结论。':'所选员工会收到任务提醒和复查结论。'}登录授权提醒和结果文件入口仅发送给任务本人。</small>
     {enabled && !owner && <small role="status">{!self?'正在核对你的飞书账号…':
-      '本人无法接收提醒，'+unavailableReason(self.reason ?? (self.state==='NOT_CONNECTED'?'UNBOUND':'UNAVAILABLE'))+'。可选择其他员工或取消勾选飞书通知。'}</small>}
+      self.state==='UNAVAILABLE'?'暂时无法核对你的飞书账号，已暂停创建。稍后会自动重试。':
+      keepOwner?'本人飞书账号尚未绑定或不可用，请核对账号后重试。':'本人无法接收提醒，'+unavailableReason(self.reason ?? 'UNBOUND')+'。可选择其他员工或取消勾选飞书通知。'}</small>}
     <label>添加接收人<input type="search" placeholder="输入姓名或工号，至少两个字符" maxLength={40}
-      disabled={!enabled || !self || checking} value={query} onChange={event=>setQuery(event.target.value)}/></label>
-    <button className="dw-button" type="button" disabled={!enabled || !self || checking}
+      disabled={!canSearch || checking} value={query} onChange={event=>setSearch({query:event.target.value,accessSnapshot})}/></label>
+    <button className="dw-button" type="button" disabled={!canSearch || checking}
       onClick={()=>void reuseLast()}>{checking?'正在核对权限…':'使用上次接收人'}</button>
     {notice && <small role="status">{notice}</small>}
+    {ready && draft && !fresh && <small role="status">正在核对已选接收人…</small>}
+    {changedOwner?<small role="alert">本人的飞书关联已变化，请重新打开创建窗口并核对名单。</small>:
+      missing && <small role="alert">部分接收人暂时无法确认，已暂停创建。请等待自动重试，或取消勾选未确认的接收人后重新选择。</small>}
+    {rows?.map((row,index)=>!row.item && <label key={row.id}><input type="checkbox" checked
+      disabled={checking || Boolean(keepOwner && row.owner)}
+      onChange={()=>update(rows.filter(r=>r!==row))}/>第 {index+1} 位接收人未确认</label>)}
     {choices.map((item,index)=>{
       const checked=selected.has(item.recipient_id);
       const ambiguous=item!==owner && !item.employee_number && choices.some(i=>i!==item && i.display_name===item.display_name);
       return <label key={item.recipient_id || 'unbound-'+index}><input type="checkbox" checked={checked}
-        disabled={checking || !item.recipient_id || !checked && (items.length>=20 || ambiguous)}
-        onChange={()=>{
-          setNotice('');
-          setSelection({snapshot:accessSnapshot,items:checked?items.filter(i=>i.recipient_id!==item.recipient_id):[...items,item]});
-        }}/>
+        disabled={!canSearch || Boolean(keepOwner && item===owner) || checking || !item.recipient_id || !checked && (selected.size>=20 || ambiguous)}
+        onChange={()=>update(checked?(rows??[]).filter(row=>row.id!==item.recipient_id):[...(rows??[]),draftRow(item,owner,query)])}/>
         {item===owner?'本人 · ':''}{employeeLabel(item)}
         {!item.recipient_id?' · '+unavailableReason(item.reason):ambiguous?' · 同名，请核对工号':''}</label>;
     })}
-    <small role="status">{items.length===20?'已选满 20 人。':matches && matches.state!=='AVAILABLE'?unavailableReason(matches.reason)+'。':
+    <small role="status">{selected.size===20?'已选满 20 人。':matches && matches.state!=='AVAILABLE'?unavailableReason(matches.reason)+'。':
       matches && !matches.items.length?'没有匹配的员工。':matches?.has_more?'请继续输入以缩小范围。':
-      query.trim() && !matches?([...query.trim()].length<2?'请至少输入两个字符。':'正在查找员工…'):self && !items.length?'请至少选择一名接收人。':''}</small>
+      query.trim() && !matches?([...query.trim()].length<2?'请至少输入两个字符。':'正在查找员工…'):canSearch && !selected.size?'请至少选择一名接收人。':''}</small>
   </div>;
 }
 

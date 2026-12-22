@@ -16,6 +16,16 @@ beforeEach(() => { request.mockReset(); });
 const factsFixture = reviewCollectionFixture('af_hco_collection_v1.json');
 
 describe('review collection read boundary', () => {
+  it.each(['QUEUED','WAITING_FOR_USER','INCOMPLETE','FAILED'])('保留正式浏览器复查的执行设备和状态 %s',async state=>{
+    request.mockResolvedValue({...row(),state,execution_id:'exec',execution_device:'browser',review_outcome:'UNKNOWN'});
+    const task=await readReviewCollection(scope,'review-fixture');
+    expect(task).toMatchObject({state,execution_device:'browser',execution_id:'exec'});
+    expect(task.start_status).toBeUndefined();
+  });
+  it.each([{execution_id:undefined},{execution_device:'other'},{start_status:'MANUAL'}])('拒绝设备与授权冲突 %j',async patch=>{
+    request.mockResolvedValue({...row(),state:'QUEUED',execution_id:'exec',execution_device:'browser',...patch});
+    await expect(readReviewCollection(scope,'review-fixture')).rejects.toMatchObject({code:'INVALID_RESPONSE'});
+  });
   it('仅管理详情采用脱敏姓名与最小追溯，不在员工响应默许管理信息',async()=>{
     const trace={coverage:'CONFIRMED_ONLINE_LINKS_ONLY',operation_receipts:{source_state:'NOT_CONNECTED',items:[],truncated:false},audit_events:{source_state:'NOT_CONNECTED',items:[],truncated:false}};
     request.mockResolvedValue({...row(),employee_name:'合成员工',trace});
@@ -251,4 +261,15 @@ describe('bounded P4 business result',()=>{
     request.mockResolvedValue({...row(),review_outcome:'PASS',review_result:{source_state:'UNAVAILABLE',outcome:'UNKNOWN'}});
     await expect(readReviewCollection(scope,'review-fixture')).rejects.toMatchObject({code:'INVALID_RESPONSE'});
   });
+});
+
+it('只在管理列表保留已校验的占用字段，拒绝完整设备标识',async()=>{
+  const admin={...scope,view:'admin' as const};
+  const recovery={device_suffix:'ABC123',store_held:true,recovery_mode:'NONE'};
+  const item={...row(),recovery:{...recovery,extra:'unused'}};
+  request.mockResolvedValue(page([item]));
+  expect((await readReviewCollections(admin)).items[0].recovery).toEqual(recovery);
+  expect((await readReviewCollections(scope)).items[0].recovery).toBeUndefined();
+  request.mockResolvedValue(page([{...item,recovery:{...recovery,device_suffix:'FULL-ABC123'}}]));
+  await expect(readReviewCollections(admin)).rejects.toMatchObject({code:'INVALID_RESPONSE'});
 });

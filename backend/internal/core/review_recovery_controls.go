@@ -266,7 +266,11 @@ func (a *App) reviewRecoveryDevice(tx *gorm.DB, ex Execution, res Resource, held
 		status = "OFFLINE"
 	case held || device.State == "BUSY":
 		status = "BUSY"
-	case a.activeReviewDevice(tx, b, true) == nil && (g.ApplicationID != bapeToolkitApp || bapeDeviceReady(tx, b.ResourceID, true)):
+	default:
+		view, checkErr := a.activeReviewDevice(tx, b, true)
+		if checkErr != nil || g.ApplicationID == bapeToolkitApp && !view.BapeReady {
+			return reviewSuffix(b.ID), status, device.LastHeartbeat, nil
+		}
 		busy, err := reviewDeviceOccupied(tx, b)
 		if err != nil {
 			return "", "UNKNOWN", nil, err

@@ -45,7 +45,19 @@ export type ReviewResultFacts = {
 };
 export type ReviewResultStatus = ReviewResultFacts | {source_state: 'NOT_CONNECTED' | 'UNAVAILABLE'; outcome: 'UNKNOWN'};
 const startStatuses = ['MANUAL','AUTO','AUTHORIZED','STORE_BUSY','EXPIRED','UNAVAILABLE'] as const;
+export type Recovery={device_suffix:string;store_held:boolean;recovery_mode:'AUTO'|'MANUAL'|'NONE';recovery_seconds?:number;state?:string};
+export function validRecovery(value:unknown):value is Recovery {
+  if (!record(value))return false;
+  const r=value as Recovery;
+  return typeof r.device_suffix==='string' && /^(?:[a-zA-Z0-9_.:-]{6})?$/.test(r.device_suffix) &&
+  typeof r.store_held==='boolean' && ['AUTO','MANUAL','NONE'].includes(r.recovery_mode) &&
+  (r.state===undefined||typeof r.state==='string') && (r.recovery_seconds===undefined ||
+    typeof r.recovery_seconds==='number' && Number.isFinite(r.recovery_seconds) && r.recovery_seconds>=0);
+}
+
 export type ReviewCollection = {
+  recovery?: Recovery;
+  execution_device?: 'browser';
   start_status?: typeof startStatuses[number];
   task_id: string; employee_id: string; brand_id: string; application_id: typeof reviewApplication;
   module_id: 'P4'; revision: number; state: string; review_outcome: 'PASS' | 'FAIL' | 'UNKNOWN';
@@ -253,6 +265,10 @@ function readItem(value: unknown, scope: ReviewCollectionScope): ReviewCollectio
     collection: collection(value.collection),
     review_result: checkedResult,
   };
+  if (value.execution_device!==undefined) {
+    if(value.execution_device!=='browser'||!id(value.execution_id)||value.start_status!==undefined)throw invalid();
+    result.execution_device='browser';
+  }
   if (value.start_status!==undefined) {
     const status=value.start_status as typeof startStatuses[number];
     if (scope.view!=='employee' || !startStatuses.includes(status) || !['QUEUED','SCHEDULED'].includes(result.state)) throw invalid();
@@ -321,7 +337,16 @@ export async function readReviewCollections(scope: ReviewCollectionScope, page: 
   const value = await coreRequest<unknown>(path + '?' + params, {signal});
   if (!record(value) || (page.date_basis ? !validProjection(value,page.date_basis) : value.source !== 'core_service_task_workspaces') || !Array.isArray(value.items) ||
       !(value.next_cursor === null || typeof value.next_cursor === 'string' && value.next_cursor.length > 0) || value.items.length > limit) throw invalid();
-  const items = value.items.map(item => readItem(item, scope));
+  const items = value.items.map(item => {
+    const result=readItem(item,scope);
+    if (scope.view==='admin' && record(item) && item.recovery!==undefined) {
+      const r=item.recovery;
+      if (!validRecovery(r)) throw invalid();
+      result.recovery={device_suffix:r.device_suffix,store_held:r.store_held,recovery_mode:r.recovery_mode,
+        state:r.state,recovery_seconds:r.recovery_seconds};
+    }
+    return result;
+  });
   if (new Set(items.map(item => item.task_id)).size !== items.length) throw invalid();
   const shanghai = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
   if (items.some(item => {

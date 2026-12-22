@@ -181,23 +181,38 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
   return {send, replies, result, checks, leave: () => hide.forEach(fn => fn())};
 }
 
-test('只在两个指定站点运行，扩展不声明额外权限或外部接口', () => {
+test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.0');
-  assert.equal(manifest.background.service_worker, 'background.js');
-  assert.deepEqual(manifest.host_permissions, [pioneer + '/*']);
+  assert.equal(manifest.version, '0.2.4');
+  assert.equal(manifest.name, '员工数字工作站');
+  assert.deepEqual(manifest.action, {default_title:manifest.name,default_popup:'popup.html'});
+  assert.deepEqual(manifest.background, {service_worker:'worker.mjs',type:'module'});
+  assert.deepEqual(manifest.host_permissions, [origin + '/*', pioneer + '/*']);
+  assert.deepEqual(manifest.permissions,['alarms']);
+  assert.deepEqual(manifest.optional_permissions,['scripting']);
+  assert.deepEqual(manifest.optional_host_permissions,[
+    'weisas-admin.baozun.com','store.weixin.qq.com','innoadmin.innourl.cn','master.weimob.com',
+    'qn.taobao.com','oms4.baozun.com','work.taobao.com','myseller.taobao.com'
+  ].map(host=>'https://'+host+'/*'));
   assert.deepEqual(manifest.content_scripts, [
     {matches: [origin + '/*'], js: ['desk.js']}, {matches: [pioneer + '/*'], js: [
       'pioneer-api.js','activity-scope.js','activity-list.js','product-query.js','async-verify.js','review.js','source.js'
     ]}]);
-  for (const field of ['permissions', 'optional_permissions', 'optional_host_permissions', 'externally_connectable']) {
+  for (const field of ['externally_connectable', 'web_accessible_resources', 'devtools_page']) {
     assert.equal(manifest[field], undefined);
   }
-  for (const file of [manifest.background.service_worker,...manifest.content_scripts.flatMap(s=>s.js)]) {
+  const worker = source(manifest.background.service_worker);
+  assert.match(worker,/from '\.\/background\.js'/);
+  assert.doesNotMatch(worker,/jobs\.js|pioneer\.js|portal\.js|relay\.js|anf-job|tabs\.(remove|update|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
+  assert.equal(worker.match(/tabs\.create/g)?.length,1);
+  assert.match(worker,/openTab: url => chrome\.tabs\.create\(\{ url \}\)/);
+  assert.doesNotMatch(worker,/debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(|fetch\(/);
+  for (const file of ['background.js',...manifest.content_scripts.flatMap(s=>s.js)]) {
     assert.doesNotMatch(source(file), /tabs\.(create|remove|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
     assert.doesNotMatch(source(file).replace('chrome.tabs.update(id,{active:true})',''), /tabs\.update/);
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);
-    assert.equal((source(file).match(/fetch\(/g) || []).length, file === 'pioneer-api.js' ? 1 : 0);
+    assert.equal((source(file).match(/fetch\(/g) || []).length, ['pioneer-api.js','desk.js'].includes(file) ? 1 : 0);
+    if (file === 'desk.js') assert.match(source(file), /fetch\(origin\+'\/api\/core\/v1\/me'\+suffix,\{\s*method:'GET',credentials:'same-origin',mode:'same-origin',redirect:'error'/);
   }
 });
 
@@ -216,7 +231,7 @@ test('同源和同一窗口握手，错误来源、错误请求号及子框架�
   assert.deepEqual(page.visits, []);
 });
 
-test('缺失预览凭据或授权响应不匹配时不连接先锋', async t => {
+test('缺失预览凭据或授权响应不匹配时不连接 Pioneer', async t => {
   const page = merchant(t);
   for (const invalid of [{preparation_id: undefined}, {preparation_id: 'bad\nid'}, {preview_sha256: '123'}]) {
     const env = environment(t, [page]);
@@ -351,7 +366,7 @@ test('其他来源伪造同源工作站 URL 不能连接中继', async t => {
 });
 
 for (const [name, specs, expected] of [
-  ['未登录', [], /登录先锋/],
+  ['未登录', [], /登录 Pioneer/],
   ['活动编号不一致', [{activity: 'P17'}], /活动编号/],
   ['重复活动详情', [{}, {}], /多个匹配/],
   ['店铺不匹配', [{shop: '其他店铺'}], /店铺/],

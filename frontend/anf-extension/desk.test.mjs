@@ -3,22 +3,23 @@ import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {webcrypto} from 'node:crypto';
+import manifest from './extension/manifest.json' with {type:'json'};
 
 const source = readFileSync(new URL('./extension/desk.js',import.meta.url),'utf8');
 const origin = 'https://rscsiyu-sit.baozun.com';
-const job = {type:'OPS_ANF_JOB_V1', requestId:'b'.repeat(32), brand:'ANF', activityId:'P1',
+const job = {type:'OPS_ANF_JOB_V2', requestId:'b'.repeat(32), brand:'ANF', activityId:'P1',
   preparation_id:'draft-1', preview_sha256:'a'.repeat(64)};
 const rpc = {kind:'rpc', op:'claim', brand:'HCO', body:{activity_id:'P2'}};
 function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
-  const sent=[], posted=[], replies=[], handlers={}, intervals=new Map(), timers=new Map();
+  const sent=[], posted=[], replies=[], handlers={}, intervals=new Map(), timers=new Map(), checks=[];
   let listener, counter=0;
   const window = {
-    addEventListener:(type,fn)=>{handlers[type]=fn;},
+    addEventListener:(type,fn)=>{handlers[type]=fn;},dispatchEvent:event=>checks.push(event.type),
     postMessage:(data,target)=>posted.push({data:structuredClone(data),target})
   };
   window.top = child ? {} : window;
   const runtime = {
-    id:'extension-id', onMessage:{addListener:fn=>{listener=fn;}},
+    id:'extension-id', getManifest:()=>({version:manifest.version}), onMessage:{addListener:fn=>{listener=fn;}},
     sendMessage:async m=>{
       sent.push(structuredClone(m));
       if (m.kind==='start') return accept();
@@ -28,10 +29,10 @@ function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
     entries.set(++counter,{fn,delay});
     return counter;
   };
-  runInNewContext(source,{window, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,
+  runInNewContext(source,{window, Event, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,
     setInterval:schedule(intervals), clearInterval:id=>intervals.delete(id),
     setTimeout:schedule(timers), clearTimeout:id=>timers.delete(id)});
-  return {sent,posted,replies,handlers,intervals,timers,
+  return {sent,posted,replies,handlers,intervals,timers,checks,
     deliver:(data,extra)=>handlers.message({origin,source:window,data,...extra}),
     receive:(message,extra)=>listener(message,{id:runtime.id,...extra},reply=>replies.push(structuredClone(reply)))};
 }
@@ -60,10 +61,13 @@ test('版本和任务回执绑定请求编号，只向扩展提交四个字段',
   const x=create();
   const requestId='1'.repeat(32);
   await x.deliver({type:'OPS_ANF_PING_V1',requestId});
+  await x.deliver({...job,type:'OPS_ANF_JOB_V1'});
+  assert.equal(x.posted.length,0);
+  await x.deliver({type:'OPS_ANF_PING_V2',requestId});
   await x.deliver({...job, extra:123});
   assert.deepEqual(x.posted,[
-    {data:{type:'OPS_ANF_READY_V1',requestId, version:'0.2.0'},target:origin},
-    {data:{type:'OPS_ANF_JOB_ACK_V1',requestId:job.requestId,ok:true},target:origin}
+    {data:{type:'OPS_ANF_READY_V2',requestId, version:manifest.version},target:origin},
+    {data:{type:'OPS_ANF_JOB_ACK_V2',requestId:job.requestId,ok:true},target:origin}
   ]);
   assert.deepEqual(x.sent[1],{kind:'start',binding:{brand:'ANF',activity_id:'P1',
     preparation_id:job.preparation_id,preview_sha256:job.preview_sha256}});
@@ -180,4 +184,37 @@ test('超时或关闭页面后忽略迟到回执，不重放',async()=>{
     assert.deepEqual(x.replies,[{ok:false}]);
     assert.equal(x.posted.length,1);
   }
+});
+
+test('只允许扩展本身请求在中台查看历史，不打开新窗口',()=>{
+  const x=create();
+  x.receive({kind:'history',brand:'HCO'},{tab:{id:4}});
+  assert.equal(x.posted.length,0);
+  x.receive({kind:'history',brand:'ANF'});
+  assert.deepEqual(x.posted,[{data:{type:'OPS_ANF_HISTORY',brand:'ANF'},target:origin}]);
+});
+
+test('登录过期通知不附带身份信息，原页面的迟到回执失效',async()=>{
+  const x=create();
+  assert.equal(x.receive(rpc),true);
+  const {id}=x.posted[0].data;
+  await x.handlers['portal-auth-expired']();
+  assert.deepEqual(x.sent.at(-1),{kind:'desk-expired'});
+  await x.deliver({type:'OPS_ANF_RPC_RESULT_V2',id,ok:true,job:{stage:'VERIFY'}});
+  assert.deepEqual(x.replies,[{ok:false,status:401}]);
+  assert.equal(x.timers.size,0);
+});
+
+test('工作台已核实员工时仅转交必要编号，不透传操作、资料或登记信息',async()=>{
+  const x=create(),confirm=x.handlers['portal-auth-confirmed'];
+  assert.deepEqual(x.checks,['portal-auth-check']);
+  for(const employee_id of [null,'',' ','a/b','a'.repeat(129),7])await confirm({detail:{employee_id}});
+  assert.deepEqual(x.sent,[{kind:'desk-online'}]);
+  await confirm({detail:{employee_id:'owner',action:'resume',name:'unneeded'}});
+  assert.deepEqual(x.sent.at(-1),{kind:'desk-owner',employee_id:'owner'});
+  x.handlers.pagehide();
+  await confirm({detail:{employee_id:'other'}});
+  assert.equal(x.sent.length,2);
+  x.handlers.pageshow();
+  assert.deepEqual(x.checks,['portal-auth-check','portal-auth-check']);
 });

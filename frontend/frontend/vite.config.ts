@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
-import { readFileSync, copyFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, copyFileSync, cpSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 
 function loopbackTarget(target: string, originOnly = false) {
   const parsed=new URL(target);
@@ -43,10 +43,16 @@ export default defineConfig(({command,mode})=>{
         });
       },
     },{
-      name:'portal-third-party-notices',
+      name:'portal-static-files',
       apply:'build',
       writeBundle({dir}) {
-        copyFileSync(resolve(__dirname,'THIRD_PARTY_NOTICES.md'), resolve(dir ?? 'dist','THIRD_PARTY_NOTICES.md'));
+        const output=resolve(dir ?? 'dist');
+        const assets=resolve(__dirname,'public');
+        const clients=resolve(assets,'assets/employee-client');
+        // Historical installers remain in source control only.
+        cpSync(assets,output,{recursive:true,filter:file=>
+          dirname(file)!==clients || file===resolve(clients,'0.3.1')});
+        copyFileSync(resolve(__dirname,'THIRD_PARTY_NOTICES.md'),resolve(output,'THIRD_PARTY_NOTICES.md'));
       },
     }],
     server:{host:'127.0.0.1',port:19443,strictPort:true,https:cert&&key?{cert:readFileSync(cert),key:readFileSync(key)}:undefined,proxy:{
@@ -55,7 +61,7 @@ export default defineConfig(({command,mode})=>{
       ...(p3 ? {'/api/p3/v1/':{target:p3,changeOrigin:false,followRedirects:false}} : {}),
       ...(p4 ? {'/api/p4/':{target:p4,changeOrigin:false},'/p1/':{target:p4,changeOrigin:false}} : {}),
     }},
-    build:{sourcemap:false},
+      build:{sourcemap:false,copyPublicDir:false},
     test:{environment:'jsdom',setupFiles:[resolve(__dirname,'src/test/setup.ts')],restoreMocks:true},
   };
 });

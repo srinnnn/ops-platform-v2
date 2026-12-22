@@ -19,7 +19,8 @@ func anfActivityScope(brand, app string) bool {
 func reviewDispatchEnvelope(body map[string]any) bool {
 	task := mapString(body, "task_id")
 	kind := mapString(body, "task_type")
-	return (kind == "review" || kind == anfActivityList) && mapString(body, "execution_target") == "EMPLOYEE_AGENT" &&
+	browser := kind == browserReviewType && anfActivityScope(mapString(body, "brand_id"), mapString(body, "application_id"))
+	return (kind == "review" || kind == anfActivityList || browser) && mapString(body, "execution_target") == "EMPLOYEE_AGENT" &&
 		mapString(body, "payload_ref") == task && mapString(body, "idempotency_key") == task
 }
 

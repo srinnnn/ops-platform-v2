@@ -90,7 +90,7 @@ export default function AnfTaskRunner() {
           setJob(received);
           clearTimeout(timeout);
           timeout = window.setTimeout(()=>void complete(undefined,'等待操作超时，采集已停止。'),18*60000);
-          setMessage('插件已接单，可以关闭原建单页。请保留此页和先锋。');
+          setMessage('插件已接单，可以关闭原建单页。请保留此页和 Pioneer。');
           send('start');
         } catch { if (!signal.aborted) void complete(undefined,'未确认接单，请回到复查工作台查看。'); }
         return;

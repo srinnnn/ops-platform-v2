@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import chromeRelease from './downloads/chromeRelease.json';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
 import App from './App.tsx';
@@ -14,9 +15,9 @@ it('客户端下载有明确入口，不跳回首页且不把本机测试包当�
  expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
  expect(location.pathname).toBe('/downloads');
  expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
- expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.0/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
- expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json')).toBe(false);
- expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual(['/assets/anf-review/AF-HCO-SIT-0.2.0-d9ccddea7798.zip']);
+ expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.1/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
+ expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json'||url==='/assets/employee-client/0.3.0/manifest.json')).toBe(false);
+ expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual([chromeRelease.path]);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
  expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
  expect(document.querySelector('.dw-brand-picker > label')).toBeNull();
@@ -38,7 +39,7 @@ it('未登录电脑首次确认连接：公司登录后恢复原公开请求，�
 });
 function backend(admin=false){
  const fetch=vi.fn(async(url)=>{
- if(url==='/assets/employee-client/0.3.0/manifest.json'||url==='/assets/employee-client/0.2.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
+ if(url==='/assets/employee-client/0.3.1/manifest.json'||url==='/assets/employee-client/0.2.0/manifest.json')return {ok:false,status:404,headers:new Headers(),json:async()=>({})};
  const body=url.endsWith('/me')?{employee_id:'synthetic-employee',name:'合成员工',status:'ACTIVE',revision:1,is_superadmin:admin}:
  url.includes('/me/permissions')?{employee_id:'synthetic-employee',brand_id:'alpha',permissions:[{module_id:'P1',application_id:'daily',action:'view'}],authorization_revision:2}:
  /\/applications(?:\?|$)/.test(url)?{items:[{application_id:'daily',name:'日报',module_id:'P1',actions:['view'],active:true,revision:1}],next_cursor:null}:
@@ -181,20 +182,21 @@ it('Core 返回不完整的运行信息时不把数据库标为正常或回执�
  expect(screen.queryByText('上传回执已停用')).toBeNull();
 });
 
+import {timingFixture} from './admin/managementProjection.fixture';
 it('效率分析区分未接入、无样本和已有人工工时',async()=>{
  vi.stubGlobal('fetch',vi.fn(async url=>{
   if(url.endsWith('/me'))return Response.json({employee_id:'admin',name:'合成管理员',status:'ACTIVE',is_superadmin:true,revision:1});
   if(url.includes('execution-timing')){
    const windowEnd=new URL(url,location.origin).searchParams.get('to');
    const first=windowEnd==='2026-12-01', measured=windowEnd==='2026-12-03';
-   if(windowEnd==='2026-12-05' || windowEnd==='2026-12-06') return Response.json({
+   if(windowEnd==='2026-12-05' || windowEnd==='2026-12-06') return Response.json(timingFixture(url,{
     source:'合成耗时',timing_state:'AVAILABLE',execution_count:1,execution_total_ms:8000,execution_avg_ms:8000,
     human_effort:{state:windowEnd==='2026-12-05'?'UNAVAILABLE':'AVAILABLE',sample_count:1,
-     manual_baseline_ms:2000,human_intervention_ms:1000,saved_ms:500000,savings_ratio:250}});
-   return Response.json({source:'core_trusted_task_workspace',timing_state:first?'NOT_CONNECTED':'NO_DATA',
+     manual_baseline_ms:2000,human_intervention_ms:1000,saved_ms:500000,savings_ratio:250}}));
+   return Response.json(timingFixture(url,{source:'core_trusted_task_workspace',timing_state:first?'NOT_CONNECTED':'NO_DATA',
     execution_count:0,execution_avg_ms:null,delivery_count:0,delivery_avg_ms:null,
     human_effort:{state:measured?'AVAILABLE':first?'NOT_CONNECTED':'NO_DATA',manual_baseline_ms:measured?3000:null,
-     human_intervention_ms:measured?5000:null,saved_ms:measured?-2000:null,savings_ratio:measured?-2/3:null,sample_count:measured?1:null}});
+     human_intervention_ms:measured?5000:null,saved_ms:measured?-2000:null,savings_ratio:measured?-2/3:null,sample_count:measured?1:null}}));
   }
   return Response.json({items:[],next_cursor:null});
  }));
@@ -230,9 +232,9 @@ it('效率分析按品牌、业务域和实际日期请求 Core，重置恢复�
    const filters=new URL(url,location.origin).searchParams;
    requested.push(filters);
    const found=filters.get('module_id')==='P4';
-   return Response.json({source:'应用任务工作区耗时回执',timing_state:found?'AVAILABLE':'NOT_CONNECTED',
+   return Response.json(timingFixture(url,{source:'应用任务工作区耗时回执',timing_state:found?'AVAILABLE':'NOT_CONNECTED',
     execution_count:found?3:0,execution_avg_ms:found?4000:null,execution_total_ms:found?12001:null,delivery_count:0,delivery_avg_ms:null,
-    human_effort:{state:'NOT_CONNECTED'}});
+    human_effort:{state:'NOT_CONNECTED'}}));
   }
   return Response.json({items:[{brand_id:'alpha',name:'合成品牌',status:'ACTIVE'}],next_cursor:null});
  }));
@@ -249,7 +251,7 @@ it('效率分析按品牌、业务域和实际日期请求 Core，重置恢复�
  fireEvent.click(screen.getByRole('option',{name:'合成品牌'}));
  fireEvent.change(screen.getByRole('combobox',{name:'业务域'}),{target:{value:'P4'}});
  expect(await screen.findByText('4 秒')).toBeTruthy();
- const machineTotal=()=>within(screen.getByRole('heading',{name:'累计节省人工工时'}).closest('section')).getByText('自动化机器耗时',{selector:'dt'}).parentElement.querySelector('dd').textContent;
+ const machineTotal=()=>within(screen.getByRole('heading',{name:'累计节省人工工时'}).closest('section')).getByText('采集耗时',{selector:'dt'}).parentElement.querySelector('dd').textContent;
  expect(machineTotal()).toBe('12 秒');
  expect(screen.getByText('人工工时未接入。')).toBeTruthy();
  fireEvent.change(dates,{target:{value:'90d'}});
@@ -573,10 +575,10 @@ it('单次耗时按同一尺度对比，交付耗时与缺失数据不进入横�
     if(url.endsWith('/me'))return Response.json({employee_id:'admin',name:'合成管理员',status:'ACTIVE',is_superadmin:true,revision:1});
     if(url.includes('execution-timing')){
       if(new URL(url,location.origin).searchParams.has('module_id')){
-        return Response.json({...summary,timing_state:'NO_DATA',execution_count:0,execution_avg_ms:null,delivery_count:0,
-          delivery_avg_ms:null,human_effort:{state:'NO_DATA',sample_count:0}});
+        return Response.json(timingFixture(url,{...summary,timing_state:'NO_DATA',execution_count:0,execution_avg_ms:null,delivery_count:0,
+          delivery_avg_ms:null,human_effort:{state:'NO_DATA',sample_count:0}}));
       }
-      return Response.json(summary);
+      return Response.json(timingFixture(url,summary));
     }
     return Response.json({items:[],next_cursor:null});
   }));

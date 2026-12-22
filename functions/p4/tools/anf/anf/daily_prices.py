@@ -9,7 +9,7 @@ import re
 from openpyxl.utils import get_column_letter
 
 from .domain import ReviewError
-from .workbooks import map_headers, open_read_only
+from .workbooks import open_read_only
 
 PRICE_HEADER_SCAN_ROWS = 20
 PRICE_REQUIRED_FIELDS = ('brand', 'code', 'price_flag', 'effective_period')
@@ -58,10 +58,6 @@ def _inspect_price_sheet(sheet) -> dict:
         return result
     _, number, header, field_candidates = best[0]
     fields = {field: positions[0] for field, positions in field_candidates.items() if len(positions) == 1}
-    # Reuse the established exact Brand / 商品编号 / Price Flag contract where unambiguous.
-    if all(len(field_candidates[key]) == 1 for key in ('brand', 'code', 'price_flag')):
-        base = map_headers(header)
-        fields.update(brand=base['brand'], code=base['code'], price_flag=base['flag'])
     names = [value.strip() if isinstance(value, str) else '' for value in header]
     duplicates = [{'label': name, 'indexes': [i for i, label in enumerate(names) if label == name]}
                   for name, count in Counter(names).items() if name and count > 1]

@@ -29,7 +29,7 @@ func (a *App) readNotificationSelfBinding(db *gorm.DB, employee string) (TaskNot
 	return zero, false, nil
 }
 
-func authorizeNotificationSelfTarget(db *gorm.DB, ex Execution, targetID string) error {
+func (a *App) authorizeNotificationSelfTarget(db *gorm.DB, ex Execution, targetID string) error {
 	actorID := ex.EmployeeID
 	var actor, target Employee
 	if err := authorizationLookup(db.Take(&actor, "id = ? AND status = ?", actorID, "ACTIVE").Error, "PERMISSION_DENIED", 403); err != nil {

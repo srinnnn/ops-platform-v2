@@ -32,6 +32,7 @@ func bundledBEEOriginTestConfig(t *testing.T) Config {
 func isolatedBEEOriginTestConfig(c Config) Config {
 	c.PlatformValidation = nil
 	c.EmployeeDeviceBindings = false
+	c.ReviewAcceptanceTasks = nil
 	return c
 }
 
@@ -47,6 +48,9 @@ func TestBEEBundledProfilePreservesSITValidationBoundary(t *testing.T) {
 	}
 	if got.EmployeeDeviceBindings != c.EmployeeDeviceBindings {
 		t.Fatal("loading the full profile changed its device-binding boundary")
+	}
+	if digest(got.ReviewAcceptanceTasks) != digest(c.ReviewAcceptanceTasks) {
+		t.Fatal("loading the full profile changed its exact device acceptance tasks")
 	}
 	if c.SharedNASRoot != "" {
 		c.HA.Replicas = 2
@@ -77,7 +81,10 @@ func TestBEEBundledEmployeeDeviceProfilesKeepFullSITAndGenericOriginsSeparate(t 
 				t.Fatal(err)
 			}
 			if got.EmployeeDeviceBindings != enabled || !got.OperationReceipts || !got.OperationReceiptUploads ||
-				got.SharedWorkload != nil || got.PortableReviewSessions || len(got.PortableReviewClosureScopes) != 0 ||
+				digest(got.SharedWorkload) != digest(full.SharedWorkload) || got.PortableReviewSessions != full.PortableReviewSessions ||
+				digest(got.PortableReviewClosureScopes) != digest(full.PortableReviewClosureScopes) ||
+				digest(got.ReleasedReviewScopes) != digest(full.ReleasedReviewScopes) ||
+				digest(got.ReviewAcceptanceTasks) != digest(full.ReviewAcceptanceTasks) ||
 				got.TaskDashboard != nil || got.AntaImageBrandID != "" ||
 				digest(got.PlatformValidation) != digest(full.PlatformValidation) || digest(got.TaskNotifications) != digest(full.TaskNotifications) ||
 				digest(got.SecretProvider) != digest(full.SecretProvider) {
@@ -100,7 +107,7 @@ func TestBEEBundledEmployeeDeviceProfilesKeepFullSITAndGenericOriginsSeparate(t 
 				}
 			}
 			generic := isolatedBEEOriginTestConfig(full)
-			if full.EmployeeDeviceBindings != enabled || generic.EmployeeDeviceBindings || generic.PlatformValidation != nil {
+			if full.EmployeeDeviceBindings != enabled || generic.EmployeeDeviceBindings || generic.PlatformValidation != nil || generic.ReviewAcceptanceTasks != nil {
 				t.Fatal("generic test mutated the original full profile or retained a fixed-origin module")
 			}
 			if _, err := loadBundledBEETestConfig(t, generic); err != nil {
@@ -200,6 +207,22 @@ func TestBEEBundledOriginEntersExistingHAContract(t *testing.T) {
 	for _, ref := range []string{c.HA.SigningSecretRef, c.HA.EncryptionSecretRef, "bee-domain-v1", "bee-cursor-v1"} {
 		if err := v.Put(ref, beeProviderKey(t)); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if workload := c.SharedWorkload; workload != nil {
+		if err := v.Put(workload.SigningKeyRef, beeProviderKey(t)); err != nil {
+			t.Fatal(err)
+		}
+		refs := []string{workload.VerifierRef, workload.WorkspaceVerifierRef}
+		for _, scope := range workload.WorkspaceScopes {
+			refs = append(refs, scope.VerifierRef)
+		}
+		for _, ref := range refs {
+			if ref != "" {
+				if err := v.Put(ref, textHash("synthetic-workspace-"+ref)); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}
 	t.Setenv(beePublicOriginVariable, "https://one.example.invalid")

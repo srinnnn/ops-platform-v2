@@ -111,12 +111,16 @@ func TestWorkspaceServiceExecutionLifecycleAndScopedArchive(t *testing.T) {
 	archive["output"] = map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": "synthetic-output", "sha256": textHash("report bytes")}}}
 	output := map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": "synthetic-output", "sha256": textHash("report bytes"), "operation_id": "output-server-task", "name": "report.xlsx", "size": 12}}}
 	payload["archive"].(map[string]any)["output"] = output
-	if err := f.a.DB.Create(&FileRecord{ID: "synthetic-output", BrandID: f.brand, ModuleID: "P4", ApplicationID: f.app, TaskID: "server-task", SHA256: textHash("report bytes"), CreatedBy: "user", StorageKey: newID(), LineageID: newID(), Version: 1, Size: 12}).Error; err != nil {
+	if err := f.a.DB.Create(&FileRecord{ID: "synthetic-output", OriginalName: "report.xlsx", BrandID: f.brand, ModuleID: "P4", ApplicationID: f.app, TaskID: "server-task", SHA256: textHash("report bytes"), CreatedBy: "user", StorageKey: newID(), LineageID: newID(), Version: 1, Size: 12}).Error; err != nil {
 		t.Fatal(err)
 	}
 	input := serviceArchiveInput{Scope: SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: "server-task"}, Role: "result", Filename: "report.xlsx", Size: 12, SHA256: textHash("report bytes")}
 	receipt := serviceArchiveReceipt{serviceArchiveInput: input, FileID: "synthetic-output"}
 	if err := f.a.DB.Create(&IdempotencyRecord{KeyHash: digest([]any{"service", f.a.Config.SharedWorkload.ServiceID, serviceArchiveScope, "output-server-task"}), RequestHash: digest(input), Response: string(mustJSON(receipt)), Owner: newID(), CreatedAt: now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	access := serviceArchiveAccess{scope: input.Scope, principal: Principal{Kind: "service", Subject: scope.service, EmployeeID: "user"}, receiptScope: serviceArchiveScope}
+	if err := rememberReviewResultArchive(f.a.DB, access, receipt); err != nil {
 		t.Fatal(err)
 	}
 	f.send(t, "PUT", f.workspacePath()+"/server-task", "", f.workspace, replaceWorkspaceRequest{ExpectedRevision: 3, Payload: mustJSON(payload), Summary: mustJSON(summary)}, 200)

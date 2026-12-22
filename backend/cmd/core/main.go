@@ -34,8 +34,19 @@ func stderrCode(err error) string {
 	return "OPERATION_FAILED"
 }
 
+var sitSourceRestoreComplete = errors.New("SIT_SOURCE_RESTORED")
+
 func main() {
 	if e := run(os.Args[1:]); e != nil {
+		if e == sitSourceRestoreComplete {
+			// The controller now removes the one-time marker and deploys the previous
+			// image. run has closed the DB and has not started listeners or workers.
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			fmt.Fprintln(os.Stdout, "SIT_SOURCE_RESTORED")
+			<-ctx.Done()
+			return
+		}
 		// Configuration, driver and credential-provider errors are never printed.
 		fmt.Fprintln(os.Stderr, stderrCode(e))
 		os.Exit(1)
@@ -46,6 +57,7 @@ func run(args []string) error {
 	core.RuntimeSourceVersion = sourceCommit
 	flags := flag.NewFlagSet("ops-core", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	approvedSource := flags.String("sit127-source", "", "Approved full Shanghai SIT build revision")
 	config := flags.String("config", "", "Nonsecret configuration JSON path")
 	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, migrate-biore-report-rules, publish-biore-report-rules, version")
 	listen := flags.String("listen", "127.0.0.1:8000", "HTTP bind IP and port (default loopback)")
@@ -143,7 +155,21 @@ func run(args []string) error {
 		}
 		return maintainBioreRules(c, *expectedDatabase, change)
 	}
+	var sourceJobMarker string
 	switch *command {
+	case "sit127-check", "sit127-apply", "sit127-restore":
+		if *approvedSource != sourceCommit || *config != "/etc/ops-core/config.json" {
+			return errors.New("COMMAND_INVALID")
+		}
+		release := beeReleaseFromEnvironment()
+		if sitSourceJobMarked(release.renewal) {
+			op, err := sitSourceJobOperation(c, release.renewal)
+			if err != nil || flags.NFlag() != 3 || (*command != "sit127-check" && *command != "sit127-"+op) ||
+				release.validateBaseAutomaticRelease(os.Getenv("OPS_CORE_SIT_FIRST_INIT"), os.Getenv("OPS_CORE_SIT_FIRST_ADMIN"), c) != nil {
+				return startupFailure("SIT_SOURCE_SCOPE")
+			}
+			sourceJobMarker = release.renewal
+		}
 	case "serve", "migrate", "migrate-review-sessions", "cleanup-auth", "bootstrap-admin", "register-uac-domain-account", "uac-domain-account-registration", "revoke-uac-domain-account", "database-fingerprint", "register-ha-contract", "renew-ha-contract", "inspect-local-files", "recover-local-uploads", "initialize-brand-master", "import-field-dictionary", "publish-field-dictionary":
 	default:
 		return errors.New("UNKNOWN_COMMAND")
@@ -166,11 +192,9 @@ func run(args []string) error {
 		if beeStart {
 			request := os.Getenv("OPS_CORE_SIT_FIRST_INIT")
 			admin := os.Getenv("OPS_CORE_SIT_FIRST_ADMIN")
-			release = &beeReleaseStartup{
-				renewal:             os.Getenv("OPS_CORE_SIT_SOURCE_RENEW"),
-				workspaceMode:       os.Getenv("OPS_CORE_SIT_WORKSPACE_MODE"),
-				workspaceActivation: os.Getenv("OPS_CORE_SIT_WORKSPACE_ACTIVATE"),
-				workstationSchema:   os.Getenv("OPS_CORE_SIT_WORKSTATION_SCHEMA"),
+			release = beeReleaseFromEnvironment()
+			if sitSourceJobMarked(release.renewal) && *config != "/etc/ops-core/config.json" {
+				return startupFailure("SIT_SOURCE_SCOPE")
 			}
 			if err := release.validateBaseAutomaticRelease(request, admin, c); err != nil {
 				return err
@@ -250,6 +274,29 @@ func run(args []string) error {
 		defer pool.Close()
 	}
 	db = db.WithContext(ctx)
+	switch *command {
+	case "sit127-check", "sit127-apply", "sit127-restore":
+		deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if sourceJobMarker != "" {
+			result, err := core.RunSITSourceJob(c, db.WithContext(deadline), vault, *command, *approvedSource, sourceJobMarker)
+			if err != nil {
+				return sitSourceJobFailure(result)
+			}
+			code, err := sitSourceJobResult(*command, result)
+			if err != nil {
+				return err
+			}
+			fmt.Println(code)
+			return nil
+		}
+		result, err := core.RunSIT127(c, db.WithContext(deadline), vault, *command, *approvedSource)
+		if err != nil {
+			return startupFailure("SIT127_NOT_CONFIRMED")
+		}
+		fmt.Println(result)
+		return nil
+	}
 	if reviewSessionMigration {
 		if err := core.MigrateReviewSessions(db); err != nil {
 			return errors.New("REVIEW_SESSION_MIGRATION_FAILED")
@@ -696,7 +743,26 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 					if err := a.DispatchReviewSchedules(ctx); err != nil && ctx.Err() == nil {
 						logs.emit(logging.Error, logging.DependencyFailed, "")
 					}
+					// Bound lock waits to one tick. Unreconciled ownership stays fenced.
+					scan, cancelScan := context.WithTimeout(ctx, time.Second)
+					err := a.ReconcileReviewLeases(scan)
+					cancelScan()
+					if err != nil && ctx.Err() == nil {
+						logs.emit(logging.Error, logging.DependencyFailed, "")
+					}
 				}
+			}
+		}()
+	}
+	if err := a.StartRuntimeObservation(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "RUNTIME_OBSERVATION_START_FAILED")
+	} else {
+		logs.observeHTTP = a.ObserveRuntimeHTTP
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if err := a.StopRuntimeObservation(flush); err != nil {
+				fmt.Fprintln(os.Stderr, "RUNTIME_OBSERVATION_STOP_FAILED")
 			}
 		}()
 	}

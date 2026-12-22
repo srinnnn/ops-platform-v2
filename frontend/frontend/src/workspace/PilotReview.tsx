@@ -1,19 +1,20 @@
-import './three-brand-review.css';
-import {TaskStepNotApplied} from '../api/taskStepFailure';
-import {prepareReviewTask,confirmReviewTask,renewReviewSetting,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
-import BapeMapping, { type BapeInspection } from './BapeMapping';
-import type { FormEvent } from 'react';
-import {onlineReviewComputers,registerBapeStart,type ReviewComputer} from '../api/anfReviewStart';
-import {registeredReviewTool} from './reviewEnrollment';
+import ReviewContinue from './ReviewContinue';
 import ReviewRecovery from './ReviewRecovery';
+import './three-brand-review.css';
+import {useReviewComputer} from './ReviewComputerChoice';
+import {TaskStepNotApplied} from '../api/taskStepFailure';
+import {prepareReviewTask,confirmReviewTask,BapeComputerUnavailable,BapeMappingRejected,ReviewNoticeCorrection,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import BapeMapping, { readBapeMapping, type BapeInspection } from './BapeMapping';
+import type { FormEvent } from 'react';
 import { coreRequest } from '../api/core';
 import { csrfValue } from '../api/http.js';
 import { referenceId } from '../api/p4';
 import { pilotLaunchUrl, pilotScope } from './pilotHandoff';
 
 const p4Prefix = '/api/p4/v1';
-type Scope = {brandId:string; applicationId:string; employeeId:string; canCreate:boolean; openTask?:string|null;expectedExecution?:string;canExecute?:boolean;suspended?:boolean;flow?:ReviewFlow};
+const bapeTaskPath=p4Prefix+'/bape/price-verifications';
+type Scope = {brandId:string; applicationId:string; employeeId:string; canCreate:boolean; openTask?:string|null;expectedExecution?:string;canExecute?:boolean;canRetryArchive?:boolean;suspended?:boolean;flow?:ReviewFlow};
 type Shop = {shop_id:string; label?:string};
 type PilotFile = {file_id:string; name:string};
 type PilotTask = ReviewTask & {
@@ -31,8 +32,9 @@ const startLabels={
 type StartStatus=keyof typeof startLabels;
 const pending = new Set(['QUEUED','CLAIMED','RUNNING','WAITING_FOR_USER','AUTH_EXPIRED','UPLOAD_PENDING','VALIDATING','ARCHIVE_PENDING','UNKNOWN','CLEANUP_PENDING','CANCEL_REQUESTED','OUTCOME_UNKNOWN']);
 const stateLabel: Record<string,string> = {
-  CLEANUP_PENDING:'等待清理',CANCEL_REQUESTED:'正在取消',OUTCOME_UNKNOWN:'结果待核实',QUARANTINED:'已暂停接单',
-  SCHEDULED:'已排期',QUEUED:'等待员工端',CLAIMED:'员工端已领取',RUNNING:'正在执行',WAITING_FOR_USER:'等待员工操作',
+  CLEANUP_PENDING:'等待清理',CANCEL_REQUESTED:'正在取消',QUARANTINED:'已暂停接单',
+  PREPARED:'等待确认执行设置',SCHEDULED:'已排期',EXPIRED:'已过期',OUTCOME_UNKNOWN:'执行结果待确认',
+  QUEUED:'等待员工端',CLAIMED:'员工端已领取',RUNNING:'正在执行',WAITING_FOR_USER:'等待员工操作',
   AUTH_EXPIRED:'等待重新登录',UPLOAD_PENDING:'正在交付文件',VALIDATING:'正在校验结果',ARCHIVE_PENDING:'结果已收到，待归档',
   COMPLETED:'已完成',INCOMPLETE:'核验不完整',SUCCEEDED:'已完成',FAILED:'失败',UNKNOWN:'待核对执行结果',CANCELLED:'已取消',
 };
@@ -49,6 +51,8 @@ async function request(url:string, method='GET', body?:BodyInit, headers:Record<
     if(response.status===401) throw new Error('登录已过期，请重新登录。');
     if(response.status===403) throw new Error('当前员工无权执行此操作。');
     if(response.status===503||detail==='CORE_REQUEST_REJECTED') throw new Error('暂时无法连接中台服务。');
+    if(url===bapeTaskPath&&method==='POST'&&response.status===422&&detail==='BAPE_INVALID_FIELD_MAPPING')
+      throw new BapeMappingRejected('表头或选列未通过核验。请核对表头行，确保编码、目标价和辅助列都有列名且互不重复。已保留文件和选择，请先在任务记录核对是否已创建，勿重复提交。');
     throw new Error(`请求未完成（${detail}）。`);
   }
   return response;
@@ -58,13 +62,13 @@ function pathId(value:string) {
   return encodeURIComponent(value);
 }
 
-export default function PilotReview({brandId,applicationId,employeeId,canCreate,openTask,flow,expectedExecution,canExecute,suspended=false}:Scope) {
+export default function PilotReview({brandId,applicationId,employeeId,canCreate,openTask,flow,expectedExecution,canExecute,canRetryArchive,suspended=false}:Scope) {
   const submission=useRef<AbortController|null>(null);
   useLayoutEffect(()=>{if(suspended){submission.current?.abort();submission.current=null;setBusy(false);}},[suspended]);
-  useLayoutEffect(()=>()=>submission.current?.abort(),[employeeId,brandId,applicationId,canExecute,canCreate,openTask,flow?.plannedTime]);
+  useEffect(()=>()=>submission.current?.abort(),[]);
   const bape=applicationId==='p4-bape-price-verification';
   const archivePrefix=bape?'/api/core/v1/bape':p4Prefix;
-  const taskPath=p4Prefix+(bape?'/bape/price-verifications':'/tasks');
+  const taskPath=bape?bapeTaskPath:p4Prefix+'/tasks';
   const scope={brand_id:brandId,application_id:applicationId};
   const query='?'+new URLSearchParams(scope);
   const storageKey='review-pilot:'+JSON.stringify([employeeId,brandId,applicationId]);
@@ -80,14 +84,19 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   }
   const [file,setFile]=useState<File|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
-  const [settingsReady,setSettingsReady]=useState(false),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
+  const [selectedMapping,setSelectedMapping]=useState('');
+  const [rejectedMapping,setRejectedMapping]=useState('');
+  const [confirmedTask,setConfirmedTask]=useState<string>(),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<PilotTask|null>(null);
+  const settingsReady=Boolean(task&&task.task_id===confirmedTask);
   const [message,setMessage]=useState('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
   const [shopError,setShopError]=useState('');
   const [listError,setListError]=useState('');
   const [shopRevision,refreshShops]=useState(0);
   const [busy,setBusy]=useState(false);
+  const device=useReviewComputer({employee_id:employeeId,...scope,shop_id:shop},'price_review',
+    Boolean(flow&&bape&&canCreate&&canExecute!==false&&!confirmedTask&&!openTask&&!suspended&&preview&&shops.some(item=>item.shop_id===shop)),flow?.plannedTime,busy);
   const [waitingSeconds,setWaitingSeconds]=useState(0);
   useEffect(()=>{if(!bape||!busy)return;const start=Date.now();setWaitingSeconds(0);const timer=setInterval(()=>setWaitingSeconds(Math.floor((Date.now()-start)/1000)),1000);return()=>clearInterval(timer);},[bape,busy]);
   const [lookup,setLookup]=useState('');
@@ -96,21 +105,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [listingRevision,setListingRevision]=useState(0);
   const [intent,setIntent]=useState<Intent|null>(()=>openTask?null:JSON.parse(sessionStorage.getItem(storageKey)||'null'));
   const [portableReady,setPortableReady]=useState<string|null>(null);
-  const due=flow?.plannedTime?Date.parse(flow.plannedTime):0;
-  const canChoose=Boolean(flow && !openTask && !intent && !suspended && canCreate && canExecute!==false &&
-    registeredReviewTool(brandId,applicationId)==='bape' && preview && shops.some(s=>s.shop_id===shop));
-  const [refresh,refreshDevices]=useState(0);
-  const [devices,setDevices]=useState<{items:ReviewComputer[];selected:string;error?:boolean}>();
-  useEffect(()=>{
-    setDevices(undefined);
-    if(!canChoose)return;
-    const controller=new AbortController();
-    onlineReviewComputers(employeeId,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])).then(rows=>{
-      if(!controller.signal.aborted)setDevices({items:rows.filter(item=>item.bape_ready===true&&Date.parse(item.expires_at)>due),selected:''});
-    }).catch(()=>{if(!controller.signal.aborted)setDevices({items:[],selected:'',error:true});});
-    return ()=>controller.abort();
-  },[canChoose,digestScope,due,refresh,preview]);
-  const selected=canChoose?devices?.items.find(item=>item.binding_id===devices.selected):undefined;
+  const [portableIssue,setPortableIssue]=useState<{key:string;message:string}>();
+  const [portableRevision,refreshPortable]=useState(0);
   const [registration,setRegistration]=useState<{key:string;status:StartStatus}>();
   const queuedScope = !suspended && (!flow||settingsReady) && (canExecute??canCreate) && task?.state === 'QUEUED'
     && task.brand_id === brandId && task.application_id === applicationId
@@ -121,7 +117,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const status=registration?.key===statusKey?registration.status:undefined;
   const needsStatus=bape && Boolean(task?.execution_id);
   const launchCheck=queuedScope && (!needsStatus || status==='MANUAL')
-    ? JSON.stringify([storageKey, queuedScope.task_id,task?.execution_id]):null;
+    ? JSON.stringify([storageKey, queuedScope.task_id,task?.execution_id,portableRevision]):null;
   useEffect(()=>{
     if(!statusKey||!task?.execution_id||busy){setRegistration(undefined);return;}
     const {execution_id,task_id}=task;
@@ -179,7 +175,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   },[query,listingRevision,employeeId,openTask]);
   useEffect(()=>{
     const id=openTask||readTask||intent?.task;
-    setTask(null);setRegistration(undefined);setMessage('');if(openTask)setSection('history');
+    setTask(null);setMessage('');if(openTask)setSection('history');
     if(!id) return;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -197,14 +193,19 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
 
   useEffect(()=>{
     setPortableReady(null);
+    setPortableIssue(undefined);
     if(!launchCheck) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
     coreRequest<{ portable_review_available?: unknown }>('/automation/my-review-resources'+query,{signal})
       .then(data=>{
+        if(controller.signal.aborted)return;
         if(!signal.aborted && data?.portable_review_available === true) setPortableReady(launchCheck);
+        else setPortableIssue({key:launchCheck,message:data?.portable_review_available===false
+          ?'当前账号暂不能从网页打开员工端。请打开本人电脑的员工机客户端，确认已连接。'
+          :'暂时无法确认员工端是否可用。请稍后重新检查。'});
       })
-      .catch(()=>{ /* Task status and the existing employee tooling remain available. */ });
+      .catch(()=>{if(!controller.signal.aborted)setPortableIssue({key:launchCheck,message:'暂时无法确认员工端是否可用。请稍后重新检查。'});});
     return ()=>controller.abort();
   },[launchCheck,query]);
 
@@ -225,52 +226,34 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');
-    let checkingDevice=Boolean(selected);
+    event.preventDefault();if(suspended||submission.current)return;
+    if(flow&&intent?.task&&intent.task===confirmedTask){setSection('history');return;}
+    if(bape&&rejectedMapping){setSection('history');setListingRevision(n=>n+1);return;}
+    const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');
     try{
-      if(flow&&intent?.task&&settingsReady){setSection('history');return;}
       const {file,data}=input();
       const fields=new FormData(event.currentTarget);
-      if(selected){
-        const fresh=await onlineReviewComputers(employeeId,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]))
-          .catch(()=>{throw Error('无法核实指定电脑，尚未创建任务。请刷新电脑列表。');});
-        if(!fresh.some(row=>row.binding_id===selected.binding_id && row.resource_id===selected.resource_id &&
-          row.resource_generation===selected.resource_generation && row.bape_ready===true && Date.parse(row.expires_at)>due))
-          throw Error('指定电脑已离线、配置变化或授权到期，尚未创建任务。请刷新电脑列表后重新选择。');
-      }
-      controller.signal.throwIfAborted();
-      checkingDevice=false;
       const key=intent?.key||crypto.randomUUID();
-      save({key,task:intent?.task});
       let created:PilotTask;
       if(bape){
-        if(!preview)throw new Error('请先预览并确认表头映射。');
-        data.set('mapping',JSON.stringify({sheet:fields.get('sheet'),header_row:Number(fields.get('header')),
-          code_column:Number(fields.get('code')),price_column:Number(fields.get('price')),grain:fields.get('grain'),
-          ...(fields.get('product') ? {product_column:Number(fields.get('product'))} : {})}));
-        const create=async(originalKey:string)=>verify(await (await request(taskPath,'POST',data,{'Idempotency-Key':originalKey},controller.signal)).json());
-        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:await bapeFileDigest(file),mapping:data.get('mapping')},flow,create,controller.signal,Boolean(selected)):await create(key);
+        if(!preview){setMessage('请先预览表头，确认商品编码和目标价。');return;}
+        const {error,mapping}=readBapeMapping(preview,fields);
+        if(!mapping){setMessage(error);return;}
+        data.set('mapping',JSON.stringify(mapping));
+        const create=async(originalKey:string)=>{
+          save({key:originalKey,task:intent?.task});
+          return verify(await (await request(taskPath,'POST',data,{'Idempotency-Key':originalKey},controller.signal)).json());
+        };
+        created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:await bapeFileDigest(file),mapping:data.get('mapping')},flow,create,controller.signal,{intent:device.select(),confirmed:device.confirmed}):await create(key);
         setTask(created);
         if(flow){
-          const reviewScope={employee_id:employeeId,...scope,shop_id:shop};
-          created=await confirmReviewTask(reviewScope,created,controller.signal);
+          created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal,device.confirmed.current);
           controller.signal.throwIfAborted();
-          setSettingsReady(true);
-          if(selected){
-            const execution=created.execution_id;
-            try{
-              if(!referenceId(execution)||!['QUEUED','SCHEDULED'].includes(created.state))throw Error();
-              if(Date.parse(selected.expires_at)<=due)throw Error();
-              await registerBapeStart(reviewScope,selected,created,AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]));
-            }catch{
-              controller.signal.throwIfAborted();
-              setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
-              return;
-            }
-          }
-          if(!controller.signal.aborted)flow.onSubmitted?.();
+          setConfirmedTask(created.task_id);
+          if(!device.confirmed.current||device.confirmed.current.registered)flow.onSubmitted?.();
         }
       }else{
+        save({key,task:intent?.task});
         const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
         const payload={...scope,shop_id:shop,tool:'anf',operation:'activity_review',standard_sha256:sha,
           parameters:{activity_id:String(fields.get('activity_id')).trim(),sheets:String(fields.get('sheets')).split(/[，,]/).map(n=>n.trim()).filter(Boolean)}};
@@ -281,7 +264,20 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         created=verify(await (await request(taskPath+'/'+id+'/dispatch','POST')).json(),row.task_id);
       }
       setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
-    }catch(error){if(controller.signal.aborted)return;if(error instanceof TaskStepNotApplied)setFailedSetting(error.step);if(checkingDevice){setMessage((error as Error).message);return;}setMessage((error as Error).message+' 请先到任务记录核对。需要重试时，保留原表和映射，点击「继续本次提交」。');}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(error instanceof BapeComputerUnavailable){setMessage(error.message);return;}
+      if(error instanceof BapeMappingRejected){
+        setRejectedMapping(selectedMapping);
+        setMessage(error.message);
+        setSection('history');
+        setListingRevision(n=>n+1);
+        return;
+      }
+      if(error instanceof TaskStepNotApplied)setFailedSetting(error.step);
+      else if(error instanceof ReviewNoticeCorrection)setFailedSetting('notification');
+      setMessage((error as Error).message+(bape?' 请先到任务记录核对，勿重复创建。':' 请先到任务记录核对。需要重试时，保留原表和映射，点击「继续本次提交」。'));
+    }finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function download(value:PilotFile){
     if(!task||suspended||submission.current)return;
@@ -298,7 +294,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   async function retryArchive(){
-    if(!task||suspended||submission.current)return;
+    if(!task||!allowArchiveRetry||suspended||submission.current)return;
     const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');
     try{
       const id=task.task_id;
@@ -308,9 +304,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   }
   const launchScope = !busy && launchCheck && portableReady === launchCheck ? queuedScope : null;
   const archivePending=task?.file_archive?.inputs?.state==='PENDING'||task?.file_archive?.output?.state==='PENDING';
+  const allowArchiveRetry=archivePending&&(!bape?(canExecute??canCreate):
+    (canRetryArchive??canExecute??canCreate)&&task&&Object.hasOwn(stateLabel,task.state)&&
+    task.state!=='UNKNOWN'&&task.state!=='OUTCOME_UNKNOWN'&&!suspended);
   const files=[...(task?.file_archive?.inputs?.files||[]),...(task?.file_archive?.output?.files||[])];
   return <section className={"biore-review pilot-workspace"+(bape?" three-brand-review":"")} aria-label={bape?'BAPE 价格核验':'活动复查'}>
-    {canCreate ? null : <p>你可以查看已有任务和结果。发起新任务需要此品牌的执行权限。</p>}
+    {!canCreate&&!expectedExecution&&<p>你可以查看已有任务和结果。发起新任务需要此品牌的执行权限。</p>}
     <div className="pilot-navigation">
       {!openTask&&<div className="pilot-switch" role="group" aria-label="任务视图" onKeyDown={event=>{
         if(!canCreate||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
@@ -324,34 +323,45 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </div>}
       <a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>
     </div>
-    {flow&&!openTask&&task&&!settingsReady&&<button className="dw-button" disabled={busy} onClick={async()=>{if(suspended||submission.current)return;const controller=new AbortController();submission.current=controller;setBusy(true);try{const scope={employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id};if(failedSetting)await renewReviewSetting(scope,task.task_id,failedSetting,controller.signal);const current=await confirmReviewTask(scope,task,controller.signal);if(!controller.signal.aborted){setTask(current);setSettingsReady(true);setFailedSetting(undefined);flow.onSubmitted?.();}}catch(e){if(controller.signal.aborted)return;if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);setMessage((e as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}}}>{failedSetting?'重新保存任务设置':'核对并继续原任务'}</button>}
+    {flow&&!openTask&&task&&canCreate&&<ReviewContinue key={task.task_id} scope={{employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id}}
+      taskId={task.task_id} intent={device.confirmed.current} busy={busy||suspended} step={failedSetting}
+      resume={async(prepare,manualKey)=>{
+        if(suspended||submission.current)return;
+        const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');
+        try{
+          await prepare(controller.signal);setFailedSetting(undefined);
+          const scope={employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id};
+          const current=await confirmReviewTask(scope,task,controller.signal,device.confirmed.current,manualKey);
+          if(!controller.signal.aborted){
+            setTask(current);setConfirmedTask(current.task_id);setSection('history');
+            if(!device.confirmed.current||device.confirmed.current.registered)flow.onSubmitted?.();
+          }
+        }catch(e){
+          if(controller.signal.aborted)return;
+          if(e instanceof TaskStepNotApplied)setFailedSetting(e.step);
+          else if(e instanceof ReviewNoticeCorrection)setFailedSetting('notification');
+          setMessage((e as Error).message);
+        }finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
+      }}/>}
     {canCreate&&!openTask&&<form id="pilot-create" className="pilot-form" hidden={section!=='create'} onSubmit={submit}>
       <h3>{bape?'导入目标价表':'导入复查原表'}</h3>
-      <label>店铺<select disabled={busy} value={shop} onChange={event=>{setShop(event.target.value);setPreview(null);}} required>
+      <label>店铺<select value={shop} disabled={bape&&busy} onChange={event=>{setShop(event.target.value);setPreview(null);setSelectedMapping('');setRejectedMapping('');setMessage('');}} required>
         <option value="">选择已登记店铺</option>{shops.map(item=><option key={item.shop_id} value={item.shop_id}>{item.label||item.shop_id}</option>)}
       </select></label>
       {shopError&&<div className="pilot-feedback" role="status">店铺未能读取。{shopError}
         <button type="button" onClick={()=>refreshShops(n=>n+1)}>重新读取店铺</button></div>}
-      <label>{bape?'目标价表':'复查原表'}<input type="file" disabled={busy} accept=".xlsx" onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);digests.current.files=new WeakMap();}} required/></label>
+      <label>{bape?'目标价表':'复查原表'}<input type="file" accept=".xlsx" disabled={bape&&busy} onChange={event=>{setFile(event.target.files?.[0]||null);setPreview(null);setSelectedMapping('');setRejectedMapping('');setMessage('');digests.current.files=new WeakMap();}} required/></label>
       {bape?<>{!preview&&<button className="pilot-primary" type="button" onClick={inspect} disabled={busy||!file||!shop}>{busy?'正在读取表头…':'预览表头'}</button>}
-        {preview&&<><p>请对照原表，确认商品编码和目标价所在的列。</p><BapeMapping inspection={preview}/></>}</>:<>
+        {preview&&<BapeMapping inspection={preview} onMappingChange={setSelectedMapping} busy={busy}/>}</>:<>
         <label>活动编号<input name="activity_id" pattern="P[0-9]+" required/></label>
         <label>复查工作表（多表用逗号分隔）<input name="sheets" required/></label>
       </>}
-      {canChoose&&<fieldset disabled={busy} className="dw-task-scope"><legend>执行电脑</legend>
-        {!devices?<p role="status">正在核对本人已连接的电脑…</p>:<>
-          {devices.items.length?<label>执行方式<select value={devices.selected} onChange={event=>setDevices({...devices,selected:event.target.value})}>
-            <option value="">创建后手动打开员工机</option>
-            {devices.items.map(item=><option key={item.binding_id} value={item.binding_id}>{item.device_name}（{item.binding_id.slice(-6)}）</option>)}
-          </select></label>:<p>{devices.error?'暂时无法核对执行电脑。':'暂无已配置 BAPE 且授权时间足够的在线电脑。'}可先创建，执行时手动打开员工机。</p>}
-          {selected&&<p>确认创建后，仅本次核验将在指定电脑{due?'到点':'立即'}自动执行。请保持电脑在线并开启后台接收。</p>}
-          <button type="button" onClick={()=>refreshDevices(n=>n+1)}>刷新电脑列表</button>
-        </>}
-      </fieldset>}
-      {(!bape||preview)&&!(flow&&intent?.task&&settingsReady)&&<button className="pilot-primary" type="submit" disabled={busy||!shop||!file||Boolean(task?.task_id===intent?.task&&task&&pending.has(task.state))}>
-        {intent?'继续本次提交':bape?'发起价格核验':'发起活动复查'}
+      {device.field}
+      {bape&&rejectedMapping&&<button type="button" onClick={()=>{setSection('history');setListingRevision(n=>n+1);}}>核对任务记录</button>}
+      {(!bape||preview)&&!(flow&&intent?.task&&intent.task===confirmedTask)&&<button className="pilot-primary" type="submit" disabled={device.blocked||busy||!shop||!file||bape&&(!selectedMapping||!!rejectedMapping)||Boolean(task?.task_id===intent?.task&&task&&pending.has(task.state))}>
+        {bape&&rejectedMapping?'结果待确认':intent?'继续本次提交':bape?'发起价格核验':'发起活动复查'}
       </button>}
-      {intent&&<button type="button" disabled={busy} onClick={()=>{save(null);setTask(null);setSettingsReady(false);setReadTask('');setMessage('已清空当前表单的任务关联。');}}>开始新任务</button>}
+      {intent&&(!bape||intent.task)&&<button type="button" disabled={busy} onClick={()=>{save(null);setTask(null);setConfirmedTask(undefined);device.confirmed.current=undefined;setReadTask('');setMessage('已清空当前表单的任务关联。');}}>开始新任务</button>}
     </form>}
     <div id="pilot-history" className="pilot-history" hidden={section!=='history'}>
     <h3>{openTask?'任务详情':'任务记录'}</h3>
@@ -359,7 +369,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       <label>查询已有任务<input value={lookup} onChange={event=>setLookup(event.target.value)} required/></label>
       <button type="submit">查看任务</button>
     </form>
-    {listError&&<div role="status" className="pilot-feedback">任务记录未能读取。{listError}
+    {listError&&<div role="status" className="pilot-feedback">任务记录未能读取。{bape&&intent&&!intent.task?'提交结果待确认，请重新读取记录，勿重复创建。':listError}
       <button type="button" onClick={()=>setListingRevision(n=>n+1)}>重新读取记录</button></div>}
     {recent.length>0&&<ul aria-label="我的任务">{recent.map(item=><li key={item.task_id}>
       <button type="button" onClick={()=>{setTask(null);setReadTask(item.task_id);}}>{item.task_id} · {stateLabel[item.state]||item.state}</button>
@@ -370,6 +380,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       {bape && task.failure_reason==='BAPE_NO_EXPORT' && <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>}
       {statusKey&&<p role="status">{status?startLabels[status]:'正在核对执行授权…'}</p>}
       {bape&&!suspended&&<ReviewRecovery task={task}/>}
+      {bape&&task.state==='QUEUED'&&!launchScope&&(!needsStatus||status==='MANUAL')&&(!expectedExecution||canExecute)&&<div className="pilot-feedback" role="status">
+        {suspended?'正在核对访问权限。':!(canExecute??canCreate)?'当前账号只能查看任务，请由有执行权限的员工处理。':
+          flow&&!settingsReady?'请先核对原任务的执行设置。':portableIssue?.key===launchCheck?<>{portableIssue.message}
+            <button type="button" onClick={()=>refreshPortable(n=>n+1)}>重新检查员工端</button>
+          </>:'正在检查员工端是否可用…'}
+      </div>}
       {launchScope && <p>
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
         {' · '}如果未打开，请先下载并安装员工客户端。
@@ -381,7 +397,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </dl>}
       {task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||task.review_outcome}</p>}
       {task.file_archive?.state&&<p>归档 {task.file_archive.state==='VERIFIED'?'已核验':'待回执'}</p>}
-      {(canExecute??canCreate)&&archivePending&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>补交未确认的文件</button>}
+      {allowArchiveRetry&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>补交未确认的文件</button>}
       {files.filter(value=>referenceId(value.file_id)).map(value=><button key={value.file_id} onClick={()=>void download(value)}>下载 {value.name}</button>)}
     </div>}
     </div>

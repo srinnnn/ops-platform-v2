@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
@@ -544,6 +545,13 @@ func setupHAWithBridge(a *App, bridge *haBridge) error {
 	if bridge != nil && bridge.predecessor != nil {
 		expected = *bridge.predecessor
 	}
+	var previous127 HAContract
+	if bridge == nil && sit127Enabled(a.Config) {
+		previous127, err = sit127Predecessor(a.Config, a.Vault, expected, a.uacDomainAccountKeys, a.auditCursorKeys)
+		if err != nil {
+			return err
+		}
+	}
 	check := func(ctx context.Context) error {
 		db := a.DB.WithContext(ctx)
 		if err := checkDeploymentSchema(a.Config, db, expected.SchemaVersion == FieldDictionarySchemaVersion); err != nil {
@@ -553,7 +561,7 @@ func setupHAWithBridge(a *App, bridge *haBridge) error {
 		if err := db.First(&actual, "id = ?", "core").Error; err != nil {
 			return fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		if actual == expected {
+		if actual == expected || sit127Compatible(actual, previous127, time.Now()) {
 			return nil
 		}
 		if bridge != nil && (actual == bridge.successor || (bridge.compatibleRecovery != nil && actual == *bridge.compatibleRecovery) ||

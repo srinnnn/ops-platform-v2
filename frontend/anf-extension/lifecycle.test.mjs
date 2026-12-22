@@ -41,7 +41,7 @@ function setup(t,{lose,deny=false}={}) {
     }
     await settle();
   }
-  const runtime = () => ({...worker,onMessage:event(),onConnect:event()});
+  const runtime = () => ({...worker,getURL:file=>'chrome-extension://sample-extension/'+file,onMessage:event(),onConnect:event()});
   const background = runtime(), source = runtime();
   const connections=[];
   function connect(id,options) {
@@ -76,7 +76,7 @@ function setup(t,{lose,deny=false}={}) {
     }
   };
   t.after(()=>assert.equal(created,0));
-  runInNewContext(script('background'),{chrome:{runtime:background,tabs:browser},crypto:webcrypto,
+  runInNewContext(script('background').replace('export const activityGate','const activityGate'),{chrome:{runtime:background,tabs:browser},crypto:webcrypto,
     AbortController,AbortSignal,...clock});
   tabs.set(3,{runtime:source});
   runInNewContext(script('source'),{
@@ -105,7 +105,7 @@ function setup(t,{lose,deny=false}={}) {
           queueMicrotask(()=>receive({type:'OPS_ANF_RPC_RESULT_V2',id:data.id,ok:true}));
           return;
         }
-        if (data.type==='OPS_ANF_JOB_ACK_V1') acknowledgments.push(structuredClone(data));
+        if (data.type==='OPS_ANF_JOB_ACK_V2') acknowledgments.push(structuredClone(data));
         if (data.type!=='OPS_ANF_RPC_V2') return;
         const {op,body}=structuredClone(data);
         operations.push({tab:id,op,body});
@@ -134,14 +134,16 @@ function setup(t,{lose,deny=false}={}) {
   desk(2);
   const start=async(id=1,activityId=binding.activity_id)=>{
     const requestId=webcrypto.randomUUID().replaceAll('-','');
-    await tabs.get(id).receive({...binding,activityId,requestId,type:'OPS_ANF_JOB_V1'});
+    await tabs.get(id).receive({...binding,activityId,requestId,type:'OPS_ANF_JOB_V2'});
     await settle();
     return acknowledgments.find(m=>m.requestId===requestId)?.ok;
   };
   const close=id=>{tabs.get(id).handlers.pagehide();tabs.delete(id);browser.onRemoved.emit(id);};
   return {start,close,reads,operations,tick,server,connections,
+    expire:()=>tabs.get(1).handlers['portal-auth-expired'](),
     setLogin:loggedIn=>{unavailable=!loggedIn;},
-    stage:async()=>(await message(background,{kind:'status'},worker)).stage,
+    platforms:async()=>(await message(background,{kind:'status'},{...worker,url:background.getURL('popup.html')})).platforms,
+    stage:async()=>(await message(background,{kind:'status'},{...worker,url:background.getURL('popup.html')})).stage,
     ops:()=>operations.map(row=>row.op)};
 }
 
@@ -209,11 +211,13 @@ for(const terminal of ['CANCELLED','FAILED']) test('心跳遭拒后读回终态�
   assert.ok(!('claim_id' in x.operations.at(-1).body));
 });
 
-test('等待先锋登录后自动继续，连接中断一次后仍在原任务完成',async t=>{
+test('等待 Pioneer 登录后自动继续，连接中断一次后仍在原任务完成',async t=>{
   const x=setup(t);
+  assert.deepEqual(await x.platforms(),[]);
   x.setLogin(false);
   await x.start();
   assert.equal(await x.stage(),'LOGIN_REQUIRED');
+  assert.deepEqual(await x.platforms(),[{name:'Pioneer',state:'signedOut'}]);
   assert.equal(x.reads.length,0);
   x.setLogin(true);
   await x.tick(5000);
@@ -221,9 +225,11 @@ test('等待先锋登录后自动继续，连接中断一次后仍在原任务�
   await settle();
   assert.ok(x.reads[0].signal.aborted);
   assert.equal(x.reads.length,2);
+  assert.deepEqual(await x.platforms(),[{name:'Pioneer',state:'connected'}]);
   x.reads[1].resolve(capture);
   await settle();
   assert.equal(await x.stage(),'COMPLETED');
+  assert.deepEqual(await x.platforms(),[]);
   assert.deepEqual(x.ops(),['get','claim','progress','finish']);
 });
 
@@ -271,4 +277,17 @@ test('核验进度回执丢失时关闭建单页，在另一工作台确认原�
   assert.deepEqual(x.ops(),['get','claim','progress','get','finish']);
   assert.equal(x.operations[3].tab,2);
   assert.equal(x.operations[3].body.claim_id,x.operations[1].body.claim_id);
+});
+
+test('登录过期立即停止采集，清除活动摘要，不用其他页面继续回传或登记失败',async t=>{
+  const x=setup(t);
+  await x.start();
+  assert.equal(x.reads.length,1);
+  await x.expire();
+  await settle();
+  assert.equal(x.reads[0].signal.aborted,true);
+  x.reads[0].resolve(capture);
+  await settle();
+  assert.equal(await x.stage(),'IDLE');
+  assert.deepEqual(x.ops(),['get','claim']);
 });

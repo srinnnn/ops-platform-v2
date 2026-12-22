@@ -29,6 +29,12 @@ func (a *App) businessOutcomeTrend(db *gorm.DB, r *http.Request, p Principal) (a
 	if err != nil {
 		return nil, err
 	}
+	if q.Has("date_basis") {
+		if q.Get("date_basis") != "business_completed" {
+			return nil, fail("VALIDATION_ERROR", 422)
+		}
+		return a.nativeBusinessOutcomeTrend(db, p, q)
+	}
 	brand, app, module := q.Get("brand_id"), q.Get("application_id"), q.Get("module_id")
 	var observed map[string]dailyOutcome
 	if a.Config.BusinessOutcomeTrendView {
@@ -115,6 +121,10 @@ func businessObservationScope(r *http.Request) (url.Values, time.Time, time.Time
 		}
 		switch key {
 		case "from", "to":
+		case "date_basis":
+			if !contains([]string{"task_created", "business_completed"}, values[0]) {
+				return nil, time.Time{}, time.Time{}, fail("VALIDATION_ERROR", 422)
+			}
 		case "brand_id", "application_id":
 			if !validID(values[0]) {
 				return nil, time.Time{}, time.Time{}, fail("VALIDATION_ERROR", 422)

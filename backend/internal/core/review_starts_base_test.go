@@ -154,6 +154,7 @@ func TestReviewStartRejectsStaleAndCancelledWork(t *testing.T) {
 	}
 	replacement := portableTestProof(t)
 	c.poll(t, replacement, true)
+	assertRetiredReview(t, c, proof, id)
 	c.send(t, "POST", redeem, "", "", body, 404)
 	if err := c.a.DB.Model(&Resource{}).Where("id = ?", c.device.ResourceID).Update("generation", 2).Error; err != nil {
 		t.Fatal(err)

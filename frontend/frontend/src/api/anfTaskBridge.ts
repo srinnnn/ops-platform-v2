@@ -39,8 +39,19 @@ export function installAnfTaskBridge() {
   const origin = window.location.origin;
   const controller = new AbortController();
   async function receive(event: MessageEvent) {
-    if (window !== window.top || event.source !== window || event.origin !== origin ||
-        (event.data?.type !== 'OPS_ANF_RPC_V2' && event.data?.type !== 'OPS_ANF_PROBE_V2')) return;
+    if (window !== window.top || event.source !== window || event.origin !== origin) return;
+    if (event.data?.type === 'OPS_ANF_HISTORY') {
+      const {pathname,search} = window.location;
+      if (!['/workspace','/workspace/workbench-p4','/workspace/history'].includes(pathname) ||
+          document.querySelector('dialog[open], [role="dialog"], form, [contenteditable=true]')) return;
+      const brand = event.data.brand;
+      const id = brand === 'ANF' ? 'e4df136a99874a164cf5910e8f8921c9' :
+        brand === 'HCO' ? 'ac21743329a6a4f80f7be4438c19c5ef' : new URLSearchParams(search).get('brand_id');
+      const url = '/workspace/history' + (id ? '?' + new URLSearchParams({brand_id:id}) : '');
+      if (url !== pathname + search) window.location.assign(url);
+      return;
+    }
+    if (event.data?.type !== 'OPS_ANF_RPC_V2' && event.data?.type !== 'OPS_ANF_PROBE_V2') return;
     const {id, brand, op, body} = event.data;
     if (typeof id !== 'string' || !hexId.test(id)) return;
     const reply = (value: object) => {
@@ -58,6 +69,7 @@ export function installAnfTaskBridge() {
       const result = await jobRequest(brand, op, body, controller.signal);
       const {preparation_id, preview_sha256, activity_id, status, stage, read, total} = result;
       reply({ok: true, job: {brand, preparation_id, preview_sha256, activity_id, status, stage, read, total,
+        ...(op === 'get' && result.scheduled_for ? {scheduled_for:result.scheduled_for} : {}),
         ...(op === 'claim' ? {claim_id: result.claim_id} : {})}});
     } catch (error) {
       reply({ok: false, status: error instanceof ApiError ? error.status : 0});

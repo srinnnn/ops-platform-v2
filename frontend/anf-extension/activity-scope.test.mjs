@@ -33,6 +33,27 @@ function sample(brand = 'HCO') {
   }};
 }
 
+for (const brand of ['ANF', 'HCO']) test(brand + ' 指定分类可省略空查询，保留筛选与排除保护', () => {
+  const input = sample(brand);
+  const original = activityScope(input);
+  const limit = input.detail.baseLimit;
+  const filter = {condiGroups: [], conditionType: '0'};
+  limit.fullSeniorAttributes = JSON.stringify(filter);
+  assert.deepEqual(activityScope(input), original);
+  assert.deepEqual(activityScope({...input, allowAll:true}), original);
+  for (const extra of [{other:[]}, {queryInfo:null}, {queryInfo:[]}, {queryInfo:{name:'x'}},
+    {condiGroups:[{}]}, {conditionType:'1'}, {condiGroups:undefined}, {conditionType:undefined}]) {
+    limit.fullSeniorAttributes = JSON.stringify({...filter,...extra});
+    assert.throws(() => activityScope(input), {code:'UNKNOWN_PRODUCT_SCOPE'});
+  }
+  limit.fullSeniorAttributes = JSON.stringify(filter);
+  limit.excludeItems.excludeSpuCode = ['KIC_1'];
+  assert.throws(() => activityScope(input), {code:'UNKNOWN_PRODUCT_SCOPE'});
+  limit.excludeItems.excludeSpuCode = [];
+  limit.limitLabel = true;
+  assert.throws(() => activityScope(input), {code:'UNKNOWN_PRODUCT_SCOPE'});
+});
+
 for (const brand of ['ANF', 'HCO']) test(brand + ' 仅查询目标店铺，保留原始分类顺序和活动字段', () => {
   const input = sample(brand);
   const before = structuredClone(input);
@@ -61,6 +82,12 @@ test('拒绝租户、活动、品牌或店铺不一致，多店铺和全店铺',
     update(input);
     assert.throws(() => activityScope(input), /品牌|店铺/);
   }
+});
+
+test('店铺活动编号不匹配时使用 Pioneer 的原名提示', () => {
+  const input = sample();
+  input.detail.baseInfo.bizId = 'P702';
+  assert.throws(() => activityScope(input), /Pioneer .*活动编号/);
 });
 
 test('拒绝空、异常、重复或夹带分隔符的分类', () => {

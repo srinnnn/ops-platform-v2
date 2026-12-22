@@ -1,161 +1,172 @@
-import {useEffect,useRef,useState} from 'react';
-import ReviewRecovery from '../workspace/ReviewRecovery';
-import {reviewApplication as afReview} from '../api/reviewCollections';
+import {emptyFilters,filterRecovery,RecoveryFilters,recoveryLabel,recoveryTime,seconds} from './ReviewRecoveryFilters';
 import {platformTasksChanged} from '../api/platformTasks';
-import {coreRequest} from '../api/core';
-import type {OutcomeScope} from '../api/businessOutcomes';
+import {isRituals} from '../workspace/rituals/task';
+import React, {useEffect, useRef, useState} from 'react';
+import {ApiError} from '../api/core';
+import {readReviewCollection, readReviewCollections, type ReviewCollection, type ReviewCollectionScope} from '../api/reviewCollections';
+import ReviewResultDetail from '../workspace/ReviewResultDetail';
+import ReviewCollectionFiles from '../workspace/ReviewCollectionFiles';
+import type {DateBasis} from '../api/managementCoverage';
+import ReviewRecovery from '../workspace/ReviewRecovery';
+import {startNotice} from '../workspace/reviewStartStatus';
+import ReviewInputDetail from '../workspace/ReviewInputDetail';
+import ReviewTaskTrace from '../workspace/ReviewTaskTrace';
+import ThreeBrandReviewCollections from './ThreeBrandReviewCollections';
+import {registeredReviewTool} from '../workspace/reviewEnrollment';
 
-import {isRituals,ritualsApp as rituals,stages} from '../workspace/rituals/task';
-const applications={'p4-bape-price-verification':'BAPE 商品复查','p4-rapido-review':'Rapido 商品复查','p4-columbia-review':'Columbia 商品复查',[rituals]:'Rituals 上新价格复查'};
-type Recovery={device_suffix:string;store_held:boolean;recovery_mode:'AUTO'|'MANUAL'|'NONE';recovery_seconds?:number;state?:string};
-type Item={module_id?:string;recovery?:Recovery;execution_id?:string;task_id:string;brand_id:string;application_id:string;employee_id:string;state:string;operation:string;shop_id:string;outcome:'PASS'|'FAIL'|'UNKNOWN'|'INCOMPLETE';file_archive?:{state:string};binding_state:string;collection?:{state?:string};timing?:{executionMs?:number|null;deliveryMs?:number|null}};
-type Page={source?:string;source_state:string;items:Item[];next_cursor:string|null};
-type Summary={source_state:string;total:number|null;outcomes:{PASS:number;FAIL:number;UNKNOWN:number;INCOMPLETE?:number};exception_count:number|null;archive_verified?:number|null;collection_complete?:number|null;result_count?:number|null};
-const labels:Record<string,string>={RUNNING:'采集中',WAITING_LOGIN:'等待登录',FAILED:'采集失败',NOT_STARTED:'未开始',PASS:'一致',FAIL:'发现差异',UNKNOWN:'待核对',NOT_BOUND:'尚未绑定',BOUND:'已绑定',COMPLETED:'已完成',WAITING_FOR_CAPTURE:'等待采集',INCOMPLETE:'不完整',COMPLETE:'完整',NOT_REQUIRED:'无需采集'};
-function validCounts(summary:Summary,application:string){
-  if(summary.source_state==='NOT_CONNECTED')return true;
-  if(!summary.outcomes)return false;
-  const {PASS,FAIL,UNKNOWN,INCOMPLETE}=summary.outcomes;
-  if(application===rituals&&INCOMPLETE===undefined)return false;
-  const counts=application===rituals?[PASS,FAIL,UNKNOWN,INCOMPLETE]:[PASS,FAIL,UNKNOWN];
-  return counts.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0)&&
-    Number.isSafeInteger(summary.total)&&PASS+FAIL+UNKNOWN+(application===rituals?INCOMPLETE??0:0)===summary.total;
+const states: Record<string, string> = {AWAITING_ORIGINAL:'等待原表', PREPARED:'准备完成', SCHEDULED:'已排期', BLOCKED:'排期已阻止', QUEUED:'待执行', CLAIMED:'已领取',
+  RUNNING:'执行中', WAITING_FOR_USER:'等待员工确认', AUTH_EXPIRED:'登录已过期', UPLOAD_PENDING:'待上传', VALIDATING:'核验中',
+  ARCHIVE_PENDING:'等待归档', COMPLETED:'执行完成', INCOMPLETE:'采集不完整', FAILED:'执行失败', UNKNOWN:'待核实', CANCELLED:'已取消'};
+const phases = {WORKBOOK:'读取原表', PRODUCTS:'采集商品', ACTIVITIES:'采集活动', ARCHIVE:'整理结果'};
+const collectionStates = {NOT_STARTED:'尚未开始', RUNNING:'采集中', WAITING_LOGIN:'等待登录', COMPLETED:'采集完成',
+  INCOMPLETE:'采集不完整', FAILED:'采集失败', UNKNOWN:'待核实'};
+const errors: Record<string, string> = {INVALID_INPUT:'原表或复查范围无效', INCOMPLETE_SOURCE:'来源数据尚不完整',
+  WAITING_FOR_OPERATOR:'需要员工完成商家登录', BROWSER_READ_FAILED:'业务页面读取失败', INTERNAL_ERROR:'采集过程尚未核实',
+  EVIDENCE_WRITE_FAILED:'采集证据未能完整保存', RECORD_WRITE_FAILED:'采集记录未能完整保存', LOG_WRITE_FAILED:'运行记录未能完整保存'};
+const count = (value: number | null) => value === null ? '未知' : value.toLocaleString('zh-CN');
+const complete = (value: boolean | null) => value === null ? '待核实' : value ? '完整' : '未完整';
+const date = (value: string) => new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', dateStyle:'short', timeStyle:'medium'}).format(new Date(value));
+const problem = (error: unknown) => error instanceof ApiError && [401,403].includes(error.status)
+  ? '当前无权查看复查采集记录。' : '采集记录暂时无法读取，请刷新重试。';
+
+export function CollectionDetail({task,actorId,admin=false,executionNotice}: {task: ReviewCollection;actorId?:string;admin?:boolean;executionNotice?:string}) {
+  const synthetic = task.collection_source_mode === 'SIT_SYNTHETIC_ACCEPTANCE';
+  const notice = executionNotice ?? (task.execution_device !== 'browser' ? startNotice(task) : undefined);
+  const facts = task.collection;
+  const elapsed=facts.source_state==='AVAILABLE'&&facts.started_at
+    ?Date.parse(facts.finished_at??facts.updated_at)-Date.parse(facts.started_at):NaN;
+  return <section className="review-collection-detail" aria-label="复查采集详情">
+    <h4>任务 {task.task_id}</h4>
+    <dl><dt>品牌</dt><dd>{task.brand_id==='e4df136a99874a164cf5910e8f8921c9'?'AF':'HCO'}</dd>
+      <dt>应用</dt><dd>AF / HCO 活动复查</dd><dt>员工</dt><dd>{task.employee_name?`${task.employee_name} · ${task.employee_id}`:task.employee_id}</dd>
+      <dt>店铺</dt><dd>{task.shop_id??'尚未核实'}</dd><dt>执行编号</dt><dd>{task.execution_id??'尚未取得执行记录'}</dd></dl>
+    <dl><dt>执行状态</dt><dd>{notice?<span role="status">{notice}</span>:states[task.state] ?? '待核实'}</dd>
+      <dt>复查结论</dt><dd>{task.review_outcome === 'PASS' ? '通过' : task.review_outcome === 'FAIL' ? '存在差异或冲突' : '待核实'}</dd>
+      <dt>结果归档</dt><dd>{task.file_archive?.state === 'VERIFIED' ? '已核验归档' : '尚未核验完成'}</dd></dl>
+    {task.schedule_id&&task.scheduled_for&&<dl><dt>计划执行时间</dt><dd>{date(task.scheduled_for)}</dd></dl>}
+    {synthetic && <dl><dt>核准采集来源</dt><dd>SIT合成联调</dd></dl>}
+    {facts.source_state !== 'AVAILABLE' ? <p role="status">{facts.source_state === 'NOT_CONNECTED'
+      ? '此任务尚未接入采集进度，数量与完整性未知。' : '采集进度暂不可用，数量与完整性未知。'}</p> : <>
+      <dl><dt>当前采集</dt><dd>{phases[facts.phase]} · {collectionStates[facts.state]}</dd>
+        <dt>开始时间</dt><dd>{facts.started_at?date(facts.started_at):'未知'}</dd>
+        <dt>结束时间</dt><dd>{facts.finished_at?date(facts.finished_at):'未知'}</dd>
+        <dt>更新时间</dt><dd>{date(facts.updated_at)}</dd>
+        <dt>{facts.finished_at?'采集用时':'截至最近回传用时'}</dt><dd>{Number.isFinite(elapsed)&&elapsed>=0?`${(elapsed/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})} 秒`:'未知'}</dd>
+        {!synthetic && <><dt>数据来源</dt><dd>{facts.source === 'DATA_QUERY' ? '业务系统查询' : '业务页面读取'}</dd></>}</dl>
+      <div className="station-table"><table aria-label="实际采集进度"><thead><tr><th>采集项</th><th>已读取</th><th>来源总量</th><th>完整性</th></tr></thead>
+        <tbody><tr><th scope="row">商品记录（条）</th><td>{count(facts.products.records)}</td><td>{count(facts.products.total)}</td><td>{complete(facts.products.complete)}</td></tr>
+          <tr><th scope="row">活动清单（个）</th><td>{count(facts.activities.records)}</td><td>{count(facts.activities.total)}</td><td>{complete(facts.activities.complete)}</td></tr>
+          <tr><th scope="row">活动详情（有效候选）</th><td>{count(facts.activities.details_read)}</td><td>{count(facts.activities.details_total)}</td><td>—</td></tr>
+          <tr><th scope="row">详情读取失败（个）</th><td>{count(facts.activities.details_failed??null)}</td><td>—</td><td>—</td></tr></tbody></table></div>
+      <p className="business-operations-note">商品已读 {count(facts.products.pages)} 页。活动详情总量仅包含需要复查的活动。</p>
+      {facts.error_code && <p role="status">采集中断原因：{errors[facts.error_code] ?? '原因待核实'}</p>}
+    </>}
+    {(admin||actorId===task.employee_id)&&<ReviewRecovery task={task} storeHeld={admin && task.recovery?.store_held}/>}
+    <ReviewInputDetail task={task}/>
+    {admin&&<ReviewTaskTrace trace={task.trace}/>}
+    <ReviewResultDetail result={task.review_result}/>
+    {actorId&&<ReviewCollectionFiles task={task} actorId={actorId}/>}
+  </section>;
 }
-const label=(value:string|undefined)=>value?labels[value]??'待核对':'待核对';
-const ms=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value.toLocaleString('zh-CN')+' 毫秒':'—';
-const emptyFilters={shop:'',task:'',device:'',held:''};
-const needsCheck=new Set(['FAILED','UNKNOWN','INCOMPLETE','OUTCOME_UNKNOWN','CANCEL_REQUESTED','CANCELLED','QUARANTINED','CLEANUP_PENDING']);
-const validRecovery=(r:Recovery)=>r && typeof r.device_suffix==='string' && /^(?:[a-zA-Z0-9_.:-]{6})?$/.test(r.device_suffix) &&
-  typeof r.store_held==='boolean' && ['AUTO','MANUAL','NONE'].includes(r.recovery_mode) &&
-  (r.state===undefined||typeof r.state==='string') && (r.recovery_seconds===undefined ||
-    typeof r.recovery_seconds==='number' && Number.isFinite(r.recovery_seconds) && r.recovery_seconds>=0);
-function recoveryLabel(item:Item){
-  const r=item.recovery;
-  if(!r)return '未知';
-  if(r.store_held)return needsCheck.has(r.state||item.state)?'待核实':'占用中';
-  if(r.recovery_mode==='MANUAL' && (r.state||item.state)==='CANCELLED')return '人工取消';
-  return r.recovery_mode==='AUTO'?'自动释放':r.recovery_mode==='MANUAL'?'人工解锁':'未占用';
-}
-const seconds=(value:number)=>value.toLocaleString('zh-CN',{maximumFractionDigits:3})+' 秒';
-function recoveryTime(r?:Recovery){
-  return r && !r.store_held && r.state!=='CANCELLED' && r.recovery_mode!=='NONE'?r.recovery_seconds:undefined;
-}
-function pageRecovery(rows:Item[]){
-  const durations=rows.flatMap(item=>recoveryTime(item.recovery)??[]);
-  const known=rows.filter(item=>item.recovery).length;
-  const count=(name:string)=>known?rows.filter(item=>recoveryLabel(item)===name).length:'未知';
-  return <>自动释放 {count('自动释放')}，人工解锁 {count('人工解锁')}，待核实 {count('待核实')}。
-    {rows.some(item=>recoveryLabel(item)==='人工取消')&&<>人工取消 {count('人工取消')}。</>}
-    {known<rows.length&&<>{rows.length-known} 条缺少占用记录，未计入统计。</>}
-    {durations.length?<>从确认停止到解锁平均用时 {seconds(durations.reduce((sum,n)=>sum+n,0)/durations.length)}（仅含有记录的 {durations.length} 条）。</>:'暂无可核实的解锁耗时。'}</>;
-}
-function normalize(row:Item&{review_outcome?:Item['outcome']},af:boolean):Item{
-  if(!af)return row;
-  if(row.module_id!=='P4'||!row.review_outcome||!['PASS','FAIL','UNKNOWN'].includes(row.review_outcome))throw Error();
-  return {...row,outcome:row.review_outcome};
-}
-export default function ReviewCollections({scope}:{scope?:OutcomeScope}){
-  const afBrand=['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(scope?.brand??'');
-  const fallback=afBrand?afReview:isRituals(scope?.brand??'',rituals)?rituals:'p4-bape-price-verification';
-  const [application,setApplication]=useState(scope?.application||fallback);
-  useEffect(()=>{setApplication(scope?.application||fallback);},[scope?.application,fallback]);
-  const [cursor,setCursor]=useState(''),[version,refresh]=useState(0);
-  const af=application===afReview;
-  const recoveryApp=af||application==='p4-bape-price-verification';
-  const [sync,resync]=useState(0);
+
+function ScopedCollections({scope,from,to,dateBasis,employeeFilter}: {scope: ReviewCollectionScope; dateBasis:DateBasis; from: string; to: string;employeeFilter?:React.ReactNode}) {
+  const [state,setState] = useState('');
+  const [refresh,setRefresh] = useState(0);
+  const [result,setResult] = useState<{items: ReviewCollection[]; cursor: string | null}>();
+  const [error,setError] = useState('');
+  const [loading,setLoading] = useState(false);
+  const [selected,setSelected] = useState('');
+  const [detail,setDetail] = useState<ReviewCollection>();
+  const [detailError,setDetailError] = useState('');
+  const [more,setMore] = useState(false);
+  const moreRequest = useRef<AbortController | null>(null);
+  const scopeKey = JSON.stringify(scope);
   const [filters,setFilters]=useState(emptyFilters);
-  const [result,setResult]=useState<{key:string;page:Page;summary?:Summary}>(),[error,setError]=useState('');
-  const [selected,setSelected]=useState<Item|null>(null);
-  const detailRequest=useRef<AbortController|null>(null);
-  const brand=scope?.brand??'',from=scope?.from??'',to=scope?.to??'';
-  const query=new URLSearchParams({brand_id:brand,application_id:application,...(from?{from}:{}),...(to?{to}:{})}).toString();
-  const key=JSON.stringify([query,cursor,version]);
+  const items=result?.items??[];
+  const rows=filterRecovery(items,filters);
+  const selectedRow=rows.find(row=>row.task_id===selected);
+  const held=selectedRow?.execution_id===detail?.execution_id ? selectedRow?.recovery : undefined;
+  function filter(next:typeof emptyFilters){
+    setSelected('');setDetail(undefined);setFilters(next);
+  }
   useEffect(()=>{
-    if(!brand||!recoveryApp)return;
-    function changed(){setResult(undefined);resync(n=>n+1);}
+    function changed(){moreRequest.current?.abort();moreRequest.current=null;setRefresh(n=>n+1);}
     window.addEventListener(platformTasksChanged,changed);
     return ()=>window.removeEventListener(platformTasksChanged,changed);
-  },[brand,recoveryApp]);
-  useEffect(()=>{setCursor('');setFilters(emptyFilters);},[query]);
-  useEffect(()=>{setSelected(null);return()=>detailRequest.current?.abort();},[key]);
-  function filter(next:typeof emptyFilters){
-    detailRequest.current?.abort();setSelected(null);setFilters(next);
+  },[]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(undefined); setError(''); setSelected(''); setDetail(undefined); setLoading(true); setMore(false);
+    readReviewCollections(scope, {from,to,date_basis:dateBasis,...(state ? {state} : {})}, controller.signal).then(page => {
+      if (!controller.signal.aborted) setResult({items:page.items,cursor:page.next_cursor});
+    }).catch(cause => { if (!controller.signal.aborted) setError(problem(cause)); })
+      .finally(() => {if (!controller.signal.aborted) setLoading(false);});
+    return () => controller.abort();
+  }, [scopeKey,from,to,state,refresh,dateBasis]);
+  useEffect(() => {
+    setDetail(undefined); setDetailError('');
+    if (!selected) return;
+    const controller = new AbortController();
+    readReviewCollection(scope, selected, controller.signal,dateBasis).then(value => {
+      if (!controller.signal.aborted) setDetail(value);
+    }).catch(cause => {if (!controller.signal.aborted) setDetailError(problem(cause));});
+    return () => controller.abort();
+  }, [scopeKey,selected,refresh,dateBasis]);
+  // A changed brand/date/filter remounts this component; never append a response
+  // from a previous permission context or reuse a consumed pagination cursor.
+  useEffect(() => () => moreRequest.current?.abort(), []);
+  async function loadMore() {
+    if (moreRequest.current || !result?.cursor) return;
+    const cursor = result.cursor;
+    const controller = new AbortController();
+    moreRequest.current = controller;
+    setMore(true); setError('');
+    try {
+      const next = await readReviewCollections(scope, {from,to,date_basis:dateBasis,...(state ? {state} : {}),cursor}, controller.signal);
+      if (controller.signal.aborted) return;
+      const ids = new Set(result.items.map(item => item.task_id));
+      if (next.items.some(item => ids.has(item.task_id))) throw new Error('Duplicate collection page');
+      setResult(previous => {
+        if (!previous || previous.cursor !== cursor) return previous;
+        return {items:[...previous.items,...next.items],cursor:next.next_cursor};
+      });
+    } catch (cause) {if (!controller.signal.aborted) {setError(problem(cause)); setResult(previous => previous && {...previous,cursor:null});}}
+    finally {if (!controller.signal.aborted) {moreRequest.current = null; setMore(false);}}
   }
-  useEffect(()=>{
-    if(!brand)return;
-    const c=new AbortController();setError('');
-    const path='/admin/review-collections';
-    const valid=(row:Item)=>row && (row.recovery===undefined||validRecovery(row.recovery)) &&
-      (row.shop_id===undefined||typeof row.shop_id==='string') && row.brand_id===brand&&row.application_id===application&&typeof row.task_id==='string'&&typeof row.employee_id==='string'&&(['PASS','FAIL','UNKNOWN'].includes(row.outcome)||application===rituals&&row.outcome==='INCOMPLETE');
-    Promise.all([coreRequest<Page>(path+'?'+query+'&limit=20'+(cursor?'&cursor='+encodeURIComponent(cursor):''),{signal:c.signal}),
-      af?undefined:coreRequest<Summary>(path+'/summary?'+query,{signal:c.signal})]).then(([page,summary])=>{
-      const states=['AVAILABLE','NO_DATA','NOT_CONNECTED'];
-      if(!page||!Array.isArray(page.items)||(page.next_cursor!==null&&typeof page.next_cursor!=='string')||
-        (af?page.source!=='core_service_task_workspaces':
-          !summary||!states.includes(summary.source_state)||!states.includes(page.source_state)||!validCounts(summary,application)))throw Error();
-      const items=page.items.map(row=>normalize(row,af));
-      if(!items.every(valid)||new Set(items.map(row=>row.task_id)).size!==items.length)throw Error();
-      if(!c.signal.aborted)setResult({key,page:{...page,items},summary});
-    }).catch(()=>{if(!c.signal.aborted)setError('复查监控暂不可用，请刷新重试。');});
-    return()=>c.abort();
-  },[key,brand,application,query,cursor,sync]);
-  const data=result?.key===key?result:undefined;
-  const items=data?.page.items??[];
-  const hasRecovery=items.length>0 && recoveryApp;
-  const rows=!hasRecovery?items:items.filter(item=>
-    (item.shop_id??'').toLowerCase().includes(filters.shop.trim().toLowerCase()) &&
-    item.task_id.toLowerCase().includes(filters.task.trim().toLowerCase()) &&
-    (item.recovery?.device_suffix??'').toLowerCase().endsWith(filters.device.trim().toLowerCase()) &&
-    (!filters.held||filters.held===(item.recovery?.store_held===true?'held':item.recovery?'free':'unknown')));
-  const selectedRecovery=items.find(row=>row.task_id===selected?.task_id)?.recovery??selected?.recovery;
-  async function detail(row:Item){
-    detailRequest.current?.abort();const c=new AbortController();detailRequest.current=c;
-    setSelected(null);
-    const detailQuery=af?new URLSearchParams({brand_id:brand,application_id:application}).toString():query;
-    try{const item=normalize(await coreRequest<Item>('/admin/review-collections/'+encodeURIComponent(row.task_id)+'?'+detailQuery,{signal:c.signal}),af);
-      if(item.task_id!==row.task_id||item.brand_id!==brand||item.application_id!==application||item.employee_id!==row.employee_id||item.shop_id!==row.shop_id||row.execution_id&&item.execution_id!==row.execution_id)throw Error();
-      if(!c.signal.aborted)setSelected({...item,recovery:row.recovery});
-    }catch{if(!c.signal.aborted)setError('任务详情暂不可用，请重新读取。');}
-  }
-  return <section aria-label="复查任务监控"><h3>复查任务监控</h3>
-    <label>复查应用<select value={application} onChange={e=>{setApplication(e.target.value);setCursor('');}}>{(afBrand||af)&&<option value={afReview}>AF / HCO 活动复查</option>}{Object.entries(applications).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-    <button disabled={!brand} onClick={()=>{setCursor('');refresh(n=>n+1);}}>刷新复查任务</button>
-    {!brand?<p>请先选择一个品牌查看复查任务。</p>:error?<p role="alert">{error}</p>:!data?<p role="status">正在读取复查任务…</p>:data.summary?.source_state==='NOT_CONNECTED'||data.page.source_state==='NOT_CONNECTED'?<p>当前范围的复查监控尚未接入。</p>:<>
-      {data.summary?<dl><div><dt>任务总量</dt><dd>{data.summary.total??'—'}</dd></div><div><dt>一致</dt><dd>{data.summary.outcomes.PASS}</dd></div><div><dt>发现差异</dt><dd>{data.summary.outcomes.FAIL}</dd></div>{application===rituals&&<div><dt>核验不完整</dt><dd>{data.summary.outcomes.INCOMPLETE}</dd></div>}<div><dt>待核对</dt><dd>{data.summary.outcomes.UNKNOWN}</dd></div><div><dt>异常任务</dt><dd>{data.summary.exception_count??'—'}</dd></div>
-        {application===rituals&&<><div><dt>采集完整</dt><dd>{data.summary.collection_complete??'—'}</dd></div><div><dt>已有核验结论</dt><dd>{data.summary.result_count??'—'}</dd></div><div><dt>归档已核实</dt><dd>{data.summary.archive_verified??'—'}</dd></div></>}
-      </dl>:<p>按采集更新时间查看 AF / HCO 任务。</p>}
-      {hasRecovery&&<>
-        <div className="area-demo-filters" role="group" aria-label="仅筛选本页任务">
-          <label>店铺编号<input value={filters.shop} onChange={e=>filter({...filters,shop:e.target.value})}/></label>
-          <label>任务编号<input value={filters.task} onChange={e=>filter({...filters,task:e.target.value})}/></label>
-          <label>电脑尾号<input value={filters.device} maxLength={6} onChange={e=>filter({...filters,device:e.target.value})}/></label>
-          <label>占用状态<select value={filters.held} onChange={e=>filter({...filters,held:e.target.value})}>
-            <option value="">全部</option><option value="held">占用中</option><option value="free">未占用</option><option value="unknown">未知</option>
-          </select></label>
-          <button type="button" onClick={()=>filter(emptyFilters)}>清空本页筛选</button>
-        </div>
-        <p className="business-operations-note" role="status">筛选和恢复统计仅限当前页，显示 {rows.length} / {items.length} 条。
-          {rows.length>0&&pageRecovery(rows)}</p>
-      </>}
-      {rows.length?<div className="station-table"><table aria-label="复查任务列表">
-        <thead><tr>{['任务','员工',application===rituals?'渠道':'店铺',...(hasRecovery?['电脑尾号','占用与恢复','停止确认至解锁']:[]),
-          '复查结论','采集','计算耗时','回传耗时','操作'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map(row=>{
-          const time=recoveryTime(row.recovery);
-          return <tr key={row.task_id}>
-            <th scope="row">{row.task_id}</th><td>{row.employee_id}</td>
-            <td>{application===rituals?(row.shop_id?'小程序、微信小店':'待确认'):row.shop_id||'待确认'}</td>
-            {hasRecovery&&<><td>{row.recovery?.device_suffix||'—'}</td><td>{recoveryLabel(row)}</td><td>{time===undefined?'—':seconds(time)}</td></>}
-            <td>{label(row.outcome)}</td><td>{label(row.collection?.state)}</td>
-            <td>{ms(row.timing?.executionMs)}</td><td>{ms(row.timing?.deliveryMs)}</td>
-            <td><button onClick={()=>void detail(row)}>查看任务 {row.task_id.slice(-8)}</button></td>
-          </tr>;
-        })}</tbody></table></div>:<p>{items.length?'当前页没有符合筛选条件的任务。':'当前范围没有复查任务。'}</p>}
-      {cursor&&<button onClick={()=>setCursor('')}>返回首页</button>}{data.page.next_cursor&&<button onClick={()=>setCursor(data.page.next_cursor!)}>下一页</button>}
-    </>}
-    {!error&&selected&&selected.brand_id===brand&&selected.application_id===application&&
-      data?.summary?.source_state!=='NOT_CONNECTED'&&data?.page.source_state!=='NOT_CONNECTED'&&
-      <section aria-label="复查任务详情"><h4>任务 {selected.task_id}</h4><p>{application===rituals?(selected.shop_id?'渠道：小程序、微信小店':'渠道待确认'):'店铺：'+(selected.shop_id||'待核实')} · 结论：{label(selected.outcome)}{!af&&' · '+label(selected.binding_state)}</p>{application===rituals&&<p>进度：{stages[selected.state]??'待确认'} · 采集：{label(selected.collection?.state)} · 归档：{selected.file_archive?.state==='VERIFIED'?'已核实':selected.file_archive?.state==='PENDING'?'待核实':'待确认'}</p>}<p>计算耗时：{ms(selected.timing?.executionMs)} · 回传耗时：{ms(selected.timing?.deliveryMs)}</p>{recoveryApp&&
-        <ReviewRecovery task={{...selected,state:selectedRecovery?.state??selected.state}} storeHeld={selectedRecovery?.store_held}/>}</section>}
+  return <section aria-labelledby="review-collection-heading">
+    <header className="business-operations-heading"><h3 id="review-collection-heading">AF / HCO 复查采集</h3>
+      <button type="button" className="dw-button" disabled={loading || more} onClick={()=>setRefresh(value=>value+1)}>刷新采集</button></header>
+    <p className="business-operations-note">按上海时间 {from} 至 {to} 的{dateBasis==='task_created'?'任务创建日':'业务完成日'}筛选。</p>
+    {employeeFilter}
+    <label className="station-controls">任务状态 <select aria-label="复查采集任务状态" value={state} disabled={more} onChange={event=>setState(event.target.value)}>
+      <option value="">全部状态</option>{Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+    {loading && <p role="status">正在读取采集记录…</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && !result.items.length && <p role="status">当前范围没有可核实的采集记录。</p>}
+    {items.length>0&&<RecoveryFilters items={items} rows={rows} filters={filters} filter={filter} loaded/>}
+    {items.length>0&&!rows.length&&<p>已加载的任务中没有符合筛选条件的记录。</p>}
+    {rows.length>0 && <div className="station-table"><table aria-label="复查采集记录"><thead><tr><th>任务</th><th>员工</th><th>状态</th><th>店铺</th><th>电脑尾号</th><th>占用与恢复</th><th>停止确认至解锁</th><th>操作</th></tr></thead>
+      <tbody>{rows.map(task=><tr key={task.task_id}><th scope="row">{task.task_id}</th><td>{task.employee_id}</td><td>{states[task.state] ?? '待核实'}</td>
+        <td>{task.shop_id||'待确认'}</td><td>{task.recovery?.device_suffix||'—'}</td><td>{recoveryLabel(task)}</td>
+        <td>{recoveryTime(task.recovery)===undefined?'—':seconds(recoveryTime(task.recovery)!)}</td>
+        <td><button type="button" className="dw-button" aria-pressed={selected===task.task_id} onClick={()=>setSelected(task.task_id)}>查看采集</button></td></tr>)}</tbody></table></div>}
+    {result?.cursor && <button type="button" className="dw-button" disabled={more} onClick={()=>void loadMore()}>{more?'正在读取…':'加载更多采集'}</button>}
+    {selected && !detail && !detailError && <p role="status">正在核对任务采集详情…</p>}
+    {detailError && <p role="alert">{detailError}</p>}
+    {selectedRow && detail && <CollectionDetail task={{...detail,recovery:held}} actorId={scope.actorId} admin={scope.view==='admin'}/>}
   </section>;
+}
+
+export default function ReviewCollections({actorId,brandId,application,from,to,dateBasis='task_created'}: {actorId: string; dateBasis?:DateBasis; brandId: string; application?: string; from: string; to: string}) {
+  const [employeeDraft,setEmployeeDraft]=useState(''),[employeeId,setEmployeeId]=useState(''),[filterError,setFilterError]=useState('');
+  if(registeredReviewTool(brandId,application)||isRituals(brandId,application??''))return <ThreeBrandReviewCollections key={JSON.stringify([actorId,brandId,application,from,to])} scope={{brand:brandId,application,from,to}}/>;
+  if (!['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brandId) ||
+      application && application !== 'p4-anf-hco-review') return <p>选择 AF 或 HCO 的复查应用后可查看采集详情。</p>;
+  const employeeFilter=<form className="station-controls" aria-label="采集员工筛选" onSubmit={event=>{
+    event.preventDefault();const value=employeeDraft.trim();
+    if(value&&!/^[A-Za-z0-9_-]{1,128}$/.test(value)){setFilterError('请输入有效的员工编号。');return;}
+    setFilterError('');setEmployeeId(value);
+  }}><label>员工编号<input value={employeeDraft} maxLength={128} placeholder="留空查看全部员工" onChange={event=>setEmployeeDraft(event.target.value)}/></label>
+    <button type="submit" className="dw-button">筛选员工</button>{filterError&&<p role="alert">{filterError}</p>}</form>;
+  return <ScopedCollections key={JSON.stringify([actorId,brandId,from,to,employeeId,dateBasis])} dateBasis={dateBasis} scope={{actorId,brandId,view:'admin',...(employeeId?{employeeId}:{})}} from={from} to={to} employeeFilter={employeeFilter}/>;
 }

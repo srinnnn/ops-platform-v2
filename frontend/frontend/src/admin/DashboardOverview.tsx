@@ -1,7 +1,9 @@
-import React, {useEffect, useState} from 'react';
+import {CockpitRefreshContext} from './CockpitRefreshContext';
+import React, {useContext, useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {useBrandOutcomes} from '../api/brandOutcomes';
-import {useEmployeeActivity} from '../api/employeeActivity';
+import {partialActivityLabel,useEmployeeActivity} from '../api/employeeActivity';
+import {runtimeMetricState,nativeMetricLabel,type RuntimeMetricState} from '../api/runtimeObservation';
 import {ApiError, coreRequest} from '../api/core';
 import {completionRate, useBusinessOutcomes} from '../api/businessOutcomes';
 import {dispatchDates} from '../api/platformTasks';
@@ -16,7 +18,7 @@ type Runtime = {
   from: string; to: string; checked_at: string;
   event_ingest_lag_ms?:number|null;
   database_pool: {last_successful_probe_at?: string};
-  api_metrics: {state: 'AVAILABLE'|'NO_DATA'|'NOT_CONNECTED'|'UNAVAILABLE';
+  api_metrics: {state:RuntimeMetricState;observation?:unknown;
     request_count: number|null; server_error_ratio: number|null; p95_ms: number|null};
 };
 const emptyDispatches: DispatchSummaryView = {rows: [], total: null, error: ''};
@@ -30,11 +32,12 @@ function display(value: Metric[1]) {
 
 function MetricGrid({metrics}: {metrics: readonly Metric[]}) {
   return <dl className="overview-metrics">{metrics.map(([label,value,source]) => <div key={label} role="group" aria-label={label}>
-    <dt>{label}</dt><dd><strong>{display(value)}</strong><small>{source}</small></dd>
+    <dt>{label}</dt><dd><strong>{display(value)}</strong>{source && <small>{source}</small>}</dd>
   </div>)}</dl>;
 }
 
 function useHealth(ready: boolean, from: string, to: string) {
+  const refreshEpoch = useContext(CockpitRefreshContext);
   const [runtime, setRuntime] = useState<Runtime|null>(null);
   const [portal, setPortal] = useState<boolean|null>(null);
   const [notice, setNotice] = useState('');
@@ -63,19 +66,20 @@ function useHealth(ready: boolean, from: string, to: string) {
       });
     }
     return () => controller.abort();
-  }, [ready,from,to]);
+  }, [ready,from,to,refreshEpoch]);
   return ready ? {runtime,portal,notice} : {runtime:null,portal:null,notice:''};
 }
 
 function PlatformHealth({runtime, portal, notice, systemsLink}: ReturnType<typeof useHealth> & {systemsLink: string}) {
   const api = runtime?.api_metrics;
-  const available = api?.state === 'AVAILABLE';
-  const source = api?.state === 'NOT_CONNECTED' ? '监控来源未接入' : api?.state === 'NO_DATA' ? '所选时段无样本' : available ? '所选时段的监控数据' : '暂无可核实数据';
+  const state=runtimeMetricState(api,'http',runtime?.from??'',runtime?.to??'');
+  const available = state==='AVAILABLE' || state==='PARTIAL';
+  const source = nativeMetricLabel(state,'http',api?.observation) ?? (state==='NOT_CONNECTED' ? '监控来源未接入' : state==='NO_DATA' ? '所选时段无样本' : available ? '所选时段的监控数据' : '暂无可核实数据');
   const ratio = api?.server_error_ratio;
   const delay = api?.p95_ms;
   const count = api?.request_count;
   const requests = typeof count==='number' && Number.isSafeInteger(count) && count>=0 &&
-    (available || (api?.state==='NO_DATA' && count===0)) ? count : null;
+    (available || (state==='NO_DATA' && count===0)) ? count : null;
   const eventLag=runtime?.event_ingest_lag_ms;
   const measuredLag=typeof eventLag==='number' && Number.isFinite(eventLag) && eventLag>=0;
 
@@ -83,12 +87,12 @@ function PlatformHealth({runtime, portal, notice, systemsLink}: ReturnType<typeo
   const probeTime = probe ? Date.parse(probe) : Number.NaN;
   const ping = runtime && probeTime > 0 && probeTime <= Date.parse(runtime.checked_at) ? dateTime.format(probeTime) : null;
   return <section className="overview-panel" aria-label="平台健康">
-    <header className="overview-heading"><h2>平台健康</h2><span>当前访问入口与 Core 实例</span></header>
+    <header className="overview-heading"><h2>平台健康</h2><span>{state==='PARTIAL'?'服务与连接为本次探测':'当前访问入口与 Core 实例'}</span></header>
     <MetricGrid metrics={[
       ['服务在线', portal === true && runtime ? 'Portal、Core 已响应' : portal === true ? 'Portal 已响应' : runtime ? 'Core 已响应' : null, '本次访问探测'],
       ['API 请求量', requests, source],
-      ['5xx 错误率', available && typeof ratio === 'number' && ratio >= 0 && ratio <= 1 ? percent.format(ratio) : null, source],
-      ['API P95 延迟', available && typeof delay === 'number' && Number.isFinite(delay) && delay >= 0 ? formats.format(delay) + ' ms' : null, source],
+      ['5xx 错误率', available && typeof ratio === 'number' && ratio >= 0 && ratio <= 1 ? percent.format(ratio) : null, state==='PARTIAL'?'':source],
+      ['API P95 延迟', available && typeof delay === 'number' && Number.isFinite(delay) && delay >= 0 ? formats.format(delay) + ' ms' : null, state==='PARTIAL'?'':source],
       ['数据库连接', ping ? '探测通过' : null, ping ? '最近成功探测 ' + ping : '暂无可核实的连接探测'],
       ['事件采集延迟', measuredLag ? formats.format(eventLag)+' ms' : null, measuredLag ? '事件发生至首次入库的 P95' : '当前范围无可核实的采集延迟'],
     ]}/>
@@ -116,7 +120,7 @@ function OverviewSections({ready,brand,brands,range,start,end,systemsLink,busine
   const listed=brands.slice(0,5);
   const activity=useEmployeeActivity([brand,...listed.map(b=>b.brand_id)],ready?{from,to}:undefined,application);
   const selectedActivity=activity?.rows?.get(brand);
-  const activitySource=selectedActivity?.state==='AVAILABLE'?'按实际使用事件去重':
+  const activitySource=selectedActivity?.state==='PARTIAL'?partialActivityLabel+' · 业务活动日':selectedActivity?.state==='AVAILABLE'?'按业务活动日去重':
     activity?.error??(selectedActivity?.state==='UNAVAILABLE'?'员工使用统计暂不可用':'员工使用事件尚无完整覆盖');
   const health = useHealth(ready, from, to);
 
@@ -130,7 +134,7 @@ function OverviewSections({ready,brand,brands,range,start,end,systemsLink,busine
   }
 
     const business = outcomes?.data?.totals;
-    const source = business?.state === 'AVAILABLE' ? '已完成 / 明确终态' :
+    const source = business?.state === 'PARTIAL' ? '部分覆盖，仅统计已接入业务' : business?.state === 'AVAILABLE' ? '已完成 / 明确终态' :
       business?.state === 'NOT_CONNECTED' ? '业务终态来源未接入' : outcomes?.error ?? '业务终态待核实';
     const known = total !== null;
 
@@ -138,7 +142,7 @@ function OverviewSections({ready,brand,brands,range,start,end,systemsLink,busine
       <div className="overview-grid">
         <PlatformHealth {...health} systemsLink={systemsLink}/>
         <section className="overview-panel" aria-label="业务经营">
-          <header className="overview-heading"><h2>业务经营</h2><span>当前品牌范围</span></header>
+          <header className="overview-heading"><h2>业务经营</h2><span>按任务创建日统计</span></header>
           <MetricGrid metrics={[
             ['业务任务总量', business?.total??null, '按唯一任务 ID 去重'],
             ['已完成', business?.completed??null, '有业务成功证据'],
@@ -172,7 +176,7 @@ function OverviewSections({ready,brand,brands,range,start,end,systemsLink,busine
               const byBrand=brandOutcomes?.rows?.get(item.brand_id);
               return <tr key={item.brand_id}><td>{brandName(item)}</td><td>{item.status === 'ACTIVE' ? '有效' : '停用'}</td>
                 {[byBrand?.total,byBrand?.completed,byBrand?.failed,byBrand?.unknown].map((count,index) => <td key={index}>{display(count??null)}</td>)}
-                <td>{display(activity?.rows?.get(item.brand_id)?.active_employee_count??null)}</td><td><Link to={brandDetailLink(item.brand_id)}>下钻 →</Link></td>
+                <td>{display(activity?.rows?.get(item.brand_id)?.active_employee_count??null)}{activity?.rows?.get(item.brand_id)?.state==='PARTIAL' && <small>（部分覆盖）</small>}</td><td><Link to={brandDetailLink(item.brand_id)}>下钻 →</Link></td>
               </tr>;
             })}
             {!brands.length && <tr><td colSpan={8}>{ready ? '没有符合条件的品牌。' : '暂无可核实的品牌目录。'}</td></tr>}

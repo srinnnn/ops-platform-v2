@@ -1,4 +1,4 @@
-import {anfApplication, requestAnf, type AnfScope, type AnfPreview} from './anfReview';
+import {anfApplication, requestAnf, type AnfScope, type AnfTask, type AnfPreview} from './anfReview';
 import {checkBrowserPreview, readBrowserReview, type BrowserComparison} from './anfBrowserComparison';
 import {ApiError} from './core';
 
@@ -11,6 +11,7 @@ const runningStages = ['CHECK_LOGIN','LOGIN_REQUIRED','SHOP','ACTIVITY','READ','
 type InactiveStatus = 'QUEUED'|'COMPLETED'|'FAILED'|'CANCELLED';
 type Binding = {preparation_id: string; preview_sha256: string; activity_id: string};
 export type Job = Binding & {
+  execution_id?: string; scheduled_for?: string;
   brand: Brand; task_name: string; status: 'RUNNING'|InactiveStatus;
   stage: typeof runningStages[number]|InactiveStatus; claim_id?: string; read: number; total: number; result?: BrowserComparison;
 };
@@ -54,7 +55,7 @@ function readResult(raw: unknown, job: Binding & {total: number}): BrowserCompar
   const result: BrowserComparison = {sheets, total: job.total};
   if (raw.review !== undefined) {
     requireValid(sheets[0].backend_unique_count === job.total);
-    result.review = readBrowserReview(raw.review, job.activity_id, job.total);
+    result.review = readBrowserReview(raw.review, job.activity_id, job.total, sheets);
   }
   return result;
 }
@@ -71,6 +72,14 @@ function readJob(value: unknown, brand: Brand, binding?: Binding, summary = fals
   if (binding) requireValid(preparation_id === binding.preparation_id &&
     activity_id === binding.activity_id && preview_sha256 === binding.preview_sha256);
   const job: Job = {brand, preparation_id, activity_id, preview_sha256, task_name, status, read, total, stage: stage as Job['stage']};
+  if (value.execution_id !== undefined) {
+    requireValid(text(value.execution_id) && /^[a-zA-Z0-9_-]{1,160}$/.test(value.execution_id));
+    job.execution_id = value.execution_id;
+  }
+  if (value.scheduled_for !== undefined) {
+    requireValid(job.execution_id && text(value.scheduled_for) && Number.isFinite(Date.parse(value.scheduled_for)));
+    job.scheduled_for = value.scheduled_for;
+  }
   if (status === 'COMPLETED') {
     requireValid(total > 0 && read === total);
     if (!summary || value.result != null) job.result = readResult(value.result, job);
@@ -97,6 +106,23 @@ async function read(brand: Brand, signal: AbortSignal, id?: string, claim?: unkn
   const data: unknown = await response.json();
   signal.throwIfAborted();
   return data;
+}
+
+export async function browserRegistration(
+  scope: {brand_id: string; task_id: string; execution_id: string}, signal: AbortSignal
+): Promise<'registered'|'missing'|'unknown'> {
+  const brand = (Object.keys(shops) as Brand[]).find(key => shops[key].brand_id === scope.brand_id);
+  requireValid(brand && /^[\w-]{1,128}$/.test(scope.task_id) && /^[\w-]{1,160}$/.test(scope.execution_id));
+  try {
+    const job = readJob(await read(brand, signal, scope.task_id), brand);
+    requireValid(job.preparation_id === scope.task_id && job.execution_id === scope.execution_id);
+    // The plugin may have moved on since the platform returned its queue row.
+    return job.status === 'QUEUED' ? 'registered' : 'unknown';
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ApiError && error.status === 404 && error.code === 'BROWSER_JOB_NOT_FOUND') return 'missing';
+    throw error;
+  }
 }
 
 export async function listJobs(brand: Brand, signal: AbortSignal): Promise<Job[]> {
@@ -134,4 +160,18 @@ export async function createJob(scope: AnfScope, preview: AnfPreview, activityId
   const job = readJob(data, brand, body);
   requireValid(job.task_name === taskName);
   return job;
+}
+
+export async function registerBrowserStart(scope: AnfScope, task: AnfTask, taskName: string, signal: AbortSignal): Promise<void> {
+  const {brand, task_id, execution_id, parameters} = task;
+  requireValid(task.execution_device === 'browser' && execution_id && task.employee_id === scope.employee_id &&
+    task.brand_id === scope.brand_id && task.shop_id === scope.shop_id && task.application_id === scope.application_id &&
+    shops[brand]?.brand_id === scope.brand_id && shops[brand].shop_id === scope.shop_id);
+  const reply = await requestAnf(path(brand), signal, {method:'POST',
+    headers:{'X-Anf-Job':'register','Content-Type':'application/json'},
+    body:JSON.stringify({preparation_id:task_id,execution_id,task_name:taskName})});
+  const job = readJob(reply,brand);
+  requireValid(job.execution_id === execution_id && job.preparation_id === task_id &&
+    job.activity_id === parameters.activity_id && job.task_name === taskName);
+  window.dispatchEvent(new Event('portal-anf-registered'));
 }

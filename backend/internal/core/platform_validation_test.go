@@ -231,12 +231,19 @@ func TestPlatformValidationScopeAndConfigFailClosed(t *testing.T) {
 
 func TestPlatformValidationUnknownDoesNotStartAnotherExecution(t *testing.T) {
 	a := validationFixture(t)
-	first := validationCreate(t, a, "isolated-unknown", false, nil)
+	validationCreate(t, a, "isolated-unknown", false, nil)
 	validationCreate(t, a, "isolated-other", false, nil)
 	if err := a.RunPlatformValidationPass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DB.Model(&Execution{}).Where("id = ?", first.ID).Update("lease_expires_at", now().Add(-time.Second)).Error; err != nil {
+	// Equal creation times are ordered by generated ID, so expire the execution
+	// actually claimed by the worker rather than assuming the first fixture won.
+	var active Execution
+	scope := a.platformValidationScope()
+	if err := scope.executions(a.DB).Where("state = ? AND resource_id = ? AND closure_state = ?", "CLAIMED", scope.ResourceID, "").Take(&active).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB.Model(&Execution{}).Where("id = ?", active.ID).Update("lease_expires_at", now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {

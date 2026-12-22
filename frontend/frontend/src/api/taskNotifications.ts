@@ -38,12 +38,15 @@ export async function readTaskNotification(execution:string,signal:AbortSignal) 
 
 // The operation identity is persisted with the original task before any write.
 // Recovery reads that receipt; an unresolved write is never submitted with a new key.
-export async function saveTaskNotification(actor:string,execution:string,request:NotificationRequest,signal:AbortSignal) {
+export async function saveTaskNotification(actor:string,execution:string,request:NotificationRequest,signal:AbortSignal,beforeWrite?:()=>void,awaitPermission?:()=>Promise<void>) {
   if(!executionId.test(execution) || !isNotificationRequest(request))throw new ApiError(422,'VALIDATION_ERROR');
   let receipt;
   try {receipt=await getOperation(actor,request.operationId,signal);}
   catch(error){if(!(error instanceof ApiError) || error.status!==404 || signal.aborted)throw error;}
   if(!receipt){
+    if(awaitPermission) await awaitPermission();
+    signal.throwIfAborted();
+    beforeWrite?.();
     const {recipient_id,remind_at,include_result,additional_recipient_ids}=request.preference;
     await coreRequest(`/me/executions/${encodeURIComponent(execution)}/notifications`,{
       method:'POST',signal,body:{recipient_id,...(include_result?{include_result}:{}),...(additional_recipient_ids?{additional_recipient_ids}:{}),...(remind_at?{remind_at}:{})},
@@ -61,7 +64,8 @@ export async function saveTaskNotification(actor:string,execution:string,request
     row.immediate!==(request.preference.remind_at===undefined) ||
     request.preference.remind_at && Date.parse(row.remind_at)!==Date.parse(request.preference.remind_at))
     throw new ApiError(409,'IDEMPOTENCY_CONFLICT');
-  if(receipt.acknowledgement_state!=='ACKNOWLEDGED')await confirmOperation(actor,request.operationId,'OBJECT_VERIFIED',signal);
+  if(receipt.acknowledgement_state!=='ACKNOWLEDGED')
+    await confirmOperation(actor,request.operationId,'OBJECT_VERIFIED',signal,...(awaitPermission?[awaitPermission] as const:[] as const));
   window.dispatchEvent(new Event(operationReceiptsChanged));
   return row;
 }

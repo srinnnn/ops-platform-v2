@@ -1,16 +1,35 @@
 import React from 'react';
 import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach,beforeEach, expect, it, vi} from 'vitest';
 import {MemoryRouter} from 'react-router-dom';
 import {ApiError, coreList, coreRequest} from '../api/core';
 import WorkflowTemplates from './WorkflowTemplates';
+import type {AnfTemplateDraft} from './workflowTemplate';
 
 vi.mock('../api/core', async original => ({...await original<typeof import('../api/core')>(), coreList: vi.fn(), coreRequest: vi.fn()}));
-afterEach(() => {cleanup(); vi.resetAllMocks();});
+beforeEach(()=>{
+  localStorage.clear();vi.stubGlobal('navigator',{locks:{request:async(_name:string,_options:unknown,run:(lock:object)=>unknown)=>run({})}});
+});
+afterEach(() => {cleanup();vi.unstubAllGlobals();localStorage.clear(); vi.resetAllMocks();});
 
 const app = {application_id: 'daily', module_id: 'P1', name: '日报采集', actions: ['view'], active: true, revision: 1};
-const props = {brand: 'brand', brands: [{brand_id:'brand',name:'品牌',status:'ACTIVE',access_epoch:1,revision:1}], apps: [app]};
+const props = {employee:'fixture-owner',brand: 'brand', brands: [{brand_id:'brand',name:'品牌',status:'ACTIVE',access_epoch:1,revision:1}], apps: [app]};
 const company = {can_use:true,template_id: 'company-1', scope: 'company', brand_id: 'brand', module_id:'P1', application_id: 'daily', name: '共享日报', description: '', archived:false, revision: 4};
+
+it.each(['取消','关闭创建模板','Escape'])('模板草稿在%s后通知原路由消费，重新进入不自动重复打开',async action=>{
+  Object.defineProperties(HTMLDialogElement.prototype,{showModal:{configurable:true,value:function(this:HTMLDialogElement){this.open=true;}},close:{configurable:true,value:function(this:HTMLDialogElement){this.open=false;}}});
+  const brand='e4df136a99874a164cf5910e8f8921c9',application='p4-anf-hco-review';
+  const preset={kind:'af-hco-review' as const,schema_version:1 as const,parameters:{activity_id:'P123',sheets:['current'],baseline_sheet:null,filters:[],product_source:'DATA_QUERY' as const},column_headers:[]};
+  const draft:AnfTemplateDraft={employee_id:props.employee,brand_id:brand,application_id:application,name:'AF模板',preset};const consumed=vi.fn();
+  const current={...props,brand,brands:[{...props.brands[0],brand_id:brand}],apps:[{...app,application_id:application,module_id:'P4'}]};
+  vi.mocked(coreList).mockResolvedValue({items:[],next_cursor:null});
+  const first=render(<WorkflowTemplates {...current} admin={false} draft={draft} onDraftConsumed={consumed}/>);
+  const dialog=await screen.findByRole('dialog',{name:'创建个人模板'});
+  if(action==='Escape')fireEvent(dialog,new Event('cancel',{cancelable:true}));else fireEvent.click(screen.getByRole('button',{name:action}));
+  expect(consumed).toHaveBeenCalledExactlyOnceWith(draft);expect(coreRequest).not.toHaveBeenCalled();
+  first.unmount();render(<WorkflowTemplates {...current} admin={false} onDraftConsumed={consumed}/>);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
 
 function fillTemplate() {
   Object.defineProperties(HTMLDialogElement.prototype,{
@@ -26,7 +45,7 @@ function fillTemplate() {
 it('员工保存个人模板后从 Core 回读结果，不能发布或归档公司模板', async () => {
   vi.mocked(coreList).mockResolvedValueOnce({items: [company], next_cursor: null})
     .mockResolvedValueOnce({items: [{...company, template_id: 'personal-1', scope: 'personal', name: '我的日报'}, company], next_cursor: null});
-  vi.mocked(coreRequest).mockResolvedValue({template_id: 'personal-1'});
+  vi.mocked(coreRequest).mockResolvedValueOnce({template_id:'personal-1'}).mockResolvedValueOnce({status:'FOUND',template:{...company,template_id:'personal-1',scope:'personal',name:'我的日报'}});
   render(<WorkflowTemplates {...props} admin={false}/>);
   await screen.findByText('共享日报');
   expect(screen.queryByRole('combobox', {name: '模板范围'})).toBeNull();
@@ -37,7 +56,7 @@ it('员工保存个人模板后从 Core 回读结果，不能发布或归档公�
   expect(await screen.findByText('我的日报')).toBeTruthy();
   expect(coreRequest).toHaveBeenCalledWith('/me/workflow-templates', {
     method: 'POST', idempotencyKey: expect.any(String),
-    body: {brand_id: 'brand', application_id: 'daily', name: '我的日报', description: '', scope: 'personal'},
+    body: {brand_id: 'brand', application_id: 'daily', name: '我的日报', description: '', scope: 'personal'},signal:expect.any(AbortSignal),
   });
 });
 
@@ -55,30 +74,36 @@ it('管理员发布与归档使用真实范围及版本，失败确认前不会�
     .mockResolvedValueOnce({items: [company], next_cursor: null})
     .mockResolvedValueOnce({items: [], next_cursor: null});
   vi.mocked(coreRequest).mockRejectedValueOnce(new ApiError(0, 'NETWORK_UNAVAILABLE', '', 'UNKNOWN'))
-    .mockResolvedValueOnce(company).mockResolvedValueOnce({template_id: 'company-1', archived: true, revision: 5});
+    .mockResolvedValueOnce({status:'FOUND',template:company}).mockResolvedValueOnce({template_id: 'company-1', archived: true, revision: 5})
+    .mockResolvedValueOnce({...company,archived:true,revision:5});
   render(<WorkflowTemplates {...props} admin/>);
   await screen.findByText('当前范围没有工作流模板。');
   fillTemplate();
+  fireEvent.change(screen.getByRole('textbox',{name:'模板名称'}),{target:{value:'共享日报'}});
   fireEvent.change(screen.getByRole('combobox', {name: '模板范围'}), {target: {value: 'company'}});
   const publish = screen.getByRole('button', {name: '发布公司模板'});
   fireEvent.click(publish);
   expect((await screen.findByRole('alert')).textContent).toContain('操作结果未知');
   expect(coreRequest).toHaveBeenCalledTimes(1);
   fireEvent.click(publish);
-  expect(vi.mocked(coreRequest).mock.calls[1][1]).toEqual(vi.mocked(coreRequest).mock.calls[0][1]);
+  expect(coreRequest).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button',{name:'核对原模板'}));
   const archive = await screen.findByRole('button', {name: '归档共享日报'});
+  expect(vi.mocked(coreRequest).mock.calls[1][0]).toMatch(/^\/me\/workflow-template-submissions\//);
+  expect(vi.mocked(coreRequest).mock.calls.filter(([,options])=>options?.method==='POST')).toHaveLength(1);
   await waitFor(() => expect((archive as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(archive);
   await screen.findByText('模板已归档。');
   expect(await screen.findByText('当前范围没有工作流模板。')).toBeTruthy();
-  expect(coreRequest).toHaveBeenLastCalledWith('/me/workflow-templates/company-1/archives', {
-    method: 'POST', body: {expected_revision: 4}, idempotencyKey: expect.any(String),
+  expect(coreRequest).toHaveBeenCalledWith('/me/workflow-templates/company-1/archives', {
+    method: 'POST', body: {expected_revision: 4}, idempotencyKey: expect.any(String),signal:expect.any(AbortSignal),
   });
+  expect(coreRequest).toHaveBeenLastCalledWith('/me/workflow-templates/company-1',{signal:expect.any(AbortSignal)});
 });
 
 it('全部品牌定时重读后，保留可查看的模板并移除已经撤销的使用入口',async()=>{
   const brands=[{brand_id:'brand',name:'品牌',status:'ACTIVE',access_epoch:1,revision:1}];
-  const view=(apps:typeof props.apps)=><MemoryRouter><WorkflowTemplates brand="" brands={brands} apps={apps} admin={false}/></MemoryRouter>;
+  const view=(apps:typeof props.apps)=><MemoryRouter><WorkflowTemplates employee="fixture-owner" brand="" brands={brands} apps={apps} admin={false}/></MemoryRouter>;
   vi.mocked(coreList).mockResolvedValueOnce({items:[company],next_cursor:null})
     .mockResolvedValueOnce({items:[{...company,can_use:false}],next_cursor:null});
   const page=render(view([]));
@@ -96,7 +121,7 @@ it('从全部品牌创建，品牌切换清除上一品牌的应用，取消不�
   const brands=['a','b'].map(id=>({brand_id:id,name:id,status:'ACTIVE',access_epoch:1,revision:1}));
   vi.mocked(coreList).mockResolvedValue({items:[],next_cursor:null});
   const readApps=vi.fn(async(id:string)=>[{...app,application_id:'app-'+id,module_id:id==='a'?'P1':'P2'}]);
-  render(<WorkflowTemplates brand="" brands={brands} apps={[]} admin={false} readApps={readApps}/>);
+  render(<WorkflowTemplates employee="fixture-owner" brand="" brands={brands} apps={[]} admin={false} readApps={readApps}/>);
   const opener=screen.getByRole('button',{name:'＋ 创建个人模板'});
   fireEvent.click(opener);
   fireEvent.change(screen.getByLabelText('默认品牌'),{target:{value:'a'}});

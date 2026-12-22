@@ -110,7 +110,7 @@ def test_inspection_matches_full_column_filter(tmp_path, brand):
 
 
 @pytest.mark.parametrize('brand', ['ANF', 'HCO'])
-def test_invalid_time_in_flag_is_checked_only_for_selected_brand(tmp_path, brand):
+def test_non_text_price_is_ignored_for_inspection_and_when_not_filtering(tmp_path, brand):
     from datetime import time
     book = Workbook()
     sheet = book.active
@@ -119,7 +119,12 @@ def test_invalid_time_in_flag_is_checked_only_for_selected_brand(tmp_path, brand
     sheet.append([brand, time(8, 30), '002'])
     path = tmp_path / 'time.xlsx'
     book.save(path)
-    with pytest.raises(workbooks.ReviewError, match='筛选列包含不支持的单元格类型'):
-        workbooks.inspect_workbook(path, brand=brand)
+    inspected, = workbooks.inspect_workbook(path, brand=brand)
+    assert inspected['valid'] and inspected['price_flag_options'] == [dict(value='RL', count=1)]
+    result, = workbooks.read_selected_sheets(path, ['Sheet'], brand,
+                                              sheet_filters=(workbooks.SheetFilter('Sheet', ()),))
+    assert result.codes == ('001', '002')
+    with pytest.raises(workbooks.ReviewError, match='第 3 行 Price Flag'):
+        workbooks.read_selected_sheets(path, ['Sheet'], brand)
     other = 'ANF' if brand == 'HCO' else 'HCO'
     assert workbooks.inspect_workbook(path, brand=other)[0]['price_flag_options'] == []

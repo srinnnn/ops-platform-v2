@@ -11,6 +11,10 @@ import (
 // Only the employee detail read projects launch availability. Never infer it from
 // producer JSON or disclose another execution's identity when the store is busy.
 func (a *App) projectReviewStart(db *gorm.DB, p Principal, binding serviceTaskBinding, detail map[string]any) {
+	if detail["execution_device"] == "browser" {
+		delete(detail, "start_status")
+		return
+	}
 	detail["start_status"] = "UNAVAILABLE"
 	if binding.ExecutionID == "" || binding.ExecutionID != detail["execution_id"] ||
 		!a.reviewScopeEnabled(binding.BrandID, binding.ApplicationID) || a.requirePortableReviewTrust(binding.BrandID, binding.ApplicationID) != nil ||

@@ -109,11 +109,12 @@ func (s workspaceScope) authorize(db *gorm.DB, employee, action string) error {
 }
 
 func (s workspaceScope) checkBinding(db *gorm.DB, row serviceTaskWorkspace, write bool) error {
+	query := db
 	if write {
-		db = lock(db)
+		query = lock(db)
 	}
 	var binding serviceTaskBinding
-	err := db.Take(&binding, "id = ?", bindingID(s.service, row.TaskID)).Error
+	err := query.Take(&binding, "id = ?", bindingID(s.service, row.TaskID)).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil // A draft can precede Core's intent and employee binding.
 	}
@@ -124,6 +125,9 @@ func (s workspaceScope) checkBinding(db *gorm.DB, row serviceTaskWorkspace, writ
 		binding.BrandID != s.brand || binding.TaskID != row.TaskID || binding.Report != s.report ||
 		binding.EmployeeID != row.EmployeeID || (write && binding.Revoked) {
 		return fail("PERMISSION_DENIED", 403)
+	}
+	if write {
+		return checkReviewWrite(db, binding)
 	}
 	return nil
 }

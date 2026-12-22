@@ -140,7 +140,13 @@ function restore(actor: string): Operation | null {
     }
 }
 
-type Run = (type: OperationType, path: string, method: string, body: unknown, readback: Readback) => Promise<void>;
+type NotApplied = { outcome: 'NOT_APPLIED'; code?: string };
+function rejectionResult(error: unknown): NotApplied | undefined {
+    if (isUnknown(error)) return;
+    return { outcome: 'NOT_APPLIED', code: (error as Failure).code };
+}
+
+type Run = (type: OperationType, path: string, method: string, body: unknown, readback: Readback) => Promise<void | NotApplied>;
 type Mutation = { run: Run; busy: boolean; unknown: boolean; operation: Operation | null; notice: string; verifyReadback: () => Promise<void> };
 const MutationContext = createContext<Mutation | null>(null);
 
@@ -272,9 +278,11 @@ export function OperationGuard({ children, navigateToOperations }: { children: R
                 try { await readback(result); } catch { /* Core receipt remains discoverable. */ }
             }
         } catch (error) {
-            if (!isUnknown(error)) uncertain = undefined;
+            const rejected = rejectionResult(error);
+            if (rejected) uncertain = undefined;
             if (activeIdentity.current === identity) {
                 setNotices(previous => new Map(previous).set(actor, error instanceof Error ? mutationError(type, error) : '提交结果未知，请核对我的操作。'));
+                return rejected;
             }
         } finally {
             if (writingReceipt.current === reservation) {
@@ -312,9 +320,10 @@ export function OperationGuard({ children, navigateToOperations }: { children: R
             result = await coreRequest<Receipt>(path, { method, body, idempotencyKey: stored.key });
         } catch (error) {
             const details = error instanceof Error ? mutationError(type, error) : '未取得请求结果。';
-            if (isUnknown(error)) update(actor, { ...writing, phase: 'unknown', notice: `${unknownNotice} ${details}` });
-            else clear(actor, writing, details);
-            return;
+            const rejected = rejectionResult(error);
+            if (rejected) clear(actor, writing, details);
+            else update(actor, { ...writing, phase: 'unknown', notice: `${unknownNotice} ${details}` });
+            return rejected;
         }
 
         const selfDemotion = type === 'employees' && method === 'PUT'

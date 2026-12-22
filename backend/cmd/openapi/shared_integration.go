@@ -375,10 +375,14 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		}
 		attention := map[string]any{"type": "object", "additionalProperties": false, "required": attentionKeys, "properties": attentionProps}
 		result := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"from", "to", "brand_id", "application_id", "module_id", "state", "total", "items", "attention_counts"}, "properties": map[string]any{"attention_counts": attention, "from": date, "to": date, "brand_id": field, "application_id": field, "module_id": field, "state": map[string]any{"enum": []string{"AVAILABLE", "NOT_CONNECTED", "UNAVAILABLE"}}, "total": map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "maximum": 1<<53 - 1}, "items": map[string]any{"type": "array", "maxItems": 50, "items": item}}}
-		responses["200"] = map[string]any{"description": "Public business exception summary and coverage", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["200"] = map[string]any{"description": "Public business exception summary and coverage", "content": map[string]any{"application/json": map[string]any{"schema": managementReadSchema(op, result, "business-exceptions")}}}
 		responses["422"] = map[string]string{"description": "Invalid dates or scope"}
 		responses["503"] = map[string]string{"description": "Configured source unavailable"}
 		delete(responses, "409")
+	case "/api/core/v1/employees":
+		if method == "get" {
+			employeeDirectoryRead(op, responses)
+		}
 	case "/api/core/v1/admin/employee-activity":
 		op["description"] = "Active superadmin. Count distinct employees with qualifying actual use events across the exact inclusive Shanghai window, brand and application scope. No employee details or inferred counts. When brand_id is omitted the one result is explicitly deduplicated across all brands."
 		date := map[string]any{"type": "string", "format": "date"}
@@ -390,7 +394,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		op["parameters"] = append(params, map[string]any{"name": "brand_id", "in": "query", "required": false, "style": "form", "explode": true, "schema": map[string]any{"type": "array", "items": field, "minItems": 1, "maxItems": 100, "uniqueItems": true}})
 		item := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"brand_id", "state", "active_employee_count"}, "properties": map[string]any{"brand_id": field, "state": map[string]any{"enum": []string{"AVAILABLE", "NOT_CONNECTED", "UNAVAILABLE"}}, "active_employee_count": map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "maximum": 1<<53 - 1}}}
 		result := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"from", "to", "application_id", "items"}, "properties": map[string]any{"from": date, "to": date, "application_id": field, "items": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": item}}}
-		responses["200"] = map[string]any{"description": "Distinct employee counts and usage-event coverage", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["200"] = map[string]any{"description": "Distinct employee counts and usage-event coverage", "content": map[string]any{"application/json": map[string]any{"schema": employeeActivityRead(op, result)}}}
 		responses["422"] = map[string]string{"description": "Invalid dates, application or brand batch"}
 		responses["503"] = map[string]string{"description": "Configured data source unavailable"}
 		delete(responses, "409")
@@ -410,7 +414,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		}
 		item := map[string]any{"type": "object", "required": append(keys, "brand_id", "state"), "properties": fields, "additionalProperties": false}
 		result := map[string]any{"type": "object", "required": []string{"from", "to", "application_id", "items"}, "properties": map[string]any{"from": date, "to": date, "application_id": map[string]any{"type": "string"}, "items": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": item}}}
-		responses["200"] = map[string]any{"description": "Batch of brand business outcomes", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["200"] = map[string]any{"description": "Batch of brand business outcomes", "content": map[string]any{"application/json": map[string]any{"schema": managementReadSchema(op, result, "brand-business-outcomes")}}}
 		responses["422"] = map[string]string{"description": "Invalid dates or brand batch"}
 		responses["503"] = map[string]string{"description": "Configured data source unavailable"}
 		delete(responses, "409")
@@ -433,7 +437,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		count := map[string]any{"type": []string{"integer", "null"}, "minimum": 0, "maximum": 1<<53 - 1}
 		item := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"date", "state", "completed", "failed", "unknown"}, "properties": map[string]any{"date": date, "state": map[string]any{"enum": []string{"AVAILABLE", "NOT_CONNECTED", "UNAVAILABLE"}}, "completed": count, "failed": count, "unknown": count}}
 		result := map[string]any{"type": "object", "required": []string{"from", "to", "brand_id", "application_id", "module_id", "items"}, "properties": map[string]any{"from": date, "to": date, "brand_id": field, "application_id": field, "module_id": map[string]any{"enum": []string{"", "P1", "P2", "P3", "P4"}}, "items": map[string]any{"type": "array", "minItems": 1, "maxItems": 90, "items": item}}}
-		responses["200"] = map[string]any{"description": "Business outcome trend in ascending day order", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["200"] = map[string]any{"description": "Business outcome trend in ascending day order", "content": map[string]any{"application/json": map[string]any{"schema": managementReadSchema(op, result, "business-outcome-trend")}}}
 		responses["422"] = map[string]string{"description": "Invalid scope or date range (up to 90 inclusive Shanghai days)"}
 		responses["503"] = map[string]string{"description": "Configured daily data source unavailable"}
 		delete(responses, "409")
@@ -468,7 +472,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			return map[string]any{"type": "object", "required": keys, "properties": properties, "additionalProperties": false}
 		}
 		result := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"from", "to", "brand_id", "application_id", "domains", "totals"}, "properties": map[string]any{"from": date, "to": date, "brand_id": field, "application_id": field, "domains": map[string]any{"type": "array", "items": counts(true), "minItems": 4, "maxItems": 4}, "totals": counts(false)}}
-		responses["200"] = map[string]any{"description": "Scoped business outcomes", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["200"] = map[string]any{"description": "Scoped business outcomes", "content": map[string]any{"application/json": map[string]any{"schema": managementReadSchema(op, result, "business-outcomes")}}}
 		responses["422"] = map[string]string{"description": "Invalid scope or dates"}
 		responses["503"] = map[string]string{"description": "Configured outcome view unavailable or contained invalid evidence"}
 		delete(responses, "409")
@@ -552,7 +556,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 				"description": "Exact sum in milliseconds over the execution samples, null for no samples or a sum outside the JSON safe integer range"},
 			"source": map[string]any{"type": "string"}, "timing_state": state, "human_effort": human,
 		}}
-		responses["200"] = map[string]any{"description": "Scoped timing samples", "content": map[string]any{"application/json": map[string]any{"schema": result}}}
+		responses["200"] = map[string]any{"description": "Scoped timing samples", "content": map[string]any{"application/json": map[string]any{"schema": managementReadSchema(op, result, "execution-timing")}}}
 		responses["422"] = map[string]string{"description": "Invalid date range, brand or module identifier, repeated or unknown parameter"}
 		delete(responses, "409")
 	case "/api/core/v1/statistics/task-summary":

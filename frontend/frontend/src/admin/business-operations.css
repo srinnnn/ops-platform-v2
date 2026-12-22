@@ -116,3 +116,12 @@
 .business-operations .text-link{border:0;background:transparent;color:#54745c;font-size:10px;padding:2px 0;white-space:nowrap}
 
 .business-operations .text-link:hover{text-decoration:underline}
+
+.review-collection-detail dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin-block: 16px;
+}
+.review-collection-detail dt { color: var(--dw-muted); }
+.review-collection-detail dd { margin: 0; overflow-wrap: anywhere; }

@@ -135,3 +135,20 @@ it('切换员工后丢弃旧员工迟到的品牌授权',async()=>{
   await screen.findByText('当前可见范围没有平台派发记录。');
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it.each(['home','history'])('全部品牌的 %s 不因单个品牌报告权限暂时无法读取而丢失其他任务',async section=>{
+  const af={...brands[0],brand_id:'e4df136a99874a164cf5910e8f8921c9',name:'品牌甲'};
+  vi.mocked(coreAll).mockImplementation(async path=>path==='/brands'?[af,brands[1]] as any:[app] as any);
+  vi.mocked(coreRequest).mockImplementation(async path=>{
+    if(path.startsWith('/me/permissions'))throw new ApiError(503,'UNAVAILABLE');
+    if(path.startsWith('/me/platform-tasks') && section==='home' && !path.includes('include_counts=true'))
+      return {source:'core_executions',items:[]};
+    if(path.startsWith('/me/platform-tasks'))return {source:'core_executions',items:[{execution_id:'normal-1',
+      task_id:'task-1',brand_id:'b',application_id:'app',state:'FAILED',display_name:'品牌乙普通任务',created_at:'2026-12-02T16:00:00Z'}]};
+    return {items:[]};
+  });
+  render(<MemoryRouter initialEntries={['/workspace/'+section]}><Routes>
+    <Route path="/workspace/:section?" element={<EmployeeWorkspace user={employee}/>}/></Routes></MemoryRouter>);
+  expect(await screen.findByText(/的复查报告暂时无法读取/)).toBeTruthy();
+  expect(await screen.findByText('品牌乙普通任务')).toBeTruthy();
+});

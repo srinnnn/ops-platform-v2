@@ -61,7 +61,9 @@ def _import_rows(preview, step):
         yield row
 
 
-def _upload(preview, step):
+def _upload(preview, step, template):
+    if template is not None:
+        return b64encode(template.render(step, _import_rows(preview, step))).decode("ascii")
     sale = step != "goods"
     sheet, headers = LAYOUTS["SALE" if sale else "COUPON"]
     book = new_book()
@@ -89,7 +91,7 @@ def _menus(preview):
     return [{"zone": n["zone"], "banner": n["banner"], **n["after"]} for n in preview["navigation"]]
 
 
-def _instructions(step, payload, preview):
+def _instructions(step, payload, preview, template):
     if step == "attributes":
         return {"names": payload["pending"]}
     if step == "coupon":
@@ -101,11 +103,11 @@ def _instructions(step, payload, preview):
         if step == "navigation":
             menus = [{**m, "visible": False} for m in menus]
         return {"menus": menus}
-    return {"file_base64": _upload(preview, step), "name": preview["name"],
+    return {"file_base64": _upload(preview, step, template), "name": preview["name"],
             "codes": [r["plu"] for r in preview["rows"]]}
 
 
-def command(row, preview):
+def command(row, preview, template=None):
     p = row["payload"]
     step = steps(p)[p["index"]]
     if p["approved"] != preview["preview_sha256"] or p["environment"] != "isolated":
@@ -115,8 +117,10 @@ def command(row, preview):
     key = _fingerprint([row["task_id"], p["store_id"], p["approved"], step])
     if p["phase"] == "uncertain":
         return {"action": "reconcile", "key": key}
+    if p.get("template_sha256") != (template.digest if template else None):
+        raise PreviewError("TEMPLATE_CHANGED", status=409, message="商城空模板发生变化，请重新预览后确认。")
     return {"action": "apply", "step": step, "key": key, "if_version": p["version"],
-            "data": _instructions(step, p, preview)}
+            "data": _instructions(step, p, preview, template)}
 
 
 def _expected(payload, preview):

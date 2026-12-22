@@ -5,6 +5,8 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from decimal import Decimal
 from io import BytesIO
+import os
+from pathlib import Path
 import re
 from urllib.parse import parse_qs, quote, urlsplit
 from uuid import uuid4
@@ -17,27 +19,83 @@ _HEADERS = {
     "SALE": ("*商品编码", "销售价", "banner系列(多选)"),
     "COUPON": ("*商品编码\n（请使用文本格式）", "SKU编码"),
 }
+_MERCHANT_SHEETS = {
+    "COUPON": ["导入说明", "商品SKU模板", "Sheet2"],
+    "SALE": ["导入模板说明", "SPU批量编辑"],
+}
 _POLICY = dict(audience="ALL", stores="ALL", payment="ALL", stacking=False, cap=None)
 
 
-def _import_rows(encoded, step):
+def load_merchant_templates():
+    """The optional, local-only acceptance suite never substitutes a generated workbook."""
+    directory = os.getenv("BAPE_EMPTY_TEMPLATES")
+    if not directory:
+        return None
+    root = Path(directory)
+    return {"COUPON": (root / "promotion-item-import.xlsx").read_bytes(),
+            "SALE": (root / "goods_template_edit_spu.xlsx").read_bytes()}
+
+
+def _import_layout(book, step, templates):
+    if step not in ("goods", "prices", "banners"):
+        raise ValueError
+    kind = "COUPON" if step == "goods" else "SALE"
+    titles = _MERCHANT_SHEETS[kind]
+    official = templates is not None
+    if book.sheetnames != (titles if official else [titles[1]]):
+        raise ValueError
+    sheet = book[titles[1]]
+    sheet.reset_dimensions()  # Check all cells, including new rows beyond a stale template dimension.
+    rows = sheet.iter_rows()
+    groups = tuple(c.value for c in next(rows)) if official and kind == "SALE" else None
+    headers = tuple(c.value for c in next(rows))
+    labels = _HEADERS[kind]
+    if official:
+        original = load_workbook(BytesIO(templates[kind]), read_only=True, keep_links=False)
+        try:
+            source = original[titles[1]]
+            source.reset_dimensions()
+            expected = source.iter_rows(values_only=True)
+            if groups is not None and (groups != next(expected) or
+                                       (groups[0], groups[16], groups[24]) != ("商品信息", "商品属性", "商品详情")):
+                raise ValueError
+            if original.sheetnames != titles or headers != next(expected):
+                raise ValueError
+        finally:
+            original.close()
+    elif headers != labels:
+        raise ValueError
+    if any(headers.count(label) != 1 for label in labels):
+        raise ValueError
+    columns = tuple(headers.index(label) + 1 for label in labels)
+    if columns != ((1, 8, 22) if official and kind == "SALE" else tuple(range(1, len(labels) + 1))):
+        raise ValueError
+    if official and kind == "COUPON" and any(v is not None for v in headers[2:]):
+        raise ValueError
+    return rows, columns
+
+
+def _import_rows(encoded, step, templates=None):
     book = load_workbook(BytesIO(b64decode(encoded, validate=True)), read_only=True, keep_links=False)
     try:
-        rows = book.worksheets[0].iter_rows()
-        if tuple(c.value for c in next(rows)) != _HEADERS["COUPON" if step == "goods" else "SALE"]:
-            raise ValueError
+        rows, columns = _import_layout(book, step, templates)
+        required = {1} if step == "goods" else {1, columns[1 if step == "prices" else 2]}
         result = {}
+        trailing_blank = False
         for row in rows:
-            if any(cell.value is not None and cell.data_type != "s" for cell in row):
+            fields = {n: c for n, c in enumerate(row, 1) if c.value is not None}
+            if templates is not None and step == "goods" and result and not fields:
+                trailing_blank = True  # The original coupon template has styled empty cells.
+                continue
+            if trailing_blank or fields.keys() != required:
                 raise ValueError
-            code, *values = (cell.value for cell in row)
-            if not code or code in result:
+            if any(not c.value or c.data_type != "s" or (templates is not None and c.number_format != "@")
+                   for c in fields.values()):
                 raise ValueError
-            if ((step == "goods" and any(v is not None for v in values))
-                    or (step == "banners" and (values[0] is not None or not values[1]))
-                    or (step == "prices" and (values[1] is not None or not values[0]))):
+            code = fields[1].value
+            if code == "{.itemCode}" or code in result or len(result) >= 10_000:
                 raise ValueError
-            result[code] = values
+            result[code] = [fields[i].value if i in fields else None for i in columns[1:]]
         return result
     finally:
         book.close()
@@ -55,10 +113,11 @@ def _original_rules(settings):
 class Merchant:
     """One synthetic shop. State changes only through acknowledged, versioned commands."""
 
-    def __init__(self, seed: dict, store_id="123"):
+    def __init__(self, seed: dict, store_id="123", *, merchant_templates=None):
         if seed["brand"] != "BAPE" or seed["kind"] not in ("COUPON", "LADDER", "SALE"):
             raise ValueError
         self.store_id = store_id
+        self.templates = merchant_templates
         self.kind = seed["kind"]
         self.snapshot = deepcopy(seed["snapshot"]["data"])
         previous = self.snapshot.get("previous", {})
@@ -85,7 +144,7 @@ class Merchant:
                     snapshot=deepcopy(self.snapshot), policy=_POLICY.copy())
 
     def _import(self, step, data):
-        rows = _import_rows(data["file_base64"], step)
+        rows = _import_rows(data["file_base64"], step, self.templates)
         codes = data["codes"]
         if (type(codes) is not list or len(set(codes)) != len(codes)
                 or not rows.keys() <= set(codes) or not data["name"]):

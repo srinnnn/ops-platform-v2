@@ -11,6 +11,7 @@ import httpx
 
 from platform_task_workspace import TaskWorkspaceClient, WorkspaceError
 from .api import BAPE_BRAND
+from .merchant_template import MerchantTemplate
 from .promotion_execution import advance, command, overview, pending_labels, products
 from .promotion_preview import _fingerprint, promotion_preview
 from .promotion_workbook import WorkbookError, read_workbook, result_workbook
@@ -113,6 +114,8 @@ def _preview(row):
     preview["summary"]["issues"] = len(preview["issues"])
     preview["status"] = "NEEDS_INPUT" if preview["issues"] else "PREVIEW_READY"
     preview.update(_SCOPE, source="BROWSER_REPORT", environment=p["environment"], file_sha256=row["request_sha256"], checked_at=p["checked_at"])
+    if "template_sha256" in p:
+        preview["template_sha256"] = p["template_sha256"]
     # The approval is immutable across command revisions and is invalidated by a fresh observation.
     preview["preview_sha256"] = _fingerprint([row["task_id"], p["store_id"], p.get("baseline"), preview])
     return preview
@@ -187,7 +190,7 @@ def _collect(row, report):
 
 
 class CouponTasks:
-    def __init__(self, workspace, store_id, *, reviewer=None, isolated=False):
+    def __init__(self, workspace, store_id, *, reviewer=None, isolated=False, merchant_templates=None):
         if not isinstance(store_id, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", store_id):
             raise ValueError("Expected a configured BAPE store")
         if isolated and not callable(reviewer):
@@ -196,6 +199,13 @@ class CouponTasks:
         self.store_id = store_id
         self.reviewer = reviewer
         self.environment = "isolated" if isolated else "readonly"
+        self._templates = {}
+        if merchant_templates is not None:
+            if (not isolated or not isinstance(merchant_templates, dict)
+                    or set(merchant_templates) != {"COUPON", "SALE"}):
+                raise ValueError("Expected the two reviewed BAPE templates for isolated verification")
+            self._templates = {kind: MerchantTemplate(kind, raw) for kind, raw in merchant_templates.items()}
+            self._templates["LADDER"] = self._templates["COUPON"]
 
     def handle(self, request, employee):
         operation = request["operation"]
@@ -233,6 +243,8 @@ class CouponTasks:
         p = {"input": data, "store_id": self.store_id, "items": [], "status": "COLLECTING",
              "phase": "collect", "environment": self.environment, "index": 0, "updated_at": _now(),
              "completed": [], "receipts": [], "supplied": supplied, "checked_at": None, "pending": [], "differences": []}
+        if self._templates:
+            p["template_sha256"] = self._templates[request["kind"]].digest
         p["created_at"] = p["updated_at"]
         if "replace_activity" in data["settings"]:
             p["activity_id"] = data["settings"]["replace_activity"]
@@ -263,7 +275,7 @@ class CouponTasks:
             if p.get("activity_id"):
                 order["activity_id"] = p["activity_id"]
         elif phase in ("running", "uncertain", "review") and self.environment == "isolated":
-            order = command(row, _preview(row))
+            order = command(row, _preview(row), self._templates.get(p["input"]["kind"]))
         else:
             raise _conflict()
         ticket = uuid4().hex
@@ -345,6 +357,8 @@ class CouponTasks:
             return {**envelope, "revision": row["revision"]}
         p = row["payload"]
         result = None if p["phase"] == "collect" else _preview(row)
+        template = self._templates.get(kind)
+        matches_template = p.get("template_sha256") == (template.digest if template else None)
         if operation in ("task_export", "confirm"):
             if not result or (result["issues"] and not (operation == "confirm" and p["pending"])):
                 raise PreviewError("PREVIEW_BLOCKED", message="商品尚未全部核对，请先处理待核对项。")
@@ -355,17 +369,23 @@ class CouponTasks:
                         "file_base64": b64encode(result_workbook(result)).decode("ascii")}
             if self.environment != "isolated" or p["phase"] != "preview" or not self.reviewer:
                 raise PreviewError("EXECUTION_DISABLED", status=403, message="当前店铺未开放执行。")
+            if not matches_template:
+                raise _conflict()
             p.update(phase="running", approved=result["preview_sha256"], confirmed_at=_now())
             row = self._save(row)
         message = _MESSAGES[p["phase"]]
-        if p["phase"] == "preview" and self.environment == "readonly":
+        steps = overview(p)
+        if not matches_template and p["phase"] in ("preview", "running"):
+            message = "商城导入模板与原任务不一致，已暂停。请恢复原模板后重新打开此任务。"
+            steps[len(p["completed"])]["status"] = "等待恢复原模板"
+        elif p["phase"] == "preview" and self.environment == "readonly":
             message = "已用插件核对商品状态，其他资料来自表格。当前店铺未开放执行。"
         elif p["pending"] and p["phase"] == "preview":
             message = "只创建列出的标签，重新读取编号后需再次确认。"
         return {**envelope, **_summary(p), "task_id": row["task_id"], "revision": row["revision"],
                 "codes": _expected(p) if not result else [], "preview": result, "message": message,
-                "steps": overview(p), "pending_attributes": p["pending"], "differences": p["differences"],
-                "can_execute": p["phase"] == "preview" and self.environment == "isolated"}
+                "steps": steps, "pending_attributes": p["pending"], "differences": p["differences"],
+                "can_execute": matches_template and p["phase"] == "preview" and self.environment == "isolated"}
 
 
 def configured_tasks(core, store_id):

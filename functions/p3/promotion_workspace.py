@@ -30,6 +30,7 @@ MESSAGES = {
     "DUPLICATE_PREVIOUS_PRODUCT": "原清单有重复商品，请去重后重新选择文件。",
     "DUPLICATE_TARGET": "参活商品编码重复，请去重后重新选择文件。",
     "VERIFY_TEMPLATE_LIMIT": "参活商品最多一万款，请核实商品范围。",
+    "TEMPLATE_PLACEHOLDER": "商品编码中仍有模板占位内容，请改成实际商品编码。",
     "INVALID_PRODUCT_CODE": "商品编码不能包含空格，请按文本格式填写。",
     "AMBIGUOUS_SALE_GROUP": "同一分区、性别和分类对应多个小类，请核对分区小类表。",
     "SALE_GROUP_ROLE_CONFLICT": "分区、小类和通用标签不能混用，请核对标签。",

@@ -60,6 +60,8 @@ def promotion_text(value, field, *, limit=160):
 
 def promotion_plu(value, field):
     code = promotion_text(value, field, limit=64)
+    if code in ("{.itemCode}", "{.skuCode}", "{.errorInfo}"):
+        raise PreviewError("TEMPLATE_PLACEHOLDER", field)
     if any(char.isspace() for char in code):
         raise PreviewError("INVALID_PRODUCT_CODE", field)
     return code

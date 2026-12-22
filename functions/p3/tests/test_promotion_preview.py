@@ -36,6 +36,13 @@ def preview(request, template=None):
 
 
 class CouponTests(unittest.TestCase):
+    def test_merchant_placeholder_is_not_an_item_code(self):
+        for value in ("{.itemCode}", "{.skuCode}", "{.errorInfo}"):
+            body = coupon()
+            body["settings"]["products"][0]["plu"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(PreviewError, "TEMPLATE_PLACEHOLDER"):
+                preview(body)
+
     def test_both_brands_and_six_rule_combinations(self):
         for brand in ("AAPE", "BAPE"):
             for kind, unit in (("COUPON", "AMOUNT"), ("LADDER", "AMOUNT"), ("LADDER", "COUNT")):

@@ -4,6 +4,8 @@ Requires a current Portal dist, the packaged Chrome extension, installed Chrome
 with Playwright, Functions dependencies and a locally cached Go toolchain/modules.
 No running services or browser profiles are used. HTTPS requests are intercepted
 in memory. Only the isolated execution tests add a test host to the manifest.
+Set BAPE_EMPTY_TEMPLATES to the local folder of reviewed blank workbooks to
+exercise those layouts instead of the synthetic ones for all three scenarios.
 """
 
 import asyncio
@@ -194,6 +196,7 @@ class PromotionBrowser(unittest.IsolatedAsyncioTestCase):
         from p3.api import BAPE_BRAND, CoreEmployeeAuthorizer
         from p3.asgi import create_asgi_application
         from p3.coupon_tasks import CouponTasks
+        from p3.workbook_tests.isolated_merchant import load_merchant_templates
         from p4.promotion_review import review_promotion
         from platform_task_workspace import TaskWorkspaceClient
 
@@ -211,7 +214,9 @@ class PromotionBrowser(unittest.IsolatedAsyncioTestCase):
         workspace = TaskWorkspaceClient(client, "P3", APP, BAPE_BRAND, lambda: self.proof)
         self.isolated = isolated
         self.queries = []
-        tasks = CouponTasks(workspace, "123", reviewer=review if isolated else None, isolated=isolated)
+        self.templates = load_merchant_templates() if isolated else None
+        tasks = CouponTasks(workspace, "123", reviewer=review if isolated else None, isolated=isolated,
+                            merchant_templates=self.templates)
         auth = CoreEmployeeAuthorizer(self.core, DESK, coupon_tasks=tasks)
         self.p3 = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_asgi_application(auth)),
                                     base_url=DESK, trust_env=False)
@@ -320,7 +325,7 @@ class PromotionBrowser(unittest.IsolatedAsyncioTestCase):
         if kind == "COUPON":
             raw = _mutate(raw, _new_coupon)
         if self.isolated:
-            self.shop = Merchant(read_workbook(raw, "BAPE", self.brand, kind))
+            self.shop = Merchant(read_workbook(raw, "BAPE", self.brand, kind), merchant_templates=self.templates)
         page = self.page
         await page.goto(DESK + "/workspace")
         await page.get_by_role("link", name="P3 配置工作台").click()
@@ -350,6 +355,10 @@ class PromotionBrowser(unittest.IsolatedAsyncioTestCase):
         progress = dialog.get_by_role("region", name="配置进度")
         await expect(progress).to_contain_text("隔离测试 · 实店未修改")
         self.assertEqual(self.task["phase"], "preview")
+        if self.templates is not None:
+            family = "SALE" if kind == "SALE" else "COUPON"
+            self.assertEqual(self.task["preview"]["template_sha256"],
+                             hashlib.sha256(self.templates[family]).hexdigest())
         self.assertEqual(self.events, ["collect"])
         self.assertEqual(self.shop.completed, [])
         self.assertEqual(self.shop.receipts, {})

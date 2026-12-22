@@ -1,4 +1,4 @@
-"""Read the two-sheet RAPIDO standard as a P3 draft. No approval or merchant access."""
+"""Prepare a blank RAPIDO workbook and read a filled copy as a P3 draft."""
 
 import re
 from datetime import datetime
@@ -9,10 +9,11 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from .api import RAPIDO_BRAND
 from .rapido_preview import _codes, rapido_preview
-from .validation import PreviewError
+from .validation import PreviewError, text
 
 _TABS = ("活动标准", "商品清单")
 _KIND = {"AMOUNT_OFF": "满减", "QUANTITY_DISCOUNT": "满件折"}
+COVERAGE = {"RAPIDO": "RAPIDO", "RAPIDO_BEANPOLE": "RAPIDO + BEANPOLE"}
 _RANGE = {"指定货号": "SELECTED", "全部商品": "ALL"}
 _EXCLUSION = {"未确认": "UNKNOWN", "无排除": "NONE", "有排除": "LIST"}
 _INVALID = "无法读取标准文件，请使用原始 .xlsx 模板并保留两张工作表。"
@@ -57,6 +58,128 @@ class StandardFileError(ValueError):
 def _require(ok, message=_INVALID):
     if not ok:
         raise StandardFileError(message)
+
+
+def valid_registration(scope):
+    """Validate the registered identity, independently of draft or observed dates."""
+    if not (isinstance(scope, dict) and set(scope) == {"name", "rule_id", "kind", "starts_at", "ends_at"}
+            and all(isinstance(v, str) and v and v == v.strip() for v in scope.values())
+            and re.fullmatch(r"[1-9][0-9]*", scope["rule_id"]) and scope["kind"] in _KIND):
+        return False
+    try:
+        text(scope["name"], "name")
+        start, end = (datetime.strptime(scope[key], "%Y-%m-%d %H:%M:%S") for key in ("starts_at", "ends_at"))
+    except (PreviewError, ValueError):
+        return False
+    return str(start) == scope["starts_at"] and str(end) == scope["ends_at"] and start < end
+
+
+def _layout(scope, sample, coverage):
+    _require(type(sample) is bool and valid_registration(scope) and coverage in (*COVERAGE, "UNCONFIRMED"),
+             "无法核实登记的活动或适用品牌，请重新选择本场活动。")
+    settings, goods = (_LABELS[tab].copy() for tab in _TABS)
+    if not sample:
+        settings.pop("E2")
+        goods.pop("E2")
+    title = re.sub(r"^[0-9]{4}年\s*", "", scope["name"])
+    kind = _KIND[scope["kind"]]
+    settings.update(A1="仅供模拟" if sample else "P3 复查标准",
+                    B2=title.replace("【", "").replace("】", "") + "复查",
+                    B4=scope["name"], B5=scope["rule_id"], B7=kind,
+                    A13=kind + "档位", B14="门槛件数", C14="优惠折数")
+    goods.update(B1=f"活动编号 {scope['rule_id']} · {kind}", B4="参加货号", C4="排除货号")
+    if coverage == "UNCONFIRMED":
+        settings.update(E5="核对活动名称、编号和优惠方式，保留原值。",
+                        E6="按独立定稿选择适用品牌。尚未确定时请先核实。")
+        goods.update(B2="本场活动货号", E5="请按「活动标准」中选定的品牌范围填写。")
+    else:
+        settings["B6"] = COVERAGE[coverage]
+    if coverage == "RAPIDO":
+        settings.update(E6="本场仅限 RAPIDO，请核对「商品清单」中的货号。")
+        goods.update(B2="RAPIDO 活动货号", E5="本表只填 RAPIDO 货号。")
+    if scope["kind"] == "AMOUNT_OFF":
+        settings.update(B14="门槛金额", C14="减免金额",
+                        E15="金额以元为单位，填正数，最多两位小数，不加货币符号。",
+                        E16="按门槛金额从小到大排列，不可重复。减免金额不能超过门槛。")
+    return settings, goods
+
+
+def _workbook_bytes(book):
+    # The default openpyxl writer stages each worksheet XML in a temporary file.
+    from openpyxl.writer.excel import ExcelWriter, WorksheetWriter
+
+    class MemoryWriter(ExcelWriter):
+        def write_worksheet(self, sheet):
+            with self._archive.open(sheet.path[1:], "w") as stream:
+                writer = WorksheetWriter(sheet, out=stream)
+                writer.write()
+            sheet._rels = writer._rels
+            self.manifest.append(sheet)
+
+    result = BytesIO()
+    with ZipFile(result, "w", ZIP_DEFLATED) as archive:
+        MemoryWriter(book, archive).write_data()
+    return result.getvalue()
+
+
+def standard_template(scope, *, sample, coverage) -> bytes:
+    """Only the registered identity and brand coverage are prefilled."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    layout = _layout(scope, sample, coverage)
+    book = Workbook()
+    settings = book.active
+    settings.title = _TABS[0]
+    goods = book.create_sheet(_TABS[1])
+    header = PatternFill("solid", fgColor="154E56")
+    entry = PatternFill("solid", fgColor="E4F3FF")
+    for sheet, values in zip(book.worksheets, layout):
+        sheet.freeze_panes = "A4" if sheet is settings else "A5"
+        sheet.sheet_format.defaultRowHeight = 22
+        headings = {"A1", "B1", "B2", "B3", "E2"}
+        if sheet is settings:
+            headings.update(("A3", "A13", "B14", "C14", "E3", "E7", "E13", "E18"))
+        else:
+            headings.update(("B4", "C4", "E4", "E10"))
+        for col, width in zip("ABCDE", (18, 36, 24, 4, 68)):
+            sheet.column_dimensions[col].width = width
+        for addr, value in values.items():
+            cell = sheet[addr]
+            cell.value = value
+            cell.data_type = "s"  # Activity names may start with a formula character.
+            cell.number_format = "@"
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+            if addr in headings:
+                cell.fill = header
+                cell.font = Font(bold=True, color="FFFFFF")
+        sheet.row_dimensions[2].height = 36
+        sheet.row_dimensions[4].height = 36
+
+    for col in "BC":
+        # Format the entire SKU columns without creating 100,000 empty cells.
+        goods.column_dimensions[col].number_format = "@"
+        for row in range(5, 15):
+            goods[f"{col}{row}"].number_format = "@"
+            goods[f"{col}{row}"].fill = entry
+        for row in range(15, 115):
+            settings[f"{col}{row}"].number_format = "@"
+            settings[f"{col}{row}"].fill = entry
+    for row in range(8, 12):
+        settings[f"B{row}"].number_format = "@"
+        settings[f"B{row}"].fill = entry
+    dropdowns = {"B10": _RANGE, "B11": _EXCLUSION}
+    if coverage == "UNCONFIRMED":
+        dropdowns["B6"] = COVERAGE.values()
+        settings["B6"].number_format = "@"
+        settings["B6"].fill = entry
+    for addr, options in dropdowns.items():
+        choices = DataValidation(type="list", formula1='"' + ",".join(options) + '"',
+                                 showErrorMessage=True, error="请从下拉列表选择本场活动的适用项。")
+        settings.add_data_validation(choices)
+        choices.add(addr)
+    return _workbook_bytes(book)
 
 
 def _sheet_check(xml, tab):
@@ -139,15 +262,9 @@ def _check_package(raw):
         _require(all(ids) and [paths.get(key) for key in ids] == ["worksheets/sheet1.xml", "worksheets/sheet2.xml"])
 
 
-def _cells(sheet, scope, sample):
+def _cells(sheet, labels):
     sheet.reset_dimensions()
     activity = sheet.title == "活动标准"
-    labels = _LABELS[sheet.title].copy()
-    if activity:
-        title = re.sub(r"^[0-9]{4}年\s*", "", scope["name"])
-        labels.update(B2=title.replace("【", "").replace("】", "") + "复查", A13=_KIND[scope["kind"]] + "档位")
-    if not sample:
-        labels.pop("E2")
     result = {}
     # Inspect every allowed column, including blank margins and the instructions.
     # _sheet_check rejects coordinates outside A:Z before the typed reader runs.
@@ -159,9 +276,11 @@ def _cells(sheet, scope, sample):
                 if activity:
                     is_input |= addr == "A1" or (addr[0] == "B" and 4 <= cell.row <= 11)
                     if addr == "A1":
-                        _require(cell.value == ("仅供模拟" if sample else "P3 复查标准"),
+                        _require(cell.value == labels["A1"],
                                  "活动标准 A1 与当前环境不符，请区分模拟样例和业务模板。")
                 if not is_input:
+                    if not activity and addr == "B1":
+                        _require(cell.value == labels[addr], "商品清单 B1 与本场活动不符，请核对活动编号和优惠方式。")
                     _require(cell.value == labels.get(addr),
                              f"{sheet.title} {addr} 不在填写区，请核对行列并保留模板说明。")
                     continue
@@ -213,26 +332,28 @@ def _products(cells, col):
         raise StandardFileError(f"商品清单 {col}{row} 货号重复或格式有误，请每格填写一个货号。") from None
 
 
-def _read(book, scope, sample):
+def _read(book, scope, layout, coverage):
     _require(book.sheetnames == list(_TABS) and all(s.sheet_state == "visible" for s in book.worksheets))
     settings, goods = book.worksheets
-    cells = _cells(settings, scope, sample)
+    activity_labels, product_labels = layout
+    cells = _cells(settings, activity_labels)
     _require("A1" in cells, "活动标准 A1 缺少模板标记，请使用原始模板。")
     kind = scope["kind"]
-    _require(kind in _KIND)
-    for row, expected in enumerate((scope["name"], scope["rule_id"], "RAPIDO + BEANPOLE", _KIND[kind]), 4):
-        _require(isinstance(expected, str) and cells.get(f"B{row}") == expected,
-                 f"活动标准 B{row} 与本场活动不符，请使用对应模板。")
-    headers = ("门槛件数", "优惠折数") if kind == "QUANTITY_DISCOUNT" else ("门槛金额", "减免金额")
-    _require((cells.get("B14"), cells.get("C14")) == headers,
+    for addr in ("B4", "B5", "B6", "B7"):
+        if addr == "B6" and coverage == "UNCONFIRMED":
+            _require(cells.get(addr) in COVERAGE.values(), "活动标准 B6 请按本场定稿选择适用品牌。")
+        else:
+            _require(cells.get(addr) == activity_labels[addr],
+                     f"活动标准 {addr} 与本场活动不符，请使用对应模板。")
+    _require(all(cells.get(addr) == activity_labels[addr] for addr in ("B14", "C14")),
              "活动标准 B14 和 C14 的档位表头与优惠方式不符，请保留原模板列顺序。")
     start, end = _time(cells.get("B8"), "B8"), _time(cells.get("B9"), "B9")
     product_range, exclusion = _RANGE.get(cells.get("B10")), _EXCLUSION.get(cells.get("B11"))
     _require(product_range, "活动标准 B10 请选择全部商品或指定货号。")
     _require(exclusion, "活动标准 B11 请选择排除情况，尚未确定时请选择未确认。")
     tiers = _tiers(cells)
-    products = _cells(goods, scope, sample)
-    _require((products.get("B4"), products.get("C4")) == ("参加货号", "排除货号"),
+    products = _cells(goods, product_labels)
+    _require(all(products.get(addr) == product_labels[addr] for addr in ("B4", "C4")),
              "商品清单 B4 和 C4 应依次为参加货号、排除货号，请保留原模板列顺序。")
     included, excluded = _products(products, "B"), _products(products, "C")
     _require(bool(included) == (product_range == "SELECTED"),
@@ -254,19 +375,22 @@ def _read(book, scope, sample):
             rule = "金额最多两位小数，减免不能超过门槛" if kind == "AMOUNT_OFF" else "件数须为正整数，折数须大于零且不超过 10"
             raise StandardFileError(f"活动标准 {col}{int(match[1])+15} 请检查档位，门槛须递增，{rule}。") from None
         raise StandardFileError("活动标准 B8 和 B9 请填写有效档期，结束时间须晚于开始时间。") from None
-    return {"standard": standard, "exclusion": exclusion, "excluded_codes": excluded}
+    result = {"standard": standard, "exclusion": exclusion, "excluded_codes": excluded}
+    if coverage == "UNCONFIRMED":
+        result["coverage"] = next(key for key, label in COVERAGE.items() if label == cells["B6"])
+    return result
 
 
-def read_standard_file(raw: bytes, scope: dict, *, sample: bool) -> dict:
-    """Read only the fixed template. The caller supplies the independently registered scope."""
-    _require(type(sample) is bool and isinstance(scope, dict))
+def read_standard_file(raw: bytes, scope: dict, *, sample: bool, coverage="RAPIDO_BEANPOLE") -> dict:
+    """Return the selected coverage only when the registration leaves it to the standard."""
+    layout = _layout(scope, sample, coverage)
     _require(isinstance(raw, bytes) and 0 < len(raw) <= 2 * 1024 * 1024, "请上传不超过 2 MiB 的 .xlsx 标准文件。")
     try:
         from openpyxl import load_workbook
         _check_package(raw)
         book = load_workbook(BytesIO(raw), read_only=True, data_only=False, keep_links=False)
         try:
-            return _read(book, scope, sample)
+            return _read(book, scope, layout, coverage)
         finally:
             book.close()
     except StandardFileError:

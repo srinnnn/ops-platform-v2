@@ -2,10 +2,13 @@
 
 import io
 import unittest
+from unittest.mock import patch
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from p3.rapido_file import StandardFileError, read_standard_file
+from openpyxl import load_workbook
+
+from p3.rapido_file import StandardFileError, _workbook_bytes, read_standard_file, standard_template
 
 SCOPE = {"name": "合成场次", "rule_id": "77", "kind": "QUANTITY_DISCOUNT",
          "starts_at": "2030-01-01 00:00:00", "ends_at": "2030-02-01 00:00:00"}
@@ -169,3 +172,105 @@ class StandardFileTests(unittest.TestCase):
         result = read_standard_file(raw, SCOPE, sample=False)["standard"]
         self.assertEqual(len(result["codes"]), 20000)
         self.assertEqual(result["codes"][-1], "019999")
+
+
+class TemplateTests(unittest.TestCase):
+    def test_blank_templates_roundtrip_independent_standards(self):
+        for kind in ("AMOUNT_OFF", "QUANTITY_DISCOUNT"):
+            for coverage in ("RAPIDO", "RAPIDO_BEANPOLE", "UNCONFIRMED"):
+                for sample in (True, False):
+                    with self.subTest(kind=kind, coverage=coverage, sample=sample):
+                        self.check_template(dict(SCOPE, kind=kind), coverage=coverage, sample=sample)
+
+    def check_template(self, scope, *, coverage, sample):
+        options = dict(coverage=coverage, sample=sample)
+        with patch("openpyxl.worksheet._writer.create_temporary_file", side_effect=AssertionError):
+            raw = standard_template(scope, **options)
+        book = load_workbook(io.BytesIO(raw))
+        self.addCleanup(book.close)
+        self.assertEqual(book.sheetnames, ["活动标准", "商品清单"])
+        settings, goods = book.worksheets
+        self.assertEqual(settings["A1"].value, "仅供模拟" if sample else "P3 复查标准")
+        self.assertEqual(settings["B4"].value, scope["name"])
+        self.assertEqual(settings["B5"].value, scope["rule_id"])
+        self.assertIn(scope["rule_id"], goods["B1"].value)
+        brand = {"RAPIDO": "RAPIDO", "RAPIDO_BEANPOLE": "RAPIDO + BEANPOLE"}.get(coverage)
+        self.assertEqual(settings["B6"].value, brand)
+        for addr in ("B8", "B9", "B10", "B11", "B15", "C15", "B114", "C114"):
+            self.assertIsNone(settings[addr].value)
+            self.assertEqual(settings[addr].number_format, "@")
+        for column in ("B", "C"):
+            self.assertEqual(goods.column_dimensions[column].number_format, "@")
+            self.assertIsNone(goods[column + "5"].value)
+            self.assertEqual(goods[column + "5"].number_format, "@")
+        dropdowns = {str(item.sqref): item.formula1 for item in settings.data_validations.dataValidation}
+        expected = {"B10": '"指定货号,全部商品"', "B11": '"未确认,无排除,有排除"'}
+        if not brand:
+            expected["B6"] = '"RAPIDO,RAPIDO + BEANPOLE"'
+        self.assertEqual(dropdowns, expected)
+        with self.assertRaisesRegex(StandardFileError, "B8" if brand else "B6"):
+            read_standard_file(raw, scope, **options)
+        with self.assertRaisesRegex(StandardFileError, "A1"):
+            read_standard_file(raw, scope, sample=not sample, coverage=coverage)
+        amount = scope["kind"] == "AMOUNT_OFF"
+        self.assertEqual(settings["B7"].value, "满减" if amount else "满件折")
+        self.assertEqual((settings["B14"].value, settings["C14"].value),
+                         ("门槛金额", "减免金额") if amount else ("门槛件数", "优惠折数"))
+        self.assertIn("元" if amount else "件数", settings["E15"].value)
+        self.assertIn("减免" if amount else "折数", settings["E16"].value)
+        for key in ("B8", "B9", "B10", "B11"):
+            settings[key] = BASE[key]
+        settings["B15"], settings["C15"] = ("99.99", "10") if amount else ("2", "8.50")
+        goods["B5"], goods["C5"] = "00001", "00002"
+        if brand is None:
+            settings["B6"] = "RAPIDO"
+        data = read_standard_file(_workbook_bytes(book), scope, **options)
+        self.assertEqual(data["standard"]["codes"], ["00001"])
+        self.assertEqual(data["standard"]["starts_at"], "2030-01-01T00:00:01+08:00")
+        self.assertEqual(data["standard"]["tiers"][0]["value"], "10.00" if amount else "8.5")
+        self.assertEqual(data["excluded_codes"], ["00002"])
+        if brand is None:
+            self.assertEqual(data["coverage"], "RAPIDO")
+            settings["B6"] = "RAPIDO + BEANPOLE"
+            self.assertEqual(read_standard_file(_workbook_bytes(book), scope, **options)["coverage"],
+                             "RAPIDO_BEANPOLE")
+        else:
+            self.assertNotIn("coverage", data)
+
+    def test_explicit_brand_and_activity_cannot_be_replaced_by_annotations(self):
+        single = {"B6": "RAPIDO"}
+        dual = {"E6": "两个品牌共用一张「商品清单」。"}
+        for addr, changes, goods in [
+            ("B6", BASE, GOODS),
+            ("B5", {**single, "B5": "78"}, GOODS),
+            ("E6", {**single, **dual}, GOODS),
+            ("B1", single, {**GOODS, "B1": "活动编号 78 · 满件折"}),
+            ("B2", single, {**GOODS, "B2": "两品牌活动货号"}),
+            ("E5", single, {**GOODS, "E5": "RAPIDO 和 BEANPOLE 共用本表。"}),
+            ("B14", {**single, "B14": "门槛金额"}, GOODS),
+        ]:
+            with self.subTest(address=addr), self.assertRaisesRegex(StandardFileError, addr):
+                read_standard_file(packet(changes, goods), SCOPE, sample=False, coverage="RAPIDO")
+        for label in (None, "RAPIDO_BEANPOLE", "BEANPOLE", "RAPIDO ", "未确认"):
+            with self.assertRaisesRegex(StandardFileError, "B6"):
+                read_standard_file(packet({"B6": label}), SCOPE, sample=False, coverage="UNCONFIRMED")
+        with self.assertRaisesRegex(StandardFileError, "E15"):
+            raw = packet({"B7": "满减", "B14": "门槛金额", "C14": "减免金额",
+                          "E15": "门槛填正整数，按件数从小到大排列，不可重复。"})
+            read_standard_file(raw, dict(SCOPE, kind="AMOUNT_OFF"), sample=False)
+
+    def test_only_valid_registrations_and_literal_activity_names(self):
+        for scope, coverage in ((dict(SCOPE, rule_id=""), "RAPIDO"), (dict(SCOPE, kind="UNKNOWN"), "RAPIDO"),
+                                (dict(SCOPE, shop="other"), "RAPIDO"), (SCOPE, "OTHER")):
+            with self.assertRaises(StandardFileError):
+                standard_template(scope, coverage=coverage, sample=False)
+            with self.assertRaises(StandardFileError):
+                read_standard_file(packet(), scope, coverage=coverage, sample=False)
+        scope = dict(SCOPE, name="=合成")
+        raw = standard_template(scope, coverage="RAPIDO", sample=False)
+        book = load_workbook(io.BytesIO(raw))
+        self.addCleanup(book.close)
+        self.assertEqual(book.active["B4"].data_type, "s")
+        self.assertEqual(book.active["B4"].value, scope["name"])
+        with self.assertRaisesRegex(StandardFileError, "B8"):
+            read_standard_file(raw, scope, coverage="RAPIDO", sample=False)

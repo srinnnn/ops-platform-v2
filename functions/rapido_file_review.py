@@ -85,7 +85,12 @@ def respond(status, data):
 
 def main():
     try:
-        service = Review(sys.argv[1], json.loads(sys.stdin.readline(), object_pairs_hook=unique))
+        seed = json.loads(sys.stdin.readline(), object_pairs_hook=unique)
+        if "activities" in seed:
+            from rapido_multi_review import MultiReview
+            service = MultiReview(sys.argv[1], seed)
+        else:
+            service = Review(sys.argv[1], seed)
     except Exception:
         respond(503, {"error": {"code": "OBSERVATION_UNAVAILABLE"}})
         return

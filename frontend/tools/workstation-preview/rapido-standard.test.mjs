@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {makeStandardService} from './rapido-standard.mjs';
 import {localSession} from './rapido-local-session.mjs';
+import {createReader,sampleReader} from './rapido-reader.mjs';
+import {EventEmitter} from 'node:events';
 
 const origin='http://127.0.0.1:21881';
 const start='/__rapido/start';
@@ -31,7 +33,7 @@ test('private local startup authorizes one origin and browser only, no public ro
   assert.equal(request(read,{cookie:session}),403);
 });
 
-function harness(worker){
+function harness(worker,live){
   const calls=[];
   const state={session:new Set(),apps:[standard,app],denied:false,signedOut:false,isAdmin:false};
   const service=makeStandardService('LOCAL',async bytes=>{
@@ -39,7 +41,8 @@ function harness(worker){
     calls.push(data);
     if(worker)await worker(data);
     return {status:200,data:{mode:'LOCAL'}};
-  });
+  },live);
+  if(live)state.apps=state.apps.map(a=>({...a,promotion_live:true}));
   async function request(path,body='{}',headers={}){
     const req=Readable.from([Buffer.from(body)]);
     req.method='POST';
@@ -89,4 +92,88 @@ test('when access changes during an in-flight preview it cannot confirm a queued
   assert.deepEqual(calls.map(c=>c.action),['preview']);
   assert.equal(await request(read),200);
   assert.notEqual(calls[0].session,calls[1].session);
+});
+
+const activity={'x-rapido-activity':'57'};
+test('live lists require their own grants and only registered IDs can start a fresh read',async()=>{
+  const live={ids:new Set(['57']),...sampleReader({'57':[{n:1},{n:2},null]})};
+  const {calls,request,state}=harness(null,live);
+  assert.equal(await request(root+'activities'),200);
+  state.apps=state.apps.filter(a=>a.module_id==='P4');
+  assert.equal(await request(root+'activities'),403);
+  assert.equal(await request('/api/p4/v1/rapido/activities'),200);
+  assert.equal(await request('/api/p4/v1/rapido/activities','{}',activity),400);
+  assert.equal(await request(read),400);
+  assert.equal(await request(read,'{}',{'x-rapido-activity':'58'}),400);
+  assert.equal(await request(read,'{"packet":{}}',activity),400);
+  assert.equal(await request(read,'{}',activity),200);
+  assert.equal(await request(read,'{}',activity),200);
+  assert.equal(await request(read,'{}',activity),503);
+  assert.deepEqual(calls.map(c=>c.action),['activities','reviewActivities','prepare','review','prepare','review','prepare']);
+  assert.deepEqual(calls.filter(c=>c.action==='review').map(c=>c.body.n),[1,2]);
+  assert.notEqual(calls[2].run,calls[4].run);
+  assert.equal(calls[2].run,calls[3].run);
+  assert.equal(calls[3].activity,'57');
+});
+
+test('revocation while collecting blocks a returned result',async()=>{
+  const {calls,request,state}=harness(null,{ids:new Set(['57']),collect:()=>{
+    state.denied=true;
+    return {n:1};
+  }});
+  assert.equal(await request(read,'{}',activity),403);
+  assert.deepEqual(calls.map(c=>c.action),['prepare']);
+});
+
+test('only a paired local reader can answer an outstanding challenge once',async()=>{
+  const live=createReader(),events=[];
+  async function send(url,data,headers={}){
+    const req=Readable.from([Buffer.from(JSON.stringify(data))]);
+    req.method='POST';req.url='/__rapido/'+url;
+    req.headers={origin,'x-rapido-reader':live.key,'content-type':'application/json',...headers};
+    const res=Object.assign(new EventEmitter(),{end(){},writeHead(status){this.status=status;},
+      flushHeaders(){},write(line){events.push(JSON.parse(line));}});
+    assert.equal(await live.handleReader(req,res,origin),true);
+    return res.status;
+  }
+  const result={id:'57',run:'first',result:{n:1}};
+  assert.equal(await send('listen',{}, {'x-rapido-reader':'other'}),403);
+  assert.equal(await send('listen',{}, {origin:'https://example.invalid'}),403);
+  assert.equal(await send('listen',{}),200);
+  assert.equal(await send('listen',{}),409);
+  assert.equal(await send('result',result),409);
+  const res=new EventEmitter();
+  const first=live.collect('57','first',res);
+  assert.equal(await send('result',result,{'x-rapido-reader':''}),403);
+  assert.equal(await send('result',{...result,id:'58'}),409);
+  assert.equal(await send('result',{...result,run:'other'}),409);
+  assert.equal(await send('result',result),204);
+  assert.deepEqual(await first,{n:1});
+  assert.equal(await send('result',result),409);
+  const second=live.collect('57','second',res);
+  res.emit('close');
+  assert.equal(await second,null);
+  assert.deepEqual(events.at(-1),{id:'57',run:'second',cancel:true});
+  const third=live.collect('58','third',res);
+  assert.equal(await send('result',{...result,run:'second'}),409);
+  live.close();
+  assert.equal(await third,null);
+  assert.equal(await live.collect('57','lost',res),null);
+});
+
+test('P3 can confirm while a slow read is outstanding, then P4 rechecks its original version',async()=>{
+  let reply,started;
+  const entered=new Promise(resolve=>{started=resolve;});
+  const hold=new Promise(resolve=>{reply=resolve;});
+  const {request,calls}=harness(null,{ids:new Set(['57']),collect:()=>{started();return hold;}});
+  assert.equal(await request(root+'preview','synthetic',activity),200);
+  const readPending=request(read,'{}',activity);
+  await entered;
+  const confirm=request(root+'confirm',JSON.stringify({version:1,standard_sha256:'a'.repeat(64)}),activity);
+  await new Promise(resolve=>setImmediate(resolve));
+  const completed=calls.map(c=>c.action);
+  reply({n:1});
+  assert.deepEqual(await Promise.all([confirm,readPending]),[200,200]);
+  assert.deepEqual(completed,['preview','prepare','confirm']);
+  assert.equal(calls.at(-1).action,'review');
 });

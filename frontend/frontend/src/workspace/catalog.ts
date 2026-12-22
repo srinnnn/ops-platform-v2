@@ -15,7 +15,7 @@ export function brandName(brand: Brand) {
 }
 export interface Application {
   application_id: string; module_id: string; name: string; actions: string[]; active: boolean; revision: number;
-  promotion_simulation?:boolean; promotion_observation?:boolean; promotion_standard?:'LOCAL'|'SAMPLE';
+  promotion_simulation?:boolean; promotion_observation?:boolean; promotion_standard?:'LOCAL'|'SAMPLE'; promotion_live?:boolean;
 }
 export interface Permission { module_id: string; application_id: string; action: string }
 export interface Permissions { employee_id: string; brand_id: string; permissions: Permission[]; authorization_revision: number }

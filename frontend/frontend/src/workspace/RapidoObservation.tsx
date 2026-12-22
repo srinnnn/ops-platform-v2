@@ -2,18 +2,19 @@ import {useEffect,useState} from 'react';
 import {csrfValue} from '../api/http.js';
 import type {Promotion} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
-import {describeExclusion,describePeriod,describeScope,describeTiers,validComparison,validTiers,
-  type Comparison,type StandardMode} from './rapidoStandardApi';
+import RapidoActivities from './RapidoActivities';
+import {describeCoverage,describeExclusion,describePeriod,describeScope,describeTiers,liveTimeout,recovery,
+  StandardError,validActivity,validComparison,validTiers,validUTC,type Activity,type Comparison,type StandardMode} from './rapidoStandardApi';
 import './rapido-observation.css';
 
 type ProductTotals<T>={selected_count:T;unique_codes:T;rapido_titles:T;beanpole_titles:T};
 type Products=({selection_issue?:never} & ProductTotals<number>) |
   ({selection_issue:string;mode:StandardMode;scope:'SELECTED'} & ProductTotals<null>);
 
-type Observation = Omit<Promotion,'codes'> & Products & {
-  source:'MERCHANT_READ_ONLY'|'SAMPLE_READ_ONLY'; outcome:'UNKNOWN'; captured_at:string; rule_id:string;
+type Observation = Omit<Promotion,'codes'> & Activity & Products & {
+  source:'MERCHANT_READ_ONLY'|'SAMPLE_READ_ONLY'; outcome:'UNKNOWN'; captured_at:string;
   mode?:StandardMode; comparison?:Comparison|null;
-  coverage:'RAPIDO_BEANPOLE'|'UNCONFIRMED';
+  brand_evidence?:{rapido:number;beanpole:number;sport:number;unknown:number;verified:boolean}|null;
   checks:{label:string;expected:string;actual:string;matched:boolean}[];
 };
 
@@ -24,13 +25,11 @@ const settings=new Map([
   ['使用红包',switches],['使用余额',switches],
 ]);
 
-function validUTC(time:string) {
-  return typeof time==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/.test(time) &&
-    Number.isFinite(Date.parse(time)) && new Date(time).toISOString().slice(0,19)===time.slice(0,19);
-}
-
-function validBeijing(time:string) {
-  return typeof time==='string' && time.length===19 && time[10]===' ' && validUTC(time.replace(' ','T')+'Z');
+function validEvidence({brand_evidence:e,selected_count}:Observation){
+  if(e===null)return true;
+  if(!e || typeof e.verified!=='boolean' || (e.verified&&e.unknown>0))return false;
+  const counts=[e.rapido,e.beanpole,e.sport,e.unknown];
+  return counts.every(n=>Number.isSafeInteger(n)&&n>=0) && counts.reduce((a,b)=>a+b,0)===selected_count;
 }
 
 function validProducts(r:Observation) {
@@ -44,35 +43,39 @@ function validProducts(r:Observation) {
     [r.rapido_titles,r.beanpole_titles].every(total=>Number.isSafeInteger(total)&&total>=0&&total<=n);
 }
 
-function validReport(data:unknown,mode?:StandardMode):data is Observation {
+function validReport(data:unknown,mode?:StandardMode,activity?:Activity):data is Observation {
   const r=data as Observation;
   if(r?.source!==(mode==='SAMPLE'?'SAMPLE_READ_ONLY':'MERCHANT_READ_ONLY') || r.mode!==mode ||
-    r.outcome!=='UNKNOWN' || 'simulation' in r ||
-    !['RAPIDO_BEANPOLE','UNCONFIRMED'].includes(r.coverage) ||
-    typeof r.rule_id!=='string' || !/^[1-9]\d*$/.test(r.rule_id) || typeof r.name!=='string' || !r.name.trim() ||
-    !validUTC(r.captured_at) || !validBeijing(r.starts_at) || !validBeijing(r.ends_at) || r.starts_at>=r.ends_at ||
+    r.outcome!=='UNKNOWN' || 'simulation' in r || !validActivity(r) || !validUTC(r.captured_at) ||
     !validProducts(r) || !validTiers(r))return false;
+  if(activity){
+    if(!mode || activity.rule_id!==r.rule_id || activity.name!==r.name || activity.kind!==r.kind ||
+       !validEvidence(r) || (r.comparison===null && r.coverage!==activity.coverage))return false;
+  }else if(r.brand_evidence!==undefined || r.coverage==='RAPIDO' || (mode && r.coverage!=='RAPIDO_BEANPOLE'))return false;
   if(mode===undefined ? r.comparison!==undefined :
-      r.coverage!=='RAPIDO_BEANPOLE' || (r.comparison!==null && (!r.comparison || !validComparison(r.comparison,r))))return false;
+      r.comparison!==null && (!r.comparison || !validComparison(r.comparison,r,activity)))return false;
   return Array.isArray(r.checks) && r.checks.length===settings.size && r.checks.every(check=>{
     const values=settings.get(check?.label);
     return values?.includes(check.expected) && values.includes(check.actual) && check.matched===(check.actual===check.expected);
   }) && new Set(r.checks.map(check=>check.label)).size===settings.size;
 }
 
-async function readReport(signal:AbortSignal,mode?:StandardMode):Promise<Observation|string> {
+async function readReport(signal:AbortSignal,mode?:StandardMode,activity?:Activity):Promise<Observation|string> {
   const csrf=csrfValue();
   const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
-  if(!csrf)return '请重新登录后查看'+label+'。';
+  if(!csrf)throw new StandardError('请重新登录后查看'+label+'。',401);
   const response=await fetch('/api/p4/v1/rapido/promotion-observation',{
     method:'POST',mode:'same-origin',credentials:'same-origin',cache:'no-store',redirect:'error',signal,
-    headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:'{}',
+    headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,
+      ...(activity&&{'X-Rapido-Activity':activity.rule_id})},body:'{}',
   });
   if(response.status===401 && !signal.aborted)window.dispatchEvent(new CustomEvent('portal-auth-expired'));
-  if([401,403].includes(response.status))return '当前账号无法查看'+label+'，请核对登录状态和品牌权限。';
+  if([401,403].includes(response.status))throw new StandardError('当前账号无法查看'+label+'，请核对登录状态和品牌权限。',response.status);
+  if(activity&&mode&&response.status!==200)return '本次取数未完成，无法复查。'+recovery(mode);
   if(response.status!==200)return '暂时无法读取'+label+'，请稍后重新打开复查工作台。';
   const data=await response.json().catch(()=>null);
-  return validReport(data,mode)?data:label+'不完整或内容异常，请核实采集结果后重新打开工作台。';
+  if(validReport(data,mode,activity))return data;
+  return activity?label+'不完整或与所选场次不符，请核实后重新取数。':label+'不完整或内容异常，请核实采集结果后重新打开工作台。';
 }
 
 const beijingTime=(time:string)=>Date.parse(time.replace(' ','T')+'+08:00');
@@ -84,6 +87,24 @@ function Codes({label,codes}:{label:string;codes:string[]}) {
     <summary>{label} · {count(codes.length)} 个货号</summary>
     <p tabIndex={0}>{codes.join('，')}</p>
   </details>;
+}
+
+function ProductBrands({report:r}:{report:Observation}){
+  const e=r.brand_evidence;
+  if(e===undefined)return r.coverage==='RAPIDO_BEANPOLE'
+    ? <p>RAPIDO 与 BEANPOLE 共用活动。{r.scope==='SELECTED'&&!r.selection_issue?'全部已选商品一起核对。':''}</p>
+    : <p>活动的品牌归属待核实，仅展示本场活动汇总。</p>;
+  return <>
+    <p>{r.coverage==='UNCONFIRMED'?'应参加品牌待核实。':'应参加品牌 · '+describeCoverage(r.coverage)}</p>
+    {r.scope==='ALL'?<p>未指定商品，不适用已选商品品牌筛选。</p>:
+      !e?<p>缺少商品品牌筛选结果，已选品牌待核实。</p>:<>
+        <p>商品品牌筛选 · RAPIDO {count(e.rapido)} 件，BEANPOLE {count(e.beanpole)} 件，BEANPOLE SPORT {count(e.sport)} 件，未识别 {count(e.unknown)} 件。</p>
+        {!e.verified&&<p>以上为商家筛选汇总，商品品牌未全部核实，不能据此判定每个货号的品牌。</p>}
+      </>}
+    {r.comparison&&<details className="rp-brand-check">
+      <summary>品牌核对说明</summary><p>{r.comparison.brand_check}</p>
+    </details>}
+  </>;
 }
 
 function ComparisonResult({comparison:c,sample,productsKnown}:{comparison:Comparison;sample:boolean;productsKnown:boolean}) {
@@ -100,6 +121,7 @@ function ComparisonResult({comparison:c,sample,productsKnown}:{comparison:Compar
     <p>{describePeriod(r)}</p>
     <p>{describeTiers(r)}</p>
     {productsKnown&&<p>{describeScope(r)}，{describeExclusion(r)}</p>}
+    {c.exclusion_check&&<p>{c.exclusion_check}</p>}
     {!!c.differences.length&&<table>
       <caption>设置差异 · {count(c.differences.length)} 项</caption>
       <thead><tr><th scope="col">核对项</th><th scope="col">确认标准</th><th scope="col">{sample?'模拟快照':'实店快照'}</th></tr></thead>
@@ -124,17 +146,18 @@ function Report({report:r}:{report:Observation}) {
   const attention=r.checks.filter(c=>!c.matched).length;
   const closed=r.checks.some(c=>c.label==='活动启用' && c.actual==='关闭');
   const sample=r.mode==='SAMPLE';
+  const live=r.brand_evidence!==undefined;
   return <>
     <header>
-      <h3>{sample?'本地模拟 · 仅供演练':'实店只读'} · {r.name}</h3>
-      <p>仅展示本次快照 · 采集于 <time dateTime={r.captured_at}>{localTime(r.captured_at)}</time>（北京时间）</p>
+      <h3>{sample?'本地模拟 · 仅供演练':'实店只读'} · {r.name}{live&&' · 编号 '+r.rule_id}</h3>
+      <p>{live?'本次取数':'仅展示本次快照'} · 采集于 <time dateTime={r.captured_at}>{localTime(r.captured_at)}</time>（北京时间）</p>
     </header>
     <div className="rp-observation-body">
       <div>
         {r.comparison ? <ComparisonResult comparison={r.comparison} sample={sample} productsKnown={r.selection_issue===undefined}/> : <div className="rp-observation-pending">
           <strong>整场待核对</strong>
           <p>缺少配置工作台（P3）独立确认的同场活动版本，无法判断档期和优惠阶梯是否正确、商品是否漏配。</p>
-          {r.mode&&<p>请到配置工作台选择{sample?'模拟样例':'定稿文件'}并确认标准，再打开本页自动比对。</p>}
+          {r.mode&&<p>请到配置工作台选择{sample?'模拟样例':'定稿文件'}并确认标准，{live?'再点击「重新取数并复查」。':'再打开本页自动比对。'}</p>}
         </div>}
         <h4>{r.comparison&&(sample?'模拟快照 · ':'实店快照 · ')}活动档期 · 采集时{period}</h4>
         <p>{r.starts_at} 至 {r.ends_at}（北京时间）</p>
@@ -143,9 +166,7 @@ function Report({report:r}:{report:Observation}) {
         <h4>{r.kind==='AMOUNT_OFF'?'满减':'满件折'}</h4>
         <p>{describeTiers(r)}</p>
         <h4>参与商品</h4>
-        {r.coverage==='RAPIDO_BEANPOLE'
-          ? <p>RAPIDO 与 BEANPOLE 共用活动。{r.scope==='SELECTED'&&!r.selection_issue?'全部已选商品一起核对。':''}</p>
-          : <p>活动的品牌归属待核实，仅展示本场活动汇总。</p>}
+        <ProductBrands report={r}/>
         {r.selection_issue!==undefined?<p className="rp-observation-pending">{r.selection_issue}</p>:
           r.scope==='ALL'?<p>全部商品，未指定货号。</p>:<>
           <p>已选 {count(r.selected_count)} 件商品，唯一货号 {count(r.unique_codes)} 个。</p>
@@ -165,23 +186,42 @@ function Report({report:r}:{report:Observation}) {
   </>;
 }
 
-export default function RapidoObservation({mode}:{mode?:StandardMode}){
-  const [result,setResult]=useState<Observation|string>();
+export default function RapidoObservation({mode,live}:{mode?:StandardMode;live?:boolean}){
   const label=mode==='SAMPLE'?'模拟复查报告':'实店只读报告';
+  return <section className="rp-observation dw-surface" aria-label={'常规促销'+label}>
+    {live&&mode?<RapidoActivities module="P4" mode={mode}>
+      {(activity,onDenied)=><Review mode={mode} label={label} activity={activity} onDenied={onDenied}/>}
+    </RapidoActivities>:<Review mode={mode} label={label}/>}
+  </section>;
+}
+
+function Review({mode,label,activity,onDenied}:{
+  mode?:StandardMode;label:string;activity?:Activity;onDenied?:(message:string)=>void;
+}){
+  const [result,setResult]=useState<Observation|string>();
+  const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     const timer=window.setTimeout(()=>{
       controller.abort();
-      setResult('读取'+label+'超时，请稍后重新打开复查工作台。');
-    },10000);
-    readReport(controller.signal,mode).catch(()=>'无法连接本地服务，请稍后重新打开复查工作台。').then(value=>{
-      clearTimeout(timer);
+      setResult(activity&&mode?'本次取数超时，无法复查。'+recovery(mode):'读取'+label+'超时，请稍后重新打开复查工作台。');
+    },activity?liveTimeout:10000);
+    readReport(controller.signal,mode,activity).then(value=>{
       if(!controller.signal.aborted)setResult(value);
-    });
+    }).catch(error=>{
+      if(controller.signal.aborted)return;
+      if(error instanceof StandardError){(onDenied??setResult)(error.message);return;}
+      setResult(activity&&mode?'无法连接本地服务。'+recovery(mode):'无法连接本地服务，请稍后重新打开复查工作台。');
+    }).finally(()=>clearTimeout(timer));
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[mode,label]);
-  return <section className="rp-observation dw-surface" aria-label={'常规促销'+label}>
-    {!result?<p role="status">正在读取{label}…</p>:
-      typeof result==='string'?<p role="alert">{result}</p>:<Report report={result}/>}
-  </section>;
+  },[mode,label,activity,onDenied,attempt]);
+  return <>
+    {activity&&<div className="rp-activity-actions">
+      <button type="button" className="dw-button" disabled={!result}
+        onClick={()=>{setResult(undefined);setAttempt(n=>n+1);}}>重新取数并复查</button>
+      {!result&&<p role="status">正在读取{mode==='SAMPLE'?'模拟':'实店'}活动「{activity.name}」并核对当前标准…</p>}
+    </div>}
+    {!result&&!activity&&<p role="status">正在读取{label}…</p>}
+    {result&&(typeof result==='string'?<p role="alert">{result}</p>:<Report report={result}/>)}
+  </>;
 }

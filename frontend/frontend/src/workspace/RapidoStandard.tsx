@@ -1,13 +1,15 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Link} from 'react-router-dom';
-import {rapidoBrand} from './rapidoPromotionApi';
+import {rapidoBrand,type PromotionBuffer} from './rapidoPromotionApi';
 import {localTime} from './rapidoVersions';
-import {describeExclusion,describePeriod,describeScope,describeTiers,StandardError,standardRequest,
-  type StandardMode,type StandardRecord} from './rapidoStandardApi';
+import RapidoActivities from './RapidoActivities';
+import {describeCoverage,describeExclusion,describePeriod,describeScope,describeTiers,StandardError,standardRequest,
+  type Activity,type StandardMode,type StandardRecord} from './rapidoStandardApi';
 import './rapido-observation.css';
 
 function sameVersion(r:StandardRecord|null,preview:StandardRecord) {
   return !!r && r.state==='CONFIRMED' && r.version===preview.version &&
+    r.rule_id===preview.rule_id && r.coverage===preview.coverage &&
     r.standard_sha256===preview.standard_sha256 && r.name===preview.name && r.kind===preview.kind &&
     r.starts_at===preview.starts_at && r.ends_at===preview.ends_at && r.scope===preview.scope &&
     r.code_count===preview.code_count && r.exclusion===preview.exclusion && r.excluded_count===preview.excluded_count &&
@@ -23,16 +25,17 @@ export function StandardSettings({confirmed=false}:{confirmed?:boolean}) {
   </div>;
 }
 
-function Summary({record:r}:{record:StandardRecord}) {
+function Summary({record:r,activity}:{record:StandardRecord;activity?:Activity}) {
   return <section className="rp-result" aria-label={r.state==='PREVIEW'?'文件预览':'当前确认版本'}>
     <h4>{r.name} · {r.state==='PREVIEW'?'待确认':'已确认'}第 {r.version} 版</h4>
+    {activity&&r.coverage&&<p>标准品牌范围 · {describeCoverage(r.coverage)}</p>}
     <p>{describePeriod(r)}</p>
     <p>{describeTiers(r)}</p>
     <p>{describeScope(r)}，{describeExclusion(r)}</p>
     <StandardSettings confirmed/>
     {r.confirmed_at && <>
       <p>确认于 {localTime(r.confirmed_at)}（北京时间）</p>
-      <Link to={'/workspace/workbench-p4?brand_id='+rapidoBrand}>到复查工作台查看自动比对</Link>
+      <Link to={'/workspace/workbench-p4?brand_id='+rapidoBrand+(activity?'&rapido_activity='+activity.rule_id:'')}>到复查工作台查看自动比对</Link>
     </>}
   </section>;
 }
@@ -42,7 +45,16 @@ const uncertain='确认结果待核实，请先核对当前版本，暂勿重复
 const message=(e:unknown,fallback:string)=>e instanceof StandardError ? e.message : fallback;
 const denied=(e:unknown)=>e instanceof StandardError && [401,403].includes(e.status);
 
-export default function RapidoStandard({mode,children}:{mode:StandardMode;children:ReactNode}) {
+type StandardProps={mode:StandardMode;children:(scopedDraft?:PromotionBuffer)=>ReactNode};
+export default function RapidoStandard({mode,children,live}:StandardProps & {live?:boolean}) {
+  return <section className="rp-promotion rp-standard dw-surface" aria-label="常规促销复查标准">
+    {live?<RapidoActivities module="P3" mode={mode}>
+      {(activity,onDenied)=><StandardForm mode={mode} activity={activity} onDenied={onDenied}>{children}</StandardForm>}
+    </RapidoActivities>:<StandardForm mode={mode}>{children}</StandardForm>}
+  </section>;
+}
+
+function StandardForm({mode,children,activity,onDenied}:StandardProps & {activity?:Activity;onDenied?:(message:string)=>void}) {
   const [current,setCurrent]=useState<StandardRecord|null>(null);
   const [preview,setPreview]=useState<StandardRecord|null>(null);
   const [busy,setBusy]=useState('正在读取当前版本…');
@@ -52,6 +64,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
   const pending=useRef<AbortController|null>(null);
   const confirmation=useRef<StandardRecord|null>(null);
   const input=useRef<HTMLInputElement>(null);
+  const scopedDraft=useRef<PromotionBuffer['current']>(undefined);
 
   function clearPreview(){
     setPreview(null);
@@ -66,7 +79,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     setCurrent(null);
     setError('');
     try{
-      const result=await standardRequest(mode,{action:'current'},c.signal);
+      const result=await standardRequest(mode,{action:'current'},c.signal,activity);
       if(c.signal.aborted)return;
       if(expected&&!sameVersion(result,expected)){
         if(!result || result.version<expected.version){
@@ -81,6 +94,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
       setBlocked(false);
     }catch(e){
       if(c.signal.aborted)return;
+      if(onDenied&&denied(e))return onDenied(message(e,unavailable));
       setBlocked(true);
       setError(message(e,expected?uncertain:unavailable));
     }finally{
@@ -91,7 +105,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
   useEffect(()=>{
     void readCurrent();
     return ()=>{pending.current?.abort();pending.current=null;};
-  },[mode]);
+  },[mode,activity]);
 
   async function select(file?:File){
     if(blocked||confirmation.current)return;
@@ -111,7 +125,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     pending.current=c;
     setBusy('正在核对标准文件…');
     try{
-      const r=await standardRequest(mode,{action:'preview',file},c.signal);
+      const r=await standardRequest(mode,{action:'preview',file},c.signal,activity);
       if(c.signal.aborted)return;
       if(r&&sameVersion(current,r)){
         clearPreview();
@@ -120,6 +134,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     }catch(e){
       if(c.signal.aborted)return;
       clearPreview();
+      if(onDenied&&denied(e))return onDenied(message(e,unavailable));
       if(denied(e)){setCurrent(null);setBlocked(true);}
       setError(message(e,'暂时无法预览，请稍后重新选择文件。'));
     }finally{
@@ -135,7 +150,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     setBusy('正在确认复查标准…');
     setError('');
     try{
-      const result=await standardRequest(mode,{action:'confirm',record:preview},c.signal);
+      const result=await standardRequest(mode,{action:'confirm',record:preview},c.signal,activity);
       if(c.signal.aborted)return;
       if(!sameVersion(result,preview))throw new Error();
       confirmation.current=null;
@@ -144,6 +159,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     }catch(e){
       if(c.signal.aborted)return;
       clearPreview();
+      if(onDenied&&denied(e))return onDenied(message(e,uncertain));
       if(denied(e)||e instanceof StandardError && [409,422].includes(e.status)){
         confirmation.current=null;
         setCurrent(null);
@@ -155,12 +171,15 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     }
   }
 
-  return <section className="rp-promotion rp-standard dw-surface" aria-label="常规促销复查标准">
+  const coverage=preview?.coverage??current?.coverage??activity?.coverage;
+  return <>
     <div>
-      <h4>{mode==='SAMPLE'?'本地模拟 · 仅供演练':'本机复查标准'} · RAPIDO 与 BEANPOLE 共用</h4>
+      <h4>{mode==='SAMPLE'?'本地模拟 · 仅供演练':'本机复查标准'} · {describeCoverage(coverage??'RAPIDO_BEANPOLE')}</h4>
+      {activity&&<p className="rp-note">{activity.name} · 编号 {activity.rule_id} · {activity.kind==='AMOUNT_OFF'?'满减':'满件折'}</p>}
+      {coverage==='UNCONFIRMED'&&<p className="rp-note">请按定稿在「活动标准」B6 填写 RAPIDO 或 RAPIDO + BEANPOLE。</p>}
       <p className="rp-note">{mode==='SAMPLE'?'只接收模拟样例，结果不用于实店。':'请按独立定稿填写标准文件。'}确认后仅用于本机复查，不会修改商家配置。</p>
     </div>
-    {current&&!preview&&<Summary record={current}/>}
+    {current&&!preview&&<Summary record={current} activity={activity}/>}
     {!blocked&&<label>
       {current?'选择新版标准文件':'选择复查标准文件'}（.xlsx）
       <input type="file" ref={input} accept=".xlsx" disabled={!!busy} onChange={e=>void select(e.target.files?.[0])}/>
@@ -172,7 +191,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
       <button type="button" className="dw-button" onClick={()=>void readCurrent()}>核对当前版本</button>
     </div>}
     {preview&&<>
-      <Summary record={preview}/>
+      <Summary record={preview} activity={activity}/>
       <div className="rp-actions">
         <button type="button" className="dw-button" disabled={!!busy} onClick={()=>void confirm()}>
           {mode==='SAMPLE'?'模拟确认':'确认'}第 {preview.version} 版复查标准
@@ -183,7 +202,7 @@ export default function RapidoStandard({mode,children}:{mode:StandardMode;childr
     </>}
     {!preview&&!blocked&&<details>
       <summary>手工预览草稿（不保存为确认版本）</summary>
-      {children}
+      {children(activity?scopedDraft:undefined)}
     </details>}
-  </section>;
+  </>;
 }

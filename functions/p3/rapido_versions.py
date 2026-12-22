@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .api import RAPIDO_BRAND, _json_bytes
+from .rapido_file import COVERAGE, valid_registration
 from .rapido_preview import REQUEST_FIELDS, rapido_preview
 
 
@@ -21,6 +22,19 @@ def digest(obj):
 def _require(condition):
     if not condition:
         raise InvalidStandard()
+
+
+def check_registration(mode, scope, owner):
+    _require(mode in ("LOCAL", "SAMPLE") and isinstance(owner, str) and owner and owner.strip() == owner)
+    _require(valid_registration(scope))
+
+
+def stream_binding(mode, scope, owner, coverage):
+    check_registration(mode, scope, owner)
+    _require(isinstance(coverage, str) and coverage in COVERAGE)
+    # Preserve the original dual-brand binding byte for byte for existing confirmations.
+    return dict(mode=mode, owner=owner, activity=dict(scope), brand=RAPIDO_BRAND,
+                shop="sit-rapido-review", coverage=coverage)
 
 
 def _validate(content, scope):
@@ -50,14 +64,44 @@ def summary(row):
     }
 
 
+def checked_payload(payload, checksum):
+    _require(isinstance(payload, bytes) and hashlib.sha256(payload).hexdigest() == checksum)
+    try:
+        row = json.loads(payload)
+    except ValueError:
+        raise InvalidStandard() from None
+    _require(isinstance(row, dict) and isinstance(row.get("binding"), dict))
+    return row
+
+
+def read_confirmation(db, binding, version=None):
+    if version is None:
+        item = db.execute(
+            "SELECT version,payload,checksum FROM standard_versions WHERE stream=? ORDER BY version DESC LIMIT 1",
+            (digest(binding),)).fetchone()
+    else:
+        item = db.execute(
+            "SELECT version,payload,checksum FROM standard_versions WHERE stream=? AND version=?",
+            (digest(binding), version)).fetchone()
+    if not item:
+        return None
+    number, payload, checksum = item
+    row = checked_payload(payload, checksum)
+    _require(_json_bytes(row) == payload)
+    _require(row["state"] == "CONFIRMED" and row["binding"] == binding and
+             type(row["version"]) is int and row["version"] == number and number > 0 and
+             row["standard_sha256"] == digest({"binding": binding, "content": row["content"]}))
+    _require(datetime.fromisoformat(row["confirmed_at"]).tzinfo is not None)
+    _validate(row["content"], binding["activity"])
+    return row
+
+
 class Confirmations:
     """Append only in the local application. Each stream is bound to one owner and activity."""
 
-    def __init__(self, directory, mode, scope, owner):
-        _require(mode in ("LOCAL", "SAMPLE") and bool(owner))
-        self.scope = dict(scope)
-        self.binding = dict(mode=mode, owner=owner, activity=self.scope, brand=RAPIDO_BRAND,
-                            shop="sit-rapido-review", coverage="RAPIDO_BEANPOLE")
+    def __init__(self, directory, mode, scope, owner, coverage="RAPIDO_BEANPOLE"):
+        self.binding = stream_binding(mode, scope, owner, coverage)
+        self.scope = self.binding["activity"]
         self.stream = digest(self.binding)
         self.db = sqlite3.connect(Path(directory) / ("rapido-" + mode.lower() + ".sqlite3"), timeout=3)
         self.db.execute("""CREATE TABLE IF NOT EXISTS standard_versions (
@@ -68,21 +112,12 @@ class Confirmations:
         return digest({"binding": self.binding, "content": content})
 
     def current(self):
-        cursor = self.db.execute(
-            "SELECT version,payload,checksum FROM standard_versions WHERE stream=? ORDER BY version DESC LIMIT 1",
-            (self.stream,))
-        item = cursor.fetchone()
-        if not item:
-            return None
-        number, payload, checksum = item
-        row = json.loads(payload)
-        _require(_json_bytes(row) == payload and digest(row) == checksum)
-        _require(row["state"] == "CONFIRMED" and row["binding"] == self.binding and
-                 type(row["version"]) is int and row["version"] == number and number > 0 and
-                 row["standard_sha256"] == self._content_hash(row["content"]))
-        _require(datetime.fromisoformat(row["confirmed_at"]).tzinfo is not None)
-        _validate(row["content"], self.scope)
-        return row
+        return read_confirmation(self.db, self.binding)
+
+    def read(self, version):
+        """Read one historical confirmation from this stream without changing the active version."""
+        _require(type(version) is int and 0 < version < 2**63)
+        return read_confirmation(self.db, self.binding, version)
 
     def preview(self, content):
         _validate(content, self.scope)
@@ -91,13 +126,16 @@ class Confirmations:
         if prior and sha == prior["standard_sha256"]:
             return prior
         return dict(state="PREVIEW", version=prior["version"] + 1 if prior else 1,
-                    standard_sha256=sha, confirmed_at=None, content=content, binding=self.binding)
+                    standard_sha256=sha, confirmed_at=None, content=content,
+                    binding=dict(self.binding, activity=self.scope.copy()))
 
-    def confirm(self, pending, reference):
+    def confirm(self, pending, reference, *, check_binding=None):
         _require(isinstance(reference, dict) and set(reference) == {"version", "standard_sha256"}
                  and type(reference["version"]) is int and reference["version"] > 0)
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            if check_binding is not None:
+                check_binding(self.db, self.binding)
             prior = self.current()
             if prior and all(prior[k] == v for k, v in reference.items()):
                 return prior

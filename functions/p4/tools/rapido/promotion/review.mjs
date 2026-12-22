@@ -1,6 +1,7 @@
 import {execFile,spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {readRegistered} from './readonly.mjs';
+import {capturePromotion,readRegistered} from './readonly.mjs';
 
 const merchant = 'https://innoadmin.innourl.cn/inno/promotion_rule.php';
 const stop = () => { throw new Error('商家查询轨迹不完整或超出只读范围，本次未出具结果。'); };
@@ -64,6 +65,11 @@ export async function reviewPromotion(page,scope) {
 export async function startStandardWorkbench(page,scope,directory,port) {
   if (!Number.isInteger(port) || port<1024 || port>65534) stop();
   const seed=await collect(page,scope,true);
+  const {child}=await launch(page,seed,directory,port);
+  return {observation:seed.observation,pid:child.pid,port};
+}
+
+async function launch(page,seed,directory,port) {
   const cwd=fileURLToPath(new URL('../../../../../',import.meta.url));
   const child=spawn('node',['frontend/tools/workstation-preview/workstation-preview.mjs','frontend/frontend/dist'],{
     cwd,windowsHide:true,detached:true,stdio:['pipe','ignore','ignore','ipc'],
@@ -84,7 +90,7 @@ export async function startStandardWorkbench(page,scope,directory,port) {
       child.off('exit',fail);
       child.disconnect();
       child.unref();
-      resolve(data.handoff);
+      resolve(data);
     });
     child.stdin.end(JSON.stringify(seed));
   });
@@ -97,11 +103,85 @@ export async function startStandardWorkbench(page,scope,directory,port) {
       const r=await fetch('/__rapido/start',{method:'POST',mode:'same-origin',credentials:'same-origin',
         cache:'no-store',redirect:'error',headers:{'X-Rapido-Handoff':grant}});
       return r.status;
-    },{origin,grant});
+    },{origin,grant:grant.handoff});
     if(status!==204)stop();
   }catch{
     child.kill();
     throw new Error('本机工作台未取得授权，请检查浏览器会话。');
   }
-  return {observation:seed.observation,pid:child.pid,port};
+  return {child,origin,key:grant.reader};
+}
+
+// This separate, local-only document survives workbench navigation. The merchant
+// side receives a MessagePort and activity identities, never the reader key.
+function connectReader({origin,merchant,key,challenge}) {
+  if(location.href!==origin+'/__rapido/start'||window!==window.top||!key)throw Error();
+  const link=document.createElement('a');
+  link.href=merchant;
+  link.referrerPolicy='no-referrer';
+  link.rel='opener';
+  link.target='_blank';
+  link.textContent='连接商家活动列表';
+  document.body.replaceChildren(link);
+  const options={method:'POST',mode:'same-origin',cache:'no-store',redirect:'error',
+    headers:{'X-Rapido-Reader':key,'Content-Type':'application/json'}};
+  const offline=()=>{
+    document.body.textContent='连接已中断。请在 Ego 中重新连接复查工作台。';
+    document.title='复查连接已中断';
+  };
+  async function connect(event) {
+    if(event.origin!==new URL(merchant).origin||event.data!==challenge||event.ports.length!==1)return;
+    window.removeEventListener('message',connect);
+    const port=event.ports[0];
+    port.onmessage=async({data})=>{
+      try {
+        const result=await fetch('/__rapido/result',{...options,body:JSON.stringify(data)});
+        if(result.status!==204 && result.status!==409)throw Error();
+      }catch{offline();}
+    };
+    try{
+      const channel=await fetch('/__rapido/listen',options);
+      if(!channel.ok)throw Error();
+      const reader=channel.body.pipeThrough(new TextDecoderStream()).getReader();
+      document.body.textContent='请保留此页和商家活动列表。复查工作台只在发起复查时读取商家数据。';
+      document.title='复查工作台已连接';
+      let buffer='';
+      for(;;){
+        const {done,value}=await reader.read();
+        if(done)break;
+        const lines=(buffer+value).split('\n');
+        buffer=lines.pop();
+        for(const line of lines)port.postMessage(JSON.parse(line));
+      }
+    }finally{
+      port.close();
+      offline();
+    }
+  }
+  window.addEventListener('message',connect);
+}
+
+export async function startLiveWorkbench({page,reader,targets,directory,port}) {
+  if(!Number.isInteger(port)||port<1024||port>65534||!Array.isArray(targets)||!targets.length||
+      await reader.url()!==merchant||page.targetId===reader.targetId)stop();
+  const {activities,listing}=await reader.evaluate(capturePromotion,{discover:targets});
+  const {child,origin,key}=await launch(page,{mode:'LOCAL',activities},directory,port);
+  try {
+    const challenge=randomUUID();
+    await reader.goto(origin+'/__rapido/start');
+    await reader.evaluate(connectReader,{origin,merchant,key,challenge});
+    await reader.snapshot();
+    const popup=reader.waitForEvent('popup');
+    await reader.click('a[target="_blank"]');
+    const shop=await popup;
+    await shop.waitForLoadState();
+    if(await shop.url()!==merchant)stop();
+    await shop.evaluate(capturePromotion,{connect:origin,challenge,activities});
+    await reader.waitForFunction(()=>document.title==='复查工作台已连接');
+    await page.goto(origin+'/workspace/workbench-p4');
+    return {pid:child.pid,port,activities,listing,shop:shop.label};
+  } catch(error) {
+    child.kill();
+    throw error;
+  }
 }

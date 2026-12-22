@@ -4,15 +4,18 @@ import {realpath,stat} from 'node:fs/promises';
 import {isAbsolute,relative} from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
+import {createReader,sampleReader} from './rapido-reader.mjs';
 
 const brand='842552234f8c9496f6c55ba2359ae221';
 const root='/api/p3/v1/rapido/standard/';
 const paths=new Map(['current','preview','confirm'].map(name=>[root+name,name]));
 paths.set('/api/p4/v1/rapido/promotion-observation','review');
+paths.set(root+'activities','activities');
+paths.set('/api/p4/v1/rapido/activities','reviewActivities');
 const maximum=2*1024*1024;
 const unavailable={status:503,data:{error:{code:'STANDARD_UNAVAILABLE'}}};
 
-// One startup packet from the local operator. There is no browser-facing ingestion endpoint.
+// Only the local launcher can register activities or provide isolated samples.
 export async function startStandards(directory) {
   if(!isAbsolute(directory) || !(await stat(directory)).isDirectory())throw Error('请选择本机的独立标准目录。');
   const local=await realpath(directory);
@@ -45,7 +48,7 @@ export async function startStandards(directory) {
     worker.stdin.write(bytes);
     worker.stdin.write('\n');
   });
-  let init;
+  let init,live;
   try{
     const chunks=[];let size=0;
     for await(const chunk of process.stdin){
@@ -54,27 +57,42 @@ export async function startStandards(directory) {
     }
     const seed=Buffer.concat(chunks).toString('utf8').trim();
     if(!seed||/[\r\n]/.test(seed))throw Error();
-    init=await exchange(seed);
+    const registration=JSON.parse(seed);
+    if('activities' in registration){
+      const {mode,activities,samples}=registration;
+      if(mode==='LOCAL' && (samples!==undefined||!process.send))throw Error();
+      live=mode==='LOCAL'?createReader():sampleReader(samples);
+      live.ids=new Set(activities.map(a=>a.rule_id));
+      init=await exchange(mode==='LOCAL'?seed:JSON.stringify({mode,activities}));
+    }else init=await exchange(seed);
     if(init.status!==200 || !['SAMPLE','LOCAL'].includes(init.data.mode))throw Error();
   }catch{
     worker.kill();
     throw Error('活动登记或读取证据不完整，未启动本地比对。');
   }
-  return makeStandardService(init.data.mode,exchange);
+  return makeStandardService(init.data.mode,exchange,live);
 }
 
-export function makeStandardService(mode,exchange) {
+export function makeStandardService(mode,exchange,live) {
   const sessions=new WeakMap();
-  let tail=Promise.resolve();
+  let tail=Promise.resolve(),reviewTail=Promise.resolve();
+  function enqueue(operation) {
+    const work=tail.then(operation);
+    tail=work.then(()=>undefined,()=>undefined);
+    return work;
+  }
   async function handle(req,res,url,json,{getAccess,origin,csrf}){
     const action=paths.get(url.pathname);
     if(!action)return false;
-    const review=action==='review';
+    const list=action==='activities'||action==='reviewActivities';
+    const review=action==='review'||action==='reviewActivities';
+    const activity=req.headers['x-rapido-activity'];
     const {session}=getAccess(brand);
     const allowed=()=>{
       const access=getAccess(brand);
       return session && access.session===session && !access.isAdmin && !access.signedOut && !access.denied &&
         access.apps.some(app=>app.active && !app.promotion_simulation && app.promotion_standard===mode &&
+          !!live===(app.promotion_live===true) &&
           app.actions.includes('view') && (review
             ? app.module_id==='P4' && app.application_id==='p4-rapido-review' && app.promotion_observation===true
             : app.module_id==='P3' && app.application_id==='p3-rapido-promotion' && app.actions.includes('execute')));
@@ -86,6 +104,7 @@ export function makeStandardService(mode,exchange) {
     const refuse=status=>respond({status,data:{error:{code:'REQUEST_REFUSED'}}});
     if(!allowed()||req.headers.origin!==origin||req.headers['x-csrf-token']!==csrf)
       return refuse(getAccess(brand).signedOut?401:403);
+    if(list ? (!live||activity!==undefined) : (live?!live.ids.has(activity):activity!==undefined))return refuse(400);
     const preview=action==='preview';
     if(req.method!=='POST'||url.search||req.headers['content-encoding']||
         req.headers['content-type']!==(preview?'application/octet-stream':'application/json'))return refuse(400);
@@ -110,15 +129,26 @@ export function makeStandardService(mode,exchange) {
         }else if(Object.keys(body).length)return refuse(400);
       }
     }catch{return refuse(400);}
-    const work=tail.then(()=>{
-      if(!allowed()||res.destroyed||req.aborted)return null;
-      return exchange(JSON.stringify({action,body,session:owner}));
-    });
-    tail=work.then(()=>undefined,()=>undefined);
+    const active=()=>allowed()&&!res.destroyed&&!req.aborted;
+    const request={action,body,session:owner,activity};
+    const send=payload=>enqueue(()=>active()?exchange(JSON.stringify(payload)):null);
+    let work;
+    if(live && action==='review'){
+      // Only one merchant read at a time. Leave the worker available for P3
+      // and check for a changed standard when the merchant reply arrives.
+      work=reviewTail.then(async()=>{
+        request.run=randomUUID();
+        const prepared=await send({...request,action:'prepare'});
+        if(prepared?.status!==200||prepared.data?.mode!==mode||!active())return unavailable;
+        request.body=await live.collect(activity,request.run,res);
+        return active()&&request.body?send(request):unavailable;
+      });
+      reviewTail=work.then(()=>undefined,()=>undefined);
+    }else work=send(request);
     const result=await work.catch(()=>unavailable);
     if(!allowed()||!result)return refuse(403);
     if(result.status===200&&result.data?.mode!==mode)return respond(unavailable);
     return respond(result);
   }
-  return {mode,handle};
+  return {mode,handle,live};
 }

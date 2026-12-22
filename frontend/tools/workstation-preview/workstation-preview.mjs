@@ -73,8 +73,8 @@ function applications(brand,isAdmin) {
   if (config) {
     const apps=[entry('P3',config[2],config[3],['view'])];
     if(config[1]==='RAPIDO' && standards && !isAdmin)
-      return [{...entry('P3',config[2],config[3],['view','execute']),promotion_standard:standards.mode},
-        {...entry('P4','p4-rapido-review','常规促销',['view']),promotion_observation:true,promotion_standard:standards.mode}];
+      return [{...entry('P3',config[2],config[3],['view','execute']),promotion_standard:standards.mode,promotion_live:!!standards.live},
+        {...entry('P4','p4-rapido-review','常规促销',['view']),promotion_observation:true,promotion_standard:standards.mode,promotion_live:!!standards.live}];
     if(config[1]==='RAPIDO' && observation && !isAdmin)
       return [...apps,{...entry('P4','p4-rapido-review','常规促销',['view']),promotion_observation:true}];
     if(config[1]==='RAPIDO' && promotionPreview && !isAdmin) {
@@ -199,6 +199,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Content-Security-Policy', `default-src 'self'; frame-src ${origin(basePort)} ${origin(basePort+1)}; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'unsafe-inline'; form-action 'self'; base-uri 'none'`);
     if (local && !local.guard(req,res)) return;
+    if (local && await standards.live?.handleReader(req,res,origin(port))) return;
     if (req.url === '/__fixture/id') return res.end(stamp);
     if (req.url === '/__preview') {
       res.writeHead(200,{'Content-Type':mime['.html']});
@@ -286,6 +287,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       if (signedOut) return json({ error: { code: 'UNAUTHENTICATED' } }, 401);
       if (path === '/api/core/v1/auth/logout' && req.method === 'POST') {
         local?.close();
+        standards?.live?.close?.();
         signedOut = true;
         promotionSession=new Set();
         return json({ logged_out: true, upstream_revoked: true });
@@ -357,6 +359,6 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     }
   }).listen(port, '127.0.0.1', () => {
     console.log('Synthetic fixture on http://127.0.0.1:' + port);
-    if (local) process.send(local.ready());
+    if (local) process.send({...local.ready(),reader:standards.live?.key});
   });
 }

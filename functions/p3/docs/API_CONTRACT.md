@@ -125,17 +125,24 @@ related_adrs: "ADR-019、ADR-022、ADR-023"
 
 下表均为 `/api/p3/v1/rapido/standard/` 下的同源 POST，校验 `Origin` 和 `X-CSRF-Token`，不带查询参数或内容编码。除文件外，正文使用紧凑的 `application/json`，不超过 512 字节。
 
+多场模式由启动方登记授权列表。查询列表不带场次请求头，其他三个操作均须在 `X-Rapido-Activity` 传入列表中的 `rule_id`。原单场快照模式不接受场次请求头或列表查询。
+
 | 路径后缀 | 正文 | 成功结果 |
 |---|---|---|
+| `activities` | `{}` | 多场模式返回 `mode`、`activities`。每场包含 `rule_id`、`name`、`kind`、`starts_at`、`ends_at` 和 `coverage`。列表档期用于识别场次，标准档期取自文件 |
 | `current` | `{}` | 当前适用的已确认版本，没有时 `record=null` |
 | `preview` | `application/octet-stream`，原始非空 `.xlsx` 文件，最大 2 MiB | 返回 `PREVIEW`，当前会话只保留本次待确认内容，不落库 |
 | `confirm` | 仅 `version`（正整数）和 `standard_sha256`（64 位小写十六进制） | 按预览引用确认，事务内追加并读回 `CONFIRMED`。相同当前版本和摘要只读回原记录 |
 
 [文件解析](../rapido_file.py)核对「活动标准」「商品清单」两张工作表、模板标记、登记活动身份、档期、档位、参加及排除货号。禁止公式、宏和外部链接。排除情况分别为 `UNKNOWN`、`NONE`、`LIST`，未确认不能按无排除处理。时间按北京时间精确到秒，文本货号保留前导零和大小写。未收到定稿时保留空白模板，不能据实店值生成确认标准。
 
-成功响应含 `mode` 和 `record`。非空记录包含 `state`、`version`、`standard_sha256`、`confirmed_at`（预览为 `null`）、`name`、`kind`、`starts_at`、`ends_at`、`tiers`、`scope`、`code_count`、`exclusion` 和 `excluded_count`。确认引用由服务端校验，不接收页面自报的确认人、状态或完整标准。
+单场操作成功响应含 `mode` 和 `record`。非空记录包含 `state`、`version`、`standard_sha256`、`confirmed_at`（预览为 `null`）、`name`、`kind`、`starts_at`、`ends_at`、`tiers`、`scope`、`code_count`、`exclusion` 和 `excluded_count`。多场模式另含 `rule_id`、`coverage`。确认引用由服务端校验，不接收页面自报的确认人、状态或完整标准。
 
-[本机 SQLite](../rapido_versions.py) 按实店 `LOCAL` 和演练 `SAMPLE` 分别保存在仓库外的 `rapido-local.sqlite3` 与 `rapido-sample.sqlite3`。表 `standard_versions` 以 `(stream, version)` 为主键，按模式、本机操作人员标识摘要、品牌、店铺、双品牌范围和登记活动区分版本。标准摘要覆盖绑定信息和规范化内容。确认时从第 1 版起递增，变更后须重新预览并确认，旧版保留。读取时复核记录校验值、绑定、状态、版本及标准摘要。只保存确认标准及其元数据，不保存商家快照或商品明细。
+`coverage` 为 `RAPIDO`（仅 RAPIDO）或 `RAPIDO_BEANPOLE`（两个品牌共用）。尚未确定时，列表显示 `UNCONFIRMED`，模板 B6 留空。运营须按独立定稿选择其中一个明确范围，不能用实选商品推断。若与登记或原确认范围冲突，停止确认。
+
+[本机 SQLite](../rapido_versions.py) 按实店 `LOCAL` 和演练 `SAMPLE` 分别保存在仓库外的 `rapido-local.sqlite3` 与 `rapido-sample.sqlite3`。表 `standard_versions` 以 `(stream, version)` 为主键，按模式、本机操作人员标识摘要、品牌、店铺、适用范围和登记活动区分版本。标准摘要覆盖绑定信息和规范化内容。确认时从第 1 版起递增，变更后须重新预览并确认，旧版保留。读取时复核记录校验值、绑定、状态、版本及标准摘要。只保存确认标准及其元数据，不保存商家快照或商家商品明细。
+
+[多场匹配](../rapido_activity.py)按本人、模式、品牌、店铺和活动编号定位，复核名称、类型及适用范围。仅实况档期变化时仍沿用原登记和已确认版本。若匹配出多个版本序列则停止，不能按日期或版本号猜选。确认事务内再次校验归属，避免同时确认不同品牌范围的首版。
 
 请求不符返回 400，登录或权限失效返回 401 或 403，超限返回 413，文件错误返回 422 并提示修正位置。版本冲突或校验失败返回 409，服务不可用返回 503。确认中断先查询 `current` 核对版本和摘要，未查明时不得重发。
 

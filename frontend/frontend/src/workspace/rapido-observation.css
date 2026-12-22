@@ -15,6 +15,12 @@
 .rp-observation header {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;margin-bottom:16px}
 .rp-observation header p {font-size:13px;color:var(--dw-muted)}
 .rp-observation [role=alert] {color:var(--dw-red)}
+.rp-observation .rp-activity {display:grid;gap:6px;min-width:0;margin-bottom:12px}
+.rp-observation .rp-activity select {min-width:0;width:100%;min-height:38px;padding:7px 10px;border-radius:8px;border:1px solid var(--dw-border);color:var(--dw-ink);background:var(--dw-white);font:inherit}
+.rp-activity-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.rp-observation .rp-activity-actions {margin-bottom:12px}
+.rp-activity-actions .dw-button {max-width:100%;min-height:38px;white-space:normal;overflow-wrap:anywhere}
+.rp-activity-actions .dw-button:disabled {cursor:wait;opacity:.65}
 .rp-observation-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
 .rp-observation-pending, .rp-observation-attention {background:var(--dw-amber-soft);color:var(--dw-amber)}
 .rp-observation-pending {padding:12px;border-radius:8px}
@@ -31,7 +37,7 @@
 .rp-standard .rp-actions .rp-cancel:hover:not(:disabled) {background:var(--dw-bg);color:var(--dw-ink)}
 .rp-standard details .rp-promotion {padding:16px 0 0;border:0;box-shadow:none}
 .rp-comparison table {table-layout:fixed;margin-top:16px}
-.rp-comparison summary {padding:6px 0;cursor:pointer;color:var(--dw-link)}
+.rp-comparison summary, .rp-brand-check summary {padding:6px 0;cursor:pointer;color:var(--dw-link)}
 .rp-comparison details p {max-height:12rem;overflow:auto;padding:8px;background:var(--dw-bg)}
 .rp-comparison details + p {margin-top:4px;color:var(--dw-muted)}
 @container (max-width:800px) {

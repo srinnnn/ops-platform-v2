@@ -250,13 +250,17 @@ RAPIDO 配置工作台在应用 `p3-rapido-promotion` 已启用且有 `view` 权
 <a id="rapido-standard"></a>
 ### RAPIDO 本机标准文件与自动比对
 
-仅在 [本机专用工作台](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)的员工入口使用。应用标记 `promotion_standard=LOCAL` 表示实店快照，`SAMPLE` 表示文件演练。两者与 `promotion_simulation=true` 互斥。实店模式由已授权的 Ego 列表页启动，仅启动时完成授权的浏览器会话可读取业务数据。注销后授权失效。
+仅在 [本机专用工作台](../../docs/RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)的员工入口使用。应用标记 `promotion_standard=LOCAL` 表示实店只读，`SAMPLE` 表示文件演练。两者与 `promotion_simulation=true` 互斥。实店模式由已授权的 Ego 列表页启动，仅启动时完成授权的浏览器会话可读取业务数据。注销后授权失效。
 
 在 RAPIDO 原配置入口，启用的 `p3-rapido-promotion` 需有 `view` 和 `execute`。进入时读取当前版本，选择文件只预览，操作人员显式确认后核对返回版本和摘要。确认结果不明时先读回当前版本。手工预览不生成确认记录。详见 [P3 文件接口](../../functions/p3/docs/API_CONTRACT.md#rapido-standard)。
 
-P4 沿用已启用且具有 `view` 和 `promotion_observation=true` 的 `p4-rapido-review`。每次打开同源 POST `/api/p4/v1/rapido/promotion-observation`，使用本机会话、匹配的 `Origin` 和 `X-CSRF-Token`，无查询参数，`application/json` 正文固定为 `{}`。服务端读取适用的最新确认版本，与启动时的快照比对。页面不传活动、版本或商家信息，不另行取数。
+P4 沿用已启用且具有 `view` 和 `promotion_observation=true` 的 `p4-rapido-review`。每次打开同源 POST `/api/p4/v1/rapido/promotion-observation`，使用本机会话、匹配的 `Origin` 和 `X-CSRF-Token`，无查询参数，`application/json` 正文固定为 `{}`。单场模式与启动时的双品牌快照比对。
 
-响应在下方报告字段基础上增加 `mode` 和 `comparison`。仅限 `coverage=RAPIDO_BEANPOLE`。实店来源为 `MERCHANT_READ_ONLY`，演练来源为 `SAMPLE_READ_ONLY`。没有确认版本时 `comparison=null`。有版本时返回 `record`、设置差异 `differences`、少选 `missing_codes`、多选 `extra_codes`、标准排除但已选 `excluded_selected` 和待核实原因 `issues`。选品明细有缺行或歧义时，`selection_issue` 说明原因，相关数量为 `null`，不据空数组判定货号一致。排除清单尚未独立核验，整场保持 `outcome=UNKNOWN`。
+同一入口标记 `promotion_live=true` 时，分别同源 POST `/api/p3/v1/rapido/standard/activities` 和 `/api/p4/v1/rapido/activities`，以空对象获取获准场次。单场操作在 `X-Rapido-Activity` 传所选编号。打开 P4、切换或重新复查时独立取数，页面不传商家数据或确认版本。当前确认版本发生变化或取数失败时不展示旧结果。
+
+多场响应的 `coverage` 表示应参加范围，可为 `RAPIDO`、`RAPIDO_BEANPOLE` 或 `UNCONFIRMED`。商品品牌筛选汇总 `brand_evidence` 不能代替独立定稿。存在比对时另列 `exclusion_check` 和 `brand_check`。
+
+两种文件模式均在下方报告字段基础上增加 `mode` 和 `comparison`。实店来源为 `MERCHANT_READ_ONLY`，演练来源为 `SAMPLE_READ_ONLY`。没有确认版本时 `comparison=null`。有版本时返回 `record`、设置差异 `differences`、少选 `missing_codes`、多选 `extra_codes`、标准排除但已选 `excluded_selected` 和待核实原因 `issues`。选品明细有缺行或歧义时，`selection_issue` 说明原因，相关数量为 `null`，不据空数组判定货号一致。排除清单尚未独立核验，整场保持 `outcome=UNKNOWN`。
 
 <a id="rapido-observation"></a>
 ### RAPIDO 常规促销独立只读报告（本地）

@@ -135,7 +135,7 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 		if err := verifyReviewArchive(db, scope, &item); err != nil {
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		if (scope.app == ritualsPriceAuditApp || item.chromeBape) && item.executionID != "" {
+		if (scope.app == ritualsPriceAuditApp || item.chromeBape || item.chromeCoupon) && item.executionID != "" {
 			if item.chromeBape {
 				if err := projectBapePickupExpiry(db, &ex); err != nil {
 					return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)

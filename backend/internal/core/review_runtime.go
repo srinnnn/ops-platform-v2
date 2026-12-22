@@ -206,10 +206,10 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if err := authorize(tx, p, brand, "P4", app, "execute"); err != nil {
 		return nil, err
 	}
-	if bapeScope(brand, app) && a.registeredPilotScope(brand, app) {
+	if chromeCapability(brand, app) != "" && a.registeredPilotScope(brand, app) {
 		row, ok := a.registeredPilotWorkspace(tx, brand, app, task, p.EmployeeID)
-		var summary registeredPilotTask
-		if ok && json.Unmarshal([]byte(row.Summary), &summary) == nil && summary.ExportConfirmed {
+		var summary reviewCollectionPublic
+		if ok && json.Unmarshal([]byte(row.Summary), &summary) == nil && (summary.ExportConfirmed || summary.ChromeCoupon) {
 			return a.scopedReviewReceipt(tx, p, brand, app, task)
 		}
 	}

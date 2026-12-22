@@ -342,7 +342,7 @@ func TestChromeBapePickupIsExclusive(t *testing.T) {
 		}
 	}
 	checkIdle()
-	if checkChromePresence(c.a.DB, c.binding.ResourceID) == nil {
+	if checkChromePresence(c.a.DB, c.binding.ResourceID, chromeBapeScope) == nil {
 		t.Fatal("companion poll created BAPE presence")
 	}
 	for _, field := range []string{"code_challenge", chromeBapeScope, "chrome_rapido_coupon"} {
@@ -386,7 +386,7 @@ func TestChromeBapePickupIsExclusive(t *testing.T) {
 		t.Fatal("missing terminal receipt", got)
 	}
 	c.send(t, "POST", c.path, "", c.token, map[string]any{"enabled": false}, 200)
-	if checkChromePresence(c.a.DB, c.binding.ResourceID) == nil {
+	if checkChromePresence(c.a.DB, c.binding.ResourceID, chromeBapeScope) == nil {
 		t.Fatal("still ready after stop")
 	}
 }

@@ -50,7 +50,7 @@ func TestThreeBrandHTTPHarness(t *testing.T) {
 	case "":
 	case "bape":
 		pilots = pilots[:1]
-	case "rapido":
+	case "rapido", "rapido-coupon":
 		pilots = pilots[1:2]
 	case "columbia":
 		pilots = pilots[2:]
@@ -121,6 +121,18 @@ func TestThreeBrandHTTPHarness(t *testing.T) {
 	a, err := NewApp(cfg, seed.DB, vault, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if os.Getenv("P4_HTTP_FIXTURE_SCOPE") == "rapido-coupon" {
+		if err := MigrateEmployeeDeviceBindings(a.DB); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.DB.Create(&IdentityMapping{ID: newID(), EmployeeID: "user", SubjectKey: newID(), Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		a.Config.EmployeeDeviceBindings = true
+		a.Config.HA = &HAConfig{SigningSecretRef: "test-device-sign", EncryptionSecretRef: "test-device-enc"}
+		vault.Values["test-device-sign"] = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("D", 32)))
+		vault.Values["test-device-enc"] = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("E", 32)))
 	}
 	// Exercise the existing production due/expiry pass in this optional local
 	// harness as well; no business algorithm runs in Core.

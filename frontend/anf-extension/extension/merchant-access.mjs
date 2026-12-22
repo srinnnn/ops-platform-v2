@@ -5,7 +5,7 @@ import {readVisibleMerchant} from './merchant-visible.mjs';
 export const channels = [
   ['BAPE 智慧商城', 'bape', 'weisas-admin.baozun.com'],
   ['AAPE 智慧商城', 'aape', 'weisas-admin.baozun.com'],
-  ['Rapido 优惠券', 'rapido', 'innoadmin.innourl.cn'],
+  ['RAPIDO 常规促销与优惠券', 'rapido', 'innoadmin.innourl.cn'],
   ['Columbia 微盟', 'columbia', 'master.weimob.com'],
   ['Rituals 小程序', 'rituals', 'weisas-admin.baozun.com'],
   ['Rituals 微信小店', 'rituals', 'store.weixin.qq.com'],

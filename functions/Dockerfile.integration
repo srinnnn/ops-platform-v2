@@ -44,6 +44,8 @@ COPY --from=review-node /usr/local/bin/node /usr/local/bin/node
 COPY functions_listener.py platform_task_workspace.py /app/
 COPY p3/*.py /app/p3/
 COPY p4/*.py /app/p4/
+COPY rapido_multi_review.py rapido_platform.py /app/
+COPY p4/tools/rapido/promotion/activities.json p4/tools/rapido/promotion/inspect_promotion.py /app/p4/tools/rapido/promotion/
 COPY p4/tools/anf/anf/domain.py p4/tools/anf/anf/workbooks.py /app/p4/tools/anf/anf/
 COPY p4/tools/rituals/src/rituals_audit/ /app/p4/tools/rituals/src/rituals_audit/
 COPY p4/tools/bape/original/ /app/p4/tools/bape/original/

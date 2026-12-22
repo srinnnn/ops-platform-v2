@@ -21,6 +21,11 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			"Content-Range": rangeHeader, "Accept-Ranges": map[string]any{"schema": map[string]string{"type": "string", "const": "bytes"}},
 			"Content-Length": map[string]any{"schema": map[string]any{"type": "integer", "minimum": 1}}}}
 		responses["416"] = map[string]any{"description": "Invalid, multiple or unsatisfiable workbook range", "headers": map[string]any{"Content-Range": rangeHeader}}
+	case "/api/core/v1/applications":
+		op["description"] = "Brand-scoped application catalogue. The enrolled RAPIDO P3 and P4 applications include promotion_platform=true. Check employee permissions separately."
+	case "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/rapido-promotions/{operation}":
+		op["description"] = "Enrolled RAPIDO workspace service only. Core rechecks the employee and exact P3 or P4 permissions. Catalogues, previews, immutable versions, reader claims and reports are employee and shop scoped."
+		op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": schema(types["promotionRequest"], 0)}}}
 	case "/api/core/v1/me/workbench-task-entry":
 		workbenchTaskEntryOperation(op, responses, params)
 	case "/api/core/v1/admin/runtime-status":
@@ -142,40 +147,45 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 			responses["200"] = map[string]any{"description": "Recorded action and new revision. Re-read before reporting recovery."}
 		}
 	case "/api/core/v1/me/device-bindings":
-		op["description"] = "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price readiness in ready_brand_ids."
+		op["description"] = "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price or RAPIDO coupon readiness in ready_brand_ids."
 		for _, name := range []string{"client", "brand_id", "application_id"} {
 			params = append(params, map[string]any{"name": name, "in": "query", "schema": map[string]any{"type": "string"}})
 		}
 		op["parameters"] = params
 	case "/api/core/v1/automation/resources/{resource_id}/review-starts":
-		op["description"] = "Chrome reports chrome_bape_price=true with code_challenge, or enabled=false to stop polling. Use pickup_only=chrome_bape_price for BAPE. With both flags true, pickup_only=chrome_rapido_coupon returns available=false without updating readiness or offering work. A BAPE offer also carries chrome_bape_price=true. A separate chrome_bape_status=true request reads only a claimed task's verified terminal receipt with its original device and challenge after lease expiry. It never offers work or updates readiness. Other clients continue to use their original capabilities."
+		op["description"] = "Chrome declares ready sites (chrome_bape_price or chrome_rapido_coupon) with code_challenge, or enabled=false to stop polling. pickup_only selects one declared site. A separate chrome_bape_status or chrome_rapido_coupon_status request checks only an expired claim's terminal receipt using the original device and challenge. It never offers work or updates readiness."
 		poll := op["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
 		body := poll["schema"].(map[string]any)
-		body["properties"].(map[string]any)["chrome_rapido_coupon"] = map[string]any{"const": true, "description": "Optional companion declaration ignored for BAPE pickup. Does not grant readiness or access."}
-		body["dependentRequired"] = map[string][]string{"chrome_rapido_coupon": {"chrome_bape_price"}, "pickup_only": {"chrome_bape_price"}}
+		body["properties"].(map[string]any)["chrome_rapido_coupon"] = map[string]any{"type": "boolean", "const": true}
+		body["dependentRequired"] = map[string][]string{"chrome_rapido_coupon": {"code_challenge"}, "chrome_bape_price": {"code_challenge"}, "pickup_only": {"code_challenge"}}
 		body["properties"].(map[string]any)["chrome_bape_price"] = map[string]any{"type": "boolean", "const": true}
 		body["properties"].(map[string]any)["pickup_only"] = map[string]any{"type": "string", "enum": []string{"chrome_bape_price", "chrome_rapido_coupon"}}
-		body["if"] = map[string]any{"required": []string{"pickup_only"}, "properties": map[string]any{"pickup_only": map[string]string{"const": "chrome_rapido_coupon"}}}
-		body["then"] = map[string]any{"required": []string{"chrome_bape_price", "chrome_rapido_coupon", "code_challenge"}}
-		poll["schema"] = map[string]any{"oneOf": []any{body, chromeBapeStatusRequest()}}
-		responses["200"] = reviewStartOrBapeStatus()
+		for _, name := range []string{"chrome_rapido_coupon", "chrome_bape_price"} {
+			rule := map[string]any{"if": map[string]any{"required": []string{"pickup_only"}, "properties": map[string]any{"pickup_only": map[string]string{"const": name}}}, "then": map[string]any{"required": []string{name}}}
+			checks, _ := body["allOf"].([]any)
+			body["allOf"] = append(checks, rule)
+		}
+		poll["schema"] = map[string]any{"oneOf": []any{body, chromeStatusRequest("chrome_bape_status"), chromeStatusRequest("chrome_rapido_coupon_status")}}
+		responses["200"] = reviewStartOrChromeStatus()
 		responses["410"] = expiredOfferResponse()
 	case "/api/core/v1/automation/my-review-starts":
-		op["description"] = "Employee session and CSRF confirm one original task and device. Chrome requires chrome_bape_price=true. BAPE requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at."
+		op["description"] = "Employee session and CSRF confirm one original task and device. Chrome requires the exact site flag. RAPIDO uses chrome_rapido_coupon=true for immediate coupon tasks only. BAPE uses chrome_bape_price=true and requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at."
 		responses["200"] = reviewCollectionSchemaResponse(schema(types["reviewStart"], 0))
 	case "/api/core/v1/automation/my-review-starts/{execution_id}":
-		op["description"] = "Read an employee's BAPE start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval."
+		op["description"] = "Read an employee's BAPE price or RAPIDO coupon start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval."
 		op["parameters"] = append(params,
 			map[string]any{"name": "binding_id", "in": "query", "schema": map[string]any{"type": "string"}},
 			map[string]any{"name": "resource_generation", "in": "query", "schema": map[string]any{"type": "integer", "minimum": 1}})
 		status := map[string]any{"type": "object", "required": []string{"execution_id", "task_id", "start_status"}, "properties": map[string]any{
 			"execution_id": map[string]any{"type": "string"}, "task_id": map[string]any{"type": "string"},
-			"start_status":      map[string]any{"enum": []string{"MANUAL", "AUTHORIZED", "AUTO", "EXPIRED", "STORE_BUSY", "UNAVAILABLE"}},
-			"chrome_bape_price": map[string]any{"type": "boolean", "description": "Present only for MANUAL BAPE prices. Selecting Chrome requires true."}}}
+			"start_status":         map[string]any{"enum": []string{"MANUAL", "AUTHORIZED", "AUTO", "EXPIRED", "STORE_BUSY", "UNAVAILABLE"}},
+			"chrome_bape_price":    map[string]any{"type": "boolean", "description": "Present only for MANUAL BAPE prices. Selecting Chrome requires true."},
+			"chrome_rapido_coupon": map[string]any{"type": "boolean", "description": "Present for eligible MANUAL RAPIDO coupons. Selecting Chrome requires true."}}}
 		assignment := schema(types["reviewStart"], 0)
 		assignment["required"] = []string{"binding_id", "resource_generation", "brand_id", "application_id", "execution_id", "task_id"}
 		assignment["oneOf"] = []any{
 			map[string]any{"required": []string{"chrome_bape_price"}, "properties": map[string]any{"chrome_bape_price": map[string]any{"const": true}}},
+			map[string]any{"required": []string{"chrome_rapido_coupon"}, "properties": map[string]any{"chrome_rapido_coupon": map[string]any{"const": true}}},
 		}
 		responses["200"] = reviewCollectionSchemaResponse(map[string]any{"oneOf": []any{status, assignment}})
 	case "/api/core/v1/automation/my-review-session-grants":
@@ -201,7 +211,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 	case "/api/core/v1/automation/my-review-resources", "/api/core/v1/automation/my-review-executions/{task_id}":
 		op["description"] = "Employee session: online brand-scoped paired P4 agents and portable_review_available for the exact current brand and application."
 		if path == "/api/core/v1/automation/my-review-executions/{task_id}" {
-			op["description"] = "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. For receipt-checked reviews, including Chrome BAPE, only reconciled completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256. A verified Chrome BAPE rejection returns FAILED, RECEIVED, BAPE_EXPORT_REJECTED, bape_rejection_reason and a null result_ref."
+			op["description"] = "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. For receipt-checked reviews, including Chrome BAPE and RAPIDO, only reconciled completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256. A verified Chrome BAPE rejection returns FAILED, RECEIVED, BAPE_EXPORT_REJECTED, bape_rejection_reason and a null result_ref."
 		} else {
 			params = append(params, map[string]any{"in": "query", "name": "task_type", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"review", "anf_activity_list"}}})
 		}
@@ -210,7 +220,7 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		}
 		op["parameters"] = params
 	case "/api/core/v1/automation/executions/{execution_id}/lease-checks":
-		op["description"] = "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and chrome_bape_price=true."
+		op["description"] = "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and the matching chrome_bape_price or chrome_rapido_coupon flag."
 	case "/api/core/v1/service-task-intents":
 		op["description"] = "Shared workload bearer only. Register a task owner derived by P4 from its authenticated task. Conflicting owner or scope returns 409."
 		op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
@@ -627,17 +637,17 @@ func reviewSessionResponse(redeem bool) map[string]any {
 	}}
 }
 
-func chromeBapeStatusRequest() map[string]any {
+func chromeStatusRequest(flag string) map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"required": []string{"chrome_bape_status", "code_challenge", "task_id", "execution_id"},
+		"required": []string{flag, "code_challenge", "task_id", "execution_id"},
 		"properties": map[string]any{
-			"chrome_bape_status": map[string]any{"const": true},
-			"code_challenge":     map[string]any{"type": "string", "description": "The original offer challenge", "minLength": 43, "maxLength": 43},
-			"task_id":            map[string]any{"type": "string"}, "execution_id": map[string]any{"type": "string"},
+			flag:             map[string]any{"const": true},
+			"code_challenge": map[string]any{"type": "string", "description": "The original offer challenge", "minLength": 43, "maxLength": 43},
+			"task_id":        map[string]any{"type": "string"}, "execution_id": map[string]any{"type": "string"},
 		}}
 }
 
-func reviewStartOrBapeStatus() map[string]any {
+func reviewStartOrChromeStatus() map[string]any {
 	id := map[string]any{"type": "string"}
 	poll := map[string]any{"type": "object", "required": []string{"available"}, "properties": map[string]any{"available": map[string]any{"type": "boolean"}}}
 	status := map[string]any{"type": "object", "additionalProperties": false,
@@ -651,8 +661,16 @@ func reviewStartOrBapeStatus() map[string]any {
 			map[string]any{"properties": map[string]any{"status": map[string]any{"const": "EXECUTION_COMPLETED"}, "error_code": map[string]any{"type": "null"}}},
 			map[string]any{"properties": map[string]any{"status": map[string]any{"const": "FAILED"}, "error_code": map[string]any{"type": "string", "enum": []string{"BAPE_NO_EXPORT", "BAPE_EXPORT_REJECTED"}}}},
 		}}
-	return map[string]any{"description": "Poll availability or a verified BAPE terminal receipt for the original claim. An unconfirmed status must never release local work.",
-		"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{poll, status}}}}}
+	coupon := map[string]any{"type": "object", "additionalProperties": false,
+		"required": []string{"chrome_rapido_coupon", "brand_id", "application_id", "task_id", "execution_id", "binding_id", "resource_generation", "closure_state", "lease_current", "status", "error_code"},
+		"properties": map[string]any{
+			"chrome_rapido_coupon": map[string]any{"const": true}, "brand_id": id, "application_id": map[string]any{"const": "p4-rapido-review"},
+			"task_id": id, "execution_id": id, "binding_id": id, "resource_generation": map[string]any{"type": "integer", "minimum": 1},
+			"closure_state": map[string]any{"const": "RECEIVED"}, "lease_current": map[string]any{"const": false},
+			"status": map[string]any{"const": "EXECUTION_COMPLETED"}, "error_code": map[string]any{"type": "null"},
+		}}
+	return map[string]any{"description": "Poll availability or the verified terminal receipt for the original Chrome claim. An unconfirmed status must never release local work.",
+		"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{poll, status, coupon}}}}}
 }
 
 func expiredOfferResponse() map[string]any {

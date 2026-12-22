@@ -66,9 +66,11 @@ class StopProofVerifier:
         owner = tuple(scope[field] for field in SCOPE_FIELDS)
         material = b"P4_STOP_TASK_KEY_V1\x00" + canonical(scope)
         if task_context is not None:
-            if scope["application_id"] != "p4-bape-price-verification":
+            domain = {"p4-bape-price-verification": b"P4_CHROME_BAPE_KEY_V1\x00",
+                      "p4-rapido-review": b"P4_CHROME_RAPIDO_COUPON_KEY_V1\x00"}.get(scope["application_id"])
+            if domain is None:
                 raise ValueError("STOP_PROOF_BINDING_MISMATCH")
-            material = b"P4_CHROME_BAPE_KEY_V1\x00" + canonical([scope, task_context])
+            material = domain + canonical([scope, task_context])
         for signer in self._signers.values():
             if signer.scope != owner:
                 continue

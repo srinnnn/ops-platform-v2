@@ -5,6 +5,8 @@
 !p3/
 !p3/*.py
 !functions_listener.py
+!rapido_platform.py
+!rapido_multi_review.py
 !p4/validation/
 !p4/validation/inventory_biore_workspace.py
 !p4/validation/import_biore_workspace.py
@@ -23,6 +25,9 @@
 !p4/tools/anf/anf/workbooks.py
 !p4/tools/anf/anf/prepared_input.py
 !p4/tools/rapido/
+!p4/tools/rapido/promotion/
+!p4/tools/rapido/promotion/activities.json
+!p4/tools/rapido/promotion/inspect_promotion.py
 !p4/tools/rapido/price-review.js
 !p4/tools/rapido/task-core.js
 !p4/tools/rapido/rules-reader.js

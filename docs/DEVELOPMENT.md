@@ -15,6 +15,10 @@ Run `python scripts/check_governance.py`, `python scripts/check_boundaries.py`, 
 - [Functions 现有启动入口 / Existing Functions entry point](../functions/README.md)
 - [Functions 离线依赖和测试 / Offline dependencies and tests](../functions/docs/V2_LOCAL_VERIFICATION.md)
 
+RAPIDO 中台候选用[合成回环联调](../functions/p4/integration/test_rapido_platform_http.py)核对员工权限、版本冲突、只读任务与报告。另测[优惠券原单和归档](../functions/p4/integration/test_chrome_coupon_http.py)。工作台与插件按[原入口](RAPIDO_PROMOTION_REVIEW_PLAN.md)独立验收。不得把模拟商城或接口回执当作实店验证。
+
+Use synthetic loopback tests for RAPIDO authorization, version changes, reports and coupon archives. Verify the workbench and extension separately. Live merchant acceptance requires its own evidence.
+
 Linux 工作节点从根目录运行 `bash scripts/ci-target.sh frontend`、`backend` 或 `functions`。GitHub PR 检查使用同一入口。GitLab 的上游作业读取合并基线或前一提交并生成子流水线，新分支没有可用基线时验证所有目标。共享契约变化验证三个目标。公司环境的 Functions 构建须提供该环境获批的底座和离线依赖；远端通用工作节点仅运行其隔离源码回归。
 
 On Linux workers run `bash scripts/ci-target.sh frontend`, substituting `backend` or `functions` for the other targets. GitHub PR checks use the same entry point. GitLab generates a child pipeline from the merge base or previous commit, and verifies all targets on a new branch without a comparison base. Shared contract changes verify all three targets. Company Functions image builds require the approved base and offline inputs. General-purpose remote workers run its isolated source regression.

@@ -1,8 +1,12 @@
-# P3 只读预览
+# P3 只读预览与复查标准
+
+[RAPIDO 中台候选](docs/API_CONTRACT.md#rapido-platform)由已登记的 P4 试点服务单独挂载。配置工作台按场次预览 Excel 或手工输入，本人确认后保存版本供 P4 复查。原只读预览、本机文件和模拟模式保留。未部署，不修改商家配置。
+
+The enrolled P4 pilot mounts separate RAPIDO routes for employee-confirmed promotion standards. Existing preview, local file and simulation modes remain available. The candidate does not change merchant settings.
 
 本地候选提供 BAPE 基础售价调整和单品直降、ANF/HCO 新品排序的差异预览，以及 RAPIDO 常规促销标准草稿。接口详情及合成样例见 [P3 只读预览 V1](docs/API_CONTRACT.md)。
 
-RAPIDO 在原配置工作台按档期、满减或满件折阶梯、参与货号生成 `rapido-promotion-v1` 草稿。`standard_sha256` 标识规范化后的草稿内容，`preview_sha256` 覆盖本次预览响应中除自身外的字段。两者均不代表运营批准。预览接口不保存草稿、不读写商家后台，也不向 P4 提交复查任务。
+RAPIDO 原只读预览按档期、满减或满件折阶梯、参与货号生成 `rapido-promotion-v1` 草稿。`standard_sha256` 标识规范化后的草稿内容，`preview_sha256` 覆盖本次预览响应中除自身外的字段。两者均不代表运营批准。该接口不保存草稿、不读写商家后台，也不向 P4 提交复查任务。
 
 [本机文件模式](docs/API_CONTRACT.md#rapido-standard)由启动方指定获准场次。每场使用独立模板，按定稿填写品牌、档期、优惠和商品范围。本人在原工作台预览并确认后，P4 可沿用该场版本，无需重复填写。原双品牌确认记录仍可读。仅本机使用，未开放线上审批或商家写入。
 

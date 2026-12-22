@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import chrome_bape
+from . import chrome_bape, chrome_coupon
 from .adapters import normalize_http
 from .anf_preparation import BrowserDispatch, authorize_setup, bind_setup, expired_setup, finish_setup, register_anf_preparation
 from .collection_schema import Collection, EXECUTION_CONTRACT
@@ -364,6 +364,7 @@ class Workspace:
             task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
         chrome_bape.checked_binding(self, task, lease)
+        chrome_coupon.checked_binding(self, task, lease)
         if task["tool"] == "rituals" and "_rituals_index" in task:
             from .rituals_enrollment import lease_binding
             plan = task["_rituals_index"]
@@ -373,6 +374,8 @@ class Workspace:
 
     def leased(self, request, tid):
         task, lease = self.leased_with_receipt(request, tid)
+        if isinstance(lease, dict) and lease.get(chrome_coupon.FLAG) is True:
+            return {**task, chrome_coupon.BINDING: {k: lease[k] for k in chrome_coupon.FIELDS}}
         if isinstance(lease, dict) and lease.get(chrome_bape.FLAG) is True:
             return {**task, chrome_bape.BINDING: {k: lease[k] for k in chrome_bape.SCOPE_FIELDS}}
         return task
@@ -392,6 +395,12 @@ class Workspace:
 
     def stop_credential(self, request, tid):
         task, lease = self.leased_with_receipt(request, tid)
+        if task["task_id"] == tid and lease.get(chrome_coupon.FLAG) is True:
+            if chrome_coupon.STOP in task or request.headers.get("X-P4-No-Export") is not None:
+                raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
+            context = chrome_coupon.stop_context(self, task)
+            chrome_coupon.recheck(self, request, task)
+            return self.stop_proof_verifier.task_credential(self.stop_scope(task, lease), task_context=context)
         if task["task_id"] == tid and lease.get(chrome_bape.FLAG) is True:
             if chrome_bape.STOP in task:
                 raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
@@ -505,6 +514,8 @@ class Workspace:
             if no_export:
                 return self.certify_no_export(task, lease, proof, request=request, not_sent=not_sent)
         context = None
+        if lease.get(chrome_coupon.FLAG) is True:
+            context = chrome_coupon.stop_context(self, task)
         if lease.get(chrome_bape.FLAG) is True:
             if chrome_bape.BINDING not in task:
                 raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
@@ -543,6 +554,14 @@ class Workspace:
             )
         except ValueError as exc:
             raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+        if lease.get(chrome_coupon.FLAG) is True:
+            chrome_coupon.recheck(self, request, task)
+            def pin_coupon(current):
+                if digest(current) != digest(task) or current.get(chrome_coupon.STOP, proof_hash) != proof_hash:
+                    raise HTTPException(409, "COUPON_TASK_CHANGED")
+                current[chrome_coupon.STOP] = proof_hash
+                current["result_receipt"] = receipt
+            self.state.mutate(tid, pin_coupon)
         if lease.get(chrome_bape.FLAG) is True:
             chrome_bape.recheck(self, request, task)
             def pin(current):
@@ -642,6 +661,11 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         owner = authority.employee(request, brand_id, application_id, "view")
         shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
         result=workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+        if application_id == APPS["rapido"] and workspace.executions is not None:
+            result["items"] = [workspace.executions.project(request, row, summary=True)
+                               if row.get(chrome_coupon.FLAG) is True else projected_schedule(workspace, request, row)
+                               for row in result["items"]]
+            return result
         if application_id == APPS["bape"]:
             result["items"] = [workspace.executions.project(request, row, summary=True)
                                if row.get("export_confirmed") is True else projected_schedule(workspace, request, row)
@@ -937,6 +961,15 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         return snapshot
 
     if enrolled_review_profile and not af_hco_review_only:
+        @app.post(PREFIX + "/tasks/{tid}/coupon-archive/retry")
+        def retry_coupon_archive(request: Request, tid: str):
+            task = workspace.owned(request, tid, "execute")
+            if (chrome_coupon.BINDING not in task or task.get("application_id") != chrome_coupon.APP
+                    or task.get("operation") != "coupon" or task.get("brand") != "RAPIDO"
+                    or (task.get("brand_id"), task.get("shop_id"), task.get("tool")) != chrome_coupon.SCOPES[chrome_coupon.APP]):
+                raise HTTPException(404, "TASK_NOT_FOUND")
+            return retry_owned_archive(request, tid, task)
+
         @app.post(PREFIX + "/tasks/{tid}/bape-archive/retry")
         def retry_bape_archive(request: Request, tid: str):
             task = workspace.owned(request, tid, "execute")
@@ -951,6 +984,14 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         return retry_owned_archive(request, tid, workspace.owned(request, tid, "execute"))
 
     def retry_owned_archive(request, tid, task):
+        if chrome_coupon.BINDING in task:
+            workspace.owned(request, tid, "file.upload")
+            workspace.owned(request, tid, "view")
+            if task.get("coupon_review_pending"):
+                app.state.brand_reviews.finish_coupon_review(task)
+            elif task.get("result") and task["_pilot_archive"].get("output", {}).get("state") != "VERIFIED":
+                app.state.brand_reviews.archive_capture(task, task["coupon_capture"])
+            return workspace.detail(request, tid)
         if task.get("export_confirmed") is True:
             workspace.owned(request, tid, "file.upload")
             workspace.owned(request, tid, "view")
@@ -1029,6 +1070,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         from .brand_review import install_brand_routes
         install_brand_routes(app)
         if enrolled_review_profile:
+            if workspace_clients is not None and any(row["tool"] == "rapido" for row in workspace.scopes.values()):
+                from rapido_platform import install_promotions
+                install_promotions(app, workspace, workspace_clients, read_body)
             from .brand_execution import ReviewExecutions
             workspace.executions = ReviewExecutions(app)
     return app

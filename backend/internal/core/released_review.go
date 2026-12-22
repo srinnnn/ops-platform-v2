@@ -76,18 +76,25 @@ type registeredPilotTask struct {
 
 func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope, task, owner string) bool {
 	var doc struct {
-		Task registeredPilotTask `json:"task"`
+		Task struct {
+			registeredPilotTask
+			CouponBinding *chromeBinding `json:"_chrome_coupon_binding"`
+		} `json:"task"`
 	}
 	var view struct {
 		registeredPilotTask
-		Version  string                   `json:"summary_version"`
-		Identity reviewCollectionIdentity `json:"identity"`
-		Result   *reviewCollectionResult  `json:"review_result"`
+		ChromeCoupon bool                     `json:"chrome_rapido_coupon"`
+		Version      string                   `json:"summary_version"`
+		Identity     reviewCollectionIdentity `json:"identity"`
+		Result       *reviewCollectionResult  `json:"review_result"`
 	}
 	if json.Unmarshal([]byte(payload), &doc) != nil || json.Unmarshal([]byte(summary), &view) != nil {
 		return false
 	}
-	t := doc.Task
+	t := doc.Task.registeredPilotTask
+	if view.ChromeCoupon != (doc.Task.CouponBinding != nil) || view.ChromeCoupon && (!couponScope(scope.brand, scope.app) || t.Operation != "coupon") {
+		return false
+	}
 	// Public state may advance from immutable archive facts before payload state.
 	view.registeredPilotTask.State = t.State
 	shop, tool := registeredPilotShop(scope.brand, scope.app)
@@ -548,6 +555,11 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 		before.Task.State = after.Task.State
 		if before.Task != after.Task {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
+		if couponScope(scope.brand, scope.app) && after.Task.Operation == "coupon" {
+			if err := guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
+				return err
+			}
 		}
 		if bapeScope(scope.brand, scope.app) {
 			if err := guardBapeConfirmation(row.Payload, workspaceJSON(in.Payload)); err != nil {

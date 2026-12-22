@@ -43,6 +43,8 @@ COPY --from=dependencies /opt/p4-python/ /opt/p4-python/
 COPY --from=review-node /usr/local/bin/node /opt/review-node/bin/node
 COPY --from=review-node /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /opt/review-node/lib/
 COPY p4/*.py /app/p4/
+COPY rapido_multi_review.py rapido_platform.py /app/
+COPY p4/tools/rapido/promotion/activities.json p4/tools/rapido/promotion/inspect_promotion.py /app/p4/tools/rapido/promotion/
 COPY p4/tools/anf/anf/domain.py p4/tools/anf/anf/workbooks.py p4/tools/anf/anf/prepared_input.py /app/p4/tools/anf/anf/
 COPY p4/tools/rituals/src/rituals_audit/ /app/p4/tools/rituals/src/rituals_audit/
 COPY p4/tools/bape/original/ /app/p4/tools/bape/original/

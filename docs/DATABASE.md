@@ -8,6 +8,12 @@ P1 数据、P2 素材、P3 配置、P4 复查各由对应业务域负责。共�
 
 P1 owns reporting data, P2 assets, P3 configuration, and P4 reviews. Access shared capabilities through the approved Core interfaces under ADR-023. P4 consumes P3 results through references or snapshots. The current P3 preview is request-scoped. No production DDL or data migration was executed for this source migration.
 
+## RAPIDO 复查数据 / RAPIDO review data
+
+中台候选沿用 [Core 任务工作区](../backend/docs/DATABASE.md#rapido-platform)，按本人和场次保存确认版本及复查报告。原本机 SQLite 标准和模拟历史各自独立，不导入中台。优惠券沿用原任务的修订和文件归档。无新增迁移。
+
+The candidate uses existing Core workspaces for employee-specific promotion versions and reports. Local SQLite and simulation records remain separate. Coupons retain their task revisions and file archives. No schema migration is added.
+
 ## 平台字典元数据存储
 
 腾讯有数平台公共字典存为Core源码内版本化JSON，嵌入构建制品。完整文件SHA256及历史版本可回读，筛选不改变版本身份。首期维护经代码审核及部署，无运行时数据库写入或新增迁移；原品牌字段字典表及历史消费者保留。

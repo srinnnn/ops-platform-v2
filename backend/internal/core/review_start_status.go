@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -87,22 +88,31 @@ func (a *App) readReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	var ex Execution
-	if err := authorizationLookup(tx.Take(&ex, "id = ? AND employee_id = ? AND brand_id = ?", id, p.EmployeeID, bapeToolkitBrand).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
+	if err := authorizationLookup(tx.Take(&ex, "id = ? AND employee_id = ?", id, p.EmployeeID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return nil, err
 	}
 	task := mapString(ex.Envelope, "task_id")
-	if mapString(ex.Envelope, "application_id") != bapeToolkitApp || !a.supportsReviewStart(ex.BrandID, bapeToolkitApp) {
+	app := mapString(ex.Envelope, "application_id")
+	capability := chromeCapability(ex.BrandID, app)
+	if capability == "" || !a.registeredPilotScope(ex.BrandID, app) {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	g := reviewSessionGrant{EmployeeID: p.EmployeeID, TaskID: task, ExecutionID: id, BrandID: ex.BrandID, ApplicationID: bapeToolkitApp}
+	g := reviewSessionGrant{EmployeeID: p.EmployeeID, TaskID: task, ExecutionID: id, BrandID: ex.BrandID, ApplicationID: app}
 	if _, err := a.reviewSessionExecution(tx, g); err != nil {
 		return nil, err
+	}
+	if capability == chromeCouponScope {
+		row, ok := a.registeredPilotWorkspace(tx, ex.BrandID, app, task, p.EmployeeID)
+		var summary registeredPilotTask
+		if !ok || json.Unmarshal([]byte(row.Summary), &summary) != nil || summary.Operation != "coupon" {
+			return nil, fail("RESOURCE_NOT_FOUND", 404)
+		}
 	}
 	if r.URL.RawQuery != "" {
 		if err := requireBoundDeviceEmployee(tx, p); err != nil {
 			return nil, err
 		}
-		if err := a.checkChromeDispatch(tx, p.EmployeeID, ex.BrandID, bapeToolkitApp, task, id, nil); err != nil {
+		if err := a.checkChromeDispatch(tx, p.EmployeeID, ex.BrandID, app, task, id, nil); err != nil {
 			return nil, err
 		}
 		return a.readChromeAssignment(tx, r, g)
@@ -116,8 +126,8 @@ func (a *App) readReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		status = a.reviewStartStatus(tx, binding, ex)
 	}
 	out := map[string]any{"execution_id": id, "task_id": task, "start_status": status}
-	if status == "MANUAL" && a.checkChromeDispatch(tx, p.EmployeeID, ex.BrandID, bapeToolkitApp, task, id, nil) == nil {
-		out[chromeBapeScope] = true
+	if status == "MANUAL" && a.checkChromeDispatch(tx, p.EmployeeID, ex.BrandID, app, task, id, nil) == nil {
+		out[capability] = true
 	}
 	return reviewStartResponse(out), nil
 }

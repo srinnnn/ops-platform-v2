@@ -20,6 +20,13 @@ def require(value):
         raise InvalidStandard()
 
 
+def approved_coverage(scope):
+    # Only the exact shop activity identity carries prior brand approval
+    # across a merchant schedule change. Legacy snapshots keep all five fields.
+    identity = digest({k: scope[k] for k in ("rule_id", "name", "kind")})
+    return _REGISTER.get("identity:" + identity, _REGISTER.get(digest(scope), "UNCONFIRMED"))
+
+
 class MultiReview:
     def __init__(self, directory, seed):
         self.mode = seed["mode"]
@@ -28,10 +35,7 @@ class MultiReview:
         self.activities = {}
         owner = digest(getpass.getuser())
         for scope in seed["activities"]:
-            # Only the exact shop activity identity carries prior brand approval
-            # across a merchant schedule change. Legacy snapshots keep all five fields.
-            identity = digest({k: scope[k] for k in ("rule_id", "name", "kind")})
-            approved = _REGISTER.get("identity:" + identity, _REGISTER.get(digest(scope), "UNCONFIRMED"))
+            approved = approved_coverage(scope)
             activity = Activity(Path(directory).resolve(), self.mode, scope, owner, approved)
             require(scope["rule_id"] not in self.activities)
             self.activities[scope["rule_id"]] = activity
@@ -88,20 +92,24 @@ class MultiReview:
         return {"mode": self.mode, "record": record}
 
     def _review(self, item, row, body):
-        require(set(body) == {"scope", "packet", "listing", "evidence"})
-        scope, packet, listing = body["scope"], body["packet"], body["listing"]
-        require(all(scope[k] == item.scope[k] for k in ("rule_id", "name", "kind")))
-        require(all(type(listing[k]) is int and listing[k] > 0 for k in ("total", "pages")))
-        facts = inspect_capture(scope, packet, allow_partial=True)
-        brand = brand_counts(packet["selection"], body["evidence"]) if facts["selected_count"] else None
-        stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-        coverage = row["binding"]["coverage"] if row else item.approved
-        comparison = None
-        if row:
-            actual, *_ = _read(scope, packet, selection_errors=[])
-            comparison = compare_live_selection(row["content"], actual, stamp, coverage=coverage, brand_evidence=brand)
-            comparison["record"] = item.record(row)
-        summary = {k: brand[k] for k in ("rapido", "beanpole", "sport", "unknown", "verified")} if brand else None
-        return {**facts, "mode": self.mode, "coverage": coverage, "comparison": comparison,
-                "captured_at": stamp, "brand_evidence": summary,
-                "source": "MERCHANT_READ_ONLY" if self.mode == "LOCAL" else "SAMPLE_READ_ONLY"}
+        return review_capture(self.mode, item.scope, item.approved, row, body)
+
+
+def review_capture(mode, target, approved, row, body):
+    require(set(body) == {"scope", "packet", "listing", "evidence"})
+    scope, packet, listing = body["scope"], body["packet"], body["listing"]
+    require(all(scope[k] == target[k] for k in ("rule_id", "name", "kind")))
+    require(all(type(listing[k]) is int and listing[k] > 0 for k in ("total", "pages")))
+    facts = inspect_capture(scope, packet, allow_partial=True)
+    brand = brand_counts(packet["selection"], body["evidence"]) if facts["selected_count"] else None
+    stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    coverage = row["binding"]["coverage"] if row else approved
+    comparison = None
+    if row:
+        actual, *_ = _read(scope, packet, selection_errors=[])
+        comparison = compare_live_selection(row["content"], actual, stamp, coverage=coverage, brand_evidence=brand)
+        comparison["record"] = Activity.record(row)
+    summary = {k: brand[k] for k in ("rapido", "beanpole", "sport", "unknown", "verified")} if brand else None
+    return {**facts, "mode": mode, "coverage": coverage, "comparison": comparison,
+            "captured_at": stamp, "brand_evidence": summary,
+            "source": "MERCHANT_READ_ONLY" if mode in ("LOCAL", "PLATFORM") else "SAMPLE_READ_ONLY"}

@@ -12,9 +12,13 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 中台 V2.0 Functions / Ops Platform V2.0 Functions
 
+[RAPIDO 中台候选](docs/API_CONTRACT.md#rapido-platform)在已登记的 P4 试点服务提供常规促销标准与复查接口。优惠券接入本人浏览器采集，保留人工复核。未部署，商家后台只读。
+
+The enrolled P4 pilot serves RAPIDO standards and reviews. Coupon collection uses the designated browser and retains human review. This read-only merchant integration has not been deployed.
+
 正式镜像启动需显式配置。离线预检命令、试点范围和四域制品缺口见[正式镜像就绪报告](../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md)。 / The formal image requires explicit configuration. See the [readiness report](../docs/FUNCTIONS_PRODUCTION_IMAGE_READINESS.md) for offline preflight, pilot coverage and pending four-domain inputs.
 
-查看 [V2 本地验证与离线构建](docs/V2_LOCAL_VERIFICATION.md) 以验证各业务域、构建 P1/P4 组合或在获准环境显式启用 P3 只读预览。P3 共用入口默认关闭。下文保留源仓的业务开发历史。实际启用范围以 V2 接入及验收记录为准。
+查看 [V2 本地验证与离线构建](docs/V2_LOCAL_VERIFICATION.md) 以验证各业务域、构建 P1/P4 组合或在获准环境显式启用 P3 只读预览。原 P3 通用预览默认关闭。下文保留源仓的业务开发历史。实际启用范围以 V2 接入及验收记录为准。
 
 See [local verification and offline builds](docs/V2_LOCAL_VERIFICATION.md) for domain regressions, the combined P1/P4 build, and the default-disabled P3 preview. The source repository's development history follows.
 

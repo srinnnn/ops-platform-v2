@@ -51,6 +51,10 @@ export function readMerchantContext(brand, expectedOrigin) {
     if (ids.size === 1 && /^[1-9]\d{0,29}$/.test(id)) return identified(id);
     return shops.length || nodes('header,[role="banner"]').length ? page : wrong;
   }
+  if (brand === 'rapido' && origin === 'https://innoadmin.innourl.cn' && pathname === '/inno/promotion_rule.php') {
+    const subjects = nodes('.login_brand');
+    return !search && !hash && subjects.length === 1 && subjects[0].innerText.trim() === '三星法绅' ? page : wrong;
+  }
   if (brand === 'rapido' && origin === 'https://innoadmin.innourl.cn' && pathname === '/inno/bonus.php') {
     const query = new URLSearchParams(search);
     const actions = query.getAll('act');

@@ -22,7 +22,7 @@ Portal 仅在同源 Core 请求同时返回 503、`X-Ops-Maintenance: 1` 及 JSO
 
 三品牌创建弹窗保留任务名称、立即/定时和提醒，先完成原资料准备，再经原同任务 `dispatch` 或 `schedule {due_at}` 接口取得真实执行编号，沿已有名称和提醒接口分别核回执；结果未知不另建任务。仅同员工、品牌、应用、任务、标准和排期的服务端 `NOT_APPLIED` 事实允许恢复原提交；若服务明确 `NOT_SUBMITTED` 且尚未记录任何排期时间，则继续原本地记录的时间，不伪造服务端排期。已有任一服务端排期时间时仍需两处时间与原选择一致；HTTP 403、缺少防伪信息或本地错误本身均不证明未执行。
 
-员工机仅采集、下载及上传；三品牌解析、映射、核价、汇总和结论均由Functions执行。Columbia历史五类保留原表预览与人工确认，web保留明确年份，coupon保留款号范围预览。Rapido上架后依据表沿原流程任选四类中的至少一份，保留人工跟随0/1映射；未确认0不补默认含义。原插件与设备派发闭环尚待整体验收，现有手动JSON入口不能作为新版交付。
+员工机仅采集、下载及上传。三品牌解析、映射、核价、汇总和结论均由 Functions 执行。Columbia 历史五类保留原表预览与人工确认，web 保留明确年份，coupon 保留款号范围预览。Rapido 上架后依据表沿原流程任选四类中的至少一份，保留人工跟随 0/1 映射。未确认 0 不补默认含义。[RAPIDO 浏览器优惠券候选](#rapido-platform)按本人原单回传，无需手工提交采集 JSON。实店派发和复核仍待验收。
 
 任务结果显示服务端results/records及原判断依据、规则和映射记录，券timeReview只展示服务端快照。上架前后人工“已处理／特殊要求”绑定标准/结果摘要及expected_revision，保存成功读回后才更新，不改变原结论。上架前有冻结original三列表的未算任务可选调用generate-products，须同时具备execute与file.download，服务端同样校验；预览/下载只使用服务端生成字节，使用表沿同任务captures提交，原人工加工表路径保留。Columbia停止采集沿原检查点保留部分记录，同任务继续，不把停止当完整上传或关闭证明。
 
@@ -243,9 +243,20 @@ Portal 以当前员工在对应品牌、应用上的操作权限显示入口。�
 安踏精确货号查询使用 POST /workbench/p2/api/vector/search?brand=ANTA。构建时 VITE_P2_ANTA_BRAND_ID、VITE_P2_ANTA_APPLICATION_ID、VITE_P2_ANTA_SEARCH_ACTION 必须与目标环境的实际登记匹配。配置工作台通过 /api/p3/v1/brands/{brand_id} 调用 bape-price-previews 或 anf-hco-sort-previews。两类调用均依赖同源网关及服务端授权。合成样表入口仅在 VITE_WORKSTATION_SAMPLES=true 的本机验收构建启用。
 本机节点 4 服务通过 GET /api/workstation/automation 返回当前员工的 plans、templates、reminders。POST 接受 schedule、approve、cancel、saveTemplate、deleteTemplate 和管理员 publishTemplate。请求携带同源 CSRF，schedule 以 requestId 避免重复创建，批次内每个货号保有独立编号、状态和回执。执行时复核品牌、应用和操作范围。该路由当前只由本机验收服务提供。
 
-RAPIDO 配置工作台在应用 `p3-rapido-promotion` 已启用且有 `view` 权限时，通过同源 POST `/api/p3/v1/brands/{brand_id}/rapido-promotion-previews` 请求常规促销草稿。提交的档期使用北京时间并精确到秒。仅在品牌、应用、规则、商品、草稿状态与本次请求相符且无写入时展示。详见 [P3 契约](../../functions/p3/docs/API_CONTRACT.md)。刷新授权后只允许恢复同一工作范围的输入，不沿用旧预览。
+RAPIDO 原只读预览模式在应用 `p3-rapido-promotion` 已启用且有 `view` 权限时，通过同源 POST `/api/p3/v1/brands/{brand_id}/rapido-promotion-previews` 请求常规促销草稿。提交的档期使用北京时间并精确到秒。仅在品牌、应用、规则、商品、草稿状态与本次请求相符且无写入时展示。详见 [P3 契约](../../functions/p3/docs/API_CONTRACT.md)。刷新授权后只允许恢复同一工作范围的输入，不沿用旧预览。
 
 本地工作台通过 `WORKSTATION_RAPIDO_CORE_FIXTURE` 接入测试程序后，仅在 `127.0.0.1` 且对应应用已启用、标记 `promotion_simulation=true` 并具有 `view` 和 `execute` 时显示模拟操作。P3 预览后确认版本，分别显示版本确认和模拟配置读回结果。P4 的 `p4-rapido-review` 按 `promotion={activity_id}/{version}` 定位本人的确认记录，从列表取回摘要。打开详情只读取标准和已有记录，点击“重新取数并复查”才发起新比对。请求与响应见[本地模拟接口](../../functions/p3/docs/API_CONTRACT.md#rapido-simulation)。
+
+<a id="rapido-platform"></a>
+### RAPIDO 中台工作台（源码候选，未部署）
+
+沿用员工工作站的配置工作台与复查工作台。按品牌查询的应用目录须返回 `promotion_platform:true`，应用启用且本人有 `view`，与下方本机标记互斥。更新活动列表、创建预览、确认版本、重新取数复查分别核对相应应用的 `execute`。切换员工、场次或授权后不复用旧预览或迟到的响应。
+
+按[中台接口](../../functions/docs/API_CONTRACT.md#rapido-platform)提交当前员工编号。打开时先读本人已保存的场次，P3 回读当前版本，P4 回读历史报告。更新活动列表和发起复查时，收到 202 后仅将读取任务编号和员工编号通知插件，依据原任务的服务端状态更新页面。员工插件仅在指定上海 SIT 来源的 RAPIDO 工作台接收请求。中断后先查询原记录，换版冲突需重新取数。
+
+P3 使用[本场模板或手工输入](../../functions/p3/docs/API_CONTRACT.md#rapido-platform)预览，确认前核对范围和档位。P4 只读历史时不触发新比对。完成取数仍须查看报告中的差异及待核原因。
+
+优惠券立即任务另在原创建入口选择本人就绪的 Chrome。逐单授权后按执行编号、设备绑定及代次查回原授权。结果不明时只核对原单。归档未确认时在原任务调用 `POST /api/p4/v1/tasks/{task_id}/coupon-archive/retry`。优惠券逐项人工复核及最新归档确认后才可结束。原员工机、定时任务与其他品牌路径保留。
 
 <a id="rapido-standard"></a>
 ### RAPIDO 本机标准文件与自动比对

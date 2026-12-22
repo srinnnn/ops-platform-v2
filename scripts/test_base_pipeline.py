@@ -40,6 +40,15 @@ class BasePipelineContractTests(unittest.TestCase):
         self.assertIn('if [[ "$scope" == --legacy ]]; then',script)
         self.assertIn('node --test frontend/modules/p2-image/tests/test_core_csrf.cjs',script)
 
+    def test_portal_build_includes_public_assets_in_both_local_contexts(self):
+        staging = (ROOT / 'scripts/base-system.sh').read_text(encoding='utf-8')
+        dockerfile = (ROOT / 'frontend/Dockerfile.local').read_text(encoding='utf-8')
+        allowed = (ROOT / 'frontend/Dockerfile.local.dockerignore').read_text(encoding='utf-8').splitlines()
+        self.assertIn('git archive HEAD:frontend/frontend public | tar -x -C "$run/portal/frontend"', staging)
+        self.assertIn('!frontend/public/', allowed)
+        self.assertIn('!frontend/public/**', allowed)
+        self.assertLess(dockerfile.index('COPY frontend/public ./public'), dockerfile.index('pnpm build'))
+
     def test_independent_system_smoke_stays_isolated(self):
         script=(ROOT/'scripts/base-system.sh').read_text(encoding='utf-8')
         for fragment in ('--network none', '--network "container:$core"', 'ops.base.run=$id',

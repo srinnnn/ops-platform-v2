@@ -172,7 +172,10 @@ function fixture(options={}){
       actions.push(args[1]);
       pageCalls.push([args[0],args[1],args[2]?.page]);
       const realm={location:{href:sites[i]},AbortSignal,args,...(i?{fetch,URLSearchParams}:{g_app:{_models:models}})};
+      const interrupted=i===1&&args[1]===options.stopAt;
+      if(interrupted)realm.fetch=options.reply;
       const result=await runInNewContext('('+func.toString()+')(...args)',realm);
+      if(interrupted)options.pageReply=structuredClone(result);
       if(options.race&&args[1]==='identity'){
         if(!i){
           await new Promise(resolve=>realTimeout(resolve,5));
@@ -291,6 +294,63 @@ test('商家即使返回成功，仍遵守更长的等待指令',async()=>{
   const options={waitSearch:true},f=fixture(options),start=Date.now();
   await assert.rejects(f.run(),e=>e.code==='LIMIT'&&e.retryAt>=start+120000);
   assert.equal(options.searches.length,1);
+});
+
+for(const stage of ['products','details']){
+  const marker='private-response-text';
+  const timeout=()=>{throw Object.assign(Error(marker),{name:'TimeoutError'});};
+  const incomplete=stage==='products'?
+    {ret:0,success:true,productList:[{productId:1,title:marker,status:5}]}:{code:0,skus:[{status:5}]};
+  for(const [label,code,issue,{status=200,wait=false,fail,json}={}] of [
+    ['401 带等待期限','LOGIN','AUTH',{status:401,wait:true}],
+    ['401 无效等待头','LOGIN','AUTH',{status:401}],
+    ['403','ACCESS','FORBIDDEN',{status:403,wait:true}],
+    ['429','LIMIT','RATE',{status:429,wait:true}],
+    ['503','ACCESS','SERVICE',{status:503,wait:true}],
+    ['404','ACCESS','HTTP',{status:404}],
+    ['非 JSON','ACCESS','FORMAT',{json:()=>{throw SyntaxError(marker);}}],
+    ['缺业务状态','ACCESS','FORMAT'],
+    ['业务拒绝','ACCESS','BUSINESS',{json:()=>({ret:1,code:1,message:marker}),wait:true}],
+    ['断网','ACCESS','NETWORK',{fail:()=>{throw TypeError(marker);}}],
+    ['请求超时','ACCESS','TIMEOUT',{fail:timeout}],
+    ['读响应超时','ACCESS','TIMEOUT',{json:timeout}],
+    ['读响应时断网','ACCESS','NETWORK',{json:()=>{throw TypeError(marker);},wait:true}],
+    ['读响应时中断','ACCESS','NETWORK',{json:()=>{throw Object.assign(Error(marker),{name:'AbortError'});}}],
+    ['缺少规格字段','INVALID',undefined,{json:()=>incomplete}]
+  ])test('微信'+(stage==='products'?'商品列表':'规格详情')+'遇到'+label+'即停止，只返回分类和等待期限',async()=>{
+    const deadline=new Date(Date.now()+300000).toUTCString();
+    const retryAt=wait?Date.parse(deadline):null;
+    let requests=0,reads=0;
+    const options={stopAt:stage,wechatCount:2,reply:async()=>{
+      requests++;
+      if(fail)fail();
+      return {status,ok:status===200,statusText:marker,headers:{get:key=>key==='Retry-After'&&wait?deadline:marker},
+        json:async()=>{reads++;return json?json():{message:marker};}};
+    }};
+    const f=fixture(options);
+    await assert.rejects(f.run(),error=>{
+      assert.equal(error.message,code);
+      assert.equal(error.cause,undefined);
+      assert.deepEqual(JSON.parse(JSON.stringify(error)),{
+        code,channel:'wechat_shop',tabId:1,documentId:'doc1',retryAt,stage,...(issue?{issue}:{})
+      });
+      return true;
+    });
+    assert.deepEqual(options.pageReply,issue?{error:code,issue,retryAt}:{error:code});
+    assert.equal(requests,1);
+    assert.equal(reads,!fail&&status===200?1:0);
+    assert.deepEqual(f.pageCalls.filter(([ch])=>ch==='wechat_shop').map(([,a])=>a),
+      stage==='products'?['identity','products']:['identity','products','details']);
+    assert.deepEqual(f.closed,f.opened);
+  });
+}
+
+test('读取成功后再发现缺页、变价或规格不足，仍保留原查询步骤',async()=>{
+  for(const [option,stage] of [[{wechatCount:21,wxShort:true},'products'],[{wxChangedPrice:true},'products'],
+    [{stale:true},'details'],[{incomplete:true},'details'],[{changedSku:true},'products']]){
+    const f=fixture(option);
+    await assert.rejects(f.run(),e=>e.code==='INVALID'&&e.channel==='wechat_shop'&&e.stage===stage&&!e.issue);
+  }
 });
 
 test('未限定编码、重复、越界及无效页码不得发出商家请求',async()=>{

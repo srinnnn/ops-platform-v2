@@ -30,13 +30,30 @@ const byId = id => document.getElementById(id);
 const dialog = document.querySelector('dialog');
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未确认';
 let busy = false, mode, handle, pending, confirmation, generation=0;
+function shopPause(view){
+  const step=view.shopStage==='products'?'批量搜索商品':view.shopStage==='details'?'读取规格售价':null;
+  if(!step)return;
+  const notices={
+    FORBIDDEN:'平台拒绝了这次读取。请先核实读取权限，勿反复刷新或扫码。',
+    AUTH:'未能确认登录状态。请在原浏览器核对微信小店的登录信息。',
+    RATE:'平台要求等待。请勿反复刷新或扫码，系统会遵守平台的等待时间。',
+    SERVICE:'平台服务暂时异常。请保留原任务，等服务恢复后再核对。',
+    HTTP:'平台未正常返回结果。请保留原任务，核对商家后台的提示。',
+    TIMEOUT:'等待平台响应超时。请检查网络连接并保留原任务。',
+    NETWORK:'未能完整收到平台响应。请检查网络连接并保留原任务。',
+    FORMAT:'返回的资料格式无法识别。请保留原任务并联系管理员。',
+    BUSINESS:'平台未确认查询成功。请保留原任务，核对商家后台的提示。'
+  };
+  const notice=Object.hasOwn(notices,view.shopIssue)?notices[view.shopIssue]:'商品资料不完整。请在原任务中核对。';
+  return '微信小店'+step+'时，核价已暂停。'+notice;
+}
 function show(view,changed=false) {
   if (changed || mode!==undefined && (handle!==view.handle ||
       (mode!==view.mode && ['clearing','revoking','denied','upgrade'].includes(view.mode)))) {
     window.dispatchEvent(new window.Event('workstation-device-changed'));
   }
   [byId('title').textContent, byId('detail').textContent] = copy[view.state];
-  const phase = (view.rituals && ({
+  const phase = (view.rituals && shopPause(view)) || (view.rituals && ({
     redeem:'正在核对本次新品核价授权。',catalog:'正在核对小程序和微信小店的商品及规格。',
     limited:'微信小店已限制请求，核价暂停。请勿反复刷新或扫码。平台允许后再打开原店商品列表，系统会核实等待时间。',
     oversized:'微信小店本次核价超出可用时限，已暂停。请联系管理员核对商品范围，不要重复提交。',

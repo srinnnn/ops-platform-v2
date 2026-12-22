@@ -375,3 +375,21 @@ test('扩展选项解除登记仍要求本人确认，取消不发送，确认�
   await settled();
   assert.deepEqual(state.messages.slice(1),[{action:'revoke',handle:'device-1'}]);
 });
+
+test('Rituals 在原提示区区分搜索和规格售价，避免误导运营或显示响应原文',async t=>{
+  const {get,state}=await openPage(t);
+  for(const [shopStage,label] of [['products','批量搜索商品'],['details','读取规格售价']]){
+    for(const [shopIssue,notice] of Object.entries({
+      FORBIDDEN:'平台拒绝了这次读取',AUTH:'登录状态',RATE:'平台要求等待',NETWORK:'未能完整收到平台响应',
+      TIMEOUT:'超时',FORMAT:'格式无法识别',SERVICE:'平台服务暂时异常',HTTP:'未正常返回结果',
+      BUSINESS:'未确认查询成功',DO_NOT_STORE:'资料不完整'})){
+      Object.assign(state.view,{coupon:'access',shopIssue,shopStage,rituals:true});
+      state.tick();await settled();
+      const text=get('detail').textContent;
+      assert.ok(text.includes(label)&&text.includes(notice)&&text.includes('核价已暂停'),text);
+      assert.doesNotMatch(text,/DO_NOT_STORE|HTTP|403|429|核价已完成/);
+      if(shopIssue!=='AUTH')assert.doesNotMatch(text,/重新登录|登录失效/);
+      assert.ok(get('login').hidden);
+    }
+  }
+});

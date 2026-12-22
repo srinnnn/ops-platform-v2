@@ -44,10 +44,12 @@ async function bind(browser,channel,expected,guard,tick,windowFor,cleanup){
   let delay=minGap;
   // A browser window shares its merchant login. Never probe alternative shops.
   for(const tab of channel===wechat?tabs.slice(0,1):tabs){
-    let documentId;
+    let documentId,lastQuery;
     const account=channel===wechat?accountReader(browser,tab):null;
     if(account)cleanup.push(account.close);
-    const stop=(code,retryAt=null)=>{throw Object.assign(Error(code),{code,channel,tabId:tab.id,documentId,retryAt});};
+    const stop=(code,retryAt=null,stage=code==='INVALID'?lastQuery:undefined,issue)=>{
+      throw Object.assign(Error(code),{code,channel,tabId:tab.id,documentId,retryAt,stage,issue});
+    };
     const confirmProduct=async()=>{
       if(!await account.pinned(documentId))stop('SHOP');
     };
@@ -76,6 +78,7 @@ async function bind(browser,channel,expected,guard,tick,windowFor,cleanup){
         await confirmAccount(false);
         await permit();
       }
+      if(account)lastQuery=action==='identity'?undefined:action;
       const target={tabId:tab.id,...(documentId?{documentIds:[documentId]}:{frameIds:[0]})};
       let frames;
       const started=performance.now();
@@ -95,9 +98,9 @@ async function bind(browser,channel,expected,guard,tick,windowFor,cleanup){
         reply=await confirmAccount(fresh);
         await confirmProduct();
       }
-      if(reply.error==='LIMIT'||reply.error==='ACCESS')stop(reply.error,reply.retryAt);
       const {data,error}=reply;
-      if(account&&(error==='SHOP'||error==='LOGIN'))stop(error);
+      if(error==='LIMIT'||error==='ACCESS'||(account&&['SHOP','LOGIN','INVALID'].includes(error)))
+        stop(error,reply.retryAt,action,reply.issue);
       if(channel===wechat){
         delay=Math.min(maxGap,minGap+Math.ceil(Math.max(0,performance.now()-started)));
         windowFor(stop);
@@ -375,7 +378,7 @@ export async function readRituals({browser,task,checkpoint,signal}){
     pending=await together(channels.map(async(channel,i)=>{
       try{return await collect(channel,sources[i],codes);}
       catch(error){
-        if(channel===wechat&&error.code==='INVALID'&&!interrupted)sources[i].stop('INVALID');
+        if(channel===wechat&&error.code==='INVALID'&&!error.channel&&!interrupted)sources[i].stop('INVALID');
         throw error;
       }
     }));

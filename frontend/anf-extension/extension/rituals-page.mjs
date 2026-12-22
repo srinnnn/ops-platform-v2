@@ -32,23 +32,36 @@ export async function ritualsPage(channel, action, args) {
     check(String(result.statusCode)==='100010');
     return result.data;
   }
+  // Only return a fixed category, never an exception, URL, response body or header text.
+  let interruption;
+  function pauseWechat(error,issue,retryAt=null){
+    interruption={error,issue,retryAt};
+    throw Error(error);
+  }
   async function wechat(path,body,query=''){
+    const deadline=AbortSignal.timeout(20000);
+    const interrupted=error=>deadline.aborted||error?.name==='TimeoutError'?'TIMEOUT':'NETWORK';
     const reply=await fetch('/shop-faas/'+path+'?token=&lang=zh_CN'+query,{
       method:body?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',
-      signal:AbortSignal.timeout(20000),
+      signal:deadline,
       ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
-    });
+    }).catch(error=>pauseWechat('ACCESS',interrupted(error)));
     const header=reply.headers?.get('Retry-After')?.trim()||'';
     const until=/^\d+$/.test(header)?Date.now()+Number(header)*1000:Date.parse(header);
-    const pause=()=>{throw Object.assign(Error(reply.status===429?'LIMIT':'ACCESS'),
-      {retryAt:Number.isFinite(until)?until:null});};
-    if(reply.status===401&&!header)login();
-    if(!reply.ok)pause();
+    const retryAt=Number.isFinite(until)&&until>Date.now()?until:null;
+    if(reply.status===401)pauseWechat('LOGIN','AUTH',retryAt);
+    if(reply.status===403)pauseWechat('ACCESS','FORBIDDEN',retryAt);
+    if(reply.status===429)pauseWechat('LIMIT','RATE',retryAt);
+    if(!reply.ok)pauseWechat('ACCESS',reply.status>=500?'SERVICE':'HTTP',retryAt);
     // A nominal HTTP success is not permission to repeat a failed business request.
     let result;
-    try{result=await reply.json();}catch{pause();}
-    if(action==='products'?result?.ret!==0||result.success!==true:result?.code!==0)pause();
-    if(until>Date.now())throw Object.assign(Error('LIMIT'),{retryAt:until});
+    try{result=await reply.json();}
+    catch(error){pauseWechat('ACCESS',error?.name==='SyntaxError'?'FORMAT':interrupted(error),retryAt);}
+    const code=action==='products'?result?.ret:result?.code;
+    if(typeof code!=='number'||(action==='products'&&code===0&&typeof result.success!=='boolean'))
+      pauseWechat('ACCESS','FORMAT',retryAt);
+    if(code!==0||(action==='products'&&!result.success))pauseWechat('ACCESS','BUSINESS',retryAt);
+    if(retryAt)pauseWechat('LIMIT','RATE',retryAt);
     return result;
   }
   async function query(){
@@ -103,6 +116,8 @@ export async function ritualsPage(channel, action, args) {
     if(!current())login();
     return {data};
   }catch(error){
+    if(interruption)return interruption;
+    if(!mini&&error instanceof TypeError)return {error:'INVALID'};
     if(error?.message==='LIMIT')return {error:'LIMIT',retryAt:error.retryAt};
     if(error?.message==='ACCESS')return {error:'ACCESS',retryAt:error.retryAt??null};
     return {error:error?.message==='SHOP'?'SHOP':error?.message==='LOGIN'||error?.name==='AbortError'||

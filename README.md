@@ -15,7 +15,7 @@
 | 范围 | 最新记录 |
 | --- | --- |
 | Windows 员工机 | [复查启动与收尾候选](docs/CHANGELOG.md)待上海 SIT 原机验收。 [源码版本](employee-agent/version.py)与负责人确认的安装包均为 **0.3.1**。Portal 主线下载清单及构建校验仍锁定 0.3.0，实际在用版本需独立核实 |
-| Rituals 新品核价 | [插件 0.2.8 候选](frontend/anf-extension/README.md)。确认 PDF 标准后，插件核对微信小店 ID 后按商家编码批量搜索，小程序沿用原查询，中台核价归档。保留员工机。未发布，实店权限及完整性待核实 |
+| Rituals 新品核价 | [插件 0.2.9 候选](frontend/anf-extension/README.md)。确认 PDF 标准后，插件核对微信小店 ID 后按商家编码批量搜索，小程序沿用原查询，中台核价归档。保留员工机。未发布，实店权限及完整性待核实 |
 | 功能开发 | 员工授权与监控交互、AF/HCO 指定电脑执行和定时提醒已合入。各模块发布和验收见[进度清单](docs/ADMIN-COVERAGE.md#progress) |
 | 数据与日志 | [缺口及优先级](docs/ADMIN-COVERAGE.md#gaps)区分代码缺口与现场待核。基础阶段 24/24 仅为历史里程碑 |
 

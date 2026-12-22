@@ -444,6 +444,22 @@ test('停收未确认跨重启保留，核实前不继续接单',async()=>{
   assert.equal((await f.store.load()).binding.employee_id,'synthetic-owner');
 });
 
+test('小店的暂停记录只向当前使用者显示核价步骤及错误分类',async()=>{
+  const f=setup(0,undefined,async()=>{});
+  await f.start();
+  const record=await f.store.load();
+  const deniedPage={channel:'wechat_shop',reason:'ACCESS',issue:'FORBIDDEN',stage:'products',documentId:'private-doc',tabId:1234};
+  const job={rituals:true,phase:'login',task_id:'task-12345678',deniedPage};
+  await f.store.save({...record,ritualsJob:job});
+  const view=await f.run('view');
+  assert.equal(view.shopStage,'products');assert.equal(view.shopIssue,'FORBIDDEN');
+  assert.equal(view.rituals,true);assert.equal(view.coupon,'access');
+  assert.doesNotMatch(JSON.stringify(view),/private-doc|tabId/);
+  await f.store.save({...record,mode:'paused',ritualsJob:job});
+  const paused=await f.run('view');
+  assert.equal(paused.shopIssue,undefined);assert.equal(paused.shopStage,undefined);
+});
+
 test('升级后不冒充旧版心跳或接单，保留原登记并可核实解除',async()=>{
   const f=setup(0,undefined,async()=>{});
   await f.start();

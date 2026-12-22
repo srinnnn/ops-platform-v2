@@ -120,7 +120,11 @@ export function connection({ coupon, enableBape=false, enableRituals=false, forg
       const job=(last?.failed&&record?.[last.failed]) ?? tasks.find(item=>item.phase==='login') ??
         tasks.find(item=>item.phase==='review') ?? tasks.find(item=>item.task_id) ?? tasks[0];
       const denied=record?.rapidoDenied||record?.bapeDenied||record?.ritualsDenied;
+      const stopped=record?.mode==='active'&&job?.rituals&&job.deniedPage?.channel==='wechat_shop'
+        ? job.deniedPage : null;
       return { state,
+      ...(['products','details'].includes(stopped?.stage)
+        ? {shopStage:stopped.stage,shopIssue:stopped.issue} : {}),
       // Portal identifies a registration by binding_id. Resource IDs are distinct.
       deviceTail:(registration.exec(record?.binding?.device_bearer) ??
         legacy.exec(record?.binding?.device_bearer))?.[1].slice(-6),

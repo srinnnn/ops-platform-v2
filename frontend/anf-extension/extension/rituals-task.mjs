@@ -28,10 +28,13 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
   const update=async patch=>{await save(patch);job={...job,...patch};};
   const revision=()=>job.runningRevision??1;
   const get=async (suffix,headers)=>{await checkpoint();return p4(path+suffix,undefined,headers);};
-  const pause=async()=>{
+  const pause=async deniedPage=>{
+    // Save the refusal and any wait period before a simultaneous cancellation
+    // or interrupted heartbeat can prevent the waiting receipt.
+    if(deniedPage)await update({deniedPage,phase:job.phase==='login'?'login':'waiting'});
     await checkpoint();
     if(job.phase==='login')return;
-    await update({phase:'waiting'});
+    if(job.phase!=='waiting')await update({phase:'waiting'});
     await event('WAITING_FOR_USER',revision()+1);
     await update({phase:'login',waitingRevision:revision()+1});
   };
@@ -110,16 +113,22 @@ export async function ritualsTask({browser,job,owner,execution,lease,checkpoint,
       check(hash(receipt.result_sha256)&&typeof receipt.complete==='boolean');
       await update({phase:'review',result:receipt.result_sha256,complete:receipt.complete});
     }catch(error){
-      signal.throwIfAborted();
+      if(!holdRitualsPage(error))signal.throwIfAborted();
       if(job.phase==='catalog'&&job.capture&&error.ritualsRecovery==='REVIEW_ALREADY_STARTED')
         return update({phase:'upload',closed:true});
       if(!['catalog','login'].includes(job.phase))throw error;
       if(holdRitualsPage(error)){
-        const hold=({tabId,documentId,channel,code,retryAt})=>{
+        const hold=({tabId,documentId,channel,code,retryAt,stage,issue})=>{
           check(Number.isInteger(tabId)&&documentId&&['mini_program','wechat_shop'].includes(channel));
-          return {tabId,documentId,channel,reason:code,retryAt:Number.isFinite(retryAt)?retryAt:null};
+          const page={tabId,documentId,channel,reason:code,retryAt:Number.isFinite(retryAt)?retryAt:null};
+          if(channel==='wechat_shop'&&['products','details'].includes(stage)){
+            page.stage=stage;
+            if(['AUTH','FORBIDDEN','RATE','SERVICE','HTTP','TIMEOUT','NETWORK','FORMAT','BUSINESS'].includes(issue))
+              page.issue=issue;
+          }
+          return page;
         };
-        await update({deniedPage:{...hold(error),otherPage:error.otherPage?hold(error.otherPage):null}});
+        return pause({...hold(error),otherPage:error.otherPage?hold(error.otherPage):null});
       }else if(!['LOGIN','SHOP','PERMISSION'].includes(error.code))throw error;
       return pause();
     }finally{await source?.dispose();}

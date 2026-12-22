@@ -93,9 +93,11 @@ function scenario(options={}){
   };
   async function readRituals(){
     assert.ok(!options.revoked);
+    if(options.interrupt)options.controller.abort();
     if(options.limited)throw Object.assign(Error(),{code:'LIMIT',channel:'wechat_shop',tabId:17,
       documentId:options.documentId,retryAt:Date.now()+120000});
     if(options.forbidden)throw Object.assign(Error(),{code:options.issue??'ACCESS',channel:'wechat_shop',tabId:17,documentId:options.documentId,
+      stage:options.stage,issue:options.kind,retryAt:options.retryAt,raw:'DO_NOT_STORE',
       otherPage:options.mallPage?{code:'ACCESS',channel:'mini_program',tabId:18,documentId:options.mallPage}:null});
     if(options.login)throw Object.assign(Error(),{code:'LOGIN'});
     const captures=[{channel:'mini_program',n:plans.length},{channel:'wechat_shop',n:plans.length}];
@@ -106,7 +108,7 @@ function scenario(options={}){
       }};
   }
   const step=()=>couponStep({browser,request,job:saved,binding,persist:async v=>{saved=structuredClone(v);},
-    signal:new AbortController().signal,now:()=>clock,onlyBrand:'rituals',bearer:'desk',readRituals});
+    signal:(options.controller??new AbortController()).signal,now:()=>clock,onlyBrand:'rituals',bearer:'desk',readRituals});
   return {step,events,calls,plans,posts,tick:()=>{clock+=30000;},expire:()=>{clock+=700000;},saved:()=>saved};
 }
 
@@ -121,6 +123,41 @@ for(const reloadAt of ['catalog','upload'])test('原商品页在发送前变化�
   assert.equal(s.calls.filter(c=>c==='input').length,1);
   options.documentId='reopened';options.reloadAt=null;
   assert.equal(await s.step(),'completed');assert.equal(s.posts.length,1);
+});
+for(const kind of ['FORBIDDEN','SERVICE','AUTH','NETWORK','BUSINESS','FORMAT','TIMEOUT','HTTP'])test('仅在原任务保留查询步骤和受限类别 '+kind,async()=>{
+  const options={documentId:'original',forbidden:true,stage:'details',kind,issue:kind==='AUTH'?'LOGIN':'ACCESS',retryAt:Date.now()+60000};
+  const s=scenario(options);
+  await s.step();
+  assert.deepEqual(s.saved().deniedPage,{stage:'details',issue:kind,channel:'wechat_shop',reason:options.issue,tabId:17,
+    documentId:'original',retryAt:options.retryAt,otherPage:null});
+  options.documentId='other';await s.step();
+  assert.equal(s.calls.filter(c=>c==='input').length,1);
+  assert.deepEqual(s.events,['RUNNING','WAITING_FOR_USER']);
+  assert.equal(s.posts.length,0);
+});
+test('未批准的错误内容和操作名称不会进入任务记录',async()=>{
+  for(const stage of ['products','DO_NOT_STORE']){
+    const s=scenario({documentId:'original',forbidden:true,stage,kind:'DO_NOT_STORE'});
+    await s.step();
+    assert.doesNotMatch(JSON.stringify(s.saved()),/DO_NOT_STORE/);
+    assert.equal(s.saved().deniedPage.issue,undefined);
+  }
+});
+for(const limited of [false,true])test('用户暂停与平台拒绝同时到达，恢复后保留等待时间且不再次读取 '+limited,async()=>{
+  const o={documentId:'original',limited,forbidden:!limited,stage:'products',kind:'FORBIDDEN',
+    controller:new AbortController(),interrupt:true,retryAt:Date.now()+60000};
+  const s=scenario(o);
+  await assert.rejects(s.step(),e=>e.name==='AbortError');
+  assert.equal(s.saved().phase,'waiting');
+  assert.equal(s.saved().deniedPage.reason,limited?'LIMIT':'ACCESS');
+  assert.ok(s.saved().deniedPage.retryAt>Date.now());
+  assert.deepEqual(s.events,['RUNNING']);
+  o.documentId='other';o.interrupt=false;o.controller=new AbortController();
+  await s.step();await s.step();
+  assert.equal(s.saved().phase,'login');
+  assert.equal(s.calls.filter(c=>c==='input').length,1);
+  assert.deepEqual(s.events,['RUNNING','WAITING_FOR_USER']);
+  assert.equal(s.posts.length,0);
 });
 test('Rituals 独立领取并按服务器核价结果签收，有价差也关闭执行',async()=>{
   const s=scenario();assert.equal(await s.step(),'completed');

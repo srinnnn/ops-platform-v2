@@ -152,6 +152,10 @@ func TestRegisteredP4UnapprovedProofWaitsWithoutWrites(t *testing.T) {
 
 func (f p4RegisteredFixture) prepareOriginal(t *testing.T, task string) {
 	t.Helper()
+	f.prepareOriginalSource(t, task, f.source(task))
+}
+func (f p4RegisteredFixture) prepareOriginalSource(t *testing.T, task string, original createWorkspaceRequest) {
+	t.Helper()
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: task}
 	intent := map[string]any{"module_id": "P4", "brand_id": f.brand, "application_id": f.app, "task_id": task, "employee_id": "user"}
 	f.send(t, "POST", "/service-task-intents", "", f.workload, intent, 200)
@@ -162,7 +166,6 @@ func (f p4RegisteredFixture) prepareOriginal(t *testing.T, task string) {
 	file := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/"+operation, credential, strings.NewReader(task), map[string]string{
 		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + name, "X-File-Role": "original", "X-File-SHA256": textHash(task), "X-File-Size": strconv.Itoa(len(task)),
 	}, 201)
-	original := f.source(task)
 	var payload, summary map[string]any
 	if err := json.Unmarshal(original.Payload, &payload); err != nil {
 		t.Fatal(err)
@@ -269,7 +272,7 @@ func (f p4RegisteredFixture) claimReview(t *testing.T, task, eid string) (string
 	return token, resource, assignment
 }
 
-func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, resource, token string, assignment map[string]any) map[string]any {
+func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, resource, token string, assignment map[string]any, beforeReceipt ...func(map[string]any, string)) map[string]any {
 	t.Helper()
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: task}
 	serviceToken := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
@@ -301,6 +304,9 @@ func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, r
 	wrong := copyMap(proof)
 	wrong["output_sha256"] = textHash("other-output")
 	f.send(t, "POST", "/service-review-closures/"+task, "", serviceToken, wrong, 409)
+	for _, prepare := range beforeReceipt {
+		prepare(proof, serviceToken)
+	}
 	ack := f.send(t, "POST", "/service-review-closures/"+task, "", serviceToken, proof, 200)
 	if ack["task_id"] != task || ack["execution_id"] != eid || ack["proof_sha256"] != proof["proof_sha256"] {
 		t.Fatal("closure acknowledgement changed binding")

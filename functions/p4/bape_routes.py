@@ -9,6 +9,7 @@ from fastapi import Form, Header, HTTPException, Request, UploadFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
+from . import chrome_bape
 from .bape_pilot import validate_parameters
 from .file_archive import MAX_FILE_BYTES
 
@@ -41,6 +42,24 @@ def inspect_source_bytes(content, *, max_bytes=MAX_FILE_BYTES, max_expanded_byte
     except (BadZipFile, ValueError, KeyError, OSError, InvalidFileException, ParseError):
         raise HTTPException(422, "BAPE_INVALID_WORKBOOK") from None
     return book
+
+
+def validate_workbook_mapping(book, mapping):
+    if mapping["sheet"] not in book.sheetnames:
+        raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
+    sheet = book[mapping["sheet"]]
+    sheet.reset_dimensions()
+    header = next(
+        sheet.iter_rows(
+            min_row=mapping["header_row"], max_row=mapping["header_row"], values_only=True
+        ),
+        (),
+    )
+    columns = [mapping["code_column"], mapping["price_column"]]
+    if "product_column" in mapping:
+        columns.append(mapping["product_column"])
+    if any(col > len(header) or header[col - 1] is None for col in columns):
+        raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING")
 
 
 def install_bape_routes(app):
@@ -77,22 +96,33 @@ def install_bape_routes(app):
     @app.post(PREFIX, status_code=202)
     def create(request: Request, file: UploadFile, brand_id: str = Form(), application_id: str = Form(),
                shop_id: str = Form(), mapping: str = Form(),
+               export_confirmed: str | None = Form(default=None),
                key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128)):
         workspace.employee(request, brand_id, application_id, shop_id, "bape", "execute")
         workspace.employee(request, brand_id, application_id, shop_id, "bape", "file.upload")
+        chrome = chrome_bape.browser_creation(workspace, dict(
+            brand_id=brand_id, application_id=application_id, shop_id=shop_id))
+        if (chrome and export_confirmed != "true") or (not chrome and export_confirmed is not None):
+            raise HTTPException(422, "BAPE_EXPORT_CONFIRMATION_REQUIRED")
         try:
             params = validate_parameters({"mapping": json.loads(mapping)})
         except ValueError:
-            raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING") from None
+            raise HTTPException(422, "BAPE_MAPPING_REJECTED_BEFORE_CREATE" if chrome else "BAPE_INVALID_FIELD_MAPPING") from None
         content, book = _workbook(file)
         try:
-            if params["mapping"]["sheet"] not in book.sheetnames:
+            if chrome:
+                validate_workbook_mapping(book, params["mapping"])
+            elif params["mapping"]["sheet"] not in book.sheetnames:
                 raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
+        except HTTPException as exc:
+            if not chrome or exc.detail not in ("BAPE_UNKNOWN_SHEET", "BAPE_INVALID_FIELD_MAPPING"):
+                raise
+            raise HTTPException(422, "BAPE_MAPPING_REJECTED_BEFORE_CREATE") from None
         finally:
             book.close()
         task = workspace.create(request, {"tool": "bape", "operation": "price_review", "brand_id": brand_id,
             "application_id": application_id, "shop_id": shop_id, "parameters": params,
-            "standard_sha256": hashlib.sha256(content).hexdigest()}, key)
+            "standard_sha256": hashlib.sha256(content).hexdigest()}, key, **({"export_confirmed": True} if chrome else {}))
         if not task.get("execution_id"):
             workspace.original(request, task["task_id"], content, file.filename)
         return workspace.detail(request, task["task_id"])

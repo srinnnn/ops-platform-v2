@@ -135,7 +135,12 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 		if err := verifyReviewArchive(db, scope, &item); err != nil {
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		if scope.app == ritualsPriceAuditApp && item.executionID != "" {
+		if (scope.app == ritualsPriceAuditApp || item.chromeBape) && item.executionID != "" {
+			if item.chromeBape {
+				if err := projectBapePickupExpiry(db, &ex); err != nil {
+					return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+				}
+			}
 			if _, err := a.reconcileRitualsReview(db, ex, &item); err != nil {
 				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 			}
@@ -307,7 +312,7 @@ func (a *App) reviewCollectionSummary(db *gorm.DB, r *http.Request, p Principal)
 		} else {
 			incomplete++
 		}
-		if row.Outcome == "FAIL" || row.Outcome == "INCOMPLETE" || row.ReviewResult != nil && row.Outcome == "UNKNOWN" || contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.State) || row.Collection != nil && contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.Collection.State) {
+		if row.chromeBape && row.State == "EXPIRED" || row.Outcome == "FAIL" || row.Outcome == "INCOMPLETE" || row.ReviewResult != nil && row.Outcome == "UNKNOWN" || contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.State) || row.Collection != nil && contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.Collection.State) {
 			exceptions++
 		}
 	}

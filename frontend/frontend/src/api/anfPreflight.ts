@@ -1,4 +1,9 @@
 import release from '../downloads/chromeRelease.json';
+
+// BAPE adds a registration capability. The AF/HCO page protocol is unchanged.
+export function supportsActivityPlugin(version: unknown) {
+  return version === '0.2.4' || version === '0.2.5';
+}
 import {assertAnfScope, type AnfScope} from './anfReview';
 
 const unavailable = '插件未回应。请安装或更新“员工数字工作站”插件，刷新中台和 Pioneer 工作台后重试。';
@@ -28,7 +33,7 @@ export async function verifyActivity(scope: AnfScope, activityId: string, signal
       if (event.origin !== origin || event.source !== window || m?.type !== 'OPS_ANF_PREFLIGHT_RESULT_V2' ||
           m.requestId !== requestId || m.brand !== brand || m.activityId !== activityId) return;
       if (m.ok === true && m.code === 'MATCH' && m.actualBrand === undefined) {
-        return m.version === release.version ? finish() : finish(new Error('请将员工数字工作站插件更新至 '+release.version+'，刷新中台和 Pioneer 工作台后重试。'));
+        return supportsActivityPlugin(m.version) ? finish() : finish(new Error('请将员工数字工作站插件更新至 '+release.version+'，刷新中台和 Pioneer 工作台后重试。'));
       }
       const other = brand === 'ANF' ? 'HCO' : 'ANF';
       if (m.code === 'BRAND_MISMATCH' && m.actualBrand === other) {

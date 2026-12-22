@@ -4,7 +4,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import DeviceBindingApproval from './DeviceBindingApproval';
 import EmployeeClientDownload from './EmployeeClientDownload';
-import {approveDevice} from '../api/deviceBindings';
+import {approveDevice,startDeviceApprovalIntent} from '../api/deviceBindings';
 const actor=vi.hoisted(()=>({id:'owner'}));
 vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:{employee_id:actor.id}})}));
 vi.mock('../api/deviceBindings',async original=>({...await original<typeof import('../api/deviceBindings')>(),approveDevice:vi.fn()}));
@@ -41,4 +41,70 @@ it('默认下载页面不加入批准组件，也不提供旧模拟安装包',as
 it('下载页只有严格唯一挑战参数才允许确认，重复或额外参数拒绝',()=>{
  render(<MemoryRouter initialEntries={['/downloads?device_challenge='+challenge+'&device_name=电脑&device_challenge='+challenge]}><EmployeeClientDownload/></MemoryRouter>);
  expect(screen.getByRole('alert')).toBeTruthy();expect(screen.queryByRole('button',{name:'确认连接此电脑'})).toBeNull();
+});
+
+it('扩展登记默认关闭，只有明确勾选才提交定时能力',async()=>{
+ vi.mocked(approveDevice).mockResolvedValue({...data,client:'chrome',scheduled_reviews:true});
+ render(<MemoryRouter initialEntries={['/downloads?device_challenge='+challenge+'&device_name=我的电脑&scheduled_reviews=1&client=chrome']}><EmployeeClientDownload/></MemoryRouter>);
+ const choice=screen.getByRole('checkbox',{name:/登记这台电脑 30 天/}) as HTMLInputElement;
+ expect(choice.checked).toBe(false);expect(screen.queryByText(/Rapido|优惠券/)).toBeNull();
+ expect(screen.getByText(/登记有效期内.*中台登录自然过期.*逐单确认的 BAPE 预约核价.*智慧商城登录失效.*重新登录/)).toBeTruthy();
+ fireEvent.click(choice);expect(approveDevice).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'确认连接此电脑'}));
+ await screen.findByText(/已确认定时复查登记/);
+ expect(approveDevice).toHaveBeenCalledWith(expect.objectContaining({client:'chrome',scheduled_reviews:true}),expect.anything());
+});
+it('过渡期原电脑仍可经本人确认连接，不能获得插件定时授权',()=>{
+ vi.mocked(approveDevice).mockImplementation(()=>new Promise(()=>{}));
+ render(<DeviceBindingApproval challenge={challenge} deviceName="我的电脑" validQuery/>);
+ expect(screen.queryByRole('checkbox')).toBeNull();
+ expect(approveDevice).not.toHaveBeenCalled();
+ expect(()=>startDeviceApprovalIntent('owner',challenge,'我的电脑',true)).toThrow();
+ fireEvent.click(screen.getByRole('button',{name:'确认连接此电脑'}));
+ const intent=vi.mocked(approveDevice).mock.calls[0][0];
+ expect(intent.client).toBeUndefined();
+ expect(intent.scheduled_reviews).toBeUndefined();
+});
+it('原设备已提交的请求只能核对，不增加授权',async()=>{
+ const page=<DeviceBindingApproval challenge={challenge} deviceName="我的电脑" validQuery/>;
+ const intent=startDeviceApprovalIntent('owner',challenge,'我的电脑');intent.attempted=true;
+ localStorage.setItem('ops-device-approval:owner:'+challenge,JSON.stringify(intent));
+ vi.mocked(approveDevice).mockResolvedValue(data);render(page);
+ expect(screen.queryByRole('checkbox')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'核对原连接结果'}));
+ await screen.findByText('设备连接已确认，请返回客户端查看连接状态。');
+ expect(approveDevice).toHaveBeenCalledWith(intent,expect.anything());
+});
+
+it('另一标签更新原登记后核对动作不发起新的批准',async()=>{
+ const old=startDeviceApprovalIntent('owner',challenge,'我的电脑',false,'chrome');
+ const key='ops-device-approval:owner:'+challenge;
+ localStorage.setItem(key,JSON.stringify({...old,attempted:true}));
+ render(<DeviceBindingApproval challenge={challenge} deviceName="我的电脑" validQuery client="chrome"/>);
+ const verify=await screen.findByRole('button',{name:'核对原连接结果'});
+ localStorage.setItem(key,JSON.stringify({...old,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}));
+ fireEvent.click(verify);
+ await screen.findByText(/其他页面已更新/);
+ expect(approveDevice).not.toHaveBeenCalled();
+ expect(screen.getByRole('button',{name:'确认连接此电脑'})).toBeTruthy();
+});
+
+it('Chrome 入口未勾选时只确认本次登录，不能由链接直接开通预约',async()=>{
+ vi.mocked(approveDevice).mockResolvedValue({...data,client:'chrome'});
+ render(<MemoryRouter initialEntries={['/downloads?device_challenge='+challenge+'&device_name=我的电脑&client=chrome&scheduled_reviews=1']}><EmployeeClientDownload/></MemoryRouter>);
+ expect(screen.queryByText(/Windows 客户端/)).toBeNull();
+ expect(approveDevice).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'确认连接此电脑'}));
+ await screen.findByText('设备连接已确认，请返回扩展核对连接状态。');
+ const intent=vi.mocked(approveDevice).mock.calls[0][0];
+ expect(intent.client).toBe('chrome');
+ expect(intent.scheduled_reviews).toBeUndefined();
+});
+
+it('同一挑战不能从员工机改为浏览器登记',async()=>{
+ startDeviceApprovalIntent('owner',challenge,'我的电脑');
+ render(<DeviceBindingApproval challenge={challenge} deviceName="我的电脑" validQuery client="chrome"/>);
+ expect(await screen.findByRole('alert')).toHaveProperty('textContent',expect.stringMatching(/原设备或连接方式/));
+ fireEvent.click(screen.getByRole('button',{name:'确认连接此电脑'}));
+ expect(approveDevice).not.toHaveBeenCalled();
 });

@@ -9036,7 +9036,7 @@
     },
     "/api/core/v1/automation/executions/{execution_id}/lease-checks": {
       "post": {
-        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions.",
+        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and chrome_bape_price=true.",
         "parameters": [
           {
             "in": "path",
@@ -9273,7 +9273,7 @@
     },
     "/api/core/v1/automation/my-review-executions/{task_id}": {
       "get": {
-        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. Only verified Rituals completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256.",
+        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. For receipt-checked reviews, including Chrome BAPE, only reconciled completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256. A verified Chrome BAPE rejection returns FAILED, RECEIVED, BAPE_EXPORT_REJECTED, bape_rejection_reason and a null result_ref.",
         "parameters": [
           {
             "in": "path",
@@ -9552,6 +9552,7 @@
     },
     "/api/core/v1/automation/my-review-starts": {
       "post": {
+        "description": "Employee session and CSRF confirm one original task and device. Chrome requires chrome_bape_price=true. BAPE requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9567,11 +9568,20 @@
                   "brand_id": {
                     "type": "string"
                   },
+                  "chrome_bape_price": {
+                    "type": "boolean"
+                  },
+                  "due_at": {
+                    "type": "string"
+                  },
                   "execution_id": {
                     "type": "string"
                   },
                   "resource_generation": {
                     "type": "integer"
+                  },
+                  "scheduled_reviews": {
+                    "type": "boolean"
                   },
                   "task_id": {
                     "type": "string"
@@ -9585,7 +9595,44 @@
         },
         "responses": {
           "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "binding_id": {
+                      "type": "string"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "chrome_bape_price": {
+                      "type": "boolean"
+                    },
+                    "due_at": {
+                      "type": "string"
+                    },
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "resource_generation": {
+                      "type": "integer"
+                    },
+                    "scheduled_reviews": {
+                      "type": "boolean"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed"
           },
           "401": {
             "description": "No trusted identity"
@@ -9607,7 +9654,7 @@
     },
     "/api/core/v1/automation/my-review-starts/{execution_id}": {
       "get": {
-        "description": "Read the current BAPE execution start authorization for its employee. Manual launch requires an explicit MANUAL status.",
+        "description": "Read an employee's BAPE start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval.",
         "parameters": [
           {
             "in": "path",
@@ -9616,6 +9663,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "binding_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resource_generation",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -9623,30 +9685,91 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "execution_id": {
-                      "type": "string"
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "chrome_bape_price": {
+                          "description": "Present only for MANUAL BAPE prices. Selecting Chrome requires true.",
+                          "type": "boolean"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "start_status": {
+                          "enum": [
+                            "MANUAL",
+                            "AUTHORIZED",
+                            "AUTO",
+                            "EXPIRED",
+                            "STORE_BUSY",
+                            "UNAVAILABLE"
+                          ]
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "execution_id",
+                        "task_id",
+                        "start_status"
+                      ],
+                      "type": "object"
                     },
-                    "start_status": {
-                      "enum": [
-                        "MANUAL",
-                        "AUTHORIZED",
-                        "AUTO",
-                        "EXPIRED",
-                        "STORE_BUSY",
-                        "UNAVAILABLE"
-                      ]
-                    },
-                    "task_id": {
-                      "type": "string"
+                    {
+                      "additionalProperties": false,
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "chrome_bape_price": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "chrome_bape_price"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "application_id": {
+                          "type": "string"
+                        },
+                        "binding_id": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "chrome_bape_price": {
+                          "type": "boolean"
+                        },
+                        "due_at": {
+                          "type": "string"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "resource_generation": {
+                          "type": "integer"
+                        },
+                        "scheduled_reviews": {
+                          "type": "boolean"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "binding_id",
+                        "resource_generation",
+                        "brand_id",
+                        "application_id",
+                        "execution_id",
+                        "task_id"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "execution_id",
-                    "task_id",
-                    "start_status"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -9855,6 +9978,56 @@
         }
       }
     },
+    "/api/core/v1/automation/resources/{resource_id}/device-revocation": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "resource_generation": {
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
     "/api/core/v1/automation/resources/{resource_id}/heartbeats": {
       "post": {
         "parameters": [
@@ -9919,6 +10092,7 @@
     },
     "/api/core/v1/automation/resources/{resource_id}/review-starts": {
       "post": {
+        "description": "Chrome reports chrome_bape_price=true with code_challenge, or enabled=false to stop polling. Use pickup_only=chrome_bape_price for BAPE. With both flags true, pickup_only=chrome_rapido_coupon returns available=false without updating readiness or offering work. A BAPE offer also carries chrome_bape_price=true. A separate chrome_bape_status=true request reads only a claimed task's verified terminal receipt with its original device and challenge after lease expiry. It never offers work or updates readiness. Other clients continue to use their original capabilities.",
         "parameters": [
           {
             "in": "path",
@@ -9933,29 +10107,100 @@
           "content": {
             "application/json": {
               "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "bape_ready": {
-                    "type": "boolean"
-                  },
-                  "code_challenge": {
-                    "type": "string"
-                  },
-                  "enabled": {
-                    "anyOf": [
-                      {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "dependentRequired": {
+                      "chrome_rapido_coupon": [
+                        "chrome_bape_price"
+                      ],
+                      "pickup_only": [
+                        "chrome_bape_price"
+                      ]
+                    },
+                    "if": {
+                      "properties": {
+                        "pickup_only": {
+                          "const": "chrome_rapido_coupon"
+                        }
+                      },
+                      "required": [
+                        "pickup_only"
+                      ]
+                    },
+                    "properties": {
+                      "bape_ready": {
                         "type": "boolean"
                       },
-                      {
-                        "type": "null"
+                      "chrome_bape_price": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "chrome_rapido_coupon": {
+                        "const": true,
+                        "description": "Optional companion declaration ignored for BAPE pickup. Does not grant readiness or access."
+                      },
+                      "code_challenge": {
+                        "type": "string"
+                      },
+                      "enabled": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pickup_only": {
+                        "enum": [
+                          "chrome_bape_price",
+                          "chrome_rapido_coupon"
+                        ],
+                        "type": "string"
+                      },
+                      "pilot_auto": {
+                        "type": "boolean"
                       }
-                    ]
+                    },
+                    "then": {
+                      "required": [
+                        "chrome_bape_price",
+                        "chrome_rapido_coupon",
+                        "code_challenge"
+                      ]
+                    },
+                    "type": "object"
                   },
-                  "pilot_auto": {
-                    "type": "boolean"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "chrome_bape_status": {
+                        "const": true
+                      },
+                      "code_challenge": {
+                        "description": "The original offer challenge",
+                        "maxLength": 43,
+                        "minLength": 43,
+                        "type": "string"
+                      },
+                      "execution_id": {
+                        "type": "string"
+                      },
+                      "task_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "chrome_bape_status",
+                      "code_challenge",
+                      "task_id",
+                      "execution_id"
+                    ],
+                    "type": "object"
                   }
-                },
-                "type": "object"
+                ]
               }
             }
           },
@@ -9963,7 +10208,103 @@
         },
         "responses": {
           "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "available": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "available"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "error_code": {
+                              "type": "null"
+                            },
+                            "status": {
+                              "const": "EXECUTION_COMPLETED"
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "error_code": {
+                              "enum": [
+                                "BAPE_NO_EXPORT",
+                                "BAPE_EXPORT_REJECTED"
+                              ],
+                              "type": "string"
+                            },
+                            "status": {
+                              "const": "FAILED"
+                            }
+                          }
+                        }
+                      ],
+                      "properties": {
+                        "application_id": {
+                          "const": "p4-bape-price-verification"
+                        },
+                        "binding_id": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "chrome_bape_price": {
+                          "const": true
+                        },
+                        "closure_state": {
+                          "const": "RECEIVED"
+                        },
+                        "error_code": {},
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "lease_current": {
+                          "const": false
+                        },
+                        "resource_generation": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "chrome_bape_price",
+                        "brand_id",
+                        "application_id",
+                        "task_id",
+                        "execution_id",
+                        "binding_id",
+                        "resource_generation",
+                        "closure_state",
+                        "lease_current",
+                        "status",
+                        "error_code"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Poll availability or a verified BAPE terminal receipt for the original claim. An unconfirmed status must never release local work."
           },
           "401": {
             "description": "No trusted identity"
@@ -9973,6 +10314,112 @@
           },
           "409": {
             "description": "Revision/idempotency/lease conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "REVIEW_SESSION_APPROVAL_EXPIRED"
+                            },
+                            "outcome": {
+                              "const": "NOT_APPLIED"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "outcome"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "dependentRequired": {
+                        "review_resource_generation": [
+                          "review_resource_id"
+                        ],
+                        "review_resource_id": [
+                          "review_resource_generation"
+                        ]
+                      },
+                      "properties": {
+                        "application_id": {
+                          "type": "string"
+                        },
+                        "available": {
+                          "const": false
+                        },
+                        "binding_id": {
+                          "type": "string"
+                        },
+                        "brand_id": {
+                          "type": "string"
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "REVIEW_SESSION_APPROVAL_EXPIRED"
+                            },
+                            "outcome": {
+                              "const": "NOT_APPLIED"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "outcome"
+                          ],
+                          "type": "object"
+                        },
+                        "execution_id": {
+                          "type": "string"
+                        },
+                        "resource_generation": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "review_resource_generation": {
+                          "const": 1
+                        },
+                        "review_resource_id": {
+                          "type": "string"
+                        },
+                        "task_id": {
+                          "type": "string"
+                        },
+                        "unclaimed": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "available",
+                        "unclaimed",
+                        "brand_id",
+                        "application_id",
+                        "task_id",
+                        "execution_id",
+                        "binding_id",
+                        "resource_generation"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Ordinary challenge expiry renews the same offer. Only the matching terminal Chrome offer receipt confirms no claim. A redeemed offer also identifies the temporary review resource."
           },
           "422": {
             "description": "Invalid input"
@@ -11841,10 +12288,96 @@
                   "binding_id": {
                     "type": "string"
                   },
+                  "client": {
+                    "type": "string"
+                  },
                   "code_verifier": {
                     "type": "string"
                   },
                   "runtime_version": {
+                    "type": "string"
+                  },
+                  "scheduled_reviews": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/device-bindings/refresh": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "refresh_token": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
+          },
+          "401": {
+            "description": "No trusted identity"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Revision/idempotency/lease conflict"
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "503": {
+            "description": "Dependency unavailable or outcome unknown"
+          }
+        }
+      }
+    },
+    "/api/core/v1/device-bindings/revocation-status": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "registration_token": {
                     "type": "string"
                   }
                 },
@@ -13626,6 +14159,30 @@
     },
     "/api/core/v1/me/device-bindings": {
       "get": {
+        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price readiness in ready_brand_ids.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"
@@ -13677,11 +14234,20 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "client": {
+                    "type": "string"
+                  },
                   "code_challenge": {
                     "type": "string"
                   },
                   "device_name": {
                     "type": "string"
+                  },
+                  "expected_employee_id": {
+                    "type": "string"
+                  },
+                  "scheduled_reviews": {
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -18436,7 +19002,7 @@
     },
     "/api/core/v1/service-file-uploads/{operation_id}": {
       "get": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part. Only the registered P4 BAPE service for a confirmed Chrome shop 22 price review can upload a result named bape-verification.zip up to 128 MiB. All Chrome BAPE originals and results require the current task owner for employee access and cannot be used as previous_file_id for ordinary uploads.",
         "parameters": [
           {
             "in": "path",
@@ -18469,7 +19035,7 @@
         }
       },
       "put": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part. Only the registered P4 BAPE service for a confirmed Chrome shop 22 price review can upload a result named bape-verification.zip up to 128 MiB. All Chrome BAPE originals and results require the current task owner for employee access and cannot be used as previous_file_id for ordinary uploads.",
         "parameters": [
           {
             "in": "path",

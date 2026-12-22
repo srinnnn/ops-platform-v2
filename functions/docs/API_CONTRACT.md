@@ -204,3 +204,19 @@ Rapido/Columbia采集任务沿同一停止证明接口，员工本体须先可�
 
 ### AF/HCO 正式浏览器执行
 冻结时可选 execution_device=browser，执行类型 review_browser。员工机与插件不得互领。沿用 Core 的立即派发、排期和通知设置，立即派发和排期可提交 browser_setup，登记沿用同一 execution_id。未派发前 scheduled_for 保留，服务端复核计划。仅旧版草稿继续沿用原 20 分钟排队和恢复语义。正式任务受执行有效期约束，过期不重发。回传完成只代表已收到结果，未确认的优惠规则不可视作通过。
+
+## P4 BAPE 浏览器核价候选
+店铺 22 的新浏览器核价单需在原建单接口确认 `export_confirmed=true`。原任务 `input` 核实浏览器、店铺、任务、原件和权限。导出前向 `progress` 提交 `bape_export_started`、`bape_intent`、`bape_inventory_sha256`，绑定提交意图与全部商品、规格、销售价和启用状态。延续 `PUT bape-capture`，原始 ZIP 上限 64 MiB。核价包上限 128 MiB，仅本人授权回读。目标表上限不变。
+
+同一有效租约通过 `GET bape-result` 核实原回执，处理中不重传。仅明确缺失或确认需补交时可续传同一原件。上传被明确拒绝时停止。凭原任务停止证明与归档回执结束，未登记导出意图时沿用原未导出证明。历史未确认单不升级为浏览器核价单。
+
+已登记但明确未调用导出时，浏览器在原任务 `stop-credential` 同时传 `X-P4-No-Export: true` 和 `X-P4-Not-Sent-Intent`（原意图摘要），并在 `stop-proof` 带同一摘要。服务端要求意图提交与登记均超过 120 秒，验证原设备、租约、冻结清单和签名，且上传、处理及结果归档均未开始。未导出按 `BAPE_NO_EXPORT` 结束，完整终态回执前保留原单。实际已发送或商家响应不明时禁止申请未导出证明。
+
+店铺 22 的插件可在登记导出意图时同时提交 `bape_snapshot_sha256`，覆盖在售编号、各状态总数及全量清单摘要。已确认导出后，仅有两类失败允许原单签收。申请 `stop-credential` 及提交 `stop-proof` 均须携带相同的 `X-P4-Bape-Failure`、`X-P4-Bape-Intent`、`X-P4-Bape-Export-Id` 和 `X-P4-Bape-Capture`，分别绑定原因、原意图摘要、商城导出记录号和 ZIP 摘要。
+
+- `INVENTORY_CHANGED` 仅限尚未上传的原单。两步都须携带与登记快照不同的 `X-P4-Bape-Snapshot`，以及 UTC 毫秒格式（末尾 Z）的 `X-P4-Bape-Created-At` 和 `X-P4-Bape-Downloaded-At`。商城导出编号必须不在首次登记时私存的基线清单内。导出创建时间限提交前 5 秒至提交后 120 秒，下载完成时间不得早于提交或创建时间，停止时间不得早于下载完成。快照、编号、文件摘要及时间须与签发凭据时一致。旧单缺登记证据不可补签。
+- `CAPTURE_REJECTED` 必须有 Functions 持久化的同一导出记录和文件拒收证据。仅凭上传错误、连接中断或处理超时不能签收。
+
+`POST /api/p4/v1/tasks/{task_id}/bape-archive/retry` 仅允许对已确认导出的 BAPE 店 22 插件原单重新核对归档回执。原通用接口保持原有访问范围。
+
+两者均使用原设备、租约和单独绑定失败原因的 `P4_STOP_V1`，不得带未导出声明或已有结果。仅在 Core 对原任务签收 `BAPE_EXPORT_REJECTED` 后，详情和列表返回 `FAILED`、`failure_reason` 及 `bape_rejection_reason`。无结果时不生成通过结论。

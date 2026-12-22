@@ -9,9 +9,9 @@ import (
 
 // An expired execution binding is never renewed by this read. Only a previously
 // closed, still attributable result can be read after its active window ends.
-func (a *App) ritualsExecutionReceipt(tx *gorm.DB, p Principal, task string) (any, error) {
+func (a *App) scopedReviewReceipt(tx *gorm.DB, p Principal, brand, app, task string) (any, error) {
 	service := a.Config.SharedWorkload.ServiceID
-	scope := workspaceScope{service: service, module: "P4", brand: ritualsPriceAuditBrand, app: ritualsPriceAuditApp}
+	scope := workspaceScope{service: service, module: "P4", brand: brand, app: app}
 	denied := fail("PERMISSION_DENIED", 403)
 	if !ritualsTaskID.MatchString(task) {
 		return nil, denied
@@ -49,6 +49,11 @@ func (a *App) ritualsExecutionReceipt(tx *gorm.DB, p Principal, task string) (an
 		return nil, denied
 	}
 	item := projectReviewCollection(row, scope, &binding)
+	if item.chromeBape {
+		if err := projectBapePickupExpiry(tx, &ex); err != nil {
+			return nil, err
+		}
+	}
 	if err := verifyReviewArchive(tx, scope, &item); err != nil {
 		return nil, err
 	}
@@ -60,6 +65,13 @@ func (a *App) ritualsExecutionReceipt(tx *gorm.DB, p Principal, task string) (an
 	if proof != nil {
 		receipt["closure_state"], receipt["result_ref"] = ex.ClosureState, proof.ResultID
 		receipt["result_sha256"], receipt["output_file_id"], receipt["output_sha256"] = proof.ResultSHA256, proof.OutputFileID, proof.OutputSHA256
+	} else if item.chromeBape && ex.ErrorCode == bapeExportRejected && ex.ClosureState == "RECEIVED" {
+		reason, err := a.verifiedBapeRejection(tx, ex, scope)
+		if err != nil {
+			return nil, err
+		}
+		receipt["closure_state"], receipt["error_code"], receipt["result_ref"] = ex.ClosureState, ex.ErrorCode, nil
+		receipt["bape_rejection_reason"] = reason
 	} else if !active {
 		return nil, denied
 	}

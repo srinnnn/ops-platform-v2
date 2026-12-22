@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import {readEmployeeClientRelease,employeeClientManifestPath} from './employeeClientRelease';
 import EmployeeClientDownload from './EmployeeClientDownload';
 const pin=vi.hoisted(()=>({installer_sha256:'c'.repeat(64),source_commit:'d'.repeat(40),installer_bytes:47_657_488}));
+vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:null})}));
 vi.mock('./employeeClientReleases.json',()=>({default:{'0.3.1':pin}}));
 const sha=pin.installer_sha256,release={...pin,version:'0.3.1',platform:'windows-x64',mode:'NATIVE_REVIEW_DUAL_RUNTIME_CANDIDATE',signed:false,installer_path:'/assets/employee-client/0.3.1/OpsEmployeeAgentSetup-0.3.1-'+sha.slice(0,12)+'.exe'};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});

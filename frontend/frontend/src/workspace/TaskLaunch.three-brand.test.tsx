@@ -38,6 +38,12 @@ it.each(scopes)('原弹窗打开三品牌准备并保留名称和定时，不创
   expect(preparation.mock.calls.at(-1)![0].flow).toMatchObject({taskName:'保留本次任务设置',plannedTime:expect.stringContaining('2099-01-01')});
   expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);
 });
+it('BAPE 工作台说明一次全量导出和浏览器登录，不要求员工机',async()=>{
+  open(...scopes[0] as [string,string]);
+  await screen.findByText(/Chrome 中登录智慧商城 BAPE 店铺/);
+  expect(screen.getByText(/导出一次全部商品及规格并核价，不修改商品价格/)).toBeTruthy();
+  expect(screen.queryByText(/只读预览销售价|原环境|员工机/)).toBeNull();
+});
 it('未登记范围仍按服务端未开放处理',async()=>{
   open(...scopes[1] as [string,string],'','NOT_RELEASED');
   await screen.findByText('该应用暂未开放任务执行。');

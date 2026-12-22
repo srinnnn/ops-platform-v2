@@ -23,10 +23,13 @@ async function checkBytes(compressed,method,size,expected){
   check(received===size && ((~crc)>>>0)===expected);
 }
 
-// The 10 MiB upload and 200,000 product limits are below ZIP64 thresholds.
-export async function verifyCatalogArchive(bytes,expectedParts){
+// Other catalogs keep their original transport limit.
+export const verifyCatalogArchive=(bytes,parts)=>verifyArchive(bytes,parts,10);
+export const verifyBapeArchive=(bytes,parts)=>verifyArchive(bytes,parts,64);
+
+async function verifyArchive(bytes,expectedParts,limitMiB){
   try {
-    check(bytes instanceof Uint8Array && bytes.length>=22 && bytes.length<=10*1024*1024 &&
+    check(bytes instanceof Uint8Array && bytes.length>=22 && bytes.length<=limitMiB*1024*1024 &&
       Number.isInteger(expectedParts) && expectedParts>=1 && expectedParts<=20);
     const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     const u16=n=>view.getUint16(n,true),u32=n=>view.getUint32(n,true);

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "员工数字工作站",
   "description": "配合复查工作台，在已登录的 Pioneer 后台复查 AF 和 HCO 活动，按本人授权检查商家页面并接收指定任务。",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "minimum_chrome_version": "120",
   "permissions": [
     "alarms"

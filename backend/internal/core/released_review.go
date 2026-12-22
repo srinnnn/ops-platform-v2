@@ -60,17 +60,18 @@ func (a *App) hasRegisteredPilotScope() bool {
 }
 
 type registeredPilotTask struct {
-	TaskID         string `json:"task_id"`
-	EmployeeID     string `json:"employee_id"`
-	BrandID        string `json:"brand_id"`
-	ApplicationID  string `json:"application_id"`
-	ShopID         string `json:"shop_id"`
-	Tool           string `json:"tool"`
-	Operation      string `json:"operation"`
-	StandardSHA256 string `json:"standard_sha256"`
-	Contract       string `json:"execution_contract"`
-	Pilot          int    `json:"pilot"`
-	State          string `json:"state"`
+	ExportConfirmed bool   `json:"export_confirmed,omitempty"`
+	TaskID          string `json:"task_id"`
+	EmployeeID      string `json:"employee_id"`
+	BrandID         string `json:"brand_id"`
+	ApplicationID   string `json:"application_id"`
+	ShopID          string `json:"shop_id"`
+	Tool            string `json:"tool"`
+	Operation       string `json:"operation"`
+	StandardSHA256  string `json:"standard_sha256"`
+	Contract        string `json:"execution_contract"`
+	Pilot           int    `json:"pilot"`
+	State           string `json:"state"`
 }
 
 func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope, task, owner string) bool {
@@ -91,6 +92,9 @@ func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope
 	view.registeredPilotTask.State = t.State
 	shop, tool := registeredPilotShop(scope.brand, scope.app)
 	if view.Result == nil {
+		return false
+	}
+	if t.ExportConfirmed && (!bapeScope(scope.brand, scope.app) || !ritualsTaskID.MatchString(task) || t.Operation != "price_review") {
 		return false
 	}
 	outcome := view.Result.Outcome
@@ -544,6 +548,16 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 		before.Task.State = after.Task.State
 		if before.Task != after.Task {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
+		if bapeScope(scope.brand, scope.app) {
+			if err := guardBapeConfirmation(row.Payload, workspaceJSON(in.Payload)); err != nil {
+				return err
+			}
+			if after.Task.ExportConfirmed {
+				if err := guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
+					return err
+				}
+			}
 		}
 		return a.checkReleasedScheduleReplace(db, scope, row, in)
 	}

@@ -19,7 +19,7 @@ const version = manifest.version;
 const fixture = { resource_id: 'synthetic-resource', resource_generation: 1 };
 const error = { error: { code: 'DEVICE_BINDING_NOT_READY' } };
 
-function setup(skew = 0, gate, coupon, forgetSites) {
+function setup(skew = 0, gate, coupon, forgetSites, enableBape=false) {
   let clock = Date.parse('2026-01-01T00:00:00Z'), disk, execute;
   const calls = [], alarms = [], tabs = [], replies = [];
   const stamp = (seconds = 0) => new Date(clock + seconds * 1000).toISOString();
@@ -35,7 +35,7 @@ function setup(skew = 0, gate, coupon, forgetSites) {
     return { url, headers: { get: key => key === 'X-Device-Time' ? stamp() : null }, status: next.status ?? 200, text: async () => JSON.stringify(next.value ?? next) };
   }
   function restart() {
-    execute = connection({ version, gate, coupon, forgetSites, store, schedule: enabled => alarms.push(enabled),
+    execute = connection({ version, gate, coupon, enableBape, forgetSites, store, schedule: enabled => alarms.push(enabled),
       openTab: async url => { tabs.push(url); }, now: () => clock + skew, request });
   }
   restart();
@@ -666,4 +666,225 @@ test('已有 AF 活动占用浏览器时，Rapido 登录等待只获准核实回
   gate.readers.delete('AF');
   await f.run('tick');
   assert.deepEqual(decisions,[true,false]);
+});
+
+const dual=(step,gate)=>setup(0,gate,step,undefined,true);
+const assigned=(brand,phase)=>({task_id:brand+'-original',execution_id:brand+'-execution',
+  assignment:{lease_id:brand+'-lease'},phase,...(brand==='bape'?{bape:true}:{})});
+
+test('双品牌各自保留未知轮询的原凭据，同时上报全部就绪能力',async()=>{
+  const requests=[];
+  const f=dual(params=>couponStep({...params,enableBape:true,browser:{permissions:{contains:async()=>true}},
+    request:async(path,body)=>{
+      requests.push({path,...body});
+      if(requests.length<=2)throw Error('offline');
+      return {available:false};
+    }}));
+  await f.run('connect');
+  f.replies.push(f.enrolled,f.grant(),f.status,f.pulse);
+  assert.equal((await f.run('tick')).state,'pollUnconfirmed');
+  const first=await f.store.load();
+  assert.equal(first.rapidoPoll,true);
+  assert.equal(first.job.phase,'poll');
+  assert.equal(first.bapeJob.phase,'poll');
+  assert.notEqual(first.job.verifier,first.bapeJob.verifier);
+  f.restart();
+  f.replies.push(f.grant(),f.status,f.pulse);
+  assert.equal((await f.run('tick')).state,'connected');
+  assert.equal(requests.length,4);
+  for(const pickup of ['chrome_bape_price','chrome_rapido_coupon']){
+    const pair=requests.filter(row=>row.pickup_only===pickup);
+    assert.equal(pair.length,2);
+    assert.ok(pair[0].chrome_bape_price&&pair[0].chrome_rapido_coupon);
+    assert.deepEqual(pair[0],pair[1]);
+  }
+  assert.equal((await f.store.load()).bapeJob,null);
+  assert.equal((await f.store.load()).job,null);
+});
+
+for(const waiting of ['bape','rapido']){
+  test(waiting+' 等待登录或回执异常不丢失另一原单，也不妨碍完成和重新接收',async()=>{
+    const other=waiting==='bape'?'rapido':'bape';
+    const field=waiting==='bape'?'bapeJob':'job',otherField=waiting==='bape'?'job':'bapeJob';
+    const calls=[];
+    let turn=0;
+    const f=dual(async({job,persist,onlyBrand})=>{
+      calls.push([turn,onlyBrand,job?.phase]);
+      if(!turn)return persist(assigned(onlyBrand,onlyBrand===waiting?'login':'review'));
+      if(onlyBrand===waiting){
+        await persist({...job,revision:turn});
+        throw Error('pending');
+      }
+      if(turn===1){await persist(null);return 'completed';}
+      await persist({...assigned(other,'claim'),task_id:'new-order'});
+    });
+    await f.start();
+    const view=await f.run('view');
+    assert.equal(view.coupon,'login');
+    assert.equal(Boolean(view.bape),waiting==='bape');
+    assert.equal(view.taskTail,'original');
+    f.restart();
+    f.replies.push(f.grant(),f.status,f.pulse,f.status,f.pulse);
+    turn=1;
+    assert.equal((await f.run('tick')).state,'taskUnconfirmed');
+    const after=await f.store.load();
+    assert.deepEqual(after[field],{...assigned(waiting,'login'),revision:1});
+    assert.equal(after[otherField],null);
+    turn=2;
+    await f.run('tick');
+    const latest=await f.store.load();
+    assert.deepEqual(latest[field],{...assigned(waiting,'login'),revision:2});
+    assert.equal(latest[otherField].task_id,'new-order');
+    assert.deepEqual(calls.filter(([,brand])=>brand===waiting).map(row=>row[2]),[undefined,'login','login']);
+  });
+}
+
+test('长传期间下一次闹钟只推进另一原单，两个加密记录不会互相覆盖',{timeout:2500},async()=>{
+  const gate={readers:new Set(),changing:false};
+  const downloading=Promise.withResolvers(),release=Promise.withResolvers(),renewed=Promise.withResolvers();
+  let downloads=0,reviews=0;
+  const f=dual(async({job,onlyBrand,persist,onBape})=>{
+    if(!job)return persist({...assigned(onlyBrand,onlyBrand==='bape'?'downloading':'review'),closed:onlyBrand!=='bape'});
+    if(onlyBrand==='bape'){
+      downloads++;onBape();downloading.resolve();
+      await release.promise;
+      return persist({...job,phase:'upload'});
+    }
+    await persist({...job,reviewed:{done:++reviews,total:9}});
+    if(reviews===2)renewed.resolve();
+  },gate);
+  await f.start();
+  f.replies.push(f.status,f.pulse);
+  const transfer=f.run('tick');
+  await downloading.promise;
+  while((await f.store.load()).job.reviewed?.done!==1)await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(gate.changing,false);
+  gate.readers.add('AF');
+  f.advance(30);
+  const view=await f.run('tick');
+  assert.equal(view.coupon,'review');
+  await renewed.promise;
+  release.resolve();
+  await transfer;
+  const final=await f.store.load();
+  assert.equal(downloads,1);
+  assert.equal(final.bapeJob.phase,'upload');
+  assert.deepEqual(final.job.reviewed,{done:2,total:9});
+  assert.equal(gate.changing,false);
+  assert.deepEqual([...gate.readers],['AF']);
+});
+
+test('旧版合并轮询未查明时先保留，恢复 BAPE 原单后再单独接收 Rapido',async()=>{
+  const visits=[];
+  const f=dual(async({job,onlyBrand,persist})=>{
+    visits.push([onlyBrand,job?.phase]);
+    if(job?.phase==='poll')await persist(assigned('bape','login'));
+  });
+  await f.start();
+  visits.length=0;
+  await f.store.save({...await f.store.load(),job:{phase:'poll',verifier:'original'}});
+  f.restart();
+  f.replies.push(f.grant(),f.status,f.pulse,f.status,f.pulse);
+  assert.equal((await f.run('tick')).bape,true);
+  assert.deepEqual(visits,[[undefined,'poll']]);
+  await f.run('tick');
+  assert.deepEqual(visits.slice(1),[['rapido',undefined],['bape','login']]);
+  assert.deepEqual((await f.store.load()).bapeJob,assigned('bape','login'));
+});
+
+test('在 AF 已读取时独立推进商城，不接新的 Rapido，也不改活动占用',async()=>{
+  const gate={readers:new Set(),changing:false},visits=[];
+  const f=dual(async({onlyBrand,persist})=>{
+    if(!gate.readers.size)return;
+    visits.push([onlyBrand,gate.changing]);
+    await persist(assigned(onlyBrand,'catalog'));
+  },gate);
+  await f.start();
+  gate.readers.add('AF');
+  f.replies.push(f.status,f.pulse);
+  await f.run('tick');
+  assert.deepEqual(visits,[['bape',false]]);
+  assert.deepEqual([...gate.readers],['AF']);
+  assert.equal((await f.store.load()).bapeJob.phase,'catalog');
+});
+
+test('换人立即中断两笔在途操作并保存各自停点，换回原人也不会自动重发',{timeout:2500},async()=>{
+  const ready=Promise.withResolvers(),entered=[];
+  const f=dual(async({onlyBrand,persist,signal})=>{
+    await persist(assigned(onlyBrand,onlyBrand==='bape'?'submitting':'reading'));
+    entered.push(onlyBrand);
+    if(entered.length===2)ready.resolve();
+    await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('owner'))));
+  });
+  await f.run('owner','synthetic-owner');
+  await f.run('connect');
+  f.replies.push(f.enrolled,f.grant(),f.status,f.pulse);
+  const tick=f.run('tick');
+  await ready.promise;
+  const change=f.run('owner','other');
+  assert.equal((await tick).state,'switched');
+  assert.equal((await change).state,'switched');
+  const frozen=await f.store.load();
+  assert.equal(frozen.mode,'pauseUnconfirmed');
+  assert.equal(frozen.job.phase,'uncertain');
+  assert.equal(frozen.bapeJob.phase,'submitting');
+  f.restart();
+  await f.run('owner','synthetic-owner');
+  assert.equal((await f.run('tick')).state,'pauseUnconfirmed');
+  assert.equal(entered.length,2);
+});
+
+test('单品牌明确拒绝只冻结该品牌，核实状态不会额外领取另一品牌',async()=>{
+  const visits=[];
+  const f=dual(async({onlyBrand,persist,checkOnly})=>{
+    visits.push([onlyBrand,checkOnly]);
+    await persist({phase:'poll'});
+    if(onlyBrand==='rapido'&&!checkOnly)return 'rapidoDenied';
+    return persist(null);
+  });
+  await f.start();
+  f.replies.push(f.status,f.pulse,f.status,f.pulse);
+  await f.run('tick');
+  assert.equal((await f.store.load()).rapidoDenied,true);
+  await f.run('check');
+  assert.equal((await f.store.load()).rapidoDenied,false);
+  assert.deepEqual(visits,[['rapido',false],['bape',false],['bape',false],['rapido',true]]);
+});
+
+test('慢轮询期间先锋可先开始，采集前再次确认占用并保留原租约',async()=>{
+  const gate={readers:new Set(),changing:false},locks=[];
+  const f=dual(async({onlyBrand,job,persist})=>{
+    if(onlyBrand==='bape')return;
+    if(!job){
+      await persist(assigned('rapido','start'));
+      locks.push(gate.changing);
+      gate.readers.add('AF');
+    }
+    await persist(assigned('rapido','reading'));
+    locks.push(gate.changing);
+    await persist({...assigned('rapido','upload'),closed:true});
+    locks.push(gate.changing);
+  },gate);
+  await f.start();
+  assert.deepEqual(locks,[false]);
+  assert.deepEqual((await f.store.load()).job,assigned('rapido','start'));
+  gate.readers.delete('AF');
+  f.replies.push(f.status,f.pulse);
+  await f.run('tick');
+  assert.deepEqual(locks,[false,true,false]);
+});
+
+test('另一品牌的错单不得持久化，也不能覆盖已核实的原单',async()=>{
+  const f=dual(async({persist,onlyBrand})=>{
+    if(onlyBrand==='bape'){
+      await persist({phase:'poll',verifier:'original'});
+      await persist(assigned('rapido','claim'));
+    }else await persist(assigned('rapido','review'));
+  });
+  await f.run('connect');
+  f.replies.push(f.enrolled,f.grant(),f.status,f.pulse);
+  assert.equal((await f.run('tick')).state,'pollUnconfirmed');
+  const record=await f.store.load();
+  assert.deepEqual(record.bapeJob,{phase:'poll',verifier:'original'});
+  assert.deepEqual(record.job,assigned('rapido','review'));
 });

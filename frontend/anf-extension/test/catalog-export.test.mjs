@@ -3,15 +3,16 @@ import {test} from 'node:test';
 import {createHash} from 'node:crypto';
 import {crc32,deflateRawSync} from 'node:zlib';
 import {syntheticContract,page} from '../fixtures/catalog-contract.mjs';
+import {verifyCatalogArchive,verifyBapeArchive} from '../extension/catalog-archive.mjs';
 import {catalogStep} from '../extension/catalog-export.mjs';
 
 // Container-only fixture. The integration script exercises real workbooks and P4.
-function archive(names=['first.xlsx','second.xlsx'],compress=false){
+function archive(names=['first.xlsx','second.xlsx'],compress=false,payload){
   const data=[],entries=[];
   let offset=0;
   for(const label of names){
     const name=Buffer.from(label);
-    const raw=Buffer.from('fixture '+label);
+    const raw=payload??Buffer.from('fixture '+label);
     const bytes=compress?deflateRawSync(raw):raw;
     const header=Buffer.alloc(30);
     header.writeUInt32LE(0x04034b50);
@@ -38,6 +39,13 @@ function archive(names=['first.xlsx','second.xlsx'],compress=false){
   footer.writeUInt32LE(offset,16);
   return Buffer.concat([...data,directory,footer]);
 }
+
+test('仅 BAPE 双卷允许超过原 10 MiB 限制，其他目录仍拒收',async()=>{
+  const large=archive(undefined,false,Buffer.alloc(5*1024*1024));
+  await assert.rejects(verifyCatalogArchive(large,2),/CATALOG_ARCHIVE/);
+  assert.equal(await verifyBapeArchive(large,2),2);
+  await assert.rejects(verifyBapeArchive(large,1),/CATALOG_ARCHIVE/);
+});
 
 function setup(){
   const start=Date.parse('2026-12-16T03:00:00Z');

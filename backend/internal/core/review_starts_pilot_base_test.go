@@ -51,7 +51,7 @@ func TestReviewStartRegisteredPilot(t *testing.T) {
 				} else {
 					eid = f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 202)["execution_id"].(string)
 				}
-				in := reviewStart{c.device.ID, 1, f.brand, f.app, task, eid}
+				in := reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: eid}
 				bad := in
 				bad.Generation++
 				f.send(t, "POST", startPath, f.login, "", bad, 403)
@@ -113,7 +113,7 @@ func TestReviewStartPilotAuthorizationAfterApproval(t *testing.T) {
 				f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 				f.prepareOriginal(t, task)
 				eid := f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 202)["execution_id"].(string)
-				in := reviewStart{c.device.ID, 1, f.brand, f.app, task, eid}
+				in := reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: eid}
 				f.send(t, "POST", startPath, f.login, "", in, 200)
 				f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": f.brand, "application_id": f.app, "task_id": task, "code_challenge": reviewProofDigest(portableTestProof(t))}, 409)
 				proof := portableTestProof(t)
@@ -159,7 +159,7 @@ func TestReviewStartColumbiaServerTaskRemainsServerOnly(t *testing.T) {
 	f.prepareOriginal(t, task)
 	result := workspaceExecutionHTTP(t, f, "POST", serviceExecutionPath(f, task), "create", map[string]any{"expected_revision": 2}, 202, false)
 	eid := result["execution_id"].(string)
-	f.send(t, "POST", startPath, f.login, "", reviewStart{c.device.ID, 1, f.brand, f.app, task, eid}, 404)
+	f.send(t, "POST", startPath, f.login, "", reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: eid}, 404)
 	c.pilotPoll(t, portableTestProof(t), false)
 	var n int64
 	if err := f.a.DB.Model(&reviewSessionGrant{}).Where("execution_id = ?", eid).Count(&n).Error; err != nil || n != 0 {
@@ -192,7 +192,7 @@ func TestReviewStartPilotRequiresCurrentCapability(t *testing.T) {
 			f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 			f.prepareOriginal(t, task)
 			eid := f.send(t, "POST", "/automation/my-review-executions", f.login, "", f.envelope(task), 202)["execution_id"].(string)
-			in := reviewStart{c.device.ID, 1, f.brand, f.app, task, eid}
+			in := reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: f.brand, ApplicationID: f.app, TaskID: task, ExecutionID: eid}
 			c.poll(t, portableTestProof(t), false)
 			check(false)
 			f.send(t, "POST", startPath, f.login, "", in, 409)

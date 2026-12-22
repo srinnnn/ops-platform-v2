@@ -111,12 +111,40 @@ func (a *App) openStored(row FileRecord) (*os.File, error) {
 	return f, nil
 }
 
-func (a *App) readStored(row FileRecord) ([]byte, error) {
+func (a *App) readStored(tx *gorm.DB, row FileRecord) ([]byte, error) {
+	large := row.Size > a.Config.MaxFileBytes
+	if large {
+		if row.Size > bapeResultLimit || !strings.HasPrefix(row.LineageID, bapeResultLineage) || row.ModuleID != "P4" || !bapeScope(row.BrandID, row.ApplicationID) || row.OriginalName != bapeResultFilename ||
+			a.Config.SharedWorkload == nil {
+			return nil, fail("FILE_INTEGRITY_ERROR", 503)
+		}
+		scope := SharedTaskScope{ModuleID: row.ModuleID, BrandID: row.BrandID, ApplicationID: row.ApplicationID, TaskID: row.TaskID}
+		claim := sharedCredential{Scope: scope, ServiceID: a.Config.SharedWorkload.ServiceID, EmployeeID: row.CreatedBy}
+		// Do not trust a matching filename. Require the original service writer's
+		// reverse result receipt for this exact owner, file, scope and digest.
+		if err := a.verifyReviewResultArchive(tx, claim, reviewClosureProof{OutputFileID: row.ID, OutputSHA256: row.SHA256}); err != nil {
+			return nil, err
+		}
+	}
 	f, e := a.openStored(row)
 	if e != nil {
 		return nil, e
 	}
 	defer f.Close()
+	if large {
+		// Allocate once for the bounded response instead of repeatedly growing
+		// a buffer while the download transaction is held.
+		data := make([]byte, row.Size)
+		if _, err := io.ReadFull(f, data); err != nil {
+			return nil, fail("FILE_INTEGRITY_ERROR", 503)
+		}
+		var extra [1]byte
+		sum := sha256.Sum256(data)
+		if n, err := f.Read(extra[:]); n != 0 || err != io.EOF || hex.EncodeToString(sum[:]) != row.SHA256 {
+			return nil, fail("FILE_INTEGRITY_ERROR", 503)
+		}
+		return data, nil
+	}
 	content, e := io.ReadAll(io.LimitReader(f, a.Config.MaxFileBytes+1))
 	if e != nil {
 		return nil, fail("DEPENDENCY_UNAVAILABLE", 503)
@@ -134,9 +162,15 @@ func fileMetadata(row FileRecord) map[string]any {
 // Only the authenticated archive writer assigns this lineage. Historical
 // uploads and ordinary employee files keep their existing brand policy.
 const rapidoTaskFileLineage = "rapido-private-"
+const bapeOriginalLineage = "bape-verified-original-"
+const bapeResultLineage = "bape-verified-result-"
 
 func (row FileRecord) privateRapidoFile() bool {
 	return strings.HasPrefix(row.LineageID, rapidoTaskFileLineage)
+}
+
+func (row FileRecord) privateTaskFile() bool {
+	return row.privateRapidoFile() || strings.HasPrefix(row.LineageID, bapeOriginalLineage) || strings.HasPrefix(row.LineageID, bapeResultLineage)
 }
 
 func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord, error) {
@@ -153,7 +187,7 @@ func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord,
 	if strings.HasPrefix(row.LineageID, bapePriceLineage) {
 		return row, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	if row.privateRapidoFile() {
+	if row.privateTaskFile() {
 		if p.Kind != "employee" || row.TaskID == "" || row.CreatedBy != p.EmployeeID {
 			return row, fail("RESOURCE_NOT_FOUND", 404)
 		}
@@ -207,7 +241,7 @@ func (a *App) registerFiles() {
 		if row.ModuleID != b.ModuleID || row.ApplicationID != b.ApplicationID || row.TaskID != task || row.OriginalName != b.Name || row.MimeType != b.Mime || row.Size != b.Size || row.SHA256 != b.SHA256 {
 			return nil, fail("FILE_METADATA_MISMATCH", 422)
 		}
-		if _, e = a.readStored(row); e != nil {
+		if _, e = a.readStored(tx, row); e != nil {
 			return nil, e
 		}
 		return Result{Status: 201, Body: fileMetadata(row)}, nil
@@ -232,7 +266,7 @@ func (a *App) registerFiles() {
 		if auth.FileID != row.ID || auth.EmployeeID != p.EmployeeID || !auth.ExpiresAt.After(now()) {
 			return nil, fail("PERMISSION_DENIED", 403)
 		}
-		content, e := a.readStored(row)
+		content, e := a.readStored(tx, row)
 		if e != nil {
 			return nil, e
 		}

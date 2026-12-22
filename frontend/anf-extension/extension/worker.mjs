@@ -17,7 +17,7 @@ async function schedule(enabled) {
 // ports must never start a second run alongside the registered activity.
 chrome.runtime.onConnect.addListener(port => port.disconnect());
 const run = connection({
-  gate, coupon: params => couponStep({...params,browser:chrome}),
+  gate, enableBape:true, coupon: params => couponStep({...params,browser:chrome,enableBape:true}),
   async forgetSites(){
     const optional=chrome.runtime.getManifest().optional_host_permissions;
     const {origins}=await chrome.permissions.getAll();

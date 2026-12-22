@@ -423,6 +423,7 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     </>}
     {current?.response && current.response.reason !== 'AVAILABLE' && <p>{unavailable[current.response.reason]}</p>}
     {canOpenAnf && !application?.actions.includes('file.upload') && <p>当前账号缺少复查原表上传权限。</p>}
+    {canOpenCollector&&registeredReviewTool(brand,appId)==='bape'&&<p className="task-create-note">请在已连接插件的 Chrome 中登录智慧商城 BAPE 店铺。下一步上传目标价表，确认后导出一次全部商品及规格并核价，不修改商品价格。</p>}
     {canLaunch&&canOpenLocalBiore && <p className="task-create-note">复查准备页沿用这里选择的执行方式。敏感操作需先完成该应用的服务端审批接入。</p>}
   </section>
   {validationPending&&<p role="status">请先核对原任务结果，避免重复创建。</p>}

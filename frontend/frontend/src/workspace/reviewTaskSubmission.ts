@@ -11,12 +11,13 @@ import {registeredReviewTool,reviewRequest} from './reviewEnrollment';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
 
 export type ReviewScope={employee_id:string;brand_id:string;application_id:string;shop_id:string};
-export type ReviewFlow={taskName:string;plannedTime:string|null;notification?:NotificationPreference;onSubmitted?:()=>void};
+export type ReviewFlow={taskName:string;plannedTime:string|null;notification?:NotificationPreference;onSubmitted?:()=>void;bapeBrowser?:string};
 export type ReviewTask={operation?:string;task_id:string;employee_id:string;brand_id:string;application_id:string;shop_id:string;standard_sha256:string;execution_id?:string;scheduled_for?:string;schedule_id?:string;state:string;
-  file_archive?:{inputs?:{state?:string};output?:unknown};execution_rejection?:{outcome:string;code:string;due_at?:string}};
+  export_confirmed?:boolean;file_archive?:{inputs?:{state?:string};output?:unknown};execution_rejection?:{outcome:string;code:string;due_at?:string}};
 type Journal={scope:ReviewScope;key:string;input:string;due:string|null;name:ExecutionNameRequest;notification?:NotificationRequest;task_id?:string;attempted:boolean;execution_id?:string;
-  computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
+  bapeBrowser?:string;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
 export class ReviewNoticeCorrection extends Error {}
+export class BapeMappingNotCreated extends Error {}
 export class BapeMappingRejected extends Error {}
 export class BapeComputerUnavailable extends Error {}
 function validateTime(due:string|null,notice?:NotificationPreference){
@@ -35,6 +36,8 @@ export function readReviewSubmission(scope:ReviewScope,taskId?:string):Journal|n
   if(raw===null)return null;
   const v=JSON.parse(raw) as Journal;
   if(!v||JSON.stringify(v.scope)!==JSON.stringify(scope)||!validExecutionName(v.name?.display_name)||
+    v.bapeBrowser!==undefined&&(registeredReviewTool(scope.brand_id,scope.application_id)!=='bape'||scope.shop_id!=='22'||
+      typeof v.bapeBrowser!=='string'||!/^[a-f0-9]{32}:[a-f0-9]{32}:[1-9]\d*$/.test(v.bapeBrowser))||
     !/^[a-f0-9]{64}$/.test(v.input)||typeof v.attempted!=='boolean'||typeof v.key!=='string'||
     (v.notification!==undefined&&!isNotificationRequest(v.notification))||
     (v.due!==null&&!Number.isFinite(Date.parse(v.due))))throw Error('无法核对原任务提交记录，请保留原页面。');
@@ -124,8 +127,15 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
   const hash=await inputHash(input);
   return exclusive(scope,async()=>{
     let value=readReviewSubmission(scope);
+    const fresh=value===null;
+    if(flow.bapeBrowser!==undefined){
+      if(registeredReviewTool(scope.brand_id,scope.application_id)!=='bape'||scope.shop_id!=='22'||selection||
+        !/^[a-f0-9]{32}:[a-f0-9]{32}:[1-9]\d*$/.test(flow.bapeBrowser))throw Error('核价浏览器与店铺不符。');
+      if(value&&(value.task_id||value.execution_id||value.attempted||!value.key))throw Error('已有原提交待核对，请从原任务继续。');
+    }
+    if(value&&value.bapeBrowser!==flow.bapeBrowser)throw Error('原提交的采集浏览器已变化，请在原浏览器继续。');
     let originalKey:string|undefined;
-    if(value&&value.input!==hash&&await rejectedDuplicateColumns(value,input,signal)){
+    if(value&&!value.bapeBrowser&&value.input!==hash&&await rejectedDuplicateColumns(value,input,signal)){
       signal.throwIfAborted();
       if(JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(value))throw Error('原提交已更新，请先核对任务记录。');
       originalKey=value.key;
@@ -144,12 +154,25 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       if(!validExecutionName(flow.taskName)||flow.notification&&!isNotificationPreference(flow.notification)||flow.plannedTime&&Date.parse(flow.plannedTime)<=Date.now())throw Error('请核对任务名称、时间和提醒。');
       value={scope:{...scope},input:hash,key:originalKey??crypto.randomUUID(),due:flow.plannedTime?new Date(flow.plannedTime).toISOString():null,
         name:{display_name:flow.taskName,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()},attempted:false,
+        ...(flow.bapeBrowser?{bapeBrowser:flow.bapeBrowser}:{}),
         computerPending:Boolean(selection?.intent),notificationAttempted:false,
         ...(flow.notification?{notification:{preference:structuredClone(flow.notification),operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}}:{})};
       save(value);
       if(selection)selection.confirmed.current=selection.intent?{...selection.intent,key:value.key}:undefined;
     }
-    signal.throwIfAborted();const task=assertReviewTask(scope,await create(value.key));
+    signal.throwIfAborted();
+    let task:T;
+    try{task=assertReviewTask(scope,await create(value.key)) as T;}
+    catch(error){
+      if(error instanceof BapeMappingNotCreated){
+        signal.throwIfAborted();
+        const key=storageKey(scope);
+        if(!fresh||!value.bapeBrowser||value.task_id||value.execution_id||value.attempted||localStorage.getItem(key)!==JSON.stringify(value))
+          throw Error('原提交结果仍待核对，请保留原表和选择。');
+        localStorage.removeItem(key);
+      }
+      throw error;
+    }
     value.task_id=task.task_id;save(value);
     const intent=selection?.confirmed.current;
     if(intent&&intent.key===value.key)intent.taskId=task.task_id;
@@ -161,6 +184,8 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
     let value=readReviewSubmission(scope);
     if(!value||value.task_id!==task.task_id)throw Error('没有此任务的待办设置，不能覆盖其他任务。');
     let current=assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(task.task_id),signal),task.task_id);
+    if(value.bapeBrowser&&(intent||current.export_confirmed!==true||task.export_confirmed!==true))
+      throw Error('原任务导出确认已变化，请核对原任务。');
     if(current.standard_sha256!==task.standard_sha256)throw Error('原任务标准已变化，请核对原任务。');
     const start=intent&&intent.key===value.key&&intent.taskId===task.task_id?intent:undefined;
     if(value.computerPending&&!start&&manualKey!==value.key)
@@ -178,6 +203,7 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
       value={...value,attempted:true};save(value);
       current=assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(task.task_id)+(value.due?'/schedule':'/dispatch'),signal,value.due?{due_at:value.due}:undefined,undefined,'POST'),task.task_id);
     }
+    if(value.bapeBrowser&&current.export_confirmed!==true)throw Error('原任务导出确认尚未核实。');
     if(!current.execution_id||value.execution_id&&value.execution_id!==current.execution_id||value.due&&(!current.schedule_id||Date.parse(current.scheduled_for??'')!==Date.parse(value.due)))throw Error('原执行记录尚未核实，请继续核对原任务。');
     if(current.standard_sha256!==task.standard_sha256||task.execution_id&&task.execution_id!==current.execution_id||
         start?.executionId&&start.executionId!==current.execution_id)throw Error('执行编号或原表已变化，请核对原任务。');

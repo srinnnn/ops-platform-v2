@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -107,6 +108,78 @@ func platformExecutionState(ex Execution, at time.Time) string {
 	return ex.State
 }
 
+// Apply only to a local copy. Reading a missed pickup never updates a task
+// or releases a shop. Platform views retain their normal execution expiry.
+func projectBapePickupExpiry(db *gorm.DB, ex *Execution) error {
+	expired, err := expiredBapePickups(db, []Execution{*ex}, now())
+	if err == nil && expired[ex.ID] {
+		ex.State = "EXPIRED"
+	}
+	return err
+}
+
+// Both immediate and scheduled Chrome tasks have an execution expiry. Only
+// confirmed Chrome appointments have the additional pickup deadline.
+// Read in batches before counts and filtering, leaving the stored execution intact.
+func expiredBapePickups(db *gorm.DB, rows []Execution, at time.Time) (map[string]bool, error) {
+	expired := map[string]bool{}
+	candidates := map[string]Execution{}
+	keys := []string{}
+	for _, e := range rows {
+		if e.SourceApplication == "ops-p4-review" && e.Kind == "EMPLOYEE_AGENT" && e.State == "QUEUED" && e.ResourceID == "" && e.LeaseID == "" && e.Fence == 0 && bapeScope(e.BrandID, mapString(e.Envelope, "application_id")) {
+			key := reviewSourceKeyFor(reviewStartScope, e.ID)
+			keys = append(keys, key)
+			candidates[key] = e
+		}
+	}
+	if len(keys) == 0 {
+		return expired, nil
+	}
+	db = db.Session(&gorm.Session{NewDB: true})
+	var records []IdempotencyRecord
+	if err := db.Select("key_hash,response,request_hash").Where("key_hash IN ?", keys).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	scheduled := map[string]reviewStart{}
+	ids := []string{}
+	for _, record := range records {
+		e, ok := candidates[record.KeyHash]
+		var in reviewStart
+		if !ok || json.Unmarshal([]byte(record.Response), &in) != nil || digest(in) != record.RequestHash || !in.validChromeScope() || !validID(in.BindingID) || in.Generation < 1 ||
+			in.ExecutionID != e.ID || in.BrandID != e.BrandID || in.ApplicationID != mapString(e.Envelope, "application_id") || in.TaskID != mapString(e.Envelope, "task_id") {
+			continue
+		}
+		if platformExecutionState(e, at) == "EXPIRED" {
+			expired[e.ID] = true
+		} else if in.ScheduledReviews {
+			ids = append(ids, e.ID)
+			scheduled[e.ID] = in
+		}
+	}
+	if len(ids) == 0 {
+		return expired, nil
+	}
+	var migration SchemaMigration
+	if err := db.Select("version").Take(&migration, "version = ?", scheduleSchema).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return expired, nil
+		}
+		return nil, err
+	}
+	var plans []reviewSchedule
+	if err := db.Select("execution_id,employee_id,task_id,brand_id,application_id,due_at").Where("execution_id IN ? AND status = ? AND due_at <= ?", ids, "DISPATCHED", at.Add(-scheduledPickupWindow)).Find(&plans).Error; err != nil {
+		return nil, err
+	}
+	for _, s := range plans {
+		in, ok := scheduled[s.ExecutionID]
+		e := candidates[reviewSourceKeyFor(reviewStartScope, s.ExecutionID)]
+		if ok && s.EmployeeID == e.EmployeeID && s.BrandID == in.BrandID && s.ApplicationID == in.ApplicationID && s.TaskID == in.TaskID && matchingChromeDue(in, s.DueAt) && scheduledPickupExpired(s, e, at) {
+			expired[s.ExecutionID] = true
+		}
+	}
+	return expired, nil
+}
+
 // Keyset batches release the result set before additional authorization reads.
 func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit func(Execution, platformTask) (bool, error)) error {
 	if brand := q.Get("brand_id"); brand != "" {
@@ -135,6 +208,10 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 		for i, row := range rows {
 			ids[i] = row.ID
 		}
+		expired, err := expiredBapePickups(db, rows, at)
+		if err != nil {
+			return err
+		}
 		names, err := readExecutionDisplayNames(db, ids)
 		if err != nil {
 			return err
@@ -149,7 +226,11 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 			if !validID(task) {
 				task = ""
 			}
-			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: platformExecutionState(row, at), Created: row.CreatedAt, moduleID: moduleID})
+			state := platformExecutionState(row, at)
+			if expired[row.ID] {
+				state = "EXPIRED"
+			}
+			stop, err := visit(row, platformTask{ID: row.ID, Task: task, DisplayName: names[row.ID].DisplayName, Brand: row.BrandID, App: app, State: state, Created: row.CreatedAt, moduleID: moduleID})
 			if stop || err != nil {
 				return err
 			}

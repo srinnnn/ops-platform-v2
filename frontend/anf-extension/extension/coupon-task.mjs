@@ -3,7 +3,9 @@ import {collectRapido,coversFrozenCoupons} from './rapido-coupon.mjs';
 
 const host = 'https://rscsiyu-sit.baozun.com';
 const core = '/api/core/v1/automation/';
-const scope = {brand_id:'842552234f8c9496f6c55ba2359ae221',application_id:'p4-rapido-review'};
+import {bapeSite} from './bape-page.mjs';
+import {bapeTask,bapeScope} from './bape-task.mjs';
+const couponScope = {brand_id:'842552234f8c9496f6c55ba2359ae221',application_id:'p4-rapido-review'};
 const merchant = {origins:['https://innoadmin.innourl.cn/*'],permissions:['scripting']};
 const text = value => new TextEncoder().encode(value);
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -25,12 +27,13 @@ function match(record, fields) {
 
 async function send(path, body, token, signal, extra={}) {
   const url = host+path;
+  const upload=body instanceof FormData;
   const response = await fetch(url,{
-    method:body===undefined?'GET':'POST', signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
+    method:upload?'PUT':body===undefined?'GET':'POST', signal:AbortSignal.any([signal,AbortSignal.timeout(upload?120000:15000)]),
     credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
     headers:{Accept:'application/json',...(token?{Authorization:'Bearer '+token}:{}),
-      ...(body===undefined?{}:{'Content-Type':typeof body==='string'?'text/plain':'application/json'}), ...extra},
-    body:typeof body==='string'?body:JSON.stringify(body)
+      ...(upload||body===undefined?{}:{'Content-Type':typeof body==='string'?'text/plain':'application/json'}), ...extra},
+    body:upload||typeof body==='string'?body:JSON.stringify(body)
   });
   valid(response.url===url && !response.redirected);
   if(!response.ok){
@@ -41,7 +44,11 @@ async function send(path, body, token, signal, extra={}) {
     const denied=response.status===403 && ['PERMISSION_DENIED','BRAND_DISABLED','BRAND_NOT_ENABLED'].includes(code);
     const terminal=expired && ['unclaimed','available','binding_id','execution_id','task_id'].some(k=>Object.hasOwn(result,k))
       ? result : undefined;
-    throw Object.assign(Error('UNCONFIRMED'),{status:response.status,expired,stale,denied,terminal});
+    throw Object.assign(Error('UNCONFIRMED'),{status:response.status,expired,stale,denied,terminal,
+      captureRejected:response.status===422 && path.endsWith('/bape-result') &&
+        result?.detail==='BAPE_CAPTURE_INVALID',
+      retryCapture:response.status===409 && path.endsWith('/bape-result') &&
+        ['BAPE_CAPTURE_NOT_RECEIVED','BAPE_ARCHIVE_RESUBMISSION_REQUIRED'].includes(result?.detail??code)});
   }
   const raw=await response.text();
   valid(raw.length<=16*1024*1024);
@@ -68,7 +75,7 @@ async function merchantLists(browser,signal){
   return documents;
 }
 
-async function stopProof(issued,expected,localRun,now) {
+async function stopProof(issued,expected,localRun,now,noExport=false) {
   const {key,key_id}=issued;
   valid(typeof key==='string' && /^[a-zA-Z0-9_-]{43}$/.test(key));
   match(issued.scope,expected);
@@ -76,7 +83,7 @@ async function stopProof(issued,expected,localRun,now) {
   const bytes=Uint8Array.from(atob(key.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
   valid(key_id==='task-v1-'+hex(await crypto.subtle.digest('SHA-256',bytes)));
   const signer=await crypto.subtle.importKey('raw',bytes,{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const payload={...expected,local_run_id:localRun,version:'P4_STOP_V1',key_id,active_operations:0,
+  const payload={...expected,local_run_id:localRun,version:noExport?'P4_BAPE_NO_EXPORT_V1':'P4_STOP_V1',key_id,active_operations:0,
     control_channel:'CLOSED',stopped_at:new Date(now()).toISOString()};
   const signature=hex(await crypto.subtle.sign('HMAC',signer,text(canonical(payload))));
   return {payload,signature};
@@ -84,8 +91,15 @@ async function stopProof(issued,expected,localRun,now) {
 
 // The encrypted registration journal contains only the current task and its
 // original idempotency inputs. A suspended worker never reruns a merchant read.
-export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, deferRead=false, collect=collectRapido, request=send}) {
-  const allowed=()=>browser.permissions.contains(merchant);
+export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, deferRead=false, collect=collectRapido, request=send, enableBape=false, onlyBrand, openMerchant, onBape}) {
+  const canBape=enableBape && await browser.permissions.contains(bapeSite);
+  const canCoupon=await browser.permissions.contains(merchant);
+  const capabilities={...(canBape?{chrome_bape_price:true}:{}),...(canCoupon?{chrome_rapido_coupon:true}:{})};
+  const pickup=job?.task_id?(job.bape?'bape':'rapido'):onlyBrand;
+  if(!job?.task_id && (pickup==='bape'&&!canBape||pickup==='rapido'&&!canCoupon))return;
+  let scope=job?.bape?bapeScope:couponScope;
+  const allowed=()=>job?.bape ? enableBape && browser.permissions.contains(bapeSite)
+    :job?.task_id?browser.permissions.contains(merchant):canBape||canCoupon;
   const device=core+'resources/'+binding.resource_id+'/review-starts';
   const owner={employee_id:binding.employee_id,binding_id:binding.device_bearer.split('.')[1],
     binding_generation:binding.resource_generation};
@@ -115,7 +129,7 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
       !['claim','assignment','started'].some(key=>Object.hasOwn(job,key));
     valid((preClaim() || allocated) && id(proof?.task_id) && id(proof?.execution_id));
     match(proof?.error,{code:'REVIEW_SESSION_APPROVAL_EXPIRED',outcome:'NOT_APPLIED'});
-    match(proof,{...scope,available:false,unclaimed:true,binding_id:owner.binding_id,
+    match(proof,{...(!job.task_id&&canBape&&proof.application_id===bapeScope.application_id?bapeScope:scope),available:false,unclaimed:true,binding_id:owner.binding_id,
       resource_generation:owner.binding_generation});
     if(allocated)match(proof,{review_resource_id:job.resource_id,review_resource_generation:1});
     else valid(!Object.hasOwn(proof,'review_resource_id') && !Object.hasOwn(proof,'review_resource_generation'));
@@ -132,7 +146,9 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
       valid(typeof verifier==='string' && /^[A-Za-z0-9_-]{43}$/.test(verifier));
       const code_challenge=b64(new Uint8Array(await digest(verifier)));
       signal.throwIfAborted();
-      return request(device,{chrome_rapido_coupon:true,code_challenge},bearer,signal);
+      const flags={...capabilities};
+      if(pickup && canBape && canCoupon)flags.pickup_only=pickup==='bape'?'chrome_bape_price':'chrome_rapido_coupon';
+      return request(device,{...flags,code_challenge},bearer,signal);
     };
     let offer;
     try {
@@ -162,13 +178,18 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     }
     if(job.phase==='poll'){
       if(offer.available===false) return persist(null);
+      const bape=offer.chrome_bape_price===true;
+      valid(!pickup||pickup===(bape?'bape':'rapido'));
+      valid(bape ? canBape && !offer.chrome_rapido_coupon : canCoupon);
+      scope=bape?bapeScope:couponScope;
       match(offer,{...scope,available:true});
       valid(id(offer.task_id)&&id(offer.execution_id));
-      await save({phase:'redeem',task_id:offer.task_id,execution_id:offer.execution_id});
+      await save({phase:'redeem',...(bape?{bape:true}:{}),task_id:offer.task_id,execution_id:offer.execution_id});
     } else if(offer.available!==false){
       match(offer,{...scope,available:true,task_id:job.task_id,execution_id:job.execution_id});
     }
   }
+  if(job.bape)onBape?.();
   // A manual status check can re-establish polling but cannot claim work.
   if(checkOnly)return;
   const task={...scope,task_id:job.task_id};
@@ -189,6 +210,35 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   const resource={resource_id:job.resource_id,resource_generation:1};
   const execution={...task,execution_id:job.execution_id};
   const token='p4s.'+b64(new Uint8Array(await digest('ops-core/p4-review/session\0'+job.verifier)));
+  // A rejected or ambiguous transfer cannot be replayed. Check the original
+  // closure as soon as the wait event is recorded, even before session expiry.
+  const awaitingClosure=job.bape && job.waitingRevision &&
+    ['unconfirmed','changed','rejected'].includes(job.phase);
+  if(job.bape && job.assignment && Number.isSafeInteger(job.expires) && job.expires>0 &&
+      (job.expires<=now() || awaitingClosure)){
+    valid(enableBape && autoResource(resource.resource_id));
+    match(job.assignment,{...execution,message_type:'EXECUTION_ASSIGNMENT',source_application:'ops-p4-review'});
+    signal.throwIfAborted();
+    const code_challenge=b64(new Uint8Array(await digest(job.verifier)));
+    let receipt;
+    try {
+      receipt=await request(device,{chrome_bape_status:true,code_challenge,task_id:job.task_id,
+        execution_id:job.execution_id},bearer,signal);
+    } catch(error) {
+      if(awaitingClosure && error.status===409 && job.expires>now())return;
+      throw error;
+    }
+    match(receipt,{...execution,chrome_bape_price:true,binding_id:owner.binding_id,
+      resource_generation:owner.binding_generation,closure_state:'RECEIVED',lease_current:false});
+    const failed=receipt.status==='FAILED';
+    const rejected=failed && receipt.error_code==='BAPE_EXPORT_REJECTED';
+    valid(failed ? rejected ? Boolean(job.rejection)&&!job.noExport :
+      !awaitingClosure && !job.rejection && receipt.error_code==='BAPE_NO_EXPORT' :
+      receipt.status==='EXECUTION_COMPLETED' && receipt.error_code===null);
+    signal.throwIfAborted();
+    await persist(null);
+    return rejected?'exportRejected':failed?'noExport':'completed';
+  }
   valid(autoResource(resource.resource_id)&&job.expires>now());
   const run=(path,body)=>request(core+path,body,token,signal);
   const resourcePath='resources/'+job.resource_id;
@@ -226,7 +276,7 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
   const lease={...resource,lease_id:a.lease_id,fencing_token:a.fencing_token};
   const headers={'X-P4-Resource-Id':resource.resource_id,'X-P4-Resource-Generation':'1',
     'X-P4-Execution-Id':a.execution_id,'X-P4-Lease-Id':a.lease_id,'X-P4-Fencing-Token':String(a.fencing_token)};
-  const p4=(path,body)=>request('/api/p4/v1/'+path,body,token,signal,headers);
+  const p4=(path,body,extra)=>request('/api/p4/v1/'+path,body,token,signal,extra?{...headers,...extra}:headers);
   const path='rapido/tasks/'+a.task_id+'/';
   const original='tasks/'+a.task_id+'/';
   let renewal=0;
@@ -234,7 +284,7 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     signal.throwIfAborted();
     valid(job.expires>now()&&await allowed());
     const check=await run(executionPath+'/lease-checks',{...lease,...task});
-    match(check,{...execution,...lease,...owner,chrome_rapido_coupon:true,execution_target:'EMPLOYEE_AGENT'});
+    match(check,{...execution,...lease,...owner,...(job.bape?{chrome_bape_price:true}:{chrome_rapido_coupon:true}),execution_target:'EMPLOYEE_AGENT'});
     if(now()>=renewal){
       await heartbeat();
       valid(Number.isSafeInteger(check.execution_revision)&&check.execution_revision>0);
@@ -252,14 +302,17 @@ export async function couponStep({browser, binding, bearer, job, persist, now, s
     signal.throwIfAborted();
     valid(Number.isSafeInteger(revision) && revision>0);
     const event_id=a.task_id+'-'+revision;
-    const final=status==='EXECUTION_COMPLETED';
+    const failed=job.bape&&status==='FAILED';
+    const final=status==='EXECUTION_COMPLETED'||failed;
     const reply=await run(executionPath+'/events',{...a,message_type:'EXECUTION_REPORT',status,event_id,
-      event_revision:revision,progress:final?100:1,result_ref:final||status==='VALIDATING'?a.task_id:null,error_code:null});
+      event_revision:revision,progress:final?100:1,result_ref:!failed&&(final||status==='VALIDATING')?a.task_id:null,error_code:failed?(job.rejection?'BAPE_EXPORT_REJECTED':'BAPE_NO_EXPORT'):null});
     match(reply,{event_id,dispatch_state:status,business_validation_required:false});
     valid(id(reply.receipt_id)&&Number.isSafeInteger(reply.execution_revision)&&reply.execution_revision>0);
     if(final)valid(reply.closure_state==='RECEIVED'&&reply.lease_current===false);
     else valid(reply.lease_current===true);
   }
+  if(job.bape)return bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,
+    save,persist,now,signal,canonical,openMerchant});
   async function reportLoginWait(){
     // The closed page is already recorded. Replaying the identical event
     // after suspension reads its original receipt instead of issuing a new alert.

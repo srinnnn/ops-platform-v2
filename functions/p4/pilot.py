@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from . import chrome_bape
 from .adapters import normalize_http
 from .anf_preparation import BrowserDispatch, authorize_setup, bind_setup, expired_setup, finish_setup, register_anf_preparation
 from .collection_schema import Collection, EXECUTION_CONTRACT
@@ -73,6 +74,10 @@ class Progress(BaseModel, extra="forbid", strict=True):
     revision: int = Field(ge=1)
     status: Literal["RUNNING", "WAITING_FOR_USER", "AUTH_EXPIRED", "UNKNOWN"]
     collection: Collection | None = None
+    bape_export_started: bool | None = None
+    bape_intent: dict | None = None
+    bape_inventory_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    bape_snapshot_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class Result(BaseModel, extra="forbid"):
@@ -207,7 +212,7 @@ class Workspace:
 
         return self.state.mutate(tid, transition)
 
-    def create(self, request, body, key):
+    def create(self, request, body, key, *, export_confirmed=False):
         try:
             form = Creation.model_validate(body)
             employee = self.employee(
@@ -225,9 +230,15 @@ class Workspace:
         except (ValidationError, ValueError) as exc:
             raise HTTPException(422, "INVALID_PILOT_PARAMETERS") from exc
         body = {**form.model_dump(), "brand": scope["brand"], "parameters": params, "pilot": 1}
+        if chrome_bape.browser_creation(self, body):
+            if not export_confirmed:
+                raise HTTPException(422, "BAPE_EXPORT_CONFIRMATION_REQUIRED")
+            body["export_confirmed"] = True
         if form.tool == 'anf':
             body['execution_contract'] = EXECUTION_CONTRACT
         task = self.state.create(employee, digest([form.brand_id, form.application_id, form.shop_id, key]), body)
+        if export_confirmed and (task.get('execution_id') or task.get('result_receipt')):
+            return self.detail(request, task['task_id'])
         return self.public(task)
 
     def public(self, task):
@@ -249,6 +260,8 @@ class Workspace:
 
     def original(self, request, tid, content, name):
         task = self.owned(request, tid, "execute")
+        if task.get("export_confirmed") is True:
+            self.owned(request, tid, "file.upload")
         if task["tool"] == "rituals":
             raise HTTPException(409, "RITUALS_STANDARD_ALREADY_FROZEN")
         if task.get("preparation_state") is not None:
@@ -277,22 +290,8 @@ class Workspace:
                 ):
                     raise HTTPException(422, "ANF_SHEET_SELECTION_MISMATCH")
             else:
-                mapping = params["mapping"]
-                if mapping["sheet"] not in book.sheetnames:
-                    raise HTTPException(422, "BAPE_UNKNOWN_SHEET")
-                sheet = book[mapping["sheet"]]
-                sheet.reset_dimensions()
-                header = next(
-                    sheet.iter_rows(
-                        min_row=mapping["header_row"], max_row=mapping["header_row"], values_only=True
-                    ),
-                    (),
-                )
-                columns = [mapping["code_column"], mapping["price_column"]]
-                if "product_column" in mapping:
-                    columns.append(mapping["product_column"])
-                if any(col > len(header) or header[col - 1] is None for col in columns):
-                    raise HTTPException(422, "BAPE_INVALID_FIELD_MAPPING")
+                from .bape_routes import validate_workbook_mapping
+                validate_workbook_mapping(book, params["mapping"])
         finally:
             book.close()
         self.authority.bind(request, task)
@@ -304,6 +303,8 @@ class Workspace:
         )
         if snapshot["inputs"]["state"] != "VERIFIED":
             raise HTTPException(503, "ORIGINAL_RECEIPT_PENDING")
+        if task.get("export_confirmed") is True:
+            return self.detail(request, tid)
         return self.public(self.require_tool(tid))
 
     def dispatch(self, request, tid, setup=None):
@@ -362,6 +363,7 @@ class Workspace:
             # can reach a read response; GET never persists this recovered ID.
             task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
+        chrome_bape.checked_binding(self, task, lease)
         if task["tool"] == "rituals" and "_rituals_index" in task:
             from .rituals_enrollment import lease_binding
             plan = task["_rituals_index"]
@@ -370,7 +372,9 @@ class Workspace:
         return task, lease
 
     def leased(self, request, tid):
-        task, _ = self.leased_with_receipt(request, tid)
+        task, lease = self.leased_with_receipt(request, tid)
+        if isinstance(lease, dict) and lease.get(chrome_bape.FLAG) is True:
+            return {**task, chrome_bape.BINDING: {k: lease[k] for k in chrome_bape.SCOPE_FIELDS}}
         return task
 
     def allows_task_key(self, task):
@@ -388,6 +392,17 @@ class Workspace:
 
     def stop_credential(self, request, tid):
         task, lease = self.leased_with_receipt(request, tid)
+        if task["task_id"] == tid and lease.get(chrome_bape.FLAG) is True:
+            if chrome_bape.STOP in task:
+                raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
+            context = chrome_bape.rejection_context(self, request, task, lease)
+            if context is None:
+                no_export = request.headers.get("X-P4-No-Export") == "true"
+                not_sent = chrome_bape.not_sent_intent(request, lease, no_export=no_export)
+                task[chrome_bape.BINDING] = {k: lease[k] for k in chrome_bape.SCOPE_FIELDS}
+                context = chrome_bape.stop_context(self, task, no_export=no_export, not_sent=not_sent)
+            chrome_bape.recheck(self, request, task)
+            return self.stop_proof_verifier.task_credential(self.stop_scope(task, lease), task_context=context)
         if task["task_id"] != tid or not self.allows_task_key(task):
             raise HTTPException(404, "TASK_NOT_FOUND")
         if self.service is None or not self.stop_proof_verifier.supports(task):
@@ -408,17 +423,37 @@ class Workspace:
             raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
         return self.stop_proof_verifier.task_credential(self.stop_scope(task, lease))
 
-    def certify_no_export(self, task, lease, proof):
+    def certify_no_export(self, task, lease, proof, *, request, not_sent):
         tid = task["task_id"]
         expected = {**self.stop_scope(task, lease), "local_run_id": tid}
+        context = None
+        earliest = task["dispatch_issued_at"]
+        if lease.get(chrome_bape.FLAG) is True:
+            task[chrome_bape.BINDING] = {k: lease[k] for k in chrome_bape.SCOPE_FIELDS}
+            context = chrome_bape.stop_context(self, task, no_export=True, not_sent=not_sent)
+            if not_sent is not None:
+                earliest = (utc_datetime(context["submitted_after"]) + chrome_bape.EXPORT_WINDOW).isoformat()
         try:
             proof_hash = self.stop_proof_verifier.verify(
-                proof, expected, dispatched_at=task["dispatch_issued_at"], no_export=True)
+                proof, expected, dispatched_at=earliest, no_export=True,
+                allow_task_key=context is not None, task_context=context)
         except ValueError as exc:
             raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+        if context is not None:
+            chrome_bape.recheck(self, request, task)
 
         def record(current):
             attempt = current.get("_execution_submission")
+            if context is not None:
+                if (current["revision"] != task["revision"] or current.get("bape_export_started") and not_sent is None
+                        or current.get(chrome_bape.STOP, proof_hash) != proof_hash):
+                    raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
+                if not_sent is not None:
+                    if digest(current) != digest(task):
+                        raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
+                    current.update(bape_not_sent_intent_sha256=not_sent, bape_not_sent_proof=proof_hash)
+                current[chrome_bape.BINDING] = task[chrome_bape.BINDING]
+                current[chrome_bape.STOP] = proof_hash
             if (current.get("tool") != "bape" or current.get("task_id") != tid
                     or current.get("execution_id") not in (None, task["execution_id"])
                     or current.get("execution_id") is None and (
@@ -433,11 +468,14 @@ class Workspace:
                            state="FAILED", failure_reason="BAPE_NO_EXPORT")
 
         self.state.mutate(tid, record)
+        return self.record_bape_failure(task, expected, "BAPE_NO_EXPORT", proof_hash)
+
+    def record_bape_failure(self, task, expected, failure, proof_hash):
         certified = {key: expected[key] for key in ("brand_id", "application_id", "execution_id", "resource_id",
                                                    "resource_generation", "lease_id", "fencing_token")}
         ack = self.service.certify_review_stop(file_scope(task), {
-            **certified, "failure": "BAPE_NO_EXPORT", "proof_sha256": proof_hash})
-        expected_ack = {"task_id": tid, "execution_id": task["execution_id"], "proof_sha256": proof_hash}
+            **certified, "failure": failure, "proof_sha256": proof_hash})
+        expected_ack = {"task_id": task["task_id"], "execution_id": task["execution_id"], "proof_sha256": proof_hash}
         if ack != expected_ack:
             raise HTTPException(503, "STOP_PROOF_RECEIPT_MISMATCH")
         return {**expected_ack, "state": "RECORDED"}
@@ -446,10 +484,31 @@ class Workspace:
         task, lease = self.leased_with_receipt(request, tid)
         if self.service is None or not self.stop_proof_verifier.supports(task):
             raise HTTPException(503, "STOP_PROOF_TRUST_UNAVAILABLE")
-        if (task["tool"] == "bape" and task["task_id"] == tid and isinstance(proof, dict)
-                and isinstance(proof.get("payload"), dict)
-                and proof["payload"].get("version") == "P4_BAPE_NO_EXPORT_V1"):
-            return self.certify_no_export(task, lease, proof)
+        if task["tool"] == "bape" and task["task_id"] == tid:
+            rejection = chrome_bape.rejection_context(self, request, task, lease)
+            if rejection is not None:
+                expected = {**self.stop_scope(task, lease), "local_run_id": tid}
+                try:
+                    earliest = task["dispatch_issued_at"]
+                    if "export_receipt" in rejection:
+                        earliest = max(earliest, rejection["export_receipt"]["downloaded_at"], key=utc_datetime)
+                    proof_hash = self.stop_proof_verifier.verify(
+                        proof, expected, dispatched_at=earliest,
+                        allow_task_key=True, task_context=rejection)
+                except ValueError as exc:
+                    raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+                chrome_bape.pin_rejection(self, request, task, rejection, proof_hash)
+                return self.record_bape_failure(task, expected, chrome_bape.EXPORT_REJECTED, proof_hash)
+            no_export = (isinstance(proof, dict) and isinstance(proof.get("payload"), dict)
+                         and proof["payload"].get("version") == "P4_BAPE_NO_EXPORT_V1")
+            not_sent = chrome_bape.not_sent_intent(request, lease, no_export=no_export)
+            if no_export:
+                return self.certify_no_export(task, lease, proof, request=request, not_sent=not_sent)
+        context = None
+        if lease.get(chrome_bape.FLAG) is True:
+            if chrome_bape.BINDING not in task:
+                raise HTTPException(409, "STOP_PROOF_OUTPUT_UNCONFIRMED")
+            context = chrome_bape.stop_context(self, task)
         snapshot = self.state.snapshot(task)
         files = snapshot["output"]["files"]
         receipt, result = task.get("result_receipt"), task.get("result")
@@ -479,10 +538,18 @@ class Workspace:
         expected = {**self.stop_scope(task, lease), "local_run_id": local_run_id}
         try:
             proof_hash = self.stop_proof_verifier.verify(
-                proof, expected, dispatched_at=task["dispatch_issued_at"], allow_task_key=self.allows_task_key(task)
+                proof, expected, dispatched_at=task["dispatch_issued_at"],
+                allow_task_key=context is not None or self.allows_task_key(task), task_context=context
             )
         except ValueError as exc:
             raise HTTPException(422, "STOP_PROOF_NOT_VERIFIED") from exc
+        if lease.get(chrome_bape.FLAG) is True:
+            chrome_bape.recheck(self, request, task)
+            def pin(current):
+                if digest(current) != digest(task) or current.get(chrome_bape.STOP, proof_hash) != proof_hash:
+                    raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
+                current[chrome_bape.STOP] = proof_hash
+            self.state.mutate(tid, pin)
         ack = self.service.certify_review_stop(file_scope(task), {
             key: expected[key] for key in ("brand_id", "application_id", "execution_id", "resource_id",
                                           "resource_generation", "lease_id", "fencing_token")
@@ -575,6 +642,11 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         owner = authority.employee(request, brand_id, application_id, "view")
         shops = [shop for b, a, shop in workspace.scopes if (b, a) == (brand_id, application_id)]
         result=workspace.state.listing(owner, brand_id, application_id, shops, cursor)
+        if application_id == APPS["bape"]:
+            result["items"] = [workspace.executions.project(request, row, summary=True)
+                               if row.get("export_confirmed") is True else projected_schedule(workspace, request, row)
+                               for row in result["items"]]
+            return result
         if application_id == APPS["rituals"]:
             from .rituals_enrollment import employee_view
             result["items"] = [employee_view(workspace.executions, request, row, summary=True)
@@ -629,6 +701,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.get(PREFIX + "/tasks/{tid}/input")
     def task_input(request: Request, tid: str):
         task = workspace.leased(request, tid)
+        if chrome_bape.BINDING in task:
+            return JSONResponse(chrome_bape.task_input(workspace, task), headers={"Cache-Control": "no-store"})
         if task["tool"] == "rituals":
             raise HTTPException(409, "RITUALS_DEVICE_INPUT_REQUIRED")
         result = workspace.public(task)
@@ -670,6 +744,13 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.post(PREFIX + "/tasks/{tid}/progress")
     def progress(request: Request, tid: str, form: Progress):
         verified=workspace.leased(request, tid)
+        wire = form.model_dump(exclude_unset=True)
+        if form.collection is None:
+            wire.pop("collection", None)
+        if any(wire.get(k) is None and k in wire for k in (
+                "bape_export_started", "bape_intent", "bape_inventory_sha256", "bape_snapshot_sha256")):
+            raise HTTPException(422, "BAPE_EXPORT_INTENT_INVALID")
+        export_intent = chrome_bape.progress(workspace, verified, wire)
 
         def advance(task):
             if task.get('execution_id') not in (None,verified['execution_id']):
@@ -677,18 +758,19 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             task['execution_id']=verified['execution_id']
             revision = task.get("progress_revision", 0)
             collection = form.collection.model_dump() if form.collection is not None else None
-            wire = form.model_dump()
-            if collection is None:
-                wire.pop('collection')
-            fingerprint = digest(wire)
+            fingerprint = digest({**wire, "collection": collection} if collection is not None else wire)
             if collection is not None and (task['tool'] != 'anf' or task.get('execution_contract') != EXECUTION_CONTRACT):
                 raise HTTPException(409, 'COLLECTION_CONTRACT_REQUIRED')
+            if chrome_bape.BINDING in verified and (chrome_bape.STOP in task or task.get("result_receipt")
+                                                    or task.get(chrome_bape.PROCESSING, {}).get("rejected")):
+                raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
             same = task.get('progress_fingerprint') == fingerprint
-            legacy_replay = 'progress_fingerprint' not in task and collection is None
+            legacy_replay = 'progress_fingerprint' not in task and collection is None and not wire.get("bape_export_started")
             if form.revision == revision and task.get("progress_status") == form.status and (same or legacy_replay):
                 return
             if task.get("no_export_proof") or task.get("result_receipt") or form.revision != revision + 1:
                 raise HTTPException(409, "PROGRESS_REVISION_CONFLICT")
+            chrome_bape.bind_progress(task, verified, wire, export_intent)
             task.update(
                 state=form.status,
                 progress_status=form.status,
@@ -699,10 +781,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
                 task['collection'] = collection
 
         workspace.state.mutate(tid, advance)
-        response = form.model_dump()
-        if form.collection is None:
-            response.pop('collection')
-        return response
+        if form.collection is not None:
+            wire["collection"] = form.collection.model_dump()
+        return wire
 
     @app.get(PREFIX + "/tasks/{tid}/input/prepared")
     def prepared_input(request: Request, tid: str):
@@ -727,6 +808,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     @app.get(PREFIX + "/tasks/{tid}/input/content")
     def source(request: Request, tid: str):
         task = workspace.leased(request, tid)
+        if chrome_bape.BINDING in task:
+            raise HTTPException(403, "BAPE_SERVER_COMPUTATION_REQUIRED")
         if task["tool"] == "rituals":
             raise HTTPException(409, "RITUALS_DEVICE_INPUT_REQUIRED")
         if workspace.service is None:
@@ -853,16 +936,32 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             raise HTTPException(503, "OUTPUT_RECEIPT_PENDING")
         return snapshot
 
+    if enrolled_review_profile and not af_hco_review_only:
+        @app.post(PREFIX + "/tasks/{tid}/bape-archive/retry")
+        def retry_bape_archive(request: Request, tid: str):
+            task = workspace.owned(request, tid, "execute")
+            if (task.get("export_confirmed") is not True or task.get("tool") != "bape"
+                    or task.get("brand") != "BAPE" or task.get("operation") != "price_review"
+                    or not chrome_bape.browser_creation(workspace, task)):
+                raise HTTPException(404, "TASK_NOT_FOUND")
+            return retry_owned_archive(request, tid, task)
+
     @app.post(PREFIX + "/tasks/{tid}/archive/retry")
     def retry_archive(request: Request, tid: str):
-        task = workspace.owned(request, tid, "execute")
+        return retry_owned_archive(request, tid, workspace.owned(request, tid, "execute"))
+
+    def retry_owned_archive(request, tid, task):
+        if task.get("export_confirmed") is True:
+            workspace.owned(request, tid, "file.upload")
+            workspace.owned(request, tid, "view")
+            chrome_bape.available(task)
         if workspace.service is None:
             raise HTTPException(503, "CORE_FILE_SERVICE_UNAVAILABLE")
         authority.bind(request, task)
         snapshot = workspace.state.retry(task, ServiceFileArchive(workspace.service))
         if any(snapshot[phase]["state"] == "PENDING" for phase in ("inputs", "output")):
             raise HTTPException(503, "FILE_RECEIPT_PENDING")
-        if task["tool"] == "rituals":
+        if task["tool"] == "rituals" or task.get("export_confirmed") is True:
             return workspace.detail(request, tid)
         return workspace.public(workspace.require_tool(tid))
 
@@ -894,7 +993,8 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         for archive in archives:
             for item in archive["files"]:
                 if item.get("file_id") == file_id:
-                    if (task["tool"] == "rituals" and archive is snapshot["output"]
+                    if ((task["tool"] == "rituals" or task.get("export_confirmed") is True)
+                            and archive is snapshot["output"]
                             and not workspace.executions.project(request, task).get("result")):
                         raise HTTPException(409, "OUTPUT_RECEIPT_PENDING")
                     return task, item

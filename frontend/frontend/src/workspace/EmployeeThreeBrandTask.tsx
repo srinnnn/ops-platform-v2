@@ -61,7 +61,8 @@ export default function EmployeeThreeBrandTask({row,apps}:{row:DispatchRow;apps:
       if(live()){work.current=null;setBusy(false);}
     }
   }
-  const queued=current.task.state==='QUEUED';
+  const queued=current.task.state==='QUEUED'||(tool==='bape'&&current.task.shop_id==='22'&&current.task.export_confirmed===true&&
+    current.task.state==='SCHEDULED'&&Date.parse(current.task.scheduled_for??'')>Date.now());
   const uncertain=['OUTCOME_UNKNOWN','UNKNOWN'].includes(current.task.state);
   const ready=current.ready&&!pending&&!uncertain;
   const actions=ready?app!.actions:app!.actions.filter(a=>a!=='execute');

@@ -7,6 +7,17 @@ import {preflightGrants,type GrantCheck} from './grantPreflight';
 type Row = Record<string,any>;
 const labels:Record<string,string> = {view:'查看',read:'读取',create:'创建',edit:'编辑',execute:'执行',download:'下载',export:'导出',upload:'上传'};
 const enc=encodeURIComponent;
+function rejectionReason(code?:string) {
+  switch(code) {
+    case 'REVISION_CONFLICT': return '未生效。授权信息有冲突，请重新核对授权范围。';
+    case 'OPERATION_GATE_OCCUPIED': return '未生效。请先到“我的操作”核对上一笔操作。';
+    case 'PARENT_MEMBERSHIP_REQUIRED': return '未生效。请核对该员工的品牌和板块成员资格。';
+    case 'BRAND_NOT_ENABLED': return '未生效。请核对该品牌是否已开通此应用。';
+    case 'PERMISSION_DENIED': return '未生效。请核对员工和品牌的启用状态及操作权限，必要时联系管理员。';
+    default: return '未生效。请按上方提示处理后重新核对授权范围。';
+  }
+}
+
 function choices(title:string, rows:Row[], key:string, ids:string[], change:(ids:string[])=>void, single=false) {
   return <fieldset><legend>{title}（已选 {ids.length}）</legend>
     {rows.map(row=><label key={row[key]}><input type="checkbox" checked={ids.includes(row[key])}
@@ -60,7 +71,7 @@ export default function GrantBatch({employees,brands,apps}:{employees:Row[];bran
         const path='/employees/'+enc(employeeId)+'/grants';
         let verified=false;
         setNotice('正在保存并核对第 '+(index+1)+' 项，共 '+eligible.length+' 项…');
-        await mutation.run('grants',path,'POST',{brand_id:brandId,module_id:fresh.moduleId,application_id:appId,
+        const result=await mutation.run('grants',path,'POST',{brand_id:brandId,module_id:fresh.moduleId,application_id:appId,
           role_id:null,actions:[action],starts_at:new Date(startsAt).toISOString(),
           expires_at:expiresAt===null?null:new Date(expiresAt).toISOString(),expected_revision:fresh.revision,reason:reason.trim()},async receipt=>{
           const rows=await coreAll<Row>(path+'?brand_id='+enc(brandId));
@@ -74,7 +85,8 @@ export default function GrantBatch({employees,brands,apps}:{employees:Row[];bran
         });
         signal.throwIfAborted();
         if(!verified) {
-          update({...item,status:'unknown',reason:'结果待确认，请核对本次操作记录'});
+          const reason=result?.outcome==='NOT_APPLIED' ? rejectionReason(result.code) : '结果待确认，请核对本次操作记录';
+          update({...item,status:'unknown',reason});
           setNotice('已暂停提交。请先核对上方操作结果。');
           return;
         }

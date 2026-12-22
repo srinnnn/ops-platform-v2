@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {ApiError, coreRequest} from '../api/core';
+import {runtimeMetricState,nativeMetricLabel,type RuntimeMetricState} from '../api/runtimeObservation';
 import {dispatchDates} from '../api/platformTasks';
 import {useAuth} from '../auth/AuthProvider.jsx';
 import DetailDrawer from './DetailDrawer';
@@ -18,7 +19,7 @@ function infrastructureText(state?:InfrastructureState) {
   if (state && Object.hasOwn(observedStates,state)) return observedStates[state as keyof typeof observedStates];
   return sourceText(state as SourceState|undefined);
 }
-type Metrics<K extends string> = {state:SourceState} & Record<K, number|null>;
+type Metrics<K extends string> = {state:RuntimeMetricState;observation?:unknown} & Record<K, number|null>;
 const apiMetrics = [
   ['request_count','请求总量','count'], ['success_ratio','2xx 比例','ratio'],
   ['client_error_ratio','4xx 比例','ratio'], ['server_error_ratio','5xx 比例','ratio'],
@@ -45,8 +46,8 @@ function metricText(value:number|null|undefined, unit:string) {
   return value.toLocaleString('zh-CN') + (unit === 'ms' ? ' ms' : '');
 }
 
-function sourceText(state:SourceState|undefined) {
-  return state && Object.hasOwn(sourceLabels,state) ? sourceLabels[state] : '未能核实';
+function sourceText(state:RuntimeMetricState|undefined) {
+  return state && state!=='PARTIAL' && Object.hasOwn(sourceLabels,state) ? sourceLabels[state] : '未能核实';
 }
 
 function emptyAlertText(alerts?:RuntimeStatus['alerts']) {
@@ -146,9 +147,11 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
   },[from,to,refresh,refreshIdentity]);
   const platform = status?.instance;
   const pool = status?.database_pool;
-  const api = status?.api_metrics.state==='AVAILABLE' ? status.api_metrics : undefined;
-  const requestCount=api?.request_count ?? (status?.api_metrics.state==='NO_DATA' && status.api_metrics.request_count===0 ? 0 : null);
-  const databaseQueries = status?.database_query_metrics.state==='AVAILABLE' ? status.database_query_metrics : undefined;
+  const apiState=runtimeMetricState(status?.api_metrics,'http',from,to);
+  const queryState=runtimeMetricState(status?.database_query_metrics,'gorm',from,to);
+  const api = apiState==='AVAILABLE'||apiState==='PARTIAL' ? status?.api_metrics : undefined;
+  const requestCount=api?.request_count ?? (apiState==='NO_DATA' && status?.api_metrics.request_count===0 ? 0 : null);
+  const databaseQueries = queryState==='AVAILABLE'||queryState==='PARTIAL' ? status?.database_query_metrics : undefined;
   const alerts = status?.alerts.state==='AVAILABLE' ? status.alerts.items : [];
   const selected = detail && status?.from===from && status.to===to ? alerts.find(item=>item.id===detail.id) : undefined;
   const services = [
@@ -166,7 +169,7 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
     {notice ? <p role="alert">{notice}</p> : !status && <p role="status">正在读取运行状态…</p>}
     <div className="system-monitoring-metrics">
       <section aria-labelledby="system-api-heading">
-        <header className="system-monitoring-heading"><h2 id="system-api-heading">API 运行指标</h2><span>{sourceText(status?.api_metrics.state)}</span></header>
+        <header className="system-monitoring-heading"><h2 id="system-api-heading">API 运行指标</h2><span>{nativeMetricLabel(apiState,'http',status?.api_metrics.observation)??sourceText(apiState)}</span></header>
         <dl className="system-monitoring-grid">
           {apiMetrics.map(([key,label,unit])=><div key={key}><dt>{label}</dt><dd>{metricText(key==='request_count'?requestCount:api?.[key],unit)}</dd></div>)}
           <div><dt>P95 / P99 延迟</dt><dd>{metricText(api?.p95_ms,'ms')} / {metricText(api?.p99_ms,'ms')}</dd></div>
@@ -184,7 +187,7 @@ export default function SystemMonitoring({range,start,end}:{range:string;start:s
           <div><dt>连接池累计等待时间</dt><dd>{metricText(pool?.wait_duration_ms_total,'ms')}</dd></div>
           {queryMetrics.map(([key,label,unit])=><div key={key}><dt>{label}</dt><dd>{metricText(databaseQueries?.[key],unit)}</dd></div>)}
         </dl>
-        <p className="system-monitoring-note">查询统计 · {sourceText(status?.database_query_metrics.state)}</p>
+        <p className="system-monitoring-note">查询统计 · {nativeMetricLabel(queryState,'gorm',status?.database_query_metrics.observation)??sourceText(queryState)}</p>
       </section>
     </div>
     <section aria-labelledby="system-services-heading">

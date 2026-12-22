@@ -1,18 +1,23 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"github.com/srinnnn/ops-core/internal/core"
 	"github.com/srinnnn/ops-core/internal/logging"
 )
 
-// Only closed event names and a server-generated request ID enter application
-// logs. Request URLs, headers, bodies, response bodies and driver errors do not.
+// HTTP observations use registered routes and the server-generated request ID.
+// Request URLs, headers, payloads and raw errors do not enter application logs.
 type serviceLogs struct {
+	observeHTTP func(int, time.Duration, time.Time)
 	logger      *logging.Logger
 	stderr      io.Writer
 	failed      func()
@@ -86,12 +91,14 @@ func (s *serviceLogs) Write(p []byte) (int, error) {
 
 type loggedResponse struct {
 	http.ResponseWriter
-	status int
+	status      int
+	bytes       int64
+	writeFailed bool
 }
 
 func (w *loggedResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *loggedResponse) WriteHeader(code int) {
-	if code >= 100 && code < 200 {
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
 		w.ResponseWriter.WriteHeader(code)
 		return
 	}
@@ -102,29 +109,80 @@ func (w *loggedResponse) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 func (w *loggedResponse) Write(p []byte) (int, error) {
-	if w.status == 0 {
-		w.WriteHeader(http.StatusOK)
+	n, err := w.ResponseWriter.Write(p)
+	// net/http commits the implicit 200 before checking Content-Length.
+	if w.status == 0 && (n > 0 || err == nil || errors.Is(err, http.ErrContentLength)) {
+		w.status = http.StatusOK
 	}
-	return w.ResponseWriter.Write(p)
+	w.bytes += int64(n)
+	if err != nil || n != len(p) {
+		w.writeFailed = true
+	}
+	return n, err
 }
+
+func (w *loggedResponse) FlushError() error {
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	if err == nil && w.status == 0 {
+		w.status = http.StatusOK
+	}
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		w.writeFailed = true
+	}
+	return err
+}
+
+type flushingResponse struct{ *loggedResponse }
+
+func (w flushingResponse) Flush() { _ = w.FlushError() }
+
 func (s *serviceLogs) handler(next http.Handler) http.Handler {
+	var mux *http.ServeMux
+	if app, ok := next.(*core.App); ok {
+		mux = app.Mux
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		capture := &loggedResponse{ResponseWriter: w}
-		next.ServeHTTP(capture, r)
-		status := capture.status
-		if status == 0 {
-			status = 200
+		started := time.Now()
+		var writer http.ResponseWriter = capture
+		if _, ok := w.(http.Flusher); ok {
+			writer = flushingResponse{capture}
 		}
-		level, event := logging.Info, logging.RequestCompleted
-		if status >= 500 {
-			level, event = logging.Error, logging.DependencyFailed
-		} else if status >= 400 {
-			level, event = logging.Warn, logging.RequestRejected
-		}
-		// Preserve the original HTTP outcome: a logging failure after a committed
-		// request must not turn success into a retryable business operation.
-		// Core's PR9 beginRequest/response wrapper owns the server ID. Observe
-		// its response header only; never generate an ID or copy an input header.
-		s.emit(level, event, capture.Header().Get("X-Request-ID"))
+		apiRequest := strings.HasPrefix(r.URL.Path, "/api/core/v1/")
+		returned := false
+		defer func() {
+			completedAt := time.Now()
+			elapsed := completedAt.Sub(started)
+			failed := !returned || capture.writeFailed || r.Context().Err() != nil
+			status := capture.status
+			if status == 0 && !failed {
+				status = http.StatusOK
+			}
+			if apiRequest && s.observeHTTP != nil {
+				s.observeHTTP(status, elapsed, completedAt)
+			}
+			level, event := logging.Info, logging.RequestCompleted
+			if failed {
+				level, event = logging.Warn, logging.OperationFailed
+				if status >= 500 {
+					level = logging.Error
+				}
+			} else if status >= 500 {
+				level, event = logging.Error, logging.DependencyFailed
+			} else if status >= 400 {
+				level, event = logging.Warn, logging.RequestRejected
+			}
+			// Preserve the original HTTP outcome: a logging failure after a committed
+			// request must not turn success into a retryable business operation.
+			// Core's PR9 beginRequest/response wrapper owns the server ID. Observe
+			// its response header only; never generate an ID or copy an input header.
+			if s.logger != nil {
+				if err := s.logger.LogHTTP(level, event, capture.Header().Get("X-Request-ID"), mux, r, status, elapsed, capture.bytes, sourceCommit); err != nil {
+					s.fail()
+				}
+			}
+		}()
+		next.ServeHTTP(writer, r)
+		returned = true
 	})
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path"
@@ -614,5 +616,32 @@ func TestTimestampPattern(t *testing.T) {
 	v := rows(t, l.path(Info))[0]["timestamp"].(string)
 	if !regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}:\d{3}$`).MatchString(v) {
 		t.Fatal(v)
+	}
+}
+func TestHTTPObservationVersionAndRouteAllowlist(t *testing.T) {
+	c := config(t)
+	l := logger(t, c)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /download/{rest...}", func(http.ResponseWriter, *http.Request) {})
+	version := strings.Repeat("a", 40)
+	for _, tc := range []struct{ method, path, version, route string }{
+		{"GET", "/download/secret?credential=secret", version, "/download/{rest...}"},
+		{"GET", "/secret/../unregistered?credential=secret", "unsafe-version-secret", ""},
+		{"SECRET", "/download/secret", "unversioned", ""},
+	} {
+		if err := l.LogHTTP(Info, RequestCompleted, "", mux, httptest.NewRequest(tc.method, tc.path, nil), 200, 12*time.Millisecond, 33, tc.version); err != nil {
+			t.Fatal(err)
+		}
+		logRows := rows(t, filepath.Join(c.Directory(), "info.log"))
+		last := logRows[len(logRows)-1]
+		if last["route_template"] != tc.route && !(tc.route == "" && last["route_template"] == nil) {
+			t.Fatal(last)
+		}
+		if (tc.version == version && last["source_version"] != version) || (tc.version != version && last["source_version"] != nil) {
+			t.Fatal(last)
+		}
+		if last["duration_ms"] != float64(12) || last["response_bytes"] != float64(33) || strings.Contains(strings.ToLower(fmt.Sprint(last)), "secret") {
+			t.Fatal(last)
+		}
 	}
 }

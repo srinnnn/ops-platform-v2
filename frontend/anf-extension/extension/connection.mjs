@@ -1,3 +1,5 @@
+import { closureJob, closureProof } from './bape-closure.mjs';
+
 const origin = 'https://rscsiyu-sit.baozun.com';
 const api = origin + '/api/core/v1/';
 const registration = /^opsr\.([a-f0-9]{32})\.[A-Za-z0-9_-]{43}$/;
@@ -44,6 +46,8 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
   const switched=()=>({state:'switched',mode:'switched'});
   const stopping=new Set();
   const serverNow = () => now() + offset;
+  let session=0, signedOut=false;
+  if(enableBape)gate.endSession=()=>{session++;signedOut=true;};
 
   // Diagnostics never run a connection action, wake a paused registration,
   // refresh a credential or wait behind an in-flight merchant operation.
@@ -52,6 +56,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if (failure==='denied' && !record?.binding) return 'denied';
     if (!record) return 'unregistered';
     if (mismatch(record,person)) return 'switched';
+    if (record.mode==='empty' && record.bapeHistory) return 'unregistered';
     if (record.mode==='approving') return record.redeemPending ? 'unknown' : 'approval';
     const binding=record.binding;
     if (!binding) return record.mode==='denied'?'denied':'unknown';
@@ -136,13 +141,44 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     return grant.device_bearer;
   }
 
-  async function run(action, handle) {
+  async function run(action, handle, initialSession) {
     let record = await store.load();
     if(action!=='snapshot')offset = record?.offset ?? 0;
     const save = async next => {
+      if(record?.bapeHistory)next={...next,bapeHistory:record.bapeHistory};
       await store.save(next);
       record = next;
     };
+    const disconnected=owner=>({mode:'empty',approver:owner,handle:crypto.randomUUID()});
+    if (enableBape && action==='bape-closure') {
+      const request=handle;
+      const current=()=>session===initialSession && !signedOut && !hidden(record) &&
+        (!employee || employee===request.employee_id) && !stopping.has(record?.handle);
+      if (!current() || version!=='0.2.10' || !record) return {ok:false};
+      // A repeated terminal read must never detach a replacement registration.
+      const received=request.operation==='received';
+      const original=received && record.bapeHistory ? record.bapeHistory : record;
+      const binding=original.binding;
+      const time=now()+(original.offset??0);
+      if (!binding || !Number.isFinite(time) || timestamp(binding.expires_at)>time ||
+          typeof binding.device_bearer!=='string') return {ok:false};
+      const job=closureJob(original,request,legacy.exec(binding.device_bearer)?.[1],time);
+      if (!job) return {ok:false};
+      if (received && !record.bapeHistory) {
+        // Preserve the original encrypted journal, outside every active lane.
+        // A subsequent user confirmation creates a fresh registration proof.
+        await schedule(false);
+        if (!current()) return {ok:false};
+        await save({...disconnected(request.employee_id),bapeHistory:original});
+        access=last=undefined;
+        gate.closedBape?.();
+      }
+      if (request.operation==='confirm') {
+        const proof=await closureProof(binding,job,request.challenge);
+        return current()?{ok:true,proof}:{ok:false};
+      }
+      return {ok:current()};
+    }
     const freeze=async()=>{
       access=last=undefined;
       const mode=record.mode==='active'
@@ -191,6 +227,14 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       return view(record?.mode??'empty');
     }
     if(hidden(record))return action==='snapshot'?switched():freeze();
+    if(enableBape && record?.version==='0.2.8' && version==='0.2.10' &&
+        (record.bapeJob?.task_id || record.job?.bape)) {
+      // Don't let an upgrade, a stale options tab or an expired-registration
+      // cleanup erase the only local evidence for a still-open order.
+      access=last=undefined;
+      await schedule(false);
+      return {...view('closure'),mode:'closure',coupon:undefined};
+    }
     if(record?.switched && ['tick','view'].includes(action))return view(record.mode);
     if(action==='snapshot'){
       if(record?.mode!=='active'||handle!==record.handle)return view(record?.mode??'empty');
@@ -224,6 +268,10 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       }
       try {
         if(result!=='empty')await forgetSites?.();
+        if(result==='empty' && record.bapeHistory){
+          await save(disconnected(record.approver));
+          return view('empty');
+        }
         await store.clear();
       } catch {
         return view(result === 'revoked' ? 'clearing' : 'clearFailed');
@@ -238,7 +286,8 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if (action === 'clear' && record?.mode === 'denied') return clear('cleared');
     if (action === 'cancel' && record?.mode === 'approving')
       return record.redeemPending ? view('uncertain') : clear('empty');
-    if (action === 'connect' && (!record || record.mode === 'approving')) {
+    if (action === 'connect' && (!record || record.mode === 'approving' || record.mode==='empty' && record.bapeHistory)) {
+      if(record?.bapeHistory && (signedOut || employee!==record.approver))return switched();
       if (record?.redeemPending) return view('uncertain');
       if (record?.mode !== 'approving') {
         gate.clear?.();
@@ -301,6 +350,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
         const binding = await send('device-bindings/redeem', { code_verifier: record.proof,
           runtime_version: record.version, scheduled_reviews: true, client: 'chrome' });
         validateBinding(binding, serverNow());
+        if(record.bapeHistory)valid(binding.employee_id===record.approver);
         gate.clear?.();
         access = last = undefined;
         await save({ mode: 'active', binding, offset, name: record.name, version: record.version, handle: record.handle });
@@ -455,6 +505,8 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if(action==='owner'){
       valid(typeof handle==='string' && id.test(handle));
       const changed=employee && employee!==handle;
+      if(changed)session++;
+      signedOut=false;
       employee=handle;
       if(changed || activeJob?.employee && activeJob.employee!==employee){
         // Abort now, before waiting for the current network operation to settle.
@@ -478,7 +530,8 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if(stop)stopping.add(handle);
     if(activeJob && handle===activeJob.handle && ['pause','revoke'].includes(action))
       activeJob.controller.abort();
-    queue = queue.then(() => run(action, handle))
+    const initialSession=session;
+    queue = queue.then(() => run(action, handle, initialSession))
       .catch(() => ({ state: 'unavailable', mode: 'unknown' }))
       .finally(() => { activeJob=undefined; if(stop)stopping.delete(handle); gate.changing = false; });
     return queue;

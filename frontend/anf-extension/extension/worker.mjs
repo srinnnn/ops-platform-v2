@@ -1,4 +1,5 @@
 import { activityGate as gate } from './background.js';
+import { closureRequest } from './bape-closure.mjs';
 import { inspectBapeIdentity } from './bape-identity.mjs';
 import { bapeSite } from './bape-page.mjs';
 import { readDesk, bapeSetup } from './bape-setup.mjs';
@@ -70,6 +71,7 @@ async function startBapeConnection(){
   return {ok:result.state==='approving'};
 }
 gate.notify=()=>chrome.runtime.sendMessage?.({kind:'workstation-device-changed'}).catch(()=>{});
+gate.closedBape=()=>chrome.action?.setBadgeText?.({text:''}).catch(()=>{});
 async function update(action,handle){
   const view=await run(action,handle);
   const badge=view.state==='taskUnconfirmed'||view.state==='denied'||view.state==='offline' ? '!'
@@ -84,6 +86,11 @@ chrome.alarms.onAlarm.addListener(event => { if (event.name === alarm) wake(); }
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   const { action, handle } = message ?? {};
   const options = chrome.runtime.getURL('options.html');
+  if(message?.kind==='bape-closure'){
+    if(!closureRequest(message,sender,chrome.runtime.id))return false;
+    run('bape-closure',message).then(result=>reply(result.ok ? result : {ok:false}),()=>reply({ok:false}));
+    return true;
+  }
   if(message?.kind==='bape-connect' && Object.keys(message).length===1 &&
       sender.id===chrome.runtime.id && sender.frameId===0 && sender.url===options+'#bape' &&
       Number.isInteger(sender.tab?.id) && sender.tab.url===sender.url && !sender.tab.pendingUrl){

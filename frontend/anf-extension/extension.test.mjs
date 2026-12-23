@@ -183,7 +183,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
 
 test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.9');
+  assert.equal(manifest.version, '0.2.10');
   assert.equal(manifest.name, '员工数字工作站');
   assert.deepEqual(manifest.action, {default_title:manifest.name,default_popup:'popup.html'});
   assert.deepEqual(manifest.background, {service_worker:'worker.mjs',type:'module'});
@@ -212,8 +212,10 @@ test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站�
     assert.doesNotMatch(source(file), /tabs\.(create|remove|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
     assert.doesNotMatch(source(file).replace('chrome.tabs.update(id,{active:true})',''), /tabs\.update/);
     assert.doesNotMatch(source(file), /debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(/);
-    assert.equal((source(file).match(/fetch\(/g) || []).length, file==='desk.js' ? 2 : file==='pioneer-api.js' ? 1 : 0);
+    assert.equal((source(file).match(/fetch\(/g) || []).length, file==='desk.js' ? 3 : file==='pioneer-api.js' ? 1 : 0);
     if (file === 'desk.js') {
+      assert.match(source(file),/const path=origin\+'\/api\/core\/v1\/automation\/review-recovery\/'\+execution_id/);
+      assert.match(source(file),/fetch\(url,\{method:write\?'POST':'GET',mode:'same-origin',credentials:'same-origin',\s*cache:'no-store',redirect:'error'/);
       assert.match(source(file),/const url=origin\+'\/api\/p4\/v1\/rapido\/promotion-reader\/'\+operation;\s*const reply=await fetch\(url,\{method:'POST',mode:'same-origin',credentials:'same-origin'/);
       assert.deepEqual(source(file).match(/cookieStore\.get\([^)]+\)/g),["cookieStore.get('__Host-ops-core-csrf')"]);
     }

@@ -173,3 +173,34 @@ it('任务详情尚未核实设置时由父层说明，避免错误提示权限�
   expect(screen.queryByRole('button',{name:'重新检查员工端'})).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+const browserRow={...task,task_id:'a'.repeat(32),execution_id:'b'.repeat(32),brand_id:'b3fcfcc319ba669fae2a92780cc62601',
+  shop_id:'22',tool:'bape',operation:'price_review',export_confirmed:true,state:'OUTCOME_UNKNOWN'};
+const detail={...scope,canCreate:false,canExecute:false,brandId:browserRow.brand_id,openTask:browserRow.task_id,
+  expectedExecution:browserRow.execution_id};
+
+it.each(['UNKNOWN','OUTCOME_UNKNOWN'])('旧浏览器接口没有本人收尾条件时沿用原等待提示 %s',async state=>{
+  const fetcher=vi.fn(async(_path:string,_options:RequestInit)=>Response.json({...browserRow,state}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<PilotReview {...detail}/>);
+  await waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(2));
+  expect(fetcher.mock.calls.map(([path,options])=>[path,options.method])).toEqual([
+    ['/api/p4/v1/bape/price-verifications/'+browserRow.task_id,'GET'],
+    ['/api/core/v1/automation/review-recovery/'+browserRow.execution_id+'?brand_id='+browserRow.brand_id,'GET'],
+  ]);
+  expect(screen.getByText(/正在核实本单回执.*勿再次导出/)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it.each([
+  [{suspended:true},{}],[{expectedExecution:undefined},{}],[{},{state:'RUNNING'}],
+  [{},{capture_sha256:'e'.repeat(64)}],[{},{result_receipt:{task_id:browserRow.task_id}}],
+  [{},{state:'FAILED',failure_reason:'BAPE_EXPORT_REJECTED'}],
+] as const)('未核权、缺执行编号或已有导出证据时不匹配收尾条件 %j %j',async(props,change)=>{
+  const fetcher=vi.fn(async()=>Response.json({...browserRow,...change}));
+  vi.stubGlobal('fetch',fetcher);
+  render(<PilotReview {...detail} {...props}/>);
+  await screen.findByText(/^任务 aaaa/);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('button[data-bape-closure]')).toBeNull();
+});

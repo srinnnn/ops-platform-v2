@@ -166,6 +166,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     return true;
   }
   if (m?.kind==='desk-expired') {
+    activityGate.endSession?.();
     activityGate.detach();
     reply({ok:true});
     return;

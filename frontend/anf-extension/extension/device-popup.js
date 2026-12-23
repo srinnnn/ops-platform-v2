@@ -13,6 +13,7 @@ const copy = {
   clearing: ['服务端已解除登记', '本机记录或商家网站权限尚未清除，请继续清除后再连接。'],
   clearFailed: ['本机记录未清除', '请检查本机存储是否可用，再重试清除。'],
   upgrade: ['设备登记需要更新', '已停止在此浏览器接收旧版任务。请到中台核实原任务，完成后解除旧登记并重新连接。'],
+  closure: ['原核价任务等待核实', '已保留本机记录。请用原账号回到中台，查看 BAPE 店铺 22 的原核价任务。'],
   paused: ['已暂停本机连接', '已停止接收 BAPE 和 Rapido 任务，仍保留设备登记。AF 和 HCO 任务不受影响。'],
   restricted: ['设备已暂停使用', '请联系管理员核实设备状态。'],
   offline: ['连接暂未确认', '原记录已保留，浏览器运行时会自动重试。请检查网络。'],
@@ -23,7 +24,7 @@ const copy = {
 };
 const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '登记本机接收复查任务', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
 const actions = {
-  switched: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
+  switched: [], closure: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
   pauseUnconfirmed:['pause','revoke'], paused: ['resume', 'revoke'], denied: ['clear'], clearing: ['clear'], revoking: ['check'], unknown: ['view']
 };
 const byId = id => document.getElementById(id);
@@ -123,6 +124,6 @@ if(window.location.hash!=='#bape'){
     update('view');
   });
   update('view');
-  const timer = setInterval(() => { if (['approving', 'active','switched'].includes(mode)) update('view'); }, 3000);
+  const timer = setInterval(() => { if (['approving', 'active','switched','closure'].includes(mode)) update('view'); }, 3000);
   window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
 }

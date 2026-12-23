@@ -11,6 +11,7 @@ import (
 // This is an administrator's freeze receipt, never a worker report. Rebuild
 // the evidence on the original device's status poll before clearing its job.
 type bapeExpiryEvidence struct {
+	OriginalBrowser                                       string `json:",omitempty"`
 	Recovery, Assignment, Event, Workspace, Standard      string
 	BindingRevision, WorkspaceRevision, ExecutionRevision int64
 }
@@ -23,7 +24,11 @@ func (a *App) verifyExpiredBapeRelease(tx *gorm.DB, ex Execution, res Resource, 
 	if !validID(ex.RecoveryRef) {
 		return false
 	}
-	evidence := a.bapeExpiredBeforeExport(tx, ex, res, binding)
+	evidence := a.bapeExpiredBeforeExport(tx, ex, res, binding, nil)
+	return matchesBapeFreeze(tx, ex, evidence)
+}
+
+func matchesBapeFreeze(tx *gorm.DB, ex Execution, evidence *bapeExpiryEvidence) bool {
 	if evidence == nil {
 		return false
 	}
@@ -37,7 +42,7 @@ func (a *App) verifyExpiredBapeRelease(tx *gorm.DB, ex Execution, res Resource, 
 // Recovery holds resource, execution, account and binding in that order.
 // The one-off grant cannot be redeemed or renewed, the resource is isolated,
 // and the only accepted event is the initial running acknowledgement.
-func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, binding serviceTaskBinding) *bapeExpiryEvidence {
+func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, binding serviceTaskBinding, original *bapeOriginalBrowser) *bapeExpiryEvidence {
 	if !bapeScope(ex.BrandID, binding.ApplicationID) || (a.Config.Mode != "test" && !a.shanghaiPortalConfigured()) ||
 		binding.ExecutionID != ex.ID || binding.Report != "" || binding.Revision < 1 || binding.ExpiresAt == nil ||
 		!strings.HasPrefix(res.ID, reviewStartPrefix) || res.Generation != 1 || !reviewResourceEligible(res, ex.BrandID, bapeToolkitApp) ||
@@ -59,8 +64,12 @@ func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, b
 	if err != nil || !in.ChromeBapePrice || !in.validChromeScope() || in.ScheduledReviews || in.DueAt != "" {
 		return nil
 	}
+	var browser string
 	if _, err := a.reviewStartDevice(tx, g); err != nil {
-		return nil
+		if !a.originalBapeBrowser(tx, g, in, original) {
+			return nil
+		}
+		browser = original.identity()
 	}
 	var events []ResourceEvent
 	sender := digest([]any{res.ID, res.Generation})
@@ -107,7 +116,7 @@ func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, b
 			return nil
 		}
 	}
-	return &bapeExpiryEvidence{Assignment: digest([]any{in, ex.EmployeeID, ex.AccountRef, res.ID, res.Generation, ex.LeaseID, ex.Fence, g.ExpiresAt.UTC(), ex.LeaseExpiresAt.UTC(), res.LastHeartbeat.UTC()}),
+	return &bapeExpiryEvidence{OriginalBrowser: browser, Assignment: digest([]any{in, ex.EmployeeID, ex.AccountRef, res.ID, res.Generation, ex.LeaseID, ex.Fence, g.ExpiresAt.UTC(), ex.LeaseExpiresAt.UTC(), res.LastHeartbeat.UTC()}),
 		Event: digest(events[0]), Workspace: digest([]string{string(row.Payload), string(row.Summary)}), Standard: doc.Task.StandardSHA256,
 		BindingRevision: binding.Revision, WorkspaceRevision: row.Revision, ExecutionRevision: ex.Revision}
 }

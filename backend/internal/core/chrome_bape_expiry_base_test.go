@@ -160,7 +160,12 @@ func TestChromeBapePickupDeadlineProjection(t *testing.T) {
 // the device binding in memory. The first persisted binding belongs to /progress.
 func expiredChromeBape(t *testing.T) (chromeBapeClient, reviewStart, string) {
 	t.Helper()
-	c := newChromeClient(t, newP4RegisteredFixture(t, "bape"), true)
+	return expiredChromeBapeRegistration(t, true)
+}
+
+func expiredChromeBapeRegistration(t *testing.T, durable bool) (chromeBapeClient, reviewStart, string) {
+	t.Helper()
+	c := newChromeClient(t, newP4RegisteredFixture(t, "bape"), durable)
 	recoveryOK(t, MigrateTaskNotifications(c.a.DB))
 	proof := portableTestProof(t)
 	c.poll(t, proof, "")
@@ -190,6 +195,17 @@ func expiredChromeBape(t *testing.T) (chromeBapeClient, reviewStart, string) {
 	// The owner signs back in. The durable enrollment survives natural expiry,
 	// but cannot renew the old one-off session.
 	past := now().Add(-5 * time.Minute)
+	if !durable {
+		b := &c.binding
+		b.ApprovedAt = past.Add(-12 * time.Minute)
+		redeemed := b.ApprovedAt.Add(time.Second)
+		b.RedeemedAt = &redeemed
+		b.ExpiresAt = past
+		recoveryOK(t, c.a.DB.Save(b).Error)
+		consent := scheduledConsent(*b)
+		consent.Owner = chromeDeviceOwner
+		recoveryOK(t, c.a.DB.Save(&consent).Error)
+	}
 	mrUpdate(t, c.a, &LoginSession{}, "session_hash = ?", textHash(c.login), map[string]any{"expires_at": past})
 	mrUpdate(t, c.a, &reviewSessionGrant{}, "execution_id = ?", in.ExecutionID, map[string]any{"expires_at": past, "redeem_by": past})
 	mrUpdate(t, c.a, &Resource{}, "id = ?", rid, map[string]any{"last_heartbeat": past})

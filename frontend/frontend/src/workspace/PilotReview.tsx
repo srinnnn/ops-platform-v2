@@ -1,6 +1,7 @@
 import {approveBapeBrowser,BapeBrowserBlocked,checkBapeBrowser,isBapeStore,originalBrowser,useBapeBrowser} from './BapeBrowser';
 import ReviewContinue from './ReviewContinue';
 import ReviewRecovery from './ReviewRecovery';
+import BapeRecovery from './BapeRecovery';
 import './three-brand-review.css';
 import {useReviewComputer} from './ReviewComputerChoice';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
@@ -508,6 +509,15 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     (canRetryArchive??canExecute??canCreate)&&task&&Object.hasOwn(stateLabel,task.state)&&
     task.state!=='UNKNOWN'&&task.state!=='OUTCOME_UNKNOWN'&&!suspended);
   const showResult=!browserTask||!!task&&browserReportReady(task);
+  const uncertainBrowser=browserTask&&task&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state);
+  const recoveryHint=bape&&task?.failure_reason==='BAPE_NO_EXPORT'?
+    <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>:
+    uncertainBrowser&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>;
+  const recoveryExecution=browserTask&&task&&!suspended&&openTask===task.task_id&&
+    referenceId(expectedExecution)&&task.execution_id===expectedExecution&&task.employee_id===employeeId&&
+    task.brand_id===brandId&&task.application_id===applicationId&&isBapeStore(brandId,applicationId,task.shop_id)&&
+    (uncertainBrowser||task.state==='FAILED')&&(!task.failure_reason||task.failure_reason==='BAPE_NO_EXPORT')&&
+    !task.capture_sha256&&!task.result&&!task.result_receipt&&!task.review_result?expectedExecution:undefined;
   const inputFiles=task?.file_archive?.inputs;
   const files=[...(!browserTask||inputFiles?.state==='VERIFIED'?inputFiles?.files||[]:[]),...(showResult?task?.file_archive?.output?.files||[]:[])];
   // A scheduled execution can enter the queue without ever receiving a browser grant.
@@ -601,13 +611,13 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       <p>任务 {task.task_id} · {taskLabel(task)}</p>
       {browserTask&&['AUTH_EXPIRED','WAITING_FOR_USER','WAITING_LOGIN'].includes(task.state)&&
         <p role="status">若登录失效，请在原浏览器登录智慧商城 BAPE 店铺（22），核对后会自动继续。若导出或文件待核实，请保留原单，切勿重复导出。</p>}
-      {browserTask&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state)&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>}
+      {recoveryExecution?<BapeRecovery key={JSON.stringify([employeeId,task.task_id,recoveryExecution])}
+        task={{...task,execution_id:recoveryExecution}}>{recoveryHint}</BapeRecovery>:recoveryHint}
       {browserTask&&!showResult&&['COMPLETED','INCOMPLETE'].includes(task.state)&&<p role="status">报告与归档回执尚未核实，暂时不能确认核验结论。</p>}
       {bape&&!browserTask&&task.state==='WAITING_FOR_USER'&&<p role="status">请在员工机打开的智慧商城窗口登录。确认店铺后将自动继续本次核验。</p>}
       {browserTask&&task.state==='FAILED'&&task.failure_reason==='BAPE_EXPORT_REJECTED'&&
         <p role="status">{task.bape_rejection_reason==='INVENTORY_CHANGED'?'导出期间商品、规格或价格发生变化，请在商品信息稳定后重新核验。':
           task.bape_rejection_reason==='CAPTURE_REJECTED'?'导出文件未通过校验，请核对商城导出记录和文件完整性。':'导出后核验已停止，请核对商城导出记录。'}本次没有核价结论，未修改价格。</p>}
-      {bape && task.failure_reason==='BAPE_NO_EXPORT' && <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>}
       {statusKey&&<p role="status">{missedApproval?'预约时间已过，原任务未获浏览器授权，不能补授权。请核对原任务记录。':
         status?(browserTask?browserStart:startLabels)[status]:'正在核对执行授权…'}</p>}
       {bape&&!browserTask&&!suspended&&<ReviewRecovery task={task}/>}

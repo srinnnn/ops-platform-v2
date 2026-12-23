@@ -6,12 +6,25 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 func TestChromeBapeOriginalConfirmation(t *testing.T) {
 	c, in, verifier := expiredChromeBapeRegistration(t, false)
+	// SQLite ignores FOR UPDATE. PostgreSQL rejects it on an aggregate.
+	recoveryOK(t, c.a.DB.Callback().Query().Before("gorm:query").Register("test:closure-lock", func(q *gorm.DB) {
+		if _, ok := q.Statement.Clauses["FOR"]; !ok {
+			return
+		}
+		if strings.Contains(strings.ToLower(fmt.Sprint(q.Statement.Clauses["SELECT"].Expression)), "count(") {
+			t.Fatal("aggregate query cannot lock rows")
+		}
+	}))
 	path := "/automation/review-recovery/" + in.ExecutionID
 	get := func(login string) map[string]any {
 		t.Helper()

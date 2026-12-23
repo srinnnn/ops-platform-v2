@@ -35,7 +35,9 @@ func (a *App) originalBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewSt
 		b.ApprovedAt.IsZero() || b.RedeemedAt.Before(b.ApprovedAt) || !b.RedeemedAt.Before(b.ExpiresAt) ||
 		b.ExpiresAt.After(now()) || g.ExpiresAt.After(b.ExpiresAt) || !validSHA256(b.LoginHash) || g.LoginHash != b.LoginHash ||
 		b.RuntimeVersion != "0.2.8" || b.Revision < 2 || b.Generation < 1 ||
-		a.checkChromeStart(lock(tx).Session(&gorm.Session{}), b, in) != nil {
+		// Lock permission rows, never the aggregate used to exclude scheduled jobs.
+		a.allowChromeReview(lock(tx).Session(&gorm.Session{}), b.EmployeeID, in.BrandID, in.ApplicationID) != nil ||
+		a.checkChromeStart(tx, b, in) != nil {
 		return false
 	}
 	var consent IdempotencyRecord

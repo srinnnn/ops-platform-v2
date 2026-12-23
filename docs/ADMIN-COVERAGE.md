@@ -4,7 +4,7 @@
 
 **当前工作分支**　公共插件 0.2.8 只支持中台连接、登记、心跳和版本核对。[验收范围](../.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md)与[本地接入](../sdk/README.md)列出验证内容。以下版本记录属于历史快照。未向公司环境分发公共插件。
 
-**2026-12-22 RAPIDO 中台源码候选**　[员工插件](../frontend/anf-extension/extension/manifest.json)源码版本 0.2.6。常规促销的确认、读取、领取和回传可查 [Core 审计](../backend/docs/API_CONTRACT.md#rapido-platform)，未纳入通用派发或业务结果统计。优惠券沿用原复查任务，按最新人工修订核对归档和停止回执。未部署，Portal 分发、实店采集及管理中心读回待核实。
+**2026-12-22 RAPIDO 中台源码候选**　[员工插件](https://github.com/srinnnn/ops-platform-v2/blob/f749b074ef8bfd0e1e9fb4386fefcdc2c4ece3ee/frontend/anf-extension/extension/manifest.json)源码版本 0.2.6。常规促销的确认、读取、领取和回传可查 [Core 审计](../backend/docs/API_CONTRACT.md#rapido-platform)，未纳入通用派发或业务结果统计。优惠券沿用原复查任务，按最新人工修订核对归档和停止回执。未部署，Portal 分发、实店采集及管理中心读回待核实。
 
 The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are separate from dispatch and outcome metrics. Coupons retain their original review tasks. Deployment, downloads and live reporting remain unverified.
 
@@ -99,7 +99,7 @@ Source review only. The client source and owner-reported package are 0.3.1. Port
 
 | 交付项 | 本次状态和证据 |
 | --- | --- |
-| 源码与打包 | [员工数字工作站 0.2.0](../frontend/anf-extension/README.md) 已生成候选包 `AF-HCO-SIT-0.2.0-d9ccddea7798.zip`。在仓库根目录运行 `python frontend/tools/package-anf-extension.py --check` 核对插件、压缩包及[下载页源码](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)中的地址和摘要 |
+| 源码与打包 | [员工数字工作站 0.2.0 的历史说明](https://github.com/srinnnn/ops-platform-v2/blob/d40c385281b458f22d8ce1d62523c4115f6ddb96/frontend/anf-extension/README.md)记录过候选包 `AF-HCO-SIT-0.2.0-d9ccddea7798.zip`。当前下载页仅分发公共插件候选。运行 `python frontend/tools/package-review-extension.py --check` 核对公共包、版本和下载摘要 |
 | 分发与实机 | 本机 Chrome 已加载 0.2.0，两个中台页面均返回该版本，13 个文件与候选包一致。尚未核实新版线上下载、关闭建单页后继续执行及两品牌结果读回 |
 | 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |
 | 管理统计 | 插件记录来自 P4 的 `anf/browser-comparisons`，独立于员工机派发。未接入管理中心正式复查统计，不派发员工机、不发送通知。展示耗时不含排队、上传和服务端处理时间 |

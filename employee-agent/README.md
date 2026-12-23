@@ -59,4 +59,4 @@ AF/HCO 的本机通信凭据每次启动独立生成。工具凭本人批准证�
 
 ## AF / HCO 活动复查插件
 
-上海 SIT 的 AF 和 HCO 活动复查插件从中台 `/downloads` 单独下载，无需启动 Windows 客户端。版本和适用范围见 [员工数字工作站说明](../frontend/anf-extension/README.md)。
+AF 和 HCO 活动复查的[历史插件说明](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/README.md)仅供专项核对。当前中台下载页只提供公共插件，品牌业务另验。

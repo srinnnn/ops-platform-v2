@@ -70,10 +70,10 @@ flowchart TD
 | Portal | 工作站和管理中心的交互与展示。页面可见性不能替代服务端授权 | [UI 规范](../UI.md) · [Portal 契约](../frontend/docs/API_CONTRACT.md) |
 | Core | 统一管理员工、品牌、权限、任务生命周期、排期与派发、文件授权、操作回执和审计。通用状态与品牌业务结论分开保存和核对 | [Core 契约](../backend/docs/API_CONTRACT.md) · [数据库](../backend/docs/DATABASE.md) |
 | Functions 与业务模块 | 各域持有自己的业务模型、校验、计算与结果语义。按契约使用公共能力，不能直接修改 Core 权限表 | [业务契约](../functions/docs/API_CONTRACT.md) · [数据边界](DATABASE.md) |
-| 浏览器插件 | 在授权范围内领取任务、采集和传输原始输入，回报进度及执行回执。登录态留在浏览器内 | [插件说明](../frontend/anf-extension/README.md) |
-| RAPIDO 中台候选 | P3 按场确认常规促销标准，插件从本人商家页面只读采集，P4 引用对应版本核对。优惠券立即任务另需本人逐单指定浏览器和人工复核 | [工作台](RAPIDO_PROMOTION_REVIEW_PLAN.md) · [接口](../functions/docs/API_CONTRACT.md#rapido-platform) |
-| BAPE 店 22 价格核验 | 本人确认后，浏览器插件采集全部商品和规格，P4 核对清单与原表、计算差异并归档。登录信息保留在浏览器内，历史任务仍从原任务查看，不修改价格 | [插件说明](../frontend/anf-extension/README.md) · [核价契约](../functions/docs/API_CONTRACT.md) |
-| AF/HCO 活动复查插件 | 复用现有中台和先锋页面，不新增执行页。插件经中台页面领取任务、上报进度与证据，先锋登录信息留在浏览器。P4 按原表预览重算差异和活动交集，沿用原准备任务保存记录 | [插件说明](../frontend/anf-extension/README.md) · [查询范围](../frontend/anf-extension/PIONEER_API.md) |
+| 浏览器公共插件 | 本人确认设备登记，管理中台连接、心跳与版本。业务接单、采集和回传按各专项另验，登录态留在浏览器内 | [插件清单](../frontend/public-extension/extension/manifest.json) · [接入说明](../sdk/README.md) |
+| RAPIDO 历史方案（暂缓） | P3 按场确认常规促销标准，插件从本人商家页面只读采集，P4 引用对应版本核对。优惠券立即任务另需本人逐单指定浏览器和人工复核 | [工作台](RAPIDO_PROMOTION_REVIEW_PLAN.md) · [接口](../functions/docs/API_CONTRACT.md#rapido-platform) |
+| BAPE 店 22 价格核验（专项） | 本人确认后，浏览器插件采集全部商品和规格，P4 核对清单与原表、计算差异并归档。登录信息保留在浏览器内，历史任务仍从原任务查看，不修改价格 | [插件说明](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/README.md) · [核价契约](../functions/docs/API_CONTRACT.md) |
+| AF/HCO 活动复查插件（专项） | 复用现有中台和先锋页面，不新增执行页。插件经中台页面领取任务、上报进度与证据，先锋登录信息留在浏览器。P4 按原表预览重算差异和活动交集，沿用原准备任务保存记录 | [插件说明](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/README.md) · [查询范围](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/PIONEER_API.md) |
 
 追踪一项工作时，先确定员工、品牌、应用与操作，再关联任务、各次执行、输入和结果文件、回执与审计。数据库结构按[迁移规则](../governance/zh-CN/migration.md)逐步升级。仓库只保留脱敏说明和证据引用。
 
@@ -125,7 +125,7 @@ flowchart TD
 | GitHub 来源 | 交付目标 | 如何确认运行版本 |
 | --- | --- | --- |
 | frontend/ | 公司 ops-portal | 公司提交、BEE 构建、镜像与实际副本 |
-| frontend/anf-extension/ | 随 Portal 下载页分发的 Chrome 插件 | 分别核对源码生成的包、下载地址、实际下载摘要与 Chrome 加载版本 |
+| frontend/public-extension/ | 随 Portal 下载页分发的公共插件 | 核对[打包入口](../frontend/tools/package-review-extension.py)、下载地址、包摘要与 Chrome 加载版本 |
 | backend/ | 公司 ops-core | 同上，另核对数据库迁移兼容性 |
 | functions/ | 公司 ops-p1-data | 另核对实际启用的业务域、入口和依赖 |
 

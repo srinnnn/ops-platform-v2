@@ -118,6 +118,33 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, changes, cleanup=True)
 
+    def test_profile_batch_matches_only_the_reviewed_originals(self):
+        from check_delivery_source import tree
+        before, after = tree(checker.PROFILE_BASE), tree(checker.PROFILE_SOURCE)
+        checker._check_profile_batch(before, after)
+        changed = sorted(p for p in before if before[p] != after.get(p))
+        self.assertEqual(len(changed), 10)
+        first, second = changed[:2]
+        extra = "functions/extra.py"
+        for old, new in (
+            (before, {**after, extra: after[first]}),
+            (before, {k: v for k, v in after.items() if k != first}),
+            (before, {**after, first: ("100755", after[first][1])}),
+            (before, {**after, first: before[first]}),
+            ({**before, first: before[second]}, after),
+            ({**before, extra: before[first]}, {**after, first: before[first], extra: after[first]}),
+            (before, {**after, "sdk/extra.py": after[first]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_profile_batch(old, new)
+
+    def test_profile_batch_is_not_a_general_exception(self):
+        check_scope(checker.CLEANUP_BRANCH, checker.PROFILE_CHECKS, cleanup=True)
+        for path in ("functions/p4/pilot.py", "functions/functions_listener.py",
+                     "backend/cmd/openapi/main.go", "sdk/entry.py"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

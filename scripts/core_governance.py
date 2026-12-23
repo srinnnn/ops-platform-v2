@@ -32,7 +32,14 @@ SCOPE_FILES = {
     CATALOG, "docs/CORE-GOVERNANCE.md", "scripts/core_governance.py",
     "scripts/test_core_governance.py", "scripts/test_governance_receipts.py",
 }
-# Only this fixed extraction may span projects. Later edits get no such exception.
+# Only the frozen transitions may span projects. Never allow new edits to their paths.
+PROFILE_BASE = "2dfd1bd92632af58a82db5a2fc79aa637bee3382"
+PROFILE_SOURCE = "3e9cae980c207ff8b5e8cd4ef92ace2c975f7ca0"
+PROFILE_ORIGINALS_SHA256 = "090fbd25c92e57866a57d52fd5c47bd69329851eec0a2dddcc40c23016358c94"
+PROFILE_CHECKS = {
+    "scripts/core_governance.py", "scripts/test_core_governance.py",
+    "governance/public-platform-candidate.json", "docs/CORE-GOVERNANCE.md",
+}
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -271,7 +278,7 @@ def check_scope(branch, paths, *, cleanup=False):
                 or path.startswith("backend/cmd/openapi/") or path == "backend/docs/openapi.json"):
             raise ValueError(f"{path} 涉及公共 SDK，请先说明现有接口缺口并提交负责人逐项审批，普通检查不签发批准")
         if (branch == CLEANUP_BRANCH and path not in PROJECT_FILES
-                and not (cleanup and path in SCOPE_FILES)
+                and not (cleanup and path in PROFILE_CHECKS)
                 and not path.startswith(".srin/tasks/core-governance/")):
             raise ValueError(f"{path} 超出本次中台治理范围，请退回对应项目")
         if branch.startswith("brand/"):
@@ -288,6 +295,19 @@ def _names(root, *args):
     return set(filter(None, _git(root, *args, "-z").split("\0")))
 
 
+def _check_profile_batch(before, after):
+    """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
+    changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+    if len(changed) != 10 or any(
+            not p.startswith("functions/") or p not in before or p not in after
+            or before[p][0] != after[p][0] for p in changed):
+        raise ValueError("本批只准修改原清单内的十个文件，不得增删、改名或变更文件模式")
+    originals = {p: before[p] for p in changed}
+    raw = json.dumps(originals, sort_keys=True, separators=(",", ":")).encode()
+    if hashlib.sha256(raw).hexdigest() != PROFILE_ORIGINALS_SHA256:
+        raise ValueError("复查入口的原文件清单与固定版本不一致")
+
+
 def _check_extraction(root, branch, base):
     """Validate a frozen cross-project diff. No mutable allowlist of business paths."""
     if base != REFERENCE or branch != CLEANUP_BRANCH or root != ROOT:
@@ -297,22 +317,27 @@ def _check_extraction(root, branch, base):
     from check_delivery_source import check_source_blobs, tree, validate_public_candidate
 
     for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
-                           (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, "HEAD")):
+                           (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, PROFILE_BASE),
+                           (PROFILE_BASE, PROFILE_SOURCE), (PROFILE_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
     check_source_blobs({oid for _, oid in before.values()})
     # The SDK was already extracted before this cleanup. Its approved tree is immutable.
-    if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], EXTRACTION,
+    if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], "HEAD",
             "--", "sdk", "backend/docs/openapi.json", "backend/cmd/openapi"):
         raise ValueError("清理不得更改公共 SDK 或接口定义")
-    previous, current = tree(SCOPE_BASE), tree("HEAD")
-    for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, current, SCOPE_FILES)):
+    previous, scoped = tree(SCOPE_BASE), tree(PROFILE_BASE)
+    source, current = tree(PROFILE_SOURCE), tree("HEAD")
+    _check_profile_batch(scoped, source)
+    check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
+    for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
+                                (source, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != EXTRACTION:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != PROFILE_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -329,7 +354,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = SCOPE_BASE
+        base = PROFILE_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.
@@ -338,8 +363,8 @@ def check_delta(root, base):
         if not staged:
             names |= new
         check_scope(branch, names, cleanup=cleanup)
-        if cleanup and names - SCOPE_FILES:
-            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(names - SCOPE_FILES)[0]}")
+        if cleanup and names - PROFILE_CHECKS:
+            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(names - PROFILE_CHECKS)[0]}")
         for name in sorted(names):
             core = name.startswith(CORE_PREFIX) and name.endswith(".go") and not name.endswith("_test.go")
             owners = _owners(name)

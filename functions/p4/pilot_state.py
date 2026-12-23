@@ -22,6 +22,12 @@ def stamp():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def review_fact(task, result):
+    return {"producer": "FUNCTIONS", "complete": result["complete"], "outcome": result["outcome"],
+            "result_sha256": digest(result), "standard_sha256": task["standard_sha256"],
+            "capture_sha256": task["capture_sha256"]}
+
+
 def review_projection(task):
     """Only Functions-written facts form the monitoring contract; absent facts stay unknown."""
     collection = task.get('collection', {'state':'NOT_COLLECTED', 'complete':None,

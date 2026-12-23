@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .core_files import ServiceFileArchive
 from .file_archive import ArchiveFile, MAX_FILE_BYTES
-from .pilot_state import stamp
+from .pilot_state import review_fact, stamp
 from .platform import canonical, digest
 from .stop_proof import strict_json
 
@@ -177,13 +177,17 @@ def receipt(ws, task):
         "result_sha256": fact["result_sha256"], "complete": fact["complete"]}
 
 
-def submit(ws, request, tid, raw, *, plan):
-    from .brand_review import review_fact
+def _submission_components():
     from .rituals_capture_plan import prepare_fields
     from .rituals_review import review_captures
     from .rituals_routes import Evidence, SourceIndex, parse
     from .rituals_sources import derive
     from .tools.rituals.src.rituals_audit.models import StandardRow
+    return prepare_fields, review_captures, Evidence, SourceIndex, parse, derive, StandardRow
+
+
+def submit(ws, request, tid, raw, *, plan):
+    prepare_fields, review_captures, Evidence, SourceIndex, parse, derive, StandardRow = _submission_components()
 
     task, binding = leased(ws, request, tid)
     form = parse(Evidence, raw)
@@ -266,8 +270,11 @@ def submit(ws, request, tid, raw, *, plan):
 def install(app, ws, prefix, read_body):
     # Depend on the retained PDF/price components only for an exact enrollment.
     from .rituals_pdf import install_pdf_routes
-    from .rituals_routes import authorized_task, issue
+    from .rituals_routes import authorized_task, issue, check_standard
     from .tools.rituals.src.rituals_audit.pdf_standard import confirm_pdf_standard
+    _submission_components()
+    if not callable(check_standard):
+        raise ValueError("RITUALS_COMPONENTS_UNAVAILABLE")
     install_pdf_routes(app, ws, prefix)
     base = prefix + "/rituals/tasks/{tid}"
 

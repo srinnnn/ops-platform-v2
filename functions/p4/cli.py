@@ -4,7 +4,6 @@ from pathlib import Path
 
 from fastapi.responses import JSONResponse
 
-from .biore_archive_worker import resume_paused_archive
 from .core_service_files import configured_service_transport
 from .platform import create_app
 
@@ -68,6 +67,7 @@ def create_af_hco_review_profile(raw, resources):
 
 def create_enrolled_review_profile(af_raw, collectors_raw, resources):
     """Only the existing AF/HCO contract and explicitly enrolled collectors."""
+    from . import chrome_bape
     from .pilot import create_pilot_app, validate_af_hco_profile_scopes
     from .pilot_authority import PilotAuthority
     from .sit_container import configured_pilot_workspaces
@@ -89,21 +89,20 @@ def create_enrolled_review_profile(af_raw, collectors_raw, resources):
         for row in af:
             if set(row) - allowed_fields or row.get("workspace_secret_env") != "OPS_P4_" + row["brand"] + "_WORKSPACE_SECRET":
                 raise ValueError()
-        # Historical daily/Biore settings are not application inputs.
-        expected = {
-            ("bape", "BAPE", "b3fcfcc319ba669fae2a92780cc62601", "p4-bape-price-verification", "22"),
-            ("rapido", "RAPIDO", "842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"),
-            ("columbia", "Columbia", "44fb5b8cf9f4700a8ca57bd06605377e", "p4-columbia-review", "sit-columbia-review"),
-        }
-        if any(not isinstance(row, dict) for row in source["review_pilots"]):
+        # The shared source may also describe retired stores. Never construct clients
+        # or authorize signers for those rows in this dedicated profile.
+        rows = source["review_pilots"]
+        if any(not isinstance(row, dict) or not isinstance(row.get("tool"), str) for row in rows):
             raise ValueError()
-        collectors = [row for row in source["review_pilots"] if row.get("tool") in {"bape", "rapido", "columbia"}]
-        actual = {(row.get("tool"), row.get("brand"), row.get("brand_id"), row.get("application_id"), row.get("shop_id"))
-                  for row in collectors}
-        if len(collectors) != 3 or actual != expected:
+        collectors = [row for row in rows if row.get("tool") == "bape"]
+        if len(collectors) != 1:
+            raise ValueError()
+        store = collectors[0]
+        if (store.get("brand"), store.get("brand_id"), store.get("application_id"),
+                store.get("shop_id")) != ("BAPE", chrome_bape.BRAND, chrome_bape.APP, chrome_bape.SHOP):
             raise ValueError()
         # A historical Rituals entry without the new price operation never opts in.
-        rituals = [row for row in source["review_pilots"]
+        rituals = [row for row in rows
                    if row.get("tool") == "rituals" and row.get("operation") == "price"]
         if rituals:
             from .rituals_enrollment import validate_scope
@@ -210,6 +209,7 @@ def main(*, wrap_application=None):
         if args.resume_biore_archive:
             if transport is None:
                 p.error("Biore service archive is disabled")
+            from .biore_archive_worker import resume_paused_archive
             if not resume_paused_archive(app.state.store, args.resume_biore_archive):
                 p.error("No paused Biore archive for this task")
             return

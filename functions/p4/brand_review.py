@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from .file_archive import ArchiveFile, MAX_FILE_BYTES, archive_metadata
 from .core_files import ServiceFileArchive
 from . import chrome_coupon
-from .pilot_state import transfer_coupon_review
+from .pilot_state import review_fact, transfer_coupon_review
 from .platform import canonical, digest
 
 PREFIX = "/api/p4/v1"
@@ -91,12 +91,6 @@ def require_collector_identity_binding(task, frozen=None):
     if frozen is not None and frozen.get('collector_identity_config') != configured:
         reject('COLLECTOR_IDENTITY_BINDING_MISMATCH', 409)
     return configured
-
-
-def review_fact(task, result):
-    return {"producer": "FUNCTIONS", "complete": result["complete"], "outcome": result["outcome"],
-            "result_sha256": digest(result), "standard_sha256": task["standard_sha256"],
-            "capture_sha256": task["capture_sha256"]}
 
 
 def engine(name, *args):

@@ -1,10 +1,14 @@
-"""One listener, synthetic five-scope enrollment; no merchants, keys or deployment."""
+"""One listener, synthetic retained enrollment; no merchants, keys or deployment."""
 import copy
 import json
+import subprocess
+import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from p4 import cli
@@ -32,7 +36,7 @@ def enrolled(monkeypatch):
     service.http = httpx.Client(base_url='https://core.invalid/api/core/v1/',
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json={'execution': None})))
     service.close = service.http.close
-    rows = collectors()
+    rows = collectors()[:1]
     for i, row in enumerate(rows, 5):
         monkeypatch.setenv(row['workspace_secret_env'], secret(i))
         name = 'OPS_P4_' + row['brand'].upper() + '_STOP_PROOF_SECRET'
@@ -40,7 +44,7 @@ def enrolled(monkeypatch):
         trust.append(dict(key_id='synthetic-' + row['brand'], secret_env=name,
                           brand_id=row['brand_id'], application_id=row['application_id'], store_id=row['shop_id']))
     # The existing source config also holds historical daily settings; this
-    # profile consumes only its exact three collector rows, never starts daily.
+    # profile consumes only the exact required store and explicit PDF opt-in.
     pilots = dict(review_pilots=[*cfg['review_pilots'], *rows], anf_hco_daily={'not_consumed': True})
     monkeypatch.setenv('OPS_FIRST_PILOTS_CONFIG_JSON', json.dumps(pilots))
     monkeypatch.setenv('OPS_P4_STOP_PROOF_TRUST_JSON', json.dumps(trust))
@@ -48,7 +52,7 @@ def enrolled(monkeypatch):
     return cfg, pilots, trust, launched
 
 
-def test_explicit_enrolled_cli_keeps_five_scopes_and_starts_no_other_apps(monkeypatch):
+def test_explicit_enrolled_cli_keeps_three_scopes_and_starts_no_other_apps(monkeypatch):
     cfg, pilots, trust, launched = enrolled(monkeypatch)
     import p4.sit_container
     monkeypatch.setattr(p4.sit_container, 'start_daily_report', lambda *a: pytest.fail('daily started'))
@@ -59,20 +63,134 @@ def test_explicit_enrolled_cli_keeps_five_scopes_and_starts_no_other_apps(monkey
         return configured_stop_proof_verifier(rows, **kwargs)
     monkeypatch.setattr('p4.stop_proof.configured_stop_proof_verifier', once)
     cli.main()
-    assert len(launched) == 1 and len(counted) == 1 and len(counted[0]) == 5
+    assert len(launched) == 1 and len(counted) == 1 and len(counted[0]) == 3
     with TestClient(launched[0]) as client:
         assert client.get('/api/health').json()['portable_stop_proof'] == {
-            'anf': True, 'hco': True, 'bape': True, 'rapido': True, 'columbia': True}
+            'anf': True, 'hco': True, 'bape': True}
         for path in ('/p1/health', '/api/p4/v2/tasks', '/api/p3/v1/health', '/api/p4/v1/anf/activity-list-tasks'):
             assert client.get(path).status_code == 404
 
 
-@pytest.mark.parametrize('failure', ['missing', 'duplicate', 'scope', 'workspace-name', 'af-scope',
+@pytest.mark.parametrize("entry", ["direct", "combined"])
+@pytest.mark.parametrize("legacy_rows", [False, True])
+def test_retained_entry_omits_old_routes_workspaces_and_polling(monkeypatch, entry, legacy_rows):
+    from p4.brand_execution import ReviewExecutions
+    calls = []
+    monkeypatch.setattr(ReviewExecutions, "run", lambda *_: pytest.fail("legacy poller started"))
+    cfg, pilots, _, launched = enrolled(monkeypatch)
+    if legacy_rows:
+        pilots["review_pilots"].extend(collectors()[1:])
+        monkeypatch.setenv("OPS_FIRST_PILOTS_CONFIG_JSON", json.dumps(pilots))
+    if entry == "combined":
+        import functions_listener
+        monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
+        monkeypatch.setenv("OPS_FUNCTIONS_UNIFIED", "1")
+        monkeypatch.setattr(functions_listener, "compose_listener", lambda *_: pytest.fail("composed"))
+        functions_listener.main()
+    else:
+        cli.main()
+    app, = launched
+    ws = app.state.pilot
+    assert set(ws.state.clients) == {
+        (row["brand_id"], row["application_id"]) for row in [*cfg["review_pilots"], collectors()[0]]}
+    assert not hasattr(app.state, "brand_reviews")
+    paths = {r.path for r in app.routes}
+    assert PREFIX + "/tasks/{tid}/bape-archive/retry" in paths
+    assert PREFIX + "/tasks/{tid}/coupon-archive/retry" not in paths
+    assert not any("/rapido/" in p or "/columbia/" in p or "/{tool}/" in p for p in paths)
+    monkeypatch.setattr(ws.authority, "employee", lambda *args: calls.append(args))
+    with TestClient(app) as client:
+        for row in collectors()[1:]:
+            params = {k: row[k] for k in ("brand_id", "application_id")}
+            for route in ("/tasks", "/pilot-shops", "/device"):
+                assert client.get(PREFIX + route, params=params).status_code == 404
+            assert client.post(PREFIX + "/" + row["tool"] + "/tasks", json={}).status_code == 404
+            assert client.post(PREFIX + "/tasks", json=body(row),
+                               headers={"Idempotency-Key": "must-not-start"}).status_code == 404
+        assert client.post(PREFIX + "/tasks/unknown/coupon-archive/retry").status_code == 404
+    assert not calls
+
+
+def test_fresh_listener_starts_without_retired_dependencies():
+    code = """
+import sys
+for name in ('p4.chrome_coupon', 'p4.brand_review', 'p4.brand_generation', 'p4.brand_engines',
+             'p4.biore_archive_worker', 'p4.rapido_promotion', 'rapido_platform',
+             'p3.api', 'p3.asgi', 'p3.rapido_preview'):
+    sys.modules[name] = None
+import functions_listener
+from pytest import MonkeyPatch
+from fastapi.testclient import TestClient
+from p4.tests.test_enrolled_review_profile import enrolled
+with MonkeyPatch.context() as mp:
+    _, _, _, launched = enrolled(mp)
+    functions_listener.main()
+    app, = launched
+    with TestClient(app) as client:
+        assert client.get('/api/health').json()['portable_stop_proof'] == {
+            'anf': True, 'hco': True, 'bape': True}
+"""
+    subprocess.run([sys.executable, "-B", "-c", code], cwd=Path(__file__).resolve().parents[2],
+                   check=True, timeout=30)
+
+
+@pytest.mark.parametrize("marker", ["_chrome_coupon_binding", "_chrome_coupon_stop", "chrome_rapido_coupon"])
+def test_disabled_coupon_marks_still_rejected_at_lease_boundary(monkeypatch, marker):
+    _, _, _, launched = enrolled(monkeypatch)
+    cli.main()
+    app, = launched
+    ws = app.state.pilot
+    assert ws.coupon is None
+    task = {**collectors()[0], "execution_id": "fixture"}
+    lease = {}
+    (task if marker.startswith("_") else lease)[marker] = True
+    monkeypatch.setattr(ws, "require_tool", lambda tid: task)
+    device = SimpleNamespace(lease=lambda request, row: lease)
+    monkeypatch.setattr(ws.authority, "devices", lambda *args: device)
+    with TestClient(app), pytest.raises(HTTPException) as refused:
+        ws.leased_with_receipt(None, "fixture")
+    assert refused.value.status_code == 403 and refused.value.detail == "DEVICE_LEASE_SCOPE_MISMATCH"
+
+
+def test_legacy_signers_are_not_silently_accepted(monkeypatch):
+    _, pilots, trust, launched = enrolled(monkeypatch)
+    for i, row in enumerate(collectors()[1:]):
+        pilots["review_pilots"].append(row)
+        name = "OPS_P4_" + row["brand"].upper() + "_STOP_PROOF_SECRET"
+        monkeypatch.setenv(name, secret(20 + i))
+        monkeypatch.setenv(row["workspace_secret_env"], secret(30 + i))
+        trust.append(dict(key_id="legacy-" + row["tool"], secret_env=name, brand_id=row["brand_id"],
+                          application_id=row["application_id"], store_id=row["shop_id"]))
+    monkeypatch.setenv("OPS_FIRST_PILOTS_CONFIG_JSON", json.dumps(pilots))
+    monkeypatch.setenv("OPS_P4_STOP_PROOF_TRUST_JSON", json.dumps(trust))
+    with pytest.raises(ValueError, match="INVALID_STOP_PROOF_TRUST_SCOPE"):
+        cli.main()
+    assert launched == []
+
+
+def test_unrelated_credential_cannot_route_a_retry_to_the_old_archive(monkeypatch):
+    _, _, _, launched = enrolled(monkeypatch)
+    cli.main()
+    app, = launched
+    ws = app.state.pilot
+    task = {**collectors()[0], "_chrome_coupon_binding": {}, "coupon_review_pending": True}
+    actions = []
+    def owned(request, tid, action):
+        actions.append(action)
+        return task
+    monkeypatch.setattr(ws, "owned", owned)
+    with TestClient(app) as client:
+        response = client.post(PREFIX + "/tasks/fixture/archive/retry")
+    assert response.status_code == 404 and actions == ["execute"]
+
+
+@pytest.mark.parametrize('failure', ['missing', 'duplicate', 'malformed', 'scope', 'workspace-name', 'af-scope',
                                    'proof-missing', 'proof-extra', 'proof-reuse', 'workspace-reuse', 'off'])
 def test_enrolled_config_rejects_inexact_scope_or_credentials(monkeypatch, failure):
     cfg, pilots, trust, launched = enrolled(monkeypatch)
     if failure == 'missing': pilots['review_pilots'].pop()
     elif failure == 'duplicate': pilots['review_pilots'].append(copy.deepcopy(pilots['review_pilots'][-1]))
+    elif failure == 'malformed': pilots['review_pilots'].append({'tool': []})
     elif failure == 'scope': pilots['review_pilots'][-1]['shop_id'] = 'other'
     elif failure == 'workspace-name': pilots['review_pilots'][-1]['workspace_secret_env'] = 'OPS_P4_ANF_WORKSPACE_SECRET'
     elif failure == 'af-scope': cfg['review_pilots'][0]['shop_id'] = 'other'
@@ -101,7 +219,7 @@ def test_enrolled_cli_requires_its_explicit_sit_boundary(monkeypatch, boundary):
     assert launched == []
 
 
-def test_original_af_only_still_rejects_five_scope_trust(monkeypatch):
+def test_original_af_only_still_rejects_extra_scope_trust(monkeypatch):
     _, _, _, launched = enrolled(monkeypatch)
     monkeypatch.setattr('sys.argv', ['p4', '--container', '--af-hco-review-from-env'])
     with pytest.raises(ValueError, match='INVALID_STOP_PROOF_TRUST_SCOPE'): cli.main()
@@ -111,7 +229,7 @@ def test_original_af_only_still_rejects_five_scope_trust(monkeypatch):
 def test_enrolled_cli_never_enters_company_shared_gateway(monkeypatch):
     _, _, _, launched = enrolled(monkeypatch)
     def forbidden(app):
-        pytest.fail('Dedicated five-scope listener called the company shared gateway')
+        pytest.fail('Dedicated review listener called the company shared gateway')
     cli.main(wrap_application=forbidden)
     assert len(launched) == 1
     with TestClient(launched[0]) as client:

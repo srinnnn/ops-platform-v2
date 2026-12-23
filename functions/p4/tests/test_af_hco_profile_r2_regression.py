@@ -22,7 +22,7 @@ def test_formal_listener_entry_never_composes_legacy_profile(monkeypatch, p3, un
     def forbidden(*args, **kwargs):
         calls.append('legacy-composition')
         raise AssertionError('DEDICATED_PROFILE_ENTERED_LEGACY_COMPOSER')
-    monkeypatch.setattr(functions_listener, 'configured_authorizer', forbidden)
+    monkeypatch.setattr('p3.api.configured_authorizer', forbidden)
     monkeypatch.setattr(functions_listener, 'compose_listener', forbidden)
     launched = []
     import uvicorn

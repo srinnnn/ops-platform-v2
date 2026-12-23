@@ -35,7 +35,7 @@ def test_historical_shop_configuration_does_not_install_employee_or_device_route
     monkeypatch.setenv("OPS_FIRST_PILOTS_CONFIG_JSON", json.dumps(config))
     cli.main()
     assert not any("/rituals/" in route.path for route in launched[0].routes)
-    assert len(launched[0].state.pilot.scopes) == 5
+    assert len(launched[0].state.pilot.scopes) == 3
 
 
 @pytest.mark.parametrize("invalid", [
@@ -67,8 +67,7 @@ def retained():
     pytest.importorskip("p4.rituals_pdf", exc_type=ModuleNotFoundError)
 
 
-def test_explicit_six_scope_profile(monkeypatch):
-    retained()
+def configure_explicit_price(monkeypatch):
     _, config, trust, launched = enrolled(monkeypatch)
     config["review_pilots"].append(ROW)
     key = "OPS_P4_RITUALS_STOP_PROOF_SECRET"
@@ -77,9 +76,33 @@ def test_explicit_six_scope_profile(monkeypatch):
     monkeypatch.setenv(key, secret(23))
     monkeypatch.setenv("OPS_FIRST_PILOTS_CONFIG_JSON", json.dumps(config))
     monkeypatch.setenv("OPS_P4_STOP_PROOF_TRUST_JSON", json.dumps(trust))
+    return launched
+
+
+def test_explicit_four_scope_profile(monkeypatch):
+    retained()
+    launched = configure_explicit_price(monkeypatch)
     cli.main()
-    assert len(launched[0].state.pilot.scopes) == 6
+    assert len(launched[0].state.pilot.scopes) == 4
     assert any(route.path == ROUTE + "/pdf-confirmation" for route in launched[0].routes)
+
+
+def test_requested_price_with_missing_component_cannot_start_degraded(monkeypatch):
+    import sys
+    launched = configure_explicit_price(monkeypatch)
+    monkeypatch.setitem(sys.modules, "p4.rituals_pdf", None)
+    with pytest.raises(ModuleNotFoundError, match="rituals_pdf"):
+        cli.main()
+    assert launched == []
+
+
+def test_price_result_uses_shared_receipt_and_exact_inputs():
+    from p4 import rituals_enrollment
+    from p4.platform import digest
+    task = {"standard_sha256": "a" * 64, "capture_sha256": "b" * 64}
+    result = {"complete": False, "outcome": "UNKNOWN"}
+    assert rituals_enrollment.review_fact(task, result) == {
+        **task, **result, "producer": "FUNCTIONS", "result_sha256": digest(result)}
 
 
 class Devices(Authority):

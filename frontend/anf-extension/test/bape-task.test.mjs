@@ -1,9 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {couponStep} from '../extension/coupon-task.mjs';
-import {openBape} from '../extension/bape-page.mjs';
+import {bapePage,openBape} from '../extension/bape-page.mjs';
 import {bapeScope,bapeTask} from '../extension/bape-task.mjs';
 import {catalogBaseline,catalogRecord} from '../extension/catalog-history.mjs';
 
@@ -34,6 +35,32 @@ test('商城完成无路径回执支持 2.853 秒偏移，只收本人唯一且�
   assert.throws(()=>catalogRecord(history(record,{...record,id:12}),intent,contract),/AMBIGUOUS/);
 });
 
+test('跨页传参不依赖空字段，规格请求不带商品筛选，缺失或未知类型禁止读取',async()=>{
+  const calls=[];
+  const model=(namespace,effect,data)=>({namespace,effects:{[namespace+'/'+effect]:function*({payload},{select,call}){
+    if(namespace==='user')yield select();
+    yield call(async body=>{
+      if(namespace==='goods')calls.push(body);
+      return {statusCode:'100010',data};
+    },namespace==='user'?{appId:1}:payload);
+  }}});
+  const location=new URL('https://weisas-admin.baozun.com/newframe/#/dashboard');
+  const models=[model('ShopInformation','queryShopDetails',{id:22,name:'Bape商城'}),
+    model('user','fetchUserInfo',{id:123}),model('goods','fetchGoodsPriceList',{
+      paginator:{page:1,totalPages:1,totalCount:1,hasNextPage:false},
+      list:[{skuId:12,skuCode:'SKU',itemCode:'S',storeSalePrice:'10.09',skuStatus:1}]})];
+  const read=runInNewContext('('+bapePage.toString()+')',{location,g_app:{_models:models}});
+  assert.equal((await read('inventory','123',{status:null,first:1,last:1})).error,'unconfirmed');
+  for(const status of [null,undefined,'',0,'all']){
+    const arg=JSON.parse(JSON.stringify({status,first:1,last:1},(_,v)=>v===null?undefined:v));
+    assert.equal((await read('inventory','123',arg)).error,'unconfirmed');
+  }
+  assert.deepEqual(calls,[]);
+  const answer=await read('inventory','123',{status:'sku',first:1,last:1});
+  assert.deepEqual(JSON.parse(JSON.stringify(answer.rows)),[['12','SKU','S',1009,true]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{page:1,pageSize:100}]);
+});
+
 test('逐页核对全部规格，第二页价格改变或等量换成重复规格不能漏过',async()=>{
   let price=5,duplicate=false;
   const pages=[];
@@ -44,7 +71,8 @@ test('逐页核对全部规格，第二页价格改变或等量换成重复规�
       const response=result=>[{result,frameId:0,documentId:'one'}];
       if(action==='identity')return response({operator:'123'});
       assert.equal(action,'inventory');
-      if(arg.status)return response(arg.status==='2'?{total:1,pages:1,rows:[['1','C']]}:{total:0,pages:0,rows:[]});
+      if(arg.status==='1'||arg.status==='2')return response(arg.status==='2'?{total:1,pages:1,rows:[['1','C']]}:{total:0,pages:0,rows:[]});
+      assert.equal(arg.status,'sku');
       const rows=[];
       for(let n=arg.first;n<=arg.last;n++){
         pages.push(n);
@@ -72,6 +100,7 @@ test('同一商品集合等量互换上下架必须拦截，只改变返回顺�
       if(action==='identity')return response({operator:'123'});
       assert.equal(action,'inventory');
       calls++;
+      assert.ok(['1','2','sku'].includes(arg.status));
       const rows=arg.status==='2'?selling:arg.status==='1'?warehouse:[['5','A01','A',1230,true]];
       return response({total:rows.length,pages:1,rows});
     }}};

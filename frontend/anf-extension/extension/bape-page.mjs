@@ -111,10 +111,12 @@ export async function bapePage(action, expected, arg) {
     }
     check(action==='inventory');
     const {status,first,last}=arg;
-    check(['2','1',null].includes(status)&&Number.isInteger(first)&&first>0&&
+    // Keep every selector explicit across the extension-to-page boundary.
+    check(['2','1','sku'].includes(status)&&Number.isInteger(first)&&first>0&&
       Number.isInteger(last)&&last>=first&&last-first<12);
-    const method=status?'property/getGoodsList':'goods/fetchGoodsPriceList';
-    const params=status?{orderList:[{property:'id',direction:'DESC'}],listStatus:status}:{};
+    const sku=status==='sku';
+    const method=sku?'goods/fetchGoodsPriceList':'property/getGoodsList';
+    const params=sku?{}:{orderList:[{property:'id',direction:'DESC'}],listStatus:status};
     const code=value=>{check(typeof value==='string'&&value.trim()===value&&value.length>0);return value;};
     const rows=[];
     let total,pages;
@@ -125,7 +127,7 @@ export async function bapePage(action, expected, arg) {
         pages??=entry.totalPages;
         check(total===entry.totalCount&&pages===entry.totalPages);
         for(const row of entry.list){
-          if(status){rows.push([key(row.id),code(row.code)]);continue;}
+          if(!sku){rows.push([key(row.id),code(row.code)]);continue;}
           const price=String(row.storeSalePrice);
           check(/^\d+(\.\d{1,2})?$/.test(price)&&[0,1].includes(row.skuStatus));
           const [yuan,part='']=price.split('.');
@@ -207,7 +209,7 @@ export async function openBape(browser, signal, expected) {
     // Keep membership local so equal-sized swaps cannot pass the second read.
     selling.ids_sha256=await checksum(products.map(([id])=>id).sort());
     const warehouse=await collect('1',products,200000-selling.count);
-    const skuCount=await collect(null,skus,2000000);
+    const skuCount=await collect('sku',skus,2000000);
     for(const rows of [products,skus]){
       rows.sort((a,b)=>a[0]<b[0]?-1:a[0]===b[0]?0:1);
       if(rows.some((row,i)=>i&&row[0]===rows[i-1][0])||new Set(rows.map(row=>row[1])).size!==rows.length)fail('DUPLICATE');

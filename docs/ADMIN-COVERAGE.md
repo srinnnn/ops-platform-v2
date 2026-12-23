@@ -4,7 +4,7 @@
 
 The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are separate from dispatch and outcome metrics. Coupons retain their original review tasks. Deployment, downloads and live reporting remain unverified.
 
-**2026-12-23 BAPE 店铺 22 工作分支**　插件候选 0.2.8，摘要前缀 e83738f46eb6。弹窗仅展示连接状态，原核价入口自动核对本机和后台商城身份。历史原单按提交键只读核对。未发布，未操作实店。
+**2026-12-23 BAPE 店铺 22 工作分支**　上海 SIT 使用 0.2.8，实店核价在导出前中断，平台显示结果待确认。候选 0.2.9（摘要前缀 235ac9d34d4b）使用明确的规格查询标记，尚未实店复验。弹窗仅展示连接状态，原核价入口自动核对本机和后台商城身份。历史原单按提交键只读核对。
 
 **2026-12-22 BAPE 店铺 22 源码候选**　沿用原任务、归档、通知和统计。浏览器插件候选包 0.2.7，摘要前缀 098c26ed7cd5。核价前分别核对中台连接、本机登记和智慧商城权限，连接恢复后仍需本人确认导出。尚未发布，实店核价、统计与通知待同版本验收。
 

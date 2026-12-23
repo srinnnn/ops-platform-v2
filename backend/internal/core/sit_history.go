@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -11,7 +12,6 @@ import (
 var (
 	errSITHistoryRead      = errors.New("SIT_HISTORY_READ")
 	errSITHistoryUpload    = errors.New("SIT_HISTORY_UPLOAD")
-	errSITHistoryAccount   = errors.New("SIT_HISTORY_ACCOUNT")
 	errSITHistoryOperation = errors.New("SIT_HISTORY_OPERATION")
 	errSITHistoryNotify    = errors.New("SIT_HISTORY_NOTIFICATION")
 	errSITHistoryExecution = errors.New("SIT_HISTORY_EXECUTION")
@@ -36,7 +36,6 @@ func sitHistoryIdle(tx *gorm.DB, at time.Time) error {
 		err   error
 	}{
 		{tx.Model(&FileUploadIntent{}), errSITHistoryUpload},
-		{tx.Model(&AccountLock{}).Where("execution_id <> ''"), errSITHistoryAccount},
 		{tx.Model(&TaskNotification{}).Where("status = ?", "CLAIMED"), errSITHistoryNotify},
 		{tx.Model(&OperationReceipt{}).Where("state NOT IN ?", []string{receiptCommitted, receiptNotApplied}), errSITHistoryOperation},
 		{tx.Model(&Execution{}).Where("state IS NULL OR state NOT IN ? OR closure_state = ?", allowed, "CLEANUP_PENDING"), errSITHistoryExecution},
@@ -81,26 +80,42 @@ func sitHistoryIdle(tx *gorm.DB, at time.Time) error {
 	return sitHistoryFreezes(tx, at)
 }
 
-func sitHistoryBinding(tx *gorm.DB, x Execution, at time.Time) (serviceTaskBinding, bool) {
+func sitHistoryBinding(tx *gorm.DB, x Execution) (serviceTaskBinding, bool) {
 	var rows []serviceTaskBinding
 	if tx.Where("execution_id = ?", x.ID).Limit(2).Find(&rows).Error != nil || len(rows) != 1 {
 		return serviceTaskBinding{}, false
 	}
 	b := rows[0]
 	return b, b.ServiceID != "" && b.ID == bindingID(b.ServiceID, b.TaskID) && b.Report == "" &&
-		b.matchesExecution(x) && (b.Revoked || b.ExpiresAt != nil && !b.ExpiresAt.IsZero() && b.ExpiresAt.Before(at))
+		b.matchesExecution(x)
+}
+
+func (b serviceTaskBinding) sitHistoryInactive(at time.Time) bool {
+	return b.Revoked || b.ExpiresAt != nil && !b.ExpiresAt.IsZero() && b.ExpiresAt.Before(at)
 }
 
 func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 	task, app := mapString(x.Envelope, "task_id"), mapString(x.Envelope, "application_id")
-	if x.ClosureState != "REVIEW_REQUIRED" || x.Kind != "EMPLOYEE_AGENT" || x.SourceApplication != "ops-p4-review" ||
+	// A quarantined one-off session cannot run again once its grant and lease
+	// have expired. The task and its service binding can outlive that session.
+	stopped := x.ClosureState == "" && x.ErrorCode == "LEASE_EXPIRED" && strings.HasPrefix(x.ResourceID, reviewStartPrefix)
+	if x.Kind != "EMPLOYEE_AGENT" || x.SourceApplication != "ops-p4-review" ||
 		mapString(x.Envelope, "task_type") != "review" || !validID(task) || !validID(app) || !validID(x.BrandID) ||
 		!validID(x.ID) || !validID(x.ResourceID) || !validID(x.EmployeeID) || !validID(x.LeaseID) || x.Fence < 1 ||
 		x.Revision < 1 || x.ResultRef != "" || x.RecoveryRef != "" || x.LeaseExpiresAt == nil ||
-		x.LeaseExpiresAt.IsZero() || !x.LeaseExpiresAt.Before(at) || x.ExpiresAt.IsZero() || !x.ExpiresAt.Before(at) {
+		x.LeaseExpiresAt.IsZero() || !x.LeaseExpiresAt.Before(at) || x.ExpiresAt.IsZero() ||
+		!stopped && (x.ClosureState != "REVIEW_REQUIRED" || !x.ExpiresAt.Before(at)) {
 		return errSITHistoryUnknown
 	}
-	if _, ok := sitHistoryBinding(tx, x, at); !ok {
+	if stopped {
+		var held AccountLock
+		if x.AccountRef == "" || tx.Take(&held, "account_ref = ?", x.AccountRef).Error != nil ||
+			held.ExecutionID != x.ID || held.Fence != x.Fence {
+			return errSITHistoryUnknown
+		}
+	}
+	b, ok := sitHistoryBinding(tx, x)
+	if !ok || !b.sitHistoryInactive(at) && (!stopped || b.Revision < 1 || b.ExpiresAt == nil || b.ExpiresAt.IsZero()) {
 		return errSITHistoryBinding
 	}
 
@@ -108,8 +123,8 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 	// for the claimed resource must have been redeemed. Never read credentials.
 	var grants []struct {
 		EmployeeID, BrandID, ApplicationID, TaskID, ResourceID string
-		RedeemBy, ExpiresAt                                  time.Time
-		Redeemed                                             bool
+		RedeemBy, ExpiresAt                                    time.Time
+		Redeemed                                               bool
 	}
 	if tx.Model(&reviewSessionGrant{}).Select("employee_id, brand_id, application_id, task_id, resource_id, redeem_by, expires_at, credential_hash IS NOT NULL AS redeemed").
 		Where("execution_id = ?", x.ID).Order("resource_id").Find(&grants).Error != nil {
@@ -144,6 +159,10 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 			return errSITHistoryResource
 		}
 		isolated := contains([]string{"QUARANTINED", "OFFLINE", "REVOKED"}, r.State)
+		if stopped && final && (r.State != "QUARANTINED" || r.LastHeartbeat == nil || r.LastHeartbeat.After(*x.LeaseExpiresAt) ||
+			!contains(r.Capabilities, "p4-session") || !reviewResourceEligible(r, x.BrandID, app)) {
+			return errSITHistoryResource
+		}
 		if final && (r.LastHeartbeat == nil || !isolated) || !final && !isolated && !reviewResourceMatches(r, reviewSessionGrant{EmployeeID: x.EmployeeID}) {
 			return errSITHistoryResource
 		}
@@ -170,8 +189,8 @@ func sitHistoryFreezes(tx *gorm.DB, at time.Time) error {
 			return errSITHistoryFreeze
 		}
 		seen[id] = true
-		b, ok := sitHistoryBinding(tx, x, at)
-		if !ok {
+		b, ok := sitHistoryBinding(tx, x)
+		if !ok || !b.sitHistoryInactive(at) {
 			return errSITHistoryFreeze
 		}
 		frozen, err := reviewWriteFrozen(tx, b)

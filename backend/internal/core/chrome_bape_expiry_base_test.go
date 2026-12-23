@@ -206,6 +206,54 @@ func expiredChromeBape(t *testing.T) (chromeBapeClient, reviewStart, string) {
 	return c, in, proof
 }
 
+func TestSITHistoryExpiredReviewKeepsShop(t *testing.T) {
+	c, in, _ := expiredChromeBape(t)
+	db, at := c.a.DB, now()
+	var before Execution
+	recoveryOK(t, db.Take(&before, "id = ?", in.ExecutionID).Error)
+	if before.State != "OUTCOME_UNKNOWN" || before.ClosureState != "" || before.ErrorCode != "LEASE_EXPIRED" || !before.ExpiresAt.After(at) {
+		t.Fatal("expected an isolated execution with a retained task")
+	}
+	for _, test := range []struct {
+		name  string
+		row   any
+		where string
+		id    string
+		field string
+		value any
+		want  error
+	}{
+		{"lease", &Execution{}, "id", before.ID, "lease_expires_at", at, errSITHistoryUnknown},
+		{"grant", &reviewSessionGrant{}, "execution_id", before.ID, "expires_at", at, errSITHistoryGrant},
+		{"owner", &AccountLock{}, "account_ref", before.AccountRef, "execution_id", "other", errSITHistoryUnknown},
+		{"fence", &AccountLock{}, "account_ref", before.AccountRef, "fence", before.Fence + 1, errSITHistoryUnknown},
+		{"session", &Resource{}, "id", before.ResourceID, "state", "READY", errSITHistoryResource},
+		{"heartbeat", &Resource{}, "id", before.ResourceID, "last_heartbeat", at, errSITHistoryResource},
+		{"binding", &serviceTaskBinding{}, "execution_id", before.ID, "report", "pending", errSITHistoryBinding},
+		{"different-cause", &Execution{}, "id", before.ID, "error_code", "HEARTBEAT_EXPIRED", errSITHistoryUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tx := db.Begin()
+			defer tx.Rollback()
+			if q := tx.Model(test.row).Where(test.where+" = ?", test.id).Update(test.field, test.value); q.Error != nil || q.RowsAffected != 1 {
+				t.Fatal("fixture", q.Error)
+			}
+			if err := sitHistoryIdle(tx, at); err != test.want {
+				t.Fatalf("got %v, want %v", err, test.want)
+			}
+		})
+	}
+	recoveryOK(t, db.Exec("PRAGMA query_only = ON").Error)
+	defer db.Exec("PRAGMA query_only = OFF")
+	recoveryOK(t, sitHistoryIdle(db, at))
+	var after Execution
+	recoveryOK(t, db.Take(&after, "id = ?", in.ExecutionID).Error)
+	if digest(before) != digest(after) {
+		t.Fatal("release changed execution")
+	}
+	c.checkAccount(t, before.ID)
+}
+
 func TestChromeBapeExpiredBeforeExport(t *testing.T) {
 	c, in, proof := expiredChromeBape(t)
 	control := "/automation/review-recovery/" + in.ExecutionID

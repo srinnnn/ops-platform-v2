@@ -77,6 +77,8 @@ func TestSITHistoryIdleReadOnly(t *testing.T) {
 	sitHistoryFixture(t, db, at, "two", "other-brand", false)
 	sitHistoryFixture(t, db, at, "closed", anfToolkitBrand, true)
 	sitHistoryFixture(t, db, at, "another", anfToolkitBrand, true)
+	sitHistoryInsert(t, db, &AccountLock{AccountRef: "shop-one", ExecutionID: "one", Fence: 4},
+		&AccountLock{AccountRef: "shop-two", ExecutionID: "two", Fence: 4})
 	key := digest("committed")
 	sitHistoryInsert(t, db, &Execution{ID: "queued", State: "QUEUED"}, &Execution{ID: "scheduled", State: "SCHEDULED"},
 		&OperationEmployeeGate{EmployeeID: "owner", Generation: 2, OperationIDHash: &key},
@@ -94,6 +96,7 @@ func TestSITHistoryIdleRejectsUnsafe(t *testing.T) {
 	db, at := sitHistoryDB(t), now()
 	sitHistoryFixture(t, db, at, "one", hcoToolkitBrand, false)
 	sitHistoryFixture(t, db, at, "closed", anfToolkitBrand, true)
+	sitHistoryInsert(t, db, &AccountLock{AccountRef: "shop-one", ExecutionID: "one", Fence: 4})
 	if err := sitHistoryIdle(db, at); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +106,6 @@ func TestSITHistoryIdleRejectsUnsafe(t *testing.T) {
 		row  any
 		want error
 	}{
-		{"held", &AccountLock{AccountRef: "shop-one", ExecutionID: "one"}, errSITHistoryAccount},
 		{"upload", &FileUploadIntent{Slot: 1, StorageKey: "file"}, errSITHistoryUpload},
 		{"sending", &TaskNotification{ID: "notice", Status: "CLAIMED"}, errSITHistoryNotify},
 		{"gate-without-receipt", &OperationEmployeeGate{EmployeeID: "operator", OperationIDHash: &key}, errSITHistoryOperation},

@@ -1,7 +1,5 @@
 # 管理中心接入清单与开发进度 / Admin coverage and delivery status
 
-**2026-12-23 BAPE 店铺 22 续办候选**　上海 SIT 0.2.10 已核实未导出原单失败留档，随后核价任务已导出，核对时授权到期。候选 0.2.11 限该已导出原单重新确认和归档。原执行、原报告与统计共用原任务号。签收、管理中心读回和新版插件实测单独验收。
-
 **2026-12-22 RAPIDO 中台源码候选**　[员工插件](../frontend/anf-extension/extension/manifest.json)源码版本 0.2.6。常规促销的确认、读取、领取和回传可查 [Core 审计](../backend/docs/API_CONTRACT.md#rapido-platform)，未纳入通用派发或业务结果统计。优惠券沿用原复查任务，按最新人工修订核对归档和停止回执。未部署，Portal 分发、实店采集及管理中心读回待核实。
 
 The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are separate from dispatch and outcome metrics. Coupons retain their original review tasks. Deployment, downloads and live reporting remain unverified.

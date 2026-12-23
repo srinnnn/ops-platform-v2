@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -121,8 +122,20 @@ def main() -> None:
     args = parser.parse_args()
     if bool(args.context) != bool(args.receipts):
         parser.error("请同时提供仓外验收基准和回执索引")
+    from public_tree import is_public_target, require_public_tree
+    problems = []
+    if is_public_target(os.environ, args.context):
+        try:
+            require_public_tree(ROOT)
+        except ValueError as exc:
+            problems.append(str(exc))
+    try:
+        branch = check_delta(ROOT, args.base)
+    except ValueError as exc:
+        problems.append(str(exc))
+    if problems:
+        raise ValueError("\n".join(problems))
     scopes = validate_catalog(ROOT)
-    branch = check_delta(ROOT, args.base)
     changed = changed_files(args.base)
     roots = [ROOT / "governance" / language for language in LANGUAGES]
     docs = [{path.relative_to(root) for path in root.rglob("*.md")} for root in roots]

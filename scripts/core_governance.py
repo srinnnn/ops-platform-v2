@@ -46,6 +46,7 @@ PROJECT_FILES = {
     "scripts/check_governance.py", "scripts/core_governance.py",
     "scripts/governance_receipts.py", "scripts/test_core_governance.py",
     "scripts/test_governance_receipts.py",
+    "scripts/public_tree.py", "scripts/test_public_tree.py",
 }
 SDK = re.compile(r"(?:^|[/._-]|core|business|brand|plugin)sdk(?:v?\d+)?(?:[/._-]|$)", re.I)
 # Flag new brand literals, comparisons and compiled-in mappings in Core.

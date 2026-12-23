@@ -17,7 +17,7 @@ export type ReviewFlow={taskName:string;plannedTime:string|null;notification?:No
 export type ReviewTask={operation?:string;task_id:string;employee_id:string;brand_id:string;application_id:string;shop_id:string;standard_sha256:string;execution_id?:string;scheduled_for?:string;schedule_id?:string;state:string;
   export_confirmed?:boolean;file_archive?:{inputs?:{state?:string};output?:unknown};execution_rejection?:{outcome:string;code:string;due_at?:string}};
 type Journal={scope:ReviewScope;key:string;input:string;due:string|null;name:ExecutionNameRequest;notification?:NotificationRequest;task_id?:string;attempted:boolean;execution_id?:string;
-  legacyBapeLinked?:true;legacyBapeRetry?:true;bapeBrowser?:string;couponBrowser?:string;couponStartAttempted?:true;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
+  legacyBapeLinked?:true;bapeBrowser?:string;couponBrowser?:string;couponStartAttempted?:true;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
 export class ReviewNoticeCorrection extends Error {}
 export class BapeMappingNotCreated extends Error {}
 export class BapeMappingRejected extends Error {}
@@ -230,7 +230,7 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       checkSelection(selected);
     }
     if(value?.task_id)return assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(value.task_id),signal),value.task_id) as T;
-    if(value?.legacyBapeRetry&&value.bapeBrowser){
+    if(value?.bapeBrowser){
       const existing=await checkLegacyBape(value,signal,(input as {sha256?:unknown})?.sha256);
       if(existing)return existing as T;
       signal.throwIfAborted();
@@ -244,7 +244,6 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       if(!validExecutionName(flow.taskName)||flow.notification&&!isNotificationPreference(flow.notification)||flow.plannedTime&&Date.parse(flow.plannedTime)<=Date.now())throw Error('请核对任务名称、时间和提醒。');
       value={scope:{...scope},input:hash,key:originalKey??crypto.randomUUID(),due:flow.plannedTime?new Date(flow.plannedTime).toISOString():null,
         name:{display_name:flow.taskName,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()},attempted:false,
-        ...(legacy?{legacyBapeRetry:true}:{}),
         ...(flow.bapeBrowser?{bapeBrowser:flow.bapeBrowser}:{}),
         ...(couponBrowser?{couponBrowser}:{}),
         computerPending:Boolean(selection?.intent),notificationAttempted:false,

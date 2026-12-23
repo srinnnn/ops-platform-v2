@@ -105,12 +105,13 @@ it('仅将本人店22已查回且终态确认的历史单转存到原任务，�
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0][0]).not.toBe(prior.key);
 });
-it('迁移后建单回执丢失，同机刷新必须先查原键并核对详情，不再重放创建',async()=>{
-  const prior=readReviewSubmission(scope)!;
-  lookup.mockResolvedValueOnce(receipt());
+it.each([true,false])('建单回执丢失，同机刷新必须先查原键并核对详情，不重放创建，迁移 %s',async migrated=>{
+  if(migrated)lookup.mockResolvedValueOnce(receipt());
+  else localStorage.clear();
   create.mockRejectedValueOnce(Error('中断'));
   await expect(submit()).rejects.toThrow('中断');
   const active=readReviewSubmission(scope);
+  const prior=active!;
   lookup.mockRejectedValueOnce(Error('查单超时'));
   await expect(submit()).rejects.toThrow('提交结果待确认');
   const found={...receipt(),state:'FOUND',task_id:task.task_id};

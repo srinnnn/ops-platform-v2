@@ -164,7 +164,7 @@
     async function request(url,write) {
       verify();
       const response=await fetch(url,{method:write?'POST':'GET',mode:'same-origin',credentials:'same-origin',
-        cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000),...write});
+        cache:'no-store',redirect:'error',referrerPolicy:write?'origin':'no-referrer',signal:AbortSignal.timeout(10000),...write});
       verify();
       if (response.status!==200 || response.redirected || response.url!==url) throw Error();
       if (!write) return response.json();

@@ -1,4 +1,4 @@
-import { closureJob, closureProof } from './bape-closure.mjs';
+import { closureJob, closureProof, originalOrder } from './bape-closure.mjs';
 
 const origin = 'https://rscsiyu-sit.baozun.com';
 const api = origin + '/api/core/v1/';
@@ -163,7 +163,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       if (!binding || !Number.isFinite(time) || timestamp(binding.expires_at)>time ||
           typeof binding.device_bearer!=='string') return {ok:false};
       const job=closureJob(original,request,legacy.exec(binding.device_bearer)?.[1],time);
-      if (!job) return {ok:false};
+      if (!job || !await originalOrder(job) || !current()) return {ok:false};
       if (received && !record.bapeHistory) {
         // Preserve the original encrypted journal, outside every active lane.
         // A subsequent user confirmation creates a fresh registration proof.
@@ -228,7 +228,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     }
     if(hidden(record))return action==='snapshot'?switched():freeze();
     if(enableBape && record?.version==='0.2.8' && version==='0.2.10' &&
-        (record.bapeJob?.task_id || record.job?.bape)) {
+        (await originalOrder(record.bapeJob) || await originalOrder(record.job))) {
       // Don't let an upgrade, a stale options tab or an expired-registration
       // cleanup erase the only local evidence for a still-open order.
       access=last=undefined;

@@ -50,7 +50,10 @@ func TestChromeBapeOriginalConfirmation(t *testing.T) {
 	}{
 		{&employeeDeviceBinding{}, "id", c.binding.ID, "revoked", true, false},
 		{&LoginSession{}, "session_hash", c.binding.LoginHash, "revoked", true, false},
+		{&LoginSession{}, "session_hash", c.binding.LoginHash, "active", false, true},
+		{&reviewSessionGrant{}, "execution_id", in.ExecutionID, "login_hash", textHash(fresh), c.binding.LoginHash},
 		{&Resource{}, "id", c.binding.ResourceID, "state", "QUARANTINED", "READY"},
+		{&Resource{}, "id", c.binding.ResourceID, "state", "UNKNOWN", "READY"},
 		{&reviewSessionGrant{}, "execution_id", in.ExecutionID, "expires_at", now().Add(time.Minute), c.binding.ExpiresAt},
 	} {
 		mrUpdate(t, c.a, tc.model, tc.field+" = ?", tc.id, map[string]any{tc.change: tc.bad})
@@ -66,8 +69,26 @@ func TestChromeBapeOriginalConfirmation(t *testing.T) {
 	c.send(t, "POST", path, c.login, "", req, 403)
 	mrUpdate(t, c.a, &employeeDeviceBinding{}, "id = ?", c.binding.ID, map[string]any{"generation": 1})
 	c.send(t, "POST", c.path, "", c.token, bapeStatusRequest(in, verifier), 401)
-	// Retention can remove the naturally expired login between discovery and confirmation.
+	for _, version := range []string{"0.2.7", "0.2.8"} {
+		mrUpdate(t, c.a, &employeeDeviceBinding{}, "id = ?", c.binding.ID, map[string]any{"runtime_version": version})
+		mrUpdate(t, c.a, &Resource{}, "id = ?", c.binding.ResourceID, map[string]any{"runtime_version": version})
+		if version != "0.2.8" {
+			if get(c.login)["device_confirmation"] != nil {
+				t.Fatal("different original version")
+			}
+			c.send(t, "POST", path, c.login, "", req, 409)
+		}
+	}
+	var old LoginSession
+	recoveryOK(t, c.a.DB.Take(&old, "session_hash = ?", c.binding.LoginHash).Error)
+	mrUpdate(t, c.a, &LoginSession{}, "session_hash = ?", old.SessionHash, map[string]any{"revoked": true, "active": false})
 	recoveryOK(t, c.a.DB.Delete(&LoginSession{}, "session_hash = ?", c.binding.LoginHash).Error)
+	if get(c.login)["device_confirmation"] != nil {
+		t.Fatal("purged original login is not evidence of natural expiry")
+	}
+	c.send(t, "POST", path, c.login, "", req, 409)
+	c.checkAccount(t, in.ExecutionID)
+	recoveryOK(t, c.a.DB.Create(&old).Error)
 	req["device_confirmation"] = sign(c.token, verifier, get(c.login)["device_confirmation"].(map[string]any)["challenge"].(string))
 	for range 2 {
 		c.send(t, "POST", path, c.login, "", req, 200)

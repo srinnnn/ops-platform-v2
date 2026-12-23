@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,createHmac} from 'node:crypto';
-import test from 'node:test';
+import test,{mock} from 'node:test';
 import {bapeScope} from '../extension/bape-task.mjs';
 import {connection} from '../extension/connection.mjs';
 import {seal,unseal,vault} from '../extension/vault.mjs';
@@ -24,6 +24,17 @@ const job={...task,employee_id,binding_id,binding_generation:3,bape:true,phase:'
 const old={mode:'denied',version:'0.2.8',binding,bapeJob:job,offset:0,handle:'old',polling:true};
 const time=Date.parse('2026-01-01T00:00:00Z');
 const digest=(value,format)=>createHash('sha256').update(value).digest(format);
+
+// Substitute the incident fingerprint only for the synthetic pair. All other
+// task identifiers, proof inputs and vault operations use native WebCrypto.
+const nativeDigest=crypto.subtle.digest.bind(crypto.subtle);
+test.before(()=>{mock.method(crypto.subtle,'digest',(algorithm,bytes)=>{
+  if(algorithm==='SHA-256' && new TextDecoder().decode(bytes)===task.task_id+'/'+task.execution_id){
+    return Uint8Array.from(Buffer.from('c66de7ea02ca183e2bbb1ac9508d38be87c3edd6020fe901525c486a93fd7468','hex')).buffer;
+  }
+  return nativeDigest(algorithm,bytes);
+});});
+test.after(()=>mock.restoreAll());
 
 function fixture(record=old,installed=version) {
   const calls=[],opened=[],saved=[],alarms=[];
@@ -126,6 +137,17 @@ test('旧版合并通道及过期未标失效的登记受保护，旧选项不�
     assert.deepEqual(f.opened,[]);
     assert.equal(f.saved.length,0);
   }
+});
+
+test('其他同店任务升级仍走原流程，不进入指定原单收尾',async()=>{
+  const other={task_id:'2'.repeat(32),execution_id:'3'.repeat(32)};
+  const record={...old,mode:'active',bapeJob:{...job,...other,assignment:{...job.assignment,...other}}};
+  const f=fixture({...record,mode:'denied'});
+  assert.equal((await f.run('view')).mode,'denied');
+  assert.deepEqual(await f.send(message('received',other)),{ok:false});
+  assert.deepEqual(await f.store.load(),{...record,mode:'denied'});
+  const active=fixture({...record,binding:{...binding,expires_at:'2026-01-01T00:10:00Z'}});
+  assert.equal((await active.run('view')).mode,'upgrade');
 });
 
 test('拒绝错人、错单、跨品牌、登记未过期、任务在途、证据缺失和已开始导出的状态',async()=>{

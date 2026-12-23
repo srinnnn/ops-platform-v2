@@ -197,6 +197,8 @@ func expiredChromeBapeRegistration(t *testing.T, durable bool) (chromeBapeClient
 	past := now().Add(-5 * time.Minute)
 	if !durable {
 		b := &c.binding
+		b.RuntimeVersion = "0.2.8"
+		mrUpdate(t, c.a, &Resource{}, "id = ?", b.ResourceID, map[string]any{"runtime_version": b.RuntimeVersion})
 		b.ApprovedAt = past.Add(-12 * time.Minute)
 		redeemed := b.ApprovedAt.Add(time.Second)
 		b.RedeemedAt = &redeemed

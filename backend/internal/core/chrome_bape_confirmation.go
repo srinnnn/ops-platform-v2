@@ -4,7 +4,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 
 	"gorm.io/gorm"
 )
@@ -34,8 +33,9 @@ func (a *App) originalBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewSt
 	b, err := readAssignedDevice(lock(tx), g, in)
 	if err != nil || b.Revoked || b.CredentialHash == nil || !validSHA256(*b.CredentialHash) || b.RedeemedAt == nil ||
 		b.ApprovedAt.IsZero() || b.RedeemedAt.Before(b.ApprovedAt) || !b.RedeemedAt.Before(b.ExpiresAt) ||
-		b.ExpiresAt.After(now()) || g.ExpiresAt.After(b.ExpiresAt) || !validSHA256(b.LoginHash) ||
-		b.Revision < 2 || b.Generation < 1 || a.checkChromeStart(tx, b, in) != nil {
+		b.ExpiresAt.After(now()) || g.ExpiresAt.After(b.ExpiresAt) || !validSHA256(b.LoginHash) || g.LoginHash != b.LoginHash ||
+		b.RuntimeVersion != "0.2.8" || b.Revision < 2 || b.Generation < 1 ||
+		a.checkChromeStart(lock(tx).Session(&gorm.Session{}), b, in) != nil {
 		return false
 	}
 	var consent IdempotencyRecord
@@ -44,20 +44,16 @@ func (a *App) originalBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewSt
 		consent.Response != b.ID || consent.RequestHash != expected.RequestHash {
 		return false
 	}
-	// Naturally expired logins may already have been purged. The immutable
-	// Chrome approval still fixes the original login, owner, generation and end.
+	// Cleanup removes revoked and naturally expired logins alike. A missing
+	// row cannot establish how the original authorization ended.
 	var old LoginSession
-	err = lock(tx).Take(&old, "session_hash = ?", b.LoginHash).Error
-	if err == nil {
-		if !old.Active || old.Revoked || old.EmployeeID != b.EmployeeID || !old.ExpiresAt.Equal(b.ExpiresAt) {
-			return false
-		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if lock(tx).Take(&old, "session_hash = ?", b.LoginHash).Error != nil ||
+		!old.Active || old.Revoked || old.EmployeeID != b.EmployeeID || !old.ExpiresAt.Equal(b.ExpiresAt) {
 		return false
 	}
 	var device Resource
 	if lock(tx).Take(&device, "id = ?", b.ResourceID).Error != nil || !deviceBindingResourceMatches(b, device) ||
-		device.State == "REVOKED" || device.State == "QUARANTINED" || device.State == "BUSY" ||
+		(device.State != "READY" && device.State != "OFFLINE") ||
 		requireBoundDeviceEmployee(tx, Principal{Kind: "employee", EmployeeID: b.EmployeeID, Subject: b.EmployeeID}) != nil {
 		return false
 	}

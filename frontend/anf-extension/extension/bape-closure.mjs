@@ -48,6 +48,12 @@ const utf8=value=>new TextEncoder().encode(value);
 const sha256=async value=>new Uint8Array(await crypto.subtle.digest('SHA-256',utf8(value)));
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 
+// Restrict the upgrade hold to the same task/execution pair as Core.
+export async function originalOrder(job) {
+  return job?.bape===true && uuid(job.task_id) && uuid(job.execution_id) &&
+    hex(await sha256(job.task_id+'/'+job.execution_id))==='c66de7ea02ca183e2bbb1ac9508d38be87c3edd6020fe901525c486a93fd7468';
+}
+
 // Only the isolated desk receives this domain-specific response. The worker
 // never refreshes the expired registration or presents it as authorization.
 export async function closureProof(binding,job,challenge) {

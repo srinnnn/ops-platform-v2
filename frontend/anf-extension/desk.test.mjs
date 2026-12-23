@@ -288,7 +288,7 @@ test('仅本人点击后以原任务提交一次，页面只收到状态，读�
   assert.deepEqual(x.calls.slice(-5).map(c=>c.url),[meURL,recoveryURL,meURL,checkURL,meURL]);
   for(const c of x.calls){
     assert.deepEqual([c.mode,c.credentials,c.redirect,c.cache,c.referrerPolicy],
-      ['same-origin','same-origin','error','no-store','no-referrer']);
+      ['same-origin','same-origin','error','no-store',c.method==='POST'?'origin':'no-referrer']);
     if(c.method!=='POST'){
       assert.equal(c.method,'GET');
       assert.ok([meURL,checkURL].includes(c.url));

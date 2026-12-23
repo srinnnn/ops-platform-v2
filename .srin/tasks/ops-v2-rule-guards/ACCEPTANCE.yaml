@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "scope": "ops-v2-rule-guards",
+  "environment": "LOCAL",
+  "trees": [
+    "scripts",
+    "governance",
+    "AGENTS.md",
+    "RULES-INDEX.md"
+  ],
+  "standards": [
+    "docs/PLATFORM.md",
+    "governance/zh-CN/foundation-boundary.md",
+    "governance/zh-CN/remote-delivery-policy.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ENTRY",
+      "title": "主线及保全",
+      "check": "只从核实的 main 建本次唯一授权工作树，原目录及主线快照保全。其余工作树不得改写。",
+      "expect": {
+        "source_verified": true,
+        "old_files_preserved": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "GATE",
+      "title": "受信任的执行入口",
+      "check": "项目硬约束由代码和脚本执行。原 01–07 正反例不减项，完整风险、真实同版 SIT、跨品牌和旧账号无证据时不可放行。",
+      "expect": {
+        "legacy_passed": true,
+        "no_light_core": true,
+        "no_false_delivery": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "OPEN",
+      "title": "工作树逐次授权",
+      "check": "未经本人同意不得新开。已有工作树正常查询，无授权、错路径、重用同意均不得新增；保留一次授权的真实回执，负例不得再创建工作树。",
+      "expect": {
+        "denied_without_consent": true,
+        "original_worktrees_intact": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "START",
+      "title": "规则检查与可见性",
+      "check": "08–11 实测旧主线规则、未跟踪覆盖、旧检查器和失联。启动与恢复须可见提醒，读主线而不覆盖旧文件。新会话实测与模拟检查分开。",
+      "expect": {
+        "warned": true,
+        "override_detected": true,
+        "offline_honest": true,
+        "trusted_checker": true,
+        "new_session_visible": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "STATE",
+      "title": "任务隔离",
+      "check": "12–13 核对工作树、任务、开发与规则基线，禁止接错任务或手改通过。",
+      "expect": {
+        "task_isolated": true,
+        "edits_rejected": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "FACT",
+      "title": "记忆和归档",
+      "check": "14、16 按主题带来源，过期事实不进索引，保留审计，关闭满七天才归档，旧链接有去向。",
+      "expect": {
+        "sources_valid": true,
+        "stale_excluded": true,
+        "archive_checked": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "POPUP",
+      "title": "公共弹窗",
+      "check": "15 检出公共弹窗固定品牌及新增违规，不把已有偏差标为通过，不动业务或发布。",
+      "expect": {
+        "existing_detected": true,
+        "regression_rejected": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "RULE",
+      "title": "精简且受控的规则",
+      "check": "详细流程不丢失，双语治理与原锚点保留，修改权归负责人，未经批准不得写硬约束文档。",
+      "expect": {
+        "owner_decision": true,
+        "links_valid": true
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ]
+}

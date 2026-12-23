@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "project": "core",
+  "maintenance": "main",
+  "reference": "7306631645d973796cc2326f08043a47438cc8da",
+  "agent": "AGENTS.md",
+  "memory": ".srin/MEMORY.md",
+  "catalog": "docs/SDK-INVENTORY.md",
+  "capabilities": {
+    "identity": [
+      "backend/internal/core/uac_domain_account.go",
+      "backend/internal/core/uac_domain_account_test.go"
+    ],
+    "access": [
+      "backend/internal/core/management.go",
+      "backend/internal/core/management_test.go"
+    ],
+    "brands": [
+      "backend/internal/core/management_read.go",
+      "backend/internal/core/management_read_test.go"
+    ],
+    "tasks": [
+      "backend/internal/core/task_workspace.go",
+      "backend/internal/core/task_workspace_test.go"
+    ],
+    "files": [
+      "backend/internal/core/files.go",
+      "backend/internal/core/files_test.go"
+    ],
+    "audit": [
+      "backend/internal/core/audit_query.go",
+      "backend/internal/core/audit_query_test.go"
+    ],
+    "notifications": [
+      "backend/internal/core/task_notifications.go",
+      "backend/internal/core/task_notifications_test.go"
+    ]
+  },
+  "consumers": {
+    "portal": "frontend/frontend/src/api/core.ts",
+    "p1": "functions/p1_platform/boundary.py",
+    "p2": "functions/p2-image/backend/brand_registry.py",
+    "p3": "functions/p3/api.py",
+    "p4": "functions/p4/pilot.py",
+    "plugin": "frontend/anf-extension/extension/manifest.json"
+  },
+  "smoke": {
+    "project": "scripts/test_core_governance.py",
+    "core": "backend/internal/core/grant_validity_test.go",
+    "plugin": "frontend/anf-extension/test/connection.test.mjs"
+  },
+  "brands": {
+    "afhco": {
+      "anf": "frontend/anf-extension/activity-scope.test.mjs",
+      "hco": "frontend/anf-extension/activity-scope.test.mjs"
+    },
+    "bape": {
+      "bape": "frontend/anf-extension/test/bape-task.test.mjs"
+    },
+    "aape": {
+      "aape": "frontend/anf-extension/test/merchant-context.test.mjs"
+    },
+    "rapido": {
+      "rapido": "frontend/anf-extension/test/rapido-promotion.test.mjs"
+    },
+    "columbia": {
+      "columbia": "frontend/anf-extension/test/columbia-list.test.mjs"
+    },
+    "rituals": {
+      "rituals": "frontend/anf-extension/test/merchant-context.test.mjs"
+    },
+    "biore": {
+      "biore": "frontend/anf-extension/test/merchant-context.test.mjs"
+    },
+    "nespresso": {
+      "nespresso": "frontend/anf-extension/test/nespresso-page.test.mjs"
+    }
+  }
+}

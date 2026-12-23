@@ -5,13 +5,15 @@
 <a id="direction"></a>
 ## 1. 中台要解决什么
 
+先查[中台治理入口](CORE-GOVERNANCE.md)和[能力目录](../governance/core-catalog.json)，核实已有接口、消费者和验证入口。下文说明运行职责，[SDK 治理方案](SDK-GOVERNANCE-PLAN.md)说明目标和实施次序。按[接口与差距目录](SDK-INVENTORY.md)区分已有服务和规划中的 SDK，逐项核实发布状态。
+
 运营员工从一个工作站进入自己有权使用的品牌和应用，完成工作并找回结果。超级管理员在统一入口维护员工、品牌、应用和授权，查看使用情况与审计记录。新增品牌时，团队应能沿用现有工作站和公共能力，把开发时间花在品牌真正不同的部分。
 
 | 演进方向 | 开发时如何取舍 | 判断是否达到目标 |
 | --- | --- | --- |
 | 先交付完整业务流程 | 选择一个明确的员工目标，接通输入、处理、结果与历史记录 | 员工能独立完成工作，知道结果在哪、失败后怎么办 |
-| 让下一品牌少写代码 | 先查已有应用、配置和契约。字段、模板、规则差异优先留在业务域 | 接入新品牌无需复制身份、授权、派发或文件系统 |
-| 把共用能力做稳 | 根据实际消费者补齐公共能力，统一追踪长任务、结果和异常 | 更换执行位置后仍能追溯谁在何时做了什么 |
+| 让下一品牌少写代码 | 先查已有应用、配置和契约。品牌特有的字段、模板、规则和流程由品牌项目维护 | 接入新品牌无需复制身份、授权、派发或文件系统 |
+| 把共用能力做稳 | 查清实际消费者和现有接口缺口，公共 SDK 改动逐项报批，统一追踪长任务、结果和异常 | 更换执行位置后仍能追溯谁在何时做了什么 |
 | 控制运维成本 | 优先复用现有组件，按实际负载、隔离和可用性要求决定是否拆分 | 能说明新增服务解决的瓶颈、成本和回退方法 |
 
 以上是长期方向。各模块启用情况查[变更记录](CHANGELOG.md)和对应环境证据。基础平台可在业务 Functions 未启动时运行，历史业务逐项接入。
@@ -19,7 +21,7 @@
 <a id="domains"></a>
 ## 2. 品牌、业务域与应用
 
-**品牌决定工作范围，业务域决定规则归属，应用提供具体操作。** 同一个品牌可使用多个业务域，同一种业务也可服务多个品牌。员工只看到已获授权的范围。品牌启用不自动授予员工权限。
+**品牌按需组合调用 P1–P4 的能力，应用提供具体操作。** 品牌不固定归属某个业务域。同一种业务可以服务多个品牌。AF/HCO 作为一个品牌项目，AF（代码 `ANF`）与 HCO 保留独立的店铺范围、授权、历史任务和回执。员工只看到已获授权的范围。品牌启用不自动授予员工权限。
 
 | 业务域 | 负责的业务 | 典型输入与产出 |
 | --- | --- | --- |
@@ -33,7 +35,7 @@
 <a id="runtime"></a>
 ## 3. 一次业务操作如何运行
 
-下面是逻辑职责图。箭头表示业务协作，具体 HTTP 路由、调用方向和启用条件以模块契约为准。
+员工从 Portal 操作，客户端只有浏览器插件。需要本人登录态时，插件按授权采集、下载和上传。所有业务运算均在中台执行。下图表示逻辑职责，实际路由和启用条件以模块契约为准。
 
 ```mermaid
 flowchart TD
@@ -44,14 +46,9 @@ flowchart TD
   U["公司 UAC"] -->|身份验证| C
   C -->|直接查询或管理| R["状态、结果与审计"]
   C -->|获准的服务端处理| F["Functions 业务模块"]
-  C -->|获准的本机处理| D["Windows 员工机"]
-  D -->|需要本机登录态| B["业务平台浏览器"]
-  B -->|采集结果| D
-  D -->|按契约交接| F
-  W <-->|AF/HCO、BAPE 店 22、RAPIDO 接单及回传| X["员工数字工作站 Chrome 插件"]
-  X <-->|在已登录的业务页面按授权采集| B
-  W <-->|按本人权限提交与读取复查结果| F
-  D -->|执行回报| R
+  W <-->|接单、进度与原始输入回传| X["Chrome 浏览器插件"]
+  X <-->|按授权采集与传输| B["本人已登录的业务页面"]
+  W <-->|提交输入与读取业务结果| F
   F -->|业务结果| R
   R -->|按权限读回| W
   R -->|管理与追溯| M
@@ -61,9 +58,9 @@ flowchart TD
 | --- | --- |
 | 登录与选范围 | 公司 UAC 验证身份，Core 匹配预先开通的员工，按品牌、应用、模块、操作和有效期判断权限。Portal 据此显示入口 |
 | 发起操作 | 简单查询或管理操作可直接返回。需要后台执行的业务保留任务与输入引用，按契约立即执行或排期 |
-| 选择执行位置 | 服务端可完成的计算交给业务服务。需要本机登录态时，按模块契约由获准员工机或浏览器插件在本人已登录的业务页面采集。服务端负责校验和业务计算 |
+| 采集与计算 | 插件保留业务网站登录态，不传递凭据。中台按原始输入独立完成 Excel 解析、字段映射、核价、规则比较、汇总和复查，不采信插件自报的业务结论 |
 | 回传与查看 | 执行方回报进度与产出，Core 协调通用状态和文件访问。员工在工作站读回结果，管理员按权限追溯。通知只辅助提醒。飞书个人关联由 Core 按已核实的人事工号和应用通讯录核对，不能扩大品牌、任务或文件访问范围 |
-| 处理中断 | 保留原任务、执行与回执关联，先核实实际结果。结果未知的写入不能盲目重放。授权、设备在线与业务完成分别判断 |
+| 处理中断 | 保留原任务、执行与回执关联，先核实实际结果。结果未知的写入不能盲目重放。授权、插件连接与业务完成分别判断 |
 
 <a id="data"></a>
 ## 4. 哪一层负责哪些数据
@@ -73,7 +70,7 @@ flowchart TD
 | Portal | 工作站和管理中心的交互与展示。页面可见性不能替代服务端授权 | [UI 规范](../UI.md) · [Portal 契约](../frontend/docs/API_CONTRACT.md) |
 | Core | 统一管理员工、品牌、权限、任务生命周期、排期与派发、文件授权、操作回执和审计。通用状态与品牌业务结论分开保存和核对 | [Core 契约](../backend/docs/API_CONTRACT.md) · [数据库](../backend/docs/DATABASE.md) |
 | Functions 与业务模块 | 各域持有自己的业务模型、校验、计算与结果语义。按契约使用公共能力，不能直接修改 Core 权限表 | [业务契约](../functions/docs/API_CONTRACT.md) · [数据边界](DATABASE.md) |
-| Windows 员工机 | 本人设备绑定、连接、获准的本机执行与回传。中台身份与业务网站登录态分开，业务登录态保留在本机 | [客户端说明](../employee-agent/README.md) |
+| 浏览器插件 | 在授权范围内领取任务、采集和传输原始输入，回报进度及执行回执。登录态留在浏览器内 | [插件说明](../frontend/anf-extension/README.md) |
 | RAPIDO 中台候选 | P3 按场确认常规促销标准，插件从本人商家页面只读采集，P4 引用对应版本核对。优惠券立即任务另需本人逐单指定浏览器和人工复核 | [工作台](RAPIDO_PROMOTION_REVIEW_PLAN.md) · [接口](../functions/docs/API_CONTRACT.md#rapido-platform) |
 | BAPE 店 22 价格核验 | 本人确认后，浏览器插件采集全部商品和规格，P4 核对清单与原表、计算差异并归档。登录信息保留在浏览器内，历史任务仍从原任务查看，不修改价格 | [插件说明](../frontend/anf-extension/README.md) · [核价契约](../functions/docs/API_CONTRACT.md) |
 | AF/HCO 活动复查插件 | 复用现有中台和先锋页面，不新增执行页。插件经中台页面领取任务、上报进度与证据，先锋登录信息留在浏览器。P4 按原表预览重算差异和活动交集，沿用原准备任务保存记录 | [插件说明](../frontend/anf-extension/README.md) · [查询范围](../frontend/anf-extension/PIONEER_API.md) |
@@ -107,9 +104,9 @@ flowchart TD
 | P1 数据采集与报表 | 关联任务、派发、数据或报表产出。属于试点时再接任务快照 | 创建和排队状态、产出校验及业务终态分别核对 |
 | P2 素材处理 | 明确批次任务与单个文件的关系，记录处理结果及文件授权 | 核对批次结论、可下载产物及下载审计。文件数不能替代任务数 |
 | P3 预览与配置 | 区分只读查看、保存和获准执行，按契约记录动作、配置版本与回执 | 预览不能增加发布成功数。写入以读回的版本为准 |
-| P4 复查 | 关联采集执行、业务核验与结果归档。员工机与服务端沿用同一业务任务标识 | 分开核对执行状态、复核结论和文件。发现差异与执行失败分开表达 |
+| P4 复查 | 关联采集执行、业务核验与结果归档。插件与中台沿用同一业务任务标识 | 分开核对执行状态、复核结论和文件。发现差异与执行失败分开表达 |
 | AF/HCO 插件复查 | P4 按本人、品牌、应用及店铺读回原任务，关联活动和原表预览 | 复查工作台和执行记录展示同一任务，不能重复计数。执行完成只表示已保存核对结果，优惠叠加和标签独立有效期仍待确认。管理统计范围见[接入清单](ADMIN-COVERAGE.md#anf-extension) |
-| 员工机与后台服务 | 设备上报授权范围内的状态，经业务契约回传执行结果。运行日志用于诊断，敏感信息脱敏 | 从任务追溯执行与回执。设备在线、请求返回成功都不能替代业务完成 |
+| 浏览器插件与后台服务 | 分别记录插件采集、传输和中台计算的状态及耗时。运行日志脱敏 | 从任务追溯执行与回执。插件在线、请求成功均不能替代业务完成 |
 
 ### 接线与验证顺序
 
@@ -123,7 +120,7 @@ flowchart TD
 <a id="delivery"></a>
 ## 6. 源码如何变成运行系统
 
-GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions 按依赖分别构建和验证，Windows 客户端独立打包。业务域数量不决定部署实例数量。
+先在 GitHub 完成治理和源码交付，再按授权核对公司 SIT 的对应版本并验收真实业务。Portal、Core、Functions 分别构建和验证，插件独立打包。业务域数量不决定部署实例数量。
 
 | GitHub 来源 | 交付目标 | 如何确认运行版本 |
 | --- | --- | --- |
@@ -131,9 +128,10 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 | frontend/anf-extension/ | 随 Portal 下载页分发的 Chrome 插件 | 分别核对源码生成的包、下载地址、实际下载摘要与 Chrome 加载版本 |
 | backend/ | 公司 ops-core | 同上，另核对数据库迁移兼容性 |
 | functions/ | 公司 ops-p1-data | 另核对实际启用的业务域、入口和依赖 |
-| employee-agent/ | Windows 安装包 | 源码、安装包摘要、协议和本机运行版本 |
 
-开发从最新 main 派生，通过 PR 集成。按[交付规范](../governance/zh-CN/remote-delivery-policy.md)逐文件同步获准组件，保留公司配置。区分代码合入、SIT 验证和生产发布。具体构建号、版本、进度及事故记录放在对应交付记录中。
+[旧 Windows 客户端](../employee-agent/README.md)及其安装包、历史回执仅供追溯。保留相关源码、原任务和证据，新流程不依赖旧客户端。
+
+先核对[项目分支和 Agent](SDK-GOVERNANCE-PLAN.md#owners)。已有在用分支逐步纳入同一套治理，保留各自的工作目录和 Markdown 记录。中台新任务从核实的 main 派生，品牌项目独立维护并通过已发布接口和制品交接。新增工作树须逐次获钱陈确认。按[交付规范](../governance/zh-CN/remote-delivery-policy.md)逐文件同步获准组件，保留公司配置。区分代码合入、SIT 验证和生产发布。具体构建号、版本、进度及事故记录放在对应交付记录中。
 
 计划停机时，按[维护标准](../governance/zh-CN/remote-delivery-policy.md#maintenance)分离对外维护响应和一次性版本变更。Portal 负责提示与恢复，独立 Go 服务只响应维护请求，获准任务负责续登记或迁移。各环境的实现情况需分别验收。
 
@@ -141,8 +139,8 @@ GitHub 单仓统一管理源码、契约和规则。Portal、Core、Functions �
 ## 7. 新需求怎么落位
 
 1. **先确定员工要得到什么。** 查找已有入口和相近应用，确定品牌、业务域、输入和最终产出。
-2. **先找变化最小的位置。** 仅字段或模板不同就优先配置。算法和平台适配归业务域。界面交互归 Portal。多个业务复用的身份、文件或执行能力先查 Core。
-3. **按实际依赖选择执行位置。** 说明谁负责授权、谁处理业务、谁保存结果、谁能读回。无需浏览器的工作不强制经过员工机。
+2. **核实已发布 SDK 能否满足。** 能满足的由品牌项目独立完成。先验证接口组合、配置及授权范围。确有公共能力缺口才转为中台项目，说明现有接口为何不足。任何公共 SDK 开发均须由钱陈[逐项事前批准](SDK-GOVERNANCE-PLAN.md#approval)，批准前仅调查和规划。
+3. **确定验收范围。** 固定本次候选和依赖版本，验收当前功能并回归原流程，覆盖中台、全部已接入品牌和公共插件。AF/HCO 的两个店铺范围分别核验。GitHub 检查、公司 SIT 真实业务与生产发布分别记录。
 4. **把结论留在仓库。** 在[原有任务卡](templates/MODULE_DELIVERY.md)记录选择和证据。长期方向、组件职责、运行链路或部署边界变化时，同一 PR 更新本页和受影响契约。临时计划、单项故障和当天进度留在任务记录、Issue 或 PR。
 
 本页汇总[基础边界](../governance/zh-CN/foundation-boundary.md)和[规则索引](../RULES-INDEX.md)中的决定。遇到差异，核对已批准 ADR、版本化契约和实际实现，记录偏差。方向性描述不授予发布或数据操作权限。
@@ -156,9 +154,13 @@ For BAPE shop 22, new price checks use the registered browser to collect all pro
 
 For RAPIDO promotions, the candidate uses the employee’s browser for read-only collection. P4 compares each activity with its confirmed P3 version. Immediate coupon tasks require a designated browser, per-task approval and human review.
 
-P1 data, P2 assets, P3 configuration and P4 review are independent business domains. Exchange versioned outputs through approved contracts. Portal owns interaction. Core owns identity binding, authorization, scheduling, task state, file access, receipts and audit. Business modules own domain rules. Authorized collection can use a bound Windows device or, for AF/HCO activity reviews, a Chrome extension that uses existing Portal and Pioneer tabs. P4 computes the review results. Server-side processing can run independently or complete a hybrid flow.
+Brands combine P1 data, P2 assets, P3 configuration and P4 review through approved contracts. Brand projects own their specific rules, templates and workflows. AF/HCO is one brand project with two independent shop scopes. Preserve the original ANF (AF) and HCO identifiers, permissions, tasks and receipts. Verify both scopes separately.
 
-The monorepo feeds separate Portal, Core and Functions builds and a Windows installer. Verify deployed versions independently of main. Update this guide with lasting changes to direction, ownership, runtime or deployment. Keep incident details and progress in task records. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
+Portal presents the workspace. Core manages identity, authorization, tasks, file access, receipts and audit. The browser extension is the only employee-side client. It collects and transfers raw inputs within the approved scope and keeps the login session in the browser. The platform independently parses files, maps fields, calculates prices, compares rules and produces results. Retain [legacy Windows client records](../employee-agent/README.md) for historical reference.
+
+Start with [platform governance](CORE-GOVERNANCE.md) and the [capability catalog](../governance/core-catalog.json). Check the [existing interfaces](SDK-INVENTORY.md) and verify published versions before relying on an SDK. Each active branch keeps its own Agent and project records. If existing SDKs suffice, the brand handles the work. Otherwise document the gap and obtain Qian Chen’s explicit approval for each public SDK change before development. See the [governance plan](SDK-GOVERNANCE-PLAN.md#roadmap) for sequencing.
+
+Complete governance and source delivery on GitHub first. Verify Portal, Core, Functions and the extension separately and run smoke tests across the platform, every integrated brand and the extension. Verify real workflows in the authorized company SIT environment against the corresponding release. Record production deployment separately. Update this guide with lasting changes to direction, ownership, runtime or deployment. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
 
 The [maintenance standard](../governance/en-US/remote-delivery-policy.md#maintenance) assigns notices and recovery to Portal, maintenance responses to a dedicated Go service, and renewal or migration to an authorized one-time job. Verify implementation per environment.
 

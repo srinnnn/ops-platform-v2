@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,9 +110,19 @@ def changed_files(base: str | None) -> set[str]:
 
 
 def main() -> None:
+    # Resolve sibling modules even when the local runner uses Python -I.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from core_governance import check_delta, check_records, validate_catalog
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="PR base commit for paired-change checks")
+    parser.add_argument("--context", type=Path, help="Independent smoke run manifest outside Git")
+    parser.add_argument("--receipts", type=Path, help="Index of original records outside Git")
     args = parser.parse_args()
+    if bool(args.context) != bool(args.receipts):
+        parser.error("请同时提供仓外验收基准和回执索引")
+    scopes = validate_catalog(ROOT)
+    branch = check_delta(ROOT, args.base)
     changed = changed_files(args.base)
     roots = [ROOT / "governance" / language for language in LANGUAGES]
     docs = [{path.relative_to(root) for path in root.rglob("*.md")} for root in roots]
@@ -131,13 +142,33 @@ def main() -> None:
             raise ValueError(f"{path}: update both language versions in the same PR")
         for variant, text in zip(variants, texts, strict=True):
             check_links(variant, text)
-    for path in ("README.md", "AGENTS.md", "RULES-INDEX.md", "docs/CHANGELOG.md"):
+    for path in ("README.md", "AGENTS.md", "RULES-INDEX.md", "docs/CHANGELOG.md",
+                 "docs/CORE-GOVERNANCE.md", "docs/SDK-INVENTORY.md",
+                 "docs/PLATFORM.md", "docs/SDK-GOVERNANCE-PLAN.md"):
         source = ROOT / path
-        check_links(source, source.read_text(encoding="utf-8"))
+        content = source.read_text(encoding="utf-8")
+        check_links(source, content)
+        if path == "README.md":
+            for required in ("AGENTS.md#core-owner", ".srin/MEMORY.md", "docs/CORE-GOVERNANCE.md",
+                             "docs/SDK-INVENTORY.md", "governance/core-catalog.json",
+                             ".srin/tasks/core-governance/TASK_STATE.md"):
+                if required not in LINK.findall(content):
+                    raise ValueError(f"请恢复首页治理入口 {required}")
     check_sources()
     check_foundation_baseline()
+    if args.context:
+        if not args.base:
+            parser.error("核对候选回执时请提供 --base 指向可信基准提交")
+        check_records(ROOT, args.context, args.receipts, scopes)
+        print("回执内容与所给基准一致。来源真实性与业务结果仍需独立核验。")
+    else:
+        print("仅检查源码与目录，未核验本轮冒烟回执，不构成交付或发布许可。")
+    print(f"Branch: {branch or 'detached'}; minimum scope: {', '.join(sorted(scopes))}")
     print(f"PASS: {len(docs[0])} bilingual pair(s), links, and seven source identities")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"治理检查未通过：{exc}") from exc

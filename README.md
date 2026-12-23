@@ -1,5 +1,16 @@
 # OPS PLATFORM V2.0 · 品牌运营中台
 
+## 中台治理与验收
+
+**先治理中台自身，再逐个接入插件和品牌。** GitHub 记录代码、检查和候选版本。公司 SIT 单独核对真实业务结果。
+
+| 想核对什么 | 从这里开始 |
+| --- | --- |
+| 谁维护中台，哪些文件可以改 | [中台 Agent 与工作范围](AGENTS.md#core-owner) · [项目记忆](.srin/MEMORY.md) · [首批任务](.srin/tasks/core-governance/TASK_STATE.md) |
+| 现有能力、调用方和 SDK 缺口 | [接口与消费者](docs/SDK-INVENTORY.md) · [可机读范围](governance/core-catalog.json) |
+| 什么会被拦截，如何重跑 | [执行与证据说明](docs/CORE-GOVERNANCE.md) · [边界用例](scripts/test_core_governance.py) · [回执用例](scripts/test_governance_receipts.py) |
+| 哪些已经实现，哪些仍待验证 | [整体方案](docs/SDK-GOVERNANCE-PLAN.md) · [管理中心接入清单](docs/ADMIN-COVERAGE.md) |
+
 [BAPE 店铺 22 核价](frontend/anf-extension/README.md)沿用原创建任务入口。确认后由浏览器插件采集全部商品和规格，中台核价，不修改价格。当前为源码候选，尚未发布或实店验收。
 
 飞书关联与五品牌任务提醒已在独立分支本地开发，尚未上线。接入条件见 [Core 开发说明](backend/docs/DEVELOPMENT.md#feishu-notifications)。
@@ -8,7 +19,9 @@
 
 [数据字典标准演示](docs/design/README.md)沿用管理中心的数据字典入口。平台字段按版本核对，品牌设置只在页面内演示。
 
-## 开发进度 · 2026-12-21
+## 历史进度 · 2026-12-21
+
+以下保留旧版本的范围和缺口。新开发的客户端只用浏览器插件，旧 Windows 客户端记录不作为接入依据。
 
 [管理中心接入清单](docs/ADMIN-COVERAGE.md) · [按功能查看日志与统计](docs/ADMIN-COVERAGE.md#features) · [尚待核实的统计来源](docs/ADMIN-COVERAGE.md#environment)
 
@@ -31,14 +44,14 @@ flowchart TD
   A["Portal · 员工工作站与管理中心"] --> B["Core · 权限、任务、文件、回执与审计"]
   U["公司 UAC"] -->|验证身份| B
   B -->|授权执行| C["Functions · 服务端业务处理"]
-  B -->|指定设备| D["Windows 员工机 · 本地浏览器"]
-  D -->|按需交接| C
+  A <-->|本人已授权的任务| D["浏览器插件 · 采集和传输"]
+  D -->|经工作站回传原始输入| C
   C --> E["结果与状态回传"]
-  D --> E
+
   E -->|Core 按权限提供读回| A
 ```
 
-**业务分为 P1 数据、P2 素材、P3 配置、P4 复查。** 四个域可独立使用，共用平台能力。上图表示职责关系，各应用按需选择服务端、本机或协作执行。
+**P1 数据、P2 素材、P3 配置、P4 复查均可按需调用。** 品牌决定业务流程和规则，业务计算在中台执行。插件回传成功与业务复查通过分别判定。
 
 [基础验收快照](governance/foundation-baseline.json) · [各模块交付记录](docs/CHANGELOG.md) · [AI 开发流程](AGENTS.md#ai-development-workflow)
 
@@ -46,7 +59,7 @@ flowchart TD
 
 ## 快速入口
 
-- **上海 SIT 测试环境**：[打开中台](https://rscsiyu-sit.baozun.com/) · [下载 Windows 客户端](https://rscsiyu-sit.baozun.com/downloads)（需在公司网络下使用本人 UAC 账号登录）
+- **上海 SIT 测试环境**　[打开中台](https://rscsiyu-sit.baozun.com/) · [浏览器插件说明](frontend/anf-extension/README.md)（需在公司网络下使用本人 UAC 账号登录）
 - **交互原型预览**：[员工工作站与管理中心 Demo](docs/design/approved-workspace-admin.html)
   > 提示：GitHub 上只能看源码，请下载该 HTML 文件后用本地浏览器打开即可交互体验（本地演示数据不连接真实后端）。
 - **设计规范**：[UI 视觉与交互规范](UI.md) · [Demo 使用约束](docs/design/README.md)
@@ -59,7 +72,7 @@ flowchart TD
 | --- | --- |
 | **Portal（前端）** | 品牌欢迎页、登录入口、员工工作站、管理中心、品牌与应用目录、反馈及任务/文件/回执交互 |
 | **Core（后端核心）** | 员工管理、UAC 身份绑定、品牌/应用/操作权限控制、通用任务、文件授权、操作回执与安全审计 |
-| **Windows 客户端** | 绑定本人设备、上报连接状态，按已启用模块和授权执行本机任务。在线不自动授予业务权限 |
+| **浏览器插件** | 在本人已登录且获授权的页面采集、上传、下载及回传。连接状态不扩大业务权限 |
 | **业务模块** | 各品牌专属的采集、素材处理、配置等业务规则，按需独立接入和发布 |
 
 > **权限原则**：公司 UAC 仅负责验证登录身份，不自动创建员工账号；员工与权限由超级管理员在 Core 中统一分配，普通员工无法进入管理中心。
@@ -72,7 +85,8 @@ flowchart TD
 | --- | --- | --- |
 | `frontend/frontend/` | 当前 Portal 前端页面与通用组件 | 是 |
 | `backend/` | Core 后端公共服务、数据库迁移与接口契约 | 是 |
-| `employee-agent/` | Windows 员工机客户端源码与安装包资产 | 独立构建 |
+| `frontend/anf-extension/` | 浏览器插件及采集测试 | 版本和分发包单独核对 |
+| `employee-agent/` | 保留历史 Windows 客户端源码和安装资产 | 历史记录 |
 | `functions/` | 历史 P1–P4 及部分品牌脚本 | **否**（默认下线，仅显式指定时测试） |
 | `frontend/modules/p2-image/` | 历史 P2 图片素材独立前端 | **否**（非当前默认入口） |
 | `tests/system/` | 历史多域测试（基础联调改用 `scripts/base-system.sh`） | 按需 |
@@ -111,7 +125,7 @@ pnpm dev
 
 ### 3. 全量检查与基础联验
 
-本机提交前可运行快速合规检查：
+以下命令用于未提交的改动。核对本批已提交的增量时，按[中台治理说明](docs/CORE-GOVERNANCE.md)传入完整的 `--base` 基准。
 
 ```bash
 python scripts/check_governance.py
@@ -128,13 +142,13 @@ bash scripts/ci-target.sh backend --base-platform
 bash scripts/base-system.sh
 ```
 
-更多环境说明：[统一开发与 CI 说明](docs/DEVELOPMENT.md) · [Portal 本地容器](frontend/docs/V2_LOCAL_CONTAINER.md) · [客户端源码说明](employee-agent/README.md)
+更多环境说明：[统一开发与 CI 说明](docs/DEVELOPMENT.md) · [Portal 本地容器](frontend/docs/V2_LOCAL_CONTAINER.md) · [浏览器插件说明](frontend/anf-extension/README.md)
 
 ---
 
 ## 开发与协作约定
 
-- **主干唯一**：`main` 是唯一的集成主线。新需求或修复请从最新 `main` 拉取 `codex/<任务名>` 分支开发，通过 PR 合并。已合并或已弃用的旧分支禁止继续用于发布。
+- **分支归属**　中台维护主线为 `main`。核实既有分支和工作现场后，单项变更经 PR 回到所属项目。品牌长期分支不互并，跨项目通过已批准的 SDK 和版本化制品协作。
 - **AI 协作者入口**：接手新功能、模块接入或恢复任务前，必须先读 [AGENTS.md 中的 AI 开发流程](AGENTS.md#ai-development-workflow)、[规则索引](RULES-INDEX.md) 和 [模块任务卡模板](docs/templates/MODULE_DELIVERY.md)，核对远端最新提交与现场状态后再动手，不凭旧快照或演示数据推进。
 - **需要负责人拍板的情况**：涉及业务范围或视觉方向调整、权限扩大、真实数据删改、密钥变更、对外通知、非例行费用或新环境发布时，必须先请负责人确认；遇到登录验证（密码、验证码、两步验证）时只请本人完成该步骤。
 
@@ -159,6 +173,6 @@ bash scripts/base-system.sh
 
 ## AF / HCO 活动复查插件
 
-「员工数字工作站」Chrome 插件 0.2.0 已生成上海 SIT 候选包，尚未通过本机和 SIT 端到端验收。在 P4 复查工作台核对原表范围后，可由插件在已有的中台和先锋工作台后台查询，无需 Windows 员工机，不新增执行页面。接单后如需关闭整个建单页，须保留另一个已登录的新版中台工作台及先锋。
+**历史候选**　「员工数字工作站」Chrome 插件 0.2.0 已生成上海 SIT 候选包，尚未通过本机和 SIT 端到端验收。在 P4 复查工作台核对原表范围后，可由插件在已有的中台和先锋工作台后台查询，无需 Windows 员工机，不新增执行页面。接单后如需关闭整个建单页，须保留另一个已登录的新版中台工作台及先锋。 当前源码版本见[插件清单](frontend/anf-extension/extension/manifest.json)，安装包及运行版本分别核验。
 
 在对应品牌的「活动复查记录」查看商品差异、同期活动、共同商品和展示标签。标签独立有效期与优惠叠加仍需人工确认。详见[插件使用说明](frontend/anf-extension/README.md)和[分发与验收状态](docs/ADMIN-COVERAGE.md#anf-extension)。

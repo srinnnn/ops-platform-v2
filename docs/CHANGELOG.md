@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-12-23 · 中台治理首批工作分支
+
+从[仓库首页](../README.md)可查看中台项目职责、调用方、品牌范围和检查入口。新增改动边界和回执一致性检查，GitHub 仓库验证与真实业务验收分开记录。未改业务服务、公共 SDK、插件安装包或公司环境。
+
+The working branch adds a Core inventory and checks for change scope and receipt consistency. No runtime or deployment change.
+
 ## 2026-12-22 · RAPIDO 常规促销与优惠券（中台源码候选）
 
 配置工作台可按活动编号确认满减或满件折标准。复查工作台可通过员工插件只读取数，核对设置、商品范围和品牌，重开时保留原版本和差异。排除清单等证据不足时仍待核对。优惠券立即任务可逐单指定本人浏览器，保留人工复核和归档。原本机流程保留。未部署，未修改商家后台。

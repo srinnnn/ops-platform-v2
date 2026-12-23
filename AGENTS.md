@@ -1,5 +1,16 @@
 # 中台 V2.0 开发规则 / Ops Platform V2.0 development rules
 
+<a id="core-owner"></a>
+## 中台 Agent 与工作范围
+
+主控 srin 按实际分支与任务调度。中台 Agent 负责公共能力目录、基础实现和治理检查，不能自行签发验收结论。开工读取[项目记忆](.srin/MEMORY.md)、[规则索引](RULES-INDEX.md)、[治理入口](docs/CORE-GOVERNANCE.md)及本分支对应的 `.srin/tasks/<任务>/TASK_STATE.md`。没有同名记录就核对原始目标，不接续根目录其他任务。
+
+- 中台自身先治理。每个在用分支有独立 Agent、工作范围、记忆和任务记录。既有分支逐一核实后就地纳入。品牌长期分支不关闭、不删除、不互并，AF/HCO 共用一个品牌项目，两个店铺范围各自留证。
+- 品牌只调用已发布的 SDK。公共 SDK 的新增、修改、修复、重构、升级和废弃，须先列出现有版本与消费者、接口缺口实证、替代方案、影响、成本、恢复和验证方式，由钱陈逐项批准。变更范围扩大须重新批准。未批准时仅调查和规划相关接口。
+- 可由程序判定的边界和验收必须有代码检查。每项开发须核对专项、当前项目回归、中台、所有已接入品牌和公共插件冒烟。缺项、跳过或错版不得放行。GitHub 治理在先，公司 SIT 真实业务另验。不开启 GitHub 分支保护，受控交付单独核验。
+
+Core owns shared services and checks. Keep project work isolated. Obtain explicit owner approval for each public SDK change, verify every registered scope, and separate repository evidence from live SIT acceptance.
+
 **先读[中台发展方向与运行架构](docs/PLATFORM.md)。** 新任务和恢复任务都先从仓库确认用户目标、业务域、公共能力、执行位置和数据归属，结合已有任务记录、已批准决策、契约及实际代码自行核实。不要让负责人重复说明已有架构。仅在仍有影响结果的重大歧义时提问。
 
 涉及版本、分发、业务功能或统计覆盖时，核对[开发进度与接入清单](docs/ADMIN-COVERAGE.md)，交付时同步更新受影响的首页、清单、客户端说明与变更记录。源码、安装包、Portal 分发和现场实测分开登记，不覆盖历史验收快照。Keep version and coverage records current. Verify source, package, download and deployed versions separately.
@@ -12,7 +23,7 @@ Read the [platform overview](docs/PLATFORM.md#english) before starting or resumi
 
 新功能和恢复任务按下方[AI新功能开发流程](#ai-development-workflow)执行：先核规则/现场和任务卡，再按依赖实现、本地验证、必要复审、PR及获准环境交付，最后更新状态和证据。 / Follow the AI development workflow below for new and resumed tasks, from evidence and task scope through implementation, verification and authorized delivery.
 
-新任务从核实的GitHub main派生；已合并、退役及弃用支线不得继续开发或发布。先查[分支快照](governance/branch-register.json)，并重新核对远端与工作树；AF/HCO在研及未提交现场保留。 / Start new tasks from verified GitHub main. Do not develop or release from retired branches; reconcile the branch register with live refs and preserve active module and dirty worktrees.
+中台新任务从已核实的 GitHub main 派生。品牌和插件回到各自已核实的维护分支。查[分支快照](governance/branch-register.json)后复核远端、用途和工作树，保留在研与未提交现场。禁止复用已合并的临时支线或退役分支。 / Verify the owning branch and live refs. Preserve active work and never resume a retired task branch.
 
 后续开发先读[基础平台边界与模块接入规则](governance/zh-CN/foundation-boundary.md)及[已验基线](governance/foundation-baseline.json)。A1–A24 的100%仅代表基础建设第一阶段；历史业务默认不开放。页面严格遵守已确认Demo与[UI.md](UI.md)。 / Start subsequent development with the [foundation boundary](governance/en-US/foundation-boundary.md) and [accepted baseline](governance/foundation-baseline.json). The milestone is foundation-only; historical business execution remains disabled. Preserve the approved demo and UI rules.
 
@@ -43,19 +54,19 @@ Before development, read the [rules index](RULES-INDEX.md), [migration governanc
 
 在已有任务记录中填写[模块任务卡](docs/templates/MODULE_DELIVERY.md)：用户目标、品牌/应用/模块/操作范围、输入与输出、包含和排除项、现有授权、验收节点及真实使用路径。中大型任务在对应开发工作树维护 `TASK_STATE.md`，记录状态、证据、阻塞和下一项具体动作，不重复建立多套进度表。
 
-先用 `rg` 查找现有入口、相近实现、模型、接口、测试和消费者，明确复用、扩展及真实缺口。列出 Portal → Core → Functions/员工机 → 数据或外部系统 → 结果回传的调用链；缺少实际数据时准备契约和可解释的未连接状态，不能用演示数据冒充已经读取成功。
+先用 `rg` 查找现有入口、相近实现、模型、接口、测试和消费者，明确复用、扩展及真实缺口。列出 Portal → Core → Functions/浏览器插件 → 数据或外部系统 → 结果回传的调用链；缺少实际数据时准备契约和可解释的未连接状态，不能用演示数据冒充已经读取成功。
 
 ### 3. 建立隔离分支，按依赖安排工作
 
-从核实后的GitHub main新建 `codex/<任务>` 分支及独立工作树。既有在研模块按其批准基线有序集成，不丢弃或覆盖未提交内容；不从退役支线继续开发。主控负责页面、集成及最终验收，有实质独立任务才派Agent；写入任务使用隔离工作树，不同时修改同一批文件。
+新建工作树每次均须钱陈本人确认。中台工作分支沿用 `codex/<任务>`。既有在研模块按其批准基线有序集成，保留未提交内容。主控负责集成和最终验收，并行写入隔离工作树或明确互不重叠的文件范围。
 
 先固定接口、权限、数据所有权、迁移和状态语义，再并行实现。子Agent交回修改文件、原因、固定SHA、执行命令、测试结果和缺口；主控检查完整Diff和相关调用链，并实际验证，不能仅凭汇报判定完成。
 
 ### 4. 完成从入口到结果的实现
 
 - Portal沿用批准Demo和UI组件；连接真实接口，覆盖加载、空数据、无权限、失败、UNKNOWN和恢复状态。
-- Core负责公共身份、授权、通用任务/状态、文件、回执、审计等能力；存在公共缺口先补Core，品牌业务规则放入对应模块。
-- 业务Functions和员工机仅获得指定模块所需能力；客户端在线、应用可见或健康接口成功不能替代业务授权与执行验证。
+- Core 负责身份、授权、通用任务、文件、回执和审计。品牌规则留在品牌模块。公共缺口先按审批要求处理。
+- 客户端仅使用浏览器插件执行采集、上传、下载及回传。业务运算在中台完成。旧客户端源码、历史契约与快照保留备查，不能据此启用历史业务。
 - 数据库采用可追溯增量迁移，验证现有结构升级、历史数据保全及新旧版本兼容；不清空数据或重写旧迁移。此前具体备份豁免不能外推到新任务。
 - 操作回执、幂等、失败/UNKNOWN和结果读回贯穿前后端；未知结果不自动重放。涉及通知时，核对触发条件、收件人和授权范围。
 
@@ -67,7 +78,7 @@ Before development, read the [rules index](RULES-INDEX.md), [migration governanc
 
 按实际改动执行最小必要检查，再补受影响的回归：前后端构建与通信、权限/品牌隔离、反馈回复回读、任务/文件/回执/审计、数据库升级、成功/失败/恢复、确认版页面，以及无Functions基础运行。测试采用隔离配置和获准数据，合成测试不冒充真实环境。
 
-现有检查入口：
+以下命令用于未提交的改动。核对本批已提交的增量时，按[中台治理说明](docs/CORE-GOVERNANCE.md)传入完整的 `--base` 基准。
 
 ```text
 python scripts/check_governance.py

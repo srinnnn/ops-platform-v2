@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "scope": "core-governance",
+  "environment": "GITHUB",
+  "trees": [
+    "README.md",
+    "AGENTS.md",
+    "RULES-INDEX.md",
+    "governance",
+    "scripts",
+    "docs"
+  ],
+  "standards": [],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "ENTRY",
+      "title": "从首页核实中台",
+      "check": "核对主线与在研分支、项目记录、接口消费者、版本与测试入口。拒绝失效路径、项目越界和以规划冒充 SDK。",
+      "expect": {
+        "sources_exist": true,
+        "missing_target_accepted": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "BOUNDARY",
+      "title": "中台先治理自身",
+      "check": "在同一基准下验证合法修改与新增品牌特判、跨品牌改动、未经负责人批准的公共 SDK 改动。历史特判不得因清单被改而扩张。",
+      "expect": {
+        "allowed": true,
+        "brand_rule_accepted": false,
+        "cross_project_accepted": false,
+        "unapproved_sdk_accepted": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "EVIDENCE",
+      "title": "分开核对执行、回执与业务结果",
+      "check": "用真实运行记录验证本轮候选、范围和用例。拒绝缺失或旧版本、重复冒充、自评放行和跳过。AF/HCO 只算一个品牌，两个业务范围缺一不可。",
+      "expect": {
+        "matching_run": true,
+        "stale_accepted": false,
+        "missing_accepted": false,
+        "duplicate_accepted": false,
+        "self_report_accepted": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "PRESERVE",
+      "title": "隔离存量与业务验收",
+      "check": "保留旧代码、历史任务、授权、范围与既有检查。插件只采集传输，计算在中台。列明中台、各品牌、插件回归实测与缺口，禁止合成验证代替真实业务或发布。",
+      "expect": {
+        "old_checks_preserved": true,
+        "product_changed": false,
+        "synthetic_reported_as_live": false
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ]
+}

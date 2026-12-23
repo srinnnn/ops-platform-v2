@@ -29,6 +29,14 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn(JOINT, scopes)
         self.assertTrue({FIRST, SECOND}.issubset(scopes))
 
+    def test_original_trees_are_pinned_and_joint_scope_stays_together(self):
+        self.assertEqual(len(checker.RETAINED_TREES), 3)
+        self.assertTrue({FIRST, SECOND} <= checker.retained_scopes())
+        for replacement in (checker.RETAINED_TREES[:-1], ("0" * 40,) + checker.RETAINED_TREES[1:]):
+            with patch.object(checker, "RETAINED_TREES", replacement):
+                with self.assertRaisesRegex(ValueError, "原件目录"):
+                    checker.retained_scopes()
+
     def test_missing_or_substituted_entries_fail(self):
         source = (ROOT / CATALOG).read_text(encoding="utf-8")
         data = json.loads(source)
@@ -48,6 +56,7 @@ class CatalogTests(unittest.TestCase):
             catalog.write_text(source, encoding="utf-8")
             validate_catalog(root)
             for field, key, replacement in [
+                ("retained_trees", 1, "0" * 40),
                 ("coverage", "commit", None),
                 ("coverage", "commit", checker.EXTRACTION),
                 ("coverage", "path", "AGENTS.md"),

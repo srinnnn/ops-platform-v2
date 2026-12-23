@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import unicodedata
 
 from governance_receipts import validate_receipts
 from public_tree import REFERENCE
@@ -18,6 +19,18 @@ COVERAGE = {
     "commit": "609c3fa354cc2f7880483d016bc47a812ca0b216",
     "path": CATALOG,
     "sha256": "92f48fa1a844f539d00b3aa21469d7ab9f9dd059a22dcfe9e6cb93bcbdb21479",
+}
+# Approved projects are anchored by real directories under the immutable catalog
+# revision. Resolve their names in history, never from a self-reported receipt.
+RETAINED_TREES = (
+    "9b4c1e91dac18a8f3fe75cea918e13ebadef5808",
+    "6db43fedb410d4a56aa680fea64820e0c378f02a",
+    "53ef75c5edd48590bc38e88c8acc8e402dbac43c",
+)
+SCOPE_BASE = "3e5d61e19b480bad0723fe6b763665c0b69dac61"
+SCOPE_FILES = {
+    CATALOG, "docs/CORE-GOVERNANCE.md", "scripts/core_governance.py",
+    "scripts/test_core_governance.py", "scripts/test_governance_receipts.py",
 }
 # Only this fixed extraction may span projects. Later edits get no such exception.
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
@@ -127,10 +140,75 @@ def _keys(data, expected, label):
         raise ValueError(f"{label} 范围不符，请核对登记项：{', '.join(sorted(expected))}")
 
 
+def retained_scopes():
+    listing = _git(ROOT, "ls-tree", "-z", COVERAGE["commit"] + ":functions/p4/tools")
+    selected = {}
+    for row in listing.rstrip("\0").split("\0"):
+        meta, name = row.split("\t", 1)
+        mode, kind, oid = meta.split()
+        if oid not in RETAINED_TREES:
+            continue
+        project = BRAND_NAMES.get(name)
+        if (mode != "040000" or kind != "tree" or project not in BRANDS
+                or oid in selected or project in selected.values()):
+            raise ValueError("保留原件与历史项目无法一一对应")
+        selected[oid] = project
+    if set(selected) != set(RETAINED_TREES) or len(selected) != 3:
+        raise ValueError("三个项目的固定原件目录不齐")
+    active = set().union(*(BRANDS[project] for project in selected.values()))
+    if len(active) != 4:
+        raise ValueError("保留项目须分别核实四个范围")
+    return active
+
+
+def required_cases():
+    """Minimum observations only. The independent plan can add business cases."""
+    active = retained_scopes()
+    archive = _git(ROOT, "rev-parse", COVERAGE["commit"] + "^{tree}").strip()
+    retired = set().union(*BRANDS.values()) - active
+    if len(retired) != 5:
+        raise ValueError("须逐项核实五个暂缓范围")
+    result = {scope: {"function": "result=verified", "history": "current=readable",
+                      "denial": "access=denied,writes=0", "recovery": "original=retained,duplicates=0"}
+              for scope in active}
+    for scope in retired:
+        result[scope] = {"entry": "visible=0", "invoke": "access=denied,started=0,writes=0",
+                         "package": "included=0", "original": "tree=" + archive}
+    return result
+
+
+def _business_observation(scope, observed):
+    if not isinstance(observed, str):
+        return False
+    valid = re.fullmatch(re.escape(scope) + r"/[\w.-]+=([^\r\n=]+)", observed)
+    if not valid:
+        return False
+    value = unicodedata.normalize("NFKC", valid[1]).strip()
+    placeholder = (r"(?:pass(?:ed)?|ok|success|fail(?:ed)?|error|n/?a|skip(?:ped)?|"
+                   r"not[ _-]*(?:run|tested|executed)|pending|todo|true|false|null|none|"
+                   r"通过|成功|失败|未执行|未运行|未测试|未验收|跳过|待验|不适用|已完成)")
+    if re.search(r"未执行|未运行|未测试|未验收|跳过|不适用|待验", value):
+        return False
+    return (any(ch.isalnum() for ch in value) and valid[1] == valid[1].strip()
+            and not re.match(placeholder + r"(?:[\W_]|$)", value, re.IGNORECASE))
+
+
+def check_scope_cases(expected):
+    for scope, required in required_cases().items():
+        cases = expected.get(scope)
+        if not isinstance(cases, dict) or any(cases.get(k) != v for k, v in required.items()):
+            raise ValueError(f"{scope} 缺少本轮必验用例或预期不符，请按保留或暂缓范围逐项核实")
+        if "function" in required:
+            if not _business_observation(scope, cases.get("business")):
+                raise ValueError(f"{scope} 需要独立登记该范围的业务指标与实测值")
+        elif "function" in cases or "business" in cases:
+            raise ValueError(f"{scope} 暂缓范围不得登记成功执行业务")
+
+
 def validate_catalog(root):
     data = _read(root / CATALOG)
     _keys(data, {"version", "project", "maintenance", "reference", "agent", "memory",
-                 "catalog", "capabilities", "consumers", "smoke", "coverage"}, "中台目录")
+                 "catalog", "capabilities", "consumers", "smoke", "coverage", "retained_trees"}, "中台目录")
     if (data["version"], data["project"], data["maintenance"], data["agent"],
             data["memory"], data["catalog"]) != (
             2, "core", "main", "AGENTS.md", ".srin/MEMORY.md", "docs/SDK-INVENTORY.md"):
@@ -144,6 +222,9 @@ def validate_catalog(root):
         raise ValueError("中台、项目或插件冒烟入口与本批基准不符")
     if data["coverage"] != COVERAGE:
         raise ValueError("不得替换历史名录、范围或测试登记")
+    if data["retained_trees"] != list(RETAINED_TREES):
+        raise ValueError("不得从当前候选替换保留项目")
+    retained_scopes()
     original = _coverage()
     legacy_paths = {original["consumers"]["plugin"], original["smoke"]["plugin"]}
     for tests in original["brands"].values():
@@ -190,7 +271,7 @@ def check_scope(branch, paths, *, cleanup=False):
                 or path.startswith("backend/cmd/openapi/") or path == "backend/docs/openapi.json"):
             raise ValueError(f"{path} 涉及公共 SDK，请先说明现有接口缺口并提交负责人逐项审批，普通检查不签发批准")
         if (branch == CLEANUP_BRANCH and path not in PROJECT_FILES
-                and not (cleanup and path in CHECK_FILES)
+                and not (cleanup and path in SCOPE_FILES)
                 and not path.startswith(".srin/tasks/core-governance/")):
             raise ValueError(f"{path} 超出本次中台治理范围，请退回对应项目")
         if branch.startswith("brand/"):
@@ -216,7 +297,7 @@ def _check_extraction(root, branch, base):
     from check_delivery_source import check_source_blobs, tree, validate_public_candidate
 
     for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
-                           (EXTRACTION, "HEAD")):
+                           (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -225,10 +306,11 @@ def _check_extraction(root, branch, base):
     if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], EXTRACTION,
             "--", "sdk", "backend/docs/openapi.json", "backend/cmd/openapi"):
         raise ValueError("清理不得更改公共 SDK 或接口定义")
-    current = tree("HEAD")
-    changed = {p for p in fixed.keys() | current.keys() if fixed.get(p) != current.get(p)}
-    if changed - CHECK_FILES:
-        raise ValueError(f"清理后出现范围外改动 {sorted(changed - CHECK_FILES)[0]}")
+    previous, current = tree(SCOPE_BASE), tree("HEAD")
+    for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, current, SCOPE_FILES)):
+        changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
+        if changed - allowed:
+            raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
     if _read(root / "governance/public-platform-candidate.json")["source_commit"] != EXTRACTION:
         raise ValueError("清理范围必须与登记的公共版本一致")
@@ -247,7 +329,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = EXTRACTION
+        base = SCOPE_BASE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.
@@ -256,8 +338,8 @@ def check_delta(root, base):
         if not staged:
             names |= new
         check_scope(branch, names, cleanup=cleanup)
-        if cleanup and names - CHECK_FILES:
-            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(names - CHECK_FILES)[0]}")
+        if cleanup and names - SCOPE_FILES:
+            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(names - SCOPE_FILES)[0]}")
         for name in sorted(names):
             core = name.startswith(CORE_PREFIX) and name.endswith(".go") and not name.endswith("_test.go")
             owners = _owners(name)
@@ -295,6 +377,7 @@ def check_records(root, context, index, scopes):
     if (expected["commit"] != head or not isinstance(expected["expected"], dict)
             or not scopes.issubset(expected["expected"])):
         raise ValueError("本轮提交或应验范围不符，不能删减中台、插件或品牌")
+    check_scope_cases(expected["expected"])
     validate_receipts(_read(index), commit=head, run=expected["run"], assembly=expected["assembly"],
                       authors=expected["authors"], expected=expected["expected"],
                       evidence_dir=index.resolve().parent)

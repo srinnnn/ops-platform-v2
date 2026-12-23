@@ -53,5 +53,10 @@
     "commit": "609c3fa354cc2f7880483d016bc47a812ca0b216",
     "path": "governance/core-catalog.json",
     "sha256": "92f48fa1a844f539d00b3aa21469d7ab9f9dd059a22dcfe9e6cb93bcbdb21479"
-  }
+  },
+  "retained_trees": [
+    "9b4c1e91dac18a8f3fe75cea918e13ebadef5808",
+    "6db43fedb410d4a56aa680fea64820e0c378f02a",
+    "53ef75c5edd48590bc38e88c8acc8e402dbac43c"
+  ]
 }

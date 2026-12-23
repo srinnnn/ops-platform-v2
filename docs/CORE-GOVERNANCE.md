@@ -19,7 +19,7 @@
 
 [公共版本清单](../governance/public-platform-candidate.json)逐目录登记代码版本、文件数和摘要。检查时逐项比对实际路径、文件模式和内容编号，并从固定历史核实旧清单、测试与迁移原件。清单只能证明代码来源，数据库升级、实际冒烟、独立复审与公司发布分别核实。
 
-本次清理只对指定主线、实际工作分支与已固定的提取版本核对跨项目变动。该版本后只允许本批登记、检查、测试和对应说明的改动。工作区或暂存区增加其他改动会被拒绝。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
+本次清理只对指定主线、实际工作分支与已固定的提取版本核对跨项目变动。按批保留前一版文件清单。本批从 [3e5d61e1](https://github.com/srinnnn/ops-platform-v2/commit/3e5d61e19b480bad0723fe6b763665c0b69dac61) 起只允许更新本次范围登记、检查、对应测试和本说明。工作区或暂存区增加其他改动会被拒绝。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
 
 ### 现存依赖怎样迁出
 
@@ -84,7 +84,16 @@ python -B -m unittest discover -s scripts
 
 ## 每次验收需要哪些证据
 
-中台 Agent 对照[品牌目录](../backend/internal/core/management.go)、[实际开通逻辑](../backend/internal/core/management_read.go)和发布记录确认适用范围。最低验收范围包括项目、中台、公共插件及[原始名录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/governance/core-catalog.json)中 8 个项目的 9 个业务范围。同一项目的两个范围分别提交回执。目录中的插件测试可验证局部行为，仍须逐项目核对核心任务、历史、拒绝与恢复。发现更多在用范围须扩大清单。
+中台 Agent 对照[品牌目录](../backend/internal/core/management.go)、[实际开通逻辑](../backend/internal/core/management_read.go)和发布记录确认适用范围。仍需 12 份独立回执。项目、中台、公共插件各一份，其余九份对照[固定名录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/governance/core-catalog.json)逐个核验。发现更多在用范围须扩大清单。
+
+[公共登记](../governance/core-catalog.json)的 `retained_trees` 对应[历史工具目录](https://github.com/srinnnn/ops-platform-v2/tree/609c3fa354cc2f7880483d016bc47a812ca0b216/functions/p4/tools)中三个已确认项目的目录编号。用历史目录名匹配原始登记中的项目，项目下全部范围均保留。共四个范围，联合项目分别交两份。目录编号用于找回原件和确认归属。当前功能仍须在主线外的品牌版本与本轮公共版本组合后实际执行。旧工具和原来的测试日志不能替代同版验证。
+
+| 应验对象 | 每份回执的最低要求 |
+| --- | --- |
+| 四个保留范围 | `function` 为 `result=verified`，`business` 填 `范围键/指标名=观测值`，由独立验收人先固定真实业务的预期。另核实本轮任务可读 `history=current=readable`、拒绝越权 `denial=access=denied,writes=0` 和原单恢复 `recovery=original=retained,duplicates=0` |
+| 五个暂缓范围 | `entry` 为 `visible=0`，`invoke` 为 `access=denied,started=0,writes=0`，`package` 为 `included=0`，`original` 为 `tree=` 后接历史名录所在提交的根树完整编号。分别实查入口、实际发起受控调用并核实零执行和零写入、解包检查、读回原件。保留旧版历史，后续另立开发项目 |
+
+表中等号左边为用例名，首个等号之后为完整观测值。基准和回执使用下方结构逐项填写。仍保留专项业务用例、执行记录和实测原件，程序只核对范围、原件和观测值的一致性。未完成退出时继续拦截，不能用暂缓决定当作通过依据。
 
 [回执核对](../scripts/governance_receipts.py)在干净候选上运行。独立验收者先在仓外固定用例和预期，执行后保存每个范围的独立原件。将上面第一条命令追加 `--context <仓外基准文件> --receipts <仓外原件索引>`，两个参数须成对提供。
 

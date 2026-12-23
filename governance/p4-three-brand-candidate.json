@@ -3,13 +3,13 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "2a25eb34c9f4cac20cf19e99b6115ecb5153cd90",
-  "source_commit": "2a25eb34c9f4cac20cf19e99b6115ecb5153cd90",
-  "source_tree_id": "481a3632d4b7ffa0dc029b3b5671c8f7b7e03fe8",
+  "source_ref": "218690197e5812a3f3a780abb508a0ffddc1aadc",
+  "source_commit": "218690197e5812a3f3a780abb508a0ffddc1aadc",
+  "source_tree_id": "4f0f43baf676fa6fd1f5bd7c2797703ea050b5d9",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "d145685e9fef38e0635de05ae89ee8e32653648d",
+      "source_tree_id": "8337ed7efc62901b6b77609313474ef2fb786918",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -287,7 +287,7 @@
       "path": "backend/cmd/core/first_release.go",
       "component_path": "cmd/core/first_release.go",
       "mode": "100644",
-      "git_object_id": "94250f6a7f5f5dfb853f0e2d3b2b075bda50c737",
+      "git_object_id": "069211d49ec6dc654996c19824385fe1a2f374aa",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2087,7 +2087,7 @@
       "path": "backend/internal/core/chrome_bape_expiry_base_test.go",
       "component_path": "internal/core/chrome_bape_expiry_base_test.go",
       "mode": "100644",
-      "git_object_id": "5d272399a55705ab5400c742870097975f8d0fd2",
+      "git_object_id": "714beb415838e2d62c1bf7e90cc15bb96d2d186f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4301,7 +4301,7 @@
       "path": "backend/internal/core/sit_history.go",
       "component_path": "internal/core/sit_history.go",
       "mode": "100644",
-      "git_object_id": "8ac66251dabbb928c922f27cb93a47b4f9209255",
+      "git_object_id": "037c0456193b61080d78d70b92c4dfa9ac3eb8e7",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4310,7 +4310,7 @@
       "path": "backend/internal/core/sit_history_test.go",
       "component_path": "internal/core/sit_history_test.go",
       "mode": "100644",
-      "git_object_id": "010f4531f2bdf32a909d465a1ef293fb748c1560",
+      "git_object_id": "217d5ec207f0c9fe948d45c27947b5d13304c203",
       "company_mode": null,
       "company_git_object_id": null
     },

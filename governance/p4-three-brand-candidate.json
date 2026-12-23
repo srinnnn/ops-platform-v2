@@ -3,9 +3,9 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "bc2a36e3e8aa31c6a73d306125b61a1d4de458af",
-  "source_commit": "bc2a36e3e8aa31c6a73d306125b61a1d4de458af",
-  "source_tree_id": "74045b2afed4595125e3695a7ca98ccd1002b7b9",
+  "source_ref": "bbb2368c4c2a523fabaa46b98418ed096afb3ff5",
+  "source_commit": "bbb2368c4c2a523fabaa46b98418ed096afb3ff5",
+  "source_tree_id": "455c87ba8743d01b4497831fa1503079a1552213",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "8bf84149868c79f1a65db817f2882c3c27b19a43",
+      "source_tree_id": "be2fc8192cbf94eb3fcbac98f447d7d6f8b0fb2a",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -14831,7 +14831,7 @@
       "path": "functions/p4/chrome_bape.py",
       "component_path": "p4/chrome_bape.py",
       "mode": "100644",
-      "git_object_id": "18ad2365493d86e60efa2756e4e37066463b478c",
+      "git_object_id": "75e7ac956f610454593934d6735a8e941f24a9b5",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -15767,7 +15767,7 @@
       "path": "functions/p4/tests/test_chrome_bape.py",
       "component_path": "p4/tests/test_chrome_bape.py",
       "mode": "100644",
-      "git_object_id": "4fe0c1502f230972dd6c20e29e9a238b23b69edb",
+      "git_object_id": "d960cebfeacf01e68aa34df8bdd2509099f02ebd",
       "company_mode": null,
       "company_git_object_id": null
     },

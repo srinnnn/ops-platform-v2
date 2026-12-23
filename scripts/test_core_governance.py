@@ -145,6 +145,38 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_plugin_split_preserves_the_whole_original_and_only_the_approved_paths(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.PLUGIN_BASE, checker.PLUGIN_SOURCE))
+        removed = checker._check_plugin_batch(history, before, after)
+        self.assertEqual(len(removed), 84)
+        self.assertEqual(sum(p.startswith(checker.EXT) for p in removed), 79)
+        self.assertFalse(any(p.startswith(checker.EXT) for p in after))
+        self.assertEqual({p for p in before if p.startswith(checker.PUBLIC_PLUGIN)},
+                         {p for p in after if p.startswith(checker.PUBLIC_PLUGIN)})
+        self.assertTrue(all(history[p] == before[p] for p in removed))
+        first = sorted(removed)[0]
+        public = checker.CONSUMERS["plugin"]
+        doc = "docs/PLATFORM.md"
+        for old, new in (
+            ({k: v for k, v in history.items() if k != first}, after),
+            ({**history, first: before[public]}, after),
+            (history, {**after, first: before[first]}),
+            (history, {**after, "frontend/archive/entry.js": before[first]}),
+            (history, {**after, public: before[first]}),
+            (history, {**after, doc: before[doc]}),
+            (history, {**after, doc: ("120000", after[doc][1])}),
+            (history, {**{k: v for k, v in after.items() if k != public}, first: before[first]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_plugin_batch(old, before, new)
+
+    def test_plugin_split_never_grants_ongoing_write_access(self):
+        for path in (checker.HISTORY["consumers"]["plugin"], checker.CONSUMERS["plugin"],
+                     "frontend/tools/package-review-extension.py", "sdk/plugin/src/index.mjs"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

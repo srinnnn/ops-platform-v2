@@ -4,9 +4,9 @@
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
   "history_commit": "7306631645d973796cc2326f08043a47438cc8da",
-  "source_commit": "3e9cae980c207ff8b5e8cd4ef92ace2c975f7ca0",
-  "source_tree_id": "37c821fa9f6c7ddaff6af21867b968b438c960a0",
-  "file_count": 1996,
+  "source_commit": "88f7b8879b26cd7b4771891933237d7894e06dca",
+  "source_tree_id": "82da80e401c902ccf04d18673cefc6a647fd1f20",
+  "file_count": 1913,
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -16,15 +16,15 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "558a92c79244b2a06ce368bb6aeb1e60d883869b",
-      "file_count": 478,
-      "files_sha256": "2114fddf8353079ee8fb969c2ad092e9867c1e65518a3efb04f92b123fccac22"
+      "source_tree_id": "bfa7f563a80058ef5d1f6884ad228f444a4f5e42",
+      "file_count": 398,
+      "files_sha256": "26b1f03004c5ffd0f313840f76b1fa02420ade680afe1ddb33a036bb775b4e6b"
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "a8ed619ed8d50be99cb7283de76eea1f03509f72",
-      "file_count": 907,
-      "files_sha256": "24c3a5a9254c16bd95c0d0491d9bc9a11e78b856ced8c6a27bb6b70624eff724"
+      "source_tree_id": "3fcc42f6f77e4565c028ac1b610ff11ec2a4b054",
+      "file_count": 904,
+      "files_sha256": "a1666c9a3db076e1837e6d676966b30f5cf231e93fce358ca863d67c950348c5"
     }
   },
   "sdk": {

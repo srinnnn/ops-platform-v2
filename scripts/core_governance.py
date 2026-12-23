@@ -40,6 +40,10 @@ PROFILE_CHECKS = {
     "scripts/core_governance.py", "scripts/test_core_governance.py",
     "governance/public-platform-candidate.json", "docs/CORE-GOVERNANCE.md",
 }
+PLUGIN_BASE = "760ca6373ae14b7dbd98e717c29c45b8a9fdf2d6"
+PLUGIN_SOURCE = "88f7b8879b26cd7b4771891933237d7894e06dca"
+PLUGIN_ORIGINALS_SHA256 = "e6e123421467eabfc49b47a093d6d24c35906f19f8124c0fa43d187420896e58"
+PLUGIN_DOCS_SHA256 = "2b03a4905d3e28b1df376cd40cc7e3a6f804e562674a78df72fae05c1c20b569"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -295,6 +299,27 @@ def _names(root, *args):
     return set(filter(None, _git(root, *args, "-z").split("\0")))
 
 
+def _originals_digest(before, paths):
+    originals = {p: before[p] for p in paths}
+    raw = json.dumps(originals, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _check_plugin_batch(history, before, after):
+    """Permit only the archived extension and its original test and package entry points."""
+    removed = before.keys() - after.keys()
+    if (after.keys() - before.keys() or any(p.startswith(EXT) for p in after)
+            or len(removed) != 84 or sum(p.startswith(EXT) for p in removed) != 79
+            or any(history.get(p) != before[p] for p in removed)
+            or _originals_digest(before, removed) != PLUGIN_ORIGINALS_SHA256):
+        raise ValueError("旧插件及配套入口须与原始版本完全一致，禁止夹带、漏项或新增文件")
+    edited = {p for p in after if before[p] != after[p]}
+    if (len(edited) != 7 or any(not p.endswith(".md") or after[p][0] != "100644" for p in edited)
+            or _originals_digest(before, edited) != PLUGIN_DOCS_SHA256):
+        raise ValueError("插件拆分只准同步七份引用说明，禁止改动公共包及其他文件")
+    return removed
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -302,9 +327,7 @@ def _check_profile_batch(before, after):
             not p.startswith("functions/") or p not in before or p not in after
             or before[p][0] != after[p][0] for p in changed):
         raise ValueError("本批只准修改原清单内的十个文件，不得增删、改名或变更文件模式")
-    originals = {p: before[p] for p in changed}
-    raw = json.dumps(originals, sort_keys=True, separators=(",", ":")).encode()
-    if hashlib.sha256(raw).hexdigest() != PROFILE_ORIGINALS_SHA256:
+    if _originals_digest(before, changed) != PROFILE_ORIGINALS_SHA256:
         raise ValueError("复查入口的原文件清单与固定版本不一致")
 
 
@@ -318,7 +341,8 @@ def _check_extraction(root, branch, base):
 
     for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
                            (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, PROFILE_BASE),
-                           (PROFILE_BASE, PROFILE_SOURCE), (PROFILE_SOURCE, "HEAD")):
+                           (PROFILE_BASE, PROFILE_SOURCE), (PROFILE_SOURCE, PLUGIN_BASE),
+                           (PLUGIN_BASE, PLUGIN_SOURCE), (PLUGIN_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -328,16 +352,19 @@ def _check_extraction(root, branch, base):
             "--", "sdk", "backend/docs/openapi.json", "backend/cmd/openapi"):
         raise ValueError("清理不得更改公共 SDK 或接口定义")
     previous, scoped = tree(SCOPE_BASE), tree(PROFILE_BASE)
-    source, current = tree(PROFILE_SOURCE), tree("HEAD")
+    source, archived = tree(PROFILE_SOURCE), tree(PLUGIN_BASE)
+    public, current = tree(PLUGIN_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
+    removed = _check_plugin_batch(tree(REFERENCE), archived, public)
+    check_source_blobs({archived[p][1] for p in removed})
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
-                                (source, current, PROFILE_CHECKS)):
+                                (source, archived, PROFILE_CHECKS), (public, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != PROFILE_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != PLUGIN_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -354,7 +381,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = PROFILE_SOURCE
+        base = PLUGIN_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

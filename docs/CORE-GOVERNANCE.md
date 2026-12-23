@@ -19,7 +19,9 @@
 
 [公共版本清单](../governance/public-platform-candidate.json)逐目录登记代码版本、文件数和摘要。检查时逐项比对实际路径、文件模式和内容编号，并从固定历史核实旧清单、测试与迁移原件。清单只能证明代码来源，数据库升级、实际冒烟、独立复审与公司发布分别核实。
 
-本次清理按指定主线和实际工作分支逐批核对。[上轮清单](https://github.com/srinnnn/ops-platform-v2/commit/2dfd1bd92632af58a82db5a2fc79aa637bee3382)和更早批次仍按各自的原始范围检查。[本轮复查入口变更](https://github.com/srinnnn/ops-platform-v2/compare/2dfd1bd92632af58a82db5a2fc79aa637bee3382...3e9cae980c207ff8b5e8cd4ef92ace2c975f7ca0)仅修改十个已有文件。检查程序从前一版读取这十个文件的路径、文件模式和内容编号，逐一核实原件可读，再对照事先固定的清单摘要。该批之后只允许更新候选清单、治理检查、对应测试和本说明。工作区和暂存区分别核对。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
+本次清理按指定主线和实际工作分支逐批核对。[前轮复查入口](https://github.com/srinnnn/ops-platform-v2/compare/2dfd1bd92632af58a82db5a2fc79aa637bee3382...3e9cae980c207ff8b5e8cd4ef92ace2c975f7ca0)的十个文件仍按原清单核对。[本轮插件拆分](https://github.com/srinnnn/ops-platform-v2/compare/760ca6373ae14b7dbd98e717c29c45b8a9fdf2d6...88f7b8879b26cd7b4771891933237d7894e06dca)移出旧插件目录的 79 个文件、旧打包转发入口和 4 个联调文件，同时更新 7 份说明。检查程序逐项核对路径、模式和 Git 文件编号，并读回固定历史原件。此后只准更新候选清单、治理检查、对应测试和本说明。工作区和暂存区分别核对。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
+
+公共插件沿用[打包工具](../frontend/tools/package-review-extension.py)和[公共插件测试](../frontend/public-extension/test/test_release.py)。专项回放从[固定历史](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da)读出旧目录、联调脚本、[下载清单](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/frontend/src/downloads/chromeRelease.json)及对应插件包，按原路径在仓外验证。先核对提交和包摘要，仅凭版本号不能区分不同分支的包。历史包联调、公共包验证和各专项当前版本的业务回执分开记录。公共包只负责设备登记、连接和版本管理。冒烟中的接单、采集、上传、恢复和防重复须由公共插件与已授权专项联合实测，仍须覆盖至少两个品牌和有历史数据的旧账号。
 
 专用复查入口按已启用范围建立工作区和安装路由。三个必需范围可独立启动，第四个范围须显式登记并备齐组件。旧登记行不会启用已暂缓项目，多余范围的签名登记会阻止启动。切换前须核对目标环境。入口隔离、旧入口移除、制品检查和真实业务验收分别留证。
 

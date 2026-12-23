@@ -3,9 +3,9 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "219440f5f8cf405b8e6bb9daa0e01f0adc4d40f1",
-  "source_commit": "219440f5f8cf405b8e6bb9daa0e01f0adc4d40f1",
-  "source_tree_id": "a913b252c15a83f722c9a67c6d397eadbb62a24c",
+  "source_ref": "4e7206b4f28f029995df4cba25d3f4e9ccae0ea3",
+  "source_commit": "4e7206b4f28f029995df4cba25d3f4e9ccae0ea3",
+  "source_tree_id": "3e875273ccd4c425720bb100e316a4f4cfaa463b",
   "components": {
     "core": {
       "source_prefix": "backend",
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "6a1ecdea5201a39f0d5f672ebee605b92621ebff",
+      "source_tree_id": "4fbc351a30211a3f575f572242af6067a36de496",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -10628,7 +10628,7 @@
       "path": "frontend/frontend/src/workspace/reviewTaskSubmission.legacy.test.ts",
       "component_path": "frontend/src/workspace/reviewTaskSubmission.legacy.test.ts",
       "mode": "100644",
-      "git_object_id": "b617eb312f43b59bf0d4b4a6e8b8487bde9b3f8b",
+      "git_object_id": "deac279950f99d65b7102b90e50679dcd3dc7155",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10655,7 +10655,7 @@
       "path": "frontend/frontend/src/workspace/reviewTaskSubmission.ts",
       "component_path": "frontend/src/workspace/reviewTaskSubmission.ts",
       "mode": "100644",
-      "git_object_id": "9b35b6ee783000391cb874a5654f056e95f91375",
+      "git_object_id": "16a923ac5db00664a76b85a8a3e347fb05216f7f",
       "company_mode": null,
       "company_git_object_id": null
     },

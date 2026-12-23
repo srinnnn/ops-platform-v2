@@ -31,7 +31,7 @@ func (a *App) clearanceTaskEnabled() bool {
 // Keep the resource used for lease fencing separate from the bound device.
 // Each operation authenticates the original device and rechecks the binding.
 func (a *App) useClearanceSession(tx *gorm.DB, r *http.Request, device Principal) (any, error) {
-	if !a.clearanceSessionEnabled() || device.Kind != "resource" || !device.Scopes["device.heartbeat"] {
+	if !a.Config.EmployeeDeviceBindings || (a.Config.Mode != "test" && a.Config.Mode != "production") || device.Kind != "resource" || !device.Scopes["device.heartbeat"] {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}
 	var input struct {
@@ -46,13 +46,16 @@ func (a *App) useClearanceSession(tx *gorm.DB, r *http.Request, device Principal
 	if r.URL.RawQuery != "" || !validID(input.ExecutionID) || !contains([]string{"claim", "renew", "report", "read"}, input.Action) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
+	if !a.clearanceSessionEnabled() && input.Action != "read" {
+		return nil, fail("RESOURCE_NOT_FOUND", 404)
+	}
 	var ex Execution
 	if err := authorizationLookup(tx.Take(&ex, "id = ?", input.ExecutionID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return nil, err
 	}
 	task := mapString(ex.Envelope, "task_id")
 	runtimeID := "clearance-" + digest([]string{input.ExecutionID, device.ResourceID})
-	scope, err := a.clearanceSessionScope(tx, device, ex.BrandID, task, ex.ID, runtimeID)
+	scope, err := a.clearanceSessionScopeForRead(tx, device, ex.BrandID, task, ex.ID, runtimeID, input.Action == "read")
 	if err != nil {
 		return nil, err
 	}
@@ -285,13 +288,17 @@ func (a *App) reportClearance(tx *gorm.DB, r *http.Request, p Principal, ex Exec
 // execution resource. It is internal only: the resource must be created by a
 // task-specific session issuer, never accepted from an HTTP caller as authority.
 func (a *App) clearanceSessionScope(tx *gorm.DB, device Principal, brand, task, executionID, runtimeResourceID string) (*isolatedExecutionScope, error) {
+	return a.clearanceSessionScopeForRead(tx, device, brand, task, executionID, runtimeResourceID, false)
+}
+
+func (a *App) clearanceSessionScopeForRead(tx *gorm.DB, device Principal, brand, task, executionID, runtimeResourceID string, readOnly bool) (*isolatedExecutionScope, error) {
 	denied := fail("PERMISSION_DENIED", 403)
-	if !a.clearanceTaskEnabled() ||
+	if (!a.clearanceTaskEnabled() && !readOnly) ||
 		device.Kind != "resource" || !validID(device.EmployeeID) || !validID(executionID) || !validID(runtimeResourceID) {
 		return nil, denied
 	}
 	owner := Principal{Kind: "employee", Subject: device.EmployeeID, EmployeeID: device.EmployeeID}
-	scope, err := a.clearanceTaskExecutionScope(tx, owner, brand, task)
+	scope, err := a.clearanceTaskScope(tx, owner, brand, task, readOnly)
 	if err != nil || scope == nil || scope.ResourceID != device.ResourceID {
 		return nil, denied
 	}

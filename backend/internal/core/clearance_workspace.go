@@ -181,6 +181,12 @@ type clearanceFrozenScope struct {
 // Core re-reads the task and current permissions; caller-supplied fields alone
 // cannot authorize a device or shop. P4 review grants are never consulted.
 func (a *App) clearanceTaskExecutionScope(tx *gorm.DB, p Principal, brand, task string) (*isolatedExecutionScope, error) {
+	return a.clearanceTaskScope(tx, p, brand, task, false)
+}
+
+// readOnly permits the existing frozen scope to be checked after the new
+// execution switch is disabled. All identity and execute grants still apply.
+func (a *App) clearanceTaskScope(tx *gorm.DB, p Principal, brand, task string, readOnly bool) (*isolatedExecutionScope, error) {
 	denied := fail("CLEARANCE_SCOPE_INVALID", 403)
 	if p.Kind != "employee" || !validID(p.EmployeeID) || !validID(task) ||
 		(brand != anfToolkitBrand && brand != hcoToolkitBrand) || a.Config.SharedWorkload == nil {
@@ -226,7 +232,7 @@ func (a *App) clearanceTaskExecutionScope(tx *gorm.DB, p Principal, brand, task 
 	testIdentity := a.Config.Mode == "test" && a.Identity != nil && a.Identity.Synthetic()
 	if !scopeOK || len(declared) != 3 || !syntheticOK ||
 		(synthetic != testIdentity && !(synthetic && a.Config.Mode == "test" && !a.clearanceSessionEnabled())) ||
-		(!synthetic && !a.clearanceSessionEnabled()) || payload["writes_performed"] != float64(0) ||
+		(!synthetic && !a.clearanceSessionEnabled() && !readOnly) || payload["writes_performed"] != float64(0) ||
 		frozen.State != "FROZEN" || frozen.BrandID != brand || frozen.EmployeeID != p.EmployeeID || frozen.RuleVersion != clearanceRuleVersion ||
 		frozen.Preview != row.RequestSHA256 || !validSHA256(frozen.Preview) || !validSHA256(frozen.Members) || frozen.Scope == nil ||
 		!validID(frozen.Scope.ShopID) || !validID(frozen.Scope.ResourceID) || frozen.Scope.ResourceGeneration < 1 || frozen.Scope.ResourceGeneration > 9007199254740991 ||

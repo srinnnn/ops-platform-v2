@@ -169,12 +169,13 @@ func TestClearanceSessionScopeBindsOwnerTaskAndSeparateResource(t *testing.T) {
 }
 
 func TestClearanceDeviceHTTPSession(t *testing.T) {
-	t.Run("lost-lease", func(t *testing.T) { testClearanceDeviceHTTPSession(t, false) })
-	t.Run("complete", func(t *testing.T) { testClearanceDeviceHTTPSession(t, true) })
+	t.Run("lost-lease", func(t *testing.T) { testClearanceDeviceHTTPSession(t, anfToolkitBrand, false) })
+	t.Run("complete", func(t *testing.T) { testClearanceDeviceHTTPSession(t, anfToolkitBrand, true) })
+	t.Run("hco-complete", func(t *testing.T) { testClearanceDeviceHTTPSession(t, hcoToolkitBrand, true) })
 }
 
-func testClearanceDeviceHTTPSession(t *testing.T, complete bool) {
-	c, _, task := clearanceScopeFixture(t)
+func testClearanceDeviceHTTPSession(t *testing.T, brand string, complete bool) {
+	c, _, task := clearanceScopeFixtureBrand(t, brand)
 	if c.a.Identity.Synthetic() {
 		t.Fatal("test requires the normal employee session authenticator")
 	}
@@ -190,7 +191,11 @@ func testClearanceDeviceHTTPSession(t *testing.T, complete bool) {
 			t.Fatal(err)
 		}
 		document["synthetic"] = false
-		document["execution_scope"].(map[string]any)["shop_id"] = "ANF0S01"
+		shop := "ANF0S01"
+		if brand == hcoToolkitBrand {
+			shop = "HCO0S01"
+		}
+		document["execution_scope"].(map[string]any)["shop_id"] = shop
 		if err := c.a.DB.Model(&task).Update(field, string(mustJSON(document))).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -274,6 +279,39 @@ func testClearanceDeviceHTTPSession(t *testing.T, complete bool) {
 			readReceipt["result_ref"] != "owned-category" || readReceipt["receipt"].(map[string]any)["receipt_id"] != receipt["receipt_id"] {
 			t.Fatalf("completion readback mismatch: %v", readReceipt)
 		}
+		c.a.Config.ClearanceExecutionEnabled = false
+		disabledRead := call("read", map[string]any{"event_id": event["event_id"]}, 200)
+		if disabledRead["receipt"].(map[string]any)["receipt_id"] != receipt["receipt_id"] {
+			t.Fatal("disabled readback changed receipt")
+		}
+		call("claim", claim, 404)
+		call("renew", lease, 404)
+		call("report", final, 404)
+		call("read", map[string]any{"event_id": "unknown-event"}, 404)
+		other.send(t, "POST", "/automation/resources/"+other.device.ResourceID+"/clearance-session", "", other.token,
+			map[string]any{"execution_id": id, "action": "read", "body": map[string]any{"event_id": event["event_id"]}}, 403)
+		grant := c.a.DB.Model(&Grant{}).Where("employee_id = ? AND module_id = ? AND application_id = ?", "user", "P3", clearanceWorkspaceApplication)
+		if err := grant.Update("status", "REVOKED").Error; err != nil {
+			t.Fatal(err)
+		}
+		call("read", map[string]any{"event_id": event["event_id"]}, 403)
+		if err := grant.Update("status", "ACTIVE").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := c.a.DB.Model(&employeeDeviceBinding{}).Where("id = ?", c.device.ID).Update("revoked", true).Error; err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest("POST", "/api/core/v1"+path, bytes.NewReader(mustJSON(map[string]any{"execution_id": id, "action": "read", "body": map[string]any{"event_id": event["event_id"]}})))
+		request.Header.Set("Authorization", "Bearer "+c.token)
+		response := httptest.NewRecorder()
+		c.a.ServeHTTP(response, request)
+		if response.Code == 200 {
+			t.Fatal("revoked device read original receipt")
+		}
+		if err := c.a.DB.Model(&employeeDeviceBinding{}).Where("id = ?", c.device.ID).Update("revoked", false).Error; err != nil {
+			t.Fatal(err)
+		}
+		c.a.Config.ClearanceExecutionEnabled = true
 		call("read", map[string]any{"event_id": "unknown-event"}, 404)
 		other.send(t, "POST", "/automation/resources/"+other.device.ResourceID+"/clearance-session", "", other.token,
 			map[string]any{"execution_id": id, "action": "read", "body": map[string]any{"event_id": event["event_id"]}}, 403)

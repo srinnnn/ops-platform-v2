@@ -56,6 +56,14 @@ def archive_hash(*parts):
     return sha256("/".join(parts).encode()).hexdigest()
 
 
+def archive_deadline(value):
+    # Core may select the earlier database login deadline, serialized in Shanghai time.
+    if isinstance(value, str) and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?\+08:00", value):
+        return datetime.fromisoformat(value).astimezone(timezone.utc)
+    return utc_datetime(value)
+
+
 def check_expiry(task, lease, expiry, now):
     if "archive_only" not in lease:
         if expiry <= now or ARCHIVE_REF in task or {"archive_ref", "archive_expires_at"} & lease.keys():
@@ -63,7 +71,7 @@ def check_expiry(task, lease, expiry, now):
         return
     ref = lease["archive_ref"]
     if (lease["archive_only"] is not True or expiry > now
-            or not now < utc_datetime(lease["archive_expires_at"]) <= now + timedelta(hours=2)
+            or not now < archive_deadline(lease["archive_expires_at"]) <= now + timedelta(hours=2)
             or archive_hash(task["task_id"], task["execution_id"]) != ARCHIVE_PAIR
             or not re.fullmatch("[0-9a-f]{32}", ref) or task.get(ARCHIVE_REF, ref) != ref
             or (UPLOAD_STARTED in task) != (ARCHIVE_REF in task)

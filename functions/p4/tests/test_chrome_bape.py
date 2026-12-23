@@ -173,6 +173,23 @@ def test_archive_only_closes_existing_verified_file(job, monkeypatch):
     assert job.input().status_code == 403
 
 
+def test_archive_accepts_shanghai_deadline_at_same_instant_only(job, monkeypatch):
+    archive_fixture(job, monkeypatch)
+    zone = timezone(timedelta(hours=8))
+    deadline = datetime.fromisoformat(job.lease["archive_expires_at"]).astimezone(zone)
+    job.lease["archive_expires_at"] = deadline.isoformat()
+    assert job.input().status_code == 200
+    assert job.progress(2).status_code == 403
+    for bad in ((deadline - timedelta(minutes=10)).isoformat(),
+                (deadline + timedelta(hours=2)).isoformat(),
+                deadline.replace(tzinfo=None).isoformat(),
+                deadline.isoformat().replace("+08:00", "+08:01"),
+                deadline.isoformat().replace("T", " ")):
+        job.lease["archive_expires_at"] = bad
+        assert job.input().status_code == 403
+    assert not job.closures
+
+
 def test_archive_only_fences_original_and_expiration(job, monkeypatch):
     archive_fixture(job, monkeypatch)
     for key, value in (("archive_only", False), ("archive_ref", ""), ("archive_expires_at", "2021-01-01T00:00:00Z"),

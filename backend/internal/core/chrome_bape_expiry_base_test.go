@@ -214,6 +214,14 @@ func TestSITHistoryExpiredReviewKeepsShop(t *testing.T) {
 	if before.State != "OUTCOME_UNKNOWN" || before.ClosureState != "" || before.ErrorCode != "LEASE_EXPIRED" || !before.ExpiresAt.After(at) {
 		t.Fatal("expected an isolated execution with a retained task")
 	}
+	var row serviceTaskWorkspace
+	recoveryOK(t, db.Take(&row, "task_id = ?", in.TaskID).Error)
+	pending := func(section, field string, value any) string {
+		var doc map[string]any
+		recoveryOK(t, json.Unmarshal([]byte(row.Payload), &doc))
+		doc[section].(map[string]any)[field] = value
+		return string(mustJSON(doc))
+	}
 	for _, test := range []struct {
 		name  string
 		row   any
@@ -230,6 +238,10 @@ func TestSITHistoryExpiredReviewKeepsShop(t *testing.T) {
 		{"session", &Resource{}, "id", before.ResourceID, "state", "READY", errSITHistoryResource},
 		{"heartbeat", &Resource{}, "id", before.ResourceID, "last_heartbeat", at, errSITHistoryResource},
 		{"binding", &serviceTaskBinding{}, "execution_id", before.ID, "report", "pending", errSITHistoryBinding},
+		{"upload", &serviceTaskWorkspace{}, "task_id", in.TaskID, "payload", pending("task", "_chrome_bape_upload_started", true), errSITHistoryOperation},
+		{"processing", &serviceTaskWorkspace{}, "task_id", in.TaskID, "payload", pending("task", "_chrome_bape_processing", map[string]any{}), errSITHistoryOperation},
+		{"archive", &serviceTaskWorkspace{}, "task_id", in.TaskID, "payload", pending("archive", "output", map[string]any{"state": "PENDING"}), errSITHistoryOperation},
+		{"workspace-owner", &serviceTaskWorkspace{}, "task_id", in.TaskID, "employee_id", "different", errSITHistoryOperation},
 		{"different-cause", &Execution{}, "id", before.ID, "error_code", "HEARTBEAT_EXPIRED", errSITHistoryUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {

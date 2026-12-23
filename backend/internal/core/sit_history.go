@@ -31,6 +31,8 @@ func sitHistoryIdle(tx *gorm.DB, at time.Time) error {
 	tx = tx.Session(&gorm.Session{Logger: logger.Discard})
 	waiting := []string{"QUEUED", "SCHEDULED"}
 	allowed := []string{"QUEUED", "SCHEDULED", "EXECUTION_COMPLETED", "FAILED", "CANCELLED", "EXPIRED", "OUTCOME_UNKNOWN"}
+	// A worker can still send closure evidence after reporting a terminal state.
+	unclosed := tx.Model(&Execution{}).Where("state <> ? AND (state IN ? OR COALESCE(closure_state, '') <> ?)", "OUTCOME_UNKNOWN", waiting, "RECEIVED")
 	for _, check := range []struct {
 		query *gorm.DB
 		err   error
@@ -40,9 +42,10 @@ func sitHistoryIdle(tx *gorm.DB, at time.Time) error {
 		{tx.Model(&OperationReceipt{}).Where("state NOT IN ?", []string{receiptCommitted, receiptNotApplied}), errSITHistoryOperation},
 		{tx.Model(&Execution{}).Where("state IS NULL OR state NOT IN ? OR closure_state = ?", allowed, "CLEANUP_PENDING"), errSITHistoryExecution},
 		{tx.Model(&Execution{}).Where("state IN ? AND (resource_id <> '' OR lease_id <> '' OR lease_expires_at IS NOT NULL OR fence <> 0)", waiting), errSITHistoryExecution},
+		{unclosed.Session(&gorm.Session{}).Where("lease_expires_at >= ?", at), errSITHistoryExecution},
 		{tx.Model(&Resource{}).Where("state = ?", "BUSY"), errSITHistoryResource},
 		{tx.Model(&reviewSessionGrant{}).Where("execution_id IN (?) AND expires_at > ? AND (credential_hash IS NOT NULL OR redeem_by > ?)",
-			tx.Model(&Execution{}).Select("id").Where("state IN ?", waiting), at, at), errSITHistoryGrant},
+			unclosed.Session(&gorm.Session{}).Select("id"), at, at), errSITHistoryGrant},
 	} {
 		var hit int
 		if check.query.Select("1").Limit(1).Find(&hit).Error != nil {
@@ -118,6 +121,9 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 	if !ok || !b.sitHistoryInactive(at) && (!stopped || b.Revision < 1 || b.ExpiresAt == nil || b.ExpiresAt.IsZero()) {
 		return errSITHistoryBinding
 	}
+	if stopped && !sitStoppedWorkspaceIdle(tx, b) {
+		return errSITHistoryOperation
+	}
 
 	// Each approval can allocate its own temporary resource. Only the grant
 	// for the claimed resource must have been redeemed. Never read credentials.
@@ -171,6 +177,20 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 		return errSITHistoryGrant
 	}
 	return nil
+}
+
+// A pending upload or archive can outlive the file service's upload intent.
+// Read the locked workspace without accepting or resolving any outcome.
+func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding) bool {
+	scope := workspaceScope{service: b.ServiceID, module: b.ModuleID, brand: b.BrandID, app: b.ApplicationID}
+	var row serviceTaskWorkspace
+	if tx.Take(&row, "task_key = ?", scope.key("task", b.TaskID)).Error != nil ||
+		row.TaskID != b.TaskID || row.EmployeeID != b.EmployeeID || row.Revision < 1 ||
+		row.EmployeeScope != scope.key("employee", b.EmployeeID) || row.OwnerKey != scope.key("request", b.EmployeeID, row.IdempotencyKey) ||
+		!registeredPilotMatches(row.Summary, row.Payload, scope, b.TaskID, b.EmployeeID) {
+		return false
+	}
+	return bapeScope(b.BrandID, b.ApplicationID) && bapePreExportWorkspace(row, b.ExecutionID)
 }
 
 func sitHistoryFreezes(tx *gorm.DB, at time.Time) error {

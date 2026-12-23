@@ -101,6 +101,7 @@ func TestSITHistoryIdleRejectsUnsafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	future, key := at.Add(time.Hour), digest("attempt")
+	sitHistoryInsert(t, db, &Execution{ID: "closing", State: "FAILED", ResourceID: "worker", ClosureState: "REVIEW_REQUIRED"})
 	for _, c := range []struct {
 		name string
 		row  any
@@ -112,6 +113,8 @@ func TestSITHistoryIdleRejectsUnsafe(t *testing.T) {
 		{"unconfirmed", &OperationReceipt{OperationIDHash: key, State: receiptUnknown}, errSITHistoryOperation},
 		{"pending", &OperationReceipt{OperationIDHash: key, State: receiptPending}, errSITHistoryOperation},
 		{"active", &Execution{ID: "active", State: "RUNNING"}, errSITHistoryExecution},
+		{"closing-lease", &Execution{ID: "cancel", State: "CANCELLED", ResourceID: "worker2", LeaseExpiresAt: &future}, errSITHistoryExecution},
+		{"closing-grant", &reviewSessionGrant{Challenge: "closing", ExecutionID: "closing", ResourceID: "worker", CredentialHash: &key, ExpiresAt: future}, errSITHistoryGrant},
 		{"future-state", &Execution{ID: "new", State: "UNRECOGNIZED"}, errSITHistoryExecution},
 		{"conflicting-resource", &Execution{ID: "extra", State: "FAILED", ResourceID: "old-one"}, errSITHistoryResource},
 		{"foreign-grant", &reviewSessionGrant{Challenge: "foreign", ResourceID: "old-one", ExecutionID: "other"}, errSITHistoryResource},

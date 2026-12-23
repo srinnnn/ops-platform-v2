@@ -38,7 +38,11 @@ func (f archiveFixture) edit(t *testing.T, status int, apply func(task, archive,
 
 func archiveOrder(t *testing.T) archiveFixture {
 	t.Helper()
-	c, in, old := expiredChromeBapeRegistration(t, false)
+	return archiveWithHistory(t, false)
+}
+func archiveWithHistory(t *testing.T, resumed bool) archiveFixture {
+	t.Helper()
+	c, in, old := expiredChromeBapeEvents(t, false, resumed)
 	var ex Execution
 	recoveryOK(t, c.a.DB.Take(&ex, "id = ?", in.ExecutionID).Error)
 	// The assignment itself can already have expired. Never extend it.
@@ -98,7 +102,16 @@ func (f archiveFixture) exchange(t *testing.T) string {
 }
 
 func TestChromeBapeArchiveOriginalOnly(t *testing.T) {
-	f := archiveOrder(t)
+	for _, resumed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resumed=%v", resumed), func(t *testing.T) { checkOriginalArchive(t, resumed) })
+	}
+}
+func checkOriginalArchive(t *testing.T, resumed bool) {
+	f := archiveWithHistory(t, resumed)
+	end := f.ex.EventRevision + 1
+	if resumed && end != 4 || !resumed && end != 2 {
+		t.Fatal("wrong event cursor")
+	}
 	db := f.a.DB
 	recoveryOK(t, db.Callback().Query().Before("gorm:query").Register("test:archive-lock", func(q *gorm.DB) {
 		if _, ok := q.Statement.Clauses["FOR"]; ok && strings.Contains(strings.ToLower(fmt.Sprint(q.Statement.Clauses["SELECT"].Expression)), "count(") {
@@ -169,14 +182,22 @@ func TestChromeBapeArchiveOriginalOnly(t *testing.T) {
 	replay := chromeBapeEvent(assignment, "RUNNING", 1)
 	replay["event_id"], replay["progress"] = f.in.TaskID+"-1", 1
 	f.send(t, "POST", path+"/events", "", token, replay, 409)
-	event := chromeBapeEvent(assignment, "EXECUTION_COMPLETED", 2)
-	event["event_id"], event["result_ref"] = f.in.TaskID+"-2", f.in.TaskID
+	event := chromeBapeEvent(assignment, "EXECUTION_COMPLETED", int(end))
+	event["event_id"], event["result_ref"] = bapeEventID(f.in.TaskID, end), f.in.TaskID
 	f.send(t, "POST", path+"/events", "", token, event, 409)
 	event["status"] = "UPLOAD_PENDING"
 	f.send(t, "POST", path+"/events", "", token, event, 409)
 	event["status"] = "EXECUTION_COMPLETED"
 	f.archiveResult(t, mapString(valid, "archive_ref"))
 	f.checkAccount(t, f.ex.ID)
+	if resumed {
+		for _, wrong := range []int64{2, 3, 5} {
+			stale := copyMap(event)
+			stale["event_id"], stale["event_revision"] = bapeEventID(f.in.TaskID, wrong), wrong
+			f.send(t, "POST", path+"/events", "", token, stale, 409)
+		}
+		f.checkAccount(t, f.ex.ID)
+	}
 	receipt := f.send(t, "POST", path+"/events", "", token, event, 200)
 	if receipt["lease_current"] != false || receipt["closure_state"] != "RECEIVED" || receipt["business_validation_required"] != false {
 		t.Fatal("wrong terminal receipt", receipt)
@@ -201,7 +222,7 @@ func TestChromeBapeArchiveOriginalOnly(t *testing.T) {
 	for _, test := range []struct {
 		model any
 		want  int64
-	}{{&Execution{}, 1}, {&TaskNotification{}, 0}, {&ResourceEvent{}, 2}, {&reviewSessionGrant{}, 1}, {&FileRecord{}, 2}} {
+	}{{&Execution{}, 1}, {&TaskNotification{}, 0}, {&ResourceEvent{}, end}, {&reviewSessionGrant{}, 1}, {&FileRecord{}, 2}} {
 		var n int64
 		recoveryOK(t, db.Model(test.model).Count(&n).Error)
 		if n != test.want {
@@ -375,6 +396,60 @@ func TestChromeBapeArchiveConcurrentConfirm(t *testing.T) {
 	recoveryOK(t, f.a.DB.Model(&AuditEvent{}).Where("action = ?", "automation.review_recovery.archive").Count(&n).Error)
 	if n != 1 {
 		t.Fatal("duplicate approval audit", n)
+	}
+	f.checkAccount(t, f.ex.ID)
+}
+
+func TestChromeBapeArchiveResumedHistory(t *testing.T) {
+	f := archiveWithHistory(t, true)
+	db := f.a.DB
+	var row serviceTaskWorkspace
+	recoveryOK(t, db.Take(&row, "task_id = ?", f.in.TaskID).Error)
+	scope := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", app: f.app, brand: f.brand}
+	if !sitBapeArchiveIdle(db, scope, row, f.ex) || bapeStoppedEvents(db, f.ex, false, false) != "" {
+		t.Fatal("wrong pre-upload classification")
+	}
+	var events []ResourceEvent
+	recoveryOK(t, db.Where("execution_id = ?", f.ex.ID).Order("event_id").Find(&events).Error)
+	if len(events) != 3 {
+		t.Fatal("expected three event records")
+	}
+	sender := events[0].Sender
+	ex := f.ex
+	ex.Revision = 152
+	for i, rev := range []int64{4, 115, 117} {
+		events[i].Receipt["execution_revision"] = float64(rev)
+	}
+	valid := func(e []ResourceEvent) bool { return validBapeHistory(e, ex, sender, true, true) }
+	if !valid(events) || valid(events[:1]) || valid(events[:2]) || valid(append(events, events[2])) || valid([]ResourceEvent{events[1], events[0], events[2]}) {
+		t.Fatal("history shape")
+	}
+	for _, change := range []func(*ResourceEvent){
+		func(e *ResourceEvent) { e.Receipt["execution_revision"] = float64(116) },
+		func(e *ResourceEvent) { e.Receipt["business_validation_required"] = true },
+		func(e *ResourceEvent) { e.Receipt["lease_current"] = false },
+		func(e *ResourceEvent) { e.Receipt["receipt_id"] = events[0].Receipt["receipt_id"] },
+		func(e *ResourceEvent) { e.Report["status"] = "UPLOAD_PENDING" },
+		func(e *ResourceEvent) { e.Report["result_ref"] = f.in.TaskID },
+		func(e *ResourceEvent) { e.Report["lease_id"] = newID() },
+		func(e *ResourceEvent) { e.Report["fencing_token"] = ex.Fence + 1 },
+		func(e *ResourceEvent) { e.ExecutionID = newID() },
+		func(e *ResourceEvent) { e.Sender = newID() },
+	} {
+		bad := append([]ResourceEvent(nil), events...)
+		bad[1].Report = copyMap(bad[1].Report)
+		bad[1].Receipt = copyMap(bad[1].Receipt)
+		change(&bad[1])
+		bad[1].ContentHash = digest(bad[1].Report)
+		if valid(bad) {
+			t.Fatal("unsafe history")
+		}
+	}
+	req := f.approve(t)
+	f.send(t, "POST", f.path, f.login, "", req, 200)
+	mrUpdate(t, f.a, &ResourceEvent{}, "id = ?", events[1].ID, map[string]any{"content_hash": textHash("changed")})
+	if f.status(t)["device_confirmation"] != nil {
+		t.Fatal("changed event after approval")
 	}
 	f.checkAccount(t, f.ex.ID)
 }

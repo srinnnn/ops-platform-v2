@@ -9,7 +9,7 @@ import (
 )
 
 // A request-local grant, never a resource principal with a live lease. Its
-// only consumers are the original lease check and the second, terminal event.
+// only consumers are the original lease check and the terminal event.
 type bapeArchiveAccess struct {
 	grant   bapeArchiveGrant
 	ex      Execution
@@ -24,7 +24,7 @@ func (a *App) activeBapeArchive(tx *gorm.DB, ex Execution, res Resource, account
 	denied := fail("PERMISSION_DENIED", 403)
 	if g == nil || !g.ExpiresAt.After(now()) || !a.bapeArchiveIncident(b.TaskID, ex.ID) || !bapeScope(ex.BrandID, b.ApplicationID) ||
 		b.ExecutionID != ex.ID || b.Report != "" || b.Revoked || b.ExpiresAt == nil || b.ExpiresAt.Before(g.ExpiresAt) || !b.matchesExecution(ex) ||
-		ex.Revision != g.Revision || ex.State != "OUTCOME_UNKNOWN" || ex.ErrorCode != "LEASE_EXPIRED" || ex.EventRevision != 1 ||
+		ex.Revision != g.Revision || ex.State != "OUTCOME_UNKNOWN" || ex.ErrorCode != "LEASE_EXPIRED" ||
 		ex.ClosureState != "" || ex.RecoveryRef != "" || ex.ResultRef != "" || ex.Kind != "EMPLOYEE_AGENT" ||
 		ex.LeaseExpiresAt == nil || ex.LeaseExpiresAt.After(now()) || account.AccountRef != ex.AccountRef || account.ExecutionID != ex.ID || account.Fence != ex.Fence ||
 		res.ID != ex.ResourceID || res.State != "QUARANTINED" || res.EmployeeID != ex.EmployeeID || res.OwnerSubject != ex.EmployeeID ||
@@ -48,10 +48,7 @@ func (a *App) activeBapeArchive(tx *gorm.DB, ex Execution, res Resource, account
 		!a.expiredBapeBrowser(tx, old, in, "0.2.10", &original) || bapeArchiveAssignment(ex, res, b, original) != g.Assignment {
 		return nil, denied
 	}
-	var events []ResourceEvent
-	sender := digest([]any{res.ID, res.Generation})
-	if tx.Where("execution_id = ? OR sender = ?", ex.ID, sender).Limit(2).Find(&events).Error != nil ||
-		len(events) != 1 || !initialBapeEvent(events[0], ex, sender) || digest(events[0]) != g.Event {
+	if history := bapeStoppedEvents(tx, ex, true, false); history == "" || history != g.Event {
 		return nil, denied
 	}
 	scope := workspaceScope{service: b.ServiceID, module: "P4", app: b.ApplicationID, brand: b.BrandID}

@@ -200,8 +200,8 @@ func (a *App) verifyBapeArchiveResult(tx *gorm.DB, x *bapeArchiveAccess, proof r
 func (a *App) finishBapeArchive(tx *gorm.DB, p Principal, ex *Execution, res *Resource, event map[string]any) error {
 	x := p.archive
 	conflict := fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
-	if ex.ID != x.ex.ID || ex.Revision != x.ex.Revision || ex.EventRevision != 1 || mapInt(event, "event_revision") != 2 ||
-		event["event_id"] != x.in.TaskID+"-2" || event["status"] != "EXECUTION_COMPLETED" || mapInt(event, "progress") != 100 ||
+	if ex.ID != x.ex.ID || ex.Revision != x.ex.Revision || ex.EventRevision != x.ex.EventRevision || mapInt(event, "event_revision") != ex.EventRevision+1 ||
+		event["event_id"] != bapeEventID(x.in.TaskID, ex.EventRevision+1) || event["status"] != "EXECUTION_COMPLETED" || mapInt(event, "progress") != 100 ||
 		event["result_ref"] != x.in.TaskID || event["error_code"] != nil || res.State != "QUARANTINED" {
 		return conflict
 	}

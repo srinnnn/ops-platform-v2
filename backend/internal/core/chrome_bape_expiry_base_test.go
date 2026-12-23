@@ -164,6 +164,9 @@ func expiredChromeBape(t *testing.T) (chromeBapeClient, reviewStart, string) {
 }
 
 func expiredChromeBapeRegistration(t *testing.T, durable bool) (chromeBapeClient, reviewStart, string) {
+	return expiredChromeBapeEvents(t, durable, false)
+}
+func expiredChromeBapeEvents(t *testing.T, durable, resumed bool) (chromeBapeClient, reviewStart, string) {
 	t.Helper()
 	c := newChromeClient(t, newP4RegisteredFixture(t, "bape"), durable)
 	recoveryOK(t, MigrateTaskNotifications(c.a.DB))
@@ -192,6 +195,13 @@ func expiredChromeBapeRegistration(t *testing.T, durable bool) (chromeBapeClient
 	event := chromeBapeEvent(assignment, "RUNNING", 1)
 	event["progress"], event["event_id"] = 1, in.TaskID+"-1"
 	c.send(t, "POST", "/automation/executions/"+in.ExecutionID+"/events", "", token, event, 200)
+	if resumed {
+		for i, status := range []string{"WAITING_FOR_USER", "RUNNING"} {
+			event := chromeBapeEvent(assignment, status, i+2)
+			event["progress"], event["event_id"] = 1, bapeEventID(in.TaskID, int64(i+2))
+			c.send(t, "POST", "/automation/executions/"+in.ExecutionID+"/events", "", token, event, 200)
+		}
+	}
 	// The owner signs back in. The durable enrollment survives natural expiry,
 	// but cannot renew the old one-off session.
 	past := now().Add(-5 * time.Minute)

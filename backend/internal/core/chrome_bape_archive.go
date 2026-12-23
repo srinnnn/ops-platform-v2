@@ -188,7 +188,7 @@ func (a *App) bapeArchiveStatus(tx *gorm.DB, login LoginSession, ex Execution, r
 		evidence = digest(e)
 	case ex.ClosureState == "RECEIVED":
 		if ex.State != "EXECUTION_COMPLETED" || ex.ErrorCode != "" || ex.RecoveryRef != "" || ex.ResultRef != binding.TaskID ||
-			ex.Revision != g.Revision+1 || ex.EventRevision != 2 || res.State != "OFFLINE" || account.ExecutionID != "" || account.Fence != ex.Fence ||
+			ex.Revision != g.Revision+1 || !validSHA256(g.Event) || bapeStoppedEvents(tx, ex, true, true) != g.Event || res.State != "OFFLINE" || account.ExecutionID != "" || account.Fence != ex.Fence ||
 			checkBapeTerminalEvent(tx, ex) != nil || !validSHA256(g.Credential) {
 			return nil
 		}

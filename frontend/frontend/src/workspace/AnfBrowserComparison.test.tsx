@@ -132,9 +132,9 @@ it('计划任务保留原有员工机入口，不创建即时核对', async () =
 });
 
 it('只接入支持促销时段核验的统一插件，拒绝旧活动插件及独立设备包', async () => {
-  const supported = ['0.2.11','0.2.10','0.2.9','0.2.8','0.2.7','0.2.6','0.2.5','0.2.4'];
+  const supported = ['0.2.12','0.2.11','0.2.10','0.2.9','0.2.8','0.2.7','0.2.6','0.2.5','0.2.4'];
   expect(release.version).toBe(supported[0]);
-  for (const version of [...supported,'0.2.12','0.2.0','0.2.1','0.2.2','0.2.3','1.0.0','1.0.1','1.0.2']) {
+  for (const version of [...supported,'0.2.13','0.2.0','0.2.1','0.2.2','0.2.3','1.0.0','1.0.1','1.0.2']) {
     const ready=checkBrowserPlugin(new AbortController().signal);
     receive('READY',sent('PING'),{version});
     expect(await ready).toBe(supported.includes(version));

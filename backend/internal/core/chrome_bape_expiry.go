@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ func matchesBapeFreeze(tx *gorm.DB, ex Execution, evidence *bapeExpiryEvidence) 
 
 // Recovery holds resource, execution, account and binding in that order.
 // The one-off grant cannot be redeemed or renewed, the resource is isolated,
-// and the only accepted event is the initial running acknowledgement.
+// and any waiting/resumed pair must match the original exported assignment.
 func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, binding serviceTaskBinding, original *bapeOriginalBrowser) *bapeExpiryEvidence {
 	return a.bapeStoppedBeforeUpload(tx, ex, res, binding, original, false)
 }
@@ -50,7 +51,7 @@ func (a *App) bapeStoppedBeforeUpload(tx *gorm.DB, ex Execution, res Resource, b
 	if !bapeScope(ex.BrandID, binding.ApplicationID) || (a.Config.Mode != "test" && !a.shanghaiPortalConfigured()) ||
 		binding.ExecutionID != ex.ID || binding.Report != "" || binding.Revision < 1 || binding.ExpiresAt == nil ||
 		!strings.HasPrefix(res.ID, reviewStartPrefix) || res.Generation != 1 || !reviewResourceEligible(res, ex.BrandID, bapeToolkitApp) ||
-		ex.EventRevision != 1 || ex.Fence < 1 || !validID(ex.LeaseID) || ex.LeaseExpiresAt == nil || ex.LeaseExpiresAt.IsZero() ||
+		!archive && ex.EventRevision != 1 || ex.Fence < 1 || !validID(ex.LeaseID) || ex.LeaseExpiresAt == nil || ex.LeaseExpiresAt.IsZero() ||
 		res.LastHeartbeat == nil || res.LastHeartbeat.IsZero() || res.LastHeartbeat.After(*ex.LeaseExpiresAt) || a.Config.HeartbeatSeconds <= 0 ||
 		res.LastHeartbeat.After(now().Add(-time.Duration(a.Config.HeartbeatSeconds)*time.Second)) {
 		return nil
@@ -80,9 +81,8 @@ func (a *App) bapeStoppedBeforeUpload(tx *gorm.DB, ex Execution, res Resource, b
 		}
 		browser = original.identity()
 	}
-	var events []ResourceEvent
-	sender := digest([]any{res.ID, res.Generation})
-	if lock(tx).Where("execution_id = ? OR sender = ?", ex.ID, sender).Limit(2).Find(&events).Error != nil || len(events) != 1 || !initialBapeEvent(events[0], ex, sender) {
+	eventHash := bapeStoppedEvents(lock(tx), ex, archive, false)
+	if eventHash == "" {
 		return nil
 	}
 
@@ -127,18 +127,77 @@ func (a *App) bapeStoppedBeforeUpload(tx *gorm.DB, ex Execution, res Resource, b
 		}
 	}
 	return &bapeExpiryEvidence{OriginalBrowser: browser, Assignment: digest([]any{in, ex.EmployeeID, ex.AccountRef, res.ID, res.Generation, ex.LeaseID, ex.Fence, g.ExpiresAt.UTC(), ex.LeaseExpiresAt.UTC(), res.LastHeartbeat.UTC()}),
-		Event: digest(events[0]), Workspace: digest([]string{string(row.Payload), string(row.Summary)}), Standard: doc.Task.StandardSHA256,
+		Event: eventHash, Workspace: digest([]string{string(row.Payload), string(row.Summary)}), Standard: doc.Task.StandardSHA256,
 		BindingRevision: binding.Revision, WorkspaceRevision: row.Revision, ExecutionRevision: ex.Revision}
 }
 
-func initialBapeEvent(event ResourceEvent, ex Execution, sender string) bool {
-	r, receipt := event.Report, event.Receipt
+// The exported incident had one wait and resume. The workspace progress
+// revision stayed at one, while execution reports advanced independently.
+// Hash the whole ordered prefix at approval and recheck it through sign-off.
+func bapeStoppedEvents(tx *gorm.DB, ex Execution, archive, closed bool) string {
 	task := mapString(ex.Envelope, "task_id")
-	return event.Sender == sender && event.ExecutionID == ex.ID && event.EventID == task+"-1" && event.ContentHash == digest(r) &&
-		r["event_id"] == event.EventID && r["execution_id"] == ex.ID && r["task_id"] == task && r["status"] == "RUNNING" &&
-		r["brand_id"] == ex.BrandID && r["application_id"] == bapeToolkitApp && r["lease_id"] == ex.LeaseID && mapInt(r, "fencing_token") == ex.Fence &&
-		mapInt(r, "event_revision") == 1 && mapInt(r, "progress") == 1 && r["result_ref"] == nil && r["error_code"] == nil &&
-		receipt["event_id"] == event.EventID && receipt["dispatch_state"] == "RUNNING" && receipt["business_validation_required"] == false
+	prefix := ex.EventRevision
+	if closed {
+		prefix--
+	}
+	pinned := textHash(task+"/"+ex.ID) == bapeArchivePair
+	if prefix != 1 && !(archive && prefix == 3) || pinned && archive && prefix != 3 {
+		return ""
+	}
+	sender := digest([]any{ex.ResourceID, int64(1)})
+	var events []ResourceEvent
+	if tx.Where("execution_id = ? OR sender = ?", ex.ID, sender).Order("event_id").Limit(5).Find(&events).Error != nil || int64(len(events)) != ex.EventRevision {
+		return ""
+	}
+	if closed {
+		tail := events[prefix]
+		if tail.Sender != sender || tail.ExecutionID != ex.ID || tail.EventID != bapeEventID(task, ex.EventRevision) || mapInt(tail.Report, "event_revision") != ex.EventRevision {
+			return ""
+		}
+		events = events[:prefix]
+	}
+	if !validBapeHistory(events, ex, sender, archive, pinned) {
+		return ""
+	}
+	if !archive {
+		return digest(events[0])
+	} // Preserve existing pre-export freeze receipts.
+	return digest(events)
+}
+
+func bapeEventID(task string, rev int64) string { return task + "-" + strconv.FormatInt(rev, 10) }
+
+func validBapeHistory(events []ResourceEvent, ex Execution, sender string, archive, pinned bool) bool {
+	task := mapString(ex.Envelope, "task_id")
+	if len(events) != 1 && !(archive && len(events) == 3) || pinned && archive && len(events) != 3 {
+		return false
+	}
+	var previous int64
+	seen := map[string]bool{}
+	for i, event := range events {
+		r, receipt := event.Report, event.Receipt
+		rev, status := int64(i+1), "RUNNING"
+		if i == 1 {
+			status = "WAITING_FOR_USER"
+		}
+		if event.Sender != sender || event.ExecutionID != ex.ID || event.EventID != bapeEventID(task, rev) || event.ContentHash != digest(r) ||
+			r["event_id"] != event.EventID || r["execution_id"] != ex.ID || r["task_id"] != task || r["status"] != status ||
+			r["brand_id"] != ex.BrandID || r["application_id"] != bapeToolkitApp || r["lease_id"] != ex.LeaseID || mapInt(r, "fencing_token") != ex.Fence ||
+			mapInt(r, "event_revision") != rev || mapInt(r, "progress") != 1 || r["result_ref"] != nil || r["error_code"] != nil ||
+			receipt["event_id"] != event.EventID || receipt["dispatch_state"] != status || receipt["business_validation_required"] != false {
+			return false
+		}
+		if archive {
+			sequence := mapInt(receipt, "execution_revision")
+			id := mapString(receipt, "receipt_id")
+			if !validID(id) || seen[id] || receipt["lease_current"] != true || receipt["duplicate"] != false || receipt["closure_state"] != nil ||
+				sequence <= previous || sequence >= ex.Revision || pinned && sequence != [3]int64{4, 115, 117}[i] {
+				return false
+			}
+			previous, seen[id] = sequence, true
+		}
+	}
+	return true
 }
 
 func bapePreExportWorkspace(row serviceTaskWorkspace, execution string) bool {

@@ -10,6 +10,7 @@ const task_id='1'.repeat(32),execution_id='2'.repeat(32),binding_id='3'.repeat(3
 const binding={employee_id,origin,resource_generation:2,resource_id:'4'.repeat(32),
   expires_at:past,device_bearer:'opsd.'+binding_id+'.'+'a'.repeat(43)};
 const original={task_id,execution_id,employee_id,binding_id,binding_generation:2,bape:true,phase:'downloading',
+  runningRevision:3,waitingRevision:null,resume:'catalog',
   assignment:{task_id,execution_id,...bapeScope,message_type:'EXECUTION_ASSIGNMENT',source_application:'ops-p4-review'},
   verifier:'v'.repeat(43),expires:Date.parse(past),resource_id:'autostart-'+'5'.repeat(32),fileName:'file.zip',
   intent:{run_id:task_id},bound:{id:'123'},counts:{},standard:'6'.repeat(64)};
@@ -25,13 +26,13 @@ test.before(()=>mock.method(crypto.subtle,'digest',(alg,b)=>{
 test.after(()=>mock.restoreAll());
 
 function setup(record=old,archive=async()=>assert.fail('unexpected worker')){
-  const gate={readers:new Set()}, calls=[];
-  const store={load:async()=>structuredClone(record),save:async next=>{record=structuredClone(next);},
+  const gate={readers:new Set()}, calls=[],writes=[];
+  const store={load:async()=>structuredClone(record),save:async next=>{writes.push(next);record=structuredClone(next);},
     clear:async()=>calls.push('clear')};
-  const run=connection({store,gate,archive,enableBape:true,now,version:'0.2.11',schedule:async v=>{if(v)calls.push('alarm');},
+  const run=connection({store,gate,archive,enableBape:true,now,version:'0.2.12',schedule:async v=>{if(v)calls.push('alarm');},
     coupon:async()=>calls.push('claim'),request:async()=>{calls.push('network');throw Error();}});
   const send=(operation,more={})=>run('bape-closure',{task_id,execution_id,employee_id,challenge,operation,...more});
-  return {run,send,gate,store,calls};
+  return {run,send,gate,store,calls,writes};
 }
 test('升级保留原件，只有原员工原单可重新确认，确认前和结果不明时不启动',async()=>{
   const x=setup();
@@ -43,6 +44,7 @@ test('升级保留原件，只有原员工原单可重新确认，确认前和�
   assert.deepEqual(await x.send('archiveRun'),{ok:false});
   assert.deepEqual(await x.send('archiveInspect'),{ok:true});
   const reply=await x.send('archiveConfirm');
+  assert.deepEqual((await x.store.load()).bapeJob,original);
   const {verifier}=(await x.store.load()).archiveAttempt;
   assert.notEqual(verifier,original.verifier);
   const code_challenge=hash(verifier,'base64url');
@@ -56,6 +58,23 @@ test('升级保留原件，只有原员工原单可重新确认，确认前和�
   assert.equal(fresh.code_challenge,code_challenge);
   assert.notEqual(fresh.proof,proof);
   assert.equal((await x.send('archiveConfirm',changed)).ok,false);
+});
+test('缺失或不符第三版恢复下载记录，确认前和已有确认时均不启动、不保存',async()=>{
+  const {runningRevision,waitingRevision,...missing}=original;
+  for(const bapeJob of [missing,{...missing,runningRevision},{...missing,waitingRevision},
+      {...missing,runningRevision:1},{...original,phase:'login',resume:'downloading'},
+      ...[null,false,0,1,2,4,5,'3'].map(r=>({...original,runningRevision:r})),
+      ...[false,0,'',2,4].map(w=>({...original,waitingRevision:w}))]){
+    for(const attempt of [{},{archiveAttempt:{verifier:'z'.repeat(43),challenge}}]){
+      const record={...old,bapeJob,...attempt};
+      const x=setup(record,async()=>x.calls.push('archive'));
+      for(const op of ['archiveInspect','archiveConfirm','archiveRun','archiveReceived'])
+        assert.deepEqual(await x.send(op),{ok:false});
+      assert.deepEqual(await x.store.load(),record);
+      assert.deepEqual(x.calls,[]);
+      assert.deepEqual(x.writes,[]);
+    }
+  }
 });
 test('同一授权仅运行一次，终态保留两条历史且不重建连接',async()=>{
   let count=0,release;

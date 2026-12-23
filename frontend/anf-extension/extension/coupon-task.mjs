@@ -4,7 +4,7 @@ import {collectRapido,coversFrozenCoupons} from './rapido-coupon.mjs';
 const host = 'https://rscsiyu-sit.baozun.com';
 const core = '/api/core/v1/automation/';
 import {bapeSite} from './bape-page.mjs';
-import {bapeTask,bapeScope} from './bape-task.mjs';
+import {archiveCompletionRevision,bapeTask,bapeScope} from './bape-task.mjs';
 const couponScope = {brand_id:'842552234f8c9496f6c55ba2359ae221',application_id:'p4-rapido-review'};
 const merchant = {origins:['https://innoadmin.innourl.cn/*'],permissions:['scripting']};
 const text = value => new TextEncoder().encode(value);
@@ -92,6 +92,10 @@ async function stopProof(issued,expected,localRun,now,noExport=false) {
 // This path never polls a device, claims a task or renews a lease. Only the
 // separately approved archive grant can read the original under its old fence.
 export async function archiveStep({browser,original,attempt,persist,now,signal,request=send,openMerchant}) {
+  const completion=archiveCompletionRevision(original);
+  // Archive progress cannot rewrite the original execution's event cursor.
+  valid(original.phase==='downloading'&&completion&&
+    !Object.hasOwn(attempt.work??{},'runningRevision')&&!Object.hasOwn(attempt.work??{},'waitingRevision'));
   const {task_id,execution_id,resource_id,assignment:a,binding_id,binding_generation,employee_id}=original;
   const owner={employee_id,binding_id,binding_generation};
   const task={...bapeScope,task_id}, execution={...task,execution_id};
@@ -145,12 +149,12 @@ export async function archiveStep({browser,original,attempt,persist,now,signal,r
     return request('/api/p4/v1/'+path,body,token,signal,headers);
   };
   const event=async(status,revision)=>{
-    valid(status==='EXECUTION_COMPLETED'&&revision===2&&attempt.work?.phase==='finish'&&!attempt.finalSent);
+    valid(status==='EXECUTION_COMPLETED'&&revision===completion&&attempt.work?.phase==='finish'&&!attempt.finalSent);
     await checkpoint();
     await update({finalSent:true});
-    const event_id=task_id+'-2';
+    const event_id=task_id+'-'+revision;
     const reply=await run('events',{...a,message_type:'EXECUTION_REPORT',status,event_id,
-      event_revision:2,progress:100,result_ref:task_id,error_code:null});
+      event_revision:revision,progress:100,result_ref:task_id,error_code:null});
     match(reply,{event_id,dispatch_state:status,business_validation_required:false,
       closure_state:'RECEIVED',lease_current:false,execution_revision:attempt.revision+1});
     valid(id(reply.receipt_id));

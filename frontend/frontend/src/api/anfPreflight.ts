@@ -2,7 +2,7 @@ import release from '../downloads/chromeRelease.json';
 
 // BAPE and RAPIDO retain the AF/HCO activity protocol.
 export function supportsActivityPlugin(version: unknown) {
-  return version === '0.2.4' || version === '0.2.5' || version === '0.2.6' || version === '0.2.7' || version === '0.2.8' || version === '0.2.9' || version === '0.2.10' || version === release.version;
+  return version === '0.2.4' || version === '0.2.5' || version === '0.2.6' || version === '0.2.7' || version === '0.2.8' || version === '0.2.9' || version === '0.2.10' || version === '0.2.11' || version === release.version;
 }
 import {assertAnfScope, type AnfScope} from './anfReview';
 

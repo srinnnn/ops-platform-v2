@@ -404,6 +404,7 @@ function archiveCase(){
   const resource={resource_id:'autostart-'+'4'.repeat(32),resource_generation:1};
   const lease={...resource,lease_id:'lease',fencing_token:1};
   const original={...owner,task_id,execution_id,bape:true,phase:'downloading',progress:1,resource_id:resource.resource_id,
+    runningRevision:3,waitingRevision:null,resume:'catalog',
     assignment:{...synthetic,...lease,message_type:'EXECUTION_ASSIGNMENT',source_application:'ops-p4-review'},
     verifier:'B'.repeat(43),expires:now()-1,operator:'123',standard:hash('standard'),fileName:record.fileName,
     bound:{id:'11',createTime:'2026-12-21T17:15:58+08:00'},
@@ -421,10 +422,11 @@ function archiveCase(){
     file_archive:{inputs:structuredClone(inputs),state:'VERIFIED',
       output:{state:'VERIFIED',files:[{file_id:'report',sha256:hash('output')}]}}};
   const f={original,input,receipt,after:structuredClone(original.counts),record:{...record},bytes:sampleZip,
-    attempt:{verifier:'A'.repeat(43)},p4:[],events:[],phases:[],reads:[],operator:'123'};
+    attempt:{verifier:'A'.repeat(43)},requests:0,writes:0,p4:[],events:[],phases:[],reads:[],operator:'123'};
   const expires=new Date(now()+300000).toISOString();
   const device_bearer='p4s.'+createHash('sha256').update('ops-core/bape-archive/v1\0'+f.attempt.verifier).digest('base64url');
   const request=async(path,body,token,_,headers)=>{
+    f.requests++;
     if(path.endsWith('/redeem')){
       assert.deepEqual(body,{archive_only:true,code_verifier:f.attempt.verifier});
       return {...synthetic,...resource,archive_only:true,device_bearer,expires_at:expires};
@@ -436,7 +438,7 @@ function archiveCase(){
     if(path.endsWith('/events')){
       f.events.push(body);
       if(f.lostEvent)throw Error('lost event');
-      return {event_id:task_id+'-2',dispatch_state:'EXECUTION_COMPLETED',business_validation_required:false,
+      return {event_id:task_id+'-'+(f.replyRevision??4),dispatch_state:'EXECUTION_COMPLETED',business_validation_required:false,
         closure_state:'RECEIVED',lease_current:false,execution_revision:6,receipt_id:'received'};
     }
     const op=path.split('/').at(-1);
@@ -479,6 +481,7 @@ function archiveCase(){
   };
   f.tick=()=>archiveStep({original,attempt:f.attempt,request,now,signal,openMerchant,
     browser:{permissions:{contains:async()=>true}},persist:async next=>{
+      f.writes++;
       f.attempt=structuredClone(next);
       if(next.work?.phase&&f.phases.at(-1)!==next.work.phase)f.phases.push(next.work.phase);
     }});
@@ -499,7 +502,7 @@ test('原表只读预检超时后还能续办，首次原文件下载后禁止�
   assert.deepEqual(f.reads,['history','download','history','inventory']);
 });
 
-test('新授权只核对原件、复查库存并上传一次，终态仅上报执行完成第二版',async t=>{
+test('新授权只核对原件、复查库存并上传一次，终态仅上报执行完成第四版',async t=>{
   pinSample(t);
   const f=archiveCase();
   assert.equal(await f.tick(),'completed');
@@ -509,10 +512,66 @@ test('新授权只核对原件、复查库存并上传一次，终态仅上报�
   assert.equal(f.events.length,1);
   const [done]=f.events;
   assert.equal(done.status,'EXECUTION_COMPLETED');
-  assert.equal(done.event_revision,2);
+  assert.equal(done.event_id,synthetic.task_id+'-4');
+  assert.equal(done.event_revision,4);
   assert.equal(done.progress,100);
   assert.equal(done.result_ref,synthetic.task_id);
   assert.equal(f.attempt.received,true);
+});
+
+test('第三版恢复的原单上传回执丢失后只读回，不重复采集且只发送第四版完成事件',async t=>{
+  pinSample(t);
+  const f=archiveCase();
+  f.uploadError=Error('lost');
+  await assert.rejects(f.tick(),/lost/);
+  assert.equal(f.attempt.work.phase,'upload');
+  assert.equal(f.events.length,0);
+  assert.equal(await f.tick(),'completed');
+  assert.equal(f.input.progress_revision,1);
+  assert.deepEqual(f.p4,['input','bape-capture','bape-result','stop-credential','stop-proof']);
+  assert.deepEqual(f.reads,['history','download','history','inventory']);
+  assert.equal(f.events.length,1);
+  const [done]=f.events;
+  assert.equal(done.event_revision,4);
+  assert.equal(done.event_id,synthetic.task_id+'-4');
+  assert.equal(done.status,'EXECUTION_COMPLETED');
+  assert.equal(done.progress,100);
+  assert.equal(done.result_ref,synthetic.task_id);
+  assert.equal(f.attempt.received,true);
+});
+
+test('等待未清、异常修订或归档进度覆盖原事件号，兑换新授权前即拒绝',async()=>{
+  for(const change of [
+    f=>{delete f.original.runningRevision;delete f.original.waitingRevision;},
+    f=>{delete f.original.runningRevision;},f=>{delete f.original.waitingRevision;},
+    f=>{f.original.runningRevision=1;delete f.original.waitingRevision;},
+    ...[null,false,0,1,2,4,5,-1,1.5,'1','3'].map(r=>f=>{f.original.runningRevision=r;}),
+    ...[undefined,false,0,'',2,4].map(w=>f=>{f.original.waitingRevision=w;}),
+    ...[undefined,'login','catalog','upload'].map(phase=>f=>{Object.assign(f.original,{phase,resume:'downloading'});}),
+    f=>{f.attempt.work={runningRevision:3,waitingRevision:null};},
+    f=>{f.attempt.work={waitingRevision:null};}
+  ]){
+    const f=archiveCase();
+    change(f);
+    const before=structuredClone(f.attempt);
+    await assert.rejects(f.tick(),/UNCONFIRMED/);
+    assert.equal(f.requests,0);
+    assert.equal(f.writes,0);
+    assert.deepEqual(f.reads,[]);
+    assert.deepEqual(f.attempt,before);
+  }
+});
+
+test('已恢复原单收到第二版旧回执不能判完成，归档终态也不重发',async t=>{
+  pinSample(t);
+  const f=archiveCase();
+  f.replyRevision=2;
+  await assert.rejects(f.tick(),/UNCONFIRMED/);
+  assert.equal(f.attempt.received,undefined);
+  assert.equal(f.attempt.finalSent,true);
+  await assert.rejects(f.tick(),/UNCONFIRMED/);
+  assert.equal(f.events.length,1);
+  assert.equal(f.events[0].event_revision,4);
 });
 
 test('上传超时或拒绝后只查原结果，即使提示可补交也不再下载、上传、签拒绝或发送失败',async t=>{
@@ -539,7 +598,7 @@ test('上传超时或拒绝后只查原结果，即使提示可补交也不再�
 test('原单、意图、快照、标准表、导出和复核任一不符即停，不落拒绝或无导出状态',async t=>{
   pinSample(t);
   for(const change of [
-    f=>{f.original.bound.id='12';},f=>{f.original.progress=2;},f=>{f.original.runningRevision=3;},
+    f=>{f.original.bound.id='12';},f=>{f.original.progress=2;},
     f=>{f.original.intent.expected_skus=2;},f=>{f.original.counts.selling.ids_sha256=undefined;},
     f=>{f.original.intent.baseline_ids=['11'];},f=>{f.original.standard=undefined;},
     f=>{f.input.bape_snapshot_sha256=undefined;},f=>{f.input.bape_export_started=false;},

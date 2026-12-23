@@ -16,6 +16,12 @@ const merchantId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value)
 const archiveExport='a054920f537d4de66d34435096541dc3d2b1aac8529ab9bef74567dbd77edaac';
 const archiveCapture='58c814ba3f894ce4df56545bc636d116515c7abc9bde78d36eda1fe21214507a';
 
+// The pinned export resumed after WAITING_FOR_USER (2) -> RUNNING (3).
+// A missing cursor or wait marker cannot establish this history.
+export function archiveCompletionRevision({runningRevision,waitingRevision}){
+  if(runningRevision===3&&waitingRevision===null)return 4;
+}
+
 // The archive grant is only for one already acknowledged export. On resume
 // check the journal against the original inventory and intent verified by P4.
 async function archiveJournal(job,execution,owner,canonical){
@@ -25,7 +31,7 @@ async function archiveJournal(job,execution,owner,canonical){
   check([task_id,execution_id,owner.binding_id].every(value=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value))&&
     typeof owner.employee_id==='string'&&owner.employee_id&&Number.isSafeInteger(owner.binding_generation)&&owner.binding_generation>0&&
     ['downloading','upload','archived','proof','finish'].includes(phase)&&
-    (job.runningRevision??1)===1&&!job.waitingRevision&&!job.rejection&&!job.noExport&&
+    archiveCompletionRevision(job)&&!job.rejection&&!job.noExport&&
     !job.notSentIntent&&!job.uploadDeclined&&!job.candidate&&hex(job.standard)&&
     typeof job.verifier==='string'&&/^[A-Za-z0-9_-]{43}$/.test(job.verifier)&&
     merchantId(bound?.id)&&await digest(task_id+'/'+execution_id+'/'+bound.id)===archiveExport);
@@ -346,7 +352,7 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
   check(job.closed===true);
   if(archiveOnly){
     check(job.index===0);
-    await event('EXECUTION_COMPLETED',2);
+    await event('EXECUTION_COMPLETED',archiveCompletionRevision(job));
     await persist(null);
     return 'completed';
   }

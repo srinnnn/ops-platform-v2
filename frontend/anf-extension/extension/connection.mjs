@@ -1,5 +1,5 @@
 import { archiveProof, closureJob, closureProof, originalOrder } from './bape-closure.mjs';
-import { bapeScope } from './bape-task.mjs';
+import { archiveCompletionRevision, bapeScope } from './bape-task.mjs';
 
 const origin = 'https://rscsiyu-sit.baozun.com';
 const api = origin + '/api/core/v1/';
@@ -57,9 +57,9 @@ async function archiveJob(record,request,time) {
       a?.message_type!=='EXECUTION_ASSIGNMENT'||a.source_application!=='ops-p4-review'||a.task_id!==original.task_id||
       a.execution_id!==original.execution_id||a.brand_id!==bapeScope.brand_id||a.application_id!==bapeScope.application_id||
       (bapeJob&&job&&(job.phase!=='poll'||job.task_id||job.execution_id||job.claim||job.assignment||job.bape))||
-      (original.phase==='login'?original.resume:original.phase)!=='downloading'||
+      original.phase!=='downloading'||
       !original.fileName||!original.bound?.id||original.intent?.run_id!==original.task_id||
-      !original.counts||!original.standard||original.waitingRevision||original.closed||original.capture||
+      !original.counts||!original.standard||!archiveCompletionRevision(original)||original.closed||original.capture||
       original.proof||original.file||original.rejection||original.noExport||original.notSentIntent)return;
   return original;
 }
@@ -185,9 +185,9 @@ export function connection({ coupon, archive, enableBape=false, forgetSites, sto
       const request=handle;
       const current=()=>session===initialSession && !signedOut && !hidden(record) &&
         (!employee || employee===request.employee_id) && !stopping.has(record?.handle);
-      if (!current() || !['0.2.10','0.2.11'].includes(version) || !record) return {ok:false};
+      if (!current() || !['0.2.10','0.2.12'].includes(version) || !record) return {ok:false};
       if (request.operation?.startsWith('archive')) {
-        if(version!=='0.2.11'||!archive)return {ok:false};
+        if(version!=='0.2.12'||!archive)return {ok:false};
         const received=request.operation==='archiveReceived';
         const source=received&&record.archiveHistory?record.archiveHistory:record;
         const time=now()+(source.offset??0);
@@ -313,9 +313,9 @@ export function connection({ coupon, archive, enableBape=false, forgetSites, sto
       return view(record?.mode??'empty');
     }
     if(hidden(record))return action==='snapshot'?switched():freeze();
-    if(enableBape && (record?.version==='0.2.8' && ['0.2.10','0.2.11'].includes(version) &&
+    if(enableBape && (record?.version==='0.2.8' && ['0.2.10','0.2.12'].includes(version) &&
         (await originalOrder(record.bapeJob) || await originalOrder(record.job)) ||
-        record?.version==='0.2.10' && version==='0.2.11' &&
+        record?.version==='0.2.10' && version==='0.2.12' &&
         (await archiveOrder(record.bapeJob) || await archiveOrder(record.job)))) {
       // Don't let an upgrade, a stale options tab or an expired-registration
       // cleanup erase the only local evidence for a still-open order.

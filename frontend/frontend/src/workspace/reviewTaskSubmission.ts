@@ -51,7 +51,7 @@ async function checkLegacyBape(value:Journal,signal:AbortSignal,sha256?:unknown,
       JSON.stringify(readReviewSubmission(value.scope))!==JSON.stringify(value))throw Error(pending);
     let task=assertReviewTask(value.scope,detail,receipt.task_id);
     if(task.state==='AWAITING_ORIGINAL'){
-      if(!restoreOriginal||task.execution_id||task.schedule_id||task.file_archive?.inputs?.state!=='NOT_STAGED')
+      if(!restoreOriginal||task.execution_id||task.schedule_id||!['NOT_STAGED','PENDING'].includes(task.file_archive?.inputs?.state??''))
         throw Error('已找到原任务，原表回执尚未核实。请保留原表，暂不重复提交。');
       // A lost create response can leave a task without its workbook. Restore only
       // the exact original to the existing task. Read back even after a lost PUT.

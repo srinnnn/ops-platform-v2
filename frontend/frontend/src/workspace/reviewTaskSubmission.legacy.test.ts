@@ -125,3 +125,27 @@ it.each([true,false])('建单回执丢失，同机刷新必须先查原键并核
   expect(readReviewSubmission(scope)).toMatchObject({key:prior.key,task_id:task.task_id,bapeBrowser:flow.bapeBrowser});
   expect(create).toHaveBeenCalledExactlyOnceWith(prior.key);
 });
+
+it.each(['NOT_STAGED','PENDING'])('仅沿原单补传中断的原表，回执丢失仍以读回为准 %s',async state=>{
+  lookup.mockResolvedValueOnce(receipt());
+  create.mockRejectedValueOnce(Error('中断'));
+  await expect(submit()).rejects.toThrow('中断');
+  const prior=readReviewSubmission(scope);
+  const found={...receipt(),state:'FOUND',task_id:task.task_id};
+  const detail={...task,tool:'bape',operation:'price_review'};
+  const awaiting={...detail,state:'AWAITING_ORIGINAL',file_archive:{inputs:{state}}};
+  const restore=vi.fn(async(_id:string)=>{throw Error('补传回执中断');});
+  const retry=()=>prepareReviewTask(scope,input,flow,create,signal(),undefined,restore);
+  lookup.mockResolvedValueOnce(found).mockResolvedValueOnce({...awaiting,execution_id:'existing'});
+  await expect(retry()).rejects.toThrow();
+  expect(restore).not.toHaveBeenCalled();
+  lookup.mockResolvedValueOnce(found).mockResolvedValueOnce(awaiting).mockResolvedValueOnce(awaiting);
+  await expect(retry()).rejects.toThrow('提交结果待确认');
+  expect(readReviewSubmission(scope)).toEqual(prior);
+  const verified={...detail,file_archive:{inputs:{state:'VERIFIED'}}};
+  lookup.mockResolvedValueOnce(found).mockResolvedValueOnce(awaiting).mockResolvedValueOnce(verified);
+  await expect(retry()).resolves.toEqual(verified);
+  expect(restore.mock.calls).toEqual([[task.task_id],[task.task_id]]);
+  expect(readReviewSubmission(scope)?.task_id).toBe(task.task_id);
+  expect(create).toHaveBeenCalledTimes(1);
+});

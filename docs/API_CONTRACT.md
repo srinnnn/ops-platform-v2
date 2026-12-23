@@ -6,7 +6,7 @@
 | Portal 客户端 / Portal client | [Portal API](../frontend/docs/API_CONTRACT.md) |
 | P2 Core 访问 / P2 Core access | [会话、品牌与 CSRF / Session, brand and CSRF](../functions/p2-image/backend/deployment/CORE_ACCESS.md) |
 | P3 只读预览 / P3 read-only preview | [请求与响应 / Requests and responses](../functions/p3/docs/API_CONTRACT.md) |
-| RAPIDO 中台候选 / RAPIDO platform candidate | [工作台 / Portal](../frontend/docs/API_CONTRACT.md#rapido-platform) · [标准 / Standards](../functions/p3/docs/API_CONTRACT.md#rapido-platform) · [采集和复查 / Collection and review](../functions/docs/API_CONTRACT.md#rapido-platform) · [版本与审计 / Versions and audit](../backend/docs/API_CONTRACT.md#rapido-platform) |
+| RAPIDO 中台候选 / RAPIDO platform candidate | [工作台 / Portal](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-platform) · [标准 / Standards](../functions/p3/docs/API_CONTRACT.md#rapido-platform) · [采集和复查 / Collection and review](../functions/docs/API_CONTRACT.md#rapido-platform) · [版本与审计 / Versions and audit](../backend/docs/API_CONTRACT.md#rapido-platform) |
 
 同源入口按路径把请求转发到对应服务。受保护的服务端端点按员工会话、品牌和相应操作复核权限。P3 向 P4 提供配置快照或任务引用，跨域交付还须验收对应契约和调用方。共享契约的变更触发三个目标的检查。
 
@@ -22,7 +22,7 @@ RAPIDO 的[常规促销预览](../functions/p3/docs/API_CONTRACT.md#rapido-promo
 
 RAPIDO [本机文件比对](RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)由启动方登记授权场次。[P3](../functions/p3/docs/API_CONTRACT.md#rapido-standard) 逐场预览 Excel，经本人确认后在 SQLite 追加并读回版本。多场模式通过 `POST /api/p3/v1/rapido/standard/activities` 和 `POST /api/p4/v1/rapido/activities` 分别读取可选场次。场次请求正文为 `{}`。后续单场操作以 `X-Rapido-Activity` 指定已登记编号，不接受页面自报的商家实况。
 
-[P4 复查](../frontend/docs/API_CONTRACT.md#rapido-standard)沿用 `POST /api/p4/v1/rapido/promotion-observation`。多场模式每次重新读取获准场次，核对本次请求、场次和当前确认版本。原单场模式复用启动快照，[独立报告](../frontend/docs/API_CONTRACT.md#rapido-observation)只展示固定汇总，两者均不接收场次请求头。缺少标准、排除清单或逐件品牌证据时只展示可核实结果。上述本机模式分开启动，均未接入共享入口、平台审批或正式任务。
+[P4 复查](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-standard)沿用 `POST /api/p4/v1/rapido/promotion-observation`。多场模式每次重新读取获准场次，核对本次请求、场次和当前确认版本。原单场模式复用启动快照，[独立报告](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-observation)只展示固定汇总，两者均不接收场次请求头。缺少标准、排除清单或逐件品牌证据时只展示可核实结果。上述本机模式分开启动，均未接入共享入口、平台审批或正式任务。
 
 The optional P3 route uses `/api/p3/v1/`. Enable it with the Functions switch plus Core and public origins. The shared listener enforces the original authorization, CSRF, 2 MiB request limit and read-only preview semantics.
 

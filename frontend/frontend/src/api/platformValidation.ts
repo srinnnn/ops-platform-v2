@@ -64,6 +64,11 @@ export function isValidationCreateRequest(value:unknown):value is ValidationCrea
     Object.keys(b).every(k=>['task_id','display_name','run_at','require_confirmation','notification'].includes(k)));
 }
 
+// Only the initial receipt read can prove cancellation happened before any write.
+export class ValidationLookupInterrupted extends Error {
+  constructor(){super('提交前的回执查询已中断，请继续核对原任务。');}
+}
+
 async function submit(actor:string,brand:string,request:ValidationCreateRequest|ValidationConfirmRequest,allowInitialWrite:boolean,signal:AbortSignal,executionId?:string){
   identity(request);if(!validID(actor)||!validID(brand)||executionId!==undefined&&!validID(executionId))throw mismatch();
   const confirming=executionId!==undefined,type=confirming?'platform-validation.task.confirm':'platform-validation.task.create';
@@ -73,11 +78,13 @@ async function submit(actor:string,brand:string,request:ValidationCreateRequest|
   }else if(!isValidationCreateRequest(request))throw new ApiError(422,'VALIDATION_ERROR');
   let receipt:OperationReceipt|undefined;
   try{receipt=await getOperation(actor,request.operationId,signal);}catch(error){
+    if(allowInitialWrite && signal.aborted)throw new ValidationLookupInterrupted();
     if(!(error instanceof ApiError)||error.status!==404)throw error;
     if(!allowInitialWrite)throw unknown();
   }
   if(!receipt){
-    signal.throwIfAborted();
+    if(!allowInitialWrite)throw unknown();
+    if(signal.aborted)throw new ValidationLookupInterrupted();
     try{await coreRequest(`/me/platform-validation/tasks${confirming?'/'+encodeURIComponent(executionId!)+'/confirmation':''}`,{
       method:'POST',body:request.body,operationId:request.operationId,idempotencyKey:request.idempotencyKey,signal});
     }catch(error){

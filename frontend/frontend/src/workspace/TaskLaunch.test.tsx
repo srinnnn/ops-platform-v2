@@ -1,9 +1,8 @@
 import React from 'react';
-import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, useLocation, useSearchParams} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ApiError, coreAll, coreRequest} from '../api/core';
-import {bioreApp, bioreBrand} from '../api/p4';
 import TaskLaunch, {ApplicationWorkbench, TaskLaunchModal} from './TaskLaunch';
 
 vi.mock('../api/core', async original => ({...await original<typeof import('../api/core')>(), coreAll:vi.fn(), coreRequest:vi.fn()}));
@@ -12,25 +11,25 @@ afterEach(() => {cleanup(); vi.resetAllMocks();});
 
 const daily={application_id:'daily',module_id:'P1',name:'日报采集',actions:['view','execute'],active:true,revision:1};
 const audit={...daily,application_id:'audit',name:'日报核验',actions:['view']};
-const biore={...daily,application_id:bioreApp,name:'碧柔复查',module_id:'P4',actions:['view','execute','file.upload']};
+const review={...daily,application_id:'sample-review',name:'示例复查',module_id:'P4',actions:['view','execute','file.upload']};
 const template={can_use:true,template_id:'company-1',scope:'company',brand_id:'alpha',module_id:'P1',application_id:'daily',
   name:'共享日报',description:'核对当天收集范围',archived:false,revision:1};
 const entry={brand_id:'alpha',module_id:'P1',application_id:'daily',entry:'',reason:'NOT_RELEASED'};
 
 it('同一品牌的 P1 能列出不同应用，授权与模块范围保持独立', () => {
-  render(<MemoryRouter><ApplicationWorkbench brand="alpha" module="P1" apps={[daily,audit,biore]}/></MemoryRouter>);
+  render(<MemoryRouter><ApplicationWorkbench brand="alpha" module="P1" apps={[daily,audit,review]}/></MemoryRouter>);
   expect(screen.getByRole('link',{name:'为日报采集创建任务'}).getAttribute('href')).toBe('/workspace/create?brand_id=alpha&module=P1&application_id=daily');
   expect(screen.getByText('日报核验')).toBeTruthy();
   expect(screen.queryByRole('link',{name:'为日报核验创建任务'})).toBeNull();
-  expect(screen.queryByText('碧柔复查')).toBeNull();
+  expect(screen.queryByText('示例复查')).toBeNull();
 });
 
 it('任务按工作台选应用，基础版只查询状态', async () => {
   vi.mocked(coreRequest).mockResolvedValue({brand_id:'alpha',module_id:'P1',application_id:'daily',entry:'',reason:'NOT_RELEASED'});
-  render(<MemoryRouter initialEntries={['/workspace/create?brand_id=alpha']}><TaskLaunch brand="alpha" apps={[daily,audit,biore]}/></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/workspace/create?brand_id=alpha']}><TaskLaunch brand="alpha" apps={[daily,audit,review]}/></MemoryRouter>);
   fireEvent.change(screen.getByRole('combobox',{name:'业务工作台'}),{target:{value:'P1'}});
   expect(screen.getByRole('option',{name:'日报核验'})).toBeTruthy();
-  expect(screen.queryByRole('option',{name:'碧柔复查'})).toBeNull();
+  expect(screen.queryByRole('option',{name:'示例复查'})).toBeNull();
   fireEvent.change(screen.getByRole('combobox',{name:'应用'}),{target:{value:'daily'}});
   expect(await screen.findByText('该应用暂未开放任务执行。')).toBeTruthy();
   expect(coreRequest).toHaveBeenCalledTimes(1);
@@ -42,11 +41,11 @@ it('任务按工作台选应用，基础版只查询状态', async () => {
 
 it.each([
   {brand_id:'foreign', entry:'', reason:'NOT_RELEASED'},
-  {brand_id:bioreBrand, entry:bioreApp, reason:'AVAILABLE'},
+  {brand_id:'alpha', entry:'SPECIAL_REVIEW', reason:'AVAILABLE'},
 ])('基础平台拒绝不匹配或意外开放的业务入口：%j', async (response) => {
-  vi.mocked(coreRequest).mockResolvedValue({...response,module_id:'P4',application_id:bioreApp});
-  render(<MemoryRouter initialEntries={[`/workspace/create?brand_id=${bioreBrand}&module=P4&application_id=${bioreApp}&task_entry=biore`]}>
-    <TaskLaunch brand={bioreBrand} apps={[biore]}/>
+  vi.mocked(coreRequest).mockResolvedValue({...response,module_id:'P4',application_id:review.application_id});
+  render(<MemoryRouter initialEntries={['/workspace/create?brand_id=alpha&module=P4&application_id=sample-review']}>
+    <TaskLaunch brand="alpha" apps={[review]}/>
   </MemoryRouter>);
   expect((await screen.findByRole('alert')).textContent).toContain('暂时无法核对应用状态');
   expect(screen.queryByRole('button',{name:'打开任务表单'})).toBeNull();
@@ -77,8 +76,8 @@ it('个人和公司模板按当前应用读取与预选，换应用丢弃模板�
 });
 
 it.each([
-  {brand_id:'foreign'}, {application_id:'audit'}, {archived:true},
-])('拒绝错范围或已归档的模板应答 %j',async(overrides)=>{
+  {brand_id:'foreign'}, {application_id:'audit'}, {archived:true}, {preset:null}, {preset:{sheet:'示例'}},
+])('拒绝错范围、已归档或包含专用预设的模板应答 %j',async(overrides)=>{
   vi.mocked(coreRequest).mockResolvedValue(entry);
   vi.mocked(coreAll).mockResolvedValueOnce([{...template,...overrides}]);
   render(<MemoryRouter initialEntries={['/workspace/create?brand_id=alpha&module=P1&application_id=daily&template_id=company-1']}>
@@ -186,30 +185,9 @@ describe('创建任务弹窗', () => {
   });
 });
 
-it('Rituals 重新核对同一账号授权时保留草稿，授权撤销后移除草稿',async()=>{
-  const brand='6fda585d42e1e842fcdc26a34888c3be';
-  const application_id='rituals-price-audit';
-  const app={...biore,application_id,name:'新品核价'};
-  const brands=[{brand_id:brand,name:'Rituals',status:'ACTIVE',access_epoch:1,revision:1}];
-  const route='/workspace/create?brand_id='+brand+'&module=P4&application_id='+application_id;
-  const response={brand_id:brand,module_id:'P4',application_id,entry:'RITUALS_REVIEW',reason:'AVAILABLE'};
-  vi.mocked(coreRequest).mockResolvedValue(response);
-  const page=(loading:boolean)=><MemoryRouter initialEntries={[route]}><TaskLaunch brand={brand} employee="operator"
-    apps={loading?[]:[app]} directory={{brands,loading,accessSnapshot:{}}}/></MemoryRouter>;
-  vi.stubGlobal('fetch',vi.fn(async(path:string)=>Response.json({items:path.includes('pilot-shops')?
-    [{shop_id:'sit-rituals-review',label:'合成店铺'}]:[]})));
-  try{
-    const view=render(page(false));
-    const upload=await screen.findByLabelText('选择本期PDF');
-    view.rerender(page(true));
-    expect(screen.getByText(/已填写的内容会保留/)).toBeTruthy();
-    expect(upload.closest('[inert]')).toBeTruthy();
-    view.rerender(page(false));
-    await waitFor(()=>expect(upload.closest('[inert]')).toBeNull());
-    expect(screen.getByLabelText('选择本期PDF')).toBe(upload);
-    vi.mocked(coreRequest).mockRejectedValue(new ApiError(403,'PERMISSION_DENIED'));
-    view.rerender(page(false));
-    await waitFor(()=>expect(upload.isConnected).toBe(false));
-    expect(screen.queryByLabelText('选择本期PDF')).toBeNull();
-  }finally{vi.unstubAllGlobals();}
+it('带旧促销配置的应用只能查看，不回退到通用任务创建入口', () => {
+  const archived={...daily,promotion_platform:true};
+  render(<MemoryRouter><ApplicationWorkbench brand="alpha" module="P1" apps={[archived]}/></MemoryRouter>);
+  expect(screen.getByText('仅可查看')).toBeTruthy();
+  expect(screen.queryByRole('link')).toBeNull();
 });

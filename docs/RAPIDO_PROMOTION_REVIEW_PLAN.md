@@ -64,7 +64,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 2. 采集器核对商家主体及唯一记录，在原页面内同源读详情、按需查已选商品、再次读详情。快照通过启动时的私有管道送入本机进程。页面不能上传或替换快照。重开 P4 仍用当前确认版本核对同一份快照，不会重新请求商家。
 3. 启动函数在原页完成一次性授权，返回汇总 `observation`、进程号 `pid` 和端口 `port`。仅在该 Ego 浏览器会话中打开 `http://127.0.0.1:<port>/workspace/workbench-p3` 或 `/workspace/workbench-p4`，选择 RAPIDO。退出登录后原授权失效。
 
-详见 [P3 文件与版本契约](../functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](../frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](../.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](../.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
+详见 [P3 文件与版本契约](../functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](../.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](../.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
 
 <a id="observation"></a>
 ### 独立只读报告
@@ -72,7 +72,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 1. 由获授权的本机操作人员在 Ego 专用任务页进入指定商家的常规促销活动列表。调用 [`reviewPromotion(p, scope)`](../functions/p4/tools/rapido/promotion/review.mjs)，其中 `p` 为该页，`scope` 为独立核定的活动编号、名称、类型和起止时间（`rule_id`、`name`、`kind`、`starts_at`、`ends_at`）。五项摘要须与[本场登记](../functions/p4/tools/rapido/promotion/activities.json)一致，且当前列表只匹配一条指定记录。
 2. [采集器](../functions/p4/tools/rapido/promotion/readonly.mjs)在商家页面内同源读取详情，按原样取得的已选编号查询商品，再读一次详情。只查已选商品，不改变表单，不预检、导出或提交配置。登录信息留在浏览器。请求超出指定范围、详情前后变化或商品证据不完整时停止，不出具报告。
 3. 本机 [P4](../functions/p4/rapido_readonly.py) 核对设置和商品，操作人员仅将返回的汇总、内容摘要和脱敏请求记录用 `fs.writeFile` 的 `flag: 'wx'` 写入仓库外的受控新文件。不得存储原网页、会话或商品明细。核验文件并记录其 SHA-256。
-4. 沿用上文的前端构建步骤，在独立终端将 `WORKSTATION_RAPIDO_OBSERVATION` 指向该文件的绝对路径，`WORKSTATION_RAPIDO_OBSERVATION_SHA256` 设为上述小写摘要，`PORTAL_FIXTURE_BASE_PORT=21871`。在仓库根目录运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。不设置 `WORKSTATION_RAPIDO_CORE_FIXTURE` 或 `WORKSTATION_RAPIDO_STANDARD_DIR`，不加 `--ensure`。仅本机员工入口可[查看报告](../frontend/docs/API_CONTRACT.md#rapido-observation)，工作台不连接商家。
+4. 沿用上文的前端构建步骤，在独立终端将 `WORKSTATION_RAPIDO_OBSERVATION` 指向该文件的绝对路径，`WORKSTATION_RAPIDO_OBSERVATION_SHA256` 设为上述小写摘要，`PORTAL_FIXTURE_BASE_PORT=21871`。在仓库根目录运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。不设置 `WORKSTATION_RAPIDO_CORE_FIXTURE` 或 `WORKSTATION_RAPIDO_STANDARD_DIR`，不加 `--ensure`。仅本机员工入口可[查看报告](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-observation)，工作台不连接商家。
 
 ### 已核实的页面与接口
 
@@ -114,7 +114,7 @@ P3 校验全部输入，按统一格式生成标准内容、版本和 `standard_
 
 ### 三、按已确认标准复查
 
-[本机文件比对](#standard-workbench)自动使用适用的最新确认版。[本地模拟](../frontend/frontend/src/workspace/RapidoPromotionReview.tsx)支持按版本核对。[独立只读报告](../frontend/frontend/src/workspace/RapidoObservation.tsx)将 SOP 常规设置与实读值逐项对照，排除项尚未单独核验。不能用模拟版本或 SOP 示例判断实店漏配、错配。正式接入时须复核本人权限、品牌、店铺、活动身份、批准状态和内容摘要，拒绝草稿、跨店引用、被替换的内容和仅凭同名匹配的活动。固定版本后再独立读取商家实际配置，禁止用实采值反填标准。
+[本机文件比对](#standard-workbench)自动使用适用的最新确认版。[本地模拟](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/RapidoPromotionReview.tsx)支持按版本核对。[独立只读报告](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/RapidoObservation.tsx)将 SOP 常规设置与实读值逐项对照，排除项尚未单独核验。不能用模拟版本或 SOP 示例判断实店漏配、错配。正式接入时须复核本人权限、品牌、店铺、活动身份、批准状态和内容摘要，拒绝草稿、跨店引用、被替换的内容和仅凭同名匹配的活动。固定版本后再独立读取商家实际配置，禁止用实采值反填标准。
 
 [中台 P4](../functions/docs/API_CONTRACT.md#rapido-platform)按本人和场次创建读取任务，固定取数时的最新确认版本。插件在已登录的商家列表页核实主体并只读采集，登录信息保留在浏览器。服务端核对活动编号、名称和类型，按独立标准重算差异。取数期间确认了新版时拒收过期结果。促销读取无需登记设备。优惠券立即任务仍需指定本人设备、逐单授权和人工复核。
 

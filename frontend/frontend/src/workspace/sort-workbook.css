@@ -1,5 +1,0 @@
-.sort-workbook .sort-map-fields,.sort-workbook .daily-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.8rem 1.2rem}
-.sort-workbook label{display:grid;gap:.4rem}
-.sort-workbook .sort-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin:1rem 0}
-.sort-workbook details{padding:.65rem 0}
-.sort-workbook p,.sort-workbook li{overflow-wrap:anywhere}

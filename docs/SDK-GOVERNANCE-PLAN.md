@@ -193,10 +193,10 @@
 | --- | --- |
 | [架构说明](PLATFORM.md)、[基础边界](../governance/zh-CN/foundation-boundary.md)、[管理中心清单](ADMIN-COVERAGE.md) | 逐项核实历史路径与在用能力。后续正式变更同步更新架构、规则索引和接口契约，防止把旧客户端入口写入新流程 |
 | [品牌目录](../backend/internal/core/management.go)、[应用开通查询](../backend/internal/core/management_read.go) | 用作生成环境清单的起点。目录、开通、实际运行及业务验收分开记录 |
-| [前端品牌登记](../frontend/frontend/src/workspace/reviewEnrollment.ts)、[Core 复查范围](../backend/internal/core/released_review.go)、[P4 接入入口](../functions/p4/pilot.py) | 仍有多处固定品牌判断。先列出真实依赖和消费者，按审批逐项迁移 |
+| [前端品牌登记](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/reviewEnrollment.ts)、[Core 复查范围](../backend/internal/core/released_review.go)、[P4 接入入口](../functions/p4/pilot.py) | 仍有多处固定品牌判断。先列出真实依赖和消费者，按审批逐项迁移 |
 | [现有工作流](../.github/workflows/migration.yml)、[边界检查](../scripts/check_boundaries.py) | 自动推送及合并请求检查目前针对 `main`，现有检查覆盖构建目录和跨域导入，不能证明同一业务域内部已实现品牌隔离 |
 | [专项验收说明](../governance/afhco-acceptance/README.md)、[验收程序](../scripts/check_acceptance.py)、[基准检查器](../scripts/acceptance_ci.py) | 复用冻结用例、关联原始证据和从基准取检查器的思路。AF/HCO 旧专项仍为可选参考，不能直接充当全平台放行条件 |
-| [AF/HCO 共用结果组件](../frontend/frontend/src/workspace/AnfJobHistory.tsx)、[复查范围](../functions/p4/pilot.py)、[复查明细展示](../frontend/frontend/src/workspace/ReviewResultDetail.tsx) | 共用 `p4-anf-hco-review` 应用，分别保留 `ANF` 和 `HCO` 的店铺绑定。核实明细完整性，防止把截断的摘要当作全量结果 |
+| [AF/HCO 共用结果组件](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/AnfJobHistory.tsx)、[复查范围](../functions/p4/pilot.py)、[复查明细展示](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/ReviewResultDetail.tsx) | 共用 `p4-anf-hco-review` 应用，分别保留 `ANF` 和 `HCO` 的店铺绑定。核实明细完整性，防止把截断的摘要当作全量结果 |
 
 ### AF/HCO 历史分支线索
 

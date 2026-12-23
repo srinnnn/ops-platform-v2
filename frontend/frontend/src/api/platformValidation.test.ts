@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {ApiError,coreRequest} from './core';
 import {confirmOperation,getOperation} from './operations';
-import {createValidationTask,confirmValidationTask,readValidationTask,type ValidationCreateRequest} from './platformValidation';
+import {ValidationLookupInterrupted,createValidationTask,confirmValidationTask,readValidationTask,type ValidationCreateRequest} from './platformValidation';
 vi.mock('./core',async load=>({...await load<typeof import('./core')>(),coreRequest:vi.fn()}));
 vi.mock('./operations',()=>({getOperation:vi.fn(),confirmOperation:vi.fn(),operationReceiptsChanged:'receipt-change'}));
 afterEach(()=>vi.resetAllMocks());
@@ -87,4 +87,20 @@ it('rejects unknown request fields and invalid object paths without a request',a
  await expect(createValidationTask('owner','brand-1',{...request,body:{...request.body,brand_id:'other'}} as never,true,signal())).rejects.toThrow();
  await expect(readValidationTask('owner','brand-1','../escape',signal())).rejects.toThrow();
  expect(coreRequest).not.toHaveBeenCalled();expect(getOperation).not.toHaveBeenCalled();
+});
+
+it.each([true,false])('仅首次写入前查询被中止时可以证明未提交，首次=%s',async first=>{
+ const controller=new AbortController();
+ vi.mocked(getOperation).mockImplementationOnce(async()=>{controller.abort();throw controller.signal.reason;});
+ const result=createValidationTask('owner','brand-1',request,first,controller.signal);
+ if(first)await expect(result).rejects.toBeInstanceOf(ValidationLookupInterrupted);
+ else await expect(result).rejects.not.toBeInstanceOf(ValidationLookupInterrupted);
+ expect(coreRequest).not.toHaveBeenCalled();
+});
+it('写入开始后中止仍是待核对结果，不能当成未发送',async()=>{
+ const controller=new AbortController();
+ vi.mocked(getOperation).mockRejectedValueOnce(missing());
+ vi.mocked(coreRequest).mockImplementationOnce(async()=>{controller.abort();throw controller.signal.reason;});
+ await expect(createValidationTask('owner','brand-1',request,true,controller.signal)).rejects.not.toBeInstanceOf(ValidationLookupInterrupted);
+ expect(coreRequest).toHaveBeenCalledTimes(1);
 });

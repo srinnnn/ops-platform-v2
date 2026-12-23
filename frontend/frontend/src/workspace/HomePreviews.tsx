@@ -1,11 +1,12 @@
+import {scopedTasks} from './dispatchScope';
 import {taskTitle} from '../api/platformTasks';
-import React,{useEffect,useState} from 'react';
+import React,{useState} from 'react';
 import {Link} from 'react-router-dom';
 import {coreList,coreRequest} from '../api/core';
 import {dispatchLabel,type DispatchPage,type DispatchRow} from '../api/platformTasks';
 import {brandName,type Application,type Brand} from './catalog';
 import {taskCreationPath,workbenches} from './TaskLaunch';
-import {workflowTemplateEndpoint,type WorkflowTemplate} from './workflowTemplate';
+import {isPlainTemplate,workflowTemplateEndpoint,type WorkflowTemplate} from './workflowTemplate';
 import './home-previews.css';
 
 type Preview<T>={items:T[]}|{error:true};
@@ -17,7 +18,7 @@ function List<T>({source,empty,render}:{source?:Preview<T>;empty:string;render:(
 }
 export default function HomePreviews({brand,brands,apps}:{brand:string;brands:Brand[];apps:Application[]}){
   const [data,setData]=useState<Previews>({});
-  useEffect(()=>{
+  React.useLayoutEffect(()=>{
     setData({});
     const controller=new AbortController();
     const q=new URLSearchParams();
@@ -34,8 +35,7 @@ export default function HomePreviews({brand,brands,apps}:{brand:string;brands:Br
       params.set('status',status);
       params.set('view','tasks');
       const page=await coreRequest<DispatchPage>('/me/platform-tasks?'+params,{signal:controller.signal});
-      if(page.source!=='core_executions'||!Array.isArray(page.items))throw Error();
-      return page.items;
+      return scopedTasks(page,brand,brands,apps);
     }
     load('templates',coreList<WorkflowTemplate>(workflowTemplateEndpoint+(q.size?'?'+q:''),controller.signal)
       .then(page=>page.items.filter(item=>!item.archived)));
@@ -43,7 +43,7 @@ export default function HomePreviews({brand,brands,apps}:{brand:string;brands:Br
     load('attention',Promise.all([dispatches('waiting'),dispatches('unknown')])
       .then(groups=>groups.flat().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))));
     return ()=>controller.abort();
-  },[brand,apps]);
+  },[brand,brands,apps]);
   const suffix=brand?'?'+new URLSearchParams({brand_id:brand}):'';
   function ownerName(id:string){
     const owner=brands.find(b=>b.brand_id===id);
@@ -55,9 +55,10 @@ export default function HomePreviews({brand,brands,apps}:{brand:string;brands:Br
   return <div className="dw-home-previews">
     <section aria-label="常用工作流"><header><h2>常用工作流</h2><Link to={'/workspace/templates'+suffix}>查看全部 →</Link></header>
       <List source={data.templates} empty="当前范围没有工作流模板。" render={t=>{
-        const canUse=t.can_use===true && workbenches.some(b=>b.module===t.module_id) && (brand
-          ?apps.some(a=>a.active && a.application_id===t.application_id && a.module_id===t.module_id && a.actions.includes('execute'))
-          :brands.some(b=>b.brand_id===t.brand_id && b.status==='ACTIVE'));
+        if ((brand && t.brand_id!==brand) || !brands.some(b=>b.brand_id===t.brand_id && b.status==='ACTIVE')) return null;
+        const canUse=isPlainTemplate(t) && t.can_use===true && workbenches.some(b=>b.module===t.module_id) &&
+          (!brand || apps.some(a=>a.active && a.application_id===t.application_id && a.module_id===t.module_id &&
+            a.actions.includes('view') && a.actions.includes('execute')));
         return <div className="workflow-row" key={t.template_id}><span className="workflow-icon">{t.module_id}</span>
           <div><strong className="workflow-name">{t.name}</strong><small className="workflow-meta">{ownerName(t.brand_id)} · {t.module_id} · {t.description}</small></div>
           <span className={t.scope==='company'?'scope public':'scope'}>{t.scope==='company'?'公司公共模板':'个人模板'}</span>

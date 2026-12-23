@@ -1,8 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {AnimatePresence,motion,useReducedMotion} from 'motion/react';
 import {downloadCatalog} from '../downloads/catalog.js';
-import BioreToolkit, {AnfHcoToolkit,BapeToolkit,isAnfHcoToolkitBrand} from '../downloads/BioreToolkit';
-import {bioreBrand} from '../api/p4';
 import BrandDiscovery from '../downloads/BrandDiscovery.jsx';
 import {apiFetch, API} from '../api/http.js';
 import WorkspaceHeading from '../ui/WorkspaceHeading.jsx';
@@ -139,8 +137,6 @@ export default function DownloadsPage({initialCatalog=downloadCatalog, available
   const availableCount=catalog.reduce((n,b)=>n+b.tools.filter(t=>t.latest).length,0);
   const visible=selected ? catalog.filter(b=>b.code===selected) : catalog;
   const activeBrand=selected ? visible[0] : null;
-  const bapeBrand=activeBrand?.name.trim().toUpperCase()==='BAPE' ? activeBrand : null;
-  const anfHcoBrand=activeBrand && isAnfHcoToolkitBrand(activeBrand.code) ? activeBrand : null;
   const selectBrand=code=>{setSelected(code);setView(code ? 'brand' : view==='all' ? 'all' : 'discover');};
   const discover=()=>{setSelected('');setView('discover');};
   const showAll=()=>{setSelected('');setView('all');};
@@ -168,11 +164,8 @@ export default function DownloadsPage({initialCatalog=downloadCatalog, available
     {view==='discover' && !pending && !failure && (catalog.length ? <BrandDiscovery catalog={catalog} onSelect={selectBrand} compact={spaceTheme}/> : <p role="status">暂无可展示的品牌。</p>)}
     {view==='brand' && activeBrand && <section className="download-brand-intro" aria-label="品牌工具详情">
       {hasBrandArtwork(activeBrand.code,activeBrand.name) && <div className="download-detail-logo"><BrandLogo code={activeBrand.code} name={activeBrand.name} label={`${activeBrand.name} 品牌 Logo`}/></div>}
-      <div><h3>{activeBrand.name}</h3><p>{spaceTheme && (activeBrand.code===bioreBrand || bapeBrand || anfHcoBrand) ? '查看本品牌已发布的工具和安装指引。' : activeBrand.tools.some(tool=>tool.latest) ? '可查看已发布的工具版本。' : '该品牌暂无可下载的工具包。'}</p></div>
+      <div><h3>{activeBrand.name}</h3><p>{activeBrand.tools.some(tool=>tool.latest) ? '可查看已发布的工具版本。' : '该品牌暂无可下载的工具包。'}</p></div>
     </section>}
-    {spaceTheme && !pending && !failure && view!=='discover' && visible.some(brand=>brand.code===bioreBrand) && <BioreToolkit brandId={bioreBrand}/>}
-    {spaceTheme && !pending && !failure && view==='brand' && bapeBrand && <BapeToolkit key={bapeBrand.code} brandId={bapeBrand.code} applicationId={selected === initialBrand ? new URLSearchParams(window.location.search).get('application_id') : null}/>}
-    {spaceTheme && !pending && !failure && view==='brand' && anfHcoBrand && <AnfHcoToolkit key={anfHcoBrand.code} brandId={anfHcoBrand.code}/>}
     {view!=='discover' && (available || visible.some(brand=>brand.tools.some(tool=>tool.latest))) && <>
       <div className="download-list-heading"><h3>{selected ? '品牌工具包' : '全部工具'}</h3></div>
       <div className="download-card-grid">{visible.filter(brand=>available || brand.tools.some(tool=>tool.latest)).map(brand=>

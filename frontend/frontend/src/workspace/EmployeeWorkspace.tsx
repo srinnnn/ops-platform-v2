@@ -11,11 +11,10 @@ import BrandSelect from '../ui/BrandSelect';
 import EmployeeFeedback from './EmployeeFeedback';
 import HomePreviews from './HomePreviews';
 import ResumeWork from './ResumeWork';
-import PlatformDispatches, {reviewBrandFor} from './PlatformDispatches';
+import PlatformDispatches from './PlatformDispatches';
 import WorkflowTemplates, {WorkflowTemplatesHeading} from './WorkflowTemplates';
-import {ApplicationWorkbench, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
+import {ApplicationWorkbench, canExecuteTask, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
 import './employee-workspace.css';
-import {isRapidoPromotion, type PromotionBuffer} from './rapidoPromotionApi';
 
 const tools = [
   {id:'templates', label:'我的工作流', icon:'package', description:'查看与管理工作流模板'},
@@ -28,8 +27,8 @@ const quickActions = [
   {...createAction,description:'立即执行或定时执行'},
   {id:'templates',label:'从模板创建',icon:'package',description:'复用已保存配置'},
 ];
-type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; unavailableReports?:string[]; message?:string; retryable?:boolean;
-  authorizationRevision?:number; promotion?:{scope:string;buffer:PromotionBuffer}};
+type Access = {scope:string; brand?:Brand; apps:Application[]; workbenchBrands?:WorkbenchBrand[]; message?:string; retryable?:boolean;
+  authorizationRevision?:number};
 
 async function readAppAccess(user:CoreEmployee, brandId:string, signal:AbortSignal) {
   const grants=await readBrandAccess(user.employee_id,brandId,user.is_superadmin,signal);
@@ -42,7 +41,7 @@ async function readVisibleApps(user:CoreEmployee, brandId:string, signal:AbortSi
   return (await readAppAccess(user,brandId,signal)).apps;
 }
 
-async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:string, signal:AbortSignal, unavailableReports?:string[]) {
+async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:string, signal:AbortSignal) {
   const groups:WorkbenchBrand[]=[];
   for(let offset=0;offset<brands.length && !signal.aborted;offset+=4){
     const batch=await Promise.all(brands.slice(offset,offset+4).map(async brand=>{
@@ -51,10 +50,7 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
         return apps.length?{brand,apps}:null;
       }catch(error){
         if(error instanceof ApiError && [403,404].includes(error.status)) return null;
-        if(!unavailableReports || signal.aborted || error instanceof ScopeMismatch ||
-          (error instanceof ApiError && error.status===401))throw error;
-        unavailableReports.push(brandName(brand));
-        return null;
+        throw error;
       }
     }));
     groups.push(...batch.filter(group=>group!==null));
@@ -62,11 +58,10 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
   return groups;
 }
 
-function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string, overview=false, onChecking?:(checking:boolean)=>void) {
+function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string, onChecking?:(checking:boolean)=>void) {
   const recovery=useContext(MaintenanceContext);
   const [brands,setBrands]=useState<Brand[]>([]);
   const [access,setAccess]=useState<Access|null>(null);
-  const promotion=React.useRef<Access['promotion']>(undefined);
   const [revision,setRevision]=useState(0);
   const [readVersion,setReadVersion]=useState(0);
   useEffect(()=>{
@@ -90,13 +85,10 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
         if(signal.aborted)return false;
         const brand=directory.find(b=>b.brand_id===brandId);
         if(!brand){
-          if(!brandId && (workbenchModule || overview)){
-            const unavailableReports=overview?[] as string[]:undefined;
-            const workbenchBrands=await readWorkbenchBrands(user,
-              overview?directory.filter(item=>reviewBrandFor(item.brand_id)):directory,
-              workbenchModule ?? 'P4',signal,unavailableReports);
+          if(!brandId && workbenchModule){
+            const workbenchBrands=await readWorkbenchBrands(user,directory,workbenchModule,signal);
             if(signal.aborted)return false;
-            next={scope:brandId,apps:[],workbenchBrands,unavailableReports};
+            next={scope:brandId,apps:[],workbenchBrands};
           }else{
             next={scope:brandId,apps:[],message:brandId?'该品牌不存在或当前账号无权访问。':undefined};
           }
@@ -118,18 +110,6 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
       // Stage results during recovery until the session has been rechecked.
       const apply=()=>{
         if(signal.aborted)return;
-        // Station already isolates employee, revision and brand. Keep inputs across suspension only
-        // if the freshly checked grant and application still describe the same workbench.
-        if(workbenchModule==='P3'){
-          const app=next.apps.find(item=>isRapidoPromotion(brandId,item));
-          if(!app || ((app.promotion_live||app.promotion_platform) && !app.actions.includes('execute')))promotion.current=undefined;
-          else {
-            const scope=JSON.stringify([next.brand?.access_epoch,next.authorizationRevision,app.revision,
-              app.promotion_live,app.promotion_standard,app.promotion_simulation,app.promotion_platform,app.actions.includes('execute')]);
-            if(promotion.current?.scope!==scope)promotion.current={scope,buffer:{}};
-            next.promotion=promotion.current;
-          }
-        }
         setBrands(directory);
         setAccess(next);
         onChecking?.(false);
@@ -147,7 +127,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
     window.addEventListener('pagehide',suspend);
     window.addEventListener('pageshow',restore);
     return ()=>{recovery?.checks.delete(load);cancel();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('pageshow',restore);};
-  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,overview,revision,recovery,onChecking]);
+  },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision,recovery,onChecking]);
   return {brands,readVersion,access:access?.scope===brandId?access:null,retry:()=>{setAccess(null);setRevision(n=>n+1);}};
 }
 
@@ -159,7 +139,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   const navigate=useNavigate();
   const workbench=workbenches.find(item=>item.id===section);
   const overview=section==='history'||section==='home';
-  const {brands,access,retry,readVersion}=useWorkspace(user,brandId,workbench?.module,overview);
+  const {brands,access,retry,readVersion}=useWorkspace(user,brandId,workbench?.module);
   const readTemplateApps=useCallback((id:string,signal:AbortSignal)=>readVisibleApps(user,id,signal),[user.employee_id,user.revision,user.is_superadmin]);
   const scoped=(path:string)=>brandId?path+'?'+new URLSearchParams({brand_id:brandId}):path;
   const tool=[createAction,...tools].find(item=>item.id===section);
@@ -172,6 +152,10 @@ function Station({user,section,brandId,children,title,taskDialog}:{
     {label:'效率工具',links:workspaceTools.map(item=>({path:scoped('/workspace/'+item.id),label:item.label,icon:item.icon}))},
   ];
   const selected=access?.brand;
+  const readOnly=workbench && selected && !access?.message &&
+    !access?.apps.some(app=>app.module_id===workbench.module && canExecuteTask(app));
+  const noApps=Boolean(brandId && access && !access.message && !access.apps.length);
+  const canReadTasks=Boolean(access && !access.message && !noApps);
   const receipts=operationReceiptsEnabled();
   return <DigitalWorkspaceShell kind="employee" user={user} current={current} groups={groups} toolsLabel="帮助"
     extraLinks={[{path:'/downloads',label:'Chrome 插件'},{path:scoped('/workspace/feedback'),label:'使用反馈'},...(receipts?[{path:'/operations',label:'我的操作'}]:[])]}
@@ -191,8 +175,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
         meta={workbench ? <Link className="dw-button dw-workbench-create" to={taskCreationPath(brandId, workbench.module)}
           state={{returnSection:section,returnBrandId:brandId}}><span aria-hidden="true">＋</span> {workbench.createLabel}</Link> : section==='home'?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date()):section==='execution-plans'?<Link className="dw-button primary" to={scoped('/workspace/'+createAction.id)}
           state={{returnSection:section,returnBrandId:brandId}}>＋ 安排任务</Link>:undefined}
-        subtitle={workbench ? <>{workbench.description} 当前品牌：<strong>{selected ? brandName(selected) : brandId ? '当前品牌' : '全部品牌'}</strong></> : section==='home'?'快速安排任务，系统自动执行；需要你判断时，再提醒你介入。':section==='execution-plans'?'查看定时任务、下次执行时间和提醒对象。':section==='history'?'查看自动执行结果、人工介入、重试和最终业务回执。':selected?'当前品牌为'+brandName(selected):undefined}/>}
-      {!!access?.unavailableReports?.length && <p role="status">{access.unavailableReports.join('、')} 的复查报告暂时无法读取，系统会自动重试。</p>}
+        subtitle={workbench ? <>{readOnly ? `当前品牌没有可创建任务的应用。点“${workbench.createLabel}”可切换品牌。` : workbench.description} 当前品牌：<strong>{selected ? brandName(selected) : brandId ? '当前品牌' : '全部品牌'}</strong></> : section==='home'?'快速安排任务，系统自动执行；需要你判断时，再提醒你介入。':section==='execution-plans'?'查看定时任务、下次执行时间和提醒对象。':section==='history'?'查看自动执行结果、人工介入、重试和最终业务回执。':selected?'当前品牌为'+brandName(selected):undefined}/>}
       {access?.message && <p role="alert">{access.message} <button className="dw-button" onClick={retry}>刷新权限</button></p>}
       {section==='home' && <><header className="dw-home-section-heading"><h2>快速操作</h2><span>常用操作，一步开始</span></header><div className="dw-quickbar">{quickActions.map(item=>
         <Link className="dw-quick" key={item.id} to={scoped('/workspace/'+item.id)}
@@ -201,24 +184,22 @@ function Station({user,section,brandId,children,title,taskDialog}:{
         <button type="button" className="dw-quick" aria-label="批量创建" onClick={()=>setShowBatchHint(true)}>
           <span className="dw-quick-icon" aria-hidden="true">▦</span><span><strong>批量创建</strong><small>一次安排多项工作</small></span>
         </button>
-        <ResumeWork brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)}/></div>
+        <ResumeWork brand={brandId} brands={brands} apps={access?.apps??[]} ready={canReadTasks}/></div>
         {showBatchHint && <p role="status">批量创建入口：后续接入 CSV / 货号清单导入与批量校验</p>}</>}
-      {overview && <PlatformDispatches key={brandId} reviewBrands={access?.workbenchBrands} brand={brandId} brands={brands} apps={access?.apps??[]}
-        ready={Boolean(access&&!access.message)} searchable={section==='home'} focusRequest={location.state?.focusTaskSearch?location.key:undefined}/>}
-      {section==='home' && access && !access.message && <HomePreviews key={'previews:' + brandId} brand={brandId} brands={brands} apps={access.apps}/>}
-      {section==='execution-plans' && <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={Boolean(access&&!access.message)} planned/>}
+      {overview && (noApps ? <p>当前范围没有可查看的任务。</p> : <PlatformDispatches key={brandId} brand={brandId} brands={brands} apps={access?.apps??[]}
+        ready={canReadTasks} searchable={section==='home'} focusRequest={location.state?.focusTaskSearch?location.key:undefined}/>)}
+      {section==='home' && access && canReadTasks && <HomePreviews key={'previews:' + brandId} brand={brandId} brands={brands} apps={access.apps}/>}
+      {section==='execution-plans' && (noApps
+        ? <p>当前范围没有可查看的执行计划。</p>
+        : <PlatformDispatches brand={brandId} brands={brands} apps={access?.apps??[]} ready={canReadTasks} planned/>)}
       {workbench && (access && !access.message
-        ? <><ApplicationWorkbench employee={user.employee_id} key={access.promotion?.scope??access.authorizationRevision} brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands} promotionBuffer={access.promotion?.buffer}/>
-          <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}
-            reviewBrands={workbench.module==='P4'?access.workbenchBrands:undefined}/></>
+        ? <><ApplicationWorkbench key={access.authorizationRevision} brand={brandId} module={workbench.module} apps={access.apps} overview={access.workbenchBrands}/>
+          {(!brandId || access.apps.some(app=>app.module_id===workbench.module)) &&
+            <PlatformDispatches key={workbench.module+brandId} moduleId={workbench.module} brand={brandId} brands={brands} apps={access.apps}/>}</>
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='templates' && (access && !access.message
         ? <WorkflowTemplates key={user.employee_id+':'+brandId} readApps={readTemplateApps} brand={brandId} brands={brands} apps={access.apps} admin={user.is_superadmin}
-          employee={user.employee_id} draft={location.state?.workflowDraft} onDraftConsumed={draft=>{
-            if(location.state?.workflowDraft!==draft)return;
-            const {workflowDraft:_,...remaining}=location.state;
-            navigate(location.pathname+location.search+location.hash,{replace:true,state:remaining});
-          }}/>
+          employee={user.employee_id}/>
         : !access && <p role="status">正在核对品牌授权…</p>)}
       {section==='feedback' && <EmployeeFeedback key={user.employee_id} brands={brands} currentBrandId={brandId} directoryError={access?.message} retryDirectory={retry}/>}
     </>}
@@ -229,7 +210,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
   const [refreshing,setRefreshing]=useState(false);
-  const {brands,access,retry}=useWorkspace(user,brandId,undefined,false,setRefreshing);
+  const {brands,access,retry}=useWorkspace(user,brandId,undefined,setRefreshing);
   return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
     loading={!access} refreshing={refreshing} error={access?.message} retryDirectory={access?.retryable?retry:undefined} onClose={onClose}/>;
 }

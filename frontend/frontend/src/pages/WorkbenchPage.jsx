@@ -9,7 +9,7 @@ import HorizontalCarousel from '../ui/HorizontalCarousel.jsx';
 function ProjectCards({ brand }) {
   return brand.applications.length ? <div className="portal-project-list">{brand.applications.map(app =>
     <SpotlightSurface as="a" className="portal-project-card" key={`${brand.code}:${app.id}`} href={app.url} target="_blank" rel="noopener noreferrer" aria-label={`${app.name}，新标签页打开`}>
-      <div className="project-card-top"><div className="portal-project-logo"><BrandLogo code={brand.code} label={`${brand.name} Logo`} /></div><span className="project-service-type"><UiIcon name={app.service_type === 'dam' ? 'image' : 'chart'} />{app.service_type === 'dam' ? '素材服务' : app.service_type === 'weekly' ? '周报服务' : app.service_type === 'biore' ? '日报服务' : '品牌服务'}</span></div>
+      <div className="project-card-top"><div className="portal-project-logo"><BrandLogo code={brand.code} label={`${brand.name} Logo`} /></div><span className="project-service-type"><UiIcon name={app.service_type === 'dam' ? 'image' : 'chart'} />{app.service_type === 'dam' ? '素材服务' : app.service_type === 'weekly' ? '周报服务' : app.service_type === 'daily' ? '日报服务' : '品牌服务'}</span></div>
       <div className="project-card-copy"><b>{app.name.replace(/\s*工作台$/, '')}</b><p>{app.description}</p></div>
       <div className="project-card-footer"><small><i />中台统一登录</small><span>打开工作区 <UiIcon name="arrow" /></span></div>
     </SpotlightSurface>)}

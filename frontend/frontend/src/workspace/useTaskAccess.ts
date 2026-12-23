@@ -1,11 +1,11 @@
 import {useEffect,useState} from 'react';
 import {useAuth} from '../auth/AuthProvider.jsx';
 import {ApiError} from '../api/core';
-import type {DispatchRow} from '../api/platformTasks';
+import {isDispatchModule,type DispatchRow} from '../api/platformTasks';
 import type {Application,Brand} from './catalog';
 import {allowedActions,readBrandAccess,ScopeMismatch} from './brandAccess';
 
-export function useReviewTaskAccess({row,brands,apps}:{row:DispatchRow;brands:Brand[];apps:Application[]}) {
+export function useTaskAccess({row,brands,apps}:{row:DispatchRow;brands:Brand[];apps:Application[]}) {
   const {user}=useAuth(),actor=user?.employee_id??'';
   const brand=brands.find(item=>item.brand_id===row.brand_id);
   // “全部品牌”未加载单个品牌的应用目录，按任务所属品牌核对当前授权。
@@ -20,7 +20,7 @@ export function useReviewTaskAccess({row,brands,apps}:{row:DispatchRow;brands:Br
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
     readBrandAccess(actor,brand.brand_id,admin,signal).then(grants=>{
       signal.throwIfAborted();
-      const item=grants.membershipEffective && grants.apps.find(value=>value.application_id===row.application_id && value.module_id==='P4' && value.active===true);
+      const item=grants.membershipEffective && grants.apps.find(value=>value.application_id===row.application_id && isDispatchModule(value.module_id) && value.active===true);
       setAccess({lookup,brand,app:item?{...item,actions:allowedActions(item,grants.permission)}:undefined});
     }).catch(error=>{
       if(controller.signal.aborted)return;
@@ -29,6 +29,7 @@ export function useReviewTaskAccess({row,brands,apps}:{row:DispatchRow;brands:Br
     });
     return ()=>controller.abort();
   },[lookup,brand,actor,admin,row.application_id]);
-  const app=lookup?checked?.app:apps.find(item=>item.application_id===row.application_id&&item.module_id==='P4');
+  const app=!actor || brand?.status!=='ACTIVE' ? undefined : lookup ? checked?.app :
+    apps.find(item=>item.application_id===row.application_id && isDispatchModule(item.module_id) && item.active===true);
   return {actor,user,brand,app,lookup,checking:!!lookup&&!checked,failed:checked?.failed};
 }

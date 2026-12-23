@@ -94,23 +94,7 @@
 .workspace-main:has(.pilot-workspace) .workspace-feature-heading h1 {
   font-size: clamp(1.65rem, 3cqi, 2.65rem);
 }
-.pilot-form > label, .pilot-form .bape-mapping, .bape-mapping details,
-.bape-mapping .fields > label { min-width: 0; }
-.pilot-workspace .bape-mapping .table-wrap {
-  width: 100%;
-  overflow: auto;
-  max-height: 24rem;
-  border: 1px solid var(--space-line);
-  border-radius: 6px;
-}
-.pilot-workspace .bape-mapping table { width: max-content; min-width: 100%; }
-.pilot-workspace .bape-mapping :is(td, th) { white-space: nowrap; }
-.pilot-workspace .bape-mapping th[scope=row] {
-  position: sticky;
-  left: 0;
-  background: var(--space-panel);
-  border-inline-end: 1px solid var(--space-line);
-}
+.pilot-form > label { min-width: 0; }
 .original-workspace-frame { display:block; border:0; width:100%; min-width:0; min-height:24rem; }
 
 .workspace-main:has(.original-workspace-frame) > .workspace-feature-heading { display: none; }

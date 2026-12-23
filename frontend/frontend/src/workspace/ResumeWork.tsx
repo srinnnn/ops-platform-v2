@@ -1,5 +1,6 @@
+import {scopedTasks} from './dispatchScope';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useLayoutEffect,useRef,useState} from 'react';
 import {coreRequest,ApiError} from '../api/core';
 import {type DispatchPage,type DispatchRow} from '../api/platformTasks';
 import DetailDrawer from '../admin/DetailDrawer';
@@ -12,10 +13,10 @@ export default function ResumeWork({brand,brands,apps,ready}:{
   const [row,setRow]=useState<DispatchRow|null>(null);
   const [message,setMessage]=useState('');
   const pending=useRef<AbortController|null>(null);
-  useEffect(()=>{
-    if(!ready){setTrigger(null);setRow(null);setMessage('');}
+  useLayoutEffect(()=>{
+    close();
     return ()=>pending.current?.abort();
-  },[ready,brand]);
+  },[ready,brand,brands,apps]);
   function close(){
     pending.current?.abort();
     setTrigger(null);
@@ -37,8 +38,7 @@ export default function ResumeWork({brand,brands,apps,ready}:{
         else q.delete('status');
         const page=await coreRequest<DispatchPage>('/me/platform-tasks?'+q,{signal:request.signal});
         if(request.signal.aborted)return;
-        if(page.source!=='core_executions'||!Array.isArray(page.items))throw Error();
-        const latest=page.items[0];
+        const latest=scopedTasks(page,brand,brands,apps)[0];
         if(latest){
           setRow(latest);
           setMessage('');

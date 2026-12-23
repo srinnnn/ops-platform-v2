@@ -30,7 +30,7 @@
 ### 现存依赖怎样迁出
 
 - [Core 授权与派单](../backend/internal/core/released_review.go)里的品牌、应用、店铺映射仍被复查任务依赖。后续由中台核实通用登记和权限校验，品牌维护映射。迁移前须保留旧任务、原始证据、权限拒绝和历史读回。
-- [工作站授权范围](../backend/internal/core/task_workspace_scope.go)、[工作站接入](../frontend/frontend/src/workspace/reviewEnrollment.ts)和 [P4 业务入口](../functions/p4/pilot.py)分别维护固定范围。逐项对照实际开通、授权和处理能力，避免一个入口开放后另一个仍拒绝。
+- [工作站授权范围](../backend/internal/core/task_workspace_scope.go)、[工作站接入](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/reviewEnrollment.ts)和 [P4 业务入口](../functions/p4/pilot.py)分别维护固定范围。逐项对照实际开通、授权和处理能力，避免一个入口开放后另一个仍拒绝。
 - [插件识别商家](../frontend/anf-extension/extension/merchant-context.mjs)与[品牌采集测试](../frontend/anf-extension/test/merchant-context.test.mjs)仍在公共插件目录。先核对每个适配器的消息、来源和可见页面，再拆分归属。当前未完成独立构建和版本组合。
 
 <a id="local"></a>

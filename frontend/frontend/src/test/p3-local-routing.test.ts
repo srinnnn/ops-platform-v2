@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterEach, expect, test, vi } from 'vitest';
 
-const p3Path = '/api/p3/v1/brands/fixture/bape-price-previews?probe=a%2Fb';
+const p3Path = '/api/p3/v1/brands/fixture/sample-price-previews?probe=a%2Fb';
 const configFile = fileURLToPath(new URL('../../vite.config.ts', import.meta.url));
 let portal: ViteDevServer | undefined;
 let listener: Server | undefined;

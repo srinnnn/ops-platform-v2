@@ -6,7 +6,6 @@ import DetailDrawer from './DetailDrawer';
 import BusinessDetailFacts from './BusinessDetailFacts';
 import BusinessExceptions from './BusinessExceptions';
 import BusinessOutcomeTrend from './BusinessOutcomeTrend';
-import ReviewCollections from './ReviewCollections';
 import './business-operations.css';
 
 const domains = {
@@ -32,7 +31,7 @@ function value(number: number | null | undefined) {
   return number == null ? '—' : numbers.format(number);
 }
 
-export default function BusinessOperations({summary,scopeLabel,scope,actorId,detailsDisabled=false}:{summary:DispatchSummaryView; scopeLabel:string; scope?:OutcomeScope; actorId?:string; detailsDisabled?:boolean}) {
+export default function BusinessOperations({summary,scopeLabel,scope,detailsDisabled=false}:{summary:DispatchSummaryView; scopeLabel:string; scope?:OutcomeScope; detailsDisabled?:boolean}) {
   const [selected,setSelected] = useState<Domain|''>('');
   const [detail,setDetail] = useState<{domain:Domain;trigger:HTMLButtonElement}|null>(null);
 
@@ -99,7 +98,6 @@ export default function BusinessOperations({summary,scopeLabel,scope,actorId,det
       </div>
     </section>
     {detail && detailRows && <DetailDrawer closeLabel="关闭派发明细" title={domains[detail.domain].label+'派发明细'} trigger={detail.trigger} onClose={()=>setDetail(null)}>
-      {detail.domain==='P4' && scope && actorId && <ReviewCollections actorId={actorId} brandId={scope.brand} application={summary.application || scope.application} from={scope.from} to={scope.to}/>}
       <BusinessDetailFacts scope={scope && {...scope,application:summary.application || scope.application}} moduleId={detail.domain}/>
       <p className="business-operations-note">同一 Core 汇总快照</p>
       {unclassified>0 && <p className="business-operations-note">另有 {value(unclassified)} 条派发缺少可核验的业务域归属。</p>}

@@ -2,7 +2,7 @@
 
 ## 公共 SDK
 
-[中台浏览器接口](sdk/core/README.md)和[浏览器插件](sdk/plugin/README.md)可以分别离线打包使用。[接入与验证](sdk/README.md)列出包边界和验收方法。工作分支仍有具体业务实现，不能视为已完成主线拆分。
+[中台浏览器接口](sdk/core/README.md)和[浏览器插件](sdk/plugin/README.md)可以分别离线打包使用。[接入与验证](sdk/README.md)列出包边界和验收方法。[公共工作站](frontend/README.md)已从创建、派发、模板和下载入口移出专属页面。整仓仍有具体业务实现，主线拆分尚未完成。
 
 ## 中台治理与验收
 

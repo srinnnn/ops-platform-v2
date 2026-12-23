@@ -1,5 +1,7 @@
 # 管理中心接入清单与开发进度 / Admin coverage and delivery status
 
+**公共工作站候选**　通用工作台保留授权目录、任务、计划和反馈。旧版专项页面不参与当前前端打包，下面的专项记录仅供追溯。真实业务另验。
+
 **当前工作分支**　公共插件 0.2.8 只支持中台连接、登记、心跳和版本核对。[验收范围](../.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md)与[本地接入](../sdk/README.md)列出验证内容。以下版本记录属于历史快照。未向公司环境分发公共插件。
 
 **2026-12-22 RAPIDO 中台源码候选**　[员工插件](../frontend/anf-extension/extension/manifest.json)源码版本 0.2.6。常规促销的确认、读取、领取和回传可查 [Core 审计](../backend/docs/API_CONTRACT.md#rapido-platform)，未纳入通用派发或业务结果统计。优惠券沿用原复查任务，按最新人工修订核对归档和停止回执。未部署，Portal 分发、实店采集及管理中心读回待核实。
@@ -36,7 +38,7 @@ The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are 
 | --- | --- | --- |
 | 高 | [启动批准、轮询](../backend/internal/core/review_starts.go)及[会话批准、兑换](../backend/internal/core/review_sessions.go)四处将 g.TaskID 传给 [audit 的应用参数](../backend/internal/core/core.go) | 应用筛选漏数、同一应用按任务拆散。用两个不同任务验证 application_id 为真实应用，task_id 单独关联。历史记录单列评估 |
 | 高 | [通用自动化](../backend/internal/core/automation.go)的提交、取消、续租、事件和收尾等路径应用字段为空。[工作区执行](../backend/internal/core/workspace_service_execution.go)另有带应用的路径 | 分路径核对可归属的执行事件。全局资源操作保持全局，禁止猜测历史归属 |
-| 高 | [复查选择器](../frontend/frontend/src/admin/ReviewCollections.tsx)列出 BAPE、Rapido、Columbia 和 Rituals，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总增加按授权登记的 Rituals | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
+| 高 | [复查选择器](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/admin/ReviewCollections.tsx)列出 BAPE、Rapido、Columbia 和 Rituals，且同时要求列表和汇总。[Core](../backend/internal/core/review_collection_read.go)为 AF/HCO 单列列表、详情分支，通用汇总增加按授权登记的 Rituals | AF/HCO 在此组件缺少一致的选择及汇总链。按两个品牌分别核对列表、详情、分页与汇总，不能只加下拉选项 |
 | 高 | [实时任务概览](../backend/internal/core/task_dashboard.go)和[前端](../frontend/frontend/src/admin/TaskSummary.tsx)仅定义 P1、P4 试点来源 | P2、P3 无此概览来源，P1、P4 也仅限配置范围。按模块显示覆盖范围，未接入不填 0 |
 | 中 | [使用统计](../backend/internal/core/auditing.go)按分类、员工、品牌、应用、状态分组，未按动作、模块或日期细分 | 同一应用内不同功能无法从此接口分别计数。用同应用两个动作验证明细与聚合，避免把多次心跳或轮询当作多次使用 |
 | 中 | [定时复查](../backend/internal/core/review_schedules.go)创建复用派发，取消、阻断和到期状态转换未见逐次专属审计 | 逐次验证操作者或系统来源、计划编号、结果及失败原因，区别普通执行取消 |
@@ -67,7 +69,7 @@ The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are 
 | RAPIDO 常规促销（中台候选） | [中台标准及报告](../backend/docs/API_CONTRACT.md#rapido-platform)按本人、场次、版本和读取任务留存 | 分开核对目录读取、单场复查和版本确认。审计的成功回执不计入复查通过数 |
 | RAPIDO 常规促销（本机） | [本机文件比对](RAPIDO_PROMOTION_REVIEW_PLAN.md#standard-workbench)在本机 SQLite 保存操作人员确认的标准版本，P4 在内存中对照本场快照。[本地模拟](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)在临时 Core 中记录确认和审计，模拟配置及复查历史仅本次运行可查。[独立只读报告](RAPIDO_PROMOTION_REVIEW_PLAN.md#observation)仅读取本机汇总 | 文件确认和自动比对不创建平台任务，不产生正式审批记录。以上本机操作均未接入管理统计，不计入配置或复查成功数 |
 | P4 AF、HCO | [独立读取](../backend/internal/core/af_review_collection_read.go)已有列表、详情和执行来源 | 两品牌分别验证应用归属和管理端汇总，不能套用三品牌返回结构 |
-| P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[复查管理端](../frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
+| P4 BAPE | [建批](../backend/internal/core/bape_price_workspace.go)有记录，[复查管理端](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/admin/ReviewCollections.tsx)有入口 | 按店铺核实采集、计算、归档与业务终态去重 |
 | P4 Rapido | [登记范围和读取](../backend/internal/core/review_collection_read.go)有路径 | 核对停止、继续及不同操作的结果事件，确认范围授权 |
 | P4 Columbia | [工作区与试点读取](../backend/internal/core/review_collection_read.go)有路径 | 员工机、服务端分别核对，重试不得重复计入业务完成 |
 | P4 Rituals 新品核价（候选） | [员工与管理端共用核验](../backend/internal/core/rituals_review_receipt.go)。分开统计一致、差异、资料不完整和待核对。耗时读自任务记录 | 执行完成、原件和报告归档、停止证明对应同一任务后才显示结论。待核实双渠道店铺和公司环境回执 |
@@ -99,7 +101,7 @@ Source review only. The client source and owner-reported package are 0.3.1. Port
 | --- | --- |
 | 源码与打包 | [员工数字工作站 0.2.0](../frontend/anf-extension/README.md) 已生成候选包 `AF-HCO-SIT-0.2.0-d9ccddea7798.zip`。在仓库根目录运行 `python frontend/tools/package-anf-extension.py --check` 核对插件、压缩包及[下载页源码](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)中的地址和摘要 |
 | 分发与实机 | 本机 Chrome 已加载 0.2.0，两个中台页面均返回该版本，13 个文件与候选包一致。尚未核实新版线上下载、关闭建单页后继续执行及两品牌结果读回 |
-| 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](../frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |
+| 任务与结果 | [P4 复查工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)与[执行记录](../frontend/frontend/src/workspace/PlatformDispatches.tsx)按本人品牌和应用权限展示同一组[活动复查记录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/AnfJobHistory.tsx)。按原任务核对商品差异、时间重叠、共同商品、展示标签和采集核验耗时。标签有效期与优惠叠加待确认 |
 | 管理统计 | 插件记录来自 P4 的 `anf/browser-comparisons`，独立于员工机派发。未接入管理中心正式复查统计，不派发员工机、不发送通知。展示耗时不含排队、上传和服务端处理时间 |
 
 ### 历史范围

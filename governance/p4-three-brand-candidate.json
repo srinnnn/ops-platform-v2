@@ -3,13 +3,13 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "a9da476a046f59d2bde047394709b691f5772171",
-  "source_commit": "a9da476a046f59d2bde047394709b691f5772171",
-  "source_tree_id": "f00c54cdfa9190b66476ab35095f54c45bc29bbf",
+  "source_ref": "0aac7175af237be848de9144a7754053aa458657",
+  "source_commit": "0aac7175af237be848de9144a7754053aa458657",
+  "source_tree_id": "45abc5c754abb5ba098d451d4e14ec901c55d9ef",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "acc3d8bb1cd74b6fa07f3e923b0725f82b880ab0",
+      "source_tree_id": "6bcd5feb8061234a06a5805894a610274508ccee",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -2069,7 +2069,7 @@
       "path": "backend/internal/core/chrome_bape_confirmation.go",
       "component_path": "internal/core/chrome_bape_confirmation.go",
       "mode": "100644",
-      "git_object_id": "6465167206b6936d7ac453fc5d7744ad5d3cddf7",
+      "git_object_id": "5af5df05a01f00e8a3d7fb79586dca943283a05f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2078,7 +2078,7 @@
       "path": "backend/internal/core/chrome_bape_confirmation_base_test.go",
       "component_path": "internal/core/chrome_bape_confirmation_base_test.go",
       "mode": "100644",
-      "git_object_id": "fa35b1393f8e755bf2f021aa3dc154f39909ec8b",
+      "git_object_id": "4d2250b4f419dddd0215fa1190327006a648608c",
       "company_mode": null,
       "company_git_object_id": null
     },

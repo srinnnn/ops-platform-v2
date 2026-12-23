@@ -45,10 +45,21 @@ const scope={brand_id:bioreBrand,application_id:bioreApp,module_id:'P4'};
 const available={...scope,entry:'BIORE_REVIEW',reason:'AVAILABLE'};
 const href='/workspace/create?'+new URLSearchParams({brand_id:bioreBrand,application_id:bioreApp,module:'P4'});
 
+it('选定 BAPE 核价后不再要求重新选择品牌，其他工作台保留原提示',async()=>{
+  const id='b3fcfcc319ba669fae2a92780cc62601',application='p4-bape-price-verification';
+  const path='/workspace/create?'+new URLSearchParams({brand_id:id,application_id:application,module:'P4'});
+  vi.mocked(coreRequest).mockResolvedValue({brand_id:id,application_id:application,module_id:'P4',entry:'P4_COLLECTOR_REVIEW',reason:'AVAILABLE'});
+  render(<MemoryRouter initialEntries={[path]}><TaskLaunchModal brands={[{...brand,brand_id:id}]} brand={id}
+    apps={[{...app,application_id:application}]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
+  expect(await screen.findByRole('dialog',{name:'BAPE 价格核验'})).toBeTruthy();
+  expect(screen.queryByText(/选择品牌、业务工作台和应用/)).toBeNull();
+});
+
 it('opens the existing preparation from the unchanged Create Task button only after the matching Core reply',async()=>{
   vi.mocked(coreRequest).mockResolvedValue(available);
   render(<MemoryRouter initialEntries={[href]}><TaskLaunchModal brands={[brand]} brand={bioreBrand}
     apps={[app]} employee="fixture" onClose={vi.fn()}/></MemoryRouter>);
+  expect(screen.getByText(/选择品牌、业务工作台和应用/)).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox',{name:'通过飞书提醒我'}));
   fireEvent.change(screen.getByLabelText('任务名称'),{target:{value:'合成任务名称'}});
   const button=screen.getByRole('button',{name:'创建任务'}) as HTMLButtonElement;

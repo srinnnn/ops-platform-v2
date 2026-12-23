@@ -288,11 +288,31 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
     return task as T;
   });
 }
-export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,task:T,signal:AbortSignal,intent?:ComputerIntent,manualKey?:string):Promise<T>{
+// Only the mounted page that submitted this immediate verification can hold this snapshot.
+export type InterruptedDispatch={journal:Journal; mapping:Record<string,unknown>; sha256:string};
+export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,task:T,signal:AbortSignal,intent?:ComputerIntent,manualKey?:string,interrupted?:InterruptedDispatch):Promise<T>{
   return exclusive(scope,async()=>{
     let value=readReviewSubmission(scope);
     if(!value||value.task_id!==task.task_id)throw Error('没有此任务的待办设置，不能覆盖其他任务。');
-    let current=assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(task.task_id),signal),task.task_id);
+    const path=interrupted?'bape/price-verifications/':'tasks/';
+    let current=assertReviewTask(scope,await reviewRequest(path+encodeURIComponent(task.task_id),signal),task.task_id);
+    if(interrupted){
+      const {journal,mapping,sha256}=interrupted;
+      const row=current as ReviewTask & {tool?:string;parameters?:{mapping?:Record<string,unknown>};
+        bape_export_started?:boolean;capture_sha256?:string;result?:unknown;file_archive?:{inputs?:{files?:{sha256:string}[]}}};
+      const actual=row.parameters?.mapping,files=row.file_archive?.inputs?.files;
+      if(intent||manualKey||!value.bapeBrowser||value.due!==null||value.notification||value.computerPending||
+        journal.attempted||value.execution_id||value.bapeStartAttempted||value.notificationAttempted||
+        JSON.stringify(value)!==JSON.stringify({...journal,attempted:true})||
+        JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(value)||
+        scope.shop_id!=='22'||row.tool!=='bape'||row.operation!=='price_review'||row.state!=='QUEUED'||
+        !referenceId(row.execution_id)||row.execution_id!==task.execution_id||row.schedule_id||row.scheduled_for||
+        row.bape_export_started||row.result||row.capture_sha256||row.execution_rejection||row.standard_sha256!==sha256||
+        row.file_archive?.inputs?.state!=='VERIFIED'||files?.length!==1||files[0].sha256!==sha256||
+        !actual||Object.keys(actual).length!==Object.keys(mapping).length||Object.keys(mapping).some(k=>actual[k]!==mapping[k]))
+        throw Error('暂时无法核实原任务和执行设置。请核对原任务，勿重复提交。');
+      signal.throwIfAborted();
+    }
     if(value.bapeBrowser&&(intent||current.export_confirmed!==true||task.export_confirmed!==true))
       throw Error('原任务导出确认已变化，请核对原任务。');
     if(current.standard_sha256!==task.standard_sha256)throw Error('原任务标准已变化，请核对原任务。');
@@ -326,6 +346,7 @@ export async function confirmReviewTask<T extends ReviewTask>(scope:ReviewScope,
     if(start&&(!usesComputer(scope,start.operation)||operation(current)!==start.operation||operation(task)!==start.operation||
         start.computer.employee_id!==scope.employee_id))throw Error('原任务执行范围已变化，未登记自动执行。');
     if(!current.execution_id){
+      if(interrupted)throw Error('原执行记录待核对，不会重复派发。');
       if(value.attempted&&!executionNotApplied(current,value.due))throw Error('原执行请求结果尚未确认，请继续核对原任务，不会重复执行。');
       validateTime(value.due,value.notification?.preference);
       signal.throwIfAborted();

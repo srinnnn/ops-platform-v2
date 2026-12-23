@@ -4,7 +4,7 @@ import ReviewRecovery from './ReviewRecovery';
 import './three-brand-review.css';
 import {useReviewComputer} from './ReviewComputerChoice';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
-import {prepareReviewTask,confirmReviewTask,archiveLegacyBape,BapeOriginalSubmission,BapeComputerUnavailable,BapeMappingRejected,BapeMappingNotCreated,readReviewSubmission,reviewSettingsConfirmed,ReviewNoticeCorrection,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
+import {prepareReviewTask,confirmReviewTask,archiveLegacyBape,BapeOriginalSubmission,BapeComputerUnavailable,BapeMappingRejected,BapeMappingNotCreated,readReviewSubmission,reviewSettingsConfirmed,ReviewNoticeCorrection,type InterruptedDispatch,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import BapeMapping, { readBapeMapping, type BapeInspection } from './BapeMapping';
 import type { FormEvent } from 'react';
@@ -135,6 +135,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [shopRevision,refreshShops]=useState(0);
   const [busy,setBusy]=useState(false);
   const [intent,setIntent]=useState<Intent|null>(()=>openTask?null:JSON.parse(sessionStorage.getItem(storageKey)||'null'));
+  const [interruptedDispatch,setInterruptedDispatch]=useState<InterruptedDispatch>();
   const browserForm=Boolean(flow&&!openTask&&isBapeStore(brandId,applicationId,shop));
   const browserTask=bape&&task?.export_confirmed===true;
   const due=flow?.plannedTime?Date.parse(flow.plannedTime):0;
@@ -226,7 +227,10 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }).catch(error=>{if(!controller.signal.aborted)setListError(error.message);});
     return ()=>controller.abort();
   },[query,listingRevision,employeeId,openTask]);
-  const pauseBrowserRead=Boolean(busy&&intent?.browser&&!readTask);
+  const pauseBrowserRead=Boolean((busy||suspended)&&intent?.browser&&!readTask);
+  const rechecking=interruptedDispatch&&browserForm&&canCreate&&canExecute!==false&&!suspended&&!readTask&&
+    intent?.key===interruptedDispatch.journal.key&&intent.task===interruptedDispatch.journal.task_id&&
+    intent.browser===interruptedDispatch.journal.bapeBrowser?interruptedDispatch:undefined;
   useEffect(()=>{
     if(pauseBrowserRead)return;
     const id=openTask||readTask||intent?.task;
@@ -235,6 +239,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     if(!id) return;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
+    let remaining=5;
     async function load(){
       try {
         const current=verify(await (await request(taskPath+'/'+pathId(id!), 'GET',undefined,{},controller.signal)).json(),id);
@@ -250,6 +255,21 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         }
         interrupted=false;
         setTask(current);
+        if(rechecking){
+          // Core may still be reserving the execution when the first owner read returns.
+          if(!current.execution_id&&!current.schedule_id&&!current.scheduled_for&&remaining>0&&
+            (current.state==='UNKNOWN'&&!current.execution_rejection||current.state==='PREPARED'&&
+              (!current.execution_rejection||current.execution_rejection.code==='NOT_SUBMITTED'))){
+            remaining--;
+            timer=setTimeout(load,4000);
+            return;
+          }
+          setInterruptedDispatch(undefined);
+          if(current.state==='QUEUED'&&referenceId(current.execution_id)&&current.standard_sha256===rechecking.sha256&&
+            current.shop_id==='22'&&current.export_confirmed===true&&!current.schedule_id&&!current.scheduled_for&&
+            !current.capture_sha256&&!current.result&&!submission.current)void continueQueued(current,rechecking);
+          return;
+        }
         if(pending.has(current.state)||bape&&current.state==='SCHEDULED')timer=setTimeout(load,4000);
       }catch(error){
         if(controller.signal.aborted)return;
@@ -257,12 +277,15 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           interrupted=true;
           setMessage('连接暂时中断，正在重新读取原任务，请勿重复提交。');
           timer=setTimeout(load,4000);
-        }else setMessage((error as Error).message);
+        }else{
+          if(rechecking)setInterruptedDispatch(undefined);
+          setMessage((error as Error).message);
+        }
       }
     }
     void load();
     return ()=>{controller.abort();clearTimeout(timer);};
-  },[readTask,intent?.task,intent?.browser,taskPath,query,openTask,expectedExecution,employeeId,pauseBrowserRead]);
+  },[readTask,intent?.task,intent?.browser,taskPath,query,openTask,expectedExecution,employeeId,pauseBrowserRead,rechecking]);
 
   useEffect(()=>{
     setPortableReady(null);
@@ -338,11 +361,27 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }catch{if(!controller.signal.aborted)setMessage('暂时无法核对原任务设置，请稍后继续原任务。');}
     finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
+  async function continueQueued(current:PilotTask,attempt:InterruptedDispatch){
+    const controller=new AbortController();
+    submission.current=controller;setBusy(true);setMessage('');
+    try{
+      await checkBapeBrowser(employeeId,0,attempt.journal.bapeBrowser!,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
+      const verified=await confirmReviewTask(attempt.journal.scope,current,controller.signal,undefined,undefined,attempt);
+      controller.signal.throwIfAborted();
+      setConfirmedTask(verified.task_id);setTask(verified);setListingRevision(n=>n+1);
+      await handoff(verified,controller.signal,true);
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(error instanceof TaskStepNotApplied)setFailedSetting(error.step);
+      setMessage((error as Error).message);
+    }finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
+  }
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(suspended||submission.current)return;
     if(flow&&intent?.task&&intent.task===confirmedTask){setSection('history');return;}
     if(bape&&rejectedMapping){setSection('history');setListingRevision(n=>n+1);return;}
     const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');
+    let dispatch:InterruptedDispatch|undefined;
     try{
       const {file,data}=input();
       const fields=new FormData(event.currentTarget);
@@ -384,10 +423,14 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           if(created.export_confirmed!==true||created.standard_sha256!==hash||created.shop_id!==shop)throw Error('任务与原表或店铺不符。');
           const recovered=readReviewSubmission({employee_id:employeeId,...scope,shop_id:shop},created.task_id);
           save({key:recovered?.key??key,task:created.task_id,browser:browser.selected});
+          if(recovered&&recovered.bapeBrowser===browser.selected&&!recovered.attempted&&!recovered.execution_id&&
+            !recovered.notification&&recovered.due===null&&created.state==='PREPARED'&&!created.execution_id)
+            dispatch={journal:recovered,mapping,sha256:created.standard_sha256};
         }
         setTask(created);
         if(flow){
           created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal,browserForm?undefined:device.confirmed.current);
+          dispatch=undefined;
           controller.signal.throwIfAborted();
           setConfirmedTask(created.task_id);
           if(browserForm){
@@ -410,7 +453,15 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       }
       setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
     }catch(error){
-      if(controller.signal.aborted)return;
+      if(controller.signal.aborted){
+        if(dispatch){
+          try{
+            const original=readReviewSubmission(dispatch.journal.scope);
+            if(JSON.stringify(original)===JSON.stringify({...dispatch.journal,attempted:true}))setInterruptedDispatch(dispatch);
+          }catch{/* A missing or changed original cannot be resumed automatically. */}
+        }
+        return;
+      }
       if(error instanceof BapeOriginalSubmission){
         setSection('history');setReadTask(error.taskId);setListingRevision(n=>n+1);return;
       }
@@ -489,8 +540,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </div>}
       {!browserForm&&!browserTask&&<a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>}
     </div>
-    {task&&continueBrowser&&<button className="dw-button" disabled={busy||suspended} onClick={()=>void resumeBrowser(task)}>核对并继续原任务</button>}
-    {continueSettings&&!continueBrowser&&task&&canCreate&&<ReviewContinue key={task.task_id} scope={{employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id}}
+    {rechecking&&<p role="status">正在核对 BAPE 店铺 22 的原任务，请勿重复提交。</p>}
+    {!busy&&!rechecking&&task&&browserTask&&(continueBrowser||continueSettings)&&<p>
+      BAPE 店铺 22 · {inputFiles?.files?.[0]?.name||'原核价任务'} · {taskLabel(task)}
+    </p>}
+    {!rechecking&&task&&continueBrowser&&<button className="dw-button" disabled={busy||suspended} onClick={()=>void resumeBrowser(task)}>核对并继续原任务</button>}
+    {!rechecking&&continueSettings&&!continueBrowser&&task&&canCreate&&<ReviewContinue key={task.task_id} scope={{employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id}}
       taskId={task.task_id} intent={device.confirmed.current} busy={busy||suspended} step={failedSetting}
       resume={async(prepare,manualKey)=>{
         if(suspended||submission.current)return;

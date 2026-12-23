@@ -1,9 +1,9 @@
 import {createHash,webcrypto} from 'node:crypto';
 import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import PilotReview from './PilotReview';
 import {inspectBapeSetup} from './BapeSetup';
-import {reviewSettingsConfirmed} from './reviewTaskSubmission';
+import {readReviewSubmission,reviewSettingsConfirmed} from './reviewTaskSubmission';
 vi.mock('./reviewTaskSubmission',async original=>({...await original<typeof import('./reviewTaskSubmission')>(),reviewSettingsConfirmed:vi.fn()}));
 import {saveExecutionName} from '../api/executionNames';
 
@@ -27,11 +27,13 @@ const due='2099-01-01T08:00:00.000Z';
 const confirmation='确认导出全部商品并开始核验';
 
 function backend(options:{deviceDenied?:boolean;rejectMappingOnce?:boolean;devices?:(read:number)=>unknown[];approval?:'lost'|'missing'|'wrong';scheduled?:boolean;
+  interruptDispatch?:(mapping:Record<string,unknown>)=>Record<string,unknown>;
+  ownerRead?:(n:number)=>Record<string,unknown>|undefined;
   alter?:Record<string,unknown>;task?:Record<string,unknown>}={}){
   vi.stubGlobal('crypto',webcrypto);
   Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async(_k:unknown,_o:unknown,fn:(lock:object)=>unknown)=>fn({})}});
   const approvals:Record<string,unknown>[]=[],posts:string[]=[],creates:FormData[]=[];
-  let reads=0;
+  let reads=0,ownerReads=0,interrupted=false;
   let current=options.task??{...original,state:'PREPARED',...options.alter};
   const request=vi.fn(async(path:string,opts?:RequestInit)=>{
     if(opts?.method==='POST')posts.push(path);
@@ -40,12 +42,25 @@ function backend(options:{deviceDenied?:boolean;rejectMappingOnce?:boolean;devic
     if(path===tasks+'/inspection')return Response.json({sha256:digest,sheets:[{name:'价格',rows:[{number:1,values:['SKU','目标价']}]}]});
     if(path===devices&&options.deviceDenied)return Response.json({error:{code:'PERMISSION_DENIED'}},{status:403});
     if(path===devices)return Response.json({items:options.devices?.(++reads)??[device]});
+    if(interrupted&&path===tasks+'/'+original.task_id&&options.ownerRead){
+      const change=options.ownerRead(++ownerReads);
+      if(change)return Response.json({...current,...change});
+    }
     if(path===tasks){
       creates.push(opts?.body as FormData);
       if(options.rejectMappingOnce&&creates.length===1)return Response.json({detail:'BAPE_MAPPING_REJECTED_BEFORE_CREATE'},{status:422});
     }
-    if(path.endsWith('/dispatch')||path.endsWith('/schedule'))current=options.scheduled?
-      {...queued,scheduled_for:due,schedule_id:'plan1',state:'SCHEDULED'}:queued;
+    if(path.endsWith('/dispatch')||path.endsWith('/schedule')){
+      current=options.scheduled?{...queued,scheduled_for:due,schedule_id:'plan1',state:'SCHEDULED'}:queued;
+      if(options.interruptDispatch&&!interrupted){
+        interrupted=true;
+        const mapping=JSON.parse(String(creates[0].get('mapping')));
+        current={...current,parameters:{mapping},file_archive:{inputs:report.file_archive.inputs},...options.interruptDispatch(mapping)};
+        // Preserve P4's decision even when revalidation aborts the caller's fetch.
+        const signal=opts!.signal!;
+        return new Promise<Response>((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+      }
+    }
     if(path===starts){
       const body=JSON.parse(String(opts?.body));
       approvals.push(body);
@@ -414,6 +429,84 @@ it('暂时复核操作资格后，不能将先前选中的浏览器改派到剩�
   expect((screen.getByLabelText('采集浏览器') as HTMLSelectElement).value).toBe('');
   expect(creates).toHaveLength(0);
 });
+
+const submissionScope={employee_id:'owner',brand_id:brand,application_id:app,shop_id:'22'};
+async function interruptAfterSubmit(reason=''){
+  const scheduled=reason==='预约';
+  const inputs=report.file_archive.inputs,source=inputs.files[0];
+  let browser=device;
+  const {request,posts,creates,approvals}=backend({scheduled,devices:()=>[browser],ownerRead:n=>{
+    if(reason==='排队前'&&n===1)return {state:'UNKNOWN',execution_id:undefined};
+    if((reason==='尚未留号'&&n===1)||(reason==='无执行号且允许人工重试'&&n>1))
+      return {state:'PREPARED',execution_id:undefined,execution_rejection:{outcome:'NOT_APPLIED',code:'NOT_SUBMITTED'}};
+    if(reason==='复核时已领取'&&n>1)return {state:'RUNNING'};
+    if(reason==='复核时执行号变化'&&n>1)return {execution_id:'another-execution'};
+    return undefined;
+  },interruptDispatch:mapping=>{
+    switch(reason){
+      case '已领取':return {state:'RUNNING'};
+      case '已开始导出':return {bape_export_started:true};
+      case '原表变化':return {standard_sha256:'9'.repeat(64)};
+      case '归档未核验':return {file_archive:{inputs:{...inputs,state:'PENDING'}}};
+      case '多份原件':return {file_archive:{inputs:{...inputs,files:[source,{...source,file_id:'extra'}]}}};
+      case '归档原件变化':return {file_archive:{inputs:{...inputs,files:[{...source,sha256:'8'.repeat(64)}]}}};
+      case '映射变化':return {parameters:{mapping:{...mapping,price_column:3}}};
+      default:return {};
+    }
+  }});
+  const {submit,suspend,finished}=await open(scheduled?due:null);
+  await screen.findByText(/采集浏览器 · 工作浏览器/);
+  fireEvent.submit(submit.form!);
+  const path='/api/p4/v1/tasks/'+original.task_id+(scheduled?'/schedule':'/dispatch');
+  const writes=[tasks+'/inspection',tasks,path];
+  await waitFor(()=>expect(posts).toEqual(writes));
+  const index=request.mock.calls.findIndex(([url])=>url===path);
+  const pending=readReviewSubmission(submissionScope);
+  expect(pending).toMatchObject({task_id:original.task_id,attempted:true,name:{display_name:'核验目标价'}});
+  expect(pending?.execution_id).toBeUndefined();
+  suspend(true);
+  await act(async()=>{await expect(request.mock.results[index].value).rejects.toMatchObject({name:'AbortError'});});
+  expect(saveExecutionName).not.toHaveBeenCalled();
+  expect(approvals).toHaveLength(0);
+  if(reason==='浏览器资源变化')browser={...device,resource_id:'c'.repeat(32)};
+  suspend(false);
+  return {request,posts,writes,creates,approvals,pending,finished};
+}
+
+it('即时核价派发回执被资格重验打断，自动核对同单、沿用原名称且只授权原浏览器一次',async()=>{
+  const {request,posts,writes,creates,approvals,pending,finished}=await interruptAfterSubmit();
+  await waitFor(()=>expect(finished).toHaveBeenCalledTimes(1),{timeout:2500});
+  expect(request.mock.calls.some(([url,opts])=>url===tasks+'/'+original.task_id&&opts?.method==='GET')).toBe(true);
+  expect(creates).toHaveLength(1);
+  expect(posts).toEqual([...writes,starts]);
+  expect(saveExecutionName).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(saveExecutionName).mock.calls[0].slice(0,3)).toEqual(['owner',queued.execution_id,pending!.name]);
+  expect(approvals).toEqual([{task_id:original.task_id,brand_id:brand,application_id:app,binding_id:device.binding_id,
+    resource_generation:device.resource_generation,execution_id:queued.execution_id,chrome_bape_price:true}]);
+  expect(readReviewSubmission(submissionScope,original.task_id)).toEqual({...pending,execution_id:queued.execution_id});
+});
+
+it.each(['排队前','尚未留号'])('派发仍在途中时只读等待，排队后继续原设置 · %s',async reason=>{
+  const {posts,writes,finished,approvals}=await interruptAfterSubmit(reason);
+  await screen.findByText(/正在核对 BAPE 店铺 22 的原任务/);
+  expect(posts).toEqual(writes);
+  await waitFor(()=>expect(finished).toHaveBeenCalledTimes(1),{timeout:7500});
+  expect(posts).toEqual([...writes,starts]);
+  expect(approvals).toHaveLength(1);
+  expect(saveExecutionName).toHaveBeenCalledTimes(1);
+},9000);
+
+it.each(['无执行号且允许人工重试','已领取','复核时已领取','复核时执行号变化','已开始导出','原表变化','归档未核验','多份原件','归档原件变化','浏览器资源变化','映射变化','预约'])(
+  '派发回执中断后保留原任务，不自动写入或重新派发 · %s',async reason=>{
+    const {posts,writes,creates,approvals,pending,finished}=await interruptAfterSubmit(reason);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'核对并继续原任务'}).matches(':disabled')).toBe(false));
+    expect(creates).toHaveLength(1);
+    expect(posts).toEqual(writes);
+    expect(saveExecutionName).not.toHaveBeenCalled();
+    expect(approvals).toHaveLength(0);
+    expect(finished).not.toHaveBeenCalled();
+    expect(readReviewSubmission(submissionScope)).toEqual(pending);
+  });
 
 it('核对接单资格时锁住本人已确认的浏览器',async()=>{
   const other={...device,binding_id:'c'.repeat(32),resource_id:'d'.repeat(32),device_name:'另一台'};

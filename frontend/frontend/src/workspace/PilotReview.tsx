@@ -4,7 +4,7 @@ import ReviewRecovery from './ReviewRecovery';
 import './three-brand-review.css';
 import {useReviewComputer} from './ReviewComputerChoice';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
-import {prepareReviewTask,confirmReviewTask,BapeComputerUnavailable,BapeMappingRejected,BapeMappingNotCreated,readReviewSubmission,reviewSettingsConfirmed,ReviewNoticeCorrection,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
+import {prepareReviewTask,confirmReviewTask,archiveLegacyBape,BapeOriginalSubmission,BapeComputerUnavailable,BapeMappingRejected,BapeMappingNotCreated,readReviewSubmission,reviewSettingsConfirmed,ReviewNoticeCorrection,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import BapeMapping, { readBapeMapping, type BapeInspection } from './BapeMapping';
 import type { FormEvent } from 'react';
@@ -244,6 +244,10 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           if(interrupted||!['SCHEDULED','QUEUED','PREPARED'].includes(current.state))setMessage('');
           setRecent(rows=>rows.map(row=>row.task_id===current.task_id?current:row));
         }
+        if(browserForm&&current.employee_id===employeeId&&current.shop_id==='22'){
+          await archiveLegacyBape(current,controller.signal);
+          controller.signal.throwIfAborted();
+        }
         interrupted=false;
         setTask(current);
         if(pending.has(current.state)||bape&&current.state==='SCHEDULED')timer=setTimeout(load,4000);
@@ -374,7 +378,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           browserForm?undefined:{intent:device.select(),confirmed:device.confirmed}):await create(key);
         if(browserForm){
           if(created.export_confirmed!==true||created.standard_sha256!==hash||created.shop_id!==shop)throw Error('任务与原表或店铺不符。');
-          save({key,task:created.task_id,browser:browser.selected});
+          const recovered=readReviewSubmission({employee_id:employeeId,...scope,shop_id:shop},created.task_id);
+          save({key:recovered?.key??key,task:created.task_id,browser:browser.selected});
         }
         setTask(created);
         if(flow){
@@ -402,6 +407,9 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
     }catch(error){
       if(controller.signal.aborted)return;
+      if(error instanceof BapeOriginalSubmission){
+        setSection('history');setReadTask(error.taskId);setListingRevision(n=>n+1);return;
+      }
       if(error instanceof BapeComputerUnavailable){setMessage(error.message);return;}
       if(error instanceof BapeMappingNotCreated&&browserForm){save(null);setMessage(error.message);return;}
       if(error instanceof BapeMappingRejected){
@@ -533,7 +541,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     {task&&<div>
       <p>任务 {task.task_id} · {taskLabel(task)}</p>
       {browserTask&&['AUTH_EXPIRED','WAITING_FOR_USER','WAITING_LOGIN'].includes(task.state)&&
-        <p role="status">请查看原 Chrome 的扩展选项。若登录失效，请在原 Chrome 中登录智慧商城 BAPE 店铺（22），核对后会自动继续。若导出或文件待核实，请保留原单，切勿重复导出。</p>}
+        <p role="status">若登录失效，请在原浏览器登录智慧商城 BAPE 店铺（22），核对后会自动继续。若导出或文件待核实，请保留原单，切勿重复导出。</p>}
       {browserTask&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state)&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>}
       {browserTask&&!showResult&&['COMPLETED','INCOMPLETE'].includes(task.state)&&<p role="status">报告与归档回执尚未核实，暂时不能确认核验结论。</p>}
       {bape&&!browserTask&&task.state==='WAITING_FOR_USER'&&<p role="status">请在员工机打开的智慧商城窗口登录。确认店铺后将自动继续本次核验。</p>}

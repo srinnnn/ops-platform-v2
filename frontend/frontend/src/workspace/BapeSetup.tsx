@@ -1,25 +1,25 @@
-import {useState} from 'react';
-
-const register='在扩展选项点击「登记本机接收复查任务」，再到中台确认。';
-const authorize='在「商家网站授权与检查」选择「BAPE 智慧商城」，点击「授权并检查商家页」。';
 const messages={
-  unregistered:'本机尚未登记。'+register,
-  approval:'本机登记等待本人确认。请返回中台核对设备并确认连接。找不到确认页时，在扩展选项点击「打开确认页」。',
-  permission:'本机尚未授权访问智慧商城。'+authorize,
-  pauseUnconfirmed:'本机已暂停接单。请在扩展选项核对原任务，点击「重新确认停收」。',
-  revoking:'本机正在解除登记，暂时无法接单。请在扩展选项点击「核实状态」，勿重复登记。',
-  paused:'本机已暂停接单。请在扩展选项中点击「恢复连接」。',
-  switched:'本机登记的中台账号与当前账号不一致。请用原账号登录并核对登记。',
-  expired:'本机登记已过期。请在扩展选项核对原登记后重新连接。',
-  busy:'本机正在处理其他任务。请等待原任务结束，勿重复提交。',
-  denied:'本机接单受限。请在扩展选项核对登记和授权状态，必要时联系管理员。',
-  upgrade:'插件已更新，原登记需要核对。请在扩展选项查看更新后的连接要求。',
-  offline:'本机暂时无法接收核价任务。请保持中台和智慧商城已登录，在扩展选项点击「核实状态」。',
-  ready:'中台尚未确认本次可用的接单浏览器，正在重新核对。',
-  unknown:'暂时无法核实本机接单状态。请打开扩展选项核对，勿重复登记。',
+  unregistered:'首次使用，请确认允许本机连接中台和智慧商城。',
+  approval:'请在中台确认本机连接，确认后这里会自动更新。',
+  permission:'本机尚未授权访问智慧商城。请允许插件访问后继续。',
+  login:'请登录 BAPE 智慧商城，登录后会自动核对店铺。',
+  missing:'请在此浏览器打开 BAPE 智慧商城的工作台、商品库或销售价页，可留在后台。',
+  wrongShop:'当前商城店铺不符。请在智慧商城打开 BAPE 店铺（22）。',
+  ambiguous:'检测到多个商城账号。请只保留本次核价使用的账号。',
+  pauseUnconfirmed:'连接已暂停，正在核对原任务。请勿重复提交。',
+  revoking:'正在确认断开连接，请稍候。',
+  paused:'本机已暂停接收任务。请在插件设置中恢复连接。',
+  switched:'登录账号已更换。请使用原账号继续。',
+  expired:'本机连接已过期。请在插件设置中重新连接。',
+  busy:'本机正在处理其他任务，完成后将自动核对。',
+  denied:'当前账号无法接收任务，请联系管理员核对核价权限。',
+  upgrade:'插件已更新。请先完成原任务，再到原浏览器的插件设置中解除旧登记，回到这里确认连接。',
+  offline:'本机暂时无法接收核价任务。请保持中台和智慧商城已登录。',
+  ready:'中台尚未确认本机连接，正在重新核对。',
+  unknown:'暂时无法核对连接，正在重试。请保持中台和智慧商城已登录。',
   unsupported:'当前插件不支持 BAPE 核价。请先核对原任务，待任务结束后按安装说明更新插件。',
-  legacy:'当前版本无法自动检查本机设置。右键点击「员工数字工作站」插件，选择「选项」。'+register+authorize,
-  silent:'未收到「员工数字工作站」插件回应。请在本机 Chrome 检查插件是否已安装并启用。'
+  legacy:'当前版本无法自动核对店铺，请先核对原任务，再更新插件。',
+  silent:'未收到插件回应。请确认此浏览器已启用员工数字工作站。'
 };
 type State=keyof typeof messages;
 export type Setup={state:State;permission?:boolean;blocked?:string;requestId?:string};
@@ -47,13 +47,14 @@ export function inspectBapeSetup(signal:AbortSignal,hasCandidates:boolean):Promi
       if(event.source!==window||event.origin!==origin||data?.requestId!==requestId)return;
       if(data.type==='OPS_ANF_READY_V2'&&typeof data.version==='string'){
         detected=true;
-        if(data.version==='0.2.5'||data.version==='0.2.6')finish({state:'legacy'});
+        if(data.version==='0.2.5'||data.version==='0.2.6'||data.version==='0.2.7')finish({state:'legacy'});
         else if(/^0\.2\.[0-4]$/.test(data.version))finish({state:'unsupported'});
       }
       if(data.type==='OPS_BAPE_SETUP_RESULT_V1'&&typeof data.state==='string'&&
         Object.hasOwn(messages,data.state)&&!['silent','legacy','unsupported'].includes(data.state)){
         const blocked=typeof data.blocked==='string'&&/^[a-f0-9]{64}$/.test(data.blocked)?data.blocked:undefined;
-        finish({state:data.state,permission:typeof data.permission==='boolean'?data.permission:undefined,requestId,blocked});
+        const state=data.state==='ready' && (data.permission!==true || data.merchantVerified!==true)?'unknown':data.state;
+        finish({state,permission:typeof data.permission==='boolean'?data.permission:undefined,requestId,blocked});
       }
     }
     signal.addEventListener('abort',abort,{once:true});
@@ -73,21 +74,19 @@ export async function blockedBrowser(setup:Setup,keys:string[]){
   }
 }
 
-export function setupHint({state,permission}:Setup){
-  return messages[state]+(state==='unregistered'&&permission===false?'确认后，'+authorize:'');
+export function setupHint({state}:Setup){
+  return messages[state];
 }
 
 export default function BapeSetup({setup,pinned,scheduled}:{setup:Setup;pinned:boolean;scheduled:boolean}) {
-  const [opened,showFallback]=useState(false);
   const state=setup.state;
+  const needsApproval=['unregistered','permission','approval'].includes(state);
   return <div className="pilot-feedback" role="status">
     {pinned?<div>请重新连接本单原先的浏览器，不能改派。</div>:
-      scheduled&&<div>暂无授权覆盖预约时间的浏览器。请核对预约接单权限和登记有效期。</div>}
+      scheduled&&<div>暂无授权覆盖预约时间的浏览器。请核对预约时间和授权有效期。</div>}
     <div>{setupHint(setup)}</div>
-    {state==='legacy'||state==='silent'||state==='unsupported'?
-        <a href="/downloads" target="_blank" rel="noopener noreferrer">查看 Chrome 插件安装说明 ↗</a>:
-        <><button type="button" data-bape-setup="" onClick={()=>showFallback(true)}>打开扩展选项</button>
-          {opened&&<span>如未打开，请右键点击「员工数字工作站」插件，选择「选项」。</span>}</>}
-    <div>本页会自动检查连接，保留已选的表和列。确认导出后才会开始核验。</div>
+    {['legacy','silent','unsupported','upgrade'].includes(state)?
+      <a href="/downloads" target="_blank" rel="noopener noreferrer">查看 Chrome 插件安装说明 ↗</a>:
+      needsApproval&&<button type="button" data-bape-setup="">{state==='permission'?'允许访问智慧商城':'确认连接'}</button>}
   </div>;
 }

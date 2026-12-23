@@ -53,7 +53,7 @@ export async function bapePage(action, expected, arg) {
     }
     async function identity(){
       const [store,user]=await Promise.all([service('ShopInformation/queryShopDetails',{}),service('user/fetchUserInfo',{})]);
-      if(key(store.data.id)!=='22'||store.data.name!=='Bape商城')throw Error('login');
+      if(key(store.data.id)!=='22'||store.data.name!=='Bape商城')throw Error('wrongShop');
       return key(user.data.id);
     }
     const operator=await identity();
@@ -139,12 +139,13 @@ export async function bapePage(action, expected, arg) {
     return {total,pages,rows};
   }catch(error){
     if(action==='submit'&&!invoked)return {error:'notSent'};
+    if(error.message==='wrongShop')return {error:'login',wrongShop:true};
     return {error:error.message==='login'?'login':'unconfirmed'};
   }
 }
 
 export async function openBape(browser, signal, expected) {
-  const fail = reason => {throw Error('BAPE_'+reason);};
+  const fail = (reason,cause) => {throw Error('BAPE_'+reason,{cause});};
   const tab=async (target,action,operator,arg=null)=>{
     signal.throwIfAborted();
     if(!await browser.permissions.contains(bapeSite))fail('PERMISSION');
@@ -156,16 +157,21 @@ export async function openBape(browser, signal, expected) {
     return frame;
   };
   const matches=[];
+  let unavailable='missing';
   for(const item of await browser.tabs.query({url:site+'/newframe/*'})){
-    if(!Number.isInteger(item.id)||item.status!=='complete'||item.pendingUrl||
+    if(!Number.isInteger(item.id)||item.status!=='complete'||item.pendingUrl||item.discarded||
        !/^https:\/\/weisas-admin\.baozun\.com\/newframe\/#\/(?:dashboard|commodity\/(?:commoditylibrary|price))(?:\?|$)/.test(item.url))continue;
     const frame=await tab({tabId:item.id,frameIds:[0]},'identity',expected);
-    if(frame.result.error==='login'||frame.result.error==='identity')continue;
-    if(!/^[1-9]\d{0,29}$/.test(frame.result.operator))fail('IDENTITY');
+    if(frame.result.error==='login'||frame.result.error==='identity'){
+      if(frame.result.wrongShop)unavailable='wrongShop';
+      else if(unavailable==='missing')unavailable='login';
+      continue;
+    }
+    if(frame.result.error||typeof frame.result.operator!=='string'||!/^[1-9]\d{0,29}$/.test(frame.result.operator))fail('IDENTITY');
     matches.push({tabId:item.id,documentIds:[frame.documentId],operator:frame.result.operator});
   }
-  if(!matches.length)fail('LOGIN');
-  if(new Set(matches.map(m=>m.operator)).size!==1)fail('IDENTITY');
+  if(!matches.length)fail('LOGIN',unavailable);
+  if(new Set(matches.map(m=>m.operator)).size!==1)fail('IDENTITY','ambiguous');
   const {operator,...target}=matches[0];
   const call=async (action,arg)=>{
     const {result}=await tab(target,action,operator,arg);

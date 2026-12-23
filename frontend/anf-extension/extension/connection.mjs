@@ -47,7 +47,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
 
   // Diagnostics never run a connection action, wake a paused registration,
   // refresh a credential or wait behind an in-flight merchant operation.
-  async function bapeState({person, items, permission, failure, requestId}) {
+  async function bapeState({person, items, permission, failure, requestId, merchant}) {
     const record=await store.load();
     if (failure==='denied' && !record?.binding) return 'denied';
     if (!record) return 'unregistered';
@@ -83,7 +83,9 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if (failure==='offline' || last?.state==='offline') return unavailable('offline');
     if (!person || failure || !Array.isArray(items) || record.bapeJob ||
         record.job?.phase==='poll' && !record.rapidoPoll) return 'unknown';
-    return local?'ready':unavailable('offline');
+    if (!local) return unavailable('offline');
+    if (merchant && merchant!=='verified') return unavailable(merchant);
+    return 'ready';
   }
 
   async function send(path, body, bearer) {

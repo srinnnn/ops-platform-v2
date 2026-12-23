@@ -5,13 +5,14 @@ from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 from xml.etree.ElementTree import ParseError
 
-from fastapi import Form, Header, HTTPException, Request, UploadFile
+from fastapi import Form, Header, HTTPException, Query, Request, Response, UploadFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
 from . import chrome_bape
 from .bape_pilot import validate_parameters
 from .file_archive import MAX_FILE_BYTES
+from .platform import digest
 
 PREFIX = "/api/p4/v1/bape/price-verifications"
 
@@ -130,6 +131,26 @@ def install_bape_routes(app):
         if not task.get("execution_id"):
             workspace.original(request, task["task_id"], content, file.filename)
         return workspace.detail(request, task["task_id"])
+
+    @app.get(PREFIX + "/submission")
+    def submission(request: Request, response: Response, brand_id: str, application_id: str, shop_id: str,
+                   idempotency_key: str = Query(min_length=1, max_length=128)):
+        if (brand_id, application_id, shop_id) != (chrome_bape.BRAND, chrome_bape.APP, chrome_bape.SHOP):
+            raise HTTPException(404, "PILOT_SCOPE_NOT_FOUND")
+        owner = workspace.employee(request, brand_id, application_id, shop_id, "bape", "view")
+        # Match PilotWorkspace.create exactly, including the employee partition. Never infer
+        # an outcome from a list of recent tasks or compare workbook names.
+        key = digest([brand_id, application_id, shop_id, idempotency_key])
+        task = workspace.state.find(owner, key, (brand_id, application_id))
+        scope = dict(employee_id=owner, brand_id=brand_id, application_id=application_id, shop_id=shop_id)
+        response.headers["Cache-Control"] = "no-store"
+        if task is None:
+            return {**scope, "idempotency_key": idempotency_key, "state": "NOT_FOUND", "task_id": None}
+        if (any(task.get(k) != v for k, v in scope.items()) or task.get("tool") != "bape"
+                or task.get("operation") != "price_review" or not task.get("task_id")):
+            raise HTTPException(503, "TASK_WORKSPACE_RESPONSE_INVALID")
+        workspace.require_profile_task(task)
+        return {**scope, "idempotency_key": idempotency_key, "state": "FOUND", "task_id": task["task_id"]}
 
     @app.get(PREFIX + "/{task_id}")
     def detail(request: Request, task_id: str):

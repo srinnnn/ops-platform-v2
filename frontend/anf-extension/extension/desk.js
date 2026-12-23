@@ -153,11 +153,12 @@
     catch { /* A disconnected extension cannot confirm readiness. */ }
     if (session!==current || heartbeat===undefined) return;
     const states=['unregistered','approval','permission','offline','ready','paused','switched',
-      'expired','busy','denied','unknown','upgrade','pauseUnconfirmed','revoking'];
+      'expired','busy','denied','unknown','upgrade','pauseUnconfirmed','revoking',
+      'wrongShop','login','missing','ambiguous'];
     const permission=result?.permission;
     const state=states.includes(result?.state) && (result.state!=='ready'||permission===true) ? result.state : 'unknown';
     const blocked=result?.blocked;
-    post({type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,...(typeof permission==='boolean'?{permission}:{}),
+    post({type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,...(state==='ready'?{merchantVerified:true}:{}),...(typeof permission==='boolean'?{permission}:{}),
       ...(state!=='ready' && typeof blocked==='string' && /^[a-f0-9]{64}$/.test(blocked)?{blocked}:{})});
   }
   window.document?.addEventListener('click',async event=>{

@@ -183,7 +183,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
 
 test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.7');
+  assert.equal(manifest.version, '0.2.8');
   assert.equal(manifest.name, '员工数字工作站');
   assert.deepEqual(manifest.action, {default_title:manifest.name,default_popup:'popup.html'});
   assert.deepEqual(manifest.background, {service_worker:'worker.mjs',type:'module'});
@@ -205,6 +205,7 @@ test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站�
   assert.match(worker,/from '\.\/background\.js'/);
   assert.doesNotMatch(worker,/jobs\.js|pioneer\.js|portal\.js|relay\.js|anf-job|tabs\.(remove|update|duplicate)|window\.open|document\.|\.click\(|querySelector|playwright/i);
   assert.equal(worker.match(/tabs\.create/g)?.length,1);
+  assert.match(worker,/openBapePermission=\(\)=>navigation\.openTab\(chrome\.runtime\.getURL\('options\.html'\)\+'#bape'\)/);
   assert.match(worker,/openTab: url => chrome\.tabs\.create\(\{ url \}\)/);
   assert.doesNotMatch(worker,/debugger|nativeMessaging|XMLHttpRequest|WebSocket|document\.cookie|localStorage|sessionStorage|sendBeacon|eval\(|fetch\(/);
   for (const file of ['background.js',...manifest.content_scripts.flatMap(s=>s.js)]) {

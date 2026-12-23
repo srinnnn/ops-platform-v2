@@ -3,10 +3,10 @@ const copy = {
   pollUnconfirmed: ['接单状态待确认', '设备已连接，暂时无法确认新任务。请在工作站查看原申请。'],
   taskUnconfirmed: ['任务状态待核对', '已保留原任务，请在工作站核对执行记录。切勿重复发起。'],
   pauseUnconfirmed: ['已暂停本机连接', '工作站未确认停止接单，请核实原任务和登记状态。'],
-  empty: ['浏览器接单', 'BAPE 核价请先登记本机，在中台确认后，展开「商家网站授权与检查」，选择「BAPE 智慧商城」并授权。BAPE 核价和 Rapido 优惠券需逐单确认。AF 和 HCO 复查无需登记设备。'],
+  empty: ['浏览器接单', 'BAPE 核价请直接在中台开始。Rapido 优惠券需要连接本机并逐单确认。AF 和 HCO 复查无需登记设备。'],
   approving: ['等待本人确认', '请在中台核对设备并确认连接。需要预约核价时再勾选 30 天登记。'],
   active: ['正在核实设备', '已保存登记，等待下一次连接检查。'],
-  connected: ['设备已连接', 'BAPE 核价请展开「商家网站授权与检查」，核实「BAPE 智慧商城」授权。暂停连接后不再接收 BAPE 和 Rapido 任务。AF 和 HCO 任务请在中台取消。'],
+  connected: ['设备已连接', '暂停连接后不再接收 BAPE 和 Rapido 任务。AF 和 HCO 任务请在中台取消。'],
   reading: ['正在核对活动商品', '请等本次核对结束，或在发起核对的页面停止后再更换登记。'],
   uncertain: ['登记结果待确认', '正在核实原申请，请勿重复登记。'],
   cleared: ['已清除本机记录', '未请求撤销服务端登记。更换使用人前，请先退出工作站、Pioneer 和商家后台账号。'],
@@ -112,15 +112,17 @@ async function update(action) {
     buttons.forEach(button => { button.disabled = false; });
   }
 }
-dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
-chrome.runtime.onMessage?.addListener((message,sender)=>{
-  if(sender.id!==chrome.runtime.id || sender.tab || message?.kind!=='workstation-device-changed')return;
-  generation++;
-  if(dialog.open)dialog.close('cancel');
-  confirmation=undefined;
-  show({state:'switched',mode:'switched'},true);
+if(window.location.hash!=='#bape'){
+  dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
+  chrome.runtime.onMessage?.addListener((message,sender)=>{
+    if(sender.id!==chrome.runtime.id || sender.tab || message?.kind!=='workstation-device-changed')return;
+    generation++;
+    if(dialog.open)dialog.close('cancel');
+    confirmation=undefined;
+    show({state:'switched',mode:'switched'},true);
+    update('view');
+  });
   update('view');
-});
-update('view');
-const timer = setInterval(() => { if (['approving', 'active','switched'].includes(mode)) update('view'); }, 3000);
-window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+  const timer = setInterval(() => { if (['approving', 'active','switched'].includes(mode)) update('view'); }, 3000);
+  window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+}

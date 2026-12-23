@@ -178,7 +178,10 @@ it.each(['WAITING_FOR_USER','UNKNOWN','ARCHIVE_PENDING','COMPLETED','BAD_HASH','
   await screen.findByText(/任务 ffff/);
   expect(!!screen.queryByText('结果 通过')).toBe(state==='COMPLETED');
   expect(!!screen.queryByRole('button',{name:/下载 核价报告/})).toBe(state==='COMPLETED');
-  if(state==='WAITING_FOR_USER')expect(screen.getByText(/原 Chrome 中登录/)).toBeTruthy();
+  if(state==='WAITING_FOR_USER'){
+    expect(screen.getByText(/原浏览器登录智慧商城.*自动继续/)).toBeTruthy();
+    expect(screen.queryByText(/扩展选项/)).toBeNull();
+  }
   expect(screen.queryByText(/员工端|员工机/)).toBeNull();
 });
 
@@ -251,12 +254,12 @@ function setupReply(){
     expect(requests()[index]).toEqual({type:'OPS_BAPE_SETUP_V1',requestId:expect.stringMatching(/^[a-f0-9]{32}$/)});
     return (state:string,permission=false,overrides:MessageEventInit={},block?:typeof device)=>
       fireEvent(window,new MessageEvent('message',{source:window,origin:location.origin,
-        data:{type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,permission,
+        data:{type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,permission,merchantVerified:state==='ready',
           blocked:block?createHash('sha256').update([requestId,block.binding_id,block.resource_id,block.resource_generation].join(':')).digest('hex'):undefined},...overrides}));
   };
 }
 
-it('本机先登记再授权，回到原页核对同一张表，连接恢复不自动导出',async()=>{
+it('首次确认连接后自动核对同一张表，连接恢复不自动导出',async()=>{
   let eligible=false;
   const {posts,creates,approvals}=backend({devices:()=>eligible?[device]:[]});
   const next=setupReply();
@@ -267,8 +270,9 @@ it('本机先登记再授权，回到原页核对同一张表，连接恢复不�
   const column=price.value;
   const reply=await next(0);
   reply('unregistered');
-  expect(await screen.findByText(/本机尚未登记.*登记本机接收复查任务.*授权并检查商家页/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'打开扩展选项'}));
+  expect(await screen.findByText(/首次使用，请确认允许本机连接/)).toBeTruthy();
+  expect(screen.queryByText(/打开扩展选项|登记本机|商家网站授权与检查/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'确认连接'}));
   expect(submit.disabled).toBe(true);
   fireEvent.focus(window);
   const again=await next(1);
@@ -305,14 +309,14 @@ it('插件建议不能替代本人接单名单，忽略异源、旧请求和未�
   expect(creates).toHaveLength(0);
 });
 
-it.each(['0.2.5','0.2.6'])('已有 %s 提供可操作的选项指引，不误报未装或要求强制升级',async version=>{
+it.each(['0.2.5','0.2.6','0.2.7'])('已有 %s 提示无法自动核对店铺，不误报未装或要求手动登记',async version=>{
   backend({devices:()=>[]});
   const next=setupReply();
   const {submit}=await open();
   const reply=await next(0);
   const [ping]=vi.mocked(window.postMessage).mock.calls.find(([m])=>m.type==='OPS_ANF_PING_V2')!;
   reply('',false,{data:{type:'OPS_ANF_READY_V2',requestId:ping.requestId,version}});
-  expect(await screen.findByText(/当前版本.*右键.*选项.*登记.*智慧商城/)).toBeTruthy();
+  expect(await screen.findByText(/当前版本无法自动核对店铺/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'打开扩展选项'})).toBeNull();
   expect(screen.getByRole('link',{name:/插件安装说明/}).getAttribute('href')).toBe('/downloads');
   expect(submit.disabled).toBe(true);
@@ -341,6 +345,22 @@ it('旧活动插件须先更新，不引导无效登记',async()=>{
   expect(screen.queryByText(/登记本机接收复查任务/)).toBeNull();
   expect(submit.disabled).toBe(true);
 });
+
+it.each([['missing','可留在后台'],['login','请登录 BAPE'],['wrongShop','当前商城店铺不符'],['ambiguous','检测到多个商城账号']])(
+  '本机连接正常但商家为 %s 时不建单，身份恢复后无需重选原表',async(state,hint)=>{
+    const {creates}=backend();
+    const next=setupReply();
+    const {submit}=await open();
+    (await next(0))(state,true,{},device);
+    await screen.findByText(new RegExp(hint));
+    expect(submit.disabled).toBe(true);
+    expect(screen.queryByRole('button',{name:'确认连接'})).toBeNull();
+    fireEvent.focus(window);
+    (await next(1))('ready',true);
+    await screen.findByText(/采集浏览器 · 工作浏览器/);
+    expect(submit.disabled).toBe(false);
+    expect(creates).toHaveLength(0);
+  });
 
 it('刚撤销权限时，即使中台暂未移除本机，提交前也会阻止创建',async()=>{
   const {creates}=backend();
@@ -440,7 +460,7 @@ it('建单后本机失去商城权限，明确说明恢复办法，确认后只�
   fireEvent.submit(submit.form!);
   (await next(1))('ready',true);
   (await next(2))('permission',false,{},device);
-  await screen.findByText(/任务已创建.*授权并检查商家页.*核对并继续原任务/);
+  await screen.findByText(/任务已创建.*允许插件访问.*核对并继续原任务/);
   expect(creates).toHaveLength(1);
   expect(approvals).toHaveLength(0);
   expect(finished).not.toHaveBeenCalled();

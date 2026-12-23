@@ -928,3 +928,37 @@ def test_inventory_change_empty_registered_baseline_still_requires_download_befo
     proof = signed(job.key(**headers).raise_for_status().json(), job.tid)
     assert job.prove(proof, **headers).status_code == 422
     assert not job.closures
+
+
+def test_store22_submission_lookup_uses_owner_and_exact_original_key(job):
+    path = PREFIX + "/bape/price-verifications/submission"
+    params = dict(brand_id=BRAND, application_id=APP, shop_id=SHOP, idempotency_key=WRITE["Idempotency-Key"])
+    original = job.state.get(job.tid)
+    response = job.client.get(path, params=params)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json() == dict(**params, employee_id="owner", state="FOUND", task_id=job.tid)
+    # The fixture deliberately ignores the key filter. An unrelated row must fail closed.
+    assert job.client.get(path, params={**params, "idempotency_key": "other"}).status_code == 503
+    assert job.client.get(path, params={**params, "shop_id": "23"}).status_code == 404
+    assert job.client.get(path, params={**params, "brand_id": "other"}).status_code == 404
+    assert job.client.get(path, params={**params, "application_id": "other"}).status_code == 404
+    job.client.cookies.set(SESSION, "other")
+    missing = job.client.get(path, params=params)
+    assert missing.status_code == 200
+    assert missing.json() == dict(**params, employee_id="other", state="NOT_FOUND", task_id=None)
+    job.permissions.remove("view")
+    assert job.client.get(path, params=params).status_code == 403
+    assert job.state.get(job.tid) == original and len(job.files.names) == 1 and not job.closures
+
+
+def test_store22_submission_rejects_mismatched_original(job, monkeypatch):
+    path = PREFIX + "/bape/price-verifications/submission"
+    params = dict(brand_id=BRAND, application_id=APP, shop_id=SHOP, idempotency_key="previous")
+    original = job.state.get(job.tid)
+    original.pop("export_confirmed")
+    monkeypatch.setattr(job.state, "find", lambda *_: original)
+    match = job.client.get(path, params=params)
+    assert match.status_code == 200 and match.json()["task_id"] == job.tid
+    for key in ("employee_id", "brand_id", "application_id", "shop_id", "tool", "operation"):
+        monkeypatch.setattr(job.state, "find", lambda *_: {**original, key: "wrong"})
+        assert job.client.get(path, params=params).status_code == 503

@@ -3,6 +3,7 @@ import {saveTaskNotification,isNotificationPreference,isNotificationRequest,type
 import {onlineReviewComputers,registerBapeStart,registerConfirmedComputer} from '../api/anfReviewStart';
 import {approveCouponBrowser,browserKey,isBrowserCoupon,readCouponApproval,verifyCouponBrowser} from '../api/couponReviewStart';
 import {usesComputer,type ComputerIntent} from './ReviewComputerChoice';
+import {referenceId} from '../api/p4';
 import {platformTasksChanged} from '../api/platformTasks';
 import {ApiError,coreRequest} from '../api/core';
 import {confirmsReviewNotice,sameReviewNotice} from './reviewSettings';
@@ -16,11 +17,70 @@ export type ReviewFlow={taskName:string;plannedTime:string|null;notification?:No
 export type ReviewTask={operation?:string;task_id:string;employee_id:string;brand_id:string;application_id:string;shop_id:string;standard_sha256:string;execution_id?:string;scheduled_for?:string;schedule_id?:string;state:string;
   export_confirmed?:boolean;file_archive?:{inputs?:{state?:string};output?:unknown};execution_rejection?:{outcome:string;code:string;due_at?:string}};
 type Journal={scope:ReviewScope;key:string;input:string;due:string|null;name:ExecutionNameRequest;notification?:NotificationRequest;task_id?:string;attempted:boolean;execution_id?:string;
-  bapeBrowser?:string;couponBrowser?:string;couponStartAttempted?:true;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
+  legacyBapeLinked?:true;legacyBapeRetry?:true;bapeBrowser?:string;couponBrowser?:string;couponStartAttempted?:true;computerPending?:boolean;bapeStartAttempted?:boolean;notificationAttempted?:boolean};
 export class ReviewNoticeCorrection extends Error {}
 export class BapeMappingNotCreated extends Error {}
 export class BapeMappingRejected extends Error {}
 export class BapeComputerUnavailable extends Error {}
+export class BapeOriginalSubmission extends Error {
+  constructor(readonly taskId:string){super('已找到先前提交的核价任务，请在原任务继续。');}
+}
+
+async function checkLegacyBape(value:Journal,signal:AbortSignal,sha256?:unknown){
+  const pending='上次核价的提交结果待确认。已保留原表和提交记录，暂不重复创建。';
+  if(value.task_id!==undefined||value.execution_id!==undefined||value.attempted||
+    value.bapeStartAttempted||value.notificationAttempted||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.key))
+    throw Error(pending);
+  const {employee_id,brand_id,application_id,shop_id}=value.scope;
+  const query=new URLSearchParams({brand_id,application_id,shop_id,idempotency_key:value.key});
+  const receipt=await reviewRequest('bape/price-verifications/submission?'+query,
+    AbortSignal.any([signal,AbortSignal.timeout(10000)])).catch(()=>null);
+  signal.throwIfAborted();
+  if(receipt?.employee_id!==employee_id||receipt.brand_id!==brand_id||receipt.application_id!==application_id||
+    receipt.shop_id!==shop_id||receipt.idempotency_key!==value.key||
+    JSON.stringify(readReviewSubmission(value.scope))!==JSON.stringify(value))throw Error(pending);
+  if(receipt.state==='NOT_FOUND'&&receipt.task_id===null)return;
+  if(receipt.state!=='FOUND'||typeof receipt.task_id!=='string'||!/^[0-9a-f]{32}$/.test(receipt.task_id))throw Error(pending);
+  if(value.bapeBrowser){
+    const detail=await reviewRequest('bape/price-verifications/'+receipt.task_id,
+      AbortSignal.any([signal,AbortSignal.timeout(10000)])).catch(()=>null);
+    signal.throwIfAborted();
+    if(detail?.task_id!==receipt.task_id||detail.tool!=='bape'||detail.operation!=='price_review'||
+      detail.export_confirmed!==true||detail.standard_sha256!==sha256||
+      JSON.stringify(readReviewSubmission(value.scope))!==JSON.stringify(value))throw Error(pending);
+    const task=assertReviewTask(value.scope,detail,receipt.task_id);
+    save({...value,task_id:task.task_id});
+    return task;
+  }
+  // Reconnect the original employee task without granting it a new browser or dispatching it.
+  save({...value,task_id:receipt.task_id,legacyBapeLinked:true});
+  throw new BapeOriginalSubmission(receipt.task_id);
+}
+
+// A matching task detail can retire the pending slot only after a confirmed terminal state.
+// Keep the original journal in the same per-task archive as normal submissions.
+export async function archiveLegacyBape(task:ReviewTask & {tool?:string},signal:AbortSignal){
+  const {employee_id,brand_id,application_id,shop_id,execution_id,task_id}=task;
+  if(registeredReviewTool(brand_id,application_id)!=='bape'||shop_id!=='22'||!employee_id||
+    task.tool!=='bape'||task.operation!=='price_review'||!referenceId(task_id)||!referenceId(execution_id)||
+    !['COMPLETED','INCOMPLETE','FAILED','CANCELLED'].includes(task.state))return;
+  const scope={employee_id,brand_id,application_id,shop_id};
+  const pending=readReviewSubmission(scope);
+  if(pending?.legacyBapeLinked!==true||pending.task_id!==task_id||pending.bapeBrowser||pending.attempted||
+    pending.execution_id||pending.bapeStartAttempted||pending.notificationAttempted)return;
+  await exclusive(scope,async()=>{
+    signal.throwIfAborted();
+    if(JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(pending))return;
+    const key=storageKey(scope),history=key+':completed:'+task_id;
+    const raw=JSON.stringify({...pending,execution_id});
+    const previous=localStorage.getItem(history);
+    if(previous!==null&&previous!==raw)return;
+    localStorage.setItem(history,raw);
+    if(localStorage.getItem(history)===raw&&JSON.stringify(readReviewSubmission(scope))===JSON.stringify(pending))
+      localStorage.removeItem(key);
+  });
+}
+
 function validateTime(due:string|null,notice?:NotificationPreference){
   if(due&&Date.parse(due)<=Date.now())throw Error('计划时间已过，未提交排期。请重新选择未来的计划时间。');
   if(due&&notice?.remind_at&&(!(Date.parse(notice.remind_at)>Date.now()&&Date.parse(notice.remind_at)<=Date.parse(due))))
@@ -132,13 +192,23 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
   return exclusive(scope,async()=>{
     let value=readReviewSubmission(scope);
     const fresh=value===null;
+    let legacy:Journal|undefined;
+    let originalKey:string|undefined;
     if(flow.bapeBrowser!==undefined){
       if(registeredReviewTool(scope.brand_id,scope.application_id)!=='bape'||scope.shop_id!=='22'||selection||
         !/^[a-f0-9]{32}:[a-f0-9]{32}:[1-9]\d*$/.test(flow.bapeBrowser))throw Error('核价浏览器与店铺不符。');
+      if(value&&!value.bapeBrowser){
+        if(value.task_id&&/^[a-f0-9]{32}$/.test(value.task_id))throw new BapeOriginalSubmission(value.task_id);
+        await checkLegacyBape(value,signal);
+        signal.throwIfAborted();
+        // The previous request can still arrive after a negative lookup. Keep its key.
+        originalKey=value.key;
+        legacy=value;
+        value=null;
+      }
       if(value&&(value.task_id||value.execution_id||value.attempted||!value.key))throw Error('已有原提交待核对，请从原任务继续。');
     }
     if(value&&value.bapeBrowser!==flow.bapeBrowser)throw Error('原提交的采集浏览器已变化，请在原浏览器继续。');
-    let originalKey:string|undefined;
     if(value&&!value.bapeBrowser&&value.input!==hash&&await rejectedDuplicateColumns(value,input,signal)){
       signal.throwIfAborted();
       if(JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(value))throw Error('原提交已更新，请先核对任务记录。');
@@ -160,6 +230,12 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       checkSelection(selected);
     }
     if(value?.task_id)return assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(value.task_id),signal),value.task_id) as T;
+    if(value?.legacyBapeRetry&&value.bapeBrowser){
+      const existing=await checkLegacyBape(value,signal,(input as {sha256?:unknown})?.sha256);
+      if(existing)return existing as T;
+      signal.throwIfAborted();
+      if(JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(value))throw Error('原提交已更新，请先核对任务记录。');
+    }
     const chosen=value?previous:selection?.intent;
     if(chosen&&registeredReviewTool(scope.brand_id,scope.application_id)==='bape')
       await verifyBapeComputer(scope,chosen,flow.plannedTime,signal);
@@ -168,10 +244,12 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       if(!validExecutionName(flow.taskName)||flow.notification&&!isNotificationPreference(flow.notification)||flow.plannedTime&&Date.parse(flow.plannedTime)<=Date.now())throw Error('请核对任务名称、时间和提醒。');
       value={scope:{...scope},input:hash,key:originalKey??crypto.randomUUID(),due:flow.plannedTime?new Date(flow.plannedTime).toISOString():null,
         name:{display_name:flow.taskName,operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()},attempted:false,
+        ...(legacy?{legacyBapeRetry:true}:{}),
         ...(flow.bapeBrowser?{bapeBrowser:flow.bapeBrowser}:{}),
         ...(couponBrowser?{couponBrowser}:{}),
         computerPending:Boolean(selection?.intent),notificationAttempted:false,
         ...(flow.notification?{notification:{preference:structuredClone(flow.notification),operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID()}}:{})};
+      if(legacy&&JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(legacy))throw Error('原提交已更新，请先核对任务记录。');
       save(value);
       if(selection)selection.confirmed.current=selection.intent?{...selection.intent,key:value.key}:undefined;
     }
@@ -182,9 +260,10 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
       if(error instanceof BapeMappingNotCreated){
         signal.throwIfAborted();
         const key=storageKey(scope);
-        if(!fresh||!value.bapeBrowser||value.task_id||value.execution_id||value.attempted||localStorage.getItem(key)!==JSON.stringify(value))
+        if((!fresh&&!legacy)||!value.bapeBrowser||value.task_id||value.execution_id||value.attempted||localStorage.getItem(key)!==JSON.stringify(value))
           throw Error('原提交结果仍待核对，请保留原表和选择。');
-        localStorage.removeItem(key);
+        if(legacy)save(legacy);
+        else localStorage.removeItem(key);
       }
       throw error;
     }

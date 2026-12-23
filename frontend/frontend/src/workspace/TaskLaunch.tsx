@@ -497,6 +497,8 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, refres
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const description = useId();
+  const [params]=useSearchParams();
+  const bape=registeredReviewTool(brand,params.get('application_id')??'')==='bape';
 
   useEffect(() => {
     const element = dialog.current;
@@ -510,14 +512,14 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, refres
   }, [open]);
 
   if (!open) return null;
-  return <dialog onKeyDown={keepDialogTabFocus} ref={dialog} className="task-create-dialog" aria-labelledby={title} aria-describedby={description}
+  return <dialog onKeyDown={keepDialogTabFocus} ref={dialog} className="task-create-dialog" aria-labelledby={title} aria-describedby={bape?undefined:description}
     onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
     <div className="task-create-content">
       <header className="task-create-heading">
-        <h2 id={title}>创建任务</h2>
+        <h2 id={title}>{bape?'BAPE 价格核验':'创建任务'}</h2>
         <button className="task-create-close" type="button" aria-label="关闭创建任务" onClick={onClose}>×</button>
       </header>
-      <p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>
+      {!bape&&<p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>}
       <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,refreshing,error,retryDirectory,accessSnapshot}}/>
     </div>
   </dialog>;

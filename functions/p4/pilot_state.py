@@ -62,7 +62,7 @@ def public_task(task, archive):
         state = "ARCHIVE_PENDING"
     result = {
         "progress_revision": 0,
-        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_browser_setup_digest", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "_chrome_coupon_binding", "_chrome_coupon_stop", "_chrome_bape_binding", "_chrome_bape_stop", "_chrome_bape_rejection", "_chrome_bape_processing", "_chrome_bape_upload_started", "_chrome_bape_baseline", "bape_not_sent_proof", "bape_not_sent_intent_sha256", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
+        **{k: v for k, v in task.items() if k not in ("no_export_proof", "_browser_job", "_browser_setup_digest", "_preparation_key", "_original_name", "_inspection", "_preparation_results", "_freeze_sha256", "_prepared_input", "_pilot_archive", "_rituals_pdf_parts", "_rituals_pdf_files", "_rituals_index", "_chrome_coupon_binding", "_chrome_coupon_stop", "_chrome_bape_binding", "_chrome_bape_stop", "_chrome_bape_rejection", "_chrome_bape_processing", "_chrome_bape_upload_started", "_chrome_bape_archive_ref", "_chrome_bape_baseline", "bape_not_sent_proof", "bape_not_sent_intent_sha256", "coupon_capture", "_schedule_attempted", "_schedule_rejections", "_schedule_corrections", "schedule_rejection", "_execution_submission")},
         "state": state,
         "file_archive": archive,
         **(review_projection(task) if task.get("tool") in ("rapido", "columbia", "bape", "rituals") else {}),

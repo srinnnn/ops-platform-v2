@@ -56,6 +56,10 @@
     if (requireSuccess) throw Object.assign(Error(),{status:response.status});
   }
 
+  async function coreCsrf() {
+    return decodeURIComponent((await cookieStore.get('__Host-ops-core-csrf'))?.value ?? '');
+  }
+
   // Only the isolated desk talks to P4. The page supplies no operation,
   // site, activity or claim and cannot receive the collected evidence.
   async function promotion({task_id,employee_id}) {
@@ -74,7 +78,7 @@
       const me=await read('',AbortSignal.timeout(10000));
       if (!valid() || me?.status!=='ACTIVE' || me.employee_id!==employee_id) throw Error();
       // Read only the Portal's anti-CSRF value, never a merchant cookie.
-      const csrf=decodeURIComponent((await cookieStore.get('__Host-ops-core-csrf'))?.value ?? '');
+      const csrf=await coreCsrf();
       if (!valid() || !csrf) throw Error();
       const url=origin+'/api/p4/v1/rapido/promotion-reader/'+operation;
       const reply=await fetch(url,{method:'POST',mode:'same-origin',credentials:'same-origin',
@@ -111,6 +115,162 @@
   }
 
   const bapeBrand='b3fcfcc319ba669fae2a92780cc62601';
+  const closureDesk=origin+'/workspace/workbench-p4?brand_id='+bapeBrand;
+  const closureDigest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+  let closureRun, closureReady, closureSent, unsentArchive;
+
+  // The page can request a check, but cannot supply the revision, challenge,
+  // employee or proof. Only Core can attest that the old execution was frozen.
+  function closurePhase(row,task,execution) {
+    if (row?.task_id!==task || row.execution_id!==execution || row.brand_id!==bapeBrand ||
+        row.application_id!=='p4-bape-price-verification' || row.shop_id!=='22' ||
+        !Number.isSafeInteger(row.revision) || row.revision<1 ||
+        typeof row.device_suffix!=='string' || !row.device_suffix || row.device_suffix.length>12 ||
+        !['READY','BUSY','OFFLINE','UNKNOWN','QUARANTINED'].includes(row.device_status) ||
+        !(row.last_heartbeat_at===null || typeof row.last_heartbeat_at==='string' && Number.isFinite(Date.parse(row.last_heartbeat_at))) ||
+        row.can_unlock!==false || row.can_cancel!==false || !closureDigest(row.device_confirmation?.challenge)) throw Error();
+    const {phase}=row.device_confirmation;
+    if (['REQUIRED','ARCHIVE_REQUIRED','SNAPSHOT_REQUIRED','ARCHIVING'].includes(phase) &&
+        row.state==='OUTCOME_UNKNOWN' && row.store_held===true &&
+        row.closure_received===false && row.recovery_mode==='NONE') return phase;
+    if (phase==='RECEIVED' && row.state==='FAILED' && row.store_held===false &&
+        row.closure_received===true && row.recovery_mode==='MANUAL') return phase;
+    if (phase==='ARCHIVED' && row.state==='EXECUTION_COMPLETED' && row.store_held===false &&
+        row.closure_received===true && row.recovery_mode==='AUTO') return phase;
+    throw Error();
+  }
+
+  async function bapeClosure(task_id,execution_id,button) {
+    if (heartbeat===undefined || location.href!==closureDesk ||
+        ![task_id,execution_id].every(id=>typeof id==='string' && /^[a-f0-9]{32}$/.test(id))) return;
+    const key=task_id+execution_id, current=session;
+    const notify=state=>post({type:'OPS_BAPE_CLOSURE_RESULT_V1',task_id,execution_id,state});
+    if (closureRun?.current===current && closureRun.writing && closureRun.key!==key) return;
+    if (closureRun?.key===key && closureRun.current===current) {
+      if (closureRun.writing) return notify('pending');
+      if (!button) return;
+    }
+    const ready=closureReady;
+    if (button && (ready?.key!==key || ready.current!==current ||
+        button.hasAttribute('data-bape-archive')!==ready.archive)) return;
+    // A periodic check must not consume the ready state while the button
+    // remains visible. A click supersedes that read and checks everything anew.
+    if (button || ready?.key!==key) closureReady=undefined;
+    const run=closureRun={key,current,writing:!!button};
+    const path=origin+'/api/core/v1/automation/review-recovery/'+execution_id;
+    const live=()=>closureRun===run && heartbeat!==undefined && session===current && location.href===closureDesk;
+    let employee_id=button?ready.employee_id:undefined;
+    function verify() {
+      if (!live() || owner===null || owner!==undefined && employee_id && owner!==employee_id ||
+          button && !closureSent && (!button.isConnected || button.ownerDocument!==window.document ||
+            !button.hasAttribute('data-bape-closure') || button.hasAttribute('data-bape-archive')!==ready.archive ||
+            button.dataset.taskId!==task_id ||
+            button.dataset.executionId!==execution_id)) throw Error();
+    }
+    async function request(url,write) {
+      verify();
+      const response=await fetch(url,{method:write?'POST':'GET',mode:'same-origin',credentials:'same-origin',
+        cache:'no-store',redirect:'error',referrerPolicy:write?'origin':'no-referrer',signal:AbortSignal.timeout(10000),...write});
+      verify();
+      if (response.status!==200 || response.redirected || response.url!==url) throw Error();
+      if (!write) return response.json();
+    }
+    async function identity() {
+      const me=await request(origin+'/api/core/v1/me');
+      if (me?.status!=='ACTIVE' || me.is_superadmin!==true || typeof me.employee_id!=='string' ||
+          !/^[A-Za-z0-9_-]{1,128}$/.test(me.employee_id) || employee_id && me.employee_id!==employee_id) throw Error();
+      employee_id=me.employee_id;
+      verify();
+    }
+    async function recovery() {
+      await identity();
+      const row=await request(path+'?brand_id='+bapeBrand);
+      const phase=closurePhase(row,task_id,execution_id);
+      await identity();
+      const archive=['ARCHIVE_REQUIRED','SNAPSHOT_REQUIRED','ARCHIVING','ARCHIVED'].includes(phase);
+      const previous=closureSent??(ready?.key===key && ready.current===current?ready:undefined);
+      if (previous && (previous.key!==key || previous.employee_id!==employee_id ||
+          previous.archive!==archive || archive && row.revision!==previous.revision+(phase==='ARCHIVED'?1:0)))
+        throw Error();
+      return {phase,archive,snapshot:phase==='SNAPSHOT_REQUIRED',revision:row.revision,challenge:row.device_confirmation.challenge};
+    }
+    async function worker(operation,challenge) {
+      verify();
+      const result=await chrome.runtime.sendMessage({kind:'bape-closure',operation,employee_id,task_id,execution_id,challenge});
+      verify();
+      if (result?.ok!==true) throw Error();
+      return result;
+    }
+    try {
+      if (button) {
+        if(ready.archive&&!closureSent)unsentArchive=ready;
+        notify('pending');
+      }
+      let row=await recovery();
+      if (button && !closureSent) {
+        const {revision,challenge,archive,snapshot}=row;
+        if (row.phase!==ready.phase ||
+            revision!==ready.revision || challenge!==ready.challenge) throw Error();
+        const csrf=await coreCsrf();
+        if (!csrf) throw Error();
+        const {proof,code_challenge}=await worker(snapshot?'archiveSnapshotConfirm':archive?'archiveConfirm':'confirm',challenge);
+        if (!closureDigest(proof)) throw Error();
+        if (archive && (typeof code_challenge!=='string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(code_challenge))) throw Error();
+        await identity();
+        verify();
+        closureSent={key,employee_id,revision,archive,challenge};
+        unsentArchive=undefined;
+        try {
+          await request(path,{headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+            body:JSON.stringify({brand_id:bapeBrand,task_id,expected_revision:revision,
+              idempotency_key:(snapshot?'bape-snapshot-':archive?'bape-archive-':'bape-closure-')+execution_id,action:archive?'ARCHIVE':'UNLOCK',
+              device_confirmation:archive?{challenge,proof,code_challenge}:{challenge,proof}})});
+        } catch { /* Even a lost POST response is followed only by a read. */ }
+        row=await recovery();
+      }
+      if (row.phase==='ARCHIVING') {
+        // Only a fresh Core read can resume a previously confirmed archive.
+        closureReady=undefined;
+        closureSent??={key,employee_id,revision:row.revision,archive:true};
+        closureSent.accepted=true;
+        unsentArchive=undefined;
+        run.writing=true;
+        notify('pending');
+        const state=await worker('archiveRun',row.challenge);
+        if(state.unconfirmed)notify('unconfirmed');
+      } else if (row.phase==='RECEIVED'||row.phase==='ARCHIVED') {
+        closureReady=undefined;
+        if (closureSent && row.revision<=closureSent.revision) throw Error();
+        await worker(row.archive?'archiveReceived':'received',row.challenge);
+        closureSent=undefined;
+        notify('closed');
+      } else if (closureSent && (!row.archive||closureSent.accepted||row.challenge===closureSent.challenge)) {
+        notify('pending');
+      } else {
+        const state=await worker(row.snapshot?'archiveSnapshotInspect':row.archive?'archiveInspect':'inspect',row.challenge);
+        if(closureSent && !state.reconfirm)return notify('pending');
+        const unsent=unsentArchive?.key===key&&unsentArchive.current===current&&
+          unsentArchive.employee_id===employee_id&&unsentArchive.revision===row.revision;
+        unsentArchive=undefined;
+        closureSent=undefined;
+        closureReady={key,current,employee_id,phase:row.phase,archive:row.archive,revision:row.revision,challenge:row.challenge};
+        notify(row.archive&&(state.reconfirm||unsent)?'reconfirm':'ready');
+      }
+    } catch {
+      if (live()) {
+        closureReady=undefined;
+        notify(closureSent?.key===key?'pending':'unavailable');
+      }
+    } finally {
+      if (closureRun===run) closureRun=undefined;
+    }
+  }
+  window.document?.addEventListener('click',event=>{
+    if (!event.isTrusted) return;
+    const button=event.target?.closest?.('button[data-bape-closure]:enabled');
+    if (button) return bapeClosure(button.dataset.taskId,button.dataset.executionId,button);
+  },true);
+
   const bapeList='/device-bindings?brand_id='+bapeBrand+'&application_id=p4-bape-price-verification&client=chrome';
   async function bapeEmployee(current,signal) {
     const me=await read('',signal,true);
@@ -153,11 +313,12 @@
     catch { /* A disconnected extension cannot confirm readiness. */ }
     if (session!==current || heartbeat===undefined) return;
     const states=['unregistered','approval','permission','offline','ready','paused','switched',
-      'expired','busy','denied','unknown','upgrade','pauseUnconfirmed','revoking'];
+      'expired','busy','denied','unknown','upgrade','pauseUnconfirmed','revoking',
+      'wrongShop','login','missing','ambiguous'];
     const permission=result?.permission;
     const state=states.includes(result?.state) && (result.state!=='ready'||permission===true) ? result.state : 'unknown';
     const blocked=result?.blocked;
-    post({type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,...(typeof permission==='boolean'?{permission}:{}),
+    post({type:'OPS_BAPE_SETUP_RESULT_V1',requestId,state,...(state==='ready'?{merchantVerified:true}:{}),...(typeof permission==='boolean'?{permission}:{}),
       ...(state!=='ready' && typeof blocked==='string' && /^[a-f0-9]{64}$/.test(blocked)?{blocked}:{})});
   }
   window.document?.addEventListener('click',async event=>{
@@ -215,6 +376,8 @@
   window.addEventListener('message', async event => {
     if (heartbeat === undefined || event.source !== window || event.origin !== origin) return;
     const message = event.data;
+    if (message?.type==='OPS_BAPE_CLOSURE_CHECK_V1' && Object.keys(message).length===3)
+      return bapeClosure(message.task_id,message.execution_id);
     if (message?.type==='ops-rapido-promotion') return promotion(message);
     if (message?.type === 'OPS_ANF_RPC_RESULT_V2') {
       const finish = pending.get(message.id);

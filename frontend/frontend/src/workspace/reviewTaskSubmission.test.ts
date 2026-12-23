@@ -308,11 +308,13 @@ it('跨标签恢复店铺 22 丢失的建单回执，只能复用相同浏览器
   await expect(prepareReviewTask(shop,input,{...flow,taskName:'另一次核对'},create,signal())).rejects.toThrow('设置');
   await expect(prepareReviewTask(shop,{...input,sha256:'c'.repeat(64)},flow,create,signal())).rejects.toThrow('同一原表');
   await expect(prepareReviewTask(shop,{...input,mapping:'{}'},flow,create,signal())).rejects.toThrow('同一原表');
+  expect(reviewRequest).not.toHaveBeenCalled();
+  vi.mocked(reviewRequest).mockResolvedValueOnce({...shop,idempotency_key:key,state:'NOT_FOUND',task_id:null});
   await expect(prepareReviewTask(shop,input,flow,create,signal())).resolves.toEqual(saved);
   expect(readReviewSubmission(shop)?.task_id).toBe(saved.task_id);
   await expect(prepareReviewTask(shop,input,flow,create,signal())).rejects.toThrow('原提交');
   expect(create.mock.calls).toEqual([[key],[key]]);
-  expect(reviewRequest).not.toHaveBeenCalled();
+  expect(reviewRequest).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('idempotency_key='+key),expect.anything());
 });
 
 it('先前建单结果未知，后续拒绝选列也不能释放原提交',async()=>{
@@ -322,6 +324,7 @@ it('先前建单结果未知，后续拒绝选列也不能释放原提交',async
   await expect(prepareReviewTask(shop,input,flow,async()=>{throw Error('lost');},signal())).rejects.toThrow('lost');
   const saved=readReviewSubmission(shop);
   expect(saved?.key).toBeTruthy();
+  vi.mocked(reviewRequest).mockResolvedValueOnce({...shop,idempotency_key:saved!.key,state:'NOT_FOUND',task_id:null});
   await expect(prepareReviewTask(shop,input,flow,async()=>{throw new BapeMappingNotCreated();},signal())).rejects.toThrow('原提交结果仍待核对');
   expect(readReviewSubmission(shop)).toEqual(saved);
 });

@@ -1,10 +1,11 @@
 import {approveBapeBrowser,BapeBrowserBlocked,checkBapeBrowser,isBapeStore,originalBrowser,useBapeBrowser} from './BapeBrowser';
 import ReviewContinue from './ReviewContinue';
 import ReviewRecovery from './ReviewRecovery';
+import BapeRecovery,{type ArchiveCheck} from './BapeRecovery';
 import './three-brand-review.css';
 import {useReviewComputer} from './ReviewComputerChoice';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
-import {prepareReviewTask,confirmReviewTask,BapeComputerUnavailable,BapeMappingRejected,BapeMappingNotCreated,readReviewSubmission,reviewSettingsConfirmed,ReviewNoticeCorrection,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
+import {prepareReviewTask,confirmReviewTask,archiveLegacyBape,BapeOriginalSubmission,BapeComputerUnavailable,BapeMappingRejected,BapeMappingNotCreated,readReviewSubmission,reviewSettingsConfirmed,ReviewNoticeCorrection,type InterruptedDispatch,type ReviewFlow,type ReviewTask} from './reviewTaskSubmission';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import BapeMapping, { readBapeMapping, type BapeInspection } from './BapeMapping';
 import type { FormEvent } from 'react';
@@ -18,12 +19,16 @@ const bapeTaskPath=p4Prefix+'/bape/price-verifications';
 type Scope = {brandId:string; applicationId:string; employeeId:string; canCreate:boolean; openTask?:string|null;expectedExecution?:string;canExecute?:boolean;canRetryArchive?:boolean;suspended?:boolean;flow?:ReviewFlow};
 type Shop = {shop_id:string; label?:string};
 type PilotFile = {file_id:string; name:string;sha256?:string};
+type ExportSnapshot={
+  export_id:string;exported_at:string;observed_at:string;on_sale_delta:number;sku_delta:number;
+  changed_items_verified:boolean;catalog_products:number;catalog_skus:number;
+};
 type PilotTask = ReviewTask & {
   task_id:string; brand_id:string; application_id:string; shop_id:string;
-  tool?:string;operation?:string;capture_sha256?:string;
+  tool?:string;operation?:string;capture_sha256?:string;execution_state?:string;
   result_receipt?:{result_id:string;task_id:string;execution_id:string;result_sha256:string};
   review_result?:{producer:string;outcome:string;complete:boolean;result_sha256:string;capture_sha256:string;standard_sha256:string};
-  state:string; failure_reason?:string; bape_rejection_reason?:string; review_outcome?:string; result?:{counts?:Record<string,number>;matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string;output_sha256?:string};
+  state:string; failure_reason?:string; bape_rejection_reason?:string; review_outcome?:string; result?:{counts?:Record<string,number>;matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string;output_sha256?:string;export_snapshot?:ExportSnapshot};
   file_archive?:{state?:string; inputs?:{state?:string;files?:PilotFile[]}; output?:{state?:string;files?:PilotFile[]}};
 };
 type Preview = BapeInspection;
@@ -52,11 +57,27 @@ const browserState:Record<string,string>={...stateLabel,WAITING_LOGIN:'等待登
 function taskLabel(task:PilotTask) {
   return (task.export_confirmed===true?browserState:stateLabel)[task.state]??'状态待核实';
 }
-function browserReportReady(task:PilotTask) {
+function validSnapshot(snapshot?:ExportSnapshot) {
+  const dated=(value:string)=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value);
+  return !!snapshot&&typeof snapshot.export_id==='string'&&/^[1-9]\d*$/.test(snapshot.export_id)&&
+    dated(snapshot.exported_at)&&dated(snapshot.observed_at)&&Date.parse(snapshot.observed_at)>Date.parse(snapshot.exported_at)&&
+    snapshot.changed_items_verified===false&&Number.isSafeInteger(snapshot.on_sale_delta)&&Number.isSafeInteger(snapshot.sku_delta)&&
+    Number.isSafeInteger(snapshot.catalog_products)&&snapshot.catalog_products>0&&Number.isSafeInteger(snapshot.catalog_skus)&&snapshot.catalog_skus>0;
+}
+function SnapshotSummary({snapshot:s}:{snapshot:ExportSnapshot}){
+  const clock=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
+  const delta=(n:number,unit:string)=>n===0?'总数不变':(n>0?'净增 ':'净减 ')+Math.abs(n)+unit;
+  return <>
+    <p>本次核价以北京时间 {clock.format(Date.parse(s.exported_at))} 的原始导出文件（编号 {s.export_id}）为准，共 {s.catalog_products} 件商品、{s.catalog_skus} 个规格。</p>
+    <p>北京时间 {clock.format(Date.parse(s.observed_at))} 复核时，较导出时在售商品{delta(s.on_sale_delta,' 件')}，规格{delta(s.sku_delta,' 个')}。具体变动未核实，当前全店价格尚未确认。</p>
+  </>;
+}
+function browserReportReady(task:PilotTask,requiresSnapshot=false) {
   const archive=task.file_archive,input=archive?.inputs,output=archive?.output,result=task.result;
   const receipt=task.result_receipt,fact=task.review_result;
   const hash=(s?:string)=>!!s&&/^[a-f0-9]{64}$/.test(s);
   if(!['COMPLETED','INCOMPLETE'].includes(task.state)||!result||!hash(task.capture_sha256)||
+    (requiresSnapshot||Object.hasOwn(result,'export_snapshot'))&&(!validSnapshot(result.export_snapshot)||task.execution_state!=='EXECUTION_COMPLETED')||
     !referenceId(task.execution_id)||receipt?.task_id!==task.task_id||receipt.execution_id!==task.execution_id||receipt.result_id!==task.task_id||
     fact?.producer!=='FUNCTIONS'||fact.outcome!==task.review_outcome||fact.complete!==(task.state==='COMPLETED')||
     fact.capture_sha256!==task.capture_sha256||fact.standard_sha256!==task.standard_sha256||
@@ -69,6 +90,7 @@ function browserReportReady(task:PilotTask) {
     result.verification_result==='PASS'&&task.review_outcome==='PASS'&&result.different_skus===0&&Number(result.matched_skus)>0||
     result.verification_result==='DIFFERENCES'&&task.review_outcome==='FAIL'&&Number(result.different_skus)>0);
 }
+class TemporaryBapeReadError extends Error {}
 async function request(url:string, method='GET', body?:BodyInit, headers:Record<string,string>={}, signal?:AbortSignal) {
   const csrf=method==='GET'?'':csrfValue();
   if(method!=='GET'&&!csrf) throw new Error('请重新登录再操作。');
@@ -81,6 +103,8 @@ async function request(url:string, method='GET', body?:BodyInit, headers:Record<
     const detail=typeof error?.detail==='string'&&/^[A-Z0-9_]{1,80}$/.test(error.detail)?error.detail:'HTTP_'+response.status;
     if(response.status===401) throw new Error('登录已过期，请重新登录。');
     if(response.status===403) throw new Error('当前员工无权执行此操作。');
+    if(method==='GET'&&url.startsWith(bapeTaskPath+'/')&&[502,503,504].includes(response.status))
+      throw new TemporaryBapeReadError('暂时无法读取原任务。');
     if(response.status===503||detail==='CORE_REQUEST_REJECTED') throw new Error('暂时无法连接中台服务。');
     if(url===bapeTaskPath&&method==='POST'&&response.status===422&&detail==='BAPE_MAPPING_REJECTED_BEFORE_CREATE')
       throw new BapeMappingNotCreated('表头或选列未通过核验，本次未创建任务。已保留文件，请核对表头行和列名，确保至少一行同时有编码和目标价，再重新提交。');
@@ -127,6 +151,11 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [rejectedMapping,setRejectedMapping]=useState('');
   const [confirmedTask,setConfirmedTask]=useState<string>(),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<PilotTask|null>(null);
+  const [archiveCheck,setArchiveCheck]=useState<ArchiveCheck>();
+  const snapshotExecution=useRef<string|undefined>(undefined);
+  useLayoutEffect(()=>{
+    if(archiveCheck?.snapshot)snapshotExecution.current=archiveCheck.execution_id;
+  },[archiveCheck]);
   const settingsReady=Boolean(task&&task.task_id===confirmedTask);
   const [feedback,setMessage]=useState<string|{taskId:string;approvalHint:string}>('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
@@ -135,6 +164,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [shopRevision,refreshShops]=useState(0);
   const [busy,setBusy]=useState(false);
   const [intent,setIntent]=useState<Intent|null>(()=>openTask?null:JSON.parse(sessionStorage.getItem(storageKey)||'null'));
+  const [interruptedDispatch,setInterruptedDispatch]=useState<InterruptedDispatch>();
   const browserForm=Boolean(flow&&!openTask&&isBapeStore(brandId,applicationId,shop));
   const browserTask=bape&&task?.export_confirmed===true;
   const due=flow?.plannedTime?Date.parse(flow.plannedTime):0;
@@ -197,6 +227,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     if((flow||expectedExecution)&&data?.employee_id!==employeeId||id&&expectedExecution&&data.execution_id!==expectedExecution||!referenceId(data?.task_id)||data.brand_id!==brandId||data.application_id!==applicationId||(openTask&&openTask!==data.task_id)||(id&&id!==data.task_id)) {
       throw new Error('返回任务与当前品牌或应用不符。');
     }
+    if(bape&&data.result&&Object.hasOwn(data.result,'export_snapshot')&&data.export_confirmed!==true)
+      throw Error('原文件与本单的导出确认不符，暂时不能确认核价结果。');
     if(data.export_confirmed===true&&(!isBapeStore(brandId,applicationId,data.shop_id)||data.employee_id!==employeeId||
       data.tool!=='bape'||data.operation!=='price_review'))throw Error('本次导出与本人、店铺或核价任务不符。');
     return data;
@@ -226,7 +258,10 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }).catch(error=>{if(!controller.signal.aborted)setListError(error.message);});
     return ()=>controller.abort();
   },[query,listingRevision,employeeId,openTask]);
-  const pauseBrowserRead=Boolean(busy&&intent?.browser&&!readTask);
+  const pauseBrowserRead=Boolean((busy||suspended)&&intent?.browser&&!readTask);
+  const rechecking=interruptedDispatch&&browserForm&&canCreate&&canExecute!==false&&!suspended&&!readTask&&
+    intent?.key===interruptedDispatch.journal.key&&intent.task===interruptedDispatch.journal.task_id&&
+    intent.browser===interruptedDispatch.journal.bapeBrowser?interruptedDispatch:undefined;
   useEffect(()=>{
     if(pauseBrowserRead)return;
     const id=openTask||readTask||intent?.task;
@@ -235,6 +270,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     if(!id) return;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
+    let remaining=5;
     async function load(){
       try {
         const current=verify(await (await request(taskPath+'/'+pathId(id!), 'GET',undefined,{},controller.signal)).json(),id);
@@ -244,21 +280,45 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           if(interrupted||!['SCHEDULED','QUEUED','PREPARED'].includes(current.state))setMessage('');
           setRecent(rows=>rows.map(row=>row.task_id===current.task_id?current:row));
         }
+        if(browserForm&&current.employee_id===employeeId&&current.shop_id==='22'){
+          await archiveLegacyBape(current,controller.signal);
+          controller.signal.throwIfAborted();
+        }
         interrupted=false;
         setTask(current);
-        if(pending.has(current.state)||bape&&current.state==='SCHEDULED')timer=setTimeout(load,4000);
+        if(rechecking){
+          // Core may still be reserving the execution when the first owner read returns.
+          if(!current.execution_id&&!current.schedule_id&&!current.scheduled_for&&remaining>0&&
+            (current.state==='UNKNOWN'&&!current.execution_rejection||current.state==='PREPARED'&&
+              (!current.execution_rejection||current.execution_rejection.code==='NOT_SUBMITTED'))){
+            remaining--;
+            timer=setTimeout(load,4000);
+            return;
+          }
+          setInterruptedDispatch(undefined);
+          if(current.state==='QUEUED'&&referenceId(current.execution_id)&&current.standard_sha256===rechecking.sha256&&
+            current.shop_id==='22'&&current.export_confirmed===true&&!current.schedule_id&&!current.scheduled_for&&
+            !current.capture_sha256&&!current.result&&!submission.current)void continueQueued(current,rechecking);
+          return;
+        }
+        const missingReport=current.export_confirmed&&openTask&&expectedExecution&&
+          ['COMPLETED','INCOMPLETE'].includes(current.state)&&!browserReportReady(current,snapshotExecution.current===expectedExecution);
+        if(pending.has(current.state)||bape&&current.state==='SCHEDULED'||missingReport)timer=setTimeout(load,4000);
       }catch(error){
         if(controller.signal.aborted)return;
-        if(intent?.browser&&(error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError')){
+        if((intent?.browser||bape&&openTask&&expectedExecution)&&(error instanceof TemporaryBapeReadError||error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError')){
           interrupted=true;
           setMessage('连接暂时中断，正在重新读取原任务，请勿重复提交。');
           timer=setTimeout(load,4000);
-        }else setMessage((error as Error).message);
+        }else{
+          if(rechecking)setInterruptedDispatch(undefined);
+          setMessage((error as Error).message);
+        }
       }
     }
     void load();
     return ()=>{controller.abort();clearTimeout(timer);};
-  },[readTask,intent?.task,intent?.browser,taskPath,query,openTask,expectedExecution,employeeId,pauseBrowserRead]);
+  },[readTask,intent?.task,intent?.browser,taskPath,query,openTask,expectedExecution,employeeId,pauseBrowserRead,rechecking]);
 
   useEffect(()=>{
     setPortableReady(null);
@@ -334,11 +394,27 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }catch{if(!controller.signal.aborted)setMessage('暂时无法核对原任务设置，请稍后继续原任务。');}
     finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
+  async function continueQueued(current:PilotTask,attempt:InterruptedDispatch){
+    const controller=new AbortController();
+    submission.current=controller;setBusy(true);setMessage('');
+    try{
+      await checkBapeBrowser(employeeId,0,attempt.journal.bapeBrowser!,AbortSignal.any([controller.signal,AbortSignal.timeout(10000)]));
+      const verified=await confirmReviewTask(attempt.journal.scope,current,controller.signal,undefined,undefined,attempt);
+      controller.signal.throwIfAborted();
+      setConfirmedTask(verified.task_id);setTask(verified);setListingRevision(n=>n+1);
+      await handoff(verified,controller.signal,true);
+    }catch(error){
+      if(controller.signal.aborted)return;
+      if(error instanceof TaskStepNotApplied)setFailedSetting(error.step);
+      setMessage((error as Error).message);
+    }finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
+  }
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(suspended||submission.current)return;
     if(flow&&intent?.task&&intent.task===confirmedTask){setSection('history');return;}
     if(bape&&rejectedMapping){setSection('history');setListingRevision(n=>n+1);return;}
     const controller=new AbortController();submission.current=controller;setBusy(true);setMessage('');setReadTask('');
+    let dispatch:InterruptedDispatch|undefined;
     try{
       const {file,data}=input();
       const fields=new FormData(event.currentTarget);
@@ -371,14 +447,23 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         const hash=flow?await bapeFileDigest(file):undefined;
         created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:hash,mapping:data.get('mapping')},
           browserForm?{...flow,bapeBrowser:browser.selected}:flow,create,controller.signal,
-          browserForm?undefined:{intent:device.select(),confirmed:device.confirmed}):await create(key);
+          browserForm?undefined:{intent:device.select(),confirmed:device.confirmed},
+          browserForm?async id=>{
+            await request(p4Prefix+'/tasks/'+pathId(id)+'/original','PUT',file,
+              {'Content-Type':'application/octet-stream','X-P4-Filename':encodeURIComponent(file.name)},controller.signal);
+          }:undefined):await create(key);
         if(browserForm){
           if(created.export_confirmed!==true||created.standard_sha256!==hash||created.shop_id!==shop)throw Error('任务与原表或店铺不符。');
-          save({key,task:created.task_id,browser:browser.selected});
+          const recovered=readReviewSubmission({employee_id:employeeId,...scope,shop_id:shop},created.task_id);
+          save({key:recovered?.key??key,task:created.task_id,browser:browser.selected});
+          if(recovered&&recovered.bapeBrowser===browser.selected&&!recovered.attempted&&!recovered.execution_id&&
+            !recovered.notification&&recovered.due===null&&created.state==='PREPARED'&&!created.execution_id)
+            dispatch={journal:recovered,mapping,sha256:created.standard_sha256};
         }
         setTask(created);
         if(flow){
           created=await confirmReviewTask({employee_id:employeeId,...scope,shop_id:shop},created,controller.signal,browserForm?undefined:device.confirmed.current);
+          dispatch=undefined;
           controller.signal.throwIfAborted();
           setConfirmedTask(created.task_id);
           if(browserForm){
@@ -401,7 +486,18 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       }
       setTask(created);save({key,task:created.task_id});setSection('history');setListingRevision(n=>n+1);
     }catch(error){
-      if(controller.signal.aborted)return;
+      if(controller.signal.aborted){
+        if(dispatch){
+          try{
+            const original=readReviewSubmission(dispatch.journal.scope);
+            if(JSON.stringify(original)===JSON.stringify({...dispatch.journal,attempted:true}))setInterruptedDispatch(dispatch);
+          }catch{/* A missing or changed original cannot be resumed automatically. */}
+        }
+        return;
+      }
+      if(error instanceof BapeOriginalSubmission){
+        setSection('history');setReadTask(error.taskId);setListingRevision(n=>n+1);return;
+      }
       if(error instanceof BapeComputerUnavailable){setMessage(error.message);return;}
       if(error instanceof BapeMappingNotCreated&&browserForm){save(null);setMessage(error.message);return;}
       if(error instanceof BapeMappingRejected){
@@ -440,11 +536,29 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   const launchScope = !busy && launchCheck && portableReady === launchCheck ? queuedScope : null;
+  const archive=browserTask&&archiveCheck?.execution_id===task?.execution_id?archiveCheck:undefined;
+  const noExport=browserTask&&task?.state==='FAILED'&&task.failure_reason==='BAPE_NO_EXPORT';
   const archivePending=task?.file_archive?.inputs?.state==='PENDING'||task?.file_archive?.output?.state==='PENDING';
-  const allowArchiveRetry=archivePending&&(!bape?(canExecute??canCreate):
+  const allowArchiveRetry=archivePending&&!noExport&&!archive&&(!bape?(canExecute??canCreate):
     (canRetryArchive??canExecute??canCreate)&&task&&Object.hasOwn(stateLabel,task.state)&&
     task.state!=='UNKNOWN'&&task.state!=='OUTCOME_UNKNOWN'&&!suspended);
-  const showResult=!browserTask||!!task&&browserReportReady(task);
+  const snapshot=browserTask?task?.result?.export_snapshot:undefined;
+  const reportReady=!!task&&browserTask&&browserReportReady(task,archive?.snapshot);
+  // On reopening, the P4 report may arrive before the original device and Core receipts.
+  const showResult=!browserTask||reportReady&&(archive?archive.verified:!snapshot);
+  const uncertainBrowser=browserTask&&task&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state);
+  const recoveryHint=bape&&task?.failure_reason==='BAPE_NO_EXPORT'?
+    <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>:
+    snapshot&&reportReady?<p role="status">{openTask&&expectedExecution?'正在核对原单签收回执和核价报告，请保留当前页面。':'请在工作台的原任务详情核对签收回执和核价报告。'}</p>:
+    uncertainBrowser&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>;
+  const originalPending=task&&(uncertainBrowser||task.state==='FAILED')&&(!task.failure_reason||task.failure_reason==='BAPE_NO_EXPORT')&&
+    !task.capture_sha256&&!task.result&&!task.result_receipt&&!task.review_result;
+  // Keep the original check mounted when P4 sees the file before Core has signed off.
+  const recoveryExecution=browserTask&&task&&!suspended&&openTask===task.task_id&&
+    referenceId(expectedExecution)&&task.execution_id===expectedExecution&&task.employee_id===employeeId&&
+    task.brand_id===brandId&&task.application_id===applicationId&&isBapeStore(brandId,applicationId,task.shop_id)&&
+    (originalPending||archive||uncertainBrowser&&task.execution_state==='OUTCOME_UNKNOWN'&&!!task.capture_sha256||
+      reportReady&&task.execution_state==='EXECUTION_COMPLETED')?expectedExecution:undefined;
   const inputFiles=task?.file_archive?.inputs;
   const files=[...(!browserTask||inputFiles?.state==='VERIFIED'?inputFiles?.files||[]:[]),...(showResult?task?.file_archive?.output?.files||[]:[])];
   // A scheduled execution can enter the queue without ever receiving a browser grant.
@@ -477,8 +591,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </div>}
       {!browserForm&&!browserTask&&<a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>}
     </div>
-    {task&&continueBrowser&&<button className="dw-button" disabled={busy||suspended} onClick={()=>void resumeBrowser(task)}>核对并继续原任务</button>}
-    {continueSettings&&!continueBrowser&&task&&canCreate&&<ReviewContinue key={task.task_id} scope={{employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id}}
+    {rechecking&&<p role="status">正在核对 BAPE 店铺 22 的原任务，请勿重复提交。</p>}
+    {!busy&&!rechecking&&task&&browserTask&&(continueBrowser||continueSettings)&&<p>
+      BAPE 店铺 22 · {inputFiles?.files?.[0]?.name||'原核价任务'} · {taskLabel(task)}
+    </p>}
+    {!rechecking&&task&&continueBrowser&&<button className="dw-button" disabled={busy||suspended} onClick={()=>void resumeBrowser(task)}>核对并继续原任务</button>}
+    {!rechecking&&continueSettings&&!continueBrowser&&task&&canCreate&&<ReviewContinue key={task.task_id} scope={{employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id}}
       taskId={task.task_id} intent={device.confirmed.current} busy={busy||suspended} step={failedSetting}
       resume={async(prepare,manualKey)=>{
         if(suspended||submission.current)return;
@@ -531,16 +649,17 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       <button type="button" onClick={()=>{setTask(null);setReadTask(item.task_id);}}>{item.task_id} · {taskLabel(item)}</button>
     </li>)}</ul>}</>}
     {task&&<div>
-      <p>任务 {task.task_id} · {taskLabel(task)}</p>
+      <p>任务 {task.task_id} · {archive&&!showResult?'正在核对原单回执':taskLabel(task)}</p>
       {browserTask&&['AUTH_EXPIRED','WAITING_FOR_USER','WAITING_LOGIN'].includes(task.state)&&
-        <p role="status">请查看原 Chrome 的扩展选项。若登录失效，请在原 Chrome 中登录智慧商城 BAPE 店铺（22），核对后会自动继续。若导出或文件待核实，请保留原单，切勿重复导出。</p>}
-      {browserTask&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state)&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>}
-      {browserTask&&!showResult&&['COMPLETED','INCOMPLETE'].includes(task.state)&&<p role="status">报告与归档回执尚未核实，暂时不能确认核验结论。</p>}
+        <p role="status">若登录失效，请在原浏览器登录智慧商城 BAPE 店铺（22），核对后会自动继续。若导出或文件待核实，请保留原单，切勿重复导出。</p>}
+      {recoveryExecution?<BapeRecovery key={JSON.stringify([employeeId,task.task_id,recoveryExecution])}
+        task={{...task,execution_id:recoveryExecution}} readOnly={!originalPending} reportReady={reportReady}
+        onArchive={setArchiveCheck}>{recoveryHint}</BapeRecovery>:recoveryHint}
+      {browserTask&&!reportReady&&['COMPLETED','INCOMPLETE'].includes(task.state)&&<p role="status">报告与归档回执尚未核实，暂时不能确认核验结论。</p>}
       {bape&&!browserTask&&task.state==='WAITING_FOR_USER'&&<p role="status">请在员工机打开的智慧商城窗口登录。确认店铺后将自动继续本次核验。</p>}
       {browserTask&&task.state==='FAILED'&&task.failure_reason==='BAPE_EXPORT_REJECTED'&&
         <p role="status">{task.bape_rejection_reason==='INVENTORY_CHANGED'?'导出期间商品、规格或价格发生变化，请在商品信息稳定后重新核验。':
           task.bape_rejection_reason==='CAPTURE_REJECTED'?'导出文件未通过校验，请核对商城导出记录和文件完整性。':'导出后核验已停止，请核对商城导出记录。'}本次没有核价结论，未修改价格。</p>}
-      {bape && task.failure_reason==='BAPE_NO_EXPORT' && <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>}
       {statusKey&&<p role="status">{missedApproval?'预约时间已过，原任务未获浏览器授权，不能补授权。请核对原任务记录。':
         status?(browserTask?browserStart:startLabels)[status]:'正在核对执行授权…'}</p>}
       {bape&&!browserTask&&!suspended&&<ReviewRecovery task={task}/>}
@@ -554,14 +673,15 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
         {' · '}如果未打开，请先下载并安装员工客户端。
       </p>}
+      {showResult&&snapshot&&<SnapshotSummary snapshot={snapshot}/>}
       {bape&&showResult&&task.result&&<dl>
         <dt>价格一致</dt><dd>{task.result.matched_skus??'待核对'}</dd>
         <dt>价格不一致</dt><dd>{task.result.different_skus??'待核对'}</dd>
         <dt>核验异常项</dt><dd>{task.result.issues??'待核对'}</dd>
       </dl>}
-      {showResult&&task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||'待核实'}</p>}
+      {showResult&&task.review_outcome&&<p>{snapshot?'原件核价结果':'结果'} {{PASS:snapshot?'已核对的价格一致':'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||'待核实'}</p>}
       {browserTask&&showResult&&task.review_outcome!=='PASS'&&<p>请下载核价报告，对照目标价和实际价，优先核对差异或未匹配的商品。</p>}
-      {task.file_archive?.state&&<p>归档 {task.file_archive.state==='VERIFIED'?'已核验':'待回执'}</p>}
+      {task.file_archive?.state&&!noExport&&!archive&&<p>归档 {task.file_archive.state==='VERIFIED'&&showResult?'已核验':'待回执'}</p>}
       {allowArchiveRetry&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>{browserTask?'重新核对文件回执':'补交未确认的文件'}</button>}
       {files.filter(value=>referenceId(value.file_id)).map(value=><button key={value.file_id} onClick={()=>void download(value)}>
         下载 {browserTask?(value===task.file_archive?.output?.files?.[0]?'核价报告及原始导出':'目标价表'):value.name}

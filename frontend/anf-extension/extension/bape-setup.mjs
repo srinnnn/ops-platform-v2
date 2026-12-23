@@ -1,6 +1,6 @@
 import { bapeSite } from './bape-page.mjs';
 
-async function readDesk(browser,sender) {
+export async function readDesk(browser,sender) {
   const message={kind:'bape-availability'};
   if (sender.tab) {
     // A page request belongs to this document only, even when another tab can respond.

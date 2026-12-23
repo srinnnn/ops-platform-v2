@@ -34,11 +34,16 @@ const services={
   'ShopInformation/queryShopDetails':()=>({id:22,name:'Bape商城'}),
   'user/fetchUserInfo':()=>({id:123}),
   'property/getGoodsList':p=>{
+    assert.ok(['1','2'].includes(p.listStatus));
+    assert.deepEqual(p,{page:1,pageSize:100,orderList:[{property:'id',direction:'DESC'}],listStatus:p.listStatus});
     const selling=p.listStatus==='2';
     if(!swap)return page(selling?[{id:1,code}]:[]);
     return page([selling===(submits===0)?{id:1,code}:{id:3,code:'BCDEFGHIJKLMN'}]);
   },
-  'goods/fetchGoodsPriceList':()=>page([{skuId:2,skuCode:code+'01',itemCode:code,skuStatus:1,storeSalePrice:reject?'12.32':'12.31'}]),
+  'goods/fetchGoodsPriceList':p=>{
+    assert.deepEqual(p,{page:1,pageSize:500});
+    return page([{skuId:2,skuCode:code+'01',itemCode:code,skuStatus:1,storeSalePrice:reject?'12.32':'12.31'}]);
+  },
   'goods/exportGoods':p=>{
     assert.deepEqual(p,{type:'2'});
     assert.equal(++submits,1);
@@ -132,7 +137,7 @@ const browser={
   tabs:{query:async()=>[{id:8,status:'complete',url:location.href}]},
   scripting:{executeScript:async({func,args,world})=>{
     assert.equal(world,'MAIN');
-    const result=await func(...args);
+    const result=await func(...JSON.parse(JSON.stringify(args,(_,v)=>v===null?undefined:v)));
     assert.ok(!Object.hasOwn(result,'headers'));
     return [{frameId:0,documentId:'doc',result}];
   }}

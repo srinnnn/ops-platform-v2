@@ -135,7 +135,8 @@ func (a *App) postReviewClosure(w http.ResponseWriter, r *http.Request) {
 	err = coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
 		actor := Principal{Kind: "resource", Subject: proof.ResourceID, EmployeeID: claim.EmployeeID,
 			ResourceID: proof.ResourceID, ResourceGeneration: proof.Generation}
-		ex, res, err := armResourceExecution(tx, actor, proof.ExecutionID, false)
+		archive := bapeScope(scope.BrandID, scope.ApplicationID) && a.bapeArchiveIncident(scope.TaskID, proof.ExecutionID)
+		ex, res, err := armResourceExecution(tx, actor, proof.ExecutionID, archive)
 		if err != nil {
 			return err
 		}
@@ -143,34 +144,19 @@ func (a *App) postReviewClosure(w http.ResponseWriter, r *http.Request) {
 			ex.SourceApplication != "ops-p4-review" || ex.Kind != "EMPLOYEE_AGENT" || !contains(res.Capabilities, "p4-session") {
 			return fail("PERMISSION_DENIED", 403)
 		}
-		if err := a.authorizeSharedTask(tx, claim); err != nil {
-			return err
-		}
-		if err := a.authorizePortableReviewClosure(tx, ex, res); err != nil {
-			return err
-		}
-		if !contains([]string{"RUNNING", "UPLOAD_PENDING", "VALIDATING"}, ex.State) {
-			return fail("LEASE_CONFLICT", 409)
-		}
-		account, err := reviewClosureAccount(tx, ex)
-		if err != nil {
-			return err
-		}
-		if account.ExecutionID != ex.ID || account.Fence != ex.Fence {
-			return fail("LEASE_CONFLICT", 409)
-		}
-		if proof.Failure != "" {
-			if ex.State != "RUNNING" || ex.ResultRef != "" {
-				return fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
+		if archive && res.State == "QUARANTINED" {
+			x, err := a.loadBapeArchive(tx, ex.ID)
+			if err != nil {
+				return err
 			}
-		} else if err := a.verifyReviewResultArchive(tx, claim, proof); err != nil {
+			if err := a.authorizeSharedTask(tx, claim); err != nil {
+				return err
+			}
+			if err := a.verifyBapeArchiveResult(tx, x, proof); err != nil {
+				return err
+			}
+		} else if err := a.checkPortableClosure(tx, claim, ex, res, proof); err != nil {
 			return err
-		}
-		if err := a.verifyChromeStop(tx, ex, proof); err != nil {
-			return err
-		}
-		if !a.portableReviewAssignmentCurrent(ex, res) {
-			return fail("LEASE_CONFLICT", 409)
 		}
 		p := archivePrincipal(claim)
 		_, err = idem(tx, p, reviewClosureKey(ex, res), reviewClosureScope, proof, func() (any, error) {
@@ -191,6 +177,39 @@ func (a *App) postReviewClosure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.respond(w, result)
+}
+
+func (a *App) checkPortableClosure(tx *gorm.DB, claim sharedCredential, ex Execution, res Resource, proof reviewClosureProof) error {
+	if err := a.authorizeSharedTask(tx, claim); err != nil {
+		return err
+	}
+	if err := a.authorizePortableReviewClosure(tx, ex, res); err != nil {
+		return err
+	}
+	if !contains([]string{"RUNNING", "UPLOAD_PENDING", "VALIDATING"}, ex.State) {
+		return fail("LEASE_CONFLICT", 409)
+	}
+	account, err := reviewClosureAccount(tx, ex)
+	if err != nil {
+		return err
+	}
+	if account.ExecutionID != ex.ID || account.Fence != ex.Fence {
+		return fail("LEASE_CONFLICT", 409)
+	}
+	if proof.Failure != "" {
+		if ex.State != "RUNNING" || ex.ResultRef != "" {
+			return fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
+		}
+	} else if err := a.verifyReviewResultArchive(tx, claim, proof); err != nil {
+		return err
+	}
+	if err := a.verifyChromeStop(tx, ex, proof); err != nil {
+		return err
+	}
+	if !a.portableReviewAssignmentCurrent(ex, res) {
+		return fail("LEASE_CONFLICT", 409)
+	}
+	return nil
 }
 
 func (a *App) portableReviewAssignmentCurrent(ex Execution, res Resource) bool {
@@ -264,19 +283,24 @@ func (a *App) releasePortableReview(tx *gorm.DB, p Principal, ex *Execution, res
 	if account.ExecutionID != ex.ID || account.Fence != ex.Fence || !a.portableReviewAssignmentCurrent(*ex, *res) {
 		return false, fail("LEASE_CONFLICT", 409)
 	}
+	err = releaseReviewAccount(tx, p, ex, res, account, proof, row.CreatedAt, "READY")
+	return err == nil, err
+}
+
+func releaseReviewAccount(tx *gorm.DB, p Principal, ex *Execution, res *Resource, account AccountLock, proof reviewClosureProof, at time.Time, state string) error {
 	account.ExecutionID = ""
 	if err := tx.Save(&account).Error; err != nil {
-		return false, err
+		return err
 	}
 	ex.ClosureState = "RECEIVED"
-	res.State = "READY"
+	res.State = state
 	res.Revision++
 	if err := saveRevision(tx, res); err != nil {
-		return false, err
+		return err
 	}
-	if err := recordReviewRelease(tx, *ex, row.CreatedAt); err != nil {
-		return false, err
+	if err := recordReviewRelease(tx, *ex, at); err != nil {
+		return err
 	}
-	return true, audit(tx, p, "automation.review_closure.release", ex.BrandID, proof.ApplicationID, "success",
+	return audit(tx, p, "automation.review_closure.release", ex.BrandID, proof.ApplicationID, "success",
 		map[string]any{"execution_id": ex.ID, "result_id": proof.ResultID, "failure": proof.Failure, "proof_sha256": proof.ProofSHA256})
 }

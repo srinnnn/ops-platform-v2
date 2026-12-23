@@ -10,10 +10,11 @@ const origin = 'https://rscsiyu-sit.baozun.com';
 const job = {type:'OPS_ANF_JOB_V2', requestId:'b'.repeat(32), brand:'ANF', activityId:'P1',
   preparation_id:'draft-1', preview_sha256:'a'.repeat(64)};
 const rpc = {kind:'rpc', op:'claim', brand:'HCO', body:{activity_id:'P2'}};
-function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
+function create({site=origin, child=false, accept=async()=>({ok:true}), document, context, closure}={}) {
   const sent=[], posted=[], replies=[], handlers={}, intervals=new Map(), timers=new Map(), checks=[];
   let listener, counter=0;
   const window = {
+    document,
     addEventListener:(type,fn)=>{handlers[type]=fn;},dispatchEvent:event=>checks.push(event.type),
     postMessage:(data,target)=>posted.push({data:structuredClone(data),target})
   };
@@ -23,13 +24,14 @@ function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
     sendMessage:async m=>{
       sent.push(structuredClone(m));
       if (m.kind==='start') return accept();
+      if (m.kind==='bape-closure') return closure(structuredClone(m));
     }
   };
   const schedule = entries => (fn,delay)=>{
     entries.set(++counter,{fn,delay});
     return counter;
   };
-  runInNewContext(source,{window, Event, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,
+  runInNewContext(source,{window, Event, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,...context,
     setInterval:schedule(intervals), clearInterval:id=>intervals.delete(id),
     setTimeout:schedule(timers), clearTimeout:id=>timers.delete(id)});
   return {sent,posted,replies,handlers,intervals,timers,checks,
@@ -217,4 +219,205 @@ test('工作台已核实员工时仅转交必要编号，不透传操作、资�
   assert.equal(x.sent.length,2);
   x.handlers.pageshow();
   assert.deepEqual(x.checks,['portal-auth-check','portal-auth-check']);
+});
+
+const brand_id='b3fcfcc319ba669fae2a92780cc62601', employee_id='test-owner';
+const task_id='a'.repeat(32), execution_id='b'.repeat(32);
+const challenge='c'.repeat(64), proof='d'.repeat(64);
+const meURL=origin+'/api/core/v1/me';
+const recoveryURL=origin+'/api/core/v1/automation/review-recovery/'+execution_id;
+const checkURL=recoveryURL+'?brand_id='+brand_id;
+const check={type:'OPS_BAPE_CLOSURE_CHECK_V1',task_id,execution_id};
+const waiting={task_id,execution_id,brand_id,application_id:'p4-bape-price-verification',shop_id:'22',
+  device_suffix:'123abc',device_status:'OFFLINE',last_heartbeat_at:null,can_unlock:false,can_cancel:false,
+  revision:42,state:'OUTCOME_UNKNOWN',store_held:true,closure_received:false,recovery_mode:'NONE',
+  device_confirmation:{phase:'REQUIRED',challenge}};
+const terminal={...waiting,revision:43,state:'FAILED',store_held:false,closure_received:true,recovery_mode:'MANUAL',
+  device_confirmation:{phase:'RECEIVED',challenge:'e'.repeat(64)}};
+const deskURL=origin+'/workspace/workbench-p4?brand_id='+brand_id;
+const result=state=>({target:origin,data:{type:'OPS_BAPE_CLOSURE_RESULT_V1',task_id,execution_id,state}});
+const receipt=operation=>({kind:'bape-closure',employee_id,task_id,execution_id,operation,
+  challenge:operation==='received'?terminal.device_confirmation.challenge:challenge});
+
+// Exercise the isolated content script with synthetic Core and worker replies.
+function closurePage() {
+  const calls=[], cookies=[], location={origin,href:deskURL};
+  const page={me:{employee_id,status:'ACTIVE',is_superadmin:true},row:waiting,
+    csrf:'synthetic%2Dcsrf',reply:m=>m.operation==='confirm'?{ok:true,proof}:{ok:true},
+    write:()=>{page.row=terminal;}};
+  let capture;
+  const document={addEventListener:(name,fn,useCapture)=>{if(name==='click'&&useCapture)capture=fn;}};
+  const button={ownerDocument:document,isConnected:true,hasAttribute:name=>name==='data-bape-closure',
+    dataset:{taskId:task_id,executionId:execution_id}};
+  const context={location,AbortSignal,cookieStore:{get:async name=>{cookies.push(name);return {value:page.csrf};}},
+    fetch:async(url,init)=>{
+      calls.push({url,...init});
+      const body=url===meURL?page.me:url===checkURL?page.row:undefined;
+      if(init.method==='POST')await page.write();
+      const response={url,status:200,redirected:false,json:async()=>structuredClone(body)};
+      return page.intercept?await page.intercept(response,init):response;
+    }};
+  const x=create({document,context,closure:m=>page.reply(m)});
+  const click=(isTrusted=true,enabled=true)=>capture({isTrusted,target:{
+    closest:selector=>enabled&&selector==='button[data-bape-closure]:enabled'?button:null}});
+  return Object.assign(page,x,{button,location,calls,cookies,click,read:()=>x.deliver(check),
+    writes:()=>calls.filter(c=>c.method==='POST'),worker:()=>x.sent.filter(m=>m.kind==='bape-closure')});
+}
+
+test('仅本人点击后以原任务提交一次，页面只收到状态，读回终态后再确认原机收尾',async()=>{
+  const x=closurePage();
+  await x.read();
+  assert.deepEqual(x.posted,[result('ready')]);
+  assert.deepEqual(x.cookies,[]);
+  assert.deepEqual(x.calls.map(c=>c.url),[meURL,checkURL,meURL]);
+  assert.deepEqual(x.worker(),[receipt('inspect')]);
+  const writing=x.click();
+  assert.deepEqual(x.posted.at(-1),result('pending'));
+  await x.click();
+  await x.read();
+  await writing;
+  await x.click();
+  assert.deepEqual(x.worker(),['inspect','confirm','received'].map(receipt));
+  assert.equal(x.writes().length,1);
+  assert.deepEqual(x.cookies,['__Host-ops-core-csrf']);
+  const [request]=x.writes();
+  assert.equal(request.url,recoveryURL);
+  assert.deepEqual({...request.headers},{'Content-Type':'application/json','X-CSRF-Token':'synthetic-csrf'});
+  assert.deepEqual(JSON.parse(request.body),{brand_id,task_id,action:'UNLOCK',expected_revision:42,
+    idempotency_key:'bape-closure-'+execution_id,device_confirmation:{challenge,proof}});
+  assert.deepEqual(x.calls.slice(-5).map(c=>c.url),[meURL,recoveryURL,meURL,checkURL,meURL]);
+  for(const c of x.calls){
+    assert.deepEqual([c.mode,c.credentials,c.redirect,c.cache,c.referrerPolicy],
+      ['same-origin','same-origin','error','no-store',c.method==='POST'?'origin':'no-referrer']);
+    if(c.method!=='POST'){
+      assert.equal(c.method,'GET');
+      assert.ok([meURL,checkURL].includes(c.url));
+      assert.equal(c.body,undefined);
+      assert.equal(c.headers,undefined);
+    }
+  }
+  for(const message of x.posted)assert.deepEqual(message,result(message.data.state));
+  assert.deepEqual(x.posted.at(-1),result('closed'));
+});
+
+test('异源、错页、伪造确认消息、未就绪或合成点击均不能代替本人确认',async()=>{
+  const x=closurePage();
+  for(const href of [origin+'/workspace',deskURL+'#other',deskURL+'&brand_id='+brand_id,deskURL.replace(brand_id,task_id)]){
+    x.location.href=href;
+    await x.read();
+  }
+  x.location.href=deskURL;
+  await x.deliver(check,{source:{}});
+  await x.deliver(check,{origin:origin+'.invalid'});
+  for(const extra of [{task_id:'short'},{execution_id:'../other'},{operation:'confirm'},{proof},
+    {type:'OPS_BAPE_CLOSURE_CONFIRM_V1'},{type:'OPS_BAPE_CLOSURE_RESULT_V1',state:'closed'}])await x.deliver({...check,...extra});
+  await x.click();
+  assert.deepEqual(x.calls,[]);
+  assert.deepEqual(x.worker(),[]);
+  await x.read();
+  await x.click(false);
+  await x.click(true,false);
+  x.button.dataset.executionId=task_id;
+  await x.click();
+  assert.deepEqual(x.worker(),[receipt('inspect')]);
+  assert.deepEqual(x.writes(),[]);
+});
+
+test('原单、店铺、权限及冻结阶段均须来自同源读回，不接受其他终态或缺失的证明',async()=>{
+  for(const override of [{task_id:execution_id},{execution_id:task_id},{brand_id:task_id},{application_id:'other'},
+    {shop_id:'23'},{shop_id:22},{revision:0},{state:'RUNNING'},{store_held:false},{closure_received:true},
+    {recovery_mode:'MANUAL'},{can_unlock:true},{can_cancel:true},{device_suffix:''},{device_status:'other'},
+    {device_confirmation:undefined},{device_confirmation:{phase:'REQUIRED',challenge:'X'.repeat(64)}},
+    {...terminal,store_held:true},{...terminal,state:'OUTCOME_UNKNOWN'},{...terminal,closure_received:false},
+    {...terminal,recovery_mode:'AUTO'},{...terminal,device_confirmation:waiting.device_confirmation}]){
+    const x=closurePage();
+    x.row={...waiting,...override};
+    await x.read();
+    await x.click();
+    assert.deepEqual(x.worker(),[]);
+    assert.deepEqual(x.writes(),[]);
+    assert.deepEqual(x.posted,[result('unavailable')]);
+  }
+  for(const override of [{status:401},{status:403},{redirected:true},{url:origin+'/login'}]){
+    const x=closurePage();
+    x.intercept=r=>r.url===checkURL?{...r,...override}:r;
+    await x.read();
+    assert.deepEqual(x.worker(),[]);
+    assert.deepEqual(x.posted,[result('unavailable')]);
+  }
+});
+
+test('复核期间换人、过期、失权或换单，以及缺少同机证明时，均不发送收尾',async()=>{
+  for(const change of [
+    x=>{x.me.employee_id='different';},x=>{x.me.status='INACTIVE';},x=>{x.me.is_superadmin=false;},
+    x=>{x.me.is_superadmin='true';},x=>{x.location.href=origin+'/workspace';},x=>{x.button.isConnected=false;},
+    x=>{x.button.dataset.taskId=execution_id;},x=>{x.button.hasAttribute=()=>false;},x=>x.handlers.pagehide(),
+    x=>x.handlers['portal-auth-expired'](),x=>x.handlers['portal-auth-confirmed']({detail:{employee_id:'different'}})
+  ]){
+    const x=closurePage();
+    await x.read();
+    x.reply=async()=>{await change(x);return {ok:true,proof};};
+    await x.click();
+    assert.deepEqual(x.writes(),[]);
+  }
+  for(const change of [x=>{x.csrf='';},x=>{x.row={...waiting,revision:43};},
+    x=>{x.row={...waiting,device_confirmation:{phase:'REQUIRED',challenge:proof}};},
+    x=>{x.reply=()=>({ok:false,proof});},x=>{x.reply=()=>({ok:true,proof:'invalid'});},
+    x=>{x.reply=()=>{throw Error();};}]){
+    const x=closurePage();
+    await x.read();
+    change(x);
+    await x.click();
+    assert.deepEqual(x.writes(),[]);
+    assert.deepEqual(x.posted.at(-1),result('unavailable'));
+  }
+});
+
+test('结果未知只读核实，过期回执、原机未核销或未收到终态时不能显示已释放',async()=>{
+  const x=closurePage();
+  x.write=()=>{throw Error('no reply');};
+  await x.read();
+  await x.click();
+  await x.click();
+  await x.read();
+  assert.deepEqual(x.posted.at(-1),result('pending'));
+  x.row={...terminal,revision:waiting.revision};
+  await x.read();
+  assert.deepEqual(x.worker(),['inspect','confirm'].map(receipt));
+  x.row=terminal;
+  x.reply=()=>({ok:false});
+  await x.read();
+  assert.deepEqual(x.posted.at(-1),result('pending'));
+  x.reply=()=>({ok:true});
+  await x.read();
+  assert.deepEqual(x.posted.at(-1),result('closed'));
+  assert.equal(x.writes().length,1);
+  assert.deepEqual(x.worker(),['inspect','confirm','received','received'].map(receipt));
+});
+
+test('重入终态仅通知原机，收尾响应丢失后能从服务端读回，换人则不核销',async()=>{
+  for(const mode of ['alreadyClosed','lostReply','switched']){
+    const x=closurePage();
+    if(mode==='alreadyClosed')x.row=terminal;
+    x.write=()=>{
+      x.row=terminal;
+      if(mode==='switched')x.me.employee_id='other';
+      throw Error('no reply');
+    };
+    await x.read();
+    await x.click();
+    assert.deepEqual(x.worker(),(mode==='alreadyClosed'?['received']:mode==='switched'?['inspect','confirm']:
+      ['inspect','confirm','received']).map(receipt));
+    assert.deepEqual(x.posted.at(-1),result(mode==='switched'?'pending':'closed'));
+    assert.equal(x.writes().length,mode==='alreadyClosed'?0:1);
+  }
+});
+
+test('用户在只读轮询中点击时，保留本人此次确认，忽略迟到的轮询结果',async()=>{
+  const x=closurePage();
+  await x.read();
+  const polling=x.read();
+  await Promise.all([polling,x.click()]);
+  assert.deepEqual(x.posted.at(-1),result('closed'));
+  assert.equal(x.writes().length,1);
 });

@@ -6,13 +6,14 @@ import {setImmediate as settled} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {channels} from '../extension/merchant-access.mjs';
 import {readMerchantContext} from '../extension/merchant-context.mjs';
+import {bapeSite} from '../extension/bape-page.mjs';
 
 const {JSDOM} = createRequire(new URL('../../frontend/package.json', import.meta.url))('jsdom');
 const root = new URL('../extension/', import.meta.url);
 const source = file => readFileSync(new URL(file, root), 'utf8');
 const manifest = JSON.parse(source('manifest.json'));
 const getURL = path => 'chrome-extension://fixture/' + path;
-const portal = 'https://rscsiyu-sit.baozun.com';
+const bapePermission=manifest.options_ui.page+'#bape';
 let instance = 0;
 
 async function openMerchant(panel) {
@@ -23,23 +24,24 @@ async function openMerchant(panel) {
 }
 
 async function openPage(t, tab={}, granted=true, page=manifest.options_ui.page) {
-  const {window} = new JSDOM(source(page), {url: getURL(page)});
+  const {window} = new JSDOM(source(page.split('#')[0]), {url: getURL(page)});
   const {document, Option} = window;
   const get = id => document.getElementById(id);
   const actions = () => [...get('actions').querySelectorAll('button')].filter(b => !b.hidden && !b.disabled);
-  const build = {version: manifest.version, source_sha256: 'a'.repeat(64)};
   const state = {
     view: {state: 'connected', mode: 'active', name: '模拟设备', handle: 'device-1'},
     activity: {stage:'IDLE',deskOnline:true,pioneerOpen:false}, activityCalls: [],
-    messages: [], requests: [], scripts: [], release: {...build}
+    messages: [], requests: [], scripts: [], grants: [], granted
   };
   const chrome = {
+    extension:{getViews:()=>[]},
     runtime: {
-      id:'fixture',onMessage:{addListener:fn=>{state.deviceSignal=fn;}},
+      id:'fixture',onMessage:{addListener:fn=>{state.deviceSignal=fn;},removeListener(){}},
       getManifest: () => manifest, getURL,
       async sendMessage({action, handle, kind}) {
         if(kind) {
           state.activityCalls.push(kind);
+          if(kind==='bape-connect'&&state.connect)return state.connect();
           return structuredClone(kind==='status'?state.activity:{ok:true});
         }
         state.messages.push({action, handle});
@@ -47,7 +49,11 @@ async function openPage(t, tab={}, granted=true, page=manifest.options_ui.page) 
         return structuredClone(state.view);
       }
     },
-    permissions: {async request() { return granted; }, async contains() { return granted; }},
+    permissions: {
+      async request(scope){state.grants.push(scope);return state.granted;},
+      async contains(){return state.granted;},
+      async remove(scope){state.removed=scope;state.granted=false;return true;}
+    },
     windows:{get:async()=>({state:state.minimized?'minimized':'normal'})},
     tabs: {getCurrent:async()=>({windowId:1}), async query(filter) {
       assert.deepEqual(filter,{active:true,windowType:'normal'});
@@ -68,12 +74,9 @@ async function openPage(t, tab={}, granted=true, page=manifest.options_ui.page) 
       return [{frameId: 0, documentId: 'merchant', result}];
     }}
   };
-  const fetch = async (url, options) => {
+  const fetch = async url => {
     state.requests.push(url);
-    assert.equal(options.credentials, 'omit');
-    assert.equal(options.redirect, 'error');
-    const value = url === getURL('build.json') ? build : state.release;
-    return {url, ok: true, redirected: false, async text() { return JSON.stringify(value); }};
+    throw Error('unexpected fetch');
   };
   // JSDOM does not load extension modules. Use the entry points referenced by
   // the real page and give each open a fresh module scope and Chrome fixture.
@@ -96,38 +99,97 @@ async function openPage(t, tab={}, granted=true, page=manifest.options_ui.page) 
   return {window, get, actions, state};
 }
 
-test('在弹窗核对随包清单和工作台清单，同版不同内容时阻止误报一致', async t => {
-  const {get, state} = await openPage(t,{},true,manifest.action.default_popup);
-  get('version').querySelector('summary').click();
-  assert.ok(get('installed').textContent.includes(manifest.version));
-  assert.equal(get('version').querySelector('a'),null);
+test('弹窗只有连接状态，不含选项、业务、版本或更新操作', async t => {
+  const {window,get, state} = await openPage(t,{},true,manifest.action.default_popup);
+  assert.match(get('connections').textContent,/中台工作台/);
+  assert.equal(window.document.querySelector('button,details,select,form,a,#version,#bape-setup'),null);
+  assert.doesNotMatch(window.document.body.textContent,/登记|授权|核价|检查|任务|版本|更新/);
   assert.deepEqual(state.messages,[]);
-  assert.deepEqual(state.activityCalls,['status','bape-setup']);
+  assert.deepEqual(state.activityCalls,['status']);
   assert.deepEqual(state.requests, []);
-  get('check-version').click();
-  await settled();
-  assert.deepEqual(state.requests, [getURL('build.json'), portal + '/review-extension.json']);
-  assert.match(get('release-state').textContent, /一致/);
-  state.release.source_sha256 = 'f'.repeat(64);
-  get('check-version').click();
-  await settled();
-  assert.match(get('release-state').textContent, /内容不同/);
-  assert.equal(get('check-version').disabled, false);
 });
 
-test('BAPE 选项提示登记和授权顺序，查看提示不代办登记或商家检查', async t=>{
+test('常规选项保留 Rapido 连接，不要求 BAPE 手动登记或检查', async t=>{
   const {get,state,actions}=await openPage(t,{},false);
-  assert.match(get('detail').textContent,/商家网站授权与检查.*BAPE 智慧商城.*暂停连接.*Rapido/);
+  assert.match(get('detail').textContent,/暂停连接.*Rapido/);
+  assert.doesNotMatch(get('detail').textContent,/授权与检查|选择|登记本机/);
   state.view={state:'empty',mode:'empty'};
   state.tick();
   await settled();
-  assert.match(get('detail').textContent,/先登记本机.*中台确认.*商家网站授权与检查.*BAPE 智慧商城.*逐单确认/);
+  assert.match(get('detail').textContent,/BAPE 核价请直接在中台开始/);
   assert.deepEqual(actions().map(button=>button.textContent),['登记本机接收复查任务']);
   assert.deepEqual(state.messages.map(message=>message.action),['view','view']);
   assert.equal(get('merchant').open,false);
   assert.equal(get('channel').selectedIndex,-1);
   assert.deepEqual(state.scripts,[]);
   assert.deepEqual(state.requests,[]);
+});
+
+test('从中台打开本人授权，只在点击时请求智慧商城并继续连接，无商家检查和登记操作',async t=>{
+  const {window,get,state}=await openPage(t,{},true,bapePermission);
+  const {document}=window;
+  assert.equal(document.querySelector('main').hidden,false);
+  assert.equal(document.querySelector('select,details,dialog,#device,#actions'),null);
+  assert.equal(document.querySelectorAll('button').length,1);
+  assert.doesNotMatch(document.body.textContent,/登记|选择|前台|检查商家|Rapido/);
+  assert.match(get('detail').textContent,/已授权访问智慧商城.*店铺 22.*中台确认导出/);
+  assert.equal(get('inspect').textContent,'确认连接中台');
+  assert.deepEqual(state.grants,[]);
+  assert.deepEqual(state.activityCalls,[]);
+  assert.equal(state.tick,undefined);
+  get('inspect').click();
+  get('inspect').click();
+  await settled();
+  assert.deepEqual(state.grants,[bapeSite]);
+  assert.deepEqual(state.activityCalls,['bape-connect']);
+  assert.deepEqual(state.messages,[]);
+  assert.deepEqual(state.scripts,[]);
+  assert.equal(get('inspect').hidden,true);
+  assert.match(get('feedback').textContent,/返回中台继续核价/);
+});
+
+test('本人拒绝授权不发连接请求，再次允许后只发一次',async t=>{
+  const {get,state}=await openPage(t,{},false,bapePermission);
+  assert.equal(get('inspect').textContent,'允许访问智慧商城');
+  await get('inspect').onclick();
+  assert.deepEqual(state.activityCalls,[]);
+  assert.match(get('feedback').textContent,/未获得访问权限.*重新授权/);
+  assert.equal(get('inspect').disabled,false);
+  state.granted=true;
+  await get('inspect').onclick();
+  assert.deepEqual(state.activityCalls,['bape-connect']);
+});
+
+test('常规选项仍可仅撤销智慧商城授权，不发起商家检查或连接',async t=>{
+  const {get,state}=await openPage(t,{title:'BAPE旗舰店-智慧商城'});
+  await openMerchant(get('merchant'));
+  assert.equal(get('forget').hidden,false);
+  await get('forget').onclick();
+  assert.deepEqual(state.removed,{origins:bapeSite.origins});
+  assert.equal(get('forget').hidden,true);
+  assert.match(get('feedback').textContent,/已撤销.*其他品牌/);
+  assert.deepEqual(state.activityCalls,[]);
+  assert.deepEqual(state.scripts,[]);
+  assert.deepEqual(state.grants,[]);
+});
+
+test('未收到连接回执回中台核对，不重复申请或报告已连接',async t=>{
+  const {get,state}=await openPage(t,{},true,bapePermission);
+  state.connect=async()=>{throw Error('closed');};
+  await get('inspect').onclick();
+  get('inspect').click();
+  assert.deepEqual(state.activityCalls,['bape-connect']);
+  assert.match(get('feedback').textContent,/连接结果待确认.*返回中台/);
+  assert.doesNotMatch(get('feedback').textContent,/已连接|继续核价/);
+});
+
+test('本人授权过程中切换使用人，迟到的结果不得触发连接',async t=>{
+  const {get,state}=await openPage(t,{},true,bapePermission);
+  const pending=get('inspect').onclick();
+  state.deviceSignal({kind:'workstation-device-changed'},{id:'fixture'});
+  await pending;
+  assert.deepEqual(state.activityCalls,[]);
+  assert.match(get('feedback').textContent,/使用人已变更/);
 });
 
 test('切换品牌清除已核实的店铺与预览结果，重新检查后仅在本机展示销售价', async t => {
@@ -143,7 +205,7 @@ test('切换品牌清除已核实的店铺与预览结果，重新检查后仅�
     assert.equal(get('feedback').textContent, '');
   }
   await choose('bape');
-  assert.match(get('domain').textContent,/店铺 22.*商品库或销售价页/);
+  assert.match(get('domain').textContent,/核价请直接在中台开始.*预览/);
   get('inspect').click();
   await settled();
   assert.match(get('feedback').textContent, /BAPE旗舰店/);

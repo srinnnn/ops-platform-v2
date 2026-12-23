@@ -1,5 +1,5 @@
 """Synthetic owner, device, Core workspace and merchant files. Use the real P4 routes and price engine."""
-from base64 import urlsafe_b64decode
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import hmac
@@ -50,7 +50,7 @@ def no_export(key, tid, **fields):
 
 
 @pytest.fixture
-def job():
+def job(request):
     files, core = Files(), Core(commit_before_failure=True)
     lease = dict(chrome_bape_price=True, binding_id="b" * 32, binding_generation=7,
                  execution_id="execution", execution_revision=2, employee_id="owner", execution_target="EMPLOYEE_AGENT",
@@ -69,7 +69,7 @@ def job():
         if "/service-task-bindings/" in path:
             return httpx.Response(200, json={"state": "ACTIVE", "binding_id": "synthetic"})
         if path.endswith("/executions/execution/lease-checks"):
-            assert req.headers["authorization"] == AUTH
+            assert req.headers["authorization"] == DEVICE["Authorization"]
             return httpx.Response(200, json={**json.loads(req.content), **lease})
         if "/my-review-executions" in path:
             if req.method == "POST":
@@ -94,6 +94,10 @@ def job():
                            stop_proof_verifier=verifier, enrolled_review_profile=True)
     client = TestClient(app, base_url=ORIGIN, cookies={SESSION: "owner", CSRF: "synthetic-csrf"})
     task, source, archive, facts = fixture("12.31")
+    if getattr(request, "param", None) == "missing_target":
+        workbook = load_workbook(BytesIO(source))
+        workbook.active.append(["BCDEFGHIJKLMN", "12.30"])
+        source = book_bytes(workbook)
     data = dict(brand_id=BRAND, shop_id=SHOP, application_id=APP, mapping=json.dumps(task["parameters"]["mapping"]))
 
     def create(**more):
@@ -136,6 +140,172 @@ def job():
     client.close()
     core.http.close()
     files.http.close()
+
+
+def archive_fixture(job, monkeypatch):
+    register_snapshot(job)
+    now = datetime.now(timezone.utc)
+    job.lease.update(archive_only=True, archive_ref="e" * 32,
+                     archive_expires_at=(now + timedelta(minutes=5)).isoformat(),
+                     lease_expires_at=(now - timedelta(minutes=2)).isoformat())
+    raw = b"C" * 43
+    scoped = urlsafe_b64encode(sha256(b"ops-core/bape-archive/v1\x00" + raw).digest()).rstrip(b"=")
+    monkeypatch.setitem(DEVICE, "Authorization", "Bearer p4s." + scoped.decode())
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_PAIR", chrome_bape.archive_hash(job.tid, "execution"))
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_EXPORT", chrome_bape.archive_hash(job.tid, "execution", "101"))
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_CAPTURE", chrome_bape.archive_hash(sha256(job.archive).hexdigest()))
+    return raw
+
+
+def test_archive_only_closes_existing_verified_file(job, monkeypatch):
+    raw = archive_fixture(job, monkeypatch)
+    assert job.input().status_code == 200
+    assert job.progress(2).status_code == job.key(raw).status_code == 403
+    received = job.capture()
+    assert received.status_code == 200, received.text
+    assert job.state.get(job.tid)[chrome_bape.ARCHIVE_REF] == job.lease["archive_ref"]
+    assert "export_snapshot" not in job.state.get(job.tid)["result"]
+    for view in (job.input().json(), job.client.get(job.path).json()):
+        assert chrome_bape.ARCHIVE_REF not in view
+    assert job.capture().status_code == 409
+    assert job.result().json() == received.json()
+    assert job.key().status_code == job.key(raw, **{"X-P4-No-Export": "true"}).status_code == 403
+    key = job.key(raw).json()
+    assert job.prove(no_export(key, job.tid)).status_code == 403
+    assert job.prove(signed(key, job.tid)).status_code == 200
+    assert len(job.closures) == 1 and len(job.files.names) == 2
+    job.lease["archive_ref"] = "d" * 32
+    assert job.input().status_code == 403
+
+
+def export_snapshot_fixture(job, monkeypatch):
+    raw = archive_fixture(job, monkeypatch)
+    job.lease["bape_export_snapshot"] = True
+    created = datetime.fromisoformat(job.facts["file"]["created_at"])
+    observation = chrome_bape.ExportObservation("101", created.isoformat(), (created + timedelta(hours=1)).isoformat(),
+                                               1, 0, 1, 0, 1, 3)
+    monkeypatch.setattr(chrome_bape, "OBSERVATION", observation)
+    monkeypatch.setattr(chrome_bape, "SNAPSHOT_INPUTS", chrome_bape.snapshot_inputs(job.state.get(job.tid)))
+    return raw
+
+
+@pytest.mark.parametrize("job,verdict,outcome", [(None, "DIFFERENCES", "FAIL"), ("missing_target", "INCOMPLETE", "UNKNOWN")],
+                         indirect=["job"])
+def test_original_archive_with_later_changes_keeps_differences_and_closes_once(job, monkeypatch, verdict, outcome):
+    raw = export_snapshot_fixture(job, monkeypatch)
+    assert job.input().status_code == 200
+    response = job.capture()
+    assert response.status_code == 200, response.text
+    saved = job.state.get(job.tid)
+    assert "bape_export_snapshot" not in saved and "export_snapshot" not in saved
+    assert saved[chrome_bape.ARCHIVE_REF] == job.lease["archive_ref"]
+    result = saved["result"]
+    assert result["different_skus"] == 1 and result["outcome"] == outcome
+    assert result["issues"] == int(verdict == "INCOMPLETE") and result["complete"] is (verdict != "INCOMPLETE")
+    scope = result["export_snapshot"]
+    assert scope == dict(export_id="101", exported_at=job.facts["file"]["created_at"],
+                         observed_at=chrome_bape.OBSERVATION.observed_at, on_sale_delta=-1, sku_delta=2,
+                         changed_items_verified=False, catalog_products=1, catalog_skus=1)
+    receipt = response.json()
+    assert receipt["result_sha256"] == digest(result)
+    output, = receipt["file_archive"]["output"]["files"]
+    content = job.files.data[output["operation_id"]]
+    assert sha256(content).hexdigest() == result["output_sha256"] == output["sha256"]
+    with ZipFile(BytesIO(content)) as package:
+        assert package.read("capture.zip") == job.archive
+        assert json.loads(package.read("capture.json")) == job.facts
+        summary = json.loads(package.read("summary.json"))
+        assert summary["export_snapshot"] == scope and summary["result"] == verdict
+        note = package.read("核价说明.txt").decode("utf-8-sig")
+        assert all(text in note for text in ("记录 101", "净变化 -1", "净变化 +2", "未核实", "当前全店价格未确认"))
+    with monkeypatch.context() as patch:
+        patch.delitem(job.lease, "bape_export_snapshot")
+        assert job.key(raw).status_code == job.result().status_code == 403
+    assert job.capture().status_code == 409 and job.result().json() == receipt
+    assert job.prove(signed(job.key(raw).json(), job.tid)).status_code == 200
+    assert len(job.closures) == 1 and len(job.files.names) == 2
+    job.execution.update(dispatch_state="EXECUTION_COMPLETED", closure_state="RECEIVED", result_ref=job.tid,
+                         result_sha256=receipt["result_sha256"], output_file_id=output["file_id"],
+                         output_sha256=output["sha256"])
+    detail = job.client.get(job.path).json()
+    assert detail["result"]["export_snapshot"] == scope and detail["review_outcome"] == outcome
+    assert detail["state"] == ("INCOMPLETE" if verdict == "INCOMPLETE" else "COMPLETED")
+
+
+def test_export_snapshot_only_for_core_bound_archive(job, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setitem(job.lease, "bape_export_snapshot", True)
+        assert job.input().status_code == 403
+    export_snapshot_fixture(job, monkeypatch)
+    for value in (False, 1, "true", None):
+        with monkeypatch.context() as patch:
+            patch.setitem(job.lease, "bape_export_snapshot", value)
+            assert job.input().status_code == 403
+    task = job.state.get(job.tid)
+    now = datetime.now(timezone.utc)
+    for key in ("standard_sha256", "bape_inventory_sha256", "parameters", "bape_snapshot_sha256", "execution_id"):
+        with pytest.raises(ValueError):
+            chrome_bape.check_expiry({**task, key: "a" * 64}, job.lease, now - timedelta(minutes=1), now)
+    with monkeypatch.context() as patch:
+        patch.setattr(chrome_bape, "SNAPSHOT_INPUTS", "a" * 64)
+        assert job.capture().status_code == 403
+    assert chrome_bape.UPLOAD_STARTED not in job.state.get(job.tid)
+    assert len(job.files.names) == 1 and not job.closures
+
+
+@pytest.mark.parametrize("change", ["time", "metadata", "wrong_digest", "baseline"])
+def test_export_snapshot_rejects_client_scope_and_wrong_original(job, monkeypatch, change):
+    export_snapshot_fixture(job, monkeypatch)
+    if change == "time":
+        job.facts["file"]["created_at"] = job.facts["file"]["downloaded_at"]
+    elif change == "metadata":
+        job.facts["export_snapshot"] = chrome_bape.OBSERVATION.report()
+    elif change == "baseline":
+        job.state.mutate(job.tid, lambda current: current[chrome_bape.BASELINE].update(ids=[]))
+    else:
+        job.state.mutate(job.tid, lambda current: current.update(bape_snapshot_sha256=CHANGED))
+        monkeypatch.setattr(chrome_bape, "SNAPSHOT_INPUTS", chrome_bape.snapshot_inputs(job.state.get(job.tid)))
+    assert job.capture().status_code == 422
+    assert "result_receipt" not in job.state.get(job.tid) and len(job.files.names) == 1 and not job.closures
+
+
+def test_archive_accepts_shanghai_deadline_at_same_instant_only(job, monkeypatch):
+    archive_fixture(job, monkeypatch)
+    zone = timezone(timedelta(hours=8))
+    deadline = datetime.fromisoformat(job.lease["archive_expires_at"]).astimezone(zone)
+    job.lease["archive_expires_at"] = deadline.isoformat()
+    assert job.input().status_code == 200
+    assert job.progress(2).status_code == 403
+    for bad in ((deadline - timedelta(minutes=10)).isoformat(),
+                (deadline + timedelta(hours=2)).isoformat(),
+                deadline.replace(tzinfo=None).isoformat(),
+                deadline.isoformat().replace("+08:00", "+08:01"),
+                deadline.isoformat().replace("T", " ")):
+        job.lease["archive_expires_at"] = bad
+        assert job.input().status_code == 403
+    assert not job.closures
+
+
+def test_archive_only_fences_original_and_expiration(job, monkeypatch):
+    archive_fixture(job, monkeypatch)
+    for key, value in (("archive_only", False), ("archive_ref", ""), ("archive_expires_at", "2021-01-01T00:00:00Z"),
+                       ("lease_expires_at", "2099-01-01T00:00:00Z"), ("binding_generation", 8)):
+        with monkeypatch.context() as patch:
+            patch.setitem(job.lease, key, value)
+            assert job.input().status_code == 403
+    with monkeypatch.context() as patch:
+        patch.setattr(chrome_bape, "ARCHIVE_PAIR", "a" * 64)
+        assert job.input().status_code == 403
+    job.facts["file"]["task_id"] = "102"
+    assert job.capture().status_code == 409
+    assert len(job.files.names) == 1 and not job.closures
+
+
+def test_archive_only_different_bytes_never_calculated(job, monkeypatch):
+    archive_fixture(job, monkeypatch)
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_CAPTURE", "f" * 64)
+    assert job.capture().status_code == 409
+    assert chrome_bape.PROCESSING not in job.state.get(job.tid) and len(job.files.names) == 1
 
 
 def test_close_exact_recomputed_archive_and_hide_unconfirmed_employee_results(job):
@@ -461,8 +631,8 @@ def test_revocation_while_computing_blocks_commit(job, monkeypatch):
     from p4 import bape_capture_routes
     review = bape_capture_routes.review_bape
 
-    def revoke(*args):
-        computed = review(*args)
+    def revoke(*args, **kwargs):
+        computed = review(*args, **kwargs)
         job.lease["binding_generation"] += 1
         return computed
 
@@ -518,14 +688,14 @@ def test_in_flight_calculation_is_not_reported_missing(job, monkeypatch):
     from p4 import bape_capture_routes
     review = bape_capture_routes.review_bape
 
-    def observe(*args):
+    def observe(*args, **kwargs):
         monkeypatch.setattr(bape_capture_routes, "review_bape", review)
         assert chrome_bape.PROCESSING in job.state.get(job.tid)
         assert job.result().json()["detail"] == "BAPE_CAPTURE_PROCESSING"
         assert job.capture().json()["detail"] == "BAPE_CAPTURE_PROCESSING"
         assert job.client.post(job.path + "/archive/retry", headers=WRITE).status_code == 409
         assert chrome_bape.PROCESSING not in job.input().json()
-        return review(*args)
+        return review(*args, **kwargs)
 
     monkeypatch.setattr(bape_capture_routes, "review_bape", observe)
     assert job.start().status_code == job.capture().status_code == 200
@@ -536,7 +706,7 @@ def test_interrupted_processor_may_resume_only_the_exact_packet_after_expiry(job
     from fastapi import HTTPException
     from p4 import bape_capture_routes
 
-    def interrupted(*args):
+    def interrupted(*args, **kwargs):
         raise HTTPException(503, "SYNTHETIC_INTERRUPTION")
 
     assert job.start().status_code == 200
@@ -840,7 +1010,7 @@ def test_post_export_failure_rejects_partial_processing_and_archived_uploads(job
     assert job.capture(content=b"partial").status_code == 422
     blocked()
     with monkeypatch.context() as patch:
-        def interrupted(*args):
+        def interrupted(*args, **kwargs):
             raise HTTPException(503, "SYNTHETIC_INTERRUPTION")
         patch.setattr(bape_capture_routes, "review_bape", interrupted)
         assert job.capture().status_code == 503
@@ -928,3 +1098,37 @@ def test_inventory_change_empty_registered_baseline_still_requires_download_befo
     proof = signed(job.key(**headers).raise_for_status().json(), job.tid)
     assert job.prove(proof, **headers).status_code == 422
     assert not job.closures
+
+
+def test_store22_submission_lookup_uses_owner_and_exact_original_key(job):
+    path = PREFIX + "/bape/price-verifications/submission"
+    params = dict(brand_id=BRAND, application_id=APP, shop_id=SHOP, idempotency_key=WRITE["Idempotency-Key"])
+    original = job.state.get(job.tid)
+    response = job.client.get(path, params=params)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json() == dict(**params, employee_id="owner", state="FOUND", task_id=job.tid)
+    # The fixture deliberately ignores the key filter. An unrelated row must fail closed.
+    assert job.client.get(path, params={**params, "idempotency_key": "other"}).status_code == 503
+    assert job.client.get(path, params={**params, "shop_id": "23"}).status_code == 404
+    assert job.client.get(path, params={**params, "brand_id": "other"}).status_code == 404
+    assert job.client.get(path, params={**params, "application_id": "other"}).status_code == 404
+    job.client.cookies.set(SESSION, "other")
+    missing = job.client.get(path, params=params)
+    assert missing.status_code == 200
+    assert missing.json() == dict(**params, employee_id="other", state="NOT_FOUND", task_id=None)
+    job.permissions.remove("view")
+    assert job.client.get(path, params=params).status_code == 403
+    assert job.state.get(job.tid) == original and len(job.files.names) == 1 and not job.closures
+
+
+def test_store22_submission_rejects_mismatched_original(job, monkeypatch):
+    path = PREFIX + "/bape/price-verifications/submission"
+    params = dict(brand_id=BRAND, application_id=APP, shop_id=SHOP, idempotency_key="previous")
+    original = job.state.get(job.tid)
+    original.pop("export_confirmed")
+    monkeypatch.setattr(job.state, "find", lambda *_: original)
+    match = job.client.get(path, params=params)
+    assert match.status_code == 200 and match.json()["task_id"] == job.tid
+    for key in ("employee_id", "brand_id", "application_id", "shop_id", "tool", "operation"):
+        monkeypatch.setattr(job.state, "find", lambda *_: {**original, key: "wrong"})
+        assert job.client.get(path, params=params).status_code == 503

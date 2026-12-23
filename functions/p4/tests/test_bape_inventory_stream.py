@@ -50,6 +50,7 @@ def _order(root, cents=1230, *, damage=None):
     # The first target SKU belongs to a product in the other workbook.
     first["SPU信息"]["A3"], first["SPU信息"]["B3"] = OTHER, "10"
     first["SPU信息"].append([EMPTY, "3"])
+    first["SPU信息"]["X4"] = "销售中"
     # A non-target with an anomalous prefix must retain its V24 diagnostic.
     first["SKU信息"].append([OTHER, CODE + "03", "11", None, "0", "100", "是"])
     second["SKU信息"]["B3"], second["SKU信息"]["C3"] = CODE + "02", "4"
@@ -108,6 +109,27 @@ def test_inventory_rejects_unselected_changes(tmp_path, change):
         inventory[1][0][3] += 1
     with pytest.raises(ValueError, match="BAPE_INVENTORY_CHANGED"):
         parse_verified_inventory(exports, intent, {CODE + "01"}, "SKU", digest(inventory))
+
+
+@pytest.mark.parametrize("status", ["仓库中", "", "未知"])
+def test_snapshot_checks_status_membership_and_string_order_across_parts(tmp_path, status):
+    exports, intent, inventory = _order(tmp_path, damage=lambda book: setattr(book["SPU信息"]["X3"], "value", status))
+    observation = chrome_bape.ExportObservation("101", "", "", 2, 1, 3, 3, 0, 2)
+
+    def verify(ids):
+        snapshot = digest({"selling": {"count": 2, "ids_sha256": digest(ids)}, "warehouse": {"count": 1},
+                           "skus": {"count": 3}, "sha256": digest(inventory)})
+        return parse_verified_inventory(exports, intent, {CODE}, "PLU", digest(inventory),
+                                        observation=observation, expected_snapshot=snapshot)
+
+    if status != "仓库中":
+        with pytest.raises(ValueError, match="BAPE_INVENTORY_STATUS_INVALID"):
+            verify(["10", "3"])
+        return
+    assert verify(["10", "3"]).products == 3
+    for wrong in (["3", "10"], ["1", "3"]):
+        with pytest.raises(ValueError, match="BAPE_INVENTORY_CHANGED"):
+            verify(wrong)
 
 
 @pytest.mark.parametrize("sheet,cell,value,reason", [

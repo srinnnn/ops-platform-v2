@@ -3,16 +3,17 @@ const copy = {
   pollUnconfirmed: ['接单状态待确认', '设备已连接，暂时无法确认新任务。请在工作站查看原申请。'],
   taskUnconfirmed: ['任务状态待核对', '已保留原任务，请在工作站核对执行记录。切勿重复发起。'],
   pauseUnconfirmed: ['已暂停本机连接', '工作站未确认停止接单，请核实原任务和登记状态。'],
-  empty: ['浏览器接单', 'BAPE 核价请先登记本机，在中台确认后，展开「商家网站授权与检查」，选择「BAPE 智慧商城」并授权。BAPE 核价和 Rapido 优惠券需逐单确认。AF 和 HCO 复查无需登记设备。'],
+  empty: ['浏览器接单', 'BAPE 核价请直接在中台开始。Rapido 优惠券需要连接本机并逐单确认。AF 和 HCO 复查无需登记设备。'],
   approving: ['等待本人确认', '请在中台核对设备并确认连接。需要预约核价时再勾选 30 天登记。'],
   active: ['正在核实设备', '已保存登记，等待下一次连接检查。'],
-  connected: ['设备已连接', 'BAPE 核价请展开「商家网站授权与检查」，核实「BAPE 智慧商城」授权。暂停连接后不再接收 BAPE 和 Rapido 任务。AF 和 HCO 任务请在中台取消。'],
+  connected: ['设备已连接', '暂停连接后不再接收 BAPE 和 Rapido 任务。AF 和 HCO 任务请在中台取消。'],
   reading: ['正在核对活动商品', '请等本次核对结束，或在发起核对的页面停止后再更换登记。'],
   uncertain: ['登记结果待确认', '正在核实原申请，请勿重复登记。'],
   cleared: ['已清除本机记录', '未请求撤销服务端登记。更换使用人前，请先退出工作站、Pioneer 和商家后台账号。'],
   clearing: ['服务端已解除登记', '本机记录或商家网站权限尚未清除，请继续清除后再连接。'],
   clearFailed: ['本机记录未清除', '请检查本机存储是否可用，再重试清除。'],
   upgrade: ['设备登记需要更新', '已停止在此浏览器接收旧版任务。请到中台核实原任务，完成后解除旧登记并重新连接。'],
+  closure: ['原核价任务等待核实', '已保留本机记录。请用原账号回到中台，查看 BAPE 店铺 22 的原核价任务。'],
   paused: ['已暂停本机连接', '已停止接收 BAPE 和 Rapido 任务，仍保留设备登记。AF 和 HCO 任务不受影响。'],
   restricted: ['设备已暂停使用', '请联系管理员核实设备状态。'],
   offline: ['连接暂未确认', '原记录已保留，浏览器运行时会自动重试。请检查网络。'],
@@ -23,7 +24,7 @@ const copy = {
 };
 const labels = { clear: '清除本机记录', cancel: '放弃本次连接', connect: '登记本机接收复查任务', check: '核实状态', pause: '暂停连接', resume: '恢复连接', revoke: '解除登记' };
 const actions = {
-  switched: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
+  switched: [], closure: [], upgrade: ['revoke'], empty: ['connect'], approving: ['check', 'connect', 'cancel'], active: ['check', 'pause', 'revoke'],
   pauseUnconfirmed:['pause','revoke'], paused: ['resume', 'revoke'], denied: ['clear'], clearing: ['clear'], revoking: ['check'], unknown: ['view']
 };
 const byId = id => document.getElementById(id);
@@ -112,15 +113,17 @@ async function update(action) {
     buttons.forEach(button => { button.disabled = false; });
   }
 }
-dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
-chrome.runtime.onMessage?.addListener((message,sender)=>{
-  if(sender.id!==chrome.runtime.id || sender.tab || message?.kind!=='workstation-device-changed')return;
-  generation++;
-  if(dialog.open)dialog.close('cancel');
-  confirmation=undefined;
-  show({state:'switched',mode:'switched'},true);
+if(window.location.hash!=='#bape'){
+  dialog.onclose = () => { if (dialog.returnValue === 'confirm') update(confirmation); };
+  chrome.runtime.onMessage?.addListener((message,sender)=>{
+    if(sender.id!==chrome.runtime.id || sender.tab || message?.kind!=='workstation-device-changed')return;
+    generation++;
+    if(dialog.open)dialog.close('cancel');
+    confirmation=undefined;
+    show({state:'switched',mode:'switched'},true);
+    update('view');
+  });
   update('view');
-});
-update('view');
-const timer = setInterval(() => { if (['approving', 'active','switched'].includes(mode)) update('view'); }, 3000);
-window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+  const timer = setInterval(() => { if (['approving', 'active','switched','closure'].includes(mode)) update('view'); }, 3000);
+  window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+}

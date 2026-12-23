@@ -77,6 +77,8 @@ func TestSITHistoryIdleReadOnly(t *testing.T) {
 	sitHistoryFixture(t, db, at, "two", "other-brand", false)
 	sitHistoryFixture(t, db, at, "closed", anfToolkitBrand, true)
 	sitHistoryFixture(t, db, at, "another", anfToolkitBrand, true)
+	sitHistoryInsert(t, db, &AccountLock{AccountRef: "shop-one", ExecutionID: "one", Fence: 4},
+		&AccountLock{AccountRef: "shop-two", ExecutionID: "two", Fence: 4})
 	key := digest("committed")
 	sitHistoryInsert(t, db, &Execution{ID: "queued", State: "QUEUED"}, &Execution{ID: "scheduled", State: "SCHEDULED"},
 		&OperationEmployeeGate{EmployeeID: "owner", Generation: 2, OperationIDHash: &key},
@@ -94,22 +96,25 @@ func TestSITHistoryIdleRejectsUnsafe(t *testing.T) {
 	db, at := sitHistoryDB(t), now()
 	sitHistoryFixture(t, db, at, "one", hcoToolkitBrand, false)
 	sitHistoryFixture(t, db, at, "closed", anfToolkitBrand, true)
+	sitHistoryInsert(t, db, &AccountLock{AccountRef: "shop-one", ExecutionID: "one", Fence: 4})
 	if err := sitHistoryIdle(db, at); err != nil {
 		t.Fatal(err)
 	}
 	future, key := at.Add(time.Hour), digest("attempt")
+	sitHistoryInsert(t, db, &Execution{ID: "closing", State: "FAILED", ResourceID: "worker", ClosureState: "REVIEW_REQUIRED"})
 	for _, c := range []struct {
 		name string
 		row  any
 		want error
 	}{
-		{"held", &AccountLock{AccountRef: "shop-one", ExecutionID: "one"}, errSITHistoryAccount},
 		{"upload", &FileUploadIntent{Slot: 1, StorageKey: "file"}, errSITHistoryUpload},
 		{"sending", &TaskNotification{ID: "notice", Status: "CLAIMED"}, errSITHistoryNotify},
 		{"gate-without-receipt", &OperationEmployeeGate{EmployeeID: "operator", OperationIDHash: &key}, errSITHistoryOperation},
 		{"unconfirmed", &OperationReceipt{OperationIDHash: key, State: receiptUnknown}, errSITHistoryOperation},
 		{"pending", &OperationReceipt{OperationIDHash: key, State: receiptPending}, errSITHistoryOperation},
 		{"active", &Execution{ID: "active", State: "RUNNING"}, errSITHistoryExecution},
+		{"closing-lease", &Execution{ID: "cancel", State: "CANCELLED", ResourceID: "worker2", LeaseExpiresAt: &future}, errSITHistoryExecution},
+		{"closing-grant", &reviewSessionGrant{Challenge: "closing", ExecutionID: "closing", ResourceID: "worker", CredentialHash: &key, ExpiresAt: future}, errSITHistoryGrant},
 		{"future-state", &Execution{ID: "new", State: "UNRECOGNIZED"}, errSITHistoryExecution},
 		{"conflicting-resource", &Execution{ID: "extra", State: "FAILED", ResourceID: "old-one"}, errSITHistoryResource},
 		{"foreign-grant", &reviewSessionGrant{Challenge: "foreign", ResourceID: "old-one", ExecutionID: "other"}, errSITHistoryResource},

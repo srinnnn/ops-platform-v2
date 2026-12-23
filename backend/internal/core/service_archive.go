@@ -302,6 +302,15 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 			return nil
 		}
 	}
+	if a.bapeArchiveWriter(access) {
+		base := access
+		access.authorize = func(db *gorm.DB) error {
+			if err := base.authorize(db); err != nil {
+				return err
+			}
+			return a.guardBapeArchiveFile(db, base, input, operation)
+		}
+	}
 	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
 		matchesApp := input.Scope.BrandID == policy.brand && input.Scope.ApplicationID == policy.app
 		if strings.HasPrefix(operation, policy.prefix) || matchesApp && (input.Role == "evidence" || policy.filename.MatchString(input.Filename)) {
@@ -358,10 +367,10 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		return
 	}
 	defer root.Close()
-	// AF recovery checks for outstanding intents under the binding lock.
+	// Recovery checks for outstanding intents under the binding lock.
 	// Repeat authorization under that lock before admitting the body.
 	var checks []func(*gorm.DB) error
-	if afReviewWriteScope(access.scope) {
+	if freezableReview(access.scope) {
 		checks = append(checks, access.authorize)
 	}
 	stage, err := a.reserveArchive(r.Context(), root, checks...)

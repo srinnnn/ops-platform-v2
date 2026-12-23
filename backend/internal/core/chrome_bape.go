@@ -65,6 +65,8 @@ type bapeChromeTask struct {
 		Due       *time.Time `json:"due_at"`
 	} `json:"_execution_submission"`
 	Binding        *chromeBinding          `json:"_chrome_bape_binding"`
+	ArchiveRef     string                  `json:"_chrome_bape_archive_ref"`
+	UploadStarted  bool                    `json:"_chrome_bape_upload_started"`
 	Stop           string                  `json:"_chrome_bape_stop"`
 	NoExport       string                  `json:"no_export_proof"`
 	Failure        string                  `json:"failure_reason"`

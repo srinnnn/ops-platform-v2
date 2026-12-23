@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "scope": "bape-archive-1223",
+  "environment": "SIT",
+  "trees": [
+    "frontend",
+    "functions",
+    "backend",
+    "governance"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "docs/ADMIN-COVERAGE.md",
+    "governance/bape-closure-1223/ACCEPTANCE.yaml",
+    "governance/bape-closure-1223/REQUIREMENTS.md"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "SCOPE",
+      "title": "自然到期与单笔限定",
+      "check": "只在上海 SIT 原单本人兼管理员同一原机从原入口一次明确确认。服务端核验新登录、原授权自然失效、原单执行对应、店铺占用、旧执行已停且无在途写入、无最终签收。换人、换机、撤销、缺证、错店、错单、旧会话、非管理员和其他环境拒绝。保留已签收和未导出原处理。",
+      "expect": {
+        "only_original": true,
+        "admin_owner": true,
+        "stopped": true,
+        "pending_write": false,
+        "expired_access": false,
+        "other_scope": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "CONSENT",
+      "title": "原机确认与进度",
+      "check": "沿用原任务详情，合并重新授权与核实，操作与结果说清业务含义。无重复入口、手工登记或业务选择，日常弹窗仅显示连接，下载页无登记区。保留原件、映射及进度，过期授权不得延长或复用，新的本人授权只供本单核对及归档。中断或结果未明时仅查原单，核实后自动更新。两品牌只读核实共用插件，另一品牌不得访问商家后台。",
+      "expect": {
+        "original_entry": true,
+        "explicit_confirmation": true,
+        "manual_registration": false,
+        "other_brands_intact": true,
+        "status_only": true,
+        "auto_recheck": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "INTEGRITY",
+      "title": "单次导出与全量复核",
+      "check": "核验商城原操作人、店铺、原导出记录、时间、导出前清单、原文件摘要、所有分卷、商品、规格、状态和价格。分页超时仅重试可安全读取的失败部分，禁止从头重读或盲目重放写入。不得沿用未经验证的部分结果或漏掉失败页。证据不符、重复、缺页、错卷、原文件变化或结果不明时停止，保留现场。",
+      "expect": {
+        "same_file": true,
+        "full_scope": true,
+        "complete_pages": true,
+        "timeout_restart": false,
+        "repeat_export": false,
+        "unsafe_partial": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "ARCHIVE",
+      "title": "原单归档与签收",
+      "check": "核对原始表格、本单全量清单、有效比价和例外、原执行回执、归档文件与页面结果。原执行仍在数据链上，完成后释放店铺并留审计。重放、并发、过期、迟到写入和丢失响应均不得重复生效。只算一次原导出，新增任务、导出、改价和通知均为零。文件核价结论和平台签收分别验收，异常项不得当作价格通过。",
+      "expect": {
+        "same_task": true,
+        "receipt_matched": true,
+        "report_reconciled": true,
+        "release_once": true,
+        "duplicate_effect": false,
+        "new_order": false,
+        "price_write": false,
+        "notification": false
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ],
+  "business": {
+    "base": "7306631645d973796cc2326f08043a47438cc8da",
+    "paths": [
+      ".srin/tasks/bape-connection-1223/TASK_STATE.md",
+      "backend/cmd/core/first_release.go",
+      "backend/internal/core/chrome_bape_archive.go",
+      "backend/internal/core/chrome_bape_confirmation_base_test.go",
+      "backend/internal/core/chrome_bape_confirmation.go",
+      "backend/internal/core/chrome_bape_expiry_base_test.go",
+      "backend/internal/core/chrome_bape_expiry.go",
+      "backend/internal/core/chrome_bape_status.go",
+      "backend/internal/core/review_freeze_writes_base_test.go",
+      "backend/internal/core/review_freeze_writes.go",
+      "backend/internal/core/review_recovery_controls.go",
+      "backend/internal/core/service_archive.go",
+      "backend/internal/core/sit_history_test.go",
+      "backend/internal/core/sit_history.go",
+      "docs/ADMIN-COVERAGE.md",
+      "frontend/anf-extension/desk.test.mjs",
+      "frontend/anf-extension/extension.test.mjs",
+      "frontend/anf-extension/extension/background.js",
+      "frontend/anf-extension/extension/bape-closure.mjs",
+      "frontend/anf-extension/extension/bape-identity.mjs",
+      "frontend/anf-extension/extension/bape-page.mjs",
+      "frontend/anf-extension/extension/bape-setup.mjs",
+      "frontend/anf-extension/extension/connection.mjs",
+      "frontend/anf-extension/extension/coupon-task.mjs",
+      "frontend/anf-extension/extension/desk.js",
+      "frontend/anf-extension/extension/device-popup.js",
+      "frontend/anf-extension/extension/manifest.json",
+      "frontend/anf-extension/extension/merchant-popup.mjs",
+      "frontend/anf-extension/extension/options.html",
+      "frontend/anf-extension/extension/popup.css",
+      "frontend/anf-extension/extension/popup.html",
+      "frontend/anf-extension/extension/popup.js",
+      "frontend/anf-extension/extension/worker.mjs",
+      "frontend/anf-extension/fixtures/bape-bridge.mjs",
+      "frontend/anf-extension/popup.test.mjs",
+      "frontend/anf-extension/README.md",
+      "frontend/anf-extension/test/bape-closure.test.mjs",
+      "frontend/anf-extension/test/bape-identity.test.mjs",
+      "frontend/anf-extension/test/bape-setup.test.mjs",
+      "frontend/anf-extension/test/bape-task.test.mjs",
+      "frontend/anf-extension/test/popup.test.mjs",
+      "frontend/docs/API_CONTRACT.md",
+      "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.10-690fb17145f1.zip",
+      "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.11-*.zip",
+      "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.8-e83738f46eb6.zip",
+      "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.9-235ac9d34d4b.zip",
+      "frontend/frontend/public/review-extension.json",
+      "frontend/frontend/src/api/anfPreflight.ts",
+      "frontend/frontend/src/downloads/ChromeRegistrations.test.tsx",
+      "frontend/frontend/src/downloads/chromeRelease.json",
+      "frontend/frontend/src/downloads/EmployeeClientDownload.tsx",
+      "frontend/frontend/src/workspace/AnfBrowserComparison.test.tsx",
+      "frontend/frontend/src/workspace/BapeBrowser.tsx",
+      "frontend/frontend/src/workspace/BapeRecovery.test.tsx",
+      "frontend/frontend/src/workspace/BapeRecovery.tsx",
+      "frontend/frontend/src/workspace/BapeSetup.tsx",
+      "frontend/frontend/src/workspace/PilotReview.bape.test.tsx",
+      "frontend/frontend/src/workspace/PilotReview.browser.test.tsx",
+      "frontend/frontend/src/workspace/PilotReview.history.test.tsx",
+      "frontend/frontend/src/workspace/PilotReview.tsx",
+      "frontend/frontend/src/workspace/reviewTaskSubmission.legacy.test.ts",
+      "frontend/frontend/src/workspace/reviewTaskSubmission.test.ts",
+      "frontend/frontend/src/workspace/reviewTaskSubmission.ts",
+      "frontend/frontend/src/workspace/TaskLaunch.local.test.tsx",
+      "frontend/frontend/src/workspace/TaskLaunch.tsx",
+      "frontend/tools/package-review-extension.py",
+      "functions/docs/API_CONTRACT.md",
+      "functions/p4/bape_routes.py",
+      "functions/p4/chrome_bape.py",
+      "functions/p4/tests/test_chrome_bape.py",
+      "governance/bape-closure-1223/ACCEPTANCE.yaml",
+      "governance/bape-closure-1223/REQUIREMENTS.md",
+      "governance/bape-connection-1223/ACCEPTANCE.yaml",
+      "governance/bape-connection-1223/REQUIREMENTS.md",
+      "governance/bape-publish-1223/ACCEPTANCE.yaml",
+      "governance/bape-publish-1223/REQUIREMENTS.md",
+      "governance/bape-recover-1223/ACCEPTANCE.yaml",
+      "governance/bape-recover-1223/REQUIREMENTS.md",
+      "governance/bape-sit-live-1223/ACCEPTANCE.yaml",
+      "governance/bape-sit-live-1223/REQUIREMENTS.md",
+      "governance/p4-three-brand-candidate.json"
+    ],
+    "brands": [
+      "BAPE"
+    ],
+    "shared": true,
+    "shared_cases": [
+      "CONSENT"
+    ],
+    "shared_brands": [
+      "BAPE",
+      "Rapido"
+    ],
+    "order": true,
+    "order_cases": [
+      "ARCHIVE"
+    ],
+    "pricing": true,
+    "pricing_cases": [
+      "ARCHIVE"
+    ]
+  }
+}

@@ -3,7 +3,7 @@ from decimal import Decimal
 from hashlib import sha256
 from types import FunctionType
 
-from .core_files import canonical
+from .core_files import canonical, digest as fingerprint
 from .tools.bape.original import catalog_exports as catalog
 
 
@@ -32,10 +32,11 @@ def _update(digest, rows):
     digest.update(b"]")
 
 
-def parse_verified_inventory(exports, intent, codes, grain, expected):
+def parse_verified_inventory(exports, intent, codes, grain, expected, *, observation=None, expected_snapshot=None):
     """Validate all Chrome BAPE rows while V24 builds its target-only snapshot."""
     # Keep only one compact encoded row per entry alongside V24's own indexes.
     products, skus = [], []
+    selling_ids = []
 
     def observed_rows(archive, member, shared, headers):
         # V24 checks each row first, including identifiers and duplicates.
@@ -43,7 +44,13 @@ def parse_verified_inventory(exports, intent, codes, grain, expected):
         for row, cells in catalog._catalog_rows(archive, member, shared, headers):
             yield row, cells
             if headers is catalog._SPU_HEADERS:
-                products.append(canonical((catalog._catalog_entity_id(cells["B"]), cells["A"])))
+                product_id = catalog._catalog_entity_id(cells["B"])
+                products.append(canonical((product_id, cells["A"])))
+                if observation is not None:
+                    if cells.get("X") == "销售中":
+                        selling_ids.append(product_id)
+                    elif cells.get("X") != "仓库中":
+                        raise ValueError("BAPE_INVENTORY_STATUS_INVALID")
             elif headers is catalog._SKU_HEADERS:
                 if cells.get("G") not in ("是", "否"):
                     raise ValueError("BAPE_INVENTORY_STATUS_INVALID")
@@ -70,4 +77,11 @@ def parse_verified_inventory(exports, intent, codes, grain, expected):
     digest.update(b"]")
     if len(products) != snapshot.products or len(skus) != snapshot.skus or digest.hexdigest() != expected:
         raise ValueError("BAPE_INVENTORY_CHANGED")
+    if observation is not None:
+        selling, warehouse = len(selling_ids), snapshot.products - len(selling_ids)
+        counts = {"selling": {"count": selling, "ids_sha256": fingerprint(sorted(selling_ids))},
+                  "warehouse": {"count": warehouse}, "skus": {"count": snapshot.skus}, "sha256": expected}
+        if ((selling, warehouse, snapshot.skus) != (observation.selling, observation.warehouse, observation.skus)
+                or fingerprint(counts) != expected_snapshot):
+            raise ValueError("BAPE_INVENTORY_CHANGED")
     return snapshot

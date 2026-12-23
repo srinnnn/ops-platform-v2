@@ -1190,4 +1190,8 @@ BAPE 本人绑定电脑须在最近 30 秒内报告 `pilot_auto=true` 与 `bape_
 
 GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别核对执行结果、原店占用、清理回执、电脑接单状态与处理权限。POST 同路径，提交 `brand_id, task_id, expected_revision, idempotency_key, action` 和本人防伪请求头。CANCEL 只取消未领取任务。UNLOCK 仅管理员可用，需要已核实的原电脑、原租约与占用版本、已到期租约以及服务端登记的 BAPE 未导出停止凭据。操作后读回原任务。超时、失联、商家结果不明或缺少凭据时不释放。
 
+上海 SIT 的 BAPE 店铺 22 仅对已固定的原任务和原执行支持按导出时点核价。首次归档授权须已兑换并自然到期。Core 核实原机登记、执行租约均已自然失效，前三个事件和工作区保持原样，且没有上传、结果、通知或冻结写入。本人兼管理员使用新登录在原详情读到 `device_confirmation.phase=SNAPSHOT_REQUIRED` 后，沿用同一路径 POST、`action=ARCHIVE`、原机确认和 `idempotency_key=bape-snapshot-<execution_id>`。仅接受一次确认。状态只通过 GET 读回，确认后为 `ARCHIVING`，签收后为 `ARCHIVED`。新授权过期或证据不足时继续保留原单。
+
+新授权单独保存并关联首次授权摘要。既有凭据、幂等回执和审计保留，旧凭据不可复用。仅新授权的 `lease-checks` 在 `archive_only=true` 基础上增加 `bape_export_snapshot=true`。原租约、任务绑定期限、执行号和前三个事件不变。P4 将 `result.export_snapshot` 随报告固定，包含 `export_id`、`exported_at`、`observed_at`、`on_sale_delta`、`sku_delta`、`changed_items_verified=false`、`catalog_products`、`catalog_skus`。Core 核对报告、停止证明和原执行的第 4 个事件后仅释放原店铺，不发送通知。该签收只表示本次原件核价完成，当前全店价格仍未确认。
+
 管理列表的可选 `recovery` 区分自动收尾、人工操作和无记录。耗时仅统计有凭据的停止登记至实际释放区间，缺失值不计零。电脑尾号来自原绑定，临时会话无法确认原机时留空。

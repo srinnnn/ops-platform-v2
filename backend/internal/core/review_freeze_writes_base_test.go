@@ -75,34 +75,44 @@ func TestReviewFreezeBetweenArchivePreflightAndReservation(t *testing.T) {
 	const task = "archive-freeze"
 	id := f.queue(t, task)
 	token := f.send(t, "POST", "/service-credentials", "", f.workload, f.scope(task), 200)["access_token"].(string)
+	assertReviewUploadFreeze(t, f.a, id, token, "fixture.zip")
+}
+
+func TestBapeFreezeBetweenArchivePreflightAndReservation(t *testing.T) {
+	c, in, _ := expiredChromeBape(t)
+	assertReviewUploadFreeze(t, c.a, in.ExecutionID, c.bapeService(t, in.TaskID), bapeResultFilename)
+}
+
+func assertReviewUploadFreeze(t *testing.T, a *App, id, token, filename string) {
+	t.Helper()
 	body := strings.NewReader("out")
 	r := httptest.NewRequest("PUT", "/service-file-uploads/test", body)
 	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Content-Type", "application/octet-stream")
-	r.Header.Set("Content-Disposition", "attachment; filename=fixture.zip")
+	r.Header.Set("Content-Disposition", "attachment; filename="+filename)
 	r.Header.Set("X-File-Role", "result")
 	r.Header.Set("X-File-SHA256", textHash("out"))
 	r.Header.Set("X-File-Size", "3")
-	claim, err := f.a.readSharedCredential(r)
+	claim, err := a.readSharedCredential(r)
 	recoveryOK(t, err)
-	access := f.a.serviceArchiveAccess(claim)
+	access := a.serviceArchiveAccess(claim)
 	authorize := access.authorize
 	calls := 0
 	access.authorize = func(db *gorm.DB) error {
 		calls++
 		err := authorize(db)
 		if calls == 1 && err == nil {
-			recoveryOK(t, f.a.DB.Create(&IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewFreezeWriteScope, id), Owner: id, Response: "null", CreatedAt: now()}).Error)
+			recoveryOK(t, a.DB.Create(&IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewFreezeWriteScope, id), Owner: id, Response: "null", CreatedAt: now()}).Error)
 		}
 		return err
 	}
 	w := httptest.NewRecorder()
-	f.a.putArchive(w, r, access, newID())
+	a.putArchive(w, r, access, newID())
 	if w.Code != 403 || calls != 2 || body.Len() != 3 {
 		t.Fatalf("expected denial before receiving the body, got %d, authorizations %d", w.Code, calls)
 	}
 	var n int64
-	recoveryOK(t, f.a.DB.Model(&FileUploadIntent{}).Count(&n).Error)
+	recoveryOK(t, a.DB.Model(&FileUploadIntent{}).Count(&n).Error)
 	if n != 0 {
 		t.Fatal("late upload reserved a slot")
 	}

@@ -1,10 +1,65 @@
 import {inspectWeisasPrices} from './weisas-price.mjs';
 import {channels, permission, inspectCurrent, suggestChannel} from './merchant-access.mjs';
+import {bapeSite} from './bape-page.mjs';
 const get = id => document.getElementById(id);
 const select = get('channel'), inspect = get('inspect'), forget = get('forget'), feedback = get('feedback');
-for (const {label} of channels) select.add(new Option(label));
 const preview=get('preview'), stop=get('stop-preview');
 let storeName, controller, listPreview, previewBrowser;
+
+function showBapePermission(main){
+  document.title='员工数字工作站 · 智慧商城授权';
+  const title=get('title'),detail=get('detail');
+  title.textContent='允许访问智慧商城？';
+  detail.textContent='用于核对 BAPE 店铺 22 的商品和规格。授权后仍需在中台确认导出，不会修改价格。';
+  inspect.textContent='允许访问智慧商城';
+  main.replaceChildren(title,detail,inspect,feedback);
+  document.querySelector('dialog').remove();
+  const {signal}=session;
+  chrome.permissions.contains(bapeSite).then(granted=>{
+    if(!granted||signal.aborted||inspect.disabled)return;
+    title.textContent='允许本机连接中台？';
+    detail.textContent='已授权访问智慧商城。BAPE 店铺 22 的商品和规格仍需本人在中台确认导出。';
+    inspect.textContent='确认连接中台';
+  }).catch(()=>{ /* The click below will request and verify the actual grant. */ });
+  chrome.runtime.onMessage.addListener((message,sender)=>{
+    if(sender.id!==chrome.runtime.id||sender.tab||message?.kind!=='workstation-device-changed')return;
+    session.abort();
+    inspect.hidden=true;
+    feedback.textContent='使用人已变更，请返回中台重新核对。';
+  });
+  window.addEventListener('pagehide',()=>session.abort(),{once:true});
+  inspect.onclick=async()=>{
+    if(inspect.disabled||signal.aborted)return;
+    inspect.disabled=true;
+    feedback.textContent='请在浏览器中确认授权。';
+    try{
+      const granted=await chrome.permissions.request(bapeSite);
+      if(!granted||!await chrome.permissions.contains(bapeSite))throw Error();
+    }catch{
+      if(signal.aborted)return;
+      feedback.textContent='未获得访问权限。需要核价时，请重新授权。';
+      inspect.disabled=false;
+      return;
+    }
+    if(signal.aborted)return;
+    inspect.hidden=true;
+    feedback.textContent='已授权，正在连接中台。';
+    let timer,reply;
+    try{
+      reply=await Promise.race([
+        chrome.runtime.sendMessage({kind:'bape-connect'}),
+        new Promise(resolve=>{timer=window.setTimeout(resolve,8000);})
+      ]);
+    }catch{ /* The original request may still be pending. */ }
+    finally{window.clearTimeout(timer);}
+    if(signal.aborted)return;
+    title.textContent='已授权访问智慧商城';
+    detail.textContent='';
+    feedback.textContent=reply?.ok===true
+      ? '请返回中台继续核价。如需确认连接，请按中台提示操作。'
+      : '连接结果待确认，请返回中台核对原申请，无需重复授权。';
+  };
+}
 
 // The options tab occupies its own window's active slot. Only consider active
 // pages in other normal windows and keep the inspected tab pinned for preview.
@@ -48,10 +103,7 @@ function clearMerchant() {
   inspect.textContent='检查商家页';
   get('domain').textContent='请先选择商家页面对应的业务，再授权检查。';
 }
-clearMerchant();
-window.addEventListener('workstation-device-changed',clearMerchant);
-window.addEventListener('pagehide',clearMerchant);
-get('merchant').addEventListener('toggle',async()=>{
+async function suggestMerchant(){
   if (!get('merchant').open || select.selectedIndex!==-1) return;
   const {signal}=session;
   try {
@@ -61,7 +113,7 @@ get('merchant').addEventListener('toggle',async()=>{
     select.selectedIndex=channels.indexOf(channel);
     await refresh();
   } catch { /* Manual selection remains available without site access. */ }
-});
+}
 const selection = () => channels[select.selectedIndex];
 
 const pricesEnabled = channel => channel.host === 'weisas-admin.baozun.com' &&
@@ -79,7 +131,7 @@ async function refresh() {
     'oms4.baozun.com':'检查店铺和页面可见的促销单号',
     'store.weixin.qq.com':'检查是否打开微信小店商品列表'
   })[channel.host] ?? (channel.brand==='nespresso'?'核对本页直播报名商品或规格闪降价':
-    channel.brand==='bape'?'请在店铺 22 打开商品库或销售价页。这里只检查页面和店铺标识':'检查商家页面和店铺标识');
+    channel.brand==='bape'?'核价请直接在中台开始。这里只提供销售价预览':'检查商家页面和店铺标识');
   get('domain').textContent = scope+'，不提交任务。网站权限适用于 '+channel.host+'。';
   preview.hidden=!listPreview && (!storeName || !pricesEnabled(channel));
   preview.textContent=listPreview?'逐页预览当前列表':'只读预览销售价';
@@ -158,7 +210,6 @@ async function perform(revoke) {
     }
   }
 }
-inspect.onclick = () => perform(false);
 forget.onclick = () => perform(true);
 
 stop.onclick=()=>controller?.abort();
@@ -209,3 +260,16 @@ preview.onclick=async()=>{
     }
   }
 };
+
+const main=document.querySelector('main');
+if(window.location.hash==='#bape'){
+  showBapePermission(main);
+}else{
+  for(const {label} of channels)select.add(new Option(label));
+  clearMerchant();
+  window.addEventListener('workstation-device-changed',clearMerchant);
+  window.addEventListener('pagehide',clearMerchant);
+  get('merchant').addEventListener('toggle',suggestMerchant);
+  inspect.onclick=()=>perform(false);
+}
+main.hidden=false;

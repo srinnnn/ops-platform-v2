@@ -9,7 +9,7 @@ const scope={brand_id:'b3fcfcc319ba669fae2a92780cc62601',application_id:'p4-bape
 const query={...scope,client:'chrome'};
 const approvals='/automation/my-review-starts';
 const keyOf=(row:ReviewComputer)=>[row.binding_id,row.resource_id,row.resource_generation].join(':');
-const label=(row:ReviewComputer)=>row.device_name+'（登记尾号 '+row.binding_id.slice(-6)+'）';
+const label=(row:ReviewComputer)=>row.device_name+'（尾号 '+row.binding_id.slice(-6)+'）';
 
 export function isBapeStore(brand:string,app:string,shop:string) {
   return brand===scope.brand_id&&app===scope.application_id&&shop==='22';
@@ -21,7 +21,10 @@ async function browsers(employee:string,due:number,signal:AbortSignal) {
   const setup=await inspectBapeSetup(signal,rows.length>0);
   const blocked=await blockedBrowser(setup,rows.map(keyOf));
   signal.throwIfAborted();
-  return {items:blocked?rows.filter(row=>keyOf(row)!==blocked):rows,setup};
+  // When a local check failed without a reliable binding tag, an eligible
+  // server row alone cannot identify a safe alternative.
+  const uncertain=['unknown','ambiguous','wrongShop','login','missing','permission','switched','legacy','unsupported'].includes(setup.state);
+  return {items:blocked?rows.filter(row=>keyOf(row)!==blocked):uncertain?[]:rows,setup};
 }
 
 export class BapeBrowserBlocked extends Error {}
@@ -30,7 +33,7 @@ export async function checkBapeBrowser(employee:string,due:number,key:string,sig
   if(!key||due&&due<=Date.now())throw Error('请核对采集浏览器和执行时间。');
   const {items,setup}=await browsers(employee,due,signal);
   const device=items.find(item=>keyOf(item)===key);
-  if(!device && await blockedBrowser(setup,[key]))throw new BapeBrowserBlocked(setupHint(setup));
+  if(!device && (await blockedBrowser(setup,[key]) || !items.length && setup.state!=='silent'))throw new BapeBrowserBlocked(setupHint(setup));
   if(!device)throw Error('本次选择的浏览器已离线或授权发生变化，请检查插件连接。');
   return device;
 }
@@ -70,7 +73,6 @@ export function useBapeBrowser(employee:string,due:number,{enabled,busy,suspende
             if(!previous.manual&&items.length>1)return {...previous,device:''};
             return previous;
           });
-          return;
         }
       }catch(error){
         if(controller.signal.aborted)return;
@@ -93,7 +95,7 @@ export function useBapeBrowser(employee:string,due:number,{enabled,busy,suspende
   const fields=!enabled?null:!ready?<p role="status">正在核对本人已连接的浏览器…</p>:
     ready.error?<p role="status">{ready.error}</p>:
     rows.length===0&&ready.setup?<BapeSetup key={key} setup={ready.setup} pinned={!!pinned} scheduled={!!due}/>:<>
-    {rows.length===1&&selected?<p>采集浏览器 · {label(rows[0])}</p>:
+    {rows.length===1&&selected?<p>采集浏览器 · {rows[0].device_name}</p>:
       <label>采集浏览器<select value={selected} disabled={busy} onChange={event=>choose({key,device:event.target.value,manual:true})} required>
         <option value="">选择已登录 BAPE 的浏览器</option>
         {rows.map(row=><option key={keyOf(row)} value={keyOf(row)}>{label(row)}</option>)}

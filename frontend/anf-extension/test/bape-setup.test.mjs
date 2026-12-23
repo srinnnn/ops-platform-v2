@@ -29,9 +29,10 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
   const handlers={}, listeners=[], calls=[], posted=[], options=[], mutations=[];
   const write=async()=>{mutations.push('write');throw Error();};
   const event={addListener(){}};
-  let record, permission, items, me, read, deskListener, tabs, siteChecks=0;
+  let record, permission, items, me, read, deskListener, tabs, siteChecks=0, shop;
+  const merchant={id:37,active:false,status:'complete',url:'https://weisas-admin.baozun.com/newframe/#/dashboard'};
   function reset(){
-    record=active;permission=true;items=[eligible];tabs=[desk.tab];
+    record=active;permission=true;items=[eligible];tabs=[desk.tab];shop={operator:'10'};
     me={employee_id:person,status:'ACTIVE'};
     read=async url=>({status:200,json:async()=>url===meURL?me:{items}});
     calls.length=posted.length=siteChecks=0;
@@ -46,7 +47,15 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
   const runtime={id,getURL,getManifest:()=>manifest,onConnect:event,onStartup:event,onInstalled:event,
     onMessage:{addListener:fn=>listeners.push(fn)},openOptionsPage:async(...args)=>options.push(args)};
   const browser=globalThis.chrome={runtime,alarms:{onAlarm:event,create:write,clear:write},
-    tabs:{onRemoved:event,create:write,query:async()=>tabs,
+    scripting:{executeScript:async({target,args})=>{
+      assert.equal(target.tabId,merchant.id);
+      assert.equal(args[0],'identity');
+      return [{frameId:0,documentId:'merchant',result:shop}];
+    }},
+    tabs:{onRemoved:event,create:async params=>{
+        assert.deepEqual(params,{url:getURL('options.html')+'#bape'});
+        options.push(params);
+      },query:async q=>q.url?.includes('weisas-admin')?[merchant]:tabs,
       sendMessage:async(tab,m,target)=>{
         assert.equal(tab,desk.tab.id);
         assert.equal(target.frameId,0);
@@ -79,12 +88,41 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
     assert.deepEqual(await send(message),{state:'ready',permission:true});
     await post();
     assert.deepEqual(posted,[{target:origin,m:{type:'OPS_BAPE_SETUP_RESULT_V1',requestId:request.requestId,
-      state:'ready',permission:true}}]);
+      state:'ready',permission:true,merchantVerified:true}}]);
     assert.deepEqual(calls.map(c=>c.url),[meURL,listURL,meURL,listURL]);
     for(const c of calls){
       assert.deepEqual([c.method,c.credentials,c.mode,c.redirect,c.cache,c.body],
         ['GET','same-origin','same-origin','error','no-store',undefined]);
     }
+  });
+  await t.test('已可接单但商城错店或登录失效时阻止本机，恢复后重新核验',async()=>{
+    reset();
+    shop={error:'login',wrongShop:true};
+    await post();
+    assert.equal(posted.at(-1).m.state,'wrongShop');
+    assert.ok(posted.at(-1).m.blocked);
+    assert.equal(posted.at(-1).m.merchantVerified,undefined);
+    shop={error:'login'};
+    await post();
+    assert.equal(posted.at(-1).m.state,'login');
+    shop={operator:'12'};
+    await post();
+    assert.equal(posted.at(-1).m.merchantVerified,true);
+    assert.deepEqual(mutations,[]);
+  });
+  await t.test('只接受固定授权页面的连接确认，已有连接不重复申请',async()=>{
+    reset();
+    const url=getURL('options.html')+'#bape';
+    const sender={id,url,tab:{id:20,url},frameId:0};
+    const connect={kind:'bape-connect'};
+    for(const invalid of [desk,popup,{...sender,frameId:1},{...sender,url:getURL('options.html')}]){
+      await assert.rejects(send(connect,invalid));
+    }
+    await assert.rejects(send({...connect,action:'resume'},sender));
+    assert.deepEqual(await send(connect,sender),{ok:true});
+    permission=false;
+    assert.deepEqual(await send(connect,sender),{ok:false});
+    assert.deepEqual(mutations,[]);
   });
   await t.test('未登记仍查商城权限，单独的心跳、其他品牌和其他浏览器均不能证明就绪',async()=>{
     reset();record=null;permission=false;
@@ -227,7 +265,7 @@ test('BAPE 店 22 的弹窗和工作台共用只读诊断',{timeout:5000},async 
     assert.equal(calls.length,0);
     assert.equal(options.length,0);
     await click();
-    assert.deepEqual(options,[[]]);
+    assert.deepEqual(options,[{url:getURL('options.html')+'#bape'}]);
     assert.deepEqual(calls.map(c=>c.url),[meURL]);
   });
   await t.test('原使用人返回后按停收进度给出下一步，不会恢复接单或丢失原登记',async()=>{

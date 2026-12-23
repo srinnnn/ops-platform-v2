@@ -139,9 +139,10 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if (!sender.tab && m?.kind==='status') {
     Promise.all([
       liveDesk().catch(()=>null),
-      chrome.tabs.query({url:pioneer+'/*'}).catch(()=>null)
-    ]).then(([id,pages])=>reply({...last,
-      platforms:platforms(pages),
+      chrome.tabs.query({url:pioneer+'/*'}).catch(()=>null),
+      activityGate.bapePlatform?.().catch(()=>[]) ?? []
+    ]).then(([id,pages,merchant])=>reply({...last,
+      platforms:[...platforms(pages),...merchant],
       deskOnline:id===null ? undefined : id!==undefined,
       pioneerOpen:pages?.some(page=>!page.discarded)}));
     return true;
@@ -153,7 +154,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if (!sender.tab || sender.frameId!==0 || sender.origin!==desk || !sender.url?.startsWith(desk+'/')) return;
   const deskId=sender.tab.id;
   if (m?.kind==='bape-options' && Object.keys(m).length===1 && Number.isInteger(deskId) && !sender.tab.pendingUrl) {
-    chrome.runtime.openOptionsPage().then(()=>reply({ok:true}),()=>reply({ok:false}));
+    activityGate.openBapePermission().then(()=>reply({ok:true}),()=>reply({ok:false}));
     return true;
   }
   if (m?.kind==='preflight') {
@@ -165,6 +166,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     return true;
   }
   if (m?.kind==='desk-expired') {
+    activityGate.endSession?.();
     activityGate.detach();
     reply({ok:true});
     return;

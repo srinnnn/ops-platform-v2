@@ -59,7 +59,8 @@ def install_bape_capture_routes(app):
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "multipart/form-data":
             raise HTTPException(422, "BAPE_CAPTURE_INVALID")
         if chrome_bape.BINDING in task:
-            task = await run_in_threadpool(chrome_bape.begin_upload, workspace, task)
+            ref = request.state.bape_archive_ref
+            task = await run_in_threadpool(chrome_bape.begin_upload, workspace, task, archive_ref=ref)
         try:
             form = await MultiPartParser(request.headers, bounded(), max_files=1, max_fields=1).parse()
         except (MultiPartException, ValueError) as exc:
@@ -108,7 +109,8 @@ def install_bape_capture_routes(app):
             if chrome:
                 task = chrome_bape.claim(workspace, request, task, binding, facts, capture_sha, len(content))
                 claimed = True
-            computed = review_bape(task, standard, content, facts)
+            computed = review_bape(task, standard, content, facts,
+                                   export_snapshot=chrome and getattr(request.state, chrome_bape.SNAPSHOT_FLAG, False))
         except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError):
             if claimed:
                 chrome_bape.reject(workspace, request, task, facts["file"])

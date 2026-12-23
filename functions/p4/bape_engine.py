@@ -1,5 +1,6 @@
 """Functions 独立读取原表和原始导出，复用固定版本原算法。"""
 from dataclasses import asdict
+from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -18,7 +19,27 @@ from .tools.bape.original.prices import PriceMapping, parse_price_rows, match_pr
 from .tools.bape.original.verification_runs import CatalogVerificationRuns
 
 
-def review_bape(task, standard, capture, metadata):
+def write_snapshot(reports, summary, result, observation):
+    scope = observation.report()
+    summary["export_snapshot"] = result["export_snapshot"] = scope
+    (reports / "summary.json").write_bytes(chrome_bape.canonical(summary))
+    exported = datetime.fromisoformat(observation.exported_at)
+    observed = datetime.fromisoformat(observation.observed_at)
+    note = (
+        f"本次只核对北京时间 {exported:%Y-%m-%d %H:%M:%S} 的商城导出记录 {observation.export_id}。\n"
+        f"原件共 {summary['catalog_products']} 件商品，其中在售 {observation.selling} 件、仓库中 {observation.warehouse} 件，"
+        f"共 {summary['catalog_skus']} 个规格。\n"
+        f"按原目标价表比对了 {summary['compared_skus']} 个规格，其中 {summary['matched_skus']} 个价格一致，"
+        f"{summary['different_skus']} 个有价差。另有 {summary['issues']} 项待核实。\n"
+        f"北京时间 {observed:%Y-%m-%d %H:%M:%S} 复核汇总时，在售 {observation.observed_selling} 件"
+        f"（净变化 {scope['on_sale_delta']:+d}），仓库中 {observation.observed_warehouse} 件，"
+        f"规格 {observation.observed_skus} 个（净变化 {scope['sku_delta']:+d}）。\n"
+        "具体变动的商品和规格未核实，当前全店价格未确认。请查看价差和例外明细，不能据此认定全店核价通过。\n"
+    )
+    (reports / "核价说明.txt").write_bytes(note.encode("utf-8-sig"))
+
+
+def review_bape(task, standard, capture, metadata, *, export_snapshot=False):
     """metadata 仅描述采集事实；结论、计数、金额均从原文件重新计算。"""
     if (task.get("tool") != "bape" or task.get("brand", "BAPE") != "BAPE"
             or sha256(standard).hexdigest() != task["standard_sha256"]):
@@ -32,8 +53,10 @@ def review_bape(task, standard, capture, metadata):
         raise ValueError("BAPE_CAPTURE_METADATA_INVALID")
     if metadata["collection_complete"] is not True:
         raise ValueError("BAPE_CAPTURE_INCOMPLETE")
+    if export_snapshot and not chrome:
+        raise ValueError("BAPE_CAPTURE_SCOPE_MISMATCH")
     if chrome:
-        chrome_bape.check_capture(task, metadata)
+        chrome_bape.check_capture(task, metadata, export_snapshot=export_snapshot)
     raw_intent = dict(metadata["intent"])
     raw_intent["baseline_ids"] = tuple(raw_intent["baseline_ids"])
     intent = CatalogExportIntent(**raw_intent)
@@ -61,7 +84,9 @@ def review_bape(task, standard, capture, metadata):
         codes = {row.code for row in rows if row.state == "VALID"}
         if chrome:
             from .bape_inventory import parse_verified_inventory
-            snapshot = parse_verified_inventory(exports, intent, codes, mapping.grain, task["bape_inventory_sha256"])
+            snapshot = parse_verified_inventory(exports, intent, codes, mapping.grain, task["bape_inventory_sha256"],
+                observation=chrome_bape.OBSERVATION if export_snapshot else None,
+                expected_snapshot=task.get("bape_snapshot_sha256"))
         else:
             snapshot = parse_catalog_exports(exports, intent, codes, mapping.grain)
         targets, issues = match_price_targets(rows, snapshot.prices, "VERIFY")
@@ -82,6 +107,8 @@ def review_bape(task, standard, capture, metadata):
         details.update(source_sha256=task["standard_sha256"], output_sha256=sha256(details_csv).hexdigest(), output_size=len(details_csv), verification_result=summary["result"])
         del details_csv
         normalized = validate_result(task, details, max_bytes=package_limit)
+        if export_snapshot:
+            write_snapshot(reports, summary, normalized, chrome_bape.OBSERVATION)
         package = BytesIO()
         with ZipFile(package, "w", ZIP_DEFLATED) as output:
             def write(name, data):

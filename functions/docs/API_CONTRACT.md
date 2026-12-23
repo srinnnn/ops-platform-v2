@@ -230,6 +230,8 @@ Rapido/Columbia 原员工机采集任务沿同一停止证明接口，员工本�
 ## P4 BAPE 浏览器核价候选
 店铺 22 的新浏览器核价单需在原建单接口确认 `export_confirmed=true`。原任务 `input` 核实浏览器、店铺、任务、原件和权限。导出前向 `progress` 提交 `bape_export_started`、`bape_intent`、`bape_inventory_sha256`，绑定提交意图与全部商品、规格、销售价和启用状态。延续 `PUT bape-capture`，原始 ZIP 上限 64 MiB。核价包上限 128 MiB，仅本人授权回读。目标表上限不变。
 
+店铺 22 的旧员工机提交缺少任务号时，通过 `GET /api/p4/v1/bape/price-verifications/submission` 提交 `brand_id`、`application_id`、`shop_id` 和原 `idempotency_key`，按当前登录人的查看权限精确查单。回执含员工、上述四项、状态和任务号。`FOUND` 仅恢复原任务，不能补授浏览器权限。`NOT_FOUND` 且任务号为空时，只能沿同一建单键提交，避免在途请求重复建单。回执缺失、身份不符或查询失败均保留原记录，禁止重新建单。
+
 同一有效租约通过 `GET bape-result` 核实原回执，处理中不重传。仅明确缺失或确认需补交时可续传同一原件。上传被明确拒绝时停止。凭原任务停止证明与归档回执结束，未登记导出意图时沿用原未导出证明。历史未确认单不升级为浏览器核价单。
 
 已登记但明确未调用导出时，浏览器在原任务 `stop-credential` 同时传 `X-P4-No-Export: true` 和 `X-P4-Not-Sent-Intent`（原意图摘要），并在 `stop-proof` 带同一摘要。服务端要求意图提交与登记均超过 120 秒，验证原设备、租约、冻结清单和签名，且上传、处理及结果归档均未开始。未导出按 `BAPE_NO_EXPORT` 结束，完整终态回执前保留原单。实际已发送或商家响应不明时禁止申请未导出证明。
@@ -242,3 +244,7 @@ Rapido/Columbia 原员工机采集任务沿同一停止证明接口，员工本�
 `POST /api/p4/v1/tasks/{task_id}/bape-archive/retry` 仅允许对已确认导出的 BAPE 店 22 插件原单重新核对归档回执。原通用接口保持原有访问范围。
 
 两者均使用原设备、租约和单独绑定失败原因的 `P4_STOP_V1`，不得带未导出声明或已有结果。仅在 Core 对原任务签收 `BAPE_EXPORT_REJECTED` 后，详情和列表返回 `FAILED`、`failure_reason` 及 `bape_rejection_reason`。无结果时不生成通过结论。
+
+上海 SIT 店铺 22 仅本次原单允许按商城导出时点核价。Core 的 `lease-checks` 须在原归档范围内返回 `archive_only=true`、新授权的 `archive_ref` 和 `bape_export_snapshot=true`。继续使用原任务的 `input`、`bape-capture`、`bape-result` 和停止回执接口。采集元数据保持原格式，客户端不能指定核价口径或提交后续变化。P4 核对原任务、执行、原表与列映射、导出编号与时间、ZIP 和分卷，并以全部商品和规格重算清单及销售状态快照。在售编号按字符串顺序计算摘要。缺证或不符时不生成结论。
+
+仅上述核价会在签收后的 `result.export_snapshot` 与包内 `summary.json` 的 `export_snapshot` 返回导出编号 `export_id`、北京时间 `exported_at` 和 `observed_at`、原件总数 `catalog_products` 和 `catalog_skus`、复核汇总相对原件的净变化 `on_sale_delta` 和 `sku_delta`、`changed_items_verified=false`。包内《核价说明.txt》同步列明两个时点和结论范围。事后汇总仅说明变化，无法确认具体变动或当前全店价格。价差和未核实项保留原有判定。

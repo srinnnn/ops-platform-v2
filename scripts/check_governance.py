@@ -113,7 +113,7 @@ def changed_files(base: str | None) -> set[str]:
 def main() -> None:
     # Resolve sibling modules even when the local runner uses Python -I.
     sys.path.insert(0, str(ROOT / "scripts"))
-    from core_governance import check_delta, check_records, validate_catalog
+    from core_governance import CLEANUP_BRANCH, REFERENCE, check_delta, check_records, validate_catalog
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="PR base commit for paired-change checks")
@@ -124,7 +124,9 @@ def main() -> None:
         parser.error("请同时提供仓外验收基准和回执索引")
     from public_tree import is_public_target, require_public_tree
     problems = []
-    if is_public_target(os.environ, args.context):
+    cleanup = args.base == REFERENCE and subprocess.check_output(
+        ["git", "-C", str(ROOT), "branch", "--show-current"], text=True).strip() == CLEANUP_BRANCH
+    if cleanup or is_public_target(os.environ, args.context):
         try:
             require_public_tree(ROOT)
         except ValueError as exc:
@@ -133,9 +135,12 @@ def main() -> None:
         branch = check_delta(ROOT, args.base)
     except ValueError as exc:
         problems.append(str(exc))
+    try:
+        scopes = validate_catalog(ROOT)
+    except ValueError as exc:
+        problems.append(str(exc))
     if problems:
         raise ValueError("\n".join(problems))
-    scopes = validate_catalog(ROOT)
     changed = changed_files(args.base)
     roots = [ROOT / "governance" / language for language in LANGUAGES]
     docs = [{path.relative_to(root) for path in root.rglob("*.md")} for root in roots]

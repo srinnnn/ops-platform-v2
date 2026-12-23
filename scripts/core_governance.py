@@ -1,6 +1,7 @@
 """Project-local checks for the controlled review path, never a release authority."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -8,25 +9,53 @@ import re
 import subprocess
 
 from governance_receipts import validate_receipts
+from public_tree import REFERENCE
 
 
 CATALOG = "governance/core-catalog.json"
-# The repository's known minimum, not a claim about the running environment.
-BRANDS = {
-    "afhco": {"anf", "hco"}, "aape": {"aape"}, "bape": {"bape"},
-    "biore": {"biore"}, "columbia": {"columbia"}, "nespresso": {"nespresso"},
-    "rapido": {"rapido"}, "rituals": {"rituals"},
+ROOT = Path(__file__).resolve().parents[1]
+COVERAGE = {
+    "commit": "609c3fa354cc2f7880483d016bc47a812ca0b216",
+    "path": CATALOG,
+    "sha256": "92f48fa1a844f539d00b3aa21469d7ab9f9dd059a22dcfe9e6cb93bcbdb21479",
 }
-EXT = "frontend/anf-extension/"
-BRAND_TESTS = {
-    "anf": "activity-scope", "hco": "activity-scope", "bape": "test/bape-task",
-    "rapido": "test/rapido-promotion", "columbia": "test/columbia-list",
-    "nespresso": "test/nespresso-page",
-    **dict.fromkeys(("aape", "rituals", "biore"), "test/merchant-context"),
+# Only this fixed extraction may span projects. Later edits get no such exception.
+EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
+CLEANUP_BRANCH = "codex/core-governance"
+CHECK_FILES = {
+    CATALOG, "docs/CORE-GOVERNANCE.md", "governance/public-platform-candidate.json",
+    "scripts/check_governance.py", "scripts/core_governance.py", "scripts/test_core_governance.py",
+    "scripts/check_delivery_source.py", "scripts/test_public_delivery_source.py",
 }
+
+
+def _original(path):
+    try:
+        raw = subprocess.check_output(
+            ["git", "--no-replace-objects", "-C", str(ROOT), "cat-file", "blob",
+             COVERAGE["commit"] + ":" + path], stderr=subprocess.PIPE,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"})
+    except subprocess.CalledProcessError:
+        raise ValueError(f"须从固定历史取回完整原件 {path}") from None
+    if not raw:
+        raise ValueError(f"历史原件为空 {path}")
+    return raw
+
+
+def _coverage():
+    raw = _original(CATALOG)
+    if hashlib.sha256(raw).hexdigest() != COVERAGE["sha256"]:
+        raise ValueError("历史登记与经核实的原件不一致")
+    return json.loads(raw)
+
+
+HISTORY = _coverage()
+BRANDS = {name: set(scopes) for name, scopes in HISTORY["brands"].items()}
+EXT = HISTORY["consumers"]["plugin"].removesuffix("extension/manifest.json")
+PUBLIC_PLUGIN = "frontend/public-extension/"
 SHARED = {
     "core": "backend/internal/core/grant_validity_test.go",
-    "plugin": EXT + "test/connection.test.mjs",
+    "plugin": PUBLIC_PLUGIN + "test/test_release.py",
     "project": "scripts/test_core_governance.py",
 }
 CAPABILITIES = {
@@ -37,7 +66,7 @@ CAPABILITIES = {
 CONSUMERS = {
     "portal": "frontend/frontend/src/api/core.ts", "p1": "functions/p1_platform/boundary.py",
     "p2": "functions/p2-image/backend/brand_registry.py", "p3": "functions/p3/api.py",
-    "p4": "functions/p4/pilot.py", "plugin": EXT + "extension/manifest.json",
+    "p4": "functions/p4/pilot.py", "plugin": PUBLIC_PLUGIN + "extension/manifest.json",
 }
 PROJECT_FILES = {
     "AGENTS.md", "README.md", "RULES-INDEX.md", ".srin/MEMORY.md", CATALOG,
@@ -56,18 +85,23 @@ PROJECT_FILES = {
 SDK = re.compile(r"(?:^|[/._-]|core|business|brand|plugin)sdk(?:v?\d+)?(?:[/._-]|$)", re.I)
 # Flag new brand literals, comparisons and compiled-in mappings in Core.
 # Existing lines in the trusted base are grandfathered, not copied into a whitelist.
-BRAND_NAMES = {**{key: key for key in BRANDS}, **dict.fromkeys(("af", "anf", "hco"), "afhco")}
-BRAND_WORD = "|".join(sorted(BRAND_NAMES, key=len, reverse=True))
+BRAND_NAMES = {word: name for name, scopes in BRANDS.items() for word in {name, *scopes}}
+# The joint project key combines a short alias with the second scope.
+for project, scopes in BRANDS.items():
+    for scope in scopes:
+        if len(scopes) > 1 and project.endswith(scope):
+            BRAND_NAMES[project.removesuffix(scope)] = project
+BRAND_WORD = "|".join(map(re.escape, sorted(BRAND_NAMES, key=len, reverse=True)))
+JOINT = "|".join(re.escape(s) for scopes in BRANDS.values() if len(scopes) > 1 for s in scopes)
 BRAND_COMPARE = re.compile(
     rf"""(?ix)
     \b\w*(?:brand|shop)(?:id|code)?\b\s*(?:==|!=|:)\s*(?:["\x60][^"\x60]+["\x60]|[1-9])
     | ["\x60][^"\x60]+["\x60]\s*(?:==|!=)\s*(?:\w+\.)*\w*(?:brand|shop)(?:id|code)?\b
     | \b(?:{BRAND_WORD})\w*(?:brand|shop|toolkit|application|app)\w*\b
-    | ["\x60](?:{BRAND_WORD}|anf0s01|hco0s01|sit-(?:{BRAND_WORD})-review)["\x60]
+    | ["\x60](?:{BRAND_WORD}|(?:{JOINT})0s01|sit-(?:{BRAND_WORD})-review)["\x60]
     | \b(?:case|if|switch)\s+[^\n]*\b(?:{BRAND_WORD})\b
     """)
-# Legacy source uses both chrome_bape.go and AnfJobHistory.tsx.
-PRODUCT = ("frontend/frontend/src/", EXT, "backend/internal/core/", "functions/")
+PRODUCT = ("frontend/frontend/src/", EXT, PUBLIC_PLUGIN, "backend/internal/core/", "functions/")
 IMPORT = re.compile(rf"""(?i)(?:^|\s)(?:from|import|require)\b.*?(?:tools|brands)[./]({BRAND_WORD})\b""")
 CORE_PREFIX = "backend/internal/core/"
 
@@ -96,19 +130,26 @@ def _keys(data, expected, label):
 def validate_catalog(root):
     data = _read(root / CATALOG)
     _keys(data, {"version", "project", "maintenance", "reference", "agent", "memory",
-                 "catalog", "capabilities", "consumers", "smoke", "brands"}, "中台目录")
+                 "catalog", "capabilities", "consumers", "smoke", "coverage"}, "中台目录")
     if (data["version"], data["project"], data["maintenance"], data["agent"],
             data["memory"], data["catalog"]) != (
-            1, "core", "main", "AGENTS.md", ".srin/MEMORY.md", "docs/SDK-INVENTORY.md"):
+            2, "core", "main", "AGENTS.md", ".srin/MEMORY.md", "docs/SDK-INVENTORY.md"):
         raise ValueError("中台 Agent、记忆、维护分支或能力目录错误")
-    if data["reference"] != "7306631645d973796cc2326f08043a47438cc8da":
+    if data["reference"] != REFERENCE:
         raise ValueError("请核实本批登记的来源版本")
     _keys(data["capabilities"], set(CAPABILITIES), "中台职责")
     if data["consumers"] != CONSUMERS:
         raise ValueError("调用方入口与本批基准不符")
     if data["smoke"] != SHARED:
         raise ValueError("中台、项目或插件冒烟入口与本批基准不符")
-    _keys(data["brands"], set(BRANDS), "已知品牌")
+    if data["coverage"] != COVERAGE:
+        raise ValueError("不得替换历史名录、范围或测试登记")
+    original = _coverage()
+    legacy_paths = {original["consumers"]["plugin"], original["smoke"]["plugin"]}
+    for tests in original["brands"].values():
+        legacy_paths.update(tests.values())
+    for path in sorted(legacy_paths):
+        _original(path)
     paths = [data["agent"], data["memory"], data["catalog"], *data["consumers"].values(),
              *data["smoke"].values()]
     for name, pair in data["capabilities"].items():
@@ -116,12 +157,6 @@ def validate_catalog(root):
         if pair != [prefix + ".go", prefix + "_test.go"]:
             raise ValueError(f"{name} 需登记本职责的中台实现和测试")
         paths.extend(pair)
-    for name, scopes in BRANDS.items():
-        _keys(data["brands"][name], scopes, name)
-        for scope in scopes:
-            if data["brands"][name][scope] != EXT + BRAND_TESTS[scope] + ".test.mjs":
-                raise ValueError(f"{scope} 需要本范围已核实的测试入口")
-        paths.extend(data["brands"][name].values())
     for item in paths:
         if (not isinstance(item, str) or "\\" in item or ":" in item
                 or ".." in PurePosixPath(item).parts or PurePosixPath(item).is_absolute()):
@@ -140,13 +175,13 @@ def _owners(path):
             return {BRAND_NAMES.get(key, key)}
     if not path.startswith(PRODUCT):
         return set()
-    # The historic extension directory is shared, not owned by AF.
+    # The historic extension directory is shared, not owned by a single project.
     name = path.removeprefix(EXT)
     name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name)
     return {BRAND_NAMES[word] for word in re.split("[^a-z0-9]+", name.lower()) if word in BRAND_NAMES}
 
 
-def check_scope(branch, paths):
+def check_scope(branch, paths, *, cleanup=False):
     owners = set().union(*(_owners(p) for p in paths))
     if len(owners) > 1:
         raise ValueError(f"同一变更涉及多个品牌 {sorted(owners)}，请拆回各自项目")
@@ -154,8 +189,9 @@ def check_scope(branch, paths):
         if ((SDK.search(path) and (not path.endswith(".md") or path.lower().startswith("sdk/")))
                 or path.startswith("backend/cmd/openapi/") or path == "backend/docs/openapi.json"):
             raise ValueError(f"{path} 涉及公共 SDK，请先说明现有接口缺口并提交负责人逐项审批，普通检查不签发批准")
-        if branch == "codex/core-governance" and path not in PROJECT_FILES and not path.startswith(
-                ".srin/tasks/core-governance/"):
+        if (branch == CLEANUP_BRANCH and path not in PROJECT_FILES
+                and not (cleanup and path in CHECK_FILES)
+                and not path.startswith(".srin/tasks/core-governance/")):
             raise ValueError(f"{path} 超出本次中台治理范围，请退回对应项目")
         if branch.startswith("brand/"):
             brand = branch.split("/", 1)[1]
@@ -164,11 +200,38 @@ def check_scope(branch, paths):
 
 
 def _git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args], env=os.environ).decode("utf-8")
+    return subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), *args], env=os.environ).decode("utf-8")
 
 
 def _names(root, *args):
     return set(filter(None, _git(root, *args, "-z").split("\0")))
+
+
+def _check_extraction(root, branch, base):
+    """Validate a frozen cross-project diff. No mutable allowlist of business paths."""
+    if base != REFERENCE or branch != CLEANUP_BRANCH or root != ROOT:
+        raise ValueError("仅限固定主线及本次清理分支")
+    if _git(root, "branch", "--show-current").strip() != CLEANUP_BRANCH:
+        raise ValueError("实际工作分支与本次清理分支不一致")
+    from check_delivery_source import check_source_blobs, tree, validate_public_candidate
+
+    for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
+                           (EXTRACTION, "HEAD")):
+        if _git(root, "merge-base", earlier, later).strip() != earlier:
+            raise ValueError("清理版本与原件历史不一致")
+    before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
+    check_source_blobs({oid for _, oid in before.values()})
+    # The SDK was already extracted before this cleanup. Its approved tree is immutable.
+    if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], EXTRACTION,
+            "--", "sdk", "backend/docs/openapi.json", "backend/cmd/openapi"):
+        raise ValueError("清理不得更改公共 SDK 或接口定义")
+    current = tree("HEAD")
+    changed = {p for p in fixed.keys() | current.keys() if fixed.get(p) != current.get(p)}
+    if changed - CHECK_FILES:
+        raise ValueError(f"清理后出现范围外改动 {sorted(changed - CHECK_FILES)[0]}")
+    validate_public_candidate(current)
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != EXTRACTION:
+        raise ValueError("清理范围必须与登记的公共版本一致")
 
 
 def check_delta(root, base):
@@ -176,10 +239,15 @@ def check_delta(root, base):
     if base is not None:
         if not re.fullmatch("[a-f0-9]{40}", base):
             raise ValueError("范围检查需要可信的完整基准提交")
+        requested = base
         base = _git(root, "merge-base", base, "HEAD").strip()
     else:
-        base = "HEAD"
+        requested = base = "HEAD"
     branch = os.environ.get("GITHUB_HEAD_REF") or _git(root, "branch", "--show-current").strip()
+    cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
+    if cleanup:
+        _check_extraction(root, branch, base)
+        base = EXTRACTION
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.
@@ -187,7 +255,9 @@ def check_delta(root, base):
         names = _names(root, *diff, *staged, base, "--name-only")
         if not staged:
             names |= new
-        check_scope(branch, names)
+        check_scope(branch, names, cleanup=cleanup)
+        if cleanup and names - CHECK_FILES:
+            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(names - CHECK_FILES)[0]}")
         for name in sorted(names):
             core = name.startswith(CORE_PREFIX) and name.endswith(".go") and not name.endswith("_test.go")
             owners = _owners(name)

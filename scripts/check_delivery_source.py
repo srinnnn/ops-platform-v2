@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import os
@@ -33,6 +34,8 @@ FUNCTIONS_BRANCH_EXCLUSIONS = {
     'p2-image/backend/requirements.txt': 'outside_component_scope',
 }
 HEX256 = re.compile(r'[a-f0-9]{64}')
+PUBLIC_PATH = 'governance/public-platform-candidate.json'
+PUBLIC_HISTORY = '7306631645d973796cc2326f08043a47438cc8da'
 
 
 def documentation_updates(record: dict, archived: dict, current: dict) -> dict:
@@ -54,9 +57,19 @@ def documentation_updates(record: dict, archived: dict, current: dict) -> dict:
     return changes
 
 
+def source_git(*args, input_data=None):
+    try:
+        return subprocess.check_output(
+            ['git', '--no-replace-objects', '--no-optional-locks', '-C', str(ROOT), *args],
+            input=input_data, stderr=subprocess.PIPE,
+            env={**os.environ, 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'})
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError('Source Git object or required ancestry is unavailable') from None
+
+
 def tree(ref: str) -> dict[str, tuple[str, str]]:
     result = {}
-    for item in subprocess.check_output(["git", "-C", str(ROOT), "ls-tree", "-rz", ref]).split(b"\0"):
+    for item in source_git('ls-tree', '-rz', ref).split(b"\0"):
         if item:
             metadata, path = item.split(b"\t", 1)
             mode, kind, oid = metadata.decode().split()
@@ -119,8 +132,7 @@ def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict
 
 
 def git_object(ref: str) -> str:
-    return subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', '--verify',
-                                    '--end-of-options', ref], text=True).strip()
+    return source_git('rev-parse', '--verify', '--end-of-options', ref).decode().strip()
 
 
 def candidate_record(source_ref: str, candidate_kind=P4_CANDIDATE_KIND) -> dict:
@@ -514,20 +526,119 @@ def validate_candidate(record, current, source, source_tree_id, component_trees,
     return len(mapped)
 
 
+def historical_record(path):
+    """History is read at the approved commit, even after a manifest leaves the current tree."""
+    raw = source_git('cat-file', 'blob', PUBLIC_HISTORY + ':' + path)
+    active = ROOT / path
+    tracked = source_git('ls-tree', '-z', 'HEAD', '--', path)
+    if (active.resolve() != active or active.is_file() != bool(tracked)
+            or tracked and (not tracked.startswith(b'100644 blob ') or active.read_bytes() != raw
+                            or source_git('cat-file', 'blob', 'HEAD:' + path) != raw)):
+        raise ValueError('A historical source manifest was replaced or linked')
+    return json.loads(raw)
+
+
 def validate_foundation_history():
-    manifest = json.loads((ROOT / 'governance/v2-base-delivery.json').read_text(encoding='utf-8'))
+    manifest = historical_record('governance/v2-base-delivery.json')
     refs = {item['local_sha'] for item in manifest['components'].values()}
     if len(refs) != 1:
         raise ValueError('Historical foundation source must remain fixed')
-    return validate(manifest, tree(refs.pop()), tree(manifest['upstream_baseline']))
+    source, baseline = tree(refs.pop()), tree(manifest['upstream_baseline'])
+    check_source_blobs({oid for files in (source, baseline) for _, oid in files.values()})
+    return validate(manifest, source, baseline)
+
+
+def check_source_blobs(objects):
+    # ls-tree can still list paths whose file contents are missing in a partial clone.
+    ids = sorted(objects)
+    observed = source_git('cat-file', '--batch-check=%(objectname) %(objecttype)',
+                          input_data=''.join(oid + '\n' for oid in ids).encode())
+    if observed.splitlines() != [(oid + ' blob').encode() for oid in ids]:
+        raise ValueError('A fixed source blob is missing or has the wrong type')
+
+
+def check_public_history():
+    # Include the original migrations and tests, not just the current application directories.
+    original = tree(PUBLIC_HISTORY)
+    objects = {oid for _, oid in original.values()}
+    for kind in CANDIDATE_KINDS:
+        path = candidate_path(kind).relative_to(ROOT).as_posix()
+        record = historical_record(path)
+        commit = record.get('source_commit')
+        if record.get('kind') != kind or not SHA.fullmatch(commit or ''):
+            raise ValueError('Historical task source is not fixed')
+        source = tree(commit)
+        validate_candidate(record, source, source, git_object(commit + '^{tree}'),
+                           {name: git_object(commit + ':' + prefix)
+                            for name, (prefix, _, _) in COMPONENT_TARGETS.items()})
+        objects.update(oid for _, oid in source.values())
+    check_source_blobs(objects)
+    return len(original)
+
+
+def public_entries(files):
+    return application_entries(files) | {p: pair for p, pair in files.items() if p.startswith('sdk/')}
+
+
+def public_candidate_record(source_commit):
+    """Produce a source-only record. No company build or release can be claimed here."""
+    if not isinstance(source_commit, str) or not SHA.fullmatch(source_commit):
+        raise ValueError('A full public source commit is required')
+    grafts = Path(source_git('rev-parse', '--git-path', 'info/grafts').decode().strip())
+    if (ROOT / grafts).exists() or source_git('rev-parse', '--is-shallow-repository').strip() != b'false':
+        raise ValueError('Public verification requires complete, unmodified Git ancestry')
+    if source_git('cat-file', '-t', source_commit).strip() != b'commit':
+        raise ValueError('Public source must be a commit')
+    source_git('merge-base', '--is-ancestor', PUBLIC_HISTORY, source_commit)
+    source_git('merge-base', '--is-ancestor', source_commit, 'HEAD')
+    files = public_entries(tree(source_commit))
+    check_source_blobs({oid for _, oid in files.values()})
+
+    def snapshot(prefix):
+        rows = [(delivery_path(path), mode, oid) for path, (mode, oid) in sorted(files.items())
+                if path.startswith(prefix + '/')]
+        if not rows or any(mode not in ('100644', '100755') or not SHA.fullmatch(oid)
+                           for _, mode, oid in rows):
+            raise ValueError('Empty or unsupported public source component')
+        encoded = json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        return {'source_prefix': prefix, 'source_tree_id': git_object(source_commit + ':' + prefix),
+                'file_count': len(rows), 'files_sha256': hashlib.sha256(encoded).hexdigest()}
+
+    return {'schema_version': 1, 'kind': 'PUBLIC_PLATFORM_CANDIDATE', 'status': 'SOURCE_FIXED',
+            'release_state': 'PENDING', 'history_commit': PUBLIC_HISTORY, 'source_commit': source_commit,
+            'source_tree_id': git_object(source_commit + '^{tree}'), 'file_count': len(files),
+            'components': {name: snapshot(prefix) for name, (prefix, _, _) in COMPONENT_TARGETS.items()},
+            'sdk': snapshot('sdk')}
+
+
+def validate_public_candidate(current):
+    path = ROOT / PUBLIC_PATH
+    if (path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1
+            or current.get(PUBLIC_PATH, (None,))[0] != '100644'):
+        raise ValueError('A committed, unlinked public source manifest is required')
+    raw = source_git('cat-file', 'blob', current[PUBLIC_PATH][1])
+    if path.read_bytes() != raw:
+        raise ValueError('Public source manifest differs from its committed version')
+    record = json.loads(raw)
+    if not isinstance(record, dict):
+        raise ValueError('Invalid public source manifest')
+    expected = public_candidate_record(record.get('source_commit'))
+    # Byte equality rejects duplicate keys, extra release claims and JSON boolean/count aliases.
+    if raw != (json.dumps(expected, ensure_ascii=False, indent=2) + '\n').encode('utf-8'):
+        raise ValueError('Public manifest must match the fixed source only, with release PENDING')
+    if public_entries(current) != public_entries(tree(expected['source_commit'])):
+        raise ValueError('Public application or SDK paths, modes or blobs changed')
+    return expected['file_count'], check_public_history()
 
 
 def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_repositories=None, candidate_kind=None):
     foundation_count = validate_foundation_history()
     if release and (not company_repositories or set(company_repositories) != set(COMPONENT_TARGETS)):
         raise ValueError('RELEASE_PENDING: explicit local Git repositories for core, portal and functions are required')
+    public = not (prepare or release or candidate_kind)
+    paths = ['backend', 'frontend', 'functions'] + (['sdk', PUBLIC_PATH] if public else [])
     dirty = subprocess.check_output(['git', '--no-optional-locks', '-C', str(ROOT), 'status', '--porcelain', '--untracked-files=all',
-                                     '--', 'backend', 'frontend', 'functions'], text=True)
+                                     '--', *paths], text=True)
     if dirty.strip():
         raise ValueError('Candidate source is uncommitted; no fixed-source or release verification is possible')
     if prepare:
@@ -542,6 +653,11 @@ def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_r
                 raise ValueError('Refusing to replace an unrelated document')
         path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         print('PREPARED: committed three-component source mapping; company builds PENDING; NOT RELEASE VERIFIED')
+        return
+    if public:
+        count, prior = validate_public_candidate(tree('HEAD'))
+        print(f'PUBLIC CANDIDATE SOURCE VERIFIED: {count} files, {prior} original paths, '
+              f'{foundation_count} historical foundation entries; company builds PENDING; NOT RELEASE VERIFIED')
         return
     # Release retains the original P4 default; another task must be explicit.
     selected_kind = (candidate_kind or P4_CANDIDATE_KIND) if release else candidate_kind

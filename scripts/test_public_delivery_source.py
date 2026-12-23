@@ -1,0 +1,124 @@
+"""Public source receipts must never substitute for a company build."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import check_delivery_source as checker
+
+
+class PublicSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.root = root = Path(temp.name).resolve()
+
+        def git(*args):
+            return subprocess.check_output([
+                'git', '-C', str(root), '-c', 'user.name=Source tests', '-c', 'user.email=test@example.invalid',
+                '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', *args], text=True).strip()
+
+        git('init', '-q')
+        for folder in ('backend', 'frontend', 'functions', 'sdk'):
+            (root / folder).mkdir()
+            (root / folder / 'app').write_bytes(folder.encode())
+        git('add', '.')
+        source_tree = git('write-tree')
+        cls.source = git('commit-tree', source_tree, '-m', 'fixed source')
+        cls.other = git('commit-tree', source_tree, '-m', 'unrelated same-tree commit')
+        git('update-ref', 'HEAD', cls.source)
+        with patch.object(checker, 'ROOT', root), patch.object(checker, 'PUBLIC_HISTORY', cls.source):
+            cls.record = checker.public_candidate_record(cls.source)
+        cls.manifest = root / checker.PUBLIC_PATH
+        cls.manifest.parent.mkdir()
+        cls.raw = (json.dumps(cls.record, indent=2) + '\n').encode()
+        cls.manifest.write_bytes(cls.raw)
+        git('add', checker.PUBLIC_PATH)
+        git('update-ref', 'HEAD', git('commit-tree', git('write-tree'), '-p', cls.source, '-m', 'source record'))
+        with patch.object(checker, 'ROOT', root):
+            cls.current = checker.tree('HEAD')
+
+    def setUp(self):
+        for key, value in (('ROOT', self.root), ('PUBLIC_HISTORY', self.source)):
+            replacement = patch.object(checker, key, value)
+            replacement.start()
+            self.addCleanup(replacement.stop)
+
+    def test_default_cli_checks_public_record_and_both_historical_checks_without_release(self):
+        output = io.StringIO()
+        with patch('sys.argv', ['check_delivery_source.py', '--candidate']), redirect_stdout(output), \
+                patch.object(checker, 'validate_foundation_history', return_value=7) as foundation, \
+                patch.object(checker, 'check_public_history', return_value=8) as history, \
+                patch.object(checker, 'select_candidate', side_effect=AssertionError('legacy fallback')):
+            checker.main()
+        foundation.assert_called_once_with()
+        history.assert_called_once_with()
+        self.assertIn('PUBLIC CANDIDATE SOURCE VERIFIED: 4 files', output.getvalue())
+        self.assertIn('company builds PENDING; NOT RELEASE VERIFIED', output.getvalue())
+
+    def test_missing_or_uncommitted_manifest_and_unrelated_source_rejected(self):
+        without = {p: v for p, v in self.current.items() if p != checker.PUBLIC_PATH}
+        with self.assertRaisesRegex(ValueError, 'committed'):
+            checker.validate_public_candidate(without)
+        self.addCleanup(self.manifest.write_bytes, self.raw)
+        self.manifest.write_bytes(self.raw + b' ')
+        with self.assertRaisesRegex(ValueError, 'committed'):
+            checker.validate_public_candidate(self.current)
+        with self.assertRaisesRegex(ValueError, 'ancestry'):
+            checker.public_candidate_record(self.other)
+        for ref in ('HEAD', self.source[:8], None, self.record['source_tree_id']):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                checker.public_candidate_record(ref)
+
+    def test_prohibit_release_claims_duplicate_keys_and_mismatched_digests(self):
+        self.addCleanup(self.manifest.write_bytes, self.raw)
+        changes = [self.raw.replace(b'"file_count": 4', b'"file_count": 3, "file_count": 4')]
+        for mutate in (lambda v: v.update(release_state='BUILT'),
+                       lambda v: v.update(source_tree_id='0' * 40),
+                       lambda v: v.update(history_commit='0' * 40),
+                       lambda v: v['components']['core'].update(BEE={'state': 'SUCCESS'}),
+                       lambda v: v['components']['portal'].update(source_tree_id='0' * 40),
+                       lambda v: v['components']['functions'].update(files_sha256='0' * 64),
+                       lambda v: v['sdk'].update(file_count=True)):
+            record = deepcopy(self.record)
+            mutate(record)
+            changes.append((json.dumps(record, indent=2) + '\n').encode())
+        for raw in changes:
+            self.manifest.write_bytes(raw)
+            with patch.object(checker, 'source_git', return_value=raw), \
+                    patch.object(checker, 'public_candidate_record', return_value=self.record), \
+                    self.assertRaisesRegex(ValueError, 'release PENDING'):
+                checker.validate_public_candidate(self.current)
+
+    def test_every_source_group_rejects_path_mode_and_content_changes(self):
+        with patch.object(checker, 'source_git', return_value=self.raw), \
+                patch.object(checker, 'public_candidate_record', return_value=self.record), \
+                patch.object(checker, 'tree', return_value=self.current):
+            for path, (mode, oid) in checker.public_entries(self.current).items():
+                for changed, value in ((path, ('100755', oid)), (path, (mode, '0' * 40)),
+                                       (path + '.extra', (mode, oid)), (path, None)):
+                    files = dict(self.current)
+                    if value is None:
+                        del files[changed]
+                    else:
+                        files[changed] = value
+                    with self.subTest(path=changed, value=value), self.assertRaisesRegex(ValueError, 'paths, modes'):
+                        checker.validate_public_candidate(files)
+
+    def test_missing_original_or_unavailable_blob_blocks(self):
+        with patch.object(checker, 'candidate_path', return_value=self.root / 'governance' / 'missing.json'), \
+                self.assertRaisesRegex(ValueError, 'Source Git object'):
+            checker.check_public_history()
+        with self.assertRaisesRegex(ValueError, 'blob is missing'):
+            checker.check_source_blobs({'0' * 40})
+
+
+class FixedHistoryTests(unittest.TestCase):
+    def test_original_files_including_migrations_are_accessible(self):
+        self.assertEqual(checker.check_public_history(), 2471)

@@ -15,23 +15,17 @@
 
 ### 现有分支核对
 
-以下是2026-12-23 核对的远端快照，提交数相对 `73066316` 计算。中台 Agent 负责更新归属，品牌和插件 Agent 从自己的工作分支确认未合入代码、任务和在用版本。每次新建工作树都要本人确认。表中的专项分支暂不直接指定为长期分支。
+[分支和专项快照](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/docs/CORE-GOVERNANCE.md)保留各项目当时的归属、专项和头提交。新建工作树仍须本人逐次确认。接手前核对当前分支和原件，不把专项自动转为长期分支。
 
-| 分支和当时的头提交 | 主线缺少的提交数 | 本批处理 |
-| --- | ---: | --- |
-| [codex/ops-v2-rule-guards](https://github.com/srinnnn/ops-platform-v2/tree/b52149516afc4617a3df779d663ab012fc1d0960) | 1 | 本机规则和受信检查须单独复核，未引入该分支的脚本 |
-| [codex/sdk-governance-plan](https://github.com/srinnnn/ops-platform-v2/tree/0b69c110850d4ea8dc9f05863f8d1b2e81e078c9) | 2 | 保留原稿，更新后的[实施顺序](SDK-GOVERNANCE-PLAN.md#roadmap)以中台先行为准 |
-| [codex/afhco-promotion-deadline](https://github.com/srinnnn/ops-platform-v2/tree/05a3204d0ee9561c990862471288b8ea4ca27d32) · [codex/p3-afhco-clearance-config](https://github.com/srinnnn/ops-platform-v2/tree/65e68d031b3a65f82ebbc255160cf6dd4baa388d) | 1、6 | AF/HCO 同项目，分别保留活动与配置专项 |
-| [codex/aape-bape-promo-config](https://github.com/srinnnn/ops-platform-v2/tree/df82997e7d988154169384bb64a2e3814acae2fc) | 26 | 先拆清共享配置和两个品牌的归属 |
-| [codex/bape-connection-1223](https://github.com/srinnnn/ops-platform-v2/tree/e59286fc38bc46d8d96f83956462872467406f91) · [codex/rituals-plugin-1222](https://github.com/srinnnn/ops-platform-v2/tree/a825770773909cf680abf29abf2df4383fcdc6ec) | 31、19 | 分开核实采集、公共插件和在研业务，保留现场 |
-| [codex/rapido-platform-complete](https://github.com/srinnnn/ops-platform-v2/tree/003119fb9da1983de581cfd0e1b9f47addda6b58) | 0 | 主线已包含该节点，不能据此恢复旧支线开发 |
-| [codex/tb-channel-weekly-report](https://github.com/srinnnn/ops-platform-v2/tree/de555b02ca5cd0d22246fb324a6c4bcc213cadcf) | 5 | 单周报表另行核实，不能按渠道名称推定品牌 |
+[公共版本清单](../governance/public-platform-candidate.json)逐目录登记代码版本、文件数和摘要。检查时逐项比对实际路径、文件模式和内容编号，并从固定历史核实旧清单、测试与迁移原件。清单只能证明代码来源，数据库升级、实际冒烟、独立复审与公司发布分别核实。
+
+本次清理只对指定主线、实际工作分支与已固定的提取版本核对跨项目变动。该版本后只允许本批登记、检查、测试和对应说明的改动。工作区或暂存区增加其他改动会被拒绝。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
 
 ### 现存依赖怎样迁出
 
 - [Core 授权与派单](../backend/internal/core/released_review.go)里的品牌、应用、店铺映射仍被复查任务依赖。后续由中台核实通用登记和权限校验，品牌维护映射。迁移前须保留旧任务、原始证据、权限拒绝和历史读回。
 - [工作站授权范围](../backend/internal/core/task_workspace_scope.go)、[工作站接入](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/reviewEnrollment.ts)和 [P4 业务入口](../functions/p4/pilot.py)分别维护固定范围。逐项对照实际开通、授权和处理能力，避免一个入口开放后另一个仍拒绝。
-- [插件识别商家](../frontend/anf-extension/extension/merchant-context.mjs)与[品牌采集测试](../frontend/anf-extension/test/merchant-context.test.mjs)仍在公共插件目录。先核对每个适配器的消息、来源和可见页面，再拆分归属。当前未完成独立构建和版本组合。
+- [公共插件](../frontend/public-extension/extension/manifest.json)和[打包测试](../frontend/public-extension/test/test_release.py)使用公共目录。旧适配器和专属测试按[固定历史目录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/governance/core-catalog.json)逐项找回。旧代码仍在候选树中时，整树检查继续拦截。
 
 <a id="local"></a>
 ## 本地强制验收
@@ -90,14 +84,14 @@ python -B -m unittest discover -s scripts
 
 ## 每次验收需要哪些证据
 
-中台 Agent 对照[品牌目录](../backend/internal/core/management.go)、[实际开通逻辑](../backend/internal/core/management_read.go)和发布记录确认适用范围。仓内最低范围是专项与项目回归、Core、公共插件和 8 个品牌项目的 9 个业务范围。AF（ANF）和 HCO 各交一份。另外包括 AAPE、BAPE、碧柔、Columbia、Nespresso、RAPIDO、RITUALS。目录中的插件测试可验证局部行为，仍须逐项目核对核心任务、历史、拒绝与恢复。发现更多在用范围须扩大清单。
+中台 Agent 对照[品牌目录](../backend/internal/core/management.go)、[实际开通逻辑](../backend/internal/core/management_read.go)和发布记录确认适用范围。最低验收范围包括项目、中台、公共插件及[原始名录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/governance/core-catalog.json)中 8 个项目的 9 个业务范围。同一项目的两个范围分别提交回执。目录中的插件测试可验证局部行为，仍须逐项目核对核心任务、历史、拒绝与恢复。发现更多在用范围须扩大清单。
 
 [回执核对](../scripts/governance_receipts.py)在干净候选上运行。独立验收者先在仓外固定用例和预期，执行后保存每个范围的独立原件。将上面第一条命令追加 `--context <仓外基准文件> --receipts <仓外原件索引>`，两个参数须成对提供。
 
 | 文件 | JSON 必填内容 |
 | --- | --- |
 | 基准 | `commit` 为候选完整提交，`run` 为本轮编号，`authors` 由独立核验者按实际贡献固定全部实现者，`assembly` 为包含环境、各模块固定版本及制品的装配清单 SHA256 小写摘要，`expected` 按范围、用例编号两级映射到具体预期观测值 |
-| 范围 | 至少含 `project`、`core`、`plugin`、`anf`、`hco`、`aape`、`bape`、`biore`、`columbia`、`nespresso`、`rapido`、`rituals`。独立基准增加的范围也必须全部核验 |
+| 范围 | 至少含 `project`、`core`、`plugin` 和原始名录 `brands` 下每个项目中的全部范围键。独立基准增加的范围也必须全部核验 |
 | 索引 | `receipts` 数组每项含 `scope`、同目录原件文件名 `path` 和文件摘要 `sha256` |
 | 执行原件 | `commit`、`run`、`assembly`、`scope`、实现者列表 `authors`、独立执行者 `executor`、唯一执行编号 `execution_id`、实际命令 `command`、退出码 `exit_code` 和 `cases` 数组。每项有 `case`、`status`、`expected` 和 `actual` |
 

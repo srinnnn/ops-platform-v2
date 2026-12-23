@@ -7,20 +7,27 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import core_governance as checker
 from core_governance import CATALOG, check_delta, check_scope, validate_catalog
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = "backend/internal/core/jobs.go"
-LEGACY = 'package core\nfunc old(brand string) bool { return brand == "ANF" }\n'
+JOINT, = (name for name, scopes in checker.BRANDS.items() if len(scopes) == 2)
+FIRST, SECOND = sorted(checker.BRANDS[JOINT])
+OTHER, THIRD, *_ = sorted(name for name in checker.BRANDS if name != JOINT)
+BRANCH = "brand/" + JOINT
+LEGACY = 'package core\nfunc old(brand string) bool { return brand == "' + FIRST.upper() + '" }\n'
 SPECIAL = 'func extra(shop string) bool { return shop == "22" }\n'
 
 
 class CatalogTests(unittest.TestCase):
     def test_actual_checkout_includes_both_scopes(self):
         scopes = validate_catalog(ROOT)
-        self.assertTrue({"core", "project", "plugin", "anf", "hco"}.issubset(scopes))
-        self.assertNotIn("afhco", scopes)
+        self.assertEqual(scopes, {"core", "project", "plugin"}.union(*checker.BRANDS.values()))
+        self.assertEqual((len(checker.BRANDS), len(scopes)), (8, 12))
+        self.assertNotIn(JOINT, scopes)
+        self.assertTrue({FIRST, SECOND}.issubset(scopes))
 
     def test_missing_or_substituted_entries_fail(self):
         source = (ROOT / CATALOG).read_text(encoding="utf-8")
@@ -31,8 +38,6 @@ class CatalogTests(unittest.TestCase):
                      *data["consumers"].values(), *data["smoke"].values()]
             for pair in data["capabilities"].values():
                 paths.extend(pair)
-            for scopes in data["brands"].values():
-                paths.extend(scopes.values())
             for item in set(paths) | {"README.md"}:
                 target = root / item
                 self.assertTrue(target.resolve().is_relative_to(root))
@@ -43,9 +48,10 @@ class CatalogTests(unittest.TestCase):
             catalog.write_text(source, encoding="utf-8")
             validate_catalog(root)
             for field, key, replacement in [
-                ("afhco", "anf", None), ("afhco", "hco", None),
-                ("afhco", "hco", "AGENTS.md"),
-                ("afhco", "hco", data["brands"]["bape"]["bape"]),
+                ("coverage", "commit", None),
+                ("coverage", "commit", checker.EXTRACTION),
+                ("coverage", "path", "AGENTS.md"),
+                ("coverage", "sha256", "0" * 64),
                 ("capabilities", "identity", data["capabilities"]["files"]),
                 ("consumers", "p4", "README.md"),
                 ("consumers", "p4", "functions/missing.py"),
@@ -53,7 +59,7 @@ class CatalogTests(unittest.TestCase):
             ]:
                 with self.subTest(field=field, key=key, replacement=replacement):
                     changed = json.loads(source)
-                    mapping = changed["brands"]["afhco"] if field == "afhco" else changed[field]
+                    mapping = changed[field]
                     if replacement is None:
                         del mapping[key]
                     else:
@@ -62,14 +68,55 @@ class CatalogTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         validate_catalog(root)
 
+    def test_cannot_delete_or_redirect_a_registered_scope(self):
+        for key, replacement in ((FIRST, None), (SECOND, None), (SECOND, "AGENTS.md"),
+                                 (SECOND, checker.HISTORY["brands"][OTHER][OTHER])):
+            data = checker._coverage()
+            group = data["brands"][JOINT]
+            if replacement is None:
+                del group[key]
+            else:
+                group[key] = replacement
+            with patch.object(checker, "_original", return_value=json.dumps(data).encode()):
+                with self.assertRaisesRegex(ValueError, "历史登记"):
+                    validate_catalog(ROOT)
+
+    def test_missing_historical_smoke_file_is_not_a_skip(self):
+        original = checker._original
+        target = checker.HISTORY["brands"][JOINT][SECOND]
+
+        def incomplete(path):
+            if path == target:
+                raise ValueError("missing smoke")
+            return original(path)
+
+        with patch.object(checker, "_original", side_effect=incomplete):
+            with self.assertRaisesRegex(ValueError, "missing smoke"):
+                validate_catalog(ROOT)
+
+    def test_no_cleanup_by_spoofing_branch_or_swapping_base(self):
+        for branch, base in (("codex/feature", checker.REFERENCE),
+                             (checker.CLEANUP_BRANCH, checker.EXTRACTION)):
+            with self.assertRaisesRegex(ValueError, "仅限固定主线"):
+                checker._check_extraction(ROOT, branch, base)
+        with patch.object(checker, "_git", return_value="codex/feature"):
+            with self.assertRaisesRegex(ValueError, "实际工作分支"):
+                checker._check_extraction(ROOT, checker.CLEANUP_BRANCH, checker.REFERENCE)
+
+    def test_even_cleanup_may_not_edit_sdk_or_mix_new_project_work(self):
+        for changes in ({"sdk/core/client.go"}, {"backend/docs/openapi.json"},
+                        {"brands/" + FIRST + "/a", "brands/" + OTHER + "/b"}):
+            with self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, changes, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
-        check_scope("brand/afhco", {"brands/anf/report.py", "brands/hco/report.py"})
+        check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})
         for branch, path in [
             ("codex/core-governance", CORE),
-            ("brand/afhco", CATALOG),
-            ("brand/afhco", "backend/internal/core/anf_review.go"),
-            ("brand/afhco", "functions/p4/tools/bape/prices.py"),
+            (BRANCH, CATALOG),
+            (BRANCH, f"backend/internal/core/{FIRST}_review.go"),
+            (BRANCH, f"functions/p4/tools/{OTHER}/prices.py"),
             ("codex/feature", "sdk/core/client.go"),
             ("codex/feature", "frontend/frontend/src/api/CoreSDK.ts"),
             ("codex/feature", "backend/pkg/coreSDK/client.go"),
@@ -82,8 +129,8 @@ class CatalogTests(unittest.TestCase):
     def test_mixed_brand_changes_on_feature_branch(self):
         workspace = "frontend/frontend/src/workspace/"
         for first, second in [
-            (workspace + "AnfJobHistory.tsx", workspace + "BapeMapping.tsx"),
-            ("backend/internal/core/chrome_bape.go", "functions/p4/anf_preparation.py"),
+            (workspace + FIRST.title() + "JobHistory.tsx", workspace + OTHER.title() + "Mapping.tsx"),
+            (f"backend/internal/core/chrome_{OTHER}.go", f"functions/p4/{FIRST}_preparation.py"),
         ]:
             with self.subTest(first=first, second=second):
                 check_scope("codex/feature", {first})
@@ -106,7 +153,7 @@ class DeltaTests(unittest.TestCase):
         self.addCleanup(isolated.stop)
         self.git("init", "-q", "-b", "codex/feature")
         self.write(CORE, LEGACY)
-        self.write("brands/bape/start.py", "pass\n")
+        self.write(f"brands/{OTHER}/start.py", "pass\n")
         self.git("add", ".")
         self.commit()
         self.base = self.git("rev-parse", "HEAD")
@@ -139,9 +186,9 @@ class DeltaTests(unittest.TestCase):
 
     def test_new_brand_or_shop_conditions_are_rejected(self):
         for rule in [
-            "return anfToolkitBrand == scope.BrandID",
-            "if strings.EqualFold(brand, anfToolkitBrand) {\n  return true\n }\n return false",
-            'switch shopID {\n case "ANF0S01":\n  return true\n }\n return false',
+            f"return {FIRST}ToolkitBrand == scope.BrandID",
+            "if strings.EqualFold(brand, " + FIRST + "ToolkitBrand) {\n  return true\n }\n return false",
+            'switch shopID {\n case "' + FIRST.upper() + '0S01":\n  return true\n }\n return false',
         ]:
             with self.subTest(rule=rule):
                 self.write(CORE, LEGACY + "func extra() bool {\n " + rule + "\n}\n")
@@ -149,15 +196,15 @@ class DeltaTests(unittest.TestCase):
                     check_delta(self.root, self.base)
 
     def test_single_file_cannot_import_another_brands_tool(self):
-        name = "functions/p4/tools/bape/extra.py"
-        self.write(name, "from p4.tools.bape import prices\n")
+        name = f"functions/p4/tools/{OTHER}/extra.py"
+        self.write(name, f"from p4.tools.{OTHER} import prices\n")
         check_delta(self.root, self.base)
-        self.write(name, "from p4.tools.rapido import prices\n")
+        self.write(name, f"from p4.tools.{THIRD} import prices\n")
         with self.assertRaises(ValueError):
             check_delta(self.root, self.base)
 
     def test_committed_brand_condition_is_checked_against_base(self):
-        self.write(CORE, LEGACY + 'func promo(brand string) bool { return brand == "RAPIDO" }\n')
+        self.write(CORE, LEGACY + 'func promo(brand string) bool { return brand == "' + THIRD.upper() + '" }\n')
         self.git("add", CORE)
         self.commit()
         with self.assertRaises(ValueError):
@@ -175,7 +222,7 @@ class DeltaTests(unittest.TestCase):
 
     def test_brand_pull_request_cannot_rewrite_catalog(self):
         self.write(CATALOG, "{}\n")
-        with patch.dict(os.environ, GITHUB_HEAD_REF="brand/afhco"):
+        with patch.dict(os.environ, GITHUB_HEAD_REF=BRANCH):
             with self.assertRaises(ValueError):
                 check_delta(self.root, self.base)
 
@@ -188,9 +235,9 @@ class DeltaTests(unittest.TestCase):
             check_delta(self.root, self.base)
 
     def test_rename_keeps_old_brand_in_scope(self):
-        self.git("branch", "-m", "brand/afhco")
-        (self.root / "brands/anf").mkdir()
-        self.git("mv", "brands/bape/start.py", "brands/anf/start.py")
+        self.git("branch", "-m", BRANCH)
+        (self.root / f"brands/{FIRST}").mkdir()
+        self.git("mv", f"brands/{OTHER}/start.py", f"brands/{FIRST}/start.py")
         with self.assertRaises(ValueError):
             check_delta(self.root, self.base)
 

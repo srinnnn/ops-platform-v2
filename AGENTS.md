@@ -92,7 +92,9 @@ Linux基础构建使用 `bash scripts/ci-target.sh frontend --base-platform` 和
 
 ### 6. 固定提交，通过PR集成
 
-提交前检查完整Diff、敏感信息、旧入口和过时说法，修正受影响链接；只暂存本任务文件，不强推，不夹带其他工作。按项目规则提交独立分支与PR，必要复审及必需CI通过后按已有授权合并，读回远端SHA和最终文件。
+提交前检查完整差异、敏感信息、旧入口和过时说法，修正受影响链接。只暂存本任务文件，不强推，不夹带其他工作。使用独立工作分支与 PR。合并前按[本地强制验收](docs/CORE-GOVERNANCE.md#local)从独立受信版本执行，核实本轮构建、全部适用范围原件和独立复审。任何失败、跳过、缺证、版本不符或基准前进都必须停止合并。日常推送、PR 和主线合并不依赖 GitHub Actions。主控只在本次验收通过并读回两端版本未变后，按已有授权合并，随后核对主线提交和整树。公司环境另验。
+
+Use the trusted local checks and independent evidence for the exact PR revision before merging. Recheck both tips and compare the merged tree. Manual runs never authorize a merge or a deployment.
 
 `scripts/check_delivery_source.py`核对已提交的HEAD与固定交付来源，不能证明未提交工作已通过。产品改动须重新建立对应的源码/构建映射；不能删除校验、套用旧镜像证据或将旧测试日志改名来制造通过。
 

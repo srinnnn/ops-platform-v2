@@ -2,7 +2,7 @@
 
 | 主题 / Topic | 入口 / Source |
 | --- | --- |
-| 中台治理与独立验收 / Core governance | [中台职责](AGENTS.md#core-owner) · [检查与回执](docs/CORE-GOVERNANCE.md) · [分阶段方案](docs/SDK-GOVERNANCE-PLAN.md) |
+| 中台治理与独立验收 / Core governance and independent acceptance | [中台职责](AGENTS.md#core-owner) · [合并前本机强制验收与回执 / Required local checks and receipts before merge](docs/CORE-GOVERNANCE.md) · [分阶段方案](docs/SDK-GOVERNANCE-PLAN.md) |
 | 能力与调用方 / Interfaces and consumers | [能力目录](docs/SDK-INVENTORY.md) · [源码最低范围](governance/core-catalog.json) |
 | 发展方向与整体运行架构 / Platform direction and runtime | [中文](docs/PLATFORM.md) · [English](docs/PLATFORM.md#english) |
 | 全局开发 / Global development | [AGENTS](AGENTS.md) |

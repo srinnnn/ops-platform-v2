@@ -17,6 +17,7 @@ EVIDENCE_DIR = "acceptance/afhco"
 EVIDENCE = EVIDENCE_DIR + "/ci.json"
 POLICY = {
     CHECKER, "scripts/acceptance_ci.py", ".github/workflows/migration.yml",
+    "scripts/local_acceptance.py", "scripts/test_local_acceptance.py",
     "UI.md", "docs/design/approved-workspace-admin.html",
 }
 # Select the P4 workflow, including its regression tests. Brand icons, daily

@@ -2,7 +2,7 @@
 
 [回到首页](../README.md) · [中台 Agent](../AGENTS.md#core-owner) · [能力和调用方](SDK-INVENTORY.md) · [本批验收条件](../.srin/tasks/core-governance/REQUIREMENTS.md) · [核验记录](../.srin/tasks/core-governance/TASK_STATE.md)
 
-中台由 [main](https://github.com/srinnnn/ops-platform-v2/tree/main) 维护。本批 [codex/core-governance](https://github.com/srinnnn/ops-platform-v2/tree/codex/core-governance) 只修改中台规则、项目记录、能力目录和治理检查。它不改变运行中的应用。本批对照 [73066316](https://github.com/srinnnn/ops-platform-v2/commit/7306631645d973796cc2326f08043a47438cc8da)，交接时须再核实远端、工作树、[项目记忆](../.srin/MEMORY.md)和同名任务。
+中台由 [main](https://github.com/srinnnn/ops-platform-v2/tree/main) 维护。已授权的 [codex/core-governance](https://github.com/srinnnn/ops-platform-v2/tree/codex/core-governance) 承接中台治理、[公共能力提取](../.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md)和[本地验收](../.srin/tasks/local-acceptance/REQUIREMENTS.md)。初始对照为 [73066316](https://github.com/srinnnn/ops-platform-v2/commit/7306631645d973796cc2326f08043a47438cc8da)。交接时再核实远端、工作树、[项目记忆](../.srin/MEMORY.md)和同名任务。
 
 ## 先确定谁可以改
 
@@ -32,6 +32,47 @@
 - [Core 授权与派单](../backend/internal/core/released_review.go)里的品牌、应用、店铺映射仍被复查任务依赖。后续由中台核实通用登记和权限校验，品牌维护映射。迁移前须保留旧任务、原始证据、权限拒绝和历史读回。
 - [工作站授权范围](../backend/internal/core/task_workspace_scope.go)、[工作站接入](../frontend/frontend/src/workspace/reviewEnrollment.ts)和 [P4 业务入口](../functions/p4/pilot.py)分别维护固定范围。逐项对照实际开通、授权和处理能力，避免一个入口开放后另一个仍拒绝。
 - [插件识别商家](../frontend/anf-extension/extension/merchant-context.mjs)与[品牌采集测试](../frontend/anf-extension/test/merchant-context.test.mjs)仍在公共插件目录。先核对每个适配器的消息、来源和可见页面，再拆分归属。当前未完成独立构建和版本组合。
+
+<a id="local"></a>
+## 本地强制验收
+
+日常推送和 PR 不自动执行 GitHub Actions。保留[手动工作流](../.github/workflows/migration.yml)供明确选择的历史检查。主控只有拿到本轮本地正式回执、复核原件和独立意见后才可按授权合并。未开启远端分支保护，本机程序无法阻止有权限的人在网页直接合并。程序不提交、不合并、不发布。
+
+### 开发时先查当前问题
+
+从仓库根目录运行[本地入口](../scripts/local_acceptance.py)。每次使用新的仓外输出目录。以下变量由主控按本轮证据填写。
+
+```sh
+python3 -I -B scripts/local_acceptance.py preflight --base "$BASE" --out "$RUN/preflight"
+```
+
+`BASE` 为本轮核实的 main 完整提交。预检可在 Windows 运行，逐项检查治理、来源、边界、脚本、两个 SDK、扩展包及组件范围。零品牌扫描读取已提交的整树，开发目录中的其他检查可能包含未提交内容。预检不签发正式回执。任何失败均返回非零，查看 `blocked.json` 和对应日志。
+
+### 合并前固定版本、构建和复审
+
+1. 独立验收人先将需求、条件及原始基线固定在仓外，核实实现者和应验范围。将经独立复审的 `scripts/` 检查文件保存在仓外只读目录 `TRUSTED`，不得临时从待验分支复制后自证。受信的 `check_acceptance.py` 使用本机验收工作流版本。程序逐项对照受信入口和检查文件。检查程序变更须先独立复审。
+2. 在已获准的本机 Linux 环境使用完整历史、干净目录和同机 Docker。准备 Python 3.12、Node 24.19.0、Go 1.26.2，`MAINTENANCE_GOROOT` 指向 Go 1.26.12。需满足[原双容器联调条件](DEVELOPMENT.md)并能用 Git 和 gh 只读核对 PR。公司专用配置留在公司环境。缺工具、缺权限、跳过用例均不放行。
+3. 独立保管本轮 `plan.json`。字段为 `base`、`head`、`tree`（主线、工作分支、整树的完整 Git 标识）、`branch`（工作分支名）、`pr`（正整数）、`task`（对应 `.srin/tasks/` 下的任务编号）、`run`（本轮唯一编号）、`policy`（原始基线摘要）。候选必须包含最新主线，主线前进就先重新准备候选。PR #82 合并前对照本轮七项条件，合并后仍须核实原任务中的主线读回。
+
+```sh
+python3 -I -B "$TRUSTED/local_acceptance.py" build --plan "$RUN/plan.json" --out "$RUN/build"
+```
+
+4. 每次全量执行基础前后端检查，包含完整历史检查、维护服务和双容器同版联调。原始日志与 `build.json` 留在仓外。独立执行下方全部范围的冒烟，收集产品黑盒和技术复审原件。将以下材料独立保存在 `RUN/material`。验收人应直接核实原件，不能用开发者填写的成功状态替代。
+
+| 文件 | 核对内容 |
+| --- | --- |
+| `baseline.lock` | 开发前冻结的需求与验收条件，原任务、版本及复审要求一致 |
+| `assembly.json` | 本轮装配清单及 `build_sha256`，取实际 `build.json` 文件摘要 |
+| `context.json`、`receipts.json` | 下方的独立冒烟基准和原件索引。`assembly` 为装配清单文件摘要 |
+| `candidate.json` | 按本机验收工作流准备候选原件，`phase` 为 `release`，`environment` 为 `CANDIDATE`，`version` 为完整 head。`author`、`run` 和 `assembly` 与冒烟一致。复审前将 `context_sha256` 和 `receipts_sha256` 写入候选，取前两份文件的 SHA256 小写摘要，随后用受信程序的 `review-target` 核实独立复审对象 |
+
+```sh
+python3 -I -B "$TRUSTED/local_acceptance.py" verify --plan "$RUN/plan.json" \
+  --material "$RUN/material" --build "$RUN/build" --checker "$CHECKER" --out "$RUN/verify"
+```
+
+5. 只有本次正式核验正常退出，且新生成的 `verify.json` 记录 `LOCAL_CANDIDATE_CHECKED`，才进入主控合并判断。禁止用预检、构建、单项复审或旧回执代替。复核独立身份、批准确实覆盖本次变更，合并前再读两端版本并限定 PR 头提交。任何变化均重验。合并后读回 main 的提交与整树，单独核对合并结果。公司构建和真实业务另验。
 
 ## 怎样重跑仓库检查
 

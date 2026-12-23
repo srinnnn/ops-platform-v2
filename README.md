@@ -6,13 +6,13 @@
 
 ## 中台治理与验收
 
-**先治理中台自身，再逐个接入插件和品牌。** GitHub 记录代码、检查和候选版本。公司 SIT 单独核对真实业务结果。
+**先治理中台自身，再逐个接入插件和品牌。** 沿用已授权的工作分支和 GitHub PR，构建与测试工作流仅保留手动入口。合入主线前，同一候选版本须在本机通过零品牌、兼容性和全范围回执检查，并通过独立验收与复审。公司 SIT 单独核对真实业务结果。
 
 | 想核对什么 | 从这里开始 |
 | --- | --- |
 | 谁维护中台，哪些文件可以改 | [中台 Agent 与工作范围](AGENTS.md#core-owner) · [项目记忆](.srin/MEMORY.md) · [首批任务](.srin/tasks/core-governance/TASK_STATE.md) |
 | 现有能力、调用方和 SDK 缺口 | [接口与消费者](docs/SDK-INVENTORY.md) · [可机读范围](governance/core-catalog.json) |
-| 什么会被拦截，如何重跑 | [执行与证据说明](docs/CORE-GOVERNANCE.md) · [边界用例](scripts/test_core_governance.py) · [回执用例](scripts/test_governance_receipts.py) |
+| 合并前如何验收，哪些情况会被拦截 | [本机验收与回执](docs/CORE-GOVERNANCE.md) · [边界用例](scripts/test_core_governance.py) · [回执用例](scripts/test_governance_receipts.py) |
 | 哪些已经实现，哪些仍待验证 | [整体方案](docs/SDK-GOVERNANCE-PLAN.md) · [管理中心接入清单](docs/ADMIN-COVERAGE.md) |
 
 ## 中台和插件怎样配合
@@ -54,7 +54,7 @@ pnpm dev
 - 详细启动步骤与环境变量见[Core 开发说明](backend/docs/DEVELOPMENT.md) · [Core API 文档](backend/docs/openapi.json)
 - 请使用本地隔离配置，不要将 SIT 测试环境凭据复制到本地。
 
-### 3. 全量检查与基础联验
+### 3. 开发自测与基础联验
 
 以下命令用于未提交的改动。核对本批已提交的增量时，按[中台治理说明](docs/CORE-GOVERNANCE.md)传入完整的 `--base` 基准。
 

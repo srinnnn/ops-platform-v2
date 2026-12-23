@@ -6,10 +6,6 @@ on:
         description: Explicit historical four-domain verification (not a release)
         type: boolean
         default: false
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
 permissions:
   contents: read
 defaults:

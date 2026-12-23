@@ -120,7 +120,7 @@ flowchart TD
 <a id="delivery"></a>
 ## 6. 源码如何变成运行系统
 
-先在 GitHub 完成治理和源码交付，再按授权核对公司 SIT 的对应版本并验收真实业务。Portal、Core、Functions 分别构建和验证，插件独立打包。业务域数量不决定部署实例数量。
+沿用已授权的工作分支和 GitHub PR。合并前按[本机验收要求](CORE-GOVERNANCE.md)核对同一候选版本的零品牌、兼容性和全范围回执，通过独立验收与复审。合并后读回主线，再按授权核对公司 SIT 的对应版本并验收真实业务。Portal、Core、Functions 分别构建和验证，插件独立打包。业务域数量不决定部署实例数量。
 
 | GitHub 来源 | 交付目标 | 如何确认运行版本 |
 | --- | --- | --- |
@@ -140,7 +140,7 @@ flowchart TD
 
 1. **先确定员工要得到什么。** 查找已有入口和相近应用，确定品牌、业务域、输入和最终产出。
 2. **核实已发布 SDK 能否满足。** 能满足的由品牌项目独立完成。先验证接口组合、配置及授权范围。确有公共能力缺口才转为中台项目，说明现有接口为何不足。任何公共 SDK 开发均须由钱陈[逐项事前批准](SDK-GOVERNANCE-PLAN.md#approval)，批准前仅调查和规划。
-3. **确定验收范围。** 固定本次候选和依赖版本，验收当前功能并回归原流程，覆盖中台、全部已接入品牌和公共插件。AF/HCO 的两个店铺范围分别核验。GitHub 检查、公司 SIT 真实业务与生产发布分别记录。
+3. **确定验收范围。** 固定本次候选和依赖版本，验收当前功能并回归原流程，覆盖中台、全部已接入品牌和公共插件。AF/HCO 的两个店铺范围分别核验。本机验收、GitHub 合并、公司 SIT 真实业务与生产发布分别记录。
 4. **把结论留在仓库。** 在[原有任务卡](templates/MODULE_DELIVERY.md)记录选择和证据。长期方向、组件职责、运行链路或部署边界变化时，同一 PR 更新本页和受影响契约。临时计划、单项故障和当天进度留在任务记录、Issue 或 PR。
 
 本页汇总[基础边界](../governance/zh-CN/foundation-boundary.md)和[规则索引](../RULES-INDEX.md)中的决定。遇到差异，核对已批准 ADR、版本化契约和实际实现，记录偏差。方向性描述不授予发布或数据操作权限。
@@ -160,7 +160,7 @@ Portal presents the workspace. Core manages identity, authorization, tasks, file
 
 Start with [platform governance](CORE-GOVERNANCE.md) and the [capability catalog](../governance/core-catalog.json). Check the [existing interfaces](SDK-INVENTORY.md) and verify published versions before relying on an SDK. Each active branch keeps its own Agent and project records. If existing SDKs suffice, the brand handles the work. Otherwise document the gap and obtain Qian Chen’s explicit approval for each public SDK change before development. See the [governance plan](SDK-GOVERNANCE-PLAN.md#roadmap) for sequencing.
 
-Complete governance and source delivery on GitHub first. Verify Portal, Core, Functions and the extension separately and run smoke tests across the platform, every integrated brand and the extension. Verify real workflows in the authorized company SIT environment against the corresponding release. Record production deployment separately. Update this guide with lasting changes to direction, ownership, runtime or deployment. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
+Use the authorized working branch and a GitHub PR. Before merging, complete [mandatory local checks](CORE-GOVERNANCE.md), independent acceptance and review for the same candidate. Verify that the full tree contains no brand-specific content, compatibility checks pass and receipts cover every registered scope. Verify Portal, Core, Functions and the extension separately and run smoke tests across the platform, every integrated brand and the extension. Confirm the merge on main, then verify real workflows in the authorized company SIT environment against the corresponding release. Record production deployment separately. Update this guide with lasting changes to direction, ownership, runtime or deployment. See the [foundation boundary](../governance/en-US/foundation-boundary.md) and [delivery policy](../governance/en-US/remote-delivery-policy.md).
 
 The [maintenance standard](../governance/en-US/remote-delivery-policy.md#maintenance) assigns notices and recovery to Portal, maintenance responses to a dedicated Go service, and renewal or migration to an authorized one-time job. Verify implementation per environment.
 

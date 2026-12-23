@@ -1,5 +1,11 @@
 # 变更记录 / Changelog
 
+## 2026-12-23 · 合并前本机强制验收（工作分支候选）
+
+GitHub 构建与测试改为手动触发。沿用原工作分支和 PR，合并前按[本机验收要求](CORE-GOVERNANCE.md)核对同版零品牌、兼容性和全范围回执，保留独立验收与复审。公司流水线、权限、跨项目限制和发布流程不变，真实业务仍在获准的 SIT 单独验收。
+
+The candidate makes GitHub runs manual. Before merging the existing branch through a PR, check the same version locally for brand-specific content, compatibility and receipts across all scopes. Independent acceptance and review remain mandatory. Company pipelines, permissions, project boundaries, release procedures and separate SIT acceptance stay in place.
+
 ## 2026-12-23 · 公共插件 0.2.8 打包候选
 
 下载页只提供公共扩展。旧品牌插件、模板和静态图标可按原提交追溯。纯中台可通过原有接口读取本人扩展登记。入口和打包清单已更新，业务源码、完整镜像和公司环境仍待核验。

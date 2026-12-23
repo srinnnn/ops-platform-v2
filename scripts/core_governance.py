@@ -47,6 +47,11 @@ PROJECT_FILES = {
     "scripts/governance_receipts.py", "scripts/test_core_governance.py",
     "scripts/test_governance_receipts.py",
     "scripts/public_tree.py", "scripts/test_public_tree.py",
+    "scripts/local_acceptance.py", "scripts/test_local_acceptance.py",
+    "scripts/acceptance_ci.py", "scripts/test_acceptance_ci.py",
+    ".github/workflows/migration.yml", "docs/DEVELOPMENT.md",
+    ".srin/tasks/local-acceptance/REQUIREMENTS.md",
+    ".srin/tasks/local-acceptance/ACCEPTANCE.yaml",
 }
 SDK = re.compile(r"(?:^|[/._-]|core|business|brand|plugin)sdk(?:v?\d+)?(?:[/._-]|$)", re.I)
 # Flag new brand literals, comparisons and compiled-in mappings in Core.

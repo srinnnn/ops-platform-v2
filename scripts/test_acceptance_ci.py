@@ -164,7 +164,8 @@ class OptionalAcceptanceTests(unittest.TestCase):
 
     def test_policy_paths_cannot_change_with_functions_product(self):
         for name in (gate.CONTRACT, gate.CONTRACT_DIR + "/criteria.json", "UI.md",
-                     "docs/design/approved-workspace-admin.html", WORKFLOW, gate.CHECKER, DRIVER):
+                     "docs/design/approved-workspace-admin.html", WORKFLOW, gate.CHECKER, DRIVER,
+                     "scripts/local_acceptance.py", "scripts/test_local_acceptance.py"):
             with self.subTest(path=name):
                 base = self.git("rev-parse", "HEAD")
                 self.write("functions/p4/anf_preparation.py", f"change = {name!r}\n")

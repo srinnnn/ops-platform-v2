@@ -120,5 +120,13 @@ class PublicSourceTests(unittest.TestCase):
 
 
 class FixedHistoryTests(unittest.TestCase):
+    def test_readback_rejects_truncated_or_corrupted_bytes_with_an_intact_header(self):
+        oid = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+        header = oid.encode() + b' blob '
+        checker.verify_source_blob(io.BytesIO(header + b'0\n\n'), oid)
+        for payload in (b'0\n', b'4\nab', b'1\nx\n', b'X\n\n'):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                checker.verify_source_blob(io.BytesIO(header + payload), oid)
+
     def test_original_files_including_migrations_are_accessible(self):
         self.assertEqual(checker.check_public_history(), 2471)

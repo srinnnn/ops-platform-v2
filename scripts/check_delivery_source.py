@@ -548,13 +548,43 @@ def validate_foundation_history():
     return validate(manifest, source, baseline)
 
 
-def check_source_blobs(objects):
-    # ls-tree can still list paths whose file contents are missing in a partial clone.
-    ids = sorted(objects)
-    observed = source_git('cat-file', '--batch-check=%(objectname) %(objecttype)',
-                          input_data=''.join(oid + '\n' for oid in ids).encode())
-    if observed.splitlines() != [(oid + ' blob').encode() for oid in ids]:
+def verify_source_blob(stream, oid):
+    header = stream.readline(128).split()
+    if (len(header) != 3 or header[:2] != [oid.encode(), b'blob'] or not header[2].isdigit()):
         raise ValueError('A fixed source blob is missing or has the wrong type')
+    remaining = int(header[2])
+    # Git SHA-1 repositories identify the raw object including its type and decimal length.
+    digest = hashlib.sha1(b'blob %d\0' % remaining, usedforsecurity=False)
+    while remaining:
+        chunk = stream.read(min(remaining, 1024 * 1024))
+        if not chunk:
+            raise ValueError('Truncated fixed source blob')
+        digest.update(chunk)
+        remaining -= len(chunk)
+    if stream.read(1) != b'\n' or digest.hexdigest() != oid:
+        raise ValueError('Fixed source content differs from its Git object')
+
+
+def check_source_blobs(objects):
+    # A readable header alone cannot establish that a test or migration can be recovered.
+    with subprocess.Popen(
+        ['git', '--no-replace-objects', '--no-optional-locks', '-C', str(ROOT), 'cat-file', '--batch'],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env={**os.environ, 'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'},
+    ) as git:
+        try:
+            for oid in sorted(set(objects)):
+                if not SHA.fullmatch(oid):
+                    raise ValueError('Invalid fixed source object')
+                git.stdin.write(oid.encode() + b'\n')
+                git.stdin.flush()
+                verify_source_blob(git.stdout, oid)
+            git.stdin.close()
+            if git.stdout.read(1) or git.wait():
+                raise ValueError('Incomplete source verification')
+        except BaseException:
+            git.kill()
+            raise
 
 
 def check_public_history():

@@ -3,7 +3,7 @@
   "scope": "bape-shop22-connection",
   "environment": "SIT",
   "trees": [
-    "frontend"
+    "frontend", "functions"
   ],
   "standards": [
     "UI.md",

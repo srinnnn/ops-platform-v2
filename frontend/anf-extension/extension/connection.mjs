@@ -237,6 +237,8 @@ export function connection({ coupon, archive, enableBape=false, forgetSites, sto
         }
         if(request.operation!=='archiveRun'||!attempt)return {ok:false};
         if(archiving||attempt.finalSent)return {ok:true};
+        if(attempt.snapshot&&(attempt.redeemSent&&!attempt.expires||attempt.proofSent&&attempt.work?.phase!=='finish'))
+          return {ok:true,unconfirmed:true};
         if(attempt.readStarted&&!attempt.work?.phase)return {ok:true,unconfirmed:true};
         const controller=new AbortController();
         controller.employee=request.employee_id;

@@ -90,6 +90,7 @@ function browserReportReady(task:PilotTask,requiresSnapshot=false) {
     result.verification_result==='PASS'&&task.review_outcome==='PASS'&&result.different_skus===0&&Number(result.matched_skus)>0||
     result.verification_result==='DIFFERENCES'&&task.review_outcome==='FAIL'&&Number(result.different_skus)>0);
 }
+class TemporaryBapeReadError extends Error {}
 async function request(url:string, method='GET', body?:BodyInit, headers:Record<string,string>={}, signal?:AbortSignal) {
   const csrf=method==='GET'?'':csrfValue();
   if(method!=='GET'&&!csrf) throw new Error('请重新登录再操作。');
@@ -102,6 +103,8 @@ async function request(url:string, method='GET', body?:BodyInit, headers:Record<
     const detail=typeof error?.detail==='string'&&/^[A-Z0-9_]{1,80}$/.test(error.detail)?error.detail:'HTTP_'+response.status;
     if(response.status===401) throw new Error('登录已过期，请重新登录。');
     if(response.status===403) throw new Error('当前员工无权执行此操作。');
+    if(method==='GET'&&url.startsWith(bapeTaskPath+'/')&&[502,503,504].includes(response.status))
+      throw new TemporaryBapeReadError('暂时无法读取原任务。');
     if(response.status===503||detail==='CORE_REQUEST_REJECTED') throw new Error('暂时无法连接中台服务。');
     if(url===bapeTaskPath&&method==='POST'&&response.status===422&&detail==='BAPE_MAPPING_REJECTED_BEFORE_CREATE')
       throw new BapeMappingNotCreated('表头或选列未通过核验，本次未创建任务。已保留文件，请核对表头行和列名，确保至少一行同时有编码和目标价，再重新提交。');
@@ -303,7 +306,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         if(pending.has(current.state)||bape&&current.state==='SCHEDULED'||missingReport)timer=setTimeout(load,4000);
       }catch(error){
         if(controller.signal.aborted)return;
-        if((intent?.browser||bape&&openTask&&expectedExecution)&&(error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError')){
+        if((intent?.browser||bape&&openTask&&expectedExecution)&&(error instanceof TemporaryBapeReadError||error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError')){
           interrupted=true;
           setMessage('连接暂时中断，正在重新读取原任务，请勿重复提交。');
           timer=setTimeout(load,4000);

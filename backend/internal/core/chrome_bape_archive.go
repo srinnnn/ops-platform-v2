@@ -268,8 +268,11 @@ func (a *App) bapeArchiveStatus(tx *gorm.DB, login LoginSession, ex Execution, r
 		}
 		evidence = digest(e)
 	case ex.ClosureState == "RECEIVED":
+		// A later claim advances the store fence without changing this receipt.
+		released := account.Fence == ex.Fence && account.ExecutionID == "" ||
+			account.Fence > ex.Fence && account.ExecutionID != ex.ID
 		if ex.State != "EXECUTION_COMPLETED" || ex.ErrorCode != "" || ex.RecoveryRef != "" || ex.ResultRef != binding.TaskID ||
-			ex.Revision != g.Revision+1 || !validSHA256(g.Event) || bapeStoppedEvents(tx, ex, true, true) != g.Event || res.State != "OFFLINE" || account.ExecutionID != "" || account.Fence != ex.Fence ||
+			ex.Revision != g.Revision+1 || !validSHA256(g.Event) || bapeStoppedEvents(tx, ex, true, true) != g.Event || res.State != "OFFLINE" || !released ||
 			checkBapeTerminalEvent(tx, ex) != nil || !validSHA256(g.Credential) {
 			return nil
 		}

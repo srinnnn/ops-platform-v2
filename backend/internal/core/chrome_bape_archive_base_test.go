@@ -549,6 +549,35 @@ func TestChromeBapeSnapshotSignOff(t *testing.T) {
 	if view["device_confirmation"].(map[string]any)["phase"] != "ARCHIVED" || view["closure_received"] != true || view["store_held"] != false {
 		t.Fatal("missing receipt")
 	}
+	next := newID()
+	for _, tc := range []struct {
+		name, holder string
+		fence        int64
+		visible      bool
+	}{
+		{"next execution holds store", next, f.ex.Fence + 1, true},
+		{"next execution released store", "", f.ex.Fence + 1, true},
+		{"same execution still holds store", f.ex.ID, f.ex.Fence, false},
+		{"same execution at later fence", f.ex.ID, f.ex.Fence + 1, false},
+		{"different execution without advancement", next, f.ex.Fence, false},
+		{"fence rollback", "", f.ex.Fence - 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mrUpdate(t, f.a, &AccountLock{}, "account_ref = ?", f.ex.AccountRef, map[string]any{"execution_id": tc.holder, "fence": tc.fence})
+			got := f.status(t)
+			if tc.visible {
+				confirmation, ok := got["device_confirmation"].(map[string]any)
+				if !ok || confirmation["phase"] != "ARCHIVED" || got["closure_received"] != true || got["store_held"] != false ||
+					got["execution_id"] != f.ex.ID || got["task_id"] != f.in.TaskID || got["revision"] != view["revision"] {
+					t.Fatal("original receipt lost after later claim", got)
+				}
+			} else if got["device_confirmation"] != nil {
+				t.Fatal("contradictory account history accepted")
+			}
+			f.checkAccount(t, tc.holder)
+		})
+	}
+	mrUpdate(t, f.a, &AccountLock{}, "account_ref = ?", f.ex.AccountRef, map[string]any{"execution_id": "", "fence": f.ex.Fence})
 	for _, tc := range []struct {
 		model any
 		n     int64

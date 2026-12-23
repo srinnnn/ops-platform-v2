@@ -118,6 +118,10 @@ export async function archiveStep({browser,original,attempt,persist,now,signal,r
   await access();
   const token='p4s.'+b64(new Uint8Array(await digest('ops-core/bape-archive/v1\0'+verifier)));
   if(!attempt.expires){
+    if(attempt.snapshot){
+      valid(!attempt.redeemSent);
+      await update({redeemSent:true});
+    }
     const receipt=await request(core+'review-session-grants/redeem',
       {archive_only:true,code_verifier:verifier},null,signal);
     match(receipt,{...execution,...resource,archive_only:true,device_bearer:token});
@@ -147,6 +151,10 @@ export async function archiveStep({browser,original,attempt,persist,now,signal,r
       ['input','bape-result','bape-capture','stop-credential','stop-proof'].includes(path.slice(prefix.length)));
     await access();
     valid(attempt.expires>now());
+    if(attempt.snapshot && path===prefix+'stop-proof'){
+      valid(!attempt.proofSent);
+      await update({proofSent:true});
+    }
     return request('/api/p4/v1/'+path,body,token,signal,headers);
   };
   const event=async(status,revision)=>{

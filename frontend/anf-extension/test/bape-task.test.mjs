@@ -428,6 +428,8 @@ function archiveCase(){
   const request=async(path,body,token,_,headers)=>{
     f.requests++;
     if(path.endsWith('/redeem')){
+      f.redemptions=(f.redemptions??0)+1;
+      if(f.redeemError)throw f.redeemError;
       assert.deepEqual(body,{archive_only:true,code_verifier:f.attempt.verifier});
       return {...synthetic,...resource,archive_only:true,device_bearer,expires_at:expires};
     }
@@ -864,4 +866,22 @@ test('原件时点核价仅在新授权和服务端口径相同才执行，不�
   await assert.rejects(bad.tick());
   assert.deepEqual(bad.p4,['input']);
   assert.deepEqual(bad.events,[]);
+});
+
+test('原件授权兑换和收尾请求先记发送，超时或拒绝后不重放',async t=>{
+  pinSample(t);
+  for(const stage of ['redeem','proof'])for(const status of [undefined,403]){
+    const f=archiveCase();
+    f.attempt.snapshot=true;
+    f.leaseExtra={bape_export_snapshot:true};
+    f[stage+'Error']=Object.assign(Error('unconfirmed'),{status});
+    await assert.rejects(f.tick(),/unconfirmed/);
+    assert.equal(f.attempt[stage+'Sent'],true);
+    delete f[stage+'Error'];
+    await assert.rejects(f.tick());
+    assert.equal(f.redemptions,1);
+    assert.equal(f.p4.filter(op=>op==='stop-proof').length,stage==='proof'?1:0);
+    assert.equal(f.p4.filter(op=>op==='bape-capture').length,stage==='proof'?1:0);
+    assert.deepEqual(f.events,[]);
+  }
 });

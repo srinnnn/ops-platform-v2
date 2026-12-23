@@ -28,12 +28,13 @@ function message(state:string,data:Record<string,unknown>={},origin=location.ori
 function prepare(){
   vi.useFakeTimers();
   const post=vi.spyOn(window,'postMessage').mockImplementation(()=>{});
-  const model:{row:unknown;state:string;identity?:()=>Promise<Response>;report?:object}={row:before,state:'UNKNOWN'};
+  const model:{row:unknown;state:string;identity?:()=>Promise<Response>;report?:object;readStatus?:number}={row:before,state:'UNKNOWN'};
   const fetcher=vi.fn(async(url:string,_options:RequestInit)=>{
     if(url===path)return Response.json(model.row);
     if(url==='/api/core/v1/me'&&model.identity)return model.identity();
     if(url.endsWith('/notifications/history'))return Response.json({items:[]});
     if(url.endsWith('/display-name'))return Response.json({}, {status:403});
+    if(url.endsWith('/'+ids.task_id)&&model.readStatus)return new Response(null,{status:model.readStatus});
     if(url.endsWith('/'+ids.task_id))return Response.json({...scope,employee_id:'owner',tool:'bape',operation:'price_review',
       standard_sha256:'f'.repeat(64),export_confirmed:true,state:model.state,...model.report});
     throw Error('非预期请求');
@@ -140,6 +141,27 @@ it('原单已确认后，报告缺导出时点时继续只读核对，补齐证�
   message('closed');
   await tick();
   expect(screen.queryByText(/原单已归档|价格一致|原件核价结果/)).toBeNull();
+  model.report=report;
+  await tick(4000);
+  expect(screen.getByText(/原件核价结果 核验不完整/)).toBeTruthy();
+  expect(screen.getByText(/原单已归档，中台已签收/)).toBeTruthy();
+  expect(fetcher.mock.calls.every(([,options])=>options.method==='GET'&&!options.body)).toBe(true);
+});
+
+it.each([502,503,504])('读原单遇到 %i 后只读续查签收和报告',async status=>{
+  const {model,fetcher}=prepare();
+  model.row=snapshotConsent;
+  render(detail);
+  await tick();
+  message('ready');
+  expect(button()).toBeTruthy();
+  model.row=archived;
+  model.readStatus=status;
+  await tick(5000);
+  message('closed');
+  await tick();
+  expect(screen.queryByText(/原单已归档|价格一致|原件核价结果/)).toBeNull();
+  model.readStatus=undefined;
   model.report=report;
   await tick(4000);
   expect(screen.getByText(/原件核价结果 核验不完整/)).toBeTruthy();

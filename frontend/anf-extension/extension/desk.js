@@ -212,6 +212,71 @@
     }
   }
 
+  // An execution number from the page is only a lookup hint. Verify the
+  // current employee and original Core task before passing it to the worker.
+  async function clearance(message) {
+    const {requestId,brand_id,task_id,execution_id}=message;
+    const validId=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+    if (Object.keys(message).sort().join(',')!=='brand_id,execution_id,requestId,task_id,type' ||
+        !Object.values(brandIds).includes(brand_id) || ![task_id,execution_id].every(validId) ||
+        !['/workspace/create','/workspace/workbench-p3'].includes(location.pathname)) return;
+    const query=new URLSearchParams(location.search).getAll('brand_id');
+    if(query.length!==1 || query[0]!==brand_id) return;
+    const current=session, deskUrl=location.href, signal=AbortSignal.timeout(10000);
+    const live=()=>heartbeat!==undefined && current===session && location.href===deskUrl;
+    const send=state=>{if(live())post({type:'OPS_CLEARANCE_RESULT_V1',requestId,state});};
+    try {
+      const [me,binding]=await Promise.all([read('',signal,true),read('/clearance-tasks/'+encodeURIComponent(task_id)+
+        '/binding?brand_id='+encodeURIComponent(brand_id),signal,true)]);
+      const execution=[binding?.execution,binding?.rollback].find(value=>value?.execution_id===execution_id);
+      if(!live() || signal.aborted || me?.status!=='ACTIVE' || typeof me.employee_id!=='string' ||
+          !/^[A-Za-z0-9_-]{1,128}$/.test(me.employee_id) ||
+          owner!==undefined && owner!==me.employee_id || binding?.task_id!==task_id || binding.state!=='ACTIVE' ||
+          execution?.task_id!==task_id || execution.execution_id!==execution_id ||
+          execution.source_application!=='ops-p3-config') return send('unavailable');
+      // `/me` was fetched in this request. A page-supplied identity alone
+      // cannot activate a device or authorize a P3 execution.
+      if(owner===undefined) {
+        const accepted=await chrome.runtime.sendMessage({kind:'desk-owner',employee_id:me.employee_id});
+        if(!live() || accepted?.ok!==true) return send('unavailable');
+        owner=me.employee_id;
+      }
+      const allow_claim=execution.dispatch_state==='QUEUED' && execution.lease_expired!==true;
+      const reply=await chrome.runtime.sendMessage({kind:'clearance-start',brand_id,task_id,execution_id,allow_claim});
+      send(['unavailable','unknown','completed','recovered'].includes(reply?.state)?reply.state:'unknown');
+    } catch { send('unknown'); }
+  }
+
+  async function clearanceSource(message) {
+    const {requestId,brand_id,collection_id}=message;
+    const validId=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+    if(Object.keys(message).sort().join(',')!=='brand_id,collection_id,requestId,type' ||
+      !Object.values(brandIds).includes(brand_id) || !validId(collection_id) ||
+      !['/workspace/create','/workspace/workbench-p3'].includes(location.pathname))return;
+    const brands=new URLSearchParams(location.search).getAll('brand_id');
+    if(brands.length!==1 || brands[0]!==brand_id)return;
+    const current=session,deskUrl=location.href,signal=AbortSignal.timeout(10000);
+    const live=()=>heartbeat!==undefined && session===current && location.href===deskUrl;
+    const send=state=>{if(live())post({type:'OPS_CLEARANCE_SOURCE_RESULT_V1',requestId,state});};
+    try {
+      const [me,collection]=await Promise.all([read('',signal,true),read('/clearance-source-collections/'+
+        encodeURIComponent(collection_id)+'?brand_id='+encodeURIComponent(brand_id),signal,true)]);
+      const expectedShop=brand_id===brandIds.ANF?'ANF0S01':'HCO0S01';
+      if(!live() || signal.aborted || me?.status!=='ACTIVE' || typeof me.employee_id!=='string' ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(me.employee_id) || owner!==undefined && owner!==me.employee_id ||
+        collection?.collection_id!==collection_id || collection.employee_id!==me.employee_id || collection.brand_id!==brand_id ||
+        collection.shop_id!==expectedShop || collection.state!=='READY' || !Number.isFinite(Date.parse(collection.expires_at)) ||
+        Date.parse(collection.expires_at)<=Date.now())return send('unavailable');
+      if(owner===undefined){
+        const accepted=await chrome.runtime.sendMessage({kind:'desk-owner',employee_id:me.employee_id});
+        if(!live() || accepted?.ok!==true)return send('unavailable');
+        owner=me.employee_id;
+      }
+      const reply=await chrome.runtime.sendMessage({kind:'clearance-source',brand_id,collection_id});
+      send(['unavailable','unknown','completed'].includes(reply?.state)?reply.state:'unknown');
+    } catch {send('unknown');}
+  }
+
   window.addEventListener('message', async event => {
     if (heartbeat === undefined || event.source !== window || event.origin !== origin) return;
     const message = event.data;
@@ -231,6 +296,10 @@
     if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId)) return;
     if (message.type==='OPS_BAPE_SETUP_V1' && Object.keys(message).length===2) {
       await bapeSetup(requestId);
+    } else if (message.type==='OPS_CLEARANCE_START_V1') {
+      await clearance(message);
+    } else if (message.type==='OPS_CLEARANCE_SOURCE_V1') {
+      await clearanceSource(message);
     } else if (message.type === 'OPS_ANF_PREFLIGHT_V2') {
       await preflight(message);
     } else if (message.type === 'OPS_ANF_PING_V2') {

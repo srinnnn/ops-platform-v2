@@ -17,7 +17,7 @@ func TestMaintenanceDetailIsClosed(t *testing.T) {
 	if e := l.LogMaintenance(Error, DependencyFailed, MaintenanceDetail{Operation: "not an operation", StorageKey: "../../etc/passwd", ErrorCode: "driver: bad connection"}); e != nil {
 		t.Fatal(e)
 	}
-	if e := l.LogMaintenance(Error, DependencyFailed, MaintenanceDetail{Operation: "receipt.replay", ErrorCode: "RECEIPT_DIGEST_MISSING", Failures: 1}); e != nil {
+	if e := l.LogMaintenance(Error, DependencyFailed, MaintenanceDetail{Operation: "receipt.replay", ExecutionRef: key, ErrorCode: "RECEIPT_DIGEST_MISSING", Failures: 1}); e != nil {
 		t.Fatal(e)
 	}
 	got := rows(t, l.path(Error))
@@ -35,7 +35,7 @@ func TestMaintenanceDetailIsClosed(t *testing.T) {
 			t.Fatalf("invalid detail reached the log: %v", got[1])
 		}
 	}
-	if got[2]["operation"] != "receipt.replay" || got[2]["error_code"] != "RECEIPT_DIGEST_MISSING" || got[2]["failure_count"] != float64(1) {
+	if got[2]["operation"] != "receipt.replay" || got[2]["execution_ref"] != key || got[2]["error_code"] != "RECEIPT_DIGEST_MISSING" || got[2]["failure_count"] != float64(1) {
 		t.Fatalf("receipt integrity alarm not written: %v", got[2])
 	}
 	if _, ok := got[2]["storage_key"]; ok {

@@ -23,9 +23,21 @@ function setup(mode='normal') {
     return {ok:true,job:{...binding,status,claim_id:claimed,brand:mode==='wrong'?'HCO':'ANF'}};
   }};
   const ctx={chrome:{runtime,tabs},crypto:webcrypto,AbortController,AbortSignal,setTimeout,clearTimeout};
-  runInNewContext(src+'\nthis.locate=locate;this.run=async task=>{this.selected=await locate(task)};',ctx);
+  runInNewContext(src+'\nthis.gate=activityGate;this.locate=locate;this.run=async task=>{this.selected=await locate(task)};',ctx);
   return {ops,ctx,listen,start:()=>new Promise(resolve=>listen({kind:'start',binding},sender,resolve))};
 }
+test('P3 request accepts only same-extension top-level workspace and constrained fields',async()=>{
+  const t=setup(), received=[];
+  t.ctx.gate.clearance=async value=>{received.push(structuredClone(value));return {state:'unavailable'};};
+  const message={kind:'clearance-start',brand_id:'e4df136a99874a164cf5910e8f8921c9',task_id:'task',execution_id:'execution',allow_claim:true};
+  for(const bad of [{...sender,origin:'https://other.invalid'},{...sender,frameId:1},{...sender,id:'other'},
+    {...sender,tab:{id:2,pendingUrl:'https://other.invalid'}}])
+    assert.equal(t.listen(message,bad,()=>assert.fail()),undefined);
+  assert.equal(t.listen({...message,extra:'value'},sender,()=>assert.fail()),undefined);
+  const result=await new Promise(resolve=>assert.equal(t.listen(message,sender,resolve),true));
+  assert.deepEqual(result,{state:'unavailable'});
+  assert.deepEqual(received,[{brand_id:message.brand_id,task_id:'task',execution_id:'execution',allow_claim:true}]);
+});
 for(const mode of ['normal','lost','wrong'])test('接单并复核原任务 '+mode,async()=>{
   const t=setup(mode);
   const r=await t.start();

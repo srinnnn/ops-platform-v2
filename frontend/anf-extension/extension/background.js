@@ -11,6 +11,7 @@ export const activityGate = {
   readers: new Set(),
   changing: false,
   detach() {
+    this.abortDevice?.();
     desks.clear();
     waiting.clear();
     last={stage:'IDLE'};
@@ -173,6 +174,26 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(typeof m.employee_id!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(m.employee_id) ||
         typeof activityGate.confirmOwner!=='function')return;
     activityGate.confirmOwner(m.employee_id).then(()=>reply({ok:true}),()=>reply({ok:false}));
+    return true;
+  }
+  if (m?.kind==='clearance-start') {
+    const validId=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+    const {brand_id,task_id,execution_id,allow_claim}=m;
+    if (Object.keys(m).sort().join(',')!=='allow_claim,brand_id,execution_id,kind,task_id' || typeof allow_claim!=='boolean' ||
+        ![brand_id,task_id,execution_id].every(validId) ||
+        !['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id) ||
+        !Number.isInteger(deskId) || sender.tab.pendingUrl || typeof activityGate.clearance!=='function') return;
+    activityGate.clearance({brand_id,task_id,execution_id,allow_claim}).then(reply,()=>reply({state:'unavailable'}));
+    return true;
+  }
+  if (m?.kind==='clearance-source') {
+    const validId=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+    const {brand_id,collection_id}=m;
+    if (Object.keys(m).sort().join(',')!=='brand_id,collection_id,kind' ||
+        ![brand_id,collection_id].every(validId) ||
+        !['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id) ||
+        !Number.isInteger(deskId) || sender.tab.pendingUrl || typeof activityGate.clearanceSource!=='function') return;
+    activityGate.clearanceSource({brand_id,collection_id}).then(reply,()=>reply({state:'unavailable'}));
     return true;
   }
   if (m?.kind==='desk-online') {desks.set(deskId,true);reply({ok:true});return;}

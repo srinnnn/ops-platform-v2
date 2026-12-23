@@ -78,6 +78,10 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 			if !scope.validP1Workspace() {
 				return invalid
 			}
+		case "P3":
+			if !scope.validClearanceWorkspace() {
+				return invalid
+			}
 		default:
 			return invalid
 		}

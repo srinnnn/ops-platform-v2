@@ -149,6 +149,10 @@ func (a *App) authorizedWorkspace(w http.ResponseWriter, r *http.Request) (works
 		return scope, false
 	}
 	requested := taskWorkspaceScopeKey{r.PathValue("module_id"), r.PathValue("application_id"), r.PathValue("brand_id")}
+	if requested.module == "P3" && !a.clearanceTaskEnabled() {
+		a.error(w, fail("RESOURCE_NOT_FOUND", 404))
+		return scope, false
+	}
 	authenticated, authorized := false, false
 	for key, grant := range a.taskWorkspaceGrants {
 		if matchesWorkloadBearer(bearer, grant.verifier) {
@@ -201,6 +205,13 @@ func validateWorkspaceJSON(payload, summary json.RawMessage) error {
 }
 
 func (a *App) registerTaskWorkspaces() {
+	a.Auth(clearanceSessionPattern, a.useClearanceSession)
+	a.Auth("POST /api/core/v1/me/clearance-source-collections", a.createClearanceSourceCollection)
+	a.Auth("GET /api/core/v1/me/clearance-source-collections/{collection_id}", a.readClearanceSourceCollection)
+	a.Auth(clearanceSourceDevicePattern, a.useClearanceSourceCollection)
+	a.Auth("GET /api/core/v1/me/clearance-tasks/{task_id}/binding", a.readClearanceBinding)
+	a.Auth("POST /api/core/v1/me/clearance-tasks/{task_id}/execution", a.enqueueClearanceTask)
+	a.Auth("POST /api/core/v1/me/clearance-tasks/{task_id}/rollback", a.enqueueClearanceTask)
 	a.Mux.HandleFunc("POST /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks", a.createTaskWorkspace)
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks", a.listTaskWorkspaces)
 	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.readTaskWorkspace)

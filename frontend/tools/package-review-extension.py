@@ -20,6 +20,7 @@ FILES = {
     "merchant-context.mjs", "merchant-popup.mjs", "merchant-access.mjs", "merchant-visible.mjs",
     "weisas-price.mjs", "columbia-list.mjs", "coupon-task.mjs", "rapido-coupon.mjs", "rapido-promotion.mjs",
     "bape-setup.mjs", "bape-page.mjs", "bape-task.mjs", "catalog-receipt.mjs", "catalog-history.mjs", "catalog-archive.mjs",
+    "clearance-plan.mjs", "clearance-session.mjs", "clearance-runner.mjs", "clearance-journal.mjs", "clearance-task.mjs", "clearance-source.mjs", "clearance-source-reader.mjs",
 }
 # Keep historical and synthetic tests reproducible without shipping a second
 # activity runner or the old click-based export fixture.

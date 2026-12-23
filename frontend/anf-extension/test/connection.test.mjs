@@ -19,7 +19,7 @@ const version = manifest.version;
 const fixture = { resource_id: 'synthetic-resource', resource_generation: 1 };
 const error = { error: { code: 'DEVICE_BINDING_NOT_READY' } };
 
-function setup(skew = 0, gate, coupon, forgetSites, enableBape=false) {
+function setup(skew = 0, gate, coupon, forgetSites, enableBape=false, clearance, clearanceSource) {
   let clock = Date.parse('2026-01-01T00:00:00Z'), disk, execute;
   const calls = [], alarms = [], tabs = [], replies = [];
   const stamp = (seconds = 0) => new Date(clock + seconds * 1000).toISOString();
@@ -35,7 +35,7 @@ function setup(skew = 0, gate, coupon, forgetSites, enableBape=false) {
     return { url, headers: { get: key => key === 'X-Device-Time' ? stamp() : null }, status: next.status ?? 200, text: async () => JSON.stringify(next.value ?? next) };
   }
   function restart() {
-    execute = connection({ version, gate, coupon, enableBape, forgetSites, store, schedule: enabled => alarms.push(enabled),
+    execute = connection({ version, gate, coupon, clearance, clearanceSource, enableBape, forgetSites, store, schedule: enabled => alarms.push(enabled),
       openTab: async url => { tabs.push(url); }, now: () => clock + skew, request });
   }
   restart();
@@ -54,6 +54,82 @@ function setup(skew = 0, gate, coupon, forgetSites, enableBape=false) {
   return { calls, tabs, replies, alarms, run, store, restart, start, enrolled, status, pulse, grant, stamp,
     disk: () => disk, advance: seconds => { clock += seconds * 1000; } };
 }
+
+test('P3 session uses only the registered owner device and fixed Core route',async()=>{
+  const brand='e4df136a99874a164cf5910e8f8921c9', trigger={brand_id:brand,execution_id:'execution',task_id:'task',allow_claim:true};
+  let invoked=0;
+  const step=async ({identity,request,trigger:actual})=>{
+    invoked++;
+    assert.deepEqual(identity,{employee_id:'synthetic-owner',resource_id:'synthetic-resource',resource_generation:1});
+    assert.deepEqual(actual,trigger);
+    assert.deepEqual(await request('execution','claim',{idempotency_key:'original'}),{assignment:'fixture'});
+    await assert.rejects(request('other','claim',{idempotency_key:'other'}));
+    return {state:'completed',device_bearer:'must-not-leak'};
+  };
+  const f=setup(0,undefined,undefined,undefined,false,step);
+  await f.start();
+  assert.deepEqual(await f.run('clearance',trigger),{state:'unavailable'});
+  assert.equal(invoked,0);
+  await f.run('owner','synthetic-owner');
+  f.replies.push({assignment:'fixture'});
+  assert.deepEqual(await f.run('clearance',trigger),{state:'completed'});
+  const sent=f.calls.at(-1);
+  assert.equal(sent.url,root+resource+'/clearance-session');
+  assert.deepEqual(sent.body,{execution_id:'execution',action:'claim',body:{idempotency_key:'original'}});
+  assert.equal(sent.credentials,'omit');
+  assert.match(sent.headers.Authorization,/^Bearer opsd\./);
+  assert.deepEqual(await f.run('clearance',{...trigger,brand_id:'other'}),{state:'unavailable'});
+  assert.equal(invoked,1);
+});
+
+test('P3 in-flight work aborts immediately on employee change and cannot send a late Core request',async()=>{
+  const started=Promise.withResolvers();let callAfterAbort;
+  const step=async ({signal,request})=>{
+    started.resolve();
+    await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+    try {await request('execution','renew',{});} catch {callAfterAbort=true;}
+    return {state:'unknown'};
+  };
+  const f=setup(0,undefined,undefined,undefined,false,step);
+  await f.start();await f.run('owner','synthetic-owner');
+  const original=f.calls.length;
+  const pending=f.run('clearance',{brand_id:'e4df136a99874a164cf5910e8f8921c9',task_id:'task',execution_id:'execution',allow_claim:true});
+  await started.promise;
+  const change=f.run('owner','different-person');
+  assert.deepEqual(await pending,{state:'unknown'});
+  assert.equal((await change).state,'switched');
+  assert.equal(callAfterAbort,true);assert.equal(f.calls.length,original);
+});
+
+test('P3 recovery mode permits only the original read even if a caller attempts claim or report',async()=>{
+  const step=async ({request})=>{
+    await assert.rejects(request('execution','claim',{idempotency_key:'replay'}));
+    await assert.rejects(request('execution','report',{status:'RUNNING'}));
+    assert.deepEqual(await request('execution','read',{event_id:'original-event'}),{receipt:'fixture'});
+    return {state:'recovered'};
+  };
+  const f=setup(0,undefined,undefined,undefined,false,step);
+  await f.start();await f.run('owner','synthetic-owner');
+  const before=f.calls.length;f.replies.push({receipt:'fixture'});
+  assert.deepEqual(await f.run('clearance',{brand_id:'e4df136a99874a164cf5910e8f8921c9',
+    task_id:'task',execution_id:'execution',allow_claim:false}),{state:'recovered'});
+  assert.equal(f.calls.length,before+1);
+  assert.deepEqual(f.calls.at(-1).body,{execution_id:'execution',action:'read',body:{event_id:'original-event'}});
+});
+
+test('P3 source collection is bound to a fixed endpoint and its own action allowlist',async()=>{
+  const source=async ({request})=>{
+    await assert.rejects(request('delete'));
+    assert.deepEqual(await request('check'),{state:'RUNNING'});
+    return {state:'completed'};
+  };
+  const f=setup(0,undefined,undefined,undefined,false,undefined,source);
+  await f.start();await f.run('owner','synthetic-owner');f.replies.push({state:'RUNNING'});
+  const brand='e4df136a99874a164cf5910e8f8921c9';
+  assert.deepEqual(await f.run('clearance-source',{brand_id:brand,collection_id:'collection'}),{state:'completed'});
+  assert.equal(f.calls.at(-1).url,root+resource+'/clearance-source-collection');
+  assert.deepEqual(f.calls.at(-1).body,{brand_id:brand,collection_id:'collection',action:'check'});
+});
 
 test('device connection only requires the two original origins, alarms and packaged code', async () => {
   const load = file => readFile(new URL('../extension/' + file, import.meta.url), 'utf8');

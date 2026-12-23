@@ -35,7 +35,7 @@ class Waiting extends Error {}
 
 // Only the service worker receives credentials. Popup messages carry actions,
 // never URLs, request bodies, arbitrary headers or returned device identities.
-export function connection({ coupon, enableBape=false, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
+export function connection({ coupon, clearance, clearanceSource, enableBape=false, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
   gate = { readers: new Set(), changing: false } }) {
   let activeJob, access, last, employee, queue = Promise.resolve(), offset = 0;
   const ownerOf=record=>record?.binding?.employee_id ?? record?.approver;
@@ -86,11 +86,11 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     return local?'ready':unavailable('offline');
   }
 
-  async function send(path, body, bearer) {
+  async function send(path, body, bearer, limit=65536, signal) {
     const url = api + path;
     const response = await request(url, {
       method: body ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error',
-      referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
+      referrerPolicy: 'no-referrer', signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
       headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }),
         ...(bearer && { Authorization: 'Bearer ' + bearer }) },
       body: body ? JSON.stringify(body) : undefined
@@ -104,7 +104,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       throw new Denied();
     }
     const raw = await response.text();
-    valid(raw.length <= 65536);
+    valid(raw.length <= limit);
     const data = JSON.parse(raw);
     if (path === 'device-bindings/redeem' && response.status === 404 &&
         data?.error?.code === 'DEVICE_BINDING_NOT_READY') throw new Waiting();
@@ -196,6 +196,54 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       return view(last?.state==='connected' && (t<last.seen || t-last.seen>=60000 ||
         performance.now()-last.monotonic>=60000 || t+(record.offset??0)>=timestamp(record.binding.expires_at))
         ? 'active' : last?.state??'active');
+    }
+    // This path is callable only by the worker, never by an options page with
+    // an arbitrary URL or bearer. P3 Core re-authorizes the bound execution on
+    // each request; the caller receives only a bounded status, not credentials.
+    if(action==='clearance' || action==='clearance-source'){
+      const trigger=handle;
+      const isSource=action==='clearance-source', step=isSource?clearanceSource:clearance;
+      const validID=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+      if (!step || !record?.binding || record.mode!=='active' || record.switched || outdated() ||
+          !employee || employee!==record.binding.employee_id || record.job || record.bapeJob ||
+          gate.changing || gate.readers.size || stopping.has(record.handle) ||
+          !trigger || Object.keys(trigger).sort().join(',')!==(isSource?'brand_id,collection_id':'allow_claim,brand_id,execution_id,task_id') ||
+          !isSource && typeof trigger.allow_claim!=='boolean' ||
+          !(isSource?[trigger.brand_id,trigger.collection_id]:[trigger.brand_id,trigger.execution_id,trigger.task_id]).every(validID) ||
+          !['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(trigger.brand_id))
+        return {state:'unavailable'};
+      const binding=record.binding, controller=new AbortController();
+      activeJob={handle:record.handle,employee:binding.employee_id,controller,snapshot:()=>view('active')};
+      gate.changing=true;
+      const call=async(execution,operation,body)=>{
+        controller.signal.throwIfAborted();
+        valid(execution===trigger.execution_id && ['claim','renew','report','read'].includes(operation) &&
+          (trigger.allow_claim || operation==='read') &&
+          body && typeof body==='object' && !Array.isArray(body) && !hidden(record));
+        const bearer=await credential(binding);
+        controller.signal.throwIfAborted();
+        const result=await send('automation/resources/'+binding.resource_id+'/clearance-session',
+          {execution_id:execution,action:operation,body},bearer,2*1024*1024,controller.signal);
+        controller.signal.throwIfAborted();
+        valid(!hidden(record));
+        return result;
+      };
+      const sourceCall=async(operation,snapshot)=>{
+        controller.signal.throwIfAborted();
+        valid(['claim','check','complete'].includes(operation) && (operation==='complete' ?
+          snapshot && typeof snapshot==='object' && !Array.isArray(snapshot) : snapshot===undefined) && !hidden(record));
+        const bearer=await credential(binding);
+        controller.signal.throwIfAborted();
+        const result=await send('automation/resources/'+binding.resource_id+'/clearance-source-collection',
+          {brand_id:trigger.brand_id,collection_id:trigger.collection_id,action:operation,
+            ...(operation==='complete'?{snapshot}:{})},bearer,2*1024*1024+4096,controller.signal);
+        controller.signal.throwIfAborted();valid(!hidden(record));return result;
+      };
+      try {
+        const result=await step({trigger,identity:{employee_id:binding.employee_id,resource_id:binding.resource_id,
+          resource_generation:binding.resource_generation},request:isSource?sourceCall:call,signal:controller.signal,now:serverNow});
+        return {state:['unavailable','unknown','completed','recovered'].includes(result?.state)?result.state:'unknown'};
+      } finally {controller.abort();gate.changing=false;}
     }
     // A popup left open in another window cannot act on a replacement binding.
     if (!['view', 'tick'].includes(action) && handle !== record?.handle) return view(record?.mode ?? 'empty');
@@ -449,7 +497,9 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
   }
 
   return (action, handle) => {
+    if(action==='abort-active') { activeJob?.controller.abort(); return Promise.resolve({state:'stopped'}); }
     if (enableBape && action==='bape-setup') return bapeState(handle).catch(()=>'unknown');
+    if(['clearance','clearance-source'].includes(action) && activeJob) return Promise.resolve({state:'unavailable'});
     if(action==='owner'){
       valid(typeof handle==='string' && id.test(handle));
       const changed=employee && employee!==handle;

@@ -8,6 +8,10 @@ from http import HTTPStatus
 from typing import Callable
 
 from .auth import CoreEmployeeAuthorizer
+from .clearance_preview import APPLICATION, BRANDS, clearance_preview
+from .clearance_workbook import workbook_preview_input
+from .clearance_source import collection_preview_input
+from .clearance_task import isolated_task, isolated_bearer, task_mode
 from .price_preview import price_preview
 from .rapido_preview import rapido_preview
 from .sort_preview import sort_preview
@@ -24,6 +28,7 @@ RAPIDO_APP = "p3-rapido-promotion"
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 PREVIEWS = {
+    "anf-hco-clearance-previews": (BRANDS, APPLICATION, clearance_preview),
     "bape-price-previews": ({BAPE_BRAND}, PRICE_APP, price_preview),
     "anf-hco-sort-previews": ({ANF_BRAND, HCO_BRAND}, SORT_APP, sort_preview),
     "rapido-promotion-previews": ({RAPIDO_BRAND}, RAPIDO_APP, rapido_preview),
@@ -63,6 +68,9 @@ class PreparedPreview:
     application_id: str
     handler: Callable[[dict, str], dict]
     content_length: int
+    prepare_input: Callable | None = None
+    task_handler: Callable | None = None
+    prepare_collection: Callable | None = None
 
     def evaluate(self, raw: bytes | bytearray):
         if len(raw) != self.content_length:
@@ -71,12 +79,33 @@ class PreparedPreview:
             request = json.loads(raw.decode("utf-8"), object_pairs_hook=_json_object, parse_constant=_invalid_constant)
         except (ValueError, RecursionError) as exc:
             raise PreviewError("INVALID_JSON", status=400) from exc
+        if self.task_handler is not None:
+            return self.task_handler(request, self.build_preview)
+        return self.build_preview(request)
+
+    def build_preview(self, request):
+        collection = None
+        if self.prepare_collection is not None and isinstance(request, dict) and "source_collection_id" in request:
+            request, collection = self.prepare_collection(request)
+        from_file = self.prepare_input is not None and isinstance(request, dict) and "file" in request
+        if from_file:
+            file_reference = request["file"]
+            request = self.prepare_input(request)
         result = {
-            "brand_id": self.brand_id, "application_id": self.application_id, "source": "SUPPLIED_SNAPSHOT",
+            "brand_id": self.brand_id, "application_id": self.application_id,
+            "source": "CORE_FILE" if from_file else "CORE_COLLECTION" if collection else "SUPPLIED_SNAPSHOT",
             "writes_performed": 0, **self.handler(request, self.brand_id),
         }
         if "standard" in result:
             result["standard_sha256"] = sha256(_json_bytes(result["standard"])).hexdigest()
+        if from_file:
+            result["file"] = {key: file_reference[key] for key in ("file_id", "sha256")}
+        if collection:
+            result["collection"] = collection
+        if self.application_id == APPLICATION:
+            result["isolated_task_available"] = task_mode() == "isolated" and bool(isolated_bearer(self.brand_id))
+            if task_mode() == "execution" and isolated_bearer(self.brand_id):
+                result["execution_task_available"] = True
         result["preview_sha256"] = sha256(_json_bytes(result)).hexdigest()
         return result
 
@@ -91,16 +120,34 @@ def prepare_preview(environ, authorize):
     if not path.startswith(prefix):
         raise PreviewError("RESOURCE_NOT_FOUND", status=404)
     brand_id, _, route = path[len(prefix):].partition("/")
-    if route not in PREVIEWS or brand_id not in PREVIEWS[route][0]:
-        raise PreviewError("RESOURCE_NOT_FOUND", status=404)
-    _, application_id, handler = PREVIEWS[route]
+    isolated = route == "anf-hco-clearance-isolated-tasks"
+    if isolated:
+        if brand_id not in BRANDS or not isolated_bearer(brand_id):
+            raise PreviewError("RESOURCE_NOT_FOUND", status=404)
+        application_id, handler = APPLICATION, clearance_preview
+    else:
+        if route not in PREVIEWS or brand_id not in PREVIEWS[route][0]:
+            raise PreviewError("RESOURCE_NOT_FOUND", status=404)
+        _, application_id, handler = PREVIEWS[route]
     if method != "POST":
         raise PreviewError("METHOD_NOT_ALLOWED", status=405)
     if authorize is None:
         raise PreviewError("P3_AUTHORIZATION_UNAVAILABLE", status=503)
-    if not authorize(environ, brand_id, application_id):
+    employee = authorize(environ, brand_id, application_id)
+    if not employee:
         raise PreviewError("PERMISSION_DENIED", status=403)
-    return PreparedPreview(brand_id, application_id, handler, _content_length(environ))
+    prepare_input = None
+    prepare_collection = None
+    if handler is clearance_preview:
+        def prepare_input(payload):
+            return workbook_preview_input(payload, brand_id, environ, authorize)
+        def prepare_collection(payload):
+            return collection_preview_input(payload, brand_id, employee, environ, authorize)
+    task_handler = None
+    if isolated:
+        def task_handler(body, preview):
+            return isolated_task(body, preview, brand_id, employee, authorize)
+    return PreparedPreview(brand_id, application_id, handler, _content_length(environ), prepare_input, task_handler, prepare_collection)
 
 
 def preview_response(result):

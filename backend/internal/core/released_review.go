@@ -395,6 +395,9 @@ func (a *App) releasedReviewExecution(db *gorm.DB, ex Execution) bool {
 // Admission only narrows a request. Original handlers still authenticate the
 // actual employee, workload or resource and validate permissions and leases.
 func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
+	if a.admitClearanceRequest(r) {
+		return true
+	}
 	if (len(a.Config.ReleasedReviewScopes) == 0 || a.Config.validateReleasedReviews() != nil) &&
 		!a.hasRegisteredPilotScope() {
 		return false

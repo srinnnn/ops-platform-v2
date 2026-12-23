@@ -138,26 +138,28 @@ func httpMethod(method string) string {
 type record struct {
 	*HTTPDetail
 	*LoginDetail
-	Timestamp   string `json:"timestamp"`
-	Level       Level  `json:"level"`
-	ProjectName string `json:"project_name"`
-	Event       Event  `json:"event,omitempty"`
-	RequestID   string `json:"request_id,omitempty"`
-	Operation   string `json:"operation,omitempty"`
-	StorageKey  string `json:"storage_key,omitempty"`
-	ErrorCode   string `json:"error_code,omitempty"`
-	Failures    int    `json:"failure_count,omitempty"`
-	Recovered   int    `json:"recovered_count,omitempty"`
+	Timestamp    string `json:"timestamp"`
+	Level        Level  `json:"level"`
+	ProjectName  string `json:"project_name"`
+	Event        Event  `json:"event,omitempty"`
+	RequestID    string `json:"request_id,omitempty"`
+	Operation    string `json:"operation,omitempty"`
+	StorageKey   string `json:"storage_key,omitempty"`
+	ExecutionRef string `json:"execution_ref,omitempty"`
+	ErrorCode    string `json:"error_code,omitempty"`
+	Failures     int    `json:"failure_count,omitempty"`
+	Recovered    int    `json:"recovered_count,omitempty"`
 }
 
 // MaintenanceDetail is the closed field set allowed on a failed recovery or
 // cleanup record. It never carries driver text, paths or secret material.
 type MaintenanceDetail struct {
-	Operation  string
-	StorageKey string
-	ErrorCode  string
-	Failures   int
-	Recovered  int
+	Operation    string
+	StorageKey   string
+	ExecutionRef string
+	ErrorCode    string
+	Failures     int
+	Recovered    int
 }
 
 var (
@@ -170,6 +172,9 @@ func (d MaintenanceDetail) allowed() bool {
 		return false
 	}
 	if d.StorageKey != "" && !requestID.MatchString(d.StorageKey) {
+		return false
+	}
+	if d.ExecutionRef != "" && !requestID.MatchString(d.ExecutionRef) {
 		return false
 	}
 	if d.ErrorCode != "" && !errorCodeName.MatchString(d.ErrorCode) {
@@ -406,6 +411,7 @@ func (l *Logger) writeRecord(level Level, event Event, id string, detail Mainten
 	if withDetail && detail.allowed() {
 		r.Operation = detail.Operation
 		r.StorageKey = detail.StorageKey
+		r.ExecutionRef = detail.ExecutionRef
 		r.ErrorCode = detail.ErrorCode
 		r.Failures = detail.Failures
 		r.Recovered = detail.Recovered

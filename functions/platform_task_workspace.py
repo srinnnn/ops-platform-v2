@@ -47,7 +47,8 @@ def _envelope(row: dict, *, full: bool = True) -> dict:
 class TaskWorkspaceClient:
     def __init__(self, http: httpx.Client, module_id: str, application_id: str,
                  brand_id: str, bearer: Callable[[], str]):
-        if module_id not in ("P1", "P4") or not all(
+        allowed = module_id in ("P1", "P4") or (module_id == "P3" and application_id == "p3-anf-hco-clearance-config")
+        if not allowed or not all(
             isinstance(value, str) and _ID.fullmatch(value)
             for value in (application_id, brand_id)
         ):

@@ -17,6 +17,7 @@ import {platformTasksChanged} from '../api/platformTasks';
 import TaskNotificationFields, {type RecipientChoice, type RecipientDraft, TaskTiming} from './TaskNotificationFields';
 import './task-create-modal.css';
 import {isRapidoPromotion, rapidoBrand, type PromotionBuffer} from './rapidoPromotionApi';
+import ClearancePreview, {canPreviewClearance} from './ClearancePreview';
 
 const RapidoPromotion = lazy(() => import('./RapidoPromotion'));
 const RapidoPromotionReview = lazy(() => import('./RapidoPromotionReview'));
@@ -87,7 +88,10 @@ export function ApplicationWorkbench({brand, module, apps, overview=[],promotion
           ? {employee:platform,execute:app.actions.includes('execute')}:undefined;
         return <li key={app.application_id} className="dw-workbench-application">
         <strong>{app.name}</strong>
-        {isRapidoPromotion(brand,app) && (access || app.promotion_platform===undefined &&
+        {canPreviewClearance(brand,app)
+          ? <Link className="dw-button" to={taskCreationPath(brand,module,app.application_id)}
+            state={{returnSection:'workbench-p3',returnBrandId:brand}}>清仓配置预览</Link>
+          : isRapidoPromotion(brand,app) && (access || app.promotion_platform===undefined &&
           (legacyPromotion(app) || app.promotion_live===true && promotionStandard(brand,app)))
           ? <Suspense fallback={<p role="status">正在打开常规促销…</p>}>
               <RapidoPromotion key={[app.revision,promotionStandard(brand,app),app.promotion_simulation,app.promotion_live,access?.employee,access?.execute].join('/')}
@@ -237,6 +241,8 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const canExecute = Boolean(application?.active && application.actions.includes('view') && application.actions.includes('execute'));
   const canOpenLocalBiore = Boolean(LocalBioreReview && employee && directory &&
     brand === bioreBrand && module === 'P4' && appId === bioreApp && application?.actions.includes('file.upload'));
+  const clearancePreview = Boolean(application && canPreviewClearance(brand,application));
+  const checkEntry = canExecute || clearancePreview;
   const revision = application?.revision;
   const key = JSON.stringify([employee, brand, module, appId, revision, canExecute, isSuperadmin]);
   const accessSnapshot = directory?.accessSnapshot;
@@ -247,13 +253,14 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const draftRef=React.useMemo(()=>React.createRef<RecipientDraft>(),[approvalScope,notify]);
   const refreshingRecipients=reviewDraft && directory?.refreshing;
   const [ritualsAccess,setRitualsAccess]=useState<{scope:string;actions:string[]}>();
+  const [clearanceAccess,setClearanceAccess]=useState<{scope:string;application:Application}>();
   const [approvedReviewScope, setApprovedReviewScope] = useState<string>();
   const [access, setAccess] = useState<{key:string; snapshot?:object; response?:TaskEntry; error?:string;denied?:boolean} | null>(null);
   const [attempt, refresh] = useState(0);
-  const current = access?.key === key && access.snapshot === accessSnapshot && canExecute ? access : null;
+  const current = access?.key === key && access.snapshot === accessSnapshot && checkEntry ? access : null;
 
   useEffect(() => {
-    if (!brand || !module || !appId || !canExecute) return;
+    if (!brand || !module || !appId || !checkEntry) return;
     const controller = new AbortController();
     setAccess(null);
     const query = new URLSearchParams({brand_id:brand, application_id:appId});
@@ -265,16 +272,18 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
       setAccess({key, snapshot:accessSnapshot, response});
+      if (clearancePreview && application) setClearanceAccess({scope:approvalScope,application});
       setRitualsAccess(response.entry==='RITUALS_REVIEW'&&application?{scope:approvalScope,actions:application.actions}:undefined);
       setApprovedReviewScope(response.reason === 'AVAILABLE' ? approvalScope : undefined);
     }).catch(error => {
       if (controller.signal.aborted) return;
       const denied=error instanceof ApiError&&[401,403,404].includes(error.status);
+      if (denied) setClearanceAccess(undefined);
       if(denied||!(canOpenCollector||canOpenAnf||canOpenRituals))setApprovedReviewScope(undefined);
       setAccess({key,snapshot:accessSnapshot,denied,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
+  }, [brand, module, appId, checkEntry, clearancePreview, canOpenLocalBiore, canOpenValidation, canOpenCollector, canOpenAnf, canOpenRituals, key, attempt, accessSnapshot, approvalScope]);
 
   const collectorRechecking=approvedReviewScope===approvalScope&&!directory?.error&&
     Boolean(directory?.loading||(canOpenCollector&&canExecute&&(!current||current.error&&!current.denied)));
@@ -384,6 +393,23 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     return <>{!collectorEnabled&&(current?.error?<p role="alert">{current.error} <button type="button" className="dw-button" onClick={()=>{setAccess(null);refresh(value=>value+1);}}>重新核对</button></p>:<p role="status">正在核对应用执行资格…</p>)}<div hidden={!collectorEnabled} inert={!collectorEnabled}><button type="button" className="dw-button" onClick={()=>setCollectorPreparation(undefined)}>返回任务设置</button><Suspense fallback={<p role="status">正在打开复查准备…</p>}>
       {registeredReviewTool(brand,collectorAppId)==='bape'?<PilotReview key={approvalScope} brandId={brand} applicationId={collectorAppId} employeeId={employee} canCreate suspended={!collectorEnabled} flow={flow}/>:collectorShops.status==='ready'?<EnrolledReview key={approvalScope} shops={collectorShops.shops} employee={employee} actions={collectorApp.actions} suspended={!collectorEnabled} onDenied={collectorDenied} flow={flow}/>:collectorShops.status==='error'?<><p role="alert">店铺信息读取失败，请重试。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:collectorShops.status==='empty'?<><p role="status">此应用尚未登记可用店铺。</p><button type="button" className="dw-button" onClick={collectorShops.reload}>重新读取店铺</button></>:<p role="status">正在读取已登记店铺…</p>}
     </Suspense></div></>;
+  }
+  const clearanceEnabled=Boolean(application && clearancePreview && current?.response);
+  const clearanceRechecking=clearanceAccess?.scope===approvalScope && !directory?.error &&
+    Boolean(directory?.loading || (clearancePreview && (!current || (current.error && !current.denied))));
+  if (clearanceAccess?.scope===approvalScope && (clearanceEnabled || clearanceRechecking)) {
+    return <>
+      {!clearanceEnabled && (current?.error ? <p role="alert">{current.error} <button type="button" className="dw-button" onClick={()=>refresh(value=>value+1)}>重新核对</button></p>
+        : <p role="status">正在核对清仓配置授权，已填写的内容会保留。</p>)}
+      <div hidden={!clearanceEnabled} inert={!clearanceEnabled}>
+        <ClearancePreview key={approvalScope} brand={brand} app={application ?? clearanceAccess.application} employee={employee} suspended={!clearanceEnabled}/>
+      </div>
+    </>;
+  }
+  if (application && clearancePreview) {
+    if (current?.error) return <p role="alert">{current.error} <button type="button" className="dw-button"
+      onClick={()=>refresh(value=>value+1)}>重新核对</button></p>;
+    return <p role="status">正在核对清仓配置授权…</p>;
   }
   if (employee && anfPreparation && showAnf) {
     return <><div hidden={!anfReviewEnabled} inert={!anfReviewEnabled}>

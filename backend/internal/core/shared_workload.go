@@ -125,6 +125,9 @@ func (s SharedTaskScope) valid() bool {
 	switch s.ModuleID {
 	case "P1":
 		return s.Report != "" && len(s.Report) <= 200 && strings.TrimSpace(s.Report) == s.Report
+	case "P3":
+		return s.Report == "" && s.ApplicationID == clearanceWorkspaceApplication &&
+			(s.BrandID == anfToolkitBrand || s.BrandID == hcoToolkitBrand)
 	case "P4":
 		return s.Report == ""
 	default:
@@ -135,6 +138,9 @@ func (s SharedTaskScope) valid() bool {
 func (s SharedTaskScope) action() string {
 	if s.ModuleID == "P1" {
 		return "dictionary.read"
+	}
+	if s.ModuleID == "P3" {
+		return "execute"
 	}
 	return "file.upload"
 }
@@ -322,6 +328,13 @@ func (a *App) readSharedCredential(r *http.Request) (sharedCredential, error) {
 }
 
 func (a *App) authorizeSharedTask(db *gorm.DB, claim sharedCredential) error {
+	if claim.Scope.ModuleID == "P3" {
+		key := taskWorkspaceScopeKey{"P3", clearanceWorkspaceApplication, claim.Scope.BrandID}
+		grant, ok := a.taskWorkspaceGrants[key]
+		if !a.clearanceTaskEnabled() || !ok || grant.verifier == "" || grant.report != "" {
+			return fail("PERMISSION_DENIED", 403)
+		}
+	}
 	// Rituals supports an existing workspace-only PDF archive, independently
 	// of device enrollment. It still requires the exact workspace and binding.
 	if claim.Scope.ModuleID == "P4" && claim.Scope.ApplicationID == ritualsPriceAuditApp {
@@ -350,6 +363,12 @@ func (a *App) authorizeSharedTask(db *gorm.DB, claim sharedCredential) error {
 	}
 	if claim.ServiceID != c.ServiceID || employee != claim.EmployeeID || revision != claim.BindingRevision {
 		return fail("PERMISSION_DENIED", 403)
+	}
+	if claim.Scope.ModuleID == "P3" {
+		actor := Principal{Kind: "employee", EmployeeID: employee}
+		if _, err := a.clearanceTaskExecutionScope(db, actor, claim.Scope.BrandID, claim.Scope.TaskID); err != nil {
+			return err
+		}
 	}
 	return authorize(db, Principal{Kind: "employee", EmployeeID: employee},
 		claim.Scope.BrandID, claim.Scope.ModuleID, claim.Scope.ApplicationID, claim.Scope.action())

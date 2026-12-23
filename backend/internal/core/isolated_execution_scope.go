@@ -7,17 +7,20 @@ import "gorm.io/gorm"
 // AccountRef and resource ownership are part of the boundary, not just labels.
 type isolatedExecutionScope struct {
 	EmployeeID, BrandID, ApplicationID, SourceApplication, AccountRef, ResourceID string
+	TaskID                                                                        string
+	// ClearanceExecutionID pins the claim to the employee's confirmed task.
+	ClearanceExecutionID string
 }
 
 func (s *isolatedExecutionScope) valid() bool {
 	return s != nil && validID(s.EmployeeID) && validID(s.BrandID) && validID(s.ApplicationID) &&
-		validID(s.SourceApplication) && validID(s.AccountRef) && validID(s.ResourceID)
+		validID(s.SourceApplication) && validID(s.AccountRef) && validID(s.ResourceID) && (s.TaskID == "" || validID(s.TaskID))
 }
 
 func (s *isolatedExecutionScope) matches(ex Execution) bool {
 	return s.valid() && ex.EmployeeID == s.EmployeeID && ex.BrandID == s.BrandID &&
 		ex.SourceApplication == s.SourceApplication && ex.AccountRef == s.AccountRef &&
-		mapString(ex.Envelope, "application_id") == s.ApplicationID
+		mapString(ex.Envelope, "application_id") == s.ApplicationID && (s.TaskID == "" || mapString(ex.Envelope, "task_id") == s.TaskID)
 }
 
 func (s *isolatedExecutionScope) executions(q *gorm.DB) *gorm.DB {
@@ -30,11 +33,23 @@ func (s *isolatedExecutionScope) executions(q *gorm.DB) *gorm.DB {
 		s.EmployeeID, s.BrandID, s.SourceApplication, s.AccountRef)
 	switch q.Dialector.Name() {
 	case "postgres":
-		return q.Where("CAST(envelope AS jsonb)->>'application_id' = ?", s.ApplicationID)
+		q = q.Where("CAST(envelope AS jsonb)->>'application_id' = ?", s.ApplicationID)
+		if s.TaskID != "" {
+			q = q.Where("CAST(envelope AS jsonb)->>'task_id' = ?", s.TaskID)
+		}
+		return q
 	case "mysql":
-		return q.Where("JSON_UNQUOTE(JSON_EXTRACT(envelope, '$.application_id')) = ?", s.ApplicationID)
+		q = q.Where("JSON_UNQUOTE(JSON_EXTRACT(envelope, '$.application_id')) = ?", s.ApplicationID)
+		if s.TaskID != "" {
+			q = q.Where("JSON_UNQUOTE(JSON_EXTRACT(envelope, '$.task_id')) = ?", s.TaskID)
+		}
+		return q
 	case "sqlite":
-		return q.Where("json_extract(envelope, '$.application_id') = ?", s.ApplicationID)
+		q = q.Where("json_extract(envelope, '$.application_id') = ?", s.ApplicationID)
+		if s.TaskID != "" {
+			q = q.Where("json_extract(envelope, '$.task_id') = ?", s.TaskID)
+		}
+		return q
 	default:
 		q.AddError(fail("DEPENDENCY_UNAVAILABLE", 503))
 		return q

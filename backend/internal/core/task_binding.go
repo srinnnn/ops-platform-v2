@@ -83,7 +83,11 @@ func (t *persistedTaskTrust) resolve(tx *gorm.DB, service string, scope SharedTa
 	return row.EmployeeID, digest([]any{row.ID, row.Revision, t.fingerprint, t.configVersion}), nil
 }
 func (b serviceTaskBinding) matchesExecution(ex Execution) bool {
-	return b.EmployeeID == ex.EmployeeID && b.BrandID == ex.BrandID && b.ApplicationID == mapString(ex.Envelope, "application_id") && b.TaskID == mapString(ex.Envelope, "task_id") && b.ModuleID == "P4" && ex.SourceApplication == "ops-p4-review"
+	if b.EmployeeID != ex.EmployeeID || b.BrandID != ex.BrandID || b.ApplicationID != mapString(ex.Envelope, "application_id") || b.TaskID != mapString(ex.Envelope, "task_id") {
+		return false
+	}
+	return b.ModuleID == "P4" && ex.SourceApplication == "ops-p4-review" ||
+		b.ModuleID == "P3" && b.ApplicationID == clearanceWorkspaceApplication && (b.BrandID == anfToolkitBrand || b.BrandID == hcoToolkitBrand) && ex.SourceApplication == "ops-p3-config"
 }
 func bindingView(row serviceTaskBinding) map[string]any {
 	state := "PENDING"
@@ -131,6 +135,14 @@ func (a *App) taskIntent(w http.ResponseWriter, r *http.Request) {
 		if e := authorize(tx, actor, in.BrandID, in.ModuleID, in.ApplicationID, in.action()); e != nil {
 			return e
 		}
+		if in.ModuleID == "P3" {
+			if !a.clearanceTaskEnabled() {
+				return fail("RESOURCE_NOT_FOUND", 404)
+			}
+			if _, err := a.clearanceTaskExecutionScope(tx, actor, in.BrandID, in.TaskID); err != nil {
+				return err
+			}
+		}
 		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 		if created.Error != nil {
 			return created.Error
@@ -175,6 +187,26 @@ func (a *App) bindTask(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	}
 	if err := authorize(tx, p, scope.BrandID, scope.ModuleID, scope.ApplicationID, scope.action()); err != nil {
 		return nil, err
+	}
+	if scope.ModuleID == "P3" {
+		if !a.clearanceTaskEnabled() {
+			return nil, fail("RESOURCE_NOT_FOUND", 404)
+		}
+		if a.clearanceSessionEnabled() {
+			login, err := readLoginSessionDB(tx, r)
+			if err != nil {
+				return nil, err
+			}
+			if login.EmployeeID != p.EmployeeID {
+				return nil, fail("PERMISSION_DENIED", 403)
+			}
+			if err := a.checkCSRF(r, login); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := a.clearanceTaskExecutionScope(tx, p, scope.BrandID, scope.TaskID); err != nil {
+			return nil, err
+		}
 	}
 	var row serviceTaskBinding
 	if err := lock(tx).First(&row, "id = ?", bindingID(a.Config.SharedWorkload.ServiceID, scope.TaskID)).Error; err != nil {

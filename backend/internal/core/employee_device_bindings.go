@@ -35,7 +35,7 @@ func employeeDeviceRequestAllowed(r *http.Request) bool {
 	if strings.Join(parts[:6], "/") != "/api/core/v1/automation/resources" || !validID(parts[6]) {
 		return false
 	}
-	return (r.Method == http.MethodGet && len(parts) == 7) || (r.Method == http.MethodPost && len(parts) == 8 && (parts[7] == "heartbeats" || parts[7] == "review-starts" || parts[7] == "device-revocation"))
+	return (r.Method == http.MethodGet && len(parts) == 7) || (r.Method == http.MethodPost && len(parts) == 8 && (parts[7] == "heartbeats" || parts[7] == "review-starts" || parts[7] == "device-revocation" || parts[7] == "clearance-session" || parts[7] == "clearance-source-collection"))
 }
 
 // This identity can only observe its own resource, send heartbeats, and poll
@@ -387,7 +387,7 @@ func (a *App) employeeDevicePrincipal(tx *gorm.DB, r *http.Request, pattern, bea
 	if !a.Config.EmployeeDeviceBindings {
 		return Principal{}, fail("UNAUTHENTICATED", 401)
 	}
-	if pattern != chromeDeviceRevocation && pattern != reviewStartPollPattern && pattern != "GET /api/core/v1/automation/resources/{resource_id}" && pattern != "POST /api/core/v1/automation/resources/{resource_id}/heartbeats" {
+	if pattern != chromeDeviceRevocation && pattern != clearanceSessionPattern && pattern != clearanceSourceDevicePattern && pattern != reviewStartPollPattern && pattern != "GET /api/core/v1/automation/resources/{resource_id}" && pattern != "POST /api/core/v1/automation/resources/{resource_id}/heartbeats" {
 		return Principal{}, fail("UNAUTHENTICATED", 401)
 	}
 	token := strings.TrimPrefix(bearer, employeeDeviceBearerPrefix)

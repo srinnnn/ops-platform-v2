@@ -190,3 +190,35 @@ BAPE 和 ANF/HCO 分别参考 BAPE V24 的 `bape_launch/prices.py` 和 ANF 本�
 RAPIDO 手工预览接口仅按常规促销规则生成草稿，不读取商家实况。共用 Functions 入口默认关闭。获准环境需按 [P3 运行说明](../README.md) 启用预览并配置同源转发，核对 Core 许可查询可达、应用已登记、品牌已开通及员工拥有对应 P3 应用的 `view`。P4 复查权限不能代替该授权。本地合成测试不代表目标环境已开通。
 
 三个预览接口均仅处理本次请求，不落库、不创建后端任务或文件、不写商家后台。正式版本保存和跨域复查仍需另行接入并验收。
+
+## AFHCO 清仓配置隔离候选
+
+状态为开发候选，业务计算移植自 AFHCO M48 标签 `v2026.12.17-m48` 的规则。应用标识为 `p3-anf-hco-clearance-config`，品牌限 ANF 与 HCO。提供 `POST /api/p3/v1/brands/{brand_id}/anf-hco-clearance-previews`，同源会话经 Core 核验品牌、P3、应用和查看权限。默认仍由 P3 总开关控制。
+
+`mode` 支持 `new`、`rebuild`、`merge`，`gender` 为「男」或「女」，`category_date` 为 ISO 日期。前两种模式使用 `file: {file_id, authorization_id, sha256}` 和 `observed_at`，可附商品编码数组 `supplements`、`exclusions`。文件必须由 Core 同一品牌、模块和应用上传并经本人授权下载，P3 校验元数据、大小及摘要。也可提供本次合成的 `snapshot: {brand_id, observed_at, products}` 供隔离验证。合并使用 `snapshot: {brand_id, observed_at, categories}`，每个来源有 `id`、`name`、`count`、`codes`、`status: VALID` 和 `sync_status: SYNCED`，调用方负责取得来源数据并声明观察时间。该快照并不证明 Pioneer 当前状态。
+
+预览返回目标分类、商品批次、成员数量及摘要，补剔差异或合并来源，`writes_performed: 0`。按本文件前述规则计算 `preview_sha256`，文件模式包含原件标识和摘要，不包含下载授权。原件上限 20 MiB，JSON 上限 2 MiB。Core 的实际上传上限及 Portal 代理限制独立生效，当前示例配置分别为 10 MiB 和 11m，原尺寸约 13.36 MiB 的文件不能直接通过默认配置。仅在隔离试验的网关与 Core 设置所需容量，须用同一条调用链验证。
+
+可选 `POST /api/p3/v1/brands/{brand_id}/anf-hco-clearance-isolated-tasks` 仅为隔离替身，缺省关闭。Functions 需显式设置 `OPS_P3_CLEARANCE_ISOLATED_TASKS=1` 和品牌专属工作区凭据，Core 需独立配置同范围工作区且采用合成身份。操作 `freeze` 需 `task_id`、预览请求和 `preview_sha256`，服务重新计算后冻结。 `read` 需任务编号，`simulate` 与 `rollback` 需摘要和 `expected_revision`。Core 按员工执行权限检查写入，Functions 按本人读取并验证回执及版本。回滚操作为合成状态流转，使用同一执行权限，Pioneer 写入次数恒为零。当前工作区保存最近版本，不构成完整操作审计、员工机租约或真实执行的证据。
+
+新冻结的隔离任务在合成记录和摘要中保留 `mode`、`gender`、完整 `category_date`、员工及规则版本；预览的 `rule_version` 与包含年份的 `category_date` 参与预览摘要，冻结重新计算预览并核验当前规则版本。规则版本是维护的规则标识，不是构建或代码哈希。文件预览保留文件标识及摘要，不保留下载授权；合并预览保留来源分类及成员摘要。历史隔离记录缺少新字段时仍可读回，但不能据此推定具备派发资格；当前尚无员工机派发。这些字段不构成设备、店铺或执行授权。
+
+隔离模式的冻结可选传入 `execution_scope: {shop_id, resource_id, resource_generation}`，与预览摘要、员工及精确批次一同保存；同一任务编号再次冻结时，若店铺、设备或设备代次不同则拒绝。缺少范围的旧任务仍可读。冻结范围本身只是请求声明，不能用作授权或可执行证明；执行模式须经过下文所述的 Core 权限、设备、绑定和租约校验。
+
+已冻结且含完整范围的任务可以调用 `prepare`，传入原 `task_id`、`preview_sha256` 和 `expected_revision: 1`。P3 使用单独配置的 `OPS_P3_CLEARANCE_INTENT_BEARER` 向固定 Core 上游登记意图。Core 重新校验员工、品牌、P3 执行权限、设备和冻结范围。返回 `PENDING` 或 `ACTIVE` 表示任务意图或绑定状态。登记结果未知时保留原任务编号，先读回状态。
+
+请求结果未知时按原任务编号读回，不自动重放。页面按员工与品牌在浏览器本地存储记录编号，操作使用浏览器跨标签锁；历史会话记录仍可读回。刷新后可读回状态并继续模拟或模拟回滚；任务不存在或无权读取时保留编号并阻止新建。上传结果未知时保留操作编号，已启用上传回执的环境可核验同范围回执和原表元数据，确认回执后继续预览；无法核验时保持待处理。浏览器授权过期时冻结前重新申请文件下载授权。旧工具历史任务迁移、可信店铺读取和真实环境联调尚未完成；下述执行入口默认关闭。
+
+执行配置默认关闭。配置 Core 的 `clearance_execution_enabled`、员工设备绑定及对应品牌工作区后，P3 可设置 `OPS_P3_CLEARANCE_EXECUTION=1` 和现有工作区及任务意图凭据。P3 的执行配置和隔离模拟配置互斥。执行模式沿用现有任务路由，冻结记录标记 `synthetic: false`，且必须指定本人设备及目标店铺。本期新增、重建还要求经 Core 授权下载的原表引用。合并预览以采集编号读取 Core 中本人完成的来源记录；冻结时重读并核对摘要及原设备范围，执行方仍须在 M48 写入前核对实时来源。
+
+开发中的 Core 只读来源采集接口：本人以 `{brand_id, shop_id, resource_id, resource_generation, gender, category_date}` 调用 `POST /api/core/v1/me/clearance-source-collections`，Core 按清仓 P3 查看权限和本人有效设备校验并返回限时采集编号。本人可用 `GET /api/core/v1/me/clearance-source-collections/{collection_id}?brand_id=...` 读回；员工机在清仓开关启用时可输入品牌和采集编号，设备以 `{brand_id, collection_id, action}` 调用其 `clearance-source-collection`，依次使用 `claim`、`check`、`complete`，完成时附 `snapshot`。每次设备操作重验权限、设备和期限；相同完成内容可重试，冲突内容拒绝。Portal 创建和读回采集，P3 在预览与冻结时重新读取 Core 记录；正式员工机任务拒绝手工快照和设备范围不一致。该接口默认随清仓执行开关关闭，不创建写入执行或证明真实店铺身份；真实环境仍需联调。
+
+`POST /api/core/v1/me/clearance-tasks/{task_id}/execution` 以 `{brand_id}` 提交已确认的任务，要求本人登录、CSRF 和有效绑定。Core 复核冻结范围后创建 `QUEUED` 执行。同一任务返回同一执行编号。员工通过现有绑定查询读回 `execution` 及状态。提交结果不明时先核对原任务。
+
+员工机使用本人设备凭据请求 `POST /api/core/v1/automation/resources/{resource_id}/clearance-session`，传入 `{execution_id, action, body}`。Core 根据原设备、冻结范围及本人绑定重建独立执行资源。领取使用 `action: claim` 及 `body.idempotency_key`，返回执行信封、执行资源、租约和原冻结计划。续租和中间事件分别使用 `renew`、`report`，`body` 沿用 Core 租约及事件协议。完成事件使用 `body: {event, clearance_result}`，结果含原任务、分类、成员摘要、预览摘要、数量、批次数、人工确认口径与桥接停止记录。Core 核对冻结范围、当前租约和回执，在同一事务落账并释放原执行的账户锁。过期租约进入待核对状态。
+
+完成事件发送前，员工机持久记录原事件编号及待核对结果；若完成响应丢失，再次使用同一执行编号时以 `action: read`、`body: {event_id}` 只读已提交的原事件。Core 仍校验原设备、本人任务绑定及 P3 执行权限，只有执行已完成且关闭回执已接收时返回原事件回执。员工机核对执行、任务、分类、事件和完整结果一致后才补记本机回执，整个读回不重放业务写入；事件尚未提交、权限或设备失效、证据不一致及旧日志缺失事件编号时继续待核对，不自动重试执行。
+
+员工机可通过 `OPS_AGENT_CLEARANCE_ENABLED=1` 显示领取入口，使用工作台的原执行编号。员工机打开本地连接页并等待已授权的清仓扩展连接，等待期间继续核验租约，未连接或租约不可用时停止。扩展读取当前店铺显示及标签页；显示名称和 P4 店铺编号映射不能证明 Pioneer 店铺身份。可信店铺读回尚未接入，当前真实桥接一律停止，隔离测试使用店铺身份替身。真实页面兼容、原任务归属回滚及安装包现场联调仍待验收。
+
+原任务绑定读回的执行或回滚对象可能含 `lease_expired: true`：表示读取时发现租约已过期，界面须提示结果待核对，不得重新提交。该字段不改变持久化的 `dispatch_state`，也不释放账户锁；协调处理仍由 Core 既有机制负责，持久状态可能随后变为 `OUTCOME_UNKNOWN`。

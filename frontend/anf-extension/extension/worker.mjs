@@ -1,6 +1,8 @@
 import { activityGate as gate } from './background.js';
 import { bapeSetup } from './bape-setup.mjs';
 import { connection } from './connection.mjs';
+import { clearanceTask } from './clearance-task.mjs';
+import { clearanceSource } from './clearance-source.mjs';
 import { couponStep } from './coupon-task.mjs';
 import { promotionReader } from './rapido-promotion.mjs';
 import { vault } from './vault.mjs';
@@ -21,6 +23,10 @@ chrome.runtime.onConnect.addListener(port => port.disconnect());
 chrome.runtime.onMessage.addListener(promotionReader(chrome,gate));
 const run = connection({
   gate, enableBape:true, coupon: params => couponStep({...params,browser:chrome,enableBape:true}),
+  // No production Pioneer adapter is provided until current-shop identity and
+  // page execution are verified. This path therefore fails before claiming.
+  clearance: clearanceTask(),
+  clearanceSource: clearanceSource(),
   async forgetSites(){
     const optional=chrome.runtime.getManifest().optional_host_permissions;
     const {origins}=await chrome.permissions.getAll();
@@ -35,6 +41,9 @@ const run = connection({
 // A portal identity signal is only a stop condition. No page can invoke
 // connection controls or receive device details through this channel.
 gate.confirmOwner=employee=>run('owner',employee);
+gate.clearance=trigger=>run('clearance',trigger);
+gate.clearanceSource=trigger=>run('clearance-source',trigger);
+gate.abortDevice=()=>run('abort-active');
 gate.bapeSetup=(sender,requestId)=>bapeSetup(chrome,sender,info=>run('bape-setup',{...info,requestId}));
 gate.notify=()=>chrome.runtime.sendMessage?.({kind:'workstation-device-changed'}).catch(()=>{});
 async function update(action,handle){

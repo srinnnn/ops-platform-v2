@@ -529,6 +529,10 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 	if scope != nil && (!scope.valid() || p.Kind != "resource" || p.ResourceID != scope.ResourceID || r.PathValue("resource_id") != scope.ResourceID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
+	clearance := scope != nil && scope.ApplicationID == clearanceWorkspaceApplication
+	if clearance && (!a.clearanceSessionEnabled() || !validID(scope.ClearanceExecutionID) || scope.TaskID == "") {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
 	var b armClaim
 	if e := decode(r, &b); e != nil {
 		return nil, e
@@ -553,6 +557,9 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 	}
 	err := activeQuery.First(&active).Error
 	if err == nil {
+		if clearance && active.ID != scope.ClearanceExecutionID {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
 		if res.Kind == "EMPLOYEE_AGENT" && res.EmployeeID != active.EmployeeID {
 			return nil, fail("PERMISSION_DENIED", 403)
 		}
@@ -579,9 +586,12 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 			return nil, fail("LEASE_CONFLICT", 409)
 		}
 		var candidates []Execution
-		q := lock(tx).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("state = ? AND kind = ? AND expires_at > ?", "QUEUED", res.Kind, now()).Order("created_at, id").Limit(100)
+		q := tx.Model(&Execution{}).Where("state = ? AND kind = ? AND expires_at > ?", "QUEUED", res.Kind, now())
 		if scope != nil {
 			q = scope.executions(q)
+		}
+		if clearance {
+			q = q.Where("id = ?", scope.ClearanceExecutionID)
 		}
 		if p.ReviewExecutionID != "" {
 			q = q.Where("id = ?", p.ReviewExecutionID)
@@ -593,8 +603,32 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 			bound := tx.Model(&serviceTaskBinding{}).Select("execution_id").Where("service_id = ? AND employee_id = ? AND module_id = ? AND revoked = ? AND expires_at > ?", a.Config.SharedWorkload.ServiceID, res.EmployeeID, "P4", false, now())
 			q = q.Where("source_application = ? AND id IN (?)", "ops-p4-review", bound)
 		}
-		if e := q.Find(&candidates).Error; e != nil {
-			return nil, e
+		// Filter before locking and limiting, so old clearance tasks cannot
+		// starve other work or cause an unbounded number of row locks.
+		if !clearance && tx.Dialector.Name() == "postgres" && scope == nil {
+			var err error
+			candidates, err = postgresSharedQueueCandidates(q)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			// A scoped query already matches its exact application in
+			// scope.executions; only the unscoped queue needs exclusion.
+			if scope == nil {
+				switch tx.Dialector.Name() {
+				case "sqlite":
+					q = q.Where("CASE WHEN json_valid(envelope) THEN COALESCE(json_extract(envelope, '$.application_id'), '') <> ? ELSE 0 END", clearanceWorkspaceApplication)
+				case "mysql":
+					q = q.Where("CASE WHEN JSON_VALID(envelope) THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(envelope, '$.application_id')), '') <> ? ELSE 0 END", clearanceWorkspaceApplication)
+				case "postgres":
+					q = q.Where("COALESCE(CAST(envelope AS jsonb)->>'application_id', '') <> ?", clearanceWorkspaceApplication)
+				default:
+					return nil, fail("DEPENDENCY_UNAVAILABLE", 503)
+				}
+			}
+			if e := lock(q).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Order("created_at, id").Limit(100).Find(&candidates).Error; e != nil {
+				return nil, e
+			}
 		}
 		var eligible []Execution
 		accounts := map[string]AccountLock{}
@@ -617,6 +651,11 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 				}
 			}
 			app := mapString(ex.Envelope, "application_id")
+			// Legacy queued clearance envelopes predate the binding checks.
+			// Keep them readable but never hand them to a resource.
+			if app == clearanceWorkspaceApplication && !clearance {
+				continue
+			}
 			if ex.SourceApplication == "ops-p4-review" && a.portableReviewScope(ex.BrandID, app) && p.ReviewExecutionID == "" {
 				continue
 			}
@@ -716,6 +755,9 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 		return nil, err
 	}
 	if scope != nil && !scope.matches(current) {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if clearance && current.ID != scope.ClearanceExecutionID {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if res.State != "BUSY" || current.ResourceID != res.ID || current.ClosureState != "" ||
@@ -1219,6 +1261,10 @@ func (a *App) submitExecution(tx *gorm.DB, r *http.Request, p Principal, myRevie
 }
 func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, request map[string]any, state, operation string) (any, error) {
 	body := dispatchEnvelope(request)
+	// Clearance requires the task-specific device and shop binding.
+	if mapString(body, "application_id") == clearanceWorkspaceApplication {
+		return nil, fail("CLEARANCE_DISPATCH_NOT_READY", 403)
+	}
 	raw, withSetup := request["browser_setup"]
 	if withSetup && (!myReview || p.Kind != "employee" || mapString(body, "task_type") != browserReviewType ||
 		!anfActivityScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {

@@ -10,7 +10,7 @@ const origin = 'https://rscsiyu-sit.baozun.com';
 const job = {type:'OPS_ANF_JOB_V2', requestId:'b'.repeat(32), brand:'ANF', activityId:'P1',
   preparation_id:'draft-1', preview_sha256:'a'.repeat(64)};
 const rpc = {kind:'rpc', op:'claim', brand:'HCO', body:{activity_id:'P2'}};
-function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
+function create({site=origin, child=false, accept=async()=>({ok:true}), locationState={}, fetcher, runtimeReply}={}) {
   const sent=[], posted=[], replies=[], handlers={}, intervals=new Map(), timers=new Map(), checks=[];
   let listener, counter=0;
   const window = {
@@ -23,19 +23,51 @@ function create({site=origin, child=false, accept=async()=>({ok:true})}={}) {
     sendMessage:async m=>{
       sent.push(structuredClone(m));
       if (m.kind==='start') return accept();
+      if (runtimeReply) return runtimeReply(m);
     }
   };
   const schedule = entries => (fn,delay)=>{
     entries.set(++counter,{fn,delay});
     return counter;
   };
-  runInNewContext(source,{window, Event, location:{origin:site}, chrome:{runtime}, crypto:webcrypto,
+  runInNewContext(source,{window, Event, location:{origin:site,...locationState}, chrome:{runtime}, crypto:webcrypto,
+    URLSearchParams, AbortSignal, fetch:fetcher,
     setInterval:schedule(intervals), clearInterval:id=>intervals.delete(id),
     setTimeout:schedule(timers), clearTimeout:id=>timers.delete(id)});
   return {sent,posted,replies,handlers,intervals,timers,checks,
     deliver:(data,extra)=>handlers.message({origin,source:window,data,...extra}),
     receive:(message,extra)=>listener(message,{id:runtime.id,...extra},reply=>replies.push(structuredClone(reply)))};
 }
+
+test('P3 bridge checks live Core owner and original task before sending only identifiers',async()=>{
+  const brand='e4df136a99874a164cf5910e8f8921c9', requestId='1'.repeat(32), requests=[];
+  const locationState={pathname:'/workspace/create',search:'?brand_id='+brand,href:origin+'/workspace/create?brand_id='+brand};
+  const fetcher=async url=>{
+    requests.push(url);
+    return {status:200,json:async()=>url.endsWith('/me') ? {status:'ACTIVE',employee_id:'employee'} :
+      {task_id:'task',state:'ACTIVE',execution:{task_id:'task',execution_id:'execution',source_application:'ops-p3-config',dispatch_state:'QUEUED'}}};
+  };
+  const x=create({locationState,fetcher,runtimeReply:async m=>m.kind==='desk-owner'?{ok:true}:{state:'unavailable'}});
+  await x.deliver({type:'OPS_CLEARANCE_START_V1',requestId,brand_id:brand,task_id:'task',execution_id:'execution'});
+  assert.deepEqual(requests,[origin+'/api/core/v1/me',origin+'/api/core/v1/me/clearance-tasks/task/binding?brand_id='+brand]);
+  assert.deepEqual(x.sent.slice(1),[{kind:'desk-owner',employee_id:'employee'},
+    {kind:'clearance-start',brand_id:brand,task_id:'task',execution_id:'execution',allow_claim:true}]);
+  assert.deepEqual(x.posted.at(-1),{target:origin,data:{type:'OPS_CLEARANCE_RESULT_V1',requestId,state:'unavailable'}});
+  await x.deliver({type:'OPS_CLEARANCE_START_V1',requestId,brand_id:brand,task_id:'task',execution_id:'execution',extra:true});
+  assert.equal(requests.length,2);
+});
+
+test('source collection checks original Core scope before requesting plugin read',async()=>{
+  const brand='e4df136a99874a164cf5910e8f8921c9',requestId='2'.repeat(32);
+  const locationState={pathname:'/workspace/create',search:'?brand_id='+brand,href:origin+'/workspace/create?brand_id='+brand};
+  const fetcher=async url=>({status:200,json:async()=>url.endsWith('/me')?{status:'ACTIVE',employee_id:'employee'}:
+    {collection_id:'collection',employee_id:'employee',brand_id:brand,shop_id:'ANF0S01',state:'READY',expires_at:'2040-01-01T00:00:00Z'}});
+  const x=create({locationState,fetcher,runtimeReply:async m=>m.kind==='desk-owner'?{ok:true}:{state:'unavailable'}});
+  await x.deliver({type:'OPS_CLEARANCE_SOURCE_V1',requestId,brand_id:brand,collection_id:'collection'});
+  assert.deepEqual(x.sent.slice(1),[{kind:'desk-owner',employee_id:'employee'},
+    {kind:'clearance-source',brand_id:brand,collection_id:'collection'}]);
+  assert.deepEqual(x.posted.at(-1),{target:origin,data:{type:'OPS_CLEARANCE_SOURCE_RESULT_V1',requestId,state:'unavailable'}});
+});
 
 test('仅顶层 SIT 工作台登记，单次心跳，隐藏停发，恢复重新登记',()=>{
   for(const config of [{child:true},{site:origin+'.invalid'}]) {

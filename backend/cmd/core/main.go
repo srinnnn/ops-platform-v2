@@ -754,6 +754,30 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			}
 		}()
 	}
+	// Continue fencing previously claimed P3 executions even when new
+	// clearance execution is disabled. The reconciler itself checks scope.
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		cursor := core.ClearanceLeaseCursor{}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				scan, cancelScan := context.WithTimeout(ctx, 30*time.Second)
+				next, failures, err := a.ReconcileClearanceLeasesPage(scan, cursor)
+				cancelScan()
+				cursor = next
+				for _, failure := range failures {
+					logs.emitMaintenance(logging.MaintenanceDetail{Operation: "clearance.lease.expiry", ExecutionRef: failure.ExecutionRef, ErrorCode: failure.Code, Failures: 1})
+				}
+				if err != nil && ctx.Err() == nil {
+					logs.emitMaintenance(logging.MaintenanceDetail{Operation: "clearance.lease.expiry", ErrorCode: "CLEARANCE_EXPIRY_SCAN_FAILED", Failures: 1})
+				}
+			}
+		}
+	}()
 	if err := a.StartRuntimeObservation(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "RUNTIME_OBSERVATION_START_FAILED")
 	} else {

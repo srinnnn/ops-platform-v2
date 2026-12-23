@@ -55,7 +55,7 @@ func (a *App) chromeReviewStatus(tx *gorm.DB, p Principal, fields map[string]any
 	if ex.EmployeeID != g.EmployeeID || ex.BrandID != g.BrandID || mapString(ex.Envelope, "application_id") != g.ApplicationID || mapString(ex.Envelope, "task_id") != task ||
 		!reviewDispatchEnvelope(ex.Envelope) || mapString(ex.Envelope, "task_type") != "review" || mapString(ex.Envelope, "target_account_ref") != ex.AccountRef ||
 		ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || ex.ResourceID != g.ResourceID || ex.AccountRef != digest([]string{g.BrandID, shop}) ||
-		ex.ClosureState != "RECEIVED" || ex.RecoveryRef != "" || ex.EventRevision < 1 || ex.Fence < 1 || !validID(ex.LeaseID) ||
+		ex.ClosureState != "RECEIVED" || ex.EventRevision < 1 || ex.Fence < 1 || !validID(ex.LeaseID) ||
 		ex.LeaseExpiresAt == nil || ex.LeaseExpiresAt.IsZero() || ex.LeaseExpiresAt.After(now()) {
 		return nil, conflict
 	}
@@ -100,6 +100,13 @@ func (a *App) chromeReviewStatus(tx *gorm.DB, p Principal, fields map[string]any
 	if !binding.matchesExecution(ex) || binding.ExecutionID != execution || binding.ServiceID != service || binding.Report != "" || binding.Revoked || binding.Revision < 1 || binding.ExpiresAt == nil {
 		return nil, conflict
 	}
+	if ex.RecoveryRef != "" {
+		if !failed || ex.ErrorCode != "BAPE_NO_EXPORT" || res.State != "OFFLINE" || account.Fence != ex.Fence ||
+			!a.verifyExpiredBapeRelease(tx, ex, res, binding) {
+			return nil, conflict
+		}
+		return chromeReleaseStatus(g, device, ex), nil
+	}
 	var row IdempotencyRecord
 	if err := authorizationLookup(tx.Take(&row, "key_hash = ?", a.registeredClosureKey(ex, res)).Error, "REVIEW_SESSION_APPROVAL_CONFLICT", 409); err != nil {
 		return nil, err
@@ -134,11 +141,15 @@ func (a *App) chromeReviewStatus(tx *gorm.DB, p Principal, fields map[string]any
 			return nil, err
 		}
 	}
+	return chromeReleaseStatus(g, device, ex), nil
+}
+
+func chromeReleaseStatus(g reviewSessionGrant, device employeeDeviceBinding, ex Execution) any {
 	return reviewStartResponse(map[string]any{
-		chromeCapability(brand, app): true, "brand_id": g.BrandID, "application_id": g.ApplicationID, "task_id": task, "execution_id": execution,
+		chromeCapability(g.BrandID, g.ApplicationID): true, "brand_id": g.BrandID, "application_id": g.ApplicationID, "task_id": g.TaskID, "execution_id": ex.ID,
 		"binding_id": device.ID, "resource_generation": device.Generation, "closure_state": "RECEIVED", "lease_current": false,
 		"status": ex.State, "error_code": nullable(ex.ErrorCode),
-	}), nil
+	})
 }
 
 // Require the exact terminal event and its original release receipt. A

@@ -358,10 +358,10 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		return
 	}
 	defer root.Close()
-	// AF recovery checks for outstanding intents under the binding lock.
+	// Recovery checks for outstanding intents under the binding lock.
 	// Repeat authorization under that lock before admitting the body.
 	var checks []func(*gorm.DB) error
-	if afReviewWriteScope(access.scope) {
+	if freezableReview(access.scope) {
 		checks = append(checks, access.authorize)
 	}
 	stage, err := a.reserveArchive(r.Context(), root, checks...)

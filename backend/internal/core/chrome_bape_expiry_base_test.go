@@ -3,6 +3,8 @@
 package core
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -152,4 +154,225 @@ func TestChromeBapePickupDeadlineProjection(t *testing.T) {
 	if err := db.Take(&stored, "id = ?", in.ExecutionID).Error; err != nil || stored.State != "QUEUED" {
 		t.Fatal("read changed execution", err)
 	}
+}
+
+// The P4 dispatch acknowledgement precedes device progress. /input only adds
+// the device binding in memory. The first persisted binding belongs to /progress.
+func expiredChromeBape(t *testing.T) (chromeBapeClient, reviewStart, string) {
+	t.Helper()
+	c := newChromeClient(t, newP4RegisteredFixture(t, "bape"), true)
+	recoveryOK(t, MigrateTaskNotifications(c.a.DB))
+	proof := portableTestProof(t)
+	c.poll(t, proof, "")
+	in := c.createAt(t, "price_review", time.Time{}, now().Add(-10*time.Minute))
+	var row serviceTaskWorkspace
+	if err := c.a.DB.Take(&row, "task_id = ?", in.TaskID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var payload, summary map[string]any
+	if json.Unmarshal([]byte(row.Payload), &payload) != nil || json.Unmarshal([]byte(row.Summary), &summary) != nil {
+		t.Fatal("invalid BAPE workspace")
+	}
+	raw := payload["task"].(map[string]any)
+	raw["execution_id"], summary["execution_id"] = in.ExecutionID, in.ExecutionID
+	raw["state"], summary["state"] = "QUEUED", "QUEUED"
+	raw["review_outcome"], summary["progress_revision"] = nil, 0
+	summary["dispatch_issued_at"], summary["brand"] = raw["dispatch_issued_at"], raw["brand"]
+	summary["collection"] = map[string]any{"state": "NOT_COLLECTED", "complete": nil, "recordCount": nil, "fileCount": nil}
+	c.send(t, "PUT", c.workspacePath()+"/"+in.TaskID, "", c.workspace, replaceWorkspaceRequest{
+		ExpectedRevision: row.Revision, Payload: mustJSON(payload), Summary: mustJSON(summary),
+	}, 200)
+	c.send(t, "POST", startPath, c.login, "", in, 200)
+	token, rid, assignment := c.claim(t, in, proof)
+	event := chromeBapeEvent(assignment, "RUNNING", 1)
+	event["progress"], event["event_id"] = 1, in.TaskID+"-1"
+	c.send(t, "POST", "/automation/executions/"+in.ExecutionID+"/events", "", token, event, 200)
+	// The owner signs back in. The durable enrollment survives natural expiry,
+	// but cannot renew the old one-off session.
+	past := now().Add(-5 * time.Minute)
+	mrUpdate(t, c.a, &LoginSession{}, "session_hash = ?", textHash(c.login), map[string]any{"expires_at": past})
+	mrUpdate(t, c.a, &reviewSessionGrant{}, "execution_id = ?", in.ExecutionID, map[string]any{"expires_at": past, "redeem_by": past})
+	mrUpdate(t, c.a, &Resource{}, "id = ?", rid, map[string]any{"last_heartbeat": past})
+	mrUpdate(t, c.a, &Execution{}, "id = ?", in.ExecutionID, map[string]any{"lease_expires_at": past.Add(time.Minute)})
+	if err := c.a.ReconcileReviewLeases(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	c.login = portableTestProof(t)
+	if err := c.a.DB.Create(&LoginSession{SessionHash: textHash(c.login), CSRFHash: textHash("synthetic-csrf"), EmployeeID: c.binding.EmployeeID, Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	mrUpdate(t, c.a, &Employee{}, "id = ?", c.binding.EmployeeID, map[string]any{"superadmin": true})
+	c.checkAccount(t, in.ExecutionID)
+	return c, in, proof
+}
+
+func TestChromeBapeExpiredBeforeExport(t *testing.T) {
+	c, in, proof := expiredChromeBape(t)
+	control := "/automation/review-recovery/" + in.ExecutionID
+	view := func(login string) map[string]any {
+		t.Helper()
+		return c.send(t, "GET", control+"?brand_id="+in.BrandID, login, "", nil, 200)
+	}
+	before := view(c.login)
+	if before["can_unlock"] != true || before["can_cancel"] != false || before["store_held"] != true ||
+		before["closure_received"] != false || before["state"] != "OUTCOME_UNKNOWN" {
+		t.Fatal("expired assignment without export should be recoverable", before)
+	}
+	status := bapeStatusRequest(in, proof)
+	c.send(t, "POST", c.path, "", c.token, status, 409)
+	req := map[string]any{"brand_id": in.BrandID, "task_id": in.TaskID, "action": "UNLOCK", "expected_revision": before["revision"], "idempotency_key": newID()}
+	other := companyMonitorAdmin(t, c.a, "synthetic-csrf")
+	if view(other)["can_unlock"] != false {
+		t.Fatal("another administrator can end the owner's task")
+	}
+	c.send(t, "POST", control, other, "", req, 409)
+	mrUpdate(t, c.a, &Employee{}, "id = ?", c.binding.EmployeeID, map[string]any{"superadmin": false})
+	if view(c.login)["can_unlock"] != false {
+		t.Fatal("owner without admin rights can release the store")
+	}
+	c.send(t, "POST", control, c.login, "", req, 403)
+	mrUpdate(t, c.a, &Employee{}, "id = ?", c.binding.EmployeeID, map[string]any{"superadmin": true})
+	stale := copyMap(req)
+	stale["expected_revision"], stale["idempotency_key"] = 1, newID()
+	c.send(t, "POST", control, c.login, "", stale, 409)
+	wrong := copyMap(req)
+	wrong["task_id"], wrong["idempotency_key"] = newID(), newID()
+	c.send(t, "POST", control, c.login, "", wrong, 404)
+	c.checkAccount(t, in.ExecutionID)
+	for range 2 {
+		c.send(t, "POST", control, c.login, "", req, 200)
+	}
+	after := view(c.login)
+	if after["can_unlock"] != false || after["store_held"] != false || after["closure_received"] != true ||
+		after["state"] != "FAILED" || after["recovery_mode"] != "MANUAL" || mapInt(after, "revision") != mapInt(before, "revision")+1 {
+		t.Fatal("unconfirmed manual closure", after)
+	}
+	c.checkAccount(t, "")
+	req["idempotency_key"] = newID()
+	c.send(t, "POST", control, c.login, "", req, 409)
+	want := map[string]any{chromeBapeScope: true, "brand_id": in.BrandID, "application_id": in.ApplicationID, "task_id": in.TaskID, "execution_id": in.ExecutionID,
+		"binding_id": in.BindingID, "resource_generation": in.Generation, "closure_state": "RECEIVED", "lease_current": false, "status": "FAILED", "error_code": "BAPE_NO_EXPORT"}
+	c.send(t, "POST", c.path, "", c.token, bapeStatusRequest(in, portableTestProof(t)), 403)
+	for range 2 {
+		got := c.send(t, "POST", c.path, "", c.token, status, 200)
+		if digest(got) != digest(want) {
+			t.Fatal("original device cannot confirm failure", got)
+		}
+	}
+	c.mutateDispatch(t, in, func(raw map[string]any) { raw["progress_revision"] = 1 }, 409)
+	var binding serviceTaskBinding
+	if err := c.a.DB.Take(&binding, "execution_id = ?", in.ExecutionID).Error; err != nil || binding.Revoked || binding.TaskID != in.TaskID {
+		t.Fatal("lost original task binding", err)
+	}
+	row, ok := c.a.registeredPilotWorkspace(c.a.DB, c.brand, c.app, in.TaskID, c.binding.EmployeeID)
+	var doc bapeChromeDocument
+	if !ok || json.Unmarshal([]byte(row.Payload), &doc) != nil || len(doc.Archive.Inputs.Files) != 1 || len(doc.Archive.Output.Files) != 0 {
+		t.Fatal("lost original or fabricated an output archive")
+	}
+	c.checkBapeFileAccess(t, doc.Archive.Inputs.Files[0].FileID, []byte(in.TaskID), true)
+}
+
+func TestChromeBapeExpiryRejectsUnsafeRelease(t *testing.T) {
+	c, in, _ := expiredChromeBape(t)
+	control := "/automation/review-recovery/" + in.ExecutionID
+	view := func(t *testing.T) map[string]any {
+		t.Helper()
+		return c.send(t, "GET", control+"?brand_id="+c.brand, c.login, "", nil, 200)
+	}
+	var row serviceTaskWorkspace
+	var ex Execution
+	if err := c.a.DB.Take(&row, "task_id = ?", in.TaskID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := c.a.DB.Take(&ex, "id = ?", in.ExecutionID).Error; err != nil || ex.State != "OUTCOME_UNKNOWN" || ex.ErrorCode != "LEASE_EXPIRED" {
+		t.Fatal("expected an expired original lease", err)
+	}
+	var event ResourceEvent
+	if err := c.a.DB.Take(&event, "execution_id = ?", ex.ID).Error; err != nil || event.Report["status"] != "RUNNING" {
+		t.Fatal("missing original running event", err)
+	}
+	var grant reviewSessionGrant
+	if err := c.a.DB.Take(&grant, "execution_id = ?", ex.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	// A successful GET must not authorize a POST after the evidence changes.
+	request := map[string]any{"brand_id": in.BrandID, "task_id": in.TaskID, "action": "UNLOCK", "expected_revision": ex.Revision}
+	reject := func(t *testing.T) {
+		t.Helper()
+		if view(t)["can_unlock"] != false {
+			t.Fatal("unexpected release available")
+		}
+		request["idempotency_key"] = newID()
+		c.send(t, "POST", control, c.login, "", request, 409)
+		c.checkAccount(t, in.ExecutionID)
+	}
+	if view(t)["can_unlock"] != true {
+		t.Fatal("expected a recoverable task before changing evidence")
+	}
+	t.Run("outside_sit", func(t *testing.T) {
+		mode := c.a.Config.Mode
+		defer func() { c.a.Config.Mode = mode }()
+		c.a.Config.Mode = "production"
+		reject(t)
+	})
+	t.Run("scheduled_assignment", func(t *testing.T) {
+		set := func(value reviewStart) {
+			mrUpdate(t, c.a, &IdempotencyRecord{}, "key_hash = ?", reviewSourceKeyFor(reviewStartScope, in.ExecutionID),
+				map[string]any{"response": string(mustJSON(value)), "request_hash": digest(value)})
+		}
+		scheduled := in
+		scheduled.ScheduledReviews, scheduled.DueAt = true, now().Add(-time.Hour).Format(time.RFC3339Nano)
+		set(scheduled)
+		defer set(in)
+		reject(t)
+	})
+	for key, value := range map[string]any{
+		"shop_id": "23", "export_confirmed": false, "execution_id": newID(),
+		"progress_revision": 1, "progress_status": "RUNNING", "progress_fingerprint": textHash("progress"),
+		"bape_export_started": true, "bape_intent_sha256": textHash("intent"), "_chrome_bape_upload_started": true,
+		"_chrome_bape_processing": map[string]any{}, "capture_sha256": textHash("capture"), "result_receipt": map[string]any{},
+	} {
+		t.Run(key, func(t *testing.T) {
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(row.Payload), &payload); err != nil {
+				t.Fatal(err)
+			}
+			payload["task"].(map[string]any)[key] = value
+			mrUpdate(t, c.a, &serviceTaskWorkspace{}, "task_id = ?", in.TaskID, map[string]any{"payload": string(mustJSON(payload))})
+			defer mrUpdate(t, c.a, &serviceTaskWorkspace{}, "task_id = ?", in.TaskID, map[string]any{"payload": string(row.Payload)})
+			reject(t)
+		})
+	}
+	for _, tc := range []struct {
+		name              string
+		model             any
+		where, id, column string
+		bad, old          any
+	}{
+		{"grant_active", &reviewSessionGrant{}, "execution_id = ?", ex.ID, "expires_at", now().Add(time.Hour), grant.ExpiresAt},
+		{"lease_active", &Execution{}, "id = ?", ex.ID, "lease_expires_at", now().Add(time.Minute), ex.LeaseExpiresAt},
+		{"no_running_event", &Execution{}, "id = ?", ex.ID, "event_revision", 0, ex.EventRevision},
+		{"unverified_event", &ResourceEvent{}, "id = ?", event.ID, "content_hash", textHash("changed"), event.ContentHash},
+		{"result", &Execution{}, "id = ?", ex.ID, "result_ref", in.TaskID, ""},
+		{"not_quarantined", &Resource{}, "id = ?", ex.ResourceID, "state", "BUSY", "QUARANTINED"},
+		{"different_fence", &AccountLock{}, "account_ref = ?", ex.AccountRef, "fence", ex.Fence + 1, ex.Fence},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mrUpdate(t, c.a, tc.model, tc.where, tc.id, map[string]any{tc.column: tc.bad})
+			defer mrUpdate(t, c.a, tc.model, tc.where, tc.id, map[string]any{tc.column: tc.old})
+			reject(t)
+		})
+	}
+	if view(t)["can_unlock"] != true {
+		t.Fatal("a refused recovery changed the original order")
+	}
+	// A file may commit before P4 projects its receipt into the workspace.
+	t.Run("unprojected_output", func(t *testing.T) {
+		service := c.bapeService(t, in.TaskID)
+		archiveTestRequest(t, c.a, "PUT", "/service-file-uploads/"+newID(), service, strings.NewReader("zip"), map[string]string{
+			"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + bapeResultFilename,
+			"X-File-Role": "result", "X-File-Size": "3", "X-File-SHA256": textHash("zip"),
+		}, 201)
+		reject(t)
+	})
 }

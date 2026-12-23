@@ -174,6 +174,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 	cancel := execute == nil && !held && ex.State == "QUEUED" && ex.ResourceID == "" && ex.LeaseID == "" && ex.Fence == 0 && ex.EventRevision == 0 && ex.ClosureState == ""
 	var receipt IdempotencyRecord
 	var proof reviewClosureProof
+	var stopped *bapeExpiryEvidence
 	unlock := adminErr == nil && execute == nil && held && account.Fence == ex.Fence && suffix != "" &&
 		ex.ClosureState == "" && ex.ResultRef == "" && ex.RecoveryRef == "" && ex.LeaseExpiresAt != nil && !ex.LeaseExpiresAt.After(now()) &&
 		contains([]string{"RUNNING", "OUTCOME_UNKNOWN", "CLEANUP_PENDING", "CANCEL_REQUESTED"}, ex.State) &&
@@ -187,6 +188,10 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 			return nil, err
 		}
 		unlock = err == nil && json.Unmarshal([]byte(receipt.Response), &proof) == nil && proof.valid() && digest(proof) == receipt.RequestHash && proof.matches(ex, res) && proof.Failure == "BAPE_NO_EXPORT"
+		if errors.Is(err, gorm.ErrRecordNotFound) && ex.EmployeeID == p.EmployeeID && ex.State == "OUTCOME_UNKNOWN" && ex.ErrorCode == "LEASE_EXPIRED" && res.State == "QUARANTINED" {
+			stopped = a.bapeExpiredBeforeExport(tx, ex, res, binding)
+			unlock = stopped != nil
+		}
 	}
 	if !write {
 		return reviewStartResponse(map[string]any{"execution_id": id, "task_id": task, "brand_id": ex.BrandID, "application_id": app, "shop_id": shop, "revision": ex.Revision, "state": ex.State, "store_held": held, "device_suffix": suffix, "device_status": status, "last_heartbeat_at": hb, "closure_received": ex.ClosureState == "RECEIVED", "can_cancel": cancel, "can_unlock": unlock, "recovery_mode": reviewRecoveryMode(ex)}), nil
@@ -196,16 +201,26 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 			return nil, err
 		}
 		before := ex.State
+		ex.RecoveryRef = newID()
 		switch {
 		case in.Action == "CANCEL" && cancel:
 			ex.State = "CANCELLED"
 		case in.Action == "UNLOCK" && unlock:
+			res.State = "READY"
+			if stopped != nil {
+				stopped.Recovery = ex.RecoveryRef
+				receipt = stopped.freeze(ex.ID)
+				if err := tx.Create(&receipt).Error; err != nil {
+					return nil, err
+				}
+				proof.Failure, proof.ProofSHA256 = "BAPE_NO_EXPORT", receipt.RequestHash
+				res.State = "OFFLINE"
+			}
 			account.ExecutionID = ""
 			if err := tx.Save(&account).Error; err != nil {
 				return nil, err
 			}
 			ex.State, ex.ErrorCode, ex.ClosureState = "FAILED", proof.Failure, "RECEIVED"
-			res.State = "READY"
 			res.Revision++
 			if err := saveRevision(tx, &res); err != nil {
 				return nil, err
@@ -216,7 +231,6 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		default:
 			return nil, fail("RECOVERY_STATE_CONFLICT", 409)
 		}
-		ex.RecoveryRef = newID()
 		ex.Revision++
 		if err := saveRevision(tx, &ex); err != nil {
 			return nil, err

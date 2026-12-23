@@ -3,13 +3,13 @@
   "kind": "AF_HCO_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "7fd4112476e4f8f48901337610fa8aafb39f5b8b",
-  "source_commit": "7fd4112476e4f8f48901337610fa8aafb39f5b8b",
-  "source_tree_id": "102281e2af68310f34fef0bf49fbbdfaf721c1f7",
+  "source_ref": "40e04f055739bf9a42a5350adfaaccb80a5d1f3d",
+  "source_commit": "40e04f055739bf9a42a5350adfaaccb80a5d1f3d",
+  "source_tree_id": "753d64ff0ac1ecf7d3874b05afea6362f82c5562",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "a2d4c1bec7220ebc27fa8c3a06ed15637761498f",
+      "source_tree_id": "33584824df3d7fce16bd3198a29de3b449edb1d1",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "71f563f40fd0ff5a3fc423ed19b20d05b492c150",
+      "source_tree_id": "232766e82dd0bd1e07ef3a09f1f7267603bc42b9",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -2168,7 +2168,7 @@
       "path": "backend/internal/core/clearance_execution.go",
       "component_path": "internal/core/clearance_execution.go",
       "mode": "100644",
-      "git_object_id": "6fdbcebf3b599b50a349445bb649511bad977c30",
+      "git_object_id": "112ca8508386cd37f04e4ae5b2a0b0bc65f0d3ea",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2177,7 +2177,7 @@
       "path": "backend/internal/core/clearance_execution_base_test.go",
       "component_path": "internal/core/clearance_execution_base_test.go",
       "mode": "100644",
-      "git_object_id": "a9fd163a91b2b9148acafc90a35840f9f6db26b9",
+      "git_object_id": "cf088cbfbc8117fec3b289eaad242ed1b55a0ac3",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2285,7 +2285,7 @@
       "path": "backend/internal/core/clearance_workspace.go",
       "component_path": "internal/core/clearance_workspace.go",
       "mode": "100644",
-      "git_object_id": "08d5cec27e97fae43d3811be95d97f1b54297a5e",
+      "git_object_id": "7b14c8483d5d58418a25380250d71c93b454e8ba",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -14552,7 +14552,7 @@
       "path": "functions/p3/docs/API_CONTRACT.md",
       "component_path": "p3/docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "86a6e3987a6dd604806f734edf740eb2fad99670",
+      "git_object_id": "19ffa7e8622249cdbe91443b1590b42eec6cdb44",
       "company_mode": null,
       "company_git_object_id": null
     },

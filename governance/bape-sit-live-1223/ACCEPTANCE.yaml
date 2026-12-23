@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "scope": "bape-sit-live-1223",
+  "environment": "SIT",
+  "trees": [
+    "frontend",
+    "functions"
+  ],
+  "standards": [
+    "UI.md",
+    "docs/design/approved-workspace-admin.html",
+    "docs/ADMIN-COVERAGE.md",
+    "governance/bape-connection-1223/ACCEPTANCE.yaml",
+    "governance/bape-connection-1223/REQUIREMENTS.md",
+    "governance/p4-three-brand-candidate.json"
+  ],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "DOWNLOAD",
+      "title": "下载页",
+      "check": "沿用下载和安装说明，删除我的扩展登记、登记列表及手动核对，普通下载不查询登记。保留已有必要本人确认路径。",
+      "expect": {
+        "download": true,
+        "registration_panel": false,
+        "manual_recheck": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "POPUP",
+      "title": "插件弹窗",
+      "check": "仅展示连接状态，连接中断和恢复自动刷新。无业务引导、操作、版本区或选项入口。禁止未核实的连接显示已登录。",
+      "expect": {
+        "status_only": true,
+        "actions": false,
+        "false_connected": false
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "SETUP",
+      "title": "核价准备",
+      "check": "合并本机识别、登记核对和商家检查至中台原核价流程。原表保留，后台标签可用，已满足条件不需切窗、手工登记、选择业务、检查。必要授权只由本人确认，异常明确，恢复自动核对。",
+      "expect": {
+        "original_flow": true,
+        "manual_setup": false,
+        "background_tab": true,
+        "auto_recheck": true
+      },
+      "proof": [
+        "screenshot",
+        "record"
+      ]
+    },
+    {
+      "id": "IDENTITY",
+      "title": "身份与权限",
+      "check": "区分接单资格与商家身份。未登录、店铺不符、权限撤销、过期、切人和不明确时不可误执行。保护本人授权、真实换机、多品牌隔离。",
+      "expect": {
+        "wrong_store_allowed": false,
+        "bypass": false,
+        "other_brands_intact": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "HISTORY",
+      "title": "原单保护",
+      "check": "缺标识的旧员工机记录不能直接判换机。按原提交核实，已建单沿用原单，确认未建单才允许提交，结果不明保留并提示。刷新、重复点击或超时不重复建单或导出。",
+      "expect": {
+        "false_device_change": false,
+        "blind_replay": false,
+        "unknown_preserved": true,
+        "real_change_blocked": true
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "PRICE",
+      "title": "全量核价",
+      "check": "沿用上传原表、填必要信息、确认核价。核对店铺22全部商品及规格与报告、回执，不修改价格。真实环境验证另记，不能将模拟数据当实店。",
+      "expect": {
+        "full_scope": true,
+        "receipt_matched": true,
+        "price_write": false
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ],
+  "business": {
+    "base": "7306631645d973796cc2326f08043a47438cc8da",
+    "paths": [
+      "frontend/anf-extension/README.md",
+      "frontend/anf-extension/extension.test.mjs",
+      "frontend/anf-extension/extension/background.js",
+      "frontend/anf-extension/extension/bape-identity.mjs",
+      "frontend/anf-extension/extension/bape-page.mjs",
+      "frontend/anf-extension/extension/bape-setup.mjs",
+      "frontend/anf-extension/extension/connection.mjs",
+      "frontend/anf-extension/extension/desk.js",
+      "frontend/anf-extension/extension/device-popup.js",
+      "frontend/anf-extension/extension/manifest.json",
+      "frontend/anf-extension/extension/merchant-popup.mjs",
+      "frontend/anf-extension/extension/options.html",
+      "frontend/anf-extension/extension/popup.css",
+      "frontend/anf-extension/extension/popup.html",
+      "frontend/anf-extension/extension/popup.js",
+      "frontend/anf-extension/extension/worker.mjs",
+      "frontend/anf-extension/popup.test.mjs",
+      "frontend/anf-extension/test/bape-identity.test.mjs",
+      "frontend/anf-extension/test/bape-setup.test.mjs",
+      "frontend/anf-extension/test/popup.test.mjs",
+      "frontend/docs/API_CONTRACT.md",
+      "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.8-e83738f46eb6.zip",
+      "frontend/frontend/public/review-extension.json",
+      "frontend/frontend/src/api/anfPreflight.ts",
+      "frontend/frontend/src/downloads/ChromeRegistrations.test.tsx",
+      "frontend/frontend/src/downloads/EmployeeClientDownload.tsx",
+      "frontend/frontend/src/downloads/chromeRelease.json",
+      "frontend/frontend/src/workspace/AnfBrowserComparison.test.tsx",
+      "frontend/frontend/src/workspace/BapeBrowser.tsx",
+      "frontend/frontend/src/workspace/BapeSetup.tsx",
+      "frontend/frontend/src/workspace/PilotReview.browser.test.tsx",
+      "frontend/frontend/src/workspace/PilotReview.history.test.tsx",
+      "frontend/frontend/src/workspace/PilotReview.tsx",
+      "frontend/frontend/src/workspace/reviewTaskSubmission.legacy.test.ts",
+      "frontend/frontend/src/workspace/reviewTaskSubmission.test.ts",
+      "frontend/frontend/src/workspace/reviewTaskSubmission.ts",
+      "frontend/tools/package-review-extension.py",
+      "functions/docs/API_CONTRACT.md",
+      "functions/p4/bape_routes.py",
+      "functions/p4/tests/test_chrome_bape.py"
+    ],
+    "brands": [
+      "BAPE"
+    ],
+    "shared": true,
+    "shared_cases": [
+      "DOWNLOAD",
+      "POPUP"
+    ],
+    "shared_brands": [
+      "BAPE",
+      "Rapido"
+    ],
+    "order": true,
+    "order_cases": [
+      "PRICE"
+    ],
+    "pricing": true,
+    "pricing_cases": [
+      "PRICE"
+    ]
+  }
+}

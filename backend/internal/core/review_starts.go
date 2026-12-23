@@ -71,18 +71,9 @@ type reviewStartDeviceView struct {
 
 func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bool) (reviewStartDeviceView, error) {
 	view := reviewStartDeviceView{employeeDeviceBindingView: deviceBindingView(b)}
-	if !a.Config.EmployeeDeviceBindings || b.CredentialHash == nil || b.RedeemedAt == nil {
-		return view, fail("PERMISSION_DENIED", 403)
-	}
-	if err := checkEmployeeDeviceLogin(tx, b); err != nil {
+	res, err := a.boundDeviceResource(tx, b)
+	if err != nil {
 		return view, err
-	}
-	var res Resource
-	if err := authorizationLookup(tx.Take(&res, "id = ?", b.ResourceID).Error, "PERMISSION_DENIED", 403); err != nil {
-		return view, err
-	}
-	if !deviceBindingResourceMatches(b, res) || res.State == "REVOKED" || res.State == "QUARANTINED" {
-		return view, fail("PERMISSION_DENIED", 403)
 	}
 	if !online {
 		return view, nil
@@ -108,69 +99,57 @@ func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bo
 	return view, nil
 }
 
-func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
-	if err := requireBoundDeviceEmployee(tx, p); err != nil {
-		return nil, err
-	}
-	login, err := readLoginSessionDB(tx, r)
-	if err != nil {
-		return nil, err
-	}
-	if login.EmployeeID != p.EmployeeID {
-		return nil, fail("PERMISSION_DENIED", 403)
-	}
+func (a *App) listReviewDevices(tx *gorm.DB, r *http.Request, login LoginSession) (any, error) {
 	brand, app := r.URL.Query().Get("brand_id"), r.URL.Query().Get("application_id")
 	capability := chromeCapability(brand, app)
 	scoped := capability != ""
 	chromeOnly := r.URL.Query().Get("client") == "chrome"
 	if scoped {
-		if err := a.allowChromeReview(tx, p.EmployeeID, brand, app); err != nil {
+		if err := a.allowChromeReview(tx, login.EmployeeID, brand, app); err != nil {
 			return nil, err
 		}
 	} else if chromeOnly && (brand != "" || app != "") {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	items := []reviewStartDeviceView{}
-	if a.Config.EmployeeDeviceBindings {
-		var rows []employeeDeviceBinding
-		if err := tx.Where("employee_id = ? AND revoked = ? AND expires_at > ? AND redeemed_at IS NOT NULL", p.EmployeeID, false, now()).Order("approved_at DESC").Find(&rows).Error; err != nil {
+	rows, err := a.redeemedEmployeeDevices(tx, login.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range rows {
+		chrome, err := chromeDevice(tx, b)
+		if err != nil {
 			return nil, err
 		}
-		for _, b := range rows {
-			chrome, err := chromeDevice(tx, b)
-			if err != nil {
-				return nil, err
-			}
-			if chrome != (chromeOnly || scoped) {
+		if chrome != (chromeOnly || scoped) {
+			continue
+		}
+		view, err := a.activeReviewDevice(tx, b, !chromeOnly || scoped)
+		if err != nil {
+			var api *APIError
+			if errors.As(err, &api) && api.Status < 500 {
 				continue
 			}
-			view, err := a.activeReviewDevice(tx, b, !chromeOnly || scoped)
+			return nil, err
+		}
+
+		if chrome {
+			if scoped && !view.readySites.has(capability) {
+				continue
+			}
+			view.Client = "chrome"
+			view.ScheduledReviews, err = scheduledDevice(tx, b)
 			if err != nil {
-				var api *APIError
-				if errors.As(err, &api) && api.Status < 500 {
-					continue
-				}
 				return nil, err
 			}
-
-			if chrome {
-				if scoped && !view.readySites.has(capability) {
-					continue
-				}
-				view.Client = "chrome"
-				view.ScheduledReviews, err = scheduledDevice(tx, b)
-				if err != nil {
-					return nil, err
-				}
-				if scoped {
-					view.ReadyBrandIDs = []string{brand}
-				}
+			if scoped {
+				view.ReadyBrandIDs = []string{brand}
 			}
-			if !view.ScheduledReviews {
-				view.ExpiresAt = earliestReviewSessionTime(view.ExpiresAt, login.ExpiresAt)
-			}
-			items = append(items, view)
 		}
+		if !view.ScheduledReviews {
+			view.ExpiresAt = earliestReviewSessionTime(view.ExpiresAt, login.ExpiresAt)
+		}
+		items = append(items, view)
 	}
 	return reviewStartResponse(map[string]any{"items": items}), nil
 }

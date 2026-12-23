@@ -146,7 +146,79 @@ func (a *App) listEmployeeDevices(tx *gorm.DB, r *http.Request, p Principal) (an
 	if !a.Config.PortableReviewSessions && (!a.Config.EmployeeDeviceBindings || r.URL.RawQuery != "client=chrome") {
 		return nil, fail("RESOURCE_NOT_FOUND", http.StatusNotFound)
 	}
-	return a.listReviewDevices(tx, r, p)
+	if err := requireBoundDeviceEmployee(tx, p); err != nil {
+		return nil, err
+	}
+	login, err := readLoginSessionDB(tx, r)
+	if err != nil {
+		return nil, err
+	}
+	if login.EmployeeID != p.EmployeeID {
+		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if r.URL.RawQuery != "client=chrome" {
+		return a.listReviewDevices(tx, r, login)
+	}
+	rows, err := a.redeemedEmployeeDevices(tx, login.EmployeeID)
+	if err != nil {
+		return nil, err
+	}
+	// A registration is visible even while offline. It says nothing about
+	// readiness to run a task or authorization for a particular application.
+	items := []employeeDeviceBindingView{}
+	for _, b := range rows {
+		chrome, err := chromeDevice(tx, b)
+		if err != nil {
+			return nil, err
+		}
+		if !chrome {
+			continue
+		}
+		if _, err := a.boundDeviceResource(tx, b); err != nil {
+			var api *APIError
+			if errors.As(err, &api) && api.Status < 500 {
+				continue
+			}
+			return nil, err
+		}
+		view := deviceBindingView(b)
+		view.Client = "chrome"
+		view.ScheduledReviews, err = scheduledDevice(tx, b)
+		if err != nil {
+			return nil, err
+		}
+		if !view.ScheduledReviews && login.ExpiresAt.Before(view.ExpiresAt) {
+			view.ExpiresAt = login.ExpiresAt
+		}
+		items = append(items, view)
+	}
+	return Result{Status: http.StatusOK, Headers: map[string]string{"Cache-Control": "no-store"}, Body: map[string]any{"items": items}}, nil
+}
+
+func (a *App) redeemedEmployeeDevices(tx *gorm.DB, employeeID string) ([]employeeDeviceBinding, error) {
+	if !a.Config.EmployeeDeviceBindings {
+		return nil, nil
+	}
+	var rows []employeeDeviceBinding
+	err := tx.Where("employee_id = ? AND revoked = ? AND expires_at > ? AND redeemed_at IS NOT NULL", employeeID, false, now()).Order("approved_at DESC").Find(&rows).Error
+	return rows, err
+}
+
+func (a *App) boundDeviceResource(tx *gorm.DB, b employeeDeviceBinding) (Resource, error) {
+	if !a.Config.EmployeeDeviceBindings || b.CredentialHash == nil || b.RedeemedAt == nil {
+		return Resource{}, fail("PERMISSION_DENIED", 403)
+	}
+	if err := checkEmployeeDeviceLogin(tx, b); err != nil {
+		return Resource{}, err
+	}
+	var res Resource
+	if err := authorizationLookup(tx.Take(&res, "id = ?", b.ResourceID).Error, "PERMISSION_DENIED", 403); err != nil {
+		return Resource{}, err
+	}
+	if !deviceBindingResourceMatches(b, res) || res.State == "REVOKED" || res.State == "QUARANTINED" {
+		return Resource{}, fail("PERMISSION_DENIED", 403)
+	}
+	return res, nil
 }
 
 func requireBoundDeviceEmployee(tx *gorm.DB, p Principal) error {

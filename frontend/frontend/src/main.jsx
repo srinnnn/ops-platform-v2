@@ -1,7 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
-import { installAnfTaskBridge } from './api/anfTaskBridge';
 import './brand-theme.css';
 import './styles.css';
 import './auth.css';
@@ -9,6 +8,4 @@ import './shell.css';
 import './portal-experience.css';
 import './workspace-ui.css';
 import './dashboard/overview.css';
-const stopBridge = installAnfTaskBridge();
-if (import.meta.hot) import.meta.hot.dispose(stopBridge);
 createRoot(document.getElementById('root')).render(<App />);

@@ -109,7 +109,8 @@ def install_bape_capture_routes(app):
             if chrome:
                 task = chrome_bape.claim(workspace, request, task, binding, facts, capture_sha, len(content))
                 claimed = True
-            computed = review_bape(task, standard, content, facts)
+            computed = review_bape(task, standard, content, facts,
+                                   export_snapshot=chrome and getattr(request.state, chrome_bape.SNAPSHOT_FLAG, False))
         except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError):
             if claimed:
                 chrome_bape.reject(workspace, request, task, facts["file"])

@@ -130,7 +130,7 @@
         !(row.last_heartbeat_at===null || typeof row.last_heartbeat_at==='string' && Number.isFinite(Date.parse(row.last_heartbeat_at))) ||
         row.can_unlock!==false || row.can_cancel!==false || !closureDigest(row.device_confirmation?.challenge)) throw Error();
     const {phase}=row.device_confirmation;
-    if (['REQUIRED','ARCHIVE_REQUIRED','ARCHIVING'].includes(phase) &&
+    if (['REQUIRED','ARCHIVE_REQUIRED','SNAPSHOT_REQUIRED','ARCHIVING'].includes(phase) &&
         row.state==='OUTCOME_UNKNOWN' && row.store_held===true &&
         row.closure_received===false && row.recovery_mode==='NONE') return phase;
     if (phase==='RECEIVED' && row.state==='FAILED' && row.store_held===false &&
@@ -187,12 +187,12 @@
       const row=await request(path+'?brand_id='+bapeBrand);
       const phase=closurePhase(row,task_id,execution_id);
       await identity();
-      const archive=['ARCHIVE_REQUIRED','ARCHIVING','ARCHIVED'].includes(phase);
+      const archive=['ARCHIVE_REQUIRED','SNAPSHOT_REQUIRED','ARCHIVING','ARCHIVED'].includes(phase);
       const previous=closureSent??(ready?.key===key && ready.current===current?ready:undefined);
       if (previous && (previous.key!==key || previous.employee_id!==employee_id ||
           previous.archive!==archive || archive && row.revision!==previous.revision+(phase==='ARCHIVED'?1:0)))
         throw Error();
-      return {phase,archive,revision:row.revision,challenge:row.device_confirmation.challenge};
+      return {phase,archive,snapshot:phase==='SNAPSHOT_REQUIRED',revision:row.revision,challenge:row.device_confirmation.challenge};
     }
     async function worker(operation,challenge) {
       verify();
@@ -208,12 +208,12 @@
       }
       let row=await recovery();
       if (button && !closureSent) {
-        const {revision,challenge,archive}=row;
-        if (row.phase!==(ready.archive?'ARCHIVE_REQUIRED':'REQUIRED') ||
+        const {revision,challenge,archive,snapshot}=row;
+        if (row.phase!==ready.phase ||
             revision!==ready.revision || challenge!==ready.challenge) throw Error();
         const csrf=await coreCsrf();
         if (!csrf) throw Error();
-        const {proof,code_challenge}=await worker(archive?'archiveConfirm':'confirm',challenge);
+        const {proof,code_challenge}=await worker(snapshot?'archiveSnapshotConfirm':archive?'archiveConfirm':'confirm',challenge);
         if (!closureDigest(proof)) throw Error();
         if (archive && (typeof code_challenge!=='string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(code_challenge))) throw Error();
         await identity();
@@ -223,7 +223,7 @@
         try {
           await request(path,{headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
             body:JSON.stringify({brand_id:bapeBrand,task_id,expected_revision:revision,
-              idempotency_key:(archive?'bape-archive-':'bape-closure-')+execution_id,action:archive?'ARCHIVE':'UNLOCK',
+              idempotency_key:(snapshot?'bape-snapshot-':archive?'bape-archive-':'bape-closure-')+execution_id,action:archive?'ARCHIVE':'UNLOCK',
               device_confirmation:archive?{challenge,proof,code_challenge}:{challenge,proof}})});
         } catch { /* Even a lost POST response is followed only by a read. */ }
         row=await recovery();
@@ -247,13 +247,13 @@
       } else if (closureSent && (!row.archive||closureSent.accepted||row.challenge===closureSent.challenge)) {
         notify('pending');
       } else {
-        const state=await worker(row.archive?'archiveInspect':'inspect',row.challenge);
+        const state=await worker(row.snapshot?'archiveSnapshotInspect':row.archive?'archiveInspect':'inspect',row.challenge);
         if(closureSent && !state.reconfirm)return notify('pending');
         const unsent=unsentArchive?.key===key&&unsentArchive.current===current&&
           unsentArchive.employee_id===employee_id&&unsentArchive.revision===row.revision;
         unsentArchive=undefined;
         closureSent=undefined;
-        closureReady={key,current,employee_id,archive:row.archive,revision:row.revision,challenge:row.challenge};
+        closureReady={key,current,employee_id,phase:row.phase,archive:row.archive,revision:row.revision,challenge:row.challenge};
         notify(row.archive&&(state.reconfirm||unsent)?'reconfirm':'ready');
       }
     } catch {

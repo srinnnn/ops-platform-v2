@@ -4,7 +4,7 @@ const desk='https://rscsiyu-sit.baozun.com';
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value);
 const fields=['kind','operation','employee_id','task_id','execution_id','challenge'];
 const releaseOps=['inspect','confirm','received'];
-const archiveOps=['archiveInspect','archiveConfirm','archiveRun','archiveReceived'];
+const archiveOps=['archiveInspect','archiveConfirm','archiveSnapshotInspect','archiveSnapshotConfirm','archiveRun','archiveReceived'];
 
 export function closureRequest(message,sender,extensionId) {
   if (sender.id!==extensionId || sender.frameId!==0 || sender.origin!==desk ||

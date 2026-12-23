@@ -273,3 +273,21 @@ test('另一页完成确认后只按相同版本续办，签收必须恰好推�
   assert.equal(f.state(),'closed');
   assert.deepEqual(f.writes,[]);
 });
+
+test('原件确认须有新阶段和本人点击，确认键与首次归档隔离，丢失响应只读原单',async()=>{
+  const row={...required,device_confirmation:{phase:'SNAPSHOT_REQUIRED',challenge}};
+  const f=fixture(row);
+  f.reply=m=>m.operation==='archiveSnapshotConfirm'?{ok:true,proof,code_challenge}:{ok:true};
+  await f.read();
+  assert.equal(f.state(),'ready');
+  await f.click(false);
+  assert.equal(f.writes.length,0);
+  f.write=()=>{f.row=running;throw Error('lost');};
+  await f.click();await f.read();
+  assert.deepEqual(f.writes,[{brand_id:bapeScope.brand_id,task_id:ids.task_id,expected_revision:17,
+    idempotency_key:'bape-snapshot-'+ids.execution_id,action:'ARCHIVE',device_confirmation:{challenge,proof,code_challenge}}]);
+  assert.deepEqual(f.ops().slice(0,3),['archiveSnapshotInspect','archiveSnapshotConfirm','archiveRun']);
+  const g=fixture(row);
+  await g.read();g.row=required;await g.click();
+  assert.equal(g.writes.length,0);
+});

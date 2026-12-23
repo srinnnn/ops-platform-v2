@@ -1,6 +1,6 @@
 # OPS PLATFORM V2.0 · 品牌运营中台
 
-[BAPE 店铺 22 核价](frontend/anf-extension/README.md)沿用原创建任务入口。确认后由浏览器插件采集全部商品和规格，中台核价，不修改价格。当前为源码候选，尚未发布或实店验收。
+[BAPE 店铺 22 核价](frontend/anf-extension/README.md)沿用原创建任务入口。确认后由浏览器插件采集全部商品和规格，中台核价，不修改价格。上海 SIT 已完成一次全店导出。0.2.13 候选以该单原件核价，另列复核时观察到的净变动。正式签收须核对原执行回执。
 
 飞书关联与五品牌任务提醒已在独立分支本地开发，尚未上线。接入条件见 [Core 开发说明](backend/docs/DEVELOPMENT.md#feishu-notifications)。
 

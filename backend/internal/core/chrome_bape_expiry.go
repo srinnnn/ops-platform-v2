@@ -126,8 +126,12 @@ func (a *App) bapeStoppedBeforeUpload(tx *gorm.DB, ex Execution, res Resource, b
 			return nil
 		}
 	}
+	return stoppedBapeEvidence(ex, res, binding, row, in, g, browser, eventHash, doc.Task.StandardSHA256)
+}
+
+func stoppedBapeEvidence(ex Execution, res Resource, binding serviceTaskBinding, row serviceTaskWorkspace, in reviewStart, g reviewSessionGrant, browser, eventHash, standard string) *bapeExpiryEvidence {
 	return &bapeExpiryEvidence{OriginalBrowser: browser, Assignment: digest([]any{in, ex.EmployeeID, ex.AccountRef, res.ID, res.Generation, ex.LeaseID, ex.Fence, g.ExpiresAt.UTC(), ex.LeaseExpiresAt.UTC(), res.LastHeartbeat.UTC()}),
-		Event: eventHash, Workspace: digest([]string{string(row.Payload), string(row.Summary)}), Standard: doc.Task.StandardSHA256,
+		Event: eventHash, Workspace: digest([]string{string(row.Payload), string(row.Summary)}), Standard: standard,
 		BindingRevision: binding.Revision, WorkspaceRevision: row.Revision, ExecutionRevision: ex.Revision}
 }
 

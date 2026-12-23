@@ -131,6 +131,7 @@ export async function archiveStep({browser,original,attempt,persist,now,signal,r
     valid(attempt.expires>now());
     const check=await run('lease-checks',{...lease,...task});
     match(check,{...execution,...lease,...owner,chrome_bape_price:true,execution_target:'EMPLOYEE_AGENT',archive_only:true});
+    valid(attempt.snapshot===true ? check.bape_export_snapshot===true : !Object.hasOwn(check,'bape_export_snapshot'));
     valid(Number.isSafeInteger(check.execution_revision)&&check.execution_revision>0&&
       Date.parse(check.archive_expires_at)===attempt.expires&&attempt.expires>now()&&
       Date.parse(check.lease_expires_at)<=now()&&/^[a-f0-9]{32}$/.test(check.archive_ref));
@@ -166,7 +167,7 @@ export async function archiveStep({browser,original,attempt,persist,now,signal,r
   // An interrupted read is uncertain. A completed upload can only be looked
   // up, never submitted again, even after suspension of this worker.
   if(job.phase==='downloading')valid(!attempt.readStarted);
-  return bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,save,archiveOnly:true,
+  return bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,save,archiveOnly:true,exportSnapshot:attempt.snapshot===true,
     startDownload:()=>update({readStarted:true}),
     persist:async value=>{valid(value===null&&attempt.finalSent);await update({received:true});},
     now,signal,canonical,openMerchant});

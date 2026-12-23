@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -52,8 +53,9 @@ type bapeArchiveDocument struct {
 		bapeChromeTask
 		Processing *bapeProcessing `json:"_chrome_bape_processing"`
 		Result     struct {
-			Hash string `json:"output_sha256"`
-			Size int64  `json:"output_size"`
+			Hash     string              `json:"output_sha256"`
+			Size     int64               `json:"output_size"`
+			Snapshot *bapeExportSnapshot `json:"export_snapshot"`
 		} `json:"result"`
 	} `json:"task"`
 	Archive struct {
@@ -68,6 +70,29 @@ type bapeArchiveDocument struct {
 	} `json:"archive"`
 }
 
+// P4 owns the calculation. Core only accepts the complete, time-scoped
+// result on this authorization and freezes it with the file receipt.
+type bapeExportSnapshot struct {
+	ExportID             string    `json:"export_id"`
+	ExportedAt           time.Time `json:"exported_at"`
+	ObservedAt           time.Time `json:"observed_at"`
+	OnSaleDelta          *int64    `json:"on_sale_delta"`
+	SKUDelta             *int64    `json:"sku_delta"`
+	ChangedItemsVerified *bool     `json:"changed_items_verified"`
+	Products             int64     `json:"catalog_products"`
+	SKUs                 int64     `json:"catalog_skus"`
+}
+
+func (d bapeArchiveDocument) matchesSnapshot(g bapeArchiveGrant) bool {
+	s := d.Task.Result.Snapshot
+	if d.Task.Capture == "" || g.PreviousSHA256 == "" {
+		return s == nil
+	}
+	return s != nil && validID(s.ExportID) && !s.ExportedAt.IsZero() && s.ObservedAt.After(s.ExportedAt) &&
+		s.OnSaleDelta != nil && s.SKUDelta != nil && s.ChangedItemsVerified != nil && !*s.ChangedItemsVerified &&
+		s.Products > 0 && s.SKUs > 0
+}
+
 func (a *App) guardBapeArchiveFile(db *gorm.DB, access serviceArchiveAccess, input serviceArchiveInput, operation string) error {
 	s := input.Scope
 	scope := workspaceScope{service: access.principal.Subject, module: s.ModuleID, app: s.ApplicationID, brand: s.BrandID}
@@ -77,7 +102,7 @@ func (a *App) guardBapeArchiveFile(db *gorm.DB, access serviceArchiveAccess, inp
 	}
 	conflict := fail("CAPTURE_BINDING_MISMATCH", 409)
 	var doc bapeArchiveDocument
-	if json.Unmarshal([]byte(x.row.Payload), &doc) != nil || !validSHA256(doc.Task.Capture) || doc.Task.ArchiveRef != x.grant.Ref ||
+	if json.Unmarshal([]byte(x.row.Payload), &doc) != nil || !doc.matchesSnapshot(x.grant) || !validSHA256(doc.Task.Capture) || doc.Task.ArchiveRef != x.grant.Ref ||
 		doc.Task.Stop != "" || doc.Task.Receipt == nil || input.Role != "result" || input.Filename != bapeResultFilename ||
 		doc.Task.Result.Hash != input.SHA256 || doc.Task.Result.Size != input.Size ||
 		doc.Archive.Output.State != "PENDING" || len(doc.Archive.Output.Files) != 1 {
@@ -130,7 +155,7 @@ func (a *App) guardBapeArchiveWrite(db *gorm.DB, s workspaceScope, row serviceTa
 		return nil
 	}
 	old := x.doc.Task
-	if x.row.Revision != in.ExpectedRevision || old.Stop != "" || n.ArchiveRef != x.grant.Ref || !n.UploadStarted ||
+	if x.row.Revision != in.ExpectedRevision || old.Stop != "" || n.ArchiveRef != x.grant.Ref || !n.UploadStarted || !next.matchesSnapshot(x.grant) ||
 		!a.validArchiveCapture(n.Capture) || n.Failure != "" || n.notSent() || n.exportRejected() ||
 		archiveInputDigest([]byte(x.row.Payload)) != archiveInputDigest(in.Payload) {
 		return mismatch
@@ -151,7 +176,7 @@ func (a *App) guardBapeArchiveWrite(db *gorm.DB, s workspaceScope, row serviceTa
 		return mismatch
 	}
 	if old.Capture != "" && (digest(previous.Archive.Output.Files) != digest(next.Archive.Output.Files) ||
-		previous.Task.Result != n.Result || previous.Archive.Output.State == "VERIFIED" && next.Archive.Output.State != "VERIFIED") {
+		digest(previous.Task.Result) != digest(n.Result) || previous.Archive.Output.State == "VERIFIED" && next.Archive.Output.State != "VERIFIED") {
 		return mismatch
 	}
 	if n.Capture != "" && (!validSHA256(n.CaptureBinding) || n.Fact == nil || n.Fact.CaptureSHA256 != n.Capture || n.Receipt == nil ||
@@ -171,7 +196,7 @@ func (a *App) verifyBapeArchiveResult(tx *gorm.DB, x *bapeArchiveAccess, proof r
 	var doc bapeArchiveDocument
 	if !proof.valid() || !proof.matches(x.ex, x.res) || proof.Failure != "" || proof.ResultID != x.in.TaskID ||
 		!validSHA256(x.grant.Credential) || !x.grant.ExpiresAt.After(now()) || x.doc.Task.ArchiveRef != x.grant.Ref ||
-		json.Unmarshal([]byte(x.row.Payload), &doc) != nil || doc.Task.Processing != nil || doc.Task.Result.Hash != proof.OutputSHA256 ||
+		json.Unmarshal([]byte(x.row.Payload), &doc) != nil || !doc.matchesSnapshot(x.grant) || doc.Task.Processing != nil || doc.Task.Result.Hash != proof.OutputSHA256 ||
 		json.Unmarshal([]byte(x.row.Summary), &summary) != nil || summary.Collection == nil || summary.Collection.Complete == nil ||
 		!*summary.Collection.Complete || summary.Collection.State != "COMPLETE" || summary.Collection.RecordCount == nil ||
 		*summary.Collection.RecordCount < 1 || summary.Collection.FileCount == nil || *summary.Collection.FileCount != 1 {

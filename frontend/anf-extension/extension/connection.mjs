@@ -185,9 +185,9 @@ export function connection({ coupon, archive, enableBape=false, forgetSites, sto
       const request=handle;
       const current=()=>session===initialSession && !signedOut && !hidden(record) &&
         (!employee || employee===request.employee_id) && !stopping.has(record?.handle);
-      if (!current() || !['0.2.10','0.2.12'].includes(version) || !record) return {ok:false};
+      if (!current() || !['0.2.10','0.2.13'].includes(version) || !record) return {ok:false};
       if (request.operation?.startsWith('archive')) {
-        if(version!=='0.2.12'||!archive)return {ok:false};
+        if(version!=='0.2.13'||!archive)return {ok:false};
         const received=request.operation==='archiveReceived';
         const source=received&&record.archiveHistory?record.archiveHistory:record;
         const time=now()+(source.offset??0);
@@ -208,14 +208,31 @@ export function connection({ coupon, archive, enableBape=false, forgetSites, sto
         // another explicit click can replace an unaccepted, now stale proof.
         const stale=attempt&&!archiving&&!attempt.expires&&!attempt.readStarted&&!attempt.work&&
           !attempt.finalSent&&attempt.challenge&&attempt.challenge!==request.challenge;
-        if(request.operation==='archiveInspect')return stale?{ok:true,reconfirm:true}:{ok:!attempt};
-        if(request.operation==='archiveConfirm'){
+        const snapshot=request.operation==='archiveSnapshotInspect'||request.operation==='archiveSnapshotConfirm';
+        // Only a server-selected snapshot challenge can supersede a consumed,
+        // expired read. An upload journal, even without a receipt, is final.
+        const prior=source.priorArchive??attempt;
+        if(snapshot){
+          if(archiving||!prior||prior.snapshot||prior.readStarted!==true||prior.finalSent||prior.received||
+            prior.work!==undefined||!Number.isSafeInteger(prior.expires)||prior.expires<=0||prior.expires>time||
+            !Number.isSafeInteger(prior.revision)||prior.revision<=0||!/^[0-9a-f]{32}$/.test(prior.ref)||
+            !/^[0-9a-f]{64}$/.test(prior.challenge)||prior.challenge===request.challenge||
+            !/^[A-Za-z0-9_-]{43}$/.test(prior.verifier)||
+            (source.priorArchive && (!stale||attempt.snapshot!==true)))return {ok:false};
+          if(request.operation==='archiveSnapshotInspect')return {ok:true,reconfirm:!!source.priorArchive};
+        }else if(request.operation==='archiveInspect'||request.operation==='archiveConfirm'){
+          if(source.priorArchive||attempt?.snapshot)return {ok:false};
+          if(request.operation==='archiveInspect')return stale?{ok:true,reconfirm:true}:{ok:!attempt};
           if(attempt&&!stale||archiving)return {ok:false};
-          const verifier=attempt?.verifier??base64(crypto.getRandomValues(new Uint8Array(32)));
+        }
+        if(snapshot||request.operation==='archiveConfirm'){
+          const verifier=stale?attempt.verifier:base64(crypto.getRandomValues(new Uint8Array(32)));
           const code_challenge=base64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
           const proof=await archiveProof(record.binding,original,request.challenge,code_challenge);
           if(!current())return {ok:false};
-          await save({...record,archiveAttempt:{verifier,challenge:request.challenge}});
+          const next={verifier,challenge:request.challenge};
+          if(snapshot)next.snapshot=true;
+          await save({...record,...(snapshot?{priorArchive:prior}:{}),archiveAttempt:next});
           return current()?{ok:true,proof,code_challenge}:{ok:false};
         }
         if(request.operation!=='archiveRun'||!attempt)return {ok:false};
@@ -313,9 +330,9 @@ export function connection({ coupon, archive, enableBape=false, forgetSites, sto
       return view(record?.mode??'empty');
     }
     if(hidden(record))return action==='snapshot'?switched():freeze();
-    if(enableBape && (record?.version==='0.2.8' && ['0.2.10','0.2.12'].includes(version) &&
+    if(enableBape && (record?.version==='0.2.8' && ['0.2.10','0.2.13'].includes(version) &&
         (await originalOrder(record.bapeJob) || await originalOrder(record.job)) ||
-        record?.version==='0.2.10' && version==='0.2.12' &&
+        record?.version==='0.2.10' && version==='0.2.13' &&
         (await archiveOrder(record.bapeJob) || await archiveOrder(record.job)))) {
       // Don't let an upgrade, a stale options tab or an expired-registration
       // cleanup erase the only local evidence for a still-open order.

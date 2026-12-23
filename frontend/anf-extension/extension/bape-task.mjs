@@ -81,8 +81,9 @@ async function transfer(checkpoint, operation) {
 }
 
 export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,
-    save,persist,now,signal,canonical,openMerchant=openBape,archiveOnly=false,startDownload}) {
+    save,persist,now,signal,canonical,openMerchant=openBape,archiveOnly=false,exportSnapshot=false,startDownload}) {
   match(execution,bapeScope);
+  check(!exportSnapshot||archiveOnly);
   if(archiveOnly)await archiveJournal(job,execution,owner,canonical);
   const tid=execution.task_id,path='tasks/'+tid+'/';
   const update=async patch=>{await save(patch);job={...job,...patch};};
@@ -248,8 +249,10 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
     if(job.capture)check(job.capture===capture&&job.file?.size===bytes.length&&job.file?.task_id===record.id);
     const file=job.file??{task_id:record.id,file_name:record.fileName,sha256:capture,size:bytes.length,
       created_at:new Date(record.createTime).toISOString(),downloaded_at:new Date(downloaded).toISOString(),workbook_count:parts};
-    const after=canonical(await inventory());
-    if(after!==canonical(job.counts)){
+    // The server verifies the pinned original against the pre-export inventory.
+    // Later catalog changes cannot establish the state at export time.
+    const after=exportSnapshot?null:canonical(await inventory());
+    if(!exportSnapshot&&after!==canonical(job.counts)){
       if(archiveOnly)throw Error('BAPE_CHANGED');
       // A previous upload may already be committed. Never turn a lost receipt
       // into an inventory failure on a subsequent read.

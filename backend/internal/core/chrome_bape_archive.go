@@ -14,9 +14,10 @@ import (
 // One Shanghai assignment and its original merchant ZIP. The old browser
 // registration proves possession only. No session, resource or lease is renewed.
 const (
-	bapeArchivePurpose = "ops-core/bape-archive/v1"
-	bapeArchivePair    = "02fb2602cb3f410e231b0f798c3b0d323c0a6857f812796b6b4dc70e817f34e9"
-	bapeArchiveCapture = "58c814ba3f894ce4df56545bc636d116515c7abc9bde78d36eda1fe21214507a"
+	bapeArchivePurpose  = "ops-core/bape-archive/v1"
+	bapeSnapshotPurpose = "ops-core/bape-export-snapshot/v1"
+	bapeArchivePair     = "02fb2602cb3f410e231b0f798c3b0d323c0a6857f812796b6b4dc70e817f34e9"
+	bapeArchiveCapture  = "58c814ba3f894ce4df56545bc636d116515c7abc9bde78d36eda1fe21214507a"
 )
 
 func (a *App) bapeArchiveIncident(task, execution string) bool {
@@ -32,13 +33,45 @@ type bapeArchiveGrant struct {
 	Assignment, Original, Event                 string
 	Revision                                    int64
 	RedeemBy, ExpiresAt                         time.Time
+	PreviousSHA256                              string `json:",omitempty"`
 }
 
-func archiveKey(id string) string { return reviewSourceKeyFor(bapeArchivePurpose, id) }
+func archiveKey(id string) string  { return reviewSourceKeyFor(bapeArchivePurpose, id) }
+func snapshotKey(id string) string { return reviewSourceKeyFor(bapeSnapshotPurpose, id) }
+
+func (g bapeArchiveGrant) key(id string) string {
+	if g.PreviousSHA256 != "" {
+		return snapshotKey(id)
+	}
+	return archiveKey(id)
+}
 
 func readBapeArchive(tx *gorm.DB, id string) (*bapeArchiveGrant, error) {
+	first, err := readBapeArchiveGrant(tx, id, archiveKey(id))
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := readBapeArchiveGrant(tx, id, snapshotKey(id))
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == nil {
+		return first, nil
+	}
+	// Never fall back to the first approval, even if the second one is
+	// damaged, expired or has not been exchanged yet.
+	if first == nil || snapshot.PreviousSHA256 != digest(first) || !validSHA256(first.Credential) ||
+		first.ExpiresAt.After(now()) || first.Ref == snapshot.Ref || first.Challenge == snapshot.Challenge ||
+		first.Login == snapshot.Login || first.Event != snapshot.Event || first.Original != snapshot.Original ||
+		first.Revision != snapshot.Revision || first.Credential == snapshot.Credential {
+		return nil, fail("RECOVERY_STATE_CONFLICT", 409)
+	}
+	return snapshot, nil
+}
+
+func readBapeArchiveGrant(tx *gorm.DB, id, key string) (*bapeArchiveGrant, error) {
 	var row IdempotencyRecord
-	err := tx.Take(&row, "key_hash = ?", archiveKey(id)).Error
+	err := tx.Take(&row, "key_hash = ?", key).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -46,9 +79,14 @@ func readBapeArchive(tx *gorm.DB, id string) (*bapeArchiveGrant, error) {
 		return nil, err
 	}
 	var g bapeArchiveGrant
-	if row.Owner != id || json.Unmarshal([]byte(row.Response), &g) != nil || row.RequestHash != digest(g) ||
+	var index IdempotencyRecord
+	if row.Owner != id || json.Unmarshal([]byte(row.Response), &g) != nil || row.RequestHash != digest(g) || key != g.key(id) ||
 		!ritualsTaskID.MatchString(g.Ref) || !validReviewSessionProof(g.Challenge) || !validSHA256(g.Login) ||
-		!validSHA256(g.Evidence) || g.Revision < 1 || g.RedeemBy.After(g.ExpiresAt) {
+		!validSHA256(g.Evidence) || !validSHA256(g.Event) || !validSHA256(g.Assignment) || !validSHA256(g.Original) ||
+		g.Credential != "" && !validSHA256(g.Credential) || g.Revision < 1 || g.RedeemBy.IsZero() || g.RedeemBy.After(g.ExpiresAt) ||
+		tx.Take(&index, "key_hash = ?", retiredReviewKey(g.Challenge)).Error != nil || index.Owner != id ||
+		index.Response != g.Ref || index.RequestHash != digest([]string{bapeArchivePurpose, id, g.Challenge}) ||
+		row.CreatedAt.IsZero() || !row.CreatedAt.Equal(index.CreatedAt) {
 		return nil, fail("RECOVERY_STATE_CONFLICT", 409)
 	}
 	return &g, nil
@@ -88,7 +126,7 @@ func bapeArchiveChallenge(login LoginSession, phase, evidence string) string {
 	return digest([]any{bapeArchivePurpose, login.SessionHash, login.EmployeeID, phase, evidence, now().Unix() / 120})
 }
 
-func (a *App) bapeArchiveCandidate(tx *gorm.DB, login LoginSession, ex Execution, res Resource, account AccountLock, binding serviceTaskBinding) (bapeOriginalBrowser, *bapeExpiryEvidence) {
+func (a *App) bapeArchiveCandidate(tx *gorm.DB, login LoginSession, ex Execution, res Resource, account AccountLock, binding serviceTaskBinding, previous *bapeArchiveGrant) (bapeOriginalBrowser, *bapeExpiryEvidence) {
 	var original bapeOriginalBrowser
 	if !a.bapeArchiveIncident(binding.TaskID, ex.ID) || !bapeScope(ex.BrandID, binding.ApplicationID) ||
 		ex.EmployeeID != login.EmployeeID || ex.ResourceID != res.ID || res.OwnerSubject != ex.EmployeeID || res.EmployeeID != ex.EmployeeID ||
@@ -104,7 +142,30 @@ func (a *App) bapeArchiveCandidate(tx *gorm.DB, login LoginSession, ex Execution
 	if e == nil || original.device.LoginHash == login.SessionHash || !validSHA256(login.SessionHash) {
 		return original, nil
 	}
+	if previous != nil && (login.SessionHash == previous.Login ||
+		!stoppedBapeArchive(tx, now(), ex, res, binding, original, *e, *previous)) {
+		return original, nil
+	}
 	return original, e
+}
+
+// The first consent advanced the task binding once, after its evidence was
+// captured. Reconstruct that exact pre-consent revision without changing it.
+func stoppedBapeArchive(tx *gorm.DB, at time.Time, ex Execution, res Resource, b serviceTaskBinding, o bapeOriginalBrowser, e bapeExpiryEvidence, g bapeArchiveGrant) bool {
+	if g.PreviousSHA256 != "" || !validSHA256(g.Credential) || !g.ExpiresAt.Before(at) || ex.EventRevision != 3 ||
+		g.Login == o.device.LoginHash || g.Challenge == o.grant.Challenge || g.Revision != ex.Revision ||
+		b.Revision < 2 || b.Revoked || b.ExpiresAt == nil || !b.ExpiresAt.After(at) || g.Original != e.Workspace ||
+		g.Event != e.Event || g.Assignment != bapeArchiveAssignment(ex, res, b, o) {
+		return false
+	}
+	e.BindingRevision--
+	var login LoginSession
+	var row IdempotencyRecord
+	return g.Evidence == digest(e) &&
+		lock(tx).Take(&login, "session_hash = ? AND employee_id = ?", g.Login, ex.EmployeeID).Error == nil && login.Active && !login.Revoked &&
+		tx.Take(&row, "key_hash = ?", archiveKey(ex.ID)).Error == nil && row.RequestHash == digest(g) &&
+		row.CreatedAt.Before(g.RedeemBy) && g.RedeemBy.Equal(earliestReviewSessionTime(row.CreatedAt.Add(reviewSessionApprovalTTL), g.ExpiresAt)) &&
+		g.ExpiresAt.Equal(earliestReviewSessionTime(row.CreatedAt.Add(reviewSessionExecutionTTL), login.ExpiresAt, *b.ExpiresAt))
 }
 
 func (a *App) approveBapeArchive(tx *gorm.DB, p Principal, login LoginSession, in reviewRecoveryAction, ex Execution, res Resource, account AccountLock, binding serviceTaskBinding) (any, error) {
@@ -115,15 +176,25 @@ func (a *App) approveBapeArchive(tx *gorm.DB, p Principal, login LoginSession, i
 		return nil, conflict
 	}
 	existing, err := readBapeArchive(tx, ex.ID)
-	if err != nil || existing != nil && (existing.Login != login.SessionHash || !existing.ExpiresAt.After(now())) {
+	if err != nil || existing == nil && !a.syntheticBapeArchive() || existing != nil && existing.PreviousSHA256 != "" {
 		return nil, conflict
 	}
+	phase := "ARCHIVE_REQUIRED"
+	snapshot := existing != nil && !existing.ExpiresAt.After(now())
+	// The first confirmation has an immutable idempotency receipt. Never
+	// replay it for the second consent, even with the original request.
+	if snapshot != (in.Key == "bape-snapshot-"+ex.ID) || existing != nil && !snapshot && existing.Login != login.SessionHash {
+		return nil, conflict
+	}
+	if snapshot {
+		phase = "SNAPSHOT_REQUIRED"
+	}
 	return idem(tx, p, in.Key, "review.recovery:"+ex.ID, in, func() (any, error) {
-		if existing != nil {
+		if existing != nil && !snapshot {
 			return nil, conflict
 		}
-		o, e := a.bapeArchiveCandidate(tx, login, ex, res, account, binding)
-		if e == nil || c.Challenge != bapeArchiveChallenge(login, "ARCHIVE_REQUIRED", digest(e)) || c.CodeChallenge == o.grant.Challenge {
+		o, e := a.bapeArchiveCandidate(tx, login, ex, res, account, binding, existing)
+		if e == nil || c.Challenge != bapeArchiveChallenge(login, phase, digest(e)) || c.CodeChallenge == o.grant.Challenge {
 			return nil, conflict
 		}
 		mac := hmac.New(sha256.New, []byte(*o.device.CredentialHash))
@@ -148,18 +219,23 @@ func (a *App) approveBapeArchive(tx *gorm.DB, p Principal, login LoginSession, i
 			Assignment: bapeArchiveAssignment(ex, res, binding, o), Original: e.Workspace, Event: e.Event, Revision: ex.Revision,
 			ExpiresAt: earliestReviewSessionTime(at.Add(reviewSessionExecutionTTL), login.ExpiresAt, *binding.ExpiresAt)}
 		g.RedeemBy = earliestReviewSessionTime(at.Add(reviewSessionApprovalTTL), g.ExpiresAt)
+		action := "automation.review_recovery.archive"
+		if snapshot {
+			g.PreviousSHA256 = digest(existing)
+			action = "automation.review_recovery.snapshot"
+		}
 		if !g.RedeemBy.After(at) {
 			return nil, conflict
 		}
 		// Reserve this verifier against all ordinary device approvals too.
 		index := retiredReviewKey(g.Challenge)
 		if err := tx.Create(&[]IdempotencyRecord{
-			{KeyHash: archiveKey(ex.ID), Owner: ex.ID, RequestHash: digest(g), Response: string(mustJSON(g)), CreatedAt: at},
+			{KeyHash: g.key(ex.ID), Owner: ex.ID, RequestHash: digest(g), Response: string(mustJSON(g)), CreatedAt: at},
 			{KeyHash: index, Owner: ex.ID, RequestHash: digest([]string{bapeArchivePurpose, ex.ID, g.Challenge}), Response: g.Ref, CreatedAt: at},
 		}).Error; err != nil {
 			return nil, err
 		}
-		if err := audit(tx, p, "automation.review_recovery.archive", ex.BrandID, binding.ApplicationID, "success", map[string]any{
+		if err := audit(tx, p, action, ex.BrandID, binding.ApplicationID, "success", map[string]any{
 			"execution_id": ex.ID, "task_id": in.Task, "shop_id": "22", "device_suffix": reviewSuffix(o.device.ID), "proof_sha256": g.Evidence}); err != nil {
 			return nil, err
 		}
@@ -175,15 +251,20 @@ func bapeArchiveAssignment(ex Execution, res Resource, b serviceTaskBinding, o b
 
 func (a *App) bapeArchiveStatus(tx *gorm.DB, login LoginSession, ex Execution, res Resource, account AccountLock, binding serviceTaskBinding) map[string]string {
 	g, err := readBapeArchive(tx, ex.ID)
-	if err != nil {
+	// The pinned incident already consumed the original approval. Missing
+	// history must not create a fresh first consent.
+	if err != nil || g == nil && !a.syntheticBapeArchive() {
 		return nil
 	}
 	phase, evidence := "ARCHIVE_REQUIRED", ""
 	switch {
-	case g == nil:
-		_, e := a.bapeArchiveCandidate(tx, login, ex, res, account, binding)
+	case g == nil || ex.ClosureState == "" && g.PreviousSHA256 == "" && !g.ExpiresAt.After(now()):
+		_, e := a.bapeArchiveCandidate(tx, login, ex, res, account, binding, g)
 		if e == nil {
 			return nil
+		}
+		if g != nil {
+			phase = "SNAPSHOT_REQUIRED"
 		}
 		evidence = digest(e)
 	case ex.ClosureState == "RECEIVED":

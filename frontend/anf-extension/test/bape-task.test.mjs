@@ -432,7 +432,7 @@ function archiveCase(){
       return {...synthetic,...resource,archive_only:true,device_bearer,expires_at:expires};
     }
     assert.equal(token,device_bearer);
-    if(path.endsWith('/lease-checks'))return {...synthetic,...lease,...owner,archive_only:true,chrome_bape_price:true,
+    if(path.endsWith('/lease-checks'))return {...synthetic,...lease,...owner,archive_only:true,chrome_bape_price:true,...f.leaseExtra,
       execution_target:'EMPLOYEE_AGENT',execution_revision:5,archive_ref:'c'.repeat(32),archive_expires_at:expires,
       lease_expires_at:new Date(now()-1).toISOString()};
     if(path.endsWith('/events')){
@@ -837,4 +837,31 @@ test('补读页必须满足页号、页数、总量、页长、末页、唯一�
     await assert.rejects(f.inventory(),/BAPE_(CHANGED|DUPLICATE|UNCONFIRMED)/);
     assert.equal(f.pages().filter(n=>n===3).length,2);
   }
+});
+
+test('原件时点核价仅在新授权和服务端口径相同才执行，不重扫后续清单',async t=>{
+  pinSample(t);
+  for(const mismatch of [{},{bape_export_snapshot:false},{bape_export_snapshot:'true'}]){
+    const f=archiveCase();
+    f.attempt.snapshot=true;
+    f.leaseExtra=mismatch;
+    await assert.rejects(f.tick());
+    assert.deepEqual(f.reads,[]);
+    assert.deepEqual(f.p4,[]);
+  }
+  const f=archiveCase();
+  f.attempt.snapshot=true;
+  f.leaseExtra={bape_export_snapshot:true};
+  f.after.sha256=hash('later changes');
+  assert.equal(await f.tick(),'completed');
+  assert.deepEqual(f.reads,['history','download','history']);
+  assert.deepEqual(f.p4,['input','bape-capture','stop-credential','stop-proof']);
+  assert.deepEqual(f.events.map(e=>e.event_revision),[4]);
+  const bad=archiveCase();
+  bad.attempt.snapshot=true;
+  bad.leaseExtra={bape_export_snapshot:true};
+  bad.bytes=new Uint8Array([1,2,3]);
+  await assert.rejects(bad.tick());
+  assert.deepEqual(bad.p4,['input']);
+  assert.deepEqual(bad.events,[]);
 });

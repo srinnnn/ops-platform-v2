@@ -71,14 +71,19 @@ func (f archiveFixture) status(t *testing.T) map[string]any {
 
 func (f archiveFixture) approve(t *testing.T) map[string]any {
 	t.Helper()
+	return f.consent(t, "ARCHIVE_REQUIRED", newID())
+}
+
+func (f archiveFixture) consent(t *testing.T, phase, key string) map[string]any {
+	t.Helper()
 	view := f.status(t)
 	ch, ok := view["device_confirmation"].(map[string]any)
-	if !ok || ch["phase"] != "ARCHIVE_REQUIRED" || view["can_unlock"] != false || view["store_held"] != true {
+	if !ok || ch["phase"] != phase || view["can_unlock"] != false || view["store_held"] != true {
 		t.Fatal("no archive confirmation", view)
 	}
 	mac := hmac.New(sha256.New, []byte(textHash(f.token)))
 	mac.Write([]byte("ops-core/bape-archive/v1\n" + mapString(ch, "challenge") + "\n" + reviewProofDigest(f.old) + "\n" + reviewProofDigest(f.verifier)))
-	return map[string]any{"action": "ARCHIVE", "task_id": f.in.TaskID, "brand_id": f.brand, "expected_revision": view["revision"], "idempotency_key": newID(),
+	return map[string]any{"action": "ARCHIVE", "task_id": f.in.TaskID, "brand_id": f.brand, "expected_revision": view["revision"], "idempotency_key": key,
 		"device_confirmation": map[string]any{"challenge": ch["challenge"], "code_challenge": reviewProofDigest(f.verifier), "proof": hex.EncodeToString(mac.Sum(nil))}}
 }
 
@@ -160,6 +165,9 @@ func checkOriginalArchive(t *testing.T, resumed bool) {
 	check("p4s."+reviewProofDigest("ops-core/p4-review/session\x00"+f.old), 401)
 	check("p4s."+reviewProofDigest("ops-core/p4-review/session\x00"+f.verifier), 401)
 	valid := check(token, 200)
+	if _, ok := valid["bape_export_snapshot"]; ok {
+		t.Fatal("first approval received snapshot scope")
+	}
 	if valid["archive_only"] != true || valid["binding_id"] != f.in.BindingID || valid[chromeBapeScope] != true ||
 		!ritualsTaskID.MatchString(mapString(valid, "archive_ref")) || valid["lease_expires_at"] != f.ex.LeaseExpiresAt.Format(time.RFC3339Nano) {
 		t.Fatal("lease scope mismatch", valid)
@@ -188,7 +196,7 @@ func checkOriginalArchive(t *testing.T, resumed bool) {
 	event["status"] = "UPLOAD_PENDING"
 	f.send(t, "POST", path+"/events", "", token, event, 409)
 	event["status"] = "EXECUTION_COMPLETED"
-	f.archiveResult(t, mapString(valid, "archive_ref"))
+	f.archiveResult(t, mapString(valid, "archive_ref"), false)
 	f.checkAccount(t, f.ex.ID)
 	if resumed {
 		for _, wrong := range []int64{2, 3, 5} {
@@ -231,7 +239,7 @@ func checkOriginalArchive(t *testing.T, resumed bool) {
 	}
 }
 
-func (f archiveFixture) archiveResult(t *testing.T, ref string) {
+func (f archiveFixture) archiveResult(t *testing.T, ref string, snapshot bool) {
 	t.Helper()
 	f.edit(t, 409, func(task, archive, summary map[string]any) { task["_chrome_bape_upload_started"] = true })
 	f.edit(t, 200, func(task, archive, summary map[string]any) {
@@ -245,7 +253,7 @@ func (f archiveFixture) archiveResult(t *testing.T, ref string) {
 	})
 	op := newID()
 	tid := f.in.TaskID
-	f.edit(t, 200, func(task, archive, summary map[string]any) {
+	stage := func(task, archive, summary map[string]any) {
 		task["bape_capture_binding"], task["capture_sha256"], task["state"] = intent, textHash("zip"), "ARCHIVE_PENDING"
 		summary["state"], summary["capture_sha256"] = "ARCHIVE_PENDING", task["capture_sha256"]
 		summary["collection"] = map[string]any{"state": "COMPLETE", "complete": true, "recordCount": 5, "fileCount": 1}
@@ -253,10 +261,31 @@ func (f archiveFixture) archiveResult(t *testing.T, ref string) {
 		result["complete"], result["outcome"], result["result_sha256"], result["capture_sha256"] = true, "FAIL", textHash("result"), task["capture_sha256"]
 		task["review_result"] = result
 		task["result"] = map[string]any{"output_sha256": textHash("out"), "output_size": 3}
+		if snapshot {
+			task["result"].(map[string]any)["export_snapshot"] = map[string]any{
+				"export_id": "1234", "exported_at": "2026-12-23T16:21:05+08:00", "observed_at": "2026-12-23T19:38:14+08:00",
+				"changed_items_verified": false, "catalog_products": 2, "catalog_skus": 5, "on_sale_delta": 1, "sku_delta": -2,
+			}
+		}
 		task["result_receipt"] = map[string]any{"result_id": tid, "task_id": tid, "execution_id": f.ex.ID, "result_sha256": textHash("result")}
 		archive["output"] = map[string]any{"state": "PENDING", "files": []any{map[string]any{"role": "audit_package", "operation_id": op, "name": bapeResultFilename, "size": 3, "sha256": textHash("out")}}}
 		summary["file_archive"].(map[string]any)["output"] = archive["output"]
+	}
+	f.edit(t, 409, func(task, archive, summary map[string]any) {
+		stage(task, archive, summary)
+		result := task["result"].(map[string]any)
+		if snapshot {
+			delete(result, "export_snapshot")
+		} else {
+			result["export_snapshot"] = map[string]any{}
+		}
 	})
+	f.edit(t, 200, stage)
+	if snapshot {
+		f.edit(t, 409, func(task, archive, summary map[string]any) {
+			task["result"].(map[string]any)["export_snapshot"].(map[string]any)["sku_delta"] = 1
+		})
+	}
 	service := f.bapeService(t, tid)
 	upload := func(key string, status int) map[string]any {
 		return archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/"+key, service, strings.NewReader("out"), map[string]string{
@@ -289,7 +318,7 @@ func TestChromeBapeArchiveGuards(t *testing.T) {
 	var row serviceTaskWorkspace
 	recoveryOK(t, f.a.DB.Take(&row, "task_id = ?", f.in.TaskID).Error)
 	scope := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", app: f.app, brand: f.brand}
-	if !sitBapeArchiveIdle(f.a.DB, scope, row, f.ex) {
+	if !sitBapeArchiveIdle(f.a.DB, scope, row, f.ex, now()) {
 		t.Fatal("fully stopped pre-upload incident was not idle")
 	}
 	// Production pins a single pair and rejects any other assignment, even
@@ -333,7 +362,7 @@ func TestChromeBapeArchiveGuards(t *testing.T) {
 		doc["task"].(map[string]any)[field] = nil
 		changed := row
 		changed.Payload = workspaceJSON(mustJSON(doc))
-		if sitBapeArchiveIdle(f.a.DB, scope, changed, f.ex) {
+		if sitBapeArchiveIdle(f.a.DB, scope, changed, f.ex, now()) {
 			t.Fatal("unsafe transition", field)
 		}
 		mrUpdate(t, f.a, &serviceTaskWorkspace{}, "task_id = ?", f.in.TaskID, map[string]any{"payload": changed.Payload})
@@ -349,7 +378,7 @@ func TestChromeBapeArchiveGuards(t *testing.T) {
 	}
 	recoveryOK(t, f.a.DB.Delete(&upload).Error)
 	f.send(t, "POST", f.path, f.login, "", f.approve(t), 200)
-	if sitBapeArchiveIdle(f.a.DB, scope, row, f.ex) {
+	if sitBapeArchiveIdle(f.a.DB, scope, row, f.ex, now()) {
 		t.Fatal("approved but unreconciled archive cannot cross a source transition")
 	}
 	token := f.exchange(t)
@@ -370,16 +399,23 @@ func TestChromeBapeArchiveGuards(t *testing.T) {
 
 func TestChromeBapeArchiveConcurrentConfirm(t *testing.T) {
 	f := archiveOrder(t)
+	in := f.approve(t)
+	f.raceConfirm(t, in, false)
+}
+
+func (f archiveFixture) raceConfirm(t *testing.T, in map[string]any, snapshot bool) {
+	t.Helper()
 	// Shared SQLite uses the same serialized transaction discipline as the
-	// production execution and account locks. Race different requests.
+	// production execution and account locks.
 	pool, err := f.a.DB.DB()
 	recoveryOK(t, err)
 	pool.SetMaxOpenConns(1)
-	in := f.approve(t)
 	start := make(chan struct{})
 	results := make(chan int, 2)
 	for range 2 {
-		in["idempotency_key"] = newID()
+		if !snapshot {
+			in["idempotency_key"] = newID()
+		}
 		req := httptest.NewRequest("POST", "/api/core/v1"+f.path, bytes.NewReader(mustJSON(in)))
 		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: f.login})
 		req.AddCookie(&http.Cookie{Name: csrfCookie, Value: "synthetic-csrf"})
@@ -393,9 +429,238 @@ func TestChromeBapeArchiveConcurrentConfirm(t *testing.T) {
 		t.Fatalf("expected only one approval, got %d and %d", r1, r2)
 	}
 	var n int64
-	recoveryOK(t, f.a.DB.Model(&AuditEvent{}).Where("action = ?", "automation.review_recovery.archive").Count(&n).Error)
+	action := "automation.review_recovery.archive"
+	if snapshot {
+		action = "automation.review_recovery.snapshot"
+	}
+	recoveryOK(t, f.a.DB.Model(&AuditEvent{}).Where("action = ?", action).Count(&n).Error)
 	if n != 1 {
 		t.Fatal("duplicate approval audit", n)
+	}
+	f.checkAccount(t, f.ex.ID)
+}
+
+func snapshotOrder(t *testing.T) (archiveFixture, bapeArchiveGrant, string, string) {
+	t.Helper()
+	f := archiveWithHistory(t, true)
+	db := f.a.DB
+	var current Execution
+	recoveryOK(t, db.Take(&current, "id = ?", f.ex.ID).Error)
+	f.ex = current
+	old := f.consent(t, "ARCHIVE_REQUIRED", "bape-archive-"+f.ex.ID)
+	wrong := copyMap(old)
+	wrong["idempotency_key"] = "bape-snapshot-" + f.ex.ID
+	f.send(t, "POST", f.path, f.login, "", wrong, 409)
+	f.send(t, "POST", f.path, f.login, "", old, 200)
+	token, verifier := f.exchange(t), f.verifier
+	g, err := readBapeArchive(db, f.ex.ID)
+	recoveryOK(t, err)
+	if strings.Contains(string(mustJSON(g)), "PreviousSHA256") {
+		t.Fatal("first grant digest format changed")
+	}
+	f.verifier, f.login = portableTestProof(t), portableTestProof(t)
+	recoveryOK(t, db.Create(&LoginSession{SessionHash: textHash(f.login), CSRFHash: textHash("synthetic-csrf"), EmployeeID: f.ex.EmployeeID, Active: true, ExpiresAt: now().Add(time.Hour)}).Error)
+	if f.status(t)["device_confirmation"] != nil {
+		t.Fatal("active first consent reopened on another login")
+	}
+	// Move only the synthetic approval and its login into the past. The
+	// shorter login deadline naturally capped both approval and exchange.
+	created := now().Add(-3 * time.Minute)
+	g.ExpiresAt = created.Add(2 * time.Minute)
+	g.RedeemBy = g.ExpiresAt
+	mrUpdate(t, f.a, &LoginSession{}, "session_hash = ?", g.Login, map[string]any{"expires_at": g.ExpiresAt})
+	mrUpdate(t, f.a, &IdempotencyRecord{}, "key_hash = ?", retiredReviewKey(g.Challenge), map[string]any{"created_at": created})
+	mrUpdate(t, f.a, &IdempotencyRecord{}, "key_hash = ?", archiveKey(f.ex.ID), map[string]any{"created_at": created, "request_hash": digest(g), "response": string(mustJSON(g))})
+	f.send(t, "POST", f.path, f.login, "", old, 409)
+	return f, *g, token, verifier
+}
+
+func (f archiveFixture) snapshotIdle(t *testing.T, at time.Time) bool {
+	t.Helper()
+	var row serviceTaskWorkspace
+	recoveryOK(t, f.a.DB.Take(&row, "task_id = ?", f.in.TaskID).Error)
+	scope := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", app: f.app, brand: f.brand}
+	return sitBapeArchiveIdle(f.a.DB, scope, row, f.ex, at)
+}
+
+func TestChromeBapeSnapshotSignOff(t *testing.T) {
+	f, first, oldToken, oldVerifier := snapshotOrder(t)
+	db := f.a.DB
+	path := "/automation/executions/" + f.ex.ID
+	check := func(token string, status int) map[string]any {
+		return f.send(t, "POST", path+"/lease-checks", "", token, f.lease(), status)
+	}
+	check(oldToken, 401)
+	if !f.snapshotIdle(t, now()) || f.snapshotIdle(t, first.ExpiresAt) {
+		t.Fatal("source transition must wait for natural expiry")
+	}
+	binding, ok := sitHistoryBinding(db, f.ex)
+	if !ok {
+		t.Fatal("missing binding")
+	}
+	request := f.consent(t, "SNAPSHOT_REQUIRED", "bape-snapshot-"+f.ex.ID)
+	for _, key := range []string{newID(), "bape-archive-" + f.ex.ID} {
+		wrong := copyMap(request)
+		wrong["idempotency_key"] = key
+		f.send(t, "POST", f.path, f.login, "", wrong, 409)
+	}
+	wrong := f
+	wrong.verifier = oldVerifier
+	f.send(t, "POST", f.path, f.login, "", wrong.consent(t, "SNAPSHOT_REQUIRED", "bape-snapshot-"+f.ex.ID), 409)
+	f.raceConfirm(t, request, true)
+	f.send(t, "POST", f.path, f.login, "", request, 409)
+	if f.status(t)["device_confirmation"].(map[string]any)["phase"] != "ARCHIVING" || f.snapshotIdle(t, now()) {
+		t.Fatal("second approval was not exclusive")
+	}
+	updated, ok := sitHistoryBinding(db, f.ex)
+	if !ok || updated.Revision != binding.Revision+1 || !updated.ExpiresAt.Equal(*binding.ExpiresAt) {
+		t.Fatal("binding renewed or overwritten")
+	}
+	f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": oldVerifier, "archive_only": true}, 410)
+	token := f.exchange(t)
+	check(oldToken, 401)
+	lease := check(token, 200)
+	if lease["bape_export_snapshot"] != true || lease["archive_only"] != true || lease["archive_ref"] == first.Ref ||
+		lease["lease_expires_at"] != f.ex.LeaseExpiresAt.Format(time.RFC3339Nano) {
+		t.Fatal("wrong archive or lease scope")
+	}
+	g, err := readBapeArchive(db, f.ex.ID)
+	recoveryOK(t, err)
+	if g.PreviousSHA256 != digest(first) || g.Event != first.Event || g.Original != first.Original || g.Revision != first.Revision {
+		t.Fatal("snapshot changed the original evidence")
+	}
+	f.edit(t, 409, func(task, archive, summary map[string]any) {
+		task["_chrome_bape_upload_started"], task["_chrome_bape_archive_ref"] = true, first.Ref
+	})
+	f.archiveResult(t, mapString(lease, "archive_ref"), true)
+	f.checkAccount(t, f.ex.ID)
+	assignment := copyMap(f.ex.Envelope)
+	assignment["execution_id"], assignment["lease_id"], assignment["fencing_token"] = f.ex.ID, f.ex.LeaseID, f.ex.Fence
+	event := chromeBapeEvent(assignment, "EXECUTION_COMPLETED", 4)
+	event["event_id"], event["result_ref"] = bapeEventID(f.in.TaskID, 4), f.in.TaskID
+	f.send(t, "POST", path+"/events", "", oldToken, event, 401)
+	receipt := f.send(t, "POST", path+"/events", "", token, event, 200)
+	if receipt["closure_state"] != "RECEIVED" || receipt["lease_current"] != false {
+		t.Fatal("incorrect sign-off")
+	}
+	f.send(t, "POST", path+"/events", "", token, event, 401)
+	f.checkAccount(t, "")
+	view := f.status(t)
+	if view["device_confirmation"].(map[string]any)["phase"] != "ARCHIVED" || view["closure_received"] != true || view["store_held"] != false {
+		t.Fatal("missing receipt")
+	}
+	for _, tc := range []struct {
+		model any
+		n     int64
+	}{{&Execution{}, 1}, {&ResourceEvent{}, 4}, {&TaskNotification{}, 0}, {&FileRecord{}, 2}} {
+		var count int64
+		recoveryOK(t, db.Model(tc.model).Count(&count).Error)
+		if count != tc.n {
+			t.Fatalf("unexpected %T count %d", tc.model, count)
+		}
+	}
+	for _, action := range []string{"automation.review_recovery.archive", "automation.review_recovery.snapshot", "automation.review_closure.release"} {
+		var count int64
+		recoveryOK(t, db.Model(&AuditEvent{}).Where("action = ?", action).Count(&count).Error)
+		if count != 1 {
+			t.Fatal("wrong audit count", action, count)
+		}
+	}
+}
+
+func TestChromeBapeSnapshotRejectsMissingEvidence(t *testing.T) {
+	f, first, _, _ := snapshotOrder(t)
+	db := f.a.DB
+	request := f.consent(t, "SNAPSHOT_REQUIRED", "bape-snapshot-"+f.ex.ID)
+	deny := func(name string) {
+		t.Helper()
+		if f.status(t)["device_confirmation"] != nil || f.snapshotIdle(t, now()) {
+			t.Fatal("unproven snapshot or source transition", name)
+		}
+		f.send(t, "POST", f.path, f.login, "", request, 409)
+	}
+	write := func(g bapeArchiveGrant) {
+		t.Helper()
+		mrUpdate(t, f.a, &IdempotencyRecord{}, "key_hash = ?", archiveKey(f.ex.ID), map[string]any{"request_hash": digest(g), "response": string(mustJSON(g))})
+	}
+	for _, mutate := range []func(*bapeArchiveGrant){
+		func(g *bapeArchiveGrant) { g.Credential = "" },
+		func(g *bapeArchiveGrant) { g.Evidence = textHash("changed") },
+		func(g *bapeArchiveGrant) { g.Assignment = textHash("changed") },
+		func(g *bapeArchiveGrant) { g.Original = textHash("changed") },
+		func(g *bapeArchiveGrant) { g.Event = textHash("changed") },
+		func(g *bapeArchiveGrant) { g.Revision++ },
+		func(g *bapeArchiveGrant) { g.ExpiresAt = g.ExpiresAt.Add(time.Second) },
+	} {
+		changed := first
+		mutate(&changed)
+		write(changed)
+		deny("first grant")
+	}
+	write(first)
+	b, ok := sitHistoryBinding(db, f.ex)
+	if !ok {
+		t.Fatal("no task binding")
+	}
+	for _, tc := range []struct {
+		model          any
+		field, id, col string
+		bad, good      any
+	}{
+		{&LoginSession{}, "session_hash", first.Login, "revoked", true, false},
+		{&employeeDeviceBinding{}, "id", f.binding.ID, "revoked", true, false},
+		{&IdempotencyRecord{}, "key_hash", retiredReviewKey(first.Challenge), "response", newID(), first.Ref},
+		{&serviceTaskBinding{}, "id", b.ID, "revision", b.Revision + 1, b.Revision},
+	} {
+		mrUpdate(t, f.a, tc.model, tc.field+" = ?", tc.id, map[string]any{tc.col: tc.bad})
+		deny(tc.col)
+		mrUpdate(t, f.a, tc.model, tc.field+" = ?", tc.id, map[string]any{tc.col: tc.good})
+	}
+	mrUpdate(t, f.a, &serviceTaskBinding{}, "id = ?", b.ID, map[string]any{"revoked": true})
+	f.send(t, "GET", f.path+"?brand_id="+f.brand, f.login, "", nil, 404)
+	f.send(t, "POST", f.path, f.login, "", request, 404)
+	if f.snapshotIdle(t, now()) {
+		t.Fatal("revoked binding")
+	}
+	mrUpdate(t, f.a, &serviceTaskBinding{}, "id = ?", b.ID, map[string]any{"revoked": false})
+	marker := IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewFreezeWriteScope, f.ex.ID), Owner: f.ex.ID}
+	recoveryOK(t, db.Create(&marker).Error)
+	deny("frozen writes")
+	recoveryOK(t, db.Delete(&marker).Error)
+	upload := FileUploadIntent{Slot: 1, StorageKey: "in-flight"}
+	recoveryOK(t, db.Create(&upload).Error)
+	if f.status(t)["device_confirmation"] != nil || sitHistoryIdle(db, now()) != errSITHistoryUpload {
+		t.Fatal("in-flight upload")
+	}
+	f.send(t, "POST", f.path, f.login, "", request, 409)
+	recoveryOK(t, db.Delete(&upload).Error)
+	f.checkAccount(t, f.ex.ID)
+	if !f.snapshotIdle(t, now()) {
+		t.Fatal("valid snapshot not restored")
+	}
+}
+
+func TestChromeBapeSnapshotNeverReopens(t *testing.T) {
+	f, first, _, _ := snapshotOrder(t)
+	req := f.consent(t, "SNAPSHOT_REQUIRED", "bape-snapshot-"+f.ex.ID)
+	f.send(t, "POST", f.path, f.login, "", req, 200)
+	token := f.exchange(t)
+	g, err := readBapeArchive(f.a.DB, f.ex.ID)
+	recoveryOK(t, err)
+	for _, mutate := range []func(*bapeArchiveGrant){
+		func(g *bapeArchiveGrant) { g.PreviousSHA256 = textHash("broken link") },
+		func(g *bapeArchiveGrant) { g.PreviousSHA256 = "" },
+		func(g *bapeArchiveGrant) { g.ExpiresAt = now().Add(-time.Minute); g.RedeemBy = g.ExpiresAt },
+		func(g *bapeArchiveGrant) { g.Login = first.Login },
+	} {
+		bad := *g
+		mutate(&bad)
+		mrUpdate(t, f.a, &IdempotencyRecord{}, "key_hash = ?", snapshotKey(f.ex.ID), map[string]any{"request_hash": digest(bad), "response": string(mustJSON(bad))})
+		if f.status(t)["device_confirmation"] != nil || f.snapshotIdle(t, now()) {
+			t.Fatal("second approval reopened")
+		}
+		f.send(t, "POST", f.path, f.login, "", req, 409)
+		f.send(t, "POST", "/automation/executions/"+f.ex.ID+"/lease-checks", "", token, f.lease(), 401)
 	}
 	f.checkAccount(t, f.ex.ID)
 }
@@ -406,7 +671,7 @@ func TestChromeBapeArchiveResumedHistory(t *testing.T) {
 	var row serviceTaskWorkspace
 	recoveryOK(t, db.Take(&row, "task_id = ?", f.in.TaskID).Error)
 	scope := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", app: f.app, brand: f.brand}
-	if !sitBapeArchiveIdle(db, scope, row, f.ex) || bapeStoppedEvents(db, f.ex, false, false) != "" {
+	if !sitBapeArchiveIdle(db, scope, row, f.ex, now()) || bapeStoppedEvents(db, f.ex, false, false) != "" {
 		t.Fatal("wrong pre-upload classification")
 	}
 	var events []ResourceEvent

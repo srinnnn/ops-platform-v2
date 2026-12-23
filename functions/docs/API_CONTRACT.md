@@ -244,3 +244,7 @@ Rapido/Columbia 原员工机采集任务沿同一停止证明接口，员工本�
 `POST /api/p4/v1/tasks/{task_id}/bape-archive/retry` 仅允许对已确认导出的 BAPE 店 22 插件原单重新核对归档回执。原通用接口保持原有访问范围。
 
 两者均使用原设备、租约和单独绑定失败原因的 `P4_STOP_V1`，不得带未导出声明或已有结果。仅在 Core 对原任务签收 `BAPE_EXPORT_REJECTED` 后，详情和列表返回 `FAILED`、`failure_reason` 及 `bape_rejection_reason`。无结果时不生成通过结论。
+
+上海 SIT 店铺 22 仅本次原单允许按商城导出时点核价。Core 的 `lease-checks` 须在原归档范围内返回 `archive_only=true`、新授权的 `archive_ref` 和 `bape_export_snapshot=true`。继续使用原任务的 `input`、`bape-capture`、`bape-result` 和停止回执接口。采集元数据保持原格式，客户端不能指定核价口径或提交后续变化。P4 核对原任务、执行、原表与列映射、导出编号与时间、ZIP 和分卷，并以全部商品和规格重算清单及销售状态快照。在售编号按字符串顺序计算摘要。缺证或不符时不生成结论。
+
+仅上述核价会在签收后的 `result.export_snapshot` 与包内 `summary.json` 的 `export_snapshot` 返回导出编号 `export_id`、北京时间 `exported_at` 和 `observed_at`、原件总数 `catalog_products` 和 `catalog_skus`、复核汇总相对原件的净变化 `on_sale_delta` 和 `sku_delta`、`changed_items_verified=false`。包内《核价说明.txt》同步列明两个时点和结论范围。事后汇总仅说明变化，无法确认具体变动或当前全店价格。价差和未核实项保留原有判定。

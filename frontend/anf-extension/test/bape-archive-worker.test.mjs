@@ -29,7 +29,7 @@ function setup(record=old,archive=async()=>assert.fail('unexpected worker')){
   const gate={readers:new Set()}, calls=[],writes=[];
   const store={load:async()=>structuredClone(record),save:async next=>{writes.push(next);record=structuredClone(next);},
     clear:async()=>calls.push('clear')};
-  const run=connection({store,gate,archive,enableBape:true,now,version:'0.2.12',schedule:async v=>{if(v)calls.push('alarm');},
+  const run=connection({store,gate,archive,enableBape:true,now,version:'0.2.13',schedule:async v=>{if(v)calls.push('alarm');},
     coupon:async()=>calls.push('claim'),request:async()=>{calls.push('network');throw Error();}});
   const send=(operation,more={})=>run('bape-closure',{task_id,execution_id,employee_id,challenge,operation,...more});
   return {run,send,gate,store,calls,writes};
@@ -119,4 +119,27 @@ test('退出或换人立即停止在途读取，原日志保留',async()=>{
     assert.deepEqual((await x.store.load()).bapeJob,original);
     assert.equal((await x.send('archiveRun')).ok,false);
   }
+});
+
+test('新确认只接续原机失效且未上传的一次读取，原尝试留存，不复用原授权', async()=>{
+  const prior={verifier:'X'.repeat(43),challenge:'a'.repeat(64),expires:now()-1,
+    readStarted:true,ref:'c'.repeat(32),revision:152};
+  for(const patch of [{expires:now()+1},{readStarted:false},{work:{}},{work:{phase:'upload'}},
+      {finalSent:true},{snapshot:true},{received:true},{ref:null},{challenge}]){
+    const x=setup({...old,archiveAttempt:{...prior,...patch}});
+    for(const op of ['archiveSnapshotInspect','archiveSnapshotConfirm'])assert.equal((await x.send(op)).ok,false);
+    assert.equal(x.writes.length,0);
+  }
+  const x=setup({...old,archiveAttempt:prior});
+  assert.equal((await x.send('archiveSnapshotInspect')).ok,true);
+  assert.equal(x.writes.length,0);
+  assert.equal((await x.send('archiveSnapshotConfirm')).ok,true);
+  const saved=await x.store.load();
+  assert.deepEqual(saved.priorArchive,prior);
+  assert.deepEqual(saved.bapeJob,original);
+  assert.equal(saved.archiveAttempt.snapshot,true);
+  assert.notEqual(saved.archiveAttempt.verifier,prior.verifier);
+  assert.equal((await x.send('archiveSnapshotConfirm')).ok,false);
+  assert.equal((await x.send('archiveConfirm',{challenge:'b'.repeat(64)})).ok,false);
+  assert.equal(x.writes.length,1);
 });

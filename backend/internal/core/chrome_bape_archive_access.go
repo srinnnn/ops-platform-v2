@@ -128,7 +128,7 @@ func (a *App) redeemBapeArchive(w http.ResponseWriter, r *http.Request, b review
 		}
 		if g.Credential == "" {
 			g.Credential = textHash(token)
-			update := tx.Model(&IdempotencyRecord{}).Where("key_hash = ? AND request_hash = ?", archiveKey(x.ex.ID), digest(x.grant)).
+			update := tx.Model(&IdempotencyRecord{}).Where("key_hash = ? AND request_hash = ?", g.key(x.ex.ID), digest(x.grant)).
 				Updates(map[string]any{"request_hash": digest(g), "response": string(mustJSON(g))})
 			if update.Error != nil {
 				return update.Error
@@ -177,9 +177,13 @@ func (x *bapeArchiveAccess) check(task, brand, app, resource string, generation 
 		lease != x.ex.LeaseID || fence != x.ex.Fence || !x.grant.ExpiresAt.After(now()) {
 		return nil, fail("LEASE_CONFLICT", 409)
 	}
-	return reviewStartResponse(map[string]any{"employee_id": x.ex.EmployeeID, "task_id": task, "execution_id": x.ex.ID,
+	result := map[string]any{"employee_id": x.ex.EmployeeID, "task_id": task, "execution_id": x.ex.ID,
 		"execution_revision": x.ex.Revision, "resource_id": resource, "resource_generation": generation,
 		"lease_id": lease, "fencing_token": fence, "brand_id": brand, "application_id": app, "execution_target": x.res.Kind,
 		"lease_expires_at": x.ex.LeaseExpiresAt, "archive_only": true, "archive_expires_at": x.grant.ExpiresAt, "archive_ref": x.grant.Ref,
-		chromeBapeScope: true, "binding_id": x.in.BindingID, "binding_generation": x.in.Generation}), nil
+		chromeBapeScope: true, "binding_id": x.in.BindingID, "binding_generation": x.in.Generation}
+	if x.grant.PreviousSHA256 != "" {
+		result["bape_export_snapshot"] = true
+	}
+	return reviewStartResponse(result), nil
 }

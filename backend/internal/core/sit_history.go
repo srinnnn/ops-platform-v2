@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -121,7 +122,7 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 	if !ok || !b.sitHistoryInactive(at) && (!stopped || b.Revision < 1 || b.ExpiresAt == nil || b.ExpiresAt.IsZero()) {
 		return errSITHistoryBinding
 	}
-	if stopped && !sitStoppedWorkspaceIdle(tx, b, x) {
+	if stopped && !sitStoppedWorkspaceIdle(tx, b, x, at) {
 		return errSITHistoryOperation
 	}
 
@@ -181,7 +182,7 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 
 // A pending upload or archive can outlive the file service's upload intent.
 // Read the locked workspace without accepting or resolving any outcome.
-func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding, ex Execution) bool {
+func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding, ex Execution, at time.Time) bool {
 	scope := workspaceScope{service: b.ServiceID, module: b.ModuleID, brand: b.BrandID, app: b.ApplicationID}
 	var row serviceTaskWorkspace
 	if tx.Take(&row, "task_key = ?", scope.key("task", b.TaskID)).Error != nil ||
@@ -194,15 +195,15 @@ func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding, ex Execution) bo
 		return false
 	}
 	if textHash(b.TaskID+"/"+ex.ID) == bapeArchivePair {
-		return sitBapeArchiveIdle(tx, scope, row, ex)
+		return sitBapeArchiveIdle(tx, scope, row, ex, at)
 	}
 	return bapePreExportWorkspace(row, b.ExecutionID)
 }
 
 // Only the pinned Shanghai job can have a registered export with no upload.
-// The source transition holds the execution, task and receipt locks. Never
-// cross it after approval, including a lost exchange or unresolved transfer.
-func sitBapeArchiveIdle(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, ex Execution) bool {
+// The source transition holds the execution, task and receipt locks. Only
+// the consumed, expired first approval may cross with unchanged evidence.
+func sitBapeArchiveIdle(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, ex Execution, at time.Time) bool {
 	if ex.LeaseExpiresAt == nil || !bapePreArchiveWorkspace(row, ex) || !registeredPilotOriginal(tx, scope, row) {
 		return false
 	}
@@ -211,12 +212,33 @@ func sitBapeArchiveIdle(tx *gorm.DB, scope workspaceScope, row serviceTaskWorksp
 	if err != nil || !in.ChromeBapePrice || in.ScheduledReviews || in.DueAt != "" || validateChromeDispatch(row.Payload, ex, &in) != nil {
 		return false
 	}
-	if bapeStoppedEvents(tx, ex, true, false) == "" {
+	events := bapeStoppedEvents(tx, ex, true, false)
+	previous, err := readBapeArchive(tx, ex.ID)
+	if events == "" || err != nil || previous == nil && textHash(row.TaskID+"/"+ex.ID) == bapeArchivePair {
 		return false
+	}
+	if previous != nil {
+		var res Resource
+		var original bapeOriginalBrowser
+		var doc bapeChromeDocument
+		var grants []reviewSessionGrant
+		b, ok := sitHistoryBinding(tx, ex)
+		if !ok || b.TaskID != row.TaskID || b.EmployeeID != row.EmployeeID || b.ServiceID != scope.service ||
+			tx.Take(&res, "id = ?", ex.ResourceID).Error != nil || res.State != "QUARANTINED" || res.LastHeartbeat == nil ||
+			tx.Where("execution_id = ? OR resource_id = ?", ex.ID, ex.ResourceID).Limit(2).Find(&grants).Error != nil || len(grants) != 1 ||
+			grants[0].ResourceID != g.ResourceID || grants[0].ExecutionID != g.ExecutionID || grants[0].TaskID != g.TaskID ||
+			grants[0].EmployeeID != g.EmployeeID || grants[0].BrandID != g.BrandID || grants[0].ApplicationID != g.ApplicationID ||
+			!readExpiredBapeBrowser(tx, grants[0], in, "0.2.10", &original) || json.Unmarshal([]byte(row.Payload), &doc) != nil {
+			return false
+		}
+		e := stoppedBapeEvidence(ex, res, b, row, in, original.grant, original.identity(), events, doc.Task.StandardSHA256)
+		if !stoppedBapeArchive(tx, at, ex, res, b, original, *e, *previous) {
+			return false
+		}
 	}
 	key := digest([]any{"service", scope.service, reviewClosureScope, reviewClosureKey(ex, Resource{ID: ex.ResourceID, Generation: 1})})
 	var n int64
-	return tx.Model(&IdempotencyRecord{}).Where("key_hash IN ?", []string{key, archiveKey(ex.ID), reviewSourceKeyFor(reviewFreezeWriteScope, ex.ID)}).Count(&n).Error == nil && n == 0 &&
+	return tx.Model(&IdempotencyRecord{}).Where("key_hash IN ?", []string{key, snapshotKey(ex.ID), reviewSourceKeyFor(reviewFreezeWriteScope, ex.ID)}).Count(&n).Error == nil && n == 0 &&
 		tx.Model(&TaskNotification{}).Where("execution_id = ?", ex.ID).Count(&n).Error == nil && n == 0 &&
 		tx.Model(&FileRecord{}).Where("task_id = ? AND brand_id = ? AND module_id = ? AND application_id = ?", row.TaskID, scope.brand, scope.module, scope.app).Count(&n).Error == nil && n == 1
 }

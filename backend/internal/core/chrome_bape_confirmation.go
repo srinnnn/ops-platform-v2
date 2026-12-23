@@ -34,17 +34,26 @@ func (a *App) originalBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewSt
 }
 
 func (a *App) expiredBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewStart, version string, out *bapeOriginalBrowser) bool {
-	if out == nil || !a.Config.EmployeeDeviceBindings || !a.reviewStartScopeEnabled(g.BrandID, g.ApplicationID) {
+	if !a.Config.EmployeeDeviceBindings || !a.reviewStartScopeEnabled(g.BrandID, g.ApplicationID) ||
+		!readExpiredBapeBrowser(tx, g, in, version, out) {
+		return false
+	}
+	// Lock permission rows, never the aggregate used to exclude scheduled jobs.
+	return a.allowChromeReview(lock(tx).Session(&gorm.Session{}), out.device.EmployeeID, in.BrandID, in.ApplicationID) == nil &&
+		a.checkChromeStart(tx, out.device, in) == nil
+}
+
+// The SIT source transition can verify the immutable registration history
+// without starting an application or granting any runtime permissions.
+func readExpiredBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewStart, version string, out *bapeOriginalBrowser) bool {
+	if out == nil {
 		return false
 	}
 	b, err := readAssignedDevice(lock(tx), g, in)
 	if err != nil || b.Revoked || b.CredentialHash == nil || !validSHA256(*b.CredentialHash) || b.RedeemedAt == nil ||
 		b.ApprovedAt.IsZero() || b.RedeemedAt.Before(b.ApprovedAt) || !b.RedeemedAt.Before(b.ExpiresAt) ||
 		b.ExpiresAt.After(now()) || g.ExpiresAt.After(b.ExpiresAt) || !validSHA256(b.LoginHash) || g.LoginHash != b.LoginHash ||
-		b.RuntimeVersion != version || b.Revision < 2 || b.Generation < 1 ||
-		// Lock permission rows, never the aggregate used to exclude scheduled jobs.
-		a.allowChromeReview(lock(tx).Session(&gorm.Session{}), b.EmployeeID, in.BrandID, in.ApplicationID) != nil ||
-		a.checkChromeStart(tx, b, in) != nil {
+		b.RuntimeVersion != version || b.Revision < 2 || b.Generation < 1 {
 		return false
 	}
 	var consent IdempotencyRecord

@@ -19,12 +19,16 @@ const bapeTaskPath=p4Prefix+'/bape/price-verifications';
 type Scope = {brandId:string; applicationId:string; employeeId:string; canCreate:boolean; openTask?:string|null;expectedExecution?:string;canExecute?:boolean;canRetryArchive?:boolean;suspended?:boolean;flow?:ReviewFlow};
 type Shop = {shop_id:string; label?:string};
 type PilotFile = {file_id:string; name:string;sha256?:string};
+type ExportSnapshot={
+  export_id:string;exported_at:string;observed_at:string;on_sale_delta:number;sku_delta:number;
+  changed_items_verified:boolean;catalog_products:number;catalog_skus:number;
+};
 type PilotTask = ReviewTask & {
   task_id:string; brand_id:string; application_id:string; shop_id:string;
   tool?:string;operation?:string;capture_sha256?:string;execution_state?:string;
   result_receipt?:{result_id:string;task_id:string;execution_id:string;result_sha256:string};
   review_result?:{producer:string;outcome:string;complete:boolean;result_sha256:string;capture_sha256:string;standard_sha256:string};
-  state:string; failure_reason?:string; bape_rejection_reason?:string; review_outcome?:string; result?:{counts?:Record<string,number>;matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string;output_sha256?:string};
+  state:string; failure_reason?:string; bape_rejection_reason?:string; review_outcome?:string; result?:{counts?:Record<string,number>;matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string;output_sha256?:string;export_snapshot?:ExportSnapshot};
   file_archive?:{state?:string; inputs?:{state?:string;files?:PilotFile[]}; output?:{state?:string;files?:PilotFile[]}};
 };
 type Preview = BapeInspection;
@@ -53,11 +57,27 @@ const browserState:Record<string,string>={...stateLabel,WAITING_LOGIN:'等待登
 function taskLabel(task:PilotTask) {
   return (task.export_confirmed===true?browserState:stateLabel)[task.state]??'状态待核实';
 }
-function browserReportReady(task:PilotTask) {
+function validSnapshot(snapshot?:ExportSnapshot) {
+  const dated=(value:string)=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value);
+  return !!snapshot&&typeof snapshot.export_id==='string'&&/^[1-9]\d*$/.test(snapshot.export_id)&&
+    dated(snapshot.exported_at)&&dated(snapshot.observed_at)&&Date.parse(snapshot.observed_at)>Date.parse(snapshot.exported_at)&&
+    snapshot.changed_items_verified===false&&Number.isSafeInteger(snapshot.on_sale_delta)&&Number.isSafeInteger(snapshot.sku_delta)&&
+    Number.isSafeInteger(snapshot.catalog_products)&&snapshot.catalog_products>0&&Number.isSafeInteger(snapshot.catalog_skus)&&snapshot.catalog_skus>0;
+}
+function SnapshotSummary({snapshot:s}:{snapshot:ExportSnapshot}){
+  const clock=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
+  const delta=(n:number,unit:string)=>n===0?'总数不变':(n>0?'净增 ':'净减 ')+Math.abs(n)+unit;
+  return <>
+    <p>本次核价以北京时间 {clock.format(Date.parse(s.exported_at))} 的原始导出文件（编号 {s.export_id}）为准，共 {s.catalog_products} 件商品、{s.catalog_skus} 个规格。</p>
+    <p>北京时间 {clock.format(Date.parse(s.observed_at))} 复核时，较导出时在售商品{delta(s.on_sale_delta,' 件')}，规格{delta(s.sku_delta,' 个')}。具体变动未核实，当前全店价格尚未确认。</p>
+  </>;
+}
+function browserReportReady(task:PilotTask,requiresSnapshot=false) {
   const archive=task.file_archive,input=archive?.inputs,output=archive?.output,result=task.result;
   const receipt=task.result_receipt,fact=task.review_result;
   const hash=(s?:string)=>!!s&&/^[a-f0-9]{64}$/.test(s);
   if(!['COMPLETED','INCOMPLETE'].includes(task.state)||!result||!hash(task.capture_sha256)||
+    (requiresSnapshot||Object.hasOwn(result,'export_snapshot'))&&(!validSnapshot(result.export_snapshot)||task.execution_state!=='EXECUTION_COMPLETED')||
     !referenceId(task.execution_id)||receipt?.task_id!==task.task_id||receipt.execution_id!==task.execution_id||receipt.result_id!==task.task_id||
     fact?.producer!=='FUNCTIONS'||fact.outcome!==task.review_outcome||fact.complete!==(task.state==='COMPLETED')||
     fact.capture_sha256!==task.capture_sha256||fact.standard_sha256!==task.standard_sha256||
@@ -129,6 +149,10 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [confirmedTask,setConfirmedTask]=useState<string>(),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<PilotTask|null>(null);
   const [archiveCheck,setArchiveCheck]=useState<ArchiveCheck>();
+  const snapshotExecution=useRef<string|undefined>(undefined);
+  useLayoutEffect(()=>{
+    if(archiveCheck?.snapshot)snapshotExecution.current=archiveCheck.execution_id;
+  },[archiveCheck]);
   const settingsReady=Boolean(task&&task.task_id===confirmedTask);
   const [feedback,setMessage]=useState<string|{taskId:string;approvalHint:string}>('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
@@ -200,6 +224,8 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     if((flow||expectedExecution)&&data?.employee_id!==employeeId||id&&expectedExecution&&data.execution_id!==expectedExecution||!referenceId(data?.task_id)||data.brand_id!==brandId||data.application_id!==applicationId||(openTask&&openTask!==data.task_id)||(id&&id!==data.task_id)) {
       throw new Error('返回任务与当前品牌或应用不符。');
     }
+    if(bape&&data.result&&Object.hasOwn(data.result,'export_snapshot')&&data.export_confirmed!==true)
+      throw Error('原文件与本单的导出确认不符，暂时不能确认核价结果。');
     if(data.export_confirmed===true&&(!isBapeStore(brandId,applicationId,data.shop_id)||data.employee_id!==employeeId||
       data.tool!=='bape'||data.operation!=='price_review'))throw Error('本次导出与本人、店铺或核价任务不符。');
     return data;
@@ -273,7 +299,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
           return;
         }
         const missingReport=current.export_confirmed&&openTask&&expectedExecution&&
-          ['COMPLETED','INCOMPLETE'].includes(current.state)&&!browserReportReady(current);
+          ['COMPLETED','INCOMPLETE'].includes(current.state)&&!browserReportReady(current,snapshotExecution.current===expectedExecution);
         if(pending.has(current.state)||bape&&current.state==='SCHEDULED'||missingReport)timer=setTimeout(load,4000);
       }catch(error){
         if(controller.signal.aborted)return;
@@ -513,11 +539,14 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const allowArchiveRetry=archivePending&&!noExport&&!archive&&(!bape?(canExecute??canCreate):
     (canRetryArchive??canExecute??canCreate)&&task&&Object.hasOwn(stateLabel,task.state)&&
     task.state!=='UNKNOWN'&&task.state!=='OUTCOME_UNKNOWN'&&!suspended);
-  const reportReady=!!task&&browserTask&&browserReportReady(task);
-  const showResult=!browserTask||reportReady&&(!archive||archive.verified);
+  const snapshot=browserTask?task?.result?.export_snapshot:undefined;
+  const reportReady=!!task&&browserTask&&browserReportReady(task,archive?.snapshot);
+  // On reopening, the P4 report may arrive before the original device and Core receipts.
+  const showResult=!browserTask||reportReady&&(archive?archive.verified:!snapshot);
   const uncertainBrowser=browserTask&&task&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state);
   const recoveryHint=bape&&task?.failure_reason==='BAPE_NO_EXPORT'?
     <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>:
+    snapshot&&reportReady?<p role="status">{openTask&&expectedExecution?'正在核对原单签收回执和核价报告，请保留当前页面。':'请在工作台的原任务详情核对签收回执和核价报告。'}</p>:
     uncertainBrowser&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>;
   const originalPending=task&&(uncertainBrowser||task.state==='FAILED')&&(!task.failure_reason||task.failure_reason==='BAPE_NO_EXPORT')&&
     !task.capture_sha256&&!task.result&&!task.result_receipt&&!task.review_result;
@@ -641,12 +670,13 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
         {' · '}如果未打开，请先下载并安装员工客户端。
       </p>}
+      {showResult&&snapshot&&<SnapshotSummary snapshot={snapshot}/>}
       {bape&&showResult&&task.result&&<dl>
         <dt>价格一致</dt><dd>{task.result.matched_skus??'待核对'}</dd>
         <dt>价格不一致</dt><dd>{task.result.different_skus??'待核对'}</dd>
         <dt>核验异常项</dt><dd>{task.result.issues??'待核对'}</dd>
       </dl>}
-      {showResult&&task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||'待核实'}</p>}
+      {showResult&&task.review_outcome&&<p>{snapshot?'原件核价结果':'结果'} {{PASS:snapshot?'已核对的价格一致':'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||'待核实'}</p>}
       {browserTask&&showResult&&task.review_outcome!=='PASS'&&<p>请下载核价报告，对照目标价和实际价，优先核对差异或未匹配的商品。</p>}
       {task.file_archive?.state&&!noExport&&!archive&&<p>归档 {task.file_archive.state==='VERIFIED'&&showResult?'已核验':'待回执'}</p>}
       {allowArchiveRetry&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>{browserTask?'重新核对文件回执':'补交未确认的文件'}</button>}

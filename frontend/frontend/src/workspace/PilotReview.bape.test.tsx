@@ -1,13 +1,13 @@
 import React from 'react';
 import {webcrypto} from 'node:crypto';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import PilotReview from './PilotReview';
 import {prepareReviewTask,readReviewSubmission} from './reviewTaskSubmission';
 
 vi.mock('../api/http.js',async original=>({...await original<typeof import('../api/http.js')>(),csrfValue:()=> 'synthetic-csrf'}));
 vi.mock('../api/executionNames',async original=>({...await original<typeof import('../api/executionNames')>(),saveExecutionName:vi.fn()}));
-afterEach(()=>{cleanup();localStorage.clear();sessionStorage.clear();vi.unstubAllGlobals();});
+afterEach(()=>{cleanup();localStorage.clear();sessionStorage.clear();vi.unstubAllGlobals();vi.useRealTimers();vi.restoreAllMocks();});
 const app='p4-bape-price-verification';
 const task={task_id:'sample',state:'QUEUED',shop_id:'shop',brand_id:'test-bape',application_id:app,employee_id:'owner'};
 const scope={brandId:task.brand_id,applicationId:app,employeeId:'owner',canCreate:true};
@@ -203,4 +203,74 @@ it.each([
   await screen.findByText(/^任务 aaaa/);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(document.querySelector('button[data-bape-closure]')).toBeNull();
+});
+
+it('未导出原单已失败时，不再等待归档或提供文件重试',async()=>{
+  const failed={...browserRow,state:'FAILED',failure_reason:'BAPE_NO_EXPORT',
+    file_archive:{state:'PENDING',output:{state:'PENDING'}}};
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(failed)));
+  render(<PilotReview {...detail} canRetryArchive/>);
+  await screen.findByText(/采集在导出前停止/);
+  expect(screen.queryByText(/归档 待回执/)).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('断线重开已归档中的原单，自动读回执行和报告，签收后保留原件及异常结论，不再提交',async()=>{
+  vi.useFakeTimers();
+  const tick=(ms=0)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
+  const post=vi.spyOn(window,'postMessage').mockImplementation(()=>{});
+  const {task_id,execution_id,brand_id}=browserRow;
+  const path='/api/core/v1/automation/review-recovery/'+execution_id+'?brand_id='+brand_id;
+  const notify=(state:string)=>fireEvent(window,new MessageEvent('message',{source:window,origin:location.origin,
+    data:{type:'OPS_BAPE_CLOSURE_RESULT_V1',task_id,execution_id,state}}));
+  const challenge='c'.repeat(64),standard_sha256='d'.repeat(64),capture_sha256='e'.repeat(64);
+  const result_sha256='f'.repeat(64),output_sha256='1'.repeat(64);
+  const archiving={...browserRow,state:'OUTCOME_UNKNOWN',revision:10,store_held:true,closure_received:false,
+    can_cancel:false,can_unlock:false,recovery_mode:'NONE',device_confirmation:{phase:'ARCHIVING',challenge},
+    device_status:'QUARANTINED',device_suffix:'123456',last_heartbeat_at:null};
+  const inputs={state:'VERIFIED',files:[{name:'standard.xlsx',file_id:'input',sha256:standard_sha256}]};
+  const reading={...browserRow,standard_sha256,capture_sha256,state:'UNKNOWN',execution_state:'OUTCOME_UNKNOWN',
+    file_archive:{state:'PENDING',inputs,output:{state:'PENDING'}}};
+  const report={...reading,state:'INCOMPLETE',execution_state:'EXECUTION_COMPLETED',review_outcome:'UNKNOWN',
+    result_receipt:{task_id,execution_id,result_id:task_id,result_sha256},
+    review_result:{producer:'FUNCTIONS',complete:false,outcome:'UNKNOWN',result_sha256,capture_sha256,standard_sha256},
+    result:{verification_result:'INCOMPLETE',matched_skus:1,different_skus:0,issues:2,output_sha256},
+    file_archive:{state:'VERIFIED',inputs,output:{state:'VERIFIED',files:[{name:'report.zip',file_id:'output',sha256:output_sha256}]}}};
+  let core=archiving,task:typeof reading|typeof report=reading,interrupted=false;
+  const fetcher=vi.fn(async(url:string,_options:RequestInit)=>{
+    if(url===path)return Response.json(core);
+    if(interrupted){interrupted=false;throw new TypeError('offline');}
+    return Response.json(task);
+  });
+  vi.stubGlobal('fetch',fetcher);
+  render(<PilotReview {...detail} canRetryArchive/>);
+  await tick();
+  notify('ready');
+  expect(screen.getByText(/等待中台签收/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/确认|重试|重新核对/})).toBeNull();
+  expect(screen.getByRole('button',{name:'下载 目标价表'})).toBeTruthy();
+  interrupted=true;
+  await tick(4000);
+  expect(screen.getByText(/正在重新读取原任务/)).toBeTruthy();
+  task=report;
+  await tick(4000);
+  expect(screen.queryByText(/归档 已核验|结果 核验不完整|中台已签收/)).toBeNull();
+  expect(screen.queryByRole('button',{name:/下载 核价报告/})).toBeNull();
+  core={...core,revision:11,state:'EXECUTION_COMPLETED',recovery_mode:'AUTO',store_held:false,closure_received:true,
+    device_confirmation:{phase:'ARCHIVED',challenge}};
+  await tick(5000);
+  expect(screen.queryByText(/中台已签收/)).toBeNull();
+  notify('closed');
+  await tick();
+  expect(screen.getByText(/中台已签收/)).toBeTruthy();
+  expect(screen.getByText('结果 核验不完整')).toBeTruthy();
+  expect(screen.getByText('核验异常项').nextElementSibling?.textContent).toBe('2');
+  expect(screen.queryByText(/结果 通过|待回执|重新读取原任务/)).toBeNull();
+  expect(screen.getByRole('button',{name:'下载 核价报告及原始导出'})).toBeTruthy();
+  expect(post.mock.calls.every(([data])=>data.type==='OPS_BAPE_CLOSURE_CHECK_V1')).toBe(true);
+  const count=fetcher.mock.calls.length;
+  await tick(10000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  expect(fetcher.mock.calls.every(([url,opts])=>
+    [path,'/api/p4/v1/bape/price-verifications/'+task_id].includes(url)&&opts.method==='GET'&&!opts.body)).toBe(true);
 });

@@ -117,7 +117,7 @@
   const bapeBrand='b3fcfcc319ba669fae2a92780cc62601';
   const closureDesk=origin+'/workspace/workbench-p4?brand_id='+bapeBrand;
   const closureDigest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
-  let closureRun, closureReady, closureSent;
+  let closureRun, closureReady, closureSent, unsentArchive;
 
   // The page can request a check, but cannot supply the revision, challenge,
   // employee or proof. Only Core can attest that the old execution was frozen.
@@ -130,10 +130,13 @@
         !(row.last_heartbeat_at===null || typeof row.last_heartbeat_at==='string' && Number.isFinite(Date.parse(row.last_heartbeat_at))) ||
         row.can_unlock!==false || row.can_cancel!==false || !closureDigest(row.device_confirmation?.challenge)) throw Error();
     const {phase}=row.device_confirmation;
-    if (phase==='REQUIRED' && row.state==='OUTCOME_UNKNOWN' && row.store_held===true &&
+    if (['REQUIRED','ARCHIVE_REQUIRED','ARCHIVING'].includes(phase) &&
+        row.state==='OUTCOME_UNKNOWN' && row.store_held===true &&
         row.closure_received===false && row.recovery_mode==='NONE') return phase;
     if (phase==='RECEIVED' && row.state==='FAILED' && row.store_held===false &&
         row.closure_received===true && row.recovery_mode==='MANUAL') return phase;
+    if (phase==='ARCHIVED' && row.state==='EXECUTION_COMPLETED' && row.store_held===false &&
+        row.closure_received===true && row.recovery_mode==='AUTO') return phase;
     throw Error();
   }
 
@@ -142,12 +145,14 @@
         ![task_id,execution_id].every(id=>typeof id==='string' && /^[a-f0-9]{32}$/.test(id))) return;
     const key=task_id+execution_id, current=session;
     const notify=state=>post({type:'OPS_BAPE_CLOSURE_RESULT_V1',task_id,execution_id,state});
+    if (closureRun?.current===current && closureRun.writing && closureRun.key!==key) return;
     if (closureRun?.key===key && closureRun.current===current) {
       if (closureRun.writing) return notify('pending');
       if (!button) return;
     }
     const ready=closureReady;
-    if (button && (ready?.key!==key || ready.current!==current)) return;
+    if (button && (ready?.key!==key || ready.current!==current ||
+        button.hasAttribute('data-bape-archive')!==ready.archive)) return;
     // A periodic check must not consume the ready state while the button
     // remains visible. A click supersedes that read and checks everything anew.
     if (button || ready?.key!==key) closureReady=undefined;
@@ -158,7 +163,8 @@
     function verify() {
       if (!live() || owner===null || owner!==undefined && employee_id && owner!==employee_id ||
           button && !closureSent && (!button.isConnected || button.ownerDocument!==window.document ||
-            !button.hasAttribute('data-bape-closure') || button.dataset.taskId!==task_id ||
+            !button.hasAttribute('data-bape-closure') || button.hasAttribute('data-bape-archive')!==ready.archive ||
+            button.dataset.taskId!==task_id ||
             button.dataset.executionId!==execution_id)) throw Error();
     }
     async function request(url,write) {
@@ -181,48 +187,74 @@
       const row=await request(path+'?brand_id='+bapeBrand);
       const phase=closurePhase(row,task_id,execution_id);
       await identity();
-      return {phase,revision:row.revision,challenge:row.device_confirmation.challenge};
+      const archive=['ARCHIVE_REQUIRED','ARCHIVING','ARCHIVED'].includes(phase);
+      const previous=closureSent??(ready?.key===key && ready.current===current?ready:undefined);
+      if (previous && (previous.key!==key || previous.employee_id!==employee_id ||
+          previous.archive!==archive || archive && row.revision!==previous.revision+(phase==='ARCHIVED'?1:0)))
+        throw Error();
+      return {phase,archive,revision:row.revision,challenge:row.device_confirmation.challenge};
     }
     async function worker(operation,challenge) {
       verify();
       const result=await chrome.runtime.sendMessage({kind:'bape-closure',operation,employee_id,task_id,execution_id,challenge});
       verify();
       if (result?.ok!==true) throw Error();
-      return result.proof;
+      return result;
     }
     try {
-      if (button) notify('pending');
+      if (button) {
+        if(ready.archive&&!closureSent)unsentArchive=ready;
+        notify('pending');
+      }
       let row=await recovery();
-      if (closureSent && (closureSent.key!==key || closureSent.employee_id!==employee_id)) throw Error();
-      if (button && row.phase==='REQUIRED' && !closureSent) {
-        const {revision,challenge}=row;
-        if (revision!==ready.revision || challenge!==ready.challenge) throw Error();
+      if (button && !closureSent) {
+        const {revision,challenge,archive}=row;
+        if (row.phase!==(ready.archive?'ARCHIVE_REQUIRED':'REQUIRED') ||
+            revision!==ready.revision || challenge!==ready.challenge) throw Error();
         const csrf=await coreCsrf();
         if (!csrf) throw Error();
-        const proof=await worker('confirm',challenge);
+        const {proof,code_challenge}=await worker(archive?'archiveConfirm':'confirm',challenge);
         if (!closureDigest(proof)) throw Error();
+        if (archive && (typeof code_challenge!=='string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(code_challenge))) throw Error();
         await identity();
         verify();
-        closureSent={key,employee_id,revision};
+        closureSent={key,employee_id,revision,archive,challenge};
+        unsentArchive=undefined;
         try {
           await request(path,{headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
             body:JSON.stringify({brand_id:bapeBrand,task_id,expected_revision:revision,
-              idempotency_key:'bape-closure-'+execution_id,action:'UNLOCK',device_confirmation:{challenge,proof}})});
+              idempotency_key:(archive?'bape-archive-':'bape-closure-')+execution_id,action:archive?'ARCHIVE':'UNLOCK',
+              device_confirmation:archive?{challenge,proof,code_challenge}:{challenge,proof}})});
         } catch { /* Even a lost POST response is followed only by a read. */ }
         row=await recovery();
       }
-      if (row.phase==='RECEIVED') {
+      if (row.phase==='ARCHIVING') {
+        // Only a fresh Core read can resume a previously confirmed archive.
+        closureReady=undefined;
+        closureSent??={key,employee_id,revision:row.revision,archive:true};
+        closureSent.accepted=true;
+        unsentArchive=undefined;
+        run.writing=true;
+        notify('pending');
+        const state=await worker('archiveRun',row.challenge);
+        if(state.unconfirmed)notify('unconfirmed');
+      } else if (row.phase==='RECEIVED'||row.phase==='ARCHIVED') {
         closureReady=undefined;
         if (closureSent && row.revision<=closureSent.revision) throw Error();
-        await worker('received',row.challenge);
+        await worker(row.archive?'archiveReceived':'received',row.challenge);
         closureSent=undefined;
         notify('closed');
-      } else if (closureSent) {
+      } else if (closureSent && (!row.archive||closureSent.accepted||row.challenge===closureSent.challenge)) {
         notify('pending');
       } else {
-        await worker('inspect',row.challenge);
-        closureReady={key,current,employee_id,revision:row.revision,challenge:row.challenge};
-        notify('ready');
+        const state=await worker(row.archive?'archiveInspect':'inspect',row.challenge);
+        if(closureSent && !state.reconfirm)return notify('pending');
+        const unsent=unsentArchive?.key===key&&unsentArchive.current===current&&
+          unsentArchive.employee_id===employee_id&&unsentArchive.revision===row.revision;
+        unsentArchive=undefined;
+        closureSent=undefined;
+        closureReady={key,current,employee_id,archive:row.archive,revision:row.revision,challenge:row.challenge};
+        notify(row.archive&&(state.reconfirm||unsent)?'reconfirm':'ready');
       }
     } catch {
       if (live()) {

@@ -364,6 +364,7 @@ class Workspace:
             task={**task,'execution_id':candidate}
         lease = self.authority.devices(task["brand_id"], task["application_id"]).lease(request, task)
         chrome_bape.checked_binding(self, task, lease)
+        chrome_bape.archive_route(request, PREFIX, task, lease)
         chrome_coupon.checked_binding(self, task, lease)
         if task["tool"] == "rituals" and "_rituals_index" in task:
             from .rituals_enrollment import lease_binding
@@ -377,6 +378,7 @@ class Workspace:
         if isinstance(lease, dict) and lease.get(chrome_coupon.FLAG) is True:
             return {**task, chrome_coupon.BINDING: {k: lease[k] for k in chrome_coupon.FIELDS}}
         if isinstance(lease, dict) and lease.get(chrome_bape.FLAG) is True:
+            request.state.bape_archive_ref = lease["archive_ref"] if lease.get("archive_only") is True else None
             return {**task, chrome_bape.BINDING: {k: lease[k] for k in chrome_bape.SCOPE_FIELDS}}
         return task
 
@@ -393,8 +395,10 @@ class Workspace:
             **{key: lease[key] for key in ("resource_id", "resource_generation", "lease_id", "fencing_token")},
         }
 
-    def stop_credential(self, request, tid):
+    def stop_credential(self, request, tid, *, archive_proof):
         task, lease = self.leased_with_receipt(request, tid)
+        if archive_proof != (lease.get("archive_only") is True):
+            raise HTTPException(403, "REVIEW_TOOL_PROOF_REQUIRED")
         if task["task_id"] == tid and lease.get(chrome_coupon.FLAG) is True:
             if chrome_coupon.STOP in task or request.headers.get("X-P4-No-Export") is not None:
                 raise HTTPException(409, "STOP_CREDENTIAL_NOT_READY")
@@ -512,6 +516,8 @@ class Workspace:
                          and proof["payload"].get("version") == "P4_BAPE_NO_EXPORT_V1")
             not_sent = chrome_bape.not_sent_intent(request, lease, no_export=no_export)
             if no_export:
+                if lease.get("archive_only") is True:
+                    raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
                 return self.certify_no_export(task, lease, proof, request=request, not_sent=not_sent)
         context = None
         if lease.get(chrome_coupon.FLAG) is True:
@@ -744,12 +750,15 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
                 if len(raw) + len(chunk) > 43:
                     raise HTTPException(403, "REVIEW_TOOL_PROOF_REQUIRED")
                 raw.extend(chunk)
-            digest = hashlib.sha256(b"ops-core/p4-review/session\x00" + raw).digest()
-            expected = b"Bearer p4s." + urlsafe_b64encode(digest).rstrip(b"=")
-            if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", raw) or not hmac.compare_digest(
-                    expected, request.headers.get("authorization", "").encode()):
+            def matches(domain):
+                digest = hashlib.sha256(domain + b"\x00" + raw).digest()
+                expected = b"Bearer p4s." + urlsafe_b64encode(digest).rstrip(b"=")
+                return hmac.compare_digest(expected, request.headers.get("authorization", "").encode())
+
+            archive = matches(b"ops-core/bape-archive/v1")
+            if not re.fullmatch(rb"[A-Za-z0-9_-]{43}", raw) or not (archive or matches(b"ops-core/p4-review/session")):
                 raise HTTPException(403, "REVIEW_TOOL_PROOF_REQUIRED")
-            issued = await run_in_threadpool(workspace.stop_credential, request, tid)
+            issued = await run_in_threadpool(workspace.stop_credential, request, tid, archive_proof=archive)
             return JSONResponse(issued, headers={"Cache-Control": "no-store"})
 
     @app.post(PREFIX + "/tasks/{tid}/stop-proof")

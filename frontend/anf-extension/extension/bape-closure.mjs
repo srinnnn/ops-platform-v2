@@ -3,6 +3,8 @@ import { bapeScope } from './bape-task.mjs';
 const desk='https://rscsiyu-sit.baozun.com';
 const uuid=value=>typeof value==='string' && /^[a-f0-9]{32}$/.test(value);
 const fields=['kind','operation','employee_id','task_id','execution_id','challenge'];
+const releaseOps=['inspect','confirm','received'];
+const archiveOps=['archiveInspect','archiveConfirm','archiveRun','archiveReceived'];
 
 export function closureRequest(message,sender,extensionId) {
   if (sender.id!==extensionId || sender.frameId!==0 || sender.origin!==desk ||
@@ -13,7 +15,9 @@ export function closureRequest(message,sender,extensionId) {
   const brands=page.searchParams.getAll('brand_id');
   return page.pathname==='/workspace/workbench-p4' && brands.length===1 && brands[0]===bapeScope.brand_id &&
     message?.kind==='bape-closure' && Object.keys(message).length===fields.length &&
-    fields.every(field=>Object.hasOwn(message,field)) && ['inspect','confirm','received'].includes(message.operation) &&
+    fields.every(field=>Object.hasOwn(message,field)) &&
+    (releaseOps.includes(message.operation) || archiveOps.includes(message.operation) &&
+      sender.url===desk+'/workspace/workbench-p4?brand_id='+bapeScope.brand_id) &&
     typeof message.employee_id==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(message.employee_id) &&
     uuid(message.task_id) && uuid(message.execution_id) &&
     typeof message.challenge==='string' && /^[a-f0-9]{64}$/.test(message.challenge);
@@ -23,7 +27,8 @@ export function closureRequest(message,sender,extensionId) {
 // in the combined lane. Never replace a second outstanding job or poll.
 export function closureJob(record,request,bindingId,now) {
   const {binding,job,bapeJob}=record;
-  if (record.version!=='0.2.8' || !['active','denied','paused','pauseUnconfirmed'].includes(record.mode) ||
+  if (!releaseOps.includes(request.operation) || record.version!=='0.2.8' ||
+      !['active','denied','paused','pauseUnconfirmed'].includes(record.mode) ||
       !bindingId || binding.origin!==desk || binding.employee_id!==request.employee_id ||
       !uuid(binding.resource_id) || !Number.isSafeInteger(binding.resource_generation) || binding.resource_generation<1 ||
       (job && bapeJob)) return;
@@ -56,10 +61,28 @@ export async function originalOrder(job) {
 
 // Only the isolated desk receives this domain-specific response. The worker
 // never refreshes the expired registration or presents it as authorization.
-export async function closureProof(binding,job,challenge) {
+async function deviceProof(binding,job,purpose,challenge,codeChallenge) {
   const key=await crypto.subtle.importKey('raw',utf8(hex(await sha256(binding.device_bearer))),
     {name:'HMAC',hash:'SHA-256'},false,['sign']);
   const task=btoa(String.fromCharCode(...await sha256(job.verifier)))
     .replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-  return hex(new Uint8Array(await crypto.subtle.sign('HMAC',key,utf8('ops-core/bape-close/v1\n'+challenge+'\n'+task))));
+  const content=[purpose,challenge,task];
+  if (codeChallenge!==undefined) {
+    if (codeChallenge===task) throw Error('BAPE_UNCONFIRMED');
+    content.push(codeChallenge);
+  }
+  return hex(new Uint8Array(await crypto.subtle.sign('HMAC',key,utf8(content.join('\n')))));
+}
+
+export function closureProof(binding,job,challenge) {
+  return deviceProof(binding,job,'ops-core/bape-close/v1',challenge);
+}
+
+export async function archiveProof(binding,job,challenge,code_challenge) {
+  if (typeof binding?.device_bearer!=='string'||!binding.device_bearer||
+      typeof job?.verifier!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(job.verifier)||
+      typeof challenge!=='string'||!/^[a-f0-9]{64}$/.test(challenge)||
+      typeof code_challenge!=='string'||!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(code_challenge))
+    throw Error('BAPE_UNCONFIRMED');
+  return deviceProof(binding,job,'ops-core/bape-archive/v1',challenge,code_challenge);
 }

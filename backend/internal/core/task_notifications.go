@@ -397,6 +397,11 @@ func (a *App) createTaskNotification(tx *gorm.DB, r *http.Request, p Principal) 
 // persistTaskNotification participates in its caller transaction. It performs no
 // HTTP, provider call, separate receipt or independent transaction.
 func (a *App) persistTaskNotification(tx *gorm.DB, p Principal, ex Execution, binding TaskNotificationRecipientBinding, input taskNotificationInput) (any, error) {
+	if bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && a.bapeArchiveIncident(mapString(ex.Envelope, "task_id"), ex.ID) {
+		if grant, err := readBapeArchive(tx, ex.ID); err != nil || grant != nil {
+			return nil, fail("TASK_NOTIFICATION_CONFLICT", 409)
+		}
+	}
 	var existing TaskNotification
 	err := tx.Take(&existing, "execution_id = ? AND trigger = ?", ex.ID, "REMINDER").Error
 	if err == nil {

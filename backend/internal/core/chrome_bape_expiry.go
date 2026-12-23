@@ -43,6 +43,10 @@ func matchesBapeFreeze(tx *gorm.DB, ex Execution, evidence *bapeExpiryEvidence) 
 // The one-off grant cannot be redeemed or renewed, the resource is isolated,
 // and the only accepted event is the initial running acknowledgement.
 func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, binding serviceTaskBinding, original *bapeOriginalBrowser) *bapeExpiryEvidence {
+	return a.bapeStoppedBeforeUpload(tx, ex, res, binding, original, false)
+}
+
+func (a *App) bapeStoppedBeforeUpload(tx *gorm.DB, ex Execution, res Resource, binding serviceTaskBinding, original *bapeOriginalBrowser, archive bool) *bapeExpiryEvidence {
 	if !bapeScope(ex.BrandID, binding.ApplicationID) || (a.Config.Mode != "test" && !a.shanghaiPortalConfigured()) ||
 		binding.ExecutionID != ex.ID || binding.Report != "" || binding.Revision < 1 || binding.ExpiresAt == nil ||
 		!strings.HasPrefix(res.ID, reviewStartPrefix) || res.Generation != 1 || !reviewResourceEligible(res, ex.BrandID, bapeToolkitApp) ||
@@ -65,7 +69,12 @@ func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, b
 		return nil
 	}
 	var browser string
-	if _, err := a.reviewStartDevice(tx, g); err != nil {
+	if archive {
+		if !a.bapeArchiveIncident(g.TaskID, ex.ID) || !a.expiredBapeBrowser(tx, g, in, "0.2.10", original) {
+			return nil
+		}
+		browser = original.identity()
+	} else if _, err := a.reviewStartDevice(tx, g); err != nil {
 		if !a.originalBapeBrowser(tx, g, in, original) {
 			return nil
 		}
@@ -81,7 +90,8 @@ func (a *App) bapeExpiredBeforeExport(tx *gorm.DB, ex Execution, res Resource, b
 	// guardBapeConfirmation prevents a later write from erasing it.
 	scope := workspaceScope{service: binding.ServiceID, module: "P4", brand: ex.BrandID, app: bapeToolkitApp}
 	row, ok := a.registeredPilotWorkspace(lock(tx).Session(&gorm.Session{}), ex.BrandID, scope.app, g.TaskID, ex.EmployeeID)
-	if !ok || validateChromeDispatch(row.Payload, ex, &in) != nil || !registeredPilotOriginal(tx, scope, row) || !bapePreExportWorkspace(row, ex.ID) {
+	if !ok || validateChromeDispatch(row.Payload, ex, &in) != nil || !registeredPilotOriginal(tx, scope, row) ||
+		(archive && !bapePreArchiveWorkspace(row, ex)) || (!archive && !bapePreExportWorkspace(row, ex.ID)) {
 		return nil
 	}
 	var doc bapeChromeDocument

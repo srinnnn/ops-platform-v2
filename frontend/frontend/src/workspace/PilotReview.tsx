@@ -1,7 +1,7 @@
 import {approveBapeBrowser,BapeBrowserBlocked,checkBapeBrowser,isBapeStore,originalBrowser,useBapeBrowser} from './BapeBrowser';
 import ReviewContinue from './ReviewContinue';
 import ReviewRecovery from './ReviewRecovery';
-import BapeRecovery from './BapeRecovery';
+import BapeRecovery,{type ArchiveCheck} from './BapeRecovery';
 import './three-brand-review.css';
 import {useReviewComputer} from './ReviewComputerChoice';
 import {TaskStepNotApplied} from '../api/taskStepFailure';
@@ -21,7 +21,7 @@ type Shop = {shop_id:string; label?:string};
 type PilotFile = {file_id:string; name:string;sha256?:string};
 type PilotTask = ReviewTask & {
   task_id:string; brand_id:string; application_id:string; shop_id:string;
-  tool?:string;operation?:string;capture_sha256?:string;
+  tool?:string;operation?:string;capture_sha256?:string;execution_state?:string;
   result_receipt?:{result_id:string;task_id:string;execution_id:string;result_sha256:string};
   review_result?:{producer:string;outcome:string;complete:boolean;result_sha256:string;capture_sha256:string;standard_sha256:string};
   state:string; failure_reason?:string; bape_rejection_reason?:string; review_outcome?:string; result?:{counts?:Record<string,number>;matched_skus?:number;different_skus?:number;issues?:number;verification_result?:string;output_sha256?:string};
@@ -128,6 +128,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
   const [rejectedMapping,setRejectedMapping]=useState('');
   const [confirmedTask,setConfirmedTask]=useState<string>(),[failedSetting,setFailedSetting]=useState<'name'|'notification'>();
   const [task,setTask]=useState<PilotTask|null>(null);
+  const [archiveCheck,setArchiveCheck]=useState<ArchiveCheck>();
   const settingsReady=Boolean(task&&task.task_id===confirmedTask);
   const [feedback,setMessage]=useState<string|{taskId:string;approvalHint:string}>('');
   const [section,setSection]=useState<'create'|'history'>(canCreate&&!openTask?'create':'history');
@@ -271,10 +272,12 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
             !current.capture_sha256&&!current.result&&!submission.current)void continueQueued(current,rechecking);
           return;
         }
-        if(pending.has(current.state)||bape&&current.state==='SCHEDULED')timer=setTimeout(load,4000);
+        const missingReport=current.export_confirmed&&openTask&&expectedExecution&&
+          ['COMPLETED','INCOMPLETE'].includes(current.state)&&!browserReportReady(current);
+        if(pending.has(current.state)||bape&&current.state==='SCHEDULED'||missingReport)timer=setTimeout(load,4000);
       }catch(error){
         if(controller.signal.aborted)return;
-        if(intent?.browser&&(error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError')){
+        if((intent?.browser||bape&&openTask&&expectedExecution)&&(error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError')){
           interrupted=true;
           setMessage('连接暂时中断，正在重新读取原任务，请勿重复提交。');
           timer=setTimeout(load,4000);
@@ -504,20 +507,26 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
     }catch(error){if(!controller.signal.aborted)setMessage((error as Error).message);}finally{if(submission.current===controller){submission.current=null;setBusy(false);}}
   }
   const launchScope = !busy && launchCheck && portableReady === launchCheck ? queuedScope : null;
+  const archive=browserTask&&archiveCheck?.execution_id===task?.execution_id?archiveCheck:undefined;
+  const noExport=browserTask&&task?.state==='FAILED'&&task.failure_reason==='BAPE_NO_EXPORT';
   const archivePending=task?.file_archive?.inputs?.state==='PENDING'||task?.file_archive?.output?.state==='PENDING';
-  const allowArchiveRetry=archivePending&&(!bape?(canExecute??canCreate):
+  const allowArchiveRetry=archivePending&&!noExport&&!archive&&(!bape?(canExecute??canCreate):
     (canRetryArchive??canExecute??canCreate)&&task&&Object.hasOwn(stateLabel,task.state)&&
     task.state!=='UNKNOWN'&&task.state!=='OUTCOME_UNKNOWN'&&!suspended);
-  const showResult=!browserTask||!!task&&browserReportReady(task);
+  const reportReady=!!task&&browserTask&&browserReportReady(task);
+  const showResult=!browserTask||reportReady&&(!archive||archive.verified);
   const uncertainBrowser=browserTask&&task&&['UNKNOWN','OUTCOME_UNKNOWN'].includes(task.state);
   const recoveryHint=bape&&task?.failure_reason==='BAPE_NO_EXPORT'?
     <p role="status">采集在导出前停止，未生成核价结论。{task.state==='FAILED'?'请核对店铺和登录状态。':'正在核实店铺占用，请勿重复发起。'}</p>:
     uncertainBrowser&&<p role="status">正在核实本单回执，请保留商家页面，勿再次导出。</p>;
+  const originalPending=task&&(uncertainBrowser||task.state==='FAILED')&&(!task.failure_reason||task.failure_reason==='BAPE_NO_EXPORT')&&
+    !task.capture_sha256&&!task.result&&!task.result_receipt&&!task.review_result;
+  // Keep the original check mounted when P4 sees the file before Core has signed off.
   const recoveryExecution=browserTask&&task&&!suspended&&openTask===task.task_id&&
     referenceId(expectedExecution)&&task.execution_id===expectedExecution&&task.employee_id===employeeId&&
     task.brand_id===brandId&&task.application_id===applicationId&&isBapeStore(brandId,applicationId,task.shop_id)&&
-    (uncertainBrowser||task.state==='FAILED')&&(!task.failure_reason||task.failure_reason==='BAPE_NO_EXPORT')&&
-    !task.capture_sha256&&!task.result&&!task.result_receipt&&!task.review_result?expectedExecution:undefined;
+    (originalPending||archive||uncertainBrowser&&task.execution_state==='OUTCOME_UNKNOWN'&&!!task.capture_sha256||
+      reportReady&&task.execution_state==='EXECUTION_COMPLETED')?expectedExecution:undefined;
   const inputFiles=task?.file_archive?.inputs;
   const files=[...(!browserTask||inputFiles?.state==='VERIFIED'?inputFiles?.files||[]:[]),...(showResult?task?.file_archive?.output?.files||[]:[])];
   // A scheduled execution can enter the queue without ever receiving a browser grant.
@@ -608,12 +617,13 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       <button type="button" onClick={()=>{setTask(null);setReadTask(item.task_id);}}>{item.task_id} · {taskLabel(item)}</button>
     </li>)}</ul>}</>}
     {task&&<div>
-      <p>任务 {task.task_id} · {taskLabel(task)}</p>
+      <p>任务 {task.task_id} · {archive&&!showResult?'正在核对原单回执':taskLabel(task)}</p>
       {browserTask&&['AUTH_EXPIRED','WAITING_FOR_USER','WAITING_LOGIN'].includes(task.state)&&
         <p role="status">若登录失效，请在原浏览器登录智慧商城 BAPE 店铺（22），核对后会自动继续。若导出或文件待核实，请保留原单，切勿重复导出。</p>}
       {recoveryExecution?<BapeRecovery key={JSON.stringify([employeeId,task.task_id,recoveryExecution])}
-        task={{...task,execution_id:recoveryExecution}}>{recoveryHint}</BapeRecovery>:recoveryHint}
-      {browserTask&&!showResult&&['COMPLETED','INCOMPLETE'].includes(task.state)&&<p role="status">报告与归档回执尚未核实，暂时不能确认核验结论。</p>}
+        task={{...task,execution_id:recoveryExecution}} readOnly={!originalPending} reportReady={reportReady}
+        onArchive={setArchiveCheck}>{recoveryHint}</BapeRecovery>:recoveryHint}
+      {browserTask&&!reportReady&&['COMPLETED','INCOMPLETE'].includes(task.state)&&<p role="status">报告与归档回执尚未核实，暂时不能确认核验结论。</p>}
       {bape&&!browserTask&&task.state==='WAITING_FOR_USER'&&<p role="status">请在员工机打开的智慧商城窗口登录。确认店铺后将自动继续本次核验。</p>}
       {browserTask&&task.state==='FAILED'&&task.failure_reason==='BAPE_EXPORT_REJECTED'&&
         <p role="status">{task.bape_rejection_reason==='INVENTORY_CHANGED'?'导出期间商品、规格或价格发生变化，请在商品信息稳定后重新核验。':
@@ -638,7 +648,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </dl>}
       {showResult&&task.review_outcome&&<p>结果 {{PASS:'通过',FAIL:'有差异',UNKNOWN:'核验不完整'}[task.review_outcome]||'待核实'}</p>}
       {browserTask&&showResult&&task.review_outcome!=='PASS'&&<p>请下载核价报告，对照目标价和实际价，优先核对差异或未匹配的商品。</p>}
-      {task.file_archive?.state&&<p>归档 {task.file_archive.state==='VERIFIED'?'已核验':'待回执'}</p>}
+      {task.file_archive?.state&&!noExport&&!archive&&<p>归档 {task.file_archive.state==='VERIFIED'&&showResult?'已核验':'待回执'}</p>}
       {allowArchiveRetry&&<button type="button" disabled={busy} onClick={()=>void retryArchive()}>{browserTask?'重新核对文件回执':'补交未确认的文件'}</button>}
       {files.filter(value=>referenceId(value.file_id)).map(value=><button key={value.file_id} onClick={()=>void download(value)}>
         下载 {browserTask?(value===task.file_archive?.output?.files?.[0]?'核价报告及原始导出':'目标价表'):value.name}

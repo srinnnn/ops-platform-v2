@@ -1,6 +1,7 @@
 """One confirmed BAPE store-22 export, tied to the original Core device lease."""
 from dataclasses import fields
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import re
 
 from fastapi import HTTPException
@@ -26,6 +27,10 @@ REJECTION = "_chrome_bape_rejection"
 EXPORT_REJECTED = "BAPE_EXPORT_REJECTED"
 PROCESSING = "_chrome_bape_processing"
 UPLOAD_STARTED = "_chrome_bape_upload_started"
+ARCHIVE_REF = "_chrome_bape_archive_ref"
+ARCHIVE_PAIR = "02fb2602cb3f410e231b0f798c3b0d323c0a6857f812796b6b4dc70e817f34e9"
+ARCHIVE_EXPORT = "a054920f537d4de66d34435096541dc3d2b1aac8529ab9bef74567dbd77edaac"
+ARCHIVE_CAPTURE = "58c814ba3f894ce4df56545bc636d116515c7abc9bde78d36eda1fe21214507a"
 EXPORT_WINDOW = timedelta(seconds=120)
 # The browser transfer timeout is 120 seconds. Leave the normal 60-second
 # review budget for server work before permitting recovery of the same packet.
@@ -47,9 +52,47 @@ def browser_creation(ws, task):
     return True
 
 
+def archive_hash(*parts):
+    return sha256("/".join(parts).encode()).hexdigest()
+
+
+def check_expiry(task, lease, expiry, now):
+    if "archive_only" not in lease:
+        if expiry <= now or ARCHIVE_REF in task or {"archive_ref", "archive_expires_at"} & lease.keys():
+            raise ValueError
+        return
+    ref = lease["archive_ref"]
+    if (lease["archive_only"] is not True or expiry > now
+            or not now < utc_datetime(lease["archive_expires_at"]) <= now + timedelta(hours=2)
+            or archive_hash(task["task_id"], task["execution_id"]) != ARCHIVE_PAIR
+            or not re.fullmatch("[0-9a-f]{32}", ref) or task.get(ARCHIVE_REF, ref) != ref
+            or (UPLOAD_STARTED in task) != (ARCHIVE_REF in task)
+            or task.get("bape_export_started") is not True or task.get("progress_revision") != 1
+            or task.get("progress_status") != "RUNNING" or not HEX256.fullmatch(task["bape_snapshot_sha256"])
+            or not HEX256.fullmatch(task["bape_intent_sha256"]) or BASELINE not in task
+            or task.get(PROCESSING, {}).get("rejected") or {REJECTION, "no_export_proof", "failure_reason"} & task.keys()
+            or "capture_sha256" in task and archive_hash(task["capture_sha256"]) != ARCHIVE_CAPTURE
+            or "result_receipt" in task and ("capture_sha256" not in task or ARCHIVE_REF not in task)):
+        raise ValueError
+
+
+def archive_route(request, prefix, task, lease):
+    if not isinstance(lease, dict) or "archive_only" not in lease:
+        return
+    path = f"{prefix}/tasks/{task['task_id']}/"
+    routes = {"GET": ("input", "bape-result"), "PUT": ("bape-capture",),
+              "POST": ("stop-credential", "stop-proof")}
+    if (lease.get(FLAG) is not True or lease["archive_only"] is not True or BINDING not in task
+            or request.url.path not in {path + suffix for suffix in routes.get(request.method, ())}
+            or any(k.startswith("x-p4-bape-") or k in ("x-p4-no-export", "x-p4-not-sent-intent")
+                   for k in request.headers)
+            or request.method == "POST" and not task.get("result_receipt")):
+        raise HTTPException(403, "DEVICE_LEASE_SCOPE_MISMATCH")
+
+
 def checked_binding(ws, task, lease):
     if not ({BINDING, STOP, "export_confirmed", "bape_export_started", "bape_inventory_sha256"} & task.keys()
-            or isinstance(lease, dict) and FLAG in lease):
+            or isinstance(lease, dict) and (FLAG in lease or "archive_only" in lease)):
         return None
     if (task.get("export_confirmed") is not True or not re.fullmatch("[a-f0-9]{32}", task["task_id"])
             or not isinstance(lease, dict) or "chrome_rapido_coupon" in lease
@@ -62,13 +105,14 @@ def checked_binding(ws, task, lease):
         submission = task["_execution_submission"]
         expiry = datetime.fromisoformat(lease["lease_expires_at"].replace("Z", "+00:00"))
         now = datetime.now(timezone.utc)
+        check_expiry(task, lease, expiry, now)
         if (lease[FLAG] is not True or lease["execution_target"] != "EMPLOYEE_AGENT"
                 or not ws.enrolled_review_profile or not isinstance(ws.state, CorePilotState)
                 or task["summary_version"] != "p4-review-v2" or task["application_id"] != APP
                 or (task["brand_id"], task["shop_id"], task["tool"]) != (BRAND, SHOP, "bape")
                 or task["brand"] != "BAPE" or task["operation"] != "price_review"
                 or submission["attempted"] is not True or submission["key"] != task["task_id"]
-                or utc_datetime(task["dispatch_issued_at"]) > now or expiry <= now
+                or utc_datetime(task["dispatch_issued_at"]) > now
                 or any(not ID.fullmatch(lease[k]) or lease[k] != task[k] for k in LEASE_FIELDS)
                 or not re.fullmatch("[0-9a-f]{32}", lease["binding_id"])
                 or not re.fullmatch("autostart-[0-9a-f]{32}", lease["resource_id"])
@@ -184,9 +228,11 @@ def bind_progress(current, verified, wire, intent):
             current[BASELINE] = {"ids": ids, "sha256": digest([wire["bape_intent_sha256"], ids])}
 
 
-def begin_upload(ws, task):
+def begin_upload(ws, task, *, archive_ref=None):
     """Fence a not-sent proof on Core before reading even a partial multipart body."""
     if STOP in task or "no_export_proof" in task or task.get("bape_export_started") is not True:
+        raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
+    if archive_ref is not None and (UPLOAD_STARTED in task or "bape_intent_registered_at" not in task):
         raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
     if UPLOAD_STARTED in task or "bape_intent_registered_at" not in task:
         return task
@@ -195,6 +241,8 @@ def begin_upload(ws, task):
         if digest(current) != digest(task):
             raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
         current[UPLOAD_STARTED] = True
+        if archive_ref is not None:
+            current[ARCHIVE_REF] = archive_ref
 
     return ws.state.mutate(task["task_id"], record)
 
@@ -211,6 +259,9 @@ def check_capture(task, facts):
             or not isinstance(facts, dict) or task.get("bape_intent_sha256") != intent_hash(task, facts.get("intent"))):
         raise HTTPException(409, "BAPE_CAPTURE_CONFLICT")
     intent, file = facts["intent"], facts["file"]
+    if ARCHIVE_REF in task and (archive_hash(task["task_id"], task["execution_id"], file["task_id"]) != ARCHIVE_EXPORT
+                                or archive_hash(file["sha256"]) != ARCHIVE_CAPTURE):
+        raise HTTPException(409, "BAPE_CAPTURE_IMMUTABLE")
     submitted = utc_datetime(intent["submitted_after"])
     created, downloaded = utc_datetime(file["created_at"]), utc_datetime(file["downloaded_at"])
     check_export_record(file["task_id"], intent["baseline_ids"], submitted, created, downloaded)

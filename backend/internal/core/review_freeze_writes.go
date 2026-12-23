@@ -64,5 +64,10 @@ func (a *App) checkReviewUpload(tx *gorm.DB, fields map[string]string) error {
 	if binding.SharedTaskScope != scope {
 		return nil
 	}
+	if bapeScope(binding.BrandID, binding.ApplicationID) && binding.ExecutionID != "" {
+		if grant, err := readBapeArchive(tx, binding.ExecutionID); err != nil || grant != nil {
+			return fail("TASK_BINDING_CONFLICT", 409)
+		}
+	}
 	return checkReviewWrite(tx, binding)
 }

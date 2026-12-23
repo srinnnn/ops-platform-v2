@@ -75,7 +75,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if !validID(in.Task) || !contains([]string{"CANCEL", "UNLOCK"}, in.Action) || in.Revision < 1 {
+		if !validID(in.Task) || !contains([]string{"CANCEL", "UNLOCK", "ARCHIVE"}, in.Action) || in.Revision < 1 {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
 	}
@@ -87,7 +87,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		return nil, err
 	}
 	adminErr := requireAdmin(tx, p)
-	if adminErr != nil && (!isAuthorizationDenial(adminErr) || ex.EmployeeID != p.EmployeeID || in.Action == "UNLOCK") {
+	if adminErr != nil && (!isAuthorizationDenial(adminErr) || ex.EmployeeID != p.EmployeeID || in.Action == "UNLOCK" || in.Action == "ARCHIVE") {
 		return nil, adminErr
 	}
 	app, task := mapString(ex.Envelope, "application_id"), mapString(ex.Envelope, "task_id")
@@ -143,7 +143,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		if currentBinding.Revoked || currentBinding.ServiceID != service || !currentBinding.matchesExecution(ex) || currentBinding.Revision != binding.Revision {
 			return nil, fail("RECOVERY_STATE_CONFLICT", 409)
 		}
-		if in.Action == "UNLOCK" || p.EmployeeID != ex.EmployeeID {
+		if in.Action == "UNLOCK" || in.Action == "ARCHIVE" || p.EmployeeID != ex.EmployeeID {
 			if err := requireAdmin(currentDB, p); err != nil {
 				return nil, err
 			}
@@ -162,6 +162,9 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		}
 		if err := a.checkCSRF(r, active); err != nil {
 			return nil, err
+		}
+		if in.Action == "ARCHIVE" {
+			return a.approveBapeArchive(tx, p, active, in, ex, res, account, currentBinding)
 		}
 	}
 	held := account.ExecutionID == id
@@ -212,6 +215,10 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		view := map[string]any{"execution_id": id, "task_id": task, "brand_id": ex.BrandID, "application_id": app, "shop_id": shop, "revision": ex.Revision, "state": ex.State, "store_held": held, "device_suffix": suffix, "device_status": status, "last_heartbeat_at": hb, "closure_received": ex.ClosureState == "RECEIVED", "can_cancel": cancel, "can_unlock": unlock, "recovery_mode": reviewRecoveryMode(ex)}
 		if phase != "" && login.ExpiresAt.After(now()) {
 			view["device_confirmation"] = map[string]string{"phase": phase, "challenge": original.challenge(login, phase, stopped)}
+		} else if adminErr == nil && execute == nil && login.EmployeeID == ex.EmployeeID && suffix != "" && bapeScope(ex.BrandID, app) && a.bapeArchiveIncident(task, ex.ID) {
+			if confirmation := a.bapeArchiveStatus(tx, login, ex, res, account, binding); confirmation != nil {
+				view["device_confirmation"] = confirmation
+			}
 		}
 		return reviewStartResponse(view), nil
 	}

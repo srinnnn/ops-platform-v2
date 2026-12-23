@@ -565,6 +565,9 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 			if err := guardBapeConfirmation(row.Payload, workspaceJSON(in.Payload)); err != nil {
 				return err
 			}
+			if err := a.guardBapeArchiveWrite(db, scope, row, in); err != nil {
+				return err
+			}
 			if after.Task.ExportConfirmed {
 				if err := guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
 					return err

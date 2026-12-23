@@ -302,6 +302,15 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 			return nil
 		}
 	}
+	if a.bapeArchiveWriter(access) {
+		base := access
+		access.authorize = func(db *gorm.DB) error {
+			if err := base.authorize(db); err != nil {
+				return err
+			}
+			return a.guardBapeArchiveFile(db, base, input, operation)
+		}
+	}
 	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
 		matchesApp := input.Scope.BrandID == policy.brand && input.Scope.ApplicationID == policy.app
 		if strings.HasPrefix(operation, policy.prefix) || matchesApp && (input.Role == "evidence" || policy.filename.MatchString(input.Filename)) {

@@ -14,8 +14,9 @@ const bapeClosureIncident = "c66de7ea02ca183e2bbb1ac9508d38be87c3edd6020fe901525
 const bapeClosurePurpose = "ops-core/bape-close/v1"
 
 type bapeDeviceConfirmation struct {
-	Challenge string `json:"challenge"`
-	Proof     string `json:"proof"`
+	Challenge     string `json:"challenge"`
+	Proof         string `json:"proof"`
+	CodeChallenge string `json:"code_challenge,omitempty"`
 }
 
 type bapeOriginalBrowser struct {
@@ -26,15 +27,21 @@ type bapeOriginalBrowser struct {
 // The expired binding is evidence of possession only. This path never
 // authenticates a resource, renews an approval or returns a device token.
 func (a *App) originalBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewStart, out *bapeOriginalBrowser) bool {
-	if out == nil || !a.Config.EmployeeDeviceBindings || !a.reviewStartScopeEnabled(g.BrandID, g.ApplicationID) ||
-		a.Config.Mode != "test" && (!a.shanghaiPortalConfigured() || textHash(g.TaskID+"/"+g.ExecutionID) != bapeClosureIncident) {
+	if a.Config.Mode != "test" && (!a.shanghaiPortalConfigured() || textHash(g.TaskID+"/"+g.ExecutionID) != bapeClosureIncident) {
+		return false
+	}
+	return a.expiredBapeBrowser(tx, g, in, "0.2.8", out)
+}
+
+func (a *App) expiredBapeBrowser(tx *gorm.DB, g reviewSessionGrant, in reviewStart, version string, out *bapeOriginalBrowser) bool {
+	if out == nil || !a.Config.EmployeeDeviceBindings || !a.reviewStartScopeEnabled(g.BrandID, g.ApplicationID) {
 		return false
 	}
 	b, err := readAssignedDevice(lock(tx), g, in)
 	if err != nil || b.Revoked || b.CredentialHash == nil || !validSHA256(*b.CredentialHash) || b.RedeemedAt == nil ||
 		b.ApprovedAt.IsZero() || b.RedeemedAt.Before(b.ApprovedAt) || !b.RedeemedAt.Before(b.ExpiresAt) ||
 		b.ExpiresAt.After(now()) || g.ExpiresAt.After(b.ExpiresAt) || !validSHA256(b.LoginHash) || g.LoginHash != b.LoginHash ||
-		b.RuntimeVersion != "0.2.8" || b.Revision < 2 || b.Generation < 1 ||
+		b.RuntimeVersion != version || b.Revision < 2 || b.Generation < 1 ||
 		// Lock permission rows, never the aggregate used to exclude scheduled jobs.
 		a.allowChromeReview(lock(tx).Session(&gorm.Session{}), b.EmployeeID, in.BrandID, in.ApplicationID) != nil ||
 		a.checkChromeStart(tx, b, in) != nil {
@@ -73,7 +80,7 @@ func (o bapeOriginalBrowser) challenge(s LoginSession, phase string, e *bapeExpi
 }
 
 func (o bapeOriginalBrowser) confirmed(s LoginSession, e *bapeExpiryEvidence, c *bapeDeviceConfirmation) bool {
-	if c == nil || e == nil || o.device.CredentialHash == nil || !s.ExpiresAt.After(now()) || s.SessionHash == o.device.LoginHash ||
+	if c == nil || c.CodeChallenge != "" || e == nil || o.device.CredentialHash == nil || !s.ExpiresAt.After(now()) || s.SessionHash == o.device.LoginHash ||
 		o.device.EmployeeID != s.EmployeeID || c.Challenge != o.challenge(s, "REQUIRED", e) || !validSHA256(c.Proof) {
 		return false
 	}

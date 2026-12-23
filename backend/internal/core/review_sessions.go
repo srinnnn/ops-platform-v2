@@ -246,6 +246,10 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 		a.error(w, fail("VALIDATION_ERROR", 422))
 		return
 	}
+	if b.ArchiveOnly {
+		a.redeemBapeArchive(w, r, b)
+		return
+	}
 	var g reviewSessionGrant
 	var collectionSource map[string]any
 	challenge := reviewProofDigest(b.Verifier)
@@ -398,6 +402,10 @@ func (a *App) reviewSessionPrincipal(tx *gorm.DB, r *http.Request, pattern, bear
 	var grant reviewSessionGrant
 	err := lock(tx).Take(&grant, "credential_hash = ?", textHash(bearer)).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if pattern == "POST /api/core/v1/automation/executions/{execution_id}/lease-checks" ||
+			pattern == "POST /api/core/v1/automation/executions/{execution_id}/events" {
+			return a.bapeArchivePrincipal(tx, r.PathValue("execution_id"), bearer)
+		}
 		return Principal{}, failAuth
 	}
 	if err != nil {

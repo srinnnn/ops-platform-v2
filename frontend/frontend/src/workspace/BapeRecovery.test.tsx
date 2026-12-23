@@ -15,6 +15,9 @@ const before={...scope,state:'OUTCOME_UNKNOWN',revision:42,store_held:true,closu
   device_status:'OFFLINE',device_suffix:'123456',last_heartbeat_at:null};
 const after={...before,state:'FAILED',revision:43,store_held:false,closure_received:true,recovery_mode:'MANUAL',
   device_confirmation:{phase:'RECEIVED',challenge}};
+const consent={...before,device_confirmation:{phase:'ARCHIVE_REQUIRED',challenge}};
+const archiving={...consent,device_confirmation:{phase:'ARCHIVING',challenge}};
+const archived={...after,state:'EXECUTION_COMPLETED',recovery_mode:'AUTO',device_confirmation:{phase:'ARCHIVED',challenge}};
 const button=()=>document.querySelector('button[data-bape-closure]:enabled');
 const panel=(state='UNKNOWN')=><BapeRecovery task={{...scope,state}}>等待原单回执</BapeRecovery>;
 function message(state:string,data:Record<string,unknown>={},origin=location.origin,source:Window|null=window){
@@ -120,6 +123,102 @@ it('丢回执后重新打开已失败原单，只读核对原机与收尾回执'
   expect(screen.getByText(/店铺 22 已释放/)).toBeTruthy();
   await tick(15000);
   expect(fetcher.mock.calls.map(([url,options])=>[url,options.method])).toEqual([[path,'GET'],[path,'GET']]);
+});
+
+it('确认未被受理且旧证明已过期才允许重新点击，已开始后不回退',async()=>{
+  const {model}=prepare();
+  model.row=consent;
+  render(panel());
+  await tick();
+  message('pending');
+  await tick();
+  message('ready');
+  expect(button()).toBeNull();
+  message('reconfirm');
+  await tick();
+  expect(screen.getByRole('button',{name:'确认继续核验并归档'})).toBeTruthy();
+  model.row=archiving;
+  await tick(5000);
+  message('reconfirm');
+  message('unconfirmed');
+  expect(button()).toBeNull();
+  expect(screen.getByText(/已停止采集并保留原单/)).toBeTruthy();
+});
+
+it('已导出原单仅原浏览器可确认，页面仅查状态，处理中不再确认且不接受旧阶段或过早的关闭消息',async()=>{
+  const {model,post,fetcher}=prepare();
+  model.row=consent;
+  const view=render(panel());
+  await tick();
+  expect(button()).toBeNull();
+  message('ready');
+  const confirm=screen.getByRole('button',{name:'确认继续核验并归档'});
+  expect(confirm.dataset).toMatchObject({bapeArchive:'',bapeClosure:'',taskId:ids.task_id,executionId:ids.execution_id});
+  expect(screen.getByText(/原授权已到期.*全部商品和规格.*不会新建任务、再次导出或修改价格/)).toBeTruthy();
+  expect(document.body.innerHTML).not.toContain(challenge);
+  fireEvent.click(confirm);
+  expect(post.mock.calls).toEqual([[{type:'OPS_BAPE_CLOSURE_CHECK_V1',...ids},location.origin]]);
+  model.row=archiving;
+  message('pending');
+  await tick();
+  expect(screen.getByText(/已收到确认.*等待中台签收/)).toBeTruthy();
+  message('ready');
+  expect(button()).toBeNull();
+  message('closed');
+  model.row=consent;
+  await tick(5000);
+  message('ready');
+  expect(button()).toBeNull();
+  for(const revision of [before.revision,before.revision+2]){
+    model.row={...archived,revision};
+    await tick(5000);
+    expect(screen.queryByText(/原单已归档|正在核对原单签收回执/)).toBeNull();
+  }
+  model.row=archived;
+  await tick(5000);
+  expect(screen.getByText(/正在核对原单签收回执/)).toBeTruthy();
+  message('closed');
+  await tick();
+  expect(screen.queryByText(/原单已归档/)).toBeNull();
+  view.rerender(<BapeRecovery task={{...scope,state:'INCOMPLETE'}} reportReady readOnly>等待原单回执</BapeRecovery>);
+  await tick();
+  expect(screen.getByText(/原单已归档，中台已签收/)).toBeTruthy();
+  expect(screen.queryByText(/失败留档|未导出|通过/)).toBeNull();
+  const count=fetcher.mock.calls.length;
+  await tick(15000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  expect(fetcher.mock.calls.every(([url,options])=>url===path&&options.method==='GET'&&!options.body)).toBe(true);
+  expect(post.mock.calls.every(([data])=>Object.keys(data).sort().join(',')==='execution_id,task_id,type')).toBe(true);
+});
+
+it.each([archiving,archived])('中断后重开已确认原单只核实归档，不再授权或结束旧单 %j',async row=>{
+  const {model,post}=prepare();
+  model.row=row;
+  render(panel());
+  await tick();
+  message('ready');
+  expect(button()).toBeNull();
+  expect(post).toHaveBeenCalledTimes(1);
+  await tick(5000);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/旧任务|原单已归档/)).toBeNull();
+});
+
+it.each([
+  {...consent,store_held:false},{...consent,closure_received:true},{...consent,can_unlock:true},
+  {...archiving,recovery_mode:'AUTO'},{...archiving,state:'RUNNING'},{...archiving,shop_id:'23'},
+  {...archived,revision:0},{...archived,state:'FAILED'},{...archived,recovery_mode:'MANUAL'},
+  {...archived,store_held:true},{...archived,closure_received:false},
+])('归档状态和原单证据不符时不显示操作及签收 %j',async row=>{
+  const {model,post}=prepare();
+  model.row=row;
+  render(panel());
+  await tick();
+  message('ready');
+  message('closed');
+  expect(post).not.toHaveBeenCalled();
+  expect(button()).toBeNull();
+  expect(screen.getByText('等待原单回执')).toBeTruthy();
 });
 
 it.each([

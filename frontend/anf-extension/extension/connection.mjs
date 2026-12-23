@@ -1,4 +1,5 @@
-import { closureJob, closureProof, originalOrder } from './bape-closure.mjs';
+import { archiveProof, closureJob, closureProof, originalOrder } from './bape-closure.mjs';
+import { bapeScope } from './bape-task.mjs';
 
 const origin = 'https://rscsiyu-sit.baozun.com';
 const api = origin + '/api/core/v1/';
@@ -35,9 +36,37 @@ function verifyResource(value, binding) {
 class Denied extends Error {}
 class Waiting extends Error {}
 
+async function archiveOrder(job) {
+  if(job?.bape!==true || !/^[a-f0-9]{32}$/.test(job.task_id) || !/^[a-f0-9]{32}$/.test(job.execution_id))return false;
+  const bytes=new TextEncoder().encode(job.task_id+'/'+job.execution_id);
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+  return hash==='02fb2602cb3f410e231b0f798c3b0d323c0a6857f812796b6b4dc70e817f34e9';
+}
+
+async function archiveJob(record,request,time) {
+  const {binding,job,bapeJob}=record;
+  const original=bapeJob??job, a=original?.assignment;
+  if(record.version!=='0.2.10'||!['active','denied','paused','pauseUnconfirmed'].includes(record.mode)||
+      binding?.origin!==origin||binding.employee_id!==request.employee_id||timestamp(binding.expires_at)>time||
+      !/^[a-f0-9]{32}$/.test(binding.resource_id)||!Number.isSafeInteger(binding.resource_generation)||binding.resource_generation<1||
+      !await archiveOrder(original)||original.task_id!==request.task_id||original.execution_id!==request.execution_id||
+      original.employee_id!==request.employee_id||!original.binding_id||
+      original.binding_id!==legacy.exec(binding.device_bearer)?.[1]||original.binding_generation!==binding.resource_generation||
+      !Number.isSafeInteger(original.expires)||original.expires<=0||original.expires>time||
+      !/^autostart-[a-f0-9]{32}$/.test(original.resource_id)||!/^[a-zA-Z0-9_-]{43}$/.test(original.verifier)||
+      a?.message_type!=='EXECUTION_ASSIGNMENT'||a.source_application!=='ops-p4-review'||a.task_id!==original.task_id||
+      a.execution_id!==original.execution_id||a.brand_id!==bapeScope.brand_id||a.application_id!==bapeScope.application_id||
+      (bapeJob&&job&&(job.phase!=='poll'||job.task_id||job.execution_id||job.claim||job.assignment||job.bape))||
+      (original.phase==='login'?original.resume:original.phase)!=='downloading'||
+      !original.fileName||!original.bound?.id||original.intent?.run_id!==original.task_id||
+      !original.counts||!original.standard||original.waitingRevision||original.closed||original.capture||
+      original.proof||original.file||original.rejection||original.noExport||original.notSentIntent)return;
+  return original;
+}
+
 // Only the service worker receives credentials. Popup messages carry actions,
 // never URLs, request bodies, arbitrary headers or returned device identities.
-export function connection({ coupon, enableBape=false, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
+export function connection({ coupon, archive, enableBape=false, forgetSites, store, openTab, schedule, version, request = fetch, now = Date.now,
   gate = { readers: new Set(), changing: false } }) {
   let activeJob, access, last, employee, queue = Promise.resolve(), offset = 0;
   const ownerOf=record=>record?.binding?.employee_id ?? record?.approver;
@@ -47,7 +76,8 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
   const stopping=new Set();
   const serverNow = () => now() + offset;
   let session=0, signedOut=false;
-  if(enableBape)gate.endSession=()=>{session++;signedOut=true;};
+  let archiving;
+  if(enableBape)gate.endSession=()=>{session++;signedOut=true;archiving?.abort();};
 
   // Diagnostics never run a connection action, wake a paused registration,
   // refresh a credential or wait behind an in-flight merchant operation.
@@ -146,6 +176,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     if(action!=='snapshot')offset = record?.offset ?? 0;
     const save = async next => {
       if(record?.bapeHistory)next={...next,bapeHistory:record.bapeHistory};
+      if(record?.archiveHistory)next={...next,archiveHistory:record.archiveHistory};
       await store.save(next);
       record = next;
     };
@@ -154,7 +185,62 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       const request=handle;
       const current=()=>session===initialSession && !signedOut && !hidden(record) &&
         (!employee || employee===request.employee_id) && !stopping.has(record?.handle);
-      if (!current() || version!=='0.2.10' || !record) return {ok:false};
+      if (!current() || !['0.2.10','0.2.11'].includes(version) || !record) return {ok:false};
+      if (request.operation?.startsWith('archive')) {
+        if(version!=='0.2.11'||!archive)return {ok:false};
+        const received=request.operation==='archiveReceived';
+        const source=received&&record.archiveHistory?record.archiveHistory:record;
+        const time=now()+(source.offset??0);
+        const original=await archiveJob(source,request,time);
+        if(!Number.isFinite(time)||!original||!current())return {ok:false};
+        const attempt=source.archiveAttempt;
+        if(received){
+          if(record.archiveHistory)return {ok:true};
+          if(!attempt?.finalSent||archiving)return {ok:false};
+          await schedule(false);
+          if(!current())return {ok:false};
+          await save({...disconnected(request.employee_id),archiveHistory:source});
+          access=last=undefined;
+          gate.closedBape?.();
+          return {ok:true};
+        }
+        // Core returned ARCHIVE_REQUIRED again with a new challenge. Only
+        // another explicit click can replace an unaccepted, now stale proof.
+        const stale=attempt&&!archiving&&!attempt.expires&&!attempt.readStarted&&!attempt.work&&
+          !attempt.finalSent&&attempt.challenge&&attempt.challenge!==request.challenge;
+        if(request.operation==='archiveInspect')return stale?{ok:true,reconfirm:true}:{ok:!attempt};
+        if(request.operation==='archiveConfirm'){
+          if(attempt&&!stale||archiving)return {ok:false};
+          const verifier=attempt?.verifier??base64(crypto.getRandomValues(new Uint8Array(32)));
+          const code_challenge=base64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+          const proof=await archiveProof(record.binding,original,request.challenge,code_challenge);
+          if(!current())return {ok:false};
+          await save({...record,archiveAttempt:{verifier,challenge:request.challenge}});
+          return current()?{ok:true,proof,code_challenge}:{ok:false};
+        }
+        if(request.operation!=='archiveRun'||!attempt)return {ok:false};
+        if(archiving||attempt.finalSent)return {ok:true};
+        if(attempt.readStarted&&!attempt.work?.phase)return {ok:true,unconfirmed:true};
+        const controller=new AbortController();
+        controller.employee=request.employee_id;
+        controller.handle=source.handle;
+        archiving=controller;
+        // Long merchant reads must not hold the identity queue. Serialize
+        // their journal changes with logout, account switches and retirement.
+        const persist=next=>{
+          const write=queue.then(async()=>{
+            const disk=await store.load();
+            valid(!controller.signal.aborted&&current()&&disk?.handle===source.handle&&
+              disk?.archiveAttempt?.verifier===attempt.verifier&&next.verifier===attempt.verifier);
+            await store.save({...disk,archiveAttempt:next});
+          });
+          queue=write.catch(()=>{});
+          return write;
+        };
+        Promise.resolve().then(()=>archive({original,attempt,persist,now:()=>now()+(source.offset??0),
+          signal:controller.signal})).catch(()=>{}).finally(()=>{if(archiving===controller)archiving=undefined;});
+        return {ok:true};
+      }
       // A repeated terminal read must never detach a replacement registration.
       const received=request.operation==='received';
       const original=received && record.bapeHistory ? record.bapeHistory : record;
@@ -227,8 +313,10 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       return view(record?.mode??'empty');
     }
     if(hidden(record))return action==='snapshot'?switched():freeze();
-    if(enableBape && record?.version==='0.2.8' && version==='0.2.10' &&
-        (await originalOrder(record.bapeJob) || await originalOrder(record.job))) {
+    if(enableBape && (record?.version==='0.2.8' && ['0.2.10','0.2.11'].includes(version) &&
+        (await originalOrder(record.bapeJob) || await originalOrder(record.job)) ||
+        record?.version==='0.2.10' && version==='0.2.11' &&
+        (await archiveOrder(record.bapeJob) || await archiveOrder(record.job)))) {
       // Don't let an upgrade, a stale options tab or an expired-registration
       // cleanup erase the only local evidence for a still-open order.
       access=last=undefined;
@@ -506,6 +594,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
       valid(typeof handle==='string' && id.test(handle));
       const changed=employee && employee!==handle;
       if(changed)session++;
+      if(changed||archiving&&archiving.employee!==handle)archiving?.abort();
       signedOut=false;
       employee=handle;
       if(changed || activeJob?.employee && activeJob.employee!==employee){
@@ -528,6 +617,7 @@ export function connection({ coupon, enableBape=false, forgetSites, store, openT
     }
     const stop=handle && ['pause','revoke'].includes(action);
     if(stop)stopping.add(handle);
+    if(stop&&archiving?.handle===handle)archiving.abort();
     if(activeJob && handle===activeJob.handle && ['pause','revoke'].includes(action))
       activeJob.controller.abort();
     const initialSession=session;

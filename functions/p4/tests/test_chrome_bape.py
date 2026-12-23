@@ -1,5 +1,5 @@
 """Synthetic owner, device, Core workspace and merchant files. Use the real P4 routes and price engine."""
-from base64 import urlsafe_b64decode
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import hmac
@@ -69,7 +69,7 @@ def job():
         if "/service-task-bindings/" in path:
             return httpx.Response(200, json={"state": "ACTIVE", "binding_id": "synthetic"})
         if path.endswith("/executions/execution/lease-checks"):
-            assert req.headers["authorization"] == AUTH
+            assert req.headers["authorization"] == DEVICE["Authorization"]
             return httpx.Response(200, json={**json.loads(req.content), **lease})
         if "/my-review-executions" in path:
             if req.method == "POST":
@@ -136,6 +136,63 @@ def job():
     client.close()
     core.http.close()
     files.http.close()
+
+
+def archive_fixture(job, monkeypatch):
+    register_snapshot(job)
+    now = datetime.now(timezone.utc)
+    job.lease.update(archive_only=True, archive_ref="e" * 32,
+                     archive_expires_at=(now + timedelta(minutes=5)).isoformat(),
+                     lease_expires_at=(now - timedelta(minutes=2)).isoformat())
+    raw = b"C" * 43
+    scoped = urlsafe_b64encode(sha256(b"ops-core/bape-archive/v1\x00" + raw).digest()).rstrip(b"=")
+    monkeypatch.setitem(DEVICE, "Authorization", "Bearer p4s." + scoped.decode())
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_PAIR", chrome_bape.archive_hash(job.tid, "execution"))
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_EXPORT", chrome_bape.archive_hash(job.tid, "execution", "101"))
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_CAPTURE", chrome_bape.archive_hash(sha256(job.archive).hexdigest()))
+    return raw
+
+
+def test_archive_only_closes_existing_verified_file(job, monkeypatch):
+    raw = archive_fixture(job, monkeypatch)
+    assert job.input().status_code == 200
+    assert job.progress(2).status_code == job.key(raw).status_code == 403
+    received = job.capture()
+    assert received.status_code == 200, received.text
+    assert job.state.get(job.tid)[chrome_bape.ARCHIVE_REF] == job.lease["archive_ref"]
+    for view in (job.input().json(), job.client.get(job.path).json()):
+        assert chrome_bape.ARCHIVE_REF not in view
+    assert job.capture().status_code == 409
+    assert job.result().json() == received.json()
+    assert job.key().status_code == job.key(raw, **{"X-P4-No-Export": "true"}).status_code == 403
+    key = job.key(raw).json()
+    assert job.prove(no_export(key, job.tid)).status_code == 403
+    assert job.prove(signed(key, job.tid)).status_code == 200
+    assert len(job.closures) == 1 and len(job.files.names) == 2
+    job.lease["archive_ref"] = "d" * 32
+    assert job.input().status_code == 403
+
+
+def test_archive_only_fences_original_and_expiration(job, monkeypatch):
+    archive_fixture(job, monkeypatch)
+    for key, value in (("archive_only", False), ("archive_ref", ""), ("archive_expires_at", "2021-01-01T00:00:00Z"),
+                       ("lease_expires_at", "2099-01-01T00:00:00Z"), ("binding_generation", 8)):
+        with monkeypatch.context() as patch:
+            patch.setitem(job.lease, key, value)
+            assert job.input().status_code == 403
+    with monkeypatch.context() as patch:
+        patch.setattr(chrome_bape, "ARCHIVE_PAIR", "a" * 64)
+        assert job.input().status_code == 403
+    job.facts["file"]["task_id"] = "102"
+    assert job.capture().status_code == 409
+    assert len(job.files.names) == 1 and not job.closures
+
+
+def test_archive_only_different_bytes_never_calculated(job, monkeypatch):
+    archive_fixture(job, monkeypatch)
+    monkeypatch.setattr(chrome_bape, "ARCHIVE_CAPTURE", "f" * 64)
+    assert job.capture().status_code == 409
+    assert chrome_bape.PROCESSING not in job.state.get(job.tid) and len(job.files.names) == 1
 
 
 def test_close_exact_recomputed_archive_and_hide_unconfirmed_employee_results(job):

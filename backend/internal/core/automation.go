@@ -908,6 +908,9 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 	if mapString(b, "execution_id") != id {
 		return nil, fail("RESOURCE_NOT_FOUND", 404)
 	}
+	if p.archive != nil && mapString(b, "event_id") != p.archive.in.TaskID+"-2" {
+		return nil, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
+	}
 	ex, res, e := armResourceExecution(tx, p, id, true)
 	if e != nil {
 		return nil, e
@@ -958,7 +961,12 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 	}
 	expired := !leaseCurrent
 	closureReceived := false
-	if expired {
+	if p.archive != nil {
+		if err := a.finishBapeArchive(tx, p, &ex, &res, b); err != nil {
+			return nil, err
+		}
+		expired, closureReceived = false, true
+	} else if expired {
 		if !armTerminal(ex.State) {
 			ex.State = "OUTCOME_UNKNOWN"
 			ex.ErrorCode = "LEASE_EXPIRED"

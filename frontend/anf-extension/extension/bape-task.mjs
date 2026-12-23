@@ -11,6 +11,48 @@ const match=(record,expected)=>check(record&&Object.keys(expected).every(k=>reco
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
   typeof value==='string'?new TextEncoder().encode(value):value)),v=>v.toString(16).padStart(2,'0')).join('');
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const hex=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+const merchantId=value=>typeof value==='string' && /^[1-9]\d{0,29}$/.test(value);
+const archiveExport='a054920f537d4de66d34435096541dc3d2b1aac8529ab9bef74567dbd77edaac';
+const archiveCapture='58c814ba3f894ce4df56545bc636d116515c7abc9bde78d36eda1fe21214507a';
+
+// The archive grant is only for one already acknowledged export. On resume
+// check the journal against the original inventory and intent verified by P4.
+async function archiveJournal(job,execution,owner,canonical){
+  const {task_id,execution_id}=execution;
+  const {intent,counts,bound,file,capture,phase}=job;
+  match(job,{task_id,execution_id,...owner,bape:true,progress:1});
+  check([task_id,execution_id,owner.binding_id].every(value=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value))&&
+    typeof owner.employee_id==='string'&&owner.employee_id&&Number.isSafeInteger(owner.binding_generation)&&owner.binding_generation>0&&
+    ['downloading','upload','archived','proof','finish'].includes(phase)&&
+    (job.runningRevision??1)===1&&!job.waitingRevision&&!job.rejection&&!job.noExport&&
+    !job.notSentIntent&&!job.uploadDeclined&&!job.candidate&&hex(job.standard)&&
+    typeof job.verifier==='string'&&/^[A-Za-z0-9_-]{43}$/.test(job.verifier)&&
+    merchantId(bound?.id)&&await digest(task_id+'/'+execution_id+'/'+bound.id)===archiveExport);
+  const selling=counts?.selling?.count,warehouse=counts?.warehouse?.count,skus=counts?.skus?.count;
+  check([selling,warehouse,skus].every(n=>Number.isSafeInteger(n)&&n>=0)&&
+    selling+warehouse>0&&selling+warehouse<=200000&&skus>0&&skus<=2000000&&
+    hex(counts.sha256)&&hex(counts.selling.ids_sha256)&&merchantId(job.operator));
+  match(intent,{run_id:task_id,brand_code:'BAPE',store_name:store,store_id:shop,operator_id:job.operator,
+    contract_version:version,container_format:'ZIP',exclusive_operator:true,expected_products:selling+warehouse,
+    expected_skus:skus,expected_parts:Math.ceil((selling+warehouse)/10000)});
+  const submitted=Date.parse(intent.submitted_after),created=Date.parse(bound.createTime);
+  check(created>=submitted-5000&&created<=submitted+contract.windowSeconds*1000&&
+    Array.isArray(intent.baseline_ids)&&intent.baseline_ids.every(merchantId)&&!intent.baseline_ids.includes(bound.id)&&
+    new Set(intent.baseline_ids).size===intent.baseline_ids.length&&typeof job.fileName==='string'&&/\.zip$/i.test(job.fileName));
+  if(phase==='downloading'){
+    check(!job.closed&&!file&&!capture&&!job.proof&&!job.archiveSnapshot&&!job.archiveIntent&&!job.archiveInput);
+    return;
+  }
+  check(job.closed===true&&hex(capture)&&await digest(capture)===archiveCapture&&
+    typeof job.archiveInput==='string'&&job.archiveInput.trim()&&
+    job.archiveSnapshot===await digest(canonical(counts))&&job.archiveIntent===await digest(canonical(intent)));
+  match(file,{task_id:bound.id,file_name:job.fileName,sha256:capture,workbook_count:intent.expected_parts,
+    created_at:new Date(created).toISOString()});
+  check(Number.isSafeInteger(file.size)&&file.size>0&&file.size<=64*1024*1024&&
+    Date.parse(file.downloaded_at)>=Math.max(submitted,created)&&
+    (['proof','finish'].includes(phase)?!!job.proof:!job.proof));
+}
 
 // Large downloads and server-side workbook processing can each exceed a lease
 // heartbeat. Wait for any in-flight renewal before accepting a response.
@@ -33,8 +75,9 @@ async function transfer(checkpoint, operation) {
 }
 
 export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,
-    save,persist,now,signal,canonical,openMerchant=openBape}) {
+    save,persist,now,signal,canonical,openMerchant=openBape,archiveOnly=false,startDownload}) {
   match(execution,bapeScope);
+  if(archiveOnly)await archiveJournal(job,execution,owner,canonical);
   const tid=execution.task_id,path='tasks/'+tid+'/';
   const update=async patch=>{await save(patch);job={...job,...patch};};
   const request=(suffix,body,headers)=>p4(path+suffix,body,headers);
@@ -48,6 +91,12 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
     const files=task.file_archive?.inputs;
     check(/^[a-f0-9]{64}$/.test(task.standard_sha256)&&(!job.standard||job.standard===task.standard_sha256)&&
       files?.state==='VERIFIED'&&files.files?.length===1&&files.files[0].sha256===task.standard_sha256);
+    if(archiveOnly){
+      const [file]=files.files;
+      check(task.bape_export_started===true&&task.progress_revision===job.progress&&task.progress_status==='RUNNING'&&
+        hex(task.bape_snapshot_sha256)&&!task.capture_sha256&&!task.failure_reason&&
+        file.role==='frozen_plan_source'&&typeof file.file_id==='string'&&file.file_id.trim());
+    }
     if(task.bape_export_started){
       check(job.intent && task.bape_inventory_sha256===job.counts.sha256 &&
         (task.bape_snapshot_sha256===undefined||task.bape_snapshot_sha256===await digest(canonical(job.counts))) &&
@@ -80,6 +129,7 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
   async function accept(receipt){
     match(receipt,{...execution,...bound,local_run_id:tid});
     verifyCatalogReceipt({...execution,standard_sha256:job.standard},receipt,job.capture);
+    if(archiveOnly)check(receipt.file_archive.inputs.files[0].file_id===job.archiveInput);
     await update({phase:'archived',closed:true});
   }
   async function read(){
@@ -154,6 +204,9 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
       check((await site.submit()).ok===true);
       await update({phase:'exporting'});
     }
+    await download(task,site,inventory);
+  }
+  async function download(task,site,inventory){
     const {intent}=job;
     const cutoff=Date.parse(intent.submitted_after)-5000;
     const find=async()=>catalogRecord(await site.history(cutoff),intent,contract,job.bound);
@@ -168,17 +221,22 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
     for(let attempt=0;attempt<5;attempt++){
       await checkpoint();
       record=await find();
+      if(archiveOnly)check(record?.state==='ready');
       if(record&&!job.bound)await update({bound:{id:record.id,createTime:record.createTime}});
       if(record?.state==='ready')break;
       if(attempt===4)return;
       await pause(3000);
     }
     if(job.fileName)check(job.fileName===record.fileName);
-    await update({phase:'downloading',fileName:record.fileName});
-    const bytes=await transfer(checkpoint,()=>site.download(record.id));
+    if(!archiveOnly)await update({phase:'downloading',fileName:record.fileName});
+    const bytes=await transfer(checkpoint,async()=>{
+      if(archiveOnly)await startDownload();
+      return site.download(record.id);
+    });
     const downloaded=now();
     const parts=await verifyBapeArchive(bytes,intent.expected_parts);
     const capture=await digest(bytes);
+    if(archiveOnly)check(await digest(capture)===archiveCapture);
     check(downloaded>=Math.max(Date.parse(record.createTime),Date.parse(intent.submitted_after)));
     match(await find(),record);
     if(job.capture)check(job.capture===capture&&job.file?.size===bytes.length&&job.file?.task_id===record.id);
@@ -186,6 +244,7 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
       created_at:new Date(record.createTime).toISOString(),downloaded_at:new Date(downloaded).toISOString(),workbook_count:parts};
     const after=canonical(await inventory());
     if(after!==canonical(job.counts)){
+      if(archiveOnly)throw Error('BAPE_CHANGED');
       // A previous upload may already be committed. Never turn a lost receipt
       // into an inventory failure on a subsequent read.
       if(job.capture){await update({phase:'upload',closed:true,uploadDeclined:true});return;}
@@ -199,17 +258,32 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
     form.append('file',new Blob([bytes],{type:'application/zip'}),'capture.zip');
     form.append('metadata',metadata);
     await checkpoint();
-    await update({phase:'upload',file,capture,closed:true});
+    const evidence=archiveOnly?{archiveSnapshot:task.bape_snapshot_sha256,archiveIntent:task.bape_intent_sha256,
+      archiveInput:task.file_archive.inputs.files[0].file_id}:{};
+    await update({phase:'upload',file,capture,closed:true,...evidence});
     await accept(await transfer(checkpoint,async()=>{
       try{return await request('bape-capture',form);}
       catch(error){
         // Persist the gateway decision before the final lease check can fail.
-        if([413,422].includes(error.status))await update({uploadDeclined:true});
+        if(!archiveOnly&&[413,422].includes(error.status))await update({uploadDeclined:true});
         throw error;
       }
     }));
   }
-  if(['start','catalog','login','registering','expiredIntent','submitting','exporting','downloading'].includes(job.phase)){
+  if(archiveOnly){
+    if(job.phase==='downloading'){
+      const task=await input();
+      const site=await openMerchant(browser,signal,job.intent.operator_id);
+      check(site.operator===job.intent.operator_id);
+      await download(task,site,()=>transfer(checkpoint,guard=>site.inventory(guard)));
+    }else if(job.phase==='upload'){
+      // The PUT may already have succeeded. Even a missing receipt never
+      // authorizes another upload, download, rejection or export.
+      await checkpoint();
+      await accept(await request('bape-result'));
+    }
+    check(['archived','proof','finish'].includes(job.phase));
+  }else if(['start','catalog','login','registering','expiredIntent','submitting','exporting','downloading'].includes(job.phase)){
     try{await read();}
     catch(error){
       // Only the original order readback can establish a durable rejection.
@@ -257,6 +331,11 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
     return;
   }
   if(job.phase==='noExport'||job.phase==='archived')await sign(job.phase==='noExport');
+  if(archiveOnly){
+    match(job.proof?.payload,{...execution,...lease,store_id:shop,input_sha256:job.standard,local_run_id:tid,
+      version:'P4_STOP_V1',active_operations:0,control_channel:'CLOSED'});
+    check(hex(job.proof.signature));
+  }
   if(job.phase==='proof'){
     await checkpoint();
     const ack=await request('stop-proof',job.proof,job.notSentIntent?{'X-P4-Not-Sent-Intent':job.notSentIntent}:await failureHeaders());
@@ -265,6 +344,12 @@ export async function bapeTask({browser,job,owner,execution,lease,checkpoint,p4,
   }
   if(job.phase!=='finish')return;
   check(job.closed===true);
+  if(archiveOnly){
+    check(job.index===0);
+    await event('EXECUTION_COMPLETED',2);
+    await persist(null);
+    return 'completed';
+  }
   const events=job.noExport||job.rejection?['FAILED']:['UPLOAD_PENDING','VALIDATING','EXECUTION_COMPLETED'];
   check(Number.isInteger(job.index)&&job.index>=0&&job.index<events.length);
   for(let i=job.index;i<events.length;i++){

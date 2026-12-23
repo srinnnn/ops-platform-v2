@@ -183,7 +183,7 @@ function environment(t, merchants, overrides = {}, authorize = (_, response) => 
 
 test('仅中台与 Pioneer 常驻，设备仅使用定时唤醒，商家按站点授权，活动复查不新增执行页', () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '0.2.10');
+  assert.equal(manifest.version, '0.2.11');
   assert.equal(manifest.name, '员工数字工作站');
   assert.deepEqual(manifest.action, {default_title:manifest.name,default_popup:'popup.html'});
   assert.deepEqual(manifest.background, {service_worker:'worker.mjs',type:'module'});

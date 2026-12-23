@@ -89,6 +89,85 @@ async function stopProof(issued,expected,localRun,now,noExport=false) {
   return {payload,signature};
 }
 
+// This path never polls a device, claims a task or renews a lease. Only the
+// separately approved archive grant can read the original under its old fence.
+export async function archiveStep({browser,original,attempt,persist,now,signal,request=send,openMerchant}) {
+  const {task_id,execution_id,resource_id,assignment:a,binding_id,binding_generation,employee_id}=original;
+  const owner={employee_id,binding_id,binding_generation};
+  const task={...bapeScope,task_id}, execution={...task,execution_id};
+  const resource={resource_id,resource_generation:1};
+  match(a,{...execution,message_type:'EXECUTION_ASSIGNMENT',source_application:'ops-p4-review'});
+  valid(autoResource(resource_id)&&id(a.lease_id)&&Number.isSafeInteger(a.fencing_token)&&a.fencing_token>0);
+  const lease={...resource,lease_id:a.lease_id,fencing_token:a.fencing_token};
+  const {verifier}=attempt;
+  valid(/^[A-Za-z0-9_-]{43}$/.test(verifier)&&verifier!==original.verifier&&original.expires<=now());
+  const access=async()=>{
+    signal.throwIfAborted();
+    valid(await browser.permissions.contains(bapeSite));
+    signal.throwIfAborted();
+  };
+  const update=async patch=>{
+    signal.throwIfAborted();
+    attempt={...attempt,...patch};
+    await persist(attempt);
+  };
+  await access();
+  const token='p4s.'+b64(new Uint8Array(await digest('ops-core/bape-archive/v1\0'+verifier)));
+  if(!attempt.expires){
+    const receipt=await request(core+'review-session-grants/redeem',
+      {archive_only:true,code_verifier:verifier},null,signal);
+    match(receipt,{...execution,...resource,archive_only:true,device_bearer:token});
+    const expires=Date.parse(receipt.expires_at);
+    valid(expires>now()&&expires-now()<=7205000);
+    await update({expires});
+  }
+  const run=(path,body)=>request(core+'executions/'+execution_id+'/'+path,body,token,signal);
+  const checkpoint=async()=>{
+    await access();
+    valid(attempt.expires>now());
+    const check=await run('lease-checks',{...lease,...task});
+    match(check,{...execution,...lease,...owner,chrome_bape_price:true,execution_target:'EMPLOYEE_AGENT',archive_only:true});
+    valid(Number.isSafeInteger(check.execution_revision)&&check.execution_revision>0&&
+      Date.parse(check.archive_expires_at)===attempt.expires&&attempt.expires>now()&&
+      Date.parse(check.lease_expires_at)<=now()&&/^[a-f0-9]{32}$/.test(check.archive_ref));
+    if(!attempt.ref)await update({ref:check.archive_ref,revision:check.execution_revision});
+    valid(attempt.ref===check.archive_ref&&attempt.revision===check.execution_revision);
+    signal.throwIfAborted();
+  };
+  const headers={'X-P4-Resource-Id':resource_id,'X-P4-Resource-Generation':'1',
+    'X-P4-Execution-Id':execution_id,'X-P4-Lease-Id':a.lease_id,'X-P4-Fencing-Token':String(a.fencing_token)};
+  const p4=async (path,body,extra)=>{
+    const prefix='tasks/'+task_id+'/';
+    valid(path.startsWith(prefix)&&!extra&&!attempt.finalSent&&
+      ['input','bape-result','bape-capture','stop-credential','stop-proof'].includes(path.slice(prefix.length)));
+    await access();
+    valid(attempt.expires>now());
+    return request('/api/p4/v1/'+path,body,token,signal,headers);
+  };
+  const event=async(status,revision)=>{
+    valid(status==='EXECUTION_COMPLETED'&&revision===2&&attempt.work?.phase==='finish'&&!attempt.finalSent);
+    await checkpoint();
+    await update({finalSent:true});
+    const event_id=task_id+'-2';
+    const reply=await run('events',{...a,message_type:'EXECUTION_REPORT',status,event_id,
+      event_revision:2,progress:100,result_ref:task_id,error_code:null});
+    match(reply,{event_id,dispatch_state:status,business_validation_required:false,
+      closure_state:'RECEIVED',lease_current:false,execution_revision:attempt.revision+1});
+    valid(id(reply.receipt_id));
+  };
+  valid(!attempt.finalSent);
+  await checkpoint();
+  const save=patch=>update({work:{...attempt.work,...patch}});
+  const job={...original,phase:'downloading',...attempt.work,verifier,expires:attempt.expires};
+  // An interrupted read is uncertain. A completed upload can only be looked
+  // up, never submitted again, even after suspension of this worker.
+  if(job.phase==='downloading')valid(!attempt.readStarted);
+  return bapeTask({browser,job,owner,execution,lease,checkpoint,p4,event,stopProof,save,archiveOnly:true,
+    startDownload:()=>update({readStarted:true}),
+    persist:async value=>{valid(value===null&&attempt.finalSent);await update({received:true});},
+    now,signal,canonical,openMerchant});
+}
+
 // The encrypted registration journal contains only the current task and its
 // original idempotency inputs. A suspended worker never reruns a merchant read.
 export async function couponStep({browser, binding, bearer, job, persist, now, signal, checkOnly=false, deferRead=false, collect=collectRapido, request=send, enableBape=false, onlyBrand, openMerchant, onBape}) {

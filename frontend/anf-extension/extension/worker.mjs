@@ -4,7 +4,7 @@ import { inspectBapeIdentity } from './bape-identity.mjs';
 import { bapeSite } from './bape-page.mjs';
 import { readDesk, bapeSetup } from './bape-setup.mjs';
 import { connection } from './connection.mjs';
-import { couponStep } from './coupon-task.mjs';
+import { archiveStep, couponStep } from './coupon-task.mjs';
 import { promotionReader } from './rapido-promotion.mjs';
 import { vault } from './vault.mjs';
 
@@ -25,6 +25,7 @@ chrome.runtime.onMessage.addListener(promotionReader(chrome,gate));
 const navigation = {openTab: url => chrome.tabs.create({ url })};
 gate.openBapePermission=()=>navigation.openTab(chrome.runtime.getURL('options.html')+'#bape');
 const run = connection({
+  archive: params => archiveStep({...params,browser:chrome}),
   gate, enableBape:true, coupon: params => couponStep({...params,browser:chrome,enableBape:true}),
   async forgetSites(){
     const optional=chrome.runtime.getManifest().optional_host_permissions;

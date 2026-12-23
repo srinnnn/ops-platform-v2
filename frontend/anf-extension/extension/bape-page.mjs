@@ -26,6 +26,7 @@ export async function bapePage(action, expected, arg) {
       for(let i=arg.start;i<end;i+=16384)part+=String.fromCharCode(...file.bytes.subarray(i,Math.min(i+16384,end)));
       return {data:btoa(part)};
     }
+    const gateway=Symbol(),transport=Symbol(),empty=Symbol();
     async function service(name,payload){
       const models=globalThis.g_app?._models;
       if(!Array.isArray(models))throw Error('login');
@@ -45,9 +46,21 @@ export async function bapePage(action, expected, arg) {
         (query?Object.hasOwn(args[0],'appId'):args[0]===payload));
       effect.return?.();
       if(name==='goods/exportGoods')invoked=true;
-      const result=await run(...args);
+      const skuRead=name==='goods/fetchGoodsPriceList';
+      let result;
+      try{result=await run(...args);}
+      catch(error){
+        if(!skuRead||error?.name==='AbortError'||error?.message==='login'||error?.statusCode!=null)throw error;
+        const status=error?.response?.status??error?.status;
+        if(status===504)throw gateway;
+        if(status!=null)throw error;
+        throw transport;
+      }
       if(name==='codePool/getHistoryFile')return result;
+      if(skuRead&&result==null)throw empty;
       if(!result||String(result.statusCode)==='110101'||result.status===401)throw Error('login');
+      if(skuRead&&result.status===504&&result.statusCode==null)throw gateway;
+      if(skuRead&&Number.isInteger(result.status))check(result.status<400);
       check(String(result.statusCode)==='100010');
       return result;
     }
@@ -98,6 +111,7 @@ export async function bapePage(action, expected, arg) {
       const {data}=await service(name,{page:number,pageSize,...params});
       const {totalPages,totalCount,page,hasNextPage}=data.paginator;
       check(Number.isSafeInteger(totalCount)&&totalCount>=0&&page===number&&
+        (name!=='goods/fetchGoodsPriceList'||data.paginator.pageSize===undefined||data.paginator.pageSize===pageSize)&&
         (totalPages===Math.ceil(totalCount/pageSize)||(!totalCount&&totalPages===1))&&
         number<=Math.max(1,totalPages)&&(hasNextPage===undefined||hasNextPage===(page<totalPages))&&
         Array.isArray(data.list)&&data.list.length===Math.min(pageSize,totalCount-(page-1)*pageSize));
@@ -117,12 +131,47 @@ export async function bapePage(action, expected, arg) {
     const sku=status==='sku';
     const method=sku?'goods/fetchGoodsPriceList':'property/getGoodsList';
     const params=sku?{}:{orderList:[{property:'id',direction:'DESC'}],listStatus:status};
+    // The merchant client can hide the HTTP status. In that case require
+    // one 504 and a matching successful request for every other SKU page.
+    async function batch(cursor){
+      const size=Math.min(3,last-cursor+1),http=[];
+      const numbers=Array.from({length:size},(_,i)=>cursor+i);
+      if(!sku)return Promise.all(numbers.map(number=>page(method,params,number,100)));
+      const started=globalThis.performance?.now();
+      const collect=entries=>{
+        for(const entry of entries){
+          if(entry.name.split('?')[0]===location.origin+'/api/storeprice/list.json'){
+            http.push(entry.startTime>=started?entry.responseStatus:null);
+          }
+        }
+      };
+      const observer=globalThis.PerformanceObserver?
+        new PerformanceObserver(list=>collect(list.getEntries())):null;
+      let replies;
+      try{
+        observer?.observe({type:'resource'});
+        replies=await Promise.allSettled(numbers.map(number=>page(method,params,number,500)));
+        if(observer)collect(observer.takeRecords());
+      }finally{observer?.disconnect();}
+      const failed=replies.filter(item=>item.status==='rejected');
+      if(failed.length){
+        const reason=failed[0].reason;
+        const timedOut=reason===gateway || (reason===transport||reason===empty)&&
+          http.length===size&&http.filter(x=>x===504).length===1&&http.filter(x=>x===200).length===size-1;
+        if(failed.length!==1||!timedOut){
+          if(failed.some(item=>item.reason===empty||item.reason?.message==='login'))throw Error('login');
+          throw Error('invalid');
+        }
+      }
+      return replies.map(item=>item.value);
+    }
     const code=value=>{check(typeof value==='string'&&value.trim()===value&&value.length>0);return value;};
     const rows=[];
-    let total,pages;
+    let total,pages,retry;
     for(let cursor=first;cursor<=last;cursor+=3){
-      const entries=await Promise.all(Array.from({length:Math.min(3,last-cursor+1)},(_,i)=>page(method,params,cursor+i,100)));
-      for(const entry of entries){
+      const entries=await batch(cursor);
+      for(const [i,entry] of entries.entries()){
+        if(!entry){retry=cursor+i;continue;}
         total??=entry.totalCount;
         pages??=entry.totalPages;
         check(total===entry.totalCount&&pages===entry.totalPages);
@@ -136,8 +185,10 @@ export async function bapePage(action, expected, arg) {
           rows.push([key(row.skuId),code(row.skuCode),code(row.itemCode),cents,row.skuStatus===1]);
         }
       }
+      if(retry)break;
     }
     check(await identity()===operator);
+    if(retry)return {total,pages,rows,retry};
     return {total,pages,rows};
   }catch(error){
     if(action==='submit'&&!invoked)return {error:'notSent'};
@@ -185,13 +236,33 @@ export async function openBape(browser, signal, expected) {
     const products=[],skus=[];
     async function collect(status,rows,limit){
       let total, pages, count=0;
-      for(let first=1;first===1||first<=pages;){
-        const last=first===1?1:Math.min(pages,first+11);
-        await checkpoint();
-        const result=await call('inventory',{status,first,last});
+      const size=status==='sku'?500:100;
+      function verify(result){
         total??=result.total;
         pages??=result.pages;
-        if(total!==result.total||pages!==result.pages||total>limit)fail('CHANGED');
+        if(total!==result.total||pages!==result.pages||!Number.isSafeInteger(total)||total<0||total>limit||
+          !(pages===Math.ceil(total/size)||!total&&pages===1))fail('CHANGED');
+      }
+      for(let first=1;first===1||first<=pages;){
+        let last=first===1?1:Math.min(pages,first+11);
+        await checkpoint();
+        const result=await call('inventory',{status,first,last});
+        const {retry}=result;
+        if(retry!==undefined){
+          if(status!=='sku'||!Number.isInteger(retry)||retry<first||retry>last)fail('UNCONFIRMED');
+          // The page stops after the failed group of three. Keep its siblings
+          // and recheck the lease, permission, same document and operator.
+          last=Math.min(last,first+Math.floor((retry-first)/3)*3+2);
+          if(first!==last)verify(result);
+          else if(result.rows.length||result.total!==undefined||result.pages!==undefined)fail('UNCONFIRMED');
+          await checkpoint();
+          const replacement=await call('inventory',{status,first:retry,last:retry});
+          if(replacement.retry!==undefined)fail('UNCONFIRMED');
+          verify(replacement);
+          if(replacement.rows.length!==Math.min(size,total-(retry-1)*size))fail('CHANGED');
+          result.rows.splice((retry-first)*size,0,...replacement.rows);
+        }else verify(result);
+        if(result.rows.length!==Math.min(last*size,total)-(first-1)*size)fail('CHANGED');
         count+=result.rows.length;
         rows.push(...result.rows);
         first=last+1;

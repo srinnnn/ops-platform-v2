@@ -121,7 +121,7 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 	if !ok || !b.sitHistoryInactive(at) && (!stopped || b.Revision < 1 || b.ExpiresAt == nil || b.ExpiresAt.IsZero()) {
 		return errSITHistoryBinding
 	}
-	if stopped && !sitStoppedWorkspaceIdle(tx, b) {
+	if stopped && !sitStoppedWorkspaceIdle(tx, b, x) {
 		return errSITHistoryOperation
 	}
 
@@ -181,7 +181,7 @@ func sitHistoryUnknown(tx *gorm.DB, x Execution, at time.Time) error {
 
 // A pending upload or archive can outlive the file service's upload intent.
 // Read the locked workspace without accepting or resolving any outcome.
-func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding) bool {
+func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding, ex Execution) bool {
 	scope := workspaceScope{service: b.ServiceID, module: b.ModuleID, brand: b.BrandID, app: b.ApplicationID}
 	var row serviceTaskWorkspace
 	if tx.Take(&row, "task_key = ?", scope.key("task", b.TaskID)).Error != nil ||
@@ -190,7 +190,37 @@ func sitStoppedWorkspaceIdle(tx *gorm.DB, b serviceTaskBinding) bool {
 		!registeredPilotMatches(row.Summary, row.Payload, scope, b.TaskID, b.EmployeeID) {
 		return false
 	}
-	return bapeScope(b.BrandID, b.ApplicationID) && bapePreExportWorkspace(row, b.ExecutionID)
+	if !bapeScope(b.BrandID, b.ApplicationID) {
+		return false
+	}
+	if textHash(b.TaskID+"/"+ex.ID) == bapeArchivePair {
+		return sitBapeArchiveIdle(tx, scope, row, ex)
+	}
+	return bapePreExportWorkspace(row, b.ExecutionID)
+}
+
+// Only the pinned Shanghai job can have a registered export with no upload.
+// The source transition holds the execution, task and receipt locks. Never
+// cross it after approval, including a lost exchange or unresolved transfer.
+func sitBapeArchiveIdle(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, ex Execution) bool {
+	if ex.EventRevision != 1 || ex.LeaseExpiresAt == nil || !bapePreArchiveWorkspace(row, ex) || !registeredPilotOriginal(tx, scope, row) {
+		return false
+	}
+	g := reviewSessionGrant{TaskID: row.TaskID, EmployeeID: row.EmployeeID, BrandID: scope.brand, ApplicationID: scope.app, ExecutionID: ex.ID, ResourceID: ex.ResourceID}
+	in, err := reviewAssignment(tx, g)
+	if err != nil || !in.ChromeBapePrice || in.ScheduledReviews || in.DueAt != "" || validateChromeDispatch(row.Payload, ex, &in) != nil {
+		return false
+	}
+	sender := digest([]any{ex.ResourceID, int64(1)})
+	var events []ResourceEvent
+	if tx.Where("execution_id = ? OR sender = ?", ex.ID, sender).Limit(2).Find(&events).Error != nil || len(events) != 1 || !initialBapeEvent(events[0], ex, sender) {
+		return false
+	}
+	key := digest([]any{"service", scope.service, reviewClosureScope, reviewClosureKey(ex, Resource{ID: ex.ResourceID, Generation: 1})})
+	var n int64
+	return tx.Model(&IdempotencyRecord{}).Where("key_hash IN ?", []string{key, archiveKey(ex.ID), reviewSourceKeyFor(reviewFreezeWriteScope, ex.ID)}).Count(&n).Error == nil && n == 0 &&
+		tx.Model(&TaskNotification{}).Where("execution_id = ?", ex.ID).Count(&n).Error == nil && n == 0 &&
+		tx.Model(&FileRecord{}).Where("task_id = ? AND brand_id = ? AND module_id = ? AND application_id = ?", row.TaskID, scope.brand, scope.module, scope.app).Count(&n).Error == nil && n == 1
 }
 
 func sitHistoryFreezes(tx *gorm.DB, at time.Time) error {

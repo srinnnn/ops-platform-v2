@@ -18,6 +18,7 @@ import (
 )
 
 type Principal struct {
+	archive                                                  *bapeArchiveAccess
 	Subject, Kind, EmployeeID, SourceApplication, ResourceID string
 	ResourceGeneration                                       int64
 	ReviewExecutionID                                        string

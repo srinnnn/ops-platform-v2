@@ -152,6 +152,9 @@ func (a *App) checkReviewLease(tx *gorm.DB, r *http.Request, p Principal) (any, 
 	if !a.reviewScopeEnabled(b.BrandID, b.ApplicationID) || !validID(b.BrandID) || !validID(b.TaskID) || !validID(b.LeaseID) || !validID(b.ResourceID) || b.Fence <= 0 || b.Generation <= 0 {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
+	if p.archive != nil {
+		return p.archive.check(b.TaskID, b.BrandID, b.ApplicationID, b.ResourceID, b.Generation, b.LeaseID, b.Fence)
+	}
 	ex, res, err := armLeased(tx, p, r.PathValue("execution_id"), armLease{ResourceID: b.ResourceID, Generation: b.Generation, LeaseID: b.LeaseID, Fence: b.Fence}, false)
 	if err != nil {
 		return nil, err

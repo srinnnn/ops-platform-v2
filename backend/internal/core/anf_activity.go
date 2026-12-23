@@ -112,6 +112,7 @@ func (a *App) activityReleaseActive(tx *gorm.DB) error {
 
 type reviewSessionRedemption struct {
 	Verifier                 string   `json:"code_verifier"`
+	ArchiveOnly              bool     `json:"archive_only,omitempty"`
 	Version                  string   `json:"runtime_version"`
 	Capabilities             []string `json:"capabilities"`
 	CollectionSourceProtocol string   `json:"collection_source_protocol"`

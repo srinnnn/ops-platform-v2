@@ -41,7 +41,7 @@ const services={
     return page([selling===(submits===0)?{id:1,code}:{id:3,code:'BCDEFGHIJKLMN'}]);
   },
   'goods/fetchGoodsPriceList':p=>{
-    assert.deepEqual(p,{page:1,pageSize:100});
+    assert.deepEqual(p,{page:1,pageSize:500});
     return page([{skuId:2,skuCode:code+'01',itemCode:code,skuStatus:1,storeSalePrice:reject?'12.32':'12.31'}]);
   },
   'goods/exportGoods':p=>{

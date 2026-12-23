@@ -12,7 +12,7 @@ type Props = {
   onRunning: (running: boolean) => void; onDenied: (cause: unknown) => void; onSubmitted?: () => void; onFailed?: (message: string) => void;
 };
 
-const pluginMissing = '请安装或更新“员工数字工作站”插件，再刷新中台和 Pioneer 工作台。';
+const pluginMissing = '请确认已启用原业务工具，中台公共插件无法领取此任务。';
 const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
 
@@ -197,7 +197,7 @@ function ComparisonSession({scope, preview, activityId, taskName, busy, suspende
     {!message && <div className="anf-browser-actions">
       <button type="button" className="dw-button" disabled={busy || suspended || !valid}
         onClick={() => void submit()}>{submitted ? '查回并连接原任务' : '创建商品核对任务'}</button>
-      <a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>
+      <span>公共插件不支持商品核对，请使用原业务工具。</span>
     </div>}
   </section>;
 }

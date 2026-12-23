@@ -22,6 +22,10 @@ RUN command -v curl \
     && test "$(id -u vmuser)" = 700 \
     && test "$(id -g vmuser)" = 700 \
     && test -s /opt/portal/index.html \
+    && test -s /opt/portal/review-extension.json \
+    && set -- /opt/portal/assets/review-extension/*.zip \
+    && test "$#" = 1 && test -s "$1" \
+    && test "${1##*-}" = "$(sha256sum "$1" | cut -c1-12).zip" \
     && test ! -e /opt/portal/workbench \
     && test -s /opt/portal/THIRD_PARTY_NOTICES.md \
     && chmod -R a+rX /opt/portal \

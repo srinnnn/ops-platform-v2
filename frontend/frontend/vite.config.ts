@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
-import { readFileSync, copyFileSync, cpSync } from 'node:fs';
+import { readFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 
 function loopbackTarget(target: string, originOnly = false) {
   const parsed=new URL(target);
@@ -48,10 +49,17 @@ export default defineConfig(({command,mode})=>{
       writeBundle({dir}) {
         const output=resolve(dir ?? 'dist');
         const assets=resolve(__dirname,'public');
-        const clients=resolve(assets,'assets/employee-client');
-        // Historical installers remain in source control only.
-        cpSync(assets,output,{recursive:true,filter:file=>
-          dirname(file)!==clients || file===resolve(clients,'0.3.1')});
+        const release=JSON.parse(readFileSync(resolve(__dirname,'src/downloads/chromeRelease.json'),'utf8'));
+        if (!/^\d{1,5}(?:\.\d{1,5}){2}$/.test(release.version) || !/^[a-f0-9]{64}$/.test(release.sha256) ||
+            release.path!=='/assets/review-extension/Review-SIT-'+release.version+'-'+release.sha256.slice(0,12)+'.zip')
+          throw new Error('浏览器插件下载信息不完整，请重新核对打包结果。');
+        const archive=release.path.slice(1);
+        const bytes=readFileSync(resolve(assets,archive));
+        if (createHash('sha256').update(bytes).digest('hex')!==release.sha256)
+          throw new Error('插件文件与下载页登记不一致。');
+        mkdirSync(dirname(resolve(output,archive)),{recursive:true});
+        copyFileSync(resolve(assets,archive),resolve(output,archive));
+        copyFileSync(resolve(assets,'review-extension.json'),resolve(output,'review-extension.json'));
         copyFileSync(resolve(__dirname,'THIRD_PARTY_NOTICES.md'),resolve(output,'THIRD_PARTY_NOTICES.md'));
       },
     }],

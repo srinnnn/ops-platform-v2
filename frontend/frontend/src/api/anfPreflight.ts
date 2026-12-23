@@ -1,12 +1,10 @@
-import release from '../downloads/chromeRelease.json';
-
 // BAPE and RAPIDO retain the AF/HCO activity protocol.
 export function supportsActivityPlugin(version: unknown) {
   return version === '0.2.4' || version === '0.2.5' || version === '0.2.6' || version === '0.2.7';
 }
 import {assertAnfScope, type AnfScope} from './anfReview';
 
-const unavailable = '插件未回应。请安装或更新“员工数字工作站”插件，刷新中台和 Pioneer 工作台后重试。';
+const unavailable = '业务插件未回应，请确认已启用原业务工具，再核对活动。';
 const unverified = '未能确认活动适用的品牌。请在 Pioneer 核对活动编号和店铺范围后重试。';
 
 export async function verifyActivity(scope: AnfScope, activityId: string, signal: AbortSignal): Promise<void> {
@@ -33,7 +31,7 @@ export async function verifyActivity(scope: AnfScope, activityId: string, signal
       if (event.origin !== origin || event.source !== window || m?.type !== 'OPS_ANF_PREFLIGHT_RESULT_V2' ||
           m.requestId !== requestId || m.brand !== brand || m.activityId !== activityId) return;
       if (m.ok === true && m.code === 'MATCH' && m.actualBrand === undefined) {
-        return supportsActivityPlugin(m.version) ? finish() : finish(new Error('请将员工数字工作站插件更新至 '+release.version+'，刷新中台和 Pioneer 工作台后重试。'));
+        return supportsActivityPlugin(m.version) ? finish() : finish(new Error('当前插件无法核对活动，请使用原业务工具。'));
       }
       const other = brand === 'ANF' ? 'HCO' : 'ANF';
       if (m.code === 'BRAND_MISMATCH' && m.actualBrand === other) {

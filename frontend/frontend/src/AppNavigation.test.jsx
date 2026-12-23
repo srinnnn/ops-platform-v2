@@ -10,16 +10,15 @@ if (!HTMLDialogElement.prototype.showModal) {
 }
 beforeEach(()=>vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null));
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();vi.unstubAllEnvs();window.history.replaceState({},'', '/');});
-it('客户端下载有明确入口，不跳回首页且不把本机测试包当成SIT发行版',async()=>{
+it('插件下载有明确入口，不跳回首页也不获取桌面安装包',async()=>{
  const request=backend();window.history.replaceState({},'', '/downloads');render(<App/>);
- expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
+ expect(await screen.findByRole('heading',{name:'Chrome 插件',level:1})).toBeTruthy();
  expect(location.pathname).toBe('/downloads');
- expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
- expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.1/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
- expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json'||url==='/assets/employee-client/0.3.0/manifest.json')).toBe(false);
+ expect(await screen.findByText(/不接收业务任务/)).toBeTruthy();
+ expect(request.mock.calls.some(([url])=>url.startsWith('/assets/employee-client/'))).toBe(false);
  expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual([chromeRelease.path]);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
- expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
+ expect(screen.getByRole('link',{name:'Chrome 插件'}).getAttribute('href')).toBe('/downloads');
  expect(document.querySelector('.dw-brand-picker > label')).toBeNull();
  expect(screen.getByRole('combobox',{name:'品牌范围'})).toBeTruthy();
 });

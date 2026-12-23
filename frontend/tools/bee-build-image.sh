@@ -16,6 +16,8 @@ output="dist/bee/$BUILD_NUMBER-$GIT_COMMIT"
 test -d "$output"
 test ! -L "$output"
 test ! -e "$output/image-result.txt"
+plugin_path=$(python3 -I -B tools/bee-build-assets.py)
+test -n "$plugin_path"
 printf 'source_commit=%s\nbase_image=%s\nimage=%s\n' "$GIT_COMMIT" "$base" "$image" > "$output/image-inputs.txt"
 docker version --format '{{.Server.Version}}'
 docker pull "$base"
@@ -97,7 +99,7 @@ check_http /p1/fixture/daily/api/health 503
 docker exec "$container" grep -q P1_ROUTING_NOT_CONFIGURED /tmp/check-body
 check_http /workbench/p2/auth/me 503
 check_http /workbench/p2/dam/api/health 503
-for old in /workbench/p2/ /workbench/p2/healthz /workbench/p2/login /workbench/p2/auth/me.js /workbench/anf/index.html /workbench/anf-sort/index.html /workbench/bape/index.html /p1/fixture/daily/ /p1/fixture/daily/static/daily.js; do
+for old in /workbench/p2/ /workbench/p2/healthz /workbench/p2/login /workbench/p2/auth/me.js /workbench/fixture/index.html /workbench/fixture-sort/index.html /workbench/other/index.html /p1/fixture/daily/ /p1/fixture/daily/static/daily.js; do
     check_http "$old" 404
 done
 check_http /admin 200
@@ -111,6 +113,14 @@ test -n "$asset"
 check_http "/assets/$asset" 200
 docker exec "$container" grep -qi 'immutable' /tmp/check-headers
 check_http /assets/missing-file.js 404
+check_http /downloads 200
+docker exec "$container" cmp /tmp/check-body /opt/portal/index.html
+check_http "$plugin_path" 200
+docker exec "$container" cmp /tmp/check-body "/opt/portal$plugin_path"
+check_http /review-extension.json 200
+docker exec "$container" cmp /tmp/check-body /opt/portal/review-extension.json
+docker exec "$container" grep -qi 'cache-control: no-store' /tmp/check-headers
+check_http /assets/employee-client/old/manifest.json 404
 check_http /.env 404
 check_http /api 503
 check_http /api/core/v1/brands 503
@@ -284,6 +294,9 @@ test "$(docker exec "$container" sh -ec 'dd if=/dev/zero bs=1048576 count=10 2>/
         -F "image=@-;filename=fixture.jpg" http://127.0.0.1:8080/workbench/p2/api/vector/image-search')" = P2_UPLOAD_SYNTHETIC
 check_http /p1/fixture/daily/api/health 200
 test "$(docker exec "$container" cat /tmp/check-body)" = P1_SYNTHETIC
+check_http /api/p3/v1/brands/fixture/example-sort-source 503
+check_http /api/p4/v1/tasks/synthetic/capture 503
+check_http /api/core/v1/fixture/price-verifications 503
 check_http /api/p3/v1/health 200
 test "$(docker exec "$container" cat /tmp/check-body)" = P3_SYNTHETIC
 check_http /workbench/p2/app.js 404

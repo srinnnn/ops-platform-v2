@@ -8,40 +8,50 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "anf-extension" / "extension"
+SOURCE = ROOT / "public-extension" / "extension"
+SDK = ROOT.parent / "sdk" / "plugin"
+ORIGIN = "https://rscsiyu-sit.baozun.com"
 ASSETS = ROOT / "frontend" / "public"
 METADATA = ROOT / "frontend" / "src" / "downloads" / "chromeRelease.json"
 PUBLIC_RELEASE = ASSETS / "review-extension.json"
-FILES = {
-    "manifest.json", "worker.mjs", "connection.mjs", "vault.mjs", "release.mjs",
-    "popup.html", "popup.js", "popup.css", "options.html", "options.css", "device-popup.js",
-    "desk.js", "background.js", "pioneer-api.js", "activity-scope.js", "activity-list.js",
-    "product-query.js", "async-verify.js", "review.js", "source.js",
-    "merchant-context.mjs", "merchant-popup.mjs", "merchant-access.mjs", "merchant-visible.mjs",
-    "weisas-price.mjs", "columbia-list.mjs", "coupon-task.mjs", "rapido-coupon.mjs", "rapido-promotion.mjs",
-    "bape-setup.mjs", "bape-page.mjs", "bape-task.mjs", "catalog-receipt.mjs", "catalog-history.mjs", "catalog-archive.mjs",
-}
-# Keep historical and synthetic tests reproducible without shipping a second
-# activity runner or the old click-based export fixture.
-TEST_ONLY = {"jobs.js", "pioneer.js", "portal.js", "relay.js", "catalog-export.mjs", "catalog-submit.mjs"}
+FILES = {"manifest.json", "worker.mjs", "popup.html", "popup.mjs", "popup.css",
+         "options.html", "options.mjs", "options.css"}
+SDK_FILES = {"index.mjs", "worker.mjs", "connection.mjs", "vault.mjs", "release.mjs", "portal.js"}
+
+
+def check_manifest(manifest):
+    # An additional host, content script or optional permission is not a packaging change.
+    required = {
+        "manifest_version": 3, "minimum_chrome_version": "120", "permissions": ["alarms"],
+        "host_permissions": [ORIGIN + "/*"],
+        "action": {"default_title": "员工数字工作站", "default_popup": "popup.html"},
+        "options_ui": {"page": "options.html", "open_in_tab": True},
+        "background": {"service_worker": "worker.mjs", "type": "module"},
+        "content_scripts": [{"matches": [ORIGIN + "/*"], "js": ["sdk/portal.js"]}],
+        "content_security_policy": {
+            "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; "
+                               f"connect-src 'self' {ORIGIN}; base-uri 'none'; frame-ancestors 'none'"
+        },
+    }
+    if (set(manifest) != set(required) | {"name", "description", "version"}
+            or any(manifest.get(key) != value for key, value in required.items())):
+        raise SystemExit("Check public extension entry points, permissions and content policy.")
+    version = manifest["version"]
+    if (not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}", version)
+            or max(map(int, version.split("."))) > 65535 or version == "0.0.0"):
+        raise SystemExit("Invalid extension version.")
+    return version
 
 
 def package():
-    if {p.name for p in SOURCE.iterdir()} != FILES | TEST_ONLY or FILES & TEST_ONLY:
+    if {p.name for p in SOURCE.iterdir()} != FILES:
         raise SystemExit("Check extension files and update the explicit release list.")
-    if any((SOURCE / name).resolve() != SOURCE / name for name in FILES):
-        raise SystemExit("Extension sources must be ordinary files in the extension directory.")
-    manifest = json.loads((SOURCE / "manifest.json").read_text(encoding="utf8"))
-    version = manifest["version"]
-    if not re.fullmatch(r"\d{1,5}(?:\.\d{1,5}){2}", version):
-        raise SystemExit("Invalid extension version.")
-    declared = {manifest["background"]["service_worker"], manifest["action"]["default_popup"],
-                manifest["options_ui"]["page"]}
-    for content in manifest["content_scripts"]:
-        declared.update(content["js"])
-    if not declared.issubset(FILES):
-        raise SystemExit("Unexpected entry in Chrome manifest.")
-    sources = {name: (SOURCE / name).read_text(encoding="utf8").encode() for name in sorted(FILES)}
+    paths = {name: SOURCE / name for name in FILES}
+    paths.update({"sdk/" + name: SDK / name for name in SDK_FILES})
+    if any(path.resolve() != path or not path.is_file() for path in paths.values()):
+        raise SystemExit("Extension and SDK sources must be ordinary files in the approved directories.")
+    sources = {name: path.read_text(encoding="utf8").encode() for name, path in sorted(paths.items())}
+    version = check_manifest(json.loads(sources["manifest.json"]))
     source_hash = hashlib.sha256()
     for name, content in sources.items():
         source_hash.update(name.encode() + b"\0" + content + b"\0")
@@ -69,6 +79,8 @@ def main():
     url, sha = meta["path"], meta["sha256"]
     dest = ASSETS / url[1:]
     if args.check:
+        if set(dest.parent.iterdir()) != {dest} or dest.resolve() != dest:
+            raise SystemExit("Keep only the current public extension archive at the download location.")
         if not PUBLIC_RELEASE.is_file() or json.loads(PUBLIC_RELEASE.read_bytes()) != build:
             raise SystemExit("Rebuild the extension update manifest with package-review-extension.py.")
         portal = METADATA.with_name("EmployeeClientDownload.tsx").read_text(encoding="utf8")

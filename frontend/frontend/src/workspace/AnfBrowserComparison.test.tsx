@@ -92,7 +92,8 @@ it('无需在线电脑，真实建单只提交原表引用和任务名，接单�
   fetcher.mockResolvedValueOnce(response(queued)).mockResolvedValueOnce(response(running));
   vi.spyOn(starts, 'reviewComputers').mockResolvedValue([]);
   render(<AnfBrowserComparison {...props}/>);
-  expect(screen.getByRole('link', {name:'下载浏览器插件'}).getAttribute('href')).toBe('/downloads');
+  expect(screen.queryByRole('link', {name:'下载浏览器插件'})).toBeNull();
+  expect(screen.getByText(/公共插件不支持商品核对/)).toBeTruthy();
   expect(screen.queryByRole('group', {name:'员工机执行'})).toBeNull();
   expect(starts.reviewComputers).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', {name:'使用员工机创建正式复查任务'})).toBeNull();
@@ -133,7 +134,7 @@ it('计划任务保留原有员工机入口，不创建即时核对', async () =
 
 it('只接入支持促销时段核验的统一插件，拒绝旧活动插件及独立设备包', async () => {
   const supported = ['0.2.7','0.2.6','0.2.5','0.2.4'];
-  expect(release.version).toBe(supported[0]);
+  expect(supported).not.toContain(release.version);
   for (const version of [...supported,'0.2.8','0.2.0','0.2.1','0.2.2','0.2.3','1.0.0','1.0.1','1.0.2']) {
     const ready=checkBrowserPlugin(new AbortController().signal);
     receive('READY',sent('PING'),{version});
@@ -151,12 +152,12 @@ it('缺失、旧版、异源或重复消息不会创建任务', async () => {
   receive('READY',ping,{version:'0.2.4'},{source:null});
   receive('READY','other',{version:'0.2.4'});
   await act(async()=>{await vi.advanceTimersByTimeAsync(4000);});
-  expect(screen.getByRole('alert').textContent).toContain('安装或更新');
+  expect(screen.getByRole('alert').textContent).toContain('原业务工具');
   fireEvent.click(button());
   receive('READY',sent('PING'),{version:'0.1.0'});
   await flush();
   receive('READY',ping,{version:'0.2.4'});
-  expect(screen.getByRole('alert').textContent).toContain('安装或更新');
+  expect(screen.getByRole('alert').textContent).toContain('原业务工具');
   expect(fetcher).not.toHaveBeenCalled();
 });
 

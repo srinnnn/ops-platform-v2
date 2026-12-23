@@ -8,7 +8,7 @@ export default function BrandPreview({brand,children,as:Tag='span',className=''}
   const anchorRef=useRef(null);
   const timer=useRef(null);
   const id=useId();
-  const composite=['SWS_COACH','AMORE'].includes(brand.code);
+  const composite=Array.from(brand.name?.trim() || '').length > 12;
   const cancel=()=>clearTimeout(timer.current);
   const show=()=>{cancel();setOpen(true);};
   const hide=()=>{cancel();setOpen(false);};
@@ -20,7 +20,7 @@ export default function BrandPreview({brand,children,as:Tag='span',className=''}
       onMouseEnter={show} onMouseLeave={leave} onFocus={show} onBlur={leave} onClick={show}>{children}</Tag>
     <FloatingPanel open={open} anchorRef={anchorRef} onClose={hide} role="tooltip" label="完整品牌信息" id={id}
       autoFocus={false} minWidth={380} onMouseEnter={cancel} onMouseLeave={leave}>
-      <div className="brand-preview-details floating-panel-scroll"><strong>{brand.name}</strong><BrandLogo code={brand.code} layout="download" label={`${brand.name} 完整 Logo`}/></div>
+      <div className="brand-preview-details floating-panel-scroll"><strong>{brand.name}</strong><BrandLogo name={brand.name} layout="download"/></div>
     </FloatingPanel>
   </>;
 }

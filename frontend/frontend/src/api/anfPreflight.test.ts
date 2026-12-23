@@ -44,10 +44,10 @@ it.each([anf,hco])('已终止活动在派单前说明原因 $shop_id', async sco
   await expect(result).rejects.toThrow('活动 P34348 已终止，无法派发复查任务');
 });
 
-it.each([undefined,'0.2.3'])('旧插件或无版本匹配回执不可派单 %s',async version=>{
+it.each([undefined,'0.2.3','0.2.8'])('旧插件或无版本匹配回执不可派单 %s',async version=>{
   const {result,reply}=start();
   reply({version});
-  await expect(result).rejects.toThrow('插件更新至');
+  await expect(result).rejects.toThrow('请使用原业务工具');
 });
 
 it.each([{ok:false},{ok:1},{code:'UNKNOWN'},{actualBrand:'ANF'},
@@ -57,7 +57,7 @@ it.each([{ok:false},{ok:1},{code:'UNKNOWN'},{actualBrand:'ANF'},
   await expect(result).rejects.toThrow('未能确认');
 });
 
-it('取消后忽略迟到回执，20 秒无响应提示更新插件',async()=>{
+it('取消后忽略迟到回执，20 秒无响应提示检查业务工具',async()=>{
   vi.useFakeTimers();
   const first = start();
   first.control.abort();
@@ -65,7 +65,7 @@ it('取消后忽略迟到回执，20 秒无响应提示更新插件',async()=>{
   await expect(first.result).rejects.toMatchObject({name:'AbortError'});
   expect(vi.getTimerCount()).toBe(0);
   vi.restoreAllMocks();
-  const pending = expect(start().result).rejects.toThrow('更新');
+  const pending = expect(start().result).rejects.toThrow('原业务工具');
   vi.advanceTimersByTime(20000);
   await pending;
 });

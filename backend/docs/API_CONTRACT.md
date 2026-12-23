@@ -1076,7 +1076,7 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 - 本人确认后返回 client 及已选择的 scheduled_reviews。仅本人新确认的 Chrome 长期登记可在原网页自然到期后继续连接，有效期从批准起 30 天。主动退出撤销本人所有长期登记，包括临时关闭设备功能期间的退出。解绑只影响原资源及代次。
 - POST `/api/core/v1/device-bindings/refresh` 只接受 JSON 字段 refresh_token。长期登记密钥只用于续期和核对解除结果。响应 device_bearer 与 expires_at 最长 15 分钟。兑换和续期响应头 X-Device-Time 提供服务端时间，避免电脑时钟偏差影响判断。
 - POST `/api/core/v1/automation/resources/{resource_id}/device-revocation` 使用原设备短凭据和 resource_generation。回包丢失后仅用 POST `/api/core/v1/device-bindings/revocation-status` 提交原 registration_token 读取 revoked，不自动重发解除。
-- GET `/api/core/v1/me/device-bindings?client=chrome` 核实本人的有效扩展登记。无参数的接单列表仍要求有效接单状态。普通登记不能用于定时领取。
+- GET `/api/core/v1/me/device-bindings?client=chrome` 核实本人的有效扩展登记。仅启用设备登记时只接受这一组查询参数，未启用业务复查时不开放接单列表或业务筛选。无参数的接单列表仍要求有效接单状态。普通登记不能用于定时领取。
 - BAPE 核价使用 `GET /api/core/v1/me/device-bindings?brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification`，可同时传 `client=chrome`。仅返回本人在线且声明可接 BAPE 核价的 Chrome。Windows 仍走无参数列表及原 `bape_ready` 预检。
 - Chrome 的 review-starts 轮询提交 `code_challenge`，声明 `chrome_bape_price:true`、`chrome_rapido_coupon:true` 或两者。按本人当前权限逐项筛选，`pickup_only` 可指定其中一项接单。仅登记 BAPE 时，同时声明两项但只询问优惠券仍返回 `{"available":false}`，不刷新就绪记录或改派原单。停收发送 `{"enabled":false}`。首次确认、兑换和领取要求最近 60 秒的就绪记录及有效心跳。
 - BAPE 仅限店 22 的 `price_review`，创建时须已由本人确认导出，工作区中的 `export_confirmed:true` 不可追加或撤换。只向本人逐单指定的 Chrome 派发，返回原品牌、应用、任务、执行编号和 `chrome_bape_price:true`。

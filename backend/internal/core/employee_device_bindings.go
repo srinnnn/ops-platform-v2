@@ -129,12 +129,24 @@ func (c Config) validateEmployeeDeviceBindings() error {
 }
 
 func (a *App) registerEmployeeDeviceBindings() {
+	if a.Config.EmployeeDeviceBindings || a.Config.PortableReviewSessions {
+		a.Auth("GET /api/core/v1/me/device-bindings", a.listEmployeeDevices)
+	}
 	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/device-revocation", a.revokeChromeDevice)
 	a.Auth("POST /api/core/v1/me/device-bindings/approvals", a.approveEmployeeDeviceBinding)
 	a.Auth("GET /api/core/v1/me/device-bindings/{binding_id}", a.readEmployeeDeviceBinding)
 	a.Mux.HandleFunc("POST /api/core/v1/device-bindings/redeem", a.redeemEmployeeDeviceBinding)
 	a.Mux.HandleFunc("POST /api/core/v1/device-bindings/refresh", a.refreshEmployeeDevice)
 	a.Mux.HandleFunc("POST /api/core/v1/device-bindings/revocation-status", a.chromeRevocationStatus)
+}
+
+func (a *App) listEmployeeDevices(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
+	// The standalone extension only reads its owner's browser registrations.
+	// Dispatch queries still require the separately enabled review service.
+	if !a.Config.PortableReviewSessions && (!a.Config.EmployeeDeviceBindings || r.URL.RawQuery != "client=chrome") {
+		return nil, fail("RESOURCE_NOT_FOUND", http.StatusNotFound)
+	}
+	return a.listReviewDevices(tx, r, p)
 }
 
 func requireBoundDeviceEmployee(tx *gorm.DB, p Principal) error {

@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "员工数字工作站",
+  "description": "在中台确认本机登记，管理浏览器连接和核对插件版本。",
+  "version": "0.2.8",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://rscsiyu-sit.baozun.com/*"
+  ],
+  "action": {
+    "default_title": "员工数字工作站",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://rscsiyu-sit.baozun.com; base-uri 'none'; frame-ancestors 'none'"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://rscsiyu-sit.baozun.com/*"
+      ],
+      "js": [
+        "sdk/portal.js"
+      ]
+    }
+  ]
+}

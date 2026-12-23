@@ -35,7 +35,7 @@ it('同一请求并发点击只发一次；失响应显示原结果恢复，不�
 });
 it('默认下载页面不加入批准组件，也不提供旧模拟安装包',async()=>{
  render(<MemoryRouter initialEntries={['/downloads']}><EmployeeClientDownload/></MemoryRouter>);
- expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
+ expect(await screen.findByRole('link',{name:'下载 Chrome 插件（ZIP）'})).toBeTruthy();
  expect(screen.queryByRole('button',{name:'确认连接此电脑'})).toBeNull();expect(screen.queryAllByRole('link',{name:/下载/}).map(link=>link.textContent)).toEqual(['下载 Chrome 插件（ZIP）']);expect(approveDevice).not.toHaveBeenCalled();
 });
 it('下载页只有严格唯一挑战参数才允许确认，重复或额外参数拒绝',()=>{
@@ -47,8 +47,8 @@ it('扩展登记默认关闭，只有明确勾选才提交定时能力',async()=
  vi.mocked(approveDevice).mockResolvedValue({...data,client:'chrome',scheduled_reviews:true});
  render(<MemoryRouter initialEntries={['/downloads?device_challenge='+challenge+'&device_name=我的电脑&scheduled_reviews=1&client=chrome']}><EmployeeClientDownload/></MemoryRouter>);
  const choice=screen.getByRole('checkbox',{name:/登记这台电脑 30 天/}) as HTMLInputElement;
- expect(choice.checked).toBe(false);expect(screen.queryByText(/Rapido|优惠券/)).toBeNull();
- expect(screen.getByText(/登记有效期内.*中台登录自然过期.*逐单确认的 BAPE 预约核价.*智慧商城登录失效.*重新登录/)).toBeTruthy();
+ expect(choice.checked).toBe(false);expect(screen.queryByRole('link',{name:/下载/})).toBeNull();
+ expect(screen.getByText(/登记有效期内.*中台登录自然过期.*本人另行确认.*不接收业务任务/)).toBeTruthy();
  fireEvent.click(choice);expect(approveDevice).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'确认连接此电脑'}));
  await screen.findByText(/已确认定时复查登记/);

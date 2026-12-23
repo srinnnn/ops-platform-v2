@@ -459,9 +459,6 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       <select disabled><option>不使用模板</option></select></label></div>}
     {canReadTemplates && <TaskTemplatePicker anf={canOpenAnf} templates={templates} refresh={refreshTemplates}
       selectedId={templateId} select={id => choose(module, appId, id)}/>}
-    {canOpenAnf && canLaunch && canUploadOriginal &&
-      <a className="dw-button" href="/assets/anf-review/AF-HCO-Review-89db0cf1f3c3.xlsx"
-        download="AF-HCO-标准核验模板.xlsx">下载标准核验模板（Excel）</a>}
     {directory && <>
       <p className="task-create-note">{canOpenAnf ? '工作流模板只复用任务设置。点击“创建任务”后上传原表，必填 Brand 和商品编号（也可写商品编码或 KIC）。Price Flag 和促销生效时间可选。' :
         '模板只复用已批准的业务参数；账号、Cookie、Token 和当前授权不会被复制。'}</p>

@@ -37,15 +37,15 @@ it('confirmed admin glyphs retain one cockpit and a return path with problem han
 });
 
 it.each(['employee','admin'] as const)('帮助入口只保留真实操作，%s同类菜单支持关闭及焦点返回',kind=>{
-  const labels=['员工机客户端','使用反馈','我的操作'],paths=['/downloads','/workspace/feedback','/operations'];
+  const labels=['Chrome 插件','使用反馈','我的操作'],paths=['/downloads','/workspace/feedback','/operations'];
   render(<MemoryRouter><DigitalWorkspaceShell kind={kind} user={user} current="工作总览" groups={[{label:'工作空间',links:[{label:'工作总览',path:'/workspace',icon:'home'}]}]} extraLinks={labels.map((label,i)=>({label,path:paths[i]}))} toolsLabel="帮助"><button>工作区操作</button></DigitalWorkspaceShell></MemoryRouter>);
   const trigger=screen.getByText('帮助',{selector:'summary span'}).closest('summary')!,details=trigger.closest('details')!;
   details.open=true;const menu=screen.getByRole('navigation',{name:'帮助入口'});
   expect(menu.querySelector('p')).toBeNull();expect(menu.textContent).not.toContain('V4');
   expect(within(menu).getAllByRole('link').map(link=>link.textContent)).toEqual(labels);
   expect(within(menu).getAllByRole('link').map(link=>link.getAttribute('href'))).toEqual(paths);
-  within(menu).getByRole('link',{name:'员工机客户端'}).focus();fireEvent.keyDown(document.activeElement!,{key:'Escape'});
+  within(menu).getByRole('link',{name:'Chrome 插件'}).focus();fireEvent.keyDown(document.activeElement!,{key:'Escape'});
   expect(details.open).toBe(false);expect(document.activeElement).toBe(trigger);
   details.open=true;fireEvent.pointerDown(screen.getByRole('button',{name:'工作区操作'}));expect(details.open).toBe(false);
-  details.open=true;fireEvent.click(within(menu).getByRole('link',{name:'员工机客户端'}));expect(details.open).toBe(false);
+  details.open=true;fireEvent.click(within(menu).getByRole('link',{name:'Chrome 插件'}));expect(details.open).toBe(false);
 });

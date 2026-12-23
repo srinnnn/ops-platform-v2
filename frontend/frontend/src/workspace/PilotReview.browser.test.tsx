@@ -314,7 +314,8 @@ it.each(['0.2.5','0.2.6'])('已有 %s 提供可操作的选项指引，不误报
   reply('',false,{data:{type:'OPS_ANF_READY_V2',requestId:ping.requestId,version}});
   expect(await screen.findByText(/当前版本.*右键.*选项.*登记.*智慧商城/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'打开扩展选项'})).toBeNull();
-  expect(screen.getByRole('link',{name:/插件安装说明/}).getAttribute('href')).toBe('/downloads');
+  expect(screen.queryByRole('link',{name:/插件安装说明/})).toBeNull();
+  expect(screen.getByText(/公共插件不支持此项核价/)).toBeTruthy();
   expect(submit.disabled).toBe(true);
 });
 

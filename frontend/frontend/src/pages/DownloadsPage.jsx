@@ -101,7 +101,7 @@ function UploadDialog({brand,tool,onClose,onPublished}) {
 function DownloadCard({brand,tool,onUpload}) {
   const latest=tool?.latest;
   const releases=tool?.releases || [];
-  const composite=['SWS_COACH','AMORE'].includes(brand.code);
+  const composite=Array.from(brand.name?.trim() || '').length > 12;
   const name=tool?.name || `${brand.name} 工具包`;
   return <article className={`download-card${latest ? ' is-available' : ''}${composite ? ' is-composite-card' : ''}`}>
     <div className="download-card-top"><BrandPreview brand={brand}><span className="download-package-icon"><BrandLogo code={brand.code} name={brand.name} layout="preview" label={`${brand.name} Logo`}/></span></BrandPreview><span className="download-status"><i/>{latest ? '可下载' : '待上传'}</span></div>

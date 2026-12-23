@@ -1,9 +1,11 @@
 import base64
 import io
+import json
 import subprocess
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -35,10 +37,13 @@ class TreeTests(unittest.TestCase):
         self.assertFalse(policy.contains("TermsAfterImport / TASKITEMS / clients"))
 
     def test_embedded_pages_in_an_approved_demo(self):
-        template = b'<script type="application/json" id="embedded-pages">{"home":"%s"}</script>'
+        def document(payload):
+            tag = ET.Element("script", type="application/json", id="embedded-pages")
+            tag.text = json.dumps({"home": payload.decode("ascii")})
+            return ET.tostring(tag, method="html")
         encoded = base64.b64encode(b"<h1>ExampleShop</h1>")
-        self.assertIn(("demo.html!home", "content"), self.policy.inspect("demo.html", template % encoded))
-        self.assertIn(("demo.html", "unverified"), self.policy.inspect("demo.html", template % b"?"))
+        self.assertIn(("demo.html!home", "content"), self.policy.inspect("demo.html", document(encoded)))
+        self.assertIn(("demo.html", "unverified"), self.policy.inspect("demo.html", document(b"?")))
 
     def test_archive_metadata_is_inspected(self):
         raw = io.BytesIO()

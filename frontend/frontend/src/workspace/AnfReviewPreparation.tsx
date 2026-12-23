@@ -447,7 +447,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     const current = await finishSubmission(file,journal,signal).catch(cause=>{
       if(cause instanceof ApiError && cause.code==='OPERATION_GATE_OCCUPIED') throw new Error(beforeDispatch);
       if(cause instanceof ApiError && cause.code==='BROWSER_SETUP_REQUIRED')
-        throw new Error('当前页面未能提交任务设置。请刷新中台并更新插件，再从原任务继续。');
+        throw new Error('当前页面未能提交任务设置。请核对原业务工具，再从原任务继续。');
       if(submittedDevice==='browser' && cause instanceof ApiError &&
         (cause.code==='INVALID_RESPONSE' || cause.status===400 || cause.status===422)){
         throw new Error('中台未确认浏览器插件执行。请核对原任务和中台版本，不要重复创建。');
@@ -567,7 +567,7 @@ export default function AnfReviewPreparation({device='computer',scope,taskName,p
     <p>{metadata?.name.display_name??taskName}</p>
     {autoRead && <p className="task-create-note" role="status">
       {connected===undefined?'正在检查浏览器插件…':connected?'浏览器插件已连接。':<>
-        暂未连接浏览器插件，登记成功后才能接单。请启用或<a className="dw-text-link" href="/downloads" target="_blank" rel="noopener noreferrer">下载浏览器插件</a>，再刷新中台和 Pioneer 工作台。
+        暂未连接业务插件，请启用原业务工具后再核对。中台公共插件不能领取此任务。
       </>}
       {plannedTime?<span>计划执行时间（北京时间）{new Date(plannedTime).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}。请在计划时间前登录中台和 Pioneer，并保持工作台打开。</span>:'请保持中台和 Pioneer 工作台打开并登录。'}
     </p>}

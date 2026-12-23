@@ -11,15 +11,8 @@ location ^~ /api/core/ {
     client_max_body_size 11m;
     proxy_request_buffering off;
 
-    location ~ "^/api/core/v1/bape/(?:price|verification)-workspaces/[A-Za-z0-9_.-]+/files$" {
-        if ($request_method != POST) { return 405; }
-        client_max_body_size 21m;
-        proxy_pass $core_origin$request_uri;
-    }
-
-    location ~ "^/api/core/v1/bape/price-verifications(?:/inspection)?$" {
-        client_max_body_size 21m;
-        proxy_pass $core_origin$request_uri;
+    location ~ "^/api/core/v1/[^/]+/((price|verification)-workspaces|price-verifications)(/|$)" {
+        return 503;
     }
 
     location ^~ /api/core/v1/service-task-workspaces/ {
@@ -44,47 +37,7 @@ location ^~ /api/p4/ {
     proxy_next_upstream off;
     proxy_redirect off;
 
-    location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/bape-capture$" {
-        if ($request_method != PUT) { return 405; }
-        client_max_body_size 65m;
-        proxy_read_timeout 120s;
-        proxy_request_buffering off;
-        proxy_pass $pilot_origin$request_uri;
-    }
-
-    location ~ "^/api/p4/v1/bape/price-verifications(?:/inspection)?$" {
-        if ($request_method != POST) { return 405; }
-        if ($pilot_origin = "") { return 503 '{"code":"P4_ROUTING_NOT_CONFIGURED"}'; }
-        client_max_body_size 21m;
-        proxy_request_buffering off;
-        proxy_pass $pilot_origin$request_uri;
-    }
-
-    location ~ "^/api/p4/v1/anf/(?:workbook-sheets|filter-values|filter-preview)$" {
-        if ($request_method != POST) { return 405; }
-        if ($pilot_origin = "") { return 503 '{"code":"P4_ROUTING_NOT_CONFIGURED"}'; }
-        client_max_body_size 11m;
-        proxy_request_buffering off;
-        proxy_pass $pilot_origin$request_uri;
-    }
-
-    location ~ "^/api/p4/v1/tasks/[0-9a-f]{32}/bape-collection$" {
-        if ($request_method !~ "^(GET|POST)$") { return 405; }
-        set $bape_request_body "$request_method:$http_content_length:$http_transfer_encoding";
-        if ($bape_request_body ~ "^GET:(?!0*:$)") { return 400; }
-        client_max_body_size 130m;
-        proxy_request_buffering off;
-        if ($pilot_origin = "") { return 503 '{"code":"P4_ROUTING_NOT_CONFIGURED"}'; }
-        proxy_pass $pilot_origin$request_uri;
-    }
-    location ~ "^/api/p4/v1/rituals/pdf-(inspection|confirmation)$" {
-        client_max_body_size 52m;
-        proxy_request_buffering off;
-        proxy_read_timeout 100s;
-        if ($pilot_origin = "") { return 503 '{"code":"P4_ROUTING_NOT_CONFIGURED"}'; }
-        proxy_pass $pilot_origin$request_uri;
-    }
-
+    location ^~ /api/p4/v1/ { return 503; }
 }
 
 location ^~ /p1/ {
@@ -103,12 +56,7 @@ location ^~ /p1/ {
     proxy_next_upstream off;
     proxy_redirect off;
 
-    location ~ "^/p1/(?:e4df136a99874a164cf5910e8f8921c9|ac21743329a6a4f80f7be4438c19c5ef)/p1-anf-hco-daily-report(?:/|$)" {
-        if ($pilot_origin = "") { return 503 '{"code":"P1_ROUTING_NOT_CONFIGURED"}'; }
-        client_max_body_size 32m;
-        proxy_request_buffering off;
-        proxy_pass $pilot_origin$request_uri;
-    }
+    location ~ "^/p1/[a-f0-9]{32}/p1-[^/]+-daily-report(/|$)" { return 503; }
 }
 
 location ^~ /api/p3/v1/ {
@@ -126,21 +74,8 @@ location ^~ /api/p3/v1/ {
     proxy_next_upstream off;
     proxy_redirect off;
 
-    location ~ "^/api/p3/v1/brands/b3fcfcc319ba669fae2a92780cc62601/(?:bape-price-source|bape-import-packages)$" {
-        if ($request_method != POST) { return 405; }
-        if ($functions_origin = "") { return 503 '{"code":"P3_ROUTING_NOT_CONFIGURED"}'; }
-        client_max_body_size 21m;
-        proxy_request_buffering off;
-        proxy_pass $functions_origin$request_uri;
-    }
-
-    location ~ "^/api/p3/v1/brands/(?:e4df136a99874a164cf5910e8f8921c9|ac21743329a6a4f80f7be4438c19c5ef)/(?:anf-hco-sort-source|anf-hco-sort-image-reviews)$" {
-        if ($request_method != POST) { return 405; }
-        if ($functions_origin = "") { return 503 '{"code":"P3_ROUTING_NOT_CONFIGURED"}'; }
-        client_max_body_size 53m;
-        proxy_request_buffering off;
-        proxy_pass $functions_origin$request_uri;
-    }
+    location ~ "^/api/p3/v1/brands/[^/]+/[^/]+-(price-source|import-packages|sort-source|sort-image-reviews)(/|$)" { return 503; }
+    location ~ "^/api/p3/v1/[^/]+/standard(/|$)" { return 503; }
 }
 
 location = /workbench/p2/api/core { return 404; }

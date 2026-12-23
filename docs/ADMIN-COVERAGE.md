@@ -1,5 +1,7 @@
 # 管理中心接入清单与开发进度 / Admin coverage and delivery status
 
+**当前工作分支**　公共插件 0.2.8 只支持中台连接、登记、心跳和版本核对。[验收范围](../.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md)与[本地接入](../sdk/README.md)列出验证内容。以下版本记录属于历史快照。未向公司环境分发公共插件。
+
 **2026-12-22 RAPIDO 中台源码候选**　[员工插件](../frontend/anf-extension/extension/manifest.json)源码版本 0.2.6。常规促销的确认、读取、领取和回传可查 [Core 审计](../backend/docs/API_CONTRACT.md#rapido-platform)，未纳入通用派发或业务结果统计。优惠券沿用原复查任务，按最新人工修订核对归档和停止回执。未部署，Portal 分发、实店采集及管理中心读回待核实。
 
 The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are separate from dispatch and outcome metrics. Coupons retain their original review tasks. Deployment, downloads and live reporting remain unverified.

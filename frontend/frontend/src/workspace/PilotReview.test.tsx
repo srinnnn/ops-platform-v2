@@ -145,7 +145,7 @@ test.each([
   await screen.findByText('任务 resume-task · 等待员工端');
   await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.startsWith(readiness))).toBe(true));
   expect(screen.queryByRole('link',{name:'打开员工端执行任务'})).toBeNull();
-  expect(screen.getByRole('link',{name:'下载员工客户端'})).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'下载员工客户端'})).toBeNull();
 });
 
 test('ignores delayed readiness from a previously selected brand',async()=>{

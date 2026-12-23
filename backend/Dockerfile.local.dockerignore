@@ -1,6 +1,9 @@
 **
 !config/
+config/**
 !config/local-container.example.json
 !dist/
+dist/**
 !dist/v2-local/
+dist/v2-local/**
 !dist/v2-local/ops-core

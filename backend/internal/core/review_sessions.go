@@ -51,7 +51,6 @@ func (a *App) registerReviewSessions() {
 	a.Auth("GET /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("POST /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("GET /api/core/v1/automation/my-review-starts/{execution_id}", a.readReviewStart)
-	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
 	a.Auth("POST /api/core/v1/automation/my-review-starts", a.approveReviewStart)
 	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/review-starts", a.pollReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-session-grants", a.approveReviewSession)

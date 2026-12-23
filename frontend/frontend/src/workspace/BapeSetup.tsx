@@ -17,7 +17,7 @@ const messages={
   offline:'本机暂时无法接收核价任务。请保持中台和智慧商城已登录，在扩展选项点击「核实状态」。',
   ready:'中台尚未确认本次可用的接单浏览器，正在重新核对。',
   unknown:'暂时无法核实本机接单状态。请打开扩展选项核对，勿重复登记。',
-  unsupported:'当前插件不支持 BAPE 核价。请先核对原任务，待任务结束后按安装说明更新插件。',
+  unsupported:'当前插件不支持 BAPE 核价。请先核对原任务。',
   legacy:'当前版本无法自动检查本机设置。右键点击「员工数字工作站」插件，选择「选项」。'+register+authorize,
   silent:'未收到「员工数字工作站」插件回应。请在本机 Chrome 检查插件是否已安装并启用。'
 };
@@ -85,7 +85,7 @@ export default function BapeSetup({setup,pinned,scheduled}:{setup:Setup;pinned:b
       scheduled&&<div>暂无授权覆盖预约时间的浏览器。请核对预约接单权限和登记有效期。</div>}
     <div>{setupHint(setup)}</div>
     {state==='legacy'||state==='silent'||state==='unsupported'?
-        <a href="/downloads" target="_blank" rel="noopener noreferrer">查看 Chrome 插件安装说明 ↗</a>:
+        <span>请使用原业务工具，公共插件不支持此项核价。</span>:
         <><button type="button" data-bape-setup="" onClick={()=>showFallback(true)}>打开扩展选项</button>
           {opened&&<span>如未打开，请右键点击「员工数字工作站」插件，选择「选项」。</span>}</>}
     <div>本页会自动检查连接，保留已选的表和列。确认导出后才会开始核验。</div>

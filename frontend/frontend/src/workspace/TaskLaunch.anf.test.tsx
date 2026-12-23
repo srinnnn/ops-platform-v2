@@ -27,9 +27,7 @@ it.each([[af,'ANF0S01'],[hco,'HCO0S01']])('已发布精确品牌在原创建弹�
   await open(brand,'ANF_HCO_REVIEW');
   await screen.findByText('暂无已保存的工作流模板。');
   expect(screen.getByText(/必填 Brand 和商品编号.*商品编码或 KIC.*Price Flag 和促销生效时间可选/)).toBeTruthy();
-  const link = screen.getByRole('link',{name:'下载标准核验模板（Excel）'});
-  expect(link.getAttribute('href')).toBe('/assets/anf-review/AF-HCO-Review-89db0cf1f3c3.xlsx');
-  expect(link.getAttribute('download')).toBe('AF-HCO-标准核验模板.xlsx');
+  expect(screen.queryByRole('link',{name:/标准核验模板/})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'创建任务'}));
   expect((await screen.findByRole('region',{name:'AF HCO 准备入口'})).textContent).toBe(shop+' · 本次活动复查');
   expect(vi.mocked(coreRequest).mock.calls.every(([,options])=>!options?.method||options.method==='GET')).toBe(true);

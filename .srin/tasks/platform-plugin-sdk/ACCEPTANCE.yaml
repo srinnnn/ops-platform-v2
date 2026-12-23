@@ -56,12 +56,13 @@
     },
     {
       "id": "COMPAT",
-      "title": "保护原件与历史数据",
-      "check": "保留原有专项、历史版本、原始迁移和旧任务权限语义，验证升级及原单回执可读。未授权的执行与重发必须拒绝。不改公司环境、权限或流水线。",
+      "title": "保护原件、升级和当前任务",
+      "check": "保留原有专项、历史版本与原始迁移的可追溯性。核对公共服务升级与当前任务的权限隔离，未授权的读取、执行与重复写入必须拒绝。已确认的历史测试单不要求保留或恢复，两个待重做模块不做专用兼容。不改公司数据、权限或流水线。",
       "expect": {
         "history": true,
         "migrations": true,
-        "original_receipts": true
+        "current_authorization": true,
+        "unauthorized_replay": false
       },
       "proof": [
         "record"

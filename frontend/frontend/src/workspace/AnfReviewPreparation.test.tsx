@@ -971,8 +971,8 @@ it.each(['COMPLETED','CANCELLED','FAILED'])('原单已结束则只归档，不�
 it('尚未连上插件说明等待和恢复办法，不误报已接单或跳过任务设置',async()=>{
   vi.mocked(checkBrowserPlugin).mockResolvedValueOnce(false);
   render(<AnfReviewPreparation {...props} device="browser"/>);
-  expect(await screen.findByText(/暂未连接浏览器插件，登记成功后才能接单/)).toBeTruthy();
-  expect(screen.getByRole('link',{name:'下载浏览器插件'}).getAttribute('href')).toBe('/downloads');
+  expect(await screen.findByText(/暂未连接业务插件.*公共插件不能领取/)).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'下载浏览器插件'})).toBeNull();
   expect(screen.queryByText(/已接单/)).toBeNull();
   expect(submissions.startAnfSubmission).not.toHaveBeenCalled();
 });

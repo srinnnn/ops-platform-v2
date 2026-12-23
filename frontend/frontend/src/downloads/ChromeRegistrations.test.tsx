@@ -10,7 +10,7 @@ const device={binding_id:'b'.repeat(32),employee_id:'owner',device_name:'员工�
 const path='/api/core/v1/me/device-bindings?client=chrome';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
-it('保留 Windows 下载和 AF/HCO 说明，只显示本人的浏览器登记与原设备解除方式',async()=>{
+it('只提供插件下载，显示本人的浏览器登记与原设备解除方式',async()=>{
   const fetcher=vi.fn(async(url:string)=>url===path?Response.json({items:[
     device,{...device,binding_id:'e'.repeat(32),device_name:'原浏览器',client:'chrome',scheduled_reviews:true},
   ]}):new Response(null,{status:404}));
@@ -18,12 +18,11 @@ it('保留 Windows 下载和 AF/HCO 说明，只显示本人的浏览器登记�
   render(<MemoryRouter initialEntries={['/downloads']}><EmployeeClientDownload/></MemoryRouter>);
   await screen.findByText(/原浏览器（eeeeee）/);
   expect(screen.queryByText(/员工电脑/)).toBeNull();
-  expect(screen.getByText(/已登记定时复查/)).toBeTruthy();
+  expect(screen.getByText(/已登记长期连接/)).toBeTruthy();
   expect(screen.getByText(/原电脑.*解除登记/)).toBeTruthy();
-  expect(screen.getByText(/AF 和 HCO 活动复查/)).toBeTruthy();
-  expect(screen.getByText(/BAPE 店铺（22）.*授权智慧商城/)).toBeTruthy();
-  expect(screen.getByText(/Windows 客户端 0.3.1/)).toBeTruthy();
-  expect(screen.queryByText(/Rapido|优惠券/)).toBeNull();
+  expect(screen.getByText(/不接收业务任务/)).toBeTruthy();
+  expect(screen.getAllByRole('link',{name:/下载/}).map(item=>item.textContent)).toEqual(['下载 Chrome 插件（ZIP）']);
+  expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher).toHaveBeenCalledWith(path,expect.anything());
 });
 

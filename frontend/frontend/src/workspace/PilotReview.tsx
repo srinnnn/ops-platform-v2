@@ -475,7 +475,6 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         {canCreate&&<button type="button" aria-controls="pilot-create" aria-pressed={section==='create'} onClick={()=>setSection('create')}>新建任务</button>}
         <button type="button" aria-controls="pilot-history" aria-pressed={section==='history'} onClick={()=>setSection('history')}>任务记录</button>
       </div>}
-      {!browserForm&&!browserTask&&<a href={'/downloads?brand_id='+encodeURIComponent(brandId)+(bape ? '&application_id=p4-bape-price-verification' : '')}>下载员工客户端 <span aria-hidden="true">↗</span></a>}
     </div>
     {task&&continueBrowser&&<button className="dw-button" disabled={busy||suspended} onClick={()=>void resumeBrowser(task)}>核对并继续原任务</button>}
     {continueSettings&&!continueBrowser&&task&&canCreate&&<ReviewContinue key={task.task_id} scope={{employee_id:employeeId,brand_id:brandId,application_id:applicationId,shop_id:task.shop_id}}
@@ -552,7 +551,7 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
       </div>}
       {launchScope && <p>
         <a href={pilotLaunchUrl(launchScope)}>{bape?'打开员工端采集价格':'打开员工端执行任务'}</a>
-        {' · '}如果未打开，请先下载并安装员工客户端。
+        {' · '}如果未打开，请核对原业务工具。
       </p>}
       {bape&&showResult&&task.result&&<dl>
         <dt>价格一致</dt><dd>{task.result.matched_skus??'待核对'}</dd>

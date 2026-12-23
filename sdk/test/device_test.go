@@ -77,6 +77,10 @@ func TestPublicSDKDevice(t *testing.T) {
 	}
 
 	status := "/api/core/v1/me/device-bindings/" + ack["binding_id"].(string)
+	list := deviceResponse(t, f.send(t, "GET", "/api/core/v1/me/device-bindings?client=chrome", nil, true, "", "", ""), 200)
+	if items, ok := list["items"].([]any); !ok || len(items) != 0 {
+		t.Fatal("revoked registration still visible in the employee list")
+	}
 	view := deviceResponse(t, f.send(t, "GET", status, nil, true, "", "", ""), 200)
 	if view["revoked"] != true || view["redeemed"] != true || view["resource_id"] != ack["resource_id"] {
 		t.Fatal("original registration was not redeemed and revoked")

@@ -1,7 +1,7 @@
 import UiIcon from '../ui/UiIcon.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  bindTask, bioreBrand, draftTask, previewMechanism, referenceId, reviewDevice, reviewState,
+  bindTask, draftTask, previewMechanism, referenceId, reviewDevice, reviewState,
   taskDetail, taskOriginal, taskPage, uploadOriginal, type ReviewTask,
 } from '../api/p4';
 import type { Device, Mapping, Option, Preview, SourceFile, Upload } from '../api/biore-types';
@@ -433,7 +433,6 @@ export default function BiorePreparation({
         {device?.state !== 'READY' && (
           <details>
             <summary>首次连接或恢复助手</summary>
-            <a href={'/downloads?brand_id=' + bioreBrand}>打开碧柔品牌工具集</a>
             <p>
               在本机打开公司分发的碧柔复查程序，在已登录千牛与 OMS 的 Chrome
               中启用配套的碧柔助手。首次使用时，从本机程序复制连接码，在扩展中完成配对，保留本机程序运行。连接后回到本页继续。

@@ -3,13 +3,13 @@
   "kind": "P4_THREE_BRAND_CANDIDATE",
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
-  "source_ref": "bbb2368c4c2a523fabaa46b98418ed096afb3ff5",
-  "source_commit": "bbb2368c4c2a523fabaa46b98418ed096afb3ff5",
-  "source_tree_id": "455c87ba8743d01b4497831fa1503079a1552213",
+  "source_ref": "ce2b2ef3c2fea0f8b17b264767b9e1fce231e933",
+  "source_commit": "ce2b2ef3c2fea0f8b17b264767b9e1fce231e933",
+  "source_tree_id": "f2e2dbcbbbbea57b3f86c60db497b5562e8cce68",
   "components": {
     "core": {
       "source_prefix": "backend",
-      "source_tree_id": "a180a36fcfc969807c0d6a0bf81175835ccf5284",
+      "source_tree_id": "9d5c26f5b8a06c2e3003739e646c93d17b5bdc42",
       "target_repository": "ops-core",
       "target_branch": "main",
       "target_base_sha": null,
@@ -31,7 +31,7 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "fd6639c7aba07ed71eff5dcbce8ffbd845f231c3",
+      "source_tree_id": "19d7b265aa6f52cc08690e458ee6af1f11b1e9b7",
       "target_repository": "ops-portal",
       "target_branch": "build/portal-bee-static-build",
       "target_base_sha": null,
@@ -53,7 +53,7 @@
     },
     "functions": {
       "source_prefix": "functions",
-      "source_tree_id": "be2fc8192cbf94eb3fcbac98f447d7d6f8b0fb2a",
+      "source_tree_id": "72fecc79f36a1357edc67f4b458f0e426a7e0508",
       "target_repository": "ops-p1-data",
       "target_branch": "master",
       "target_base_sha": null,
@@ -998,7 +998,7 @@
       "path": "backend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "0d4ef7669ea52cb2cff04e0cf6bb28916949462f",
+      "git_object_id": "047123c60cd8dc3103db4f9c3c76f38e70bf181f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2060,7 +2060,7 @@
       "path": "backend/internal/core/chrome_bape_archive.go",
       "component_path": "internal/core/chrome_bape_archive.go",
       "mode": "100644",
-      "git_object_id": "5ef13aee90e53da2d741f92d1287f8c953429c37",
+      "git_object_id": "714bfa2d04721a80dc6d97d004597a43e272cbc6",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2069,7 +2069,7 @@
       "path": "backend/internal/core/chrome_bape_archive_access.go",
       "component_path": "internal/core/chrome_bape_archive_access.go",
       "mode": "100644",
-      "git_object_id": "4c8f6f4461474593ff898e4f933460a3a0bce9c0",
+      "git_object_id": "2b34fdbef657ff6be3346501f1a327d95e8d46f6",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2078,7 +2078,7 @@
       "path": "backend/internal/core/chrome_bape_archive_base_test.go",
       "component_path": "internal/core/chrome_bape_archive_base_test.go",
       "mode": "100644",
-      "git_object_id": "451c3c844690c9f16c4df4dd709b58bcd29e0734",
+      "git_object_id": "a2ffcca10d5735d3cf39048a1d1b14500be3dc3f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2087,7 +2087,7 @@
       "path": "backend/internal/core/chrome_bape_archive_writes.go",
       "component_path": "internal/core/chrome_bape_archive_writes.go",
       "mode": "100644",
-      "git_object_id": "d894ed3e70e8eb35c3d56c03db87496f6ccb2ef2",
+      "git_object_id": "6b2ee5d6179b20005efc4967f7ea7293c2f2a5f1",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2105,7 +2105,7 @@
       "path": "backend/internal/core/chrome_bape_confirmation.go",
       "component_path": "internal/core/chrome_bape_confirmation.go",
       "mode": "100644",
-      "git_object_id": "c2f72ac5454dff56ba0b0de9dadfb73695597ae2",
+      "git_object_id": "deafe9e6abceb34ce6cd8163fd8c42f167e7d06c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -2132,7 +2132,7 @@
       "path": "backend/internal/core/chrome_bape_expiry.go",
       "component_path": "internal/core/chrome_bape_expiry.go",
       "mode": "100644",
-      "git_object_id": "752955f5d274948c6d14182c9afcf0cbd2681b7b",
+      "git_object_id": "3bd349735335866d95b34a858cc8a6d3efce4f09",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -4355,7 +4355,7 @@
       "path": "backend/internal/core/sit_history.go",
       "component_path": "internal/core/sit_history.go",
       "mode": "100644",
-      "git_object_id": "930ec42f1d62f4e434b11db05d2609fc5e63aca5",
+      "git_object_id": "49cb0d88ea0635aaf885e0a2edda278e3146ee33",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5561,7 +5561,7 @@
       "path": "frontend/anf-extension/README.md",
       "component_path": "anf-extension/README.md",
       "mode": "100644",
-      "git_object_id": "b93a9c1340372015f2fdf7b5bff54ed25530cd3f",
+      "git_object_id": "97641cd757e8b6fd2095ac6bd377c75bbe981b63",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5615,7 +5615,7 @@
       "path": "frontend/anf-extension/extension.test.mjs",
       "component_path": "anf-extension/extension.test.mjs",
       "mode": "100644",
-      "git_object_id": "dce4967fe5f6b30b62bd1aa792db1368ee61d2da",
+      "git_object_id": "48b3a28562fdeb8c318cfbc3d734203be2f4cdba",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5660,7 +5660,7 @@
       "path": "frontend/anf-extension/extension/bape-closure.mjs",
       "component_path": "anf-extension/extension/bape-closure.mjs",
       "mode": "100644",
-      "git_object_id": "5078c4bb0e8c95798c815f19dfa641b67faae441",
+      "git_object_id": "fc58cf050a46aa2d0548ccf4c9e9c7302362ca3f",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5696,7 +5696,7 @@
       "path": "frontend/anf-extension/extension/bape-task.mjs",
       "component_path": "anf-extension/extension/bape-task.mjs",
       "mode": "100644",
-      "git_object_id": "541761fefb8cd0e4d0afd0782de169d502ff7821",
+      "git_object_id": "a604fa5ecf3c7120f6fbbca18600339acd781a7b",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5759,7 +5759,7 @@
       "path": "frontend/anf-extension/extension/connection.mjs",
       "component_path": "anf-extension/extension/connection.mjs",
       "mode": "100644",
-      "git_object_id": "af36e23304a2f413a269eb3163ab3525aebba48f",
+      "git_object_id": "297d35bbcabbd3c37d83aa5f5844af2a9146bf27",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5768,7 +5768,7 @@
       "path": "frontend/anf-extension/extension/coupon-task.mjs",
       "component_path": "anf-extension/extension/coupon-task.mjs",
       "mode": "100644",
-      "git_object_id": "fec1306cec2345f764180e40cbf72872e9119db1",
+      "git_object_id": "9f8db8aa1862b1768a629295cb8ac3f49d81e5ec",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5777,7 +5777,7 @@
       "path": "frontend/anf-extension/extension/desk.js",
       "component_path": "anf-extension/extension/desk.js",
       "mode": "100644",
-      "git_object_id": "d6c1522b522cae3c55b72a1a075fa92fc0cf4998",
+      "git_object_id": "3062c27e929c8eda1a58bd7ac4ea73384d3f0b81",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -5804,7 +5804,7 @@
       "path": "frontend/anf-extension/extension/manifest.json",
       "component_path": "anf-extension/extension/manifest.json",
       "mode": "100644",
-      "git_object_id": "ec5fd9191cdb44d966d24bfd13baa4691ad4182a",
+      "git_object_id": "3acf7f78a612d0c34e6690ab05612309be776930",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6119,7 +6119,7 @@
       "path": "frontend/anf-extension/test/bape-archive-desk.test.mjs",
       "component_path": "anf-extension/test/bape-archive-desk.test.mjs",
       "mode": "100644",
-      "git_object_id": "3e13fc197bbf048009734da4ba3a8f436df30b12",
+      "git_object_id": "b712a717d5fd548447def637223842ad82a9231c",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6128,7 +6128,7 @@
       "path": "frontend/anf-extension/test/bape-archive-worker.test.mjs",
       "component_path": "anf-extension/test/bape-archive-worker.test.mjs",
       "mode": "100644",
-      "git_object_id": "b521734e89ed24ca10235fa37a9de0080b000dc4",
+      "git_object_id": "3ff441569edf8c9693e277bd0af155d65f6b0620",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6164,7 +6164,7 @@
       "path": "frontend/anf-extension/test/bape-task.test.mjs",
       "component_path": "anf-extension/test/bape-task.test.mjs",
       "mode": "100644",
-      "git_object_id": "c4f2eef11247fe1809e4c0e0e09e20402e95cf04",
+      "git_object_id": "49f4ab9e066aa97c9caec08f605ac55b8125f077",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6389,7 +6389,7 @@
       "path": "frontend/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "e4db5cc5fa2cd7b21eabdcb957ddc729f5915d10",
+      "git_object_id": "81fc0552ec295150f347853bf71bd9154e8d68d7",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -6674,6 +6674,15 @@
     },
     {
       "component": "portal",
+      "path": "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.13-5465e8d2d585.zip",
+      "component_path": "frontend/public/assets/review-extension/Review-SIT-0.2.13-5465e8d2d585.zip",
+      "mode": "100644",
+      "git_object_id": "7723888ec2656b40d1424e5811e94d199a894665",
+      "company_mode": null,
+      "company_git_object_id": null
+    },
+    {
+      "component": "portal",
       "path": "frontend/frontend/public/assets/review-extension/Review-SIT-0.2.2-aa68b5f5ec6e.zip",
       "component_path": "frontend/public/assets/review-extension/Review-SIT-0.2.2-aa68b5f5ec6e.zip",
       "mode": "100644",
@@ -6749,7 +6758,7 @@
       "path": "frontend/frontend/public/review-extension.json",
       "component_path": "frontend/public/review-extension.json",
       "mode": "100644",
-      "git_object_id": "ed5a0fdc319b55b239e6c846aae2254df2b54a61",
+      "git_object_id": "e47fdba828060e66d819d281688ff3da3004c2f5",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -7532,7 +7541,7 @@
       "path": "frontend/frontend/src/api/anfPreflight.ts",
       "component_path": "frontend/src/api/anfPreflight.ts",
       "mode": "100644",
-      "git_object_id": "5cc03ab9b9035f00caa71b3fd104465e2124d35a",
+      "git_object_id": "4ab702e1ab1dd9a84b2d0d91ba131f7d31994206",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -8846,7 +8855,7 @@
       "path": "frontend/frontend/src/downloads/chromeRelease.json",
       "component_path": "frontend/src/downloads/chromeRelease.json",
       "mode": "100644",
-      "git_object_id": "951e8f83294bc637e4127d6b49a26d6828563695",
+      "git_object_id": "54cab5bcdedd38e423075c2f3c1652d0772ebb94",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9494,7 +9503,7 @@
       "path": "frontend/frontend/src/workspace/AnfBrowserComparison.test.tsx",
       "component_path": "frontend/src/workspace/AnfBrowserComparison.test.tsx",
       "mode": "100644",
-      "git_object_id": "f8d4e9b51757ba9f4330936a98f30742c8f76b61",
+      "git_object_id": "c93a067acfd724fec2e282ba23e517d87267b49d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9656,7 +9665,7 @@
       "path": "frontend/frontend/src/workspace/BapeRecovery.test.tsx",
       "component_path": "frontend/src/workspace/BapeRecovery.test.tsx",
       "mode": "100644",
-      "git_object_id": "a1bdd0697ee86214ad4f1afac7f62e0daa6a4cde",
+      "git_object_id": "46ae1f678bf18944e7c47ab3dfc4e0bf892e68fb",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -9665,7 +9674,7 @@
       "path": "frontend/frontend/src/workspace/BapeRecovery.tsx",
       "component_path": "frontend/src/workspace/BapeRecovery.tsx",
       "mode": "100644",
-      "git_object_id": "c0e41f313b98ec61f1e0f5cc6788ee3ed1fe49cf",
+      "git_object_id": "590a59b3c0a4b2ee412076d60c655aabaaaf4a01",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -10034,7 +10043,7 @@
       "path": "frontend/frontend/src/workspace/PilotReview.tsx",
       "component_path": "frontend/src/workspace/PilotReview.tsx",
       "mode": "100644",
-      "git_object_id": "80f33ccf98518eaa9a3c8911a7cd2c5f1e7055d9",
+      "git_object_id": "1dc69a0b30977fd44baccaf129a81e734dff38d4",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -13274,7 +13283,7 @@
       "path": "functions/docs/API_CONTRACT.md",
       "component_path": "docs/API_CONTRACT.md",
       "mode": "100644",
-      "git_object_id": "1cdcf169f041b9850fe1fe281d9d38813c982695",
+      "git_object_id": "1a8af332a22451796ab2412d9215a22f8046700e",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -14633,7 +14642,7 @@
       "path": "functions/p4/bape_capture_routes.py",
       "component_path": "p4/bape_capture_routes.py",
       "mode": "100644",
-      "git_object_id": "0a561da254feb3936d232f02a19adfdce7904b0c",
+      "git_object_id": "de7f48c0915cd8670bab22c230dbe5615e51d4e3",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -14669,7 +14678,7 @@
       "path": "functions/p4/bape_engine.py",
       "component_path": "p4/bape_engine.py",
       "mode": "100644",
-      "git_object_id": "8d17b9aea9095721f01c58dc5b3e31462d650bd9",
+      "git_object_id": "7f46f3af159376e4ea5be134143fda80bbd5709d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -14678,7 +14687,7 @@
       "path": "functions/p4/bape_inventory.py",
       "component_path": "p4/bape_inventory.py",
       "mode": "100644",
-      "git_object_id": "0c84b3f2249ab06a19f0f0418e12abd7e2545a6c",
+      "git_object_id": "f8ce2770fe41cce118850eb2ec5ef25581a87c0d",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -14831,7 +14840,7 @@
       "path": "functions/p4/chrome_bape.py",
       "component_path": "p4/chrome_bape.py",
       "mode": "100644",
-      "git_object_id": "75e7ac956f610454593934d6735a8e941f24a9b5",
+      "git_object_id": "2860011e13eb3a676d37bac6365a87f9a4c214be",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -15623,7 +15632,7 @@
       "path": "functions/p4/tests/test_bape_inventory_stream.py",
       "component_path": "p4/tests/test_bape_inventory_stream.py",
       "mode": "100644",
-      "git_object_id": "01d5510609b4f6a031001a27fe52aacb22bbb47e",
+      "git_object_id": "cef3686954b16e5fac9a2dfa06f2bc1b6d75e212",
       "company_mode": null,
       "company_git_object_id": null
     },
@@ -15767,7 +15776,7 @@
       "path": "functions/p4/tests/test_chrome_bape.py",
       "component_path": "p4/tests/test_chrome_bape.py",
       "mode": "100644",
-      "git_object_id": "d960cebfeacf01e68aa34df8bdd2509099f02ebd",
+      "git_object_id": "b71b44d13fba9b8a63977ef26572fb45f1bd6cd6",
       "company_mode": null,
       "company_git_object_id": null
     },

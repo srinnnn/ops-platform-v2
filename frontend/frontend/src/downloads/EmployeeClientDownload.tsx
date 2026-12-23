@@ -50,8 +50,9 @@ function Downloads({employee,approval}:{employee?:string;approval:React.ReactNod
       <h2>员工数字工作站</h2>
       <p>Chrome 插件 {chromeRelease.version} · 适用于 Chrome 120 及以上版本。</p>
       <a className="dw-button" href={chromeRelease.path} download>下载 Chrome 插件（ZIP）</a>
-      <p>解压后打开 Chrome 的扩展管理，启用开发者模式，选择“加载已解压的扩展程序”，选中解压目录。请保留该目录，只启用一个版本。</p>
-      <p>在扩展选项中发起连接，再回到中台确认。此版本只管理浏览器连接和核对版本，不接收业务任务。</p>
+      <p>在电脑上解压文件，打开 Chrome 的扩展管理，启用开发者模式，选择“加载已解压的扩展程序”，选中解压目录。请保留该目录，只启用一个版本。</p>
+      <p>在扩展选项中点击“登记本机”。在自动打开的中台确认页核对设备名称，点击“确认连接此电脑”。返回扩展选项，看到“设备已连接”即完成。</p>
+      <p>“重新核对登记”只刷新下方列表。此版本只管理浏览器连接和核对版本，不接收业务任务。</p>
       <p>SHA-256 <code>{chromeRelease.sha256}</code></p>
     </section>}
     {!approval&&employee&&<ChromeRegistrations key={employee} employee={employee}/>}

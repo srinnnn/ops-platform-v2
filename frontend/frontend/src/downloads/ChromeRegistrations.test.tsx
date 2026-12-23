@@ -21,6 +21,7 @@ it('只提供插件下载，显示本人的浏览器登记与原设备解除方�
   expect(screen.getByText(/已登记长期连接/)).toBeTruthy();
   expect(screen.getByText(/原电脑.*解除登记/)).toBeTruthy();
   expect(screen.getByText(/不接收业务任务/)).toBeTruthy();
+  expect(screen.getByText(/登记本机.*中台确认页.*确认连接此电脑.*设备已连接/)).toBeTruthy();
   expect(screen.getAllByRole('link',{name:/下载/}).map(item=>item.textContent)).toEqual(['下载 Chrome 插件（ZIP）']);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher).toHaveBeenCalledWith(path,expect.anything());

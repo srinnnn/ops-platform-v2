@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from ops_archive import archive_due
+from ops_governance import check
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +19,17 @@ ANCHOR = re.compile(r'<a id="([a-z][a-z0-9-]+)"></a>')
 LINK = re.compile(r"\]\(([^\s)]+)\)")
 SHA = re.compile(r"[a-f0-9]{40}")
 REQUIRED_SECTIONS = frozenset(("architecture", "source-provenance", "delivery"))
+
+
+def check_approved_rules(root: Path = ROOT) -> None:
+    """Owner-approved entry and retained workflow. Never refresh these pins from a checkout."""
+    approved = {
+        "AGENTS.md": "f413ea3b0025a351e59422a744fdc29384481f93334cbb0354439454d603264b",
+        "docs/PROJECT_RULES.md": "8567abcd5c85bae1e1a60947c3edf38b340099563578c5314d572e82e45b713b",
+    }
+    for name, expected in approved.items():
+        if hashlib.sha256((root / name).read_bytes()).hexdigest() != expected:
+            raise ValueError(f"{name} 与核准规则不一致，请先核对负责人决定和变更范围，禁止用工作区旧版覆盖")
 
 
 def check_foundation_baseline(root: Path = ROOT) -> None:
@@ -131,11 +144,15 @@ def main() -> None:
             raise ValueError(f"{path}: update both language versions in the same PR")
         for variant, text in zip(variants, texts, strict=True):
             check_links(variant, text)
-    for path in ("README.md", "AGENTS.md", "RULES-INDEX.md", "docs/CHANGELOG.md"):
+    for path in ("README.md", "AGENTS.md", "RULES-INDEX.md", "docs/PROJECT_RULES.md", "docs/CHANGELOG.md"):
         source = ROOT / path
         check_links(source, source.read_text(encoding="utf-8"))
+    check_approved_rules()
+    for warning in check(ROOT):
+        print("WARNING:", warning)
     check_sources()
     check_foundation_baseline()
+    archive_due(ROOT)
     print(f"PASS: {len(docs[0])} bilingual pair(s), links, and seven source identities")
 
 

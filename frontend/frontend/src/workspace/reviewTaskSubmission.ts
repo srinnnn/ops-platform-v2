@@ -26,7 +26,8 @@ export class BapeOriginalSubmission extends Error {
   constructor(readonly taskId:string){super('已找到先前提交的核价任务，请在原任务继续。');}
 }
 
-async function checkLegacyBape(value:Journal,signal:AbortSignal,sha256?:unknown){
+type RestoreOriginal=(taskId:string)=>Promise<void>;
+async function checkLegacyBape(value:Journal,signal:AbortSignal,sha256?:unknown,restoreOriginal?:RestoreOriginal){
   const pending='上次核价的提交结果待确认。已保留原表和提交记录，暂不重复创建。';
   if(value.task_id!==undefined||value.execution_id!==undefined||value.attempted||
     value.bapeStartAttempted||value.notificationAttempted||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.key))
@@ -48,7 +49,22 @@ async function checkLegacyBape(value:Journal,signal:AbortSignal,sha256?:unknown)
     if(detail?.task_id!==receipt.task_id||detail.tool!=='bape'||detail.operation!=='price_review'||
       detail.export_confirmed!==true||detail.standard_sha256!==sha256||
       JSON.stringify(readReviewSubmission(value.scope))!==JSON.stringify(value))throw Error(pending);
-    const task=assertReviewTask(value.scope,detail,receipt.task_id);
+    let task=assertReviewTask(value.scope,detail,receipt.task_id);
+    if(task.state==='AWAITING_ORIGINAL'){
+      if(!restoreOriginal||task.execution_id||task.schedule_id||task.file_archive?.inputs?.state!=='NOT_STAGED')
+        throw Error('已找到原任务，原表回执尚未核实。请保留原表，暂不重复提交。');
+      // A lost create response can leave a task without its workbook. Restore only
+      // the exact original to the existing task. Read back even after a lost PUT.
+      try{await restoreOriginal(task.task_id);}catch{signal.throwIfAborted();}
+      const restored=await reviewRequest('bape/price-verifications/'+task.task_id,
+        AbortSignal.any([signal,AbortSignal.timeout(10000)])).catch(()=>null);
+      signal.throwIfAborted();
+      if(restored?.state!=='PREPARED'||restored.tool!=='bape'||restored.operation!=='price_review'||
+        restored.execution_id||restored.schedule_id||restored.standard_sha256!==sha256||
+        restored.export_confirmed!==true||restored.file_archive?.inputs?.state!=='VERIFIED'||
+        JSON.stringify(readReviewSubmission(value.scope))!==JSON.stringify(value))throw Error(pending);
+      task=assertReviewTask(value.scope,restored,task.task_id);
+    }
     save({...value,task_id:task.task_id});
     return task;
   }
@@ -187,7 +203,7 @@ async function rejectedDuplicateColumns(value:Journal,input:unknown,signal:Abort
   }
   return false;
 }
-export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,input:unknown,flow:ReviewFlow,create:(key:string)=>Promise<T>,signal:AbortSignal,selection?:{intent?:ComputerIntent;confirmed:{current?:ComputerIntent}}):Promise<T>{
+export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,input:unknown,flow:ReviewFlow,create:(key:string)=>Promise<T>,signal:AbortSignal,selection?:{intent?:ComputerIntent;confirmed:{current?:ComputerIntent}},restoreOriginal?:RestoreOriginal):Promise<T>{
   const hash=await inputHash(input);
   return exclusive(scope,async()=>{
     let value=readReviewSubmission(scope);
@@ -231,7 +247,7 @@ export async function prepareReviewTask<T extends ReviewTask>(scope:ReviewScope,
     }
     if(value?.task_id)return assertReviewTask(scope,await reviewRequest('tasks/'+encodeURIComponent(value.task_id),signal),value.task_id) as T;
     if(value?.bapeBrowser){
-      const existing=await checkLegacyBape(value,signal,(input as {sha256?:unknown})?.sha256);
+      const existing=await checkLegacyBape(value,signal,(input as {sha256?:unknown})?.sha256,restoreOriginal);
       if(existing)return existing as T;
       signal.throwIfAborted();
       if(JSON.stringify(readReviewSubmission(scope))!==JSON.stringify(value))throw Error('原提交已更新，请先核对任务记录。');

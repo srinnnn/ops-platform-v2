@@ -375,7 +375,11 @@ export default function PilotReview({brandId,applicationId,employeeId,canCreate,
         const hash=flow?await bapeFileDigest(file):undefined;
         created=flow?await prepareReviewTask({employee_id:employeeId,...scope,shop_id:shop},{sha256:hash,mapping:data.get('mapping')},
           browserForm?{...flow,bapeBrowser:browser.selected}:flow,create,controller.signal,
-          browserForm?undefined:{intent:device.select(),confirmed:device.confirmed}):await create(key);
+          browserForm?undefined:{intent:device.select(),confirmed:device.confirmed},
+          browserForm?async id=>{
+            await request(p4Prefix+'/tasks/'+pathId(id)+'/original','PUT',file,
+              {'Content-Type':'application/octet-stream','X-P4-Filename':encodeURIComponent(file.name)},controller.signal);
+          }:undefined):await create(key);
         if(browserForm){
           if(created.export_confirmed!==true||created.standard_sha256!==hash||created.shop_id!==shop)throw Error('任务与原表或店铺不符。');
           const recovered=readReviewSubmission({employee_id:employeeId,...scope,shop_id:shop},created.task_id);

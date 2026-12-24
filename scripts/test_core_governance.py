@@ -278,6 +278,42 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_daily_split_locks_originals_and_shared_outputs(self):
+        from check_delivery_source import tree
+        history, catalog, before, after = map(tree, (
+            checker.REFERENCE, checker.COVERAGE["commit"], checker.DAILY_BASE, checker.DAILY_SOURCE))
+        verified = checker._check_daily_split(history, catalog, before, after)
+        old = "frontend/tools/workstation-preview/daily-preview.mjs"
+        current = checker.CONSUMERS["p1"]
+        inventory = "docs/SDK-INVENTORY.md"
+        shared = "functions/p1_platform/excel/engine.py"
+        self.assertNotIn(old, after)
+        self.assertNotIn(shared, before)
+        self.assertIn(history[old][1], verified)
+        self.assertIn(catalog[inventory][1], verified)
+        self.assertIn(before[current][1], verified)
+        self.assertEqual(len(before.keys() - after.keys()), 142)
+        for original, source, staged, candidate in (
+            ({p: v for p, v in history.items() if p != old}, catalog, before, after),
+            (history, {**catalog, inventory: after[inventory]}, before, after),
+            (history, catalog, {**before, old: before[current]}, after),
+            (history, catalog, before, {**after, old: before[old]}),
+            (history, catalog, before, {**after, current: before[current]}),
+            (history, catalog, before, {**after, shared: ("100755", after[shared][1])}),
+            (history, catalog, before, {**after, shared: before[old]}),
+            (history, catalog, before, {**after, "sdk/new.py": before[old]}),
+            (history, catalog, before, {**after, CORE: before[old]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_daily_split(original, source, staged, candidate)
+
+    def test_daily_split_does_not_grant_ongoing_write_access(self):
+        for path in (checker.CONSUMERS["p1"], "functions/p1_platform/values.py",
+                     "frontend/tools/workstation-preview/workstation-preview.mjs",
+                     "functions/scripts/check-local.py", "scripts/check_boundaries.py"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

@@ -68,6 +68,10 @@ DAILY_BEFORE_SHA256 = "dda6abe5400b622803a62fe71ef7508f20b34f7acac0384dd5c82d00e
 DAILY_HISTORY_SHA256 = "0967eb7b53ce458a84ca359fa3a5001578ceda33e3c92b2f52be094378c900fc"
 DAILY_REMOVED_SHA256 = "2061da1d8408ee5cfc33bc1c7fcb067e8edacb00e31b0754c280878a736ce45e"
 DAILY_RESULT_SHA256 = "27424417e500297c9319e1fe173569a423bd60a95c433e1b4eb356c2d0ccdb63"
+SUMMARY_BASE = "b896fead3e71169f9a5e025746d1072d386d9cd4"
+SUMMARY_SOURCE = "4e9ab5c122abc31d58d5331388e6cf651851e68a"
+SUMMARY_BEFORE_SHA256 = "a6a7be74faca09ac13b58950ea524b745bbb75f1f3df766e30830e0c2efe7e27"
+SUMMARY_RESULT_SHA256 = "98c4bb0f55d3a3d62672edf85115cea143d1298b4a68ebff04dbbb29e328192a"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -412,6 +416,17 @@ def _check_daily_split(history, catalog, before, after):
     return {v[1] for v in originals.values()} | {before[p][1] for p in changed}
 
 
+def _check_summary_fix(before, after):
+    changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+    if (changed != {"frontend/tools/workstation-preview/workstation-preview.mjs",
+                    "frontend/tools/workstation-review-roles.test.mjs"}
+            or not changed <= before.keys() & after.keys()
+            or _originals_digest(before, changed) != SUMMARY_BEFORE_SHA256
+            or _originals_digest(after, changed) != SUMMARY_RESULT_SHA256):
+        raise ValueError("统计修正仅限固定版本的预览接口与角色测试")
+    return {before[p][1] for p in changed}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -438,7 +453,8 @@ def _check_extraction(root, branch, base):
                            (DESKTOP_BASE, DESKTOP_SOURCE), (DESKTOP_SOURCE, TOOL_BASE),
                            (TOOL_BASE, TOOL_SOURCE), (TOOL_SOURCE, SERVICE_BASE),
                            (SERVICE_BASE, SERVICE_SOURCE), (SERVICE_SOURCE, DAILY_BASE),
-                           (DAILY_BASE, DAILY_SOURCE), (DAILY_SOURCE, "HEAD")):
+                           (DAILY_BASE, DAILY_SOURCE), (DAILY_SOURCE, SUMMARY_BASE),
+                           (SUMMARY_BASE, SUMMARY_SOURCE), (SUMMARY_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -453,7 +469,8 @@ def _check_extraction(root, branch, base):
     candidate, combined = tree(DESKTOP_SOURCE), tree(TOOL_BASE)
     public_tools, services = tree(TOOL_SOURCE), tree(SERVICE_BASE)
     coordinator, daily = tree(SERVICE_SOURCE), tree(DAILY_BASE)
-    shared, current = tree(DAILY_SOURCE), tree("HEAD")
+    shared, overview = tree(DAILY_SOURCE), tree(SUMMARY_BASE)
+    corrected, current = tree(SUMMARY_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -466,15 +483,17 @@ def _check_extraction(root, branch, base):
     check_source_blobs({source[p][1] for source in (history, combined) for p in separated})
     check_source_blobs(_check_service_split(history, before, services, coordinator))
     check_source_blobs(_check_daily_split(history, before, daily, shared))
+    check_source_blobs(_check_summary_fix(overview, corrected))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
-                                (coordinator, daily, PROFILE_CHECKS), (shared, current, PROFILE_CHECKS)):
+                                (coordinator, daily, PROFILE_CHECKS), (shared, overview, PROFILE_CHECKS),
+                                (corrected, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != DAILY_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != SUMMARY_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -491,7 +510,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = DAILY_SOURCE
+        base = SUMMARY_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

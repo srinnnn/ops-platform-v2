@@ -314,6 +314,20 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_summary_fix_locks_both_the_handler_and_its_regression(self):
+        from check_delivery_source import tree
+        before, after = map(tree, (checker.SUMMARY_BASE, checker.SUMMARY_SOURCE))
+        self.assertEqual(len(checker._check_summary_fix(before, after)), 2)
+        other = after[checker.CONSUMERS["p1"]]
+        for name in ("frontend/tools/workstation-preview/workstation-preview.mjs",
+                     "frontend/tools/workstation-review-roles.test.mjs"):
+            for candidate in ({**after, name: before[name]}, {**after, name: other},
+                              {p: v for p, v in after.items() if p != name}):
+                with self.assertRaises(ValueError):
+                    checker._check_summary_fix(before, candidate)
+        with self.assertRaises(ValueError):
+            checker._check_summary_fix(before, {**after, "sdk/new.py": other})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

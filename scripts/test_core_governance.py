@@ -211,6 +211,38 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_tool_split_requires_both_complete_snapshots_and_same_output(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.TOOL_BASE, checker.TOOL_SOURCE))
+        changed = checker._check_tool_split(history, before, after)
+        self.assertEqual(len(changed), 391)
+        archived = before.keys() - after.keys()
+        tools = {p for p in archived if p.startswith('functions/p4/tools/')}
+        self.assertEqual(len(tools), 372)
+        self.assertEqual(len({p.split('/')[3] for p in tools}), 6)
+        doc, = (p for p in tools if before[p] != history[p])
+        sample = min(tools)
+        shell = 'functions/p4/cli.py'
+        for old, new in (
+            ({k: v for k, v in history.items() if k != sample}, after),
+            ({**history, doc: before[doc]}, after),
+            (history, {**after, sample: before[sample]}),
+            (history, {**after, shell: before[shell]}),
+            (history, {**after, shell: ('100755', after[shell][1])}),
+            (history, {**after, shell: before[sample]}),
+            (history, {**after, 'functions/p4/tools/new.py': before[sample]}),
+            (history, {**after, 'functions/Dockerfile.integration': before[sample]}),
+            (history, {**after, CORE: before[sample]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_tool_split(old, before, new)
+
+    def test_tool_split_never_permits_a_later_restore_in_the_cleaning_branch(self):
+        for path in ('functions/p4/tools/extra.py', 'functions/p4/cli.py', 'functions/Dockerfile',
+                     'functions/delivery/p4/container-entrypoint.sh', 'functions/Dockerfile.integration'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

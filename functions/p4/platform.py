@@ -6,15 +6,13 @@ from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 import httpx
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from .core_files import FileArchiveError, ServiceFileArchive
-from .file_archive import initialize_archive, MAX_FILE_BYTES, TaskFileArchive
+from .file_archive import initialize_archive, TaskFileArchive
 
-TOOLS = frozenset(('anf','biore','rapido','rituals','columbia'))
-
+# The public build has no registered execution targets.
+TOOLS = frozenset()
 
 
 class CoreClient:
@@ -81,14 +79,10 @@ class TaskInput(BaseModel):
 def create_app(core_url,root,identities,*,mode='local_synthetic',service_identity='service',
                enable_biore_handoff=False,biore_file_service=None,enable_biore_archive_worker=False):
     if mode!='local_synthetic':raise ValueError('REAL_IDENTITY_CONTRACT_PENDING')
-    if enable_biore_archive_worker and not (enable_biore_handoff and biore_file_service is not None):
-        raise ValueError('BIORE_ARCHIVE_WORKER_REQUIRES_HANDOFF_AND_SERVICE')
+    if enable_biore_handoff or enable_biore_archive_worker or biore_file_service is not None:
+        raise ValueError("BUSINESS_PROFILE_REQUIRED")
     store=Store(root)
-    worker = None
-    if enable_biore_archive_worker:
-        from .biore_archive_worker import BioreArchiveWorker
-        worker = BioreArchiveWorker(store, biore_file_service)
-    app=FastAPI(title='P4 local synthetic coordinator', lifespan=worker.lifespan if worker else None)
+    app=FastAPI(title='P4 local synthetic coordinator')
     app.state.store=store
     @app.middleware('http')
     async def local_origin(request,call_next):
@@ -129,50 +123,11 @@ def create_app(core_url,root,identities,*,mode='local_synthetic',service_identit
         authorize(x_p4_identity,task,'view')
         archive = TaskFileArchive(store).snapshot(tid)
         return {**task, 'file_archive':archive} if archive is not None else task
-    if enable_biore_handoff:
-        from .biore_handoff import HANDOFF_PATH, receive_biore_package
-
-        archive_ledger = TaskFileArchive(store)
-        service_files = (ServiceFileArchive(biore_file_service)
-                         if worker is None and biore_file_service is not None else None)
-
-        @app.put(HANDOFF_PATH)
-        async def accept_biore_handoff(
-            task_id: str, request: Request, background_tasks: BackgroundTasks, x_p4_identity: str = Header(),
-            x_p4_execution_id: str = Header(), x_p4_archive_sha256: str = Header(),
-        ):
-            try:
-                task = await run_in_threadpool(store.get, task_id)
-            except KeyError:
-                raise HTTPException(404, "TASK_NOT_FOUND")
-            await run_in_threadpool(authorize, x_p4_identity, task, "execute")
-            if (task["tool"] != "biore" or task["state"] not in ("COMPLETED", "UNKNOWN")
-                    or not task.get("local_result") or task.get("execution_id") != x_p4_execution_id):
-                raise HTTPException(409, "ARCHIVE_RESULT_BINDING_MISMATCH")
-            if request.headers.get("content-type", "").split(";", 1)[0] != "application/zip":
-                raise HTTPException(415, "ARCHIVE_PACKAGE_TYPE_INVALID")
-            content = bytearray()
-            async for chunk in request.stream():
-                if len(content) + len(chunk) > MAX_FILE_BYTES:
-                    raise HTTPException(413, "FILE_SIZE_LIMIT")
-                content.extend(chunk)
-            if hashlib.sha256(content).hexdigest() != x_p4_archive_sha256:
-                raise HTTPException(422, "ARCHIVE_PACKAGE_HASH_MISMATCH")
-            try:
-                archive = await run_in_threadpool(receive_biore_package, store, task, bytes(content))
-            except FileArchiveError as error:
-                if str(error) in ("FILE_SIZE_LIMIT", "FILE_PHASE_SIZE_LIMIT"):
-                    raise HTTPException(413, str(error)) from error
-                if str(error) == "ARCHIVE_PACKAGE_INVALID":
-                    raise HTTPException(422, str(error)) from error
-                raise HTTPException(409, str(error)) from error
-            if service_files is not None and archive["state"] == "PENDING":
-                background_tasks.add_task(archive_ledger.transfer, task, service_files)
-            return archive
     @app.post('/api/p4/v1/tasks/{tid}/dispatch')
     def dispatch(tid:str,x_p4_identity:str=Header()):
         try:task=store.get(tid)
         except KeyError:raise HTTPException(404,'TASK_NOT_FOUND')
+        if task.get('tool') not in TOOLS:raise HTTPException(422,'UNKNOWN_TOOL')
         authorize(x_p4_identity,task,'execute')
         if task.get('execution_id'):return task
         if task['state']!='PREPARED':raise HTTPException(409,'DISPATCH_REQUIRES_RECONCILIATION')

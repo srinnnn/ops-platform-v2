@@ -1,6 +1,7 @@
 """Run the migrated Functions checks against isolated local fixtures."""
 
 import argparse
+import tarfile
 import os
 from pathlib import Path
 from shutil import copytree, ignore_patterns
@@ -20,6 +21,15 @@ P1_TESTS = (
     "tests/unit/test_core_dictionary.py",
     "tests/unit/test_web_app.py",
 )
+PUBLIC_P4_TESTS = (
+    "tests/test_offline_inputs.py",
+    "p4/tests/test_core_service_files.py",
+    "p4/tests/test_container_health.py",
+    "p4/tests/test_collector_packaging.py",
+    "p4/tests/test_core_task_workspace_transport.py",
+    "tests/test_shared_p3_preview.py",
+)
+LEGACY_SOURCE = "7cb5276b7ccb335e95204a676e12ec134943dd4c"
 P4_TESTS = (
     "tests/test_offline_inputs.py",
     "p4/tests/test_web_review.py",
@@ -63,6 +73,23 @@ def pytest(cwd, tests, *, search_path=()):
             search_path=search_path)
 
 
+def verify_legacy_review():
+    """Replay the original combination outside the public import path."""
+    print(f"Historical review tests only: {LEGACY_SOURCE}", flush=True)
+    with TemporaryDirectory(prefix="review-history-") as tmp:
+        archive = Path(tmp) / "source.tar"
+        subprocess.run(["git", "--no-replace-objects", "archive", "--format=tar",
+                        "--output", str(archive), LEGACY_SOURCE + ":functions"],
+                       cwd=ROOT.parent, check=True)
+        legacy = Path(tmp) / "source"
+        with tarfile.open(archive) as source:
+            if any(not (member.isfile() or member.isdir()) for member in source):
+                raise ValueError("Unexpected link or special file in the fixed review source")
+            source.extractall(legacy, filter="data")
+        pytest(legacy, P4_TESTS, search_path=(legacy, legacy / "p4/tools/biore/app/backend",
+                                             legacy / P1.name / "src"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("p1-p4", "p2", "p3"))
@@ -70,7 +97,9 @@ def main():
     if suite == "p1-p4":
         pytest(P1, P1_TESTS, search_path=(P1 / "src", ROOT))
         pytest(ROOT, ("p1_anf_daily/tests/test_workspace.py",), search_path=(ROOT,))
-        pytest(ROOT, P4_TESTS, search_path=(ROOT, ROOT / "p4/tools/biore/app/backend", P1 / "src"))
+        print("Current standalone and shared listener checks", flush=True)
+        pytest(ROOT, PUBLIC_P4_TESTS, search_path=(ROOT,))
+        verify_legacy_review()
     elif suite == "p2":
         # The inherited P2 tests serve generated assets and create loopback-only accounts.
         # Keep the assembly, test databases and generated files outside the checkout.

@@ -38,6 +38,7 @@ for (const name of ['index.html', 'styles.css', 'workbench.mjs', 'client.mjs']) 
 }
 const alternate = 'synthetic-brand';
 const observationFile = process.env.WORKSTATION_RAPIDO_OBSERVATION;
+if (observationFile) throw new Error('该预览需要原版业务工具，请在原专项版本中运行。');
 const standardDir = process.env.WORKSTATION_RAPIDO_STANDARD_DIR;
 if (ensure && (standardDir || observationFile || process.env.WORKSTATION_RAPIDO_CORE_FIXTURE))
   throw new Error('专用复查服务不能复用通用验收实例。');

@@ -1,6 +1,0 @@
-from pathlib import Path
-import subprocess
-root=Path(__file__).resolve().parents[1]
-target=root/'RapidoReviewLogHost.exe'
-subprocess.run([r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe','/nologo','/target:exe','/platform:x64','/optimize+','/reference:System.Web.Extensions.dll','/out:'+str(target),str(root/'native/LogHost.cs')],check=True)
-print(target)

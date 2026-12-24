@@ -1,8 +1,0 @@
-:root{--navy:var(--tt-structure);--blue:var(--tt-action);--mint:var(--tt-accent);--bg:var(--tt-bg);--surface:var(--tt-surface);--ink:var(--tt-ink);--muted:var(--tt-muted);--line:var(--tt-line);--field:var(--tt-blue-soft);--ease:var(--tt-ease);font-family:var(--tt-font)}
-.stats small,.policy-card small,.file-actions span,.upload-copy p,.table-footer,footer,.small-note,.local-note{font-size:12px}
-.stats article,.results,.upload-card{border-radius:var(--tt-radius-card);box-shadow:var(--tt-shadow)}
-.primary,.secondary,input,select{border-radius:var(--tt-radius-control)}
-html.embedded body{background:transparent}html.embedded .nav,html.embedded footer,html.embedded .hero>div{display:none}
-html.embedded .wrap{max-width:none;padding:0}html.embedded .hero{padding:0 0 18px;justify-content:flex-end;min-height:44px}
-html.embedded .hero>.primary{align-self:auto}html.embedded .stats{margin:20px 0}
-@media(max-width:750px){html.embedded .hero{flex-direction:row}.stats article{padding:16px}.stats strong{font-size:23px}}

@@ -1,27 +1,7 @@
-# P4 镜像构建 / P4 image build
+# P4 构建范围
 
-V2 构建入口、受控离线包及测试路径见 [V2 本地验证与离线构建](../../docs/V2_LOCAL_VERIFICATION.md)。旧发布入口及访问资料按原仓历史保存。
+基础中台只构建前端和后端。此目录的独立目标 `p4-only` 仅供本机检查，继续固定运行时摘要、离线依赖和非特权用户。镜像只复制列明的文件，构建时验证服务导入、原生 PDF 读取、Node 版本和业务工具缺席。容器只接受显式本地测试配置，不接收原业务环境配置。
 
-See the V2 verification guide for build inputs and local commands. The source repository retains historical release procedures.
+现有 `check-local.py p1-p4` 先检查当前源码的独立入口、组合入口、文件权限与镜像范围，再在临时目录从固定提交还原原版组合测试。缺少历史时检查失败。原版测试和公共测试分别记录。
 
-运行环境位于 `/opt/p4-python`，由系统 Python 创建。PyPI wheel 按发布文件的 SHA-256 校验，pydantic-core 使用与 Alpine 的 musl 匹配的 cp312 构件。BAPE v1 的文件表单解析使用 P4 清单里的 `python-multipart==0.0.32`。构建离线安装 wheel 后执行 `pip check`，导入 pydantic-core 和 python-multipart，对应构建的冒烟检查需在实际运行环境另行记录。
-
-系统信任库随签名的 Alpine ca-certificates 和 ca-certificates-bundle 20261020-r0 更新，覆盖使用系统 TLS 默认设置的调用。复核镜像组件时记录最终镜像中的 Python 与 APK 软件包，以及同一构建的镜像摘要。
-
-容器需要显式挂载配置或选择 SIT profile。可通过 Bee 探测健康检查。正式 SIT 运行需要已接入的员工和 Agent 身份、交接入口、Bee 工作负载凭据，以及 Core 可信任务绑定、工作区及文件服务。构建镜像的过程不执行 SIT 发布。
-
-## 网页复查候选配置
-
-上海 Bee SIT 的发布变量 `OPS_P4_CONTAINER_PROFILE=biore-web-shanghai-sit` 选择通过挂载提供的上海配置。镜像期望只读文件路径 /etc/ops-p4/biore-web-shanghai-sit.json。入口校验 Bee 注入的 `ENV_ORIGIN=sit`。显式传入 `--config` 仍可用于已有挂载配置的环境。缺少配置时入口退出。
-
-启用 ANF/HCO 和 BAPE 时，发布变量使用 `OPS_P4_CONTAINER_PROFILE=first-pilots-shanghai-sit`，`OPS_FIRST_PILOTS_CONFIG_JSON` 填正式登记的 `review_pilots`。使用 `p4-only` 时先只配置 P4 范围，`daily_report` 随组合镜像另行开启。各品牌的工作区密钥由 Bee 单独注入。仓库的 `first-pilots-ci.json` 只供无网络的合成检查。
-
-在上海 SIT 显式选择 `OPS_P4_CONTAINER_PROFILE=enrolled-p4-reviews-shanghai-sit`。此入口要求 `ENV_ORIGIN=sit`，使用 `OPS_AF_HCO_REVIEW_CONFIG_JSON` 的 AF 和 HCO 两条配置，以及 `OPS_FIRST_PILOTS_CONFIG_JSON.review_pilots` 中 BAPE 店铺 22 的唯一有效配置。RITUALS 仅在单独登记 `price` 操作、两个渠道和全部复查组件齐备后启用。组件缺失时拒绝启动，不降级为三范围或报告就绪。
-
-暂缓项目的旧登记行不会创建工作区、安装旧任务入口或触发后台领取。工作区凭据和停止证明的信任记录须与所选的三或四个范围分别匹配。原五范围环境在切换前还须移出多余的签名登记，否则服务会拒绝启动。不要共用凭据。健康检查仅返回本次登记范围的证明就绪状态。AF/HCO 独立入口和原 first-pilots 模式继续单独核验。
-
-P4 服务以 `python -m p4.cli --container --port 8080 --config <挂载配置的路径>` 启动。按 [网页配置示例](biore-web.example.json) 设置 `mode=biore_web`、`public_origin` 员工访问 Portal 的 HTTPS 源地址、`biore_archive_core_origin` 受信 Core HTTPS 源地址。受控运行环境分别注入 `OPS_BUSINESS_CORE_WORKLOAD_SECRET` 用于归档和 `OPS_P4_BIORE_WORKSPACE_SECRET` 用于工作区。两个凭据各自使用独立 32 字节值的规范无填充 base64url 表示。网页运行只挂载配置文件，工作区由 Core 提供。同源入口将 `/api/p4/v2/*` 转发到 P4 并保留会话和 CSRF，`/api/core/v1/*` 继续转发到 Core。本地检查可只读挂载 `ci.json` 并显式传入 `--config`。
-
-The image requires an explicit mounted configuration or a supported SIT profile. For isolated smoke tests, mount the synthetic CI configuration read-only and pass its path with `--config`.
-
-旧 Windows 工具和采集器仅供追溯。按同一个历史版本核对[工具打包](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/delivery/p4/package-toolkit.py)和[旧客户端采集器](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/delivery/p4/package-brand-collector.py)。服务端仍须拒绝跨范围下载、受损内容和已撤销的访问。共享运行时清单和镜像检查继续沿用。
+原业务镜像、完整联调及其启动条件见[固定版本](https://github.com/srinnnn/ops-platform-v2/blob/7cb5276b7ccb335e95204a676e12ec134943dd4c/functions/delivery/p4/README.md)。原组合系统验收脚本需使用该版本及对应环境。公共中台验收仍使用[现有流程](../../../docs/CORE-GOVERNANCE.md)。原版结果不代表本版具备业务接入资格。

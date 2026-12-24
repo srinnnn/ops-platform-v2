@@ -363,13 +363,14 @@ class CatalogTests(unittest.TestCase):
         paths = {p for p in before if before[p] != after[p]}
         self.assertIn("backend/internal/core/operation_receipt_read.go", paths)
         self.assertIn("tests/system/core/fixture.py", paths)
+        other = after[checker.CONSUMERS["p1"]]
         for name in paths:
-            for candidate in ({**after, name: before[name]}, {**after, name: after[CORE]},
+            for candidate in ({**after, name: before[name]}, {**after, name: other},
                               {p: v for p, v in after.items() if p != name}):
                 with self.assertRaises(ValueError):
                     checker._check_readback_fix(before, candidate)
         with self.assertRaises(ValueError):
-            checker._check_readback_fix(before, {**after, "sdk/new.py": after[CORE]})
+            checker._check_readback_fix(before, {**after, "sdk/new.py": other})
 
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})

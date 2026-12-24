@@ -68,9 +68,10 @@ def verify(run):
                    for row in reply["permissions"])
 
     p1 = client["scopes"]["P1"]
-    daily = f"/p1/{p1['brand_id']}/{p1['application_id']}/api/"
-    assert request("P1 worker employee", daily + "session", 200, member)["username"] == client["employee_id"]
-    assert request("P1 employee workspace list", daily + "runs", 200, member) == []
+    p1_tasks = "/api/core/v1/me/platform-tasks?" + urlencode({
+        "module_id": "P1", "brand_id": p1["brand_id"], "application_id": p1["application_id"],
+    })
+    assert request("P1 initial task scope", p1_tasks, 200, member)["items"] == []
 
     p2 = "/workbench/p2"
     brand = "?brand=FIXTURE"
@@ -110,7 +111,7 @@ def verify(run):
     assert replay["task_id"] == task_id
     items = request("P4 lists one persisted draft", tasks, 200, member)["items"]
     assert [item["task_id"] for item in items] == [task_id]
-    assert request("P1 excludes the P4 draft", daily + "runs", 200, member) == []
+    assert request("P1 excludes the P4 draft", p1_tasks, 200, member)["items"] == []
     assert request("Core employee remains active", me, 200, member)["employee_id"] == client["employee_id"]
     (run / "results.json").write_text(json.dumps({"checks": results, "count": len(results),
         "scope": "isolated three-container integration, one synthetic employee session"}))

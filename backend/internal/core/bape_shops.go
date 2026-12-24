@@ -213,14 +213,11 @@ func (a *App) registerBAPEShops(client *http.Client, origin string) http.Handler
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		exact := url.Values{"brand_id": {bapeToolkitBrand}, "module_id": {"P4"}, "application_id": {bapeToolkitApp}}
 		price := url.Values{"brand_id": {bapeToolkitBrand}, "module_id": {"P3"}, "application_id": {bapePriceApp}}
-		if r.Method != http.MethodGet || err != nil || (q.Encode() != exact.Encode() && q.Encode() != price.Encode() && !dailyPermissions(q) && !a.antaPermissions(q) && !a.businessCallbackPermissions(q)) {
+		if r.Method != http.MethodGet || err != nil || (q.Encode() != exact.Encode() && q.Encode() != price.Encode() && !a.antaPermissions(q) && !a.businessCallbackPermissions(q)) {
 			a.error(w, fail("PERMISSION_DENIED", 403))
 			return
 		}
 		a.ServeHTTP(w, r)
 	})
-	dailyClient := *client
-	dailyClient.Timeout = 15 * time.Minute
-	a.registerDailyGateway(m, &dailyClient, origin)
 	return m
 }

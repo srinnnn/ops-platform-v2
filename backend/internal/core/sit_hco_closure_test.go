@@ -1,8 +1,6 @@
 package core
 
 import (
-	"bytes"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -225,7 +223,7 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 			t.Fatal("protected file altered", err)
 		}
 	})
-	// Keep both new services live. A #45 rollback can no longer provide them.
+	// The rule history and image store still require a compatible rollback.
 	base.AntaImageBrandID = "aaaa0000000000000000000000000093"
 	anta := base.AntaImageBrandID
 	for _, row := range []any{&Brand{ID: anta, Name: "synthetic", Status: "ACTIVE", Epoch: 1, Revision: 1},
@@ -270,16 +268,14 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	if err != nil {
 		t.Fatal(err)
 	}
-	tid := "hco-recovery-biore"
-	route := "/service-task-workspaces/P1/" + bioreDailyApp + "/" + bioreToolkitBrand + "/tasks"
-	var bioreBearer string
-	for i, s := range active.Config.SharedWorkload.WorkspaceScopes {
-		if s.BrandID == bioreToolkitBrand && s.ApplicationID == bioreDailyApp {
-			bioreBearer = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(32 + i)}, 32))
-		}
+	scope := workspaceScope{service: active.Config.SharedWorkload.ServiceID, module: "P1", app: bioreDailyApp, brand: bioreToolkitBrand}
+	history := seedHistoricalDailyWorkspace(t, db, scope, "admin", "hco-recovery-biore")
+	checkHistory := func(app *App) {
+		t.Helper()
+		checkRetiredDailyWorkspace(t, app, scope, history, creds["bee-pilot-biore-p1"])
+		checkHistoricalRulePin(t, app.DB, history, "V1", sha)
 	}
-	obj := createWorkspaceRequest{TaskID: tid, EmployeeID: "admin", IdempotencyKey: tid, RequestSHA256: textHash(tid), Payload: mustJSON(map[string]any{"state": "queued"}), Summary: mustJSON(map[string]any{"state": "queued"})}
-	archiveTestRequest(t, active, "POST", route, bioreBearer, bytes.NewReader(mustJSON(obj)), nil, 201)
+	checkHistory(active)
 	if code, err := SwitchSITHCOClosure(base, db, vault, HCOClosureRestore); err == nil || code != "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED" {
 		t.Fatal("claimed #45 could restore registered services", code, err)
 	}
@@ -293,6 +289,7 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 		}
 	}
 	checkBAPE(drain)
+	checkHistory(drain)
 	checkCompat, err := NewSITHCOClosureApp(base, db, vault, HCOClosureCompatibleRestore, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -301,6 +298,7 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 		t.Fatal("compatible mode lost Anta")
 	}
 	checkBAPE(checkCompat)
+	checkHistory(checkCompat)
 	compatRules, err := BioreRuleMaintenanceProfile(base, HCOClosureCompatibleRestore, sitWorkspaceDBFingerprint)
 	if err != nil {
 		t.Fatal(err)
@@ -322,10 +320,7 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 		t.Fatal("separate recovery candidate refused compatible registration", err)
 	}
 	checkBAPE(restored)
-	verified := archiveTestRequest(t, restored, "GET", route+"/"+tid+"/report-rules", bioreBearer, nil, nil, 200)
-	if verified["version"] != "V1" || verified["sha256"] != sha {
-		t.Fatal("restored task-bound V1 differs")
-	}
+	checkHistory(restored)
 	if restored.antaImages == nil || restored.Config.AntaImageBrandID != anta {
 		t.Fatal("recovery binary lost Anta")
 	}

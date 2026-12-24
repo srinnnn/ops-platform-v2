@@ -8,6 +8,12 @@ import (
 
 const anfHcoDailyWorkspaceApp = "p1-anf-hco-daily-report"
 
+// These identifiers remain part of the historical HA profiles. Verifying a
+// previous profile must not make its report handlers callable again.
+func retiredReportApplication(id string) bool {
+	return strings.EqualFold(id, anfHcoDailyWorkspaceApp) || strings.EqualFold(id, bioreDailyApp)
+}
+
 // TaskWorkspaceScope binds one independent verifier to one brand, module and app.
 // Report is fixed for a P1 scope that participates in Core report task bindings.
 type TaskWorkspaceScope struct {
@@ -90,6 +96,8 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 	return nil
 }
 
+// Validate the exact prior scope for configuration digests and recovery only.
+// Runtime grants and service credentials are checked independently.
 func (s TaskWorkspaceScope) validP1Workspace() bool {
 	switch s.ApplicationID {
 	case bioreDailyApp:

@@ -661,7 +661,7 @@ Core 在一个事务中校验前序部署契约、导入内嵌的 26 个候选�
 
 ## 任务工作区配置和迁移
 
-首批试点可为 `shared_workload.workspace_scopes` 增加条目。每条填写 `module_id`、`application_id`、`brand_id` 和 `verifier_ref`。ANF/HCO 与 BAPE 的 P4 条目须有对应的 `shared_workload.review_pilots` 品牌应用配置。碧柔 P1 使用 `p1-biore-daily-report`。若 P1 任务使用 Core 报告绑定，条目须填写与绑定一致的 `report`。
+首批试点可为 `shared_workload.workspace_scopes` 增加条目。每条填写 `module_id`、`application_id`、`brand_id` 和 `verifier_ref`。ANF/HCO 与 BAPE 的 P4 条目须有对应的 `shared_workload.review_pilots` 品牌应用配置。旧 P1 工作区仅用于核验历史配置及恢复条件，不能用于创建或读取日报任务。
 
 BEE 以 `secret_provider.bindings` 将每条范围的 `verifier_ref` 绑定到形如 `OPS_CORE_TASK_WORKSPACE_<UPPER_ID>_SECRET_SHA256` 的独立变量。每个授权范围使用不同的 32 字节随机值，由功能服务持有无填充 Base64URL 表示，由 Core 持有该表示的 SHA-256 小写十六进制摘要。归档鉴权、碧柔 P4 已有工作区和其他范围均继续使用各自的凭据。
 

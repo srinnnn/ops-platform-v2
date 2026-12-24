@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -24,9 +25,7 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	biore := taskWorkspaceScopeKey{"P1", bioreDailyApp, bioreToolkitBrand}
 	scopes := []taskWorkspaceScopeKey{biore, bioreWorkspaceScope, {"P4", anfHcoToolkitApp, anfToolkitBrand}, {"P4", anfHcoToolkitApp, hcoToolkitBrand}}
 	for _, cfg := range sitFiveWorkspaceScopes {
-		if cfg.scope.ModuleID == "P4" {
-			scopes = append(scopes, cfg.scope.scopeKey())
-		}
+		scopes = append(scopes, cfg.scope.scopeKey())
 	}
 	cfg := a.Config
 	cfg.EnableLocal = false
@@ -41,19 +40,21 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 			vault.Values["biore"] = textHash(token)
 			continue
 		}
-		ref := "fixture-" + s.brand[:8]
+		ref := "fixture-" + strings.ToLower(s.module) + "-" + s.brand[:8]
 		ws := TaskWorkspaceScope{ModuleID: s.module, ApplicationID: s.application, BrandID: s.brand, VerifierRef: ref}
 		if s == biore {
 			ws.Report = "daily"
 		}
 		vault.Values[ref] = textHash(token)
 		cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes, ws)
-		if s.application == anfHcoToolkitApp {
+		if s.application == anfHcoToolkitApp || s.application == rapidoSITApplication {
 			cfg.SharedWorkload.ReviewPilots = append(cfg.SharedWorkload.ReviewPilots, ReviewPilotScope{BrandID: s.brand, ApplicationID: s.application})
 		}
-		if s.application == rapidoSITApplication {
-			cfg.SharedWorkload.RapidoCollection = &ReviewPilotScope{BrandID: s.brand, ApplicationID: s.application}
-		}
+	}
+	legacy := *cfg.SharedWorkload
+	legacy.RapidoCollection = &ReviewPilotScope{BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication}
+	if err := legacy.validateWorkspaceScopes(nil); err == nil || err.Error() != "INVALID_RAPIDO_COLLECTION_SCOPE" {
+		t.Fatal("a registered review must not be enrolled as a collection-only application")
 	}
 	core, err := NewApp(cfg, a.DB, vault, &SessionIdentity{})
 	if err != nil {
@@ -98,6 +99,28 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	}
 	for _, s := range scopes {
 		path := workspace(s)
+		if s.module == "P1" {
+			// Historical scopes can still have matching credentials. None should
+			// make an application-specific route available on the private listener.
+			if !matchesWorkloadBearer(tokens[s], core.taskWorkspaceGrants[s].verifier) {
+				t.Fatal("missing historical scope credential")
+			}
+			for _, bearer := range []string{"", tokens[s]} {
+				for _, op := range []struct{ method, suffix string }{
+					{"GET", ""}, {"POST", ""}, {"GET", "/job"}, {"PUT", "/job"},
+					{"GET", "/job/report-rules"}, {"GET", "/job/files/op"},
+					{"PUT", "/job/files/op"}, {"GET", "/job/files/op/content"},
+				} {
+					check(op.method, path+op.suffix, bearer, 404)
+				}
+				check("GET", query(s), bearer, 403)
+				dict := "/brands/" + s.brand + "/field-dictionary?application_id=" + s.application + "&report=daily"
+				for _, suffix := range []string{"", "&catalog_version=synthetic", "&report=another", "&extra=1"} {
+					check("GET", dict+suffix, bearer, 404)
+				}
+			}
+			continue
+		}
 		for _, op := range []struct{ method, suffix string }{{"GET", ""}, {"POST", ""}, {"GET", "/job"}, {"PUT", "/job"}} {
 			check(op.method, path+op.suffix, "", 401)
 		}
@@ -134,7 +157,6 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	}
 
 	for _, route := range []struct{ method, suffix string }{{"GET", "/job/report-rules"}, {"GET", "/job/files/op"}, {"PUT", "/job/files/op"}, {"GET", "/job/files/op/content"}} {
-		check(route.method, workspace(biore)+route.suffix, "", 401)
 		check(route.method, workspace(bioreWorkspaceScope)+route.suffix, "", 404)
 	}
 	for _, b := range []string{anfToolkitBrand, hcoToolkitBrand} {
@@ -151,10 +173,81 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	check("GET", query(taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, anfToolkitBrand}), "", 403)
 	check("GET", "/p3-sort-collections/"+bapeToolkitBrand+"/job", "", 404)
 	check("GET", "/rituals-pdf/job/file/content", "", 401)
-	dict := "/brands/" + bioreToolkitBrand + "/field-dictionary?application_id=" + bioreDailyApp + "&report=daily"
-	check("GET", dict, "", 401)
-	check("GET", dict+"&catalog_version=synthetic", "", 401)
-	check("GET", dict+"&report=another", "", 403)
-	check("GET", dict+"&extra=1", "", 403)
 	check("GET", "/audit-events", "", 404)
+}
+
+func TestTaskDashboardNeverPollsRetiredReports(t *testing.T) {
+	for _, appID := range []string{bioreDailyApp, anfHcoDailyWorkspaceApp} {
+		t.Run(appID, func(t *testing.T) {
+			base := testApp(t)
+			brand := mgSeed(t, base)
+			// Simulate an old, still enabled application and its original opening.
+			if err := base.DB.Create(&Application{ID: appID, Name: "Old report", ModuleID: "P1", Actions: []string{"view"}, Active: true, Revision: 1}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := base.DB.Create(&BrandApplication{BrandID: brand, ApplicationID: appID, Active: true, Revision: 1}).Error; err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer old.Close()
+			cfg := base.Config
+			cfg.TaskDashboard = &TaskDashboardConfig{P1: &TaskMetricsSourceConfig{
+				Origin: old.URL, ApplicationID: appID, BrandID: brand, SecretRef: "test-metrics",
+			}}
+			app, err := NewApp(cfg, base.DB, &MemoryVault{Values: map[string]string{"test-metrics": "synthetic"}}, base.Identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mgRequest(t, app, "GET", "/statistics/task-summary", "admin", "", nil, 503)
+			if calls.Load() != 0 {
+				t.Fatal("the retired report received an authenticated metrics request")
+			}
+			// A second available source must not disclose the retired scope.
+			mgWrite(t, base, "POST", "/applications", map[string]any{"application_id": "review", "module_id": "P4", "name": "Review", "actions": []string{"view"}}, 201)
+			mgWrite(t, base, "PUT", "/brands/"+brand+"/applications/review", map[string]any{"module_id": "P4", "enabled": true, "expected_revision": 0, "reason": "pilot"}, 200)
+			cfg.TaskDashboard.P4 = &TaskMetricsSourceConfig{BrandID: brand, ApplicationID: "review", SecretRef: "test-review"}
+			review := cfg.TaskDashboard.pilots()[1]
+			live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != review.path || r.Header.Get("Authorization") != "Bearer review" {
+					t.Error("invalid review metrics request")
+				}
+				_ = json.NewEncoder(w).Encode(taskDashboardSnapshot(review, now()))
+			}))
+			defer live.Close()
+			cfg.TaskDashboard.P4.Origin = live.URL
+			app, err = NewApp(cfg, base.DB, &MemoryVault{Values: map[string]string{"test-metrics": "synthetic", "test-review": "review"}}, base.Identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := mgRequest(t, app, "GET", "/statistics/task-summary", "admin", "", nil, 200)
+			sources := body["sources"].([]any)
+			p1 := sources[0].(map[string]any)
+			if calls.Load() != 0 || p1["status"] != taskMetricUnavailable || p1["application_id"] != "" || p1["brand_id"] != "" ||
+				sources[1].(map[string]any)["created_task_count"] != float64(0) ||
+				body["totals"].(map[string]any)["created_task_count"] != nil ||
+				body["coverage"].(map[string]any)["metrics"].(map[string]any)["created_task_count"] != taskMetricPartial {
+				t.Fatal("retired report was visible or counted in the task summary", body)
+			}
+		})
+	}
+}
+
+func TestTaskDashboardRejectsRetiredSourceAlias(t *testing.T) {
+	settings := &TaskDashboardConfig{P1: &TaskMetricsSourceConfig{BrandID: "store", ApplicationID: "report"}}
+	pilot := settings.pilots()[0]
+	input := taskDashboardSnapshot(pilot, now())
+	coverage := input["coverage"].(taskMetricCoverage)
+	coverage.Source = strings.TrimPrefix(bioreDailyApp, "p1-")
+	input["coverage"] = coverage
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parseTaskMetricSource(raw, pilot); got.Status != taskMetricUnavailable || got.AsOf != nil {
+		t.Fatal("accepted an application-specific source alias")
+	}
 }

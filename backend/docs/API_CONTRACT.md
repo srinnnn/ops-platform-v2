@@ -774,9 +774,9 @@ Portal 通过同源 Core 请求获取安装包。两个 GET 接口都要求当�
 
 工作区可先于任务意图创建。已有绑定必须与任务和归属一致，撤销后拒绝写入。P1 登记报告绑定时，绑定的 `report` 须与范围配置一致。读取仍受当前 `view` 权限保护。未认证返回 401，范围或权限不符返回 403，未知任务返回 404，超限返回 413，请求无效返回 422。未配置专用工作区校验时接口返回 503。配置专用校验且缺少 0011 时，Core 拒绝启动。
 
-### 碧柔 P1 工作区文件
+### P1 工作区文件
 
-在上述基础路径之后追加 `/{task_id}/files/{operation_id}`。日报工作负载使用相同的精确 P1 工作区 Bearer。Core 从工作区取得任务所有者，并核对当前 `file.upload` 与 `execute`，以及相关任务绑定。
+在上述基础路径之后追加 `/{task_id}/files/{operation_id}`。工作负载使用相同的精确 P1 工作区 Bearer。Core 从工作区取得任务所有者，并核对当前 `file.upload` 与 `execute`，以及相关任务绑定。
 
 | 请求 | 结果 |
 | --- | --- |
@@ -784,7 +784,7 @@ Portal 通过同源 Core 请求获取安装包。两个 GET 接口都要求当�
 | `GET` 文件路径 | 读回本任务的已提交回执，包含 `scope`、`file_role`、`original_name`、`size`、`sha256` 和 `file_id`。没有回执返回 404。 |
 | `GET` 文件路径 + `/content` | 只读回已提交的 `original` 文件。Core 在返回文件前核对尺寸和 SHA-256，并附上相应头部。没有原表回执返回 404。 |
 
-日报网关检查当前员工是否为任务所有者，再通过 Core 的文件元数据、下载授权及内容接口交付日报产物。Core 员工文件接口继续按品牌、应用和动作授权。
+Core 员工文件接口继续按品牌、应用和动作授权。
 
 ## 上海 SIT 新增 P4 员工执行范围
 
@@ -844,30 +844,9 @@ Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负�
 
 受限审计读取接口 `GET /api/core/v1/audit-events` 新增可见事件 `identity.login.success`，分类为 `AUTHENTICATION`。管理员可按 `actor_id` 筛选；详情含员工系统 ID、回调请求 ID 和匹配方式。Portal 及其他审计消费者沿用现有字段和分页。登录与回调的 HTTP 错误码、响应结构和 Cookie 校验规则保持原契约。
 
-## A&F 和 Hollister 的日报工作台
+## 已退役的日报工作台
 
-在上海 SIT，Core 通过现有的受信 HTTPS 业务入口接收 `/p1/{brand_id}/p1-anf-hco-daily-report/`。品牌必须为 A&F 或 Hollister。Portal 保留原页面 URL，限定这两个品牌将该路径交给 Core。Core 对当前真实会话进行授权，再调用 Functions。回调使用原有两份独立工作区凭据和 Core 文件接口。
-
-|原页面接口|所需操作|
-|---|---|
-|页面、页面资源、`GET api/daily-capabilities`、日报列表、按任务 ID 或提交键查看|查看|
-|`POST api/daily-inputs`、`POST api/daily-reports`、`POST api/daily-reports/{task_id}/resume`|执行与上传|
-|`POST api/daily-reports/{task_id}/result/access-authorizations`、`GET api/daily-reports/{task_id}/result?authorization_id=…`|文件下载|
-
-任务详情和结果限定原员工及品牌。提交、补传和生成沿用原请求与回执，单次提交上限 32 MiB。员工原会话、既有任务、文件状态和在途读取方式保持兼容。
-### 两店日报组合记录
-
-员工接口为 `/api/core/v1/anf-hco-daily/combined-reports`。两个原品牌页经 Core、Functions 以及对应的私有回调读取同一组合。Core 在既有工作区表中按员工保存两店来源、报数日期、同比日期和人工合并稿。原单店与组合使用独立键空间。查看要求两品牌当前 `view`，写入还要两品牌当前 `execute`。每个来源都按原品牌及本人复核。
-
-|操作|字段|
-|---|---|
-|集合 POST|JSON 包含 `report_date`、`comparison_date`、`sources.ANF` 和 `sources.HCO`。每个来源用 `submission_key` 或已存在的本人日报 `task_id`。员工及两店原提交确定组合号，无需另传请求幂等键。首次登记及补交变更后的当前来源均可查回原组合。|
-|集合 GET|支持 `page/page_size/start_date/end_date`，返回本人历史 `items/page/page_size/total`，`page_size` 最多 100。|
-|详情 GET /{report_id}|两侧来源分别返回提交键、已解析的任务 ID、状态和适用时的文字归档状态。两份同口径结果齐备时，私有回调交给 Functions 的原日报生成器。员工页面获得 `report_text`、`draft_text`、`has_manual_draft` 与 `draft_revision`。|
-|PATCH /{report_id}/sources/{ANF或HCO}|用 `expected_revision` 和 `source` 更换未提交、失败或不兼容的一侧。同一来源绑定保持原版本。|
-|PATCH /{report_id}/draft|用 `expected_revision` 和 `text` 保存人工稿，按上一份稿件的 `draft_revision` 比较，首次为 0，旧修订返回 409。可保存空稿，最大 1 MiB UTF-8。|
-
-只读历史不会生成单店任务或补传业务文件。当前员工另外一家品牌的权限被撤销后，组合历史、详情及写入均拒绝。浏览器历史深链用 `?combined_report=<report_id>`；原单店入口继续接受 `?report=<task_id>`。
+公共后端不再注册旧员工日报转发或两店合并报表入口。[历史接口与原测试版本](https://github.com/srinnnn/ops-platform-v2/blob/e9f0602f6202f9d658aec6f91f7b7892aef2c754/backend/docs/API_CONTRACT.md#L847-L870)只用于核对。旧应用不能重新创建、启用、授予权限或签发任务凭据。已有登记仍可停用。历史配置和核验材料用于校验数据库版本及恢复条件，不授予业务访问权。
 
 ### 安踏 P2 工作台临时图片
 
@@ -878,11 +857,10 @@ Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负�
 - `GET /api/core/v1/anta/workbench-images/{image_id}/content` 返回原图。进行中的上传返回 409，满 48 小时返回 410。重传不延长保留时间。另一员工的同名 ID 有独立记录。
 
 Core 在已登记共享目录内隔离保存本功能新写入的图片。启动时及每分钟清理已到期的原件、临时片段和内容摘要。清理失败会重试，服务恢复后续清。关闭入口后应保持当前 Core 清理器运行至最后一批图片期满。若需回退到旧版二进制，先关闭入口并等待这些图片清理结束。
-## 碧柔日报的任务规则
+## 已退役的报表规则
 
-`GET /api/core/v1/service-task-workspaces/P1/p1-biore-daily-report/f394db42f21dc0b14546113c6bad3224/tasks/{task_id}/report-rules` 由 Functions 服务端调用。使用该工作区既有的服务凭据，需要任务存在、任务归属员工仍有执行权限，且已有服务任务绑定归属一致、未被撤销。请求体和查询参数均无需提供。
+保留原始迁移和规则冻结记录。[旧规则读取契约](https://github.com/srinnnn/ops-platform-v2/blob/e9f0602f6202f9d658aec6f91f7b7892aef2c754/backend/docs/API_CONTRACT.md#L881-L885)对应的工作区已停用。通用服务路径仍做身份与范围校验，即使使用旧配置中匹配的工作区凭据也返回 403。私有回调不再注册专用路径。
 
-200 返回 `brand_id`、`application_id`、`task_id`、字符串 `version`、`sha256` 和 `files`。`files` 使用 `approved_business_treatments.yaml`、`legacy_formula_repairs.yaml` 和 `sku_mapping_adjustments.yaml` 三个键，值为原始 UTF-8 正文。按文件名字节升序拼接每个文件的小写 SHA-256、两个空格、文件名和 LF，最后对清单求 SHA-256。每次读取重算摘要并核对任务绑定。401 表示工作负载身份无效。403 表示无使用权限。404 表示任务不存在。409 `REPORT_RULES_NOT_PUBLISHED` 表示任务尚无可用版本。503 表示存储未就绪或完整性校验失败。
 ## ANF/HCO 新品排序采集回执
 
 上海员工端通过原表生成的采集编号关联任务。路由前缀为 `/api/core/v1/p3-sort-collections/{brand_id}`，仅接受 ANF、HCO 和 P3 应用 `p3-anf-hco-new-product-sort`。使用员工会话，写入须提交同源 Origin 和 CSRF。每次访问均按当前权限及任务所有者重新核对。
@@ -899,7 +877,7 @@ Core 在已登记共享目录内隔离保存本功能新写入的图片。启动
 
 ### 上海 SIT 的 Functions 业务回调
 
-Core 的私有 HTTPS 入口按已登记的品牌和应用转交业务回调，沿用对应公开接口的员工会话、任务归属或服务凭据校验。碧柔日报可读写本人任务、归档文件和读取任务固定版本的规则。使用字段词典时，应用和报表名须与该工作区登记相符，凭据须为该任务签发。碧柔、A&F、HCO、Rapido、哥伦比亚和 Rituals 的 P4 任务接口按各自已启用的工作区开放。Rituals 的 PDF 片段按现有任务和员工归属读取。
+Core 的私有 HTTPS 入口按已登记的品牌和应用转交业务回调，沿用对应公开接口的员工会话、任务归属或服务凭据校验。已退役的日报不提供任务、规则、文件或字典回调。碧柔、A&F、HCO、Rapido、哥伦比亚和 Rituals 的 P4 任务接口按各自已启用的工作区开放。Rituals 的 PDF 片段按现有任务和员工归属读取。
 
 A&F、HCO 新品排序在私有入口创建采集请求并读取结果，员工采集插件继续经原有员工入口回传数据。BAPE 的 P3 价格调整只在私有入口核对该应用的员工权限。上述回调不更改品牌授权和现有 P4 设备指派流程。
 
@@ -909,7 +887,7 @@ A&F、HCO 新品排序在私有入口创建采集请求并读取结果，员工�
 上海可先仅滚动更新镜像，保留 `five-scope-active` 和空激活标记。新版只在精确匹配 #45 登记时进入只读兼容桥，打印 `FIVE_RELEASE_BRIDGE_READY`。亦可显式使用 `five-release-bridge`。它同时核对旧版 #45 的源码、配置摘要、数据库与会话表 0012 的登记，保留既有五项服务。BEE 在两实例桥接就绪后使用 `five-release-active` 与现有按提交、目标库、截止时间和方向绑定的激活标记。登记成功后移除标记，以同模式核实两个实例。此路径保留 0012 的实际状态，HCO 签名关闭需另行启用。恢复到兼容 #46 使用 `five-release-restore-compatible`。如需恢复到 #45，`five-release-restore` 会检查碧柔、安踏及 Rapido 私有归档的约束。切回对应历史镜像后沿用其 `five-scope-active`，激活标记应为空。新包在 #45 登记期间暂缓写入需要新版属主校验的 Rapido 工件。
 
 
-上海 SIT 中，仅 ANF 的 `p3-anf-hco-new-product-sort` 可按本应用的 P3 查看权获取统一员工工具，组件仍为 `p4-pilot-worker`。两个品牌原 P1/P4 下载各自鉴权。
+上海 SIT 中，仅 ANF 的 `p3-anf-hco-new-product-sort` 可按本应用的 P3 查看权获取统一员工工具，组件仍为 `p4-pilot-worker`。原 P4 下载仍按各自权限核验。旧日报授权不再提供工具下载。
 
 ANF 配置任务以 `/api/core/v1/p3-sort-collections/{brand}/{ticket}/execution` 为入口，沿用员工工作区，按员工、品牌、应用和采集编号隔离。PUT 仅接受持工作负载凭据的已授权员工会话，计划绑定原表、采集、图片规则确认版本和每组原排序。GET 仅提供状态和摘要。员工 POST `/claim` 一次获取计划和领取标识，重复领取返回 409；PUT `/result` 回传 VERIFIED、STALE 或 UNKNOWN。相同回执可重传，状态冲突或未知态均不能自动重做。原表、图片或店铺规则发生变化，应重新核对。这里只记录员工回执；员工执行端负责独立读取商家状态验证实际保存。
 

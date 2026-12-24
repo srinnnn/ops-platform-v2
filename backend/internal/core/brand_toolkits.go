@@ -93,7 +93,7 @@ func (a *App) applicationToolkitScope(brand, application string) toolkitScope {
 			return toolkitScope{}
 		}
 		fallthrough
-	case anfHcoToolkitApp, anfHcoDailyWorkspaceApp:
+	case anfHcoToolkitApp:
 		if brand != anfToolkitBrand && brand != hcoToolkitBrand {
 			return toolkitScope{}
 		}
@@ -142,10 +142,10 @@ type brandToolkitItem struct {
 	Previous  *brandToolkitItem `json:"previous_release,omitempty"`
 }
 
-// The same immutable employee package serves daily collection and review.
+// A shared employee package can serve sorting and review.
 // The grant and audit stay bound to the application the employee opened.
 func (s toolkitScope) catalogApplication() string {
-	if s.application == anfHcoDailyWorkspaceApp || s.application == sortCollectApp {
+	if s.application == sortCollectApp {
 		return anfHcoToolkitApp
 	}
 	if s.application == bapePriceApp {
@@ -159,9 +159,7 @@ func (s toolkitScope) authorize(tx *gorm.DB, p Principal) error {
 		return fail("PERMISSION_DENIED", 403)
 	}
 	module := "P4"
-	if s.application == anfHcoDailyWorkspaceApp {
-		module = "P1"
-	} else if s.application == sortCollectApp || s.application == bapePriceApp {
+	if s.application == sortCollectApp || s.application == bapePriceApp {
 		module = "P3"
 	}
 	return authorize(tx, p, s.brand, module, s.application, "view")
@@ -272,7 +270,7 @@ func (a *App) listBioreToolkit(tx *gorm.DB, r *http.Request, p Principal) (any, 
 	return a.listToolkit(tx, p, bioreToolkitScope(r.PathValue("brand_id")))
 }
 
-// The Shanghai image contains one standalone installer for review and daily collection.
+// The Shanghai image exposes only the integrated installer.
 func (a *App) employeeDownloadScope(brand, application string) toolkitScope {
 	scope := a.applicationToolkitScope(brand, application)
 	ha := a.Config.HA
@@ -307,7 +305,7 @@ func (a *App) listToolkit(tx *gorm.DB, p Principal, scope toolkitScope) (any, er
 	items := make([]brandToolkitItem, 0, len(scope.components))
 	var previousRoot *os.Root
 	var previous map[string]toolkitRelease
-	if current && scope.application != anfHcoDailyWorkspaceApp {
+	if current {
 		previousRoot, err = a.openToolkit(scope)
 		if err != nil {
 			return nil, err
@@ -321,7 +319,7 @@ func (a *App) listToolkit(tx *gorm.DB, p Principal, scope toolkitScope) (any, er
 		}
 	}
 	for _, component := range scope.components {
-		if scope.employeeImage || scope.application == anfHcoDailyWorkspaceApp {
+		if scope.employeeImage {
 			if component.ID != p4PilotWorkerID {
 				continue
 			}
@@ -406,7 +404,7 @@ func (a *App) downloadToolkit(w http.ResponseWriter, r *http.Request, scope tool
 		a.error(w, fail("COMPONENT_NOT_PUBLISHED", 404))
 		return
 	}
-	if (scope.employeeImage || scope.application == anfHcoDailyWorkspaceApp) && r.PathValue("component") != p4PilotWorkerID {
+	if scope.employeeImage && r.PathValue("component") != p4PilotWorkerID {
 		a.error(w, fail("COMPONENT_NOT_PUBLISHED", 404))
 		return
 	}
@@ -424,7 +422,7 @@ func (a *App) downloadToolkit(w http.ResponseWriter, r *http.Request, scope tool
 		return
 	}
 	release, found := entries[r.PathValue("component")]
-	if current && scope.application != anfHcoDailyWorkspaceApp && pin != "" && (!found || release.SHA256 != pin) {
+	if current && pin != "" && (!found || release.SHA256 != pin) {
 		current = false
 		root, err = a.openToolkit(scope)
 		if err != nil {

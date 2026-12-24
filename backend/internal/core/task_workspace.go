@@ -160,7 +160,7 @@ func (a *App) authorizedWorkspace(w http.ResponseWriter, r *http.Request) (works
 		a.error(w, fail("UNAUTHENTICATED", 401))
 		return scope, false
 	}
-	if !authorized {
+	if !authorized || retiredReportApplication(requested.application) {
 		a.error(w, fail("PERMISSION_DENIED", 403))
 		return scope, false
 	}

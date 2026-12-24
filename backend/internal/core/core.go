@@ -299,7 +299,7 @@ func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, 
 	if err := authorizationLookup(tx.First(&a, "id = ?", aid).Error, "BRAND_NOT_ENABLED", 403); err != nil {
 		return err
 	}
-	if a.ModuleID != module || !a.Active {
+	if a.ModuleID != module || !a.Active || retiredReportApplication(a.ID) {
 		return fail("BRAND_NOT_ENABLED", 403)
 	}
 	if err := authorizationLookup(tx.First(&opening, "brand_id = ? AND application_id = ?", bid, aid).Error, "BRAND_NOT_ENABLED", 403); err != nil {

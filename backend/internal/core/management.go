@@ -231,7 +231,7 @@ func mgRolePermissions(tx *gorm.DB, perms []Permission) error {
 		if err := authorizationLookup(tx.First(&app, "id = ?", p.ApplicationID).Error, "VALIDATION_ERROR", 422); err != nil {
 			return err
 		}
-		if app.ModuleID != p.ModuleID || !contains(app.Actions, p.Action) {
+		if retiredReportApplication(app.ID) || app.ModuleID != p.ModuleID || !contains(app.Actions, p.Action) {
 			return fail("VALIDATION_ERROR", 422)
 		}
 	}
@@ -481,6 +481,9 @@ func (a *App) registerManagement() {
 			return nil, e
 		}
 		for _, app := range all {
+			if retiredReportApplication(app.ID) {
+				continue
+			}
 			if bid == "" {
 				rows = append(rows, applicationEntry{Application: app})
 				continue
@@ -509,7 +512,7 @@ func (a *App) registerManagement() {
 		if e := decode(r, &b); e != nil {
 			return nil, e
 		}
-		if !validID(b.ID) || !checkModule(b.Module) || !checkName(b.Name) || !mgActions(b.Actions) {
+		if !validID(b.ID) || retiredReportApplication(b.ID) || !checkModule(b.Module) || !checkName(b.Name) || !mgActions(b.Actions) {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
 		out, e := idem(tx, p, r.Header.Get("Idempotency-Key"), "applications:create", b, func() (any, error) {
@@ -542,6 +545,9 @@ func (a *App) registerManagement() {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
 		aid := r.PathValue("application_id")
+		if retiredReportApplication(aid) && (b.Active == nil || *b.Active || b.Actions != nil || b.Name != nil) {
+			return nil, fail("BRAND_NOT_ENABLED", 403)
+		}
 		return idem(tx, p, r.Header.Get("Idempotency-Key"), "application:update:"+aid, b, func() (any, error) {
 			var row Application
 			if e := mgFind(tx, &row, "id = ?", aid); e != nil {
@@ -702,6 +708,9 @@ func (a *App) mgOpening(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 	}
 	if e := mgManage(tx, p, bid, b.Module, aid, "brand.application.manage"); e != nil {
 		return nil, e
+	}
+	if *b.Enabled && retiredReportApplication(aid) {
+		return nil, fail("BRAND_NOT_ENABLED", 403)
 	}
 	return idem(tx, p, r.Header.Get("Idempotency-Key"), "opening:"+bid+":"+aid, b, func() (any, error) {
 		var brand Brand
@@ -865,7 +874,7 @@ func (a *App) mgGrant(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !module.Active || !module.Confirmed || module.Epoch != brand.Epoch {
 		return nil, fail("PARENT_MEMBERSHIP_REQUIRED", 403)
 	}
-	if app.ModuleID != b.Module || !app.Active {
+	if retiredReportApplication(app.ID) || app.ModuleID != b.Module || !app.Active {
 		return nil, fail("BRAND_NOT_ENABLED", 403)
 	}
 	var opening BrandApplication

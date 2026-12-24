@@ -12,7 +12,7 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	const report = "daily"
 	const anf = "p4-anf-hco-review"
 	const bape = "p4-bape-price-verification"
-	const daily = "p1-biore-daily-report"
+	const daily = "fixture-period"
 	const rituals = "rituals-price-audit"
 	specs := []TaskWorkspaceScope{
 		{"P4", anf, "anf-fixture", "scope-anf", ""},
@@ -53,8 +53,15 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	cfg.EnableLocal = false
 	cfg.SharedWorkload = &SharedWorkloadConfig{
 		ServiceID: "fixture", VerifierRef: "archive-verify", SigningKeyRef: "archive-sign",
-		WorkspaceVerifierRef: "scope-biore", WorkspaceScopes: specs,
-		ReviewPilots: []ReviewPilotScope{{"anf-fixture", anf}, {"hco-fixture", anf}, {"bape-fixture", bape}},
+		WorkspaceVerifierRef: "scope-biore",
+		ReviewPilots:         []ReviewPilotScope{{"anf-fixture", anf}, {"hco-fixture", anf}, {"bape-fixture", bape}},
+	}
+	fixture := *cfg.SharedWorkload
+	fixture.WorkspaceScopes = specs
+	for _, s := range specs {
+		if s.ModuleID != "P1" {
+			cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes, s)
+		}
 	}
 	key := func(value byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{value}, 32)) }
 	vault := &MemoryVault{Values: map[string]string{
@@ -76,6 +83,7 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		installFileTestGrants(t, a, &fixture, vault)
 		return a
 	}
 	one, two := open(), open()
@@ -237,5 +245,13 @@ func TestAnfHcoDailyWorkspaceExplicitBeeBindings(t *testing.T) {
 	cfg.SecretProvider.Bindings["hco-daily-proof"] = cfg.SecretProvider.Bindings["anf-daily-proof"]
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("accepted the same BEE variable for both brands")
+	}
+}
+
+func TestRetiredReportRegistrationAndLegacyGrants(t *testing.T) {
+	for _, legacy := range []string{anfHcoDailyWorkspaceApp, bioreDailyApp} {
+		t.Run(legacy, func(t *testing.T) {
+			testRetiredReportAccess(t, legacy)
+		})
 	}
 }

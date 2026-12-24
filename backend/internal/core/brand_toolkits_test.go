@@ -607,35 +607,23 @@ func TestAnfHcoApplicationToolkitSeparatesBrandsAndVerifiesDownloads(t *testing.
 				mgRequest(t, one, "GET", path, "", "", nil, 401)
 			}
 		})
-		dailyURL := func(brand string) string { return "/application-toolkits/" + brand + "/" + anfHcoDailyWorkspaceApp }
 		seed.Identity.(*SyntheticIdentity).Principals["reporter"] = Principal{Subject: "reporter", Kind: "employee", EmployeeID: "reporter"}
-		if err := seed.DB.Create(&Employee{ID: "reporter", Name: "日报员工", Status: "ACTIVE", Revision: 1}).Error; err != nil {
+		if err := seed.DB.Create(&Employee{ID: "reporter", Name: "fixture", Status: "ACTIVE", Revision: 1}).Error; err != nil {
 			t.Fatal(err)
 		}
-		mgWrite(t, seed, "POST", "/applications", map[string]any{
-			"application_id": anfHcoDailyWorkspaceApp, "module_id": "P1", "name": "日报", "actions": []string{"view"},
-		}, 201)
-		for i, brand := range []string{anf, hco} {
-			mgWrite(t, seed, "PUT", "/brands/"+brand+"/applications/"+anfHcoDailyWorkspaceApp, map[string]any{
-				"module_id": "P1", "enabled": true, "expected_revision": 0, "reason": "fixture",
-			}, 200)
-			for _, suffix := range []string{"", "/modules/P1"} {
-				mgWrite(t, seed, "PUT", "/employees/reporter/brands/"+brand+suffix, map[string]any{
-					"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "fixture",
-				}, 200)
+		seedHistoricalDailyAccess(t, seed, "reporter", []string{"view"})
+		checkDailyDenied := func(app *App, brand string) {
+			t.Helper()
+			if scope := app.employeeDownloadScope(brand, anfHcoDailyWorkspaceApp); scope.brand != "" || len(scope.components) != 0 {
+				t.Fatal("retired report application still has an installer scope")
 			}
-			mgWrite(t, seed, "POST", "/employees/reporter/grants", map[string]any{
-				"brand_id": brand, "module_id": "P1", "application_id": anfHcoDailyWorkspaceApp,
-				"actions": []string{"view"}, "expected_revision": i + 1, "reason": "fixture",
-			}, 201)
-		}
-		dailyItem := func(brand string) map[string]any {
-			catalog := mgRequest(t, one, "GET", dailyURL(brand), "reporter", "", nil, 200)
-			items := catalog["items"].([]any)
-			if catalog["application_id"] != anfHcoDailyWorkspaceApp || len(items) != 1 || items[0].(map[string]any)["id"] != p4PilotWorkerID {
-				t.Fatal("daily catalogue exposed unrelated component", catalog)
+			path := "/application-toolkits/" + brand + "/" + anfHcoDailyWorkspaceApp
+			for _, suffix := range []string{"", "/anf-hco-review-tool/content", "/" + p4PilotWorkerID + "/content",
+				"/" + p4PilotWorkerID + "/content/" + newWorker.SHA256, "/" + p4PilotWorkerID + "/content/" + releases[1].SHA256} {
+				mgRequest(t, app, "GET", path+suffix, "reporter", "", nil, 403)
 			}
-			return items[0].(map[string]any)
+			mgRequest(t, app, "GET", path, "user", "", nil, 403)
+			mgRequest(t, app, "GET", catalogURL(brand), "reporter", "", nil, 403)
 		}
 		item := func(app *App, brand string) map[string]any {
 			return mgRequest(t, app, "GET", catalogURL(brand), "user", "", nil, 200)["items"].([]any)[1].(map[string]any)
@@ -651,9 +639,7 @@ func TestAnfHcoApplicationToolkitSeparatesBrandsAndVerifiesDownloads(t *testing.
 		}
 		for _, brand := range []string{anf, hco} {
 			download(item(one, brand)["path"].(string), workerBytes)
-			if dailyItem(brand)["available"] != false {
-				t.Fatal("daily grant exposed legacy worker")
-			}
+			checkDailyDenied(one, brand)
 		}
 		// A failed SQL commit cannot switch either catalogue or its old ZIPs.
 		tx := seed.DB.Begin()
@@ -676,22 +662,7 @@ func TestAnfHcoApplicationToolkitSeparatesBrandsAndVerifiesDownloads(t *testing.
 			download(issued[brand], currentBytes)
 			prior := worker["previous_release"].(map[string]any)
 			download(prior["path"].(string), workerBytes)
-			daily := dailyItem(brand)
-			dailyPath := "/api/core/v1" + dailyURL(brand) + "/" + p4PilotWorkerID + "/content/" + newWorker.SHA256
-			if daily["path"] != dailyPath || daily["previous_release"] != nil {
-				t.Fatal("wrong daily worker", daily)
-			}
-			req := httptest.NewRequest("GET", dailyPath, nil)
-			req.Header.Set("X-Synthetic-Identity", "reporter")
-			rec := httptest.NewRecorder()
-			two.ServeHTTP(rec, req)
-			if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), currentBytes) {
-				t.Fatal("daily-only employee could not obtain worker", rec.Code)
-			}
-			mgRequest(t, two, "GET", dailyURL(brand)+"/anf-hco-review-tool/content", "reporter", "", nil, 404)
-			mgRequest(t, two, "GET", dailyURL(brand)+"/"+p4PilotWorkerID+"/content/"+releases[1].SHA256, "reporter", "", nil, 404)
-			mgRequest(t, two, "GET", dailyURL(brand), "user", "", nil, 403)
-			mgRequest(t, two, "GET", catalogURL(brand), "reporter", "", nil, 403)
+			checkDailyDenied(two, brand)
 			mgRequest(t, two, "GET", catalogURL(brand)+"/p4-pilot-worker/content/"+textHash("unregistered"), "user", "", nil, 404)
 		}
 		if err := seed.DB.Save(&before).Error; err != nil {
@@ -699,9 +670,7 @@ func TestAnfHcoApplicationToolkitSeparatesBrandsAndVerifiesDownloads(t *testing.
 		}
 		for _, brand := range []string{anf, hco} {
 			download(item(two, brand)["path"].(string), workerBytes)
-			if dailyItem(brand)["available"] != false {
-				t.Fatal("withdrawn daily worker listed")
-			}
+			checkDailyDenied(two, brand)
 			req := httptest.NewRequest("GET", issued[brand], nil)
 			req.Header.Set("X-Synthetic-Identity", "user")
 			rec := httptest.NewRecorder()

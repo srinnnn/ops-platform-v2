@@ -153,22 +153,26 @@ type taskDashboardResponse struct {
 }
 
 type taskDashboardPilot struct {
-	module, source, upstreamSource, path string
-	config                               *TaskMetricsSourceConfig
+	module, source, path string
+	config               *TaskMetricsSourceConfig
 }
 
 func (d *TaskDashboardConfig) pilots() [2]taskDashboardPilot {
-	p1 := taskDashboardPilot{"P1", "ops-p1-data", "biore-daily-report", "/api/p1/v1/task-metrics/summary", nil}
-	p4 := taskDashboardPilot{"P4", "ops-p4-review", "P4", "/api/p4/v1/task-metrics/summary", nil}
+	p1 := taskDashboardPilot{"P1", "ops-p1-data", "/api/p1/v1/task-metrics/summary", nil}
+	p4 := taskDashboardPilot{"P4", "ops-p4-review", "/api/p4/v1/task-metrics/summary", nil}
 	if d != nil {
 		p1.config, p4.config = d.P1, d.P4
 	}
 	return [2]taskDashboardPilot{p1, p4}
 }
 
+func (pilot taskDashboardPilot) configured() bool {
+	return pilot.config != nil && !retiredReportApplication(pilot.config.ApplicationID)
+}
+
 func (pilot taskDashboardPilot) unavailable() taskMetricSource {
 	result := taskMetricSource{ModuleID: pilot.module, Source: pilot.source, Status: taskMetricUnavailable}
-	if pilot.config != nil {
+	if pilot.configured() {
 		result.BrandID, result.ApplicationID = pilot.config.BrandID, pilot.config.ApplicationID
 	}
 	result.Coverage = unavailableTaskMetricCoverage(result.Source, result.BrandID, result.ApplicationID)
@@ -176,7 +180,7 @@ func (pilot taskDashboardPilot) unavailable() taskMetricSource {
 }
 
 func (pilot taskDashboardPilot) active(db *gorm.DB) (bool, error) {
-	if pilot.config == nil {
+	if !pilot.configured() {
 		return false, nil
 	}
 	var opening BrandApplication
@@ -256,7 +260,7 @@ func parseTaskMetricSource(raw []byte, pilot taskDashboardPilot) taskMetricSourc
 		snapshot.Date != window.Date || snapshot.Timezone != window.Timezone ||
 		!snapshot.WindowStart.Equal(window.WindowStart) || !snapshot.WindowEnd.Equal(window.WindowEnd) ||
 		coverage.BrandID != snapshot.BrandID || coverage.ApplicationID != snapshot.ApplicationID ||
-		(coverage.Source != pilot.upstreamSource && coverage.Source != pilot.module && coverage.Source != pilot.source) ||
+		(coverage.Source != pilot.module && coverage.Source != pilot.source) ||
 		coverage.PlatformWide == nil || *coverage.PlatformWide {
 		return unavailable
 	}

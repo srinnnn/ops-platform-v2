@@ -59,9 +59,6 @@ func (a *App) toolkitRoot(scope toolkitScope, employeeRelease bool) (*os.Root, e
 		return openANFEmployeeCatalog(directory, scope.brand)
 	}
 	if !employeeRelease {
-		if scope.application == anfHcoDailyWorkspaceApp {
-			return nil, nil
-		}
 		return a.openToolkit(scope)
 	}
 	return openANFEmployeeCatalog(a.anfToolkits.directory, scope.brand)

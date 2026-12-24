@@ -5,12 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"gorm.io/gorm"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"gorm.io/gorm"
 )
 
 func TestShanghaiFiveScopeEnrollmentAndRestore(t *testing.T) {
@@ -19,6 +20,80 @@ func TestShanghaiFiveScopeEnrollmentAndRestore(t *testing.T) {
 
 func TestShanghaiHCOClosureRollout(t *testing.T) {
 	testFiveScopeRollout(t, true)
+}
+
+func seedRolloutScope(t *testing.T, seed *App, apps map[string]bool, s TaskWorkspaceScope) {
+	t.Helper()
+	retired := s.ApplicationID == anfHcoDailyWorkspaceApp || s.ApplicationID == bioreDailyApp
+	if !apps[s.ApplicationID] {
+		input := map[string]any{"application_id": s.ApplicationID, "module_id": s.ModuleID, "name": s.ApplicationID, "actions": []string{"view", "execute"}}
+		if retired {
+			mgWrite(t, seed, "POST", "/applications", input, 422)
+			// Preserve the pre-upgrade state after verifying rejection.
+			if err := seed.DB.Create(&Application{ID: s.ApplicationID, ModuleID: s.ModuleID, Name: s.ApplicationID, Actions: []string{"view", "execute"}, Active: true, Revision: 1}).Error; err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			mgWrite(t, seed, "POST", "/applications", input, 201)
+		}
+		apps[s.ApplicationID] = true
+	}
+	if err := seed.DB.Create(&Brand{ID: s.BrandID, Name: s.BrandID, Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := "/brands/" + s.BrandID + "/applications/" + s.ApplicationID
+	opening := map[string]any{"module_id": s.ModuleID, "enabled": true, "expected_revision": 0, "reason": "fixture"}
+	if retired {
+		mgWrite(t, seed, "PUT", path, opening, 403)
+		if err := seed.DB.Create(&BrandApplication{BrandID: s.BrandID, ApplicationID: s.ApplicationID, Active: true, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		mgWrite(t, seed, "PUT", path, opening, 200)
+	}
+}
+
+func TestRetiredDailyWorkspacesRejectHistoricalCredentials(t *testing.T) {
+	seed := testApp(t)
+	if err := MigrateTaskBindings(seed.DB); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateTaskWorkspaces(seed.DB); err != nil {
+		t.Fatal(err)
+	}
+	cfg := seed.Config
+	cfg.EnableLocal = false
+	cfg.SharedNASRoot = t.TempDir()
+	cfg.SharedWorkload = &SharedWorkloadConfig{
+		ServiceID: "fixture", SigningKeyRef: "archive-sign", VerifierRef: "archive-verify",
+		WorkspaceScopes: []TaskWorkspaceScope{
+			{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: anfToolkitBrand, VerifierRef: "daily-first"},
+			{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: hcoToolkitBrand, VerifierRef: "daily-second"},
+			{ModuleID: "P1", ApplicationID: bioreDailyApp, BrandID: bioreToolkitBrand, VerifierRef: "daily-third"},
+		},
+	}
+	values := map[string]string{"archive-verify": textHash("archive-only")}
+	creds := map[string]string{}
+	apps := map[string]bool{}
+	for i, s := range cfg.SharedWorkload.WorkspaceScopes {
+		seedRolloutScope(t, seed, apps, s)
+		creds[s.VerifierRef] = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(32 + i)}, 32))
+		values[s.VerifierRef] = textHash(creds[s.VerifierRef])
+	}
+	app, err := NewApp(cfg, seed.DB, &MemoryVault{Values: values}, seed.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range cfg.SharedWorkload.WorkspaceScopes {
+		t.Run(s.VerifierRef, func(t *testing.T) {
+			scope := workspaceScope{cfg.SharedWorkload.ServiceID, s.ModuleID, s.ApplicationID, s.BrandID, s.Report}
+			if err := scope.authorize(seed.DB, "admin", "execute"); err == nil || err.Error() != "BRAND_NOT_ENABLED" {
+				t.Fatal("retired application unexpectedly available to administrator", err)
+			}
+			row := seedHistoricalDailyWorkspace(t, seed.DB, scope, "admin", "legacy-daily")
+			checkRetiredDailyWorkspace(t, app, scope, row, creds[s.VerifierRef])
+		})
+	}
 }
 
 func testFiveScopeRollout(t *testing.T, hco bool) {
@@ -118,15 +193,7 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 	}
 	apps := map[string]bool{}
 	for _, item := range sitFiveWorkspaceScopes {
-		s := item.scope
-		if !apps[s.ApplicationID] {
-			mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": s.ApplicationID, "module_id": s.ModuleID, "name": s.ApplicationID, "actions": []string{"view", "execute"}}, 201)
-			apps[s.ApplicationID] = true
-		}
-		if err := seed.DB.Create(&Brand{ID: s.BrandID, Name: s.BrandID, Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
-			t.Fatal(err)
-		}
-		mgWrite(t, seed, "PUT", "/brands/"+s.BrandID+"/applications/"+s.ApplicationID, map[string]any{"module_id": s.ModuleID, "enabled": true, "expected_revision": 0, "reason": "fixture"}, 200)
+		seedRolloutScope(t, seed, apps, item.scope)
 	}
 	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": bapeToolkitApp, "module_id": "P4", "name": "BAPE", "actions": []string{"view", "execute"}}, 201)
 	if err := seed.DB.Create(&Brand{ID: bapeToolkitBrand, Name: "BAPE", Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
@@ -254,8 +321,7 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 				t.Fatal("old task changed during release")
 			}
 			request := func(scope TaskWorkspaceScope, token string) int {
-				// An authenticated verifier gets as far as validating the invalid list
-				// query (422). Unregistered or foreign scopes must be rejected first.
+				// Only active workspaces may reach query validation (422).
 				path := fmt.Sprintf("/api/core/v1/service-task-workspaces/%s/%s/%s/tasks", scope.ModuleID, scope.ApplicationID, scope.BrandID)
 				req := httptest.NewRequest("GET", path, nil)
 				req.Header.Set("Authorization", "Bearer "+token)
@@ -267,6 +333,9 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 				want := 401
 				if positive {
 					want = 422
+					if row.scope.ApplicationID == anfHcoDailyWorkspaceApp {
+						want = 403
+					}
 				}
 				if actual := request(row.scope, creds[row.scope.VerifierRef]); actual != want {
 					t.Fatalf("mode %s operation %d = %d want %d", mode, n, actual, want)
@@ -277,13 +346,22 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 				if positive {
 					path := fmt.Sprintf("/service-task-workspaces/%s/%s/%s/tasks", row.scope.ModuleID, row.scope.ApplicationID, row.scope.BrandID)
 					bearer := creds[row.scope.VerifierRef]
-					archiveTestRequest(t, app, "GET", path+"?employee_id=admin", bearer, nil, nil, 200)
-					archiveTestRequest(t, app, "GET", path+"?employee_id=user", bearer, nil, nil, 404)
+					if row.scope.ApplicationID == anfHcoDailyWorkspaceApp {
+						archiveTestRequest(t, app, "GET", path+"?employee_id=admin", bearer, nil, nil, 403)
+						archiveTestRequest(t, app, "GET", path+"?employee_id=user", bearer, nil, nil, 403)
+					} else {
+						archiveTestRequest(t, app, "GET", path+"?employee_id=admin", bearer, nil, nil, 200)
+						archiveTestRequest(t, app, "GET", path+"?employee_id=user", bearer, nil, nil, 404)
+					}
 				}
 			}
 			for _, existing := range old.SharedWorkload.WorkspaceScopes {
-				if status := request(existing, creds[existing.VerifierRef]); status != 422 {
-					t.Fatalf("old scope lost: %d", status)
+				want := 422
+				if existing.ApplicationID == bioreDailyApp {
+					want = 403
+				}
+				if status := request(existing, creds[existing.VerifierRef]); status != want {
+					t.Fatalf("old scope %s in %s = %d want %d", existing.ApplicationID, mode, status, want)
 				}
 			}
 		}

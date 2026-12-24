@@ -15,9 +15,9 @@ func TestP1WorkspaceFilesPersistAndAuthorizeAcrossReplicas(t *testing.T) {
 	for _, scope := range []struct {
 		brand, app, report, otherBrand string
 	}{
-		{bioreToolkitBrand, "p1-biore-daily-report", "daily", ""},
-		{anfToolkitBrand, anfHcoDailyWorkspaceApp, "", hcoToolkitBrand},
-		{hcoToolkitBrand, anfHcoDailyWorkspaceApp, "", anfToolkitBrand},
+		{bioreToolkitBrand, "fixture-period", "daily", ""},
+		{"store-one", "fixture-files", "", "store-two"},
+		{"store-two", "fixture-files", "", "store-one"},
 	} {
 		t.Run(scope.app+"/"+scope.brand, func(t *testing.T) {
 			testP1WorkspaceFiles(t, scope.brand, scope.app, scope.report, scope.otherBrand)
@@ -74,12 +74,15 @@ func testP1WorkspaceFiles(t *testing.T, brand, daily, report, otherBrand string)
 			TaskWorkspaceScope{ModuleID: "P1", ApplicationID: daily, BrandID: otherBrand, VerifierRef: "other-daily-verify"})
 		vault.Values["other-daily-verify"] = textHash(key(4))
 	}
+	fixture := *cfg.SharedWorkload
+	cfg.SharedWorkload.WorkspaceScopes = nil
 	open := func() *App {
 		t.Helper()
 		a, err := NewApp(cfg, seed.DB, vault, seed.Identity)
 		if err != nil {
 			t.Fatal(err)
 		}
+		installFileTestGrants(t, a, &fixture, vault)
 		return a
 	}
 	one, two := open(), open()

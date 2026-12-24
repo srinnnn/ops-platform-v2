@@ -30,7 +30,6 @@ P2_SCOPE = {
 }
 WORKLOADS = (
     "OPS_BUSINESS_CORE_WORKLOAD_SECRET",
-    "OPS_P1_BIORE_WORKSPACE_SECRET",
     "OPS_P4_BIORE_WORKSPACE_SECRET",
 )
 
@@ -40,7 +39,6 @@ def health() -> None:
     scopes = (
         ("http://127.0.0.1:8080/api/health", "service", "p4"),
         ("http://127.0.0.1:8080/api/p3/v1/health", "authorization_configured", True),
-        ("http://127.0.0.1:8002/api/health", "mode", "core_daily_workspace"),
         ("http://127.0.0.1:8766/healthz", "ok", True),
     )
     for url, key, expected in scopes:
@@ -88,12 +86,6 @@ def shared_command(work: Path, workloads: dict[str, str]):
         "mode": "biore_web",
         "public_origin": PUBLIC_ORIGIN,
         "biore_archive_core_origin": PUBLIC_ORIGIN,
-        "daily_report": {
-            "brand_id": BIORE_BRAND,
-            "application_id": "p1-biore-daily-report",
-            "core_origin": CORE_ORIGIN,
-            "config_root": str(APP / "biore/config"),
-        },
     }), encoding="utf-8")
     env = {
         **base_environment(), **workloads,

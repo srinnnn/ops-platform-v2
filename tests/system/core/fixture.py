@@ -16,10 +16,9 @@ EMPLOYEE = "system-fixture-employee"
 BIORE = "f394db42f21dc0b14546113c6bad3224"
 BAPE = "b3fcfcc319ba669fae2a92780cc62601"
 
-# Existing application IDs and the two compiled-in Bioré workspace identifiers
-# are protocol inputs. Employee, permissions, secrets and all stored data are synthetic.
+# P1 checks Core permissions and task isolation with a synthetic read-only application.
 SCOPES = {
-    "P1": (BIORE, "p1-biore-daily-report", ("view", "execute", "dictionary.read", "file.upload", "file.download")),
+    "P1": ("p1-local-fixture-brand", "p1-local-fixture-app", ("view",)),
     "P2": ("p2-local-fixture-brand", "p2-local-fixture-app", ("view", "workbench.post")),
     "P3": (BAPE, "p3-bape-price-adjustment", ("view",)),
     "P4": (BIORE, "p4-biore-review", ("view", "execute", "file.upload", "file.download")),
@@ -59,13 +58,12 @@ def prepare(args, root):
         raise ValueError("Functions environment must stay in the fixture parent")
     root.mkdir(mode=0o700)
     (root / "storage").mkdir(mode=0o700)
-    workload, p1, p4 = (secrets.token_urlsafe(32) for _ in range(3))
+    workload, p4 = (secrets.token_urlsafe(32) for _ in range(2))
     refs = {
         "fixture-ha-sign": "OPS_CORE_SIGNING_KEY_V1",
         "fixture-ha-encrypt": "OPS_CORE_ENCRYPTION_KEY_V1",
         "fixture-shared-sign": "OPS_CORE_SHARED_TASK_KEY_V1",
         "fixture-workload": "OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256",
-        "fixture-p1-workspace": "OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256",
         "fixture-p4-workspace": "OPS_CORE_P4_BIORE_WORKSPACE_SECRET_SHA256",
     }
     db_path = runtime.rstrip("/\\") + "/core.sqlite3"
@@ -97,12 +95,6 @@ def prepare(args, root):
             "verifier_ref": "fixture-workload",
             "signing_key_ref": "fixture-shared-sign",
             "workspace_verifier_ref": "fixture-p4-workspace",
-            "workspace_scopes": [{
-                "module_id": "P1",
-                "application_id": SCOPES["P1"][1],
-                "brand_id": BIORE,
-                "verifier_ref": "fixture-p1-workspace",
-            }],
         },
     }
     json_file(root / "core.json", config)
@@ -111,7 +103,6 @@ def prepare(args, root):
         refs["fixture-ha-encrypt"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-shared-sign"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-workload"]: hash_text(workload),
-        refs["fixture-p1-workspace"]: hash_text(p1),
         refs["fixture-p4-workspace"]: hash_text(p4),
     })
     if functions_file is not None:
@@ -119,7 +110,6 @@ def prepare(args, root):
             "OPS_INTEGRATION_PUBLIC_ORIGIN": args.public_origin,
             "OPS_INTEGRATION_CORE_ORIGIN": "http://127.0.0.1:8000",
             "OPS_INTEGRATION_BIORE_BRAND_ID": BIORE,
-            "OPS_P1_BIORE_WORKSPACE_SECRET": p1,
             "OPS_P4_BIORE_WORKSPACE_SECRET": p4,
             "OPS_BUSINESS_CORE_WORKLOAD_SECRET": workload,
             "P2_CORE_BRAND_CODE": "FIXTURE",

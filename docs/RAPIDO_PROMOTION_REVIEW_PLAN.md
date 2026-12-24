@@ -73,7 +73,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 
 1. 由获授权的本机操作人员在 Ego 专用任务页进入指定商家的常规促销活动列表。调用 [`reviewPromotion(p, scope)`](../functions/p4/tools/rapido/promotion/review.mjs)，其中 `p` 为该页，`scope` 为独立核定的活动编号、名称、类型和起止时间（`rule_id`、`name`、`kind`、`starts_at`、`ends_at`）。五项摘要须与[本场登记](../functions/p4/tools/rapido/promotion/activities.json)一致，且当前列表只匹配一条指定记录。
 2. [采集器](../functions/p4/tools/rapido/promotion/readonly.mjs)在商家页面内同源读取详情，按原样取得的已选编号查询商品，再读一次详情。只查已选商品，不改变表单，不预检、导出或提交配置。登录信息留在浏览器。请求超出指定范围、详情前后变化或商品证据不完整时停止，不出具报告。
-3. 本机 [P4](../functions/p4/rapido_readonly.py) 核对设置和商品，操作人员仅将返回的汇总、内容摘要和脱敏请求记录用 `fs.writeFile` 的 `flag: 'wx'` 写入仓库外的受控新文件。不得存储原网页、会话或商品明细。核验文件并记录其 SHA-256。
+3. 本机 [P4](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/rapido_readonly.py) 核对设置和商品，操作人员仅将返回的汇总、内容摘要和脱敏请求记录用 `fs.writeFile` 的 `flag: 'wx'` 写入仓库外的受控新文件。不得存储原网页、会话或商品明细。核验文件并记录其 SHA-256。
 4. 沿用上文的前端构建步骤，在独立终端将 `WORKSTATION_RAPIDO_OBSERVATION` 指向该文件的绝对路径，`WORKSTATION_RAPIDO_OBSERVATION_SHA256` 设为上述小写摘要，`PORTAL_FIXTURE_BASE_PORT=21871`。在仓库根目录运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。不设置 `WORKSTATION_RAPIDO_CORE_FIXTURE` 或 `WORKSTATION_RAPIDO_STANDARD_DIR`，不加 `--ensure`。仅本机员工入口可[查看报告](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-observation)，工作台不连接商家。
 
 ### 已核实的页面与接口
@@ -94,9 +94,9 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 | 活动与阶梯 | 常规活动的空表单以 `rule_id=0`、`rule_type=0` 提交。满减为 `condition_type=1` 和 `gift_type=8`，满件折为 2 和 6。门槛、勾选项、优惠值按档号关联。名称最多 20 个 UTF-16 代码单元 | 实店新建回执、编辑约束和精度 |
 | 商品定位 | `act=goods_query` 按 `goods_sn` 用合成货号查询，HTTP 200、错误值 0、页数 0。指定商品用 `goods_ids` 传商品编号映射 | 命中、多匹配、跨页和排除项。每版固定货号与编号，读取有歧义时待核对 |
 | 预检 | 表单脚本将 `rule_id`、`start_time`、`end_time`、`avlid_begin_time`、`avlid_end_time`、`goods_ids_str`、`is_all_goods` 发往 `?act=validate_goods_id&is_ajax=1`。保留原拼写 | 未向商家发送预检。冲突、失败和成功响应待验证 |
-| 写入与读回 | 表单向 `promotion_rule.php` 提交 URL 编码的 POST，操作为 `act=update`。可按规则编号读取编辑页 | 仅[模拟商城](../functions/tests/rapido_workbench.py)执行写入。回执结构、活动编号绑定、写后延迟与重试安全性须在获准测试店验证 |
+| 写入与读回 | 表单向 `promotion_rule.php` 提交 URL 编码的 POST，操作为 `act=update`。可按规则编号读取编辑页 | 仅[模拟商城](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/tests/rapido_workbench.py)执行写入。回执结构、活动编号绑定、写后延迟与重试安全性须在获准测试店验证 |
 
-本地通过[配置接口](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)连接[测试 Core](../backend/internal/core/rapido_promotion_workspace.go)、[表单转换](../functions/p3/rapido_merchant.py)和[独立比对](../functions/p4/rapido_promotion.py)。只有同一会话成功预览的内容可确认。读回缺证时不得报成功。P4 读取当前模拟商城数据，核对结果与配置回执分开。停止进程后测试版本与历史失效。
+本地通过[配置接口](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)连接[测试 Core](../backend/internal/core/rapido_promotion_workspace.go)、[表单转换](../functions/p3/rapido_merchant.py)和[独立比对](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/rapido_promotion.py)。只有同一会话成功预览的内容可确认。读回缺证时不得报成功。P4 读取当前模拟商城数据，核对结果与配置回执分开。停止进程后测试版本与历史失效。
 
 本地复现时，在 backend 下用 `go test -tags=baseplatform -c -o <仓库外测试程序路径> ./internal/core` 编译测试程序。在 frontend/frontend 下按项目约定构建，返回仓库根目录。在当前终端将 `WORKSTATION_RAPIDO_CORE_FIXTURE` 指向该程序绝对路径，设置 `PORTAL_FIXTURE_BASE_PORT=21861`，运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。仅使用员工端回环地址与模拟商品（0012、A010、AB123、B009、S00001 至 S12000），不传商家会话。
 

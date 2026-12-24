@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -7,12 +8,14 @@ import pytest
 
 from p4.core_files import FileArchiveError, ServiceFileArchive, file_scope
 from p4.core_service_files import CoreServiceFileTransport
+from p4.file_archive import ArchiveFile, MAX_FILE_BYTES, MAX_PHASE_BYTES, TaskFileArchive
+from p4.platform import Store
 
 
-TASK = {"brand_id": "biore", "application_id": "p4-biore-review", "task_id": "test-task"}
+TASK = {"brand_id": "example", "application_id": "p4-review", "task_id": "test-task"}
 SCOPE = file_scope(TASK)
 OPERATION = "saved-operation"
-NAME = "碧柔原表.xlsx"
+NAME = "核对原表.xlsx"
 CONTENT = b"synthetic input"
 HASH = sha256(CONTENT).hexdigest()
 PATH = "/api/core/v1/service-file-uploads/" + OPERATION
@@ -53,7 +56,7 @@ def test_request_wire_format_and_refresh_keeps_operation_and_body():
         assert request.method == "PUT"
         assert request.content == CONTENT
         assert request.headers["Content-Type"] == "application/octet-stream"
-        assert request.headers["Content-Disposition"] == "attachment; filename*=UTF-8''%E7%A2%A7%E6%9F%94%E5%8E%9F%E8%A1%A8.xlsx"
+        assert request.headers["Content-Disposition"] == "attachment; filename*=UTF-8''%E6%A0%B8%E5%AF%B9%E5%8E%9F%E8%A1%A8.xlsx"
         assert request.headers["X-File-Role"] == "original"
         assert request.headers["X-File-Size"] == str(len(CONTENT))
         assert request.headers["X-File-SHA256"] == HASH
@@ -169,3 +172,47 @@ def test_accepted_response_cannot_mark_service_archive_as_committed():
             transport.upload(SCOPE, OPERATION, name=NAME, role="original", content=CONTENT, sha256=HASH)
     finally:
         transport.close()
+
+
+def test_input_limit_rejects_oversized_files_before_credentials_or_staging(tmp_path):
+    assert MAX_FILE_BYTES == 10 * 1024**2 and MAX_PHASE_BYTES == 50 * 1024**2
+    oversize = MAX_FILE_BYTES + 1
+    with closing(CoreServiceFileTransport("https://core.example.test",
+                                          lambda: pytest.fail("unexpected credential request"))) as transport:
+        with pytest.raises(FileArchiveError, match="FILE_SIZE_LIMIT"):
+            transport.read_original(SCOPE, OPERATION, expected_size=oversize, expected_sha256=HASH)
+
+    store = Store(tmp_path)
+    with closing(store.db):
+        tid = store.create("operator", "test", TASK)["task_id"]
+        archive = TaskFileArchive(store)
+        archive.begin(tid, "source")
+        before = archive.snapshot(tid)
+        item = ArchiveFile("original", "original", NAME, "application/octet-stream", bytes(oversize))
+        with pytest.raises(FileArchiveError, match="FILE_SIZE_LIMIT"):
+            archive.stage(tid, "inputs", "source", [item])
+        assert archive.snapshot(tid) == before
+
+
+def test_reopening_archive_keeps_original_and_unrelated_tables(tmp_path):
+    store = Store(tmp_path)
+    with closing(store.db):
+        tables = {name for name, in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert tables == {"tasks", "task_file_archive", "task_archive_files"}
+        task = store.create("operator", "test", TASK, state="UNKNOWN")
+        tid = task["task_id"]
+        archive = TaskFileArchive(store)
+        archive.begin(tid, "source")
+        archive.stage(tid, "inputs", "source", [
+            ArchiveFile("original", "original", NAME, "application/octet-stream", CONTENT)])
+        before = archive.snapshot(tid)
+        assert before["inputs"]["state"] == "PENDING"
+        with store.db:
+            store.db.execute("CREATE TABLE legacy_jobs (task_id TEXT PRIMARY KEY, attempts INTEGER)")
+            store.db.execute("INSERT INTO legacy_jobs VALUES (?, 2)", (tid,))
+
+    reopened = Store(tmp_path)
+    with closing(reopened.db):
+        assert reopened.get(tid) == task
+        assert TaskFileArchive(reopened).snapshot(tid) == before
+        assert reopened.db.execute("SELECT * FROM legacy_jobs").fetchall() == [(tid, 2)]

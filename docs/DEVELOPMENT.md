@@ -19,7 +19,7 @@ Run `python scripts/check_governance.py`, `python scripts/check_boundaries.py`, 
 - [Functions 现有启动入口 / Existing Functions entry point](../functions/README.md)
 - [Functions 离线依赖和测试 / Offline dependencies and tests](../functions/docs/V2_LOCAL_VERIFICATION.md)
 
-RAPIDO 已暂缓。原中台候选用[合成回环联调](../functions/p4/integration/test_rapido_platform_http.py)核对员工权限、版本冲突、只读任务与报告。使用历史插件核对[优惠券原单和归档](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/functions/p4/integration/test_chrome_coupon_http.py)。工作台与插件按[原入口](RAPIDO_PROMOTION_REVIEW_PLAN.md)独立验收。不得把模拟商城或接口回执当作实店验证。
+RAPIDO 已暂缓。原中台候选用[合成回环联调](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/integration/test_rapido_platform_http.py)核对员工权限、版本冲突、只读任务与报告。使用历史插件核对[优惠券原单和归档](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/functions/p4/integration/test_chrome_coupon_http.py)。工作台与插件按[原入口](RAPIDO_PROMOTION_REVIEW_PLAN.md)独立验收。不得把模拟商城或接口回执当作实店验证。
 
 Use synthetic loopback tests for RAPIDO authorization, version changes, reports and coupon archives. Verify the workbench and extension separately. Live merchant acceptance requires its own evidence.
 

@@ -205,10 +205,6 @@ class CoreFiles:
 
 
 # Shared wire primitives; no application, database or local calculation imports.
-APP = "p4-biore-review"
-BRAND = "f394db42f21dc0b14546113c6bad3224"
-
-
 def canonical(value):
     return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
 

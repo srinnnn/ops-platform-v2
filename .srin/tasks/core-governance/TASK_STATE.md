@@ -48,10 +48,10 @@
 
 1. [Columbia 工作区用例](../../../backend/internal/core/task_workspace_test.go)要求排除额外复查登记，[实际判断](../../../backend/internal/core/review_runtime.go)包含该应用。基础与默认构建均失败。先核实工作区的许可范围，不能直接删断言。
 2. 碧柔在基础构建收到 `BUSINESS_FUNCTION_NOT_RELEASED`，相同的持久化与重放用例在默认构建通过。核对[基础交付边界](../../../backend/internal/core/delivery_base.go)，保持历史业务默认关闭。
-3. [旧试点任务](../../../functions/p4/tests/test_pilot_tasks.py)通过[执行器](../../../functions/p4/pilot_worker.py)调用 `/api/p4-collections`，AF/HCO 均返回 404。[当前应用](../../../functions/p4/tools/anf/anf/app.py)提供 `/api/reviews`。[现行输入用例](../../../functions/p4/tests/test_prepared_input.py)18 项通过，不能代替旧协议核实。
-4. [RITUALS 测试](../../../functions/p4/tests/test_rituals_enrollment.py)缺少 `p4.rituals_pdf`。[公司侧来源清单](../../../governance/evidence/p4-company-functions-objects.json)同时列有该模块和 `p4_collection.py`。需先确认保留原因和部署来源，不直接复制公司文件。
+3. [旧试点任务](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/tests/test_pilot_tasks.py)通过[执行器](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/pilot_worker.py)调用 `/api/p4-collections`，AF/HCO 均返回 404。[当前应用](../../../functions/p4/tools/anf/anf/app.py)提供 `/api/reviews`。[现行输入用例](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/tests/test_prepared_input.py)18 项通过，不能代替旧协议核实。
+4. [RITUALS 测试](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/tests/test_rituals_enrollment.py)缺少 `p4.rituals_pdf`。[公司侧来源清单](../../../governance/evidence/p4-company-functions-objects.json)同时列有该模块和 `p4_collection.py`。需先确认保留原因和部署来源，不直接复制公司文件。
 
-P4 归档用例使用固定 Core 夹具源码 `8f1a9cd1be8bc1361550225107cba947893d3760` 和本机 Go 1.26.2。与[固定工具链脚本](../../../functions/p4/integration/run_validation.py)要求的 Go 1.27.3 不同，结果只计本机定向回归。
+P4 归档用例使用固定 Core 夹具源码 `8f1a9cd1be8bc1361550225107cba947893d3760` 和本机 Go 1.26.2。与[固定工具链脚本](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/integration/run_validation.py)要求的 Go 1.27.3 不同，结果只计本机定向回归。
 
 ## 复审、证据和下一步
 

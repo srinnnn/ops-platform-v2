@@ -15,7 +15,7 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 <a id="rapido-platform"></a>
 ## RAPIDO 中台候选（未部署） / RAPIDO platform candidate
 
-[促销接口](../rapido_platform.py)只在已登记 RAPIDO 店铺、具备 Core 工作区客户端的 P4 试点服务挂载。以下均为同源 POST，校验员工会话、Origin 和 `X-CSRF-Token`，不带查询参数。除 `promotion-reader/*` 外，必须传唯一的 `X-Rapido-Employee` 并与当前员工相符。单场操作须用 `X-Rapido-Activity` 指定 `rule_id`，活动列表和 reader 请求不带场次头。除 Excel 预览外用 JSON 对象，正文上限 2 MiB，reader 的 `complete` 为 16 MiB。成功 JSON 含 `mode: "PLATFORM"`。
+[促销接口](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/rapido_platform.py)只在已登记 RAPIDO 店铺、具备 Core 工作区客户端的 P4 试点服务挂载。以下均为同源 POST，校验员工会话、Origin 和 `X-CSRF-Token`，不带查询参数。除 `promotion-reader/*` 外，必须传唯一的 `X-Rapido-Employee` 并与当前员工相符。单场操作须用 `X-Rapido-Activity` 指定 `rule_id`，活动列表和 reader 请求不带场次头。除 Excel 预览外用 JSON 对象，正文上限 2 MiB，reader 的 `complete` 为 16 MiB。成功 JSON 含 `mode: "PLATFORM"`。
 
 P3 前缀为 `/api/p3/v1/rapido/standard/`，P4 为 `/api/p4/v1/rapido/`。按发起模块核验本人 `view`，标准预览与确认、新发起的单场复查另需对应应用的 `execute`。[P3 标准契约](../p3/docs/API_CONTRACT.md#rapido-platform)。
 
@@ -70,9 +70,9 @@ P4 消费既有 Core 文件上传、元数据、下载授权、内容和操作�
 
 ## 2026-11-17 P4 本地消费者整改
 
-无公共 HTTP、Core API 或 Envelope 变更。哥伦比亚/Rituals 扩展新增消费既有 Native `binding_status`，与 RAPIDO 一样只在本地和 Core 完成、归属与 result_ref 全部匹配后解除待协调标记。三套插件本地 P4 RPC 15 秒无响应则拒绝，不自动重试或清除标记；超时不等于未执行。Rituals `inspect_batch` 的平台任务在原本机引擎调用前验证绑定、Core 与标准摘要，原独立流程无待协调任务时保持兼容。已有未协调任务会保守阻止同扩展独立流程，需完成协调。见 [范围与验证](../p4/validation/P4_SIDE_FIXES_20261117.md)。
+无公共 HTTP、Core API 或 Envelope 变更。哥伦比亚/Rituals 扩展新增消费既有 Native `binding_status`，与 RAPIDO 一样只在本地和 Core 完成、归属与 result_ref 全部匹配后解除待协调标记。三套插件本地 P4 RPC 15 秒无响应则拒绝，不自动重试或清除标记；超时不等于未执行。Rituals `inspect_batch` 的平台任务在原本机引擎调用前验证绑定、Core 与标准摘要，原独立流程无待协调任务时保持兼容。已有未协调任务会保守阻止同扩展独立流程，需完成协调。见 [范围与验证](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/P4_SIDE_FIXES_20261117.md)。
 
-P4 本地 Native Messaging 新增只读 `binding_status`（`op`、`task_id`），返回任务 ID 与 `released`；仅配置的扩展及工具可调用。本地与 Core 完成状态、来源、结果引用均确认才允许解除 RAPIDO 待协调记录；不改变公共 HTTP 或冻结 Envelope。见 [验证记录](../p4/validation/RAPIDO_RESTART_20261116.md)。
+P4 本地 Native Messaging 新增只读 `binding_status`（`op`、`task_id`），返回任务 ID 与 `released`；仅配置的扩展及工具可调用。本地与 Core 完成状态、来源、结果引用均确认才允许解除 RAPIDO 待协调记录；不改变公共 HTTP 或冻结 Envelope。见 [验证记录](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/RAPIDO_RESTART_20261116.md)。
 
 ## 2026-11-16 本地启动保护
 
@@ -175,7 +175,7 @@ Rapido/Columbia通过 `POST /{tool}/tasks/{task_id}/dispatch` 使用已有任务
 
 Rapido 原员工机的券 context 附 `coupon_state={revision,capture_sha256,rules,records,reviews,timeReview}`，未采集时规则和时间核查为 null。时间核查由服务端原算法产生，客户端仅展示。该路径的 `POST /rapido/tasks/{task_id}/collector-coupon-reviews` 经同一租约校验，使用与员工会话 `/coupon-reviews` 相同的标准和采集摘要、`expected_revision` 和人工 `reviews` 契约。旧版本返回 409，未知响应先查原单。初始归档和历次人工复核文件不可变，同包重试只恢复该次归档。
 
-[Chrome 优惠券候选](../p4/chrome_coupon.py)仅接本人指定浏览器的立即任务。校验原单、商家主体、券编号、设备和租约。`collector-context` 的 `coupon_state` 仅含 `capture_sha256`。采集归档核实后，限本人通过员工会话 `/coupon-reviews` 逐券复核，插件代交返回 403。本人在采集或人工意见归档中断后，通过 `POST /api/p4/v1/tasks/{task_id}/coupon-archive/retry` 继续核实原单，仅允许已绑定的浏览器券单。`collector-result` 返回复核进度，不含员工评语和历史决定。所有券均已判定且最新修订归档核实后，才可返回 `stop_ready=true` 和 `local_run_id`。停止证明绑定该版结果，登记后锁定复核。回执不明查原单，不重复派发。保留商家全局券的店铺、品牌范围待核提示。
+[Chrome 优惠券候选](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/chrome_coupon.py)仅接本人指定浏览器的立即任务。校验原单、商家主体、券编号、设备和租约。`collector-context` 的 `coupon_state` 仅含 `capture_sha256`。采集归档核实后，限本人通过员工会话 `/coupon-reviews` 逐券复核，插件代交返回 403。本人在采集或人工意见归档中断后，通过 `POST /api/p4/v1/tasks/{task_id}/coupon-archive/retry` 继续核实原单，仅允许已绑定的浏览器券单。`collector-result` 返回复核进度，不含员工评语和历史决定。所有券均已判定且最新修订归档核实后，才可返回 `stop_ready=true` 和 `local_run_id`。停止证明绑定该版结果，登记后锁定复核。回执不明查原单，不重复派发。保留商家全局券的店铺、品牌范围待核提示。
 
 Rapido上架前后 `POST /rapido/tasks/{task_id}/issue-handling` 使用本人会话及execute权限，精确接收 `{standard_sha256,result_sha256,expected_revision,issue_id,handled}`。仅原结果中的非“一致”项可标记“已处理／特殊要求”或取消；服务端绑定原结果、保存处理时间及原状态。`issue_handling_revision` 控制并发，同一请求重试不增加修订；旧修订或摘要不符返回409。处理记录随原任务恢复，原核对结果、业务结论和报告文件保持不变。
 

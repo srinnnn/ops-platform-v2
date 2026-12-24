@@ -1,6 +1,7 @@
 """Run the migrated Functions checks against isolated local fixtures."""
 
 import argparse
+import ast
 import tarfile
 import os
 from pathlib import Path
@@ -30,20 +31,6 @@ PUBLIC_P4_TESTS = (
     "tests/test_shared_p3_preview.py",
 )
 LEGACY_SOURCE = "7cb5276b7ccb335e95204a676e12ec134943dd4c"
-P4_TESTS = (
-    "tests/test_offline_inputs.py",
-    "p4/tests/test_web_review.py",
-    "p4/tests/test_web_toolkits.py",
-    "p4/tests/test_biore_archive_worker.py",
-    "p4/tests/test_core_service_files.py",
-    "p4/tests/test_container_health.py",
-    "p4/tests/test_core_task_workspace_transport.py",
-    "p4/tests/test_web_employee_flow.py",
-    "p4/tests/test_pilot_core_workspace.py",
-    "p4/tests/test_first_pilots_profile.py",
-    "p4/tests/test_p4_stop_proof.py",
-    "tests/test_shared_p3_preview.py",
-)
 P2_TESTS = (
     "tests/test_delivery_assembly.py",
     "tests/test_brand_auth.py",
@@ -86,8 +73,16 @@ def verify_legacy_review():
             if any(not (member.isfile() or member.isdir()) for member in source):
                 raise ValueError("Unexpected link or special file in the fixed review source")
             source.extractall(legacy, filter="data")
-        pytest(legacy, P4_TESTS, search_path=(legacy, legacy / "p4/tools/biore/app/backend",
-                                             legacy / P1.name / "src"))
+        # Read the exact suite from the pinned version without importing its runner.
+        script = ast.parse((legacy / "scripts/check-local.py").read_bytes())
+        suite, = [ast.literal_eval(node.value) for node in script.body
+                  if isinstance(node, ast.Assign) and len(node.targets) == 1
+                  and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "P4_TESTS"]
+        if (not isinstance(suite, tuple) or len(suite) != 12 or len(set(suite)) != 12
+                or any(not (legacy / name).is_file() for name in suite)):
+            raise ValueError("Incomplete historical review suite")
+        pytest(legacy, suite, search_path=(legacy, legacy / "p4/tools/biore/app/backend",
+                                          legacy / P1.name / "src"))
 
 
 def main():

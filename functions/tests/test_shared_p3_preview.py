@@ -24,7 +24,6 @@ from p3.tests.test_previews import PRICE, price_request
 from p3.tests.test_rapido_preview import APP as RAPIDO_APP, BRAND as RAPIDO_BRAND, PATH as RAPIDO, digest, promotion
 from p4.cli import enable_container_health
 from p4.platform import create_app
-from p4.sit_container import SharedApplications
 
 
 ORIGIN = "https://portal.example.invalid"
@@ -78,7 +77,7 @@ def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch):
         monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
         monkeypatch.setenv("OPS_P3_CORE_ORIGIN", f"http://127.0.0.1:{core.server_port}")
         monkeypatch.setenv("OPS_P3_PUBLIC_ORIGIN", ORIGIN)
-        listener_app = compose_listener(SharedApplications(p4))
+        listener_app = compose_listener(p4)
 
         listener = resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1", 0))

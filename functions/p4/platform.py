@@ -76,11 +76,8 @@ class TaskInput(BaseModel):
     standard_sha256: str=Field(pattern=r'^[a-f0-9]{64}$')
     operation: str=Field(min_length=1,max_length=80)
 
-def create_app(core_url,root,identities,*,mode='local_synthetic',service_identity='service',
-               enable_biore_handoff=False,biore_file_service=None,enable_biore_archive_worker=False):
+def create_app(core_url,root,identities,*,mode='local_synthetic',service_identity='service'):
     if mode!='local_synthetic':raise ValueError('REAL_IDENTITY_CONTRACT_PENDING')
-    if enable_biore_handoff or enable_biore_archive_worker or biore_file_service is not None:
-        raise ValueError("BUSINESS_PROFILE_REQUIRED")
     store=Store(root)
     app=FastAPI(title='P4 local synthetic coordinator')
     app.state.store=store

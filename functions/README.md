@@ -12,7 +12,7 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 中台 V2.0 Functions / Ops Platform V2.0 Functions
 
-公共中台与浏览器插件按基础版本交付。此处的 [P4 本机验证](delivery/p4/README.md)保留文件、权限和任务读取检查。组合入口继续核对 P3 默认关闭和明确授权。公共版本不启用业务复查工具。
+公共中台与浏览器插件按基础版本交付。此处的 [P4 本机验证](delivery/p4/README.md)保留文件、权限和任务读取检查。组合入口继续核对 P3 默认关闭和明确授权。公共版本不启用业务复查工具。复查项目使用各自的服务和授权范围，旧的组合入口仅供原版联调回放。
 
 [拆分前的运行与验证说明](https://github.com/srinnnn/ops-platform-v2/blob/7cb5276b7ccb335e95204a676e12ec134943dd4c/functions/README.md)记录了业务镜像和历史部署方式。下列原仓资料只用于追溯，不作为当前构建、启用或发布指令。
 
@@ -26,11 +26,11 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 2026-11-19 P4 五套工具支持可选本机文件归档，复用 Core 文件上传、回执恢复和授权下载校验。见 [本机归档配置及补传](p4/README.md#五套工具本机文件归档)。
 
-2026-11-17 P4 插件整改：补齐哥伦比亚/Rituals 持久待协调记录、Rituals 本机核验前检查及三套插件 P4 通信超时拒绝。真实插件与本机组件六个隔离合成场景通过；完整启动竞争和物理停止仍待共同解决，见 [整改范围与验证](p4/validation/P4_SIDE_FIXES_20261117.md)。
+2026-11-17 P4 插件整改：补齐哥伦比亚/Rituals 持久待协调记录、Rituals 本机核验前检查及三套插件 P4 通信超时拒绝。真实插件与本机组件六个隔离合成场景通过；完整启动竞争和物理停止仍待共同解决，见 [整改范围与验证](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/P4_SIDE_FIXES_20261117.md)。
 
 2026-11-16 本地启动保护：本机 HTTP 创建任务的短时交接与租约失败登记使用同一锁，扩展获取绑定任务时重新读取 Core 执行和租约。扩展 URL 发布仍存在检查与回调竞争，启动准入后的租约变化、实际停止与分布式围栏仍待验证，详见 [P4 说明](p4/README.md)。
 
-用户指定将五套 P4 工具及共用连接层托管在本分支的 [p4/](p4/README.md)，业务仍归 P4，安踏 POP 排除。PR #6完成态整改后，Core e465139 下74项P4联调通过；同步main 346dc5a后15项P1回归通过。覆盖七项公共能力合成契约及五套代表性合成闭环；实际范围见 [验证记录](p4/validation/STATUS.md) 与[整改记录](p4/validation/PR6_FIX_20261113.md)。依赖完整性检查此前未通过，本轮未重跑，不能声明全部检查通过。仅交付功能分支及复审源码，不部署、不合并 main、不上传 Core。旧Draft包不含此次修复；下面 P1 初始化/治理记录保留其历史范围，不表示此次 P4 已获生产准入。
+用户指定将五套 P4 工具及共用连接层托管在本分支的 [p4/](p4/README.md)，业务仍归 P4，安踏 POP 排除。PR #6完成态整改后，Core e465139 下74项P4联调通过；同步main 346dc5a后15项P1回归通过。覆盖七项公共能力合成契约及五套代表性合成闭环；实际范围见 [验证记录](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/STATUS.md) 与[整改记录](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/PR6_FIX_20261113.md)。依赖完整性检查此前未通过，本轮未重跑，不能声明全部检查通过。仅交付功能分支及复审源码，不部署、不合并 main、不上传 Core。旧Draft包不含此次修复；下面 P1 初始化/治理记录保留其历史范围，不表示此次 P4 已获生产准入。
 
 本次已实现哥比（Columbia）**选品汇总、素材索引两个模块的Python后端**，提供独立源码、HTTP接口、Excel导入导出、持久化与回归测试。原插件未修改；前端未放进此仓库。
 

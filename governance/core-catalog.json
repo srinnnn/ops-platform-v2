@@ -41,7 +41,7 @@
     "p1": "functions/p1_platform/boundary.py",
     "p2": "functions/p2-image/backend/brand_registry.py",
     "p3": "functions/p3/api.py",
-    "p4": "functions/p4/pilot.py",
+    "p4": "functions/p4/platform.py",
     "plugin": "frontend/public-extension/extension/manifest.json"
   },
   "smoke": {

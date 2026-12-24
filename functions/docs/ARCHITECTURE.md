@@ -52,7 +52,7 @@ Portal 员工请求经过 Core 权限复核后进入单日报 API。P1 在 Core 
 
 ## 2026-11-17 P4 插件整改
 
-哥伦比亚/Rituals 复用 Native `binding_status`，以扩展持久记录阻止重启后未协调任务降级；本地记录不是可信身份。Rituals `inspect_batch` 在调用原引擎前解析绑定、核对 Core 与本机标准摘要；返回后仍检查结果。三套插件 P4 RPC 增加本地 15 秒等待上限，不以超时证明物理停止。没有新增服务、公共 HTTP 接口或改变业务边界；完整竞争、停止与清理保持待共同确认。见 [验证记录](../p4/validation/P4_SIDE_FIXES_20261117.md)。
+哥伦比亚/Rituals 复用 Native `binding_status`，以扩展持久记录阻止重启后未协调任务降级；本地记录不是可信身份。Rituals `inspect_batch` 在调用原引擎前解析绑定、核对 Core 与本机标准摘要；返回后仍检查结果。三套插件 P4 RPC 增加本地 15 秒等待上限，不以超时证明物理停止。没有新增服务、公共 HTTP 接口或改变业务边界；完整竞争、停止与清理保持待共同确认。见 [验证记录](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/P4_SIDE_FIXES_20261117.md)。
 
 ## 2026-11-16 P4 本地启动保护
 

@@ -7,7 +7,7 @@ from platform_task_workspace import TaskWorkspaceClient, WorkspaceError
 
 
 BASE = "https://core.example.invalid/api/core/v1/"
-PATH = "/api/core/v1/service-task-workspaces/P4/p4-anf-hco-review/anf/tasks"
+PATH = "/api/core/v1/service-task-workspaces/P4/p4-review/example/tasks"
 ROW = {
     "task_id": "task-original",
     "employee_id": "employee",
@@ -39,7 +39,7 @@ def test_scoped_workspace_uses_original_id_and_cas():
                                         "summary": body["summary"]})
 
     with httpx.Client(base_url=BASE, transport=httpx.MockTransport(handle)) as http:
-        client = TaskWorkspaceClient(http, "P4", "p4-anf-hco-review", "anf", lambda: "fixture_workspace")
+        client = TaskWorkspaceClient(http, "P4", "p4-review", "example", lambda: "fixture_workspace")
         result = client.create("task-new-retry", "employee", "stable-key", "a" * 64,
                                ROW["payload"], ROW["summary"])
         assert result["task_id"] == "task-original"
@@ -63,7 +63,7 @@ def test_mismatched_or_rejected_workspace_is_not_returned(status, body, error):
     with httpx.Client(base_url=BASE, transport=httpx.MockTransport(
         lambda request: httpx.Response(status, json=body),
     )) as http:
-        client = TaskWorkspaceClient(http, "P4", "p4-anf-hco-review", "anf", lambda: "fixture_workspace")
+        client = TaskWorkspaceClient(http, "P4", "p4-review", "example", lambda: "fixture_workspace")
         with pytest.raises(WorkspaceError) as rejected:
             client.get("task-original")
         assert (rejected.value.status_code, rejected.value.code) == error

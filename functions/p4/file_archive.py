@@ -11,16 +11,9 @@ from .core_files import FileArchiveError
 PHASES = ("inputs", "output")
 MAX_FILE_BYTES = 10 * 1024**2
 MAX_PHASE_BYTES = 50 * 1024**2
-AF_HCO_SOURCE_FILE_BYTES = 20 * 1024**2
-AF_HCO_SOURCE_EXPANDED_BYTES = 128 * 1024**2
 
 
 def original_file_limit(scope):
-    if (scope.get("application_id") == "p4-anf-hco-review"
-            and scope.get("brand_id") in (
-                "e4df136a99874a164cf5910e8f8921c9", "ac21743329a6a4f80f7be4438c19c5ef")
-            and scope.get("module_id", "P4") == "P4"):
-        return AF_HCO_SOURCE_FILE_BYTES
     return MAX_FILE_BYTES
 
 SCHEMA = """
@@ -36,16 +29,6 @@ CREATE TABLE IF NOT EXISTS task_archive_files (
     content BLOB, file_id TEXT, role TEXT NOT NULL DEFAULT 'evidence',
     PRIMARY KEY (task_id, phase, object_id)
 );
-CREATE TABLE IF NOT EXISTS biore_handoff_packages (
-    task_id TEXT PRIMARY KEY, result_sha256 TEXT NOT NULL,
-    package_sha256 TEXT NOT NULL, content BLOB
-);
-CREATE TABLE IF NOT EXISTS biore_archive_jobs (
-    task_id TEXT PRIMARY KEY,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    next_attempt_at REAL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS biore_archive_jobs_due ON biore_archive_jobs(next_attempt_at, task_id);
 """
 FILE_FIELDS = "object_id, role, name, mime, size, sha256, operation_id, file_id"
 
@@ -114,24 +97,6 @@ class TaskFileArchive:
     def stage(self, task_id, phase, local_ref, files, *, seal=True, allow_empty=False):
         with self.store.lock, self.store.db as db:
             self._stage(db, task_id, phase, local_ref, files, seal=seal, allow_empty=allow_empty)
-
-    def stage_biore_handoff(self, task, plan_id, run_id, inputs, output):
-        task_id = task["task_id"]
-        with self.store.lock, self.store.db as db:
-            db.execute("BEGIN IMMEDIATE")
-            current = self.store.get(task_id)
-            if current["revision"] != task["revision"]:
-                raise FileArchiveError("ARCHIVE_TASK_CHANGED")
-            self._begin(db, task_id, plan_id)
-            self._stage(db, task_id, "inputs", plan_id, inputs, exact=True)
-            self._stage(db, task_id, "output", run_id, [output], exact=True)
-            db.execute(
-                """INSERT OR IGNORE INTO biore_archive_jobs (task_id)
-                   SELECT ? WHERE EXISTS (
-                       SELECT 1 FROM task_archive_files WHERE task_id=? AND file_id IS NULL
-                   )""", (task_id, task_id),
-            )
-        return self.snapshot(task_id)
 
     def record_core_file(self, db, task_id, phase, local_ref, item, file_id):
         """Record a verified Core receipt without persisting the file bytes."""

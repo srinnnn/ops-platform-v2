@@ -5,7 +5,7 @@
 <a id="direction"></a>
 ## 1. 中台要解决什么
 
-公共中台和浏览器插件独立交付。业务复查工具和专用组合镜像已从公共候选移出，原版入口、配置与业务记录仅供追溯。项目须分别提供功能和授权回执。见[构建及核对范围](../functions/delivery/p4/README.md)。
+公共中台和浏览器插件独立交付。复查业务工具、旧路由、项目专用预览和组合镜像已从公共候选移出，原版入口、配置与业务记录仅供追溯。[公共复查入口](../functions/p4/platform.py)只供本机核对通用任务。项目须分别提供功能和授权回执。见[构建及核对范围](../functions/delivery/p4/README.md)。
 
 先查[中台治理入口](CORE-GOVERNANCE.md)和[能力目录](../governance/core-catalog.json)，核实已有接口、消费者和验证入口。下文说明运行职责，[SDK 治理方案](SDK-GOVERNANCE-PLAN.md)说明目标和实施次序。按[接口与差距目录](SDK-INVENTORY.md)区分已有服务和规划中的 SDK，逐项核实发布状态。
 

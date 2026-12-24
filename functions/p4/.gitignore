@@ -5,9 +5,4 @@ var/
 work/
 *.sqlite*
 node_modules/
-tools/columbia/python_bundle.zip
-tools/columbia/python_engine/openpyxl/
-tools/columbia/python_engine/et_xmlfile/
 *.exe
-tools/columbia/vendor/
-validation/five-tools.xml

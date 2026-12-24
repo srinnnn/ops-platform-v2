@@ -30,7 +30,7 @@ P4 轻镜像使用 `delivery/p4/runtime/SHA256SUMS` 和同目录的离线 APK、
 
 按用户指定继续实现碧柔员工端到 P4 的本地文件交接，在 `P4-core-integration-v1` 形成评审提交。定向场景从碧柔原工具生成证据包，通过本地 HTTP 处理器交接并恢复丢失响应，再驱动服务端归档。[运行和测试方式](../p4/README.md#碧柔员工端文件交接)
 
-五套工具在独立 P4 工作树继续本机合成适配，以 Core `8f1a9cd` 运行隔离文件验证。受控浏览器场景使用临时扩展目录和临时 Native Host 注册。各工具启用、验证命令和公司环境前置条件见 [P4 归档验收](../p4/validation/FILE_ARCHIVE_20261119.md)。
+五套工具在独立 P4 工作树继续本机合成适配，以 Core `8f1a9cd` 运行隔离文件验证。受控浏览器场景使用临时扩展目录和临时 Native Host 注册。各工具启用、验证命令和公司环境前置条件见 [P4 归档验收](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/validation/FILE_ARCHIVE_20261119.md)。
 
 ## 2026-11-17 P4 已知缺陷整改
 

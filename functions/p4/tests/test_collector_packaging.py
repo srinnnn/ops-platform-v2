@@ -38,8 +38,25 @@ from p4 import cli, platform
 assert not platform.TOOLS
 assert importlib.util.find_spec("p4.tools") is None
 assert callable(functions_listener.compose_listener)
+app = platform.create_app("http://127.0.0.1:9", sys.argv[1], {})
+try:
+    functions_listener.compose_listener(app)
+    assert {(r.path, method) for r in app.routes if r.path.startswith("/api/")
+            for method in r.methods} == {
+        ("/api/p4/v1/tasks", "POST"),
+        ("/api/p4/v1/tasks/{tid}", "GET"),
+        ("/api/p4/v1/tasks/{tid}/dispatch", "POST"),
+    }
+finally:
+    app.state.store.db.close()
 """
             subprocess.run([sys.executable, "-I", "-B", "-c", code, tmp], cwd=tmp, check=True)
+
+    def test_checkout_does_not_expose_legacy_services(self):
+        for module in ("pilot", "brand_review", "web_review", "sit_container", "tools"):
+            with self.subTest(module=module):
+                self.assertFalse((ROOT / "p4" / f"{module}.py").exists())
+                self.assertFalse((ROOT / "p4" / module).exists())
 
     def test_formal_image_pins_musl_node_and_offline_smoke(self):
         content = (ROOT / 'Dockerfile').read_text(encoding='utf-8')
